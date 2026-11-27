@@ -185,10 +185,12 @@ Touring, gravel, MTB and hiking use separate surface and road-class tables, and 
 track grade, trail grade and traffic. Hiking also adds trail visibility. Touring, gravel and MTB
 give a `path` or `footway` with `bicycle=designated` and no `mtb:scale` or `sac_scale` the class
 of a cycleway. Touring and gravel have a less-climbing variant with triple climb cost. A signed
-cycle route discounts only the preference above the physical and traffic cost, in the direction
-that its member role gives. Access rules apply to every variant. MTB permits S2 at most and
-`mtb/technical` every grade; hiking permits T2 at most and `hiking/alpine` every known grade up to
-T6.
+cycle route takes away only the class preference above the physical and traffic cost, in the
+direction that its member role gives: all of it in touring, at each level of the network, and
+0.125 of it for each level in gravel (0.04 in MTB and road). So touring follows a signed route on
+any kind of road, and leaves a busy signed main road only for a quiet way of similar length.
+Access rules apply to every variant. MTB permits S2 at most and `mtb/technical` every grade; hiking
+permits T2 at most and `hiking/alpine` every known grade up to T6.
 
 The package holds the roads, their geometry and possible closures, the turns, the costs and snap
 bits of each profile, and the cost tables of each cell, separate from map tiles. A profile's snap
