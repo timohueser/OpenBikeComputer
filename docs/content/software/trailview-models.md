@@ -101,6 +101,47 @@ stems and soft cushions.
 
 ![TrailView plants in a row in summer: a grass tuft, a fern, bilberry, alpine flowers, heather, a foxglove, alpenrose and a lupine](../../assets/trailview-models/plants.jpg)
 
+## Objects
+
+Benches, lamps, masts and the other built objects are not round: a plank is a box and a pole is a
+tube. They keep the style through their parts and their proportions.
+
+- **Each part is a real part.** A bench is slats on a frame, a table is planks on legs, a wall is
+  as thick as a wall. One board that stands for five planks looks cheap.
+- **Parts meet.** A wire ends in a clamp, an arm grows out of its pole, a cable lies on its
+  rollers. A gap between two parts that belong together looks like a fault.
+- **No two faces lie in one plane over each other.** Such faces flicker at a distance.
+- **A few materials.** Timber in two tones, stone in three, dark iron, and one accent: the brown
+  insulators of a railway mast, the red cap of a lighthouse, the brass spout of a fountain.
+- **Light is part of the model.** A lamp's glass, a lantern and a fire glow at night.
+- **A far stage where it pays.** A model that stands in large numbers, as a street lamp, has a far
+  stage with the same outline. A railway mast, its upper wire and its droppers draw only near the
+  eye: farther away a mast is thinner than a pixel, and only the contact wire draws.
+
+A town has two street lamps. An old quarter, where houses cover a third of the ground, has
+lanterns; every other street and every main road has the modern lamp.
+
+## Houses
+
+A house comes from a footprint, a style and a seed. A style is a data file with a few numbers and
+colours, so a region gets its own look without code, and a hundred styles stay cheap.
+
+- **A house fits its hill.** A real house on a slope is as tall to the valley as the ground falls.
+  The valley side shows more storeys with windows, down to the ground, over a stone base. A
+  tall blank base looks like a tower, and a house cut into the hill looks buried.
+- **The door stands on the ground.** People walk in where the ground is, at any storey.
+- **Fine detail is paint with soft edges.** Window frames, glazing bars, roof courses and railing
+  boards are paint on flat faces. The thin parts fade with the distance: a far window is a dark
+  rectangle that does not flicker.
+- **Real parts where the outline shows them.** A chimney with its slab and pot, a ridge cap and a
+  balcony with a flower box are parts of the close stage. The far stage keeps the outline only.
+- **A village is not a row of copies.** The seed of a house gives it its storeys, a chimney or
+  none, a balcony, flowers, wood or render, and a slight weathering. The style sets the limits.
+- **Every footprint has a roof.** A footprint that no rectangle fits has a hipped roof that follows
+  its outline.
+
+![TrailView houses on a steep slope: storeys with windows down to the ground, doors on the ground](../../assets/trailview-models/houses.jpg)
+
 ## A new model
 
 A new model or a change to a model is a change of look. The review page

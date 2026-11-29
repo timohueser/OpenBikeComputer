@@ -2,7 +2,7 @@
 //! region, `planner/osm/bounds` its cut to the bounds and a margin, `planner/basemap` the offline
 //! Protomaps map, `planner/terrain` the terrain of the maps, `planner/routing` the routing package
 //! with its grid, and `planner/search/dump` the search records of the OSM. `planner/overlays`,
-//! `planner/assets`, `planner/model`, `planner/places`, the other `planner/search/*` layers and
+//! `planner/ways`, `planner/assets`, `planner/model`, `planner/places`, the other `planner/search/*` layers and
 //! the optional layers `planner/climate`, `planner/snow` and `planner/trailview-*`
 //! are Python steps.
 //! Each map producer is intermediate. Its `/grid` step partitions and packs the client tiles.
@@ -51,10 +51,12 @@ pub static PLANNER_TERRAIN: Layer =
 pub static PLANNER_ROUTING_SOURCE: Layer = Layer { revision: 2, ..work(step::SOURCE) };
 pub static PLANNER_ROUTING_ROADS: Layer = work(step::ROADS);
 pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 2, ..work(step::COSTS) };
+/// `ways.sqlite` holds no router types: its format is its `user_version`.
+pub static PLANNER_ROUTING_WAYS: Layer = Layer { format: 1, ..work(step::WAYS) };
 /// The routing package, its grid and the route network overlays.
 pub static PLANNER_ROUTING: Layer = Layer {
     revision: 37,
-    ..whole("planner/routing", planner_router::package::FORMAT, &[&ROUTER_SERVICE, &IOS_OFFLINE_ROUTER])
+    ..whole("planner/routing", planner_router::cells::FORMAT, &[&ROUTER_SERVICE, &IOS_OFFLINE_ROUTER])
 };
 /// The facts of the catalog routes for the search of the Explore page, `specs/route-catalog.md`,
 /// section "Facts files". Its format is `FORMAT` of `planner_router_build::facts`.
@@ -64,6 +66,9 @@ pub static PLANNER_ROUTE_FACTS: Layer = whole(step::FACTS, planner_router_build:
 pub static PLANNER_SEARCH: Layer = Layer { revision: 3, ..whole("planner/search", 6, &[&SEARCH_SERVICE]) };
 /// The rider places of the search.
 pub static PLANNER_PLACES: Layer = whole("planner/places", 1, &[&WEB_PLANNER]);
+/// The steepness and the trail grades of the ways. Its format is `ways_format` of
+/// `specs/planner-release.md`.
+pub static PLANNER_WAYS: Layer = whole("planner/ways", 1, &[&WEB_PLANNER]);
 pub static PLANNER_CLIMATE: Layer = whole("planner/climate", 1, &[&WEB_PLANNER]);
 /// The snow archives of `specs/planner-snow-tiles.md`.
 pub static PLANNER_SNOW: Layer = whole("planner/snow", 2, &[&WEB_PLANNER]);
@@ -90,7 +95,7 @@ pub static PLANNER_TRAILVIEW_CANOPY: Layer = whole("planner/trailview-canopy", 1
 /// which the downloads and search services check: a change of either file format changes it, and
 /// `INDEX_FORMAT` of `tools/planner_runtime.py` and `GRID` of `planner/search/installation.mjs`.
 pub static PLANNER_INDEX: Layer =
-    Layer { revision: 3, ..whole("planner/index", 4, &[&WEB_PLANNER, &IOS, &SEARCH_SERVICE, &DOWNLOADS_SERVICE]) };
+    Layer { revision: 3, ..whole("planner/index", 5, &[&WEB_PLANNER, &IOS, &SEARCH_SERVICE, &DOWNLOADS_SERVICE]) };
 
 const WORLDCOVER_GRID: &str = "esa-worldcover-grid";
 
@@ -99,17 +104,11 @@ const fn whole(name: &'static str, format: u32, readers: &'static [&'static Read
 }
 
 /// The files of a work layer hold router types: the closure sets, `Point` and the postcard
-/// `CostBasis` of the dictionary. Its format is the sum of the router `FORMAT` and the format of
-/// its own files, 1; each only grows.
+/// `CostBasis` of the dictionary. Its format only grows, and it does not follow the router
+/// `FORMAT`: raise it by hand when one of these types changes. The three work layers share this
+/// format, so a change of the files of one bakes all three again.
 const fn work(name: &'static str) -> Layer {
-    Layer {
-        name,
-        shape: Shape::Whole,
-        format: planner_router::package::FORMAT + 1,
-        revision: 1,
-        readers: &[],
-        cache: true,
-    }
+    Layer { name, shape: Shape::Whole, format: 12, revision: 1, readers: &[], cache: true }
 }
 const BASEMAP_SOURCES: [&str; 7] = [
     "protomaps-basemaps",
@@ -160,6 +159,8 @@ struct Osm {
 #[serde(deny_unknown_fields)]
 struct Routing {
     profiles: Vec<String>,
+    cell_sizes: Vec<u32>,
+    download_level: u8,
 }
 
 pub(crate) mod catalog;
@@ -198,7 +199,7 @@ impl Product for Planner {
         Pointer { key: "planner/catalog.json", step: catalog::STEP, path: "catalog.json" }
     }
 
-    /// The sources of the step table of `specs/obc-data.md`, and the ground sources that are
+    /// The sources of the step table of `specs/obc-data-products.md`, and the ground sources that are
     /// fetched: `osm-planet` of the ground chain is `planner/osm`.
     fn reads(&self, root: &Path) -> Vec<String> {
         let mut reads: Vec<String> = [
@@ -426,11 +427,14 @@ impl Planner {
         };
         // The last part of the id: the old planner names its files after it.
         let name = region.id.rsplit('/').next();
-        // A bad profile of the routing fails before any bake.
+        // A bad profile, cell size or download level of the routing fails before any bake.
         if on("routing") {
-            let profiles: Vec<&str> = config.routing.profiles.iter().map(String::as_str).collect();
+            let routing = &config.routing;
+            let profiles: Vec<&str> = routing.profiles.iter().map(String::as_str).collect();
             planner_router_build::profiles(&profiles)
                 .and_then(|profiles| planner_router_build::catalog::check(&profiles))
+                .and_then(|()| planner_router_build::partition::check_sizes(&routing.cell_sizes))
+                .and_then(|()| planner_router_build::cells::download_level(routing.download_level.into()).map(drop))
                 .map_err(|reason| invalid(format!("the routing of region `{id}`: {reason}")))?;
         }
         let work = |layer: &'static Layer, inputs: Vec<Input>, options, run| Step {
@@ -454,7 +458,7 @@ impl Planner {
                 .chain(tiles(bounds, &land, &glo30))
                 .chain(reference.iter().map(|step| Input::step(&step.name)))
                 .collect(),
-            json!({"bounds": bounds, "terrain_attribution": attribution(GLO30)}),
+            json!({"bounds": bounds, "terrain_attribution": attribution(GLO30), "cell_sizes": config.routing.cell_sizes}),
             &functions::ROUTING_ROADS,
         );
         let routing_costs = work(
@@ -481,8 +485,10 @@ impl Planner {
                 "region": name,
                 "bounds": bounds,
                 "attribution": attribution("osm-planet"),
+                "cell_sizes": config.routing.cell_sizes,
+                "download_level": config.routing.download_level,
             }),
-            outputs: vec!["routing".into(), "blocks".into(), "routes".into()],
+            outputs: vec!["routing".into(), "routes".into(), "cells".into()],
             run: Run::Rust(&functions::ROUTING),
             client: Client::All,
         };
@@ -675,6 +681,20 @@ impl Planner {
                 ["planner/trailview-canopy", "planner/snow"].map(|name| steps.iter().any(|step| step.name == name));
             steps.extend(route_facts(bounds, tiles(bounds, &land, &glo30), listed));
         }
+        // The steps of the ways come with `routing`, but are not in `PARTS`: the offline files do
+        // not read them.
+        if on("routing") {
+            let roads = vec![Input::step(step::SOURCE), Input::step(step::ROADS)];
+            steps.push(work(&PLANNER_ROUTING_WAYS, roads, json!({}), &functions::ROUTING_WAYS));
+            steps.push(python(
+                &PLANNER_WAYS,
+                "planner/ways",
+                vec![Input::step(step::WAYS)],
+                json!({"bounds": bounds, "attribution": attribution("osm-planet")}),
+                ("tools.planner_ways", Some("planner-maps")),
+                &["ways.pmtiles"],
+            ));
+        }
         let maps = [
             "basemap",
             "places",
@@ -685,6 +705,7 @@ impl Planner {
             "trailview-stamps",
             "trailview-ground",
             "trailview-canopy",
+            "ways",
         ];
         let grids = steps
             .iter_mut()
@@ -724,6 +745,15 @@ impl Planner {
             });
         }
         steps.push(Step {
+            layer: &PLANNER_ROUTING,
+            name: "planner/routing/cells/grid".into(),
+            inputs: vec![Input::step("planner/routing")],
+            options: json!({}),
+            outputs: vec!["objects".into(), "index.json".into()],
+            run: Run::Rust(&functions::ROUTING_CELLS),
+            client: Client::Paths(vec!["objects".into(), "index.json".into()]),
+        });
+        steps.push(Step {
             client: Client::Paths(vec!["objects".into(), "index.json".into()]),
             ..python(
                 &PLANNER_INDEX,
@@ -737,7 +767,7 @@ impl Planner {
             )
         });
         let overlays = steps.iter_mut().find(|step| step.name == "planner/overlays/grid").unwrap();
-        overlays.inputs.push(layer_files("planner/routing/grid", &["index.json"]));
+        overlays.inputs.push(layer_files("planner/routing/cells/grid", &["index.json"]));
         let indexes =
             |grids: &[String]| grids.iter().map(|grid| layer_files(grid, &["index.json"])).collect::<Vec<_>>();
         let release = json!({
@@ -803,7 +833,7 @@ impl Planner {
 /// steps are listed only while they are on.
 const PARTS: [(&str, &[&str]); 3] = [
     ("map", &["planner/basemap/grid", "planner/places/grid", "planner/assets/grid", "planner/terrain/grid"]),
-    ("routing", &["planner/routing/grid", "planner/overlays/grid"]),
+    ("routing", &["planner/routing/grid", "planner/routing/cells/grid", "planner/overlays/grid"]),
     ("search", &["planner/model/grid", "planner/search/pois/grid", "planner/search/addresses/grid"]),
 ];
 
@@ -1821,9 +1851,9 @@ mod tests {
         // The key holds the options and the digests of the inputs: a new profile list changes the
         // key of the costs, and so of the package, and no other.
         assert_eq!(options(step::SOURCE), ["bounds"]);
-        assert_eq!(options(step::ROADS), ["bounds", "terrain_attribution"]);
+        assert_eq!(options(step::ROADS), ["bounds", "cell_sizes", "terrain_attribution"]);
         assert_eq!(options(step::COSTS), ["bounds", "profiles"]);
-        assert_eq!(options("planner/routing"), ["attribution", "bounds", "region"]);
+        assert_eq!(options("planner/routing"), ["attribution", "bounds", "cell_sizes", "download_level", "region"]);
         assert_eq!(reads(step::SOURCE), ["planner/osm/bounds"]);
         assert_eq!(reads(step::ROADS), [step::SOURCE]);
         assert_eq!(reads(step::COSTS), [step::SOURCE, step::ROADS]);
@@ -1995,15 +2025,19 @@ mod tests {
             "search/addresses",
             "places",
             "basemap",
+            "routing-ways",
+            "ways",
             "terrain/grid",
             "overlays/grid",
             "places/grid",
             "basemap/grid",
+            "ways/grid",
             "routing/grid",
             "assets/grid",
             "model/grid",
             "search/pois/grid",
             "search/addresses/grid",
+            "routing/cells/grid",
             "fonts/grid",
             "offline/grid",
             "index",
@@ -2037,7 +2071,9 @@ mod tests {
                 "planner/search/pois",
                 "planner/search/addresses",
                 "planner/places",
-                "planner/basemap"
+                "planner/basemap",
+                "planner/routing-ways",
+                "planner/ways"
             ]
         );
         let get = |name: &str| steps.iter().find(|step| step.name == name).unwrap();
@@ -2239,6 +2275,8 @@ mod tests {
                 ["planner", "routing-source"] => "planner/routing-source",
                 ["planner", "routing-roads"] => "planner/routing-roads",
                 ["planner", "routing-costs"] => "planner/routing-costs",
+                ["planner", "routing-ways"] => "planner/routing-ways",
+                ["planner", "ways", ..] => "planner/ways",
                 ["planner", "routing" | "overlays", ..] => "planner/routing",
                 ["planner", "route-facts", ..] => "planner/route-facts",
                 ["planner", "search" | "model", ..] => "planner/search",
@@ -2261,8 +2299,8 @@ mod tests {
         let named: BTreeSet<&str> = steps.iter().map(|step| step.layer.name).collect();
         assert_eq!(
             named.len(),
-            21,
-            "seventeen operator layers, the OSM of the region and the work layers of the routing: {named:?}"
+            23,
+            "eighteen operator layers, the OSM of the region and the work layers of the routing: {named:?}"
         );
 
         // A target holds only client files: a step reads only those of a step of another layer

@@ -3,7 +3,7 @@
 A planner release joins map, routing, search and model data. `release.json` is its UTF-8 JSON
 manifest. This contract also defines the grid storage, the tile API paths and the catalogue. The
 release and its files are immutable. A release of `obc data update` has the ID of the [named files
-of the planner](obc-data.md#planner).
+of the planner](obc-data-products.md#planner).
 
 - Version: manifest `format` `2`; catalogue `format: 1`; `public/grid.json` `format: 4`. A client
   refuses a catalogue `format` that it does not know.
@@ -12,7 +12,7 @@ of the planner](obc-data.md#planner).
   service ([`planner/tiles`](../planner/tiles/README.md)), `obc data serve`, the companion app.
 - Related: [offline bundle](planner-offline.md), [route package](route-package.md), [route
   catalog](route-catalog.md), [snow tiles](planner-snow-tiles.md), [climate
-  tiles](planner-climate-tiles.md), [`obc data`](obc-data.md).
+  tiles](planner-climate-tiles.md), [`obc data` targets](obc-data-targets.md).
 
 ## Manifest
 
@@ -23,7 +23,7 @@ of the planner](obc-data.md#planner).
 | `name` | Region display name for an applied grid publication |
 | `bounds` | `[west,south,east,north]` in degrees |
 | `osm_sha256` | Hash of the common OSM PBF |
-| `routing_package` | Hash of `routing/manifest.json` or `routing/blocks.json` |
+| `routing_package` | SHA-256 of `routing/directory.bin`, the identity of the [route package](route-package.md) |
 | `profiles` | Sorted routing profile IDs |
 | `attribution` | OSM credit: the `osm-planet` attribution of `data/sources.toml` |
 | `landcover_attribution` | Credit of the basemap's land cover: the `daylight-landcover` attribution of `data/sources.toml`. Can be absent |
@@ -40,7 +40,7 @@ reads only the indexes whose `folders` hold the files that it needs, and checks 
 File paths stay inside the release directory. File hashes use lowercase 64-character hex. Maps,
 search, and routing have the same OSM hash and bounds. The terrain inputs cover every routing
 elevation input. Search metadata contains the OSM hash. Terrain TileJSON contains terrain input
-hashes. The [`obc data` release manifest](obc-data.md#release-manifest) records source versions,
+hashes. The [`obc data` release manifest](obc-data-targets.md#release-manifest) records source versions,
 tool identities and layer receipts. These are not client files.
 
 ## Objects and services
@@ -50,12 +50,14 @@ A release of `obc data` uses the layout of [Canonical grid storage](#canonical-g
 `maps/` contains `basemap.pmtiles`, `places.pmtiles`, `overlays.pmtiles`, `terrain.pmtiles`, map
 assets, and their manifest. When the region recipe names a snow source, it also contains
 `snow.pmtiles`, `snow-levels.pmtiles` and `snow-seasons.pmtiles` from the [snow tile
-contract](planner-snow-tiles.md). When the recipe has a `climate`
-field, it also contains `climate.pmtiles` from the [climate tile
-contract](planner-climate-tiles.md). The files of the release are exactly the files of the map
-manifest and the manifest itself. `routing/` contains the three files in the [route package
-contract](route-package.md), plus `overlays.sqlite`. The overlay index stores the routing manifest
-identity and has the same OSM source. `search/` contains `pois/REGION.sqlite`,
+contract](planner-snow-tiles.md). When the recipe has a `climate` field, it also contains
+`climate.pmtiles` from the [climate tile contract](planner-climate-tiles.md). When the release
+has the part `routing`, it also contains `ways.pmtiles`. The files of the
+release are exactly the files of the map manifest and the manifest itself. `routing/` contains the
+files of the [route package contract](route-package.md): `routing/package.json`,
+`routing/directory.bin` and `routing/objects/SHA256`, and no `blocks.json` or packs. Each object is
+an `identity` file. The overlay index stores the identity
+of that route package and has the same OSM source. `search/` contains `pois/REGION.sqlite`,
 `addresses/REGION.sqlite`, and `model/`. Local combined packages use `REGION.sqlite`. `routes/`
 contains `REGION.json` from the [route catalog contract](route-catalog.md). `device/catalog.json` is
 a snapshot. Its file references are absolute URLs to the original immutable cell objects.
@@ -113,9 +115,8 @@ Archive metadata includes the source `osm_sha256`. Empty tiles are absent, excep
 archive contains one empty tile at the southwest bound.
 
 `overlays.pmtiles` holds the route networks and access restrictions of the overlay index. It has
-gzip MVT tiles from zoom 6 to 14, with extent 4096. Its metadata `routing_package` is the routing
-manifest identity of the overlay index. In a grid release, `maps/overlays.json` names the grid
-routing package, the SHA-256 of `routing/blocks.json`, which packs the same graph.
+gzip MVT tiles from zoom 6 to 14, with extent 4096. Its metadata `routing_package` is the identity
+of the route package, also in `maps/overlays.json`.
 
 | Layer | Feature ID | Properties |
 | --- | --- | --- |
@@ -128,6 +129,48 @@ planner shows access from the `MODE_minzoom` of its travel mode. A line names on
 start at or below the tile zoom. Lines with equal properties join where exactly two of them meet.
 The `routes` layer of a tile holds each route that its lines name. A tile with no features is
 absent.
+
+The ways database `ways.sqlite` is the file of the step `planner/routing-ways`. It is not a
+release file. It has SQLite `user_version=1` and one table `stretches`, with an index on `block`.
+A stretch is a part of a way with one steepness class.
+
+| Column | Value |
+| --- | --- |
+| `block` | A tile of zoom 9, as `x * 512 + y` |
+| `way` | The way ID |
+| `minzoom` | 13 for a way with `highway=service`, else 12 |
+| `slope` | The steepness class from 0 to 5, or NULL |
+| `mtb` | The `mtb:scale` from 0 to 6, or NULL for no grade |
+| `sac` | The `sac_scale` from 0 (`strolling`) to 6, or NULL for no tag and for a value that the bake does not know |
+| `trail` | 1 for a way with `highway` `path`, `footway`, `bridleway`, `steps` or `track`, else 0 |
+| `coordinates` | The encoding of `coordinates` of `geometries` in the overlay database |
+
+A stretch has one row for each block that the box of one of its segments touches when the box
+grows by 1/64 of a tile of zoom 12 on each side. The stretches come from the roads of the
+routing bake, without the ferries. The roads of a way join in their order along the way, and a
+road and the road of its other direction count once. When the roads of a way do not make one
+chain, each road is a chain. The steepness of a piece between two points of a chain is the
+height difference from 50 m before to 50 m after the middle of the piece, along the chain,
+divided by that distance. The window stops at the ends of the chain and at a point without a
+known height. A piece whose window is shorter than 20 m has no class. The class is the number of
+the limits 3, 6, 10, 15 and 20 % that the absolute steepness, rounded to 0.1 %, reaches. These are
+the steepness and the bands of `profileGrades` and `gradeBand` in
+`builder/web/src/lib/planner/grade-data.ts`. The cases in
+`builder/web/src/lib/planner/grade-cases.json` hold for both.
+
+`ways.pmtiles` holds the stretches of `ways.sqlite`. It has gzip MVT tiles from zoom 12 to 14,
+with extent 4096, and one layer `ways` of lines. A tile holds the rows of its block whose
+`minzoom` is at or below the tile zoom. Lines with equal properties join where exactly two of them
+meet. The feature ID is the way ID of the first way in the line. A line across the edge of a block
+can have another feature ID in each block. The metadata has `ways_format: 1`. A tile with no
+features is absent. An offline area does not hold the archive.
+
+| Property | Value, only when the stretch has one |
+| --- | --- |
+| `slope` | The steepness class, 0 to 5 |
+| `mtb` | 0 to 6 |
+| `sac` | 0 to 6 |
+| `trail` | `true` |
 
 The tile API serves `/releases/ID/basemap.json`, vector tiles at `/releases/ID/basemap/Z/X/Y.mvt`,
 `/releases/ID/places.json`, places tiles at `/releases/ID/places/Z/X/Y.mvt`,
@@ -195,7 +238,8 @@ verification indexes.
 
 Before publication, the verifier checks the packed bytes and named metadata against their receipts.
 It composes the indexes with the same source and coverage checks as the producer. It reads changed
-decoded map archives, search shards and routing graphs with their format validators. Unchanged
+decoded map archives and search shards with their format validators, and checks changed routing
+objects with the installer check of the route package. Unchanged
 binary payloads retain their previous verification. The Python group and Node reader dependencies
 must be prepared from their locks. A fresh store can restore the named indexes and client objects
 without the producer files. Verification does not install tools, download data or build runtimes.
@@ -232,7 +276,7 @@ table of `data/planner-runtime.toml`. `active` contains the release `id`, manife
 bounds, attribution, land cover attribution when the release has one, terrain attribution, device
 catalogue URL, map asset URLs, tile URLs, and routing, search and downloads API prefixes. `name` is
 the name of the recipe's region in `data/regions/`. `layers` maps the name of each data layer of the
-release to its TileJSON URL. `trailview_rules` is the URL of TrailView's ruleset when the release
+release to its TileJSON URL. It has `ways` when the release has `ways.pmtiles`. `trailview_rules` is the URL of TrailView's ruleset when the release
 has it. `routes` is the route catalog cell URL template on the tile API origin,
 `/releases/ID/routes/tiles/{cell}.json`, where `{cell}` is a cell ID `9-X-Y`. When the release has
 trail files, `trails` is the far file URL template `/releases/ID/routes/tiles/trails/{cell}.json`, where
