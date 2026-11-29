@@ -31,7 +31,7 @@ struct WaterFragment {
     @location(7) u: vec2f,
 }
 
-// One element at a time: WebKit writes an assignment of the whole array through the pointer as Metal code that does not compile.
+// One element at a time: WebKit emits the clip distances as a C array of Metal, which takes no assignment of the whole array.
 fn mark_cut(out: ptr<function, WaterOut>, inside: vec4f, kept: bool) {
     (*out).cut[0] = inside.x;
     (*out).cut[1] = inside.y;
