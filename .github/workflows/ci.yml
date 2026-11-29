@@ -337,9 +337,7 @@ jobs:
   # binary is deliberate: its output is byte-identical to release. `--accept` is a developer
   # command and never runs here — a self-regenerating manifest records nothing.
   #
-  # The job starts for every suite that routes to it, which includes each package it compiles.
-  # The sweep itself still runs only for `ci.ui-snapshots`, the suite that owns the rendering
-  # input triggers, so its selection budget is exactly what it was.
+  # Only `ci.ui-snapshots`, the suite that owns the rendering input triggers, routes to this job.
   ui-snapshots:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'ui-snapshots')
@@ -365,7 +363,6 @@ jobs:
           key: obc-fixtures-${{ hashFiles('fixtures/catalog.toml') }}
       - name: ui-snapshots manifest check
         id: ui-snapshots
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ui-snapshots')
         env:
           PYTHONPATH: firmware/tools
         run: |

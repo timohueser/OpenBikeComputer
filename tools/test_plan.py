@@ -52,7 +52,8 @@ JOBS: dict[str, Job] = {
     "fmt": Job(needs=("selection",), roots=PRODUCT_ROOTS),
     "clippy": Job(needs=("selection",), roots=(ROOT_WORKSPACE,)),
     "test": Job(needs=("selection",), roots=(ROOT_WORKSPACE,), script="tools/ci/test.sh"),
-    "ui-snapshots": Job(needs=("selection",), packages=("obc-sim",)),
+    # It builds obc-sim for the sweep alone, so only `ci.ui-snapshots` starts it.
+    "ui-snapshots": Job(needs=("selection",)),
     "packer-python": Job(needs=("selection",), packages=("obc-bake", "obc-pack")),
     "embedded": Job(needs=("selection",), roots=("firmware/obc-fw-nrf54l", "firmware/obc-sensor-sim")),
     "boot": Job(needs=("selection",), roots=("firmware/obc-boot",)),
