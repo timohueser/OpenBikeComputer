@@ -838,10 +838,8 @@ jobs:
           path: ${{ runner.temp }}/planner-tiles.log
           if-no-files-found: error
 
-  # iOS app builds and companion screenshots.
-  # The screenshot suite builds its UI-test bundle once, then runs test-without-building.
-  # Each build and capture follows the selected suite IDs. The companion Debug build also
-  # runs for screenshot-only changes because the capture needs its app and test bundle.
+  # iOS app builds. Each build follows the selected suite IDs. `test-weekly.yml` runs the Release
+  # build and the companion website screenshots.
   ios-app:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'ios-app')
@@ -858,9 +856,6 @@ jobs:
           node-version: "22"
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Install WebP tools
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
-        run: brew install webp
       # Xcode resolves the selected target's Rust framework before its script phases run.
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -869,19 +864,17 @@ jobs:
         with:
           workspaces: .
           key: ios-host
-      - name: Start the screenshot simulator
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
-        run: companion-ios/scripts/capture-website-screenshots.sh --boot
+          save-if: ${{ github.event_name == 'push' }}
       - name: Pack the iOS host (simulator slice)
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-device-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-device-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
         run: tools/build-ios-host.sh --sim-only
       - name: xcodegen generate
         working-directory: companion-ios
         run: xcodegen generate
-      # build-for-testing, not build: the same pass produces the app and the
-      # OBCCompanionUITests bundle the screenshot step runs.
+      # build-for-testing, not build: the same pass compiles the OBCCompanionUITests bundle that
+      # the weekly suites run.
       - name: Build (Debug, simulator SDK)
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
         working-directory: companion-ios
         run: |
           xcodebuild build-for-testing -project OBCCompanion.xcodeproj -scheme OBCCompanion \
@@ -891,7 +884,7 @@ jobs:
       # (OBCCompanion.debug.dylib), not the stub executable; -a forces byte matching in
       # binaries regardless of grep flavor.
       - name: Mock marker present in Debug
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
         working-directory: companion-ios
         run: grep -raq "OBCMock:DEBUG-only" DerivedData/Build/Products/Debug-iphonesimulator/OBCCompanion.app
       - name: Build OBCDevice (Debug, simulator SDK)
@@ -901,65 +894,6 @@ jobs:
           xcodebuild build -project OBCCompanion.xcodeproj -scheme OBCDevice \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
-      - name: Companion website screenshots are current
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
-        id: ios-screenshots
-        env:
-          OBC_DERIVED_DATA_PATH: ${{ github.workspace }}/companion-ios/DerivedData
-          OBC_XCRESULT_PATH: ${{ runner.temp }}/ios-screenshots.xcresult
-        run: companion-ios/scripts/capture-website-screenshots.sh --check
-      - name: Upload native screenshot results
-        if: ${{ !cancelled() && (steps.ios-screenshots.outcome == 'success' || steps.ios-screenshots.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-screenshots-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ios-screenshots.xcresult
-          if-no-files-found: error
-
-  # The Release half of the mock-seam gate: mock and developer-panel code must never ship.
-  # It shares no build output with `ios-app` — a different configuration writes a different
-  # products directory — so it runs beside it instead of adding four minutes to the wall clock.
-  ios-release:
-    needs: selection
-    if: contains(fromJSON(needs.selection.outputs.jobs), 'ios-release')
-    runs-on: macos-26
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.5.app
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.source_sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: .
-          key: ios
-      - name: Pack the Rust store client (simulator slice)
-        run: tools/build-ios-host.sh --sim-only
-      - name: xcodegen generate
-        working-directory: companion-ios
-        run: xcodegen generate
-      - name: Build (Release, simulator SDK)
-        working-directory: companion-ios
-        run: |
-          xcodebuild build -project OBCCompanion.xcodeproj -scheme OBCCompanion \
-            -configuration Release -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
-      - name: Mock marker absent from Release
-        working-directory: companion-ios
-        run: |
-          if grep -raq "OBCMock:DEBUG-only" DerivedData/Build/Products/Release-iphonesimulator/OBCCompanion.app; then
-            echo "::error::OBCMock build marker found in the Release binary — mock code is shipping"
-            exit 1
-          fi
 
   # The web app's Svelte frontend: type-check and unit tests. The production build of the app is
   # in vitest too: `bundle.test.ts` builds it and inspects the emitted chunks.
@@ -1181,7 +1115,7 @@ jobs:
   # publishes no plan, which fails this gate rather than silently passing.
   ci:
     if: always()
-    needs: [selection, guards, fmt, clippy, test, ui-snapshots, packer-python, embedded, boot, device, deny, wasm, wasm-bridges, docs, ios-unit, ios-app, ios-release, web, web-browser, verification, planner-search]
+    needs: [selection, guards, fmt, clippy, test, ui-snapshots, packer-python, embedded, boot, device, deny, wasm, wasm-bridges, docs, ios-unit, ios-app, web, web-browser, verification, planner-search]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
