@@ -543,7 +543,7 @@ class ShippedPlanTests(unittest.TestCase):
     def test_a_foundation_change_selects_the_whole_relevant_graph(self) -> None:
         whole = self.jobs_for(".github/workflows/ci.yml")
         for path in (
-            "tools/test_plan.py", "tools/ci/test.sh", "tools/testing/suites.toml",
+            "tools/test_plan.py", "tools/ci/test.sh",
             ".github/workflows/release.yml", ".github/workflows/test-weekly.yml",
             ".github/workflows/verification-candidate.yml", ".github/workflows/new-check.yml",
         ):
@@ -603,7 +603,7 @@ class ShippedPlanTests(unittest.TestCase):
             for imported in re.findall(r"(?:from\s+|import\s*(?:\(\s*)?)[\"'](\.[^\"']+)[\"']", source.read_text()):
                 pending.append(source.parent / imported)
 
-    def test_suite_definition_changes_select_only_the_changed_ios_suite(self) -> None:
+    def test_suite_definition_changes_select_only_the_changed_suite(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "testing").mkdir()
@@ -616,11 +616,12 @@ class ShippedPlanTests(unittest.TestCase):
             documents = [
                 ({"suite": previous["suite"] + [{"id": "non-ios", "command": "new"}]}, set()),
                 ({"suite": [{"id": "swift.obckit-host", "command": "after"}]}, {"swift.obckit-host"}),
+                ({"suite": previous["suite"] + [{"id": "web.trailview-wgsl", "command": "new"}]}, {"web.trailview-wgsl"}),
             ]
             for document, expected in documents:
                 definitions = plan.changed_suite_ids(root, "HEAD", document)
                 chosen = plan.select(self.units, self.graph, ["tools/testing/suites.toml"], changed_suites=definitions)
-                self.assertEqual({u.id for u in chosen.selected if u.scoped}, expected)
+                self.assertEqual({u.id for u in chosen.selected if u.route == "ordinary"}, expected)
 
     def test_ios_unit_steps_follow_the_selected_suite(self) -> None:
         import yaml
