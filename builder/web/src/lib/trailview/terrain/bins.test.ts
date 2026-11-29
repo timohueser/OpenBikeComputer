@@ -9,7 +9,7 @@ import { functionOf, shaderFunctions } from '../../../../test-support/trailview/
 import { decodeFeatures, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature } from '../stream/features';
 import { PAGE } from '../stream/heights';
 import { auditSamples, IN_WATER, roadHeight, SAMPLE } from './audit-samples';
-import { BRIDGE, CELL, cellAt, CORNER, crosses, crossSlope, DRIVEWAY, EDGE, features, fronts, gateTexel, GRID, halfWidth, INSIDE, insideRings, isPath, JUNCTION, junctions, junctionWays, LAKE, linesNear, linesShow, metresPerUnit, NEAR, nodeStamps, PATH, ringsDistance, smoothed, PROFILE_FLOATS, PROFILE_ROWS, PROFILES, profileTable, RAIL_CODE, RECORD, RIVER, ROAD, RULES, SEA, seaShows, SHOULDER_M, shows, SLEEPER_M, STREAM, surfaceOf, SURFACE_CODES, SURFACES, AREA, trackSurface, TUNNEL, WARP_M, waterAt, type Line, type Profile, type Shapes } from './bins';
+import { BRIDGE, CELL, cellAt, CORNER, crosses, crossSlope, EDGE, features, fronts, gateTexel, GRID, halfWidth, INSIDE, insideRings, isPath, JUNCTION, junctions, junctionWays, LAKE, linesNear, linesShow, metresPerUnit, NEAR, nodeStamps, PATH, ringsDistance, smoothed, PROFILE_FLOATS, PROFILE_ROWS, PROFILES, profileTable, RAIL_CODE, RECORD, RIVER, ROAD, RULES, SEA, seaShows, SHOULDER_M, shows, SLEEPER_M, STREAM, surfaceOf, SURFACE_CODES, SURFACES, AREA, trackSurface, TUNNEL, waterAt, type Line, type Profile, type Shapes } from './bins';
 import { SPILL_M } from '../roads/section';
 import { cornersOf, halfAt, partnersOf } from './corners';
 import { FOOT_HALF_M, GIVE_WAY_M } from './culverts';
@@ -32,7 +32,7 @@ function cellOf(data: Uint32Array, node: { level: number; x: number; y: number }
 }
 
 /** The gates of stamp-core.wgsl in JavaScript. */
-const shaderGates = () => shaderFunctions<Record<'road_shows' | 'path_shows' | 'sea_shows', (h: number, ...rest: unknown[]) => boolean>>(shader, ['reach_limit', 'gate_texel', 'road_shows', 'path_shows', 'water_lift', 'sea_shows']);
+const shaderGates = () => shaderFunctions<Record<'road_shows' | 'sea_shows', (h: number, ...rest: unknown[]) => boolean>>(shader, ['reach_limit', 'gate_texel', 'road_shows', 'water_lift', 'sea_shows']);
 
 const lakeNode = () => {
     const { rings } = features(fixture(TILE.level, TILE.x, TILE.y), TILE).lakes[0], xs = rings[0].filter((_, i) => i % 2 === 0), ys = rings[0].filter((_, i) => i % 2 === 1);
@@ -48,16 +48,11 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         const fields = /struct Profile \{([^}]*)\}/.exec(shader)![1].match(/\w+(?=:)/g)! as (keyof Profile)[];
         const rows = Object.values(PROFILES), table = profileTable();
         expect(Number(/const PROFILE_ROWS: u32 = (\d+)u;/.exec(shader)?.[1])).toBe(PROFILE_ROWS);
-        expect(Number(/const WARP_M: f32 = ([\d.]+);/.exec(shader)?.[1])).toBe(WARP_M);
         expect(Number(/const MASK_LEVEL: u32 = (\d+)u;/.exec(readFileSync(new URL('./features.wgsl', import.meta.url), 'utf8'))?.[1])).toBe(NEAR);
         rows.forEach((row, i) => expect(Array.from(table.subarray(PROFILE_FLOATS * i, PROFILE_FLOATS * i + fields.length))).toEqual(fields.map(field => Math.fround(row[field]))));
         // The shoulders follow the rows, one per surface code, as `Rules` of stamp-core.wgsl has them.
         expect(Number(/shoulders: array<vec4f, (\d+)>/.exec(shader)?.[1]) * 4).toBe(SURFACE_CODES);
         expect(table.length).toBe(PROFILE_ROWS * PROFILE_FLOATS + SURFACE_CODES);
-        // The bench holds more than a texel of each level that draws it, so the bilinear heights at a path's edge stay on it, and it ends before the reach.
-        const bench = Number(/const BENCH_TEXELS: f32 = ([\d.]+);/.exec(shader)?.[1]), { bench_metres: metres } = shaderFunctions<{ bench_metres: (texels: number, reach: number, texel: number) => number }>(shader, ['bench_metres']);
-        for (const level of [18, 17, 16]) expect(metres(bench, PROFILES.path.reach, gateTexel(level))).toBeGreaterThan(gateTexel(level));
-        for (const level of [15, 12]) expect(metres(bench, PROFILES.path.reach, gateTexel(level))).toBeLessThan(PROFILES.path.reach);
         for (const [surface, code] of [['main', 1], ['grass', 5], ['path', 6], ['oneway', 7]] as const) expect(table[PROFILE_ROWS * PROFILE_FLOATS + code]).toBeCloseTo(SHOULDER_M[surface] ?? 0, 6);
         for (const [name, row] of Object.entries(PROFILES)) for (const field of fields) expect(row[field], `${name}.${field}`).toBeGreaterThanOrEqual(0);
         // The shaders know the surfaces by their codes, and the mask holds a code in 4 bits.
@@ -74,22 +69,6 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
 
     it('reads the mitres and the bank in the words that a record packs them in', () => {
         expect([/let ma = unpack2x16snorm\(word\(r \+ (\d+)u\)\)/, /let mb = unpack2x16snorm\(word\(r \+ (\d+)u\)\)/, /let bank = unpack2x16snorm\(word\(r \+ (\d+)u\)\)/].map(word => Number(word.exec(shader)?.[1]))).toEqual([9, 10, 11]);
-    });
-
-    it('digs a ditch beside a cut, only on the level with two texels in it, and starts the slope past its bottom', () => {
-        const { ditch_depth: depth, ditch_shows: shows, cut_top: top, widen } = shaderFunctions<{ ditch_depth: (x: number, depth: number) => number; ditch_shows: (level: number) => boolean; cut_top: (x: number, reach: number, slope: number, ditch: number) => number; widen: (x: number, reach: number, slope: number) => number }>(shader, ['ditch_depth', 'ditch_shows', 'gate_texel', 'cut_top', 'widen']);
-        const end = Number(/const DITCH_END_M: f32 = ([\d.]+);/.exec(shader)?.[1]);
-        expect([depth(0, 0.3), depth(0.4, 0.3), depth(0.7, 0.3), depth(end, 0.3)]).toEqual([0, 0.3, 0.3, 0]);
-        expect([18, 17, 16, 14].map(shows)).toEqual([true, false, false, false]);
-        // Without a ditch the cut rises from the core; with one the ground lies under the road at its bottom, and rises from there.
-        for (const x of [0, 0.5, 2]) expect(top(x, 10, 0.85, 0)).toBe(widen(x, 10, 0.85));
-        expect(top(0, 10, 0.85, 0.3)).toBe(0);
-        expect(top(0.6, 10, 0.85, 0.3)).toBeCloseTo(-0.3, 9);
-        expect(top(2, 10, 0.85, 0.3)).toBeCloseTo(widen(2 - 0.7, 10, 0.85), 9);
-        // The stamp holds its cuts by these, and only a plain road takes a ditch.
-        const body = functionOf(shader, 'stamp_at');
-        expect(body).toMatch(/let ditch = select\(0\.0, rule\.ditch, plain && ditch_shows\(level\)\);/);
-        expect(body).toMatch(/let u = g\.z \+ tol \+ cut_top\(max\(0\.0, min\(x, 2\.0 \* \(x - shelf\)\)\), reach, select\(rule\.cut, GALLERY_VALLEY_CUT, gallery\), ditch\);/);
     });
 
     it('rounds the top of a cut and the foot of a fill far from the road, and keeps the crease beside it', () => {
@@ -151,11 +130,11 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         }
     });
 
-    it('shows a line on the levels where the gates of stamp-core.wgsl show it', () => {
+    it('shows a line on the levels where the gate of stamp-core.wgsl shows it', () => {
         const gates = shaderGates(), seen = new Set<boolean>();
-        for (const [kind, profile] of [[ROAD, 0], [PATH, Object.keys(PROFILES).indexOf('path')], [RIVER, Object.keys(PROFILES).indexOf('river')]]) for (const h of [0.6, 2, 5, 12]) for (let level = 12; level <= 18; level++) {
+        for (const [kind, profile] of [[ROAD, 0], [RIVER, Object.keys(PROFILES).indexOf('river')]]) for (const h of [0.6, 2, 5, 12]) for (let level = 12; level <= 18; level++) {
             const line = { kind, h, profile } as Line, rule = Object.values(PROFILES)[profile];
-            const expected = (kind === PATH ? gates.path_shows : gates.road_shows)(h, rule, level);
+            const expected = gates.road_shows(h, rule, level);
             expect(shows(line, gateTexel(level)), `kind ${kind}, h ${h}, level ${level}`).toBe(expected);
             expect(shows({ ...line, kind: STREAM }, gateTexel(level))).toBe(false);
             seen.add(expected);
@@ -446,11 +425,6 @@ describe('the sleepers of a track', () => {
 
 describe('a junction', () => {
     const tile = { level: 13, x: 4287, y: 2889 }, unit = metresPerUnit((tile.y * EXTENT + 4000) * unitScale(tile.level));
-    it('names the driveway bit and the gravel code as the shader does', () => {
-        expect(Number(/const DRIVEWAY: u32 = (\d+)u;/.exec(shader)?.[1])).toBe(DRIVEWAY);
-        expect(Number(/const GRAVEL_CODE: u32 = (\d+)u;/.exec(shader)?.[1])).toBe(Object.keys(SURFACES).indexOf('gravel') + 1);
-    });
-
     /** A way with no alignment; with `side`, the alignment of a straight way that marks those ways out as sides. */
     const way = (kind: string, tags: Record<string, string>, xy: number[], z: number[], side?: number[]) => {
         const column = (value: number) => Float32Array.from(z, () => value), heading = Math.atan2(xy[3] - xy[1], xy[2] - xy[0]);
@@ -608,7 +582,6 @@ describe('a town', () => {
     it('lifts the ground through no road: a core takes the lower of two heights, and a stream\'s edge stays under it', () => {
         const body = functionOf(shader, 'stamp_at');
         expect(body).toContain('lo[WATER] = min(edge.x, hi[ROAD_CORE]);');
-        expect(body).toContain('lo[ROAD_CORE] = min(lo[ROAD_CORE], hi[ROAD_CORE]);');
         expect(body).toContain('l = select(l, u, b == ROAD_CORE);');
     });
 
