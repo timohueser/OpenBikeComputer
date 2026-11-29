@@ -339,6 +339,8 @@ triggers = [
   "builder/web/src/trailview.ts",
   "builder/web/trailview.html",
   "builder/web/tests/browser/trailview/**",
+  # The census's CPU half, beside its GPU half trailview/census.mjs.
+  "builder/web/scripts/road-census.ts",
   "builder/web/tests/browser/playwright.trailview.config.js",
   "tools/loopback_port.mjs",
   "builder/web/tests/browser/package.json",
