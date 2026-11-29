@@ -93,11 +93,8 @@ checks that it and `.github/workflows/ci.yml` describe the same jobs.
 Selection fails closed: an unowned source path or a selected suite without a CI route is an error.
 An error publishes no plan, so the `ci` aggregate fails. Foundation and policy changes select
 unscoped suites across the relevant graph. An unowned deletion also selects that graph. A changed
-entry of `suites.toml` selects only its own suite.
-
-For each nextest tier, the CI `test` job builds the packages of the selected units
-(`nextest_packages` in the plan). A plan that selects `ci.rust-workspace-tests` builds the whole
-workspace, and so does every push: the push writes the cache that pull requests restore.
+entry of `suites.toml` selects only its own suite, and a deleted entry selects the package of the
+targets it owned.
 
 The iOS suites are scoped. They follow their source, tests, build inputs and linked Rust libraries.
 Rust tests, examples, binaries and Markdown do not select a linked library build. A changed suite
