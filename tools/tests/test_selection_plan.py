@@ -155,6 +155,14 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(moved.errors)
         self.assertEqual(moved.packages, ["consumer", "core", "leaf"])
 
+    def test_a_bang_trigger_takes_its_paths_out_of_the_other_triggers(self) -> None:
+        self.units.append(unit("web.planner", ["web"], triggers=("builder/web/**", "!builder/web/view/**")))
+        self.assertIn("web.planner", self.selected("builder/web/src/panel.ts"))
+        self.assertNotIn("web.planner", self.selected("builder/web/view/frame.ts"))
+        # A path that only an excluded trigger matches has no owner.
+        self.units.append(unit("demo.web", ["web"], triggers=("demo-web/**", "!demo-web/view/**")))
+        self.assertRegex(self.plan_for("demo-web/view/frame.py").errors[0], "no owner")
+
     def test_an_explicitly_invoked_suite_is_never_selected(self) -> None:
         self.units.append(unit("manual.fixture", [], route="manual", triggers=("fixtures/sources/**",)))
         chosen = self.plan_for("fixtures/sources/tile.bin")

@@ -305,6 +305,13 @@ class Unit:
     def selected(self) -> bool:
         return bool(self.reasons)
 
+    def matched_triggers(self, path: str) -> list[str]:
+        """The triggers that match `path`, or none when a `!` trigger matches it."""
+
+        if any(pattern.startswith("!") and glob_matches(path, pattern[1:]) for pattern in self.triggers):
+            return []
+        return [pattern for pattern in self.triggers if not pattern.startswith("!") and glob_matches(path, pattern)]
+
 def read_toml(path: Path) -> dict[str, Any]:
     try:
         with path.open("rb") as handle:
@@ -509,8 +516,8 @@ def select(
         # the package, fixture set or area that holds it: only a trigger that names pages selects.
         if Path(path).name in PAGE_NAMES:
             for unit in units:
-                for pattern in unit.triggers:
-                    if Path(pattern).name in PAGE_NAMES and glob_matches(path, pattern):
+                for pattern in unit.matched_triggers(path):
+                    if Path(pattern).name in PAGE_NAMES:
                         claim(unit, f"trigger {pattern} matched {path}")
             continue
         owned = False
@@ -554,10 +561,9 @@ def select(
                     claim(unit, f"declared fixture input changed: {path}")
 
         for unit in units:
-            for pattern in unit.triggers:
-                if glob_matches(path, pattern):
-                    owned = True
-                    claim(unit, f"trigger {pattern} matched {path}")
+            for pattern in unit.matched_triggers(path):
+                owned = True
+                claim(unit, f"trigger {pattern} matched {path}")
 
         if owned:
             continue
@@ -888,7 +894,7 @@ def validate(root: Path, graph: CargoGraph, document: Mapping[str, Any], units: 
             errors.append(f"package facts name an unknown Cargo package: {entry['name']}")
     for unit in units:
         for pattern in unit.triggers + unit.rust_excludes:
-            if not any(root.glob(pattern)):
+            if not any(root.glob(pattern.removeprefix("!"))):
                 errors.append(f"{unit.id}: trigger matches no maintained path: {pattern!r}")
         for platform in unit.platforms:
             if platform not in KNOWN_PLATFORMS:
