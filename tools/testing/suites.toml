@@ -524,6 +524,27 @@ jobs = ["test"]
 fixtures = ["test"]
 triggers = ["fixtures/catalog.toml", "tools/fixtures.py"]
 
+# The device map cells of `obc data update` keep their golden bytes and open in the reader. The
+# bake crates and the device step of obc-data-steps make those bytes; the router and TrailView
+# steps of that crate do not, so they do not select it. The captured-fixture tier runs the target
+# when the plan selects this suite.
+[[suite]]
+id = "ci.device-cells"
+route = "ordinary"
+jobs = ["test"]
+package = "obc-data-steps"
+targets = ["cells_fixture"]
+fixtures = ["test"]
+rust_packages = ["obc-bake", "obc-data", "obc-dem", "obc-fixtures", "obc-formats", "obc-map-core", "obc-osm", "obc-pack", "obcm-assemble"]
+triggers = [
+  "host/obc-data-steps/**", "!host/obc-data-steps/src/planner.rs", "!host/obc-data-steps/src/planner/**",
+  "!host/obc-data-steps/tests/planner_build.rs", "!host/obc-data-steps/tests/data/planner.*",
+  # The step reads the data registry and runs a Python step of obc-dem under uv.
+  "data/**", "!data/trailview/**", "!data/planner*.toml",
+  ".python-version", "pyproject.toml", "uv.lock", "tools/step_request.py", "tools/step_pool.py", "tools/data_registry.py",
+  "tools/fixtures.py",
+]
+
 [[suite]]
 id = "ci.rust-format"
 route = "required"
