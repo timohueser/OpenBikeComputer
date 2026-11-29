@@ -29,7 +29,8 @@ nextest_fixtures() {
   python3 tools/fixtures.py sync test
   OBC_FIXTURE_ROOT="$(python3 tools/fixtures.py root)"
   export OBC_FIXTURE_ROOT
-  cargo nextest run --workspace --all-features --locked --tests --no-tests fail --filter-expr "$(python3 tools/test_plan.py cargo-filter --tier fixtures)"
+  # shellcheck disable=SC2086 # suite IDs hold no spaces
+  cargo nextest run --workspace --all-features --locked --tests --no-tests fail --filter-expr "$(python3 tools/test_plan.py cargo-filter --tier fixtures ${OBC_SELECTED_SUITES:+--suites $OBC_SELECTED_SUITES})"
 }
 
 # nextest runs no doctests, so they run here rather than falling out of the gate.

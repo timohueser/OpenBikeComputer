@@ -196,6 +196,7 @@ jobs:
         with:
           workspaces: .
           key: host
+          save-if: ${{ github.event_name == 'push' }}
       # Native host build: system libGEOS (built from source — apt's is too old) + serialport/
       # eframe system libs. See .github/actions/setup-host-deps.
       - uses: ./.github/actions/setup-host-deps
@@ -209,6 +210,10 @@ jobs:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'test')
     runs-on: ubuntu-24.04
+    # The targets of a suite that owns some, such as the ground plan census or the device map
+    # cells, run only when the plan selects that suite.
+    env:
+      OBC_SELECTED_SUITES: ${{ join(fromJSON(needs.selection.outputs.plan).selected_suite_ids, ' ') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -257,8 +262,9 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           version: *python-uv-version
-      - name: Cache content-addressed developer fixtures
-        uses: actions/cache@v4
+      - name: Restore content-addressed developer fixtures
+        id: fixtures-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/openbikecomputer/fixtures
           key: obc-fixtures-${{ hashFiles('fixtures/catalog.toml') }}
@@ -266,14 +272,16 @@ jobs:
       # is the same one `obc check test` runs.
       - name: cargo nextest (fast hermetic binaries)
         id: nextest
-        # The targets of a suite that owns some, such as the ground plan census, run only when the
-        # plan selects that suite.
-        env:
-          OBC_SELECTED_SUITES: ${{ join(fromJSON(needs.selection.outputs.plan).selected_suite_ids, ' ') }}
         run: bash tools/ci/test.sh nextest-fast
       - name: cargo nextest (captured fixture binaries)
         id: nextest-fixtures
         run: bash tools/ci/test.sh nextest-fixtures
+      - name: Save content-addressed developer fixtures
+        if: github.event_name == 'push' && steps.fixtures-cache.outputs.cache-hit != 'true' && steps.nextest-fixtures.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/openbikecomputer/fixtures
+          key: obc-fixtures-${{ hashFiles('fixtures/catalog.toml') }}
       - name: cargo test --doc (workspace, all features)
         run: bash tools/ci/test.sh doctests
       - name: cargo test (obc-formats, default features = the device's shape)
@@ -332,9 +340,7 @@ jobs:
   # binary is deliberate: its output is byte-identical to release. `--accept` is a developer
   # command and never runs here — a self-regenerating manifest records nothing.
   #
-  # The job starts for every suite that routes to it, which includes each package it compiles.
-  # The sweep itself still runs only for `ci.ui-snapshots`, the suite that owns the rendering
-  # input triggers, so its selection budget is exactly what it was.
+  # Only `ci.ui-snapshots`, the suite that owns the rendering input triggers, routes to this job.
   ui-snapshots:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'ui-snapshots')
@@ -353,14 +359,13 @@ jobs:
           shared-key: host-tests
           save-if: false
       - uses: ./.github/actions/setup-host-deps
-      - name: Cache content-addressed developer fixtures
-        uses: actions/cache@v4
+      - name: Restore content-addressed developer fixtures
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/openbikecomputer/fixtures
           key: obc-fixtures-${{ hashFiles('fixtures/catalog.toml') }}
       - name: ui-snapshots manifest check
         id: ui-snapshots
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ui-snapshots')
         env:
           PYTHONPATH: firmware/tools
         run: |
@@ -404,16 +409,19 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           version: *python-uv-version
+      # A debug build: the restored cache holds debug dependencies, and the tests pack a tiny corpus.
       - name: Prepare the packer profile tests
         run: |
           uv sync --locked --group packer-test
-          cargo build -p obc-bake --bin obc-pack --release --locked
+          cargo build -p obc-bake --bin obc-pack --locked
       - name: Packer binary and corpus are present
         run: |
-          test -x target/release/obc-pack
+          test -x target/debug/obc-pack
           test -f builder/tests/corpus/data/tiny.osm.pbf
       - name: Packer profile tests (pytest)
         id: python-packer
+        env:
+          OBC_PACK_BIN: ${{ github.workspace }}/target/debug/obc-pack
         run: |
           mkdir -p .artifacts/python
           rm -f .artifacts/python/packer.xml
@@ -457,6 +465,7 @@ jobs:
         with:
           workspaces: firmware/obc-fw-nrf54l
           key: thumbv8m-nrf
+          save-if: ${{ github.event_name == 'push' }}
       # The FLPR `build.rs` cross-compiles src/flpr/*.c for the VPR with an rv32emc GNU gcc.
       - uses: ./.github/actions/setup-riscv
       - uses: taiki-e/install-action@v2
@@ -548,6 +557,7 @@ jobs:
         with:
           workspaces: firmware/obc-boot
           key: thumbv8m-boot
+          save-if: ${{ github.event_name == 'push' }}
       - name: "obc-boot: clippy (default, rtt)"
         run: bash tools/ci/obc-boot.sh clippy
       - name: "obc-boot: build (release)"
@@ -581,6 +591,7 @@ jobs:
         with:
           workspaces: .
           key: thumbv8m
+          save-if: ${{ github.event_name == 'push' }}
       - name: cargo build -p obc-app (thumbv8m.main, nRF54L)
         run: bash tools/ci/device.sh obc-app
       - name: cargo build -p obc-link (thumbv8m.main, nRF54L)
@@ -648,6 +659,7 @@ jobs:
         with:
           workspaces: .
           key: wasm
+          save-if: ${{ github.event_name == 'push' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: trunk@0.21.14
@@ -681,8 +693,8 @@ jobs:
         run: bash tools/ci/wasm.sh obcm-assemble
 
   # Build the shared core, its test-device feature variant, the ground plan bridge and the parts
-  # bridge. Gate production bytes and run check 7 before handing the same artifacts to frontend
-  # tests and builds. The test device never ships.
+  # bridge. Gate production bytes before handing the same artifacts to frontend tests and builds.
+  # The test device never ships.
   wasm-bridges:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'wasm-bridges')
@@ -699,6 +711,7 @@ jobs:
         with:
           workspaces: .
           key: wasm-bridges
+          save-if: ${{ github.event_name == 'push' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack@0.15.0
@@ -715,8 +728,8 @@ jobs:
         run: python3 builder/wasm/wasm_size_guard.py --module parts
       - name: WebP bridge size budget
         run: python3 builder/wasm/wasm_size_guard.py --module webp
-      # Every run: it writes the native digests that the browser jobs compare with the viewer's.
       - name: Ground plan check 7, native and WASM bytes
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ground-plan-bytes')
         run: bash builder/ground-plan-wasm/check-bytes.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -835,10 +848,8 @@ jobs:
           path: ${{ runner.temp }}/planner-tiles.log
           if-no-files-found: error
 
-  # iOS app builds and companion screenshots.
-  # The screenshot suite builds its UI-test bundle once, then runs test-without-building.
-  # Each build and capture follows the selected suite IDs. The companion Debug build also
-  # runs for screenshot-only changes because the capture needs its app and test bundle.
+  # iOS app builds. Each build follows the selected suite IDs. `test-weekly.yml` runs the Release
+  # build and the companion website screenshots.
   ios-app:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'ios-app')
@@ -855,9 +866,6 @@ jobs:
           node-version: "22"
       - name: Install XcodeGen
         run: brew install xcodegen
-      - name: Install WebP tools
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
-        run: brew install webp
       # Xcode resolves the selected target's Rust framework before its script phases run.
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -866,19 +874,17 @@ jobs:
         with:
           workspaces: .
           key: ios-host
-      - name: Start the screenshot simulator
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
-        run: companion-ios/scripts/capture-website-screenshots.sh --boot
+          save-if: ${{ github.event_name == 'push' }}
       - name: Pack the iOS host (simulator slice)
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-device-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-device-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
         run: tools/build-ios-host.sh --sim-only
       - name: xcodegen generate
         working-directory: companion-ios
         run: xcodegen generate
-      # build-for-testing, not build: the same pass produces the app and the
-      # OBCCompanionUITests bundle the screenshot step runs.
+      # build-for-testing, not build: the same pass compiles the OBCCompanionUITests bundle that
+      # the weekly suites run.
       - name: Build (Debug, simulator SDK)
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
         working-directory: companion-ios
         run: |
           xcodebuild build-for-testing -project OBCCompanion.xcodeproj -scheme OBCCompanion \
@@ -888,7 +894,7 @@ jobs:
       # (OBCCompanion.debug.dylib), not the stub executable; -a forces byte matching in
       # binaries regardless of grep flavor.
       - name: Mock marker present in Debug
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
         working-directory: companion-ios
         run: grep -raq "OBCMock:DEBUG-only" DerivedData/Build/Products/Debug-iphonesimulator/OBCCompanion.app
       - name: Build OBCDevice (Debug, simulator SDK)
@@ -898,65 +904,6 @@ jobs:
           xcodebuild build -project OBCCompanion.xcodeproj -scheme OBCDevice \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
-      - name: Companion website screenshots are current
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.xcuitest')
-        id: ios-screenshots
-        env:
-          OBC_DERIVED_DATA_PATH: ${{ github.workspace }}/companion-ios/DerivedData
-          OBC_XCRESULT_PATH: ${{ runner.temp }}/ios-screenshots.xcresult
-        run: companion-ios/scripts/capture-website-screenshots.sh --check
-      - name: Upload native screenshot results
-        if: ${{ !cancelled() && (steps.ios-screenshots.outcome == 'success' || steps.ios-screenshots.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-screenshots-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ios-screenshots.xcresult
-          if-no-files-found: error
-
-  # The Release half of the mock-seam gate: mock and developer-panel code must never ship.
-  # It shares no build output with `ios-app` — a different configuration writes a different
-  # products directory — so it runs beside it instead of adding four minutes to the wall clock.
-  ios-release:
-    needs: selection
-    if: contains(fromJSON(needs.selection.outputs.jobs), 'ios-release')
-    runs-on: macos-26
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.5.app
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.source_sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - name: Install XcodeGen
-        run: brew install xcodegen
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          cache: false
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: .
-          key: ios
-      - name: Pack the Rust store client (simulator slice)
-        run: tools/build-ios-host.sh --sim-only
-      - name: xcodegen generate
-        working-directory: companion-ios
-        run: xcodegen generate
-      - name: Build (Release, simulator SDK)
-        working-directory: companion-ios
-        run: |
-          xcodebuild build -project OBCCompanion.xcodeproj -scheme OBCCompanion \
-            -configuration Release -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
-      - name: Mock marker absent from Release
-        working-directory: companion-ios
-        run: |
-          if grep -raq "OBCMock:DEBUG-only" DerivedData/Build/Products/Release-iphonesimulator/OBCCompanion.app; then
-            echo "::error::OBCMock build marker found in the Release binary — mock code is shipping"
-            exit 1
-          fi
 
   # The web app's Svelte frontend: type-check and unit tests. The production build of the app is
   # in vitest too: `bundle.test.ts` builds it and inspects the emitted chunks.
@@ -1015,10 +962,10 @@ jobs:
           rm -f "$RUNNER_TEMP/web-builder-junit.xml"
           npm run test:components -- --reporter=default --reporter=junit --outputFile="$RUNNER_TEMP/web-builder-junit.xml"
       # naga is the WGSL front end of Firefox; Chrome's Tint compiles the same files in the TrailView smoke.
-      - name: Cache the WGSL validator
+      - name: Restore the WGSL validator
         id: naga
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-wgsl')
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cargo/bin/naga
           key: naga-cli-30.0.1-${{ runner.os }}
@@ -1026,6 +973,12 @@ jobs:
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-wgsl') && steps.naga.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         run: cargo install naga-cli --version 30.0.1 --locked
+      - name: Save the WGSL validator
+        if: github.event_name == 'push' && contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-wgsl') && steps.naga.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cargo/bin/naga
+          key: naga-cli-30.0.1-${{ runner.os }}
       - name: TrailView WGSL validation
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-wgsl')
         run: npm run check:wgsl
@@ -1091,9 +1044,10 @@ jobs:
           npx playwright install --with-deps chromium --only-shell
       - name: Web app journeys and the planner request budget
         id: browser-journey
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.planner-requests')
         run: npm run test:planner --prefix builder/web/tests/browser
       - name: Require browser journey execution
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.planner-requests') }}
         env:
           JOURNEY_OUTCOME: ${{ steps.browser-journey.outcome }}
         run: test "$JOURNEY_OUTCOME" = success
@@ -1174,7 +1128,7 @@ jobs:
   # publishes no plan, which fails this gate rather than silently passing.
   ci:
     if: always()
-    needs: [selection, guards, fmt, clippy, test, ui-snapshots, packer-python, embedded, boot, device, deny, wasm, wasm-bridges, docs, ios-unit, ios-app, ios-release, web, web-browser, verification, planner-search]
+    needs: [selection, guards, fmt, clippy, test, ui-snapshots, packer-python, embedded, boot, device, deny, wasm, wasm-bridges, docs, ios-unit, ios-app, web, web-browser, verification, planner-search]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
