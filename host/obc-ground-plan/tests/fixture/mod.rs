@@ -16,10 +16,8 @@ use obc_ground_plan::tile::{DecodeError, TileCache};
 use obc_ground_plan::transport::{FeatureTile, Request};
 use obc_ground_plan::CellInput;
 
-/// The workers of `Fixture::map`: one per core.
-pub fn threads() -> usize {
-    std::thread::available_parallelism().map_or(4, |n| n.get())
-}
+/// The workers of `Fixture::map` and `map_items`.
+const THREADS: usize = 4;
 
 /// The decoded pages of a terrain tile z/x/y; None where the fixture lacks the tile.
 type Pages = Option<[Option<StoredPage>; 4]>;
@@ -98,7 +96,7 @@ impl Fixture {
         self.try_cell(key).expect("the fixture's tiles decode")
     }
 
-    /// `f` of each cell and its input on `threads()` workers, in the order of `cells`. The inputs read one at a time.
+    /// `f` of each cell and its input on `THREADS` workers, in the order of `cells`. The inputs read one at a time.
     pub fn map<T: Send>(&mut self, cells: &[CellKey], f: impl Fn(CellKey, CellInput) -> T + Sync) -> Vec<T> {
         let fixture = Mutex::new(self);
         map_items(cells, |&key| {
@@ -115,7 +113,7 @@ impl Fixture {
     }
 }
 
-/// `f` of each item on `threads()` workers, in the order of `items`. The workers take the next item as they finish one.
+/// `f` of each item on `THREADS` workers, in the order of `items`. The workers take the next item as they finish one.
 pub fn map_items<I: Sync, T: Send>(items: &[I], f: impl Fn(&I) -> T + Sync) -> Vec<T> {
     let next = AtomicUsize::new(0);
     let mut done: Vec<(usize, T)> = std::thread::scope(|s| {
@@ -127,7 +125,7 @@ pub fn map_items<I: Sync, T: Send>(items: &[I], f: impl Fn(&I) -> T + Sync) -> V
                 done.push((i, f(item)));
             }
         };
-        let workers: Vec<_> = (0..threads()).map(|_| s.spawn(worker)).collect();
+        let workers: Vec<_> = (0..THREADS).map(|_| s.spawn(worker)).collect();
         workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
     });
     done.sort_by_key(|d| d.0);

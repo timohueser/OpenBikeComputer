@@ -1,6 +1,6 @@
 //! The census of the ground plan over the TrailView fixture: each cell builds once, and the checks of its faces,
-//! records, heights, mesh and graph read that build. Each check runs on its own thread, and a check that fails
-//! does not stop the others.
+//! records, heights, mesh and graph read that build. The checks over the whole census run each on its own thread,
+//! so one that fails does not stop the others; a panic while a cell builds stops the census.
 
 #[path = "../fixture/mod.rs"]
 mod fixture;
