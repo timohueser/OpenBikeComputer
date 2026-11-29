@@ -30,8 +30,7 @@ die für die Auslieferung und Sicherheit erforderlichen Verbindungsdaten beim Ho
 Der Routenplaner unter `/plan/` lädt zusätzlich Kartenkacheln und Kartendaten, prüft
 nach dem Anschluss eines Geräts auf neue Firmware und verarbeitet ausgewählte Dateien
 sowie Gerätedaten lokal im Browser. Er sendet Suchanfragen und Routen an einen eigenen
-Server. Die Verifikationskonsole ist nur für
-freigegebene Maintainer bestimmt. Einzelheiten stehen in den Abschnitten 6 bis 10.
+Server. Einzelheiten stehen in den Abschnitten 6 bis 9.
 
 ## 3. Hosting über GitHub Pages
 
@@ -186,31 +185,7 @@ Interesse liegt darin, das aktuelle Foto eines Ortes mit der richtigen Quellenan
 zeigen. Ergänzend gilt die
 [Datenschutzrichtlinie der Wikimedia Foundation](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy).
 
-## 8. Verifikationskonsole
-
-Die Verifikationskonsole unter `releases.openbikecomputer.com` dient den Maintainern des
-Projekts. Sie ist nur nach einer Anmeldung nutzbar. Besucher ohne Zugang sehen nur die
-Anmeldeseite.
-
-- **Anmeldung über GitHub.** Die Anmeldung leitet zu GitHub weiter (Abschnitt 4). Die
-  Konsole fragt nur die öffentliche Kennung ab und speichert die numerische
-  GitHub-Kennung, den Benutzernamen und die Administratorrolle. Sie speichert weder
-  E-Mail-Adresse noch Zugriffstoken. Alternativ gibt es ein lokales Administratorkonto.
-- **Cookies.** Das Sitzungscookie `obc_session` (12 Stunden) und das Cookie `obc_oauth`
-  (10 Minuten, nur während der Anmeldung) sind für die Anmeldung erforderlich
-  (§ 25 Abs. 2 Nr. 2 TDDDG).
-- **Anmeldeversuche.** Gegen wiederholte Anmeldeversuche speichert die Konsole 15 Minuten
-  lang einen nicht umkehrbaren Schlüsselwert der IP-Adresse.
-- **Inhalte.** Der Benutzername erscheint als Autor oder Entscheider an Anforderungen,
-  Testplänen und Vorschlägen. Er bleibt zusammen mit diesen Einträgen gespeichert. Nach
-  dem Entfernen eines Kontos kann der Name auf Anfrage aus den Einträgen entfernt werden.
-- **Sicherung.** Eine tägliche Sicherung der Datenbank wird sieben Tage aufbewahrt.
-
-Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; das berechtigte Interesse liegt in einem
-nachvollziehbaren, gesicherten Freigabeprozess. Der Server steht bei der Contabo GmbH
-(Abschnitt 7.1). Das Systemprotokoll wird wie dort beschrieben nach sieben Tagen gelöscht.
-
-## 9. Speicherung auf dem Endgerät
+## 8. Speicherung auf dem Endgerät
 
 Der Hell-Dunkel-Schalter der Website sowie die Zeile „Look“ auf
 der Seite „Settings“ des Routenplaners speichern die gewählte Darstellung lokal unter
@@ -228,7 +203,7 @@ wenn die Tabelle unten angibt, dass sie den Browser verlassen.
 | Selbst gespeicherte Skins mit Namen und Farben | Nur nach Betätigung von „Save“ im Farbeditor der Seite für den Kartenbereich; bis zur Löschung über die vorhandene Löschfunktion oder durch Löschen der Website-Daten. |
 | Daten der 3D-Ansicht TrailView (Cache Storage `trailview-*`): Geländezellen, Hausdaten und Stempel, die TrailView aus den Kartenkacheln berechnet, sowie die Dateien der Bäume, Pflanzen, Tiere und kleinen Objekte, die es mit der Website herunterlädt | Gespeichert, wenn TrailView eine Region darstellt, auch für das Titelbild einer Route oder Fahrt, damit TrailView sie bei einem späteren Besuch nicht erneut berechnet oder herunterlädt. Jede Art hat eine Größengrenze, zusammen 280 MiB; darüber werden die am längsten nicht genutzten Einträge gelöscht. Die Daten einer anderen Kartenversion oder einer anderen Version von TrailView werden gelöscht, wenn TrailView seinen Speicher öffnet; die Dateien der Modelle bleiben, bis die Größengrenze sie löscht. Bis dahin oder bis zum Löschen der Website-Daten. |
 | Kartenzellen und Arbeitsdateien im OPFS | Für große Karten während Download und Zusammensetzen erforderlich. Die Zellen und die zusammengesetzte Karte werden nach dem Lauf gelöscht. Sortierdateien werden am Laufende entfernt; Dateien eines abgebrochenen Laufs spätestens beim Beginn des nächsten Laufs. |
-| Bibliothek des Routenplaners (IndexedDB `obc-library`): Routen, nicht gespeicherte Änderungen einer Route, Fahrten mit ihren Dateien und Fotos sowie Titelbilder | Der Routenplaner speichert eine Route, wenn „Save“ gewählt wird, und eine Fahrt beim Hinzufügen, damit die Bibliothek in diesem Browser bleibt. Nicht gespeicherte Änderungen einer Route behält er als Entwurf in diesem Browser, bis die Route gespeichert, „Discard changes“ gewählt, ihr Hinweis mit „×“ geschlossen oder die Route gelöscht wird; auch das Speichern derselben Route in einem anderen Tab löscht den Entwurf. Eine Sicherungsdatei enthält keine Entwürfe. Im `sessionStorage` unter `obc-draft` behält ein Tab die Kennung der Route, deren Entwurf er schreibt, damit ein Neuladen die Änderungen fortsetzt; der Browser löscht sie mit dem Tab. Zu einem Foto, das einer Fahrt hinzugefügt wird, speichert er eine verkleinerte Kopie mit der Aufnahmezeit oder, wenn die Zeit keinen Ort auf der Fahrt ergibt, mit dem GPS-Ort des Fotos; die Originaldatei speichert er nicht. Eine selbst gespeicherte Sicherungsdatei enthält diese Kopien. Gespeichert bis zum Löschen, bis „Delete all“ auf der Seite „Settings“ gewählt wird oder bis die Website-Daten gelöscht werden. Zu jeder Route und Fahrt, die von einem Gerät kam oder an eines ging, speichert die Bibliothek auch die Kennung der Speicherkarte des Geräts. Sie verlässt den Browser nur in einer selbst gespeicherten Sicherungsdatei, als Suchanfrage nach Abschnitt 7.1 und bei der Synchronisation: Der Routenplaner sendet Routen über USB an das verbundene Gerät (Abschnitt 10), und bevor er eine Route sendet, sendet er ihre Wegpunkte an die Routenberechnung nach Abschnitt 7.1. |
+| Bibliothek des Routenplaners (IndexedDB `obc-library`): Routen, nicht gespeicherte Änderungen einer Route, Fahrten mit ihren Dateien und Fotos sowie Titelbilder | Der Routenplaner speichert eine Route, wenn „Save“ gewählt wird, und eine Fahrt beim Hinzufügen, damit die Bibliothek in diesem Browser bleibt. Nicht gespeicherte Änderungen einer Route behält er als Entwurf in diesem Browser, bis die Route gespeichert, „Discard changes“ gewählt, ihr Hinweis mit „×“ geschlossen oder die Route gelöscht wird; auch das Speichern derselben Route in einem anderen Tab löscht den Entwurf. Eine Sicherungsdatei enthält keine Entwürfe. Im `sessionStorage` unter `obc-draft` behält ein Tab die Kennung der Route, deren Entwurf er schreibt, damit ein Neuladen die Änderungen fortsetzt; der Browser löscht sie mit dem Tab. Zu einem Foto, das einer Fahrt hinzugefügt wird, speichert er eine verkleinerte Kopie mit der Aufnahmezeit oder, wenn die Zeit keinen Ort auf der Fahrt ergibt, mit dem GPS-Ort des Fotos; die Originaldatei speichert er nicht. Eine selbst gespeicherte Sicherungsdatei enthält diese Kopien. Gespeichert bis zum Löschen, bis „Delete all“ auf der Seite „Settings“ gewählt wird oder bis die Website-Daten gelöscht werden. Zu jeder Route und Fahrt, die von einem Gerät kam oder an eines ging, speichert die Bibliothek auch die Kennung der Speicherkarte des Geräts. Sie verlässt den Browser nur in einer selbst gespeicherten Sicherungsdatei, als Suchanfrage nach Abschnitt 7.1 und bei der Synchronisation: Der Routenplaner sendet Routen über USB an das verbundene Gerät (Abschnitt 9), und bevor er eine Route sendet, sendet er ihre Wegpunkte an die Routenberechnung nach Abschnitt 7.1. |
 | Gemerktes Gerät (`obc-device`): Seriennummer des Geräts, Kennung seiner Speicherkarte, Zeitpunkt der letzten Synchronisation, Name, Objektkennung und Bereich der Karte auf der Speicherkarte, Kennungen und Versionen der Farben (Kartenstile) einer von diesem Browser gesendeten Karte, Anzahl der Routen und belegte Bytes auf der Speicherkarte, Anzahl der am selben Tag übernommenen Fahrten sowie die Kennungen der Fahrten auf dem Gerät, die die Bibliothek nicht übernimmt | Erst nach Betätigung von „Connect“ auf der Seite „Device“, damit die Synchronisation bei einem späteren Besuch mit diesem Gerät arbeitet. Jede Synchronisation aktualisiert die Angaben. Gespeichert, bis „Connect“ mit einem anderen Gerät betätigt wird oder eine Synchronisation eine andere Speicherkarte findet, die sie ersetzt, oder bis die Website-Daten gelöscht werden. „Delete all“ auf der Seite „Settings“ löscht sie nicht. |
 | Einstellungen des Routenplaners (`obc-settings`): Einheiten, maximale Herzfrequenz und Schwellenleistung | Damit die gewählten Einstellungen bei einem späteren Besuch erhalten bleiben. Die Synchronisation schreibt auch die maximale Herzfrequenz und die Schwellenleistung, die eine Fahrt vom Gerät mitbringt, wenn kein Wert gesetzt ist oder der gesetzte Wert älter als die Fahrt ist; bis zur nächsten Änderung oder zum Löschen der Website-Daten. Die Werte gehen in eine selbst gespeicherte Sicherungsdatei ein. |
 | Orte der Planerkarte (`obc-planner-places`): die Arten von Orten, die die Karte zeigt, und die hervorgehobene Art | Erst nach einer Änderung einer Art oder der Hervorhebung im Bedienelement für die Arten von Orten auf der Planerkarte, damit die Karte bei einem späteren Besuch dieselben Orte zeigt; bis zur nächsten Änderung oder zum Löschen der Website-Daten. Sie gehen nicht in eine Sicherungsdatei ein. |
@@ -239,7 +214,7 @@ Nutzer ausdrücklich gesicherten Skins sind für die
 jeweils angeforderte Funktion erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG). Für diese Vorgänge
 ist keine Einwilligung erforderlich.
 
-## 10. Lokale Verarbeitung von Dateien und Gerätedaten
+## 9. Lokale Verarbeitung von Dateien und Gerätedaten
 
 Die Gerätedemo, die Umwandlung ausgewählter Routendateien und das Zusammensetzen der
 Karte laufen lokal im Browser. Ausgewählte oder in das Fenster gezogene Dateien werden
@@ -249,14 +224,14 @@ Positionsdaten enthalten können.
 Eine WebUSB-Verbindung entsteht erst, nachdem ein Gerät im Auswahldialog des Browsers
 bestätigt wurde. Die Daten fließen unmittelbar zwischen Browser und Gerät.
 
-## 11. Externe Links
+## 10. Externe Links
 
 Links zum Quelltext-Repository, zu OpenStreetMap und zu technischen Referenzen werden
 erst nach einem Klick aufgerufen. Es findet kein Vorabruf statt. Nach dem Anklicken gilt
 die Datenschutzerklärung des jeweiligen Anbieters. Beiträge zu GitHub-Issues oder
 Pull Requests können entsprechend den dortigen Einstellungen öffentlich sein.
 
-## 12. Kontakt per E-Mail
+## 11. Kontakt per E-Mail
 
 Bei einer Nachricht an `openbikecomputer@proton.me` werden Absenderadresse, Name,
 Inhalt und freiwillig mitgeteilte Angaben zur Bearbeitung der Anfrage verarbeitet.
@@ -274,7 +249,7 @@ sechs Monate nach abschließender Bearbeitung gelöscht, sofern keine gesetzlich
 Aufbewahrungspflichten oder die Geltendmachung, Ausübung oder Verteidigung von
 Rechtsansprüchen eine längere Speicherung erfordern.
 
-## 13. Rechte betroffener Personen
+## 12. Rechte betroffener Personen
 
 Soweit die gesetzlichen Voraussetzungen vorliegen, bestehen die Rechte auf Auskunft
 (Art. 15 DSGVO), Berichtigung (Art. 16 DSGVO), Löschung (Art. 17 DSGVO), Einschränkung
@@ -295,16 +270,16 @@ oder Ort des mutmaßlichen Verstoßes. Für den Verantwortlichen zuständig ist 
 Landesbeauftragte für den Datenschutz und die Informationsfreiheit Baden-Württemberg,
 Lautenschlagerstraße 20, 70173 Stuttgart.
 
-## 14. Automatisierte Entscheidungen
+## 13. Automatisierte Entscheidungen
 
 Eine automatisierte Entscheidungsfindung einschließlich Profiling nach Art. 22 DSGVO
 findet nicht statt.
 
-## 15. Änderungen
+## 14. Änderungen
 
 Diese Erklärung wird angepasst, wenn sich die Website, ihre Anbieter oder die
 beschriebenen Verarbeitungen ändern.
 
 ---
 
-*Stand: 19. November 2026*
+*Stand: 29. November 2026*
