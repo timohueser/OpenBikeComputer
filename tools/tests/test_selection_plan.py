@@ -155,6 +155,14 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(moved.errors)
         self.assertEqual(moved.packages, ["consumer", "core", "leaf"])
 
+    def test_a_bang_trigger_takes_its_paths_out_of_the_other_triggers(self) -> None:
+        self.units.append(unit("web.planner", ["web"], triggers=("builder/web/**", "!builder/web/view/**")))
+        self.assertIn("web.planner", self.selected("builder/web/src/panel.ts"))
+        self.assertNotIn("web.planner", self.selected("builder/web/view/frame.ts"))
+        # A path that only an excluded trigger matches has no owner.
+        self.units.append(unit("demo.web", ["web"], triggers=("demo-web/**", "!demo-web/view/**")))
+        self.assertRegex(self.plan_for("demo-web/view/frame.py").errors[0], "no owner")
+
     def test_an_explicitly_invoked_suite_is_never_selected(self) -> None:
         self.units.append(unit("manual.fixture", [], route="manual", triggers=("fixtures/sources/**",)))
         chosen = self.plan_for("fixtures/sources/tile.bin")
@@ -444,7 +452,7 @@ class ShippedPlanTests(unittest.TestCase):
             "obc-web-demo": ["clippy", "fmt", "test", "wasm"],
             "obc-pack": ["clippy", "fmt", "packer-python", "test"],
             "obc-bake": ["clippy", "fmt", "packer-python", "test"],
-            "obc-sim": ["clippy", "fmt", "test", "ui-snapshots"],
+            "obc-sim": ["clippy", "fmt", "test"],
             "obc-app": ["clippy", "device", "fmt", "test"],
         }
         for name, jobs in expected.items():
@@ -469,14 +477,14 @@ class ShippedPlanTests(unittest.TestCase):
             (
                 "foundational Rust crate",
                 ["firmware/obc-crc/src/lib.rs"],
-                ["boot", "clippy", "device", "embedded", "fmt", "ios-app", "ios-release", "ios-unit", "packer-python", "test", "ui-snapshots", "wasm", "wasm-bridges"],
+                ["boot", "clippy", "device", "embedded", "fmt", "ios-app", "ios-unit", "packer-python", "test", "wasm", "wasm-bridges"],
             ),
             (
                 "shared vectors",
                 ["specs/vectors/obcm-v2.json"],
                 ["clippy", "device", "fmt", "ios-unit", "test", "wasm-bridges", "web"],
             ),
-            ("iOS application", ["companion-ios/OBCCompanion/App.swift"], ["ios-app", "ios-release"]),
+            ("iOS application", ["companion-ios/OBCCompanion/App.swift"], ["ios-app"]),
             (
                 "web only",
                 ["builder/web/src/lib/panel.ts"],
@@ -485,12 +493,12 @@ class ShippedPlanTests(unittest.TestCase):
             (
                 "workflow",
                 [".github/workflows/ci.yml"],
-                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "ios-app", "ios-release", "ios-unit", "packer-python", "planner-search", "test", "ui-snapshots", "verification", "wasm", "wasm-bridges", "web", "web-browser"],
+                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "ios-app", "ios-unit", "packer-python", "planner-search", "test", "verification", "wasm", "wasm-bridges", "web", "web-browser"],
             ),
             (
                 "nextest configuration",
                 [".config/nextest.toml"],
-                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "packer-python", "planner-search", "test", "ui-snapshots", "verification", "wasm", "wasm-bridges", "web", "web-browser"],
+                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "packer-python", "planner-search", "test", "verification", "wasm", "wasm-bridges", "web", "web-browser"],
             ),
             ("web demo crate", ["sim/web-demo/src/lib.rs"], ["clippy", "fmt", "test", "wasm"]),
             ("web demo Trunk target", ["docs/index.html"], ["docs", "wasm", "wasm-bridges"]),
@@ -502,7 +510,7 @@ class ShippedPlanTests(unittest.TestCase):
             (
                 "OBCKit package source",
                 ["companion-ios/Packages/OBCKit/Sources/OBCTransport/BLE/Client.swift"],
-                ["ios-app", "ios-release", "ios-unit"],
+                ["ios-app", "ios-unit"],
             ),
             (
                 "repository tooling",
@@ -517,7 +525,7 @@ class ShippedPlanTests(unittest.TestCase):
     def test_a_foundation_change_selects_the_whole_relevant_graph(self) -> None:
         whole = self.jobs_for(".github/workflows/ci.yml")
         for path in (
-            "tools/test_plan.py", "tools/ci/test.sh", "tools/testing/suites.toml",
+            "tools/test_plan.py", "tools/ci/test.sh",
             ".github/workflows/release.yml", ".github/workflows/test-weekly.yml",
             ".github/workflows/verification-candidate.yml", ".github/workflows/new-check.yml",
         ):
@@ -545,19 +553,19 @@ class ShippedPlanTests(unittest.TestCase):
         ]
         for path in unrelated:
             with self.subTest(path=path):
-                self.assertFalse(set(self.jobs_for(path)) & {"ios-unit", "ios-app", "ios-release"})
+                self.assertFalse(set(self.jobs_for(path)) & {"ios-unit", "ios-app"})
         deletion = plan.select(self.units, self.graph, ["retired/tool.rs"], deleted={"retired/tool.rs"})
-        self.assertFalse(set(plan.required_jobs(deletion)) & {"ios-unit", "ios-app", "ios-release"})
+        self.assertFalse(set(plan.required_jobs(deletion)) & {"ios-unit", "ios-app"})
         for path, expected in [
-            ("planner/router/src/lib.rs", {"ci.ios-app-build", "ci.ios-release-build"}),
-            ("planner/service/Cargo.toml", {"ci.ios-app-build", "ci.ios-release-build"}),
-            *[(path, {"ci.ios-app-build", "ci.ios-release-build", "ci.ios-device-build", "swift.obckit-host"})
+            ("planner/router/src/lib.rs", {"ci.ios-app-build"}),
+            ("planner/service/Cargo.toml", {"ci.ios-app-build"}),
+            *[(path, {"ci.ios-app-build", "ci.ios-device-build", "swift.obckit-host"})
               for path in ("firmware/obc-crc/src/lib.rs", "firmware/obc-app/i18n/en.toml")],
-            *[(path, {"ci.ios-app-build", "ci.ios-release-build", "ci.ios-device-build", "swift.obckit-host"})
+            *[(path, {"ci.ios-app-build", "ci.ios-device-build", "swift.obckit-host"})
               for path in ("sim/phone/host/src/client.rs", "firmware/obc-link/src/flat/client.rs")],
-            ("planner/search/runtime.mjs", {"ci.ios-app-build", "ci.ios-release-build"}),
-            ("planner/search/query/lexicon/kinds.json", {"ci.ios-app-build", "ci.ios-release-build"}),
-            *[(path, {"ci.ios-app-build", "ci.ios-release-build", "ci.ios-device-build", "swift.obckit-host"})
+            ("planner/search/runtime.mjs", {"ci.ios-app-build"}),
+            ("planner/search/query/lexicon/kinds.json", {"ci.ios-app-build"}),
+            *[(path, {"ci.ios-app-build", "ci.ios-device-build", "swift.obckit-host"})
               for path in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", ".cargo/config", "rust-toolchain.toml")],
         ]:
             with self.subTest(path=path):
@@ -573,28 +581,35 @@ class ShippedPlanTests(unittest.TestCase):
                 continue
             visited.add(source)
             path = source.relative_to(self.root).as_posix()
-            self.assertTrue({"ios-app", "ios-release"}.issubset(self.jobs_for(path)), path)
+            self.assertIn("ios-app", self.jobs_for(path), path)
             for imported in re.findall(r"(?:from\s+|import\s*(?:\(\s*)?)[\"'](\.[^\"']+)[\"']", source.read_text()):
                 pending.append(source.parent / imported)
 
-    def test_suite_definition_changes_select_only_the_changed_ios_suite(self) -> None:
+    def test_suite_definition_changes_select_only_the_changed_suite(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "testing").mkdir()
-            (root / "testing/suites.toml").write_text('schema = 2\n[[suite]]\nid = "swift.obckit-host"\ncommand = "before"\n')
+            (root / "testing/suites.toml").write_text(
+                'schema = 2\n[[suite]]\nid = "swift.obckit-host"\ncommand = "before"\n'
+                '[[suite]]\nid = "ci.ground-plan-census"\npackage = "obc-ground-plan"\ntargets = ["graph"]\n'
+            )
             for args in [("init", "-q"), ("add", "."), ("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "base")]:
                 subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
             (root / "tools/testing").mkdir(parents=True)
             subprocess.run(["git", "mv", "testing/suites.toml", "tools/testing/suites.toml"], cwd=root, check=True)
             previous = plan.load_document(root)
+            ios, census = previous["suite"]
             documents = [
                 ({"suite": previous["suite"] + [{"id": "non-ios", "command": "new"}]}, set()),
-                ({"suite": [{"id": "swift.obckit-host", "command": "after"}]}, {"swift.obckit-host"}),
+                ({"suite": [{"id": "swift.obckit-host", "command": "after"}, census]}, {"swift.obckit-host"}),
+                ({"suite": previous["suite"] + [{"id": "web.trailview-wgsl", "command": "new"}]}, {"web.trailview-wgsl"}),
+                # A deleted suite gives its targets back: their package runs them.
+                ({"suite": [ios]}, {"rust.obc-ground-plan"}),
             ]
             for document, expected in documents:
                 definitions = plan.changed_suite_ids(root, "HEAD", document)
                 chosen = plan.select(self.units, self.graph, ["tools/testing/suites.toml"], changed_suites=definitions)
-                self.assertEqual({u.id for u in chosen.selected if u.scoped}, expected)
+                self.assertEqual({u.id for u in chosen.selected if u.route == "ordinary"}, expected)
 
     def test_ios_unit_steps_follow_the_selected_suite(self) -> None:
         import yaml
@@ -620,7 +635,7 @@ class ShippedPlanTests(unittest.TestCase):
                         executed.add(step["name"])
                 self.assertEqual(executed, expected)
         released = plan.select_release(plan.select(self.units, self.graph, []))
-        self.assertTrue({"ios-unit", "ios-app", "ios-release"}.issubset(plan.required_jobs(released)))
+        self.assertTrue({"ios-unit", "ios-app"}.issubset(plan.required_jobs(released)))
 
     def test_publication_workflows_keep_guards_without_product_builds(self) -> None:
         for path in sorted(plan.PUBLICATION_WORKFLOWS):
@@ -630,7 +645,7 @@ class ShippedPlanTests(unittest.TestCase):
                 self.assertEqual(plan.required_jobs(chosen), ["guards", "selection"])
                 self.assertIn("python.repository-tools", {item.id for item in chosen.selected})
 
-    def test_ios_steps_follow_the_plan_and_build_screenshot_prerequisites(self) -> None:
+    def test_ios_steps_follow_the_plan(self) -> None:
         import yaml
 
         workflow = yaml.safe_load((self.root / ".github/workflows/ci.yml").read_text())
@@ -638,17 +653,18 @@ class ShippedPlanTests(unittest.TestCase):
         app = {"Build (Debug, simulator SDK)", "Mock marker present in Debug"}
         pack = {"Pack the iOS host (simulator slice)"}
         device = pack | {"Build OBCDevice (Debug, simulator SDK)"}
-        capture = {"Install WebP tools", "Start the screenshot simulator", "Companion website screenshots are current"}
-        routed = app | device | capture
+        routed = app | device
         cases = [
             ("sim/phone/app/App.swift", device),
             ("sim/host-core/src/lib.rs", app | device),
             ("planner/search/server.mjs", set()),
             ("planner/search/native.mjs", app | pack),
-            ("companion-ios/scripts/generate-website-fixture.py", app | pack | capture),
-            ("companion-ios/scripts/capture-website-screenshots.sh", app | pack | capture),
-            ("companion-ios/OBCCompanionUITests/WebsiteScreenshotTests.swift", app | pack | capture),
-            ("companion-ios/OBCCompanion/App.swift", app | pack | capture),
+            ("companion-ios/scripts/generate-website-fixture.py", app | pack),
+            # The weekly workflow checks the website pictures.
+            ("companion-ios/scripts/capture-website-screenshots.sh", set()),
+            # build-for-testing compiles the UI tests.
+            ("companion-ios/OBCCompanionUITests/WebsiteScreenshotTests.swift", app | pack),
+            ("companion-ios/OBCCompanion/App.swift", app | pack),
             ("companion-ios/OBCCompanion/Assets.xcassets/AppIcon.appiconset/Contents.json", routed),
             ("companion-ios/project.yml", routed),
             (".github/workflows/ci.yml", routed),
