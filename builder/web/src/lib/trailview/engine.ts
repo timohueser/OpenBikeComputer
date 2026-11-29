@@ -95,11 +95,13 @@ export interface Stats {
 }
 
 /**
- * The pipelines of the first frames: the terrain and its compute, the ground pages, the sky and the resolve, and the
- * meshes, which draw the view about the eye. The other passes compile theirs at their attach, once
- * the view about the eye is drawn: a compile holds the GPU process, which the first frames' stamps and corners need.
+ * The pipelines of the first frames: the terrain and its compute, the ground pages, the sky and the resolve. The meshes'
+ * pipelines, which draw the view about the eye, start once these resolve: the GPU process parses a shader module on the
+ * thread that also hands over finished pipelines, and the meshes' large modules would hold back the first frame. The
+ * other passes compile theirs at their attach, once the view about the eye is drawn: a compile holds the GPU process,
+ * which the first frames' stamps and corners need.
  */
-const first: ((gpu: Gpu) => Promise<unknown>)[] = [terrainPipelines, groundPipelines, skyPipeline, resolvePipeline, piecePipelines];
+const first: ((gpu: Gpu) => Promise<unknown>)[] = [terrainPipelines, groundPipelines, skyPipeline, resolvePipeline];
 /**
  * The longest from the attach that the other passes wait for the view about the eye: a view whose eye has no ground
  * draws none. Their compile, which takes about a second on a desktop, would stall the view about the eye.
@@ -230,7 +232,7 @@ export class TrailView {
      * starts; `start` on the same device takes what it compiled, also while it still compiles.
      */
     static prepare(gpu: Gpu): Promise<void> {
-        return Promise.all(first.map(make => gpu.once(make))).then(() => {});
+        return Promise.all(first.map(make => gpu.once(make))).then(() => gpu.once(piecePipelines)).then(() => {});
     }
 
     /**
