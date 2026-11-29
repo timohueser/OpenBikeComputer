@@ -489,12 +489,12 @@ triggers = [
 # These tests wait on real time: condition polling has a 30-second default deadline, and
 # negative observation windows and mock/model timing assertions use bounded real time.
 
+# The pictures of the website are the app's own frames. No app function depends on them, so
+# `test-weekly.yml` checks them each Monday, not each pull request.
 [[suite]]
 id = "ios.xcuitest"
-scoped = true
-route = "ordinary"
+route = "manual"
 command = "companion-ios/scripts/capture-website-screenshots.sh --check"
-jobs = ["ios-app"]
 platforms = ["macos"]
 triggers = [
   "companion-ios/scripts/generate-website-fixture.py",
@@ -746,7 +746,7 @@ jobs = ["clippy"]
 
 # The app links OBCKit, and no Swift dependency graph exists to derive that edge: an
 # OBCKit API change breaks `xcodebuild build` without touching a file under OBCCompanion/.
-# build-for-testing, because the same pass produces the UI-test bundle `ios.xcuitest` runs.
+# build-for-testing, because the same pass compiles the UI tests that the weekly suites run.
 [[suite]]
 id = "ci.ios-app-build"
 scoped = true
@@ -792,17 +792,12 @@ triggers = [
 ]
 
 # Mock and developer-panel code must never ship. The Debug grep rides the build above and
-# proves this grep is not vacuous; the Release build is its own job because it shares no
-# output with the Debug one and would otherwise extend the pull-request wall clock.
+# proves this grep is not vacuous. The Release build shares no output with the Debug one, and
+# `test-weekly.yml` runs it each Monday, with the grep that fails when the mock marker is in it.
 [[suite]]
 id = "ci.ios-release-build"
-scoped = true
-rust_packages = ["planner-service", "obc-ios-host"]
-# The phone library disables the HTTP feature.
-rust_excludes = ["planner/service/src/http.rs", "firmware/obc-app/src/harness/**"]
-route = "ordinary"
+route = "manual"
 command = "tools/build-ios-host.sh --sim-only && xcodebuild build -project companion-ios/OBCCompanion.xcodeproj -scheme OBCCompanion -configuration Release"
-jobs = ["ios-release"]
 platforms = ["macos"]
 triggers = [
   "planner/search/place-kinds.json",

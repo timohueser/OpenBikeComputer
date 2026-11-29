@@ -32,6 +32,75 @@ jobs:
           name: ios-application-${{ github.run_attempt }}
           path: .artifacts/ios-application.xcresult
           if-no-files-found: error
+  # The website shows frames of the app: this fails when a frame no longer matches its committed
+  # picture. A weekly job keeps no Rust cache, so it spends none of the cache budget.
+  ios-screenshots:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: brew install xcodegen webp
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+      - name: Start the screenshot simulator
+        run: companion-ios/scripts/capture-website-screenshots.sh --boot
+      - name: Pack the iOS host (simulator slice)
+        run: tools/build-ios-host.sh --sim-only
+      - name: Companion website screenshots are current
+        id: ios-screenshots
+        env:
+          OBC_XCRESULT_PATH: ${{ runner.temp }}/ios-screenshots.xcresult
+        run: companion-ios/scripts/capture-website-screenshots.sh --check
+      - name: Upload native screenshot results
+        if: ${{ !cancelled() && (steps.ios-screenshots.outcome == 'success' || steps.ios-screenshots.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-screenshots-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-screenshots.xcresult
+          if-no-files-found: error
+  # The Release half of the mock-seam gate: mock and developer-panel code must never ship.
+  ios-release:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: brew install xcodegen
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+      - name: Pack the iOS host (simulator slice)
+        run: tools/build-ios-host.sh --sim-only
+      - name: xcodegen generate
+        working-directory: companion-ios
+        run: xcodegen generate
+      - name: Build (Release, simulator SDK)
+        working-directory: companion-ios
+        run: |
+          xcodebuild build -project OBCCompanion.xcodeproj -scheme OBCCompanion \
+            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
+      - name: Mock marker absent from Release
+        working-directory: companion-ios
+        run: |
+          if grep -raq "OBCMock:DEBUG-only" DerivedData/Build/Products/Release-iphonesimulator/OBCCompanion.app; then
+            echo "::error::OBCMock build marker found in the Release binary — mock code is shipping"
+            exit 1
+          fi
   storage:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
