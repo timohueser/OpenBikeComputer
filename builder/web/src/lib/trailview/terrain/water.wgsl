@@ -54,11 +54,10 @@ const SEA_LIFT: f32 = 0.5;
 const RIBBON_PIXELS: f32 = 1.5;
 // Over a ground plan mesh, a ribbon draws for a stream narrower on screen than this, whole at a pixel less.
 const THIN_PIXELS: f32 = 2.0 * RIBBON_PIXELS;
-// A ribbon stops this far past a way's edge or its sidewalk, as GIVE_WAY_M of culverts.ts: past a guard rail's posts.
-// Where a stream crosses the way, its ribbon has ended before this at a mouth's wall (standMouths of culverts.ts).
+// A ribbon stops this far past a way's edge or its sidewalk: past a guard rail's posts. So a stream that crosses a way
+// ends at each side of it.
 const GIVE_WAY_M: f32 = 0.8;
-// A ribbon runs to the edge of a way this narrow, as FOOT_HALF_M of culverts.ts: a stop short of it would leave a block of
-// water. A trail and a cycle way have no wall. A narrow track has one, and where no wall fits the ribbon still touches it.
+// A ribbon runs to the edge of a way this narrow, a trail or a cycle way: a stop short of it would leave a block of water.
 const FOOT_HALF_M: f32 = 1.6;
 // Over this, a ribbon's level holds DECKED of water-mesh.ts: it lies under a bridge's deck, where the bias would show it through a low end.
 const DECKED: f32 = 1e6;
