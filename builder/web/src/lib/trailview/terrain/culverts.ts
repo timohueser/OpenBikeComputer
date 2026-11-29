@@ -8,13 +8,13 @@ import { BRIDGE, metresPerUnit, PATH, RAIL, RIVER, ROAD, STREAM, walkOf, type Li
 import { keepBands } from './corners';
 import { along, gridOf, LEFT, near, RIGHT } from './town';
 
-/** A ribbon stops this far past a way's edge or its sidewalk, as GIVE_WAY_M of water.wgsl: past a guard rail's posts, 0.67 m (roads/details.ts). */
+/** A ribbon stops this far past a way's edge or its sidewalk, as GIVE_WAY_M of water.wgsl: past a guard rail's posts. */
 export const GIVE_WAY_M = 0.8;
 /** A way narrower than twice this has no mouth's wall, and a ribbon runs to its edge, as FOOT_HALF_M of water.wgsl. */
 export const FOOT_HALF_M = 1.6;
 /**
- * A mouth's wall: its half-width, how far it lies behind its origin, and how far its wing walls reach in front, as
- * culvertMouth of models/amenities.ts. It fits a stream with no `width` tag, 0.3 m wider on each side.
+ * A mouth's wall: its half-width, how far it lies behind its origin, and how far its wing walls reach in front. It fits
+ * a stream with no `width` tag, 0.3 m wider on each side.
  */
 export const MOUTH_HALF_M = WATERWAY_RULES.stream.width_m / 2 + 0.3, MOUTH_BACK_M = 0.5, MOUTH_FRONT_M = 0.8;
 /** The inner faces of a mouth's wing walls. A stream of a wider half-width stands no mouth, and its ribbon gives way to the way as at a foot way. */

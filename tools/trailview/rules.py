@@ -27,7 +27,6 @@ RAMP_COVERS = (*(cover for cover in COVER_ORDER if cover != "tree"), "needle", "
 PLACE = re.compile(r"^([a-z]{2}(-[a-z0-9]{1,3})?|\*)$")
 # A region id is one byte of the region tiles, and 255 is no data there.
 MAX_REGION_IDS = 255
-# What a corridor counts along its way repeats after: REPEAT of sweep.ts.
 DASH_REPEAT_M = 720
 # The values of a look by place.
 LOOK_BY_PLACE = ("roadLine", "zebra", "zebraSetts", "giveWay", "dashes")
@@ -121,7 +120,7 @@ def by_place(check):
 
 
 def dash(v, p):
-    """Metres on and each period of a line's dashes: a corridor counts along its way in repeats of DASH_REPEAT_M."""
+    """Metres on and each period of a line's dashes: each period divides DASH_REPEAT_M."""
     return listed(number(0.1, DASH_REPEAT_M), 2)(v, p) or ([] if v[0] < v[1] and DASH_REPEAT_M % v[1] == 0 else wrong(p, f"{said(v)} is not less than a period that divides {DASH_REPEAT_M} m"))
 
 

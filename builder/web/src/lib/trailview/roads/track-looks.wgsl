@@ -1,9 +1,9 @@
-// The looks of what tracks.ts and parts.ts stand on a way: the treads and risers of steps in a town, the logs
+// The looks of what the details (plan/details.wgsl) stand on a way: the treads and risers of steps in a town, the logs
 // of steps on a trail, and a track's sleepers, rails, rack and cable.
 // #include looks.wgsl
 
 // Near the eye these faces draw over the way. From DETAIL_M to DETAIL_END_M they discard a growing share of their
-// pixels, over a way that paints them in full, so the two add up to one. DETAIL_END_M as roads.ts, which culls them past it.
+// pixels, over a way that paints them in full, so the two add up to one. DETAIL_END_M as REACH_M of plan/details.ts, which culls them past it.
 const DETAIL_M: f32 = 140.0;
 const DETAIL_END_M: f32 = 190.0;
 // As parts.ts: the middle of a rail from a track's middle, and half a sleeper, of each gauge.
@@ -94,7 +94,7 @@ fn rack_look(w: WayPixel, up: f32) -> vec3f {
     return mix(vec3f(0.035, 0.03, 0.028), vec3f(0.2, 0.19, 0.18), select(0.0, rung, up > 0.8));
 }
 
-// The look of a face of tracks.ts or parts.ts.
+// The look of a face of a detail.
 fn track_look(mat: u32, code: u32, w: WayPixel, up: f32) -> WayLook {
     switch mat {
         case LOOK_SLEEPER: {

@@ -1,7 +1,7 @@
 // The mesh of the structures of a node, as structures.wgsl reads it: flat faces in vertex colours,
 // at heights from the bake, and some vertices on the drawn surface.
 import { marked, metresPerUnit, mitre, RAIL_CODE, SLEEPER_M, type Line } from '../terrain/bins';
-import { stationsOf, strokeMetres, type Station as CurveStation } from '../roads/stations';
+import { stationsOf, strokeMetres, type Station as CurveStation } from './stations';
 
 /**
  * Words of a vertex, as `StructureIn` of structures.wgsl: x, y (int32 world units), z, colour and flags

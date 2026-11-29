@@ -222,7 +222,7 @@ triggers = [
   "builder/web/**/*.test.ts",
   "builder/web/src/**",
   "builder/web/test-support/**",
-  # mesh.test.ts meshes the fixture's feature tiles.
+  # plan/mesh.test.ts meshes the fixture's feature tiles.
   "builder/web/tests/browser/trailview/fixture/**",
   "builder/web/package.json",
   "builder/web/package-lock.json",

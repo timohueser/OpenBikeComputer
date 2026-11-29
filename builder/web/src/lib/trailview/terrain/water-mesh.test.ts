@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { EXTENT, unitScale, type Feature } from '../stream/features';
-import { shoreOf } from '../roads/shore';
 import { features, STREAM } from './bins';
 import { DECKED, DRAPED, longestEdge, WATER_VERTEX, waterMesh } from './water-mesh';
 
@@ -88,15 +87,6 @@ describe('the water mesh of a node', () => {
         // Edges of 1 km would take about 5000 triangles to fill the node alone.
         const mesh = waterMesh([coastal] as Feature[], COARSE_TILE, COARSE)!;
         expect(mesh.seas).toBeLessThanOrEqual(3 * 3 * COAST);
-    });
-});
-
-describe('the shore of a way', () => {
-    it('holds a river and no stream: a stream passes under the way', () => {
-        const shore = (list: unknown[]) => shoreOf(features(list as Feature[], TILE));
-        const stream = { ...river, kind: 'stream', tags: { waterway: 'stream' } };
-        expect(shore([stream])).toBeUndefined();
-        expect(shore([river])).toBeDefined();
     });
 });
 

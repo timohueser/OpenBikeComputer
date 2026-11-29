@@ -1,9 +1,8 @@
-// The looks of the faces of a corridor but its band: asphalt with its grain and markings by class; concrete, setts
+// The looks of the faces of a way: asphalt with its grain and markings by class; concrete, setts
 // and pavers; gravel, dirt and grass tracks; trodden trails; a track's ballast; a town street's kerb and sidewalk. Each detail
 // fades to its mean once a pixel spans it, so the far look keeps the colour of the paint. A look says the share
-// of the ground that shows through it, and corridor.wgsl mixes that share of the ground's colour into it.
-// What moves a way's shape reads the place, so it runs on over any border. Only what shades reads the way's count,
-// which takes a new base at most once in REPEAT of sweep.ts: a puddle or a streak can stop at an owner's border.
+// of the ground that shows through it, and plan/piece.wgsl mixes that share of the ground's colour into it.
+// What moves a way's shape reads the place, so it runs on over any border. Only what shades reads the way's count.
 // #include ../ground/look.wgsl
 // #include track-looks.wgsl
 // #include details.wgsl
@@ -27,12 +26,11 @@ const LOOK_ZEBRA: u32 = 16u;
 const LOOK_ZEBRA_SETT: u32 = 17u;
 const LOOK_ZEBRA_PAVERS: u32 = 18u;
 const LOOK_ZEBRA_CONCRETE: u32 = 19u;
-// As RANGE_M of roads.ts: asphalt turns to each class's paint toward it. Not `masks.held`, which falls
-// while an owner is on its way.
+// Asphalt turns to each class's paint toward this distance.
 const CORRIDOR_RANGE_M: f32 = 600.0;
 // A zebra's stripes keep this far off the carriageway's edges.
 const ZEBRA_CLEAR_M: f32 = 0.35;
-// The give-way line, as marks.ts; its dashes keep this far off the edges; then the outlined triangle in the lane that stops, pointing at its driver: metres back from the line, its base, its length and its stroke.
+// The give-way line; its dashes keep this far off the edges; then the outlined triangle in the lane that stops, pointing at its driver: metres back from the line, its base, its length and its stroke.
 const GIVE_WAY_M: f32 = 0.3;
 const GIVE_WAY_CLEAR_M: f32 = 0.15;
 const TRIANGLE_BACK_M: f32 = 1.2;
@@ -40,7 +38,7 @@ const TRIANGLE_BASE_M: f32 = 1.2;
 const TRIANGLE_LENGTH_M: f32 = 2.6;
 const TRIANGLE_STROKE_M: f32 = 0.15;
 
-// The half-width's step, HALF_STEP_M of corridor.wgsl.
+// The half-width's step, HALF_STEP_M of look-codes.wgsl.
 const EDGE_SLACK_M: f32 = 0.025;
 // As section.ts: how far a track's bed runs past its half-width.
 const SPILL_M: f32 = 0.35;

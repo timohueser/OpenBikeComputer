@@ -1,12 +1,11 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { culvertMouth } from '../models/amenities';
 import { Model } from '../models/flat';
 import { decodeFeatures, type Feature } from '../stream/features';
-import { features, metresPerUnit, ROAD, SHOULDER_M, STREAM } from '../terrain/bins';
-import { cornerAt } from '../terrain/corners';
-import { FOOT_HALF_M, MOUTH_BACK_M, MOUTH_FRONT_M, MOUTH_HALF_M, MOUTH_WATER_M, waysOf, type CulvertMouth } from '../terrain/culverts';
+import { features, metresPerUnit, ROAD, SHOULDER_M, STREAM } from './bins';
+import { cornerAt } from './corners';
+import { FOOT_HALF_M, MOUTH_BACK_M, MOUTH_FRONT_M, MOUTH_HALF_M, MOUTH_WATER_M, waysOf, type CulvertMouth } from './culverts';
 
 /** A zoom 13 tile at Engelberg, whose tile unit is about 0.2 m; and the world units of a tile unit. */
 const TILE = { level: 13, x: 4288, y: 2887 }, SCALE = 2 ** 17 / 16384;
@@ -148,17 +147,6 @@ describe('a walk from a crossing', () => {
                 expect(n[0] * (ax + bx + cx) + n[1] * (ay + by + cy) + n[2] * (az + bz + cz)).toBeGreaterThan(0);
             }
         }
-    });
-
-    it('turns every face of the mouth outward', () => {
-        const { points } = culvertMouth();
-        let volume = 0;
-        for (let i = 0; i < points.length; i += 9) {
-            const [ax, ay, az, bx, by, bz, cx, cy, cz] = points.slice(i, i + 9);
-            volume += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
-        }
-        expect(volume).toBeGreaterThan(0);
-        expect(culvertMouth().triangles).toBeLessThan(90);
     });
 
     it('joins a line split just past a road, so that the far side keeps its wall', () => {

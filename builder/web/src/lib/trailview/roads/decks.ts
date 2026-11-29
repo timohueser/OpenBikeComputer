@@ -3,8 +3,7 @@
 // parapets and the road worker its surface, so both read the same plan, a pure function of the tile's lines.
 import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, ROAD, walkOf, type Line } from '../terrain/bins';
 import { LEFT, RIGHT } from '../terrain/town';
-import { between, CUT, stationsOf, type Station } from './stations';
-import type { Run } from './sweep';
+import { stationsOf, type Station } from '../structures/stations';
 
 /** A road's parapet: its width. */
 export const PARAPET_M = 0.35;
@@ -15,7 +14,7 @@ const NARROW_M = 2;
 /** A deck that runs on another deck's road within MEET_M of its height joins it there. */
 const MEET_M = 1.0;
 /** A road's core reaches this far past its carriageway, where it gives way or holds a deck's level. */
-export const CORE_M = 0.6;
+const CORE_M = 0.6;
 /** A road that leaves a deck's end counts with its way out this far, and within SLACK_M past the deck's outer face. */
 const LEAVES_M = 20, SLACK_M = 0.5;
 /** A side gives way over at most this share of the deck, and this far past the leaving road's core. */
@@ -81,17 +80,6 @@ export function decksOf(lines: Line[]): Map<Line, DeckPlan> {
     }
     plans.set(lines, plan);
     return plan;
-}
-
-/** Marks what a deck's corridor leaves out: short of a T, on a side that gives way, and where a wider deck carries it. */
-export function markDeck(run: Run, lines: Line[], mark: (way: { run: Run }, from: number, to: number, bits: number) => void): void {
-    const { line, stations } = run, total = stations[stations.length - 1].along, [from, to] = teesOf(lines)(line, total), carriers = wider(line, lines), plan = decksOf(lines).get(line);
-    if (from > 0) mark({ run }, 0, from, CUT.ALL);
-    if (to < total) mark({ run }, total, to, CUT.ALL);
-    plan?.yields.forEach((sides, end) => sides.forEach((d, i) => {
-        if (d > 0) mark({ run }, end ? total : 0, end ? total - d : d, i ? CUT.RIGHT : CUT.LEFT);
-    }));
-    if (carriers.length) for (let j = 0; j + 1 < stations.length; j++) if (onDeck(between(stations[j], stations[j + 1], 0.5), carriers)) mark({ run }, stations[j].along, stations[j + 1].along, CUT.ALL);
 }
 
 /** A world point's metres along stations, and to their left. */
