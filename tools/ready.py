@@ -290,7 +290,6 @@ def skeleton(changed: Sequence[str]) -> str:
         "pull request skeleton",
         "",
         f"Surfaces: {', '.join(surfaces(changed)) or 'none'}",
-        "Requirements: <SYS-nnn, or `none`>",
     ]
     return "\n".join(lines)
 

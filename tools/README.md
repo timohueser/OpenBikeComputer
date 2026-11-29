@@ -1,8 +1,8 @@
 # Tools
 
 The developer workflow: the `obc` command, test selection and `obc ready`, the CI scripts, the
-guards, fixture and licence tooling, and the verification console. An agent that changes how the
-repository builds, tests or gates starts here.
+guards, and fixture and licence tooling. An agent that changes how the repository builds, tests
+or gates starts here.
 
 This directory also holds Python that other areas start. The planner bake scripts
 (`planner_*.py`), `wiki/`, `trailview/`, `forest_reference.py` and `clms.py` are steps of
@@ -16,13 +16,12 @@ request on standard input. Their product logic belongs to `host/` and `data/`.
 | The `obc` command | `obc` (the wrapper), `justfile` (every task), `obc-dev.sh` (the shell helpers of the recipes), `tasks.py` (the listing) |
 | Test selection | `test_plan.py` (the selector and the table of CI jobs), `testing/suites.toml` (what Cargo cannot see), `ready.py` (`obc ready`), `ci/*.sh` (the body of each CI job), `ci_aggregate.py` (the final CI gate) |
 | Guards | `check_paths.py` (pages, links, named tasks), `check_data_sources.py`, `check_obc_data_licence.py`, `check_fixture_policy.py`; the firmware guards are in `firmware/tools/` |
-| Reading GitHub | `ci_log.py` (`obc ci`), the `pr` recipe, `verification/req.py` (`obc req`) |
+| Reading GitHub | `ci_log.py` (`obc ci`), the `pr` recipe |
 | Fixtures | `fixtures.py` (see [`fixtures/README.md`](../fixtures/README.md)), `fixture_catalog.py` and `loopback_port.mjs` for the browser suites |
 | Steps of `obc data` | `step_request.py`, `step_pool.py`, `data_registry.py`; `planner_runtime.py` is the hub of the planner bake |
 | Boards and machines | `board.py`, `install-geos.sh`, `install-riscv.sh`, [`vps/`](vps/README.md) |
 | Licences | `licenses/` (`gen-third-party.sh`, `deny.toml`) |
 | The weekly dream job | `dream/` (`collect.py`, `brief.md`, `publish.py`), [`dream.yml`](../.github/workflows/dream.yml) |
-| Verification console | [`verification/`](verification/README.md), a SvelteKit app; [`verification/ops/`](verification/ops/README.md) is the server runbook |
 
 [`docs/testing.md`](../docs/testing.md) explains routes, the fields of `suites.toml`, fixtures
 and CI artifacts. This page does not repeat it.
@@ -92,7 +91,7 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - `obc pr comments` holds the conversation only. Review threads on lines need the GitHub
   connector.
 - `obc clean --days` below 2 can remove Cargo units that are in use.
-- `obc data update prod`, `obc data deploy` and the console's `publish` act on production. See
+- `obc data update prod` and `obc data deploy` act on production. See
   [`data/README.md`](../data/README.md) and [`planner/README.md`](../planner/README.md).
 - `check_paths.py` reads backticked paths in `AGENTS.md` and the READMEs. A path with two or
   more segments that starts at a real directory must exist; a build output must be ignored by
@@ -121,5 +120,3 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - A README change selects the suite `ci.docs` only, apart from the unconditional guards.
 - Licences are per artifact: the host tools ship as source, and the web bundle writes its own
   notices.
-- Requirement links (`obc req`, the `Requirements:` line of a pull request) belong to the
-  verification console; [`verification/README.md`](verification/README.md) has the flow.
