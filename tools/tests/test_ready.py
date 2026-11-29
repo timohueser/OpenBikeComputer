@@ -148,7 +148,7 @@ class ReadyPlanTests(unittest.TestCase):
         )
         # One line names every selected unit that CI runs: the suites that build, and the packages the change only reaches.
         self.assertEqual(
-            lines["CI"].reason,
+            lines["left to CI"].reason,
             "CI runs 5 selected unit(s): rust.obc-render, ci.wasm-size, web.planner-requests, ci.ui-snapshots, ci.docs",
         )
         self.assertNotIn("bash builder/build-wasm-bridges.sh", lines)
@@ -171,7 +171,7 @@ class ReadyPlanTests(unittest.TestCase):
 
         gates = self.plan("Cargo.toml", "docs/content/riding.md", suites=selected)
         self.assertEqual([gate.run for gate in gates if gate.command == "just check-docs"], [True])
-        self.assertNotIn("ci.docs", {gate.command: gate for gate in gates}["CI"].reason)
+        self.assertNotIn("ci.docs", {gate.command: gate for gate in gates}["left to CI"].reason)
 
     def test_the_free_command_rule_reads_every_executable_a_command_names(self):
         # Each row is a form a suite command can take. A separator the lexer does not cut out
