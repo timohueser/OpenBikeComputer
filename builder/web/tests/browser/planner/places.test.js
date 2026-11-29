@@ -12,39 +12,18 @@ test('a mark opens the popup of its place, or a list of its places, under the pi
     return response ? route.fulfill(response) : route.abort();
   });
   await page.goto('/planner.html#/planner');
-  // The quiet icons show from zoom 16; the map starts at zoom 7.
-  for (let i = 0; i < 9; i++) {
-    await page.getByRole('button', { name: 'Zoom in' }).click();
-    await page.waitForTimeout(500);
-  }
+  // The quiet icons show from zoom 16; the map starts at zoom 7. With reduced motion, a zoom step takes no time; the
+  // rest of the journey has the motion of a rider.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (let i = 0; i < 9; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const marks = page.getByRole('group', { name: 'Places on the map' });
   const popup = page.getByRole('dialog', { name: 'Map details' });
   const fountain = marks.getByRole('button', { name: 'Town fountain, Fountain' });
-  const map = await page.locator('.map-canvas').boundingBox();
   await expect(fountain).toBeVisible();
 
-  // Each place tile loads once in a session. The view loads 11/1075/705 and 11/1075/706. Pans inside them load nothing,
-  // and a pan of 3,600 px west loads the two tiles of column 1074 and leaves column 1075; the pan back loads nothing. The
-  // count is exact on this build: with no cache in `placeTile`, the pan back loads column 1075 again.
-  expect(tiles).toHaveLength(2);
-  const drag = async dx => {
-    const [x, y] = [map.x + map.width * (dx > 0 ? 0.1 : 0.9), map.y + map.height * 0.8];
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(x + dx, y, { steps: 10 });
-    // A still pointer before the release leaves no inertia, so the pans add up.
-    await page.waitForTimeout(300);
-    await page.mouse.up();
-    await page.waitForTimeout(800);
-  };
-  const pans = async moves => { for (const dx of moves) await drag(dx); };
-  const paths = names => names.map(tile => `/places/11/${tile}.mvt`);
-  await pans([120, -120, 120, -120]);
-  expect(tiles).toHaveLength(2);
-  await pans([600, 600, 600, 600, 600, 600]);
-  expect(tiles.slice(2).sort()).toEqual(paths(['1074/705', '1074/706']));
-  await pans([-600, -600, -600, -600, -600, -600]);
-  expect(tiles.sort()).toEqual(paths(['1074/705', '1074/706', '1075/705', '1075/706']));
+  // The view loads the place tiles 11/1075/705 and 11/1075/706. `place-index.test.ts` shows that `placeTile` fetches a loaded key once.
+  expect(tiles.sort()).toEqual(['1075/705', '1075/706'].map(tile => `/places/11/${tile}.mvt`));
 
   // The keyboard reaches the marks inside the map, north to south and west to east, and not the café in the margin.
   const restaurants = marks.getByRole('button', { name: '2 places, Eating' });

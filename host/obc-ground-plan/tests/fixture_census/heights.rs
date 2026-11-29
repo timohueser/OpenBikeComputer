@@ -8,24 +8,20 @@
 //! level is the low ground across the line. Those faults are counted apart and gated apart: the reader
 //! cannot move its own faults out of the gate.
 
-#[path = "fixture/mod.rs"]
-mod fixture;
-
 use std::collections::BTreeMap;
 
-use fixture::{default_dir, Fixture};
 use obc_ground_plan::faces::heights::check::{
     at, border, deck_ends, edge_steps, held_over_cap, kerb_of, ripple, scan, slope_steps, under_decks, wall_steps,
-    Class, EDGE_GRID_M, KERB_SLACK_M, RIPPLE_M,
+    BorderKey, BorderValue, Class, DeckEnds, HeldOver, Scan, EDGE_GRID_M, KERB_SLACK_M, RIPPLE_M,
 };
 use obc_ground_plan::faces::heights::Step;
 use obc_ground_plan::faces::records;
-use obc_ground_plan::faces::Rules;
 use obc_ground_plan::faces::Surface;
 use obc_ground_plan::frame::{from_lon_lat, metres_per_unit, CellKey, GlobalPoint, CELL_UNITS, FRAME_BITS};
-use obc_ground_plan::graph;
 use obc_ground_plan::sections::WATER_KINDS;
 use obc_ground_plan::CellInput;
+
+use crate::Census;
 
 /// The grid of the step scan, metres.
 const GRID_M: f64 = 0.5;
@@ -114,58 +110,63 @@ const PLACES: [(&str, f64, f64); 5] = [
 /// The side of a place's square, metres.
 const PLACE_M: f64 = 64.0;
 
-struct Cell {
-    words: Vec<u32>,
-    input: CellInput,
+/// What the heights check finds in one cell alone: the scan with the faults near the bake's water levels taken
+/// out; the edge, wall-top and slope steps and the kerbs off their rise; the border points; the faults near the
+/// water levels; the steps between water and a way; the steps held over the cap; and the decks' ends and the
+/// ground under them.
+pub struct Found {
+    scan: Scan,
+    counts: [usize; 4],
+    line: Vec<(BorderKey, BorderValue)>,
+    levels: [usize; 5],
+    apart: (usize, f64),
+    held: Vec<HeldOver>,
+    decks: (DeckEnds, [usize; 4]),
 }
 
-#[test]
-fn every_fixture_cell_keeps_its_steps_on_face_edges_and_agrees_with_its_neighbours() {
-    let dir = default_dir();
-    let mut fixture = Fixture::open(&dir);
-    let rules = Rules::embedded();
-    let mut cells: Vec<CellKey> = (fixture.cells().into_iter())
-        .filter(|k| k.feature_tiles().iter().all(|&(c, r)| fixture::feature_tile(&dir, c, r).is_some()))
-        .collect();
-    assert!(cells.len() > 100, "{} cells", cells.len());
-    // The cells of the places past the fixture's bounds: for their ripple only.
+pub fn cell(key: CellKey, input: &CellInput, words: &[u32]) -> Found {
+    let mut s = scan(words, &input.terrain, key, GRID_M);
+    let mut e = edge_steps(words, &input.terrain, key, EDGE_GRID_M);
+    let mut w = wall_steps(words, &input.terrain, key, WALL_STEP_GRADE);
+    let mut g = slope_steps(words, &input.terrain, key, SLOPE_STEP_GRADE);
+    // The steps between water and a way (the ends that B's crossings close): count and greatest.
+    let water = |l: Option<u32>| l.is_some_and(|id| records::label(words, id)[0] & 0xff == Surface::Water as u32);
+    let apart = (s.steps.iter())
+        .filter(|st| st.class == Class::Named(Step::Unrelated) && water(st.labels[0]) != water(st.labels[1]))
+        .fold((0, 0.0f64), |(n, m), st| (n + 1, m.max(st.dh.abs())));
+    // The faults of the bake's water levels, apart: steps, edge steps, steep pairs, wall-top and slope steps.
+    let off = off_level(input, key);
+    let n = [s.steps.len(), e.len(), s.steep.len(), w.len(), g.len()];
+    s.steps.retain(|st| !off(st.a));
+    e.retain(|st| !off(st.a));
+    s.steep.retain(|st| !off(st.0));
+    w.retain(|st| !off(st.0));
+    g.retain(|st| !off(st.0));
+    let kept = [s.steps.len(), e.len(), s.steep.len(), w.len(), g.len()];
+    let off_rise = |(dh, rise): (f64, f64)| (dh - rise).abs() > KERB_SLACK_M;
+    let kerbs = s.steps.iter().filter_map(|st| kerb_of(words, st)).filter(|&k| off_rise(k)).count();
+    Found {
+        counts: [e.len(), w.len(), g.len(), kerbs],
+        scan: s,
+        line: border(words, &input.terrain, key, 512),
+        levels: std::array::from_fn(|k| n[k] - kept[k]),
+        apart,
+        held: held_over_cap(words, &input.terrain, key, EDGE_GRID_M),
+        decks: (deck_ends(words, &input.terrain, key), under_decks(words, &input.terrain, key, DECK_GRID_M)),
+    }
+}
+
+/// The cells of the places past the fixture's `cells`: for their ripple only.
+pub fn places(cells: &[CellKey]) -> Vec<CellKey> {
     let mut places: Vec<CellKey> = PLACES.iter().flat_map(|&(_, lat, lon)| place_cells(lat, lon)).collect();
     places.retain(|k| !cells.contains(k));
     places.sort();
     places.dedup();
-    let scanned = cells.len();
-    cells.extend(places);
-    let built = fixture.map(&cells, |key, input| {
-        let graph = graph::build(key, &input, &rules.sections);
-        let words = records::build(&graph, &input, rules, key, 0, true).near.words;
-        let ours = cells[..scanned].contains(&key);
-        let mut s = if ours { scan(&words, &input.terrain, key, GRID_M) } else { Default::default() };
-        let mut e = if ours { edge_steps(&words, &input.terrain, key, EDGE_GRID_M) } else { Vec::new() };
-        let mut w = if ours { wall_steps(&words, &input.terrain, key, WALL_STEP_GRADE) } else { Vec::new() };
-        let mut g = if ours { slope_steps(&words, &input.terrain, key, SLOPE_STEP_GRADE) } else { Vec::new() };
-        // The steps between water and a way (the ends that B's crossings close): count and greatest.
-        let water = |l: Option<u32>| l.is_some_and(|id| records::label(&words, id)[0] & 0xff == Surface::Water as u32);
-        let apart = (s.steps.iter())
-            .filter(|st| st.class == Class::Named(Step::Unrelated) && water(st.labels[0]) != water(st.labels[1]))
-            .fold((0, 0.0f64), |(n, m), st| (n + 1, m.max(st.dh.abs())));
-        // The faults of the bake's water levels, apart: steps, edge steps, steep pairs, wall-top and slope steps.
-        let off = off_level(&input, key);
-        let n = [s.steps.len(), e.len(), s.steep.len(), w.len(), g.len()];
-        s.steps.retain(|st| !off(st.a));
-        e.retain(|st| !off(st.a));
-        s.steep.retain(|st| !off(st.0));
-        w.retain(|st| !off(st.0));
-        g.retain(|st| !off(st.0));
-        let kept = [s.steps.len(), e.len(), s.steep.len(), w.len(), g.len()];
-        let off_rise = |(dh, rise): (f64, f64)| (dh - rise).abs() > KERB_SLACK_M;
-        let kerbs = s.steps.iter().filter_map(|st| kerb_of(&words, st)).filter(|&k| off_rise(k)).count();
-        let levels: [usize; 5] = std::array::from_fn(|k| n[k] - kept[k]);
-        let line = if ours { border(&words, &input.terrain, key, 512) } else { Vec::new() };
-        let held = if ours { held_over_cap(&words, &input.terrain, key, EDGE_GRID_M) } else { Vec::new() };
-        let decks = ours
-            .then(|| (deck_ends(&words, &input.terrain, key), under_decks(&words, &input.terrain, key, DECK_GRID_M)));
-        (key, s, [e.len(), w.len(), g.len(), kerbs], line, levels, apart, (held, decks), Cell { words, input })
-    });
+    places
+}
+
+pub fn every_fixture_cell_keeps_its_steps_on_face_edges_and_agrees_with_its_neighbours(census: &Census) {
+    assert!(census.cells.len() > 100, "{} cells", census.cells.len());
     let (mut inside, mut unnamed, mut full, mut missing, mut water_off) = (0, 0, 0, 0, 0);
     let [mut edges, mut walls, mut slopes, mut kerbs] = [0; 4];
     let mut levels = [0; 5];
@@ -175,19 +176,18 @@ fn every_fixture_cell_keeps_its_steps_on_face_edges_and_agrees_with_its_neighbou
     let mut by_key = BTreeMap::new();
     let (mut held, mut ends, mut points, mut under, mut faults) = (Vec::new(), 0, 0, [0; 4], Vec::new());
     let (mut uncovered, mut paved_beyond, mut short) = (0, 0, Vec::new());
-    for (key, s, e, line, l, a, (h, decks), cell) in built {
+    for (&key, cell) in &census.cells {
+        let Found { scan: s, counts: e, line, levels: l, apart: a, held: h, decks: (d, u) } = &cell.heights;
         apart = (apart.0 + a.0, apart.1.max(a.1));
         levels = std::array::from_fn(|k| levels[k] + l[k]);
-        held.extend(h.into_iter().map(|h| (key, h)));
-        if let Some((d, u)) = decks {
-            (ends, points) = (ends + d.ends, points + d.points);
-            under = [0, 1, 2, 3].map(|k| under[k] + u[k]);
-            faults.extend(d.over.iter().map(|(q, m)| format!("{key:?} {q:?}: ground {m:.3} m over the deck's bound")));
-            let named = d.short.iter().filter(|s| s.3 != Step::EndFace);
-            faults.extend(named.map(|(q, m, drop, r)| format!("{key:?} {q:?}: end face {m:.3} m of {drop:.3}, {r:?}")));
-            short.extend(d.short.iter().filter(|s| s.3 == Step::EndFace).map(|s| s.2 - s.1));
-            (uncovered, paved_beyond) = (uncovered + d.uncovered.len(), paved_beyond + d.paved_beyond.len());
-        }
+        held.extend(h.iter().map(|h| (key, h)));
+        (ends, points) = (ends + d.ends, points + d.points);
+        under = [0, 1, 2, 3].map(|k| under[k] + u[k]);
+        faults.extend(d.over.iter().map(|(q, m)| format!("{key:?} {q:?}: ground {m:.3} m over the deck's bound")));
+        let named = d.short.iter().filter(|s| s.3 != Step::EndFace);
+        faults.extend(named.map(|(q, m, drop, r)| format!("{key:?} {q:?}: end face {m:.3} m of {drop:.3}, {r:?}")));
+        short.extend(d.short.iter().filter(|s| s.3 == Step::EndFace).map(|s| s.2 - s.1));
+        (uncovered, paved_beyond) = (uncovered + d.uncovered.len(), paved_beyond + d.paved_beyond.len());
         inside += s.steps.iter().filter(|st| st.class == Class::Inside).count();
         (edges, walls, slopes, kerbs) = (edges + e[0], walls + e[1], slopes + e[2], kerbs + e[3]);
         unnamed += s.steps.iter().filter(|st| st.class == Class::Unnamed).count();
@@ -198,8 +198,9 @@ fn every_fixture_cell_keeps_its_steps_on_face_edges_and_agrees_with_its_neighbou
         for (k, v) in line {
             lines.entry(k).or_default().push(v);
         }
-        by_key.insert(key, cell);
+        by_key.insert(key, (&cell.built.near.words[..], &cell.input));
     }
+    by_key.extend(census.places.iter().map(|(&key, (words, input))| (key, (&words[..], input))));
     let over = |m: f64| steep.iter().filter(|c| c.1 > m).count();
     let (over_6, over_12) = (over(6.0), over(12.0));
     println!(
@@ -338,7 +339,7 @@ fn place_cells(lat: f64, lon: f64) -> Vec<CellKey> {
 }
 
 /// The p99 of the carriageway's second differences along and across at a place, metres.
-fn place_ripple(cells: &BTreeMap<CellKey, Cell>, lat: f64, lon: f64) -> [f64; 2] {
+fn place_ripple(cells: &BTreeMap<CellKey, (&[u32], &CellInput)>, lat: f64, lon: f64) -> [f64; 2] {
     let centre = from_lon_lat(lon, lat);
     let upm = 1.0 / metres_per_unit(centre.y);
     let n = (PLACE_M / RIPPLE_M) as i64;
@@ -350,11 +351,11 @@ fn place_ripple(cells: &BTreeMap<CellKey, Cell>, lat: f64, lon: f64) -> [f64; 2]
                 centre.y as f64 + ((j - n / 2) as f64 * RIPPLE_M) * upm,
             ];
             let key = CellKey::of(GlobalPoint { x: g[0].floor() as i64, y: g[1].floor() as i64 });
-            let Some(c) = cells.get(&key) else { continue };
             let o = key.origin();
             let q = [g[0] - o.x as f64, g[1] - o.y as f64];
-            let Some(h) = at(&c.words, &c.input.terrain, key, q) else { continue };
-            if let Some(r) = ripple(&c.words, &c.input.terrain, key, q, h) {
+            let Some(&(words, input)) = cells.get(&key) else { continue };
+            let Some(h) = at(words, &input.terrain, key, q) else { continue };
+            if let Some(r) = ripple(words, &input.terrain, key, q, h) {
                 for (k, v) in r.into_iter().enumerate().filter(|(_, v)| !v.is_nan()) {
                     d2[k].push(v.abs());
                 }
