@@ -32,9 +32,9 @@ the palette of the `world` region.
 | `frame/` | The local metric frame, the walk and fly camera, the input |
 | `gpu/` | The device, its pools and shared layouts, the GPU time per pass, the WGSL `// #include` |
 | `stream/` | The stored terrain and its decode worker, the feature codec, the ground layers and the worker that builds their pages |
-| `terrain/` | The LOD rules and the node selection, the page pools, `drawn-height.wgsl`, the mesh (`drawn-mesh.wgsl`), the page compute, the probe; the stamps (`stamp-core.wgsl`, `stamp.wgsl`), their worker that bins the feature tiles (`bins.ts`), the buildings by place for the town rules (`town.ts`: sidewalks, paved footways, the houses' fronts, the street lamps), the junctions' kerbed corners (`corners.ts`), the feature mask (`features.wgsl`), the water meshes (`water-mesh.ts`, `water.wgsl`), the invariant audit (`audit.wgsl`) |
-| `structures/` | The bridges (`bridges.ts`), tunnels and their portals (`tunnels.ts`), galleries (`galleries.ts`) and the masts, contact wires and platforms of the tracks (`rails.ts`) as flat faces in vertex colours: one mesh per node from its feature tile, made in the stamp worker (`node.ts`, `mesh.ts`), the anchored meshes of the kinds, whose vertices hang from anchors on the drawn surface (`anchored.ts`); their pools, the heights of the anchors and the draw (`structures.ts`, `structures.wgsl`) |
-| `roads/` | The corridors, the meshes of roads, tracks, paths and railways near the eye; past their range the paint draws them ([guide](../../../../../docs/content/software/trailview-roads.md)). The pools, the culling and the draw (`roads.ts`, `corridor.wgsl`), the mesh of an owner and its pieces (`mesh.ts`, `piece.ts`) from a worker of its own (`road-worker.ts`); the stations, the cross-section and the sweep (`stations.ts`, `section.ts`, `sweep.ts`, `joints.ts`); the junction plan and its faces (`junctions.ts`, `arms.ts`, `corner.ts`, `planes.ts`, `path-ends.ts`, `junction-faces.ts`, `ways.ts`); zebras, give-way lines and lowered kerbs (`marks.ts`); rails and walls, decided per station (`standing.ts`, `ground.ts`, `details.ts`, `details.wgsl`); lamps, sleepers and steps (`lamps.ts`, `tracks.ts`, `parts.ts`, `track-looks.wgsl`); bridge decks (`decks.ts`); where water stops a way (`shore.ts`); the looks (`looks.wgsl`) |
+| `terrain/` | The LOD rules and the node selection, the page pools, `drawn-height.wgsl`, the mesh (`drawn-mesh.wgsl`), the page compute, the probe; the stamp pass (`stamp.wgsl`), which shapes and paints the pages from the records of the cells (`model.ts`, `model.wgsl`) and stamps the water and the structures (`stamp-core.wgsl`), and its worker that bins the feature tiles (`bins.ts`); the lines' shapes that the models at points and the street lamps read (`town.ts`, `corners.ts`, `approaches.ts`); the feature mask (`features.wgsl`), the water meshes (`water-mesh.ts`, `water.wgsl`), the invariant audit (`audit.wgsl`) |
+| `structures/` | The bridges (`bridges.ts`), tunnels and their portals (`tunnels.ts`) and parts (`parts.ts`), galleries (`galleries.ts`) and the masts, contact wires and platforms of the tracks (`rails.ts`) as flat faces in vertex colours: one mesh per node from its feature tile, made in the stamp worker (`node.ts`, `mesh.ts`, the stations along a line: `stations.ts`), the anchored meshes of the kinds, whose vertices hang from anchors on the drawn surface (`anchored.ts`); their pools, the heights of the anchors and the draw (`structures.ts`, `structures.wgsl`) |
+| `roads/` | The looks of the ways (`looks.wgsl`, `track-looks.wgsl`, `details.wgsl`, `look-codes.wgsl`; [guide](../../../../../docs/content/software/trailview-roads.md)); the ways' cores, which the models at points keep out of and the street lamps stand beside (`cores.ts`, `section.ts`, `decks.ts`, `lamps.ts`, `band.wgsl`) |
 | `kinds/` | One module per kind of `data/trailview/kinds.json`, found by its file name (`index.ts`), with the models that it stands on the surface; the shared handlers (`kind.ts`): a line structure on the surface, models at points. The instances draw the models of the kinds' points (`structures/kind-points.ts`). A kind's `near` meshes and points draw only within about 2 km, where a node of level 17 draws; a kind names its models, never their numbers |
 | `ground/` | The ground pages, `look.wgsl` (the ground shading of the prototype), the road paint (`roads.wgsl`), the rows of the material fields (`fields.wgsl`), the rules packing and the per-page compute |
 | `structures/` | The houses: a worker makes a record per building of each zoom 14 quarter of the zoom 13 feature tiles (`house-records.ts`); `houses.wgsl` fits each to the drawn surface with a basement, culls it, picks its level of detail and draws it from a template, and lights its windows at night |
@@ -44,7 +44,7 @@ the palette of the `world` region.
 | `dressing/` | The herds of the packs on the materials that they graze, and rocks on rough and rocky ground, placed each frame (`dressing.wgsl`); the `showroom` address option, which stands a row of animals or tree tiers before the eye for the model review; the rocks' density and placement, which the ground also paints past their instances (`rocks.wgsl`) |
 | `light/` | The light keys and weather presets, the look at the eye, `shade.wgsl` (toon bands, haze, `finish()`), the sky with the moon, the stars and the Milky Way, and a solar eclipse where the moon covers the sun (`celestial.ts`, `eclipse.ts`, `night.ts`; `tools/trailview/sky.py` makes `milkyway.webp`, `stars.bin` and `moon.webp`), the object shadow maps near and far from the eye (`shadow.ts`) |
 | `resolve/` | The render targets, the jitter, TAA and `finish()` |
-| `plan/` | The ground plan with `ground=plan`: the cells about the eye and their inputs (`plan.ts`, `inputs.ts`), the build in the bridge of [`builder/ground-plan-wasm`](../../../../ground-plan-wasm/README.md), one copy per page (`bridge.ts`, `plan-worker.ts`, `pkg/`), the debug draw over the canvas (`debug.ts`, `draw.ts`, `debug.wgsl`) |
+| `plan/` | The ground plan ([guide](../../../../../docs/content/software/trailview-roads.md)): the cells' inputs (`inputs.ts`), the build in the bridge of [`builder/ground-plan-wasm`](../../../../ground-plan-wasm/README.md), one copy per page (`bridge.ts`, `plan-worker.ts`, `pkg/`); the meshes near the eye, their corners and the cells that they own (`pieces.ts`, `mesh.ts`, `piece.wgsl`, `corners.wgsl`, `cells.wgsl`), the details of tracks and steps (`details.ts`, `details.wgsl`); the debug draw over the canvas (`plan.ts`, `debug.ts`, `draw.ts`, `debug.wgsl`) |
 | `rules/` | The regions of `rules.json`, resolved |
 | `view.ts` | The view in the address |
 | `hud.ts` | The HUD |
@@ -59,11 +59,11 @@ the palette of the `world` region.
 | `alt` | Fly: metres above sea level, at most 100 000 |
 | `date`, `time` | `YYYY-MM-DD` and `HH:MM` or `HH:MM:SS`, the wall clock in Europe/Zurich |
 | `weather` | `sunny`, `cloudy` or `rainy` |
-| `debug` | `normals`, `lod`, `cracks` (red clear colour), `surface` (red where drawnHeight leaves the mesh by 5 cm), the ground codes `material`, `lithology`, `region`, `snow` (white where snow lies on the date), `albedo` (the ground colour without light), or `mask` (the features of the mask, flat, as `mask_view` in `terrain.wgsl` colours them) |
+| `debug` | `normals`, `lod`, `cracks` (red clear colour), `surface` (red where drawnHeight leaves the mesh by 5 cm), the ground codes `material`, `lithology`, `region`, `snow` (white where snow lies on the date), `albedo` (the ground colour without light), `mask` (the features of the mask, flat, as `mask_view` in `terrain.wgsl` colours them), or `owned` (the meshes green, the terrain red, blue where a mesh owns the point) |
 | `scale` | The render scale per axis, 0.25 to 0.75 (default 0.7); debug views draw at 1, with the nodes of the scale |
 | `tier` | `phone`: the budget for the iOS app, with smaller pools and caches, fewer loads in flight, one plan worker and 30 fps (`budget.ts`); else `desktop`. Read once, as `scale` is |
-| `ground` | `plan`: a worker builds the ground plan of each cell near the eye; the HUD shows its line. Read once, as `scale` is |
-| `plan` | With `ground=plan`: `faces` draws the plan over the view in the debug tool's colours (default `off`) |
+| `plan` | `faces` draws the plan over the view in the debug tool's colours (default `off`) |
+| `finest` | The finest terrain level, 16 to 18, as a lower quality caps it. Read once |
 | `still` | No engine starts. A headless script calls `window.trailviewStill.still(job, options)`, `coverView(line, when)`, `canRenderStills(options)`, `view(search)`, the view of a query string, and reads `release`, the id of the release; `still.test.js` and `home-views.mjs` show how |
 
 The HUD lists the keys; Ctrl+C and Ctrl+V copy and paste the view as an address.
@@ -77,33 +77,19 @@ npm run pretest:trailview                  # the page against the fixture
 node trailview/shoot.mjs [--views FILE] [--out DIR] [--width PX] [--height PX] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--hud] [--gpu] [--audit] [--pages N] [--query Q]
 node trailview/shoot.mjs --gpu --views trailview/road-views.json --width 1920 --height 960  # these views need this size: the default is 1280 × 800
 node trailview/flight.mjs --gpu [--flights FILE] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--cracks N] [--audit N] [--resolve MS] [--query Q]
-flock /tmp/trailview-gpu.lock node trailview/shoot.mjs --gpu --views trailview/road-views-top.json --width 1920 --height 960 --query 'ground=plan&plan=faces'  # Q is appended to each view
+flock /tmp/trailview-gpu.lock node trailview/shoot.mjs --gpu --views trailview/road-views-top.json --width 1920 --height 960 --query 'plan=faces'  # Q is appended to each view
 node trailview/skyline.mjs [--tiles FILE] [--gpu]
 trailview/box.sh [view | flight ARGS]       # bake the Engelberg box without obc data; open it; time it
 node trailview/network.mjs [--view V] [--mbit 25] [--rtt 40] [--web DIR]  # a cold view of the bake on a shaped link
 npm run test:trailview                     # every browser test; CI adds -- --grep-invert @gpu
 OBC_TRAILVIEW_GPU=1 flock /tmp/trailview-gpu.lock npm run test:trailview -- --grep @gpu  # @gpu tests on the GPU
-(cd ../.. && npx vite-node scripts/road-census.ts .artifacts/census)  # the census's CPU counts and samples
-flock /tmp/trailview-gpu.lock node trailview/census.mjs --gpu ../../.artifacts/census --ground DIR  # its GPU counts
+(cd ../.. && npx vite-node scripts/road-census.ts .artifacts/census)  # the census's water samples
+flock /tmp/trailview-gpu.lock node trailview/census.mjs --gpu ../../.artifacts/census --ground DIR  # plants-in-water
 ```
 
-The fault census counts over the fixture, 70 m inside its bounds. Each count prints
+The census counts `plants-in-water` over the fixture, 70 m inside its bounds: the samples where `kept_off` lets a
+plant stand at a point of a stream's or river's ribbon, a lake or a river area, on a 0.5 m grid. It prints
 `{"count":…,"samples":…,"places":…}`; a place is a 10 m square with 2 or more samples.
-
-| Count | A sample counts where |
-| --- | --- |
-| `gaps` | a point of a way's core (its side's outer edge, `sideOf`), on a 0.25 m grid, lies in no near face of a corridor; a band covers nothing |
-| `objects-on-ways` | a point kind places a model whose foot stands in a way's core or a junction's corner |
-| `short-sidewalks` | a sidewalk is under 50 m in all: one run on one side, on across each vertex into the next way's sidewalk on that side |
-| `tears` | a corridor face, at a point of a 0.5 m grid that it covers, lies more than 10 cm under the drawn terrain |
-| `lifts` | a corridor face lies more than 60 cm over the drawn terrain |
-| `plants-in-water` | `kept_off` lets a plant stand at a point of a stream's or river's ribbon, a lake or a river area, on a 0.5 m grid |
-| `torn-folds` | a corridor face turns over 100° from up or a neighbour |
-| `torn-slivers` | a face is under 2 cm wide in plan and steps over 3 cm across |
-| `torn-twists` | a quad's two faces turn 30° to 100° apart |
-
-Tears and lifts compare with the drawn mesh everywhere, and leave out decks. `road-census.ts` gates the
-first three and the torn faces (`census-baseline.json`): it fails past a gate.
 
 `shoot.mjs` writes one PNG per view after `waitForIdle()`, `--pages` views at once (3 with `--gpu`,
 else 1); lines come as views finish. Two runs can differ in a few pixels by a few levels: compare

@@ -1,132 +1,146 @@
 ---
-title: How TrailView draws roads
-description: Why TrailView draws near roads as meshes, paints far roads, and fits each road's line in the bake.
+title: How TrailView draws roads and water
+description: Why TrailView builds one ground plan of the roads and the water near the eye, and how the terrain, the far look and the objects read it.
 ---
 
-# How TrailView draws roads
+# How TrailView draws roads and water
 
-TrailView draws a road in two ways. Near the eye, a road is its own mesh, a corridor. Far from the
-eye, a road is paint on the terrain. Both follow one line, which the feature bake fits. This page
-says why. The bytes are in the [feature tile contract](src:specs/trailview-features.md).
+TrailView draws the roads, paths, railways and water near the eye from one ground plan. The plan is a
+map of faces in two dimensions, then their heights, then a mesh. Every reader takes the same plan: the
+mesh near the eye, the paint and the shape of the terrain farther out, and the objects that stand on
+the ground. This page says why, and how the parts fit. The bytes are in the
+[feature tile contract](src:specs/trailview-features.md).
 
-## Why paint is not enough near the eye
+## Why one ground plan
 
-Paint comes from a mask, and the terrain mesh carries it. Both have a fixed grid. Near the eye, that
-grid shows: a road edge has stair steps, a surface has ripple, a curve has kinks, and a junction
-looks broken. Better masks and stamps do not remove these faults, because the grid stays.
+A road drawn from a centreline and a set of rules is hard to draw without faults, for four reasons. A
+height field cannot hold a vertical face or two levels in one cell, so kerbs, walls and the legs of a
+hairpin need something to cover the terrain. A swept profile cannot describe a region, so junctions,
+ends and the insides of tight bends become special pieces without bound. When the stamps, the mask, the
+mesh and the bake each derive the road, they agree only by discipline. And a decision at run time
+that reads past a tile's buffer can differ between two tiles. The ground plan answers all four: it
+describes the ground near the ways once, as areas, and every consumer reads that one result.
 
-A corridor has no such grid. Its vertices lie on the road's own curve, so a kerb is a real edge and
-a junction is a real shape. Paint stays correct far from the eye, where a road is thin on the screen
-and a mesh costs more than it gives.
+## The plan of a cell
 
-So each road, track, path and railway within about 600 m draws as a corridor
-([`RANGE_M`](src:builder/web/src/lib/trailview/roads/roads.ts)), and paint draws the rest.
+The [ground plan crate](src:host/obc-ground-plan/README.md) builds one zoom-16 cell at a time. Its
+inputs are the feature tiles about the cell, its stored terrain pages and the rule tables of
+`data/trailview`. The build is a pure function of them: integers, ordered collections, no I/O. So the
+native build and the WebAssembly build in the browser give the same bytes, and two cells that share a
+border agree on it.
 
-## One line, fitted in the bake
+A build runs in [stages](src:host/obc-ground-plan/src/cell.rs):
 
-OSM gives a road as a chain of straight segments. A corridor needs a smooth curve with a tangent,
-a grade, a bank and a widening at each point. The bake fits this curve in the same
-[solve](src:host/obc-trailview-features/src/roads/align.rs) that sets the road's heights, and stores
-the values at each kept vertex.
+1. The [way graph](src:host/obc-ground-plan/src/graph/mod.rs): the ways, their samples, the junctions,
+   the crossings and the decks of the cell and its margin.
+2. The [faces](src:host/obc-ground-plan/src/faces/mod.rs): the carriageways, the sidewalks, the kerbs,
+   the shoulders, the verges and the water as polygons in plan, each with one owner and one surface.
+   A junction is the union of its ways, and each inward corner gets a round of its class's radius.
+3. The [heights](src:host/obc-ground-plan/src/faces/heights/mod.rs): a height for each face after the
+   faces exist. A carriageway takes the plane of its way, a sidewalk its kerb over the road's edge,
+   and a slope runs from the road's edge to the ground. A wall stands only where a slope has no room.
+4. The [mesh](src:host/obc-ground-plan/src/mesh/mod.rs): a constrained triangulation of the faces with
+   every polygon edge as a constraint, so no face is a sliver or a fold, and the
+   [strip](src:host/obc-ground-plan/src/mesh/strip.rs) that meets the terrain at the border of the
+   region that the cell owns.
+5. The [records](src:host/obc-ground-plan/src/faces/records/mod.rs): the same faces as a compact block
+   for the far look.
 
-A fit in the browser is simpler to start, but it has three faults:
+The rules come from tables, not from code: [`roads.json`](src:data/trailview/roads.json),
+[`finishes.json`](src:data/trailview/finishes.json), [`waterways.json`](src:data/trailview/waterways.json)
+and [`plan.json`](src:data/trailview/plan.json).
 
-- Each tile fits alone, so two tiles do not agree on the line at their border.
-- The metres along a road restart in each tile, so dashes jump at a tile border.
-- Each tile fits again at each zoom, which costs time on each load.
+## Near the eye: the mesh
 
-With the fit in the bake, all tiles that hold a vertex hold the same values. The metres along a road
-run through tiles and ways. The bake also says which way of a junction is the through road, so the
-stamps, the paint and the corridors all agree. The stamp worker, the paint and the road worker only
-read the line. They do not fit it again.
+Plan workers build the cells about the eye with the
+[bridge](src:builder/ground-plan-wasm/README.md), nearest first, and keep their blocks in one texture
+([`model.ts`](src:builder/web/src/lib/trailview/terrain/model.ts)). Each cell builds once: the same
+build gives its records and the input of its mesh, and a built cell goes to the device cache.
 
-## The paint stays under the road
+A cell's mesh draws over the nodes of the finest terrain level, 18 or 17, within level 18's range
+([`pieces.ts`](src:builder/web/src/lib/trailview/plan/pieces.ts)). It draws before the terrain, and the
+[piece shader](src:builder/web/src/lib/trailview/plan/piece.wgsl) shades it with the looks of the ways
+and of the ground. The meshes of a cell's storeys, the decks of its bridges, draw with it and cast
+shadows.
 
-The terrain has no hole under a corridor. A hole would need the terrain to know which roads have
-arrived, and a late road would then leave a gap in the ground. Without a hole, a road is never
-missing: the [road worker](src:builder/web/src/lib/trailview/roads/road-worker.ts) builds meshes off
-the main thread and off the stamps' worker, and terrain never waits for it. Until a mesh arrives,
-the paint shows.
+The terrain needs no hole and no discard under a mesh. Its vertices inside the region that a mesh owns
+sink under it ([`cells.wgsl`](src:builder/web/src/lib/trailview/plan/cells.wgsl),
+[`terrain.wgsl`](src:builder/web/src/lib/trailview/terrain/terrain.wgsl)), and the strip, made of the
+terrain's own vertices at that region's border, closes the mesh against the terrain. A strip vertex is
+the terrain's vertex, made by the same code, so the two meet without a crack.
 
-Corridors draw before the terrain, so the depth test hides the terrain under them.
+Tracks and steps get their sleepers, rails, treads and logs as
+[details](src:builder/web/src/lib/trailview/plan/details.ts) on the storey's mesh. They fade out by a
+dither with distance, and the look of the way's bed paints them past that.
 
-The handover uses the same idea. The paint [fades in](src:builder/web/src/lib/trailview/terrain/features.wgsl)
-with distance, up to what the corridors hold. A dither gives a share of the pixels to the paint, and
-the corridors discard that share. Each pixel draws once, and the frames resolve the dither, so
-the change is hard to see. What the corridors hold moves with the meshes in the pool, so
-[a piece that does not draw](src:builder/web/src/lib/trailview/roads/roads.ts) gives its ground back
-to the paint.
+## Farther out: the far look
 
-## How a corridor is built
+Past the meshes the terrain draws the far look. The
+[stamp pass](src:builder/web/src/lib/trailview/terrain/stamp.wgsl) reads the records of the cell that
+holds each texel ([`model.wgsl`](src:builder/web/src/lib/trailview/terrain/model.wgsl)). It shapes the
+terrain's pages with the heights of the faces and paints the ways into the feature mask. The GPU and
+the CPU find the same face at a point: every side test is exact on integers.
 
-A corridor starts from [stations](src:builder/web/src/lib/trailview/roads/stations.ts) on the curve.
-At each station, a [cross-section](src:builder/web/src/lib/trailview/roads/section.ts) says what lies
-across the road: carriageway, kerb, sidewalk, shoulder, then a band. The
-[sweep](src:builder/web/src/lib/trailview/roads/sweep.ts) joins two stations into faces.
+The [stamps](src:builder/web/src/lib/trailview/terrain/stamp-core.wgsl) shape the ground for what the
+records do not hold: the lakes, the sea, the rivers, the pads, the areas, the bridges below the near
+levels and the cover over the tunnels.
 
-The terrain still takes the road's [stamps](src:builder/web/src/lib/trailview/terrain/stamp.wgsl),
-which cut and fill the ground for it. The band is the rows of faces that lie on this stamped ground
-beside the road. It makes the road meet the terrain with no visible step. Only the band reads the ground in the vertex stage, because only
-the GPU knows the stamped height. Every other vertex has its height from the worker, which keeps the
-vertex stage cheap. The worker also makes each decision once per station: a
-[rail or a wall](src:builder/web/src/lib/trailview/roads/standing.ts) stands or does not stand, so
-two vertices of a station cannot disagree.
+At the end of the meshes' range, a piece fades out by a dither across the band where the terrain
+morphs from level 18 to level 17, and the far look shows through. The frames resolve the dither, so
+the handover is hard to see.
 
-## Junctions, marks and structures
+## Water
 
-The [junction plan](src:builder/web/src/lib/trailview/roads/junctions.ts) is a pure function of the
-lines that a tile holds. This is what lets two tiles agree on a junction at their border. The through
-pair runs on. Each other way is a side arm, whose first metres lie on the through road's banked
-plane, so a mouth meets the edge of the road level. A kerb turns round each corner on an arc that fits
-the curves of both ways.
+Lakes, the sea and river areas are meshes of their own, cut to each node and drawn at their level on
+the drawn surface ([`water-mesh.ts`](src:builder/web/src/lib/trailview/terrain/water-mesh.ts)). A
+stream or a river is a ribbon along its line. Near the eye the plan's mesh draws the water faces, the
+beds and the banks, and a culvert's mouth where a way crosses a stream. The ribbon there draws only for
+a stream that is thin on the screen, and the feature mask ends a ribbon at the edge of each way
+([`water.wgsl`](src:builder/web/src/lib/trailview/terrain/water.wgsl)).
 
-A zebra comes from an OSM tag, never from a road's class. A give-way line and a lowered kerb
-[follow the junction plan](src:builder/web/src/lib/trailview/roads/marks.ts). A [bridge deck](src:builder/web/src/lib/trailview/roads/decks.ts)
-is a corridor too, so its markings run across with the same dash phase. The sides of a way
-[stop at a river or a lake](src:builder/web/src/lib/trailview/roads/shore.ts). A stream passes under
-a way on the ground, and a short culvert that crosses a way is part of the stream. A long culvert, or one
-that runs along a way, [buries the stream](src:builder/web/src/lib/trailview/terrain/culverts.ts). At a
-road, a railway and a buried culvert the ribbon ends at a [concrete mouth](src:builder/web/src/lib/trailview/roads/mouths.ts)
-that clears every way, so the eye reads a pipe and not a cut. At a foot way or a cycle way, a wall would
-be larger than the way, so the [ribbon runs to its edge](src:builder/web/src/lib/trailview/terrain/water.wgsl).
+## Readers of the plan
+
+The feature mask that the stamp pass writes is the one record of the ways for every other pass. The
+ground look paints the ways from it ([`roads.wgsl`](src:builder/web/src/lib/trailview/ground/roads.wgsl)).
+The forest, the plants, the rows of the fields and the rocks keep off the ways and the water by it
+(`kept_off` of [`features.wgsl`](src:builder/web/src/lib/trailview/terrain/features.wgsl)). So nothing
+grows on a road or in the water: all of them read the same plan.
+
+## Placement
+
+Objects stand on the drawn surface. Each kind of `data/trailview/kinds.json` places its models
+([`kind.ts`](src:builder/web/src/lib/trailview/kinds/kind.ts)), and a model at a point keeps out of the
+ways. Tunnels draw as ready-made [parts](src:builder/web/src/lib/trailview/structures/parts.ts): the
+feature bake places them, and their boxes tell the terrain and the meshes where the ground does not
+draw.
 
 ## A region is rules, not code
 
-Roads differ between countries: a Swiss zebra is yellow, most others are white, and a give-way line
-has many forms. All of this is data. A look in `data/trailview` holds marking colours, zebra colours,
-give-way forms and dash lengths as
-[values by place](src:specs/trailview-tiles.md). One implementation serves all regions. A new
-country needs a rule, not a branch.
+Roads differ between countries: a Swiss zebra is yellow, most others are white, and a give-way line has
+many forms. All of this is data. A look in `data/trailview` holds marking colours, zebra colours,
+give-way forms and dash lengths as [values by place](src:specs/trailview-tiles.md). One implementation
+serves all regions. A new country needs a rule, not a branch.
 
 ## Looks
 
-The looks of the road are [procedural](src:builder/web/src/lib/trailview/roads/looks.wgsl). Asphalt
-noise and rule lookups cost little in a shader, so a baked texture atlas would add memory and bake
-work and save almost no frame time. Asphalt stays plain, on purpose. Each detail fades to its mean
-when a pixel spans it, so the far look keeps the colour of the paint.
+The looks of the ways are [procedural](src:builder/web/src/lib/trailview/roads/looks.wgsl). Asphalt
+noise and rule lookups cost little in a shader, so a baked texture atlas would add memory and bake work
+and save almost no frame time. Each detail fades to its mean when a pixel spans it, so the mesh and the
+far look keep one colour. A track or a trail frays into the ground beside it: the look says what share
+of the ground shows, and the piece shader mixes that share of the ground's colour into the way.
 
-A track or a trail frays into the ground beside it. The look says what share of the ground shows, and
-[the corridor mixes](src:builder/web/src/lib/trailview/roads/corridor.wgsl) that share of the
-ground's colour into the way. The edge is fixed to the world and fades as the paint's edge does, so
-it stays still when the eye moves. Where all of a pixel is ground, the corridor discards it and the
-terrain or the band draws it.
+## Frame time, memory and the phone
 
-## Frame time and memory
+Rendering speed comes first.
 
-Rendering speed comes first, and three choices give it.
-
-**One mesh, three ranges.** Each [mesh](src:builder/web/src/lib/trailview/roads/mesh.ts) belongs to a
-level 15 owner. Its pieces hold three index ranges over the same vertices: near, far and casters.
-The far range has fewer faces. The CPU culls pieces by view and range. A test keeps the CPU's range
-and the GPU's range equal.
-
-**Own pipeline.** Corridors have their own vertex format and WGSL entry. A
-[caster pipeline](src:builder/web/src/lib/trailview/roads/roads.ts) draws only what stands up: walls,
-rails, posts, sleepers and steps. A flat road casts no useful shadow.
-
-**Fixed pools.** The GPU pools have a fixed size. Near pieces come first, so far pieces go first under
-pressure, and a stat counts what the pools hold back. A road that does not fit falls back to paint,
-and never to a hole.
+- **Work off the frame.** The cells build in workers, once per cell. A frame only draws.
+- **One mesh per cell.** A cell's mesh draws in a few draws, and the CPU culls the cells by view and
+  range. The terrain draws past them as before.
+- **Fixed pools.** The records and the meshes have fixed budgets, nearest cells first
+  ([`budget.ts`](src:builder/web/src/lib/trailview/budget.ts)). A cell whose mesh does not fit draws as
+  terrain, never as a hole.
+- **The phone.** The same plan serves the phone's budget, with one plan worker and smaller pools; with
+  `finest=17` the meshes draw over level 17.
 
 ## Read next
 
