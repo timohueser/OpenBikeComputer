@@ -3,12 +3,13 @@
 //! adds a pylon in a span that is longer than its rig allows, or under whose cable a carrier comes
 //! nearer the terrain than its clearance. The pylon stands where the carrier comes nearest, as a real
 //! pylon stands on a knoll. A way that runs through the end of another lift splits there: that vertex
-//! is a station, not a pylon. A station stands at each end, also in place of a building that OSM maps
-//! around the end.
+//! is a station, not a pylon. The lifts that end at one point share a station, which stands in place
+//! of a building that OSM maps around the end or on its outline.
 
 use std::collections::HashSet;
 
 use crate::geometry::{bounds, contains, key, Boxes};
+use crate::parts::segment_m;
 use crate::{metres, Part, Tags, Terrain};
 
 /// Per rig: the height of the cable over the ground at a pylon and at a station, the longest span,
@@ -45,6 +46,9 @@ fn rig(aerialway: &str) -> Option<&'static Rig> {
 const SAMPLES: usize = 16;
 const GAP_M: f64 = 25.0;
 const MOST: usize = 200;
+/// An end this near a ring counts as inside it: OSM often ends a lift on a node of its station's
+/// outline, where the even-odd test falls either way.
+const TOUCH_M: f64 = 0.5;
 
 /// Whether this module sets the points of a feature.
 pub fn solves(kind: &str, tags: &Tags) -> bool {
@@ -117,11 +121,18 @@ impl Ends {
         Self { points, boxes }
     }
 
-    /// Whether an outer ring of the parts holds an end: the station of the lift stands for such a building.
+    /// Whether an outer ring of the parts holds an end, on its outline too: the station of the lift
+    /// stands for such a building.
     pub fn within(&self, parts: &[Part]) -> bool {
         parts.iter().filter(|p| p.outer).any(|p| {
-            let near = self.boxes.overlapping(bounds(&p.points));
-            near.into_iter().any(|k| contains(&[p.points.as_slice()], self.points[k]))
+            let ring = &p.points;
+            let [x0, y0, x1, y1] = bounds(ring);
+            let pad = TOUCH_M / metres(y0);
+            let near = self.boxes.overlapping([x0 - pad, y0 - pad, x1 + pad, y1 + pad]);
+            near.into_iter().map(|k| self.points[k]).any(|end| {
+                contains(&[ring.as_slice()], end)
+                    || (0..ring.len()).any(|i| segment_m(end, ring[i], ring[(i + 1) % ring.len()]) <= TOUCH_M)
+            })
         })
     }
 }
@@ -270,6 +281,9 @@ mod tests {
         let ends = Ends::new(&[(lift("drag_lift"), vec![at(0.0, 0.0), at(100.0, 0.0)])]);
         assert!(ends.within(&[ring(0.0, 10.0, true), ring(0.0, 5.0, false)]), "an end in a courtyard");
         assert!(ends.within(&[ring(300.0, 10.0, true), ring(100.0, 10.0, true)]), "the second outer ring");
+        assert!(ends.within(&[ring(10.0, 10.0, true)]), "an end on a corner");
+        assert!(ends.within(&[ring(10.3, 10.0, true)]), "an end 30 cm outside a wall");
+        assert!(!ends.within(&[ring(11.0, 10.0, true)]), "an end 1 m outside a wall");
         assert!(!ends.within(&[ring(50.0, 10.0, true)]), "a building under the cable");
     }
 }
