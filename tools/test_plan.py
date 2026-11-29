@@ -442,7 +442,15 @@ def changed_suite_ids(root: Path, base: str, document: Mapping[str, Any], head: 
         raise PlanError("the base revision has no suite document")
     before = tomllib.loads(_git(root, "show", f"{ancestor}:{paths[-1]}"))
     previous = {suite["id"]: suite for suite in before.get("suite", [])}
-    return {suite["id"] for suite in document.get("suite", []) if suite != previous.get(suite["id"])}
+    current = {suite["id"]: suite for suite in document.get("suite", [])}
+    changed = {identifier for identifier, suite in current.items() if suite != previous.get(identifier)}
+    # A suite that leaves a package gives its targets back to that package, which runs them.
+    left = {
+        f"rust.{suite['package']}"
+        for identifier, suite in previous.items()
+        if suite.get("package") and current.get(identifier, {}).get("package") != suite["package"]
+    }
+    return changed | left
 
 def package_build_input(path: str, package: Package) -> bool:
     prefix = f"{package.root}/"
