@@ -1,8 +1,7 @@
 # Ground plan bridge
 
 `obc-ground-plan-bridge`: the cell build of [`obc-ground-plan`](../../host/obc-ground-plan/README.md)
-behind `wasm-bindgen`, for the TrailView plan worker and the timing page. The viewer loads it only
-with `ground=plan` in the address.
+behind `wasm-bindgen`, for the TrailView plan workers and the timing page.
 
 ## Build and test
 
