@@ -47,10 +47,10 @@ cd companion-ios/Packages/OBCKit
 swift test --disable-keychain --disable-netrc
 ```
 
-CI runs the package tests with `xcodebuild` (suite `swift.obckit-host`), the Debug and Release
-simulator builds, the `OBCDevice` build and the screenshot check
-(`scripts/capture-website-screenshots.sh --check`); `tools/testing/suites.toml` has the exact
-commands. All iOS suites run on macOS only.
+CI runs the package tests with `xcodebuild` (suite `swift.obckit-host`), the Debug simulator
+build and the `OBCDevice` build on each pull request. Each Monday, `test-weekly.yml` runs the
+Release simulator build and the screenshot check (`scripts/capture-website-screenshots.sh --check`).
+`tools/testing/suites.toml` has the exact commands. All iOS suites run on macOS only.
 
 ## Mock, captures and local planner data
 

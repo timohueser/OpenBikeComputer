@@ -30,7 +30,7 @@ npm test
 
 ## Browser tests
 
-Playwright suites are in `tests/browser`. Run them from the repository root:
+Playwright suites are in `tests/browser`. CI runs them. To debug one, run it from the repository root:
 
 ```sh
 npm ci --prefix builder/web/tests/browser

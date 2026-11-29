@@ -31,8 +31,13 @@ struct WaterFragment {
     @location(7) u: vec2f,
 }
 
+// One element at a time: WebKit emits the clip distances as a C array of Metal, which takes no assignment of the whole array.
 fn mark_cut(out: ptr<function, WaterOut>, inside: vec4f, kept: bool) {
-    (*out).cut = array(inside.x, inside.y, inside.z, inside.w, select(0.0, 1.0, kept) - 0.999);
+    (*out).cut[0] = inside.x;
+    (*out).cut[1] = inside.y;
+    (*out).cut[2] = inside.z;
+    (*out).cut[3] = inside.w;
+    (*out).cut[4] = select(0.0, 1.0, kept) - 0.999;
 }
 
 fn drop_cut(in: WaterFragment) {}

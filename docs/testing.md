@@ -11,14 +11,15 @@ Agents and contributors use two commands:
 
 ```sh
 obc test -p obc-app                       # one package on nextest, then its doctests
-obc ready                                 # before a push: the gates the change selects
+obc ready                                 # before a push: the local gates of the change
 ```
 
 `obc test` always needs a scope; it never expands to the workspace on its own. `--lib` runs the
-library target alone. `obc ready` runs the format, lint and documentation gates of the changed
-paths, then `obc test affected`. A selection that takes the whole graph is left to CI.
+library target alone. `obc ready` formats the changed code, lints and tests each changed package,
+and checks the changed documentation, Cargo manifests and test policy. Of the suites the change
+selects, it runs those that build nothing; one line names the units that CI runs.
 
-The commands below serve `obc ready`, CI and people who debug the plan:
+The commands below serve CI and people who debug the plan:
 
 ```sh
 obc test affected --base origin/develop   # the selection CI runs; --dry-run prints it
@@ -54,8 +55,8 @@ Selection is per suite, never per test function. A binary that mixes ordinary wo
 captured-fixture, live or manual work is split into separate units. Captured fixtures are ordinary
 work gated on `required-features = ["external-fixtures"]`; a missing package fails with the exact
 `obc fixtures sync` command. Physical procedures have no route; they live in their issue.
-Each Monday, `test-weekly.yml` runs manual iOS application tests and ordinary storage tests with
-default features.
+Each Monday, `test-weekly.yml` runs the manual iOS suites (the application tests, the companion
+website screenshots and the Release build) and ordinary storage tests with default features.
 
 ## The plan documents
 
@@ -78,13 +79,13 @@ A `[[suite]]` entry is verification no Cargo package owns:
 | `route` | one of the four routes |
 | `command` | one repository-root command, for local and CI use |
 | `jobs` | the CI jobs that execute it (`ordinary` and `required` need at least one) |
-| `triggers` | paths that select it, including its own test sources |
+| `triggers` | paths that select it, including its own test sources; a `!` pattern takes paths out of the others |
 | `fixtures` | captured or production-shaped inputs it needs |
 | `platforms`, `foundation` | platform restriction; selected by manifest or toolchain changes |
 | `scoped` | follows its own inputs instead of broad policy or unowned-deletion selection |
 | `rust_packages` | linked libraries; Cargo supplies their non-development dependencies |
 | `rust_excludes` | source paths outside the linked feature set |
-| `package`, `targets` | Cargo test targets this suite owns; the fast tier runs them when the plan selects an ordinary or required owner, or with no plan (`tools/ci/test.sh`) |
+| `package`, `targets` | Cargo test targets this suite owns; their tier runs them only when the plan selects the suite, or with no plan (`tools/ci/test.sh`) |
 
 Neither entry lists dependencies, test counts, durations or source files; Cargo and the result
 artifacts supply those. The CI job table is in `tools/test_plan.py`; `obc suites check` also
@@ -92,7 +93,9 @@ checks that it and `.github/workflows/ci.yml` describe the same jobs.
 
 Selection fails closed: an unowned source path or a selected suite without a CI route is an error.
 An error publishes no plan, so the `ci` aggregate fails. Foundation and policy changes select
-unscoped suites across the relevant graph. An unowned deletion also selects that graph.
+unscoped suites across the relevant graph. An unowned deletion also selects that graph. A changed
+entry of `suites.toml` selects only its own suite, and a deleted entry selects the package of the
+targets it owned.
 
 The iOS suites are scoped. They follow their source, tests, build inputs and linked Rust libraries.
 Rust tests, examples, binaries and Markdown do not select a linked library build. A changed suite
