@@ -22,12 +22,11 @@ const OFFSETS = GRID * GRID + 1;
 /** A cell entry of a lake marker: the lake's cell centre lies inside it. */
 export const INSIDE = 1 << 30;
 /**
- * Primitive kinds, as in stamp-core.wgsl. A stream shapes no terrain: only its water draws. A bridge holds
- * the ground under its deck, and a tunnel holds the ground over its bore. A track holds its bed as a road
- * does, and counts its sleepers where a road has its tilts. A pad holds the ground inside its edges under
- * its level, as a platform does. An area, a building or a river area, holds no ground: the mask takes its
- * inside, where nothing stands. The sea holds the ground inside it under its bed, as a lake does, and
- * leaves the land as it is. A corner of a junction paints and holds the ground of its asphalt and its sidewalk, as corners.ts makes it.
+ * Primitive kinds, as in stamp-core.wgsl for those that have records. A stream shapes no terrain: only its water
+ * draws. The records draw the roads, paths and tracks. A bridge holds the ground under its deck, and a tunnel holds
+ * the ground over its bore. A pad holds the ground inside its edges under its level, as a platform does. An area, a
+ * building or a river area, holds no ground: the mask takes its inside, where nothing stands. The sea holds the
+ * ground inside it under its bed, as a lake does, and leaves the land as it is.
  */
 export const ROAD = 1, PATH = 2, EDGE = 3, LAKE = 4, JUNCTION = 5, RIVER = 6, STREAM = 7, BRIDGE = 8, TUNNEL = 9, RAIL = 10, PAD = 11, AREA = 12, SEA = 13, CORNER = 14;
 /** Road flags: a ford, the round caps of the core and the cone at the start and the end, and of the paint where the through road runs on into another line, and lines on the road. */
@@ -79,10 +78,9 @@ const CABLES = ['suspension', 'simple-suspension', 'cable-stayed'];
 /**
  * The profile of a road or path class, as `Profile` in stamp-core.wgsl. The core holds the road height
  * ± `tol`. The cut and the fill (rise per metre) widen until they stop binding `reach` metres past the
- * core, or for a path past its edge: its bench. A level stamps a road only where
- * `least` metres of its cut and fill fit inside the buffer. A path's bench may follow the hillside
- * across it by `tilt` metres per metre. A road in a town has a sidewalk `walk` metres wide on each side where a
- * building is near, at the height of its edge. A rural road has a ditch `ditch` metres deep beside its cut.
+ * core. A level stamps a way only where `least` metres of its cut and fill fit inside the buffer. A road in a
+ * town has a sidewalk `walk` metres wide on each side where a building is near, at the height of its edge. The
+ * table keeps `tilt` and `ditch` of the class rules.
  */
 export interface Profile { tol: number; reach: number; least: number; cut: number; fill: number; tilt: number; walk: number; ditch: number }
 /**
@@ -94,8 +92,9 @@ export const PROFILES: Record<string, Profile> = {
     ...Object.fromEntries(Object.entries(WATERWAY_RULES).map(([name, { tol, reach, least, cut, fill }]) => [name, { tol, reach, least, cut, fill, tilt: 0, walk: 0, ditch: 0 }])),
 };
 const CLASSES = Object.keys(PROFILES);
-/** Classes that cross a town road's sidewalk, whose paint and mesh run on over them, and their bit in a segment's code byte, as DRIVEWAY of stamp-core.wgsl. */
-export const DRIVEWAYS = ['service', 'track'], DRIVEWAY = 64;
+/** Classes that cross a town road's sidewalk, whose paint and mesh run on over them, and their bit in a segment's code byte. */
+export const DRIVEWAYS = ['service', 'track'];
+const DRIVEWAY = 64;
 /** Whether a way is a track, as `is_track` of host/obc-ground-plan/src/sections.rs: a `railway` of these and no `highway`. */
 const TRACKS = ['rail', 'narrow_gauge', 'light_rail', 'funicular'];
 const isTrack = (tags: Record<string, string>) => TRACKS.includes(tags.railway) && !tags.highway;
@@ -877,13 +876,13 @@ export const cores = (lines: Line[]) => lines.filter(isCore);
  * through road's surface. Its cross-slope holds that far, or to the through road's edge, and fades out over WARP_M.
  */
 const APPROACH_M = 4;
-export const WARP_M = 6;
+const WARP_M = 6;
 
 /**
- * The slope across a segment from one of its ends, as `end_tilt` of stamp-core.wgsl reads it: the rise
+ * The slope across a segment from one of its ends, as `tiltAt` reads it: the rise
  * per metre to the segment's left in steps of 1e-4 (signed, low 16 bits) and in cm how far from the end
  * it reaches (high 16 bits). It holds up to WARP_M before that and is zero past it, so a tile without the
- * junction stamps the rest of the segment as the tile with it does.
+ * junction gives the rest of the segment the slope that the tile with it gives.
  */
 const packTilt = (slope: number, reach: number) => ((Math.max(-32768, Math.min(32767, Math.round(slope * 1e4))) & 0xffff) | (Math.min(65535, Math.round(reach * 100)) << 16)) >>> 0;
 const tiltAt = (word: number, metres: number) => ((word << 16) >> 16) * 1e-4 * Math.min(1, Math.max(0, ((word >>> 16) * 0.01 - metres) / WARP_M));
@@ -962,7 +961,7 @@ function junctionPlanes(lines: Line[]): void {
     }
 }
 
-/** The rise per metre to the right of segment v of a line, `sa` metres from its start and `sb` from its end, as `along` in stamp-core.wgsl reads it. */
+/** The rise per metre to the right of segment v of a line, `sa` metres from its start and `sb` from its end: its bank, as `along` in stamp-core.wgsl reads it, and its tilts. */
 export function crossSlope(line: Line, v: number, sa: number, sb: number): number {
     const bank = line.plan ? line.plan.bank[v] + (line.plan.bank[v + 1] - line.plan.bank[v]) * Math.min(1, Math.max(0, sa / Math.max(sa + sb, 1e-6))) : 0;
     return (line.tilt ? tiltAt(line.tilt[2 * v], sa) + tiltAt(line.tilt[2 * v + 1], sb) : 0) - bank;

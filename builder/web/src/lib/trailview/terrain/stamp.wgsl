@@ -2,7 +2,7 @@
 // drawnHeight and the normals read it. A stored page keeps its raw heights for the syntheses below
 // it and draws a stamped copy; a synthesized page reads the raw stored pages only, so no level ever
 // upsamples a stamped parent. Near pages get the feature mask. The records of the cells
-// shape and paint the ways; today's stamps hold only the water and the structures.
+// shape and paint the ways; the stamps of stamp-core.wgsl hold the water and the structures.
 // #include drawn-height.wgsl
 // #include stamp-core.wgsl
 // #include mask-walk.wgsl
@@ -56,7 +56,6 @@ const MASK_KNEE: f32 = 0.5;
 const TRACK_RANGE: f32 = 3.2;
 // Mask flags, as features.wgsl reads them.
 const CONFLICT_FLAG: u32 = 2u;
-const FORD_FLAG: u32 = 4u;
 const TAKEN_FLAG: u32 = 8u;
 // A mesh vertex moves onto a road edge within this many texels of its level: 3/4 of a mesh cell, so
 // that on every level with masks each triangle along an edge has a vertex on it.
@@ -64,7 +63,7 @@ const SNAP_TEXELS: f32 = 3.0;
 // A vertex outside an edge moves from this far, under a mesh cell: past 3 texels a
 // triangle from it reaches the far edge of a path, and rises over its tread.
 const SNAP_OUT_TEXELS: f32 = 3.75;
-// How far past a way's edge the snap compares the ground, past the bench that a path's stamp holds level.
+// How far past a way's edge the snap compares the ground.
 const UPHILL_TEXELS: f32 = 3.0;
 // As MOVED_RANGE_M of features.wgsl.
 const MOVED_RANGE_M: f32 = 0.5;
@@ -159,7 +158,7 @@ fn painted_finish(mp: ModelPoint) -> u32 {
 fn model_mask(mp: ModelPoint, s: Stamp) -> vec4f {
     let road = mp.block != 0u && mp.core < MASK_RANGE;
     let water = mp.block != 0u && mp.label != M_NONE && m_surface(mp.block, mp.label) == M_SURFACE_WATER;
-    let flags = select(0u, CONFLICT_FLAG, s.conflict) | select(0u, FORD_FLAG, s.ford && mp.core < 0.0) | select(0u, TAKEN_FLAG, s.taken || water);
+    let flags = select(0u, CONFLICT_FLAG, s.conflict) | select(0u, TAKEN_FLAG, s.taken || water);
     let side = select(1.0, sign(mp.across), mp.across != M_FAR && mp.across != 0.0);
     let half = select(mp.half, 0.0, mp.across == M_FAR);
     let across = clamp(side * min(max(mp.core, 0.0) + half, MASK_RANGE) / (2.0 * MASK_RANGE) + 0.5, 0.0, 1.0);
