@@ -65,11 +65,11 @@ are searched when needed. So:
 
   ```sh
   obc test -p <crate>   # the inner loop: one package's tests, then its doctests
-  obc ready             # before a push: format, lint and the tests of the changed packages
+  obc ready             # before a push: the local gates of the change
   ```
 
-  `obc ready` prints each gate it runs or skips, with the reason. CI runs the suites that build or
-  open a browser. [docs/testing.md](docs/testing.md) explains the plan.
+  `obc ready` prints each gate it runs or skips, with the reason. CI runs every other suite.
+  [docs/testing.md](docs/testing.md) explains the gates and the plan.
 - Run a command that no task covers with `obc exec`: a raw shell lacks the tools of `obc.local`,
   GEOS and the Cargo target of the checkout.
 - For a non-Rust surface, run that surface's own command from its README. Select whole suites,
