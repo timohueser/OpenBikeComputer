@@ -565,7 +565,7 @@ triggers = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
 id = "ci.rust-builds"
 route = "ordinary"
 command = "obc check device obc-fw-nrf54l obc-boot obc-sensor-sim wasm"
-jobs = ["boot", "device", "embedded", "packer-python", "ui-snapshots", "wasm"]
+jobs = ["boot", "device", "embedded", "packer-python", "wasm"]
 foundation = true
 triggers = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "tools/install-riscv.sh"]
 

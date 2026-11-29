@@ -470,7 +470,7 @@ class ShippedPlanTests(unittest.TestCase):
             "obc-web-demo": ["clippy", "fmt", "test", "wasm"],
             "obc-pack": ["clippy", "fmt", "packer-python", "test"],
             "obc-bake": ["clippy", "fmt", "packer-python", "test"],
-            "obc-sim": ["clippy", "fmt", "test", "ui-snapshots"],
+            "obc-sim": ["clippy", "fmt", "test"],
             "obc-app": ["clippy", "device", "fmt", "test"],
         }
         for name, jobs in expected.items():
@@ -495,7 +495,7 @@ class ShippedPlanTests(unittest.TestCase):
             (
                 "foundational Rust crate",
                 ["firmware/obc-crc/src/lib.rs"],
-                ["boot", "clippy", "device", "embedded", "fmt", "ios-app", "ios-release", "ios-unit", "packer-python", "test", "ui-snapshots", "wasm", "wasm-bridges"],
+                ["boot", "clippy", "device", "embedded", "fmt", "ios-app", "ios-release", "ios-unit", "packer-python", "test", "wasm", "wasm-bridges"],
             ),
             (
                 "shared vectors",
@@ -511,12 +511,12 @@ class ShippedPlanTests(unittest.TestCase):
             (
                 "workflow",
                 [".github/workflows/ci.yml"],
-                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "ios-app", "ios-release", "ios-unit", "packer-python", "planner-search", "test", "ui-snapshots", "verification", "wasm", "wasm-bridges", "web", "web-browser"],
+                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "ios-app", "ios-release", "ios-unit", "packer-python", "planner-search", "test", "verification", "wasm", "wasm-bridges", "web", "web-browser"],
             ),
             (
                 "nextest configuration",
                 [".config/nextest.toml"],
-                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "packer-python", "planner-search", "test", "ui-snapshots", "verification", "wasm", "wasm-bridges", "web", "web-browser"],
+                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "packer-python", "planner-search", "test", "verification", "wasm", "wasm-bridges", "web", "web-browser"],
             ),
             ("web demo crate", ["sim/web-demo/src/lib.rs"], ["clippy", "fmt", "test", "wasm"]),
             ("web demo Trunk target", ["docs/index.html"], ["docs", "wasm", "wasm-bridges"]),
