@@ -1,8 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { CORS_PREFLIGHT, respond } from './stubs.js';
 
-test.use({ reducedMotion: 'reduce' });
-
 /** The marks of the place tile of `stubs.js`: a fountain alone, and two restaurants on one spot. */
 test('a mark opens the popup of its place, or a list of its places, under the pins and the popup', async ({ page }) => {
   const tiles = [];
@@ -14,14 +12,17 @@ test('a mark opens the popup of its place, or a list of its places, under the pi
     return response ? route.fulfill(response) : route.abort();
   });
   await page.goto('/planner.html#/planner');
-  // The quiet icons show from zoom 16; the map starts at zoom 7. With reduced motion, a zoom step takes no time.
+  // The quiet icons show from zoom 16; the map starts at zoom 7. With reduced motion, a zoom step takes no time; the
+  // rest of the journey has the motion of a rider.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   for (let i = 0; i < 9; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   const marks = page.getByRole('group', { name: 'Places on the map' });
   const popup = page.getByRole('dialog', { name: 'Map details' });
   const fountain = marks.getByRole('button', { name: 'Town fountain, Fountain' });
   await expect(fountain).toBeVisible();
 
-  // The view loads the place tiles 11/1075/705 and 11/1075/706. `place-index.test.ts` shows that each loads once in a session.
+  // The view loads the place tiles 11/1075/705 and 11/1075/706. `place-index.test.ts` shows that `placeTile` fetches a loaded key once.
   expect(tiles.sort()).toEqual(['1075/705', '1075/706'].map(tile => `/places/11/${tile}.mvt`));
 
   // The keyboard reaches the marks inside the map, north to south and west to east, and not the café in the margin.
