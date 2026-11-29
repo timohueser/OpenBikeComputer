@@ -728,7 +728,6 @@ jobs:
         run: python3 builder/wasm/wasm_size_guard.py --module parts
       - name: WebP bridge size budget
         run: python3 builder/wasm/wasm_size_guard.py --module webp
-      # Its native digests stay in a temporary folder: no later job reads them.
       - name: Ground plan check 7, native and WASM bytes
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ground-plan-bytes')
         run: bash builder/ground-plan-wasm/check-bytes.sh
