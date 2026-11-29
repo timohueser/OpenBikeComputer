@@ -196,6 +196,7 @@ jobs:
         with:
           workspaces: .
           key: host
+          save-if: ${{ github.event_name == 'push' }}
       # Native host build: system libGEOS (built from source — apt's is too old) + serialport/
       # eframe system libs. See .github/actions/setup-host-deps.
       - uses: ./.github/actions/setup-host-deps
@@ -263,8 +264,9 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           version: *python-uv-version
-      - name: Cache content-addressed developer fixtures
-        uses: actions/cache@v4
+      - name: Restore content-addressed developer fixtures
+        id: fixtures-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/openbikecomputer/fixtures
           key: obc-fixtures-${{ hashFiles('fixtures/catalog.toml') }}
@@ -279,6 +281,12 @@ jobs:
         id: nextest-fixtures
         if: env.OBC_FIXTURE_PACKAGES != ''
         run: bash tools/ci/test.sh nextest-fixtures
+      - name: Save content-addressed developer fixtures
+        if: github.event_name == 'push' && steps.fixtures-cache.outputs.cache-hit != 'true' && steps.nextest-fixtures.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/openbikecomputer/fixtures
+          key: obc-fixtures-${{ hashFiles('fixtures/catalog.toml') }}
       - name: cargo test --doc (all features)
         run: bash tools/ci/test.sh doctests
       - name: cargo test (obc-formats, default features = the device's shape)
@@ -356,8 +364,8 @@ jobs:
           shared-key: host-tests
           save-if: false
       - uses: ./.github/actions/setup-host-deps
-      - name: Cache content-addressed developer fixtures
-        uses: actions/cache@v4
+      - name: Restore content-addressed developer fixtures
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/openbikecomputer/fixtures
           key: obc-fixtures-${{ hashFiles('fixtures/catalog.toml') }}
@@ -462,6 +470,7 @@ jobs:
         with:
           workspaces: firmware/obc-fw-nrf54l
           key: thumbv8m-nrf
+          save-if: ${{ github.event_name == 'push' }}
       # The FLPR `build.rs` cross-compiles src/flpr/*.c for the VPR with an rv32emc GNU gcc.
       - uses: ./.github/actions/setup-riscv
       - uses: taiki-e/install-action@v2
@@ -553,6 +562,7 @@ jobs:
         with:
           workspaces: firmware/obc-boot
           key: thumbv8m-boot
+          save-if: ${{ github.event_name == 'push' }}
       - name: "obc-boot: clippy (default, rtt)"
         run: bash tools/ci/obc-boot.sh clippy
       - name: "obc-boot: build (release)"
@@ -586,6 +596,7 @@ jobs:
         with:
           workspaces: .
           key: thumbv8m
+          save-if: ${{ github.event_name == 'push' }}
       - name: cargo build -p obc-app (thumbv8m.main, nRF54L)
         run: bash tools/ci/device.sh obc-app
       - name: cargo build -p obc-link (thumbv8m.main, nRF54L)
@@ -653,6 +664,7 @@ jobs:
         with:
           workspaces: .
           key: wasm
+          save-if: ${{ github.event_name == 'push' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: trunk@0.21.14
@@ -704,6 +716,7 @@ jobs:
         with:
           workspaces: .
           key: wasm-bridges
+          save-if: ${{ github.event_name == 'push' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-pack@0.15.0
@@ -955,10 +968,10 @@ jobs:
           rm -f "$RUNNER_TEMP/web-builder-junit.xml"
           npm run test:components -- --reporter=default --reporter=junit --outputFile="$RUNNER_TEMP/web-builder-junit.xml"
       # naga is the WGSL front end of Firefox; Chrome's Tint compiles the same files in the TrailView smoke.
-      - name: Cache the WGSL validator
+      - name: Restore the WGSL validator
         id: naga
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-wgsl')
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cargo/bin/naga
           key: naga-cli-30.0.1-${{ runner.os }}
@@ -966,6 +979,12 @@ jobs:
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-wgsl') && steps.naga.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         run: cargo install naga-cli --version 30.0.1 --locked
+      - name: Save the WGSL validator
+        if: github.event_name == 'push' && contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-wgsl') && steps.naga.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cargo/bin/naga
+          key: naga-cli-30.0.1-${{ runner.os }}
       - name: TrailView WGSL validation
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-wgsl')
         run: npm run check:wgsl
