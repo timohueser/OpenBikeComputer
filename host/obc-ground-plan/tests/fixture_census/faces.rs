@@ -2,69 +2,64 @@
 //! borders in two neighbouring cells (check 2) and the same bytes twice (check 4); and the land
 //! between the legs of a hairpin of the fixture.
 
-#[path = "fixture/mod.rs"]
-mod fixture;
-
-use std::collections::BTreeMap;
-
-use fixture::{default_dir, Fixture};
-use obc_ground_plan::faces::check::{artefacts, feature_names, lone_slabs, neighbours, partition};
+use obc_ground_plan::faces::check::{artefacts, lone_slabs, neighbours, partition};
 use obc_ground_plan::faces::{self, window, FacePlan, Rules, Surface};
 use obc_ground_plan::frame::{from_lon_lat, CellKey};
 use obc_ground_plan::graph::{self, WayGraph};
+use obc_ground_plan::CellInput;
+
+use crate::fixture::{default_dir, Fixture};
+use crate::Census;
 
 /// Slab faces under `check::LONE_SLAB_M2` that touch no other slab face (`check::lone_slabs`), measured on the revision
 /// 23 fixture: one sliver about a millimetre wide where a slab's edge meets a culvert's cover within a unit, which no
 /// view shows. The count must not grow.
 const LONE_SLABS_MAX: usize = 1;
 
-#[test]
-fn every_fixture_cell_is_a_planar_partition_that_its_neighbours_agree_with() {
-    let mut fixture = Fixture::open(&default_dir());
-    let dir = default_dir();
+/// What the faces check finds in one cell alone: the faults of check 1 and of check 4, the artefacts and the lone
+/// slabs.
+pub struct Found {
+    faults: Vec<String>,
+    thin: usize,
+    lone: usize,
+}
+
+/// `again`: the cell builds a second time (check 4).
+pub fn cell(key: CellKey, input: &CellInput, graph: &WayGraph, plan: &FacePlan, again: bool) -> Found {
     let rules = Rules::embedded();
-    let cells: Vec<CellKey> = (fixture.cells().into_iter())
-        .filter(|k| k.feature_tiles().iter().all(|&(c, r)| fixture::feature_tile(&dir, c, r).is_some()))
-        .collect();
-    assert!(cells.len() > 100, "{} cells", cells.len());
-    let start = std::time::Instant::now();
-    let built = fixture.map(&cells, |key, input| {
-        let graph = graph::build(key, &input, &rules.sections);
-        let plan = faces::build(&graph, &input, rules, key, 0, true);
-        let faults: Vec<String> =
-            partition(&plan, window(key, 0.0)).into_iter().map(|f| format!("{key:?} 1: {}", f.what)).collect();
-        let thin = artefacts(&plan, &graph).len();
-        let lone = lone_slabs(&plan).len();
-        (key, plan, graph, feature_names(&input), faults, thin, lone)
-    });
-    let mut plans: BTreeMap<CellKey, (FacePlan, WayGraph, Vec<[u32; 3]>)> = BTreeMap::new();
+    let mut faults: Vec<String> =
+        partition(plan, window(key, 0.0)).into_iter().map(|f| format!("{key:?} 1: {}", f.what)).collect();
+    if again {
+        let graph = graph::build(key, input, &rules.sections);
+        if format!("{:?}", faces::build(&graph, input, rules, key, 0, true)) != format!("{plan:?}") {
+            faults.push(format!("{key:?} 4: a second build differs"));
+        }
+    }
+    Found { faults, thin: artefacts(plan, graph).len(), lone: lone_slabs(plan).len() }
+}
+
+pub fn every_fixture_cell_is_a_planar_partition_that_its_neighbours_agree_with(census: &Census) {
+    let plans = &census.cells;
+    assert!(plans.len() > 100, "{} cells", plans.len());
     let mut faults = Vec::new();
     let (mut thin, mut lone) = (0, 0);
-    for (key, plan, graph, names, found, n, l) in built {
-        faults.extend(found);
-        thin += n;
-        lone += l;
-        plans.insert(key, (plan, graph, names));
+    for cell in plans.values() {
+        faults.extend(cell.faces.faults.iter().cloned());
+        thin += cell.faces.thin;
+        lone += cell.faces.lone;
     }
-    println!("{} cells in {:.1} s, {thin} artefacts, {lone} lone slabs", cells.len(), start.elapsed().as_secs_f64());
+    println!("{} cells, {thin} artefacts, {lone} lone slabs", plans.len());
     let mut borders = 0;
-    for (&key, a) in &plans {
+    for (&key, a) in plans {
         for (east, other) in [(true, CellKey { x: key.x + 1, y: key.y }), (false, CellKey { x: key.x, y: key.y + 1 })] {
             if let Some(b) = plans.get(&other) {
                 borders += 1;
-                let found = neighbours((&a.0, &a.1, &a.2), (&b.0, &b.1, &b.2), east);
+                let found = neighbours((&a.plan, &a.graph, &a.names), (&b.plan, &b.graph, &b.names), east);
                 faults.extend(found.into_iter().map(|f| format!("{key:?}|{other:?} 2: {}", f.what)));
             }
         }
     }
     println!("{borders} borders");
-    let again: Vec<CellKey> = cells.iter().step_by(17).copied().collect();
-    let differ = fixture.map(&again, |key, input| {
-        let graph = graph::build(key, &input, &rules.sections);
-        (format!("{:?}", faces::build(&graph, &input, rules, key, 0, true)) != format!("{:?}", plans[&key].0))
-            .then(|| format!("{key:?} 4: a second build differs"))
-    });
-    faults.extend(differ.into_iter().flatten());
     for check in [" 1: ", " 2: ", " 4: "] {
         let of: Vec<&String> = faults.iter().filter(|f| f.contains(check)).collect();
         println!("check{check}{} faults", of.len());

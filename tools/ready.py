@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""`obc ready` — the gates a change selects, before a push.
+"""`obc ready` — the local gates of a change, before a push.
 
 The rule table below maps the changed paths to gates, and every gate prints `run` or `skip` with one
-reason. A gate whose work is a declared suite of `tools/testing/suites.toml` is skipped, and its line
-names the suite that does it, so nothing runs twice.
+reason: the format, the lint and the tests of each changed package, and the cheap checks of the
+changed documentation, manifests and test policy.
 
-A foundation input or the test policy selects the graph as a whole. That run is CI's, so the plan
-keeps only the selected suites that build nothing and names every other suite as left to CI.
+Of the units that the change selects, a gate here does the work of some, and a suite that builds
+nothing runs here too. One line names the other selected units, which CI runs: the suites that
+build, and the Cargo packages that the change only reaches.
 
 The format gate writes. When it rewrites a file, the tree is no longer the tree that was about to be
 pushed, so the command names the files and stops.
 
-The gates run in the order below: the static checks first, the compiling and rendering gates last.
+The gates run in the order below: the static checks first, the compiling gates last.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import argparse
 import shlex
 import subprocess
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
@@ -47,9 +48,6 @@ DOCS = "docs/"
 
 #: This known delegate renders with stdlib Python and does not build a product.
 DOCS_CHECK = "just check-docs"
-
-#: The declared suite that owns the snapshot sweep. Its triggers define the rendering inputs.
-SWEEP = "ci.ui-snapshots"
 
 #: Executables that run a check instead of a build. A script can still start a compiler probe,
 #: but it does not build the repository, so it belongs in a pre-flight. Any other executable may
@@ -103,27 +101,31 @@ def _format_gates(changed: Sequence[str]) -> list[Gate]:
             if root == test_plan.ROOT_WORKSPACE
             else f"cargo fmt --manifest-path {root}/Cargo.toml"
         )
-        gates.append(Gate(command, f"Rust changed in {root}: {first}", True, writes=True))
+        gates.append(Gate(command, f"Rust changed in {root}: {first}", True, covered_by="ci.rust-format", writes=True))
     return gates
 
 
-def _clippy_gates(changed: Sequence[str], packages: Mapping[str, test_plan.Package]) -> list[Gate]:
-    gates = []
+def _package_gates(changed: Sequence[str], packages: Mapping[str, test_plan.Package]) -> list[Gate]:
+    """The lint of each changed package, and the tests of each changed package of the root workspace.
+
+    A standalone root lints through the `clippy` section of its CI script. Its other sections build
+    a release image, which is CI's work.
+    """
+
+    lints, tests = [], []
     for name, package in sorted(packages.items()):
         hit = next((path for path in sorted(changed) if owns(package, path)), "")
         if not hit:
             continue
-        root = package.product_root
-        # A standalone root's clippy legs are the `clippy` section of its CI script.
-        command = (
-            f"cargo clippy -p {name} --all-targets -- -D warnings"
-            if root == test_plan.ROOT_WORKSPACE
-            else f"bash tools/ci/{Path(root).name}.sh clippy"
-        )
-        gates.append(Gate(command, f"package {name} changed: {hit}", True, covered_by="ci.rust-clippy"))
-    if not gates:
+        reason = f"package {name} changed: {hit}"
+        if package.product_root == test_plan.ROOT_WORKSPACE:
+            lints.append(Gate(f"cargo clippy -p {name} --all-targets -- -D warnings", reason, True, covered_by="ci.rust-clippy"))
+            tests.append(Gate(f"obc test -p {name}", reason, True, covered_by=f"rust.{name}"))
+        else:
+            lints.append(Gate(f"bash tools/ci/{Path(package.product_root).name}.sh clippy", reason, True, covered_by="ci.rust-clippy"))
+    if not lints:
         return [Gate("cargo clippy", "no Cargo package changed", False)]
-    return gates
+    return lints + tests
 
 
 def _first_match(changed: Iterable[str], predicate) -> str:
@@ -167,30 +169,26 @@ def builds_nothing(command: str) -> bool:
     return bool(executables) and all(word in FREE_EXECUTABLES for word in executables)
 
 
-def _suite_gate(unit: test_plan.Unit) -> Gate:
-    """The line one selected suite gets when the affected run is left to CI."""
+def _suite_gate(unit: test_plan.Unit) -> Gate | None:
+    """The line of one selected suite that no gate does the work of, or None when CI runs it."""
 
     if unit.platforms and test_plan.host_platform() not in unit.platforms:
         return Gate(unit.command, f"{unit.id} runs only on {', '.join(unit.platforms)}", False)
     if builds_nothing(unit.command):
         return Gate(unit.command, f"{unit.id} builds nothing", True)
-    return Gate(unit.command, f"{unit.id} is left to CI", False)
+    return None
 
 
 def plan(
     changed: Sequence[str],
     *,
-    base: str,
     packages: Mapping[str, test_plan.Package],
     selected: Sequence[test_plan.Unit],
-    rendering: Sequence[str] = (),
 ) -> list[Gate]:
     """The gates the changed paths select, in the order they run.
 
-    `selected` holds the units the test plan selects. It decides the `obc test affected` gate,
-    through `covered_by` which gates that run would repeat, and, when the selection took the
-    graph as a whole, which suites run here and which are left to CI. `rendering` holds the
-    snapshot sweep's declared triggers, so the rendering inputs have one definition.
+    `selected` holds the units the test plan selects. A gate that runs does the work of the suite it
+    names in `covered_by`, so that suite gets no line of its own.
     """
 
     policy = _first_match(
@@ -200,9 +198,6 @@ def plan(
     )
     docs = _first_match(changed, lambda path: path.startswith(DOCS))
     manifest = _first_match(changed, lambda path: Path(path).name in {"Cargo.toml", "Cargo.lock"})
-    frame = _first_match(
-        changed, lambda path: any(test_plan.glob_matches(path, trigger) for trigger in rendering)
-    )
 
     gates = _format_gates(changed)
     gates.append(
@@ -230,56 +225,15 @@ def plan(
             covered_by="ci.licenses",
         )
     )
-    gates.extend(_clippy_gates(changed, packages))
-    whole = test_plan.wholesale_reason(selected)
-    gates.append(
-        Gate(
-            f"obc test affected --base {base}",
-            f"the plan selects {len(selected)} unit(s), and {whole} — that run is CI's"
-            if whole
-            else f"the plan selects {len(selected)} unit(s)"
-            if selected
-            else "the plan selects no unit",
-            bool(selected) and not whole,
-        )
-    )
-    gates.append(
-        Gate(
-            "obc shot --check",
-            f"a rendering, screen or i18n input changed: {frame}"
-            if frame
-            else "no rendering, screen or i18n input changed",
-            bool(frame),
-            covered_by=SWEEP,
-        )
-    )
-
-    if not selected:
-        return gates
-    identifiers = {unit.id for unit in selected}
-    if not whole:
-        return [
-            replace(gate, run=False, reason=f"obc test affected runs it as {gate.covered_by}")
-            if gate.run and gate.covered_by in identifiers
-            else gate
-            for gate in gates
-        ]
-    # The affected run is CI's, so this plan keeps only what builds nothing. A gate that runs
-    # repeats a selected suite, so it speaks for that suite and the suite gets no second line. A
-    # gate its own rule already skipped speaks for nothing, and the suite keeps its line.
-    spoken, kept = set(), []
-    for gate in gates:
-        if gate.run and gate.covered_by in identifiers:
-            spoken.add(gate.covered_by)
-            gate = (
-                replace(gate, reason=f"{gate.reason}, and it runs {gate.covered_by}")
-                if gate.command == DOCS_CHECK or builds_nothing(gate.command)
-                else replace(gate, run=False, reason=f"{gate.covered_by} is left to CI")
-            )
-        kept.append(gate)
-    return kept + [
-        _suite_gate(unit) for unit in selected if unit.command and unit.id not in spoken
-    ]
+    gates.extend(_package_gates(changed, packages))
+    spoken = {gate.covered_by for gate in gates if gate.run and gate.covered_by}
+    rest = [unit for unit in selected if unit.id not in spoken]
+    suites = {unit.id: _suite_gate(unit) for unit in rest if unit.command}
+    gates.extend(gate for gate in suites.values() if gate)
+    left = [unit.id for unit in rest if not suites.get(unit.id)]
+    if left:
+        gates.append(Gate("left to CI", f"CI runs {len(left)} selected unit(s): {', '.join(left)}", False))
+    return gates
 
 
 def render(gates: Sequence[Gate], changed: Sequence[str], base: str) -> str:
@@ -360,14 +314,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"selection error: {error}", file=sys.stderr)
         if selection.errors:
             return 1
-        sweep = next((unit for unit in units if unit.id == SWEEP), None)
-        gates = plan(
-            changed,
-            base=args.base,
-            packages=graph.packages,
-            selected=selection.selected,
-            rendering=sweep.triggers if sweep else (),
-        )
+        gates = plan(changed, packages=graph.packages, selected=selection.selected)
     except test_plan.PlanError as exc:
         print(f"obc ready failed:\n{exc}", file=sys.stderr)
         return 1

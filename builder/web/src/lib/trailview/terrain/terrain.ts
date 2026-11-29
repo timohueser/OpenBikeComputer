@@ -153,6 +153,8 @@ interface Resources extends Pipelines {
     cliffJobs: GPUBuffer;
     stampJobs: GPUBuffer;
     stampData: GPUBuffer;
+    /** Two words per texel of each stamp job, from `stamp` for `stamp_heights` (stamp.wgsl). */
+    lookups: GPUBuffer;
     profiles: GPUBuffer;
     surface: GPUBuffer;
     map: GPUBuffer;
@@ -434,6 +436,7 @@ export class Terrain {
             masks: buffer('features', (2 + pages) * 4, storage),
             stampJobs: buffer('compute', ARRIVALS * STAMP_JOB_BYTES, storage),
             stampData: buffer('compute', STAMP_WORDS * 4, storage),
+            lookups: buffer('compute', ARRIVALS * texels * 8, GPUBufferUsage.STORAGE),
             profiles: buffer('compute', this.profileTable.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
             surface: buffer('terrain', SURFACE_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
             map: buffer('terrain', (FINEST + 1) * MAP * MAP * 4, storage),
@@ -466,7 +469,7 @@ export class Terrain {
             stampGroup: device.createBindGroup({
                 layout: L.stamp, entries: [
                     ...[{ buffer: r.stampJobs }, { buffer: r.stampData }, { buffer: r.synthOut }, { buffer: r.extent }, { buffer: r.profiles }, view(r.mask)].map((resource, binding) => ({ binding, resource })),
-                    { binding: 8, resource: r.model.createView() }, { binding: 9, resource: view(r.paint) }, { binding: 10, resource: view(r.moved) },
+                    { binding: 8, resource: r.model.createView() }, { binding: 9, resource: view(r.paint) }, { binding: 10, resource: view(r.moved) }, { binding: 11, resource: { buffer: r.lookups } },
                 ],
             }),
             snapGroup: device.createBindGroup({
@@ -628,6 +631,8 @@ export class Terrain {
             pass.setPipeline(r.stamp);
             pass.setBindGroup(0, r.stampGroup);
             pass.setBindGroup(1, r.surfaceGroup);
+            pass.dispatchWorkgroups(PAGE / 8, PAGE / 8, work.stamps.length);
+            pass.setPipeline(r.stampHeights);
             pass.dispatchWorkgroups(PAGE / 8, PAGE / 8, work.stamps.length);
             // The snaps of the mesh vertices, from the masks just written: one vertex per 4 × 4 texels.
             pass.setPipeline(r.snap);
@@ -1125,6 +1130,7 @@ function terrainLayouts({ device }: Gpu) {
                 ...[read, read, write, write, { type: 'uniform' } as const].map((buffer, binding) => ({ binding, visibility: C, buffer })),
                 ...[5, 9, 10].map(binding => ({ binding, visibility: C, storageTexture: { format: 'rgba8unorm', viewDimension: '2d-array' } as const })),
                 { binding: 8, visibility: C, texture: { sampleType: 'uint' } },
+                { binding: 11, visibility: C, buffer: write },
             ],
         }),
         cliff: device.createBindGroupLayout({
@@ -1146,8 +1152,8 @@ function terrainLayouts({ device }: Gpu) {
 const shader = ({ device }: Gpu, file: string) => device.createShaderModule({ label: file, code: wgsl(`terrain/${file}.wgsl`, device.features.has('clip-distances') ? CLIP_DISTANCES : {}) });
 
 /** A compute pipeline of a terrain shader, whose groups take the layouts `groups`. */
-function compute(gpu: Gpu, file: string, entryPoint: string, groups: GPUBindGroupLayout[], constants?: Record<string, number>): Promise<GPUComputePipeline> {
-    return gpu.device.createComputePipelineAsync({ label: entryPoint, layout: gpu.device.createPipelineLayout({ bindGroupLayouts: groups }), compute: { module: shader(gpu, file), entryPoint, constants } });
+function compute(gpu: Gpu, file: string, entryPoint: string, groups: GPUBindGroupLayout[]): Promise<GPUComputePipeline> {
+    return gpu.device.createComputePipelineAsync({ label: entryPoint, layout: gpu.device.createPipelineLayout({ bindGroupLayouts: groups }), compute: { module: shader(gpu, file), entryPoint } });
 }
 
 /** The draw of the nodes: with the detail of the look (DETAIL of look.wgsl), without it (the far nodes), or with the holes of the tunnels' portals. */
@@ -1173,17 +1179,18 @@ export const terrainPipelines = (gpu: Gpu) => pipelines(gpu);
 
 async function pipelines(gpu: Gpu) {
     const L = gpu.once(terrainLayouts), { surface, features } = gpu.once(layouts);
-    const [mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, snap, cliff] = await Promise.all([
+    const [mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, stampHeights, snap, cliff] = await Promise.all([
         meshPipeline(gpu, true), meshPipeline(gpu, false),
         compute(gpu, 'pages', 'synthesize', [L.job, surface]),
         compute(gpu, 'quantize', 'quantize', [L.quantize]),
         compute(gpu, 'probe', 'probe', [L.probe, surface, L.empty, features]),
         compute(gpu, 'probe', 'clamp_eye', [L.eye, surface, L.empty, features]),
         compute(gpu, 'stamp', 'stamp', [L.stamp, surface]),
+        compute(gpu, 'stamp', 'stamp_heights', [L.stamp, surface]),
         compute(gpu, 'stamp', 'snap', [L.snap, surface]),
         compute(gpu, 'cliff', 'cliff', [L.cliff, surface, L.empty, features]),
     ]);
-    return { mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, snap, cliff };
+    return { mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, stampHeights, snap, cliff };
 }
 
 /** The draw of the nodes with a tunnel's portal, with its hole. */

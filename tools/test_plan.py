@@ -52,7 +52,8 @@ JOBS: dict[str, Job] = {
     "fmt": Job(needs=("selection",), roots=PRODUCT_ROOTS),
     "clippy": Job(needs=("selection",), roots=(ROOT_WORKSPACE,)),
     "test": Job(needs=("selection",), roots=(ROOT_WORKSPACE,), script="tools/ci/test.sh"),
-    "ui-snapshots": Job(needs=("selection",), packages=("obc-sim",)),
+    # It builds obc-sim for the sweep alone, so only `ci.ui-snapshots` starts it.
+    "ui-snapshots": Job(needs=("selection",)),
     "packer-python": Job(needs=("selection",), packages=("obc-bake", "obc-pack")),
     "embedded": Job(needs=("selection",), roots=("firmware/obc-fw-nrf54l", "firmware/obc-sensor-sim")),
     "boot": Job(needs=("selection",), roots=("firmware/obc-boot",)),
@@ -68,7 +69,6 @@ JOBS: dict[str, Job] = {
     "docs": Job(needs=("selection",)),
     "ios-unit": Job(needs=("selection",)),
     "ios-app": Job(needs=("selection",)),
-    "ios-release": Job(needs=("selection",)),
     "web": Job(needs=("selection", "wasm-bridges")),
     "web-browser": Job(needs=("selection", "wasm-bridges")),
     "verification": Job(needs=("selection",)),
@@ -99,10 +99,9 @@ RUST_FOUNDATION_PATHS = {
     ".cargo/config",
 }
 # Broad policy changes select unscoped suites. Scoped suites follow their own inputs and
-# the shared selector, aggregate and CI workflow. Agent prose (AGENTS.md) is not on
-# this list: it instructs an agent, it does not decide or execute anything. It is owned by the
-# documentation route so it is not an unowned path; the check that reads it is the
-# unconditional `guards` job, not a platform build.
+# the shared selector, aggregate and CI workflow. Prose (AGENTS.md, docs/testing.md,
+# CONTRIBUTING.md) is not on this list: it instructs a reader, it does not decide or execute
+# anything. The suite document is on it, but its changed entries select themselves instead.
 TEST_POLICY_PATTERNS = (
     ".config/nextest.toml",
     ".github/workflows/**",
@@ -111,8 +110,6 @@ TEST_POLICY_PATTERNS = (
     "tools/ci/**",
     "tools/test_plan.py",
     "tools/ci_aggregate.py",
-    "docs/testing.md",
-    ".github/CONTRIBUTING.md",
     "justfile",
     "tools/justfile",
     "tools/obc",
@@ -128,6 +125,7 @@ PUBLICATION_WORKFLOWS = {
     ".github/workflows/dream.yml",
 }
 SCOPED_POLICY_PATHS = {"tools/test_plan.py", "tools/ci_aggregate.py", ".github/workflows/ci.yml"}
+SUITE_DOCUMENT = "tools/testing/suites.toml"
 
 CODE_OR_POLICY_SUFFIXES = {
     ".c", ".h", ".js", ".json", ".py", ".rs", ".sh", ".swift", ".toml", ".ts", ".tsx", ".yaml", ".yml",
@@ -305,6 +303,13 @@ class Unit:
     def selected(self) -> bool:
         return bool(self.reasons)
 
+    def matched_triggers(self, path: str) -> list[str]:
+        """The triggers that match `path`, or none when a `!` trigger matches it."""
+
+        if any(pattern.startswith("!") and glob_matches(path, pattern[1:]) for pattern in self.triggers):
+            return []
+        return [pattern for pattern in self.triggers if not pattern.startswith("!") and glob_matches(path, pattern)]
+
 def read_toml(path: Path) -> dict[str, Any]:
     try:
         with path.open("rb") as handle:
@@ -313,9 +318,9 @@ def read_toml(path: Path) -> dict[str, Any]:
         raise PlanError(f"cannot parse {path}: {exc}") from exc
 
 def load_document(root: Path) -> dict[str, Any]:
-    document = read_toml(root / "tools/testing/suites.toml")
+    document = read_toml(root / SUITE_DOCUMENT)
     if document.get("schema") != 2:
-        raise PlanError("tools/testing/suites.toml: schema must be 2")
+        raise PlanError(f"{SUITE_DOCUMENT}: schema must be 2")
     return document
 
 def carved_targets(document: Mapping[str, Any], running: Iterable[str] | None = None) -> set[tuple[str, str]]:
@@ -437,7 +442,15 @@ def changed_suite_ids(root: Path, base: str, document: Mapping[str, Any], head: 
         raise PlanError("the base revision has no suite document")
     before = tomllib.loads(_git(root, "show", f"{ancestor}:{paths[-1]}"))
     previous = {suite["id"]: suite for suite in before.get("suite", [])}
-    return {suite["id"] for suite in document.get("suite", []) if suite != previous.get(suite["id"])}
+    current = {suite["id"]: suite for suite in document.get("suite", [])}
+    changed = {identifier for identifier, suite in current.items() if suite != previous.get(identifier)}
+    # A suite that leaves a package gives its targets back to that package, which runs them.
+    left = {
+        f"rust.{suite['package']}"
+        for identifier, suite in previous.items()
+        if suite.get("package") and current.get(identifier, {}).get("package") != suite["package"]
+    }
+    return changed | left
 
 def package_build_input(path: str, package: Package) -> bool:
     prefix = f"{package.root}/"
@@ -509,15 +522,16 @@ def select(
         # the package, fixture set or area that holds it: only a trigger that names pages selects.
         if Path(path).name in PAGE_NAMES:
             for unit in units:
-                for pattern in unit.triggers:
-                    if Path(pattern).name in PAGE_NAMES and glob_matches(path, pattern):
+                for pattern in unit.matched_triggers(path):
+                    if Path(pattern).name in PAGE_NAMES:
                         claim(unit, f"trigger {pattern} matched {path}")
             continue
         owned = False
         if is_policy_path(path):
             owned = True
+            # The changed entries of the suite document select themselves: see `changed_suites`.
             for unit in units:
-                if unit.declared and (not unit.scoped or path in SCOPED_POLICY_PATHS):
+                if path != SUITE_DOCUMENT and unit.declared and (not unit.scoped or path in SCOPED_POLICY_PATHS):
                     claim(unit, f"{POLICY_CHANGED} {path}")
 
         if path in RUST_FOUNDATION_PATHS:
@@ -554,10 +568,9 @@ def select(
                     claim(unit, f"declared fixture input changed: {path}")
 
         for unit in units:
-            for pattern in unit.triggers:
-                if glob_matches(path, pattern):
-                    owned = True
-                    claim(unit, f"trigger {pattern} matched {path}")
+            for pattern in unit.matched_triggers(path):
+                owned = True
+                claim(unit, f"trigger {pattern} matched {path}")
 
         if owned:
             continue
@@ -888,7 +901,7 @@ def validate(root: Path, graph: CargoGraph, document: Mapping[str, Any], units: 
             errors.append(f"package facts name an unknown Cargo package: {entry['name']}")
     for unit in units:
         for pattern in unit.triggers + unit.rust_excludes:
-            if not any(root.glob(pattern)):
+            if not any(root.glob(pattern.removeprefix("!"))):
                 errors.append(f"{unit.id}: trigger matches no maintained path: {pattern!r}")
         for platform in unit.platforms:
             if platform not in KNOWN_PLATFORMS:
@@ -1006,7 +1019,7 @@ def command_select(args: argparse.Namespace) -> int:
     root = (args.root or repository_root()).resolve()
     graph, document, units = load(root)
     changed, deleted = git_changed_paths(root, args.base, args.head)
-    definitions = changed_suite_ids(root, args.base, document, args.head) if "tools/testing/suites.toml" in changed else ()
+    definitions = changed_suite_ids(root, args.base, document, args.head) if SUITE_DOCUMENT in changed else ()
     plan = select(units, graph, changed, deleted=deleted, changed_suites=definitions, base=args.base, head=args.head)
     if args.release:
         plan = select_release(plan)
@@ -1025,7 +1038,7 @@ def command_run(args: argparse.Namespace) -> int:
     if args.head == "HEAD":
         changed = sorted(set(changed) | set(working_tree_paths(root)))
         deleted.update(path for path in changed if not (root / path).exists())
-    definitions = changed_suite_ids(root, args.base, document, args.head) if "tools/testing/suites.toml" in changed else ()
+    definitions = changed_suite_ids(root, args.base, document, args.head) if SUITE_DOCUMENT in changed else ()
     plan = select(units, graph, changed, deleted=deleted, changed_suites=definitions, base=args.base, head=args.head)
     running = (unit.id for unit in plan.selected)
     return run_plan(plan, graph, root, carved_targets(document, running), dry_run=args.dry_run)

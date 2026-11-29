@@ -32,7 +32,7 @@ and CI artifacts. This page does not repeat it.
 ```sh
 obc                          # the tasks by group; obc --agent, obc --all, obc help TASK
 obc test -p CRATE            # one package on nextest, then its doctests
-obc ready                    # before a push: format, lint, docs and the suites the change selects
+obc ready                    # before a push: the local gates of the change
 obc test affected --base origin/develop --dry-run   # what a change selects, with the reason
 obc suites check             # the test plan against Cargo, the tree and ci.yml
 obc paths                    # the page check
@@ -66,8 +66,7 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - A `required` suite runs whenever one of its CI jobs starts. The job `guards` is unconditional,
   so its suites run on every pull request: the guards and the tests of `tools/`.
 - A change of a policy path (the workflows, `testing/`, `ci/`, `test_plan.py`, the justfile,
-  `obc`, `docs/testing.md`) or of a Rust foundation file (`Cargo.lock`) selects the whole graph.
-  `obc ready` then runs only the suites that build nothing and leaves the rest to CI.
+  `obc`) or of a Rust foundation file (`Cargo.lock`) selects the whole graph.
 - Selection fails closed. A selector error publishes no plan, and the final job `ci` fails on a
   missing plan and on a selected suite that did not run.
 

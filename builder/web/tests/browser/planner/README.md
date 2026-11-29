@@ -2,10 +2,10 @@
 
 A browser journey counts the requests of one planning session: browse the map, plan a trip,
 drag markers, switch bikes, search, and highlight a kind of places. Two stand-in hosts answer
-for the tile Worker and the route service, so nothing leaves the machine.
+for the tile Worker and the route service, so nothing leaves the machine. CI runs it. To debug it:
 
 ```sh
-npm run test:planner --prefix builder/web/tests/browser
+npm run test:planner --prefix builder/web/tests/browser -- --project alone --no-deps planner-requests.test.js
 ```
 
 `request-budget.json` holds one limit per request kind. The test fails when a kind exceeds its
