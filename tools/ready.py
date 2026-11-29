@@ -232,7 +232,7 @@ def plan(
     gates.extend(gate for gate in suites.values() if gate)
     left = [unit.id for unit in rest if not suites.get(unit.id)]
     if left:
-        gates.append(Gate("CI", f"CI runs {len(left)} selected unit(s): {', '.join(left)}", False))
+        gates.append(Gate("left to CI", f"CI runs {len(left)} selected unit(s): {', '.join(left)}", False))
     return gates
 
 
