@@ -8,7 +8,6 @@ import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { typ
 import WATERWAY_RULES from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
 import PLAN_RULES from '../../../../../../data/trailview/plan.json' with { type: 'json' };
 import { approaches } from './approaches';
-import { joinCulverts, standMouths, type CulvertMouth } from './culverts';
 import { along, BUILT_M, builtNear, gridOf, LEFT, near, RIGHT, townOf, type Grid, type Town } from './town';
 
 /** Words of a primitive record. */
@@ -238,7 +237,7 @@ export interface Building { rings: number[][]; outer: boolean[] }
 export interface Shapes {
     /** The zoom of the tile, and its square in world units: west, north, east and south. */
     zoom: number; square?: number[];
-    lines: Line[]; mouths: CulvertMouth[]; lakes: Lake[]; seas: Lake[]; areas: Omit<Lake, 'level'>[]; pads: Lake[]; buildings: Building[]; barriers: Barrier[];
+    lines: Line[]; lakes: Lake[]; seas: Lake[]; areas: Omit<Lake, 'level'>[]; pads: Lake[]; buildings: Building[]; barriers: Barrier[];
     crossings: { x: number; y: number }[];
     /** Each part of a bridge whole, missing heights included, in world units, and the half-width of its deck in metres. */
     bridges: { xy: number[]; half: number }[];
@@ -596,13 +595,11 @@ function shapesOf(list: Feature[], tile: Node): Shapes {
         const type = lineType(kind, tags);
         if (type !== undefined) addLines(lines, bridges, feature, list[feature], type, frame, town, beds);
     }
-    // Before the culverts: `waysOf` keeps each way's segments by their vertices, and this adds vertices.
     approaches(lines);
-    const buried = joinCulverts(list, lines, world);
     junctionPlanes(lines);
     abutments(lines);
     const side = 2 ** (30 - tile.level);
-    return { zoom: tile.level, square: [tile.x * side, tile.y * side, (tile.x + 1) * side, (tile.y + 1) * side], lines, lakes, seas, areas, pads, buildings, barriers, crossings, bridges, mouths: standMouths(lines, buried) };
+    return { zoom: tile.level, square: [tile.x * side, tile.y * side, (tile.x + 1) * side, (tile.y + 1) * side], lines, lakes, seas, areas, pads, buildings, barriers, crossings, bridges };
 }
 
 /**
