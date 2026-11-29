@@ -656,7 +656,8 @@ class ShippedPlanTests(unittest.TestCase):
             ("companion-ios/scripts/generate-website-fixture.py", app | pack),
             # The weekly workflow checks the website pictures.
             ("companion-ios/scripts/capture-website-screenshots.sh", set()),
-            ("companion-ios/OBCCompanionUITests/WebsiteScreenshotTests.swift", set()),
+            # build-for-testing compiles the UI tests.
+            ("companion-ios/OBCCompanionUITests/WebsiteScreenshotTests.swift", app | pack),
             ("companion-ios/OBCCompanion/App.swift", app | pack),
             ("companion-ios/OBCCompanion/Assets.xcassets/AppIcon.appiconset/Contents.json", routed),
             ("companion-ios/project.yml", routed),
