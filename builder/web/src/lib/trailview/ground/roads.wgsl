@@ -22,13 +22,8 @@ struct Road {
     bench: f32,
 }
 
-// The cone of a road's cut or fill (cut and fill 0.85, reach 10 m in roads.json) leaves the road's edge
-// at 40° and passes 75° this many metres out.
-const WALL_M: f32 = 5.2;
-// The reach of a road's cut and fill and of a path's (reach in roads.json). A line narrower than PATH_HALF_M
-// is a path: PATH_HALF of bins.ts holds most paths to 1 m, and no road without a `width` tag is narrower
-// than 1.25 m.
-const SHAPED_M: f32 = 10.0;
+// The reach of a path's cut and fill (reach in roads.json). A line narrower than PATH_HALF_M is a path:
+// PATH_HALF of bins.ts holds most paths to 1 m, and no road without a `width` tag is narrower than 1.25 m.
 const PATH_SHAPED_M: f32 = 3.0;
 const PATH_HALF_M: f32 = 1.2;
 // The one road model shapes the ground where its heights moved it from the plain terrain by more than this.
