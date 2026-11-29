@@ -35,7 +35,7 @@ function tileFeatures(tile: Node, body?: ArrayBuffer): Promise<Feature[]> | unde
  * answer is `missing`. `wanted` names the tiles of the nodes on their way, still wished or without their structure
  * meshes, and of the near levels' nodes that the last frame read: the worker keeps them past its budget, `bytes`.
  */
-self.onmessage = async ({ data: { id, tile, node, body, what, plan, wanted = [], bytes } }: MessageEvent<{ id: number; tile: Node; node: Node; body?: ArrayBuffer; what: Request; plan: boolean; wanted?: string[]; bytes: number }>) => {
+self.onmessage = async ({ data: { id, tile, node, body, what, wanted = [], bytes } }: MessageEvent<{ id: number; tile: Node; node: Node; body?: ArrayBuffer; what: Request; wanted?: string[]; bytes: number }>) => {
     tileBudget(bytes);
     wantTiles(wanted);
     try {
@@ -46,13 +46,13 @@ self.onmessage = async ({ data: { id, tile, node, body, what, plan, wanted = [],
             const result = { samples: auditSamples(features, tile, node), ...waterLevels(features, tile) };
             self.postMessage({ id, result }, { transfer: [result.samples.buffer] });
         } else if (what === 'meshes') {
-            const result = structureMeshes(features, tile, node, plan), { far, near, anchors, points } = result;
+            const result = structureMeshes(features, tile, node), { far, near, anchors, points } = result;
             const buffers = [far.structures, far.anchored, near.structures, near.anchored].flatMap(mesh => (mesh ? [mesh.vertices, mesh.indices.buffer] : []));
             self.postMessage({ id, result }, { transfer: [...buffers, ...(anchors ? [anchors] : []), ...(points ? [points.buffer] : [])] });
         } else {
             // The structure meshes are a job of their own (`meshes`): a node's stamps never wait for them.
-            const parts = plan ? partStamps(features, tile, featureShapes(features, tile).lines) : undefined;
-            const result = { ...nodeStamps(features, tile, node, plan, true, parts), water: waterMesh(features, tile, node), meshes: null, floors: floorsOf(features, tile, node, plan), portals: portalBoxes(features, tile, node, plan) };
+            const parts = partStamps(features, tile, featureShapes(features, tile).lines);
+            const result = { ...nodeStamps(features, tile, node, true, parts), water: waterMesh(features, tile, node), meshes: null, floors: floorsOf(features, tile, node), portals: portalBoxes(features, tile, node) };
             const water = result.water ? [result.water.vertices, result.water.indices.buffer] : [];
             self.postMessage({ id, result }, { transfer: [...(result.data ? [result.data.buffer] : []), ...water, ...[result.floors, result.portals].flatMap(words => (words ? [words.buffer] : []))] });
         }

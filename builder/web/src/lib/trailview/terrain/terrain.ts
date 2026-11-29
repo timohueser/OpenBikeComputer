@@ -17,8 +17,6 @@ import { CALM, cdlod, COARSEST, distances, EYE_M, FINEST, GRID, key, MAP, NEAR_M
 import { ARRIVALS, copies, MODE, NO_LIMIT, Pages, type Kind, type Page, type Stamp, type Work } from './pages';
 import { Stamps, type BakedNodes, type FeatureTiles } from './stamps';
 import { OPAQUE, Water } from './water';
-import type { RoadPiece } from '../roads/piece';
-import { Roads, type RoadStats } from '../roads/roads';
 import { Plan } from '../plan/plan';
 import { cellOf, MODEL_ROW, nearCells, Records, ROWS, type RecordsStats } from './model';
 import { CELLS_BYTES, COARSEST_MESH, meshCells, Pieces, stampNodes, type PiecesStats } from '../plan/pieces';
@@ -36,7 +34,7 @@ const BUDGET: Record<Kind, number> = { stored: 104 * 2 ** 20, synth: 67 * 2 ** 2
 /**
  * Feature masks of the near pages, 4 bytes per texel: 32 MiB of the synthesized budget. The views of
  * the test box draw up to 106 near pages with features, and every one of them needs its mask: a
- * page without one draws its roads unpainted. With `ground=plan`, each mask also has its paint (32 MiB in all),
+ * page without one draws its roads unpainted. Each mask also has its paint (32 MiB in all),
  * its moves (8 MiB) and its cliff share (8 MiB): 48 MiB more, outside both budgets.
  */
 const MASKS = 128, MASK_BYTES = PAGE * PAGE * MASKS * 4;
@@ -46,8 +44,8 @@ const PAGE_BYTES = PAGE * PAGE * 2;
 export const SYNTH_PAGES = Math.floor((BUDGET.synth - MASK_BYTES) / PAGE_BYTES);
 /** Per mask, the snaps of its page's 64 × 64 mesh vertices, 4 bytes each, as `snaps` in features.wgsl. */
 const SNAP_BYTES = (PAGE / 4) ** 2 * 4;
-/** Boxes in the terrain's holes at most: the portals' boxes; with `ground=plan` also the parts', several to a part. */
-const MAX_HOLES = 32, PLAN_HOLES = 64;
+/** Boxes in the terrain's holes at most: the portals' boxes and the parts', several to a part. */
+const MAX_HOLES = 64;
 /** Nodes drawn per frame at most. */
 const MAX_NODES = 4096;
 /** The grid cell that a level has at the far end of its range, in pixels. */
@@ -120,11 +118,9 @@ export interface TerrainStats {
     structuresDropped: number;
     /** How often the stamp worker hit a limit of a node's stamps: it left a primitive out, or took a cell origin near a shore. */
     stampLimits: number;
-    /** The corridors of the last frame. */
-    roads: RoadStats;
-    /** With `ground=plan`, the records on the device, and the meshes near the eye. */
-    records?: RecordsStats;
-    pieces?: PiecesStats;
+    /** The records on the device, and the meshes near the eye. */
+    records: RecordsStats;
+    pieces: PiecesStats;
 }
 
 /** What the audit counts, as audit.wgsl does. */
@@ -149,7 +145,7 @@ interface Resources extends Pipelines {
     mask: GPUTexture;
     masks: GPUBuffer;
     snaps: GPUTexture;
-    /** With `ground=plan`: the records, and per mask their paint and the move of their heights (stamp.wgsl), and the cliff share (cliff.wgsl). */
+    /** The records, and per mask their paint and the move of their heights (stamp.wgsl), and the cliff share (cliff.wgsl). */
     model: GPUTexture;
     paint: GPUTexture;
     moved: GPUTexture;
@@ -163,7 +159,7 @@ interface Resources extends Pipelines {
     scales: GPUBuffer;
     nodes: GPUBuffer;
     holes: GPUBuffer;
-    /** With `ground=plan`: the cells whose meshes draw, as plan/cells.wgsl reads them. */
+    /** The cells whose meshes draw, as plan/cells.wgsl reads them. */
     cells: GPUBuffer;
     synthJobs: GPUBuffer;
     synthOut: GPUBuffer;
@@ -207,17 +203,17 @@ export class Terrain {
     readonly stamps: Stamps;
     /** Whether the last frame draws other content than the frame before it: new pages, masks, nodes or water. */
     newContent = false;
-    /** The metres on the ground from the eye to the nearest page whose heights the last frame changed or corridor casters that arrived, 0 for new structures: casters stand on them. */
+    /** The metres on the ground from the eye to the nearest page whose heights the last frame changed, 0 for new structures: casters stand on them. */
     reshaped = Infinity;
     private readonly water: Water;
     private readonly structures: Structures;
-    private readonly roads: Roads;
-    private roadsFree = false;
-    /** The ground plan, only with `ground=plan`. */
-    readonly plan?: Plan;
-    /** The records that shape and paint the ways, and the meshes near the eye, only with `ground=plan`. */
-    private readonly records?: Records;
-    private readonly pieces?: Pieces;
+    /** Whether the first view about the eye is drawn: until then the plan's debug build would take its share of the CPU. */
+    private planFree = false;
+    /** The ground plan's debug draw. */
+    readonly plan: Plan;
+    /** The records that shape and paint the ways, and the meshes near the eye. */
+    private readonly records: Records;
+    private readonly pieces: Pieces;
     /** The meshes' attach, which `attach` starts: they draw the view about the eye, so they compile beside the first frame. */
     private piecesAttached?: Promise<void>;
     /**
@@ -238,7 +234,7 @@ export class Terrain {
     private wantedNodes: Node[] = [];
     private work?: Work;
     private jobs = { near: 0, coarse: 0, masks: 0 };
-    /** With `ground=plan`: the frame's jobs of the cliff pass, and the mask layer and node of each page with a mask by name in the last frame. */
+    /** The frame's jobs of the cliff pass, and the mask layer and node of each page with a mask by name in the last frame. */
     private cliffs: CliffJob[] = [];
     private readonly masked = new Map<string, [number, Node]>();
     private anchor?: Anchor;
@@ -273,48 +269,44 @@ export class Terrain {
     private readonly profileTable: Float32Array<ArrayBuffer>;
 
     /**
-     * An abort of `stop` ends the stamp worker; `budget` sizes the page pools and the loads. `plan` builds the ground plan;
+     * An abort of `stop` ends the stamp worker; `budget` sizes the page pools and the loads;
      * `finest` caps the finest level (a debug option). The stamps read the nodes that `baked` holds. `cache` names the data of
      * the tiles and the versions of the stamp code and of the plan's input preparation, under which the nodes' stamps and the
      * plan's cells are cached on the device.
      */
-    constructor(private readonly frame: Frame, source: TerrainSource, features: FeatureTiles | undefined, bounds: Bounds, private readonly changed: () => void, stop: AbortSignal, budget: Budget, plan = false, private readonly finest = FINEST, baked?: BakedNodes, cache?: { release: string; version: string; plan: string }) {
+    constructor(private readonly frame: Frame, source: TerrainSource, features: FeatureTiles | undefined, bounds: Bounds, private readonly changed: () => void, stop: AbortSignal, budget: Budget, private readonly finest = FINEST, baked?: BakedNodes, cache?: { release: string; version: string; plan: string }) {
         const [west, north] = worldPixel([bounds[0], bounds[3]], UNITS), [east, south] = worldPixel([bounds[2], bounds[1]], UNITS);
         this.bounds = [west, north, east, south];
         this.lod = budget.lod;
         // Whole layers inside the two budgets; the synthesized pool takes its share, the stored pool the rest.
         const pages = Math.floor((BUDGET.stored + BUDGET.synth - MASK_BYTES) / PAGE_BYTES / LAYER_PAGES) * LAYER_PAGES;
         this.profileTable = profileTable();
-        this.stamps = new Stamps(features, changed, stop, plan, baked, plan ? cache : undefined, budget);
-        // With the ground plan the records draw the ways: no corridor holds one.
-        this.roads = new Roads(plan ? undefined : features, (z, x, y) => this.pages.body(z, x, y), changed, stop);
-        if (plan) this.plan = new Plan(features, (z, x, y) => this.pages.body(z, x, y), this.bounds, changed, stop, budget);
+        this.stamps = new Stamps(features, changed, stop, baked, cache, budget);
+        this.plan = new Plan(features, (z, x, y) => this.pages.body(z, x, y), this.bounds, changed, stop, budget);
         this.water = new Water(this.stamps);
         this.structures = new Structures(this.stamps);
-        const pieces = this.pieces = plan ? new Pieces(node => this.stamps.get(node), (x, y) => this.structures.holds(x, y)) : undefined;
-        const records = this.records = plan
-            ? new Records(features, (z, x, y) => this.pages.body(z, x, y), changed, stop, mesh => pieces!.add(mesh.node, mesh.bytes, mesh.block, mesh.mouths), node => pieces!.remove(node), cache && { release: cache.release, version: cache.plan }, budget)
-            : undefined;
+        const pieces = this.pieces = new Pieces(node => this.stamps.get(node), (x, y) => this.structures.holds(x, y));
+        const records = this.records = new Records(features, (z, x, y) => this.pages.body(z, x, y), changed, stop, mesh => pieces.add(mesh.node, mesh.bytes, mesh.block, mesh.mouths), node => pieces.remove(node), cache && { release: cache.release, version: cache.plan }, budget);
         // A near page waits for its cell's records. A page of the level that the meshes draw over also waits for its cell's mesh
         // to hold its heights: until then the coarser page draws, never the far look up close.
-        const waits = (node: Node) => records!.waits(node) || (node.level === pieces!.level && (records!.meshComing(cellOf(node)) || pieces!.ready(cellOf(node)) === false));
-        const stamps = records ? { get: (node: Node) => (waits(node) ? undefined : this.stamps.get(node)), known: (node: Node) => (waits(node) ? undefined : this.stamps.known(node)) } : this.stamps;
+        const waits = (node: Node) => records.waits(node) || (node.level === pieces.level && (records.meshComing(cellOf(node)) || pieces.ready(cellOf(node)) === false));
+        const stamps = { get: (node: Node) => (waits(node) ? undefined : this.stamps.get(node)), known: (node: Node) => (waits(node) ? undefined : this.stamps.known(node)) };
         this.pages = new Pages(source, { stored: Math.round(budget.terrainShare * (pages - SYNTH_PAGES)), synth: Math.round(budget.terrainShare * SYNTH_PAGES) }, this.bounds, changed, stamps, MASKS, budget);
     }
 
     /** No page loads, and the meshes are not waiting out the CALM frames that follow a rest (`Pieces.returning`). */
     get idle(): boolean {
-        return this.pages.idle && this.calm > 0 && this.probing === 0 && !this.pieces?.returning;
+        return this.pages.idle && this.calm > 0 && this.probing === 0 && !this.pieces.returning;
     }
 
-    /** The feature tiles and road meshes that failed. */
+    /** The feature tiles that failed. */
     get failed(): number {
-        return this.stamps.failed + this.roads.failed;
+        return this.stamps.failed;
     }
 
-    /** Whether road meshes or feature tiles, which carry the structure meshes, are on their way. The view about the eye waits for none. */
+    /** Whether feature tiles, which carry the structure meshes, records or meshes are on their way. The view about the eye waits for none. */
     get meshesLoading(): boolean {
-        return this.roads.loading || this.stamps.loading || (!!this.plan?.debug && this.plan.loading) || !!this.records?.loading || !!this.pieces?.loading;
+        return this.stamps.loading || (this.plan.debug && this.plan.loading) || this.records.loading || this.pieces.loading;
     }
 
     /**
@@ -345,7 +337,7 @@ export class Terrain {
         // A frame that changed nothing while feature tiles are on their way waits for them. A still view takes the frame after a
         // quality step, in which a finer quality is tried (stepQuality). Only frames count the calm that brings the meshes back, so
         // a still view goes on until they do.
-        return (!this.pages.idle && this.pages.loads === 0 && (this.newContent || !this.stamps.loading)) || this.calm === 0 || !!this.pieces?.returning;
+        return (!this.pages.idle && this.pages.loads === 0 && (this.newContent || !this.stamps.loading)) || this.calm === 0 || this.pieces.returning;
     }
 
     /** A new view: a probe from before it never sets the ground. */
@@ -368,9 +360,8 @@ export class Terrain {
         }
         return {
             nodes: this.nodes.length, triangles: 2 * GRID * GRID * this.nodes.length, selection: this.selection, resident, capacity: { ...this.pages.capacity }, quality: this.quality, left: [...this.pages.left],
-            jobs: this.jobs, masks, waterDropped: this.water.dropped, structuresDropped: this.structures.dropped, stampLimits: this.stamps.limits, roads: this.roads.stats,
-            ...(this.records ? { records: this.records.stats } : {}),
-            ...(this.pieces ? { pieces: this.pieces.stats } : {}),
+            jobs: this.jobs, masks, waterDropped: this.water.dropped, structuresDropped: this.structures.dropped, stampLimits: this.stamps.limits,
+            records: this.records.stats, pieces: this.pieces.stats,
         };
     }
 
@@ -411,7 +402,7 @@ export class Terrain {
      */
     async attach(gpu: Gpu, frameUniform: GPUBuffer): Promise<void> {
         // Blocks go to a device only once it has resources: the cells built before the first attach upload at its first frame.
-        if (this.resources) this.records?.lost();
+        if (this.resources) this.records.lost();
         this.resources = undefined;
         this.pages.lost();
         const { device } = gpu, pages = this.pages.capacity.stored + this.pages.capacity.synth;
@@ -428,18 +419,18 @@ export class Terrain {
             size: [PAGE / 4, PAGE / 4, MASKS], format: 'r32uint', usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
         }, MASKS * SNAP_BYTES);
         // The records, the paint of each mask in the mask's format, and the move of the heights, four texels of a row in one texel.
-        const plan = !!this.records, written = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC;
-        const model = gpu.texture('records', { size: plan ? [MODEL_ROW, ROWS] : [1, 1], format: 'r32uint', usage }, plan ? MODEL_ROW * ROWS * 4 : 4);
-        const paint = gpu.texture('features', { size: plan ? [mask.width, mask.height, mask.depthOrArrayLayers] : [1, 1, 1], format: 'rgba8unorm', usage: written }, plan ? MASK_BYTES : 4);
-        const moved = gpu.texture('features', { size: plan ? [mask.width / 4, mask.height, mask.depthOrArrayLayers] : [1, 1, 1], format: 'rgba8unorm', usage: written }, plan ? MASK_BYTES / 4 : 4);
-        const cliffShare = gpu.texture('features', { size: [moved.width, moved.height, moved.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, plan ? MASK_BYTES / 4 : 4);
+        const written = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC;
+        const model = gpu.texture('records', { size: [MODEL_ROW, ROWS], format: 'r32uint', usage }, MODEL_ROW * ROWS * 4);
+        const paint = gpu.texture('features', { size: [mask.width, mask.height, mask.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES);
+        const moved = gpu.texture('features', { size: [mask.width / 4, mask.height, mask.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES / 4);
+        const cliffShare = gpu.texture('features', { size: [moved.width, moved.height, moved.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES / 4);
         const storage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
         const buffer = (pool: string, bytes: number, usage: number) => gpu.buffer(pool, bytes, usage);
         const r: Omit<Resources, keyof Pipelines | 'holedMesh' | 'surfaceGroup' | 'meshGroup' | 'synthGroup' | 'quantizeGroup' | 'probeGroup' | 'eyeGroup' | 'stampGroup' | 'snapGroup' | 'cliffGroup' | 'cliffFeatures' | 'featureGroup' | 'emptyGroup'> = {
             gpu, heights,
             mask, snaps, model, paint, moved, cliffShare,
             // A page with a mask has one whole job or one toward each of its eight neighbours (cliffJobs).
-            cliffJobs: buffer('compute', (plan ? 8 * MASKS : 1) * CLIFF_JOB_BYTES, storage),
+            cliffJobs: buffer('compute', 8 * MASKS * CLIFF_JOB_BYTES, storage),
             masks: buffer('features', (2 + pages) * 4, storage),
             stampJobs: buffer('compute', ARRIVALS * STAMP_JOB_BYTES, storage),
             stampData: buffer('compute', STAMP_WORDS * 4, storage),
@@ -448,8 +439,8 @@ export class Terrain {
             map: buffer('terrain', (FINEST + 1) * MAP * MAP * 4, storage),
             scales: buffer('terrain', pages * 8, storage | GPUBufferUsage.COPY_SRC),
             nodes: buffer('terrain', MAX_NODES * NODE_BYTES, storage),
-            holes: buffer('terrain', (1 + 4 * (plan ? PLAN_HOLES : MAX_HOLES)) * 16, storage),
-            cells: buffer('plan', plan ? CELLS_BYTES : 256, storage),
+            holes: buffer('terrain', (1 + 4 * MAX_HOLES) * 16, storage),
+            cells: buffer('plan', CELLS_BYTES, storage),
             synthJobs: buffer('compute', ARRIVALS * JOB_BYTES, storage),
             synthOut: buffer('compute', ARRIVALS * texels * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC),
             extent: buffer('compute', ARRIVALS * 8, storage),
@@ -464,7 +455,7 @@ export class Terrain {
         device.queue.writeBuffer(r.profiles, 0, this.profileTable);
         device.queue.writeBuffer(r.scales, 0, new Float32Array(2 * pages).fill(1));
 
-        const L = gpu.once(terrainLayouts), { surface: surfaceLayout, features: featureLayout } = gpu.once(layouts), pipelines = await gpu.once(terrainPipelines(plan));
+        const L = gpu.once(terrainLayouts), { surface: surfaceLayout, features: featureLayout } = gpu.once(layouts), pipelines = await gpu.once(terrainPipelines);
         this.masked.clear();
         const group = (layout: GPUBindGroupLayout, resources: GPUBindingResource[]) => device.createBindGroup({ layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
         const view = (texture: GPUTexture) => texture.createView({ dimension: '2d-array' });
@@ -492,9 +483,9 @@ export class Terrain {
             probeGroup: group(L.probe, [{ buffer: r.points }, { buffer: r.probed }]),
             eyeGroup: device.createBindGroup({ layout: L.eye, entries: [{ binding: 2, resource: { buffer: frameUniform } }] }),
         };
-        this.piecesAttached = this.pieces?.attach(gpu, frameUniform, r.cells, model, r.profiles);
+        this.piecesAttached = this.pieces.attach(gpu, frameUniform, r.cells, model, r.profiles);
         // `attachParts` reports a failure.
-        this.piecesAttached?.catch(() => {});
+        this.piecesAttached.catch(() => {});
     }
 
     /**
@@ -505,10 +496,10 @@ export class Terrain {
     async attachParts(frames: GPUBuffer[]): Promise<void> {
         const r = this.resources!;
         await Promise.all([
-            this.water.attach(r.gpu, frames[0], r.nodes, r.cells), this.structures.attach(r.gpu, frames, r.holes, r.cells), this.roads.attach(r.gpu, frames), this.piecesAttached,
-            r.gpu.once(this.records ? planHoledPipeline : holedPipeline).then(pipeline => void (r.holedMesh = pipeline)),
+            this.water.attach(r.gpu, frames[0], r.nodes, r.cells), this.structures.attach(r.gpu, frames, r.holes, r.cells), this.piecesAttached,
+            r.gpu.once(holedPipeline).then(pipeline => void (r.holedMesh = pipeline)),
         ]);
-        this.pieces?.castWith(frames[1]);
+        this.pieces.castWith(frames[1]);
     }
 
     /**
@@ -527,12 +518,9 @@ export class Terrain {
         const { nodes, wanted } = select(rule, this.bounds, node => this.visible(node, eye, forward, view));
         this.selection = performance.now() - start;
         // Below COARSEST_MESH the meshes rest: their cells stay, but build after the target and wish for no stamp.
-        const meshes = this.pieces ? meshCells(rule, eye) : [], resting = rule.finest < COARSEST_MESH;
-        if (this.records) {
-            const ground = { anchor, above: 0 };
-            this.records.update(nearCells(wanted, ground), meshes, resting, node => distances(ground, node)[0]);
-            for (const cell of this.records.takeChanged()) this.pages.restamp(cell);
-        }
+        const meshes = meshCells(rule, eye), resting = rule.finest < COARSEST_MESH, ground = { anchor, above: 0 };
+        this.records.update(nearCells(wanted, ground), meshes, resting, node => distances(ground, node)[0]);
+        for (const cell of this.records.takeChanged()) this.pages.restamp(cell);
         if (!r) return this.sendStamps(resting ? [] : meshes, eye, forward, view);
         this.frameNumber++;
         const ex = anchor.whole[0] + anchor.part[0], ey = anchor.whole[1] + anchor.part[1];
@@ -561,14 +549,12 @@ export class Terrain {
         const drawing = this.nodes.map(node => this.pages.drawing(node)!);
         const water = this.water.update(drawing);
         const structures = this.structures.update(this.nodes, { x: ex, y: ey, unit: anchor.unit });
-        // The first view about the eye comes first: until then a road's worker would take its share of the CPU.
-        this.roadsFree ||= this.eye || this.pages.idle;
-        const roads = this.roads.update({ x: ex, y: ey, unit: anchor.unit }, piece => this.boxVisible(piece, eye, forward, view), this.roadsFree);
-        // GP5's plan builds only for its debug draw: the records' workers build every cell for the far look and the meshes.
-        const planned = (this.plan?.debug && this.plan.update({ x: ex, y: ey, unit: anchor.unit, above: view.above }, view.ahead, this.roadsFree)) || false;
+        this.planFree ||= this.eye || this.pages.idle;
+        // The plan builds only for its debug draw: the records' workers build every cell for the far look and the meshes.
+        const planned = (this.plan.debug && this.plan.update({ x: ex, y: ey, unit: anchor.unit, above: view.above }, view.ahead, this.planFree)) || false;
         const records = this.records;
         // The corners read the drawn and the raw stored heights of the finest level and coarser: the LOD map changes with them.
-        const meshed = !!records && !!this.pieces?.update(rule, eye, node => records.block(node), (box, stored) => this.pages.reads(box, FINEST, stored), work.touched,
+        const meshed = this.pieces.update(rule, eye, node => records.block(node), (box, stored) => this.pages.reads(box, FINEST, stored), work.touched,
             node => this.visible(node, eye, forward, view), node => records.settled(node), cell => this.pages.fallback(cell, rule.finest) < COARSEST_MESH);
         // The slots per pool that the pages coarser than the meshes' levels need at a quality, from its own selection.
         const coarse = (quality: number) => this.pages.demand([...select(this.rule(eye, view.pixels, quality), this.bounds, node => this.visible(node, eye, forward, view)).wanted, ...reads],
@@ -586,7 +572,7 @@ export class Terrain {
         }
         this.work = work;
         // The masks and the LOD map change together with every change of a page's heights or mask.
-        this.cliffs = this.records && work.masks ? cliffJobs(this.pages.pages, this.masked, work.touched) : [];
+        this.cliffs = work.masks ? cliffJobs(this.pages.pages, this.masked, work.touched) : [];
         this.nearDrawn = this.pages.nearMissing === 0 && this.painted(nodes, nearField, anchor);
         this.eyeDrawn = this.pages.eyeMissing === 0 && this.painted(nodes, eyeField, anchor);
         this.jobs = { near: 0, coarse: 0, masks: 0 };
@@ -596,8 +582,8 @@ export class Terrain {
         this.lonLat = view.lonLat;
         this.seen = view.z === undefined ? undefined : { viewProj: view.viewProj, z: view.z, forward };
         const level = { anchor, above: 0 }, pages = [...work.uploads, ...work.syntheses, ...work.stamps.filter(({ mode }) => mode & MODE.HEIGHTS)];
-        this.reshaped = structures ? 0 : Math.min(this.roads.arrived, ...pages.map(({ page }) => distances(level, page.node)[0]));
-        this.newContent = this.write(r, anchor, rule, forward, work, view.above) || water || structures || roads || planned || meshed || !!(work.map || work.masks || work.uploads.length || work.syntheses.length || work.stamps.length);
+        this.reshaped = structures ? 0 : Math.min(...pages.map(({ page }) => distances(level, page.node)[0]));
+        this.newContent = this.write(r, anchor, rule, forward, work, view.above) || water || structures || planned || meshed || !!(work.map || work.masks || work.uploads.length || work.syntheses.length || work.stamps.length);
         this.sendStamps(resting ? [] : meshes, eye, forward, view);
     }
 
@@ -610,7 +596,7 @@ export class Terrain {
     private sendStamps(meshes: { node: Node }[], eye: { anchor: Anchor; above: number }, forward: Float64Array, view: View): void {
         const shown = new Set<string>(), hidden = new Set<string>(), level = { anchor: eye.anchor, above: 0 };
         for (const { node: cell } of meshes) {
-            if (this.pieces!.ready(cell)) continue;
+            if (this.pieces.ready(cell)) continue;
             const nodes = this.visible(cell, eye, forward, view) ? shown : hidden;
             for (const node of stampNodes(cell)) {
                 this.stamps.get(node);
@@ -673,7 +659,7 @@ export class Terrain {
             pass.end();
         }
         // After the pages: the meshes' corners read the stored pages and the records.
-        if (this.anchor) this.pieces?.encode(encoder, r.surfaceGroup, { anchor: this.anchor, above: this.above }, () => time('pieces'));
+        if (this.anchor) this.pieces.encode(encoder, r.surfaceGroup, { anchor: this.anchor, above: this.above }, () => time('pieces'));
         const state = `${this.anchor?.whole}/${this.anchor?.part}/${this.quality}/${this.changes}`;
         const due = state !== this.probed || this.heldAbove(this.above) !== this.probedAbove;
         const readback = due ? r.readbacks.pop() : undefined;
@@ -734,8 +720,7 @@ export class Terrain {
         const r = this.resources;
         if (!r) return;
         this.structures.cast(pass, r.surfaceGroup, r.featureGroup);
-        this.roads.cast(pass, r.surfaceGroup);
-        this.pieces?.cast(pass, r.surfaceGroup, r.emptyGroup, r.featureGroup);
+        this.pieces.cast(pass, r.surfaceGroup, r.emptyGroup, r.featureGroup);
     }
 
     /** With `owned` (the debug view), only the meshes and the terrain draw. */
@@ -747,8 +732,7 @@ export class Terrain {
         // hidden-surface removal, where the draw order decides what early-Z rejects. The ribbons blend
         // over the terrain.
         if (!owned) this.structures.draw(pass, r.surfaceGroup, ground, r.featureGroup);
-        if (!owned) this.roads.draw(pass, r.surfaceGroup, ground, r.featureGroup);
-        this.pieces?.draw(pass, r.surfaceGroup, ground, r.featureGroup);
+        this.pieces.draw(pass, r.surfaceGroup, ground, r.featureGroup);
         if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, OPAQUE);
         pass.setBindGroup(0, r.meshGroup);
         pass.setBindGroup(1, r.surfaceGroup);
@@ -971,19 +955,13 @@ export class Terrain {
         return this.inFrustum(node, lo, hi, eye, forward, view);
     }
 
-    /** Whether a corridor piece can show. */
-    private boxVisible({ level, x, y, low, high, over }: RoadPiece, eye: { anchor: Anchor; above: number }, forward: Float64Array, view: View): boolean {
-        const s = size(level);
-        return view.z === undefined || this.inFrustum({ level, x: Math.floor(x / s), y: Math.floor(y / s) }, low, high, eye, forward, view, over * eye.anchor.unit);
-    }
-
-    /** Whether the square of a node, `past` metres wider each way, between heights `lo` and `hi` meets the frustum. */
-    private inFrustum(node: Node, lo: number, hi: number, eye: { anchor: Anchor; above: number }, forward: Float64Array, view: View, past = 0): boolean {
+    /** Whether the square of a node between heights `lo` and `hi` meets the frustum. */
+    private inFrustum(node: Node, lo: number, hi: number, eye: { anchor: Anchor; above: number }, forward: Float64Array, view: View): boolean {
         const z = view.z!, [near, far] = distances({ ...eye, above: 0 }, node).map(d => d * d * CURVATURE);
         const s = size(node.level), [x0, y0] = lodSpace(eye.anchor, node.x * s, node.y * s), [x1, y1] = lodSpace(eye.anchor, (node.x + 1) * s, (node.y + 1) * s);
         const points: number[][] = [];
         for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) {
-            const sx = x0 - past + (x1 - x0 + 2 * past) * fx, sy = y0 + past + (y1 - y0 - 2 * past) * fy, rx = cubic(forward, sx, sy, 0), ry = cubic(forward, sx, sy, 10);
+            const sx = x0 + (x1 - x0) * fx, sy = y0 + (y1 - y0) * fy, rx = cubic(forward, sx, sy, 0), ry = cubic(forward, sx, sy, 10);
             points.push([rx, ry, lo - MARGIN - z - far], [rx, ry, hi + MARGIN - z - near]);
         }
         const m = view.viewProj, row = (i: number) => [m[i], m[4 + i], m[8 + i], m[12 + i]];
@@ -1040,14 +1018,13 @@ export class Terrain {
             if (page.mask === undefined) continue;
             layer(r.mask, page.mask, 4, `m/${name}`);
             regions.push({ name: `m/${name}`, texture: r.snaps, origin: [0, 0, page.mask], size: [PAGE / 4, PAGE / 4], texelBytes: 4 });
-            if (!this.records) continue;
             layer(r.paint, page.mask, 4, `m/${name}`);
             layer(r.moved, page.mask, 4, `m/${name}`, PAGE / 4);
             layer(r.cliffShare, page.mask, 4, `m/${name}`, PAGE / 4);
         }
-        for (const { name, first, rows } of this.records?.blocks() ?? []) regions.push({ name: `r/${name}`, texture: r.model, origin: [0, first, 0], size: [MODEL_ROW, rows], texelBytes: 4 });
+        for (const { name, first, rows } of this.records.blocks()) regions.push({ name: `r/${name}`, texture: r.model, origin: [0, first, 0], size: [MODEL_ROW, rows], texelBytes: 4 });
         const meshes: Record<string, string> = {};
-        for (const { name, mesh, buffer, offset, bytes } of this.pieces?.buffers() ?? []) {
+        for (const { name, mesh, buffer, offset, bytes } of this.pieces.buffers()) {
             regions.push({ name: `p/${name}`, buffer, offset, bytes });
             meshes[`w/${name}`] = hashBytes([mesh.corners, mesh.steps, mesh.triangles, mesh.sunk]);
         }
@@ -1087,13 +1064,12 @@ export class Terrain {
         device.queue.writeBuffer(r.nodes, 0, instances);
         // After the structures' upload: a portal opens the ground only where its owner's bore and facade draw in this frame.
         this.structures.write();
-        device.queue.writeBuffer(r.holes, 0, holes(this.boxes, anchor, (x, y) => this.structures.holds(x, y), !!this.records));
+        device.queue.writeBuffer(r.holes, 0, holes(this.boxes, anchor, (x, y) => this.structures.holds(x, y)));
         const changed = instances.length !== this.instances.length || instances.some((v, i) => v !== this.instances[i]);
         this.instances = instances;
         this.water.write();
-        device.queue.writeBuffer(r.masks, 4, new Float32Array([this.roads.write()]));
-        this.records?.write(device, r.model, [anchor.whole[0] + anchor.part[0], anchor.whole[1] + anchor.part[1]]);
-        this.pieces?.write({ anchor, above });
+        this.records.write(device, r.model, [anchor.whole[0] + anchor.part[0], anchor.whole[1] + anchor.part[1]]);
+        this.pieces.write({ anchor, above });
         return changed;
     }
 }
@@ -1174,17 +1150,14 @@ function compute(gpu: Gpu, file: string, entryPoint: string, groups: GPUBindGrou
     return gpu.device.createComputePipelineAsync({ label: entryPoint, layout: gpu.device.createPipelineLayout({ bindGroupLayouts: groups }), compute: { module: shader(gpu, file), entryPoint, constants } });
 }
 
-/**
- * The draw of the nodes: with the detail of the look (DETAIL of look.wgsl), without it (the far nodes), or with the holes of the tunnels' portals;
- * with `model` the records' look (`ground=plan`).
- */
-function meshPipeline(gpu: Gpu, detail: boolean, holes = false, model = false): Promise<GPURenderPipeline> {
+/** The draw of the nodes: with the detail of the look (DETAIL of look.wgsl), without it (the far nodes), or with the holes of the tunnels' portals. */
+function meshPipeline(gpu: Gpu, detail: boolean, holes = false): Promise<GPURenderPipeline> {
     const { device } = gpu, L = gpu.once(terrainLayouts), shared = gpu.once(layouts), module = shader(gpu, 'terrain');
     return device.createRenderPipelineAsync({
         label: holes ? 'terrain with holes' : detail ? 'terrain' : 'far terrain',
         layout: device.createPipelineLayout({ bindGroupLayouts: [L.mesh, shared.surface, shared.ground, shared.features] }),
-        vertex: { module, entryPoint: 'vertex_main', constants: { HOLES: holes ? 1 : 0, PLAN: model ? 1 : 0 } },
-        fragment: { module, entryPoint: 'fragment_main', targets: [{ format: sceneFormat(gpu) }], constants: { DETAIL: detail ? 1 : 0, HOLES: holes ? 1 : 0, MODEL: model ? 1 : 0 } },
+        vertex: { module, entryPoint: 'vertex_main', constants: { HOLES: holes ? 1 : 0 } },
+        fragment: { module, entryPoint: 'fragment_main', targets: [{ format: sceneFormat(gpu) }], constants: { DETAIL: detail ? 1 : 0, HOLES: holes ? 1 : 0 } },
         // The far nodes cull back faces: no snap moves their vertices, so no triangle turns over, and a
         // ray from an eye above them meets a front face first. The other nodes draw both faces:
         // the eye can be under the near mesh for some frames, and its underside then hides what is behind.
@@ -1195,29 +1168,26 @@ function meshPipeline(gpu: Gpu, detail: boolean, holes = false, model = false): 
 
 type Pipelines = Awaited<ReturnType<typeof pipelines>>;
 
-/** What the terrain draws and computes with from its first frame; with `plan`, with the records' heights and look (`ground=plan`). */
-export const terrainPipelines = (plan: boolean) => (plan ? planPipelines : basePipelines);
-const basePipelines = (gpu: Gpu) => pipelines(gpu, false);
-const planPipelines = (gpu: Gpu) => pipelines(gpu, true);
+/** What the terrain draws and computes with from its first frame. */
+export const terrainPipelines = (gpu: Gpu) => pipelines(gpu);
 
-async function pipelines(gpu: Gpu, model: boolean) {
+async function pipelines(gpu: Gpu) {
     const L = gpu.once(terrainLayouts), { surface, features } = gpu.once(layouts);
     const [mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, snap, cliff] = await Promise.all([
-        meshPipeline(gpu, true, false, model), meshPipeline(gpu, false, false, model),
+        meshPipeline(gpu, true), meshPipeline(gpu, false),
         compute(gpu, 'pages', 'synthesize', [L.job, surface]),
         compute(gpu, 'quantize', 'quantize', [L.quantize]),
         compute(gpu, 'probe', 'probe', [L.probe, surface, L.empty, features]),
         compute(gpu, 'probe', 'clamp_eye', [L.eye, surface, L.empty, features]),
-        compute(gpu, 'stamp', 'stamp', [L.stamp, surface], { MODEL: model ? 1 : 0 }),
+        compute(gpu, 'stamp', 'stamp', [L.stamp, surface]),
         compute(gpu, 'stamp', 'snap', [L.snap, surface]),
-        model ? compute(gpu, 'cliff', 'cliff', [L.cliff, surface, L.empty, features]) : undefined,
+        compute(gpu, 'cliff', 'cliff', [L.cliff, surface, L.empty, features]),
     ]);
     return { mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, snap, cliff };
 }
 
 /** The draw of the nodes with a tunnel's portal, with its hole. */
 const holedPipeline = (gpu: Gpu) => meshPipeline(gpu, true, true);
-const planHoledPipeline = (gpu: Gpu) => meshPipeline(gpu, true, true, true);
 
 /** The check's draw and the probe of the share of the sun: only tests check. */
 function checkPipelines(gpu: Gpu): Promise<[GPURenderPipeline, GPUComputePipeline]> {
@@ -1247,14 +1217,14 @@ function auditPipelines(gpu: Gpu): Promise<GPUComputePipeline[]> {
 
 /**
  * The boxes as `holes` of terrain.wgsl reads them, about the anchor; each box once (by its start and its way in),
- * MAX_HOLES at most, or with `plan` PLAN_HOLES, the nearest to the anchor first. A box whose start is not `drawn` is left
+ * MAX_HOLES at most, the nearest to the anchor first. A box whose start is not `drawn` is left
  * out: without its bore and facade the ground stays closed.
  */
-function holes(lists: Float64Array[], anchor: Anchor, drawn: (x: number, y: number) => boolean, plan: boolean): Float32Array<ArrayBuffer> {
-    const most = plan ? PLAN_HOLES : MAX_HOLES, out = new Float32Array(4 * (1 + 4 * most)), seen = new Set<string>();
+function holes(lists: Float64Array[], anchor: Anchor, drawn: (x: number, y: number) => boolean): Float32Array<ArrayBuffer> {
+    const most = MAX_HOLES, out = new Float32Array(4 * (1 + 4 * most)), seen = new Set<string>();
     const boxes = lists.flatMap(list => Array.from({ length: list.length / BOX }, (_, k) => list.subarray(BOX * k, BOX * (k + 1))));
     const away = (box: Float64Array) => (box[0] - anchor.whole[0]) ** 2 + (box[1] - anchor.whole[1]) ** 2;
-    if (plan) boxes.sort((a, b) => away(a) - away(b));
+    boxes.sort((a, b) => away(a) - away(b));
     let n = 0;
     for (const box of boxes) {
         if (n === most) break;

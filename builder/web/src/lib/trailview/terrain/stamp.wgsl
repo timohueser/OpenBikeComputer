@@ -1,8 +1,8 @@
 // The stamp pass: each page that arrives or is synthesized gets its node's stamps before the mesh,
 // drawnHeight and the normals read it. A stored page keeps its raw heights for the syntheses below
 // it and draws a stamped copy; a synthesized page reads the raw stored pages only, so no level ever
-// upsamples a stamped parent. Near pages get the feature mask. With MODEL the records of the cells
-// shape and paint the ways; today's stamps then hold only the water and the structures.
+// upsamples a stamped parent. Near pages get the feature mask. The records of the cells
+// shape and paint the ways; today's stamps hold only the water and the structures.
 // #include drawn-height.wgsl
 // #include stamp-core.wgsl
 // #include mask-walk.wgsl
@@ -35,7 +35,7 @@ struct StampJob {
 // features.wgsl reads it.
 @group(0) @binding(6) var mask_in: texture_2d_array<f32>;
 @group(0) @binding(7) var snaps: texture_storage_2d_array<r32uint, write>;
-// With MODEL, per mask texel: the paint of the paved label (paint_texel) and how far the heights moved
+// Per mask texel: the paint of the paved label (paint_texel) and how far the heights moved
 // the ground, four texels of a row in one texel, as features.wgsl reads them.
 @group(0) @binding(9) var paint_out: texture_storage_2d_array<rgba8unorm, write>;
 @group(0) @binding(10) var moved_out: texture_storage_2d_array<rgba8unorm, write>;
@@ -47,9 +47,6 @@ const UNKNOWN32: u32 = 0xffffffffu;
 // Modes: stamp the heights, write the mask.
 const HEIGHTS: u32 = 1u;
 const MASK: u32 = 4u;
-// A drawn height this close to a bound of the cones lies on their face: more than the rounding of a
-// page's 16-bit heights.
-const FACE_M: f32 = 0.02;
 // The mask holds the distance to a road's edge within ±MASK_RANGE metres on an asinh scale with its knee
 // at MASK_KNEE: its steps of 1.5 cm at the edge, where a kerb is 18 cm wide, grow to 0.4 m at MASK_RANGE.
 // It holds the metres from a road's middle in 0.1 m steps, and a track's within ±TRACK_RANGE in 2.5 cm
@@ -58,7 +55,6 @@ const MASK_RANGE: f32 = 12.75;
 const MASK_KNEE: f32 = 0.5;
 const TRACK_RANGE: f32 = 3.2;
 // Mask flags, as features.wgsl reads them.
-const WALL_FLAG: u32 = 1u;
 const CONFLICT_FLAG: u32 = 2u;
 const FORD_FLAG: u32 = 4u;
 const TAKEN_FLAG: u32 = 8u;
@@ -98,7 +94,7 @@ fn stamp(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_id)
     let p = (t << vec2u(shift)) + vec2i(1 << (shift - 1u));
     let s = stamp_at(job.level, job.first, job.data, p);
     var mp = ModelPoint(0u, vec2i(0), M_NONE, M_NONE, M_FAR, M_FAR, M_FAR, 0.0, 0.0, 0u, M_NONE);
-    if (MODEL && job.level >= M_CELL_LEVEL) {
+    if (job.level >= M_CELL_LEVEL) {
         mp = model_at(p, PAINT_TEXELS * unit_metres(p.y) * f32(1 << shift));
     }
     var h = NONE;
@@ -125,33 +121,18 @@ fn stamp(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_id)
         if ((job.mode & HEIGHTS) == 0u) {
             h = page_height(job, t);
             // A late mask: the plain terrain is the bicubic that made the page.
-            if (MODEL) {
-                let plain = stored_base(p, job.level);
-                ground = select(NONE, stamped_ground(plain, s), known(plain));
-            }
+            let plain = stored_base(p, job.level);
+            ground = select(NONE, stamped_ground(plain, s), known(plain));
         }
-        if (MODEL) {
-            textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u, model_mask(mp, s));
-            textureStore(paint_out, in_layer(job.mask, t), job.mask >> 6u, paint_texel(mp));
-        } else {
-            // A cut or a fill face of a road, where the look draws a retaining wall if it is steep.
-            let faced = known(h) && ((s.fill && h <= s.lo + FACE_M) || (s.cut && h >= s.hi - FACE_M));
-            let flags = select(0u, WALL_FLAG, faced) | select(0u, CONFLICT_FLAG, s.conflict) | select(0u, FORD_FLAG, s.ford && s.road < 0.0) | select(0u, TAKEN_FLAG, s.taken);
-            let surface = select(0u, s.surface, s.road < MASK_RANGE);
-            let across = clamp(s.across / (2.0 * select(MASK_RANGE, TRACK_RANGE, surface >= TRACK_CODE)) + 0.5, 0.0, 1.0);
-            let walk = f32(walk_byte(s.walk, s.shoulder, s.trodden, s.marked)) / 255.0;
-            textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u,
-                vec4f(distance_code(s.road), select(walk, fract(s.sleepers), surface >= TRACK_CODE), across, f32(surface | (flags << 4u)) / 255.0));
-        }
+        textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u, model_mask(mp, s));
+        textureStore(paint_out, in_layer(job.mask, t), job.mask >> 6u, paint_texel(mp));
     }
-    if (MODEL) {
-        moved_share[lane.y * 8u + lane.x] = select(0.0, clamp(abs(h - ground) / MOVED_RANGE_M, 0.0, 1.0), known(h) && known(ground));
-        workgroupBarrier();
-        if ((job.mode & MASK) != 0u && (lane.x & 3u) == 0u) {
-            let k = lane.y * 8u + lane.x;
-            let at = in_layer(job.mask, t);
-            textureStore(moved_out, vec2i(at.x >> 2u, at.y), job.mask >> 6u, vec4f(moved_share[k], moved_share[k + 1u], moved_share[k + 2u], moved_share[k + 3u]));
-        }
+    moved_share[lane.y * 8u + lane.x] = select(0.0, clamp(abs(h - ground) / MOVED_RANGE_M, 0.0, 1.0), known(h) && known(ground));
+    workgroupBarrier();
+    if ((job.mode & MASK) != 0u && (lane.x & 3u) == 0u) {
+        let k = lane.y * 8u + lane.x;
+        let at = in_layer(job.mask, t);
+        textureStore(moved_out, vec2i(at.x >> 2u, at.y), job.mask >> 6u, vec4f(moved_share[k], moved_share[k + 1u], moved_share[k + 2u], moved_share[k + 3u]));
     }
 }
 
@@ -159,7 +140,7 @@ fn stamp(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_id)
 // water's core and, off the paved area, a bore's cover and a deck's underside bound it, so a road runs
 // on onto its deck.
 fn model_height(mp: ModelPoint, ground: f32, s: Stamp) -> f32 {
-    if (!MODEL || mp.block == 0u || !known(ground)) {
+    if (mp.block == 0u || !known(ground)) {
         return ground;
     }
     let hk = height_at(mp.block, vec2f(mp.q), mp.label, ground, mp.heights);

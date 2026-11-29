@@ -1,13 +1,13 @@
-// The ground plan's meshes near the eye (`ground=plan`): each cell's mesh from the plan worker on the device,
+// The ground plan's meshes near the eye: each cell's mesh from the plan worker on the device,
 // its corners' heights, normals and looks made once by a compute pass (corners.wgsl), drawn before the
-// terrain with the corridors' fragment stage (piece.wgsl). A cell's mesh draws over the nodes of the finest
+// terrain with the pieces' fragment stage (piece.wgsl). A cell's mesh draws over the nodes of the finest
 // level, 18 or 17, within level 18's range; the terrain's vertices there take no snap of their own and sink
 // inside the mesh's owned region (cells.wgsl), and the strip, made of the terrain's own vertices at the
 // region's border, closes the mesh against it. Past them the terrain draws the records' far look. A cell's storeys
 // over the ground draw with it: their corners from the same pass, their sheets and shells with piece.wgsl, and they
 // cast into the shadow map.
 import type { Gpu } from '../gpu/device';
-import { MOUTH, PIECE_IN } from '../gpu/include';
+import { MOUTH } from '../gpu/include';
 import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
 import { CASTER_DEPTH, CASTER_PRIMITIVE } from '../light/shadow';
@@ -688,12 +688,12 @@ export async function piecePipelines(gpu: Gpu) {
         { binding: 0, visibility: C, buffer: { type: 'storage' } }, { binding: 1, visibility: C, buffer: { type: 'read-only-storage' } }, { binding: 2, visibility: C, buffer: { type: 'uniform' } },
         { binding: 4, visibility: C, buffer: { type: 'uniform' } }, { binding: 8, visibility: C, texture: { sampleType: 'uint' } },
     ] });
-    const modules = [false, true].map(mouth => device.createShaderModule({ label: `plan pieces${mouth ? ' mouth' : ''}`, code: wgsl('plan/piece.wgsl', mouth ? MOUTH : PIECE_IN) }));
+    const modules = [false, true].map(mouth => device.createShaderModule({ label: `plan pieces${mouth ? ' mouth' : ''}`, code: wgsl('plan/piece.wgsl', mouth ? MOUTH : {}) }));
     const render = (entryPoint: string, cullMode: GPUCullMode, cut: boolean, mouth = false) => device.createRenderPipelineAsync({
         label: `plan ${entryPoint}${mouth ? ' mouth' : ''}${cut ? ' cut' : ''}`, layout: device.createPipelineLayout({ bindGroupLayouts: [drawLayout, surface, ground, features] }),
         vertex: { module: modules[+mouth], entryPoint, constants: { MOUTH: +mouth } },
-        // The ground without the road paint, as the corridors' band.
-        fragment: { module: modules[+mouth], entryPoint: 'corridor_fragment', targets: [{ format: sceneFormat(gpu) }], constants: { BAND: 1, PIECE: 1, MODEL: 1, CUT: cut ? 1 : 0, MOUTH: +mouth } },
+        // The ground without the road paint (BAND of ground/look.wgsl).
+        fragment: { module: modules[+mouth], entryPoint: 'piece_fragment', targets: [{ format: sceneFormat(gpu) }], constants: { BAND: 1, PIECE: 1, CUT: cut ? 1 : 0, MOUTH: +mouth } },
         primitive: { topology: 'triangle-list', cullMode },
         depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
     });
@@ -720,7 +720,7 @@ export async function piecePipelines(gpu: Gpu) {
 
 /**
  * Moves the triangles of a run whose first corner's label is in `mouths` to the run's end, in place, and returns their
- * count per run. A triangle takes its look from its first corner (corridor.wgsl), so it keeps that corner first.
+ * count per run. A triangle takes its look from its first corner (piece.wgsl), so it keeps that corner first.
  */
 export function splitMouths(mesh: CellMesh, mouths: Set<number>): number[] {
     let first = 0;

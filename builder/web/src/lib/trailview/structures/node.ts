@@ -14,7 +14,6 @@ import { MeshBuilder, type StructureMesh } from './mesh';
 import { rails } from './rails';
 import { boreHalf, portalBox, tunnels, twins } from './tunnels';
 import { partInput, partMeshes, partStamps, partVolumes } from './parts';
-import { culvertMouths } from '../roads/mouths';
 import { streetLamps } from '../roads/lamps';
 
 /** A portal's box reaches this far from it. */
@@ -28,15 +27,14 @@ export const FLOOR = 7;
 
 /**
  * The floors that stand in an OWNER node's square: each segment of a deck's road and of a tunnel's road
- * that comes within REACH_M of it, as FLOOR words. With the ground plan (`plan`) a chain that draws as parts has the
- * floors of its parts. Null without floors.
+ * that comes within REACH_M of it, as FLOOR words. A chain that draws as parts has the floors of its parts. Null without floors.
  */
-export function floorsOf(list: Feature[], tile: Node, node: Node, plan = false): Float64Array<ArrayBuffer> | null {
+export function floorsOf(list: Feature[], tile: Node, node: Node): Float64Array<ArrayBuffer> | null {
     if (node.level !== OWNER) return null;
     const side = 2 ** (30 - node.level), x0 = node.x * side, y0 = node.y * side, m = REACH_M / metresPerUnit(y0 + side / 2), out: number[] = [];
-    const { lines } = features(list, tile), parts = plan ? partStamps(list, tile, lines) : undefined, volumes = parts && partVolumes(list, tile, node);
+    const { lines } = features(list, tile), parts = partStamps(list, tile, lines), volumes = partVolumes(list, tile, node);
     for (const line of lines) {
-        if ((line.kind !== BRIDGE && line.kind !== TUNNEL) || parts?.built.has(line)) continue;
+        if ((line.kind !== BRIDGE && line.kind !== TUNNEL) || parts.built.has(line)) continue;
         const lift = line.kind === BRIDGE ? LIFT_M : 0;
         for (let v = 0; v + 1 < line.z.length; v++) {
             const [ax, ay, bx, by] = line.xy.slice(2 * v, 2 * v + 4);
@@ -58,14 +56,14 @@ export const BOX = 14;
 export const BOX_GPU = 16;
 
 /**
- * The boxes of the tunnels' portals within REACH_M of a node's square, where the terrain draws nothing; with the ground plan
- * (`plan`), those of the parts near it for the chains that draw as parts. Null without any.
+ * The boxes of the tunnels' portals within REACH_M of a node's square, where the terrain draws nothing, and those of the
+ * parts near it for the chains that draw as parts. Null without any.
  */
-export function portalBoxes(list: Feature[], tile: Node, node: Node, plan = false): Float64Array<ArrayBuffer> | null {
+export function portalBoxes(list: Feature[], tile: Node, node: Node): Float64Array<ArrayBuffer> | null {
     const side = 2 ** (30 - node.level), x0 = node.x * side, y0 = node.y * side, m = REACH_M / metresPerUnit(y0 + side / 2), out: number[] = [];
-    const { lines } = features(list, tile), twin = twins(lines), parts = plan ? partStamps(list, tile, lines) : undefined;
+    const { lines } = features(list, tile), twin = twins(lines), parts = partStamps(list, tile, lines);
     for (const line of lines) {
-        if (line.kind !== TUNNEL || !line.abut || parts?.built.has(line)) continue;
+        if (line.kind !== TUNNEL || !line.abut || parts.built.has(line)) continue;
         for (const end of [0, 1]) {
             const v = end ? line.z.length - 1 : 0, w = end ? v - 1 : 1, x = line.xy[2 * v], y = line.xy[2 * v + 1], pair = twin.get(line)?.[end];
             if (!line.abut[end] || pair === null || x < x0 - m || x >= x0 + side + m || y < y0 - m || y >= y0 + side + m) continue;
@@ -75,7 +73,7 @@ export function portalBoxes(list: Feature[], tile: Node, node: Node, plan = fals
             out.push(x + dy / l * shift, y - dx / l * shift, dx / l, dy / l, depth, half, roof, floor, rise, roof, 0, 0, rise, rise);
         }
     }
-    const volumes = parts && partVolumes(list, tile, node);
+    const volumes = partVolumes(list, tile, node);
     if (volumes) out.push(...volumes.boxes);
     return out.length ? new Float64Array(out) : null;
 }
@@ -91,25 +89,20 @@ export interface NodeMeshes { far: Meshes; near: Meshes; anchors: ArrayBuffer | 
 
 /**
  * The meshes of a node of the OWNER level from the features of its feature tile: the structures, then the kinds of the
- * registry. With the ground plan (`plan`) the plan's mesh draws the culverts' mouths (plan/piece.wgsl): none stands here;
- * a chain that draws as parts has today's tunnel in the range that only today's app draws, and the parts in the range
- * that only the ground plan draws.
+ * registry. The plan's mesh draws the culverts' mouths (plan/piece.wgsl): none stands here. A chain that draws as parts
+ * has its parts in place of its tunnel.
  */
-export function structureMeshes(list: Feature[], tile: Node, node: Node, plan = false): NodeMeshes {
+export function structureMeshes(list: Feature[], tile: Node, node: Node): NodeMeshes {
     const none = { structures: null, anchored: null };
     if (node.level !== OWNER) return { far: none, near: none, anchors: null, points: null };
     const side = 2 ** (30 - node.level), x0 = node.x * side, y0 = node.y * side;
     const owns: Owns = (x, y) => x >= x0 && x < x0 + side && y >= y0 && y < y0 + side;
     const words: number[] = [], far = { mesh: new MeshBuilder(), anchored: new AnchoredBuilder(words) }, near = { mesh: new MeshBuilder(), anchored: new AnchoredBuilder(words) };
     const shapes = features(list, tile), { lines } = shapes;
+    const parts = partStamps(list, tile, lines), input = partInput(list, tile, node), mesh = input && partMeshes(input);
+    if (mesh) far.mesh.append(new Uint32Array(mesh.vertices), mesh.indices);
     far.mesh.bridge(() => bridges(far.mesh, list, tile, lines, owns));
-    const parts = plan ? partStamps(list, tile, lines) : undefined;
-    if (parts) {
-        tunnels(far.mesh, lines, owns, line => !parts.built.has(line));
-        far.mesh.offPlan(() => tunnels(far.mesh, lines, owns, line => parts.built.has(line)));
-        const input = partInput(list, tile, node), mesh = input && partMeshes(input);
-        if (mesh) far.mesh.planOnly(() => far.mesh.append(new Uint32Array(mesh.vertices), mesh.indices));
-    } else tunnels(far.mesh, lines, owns);
+    tunnels(far.mesh, lines, owns, line => !parts.built.has(line));
     galleries(far.mesh, lines, owns);
     rails(far.mesh, far.anchored, near.anchored, list, tile, lines, owns, [x0, y0, x0 + side, y0 + side]);
     const points: Point[] = [];
@@ -122,10 +115,8 @@ export function structureMeshes(list: Feature[], tile: Node, node: Node, plan = 
     }
     kind = 'road';
     streetLamps(out);
-    kind = 'stream';
-    if (!plan) culvertMouths(out, shapes);
     const meshes = ({ mesh, anchored }: typeof far): Meshes => ({ structures: mesh.mesh(), anchored: anchored.mesh() });
-    const kept = points.filter(p => p.model >= 0), off = new Set(parts ? kept.filter(p => parts.taken.some(ring => insideRings([ring], p.x, p.y))) : []);
+    const kept = points.filter(p => p.model >= 0), off = new Set(kept.filter(p => parts.taken.some(ring => insideRings([ring], p.x, p.y))));
     const packed = points.length ? packPoints(off.size ? [...kept.filter(p => !off.has(p)), ...off] : kept) : null;
     return { far: meshes(far), near: meshes(near), anchors: words.length ? anchorBytes(words) : null, points: packed, ...(off.size ? { pointsOff: off.size } : {}) };
 }

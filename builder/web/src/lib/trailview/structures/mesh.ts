@@ -24,14 +24,7 @@ export const GROUND = 1, PAINT = 2, VOID = 4, INSIDE = 8, LAMP = 16, BORE = 128;
 export interface StructureMesh {
     vertices: ArrayBuffer;
     indices: Uint32Array<ArrayBuffer>;
-    /** The count of the first indices, which only the ground plan draws: the tunnel parts. None: 0. */
-    planOnly?: number;
-    /**
-     * The count of the last indices, which the ground plan does not draw: a bridge's abutments, where its end faces stand, and
-     * today's tunnels of the chains that draw as parts. None: 0.
-     */
-    offPlan?: number;
-    /** The count of the indices before those: a bridge's other faces, which the ground plan's storeys draw where its meshes draw. None: 0. */
+    /** The count of the last indices: a bridge's faces, which the ground plan's storeys draw where its meshes draw. None: 0. */
     decks?: number;
 }
 
@@ -93,11 +86,9 @@ export function curveStops(line: Line): (Station & { along: number })[] {
  */
 export class MeshBuilder {
     private readonly words: number[] = [];
-    private readonly plan: number[] = [];
-    private readonly onPlan: number[] = [];
+    private readonly own: number[] = [];
     private readonly decks: number[] = [];
-    private readonly late: number[] = [];
-    private indices = this.onPlan;
+    private indices = this.own;
 
     /** A vertex at a station's corner, or at a point. */
     vertex(x: number, y: number, z: number, colour: number, across = 0, half = 0, sleepers = NO_SLEEPERS, daylight = -1): number {
@@ -126,16 +117,6 @@ export class MeshBuilder {
         this.quad([this.at(s, a, colour), this.at(s, b, colour), this.at(t, b, colour), this.at(t, a, colour)], o);
     }
 
-    /** Builds the faces of `make` as faces that the ground plan does not draw (StructureMesh.offPlan). */
-    offPlan(make: () => void): void {
-        this.within(this.late, make);
-    }
-
-    /** Builds the faces of `make` as faces that only the ground plan draws (StructureMesh.planOnly). */
-    planOnly(make: () => void): void {
-        this.within(this.plan, make);
-    }
-
     /**
      * Adds a mesh of STRUCTURE_VERTEX words a vertex, each word's bits (the parts bridge's): each word kept as `mesh`
      * writes it back, each index after the vertices before it.
@@ -157,7 +138,7 @@ export class MeshBuilder {
 
     /** Builds the faces of `make` of a bridge as faces that no storey draws: they draw with the ground plan too. */
     beside(make: () => void): void {
-        this.within(this.onPlan, make);
+        this.within(this.own, make);
     }
 
     private within(list: number[], make: () => void): void {
@@ -168,7 +149,7 @@ export class MeshBuilder {
     }
 
     mesh(): StructureMesh | null {
-        if (!this.plan.length && !this.onPlan.length && !this.decks.length && !this.late.length) return null;
+        if (!this.own.length && !this.decks.length) return null;
         const vertices = new ArrayBuffer(this.words.length * 4), floats = new Float32Array(vertices), ints = new Int32Array(vertices), uints = new Uint32Array(vertices);
         this.words.forEach((word, i) => {
             const k = i % STRUCTURE_VERTEX;
@@ -176,8 +157,8 @@ export class MeshBuilder {
             else if (k === 3 || k === 4) uints[i] = word;
             else floats[i] = word;
         });
-        const indices = new Uint32Array([...this.plan, ...this.onPlan, ...this.decks, ...this.late]);
-        return { vertices, indices, ...(this.plan.length ? { planOnly: this.plan.length } : {}), offPlan: this.late.length, decks: this.decks.length };
+        const indices = new Uint32Array([...this.own, ...this.decks]);
+        return { vertices, indices, decks: this.decks.length };
     }
 
     /** The direction east, north, up of a direction [across, up] at the middle of two stations. */

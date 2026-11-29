@@ -3,11 +3,11 @@
 // #include drawn-height.wgsl
 // #include mask-walk.wgsl
 
-// Metres from the eye that the mask pool holds the near pages to, metres from the eye that corridors hold
-// every way to (0 until a road arrives), and per page layer the mask layer + 1, 0 for none.
+// Metres from the eye that the mask pool holds the near pages to, a word that no shader reads, and per page
+// layer the mask layer + 1, 0 for none.
 struct Masks {
     reach: f32,
-    held: f32,
+    free: f32,
     layer: array<u32>,
 }
 @group(3) @binding(0) var<storage, read> masks: Masks;
@@ -21,13 +21,13 @@ struct Masks {
 // vertex's move onto the nearest road edge in units, x and y as 16-bit signed halves. The stamp pass
 // writes it.
 @group(3) @binding(2) var snaps: texture_2d_array<u32>;
-// With `ground=plan`, per mask texel: the paint of the records' paved labels in the mask's format (the distance
+// Per mask texel: the paint of the records' paved labels in the mask's format (the distance
 // to the paved outline, the walk byte, the metres across the host, the finish code with the material of the top in
 // place of the flags), and how far their heights moved the ground from the plain terrain, 0 to MOVED_RANGE_M as
 // 0..1, four texels of a row in one texel. The stamp pass writes them.
 @group(3) @binding(3) var paint_texels: texture_2d_array<f32>;
 @group(3) @binding(4) var moved_texels: texture_2d_array<f32>;
-// With `ground=plan`, per mask texel: the cliff share of cliff.wgsl in SHARE_STEPS steps, or UNSHAPED where the
+// Per mask texel: the cliff share of cliff.wgsl in SHARE_STEPS steps, or UNSHAPED where the
 // plan did not move the ground about it, four texels of a row in one texel.
 @group(3) @binding(5) var cliff_texels: texture_2d_array<f32>;
 const SHARE_STEPS: f32 = 254.0;
@@ -44,8 +44,6 @@ const MASK_LEVEL: u32 = 16u;
 const MASK_M: f32 = 12.75;
 const MASK_KNEE: f32 = 0.5;
 const MOVED_RANGE_M: f32 = 0.5;
-// Paint hands over to the corridors this far inside what they hold.
-const CORRIDOR_FADE_M: f32 = 40.0;
 // Plants and stones keep this far off a trodden way's middle, and a little less off its tread (trail_look of
 // roads/looks.wgsl), which keeps within this reach.
 const TREAD_CLEAR_M: f32 = 0.7;
@@ -289,9 +287,4 @@ fn kept_off(s: vec2f, clear: f32) -> bool {
     let mask = mask_at(s, u32(ceil(lod(s))), true);
     let edge = select(mask.edge - mask.walk, abs(mask.across) - TREAD_CLEAR_M + TREAD_GRACE_M, mask.trodden);
     return mask.level != 0u && ((mask.kind.y & TAKEN) != 0u || (mask.kind.x != 0u && edge < clear));
-}
-
-// The share of a way that the paint draws at `distance` metres from the eye: past what corridors hold, all of it.
-fn paint_share(distance: f32) -> f32 {
-    return smoothstep(masks.held - CORRIDOR_FADE_M, masks.held, distance);
 }

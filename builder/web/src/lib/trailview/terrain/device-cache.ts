@@ -1,5 +1,5 @@
 // The device cache: what a worker makes of the release's tiles, kept in Cache Storage under the release and a
-// build version, the hash of the code that makes it (model.ts: the plan's cells with `ground=plan`, stamps.ts:
+// build version, the hash of the code that makes it (model.ts: the plan's cells, stamps.ts:
 // the stamp worker's nodes, houses.ts: the house records of a tile). That code is a pure function of its input, so
 // an entry is byte-equal to what the worker makes. It also keeps the model files of the build (instances/model-files.ts),
 // whose names change with their content. The least recently used entries leave past the cap.

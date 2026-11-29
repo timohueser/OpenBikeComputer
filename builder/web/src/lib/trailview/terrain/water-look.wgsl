@@ -1,5 +1,5 @@
 // The look of the water's surface, which the water meshes (water.wgsl) and the ground plan's water faces
-// (roads/corridor.wgsl) share: a still body, dark from above and a mirror of the sky toward the horizon, with a
+// (plan/piece.wgsl) share: a still body, dark from above and a mirror of the sky toward the horizon, with a
 // sun glint, small waves near the eye, and foam where the surface falls steeply along its flow (`fall`, rise per
 // metre). `sea`: the deep colour of the regions about the eye. `pixel` (metres of a pixel per metre of distance)
 // and `curvature` are the frame's. Linear light, before the haze.

@@ -9,7 +9,7 @@ const DATE_REST_MS = 400;
 
 /**
  * The HUD: the GPU time of a frame and its passes, the date and the time of day, the debug view, and
- * a line for what goes wrong. With `ground=plan`, a line of the ground plan and its debug draw. H hides it.
+ * a line for what goes wrong, a line of the ground plan and its debug draw. H hides it.
  */
 export function hud(element: HTMLElement, engine: TrailView): void {
     const text = document.createElement('pre');
@@ -39,7 +39,7 @@ export function hud(element: HTMLElement, engine: TrailView): void {
         engine.view = { ...engine.view, plan: plan.value as PlanView };
         plan.blur();
     });
-    element.replaceChildren(text, date.parentElement!, time.parentElement!, debug, ...(engine.groundPlan ? [plan] : []));
+    element.replaceChildren(text, date.parentElement!, time.parentElement!, debug, plan);
     addEventListener('keydown', event => {
         if (event.key.toLowerCase() === 'h' && !event.ctrlKey && !event.metaKey) element.hidden = !element.hidden;
     });
@@ -60,14 +60,14 @@ export function hud(element: HTMLElement, engine: TrailView): void {
             stats.terrain.stampLimits && `${stats.terrain.stampLimits} stamp limits hit`,
             stats.terrain.quality > 0 && `terrain quality ${stats.terrain.quality} steps coarser`,
             stats.terrain.left.some(Boolean) && `terrain pages left out: ${stats.terrain.left.flatMap((pages, level) => (pages ? [`L${level} ${pages}`] : [])).reverse().join(' · ')}`,
-            stats.terrain.records?.error && `records: ${stats.terrain.records.error}`,
-            stats.plan?.error && `plan: ${stats.plan.error}`,
-            stats.plan?.unfilled && `plan: ${stats.plan.unfilled} faces unfilled`,
+            stats.terrain.records.error && `records: ${stats.terrain.records.error}`,
+            stats.plan.error && `plan: ${stats.plan.error}`,
+            stats.plan.unfilled && `plan: ${stats.plan.unfilled} faces unfilled`,
         ].filter(Boolean);
         text.textContent = [
             passes.length ? `frame ${frame.toFixed(2)} ms GPU ≈ ${Math.round(1000 / frame)} fps · cpu ${stats.cpu.toFixed(2)} ms` : 'no timestamp queries',
             passes.map(([pass, ms]) => `${pass} ${ms.toFixed(2)}`).join(' · '),
-            ...(stats.plan ? [planLine(stats.plan)] : []),
+            planLine(stats.plan),
             ...(problems.length ? [`! ${problems.join(' · ')}`] : []),
             'W A S D move · drag to look · F walk or fly · wheel altitude · Ctrl+C / Ctrl+V view · H HUD',
         ].join('\n');

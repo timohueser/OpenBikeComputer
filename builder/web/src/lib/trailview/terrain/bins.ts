@@ -8,7 +8,6 @@ import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { typ
 import WATERWAY_RULES from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
 import PLAN_RULES from '../../../../../../data/trailview/plan.json' with { type: 'json' };
 import { approaches } from './approaches';
-import { boxOf, cornersOf, halfAt, partnersOf } from './corners';
 import { joinCulverts, standMouths, type CulvertMouth } from './culverts';
 import { along, BUILT_M, builtNear, gridOf, LEFT, near, RIGHT, townOf, type Grid, type Town } from './town';
 
@@ -171,7 +170,7 @@ export function halfWidth(tags: Record<string, string>, surface: Surface): numbe
 /** The classes of road that wear lines, and the OSM surfaces that hide a road's class. */
 export const MOTORWAYS = ['motorway', 'motorway_link', 'trunk', 'trunk_link'], MAINS = ['primary', 'primary_link', 'secondary', 'secondary_link', 'tertiary', 'tertiary_link'];
 export const SETTS = ['sett', 'cobblestone', 'unhewn_cobblestone', 'stone'];
-/** Whether a road wears lines: one of those classes on asphalt. Its corridor (lookOf of roads/section.ts) and its paint read this one fact. */
+/** Whether a road wears lines: one of those classes on asphalt. Its look (lookOf of roads/section.ts) and its paint read this one fact. */
 export function marked(line: Pick<Line, 'code' | 'profile' | 'surface'>): boolean {
     const tag = line.surface ?? '', surface = Object.keys(SURFACES)[(line.code & 15) - 1] as Surface;
     return [...MOTORWAYS, ...MAINS].includes(CLASSES[line.profile]) && PAVED_ROADS.includes(surface) && !SETTS.includes(tag) && tag !== 'paving_stones' && !tag.startsWith('concrete');
@@ -404,7 +403,7 @@ function deckRing(xy: number[], half: number): number[] {
     return ring;
 }
 
-/** The deck rings of a tile's bridges and a grid of their boxes, made on the first use with `ground=plan`. */
+/** The deck rings of a tile's bridges and a grid of their boxes, made on the first use. */
 interface DeckIndex { grid: Grid; rings: Building[] }
 const deckIndexes = new WeakMap<Shapes, DeckIndex>();
 function deckIndex(shapes: Shapes): DeckIndex {
@@ -1052,9 +1051,6 @@ function perTile<T>(make: (lines: Line[]) => T): (lines: Line[]) => T {
 /** A paved road that ends where a path runs on has a plain end: its core and its paint stop at its last vertex. A way of soil keeps its round end, which frays. */
 const joinsOf = perTile(lines => junctions(cores(lines)));
 const runsOnOf = perTile(lines => junctions(lines.filter(({ kind }) => kind !== RIVER && kind !== STREAM)));
-/** A path that meets a road with a sidewalk also has a junction's record: the road's shelf reads it. */
-const kerbedOf = perTile(lines => new Set(lines.flatMap(line => line.sidewalks?.some(Boolean) ? line.z.map((_, v) => `${line.xy[2 * v]},${line.xy[2 * v + 1]}`) : [])));
-const NO_PARTNERS = new Map<Line, [Line?, Line?]>();
 
 /**
  * The unit mitre normal at vertex v of a line: its tangent where it has an alignment, else along the line
@@ -1174,13 +1170,13 @@ export const STAMP_WORDS = 2 ** 20;
 /**
  * The stamp data of a node from the features of its feature tile. Every primitive goes to each cell
  * that it can act on, so the shader sees every primitive that can reach a texel. A cell keeps the
- * order of stamp-core.wgsl: a lake's edges before its marker, a line's segments together. With `plan`
- * the records shape and paint the roads, paths and rail lines (model.wgsl): their records stay out,
+ * order of stamp-core.wgsl: a lake's edges before its marker, a line's segments together. The records
+ * shape and paint the roads, paths and rail lines (model.wgsl): their records stay out,
  * and the node stamps and holds a mask where they would; and `parts` holds what the tile's tunnel parts stamp. Without
  * `areas` the river areas, the buildings and the parts' rings stay out, as they do where the node would pass STAMP_WORDS
  * with them.
  */
-export function nodeStamps(list: Feature[], tile: Node, node: Node, plan = false, areas = true, parts?: PartStamps): NodeStamps {
+export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true, parts?: PartStamps): NodeStamps {
     const shapes = features(list, tile), { lines, lakes, seas, pads, buildings } = shapes, index = tileIndex(shapes);
     const shift = 22 - node.level, cell = CELL * 2 ** shift;
     const x0 = node.x * PAGE * 2 ** shift - cell, y0 = node.y * PAGE * 2 ** shift - cell, span = GRID * cell, square = [x0, y0, x0 + span, y0 + span];
@@ -1203,26 +1199,8 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, plan = false
     /** Two numbers within ±1 as unpack2x16snorm reads them. */
     const pair = (a: number, b: number) => (Math.round(a * 32767) & 0xffff) | (Math.round(b * 32767) << 16);
 
-    // With `plan` the records hold the junctions. Where no line shows, the shader draws neither a junction nor a corner.
-    const junctionsShow = !plan && linesShow(node.level);
-    for (const [point, { x, y, h }] of junctionsShow ? runsOnOf(lines) : []) {
-        if (!joinsOf(lines).has(point) && !kerbedOf(lines).has(point)) continue;
-        const touched = within([x, y, x, y], REACH_M);
-        if (!touched.length) continue;
-        const at = record([x, y, 0, 0, JUNCTION, 0, f(h)]);
-        for (const c of touched) cells[0][c].push(at);
-    }
-    for (const corner of junctionsShow ? cornersOf(lines) : []) {
-        const { o, a, b, z, grad, walk, code, profile, h } = corner, touched = within(boxOf(corner), 1);
-        if (!touched.length) continue;
-        // The sidewalks' widths in decimetres share a word; the slopes fill the words about the second end.
-        const at = record([...o, ...a, CORNER, code | (profile << 16), f(z[0]), f(z[1]), Math.round(10 * walk[0]) | (Math.round(10 * walk[1]) << 8), f(grad[0][0]), ...b, f(h), f(grad[0][1]), f(grad[1][0]), f(grad[1][1])]);
-        for (const c of touched) cells[2][c].push(at);
-    }
     let heights = false;
-    // Only a road has partners, and with `plan` no road reaches a record.
-    const partners = plan ? NO_PARTNERS : partnersOf(lines);
-    // The inner cells that the records' ways reach, with `plan`.
+    // The inner cells that the records' ways reach.
     const ways = new Set<number>();
     // A record holds a number of its line in 16 bits, which groups the line's segments in a cell (stamp-core.wgsl): its
     // index in the tile, or, in a tile with more lines, its place among the node's lines with records. A node with more
@@ -1231,9 +1209,9 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, plan = false
     // Only the lines whose box comes within their reach of the node can touch its cells.
     for (const id of nearBoxes(index.lines, square, index.reach * units + 1)) {
         const line = lines[id], stamps = shows(line, gateTexel(node.level));
-        // With `plan` the records shape the ways on the near levels only (model.wgsl), and the ground under a bridge
+        // The records shape the ways on the near levels only (model.wgsl), and the ground under a bridge
         // there (the decks' ceilings): its deck terms stay off those levels.
-        const way = plan && (line.kind === ROAD || line.kind === PATH || line.kind === RAIL || (line.kind === BRIDGE && node.level >= NEAR));
+        const way = (line.kind === ROAD || line.kind === PATH || line.kind === RAIL || (line.kind === BRIDGE && node.level >= NEAR));
         if (line.kind === STREAM || ((!stamps || way) && node.level < NEAR)) continue;
         const reach = reachOf(line, node.level), n = line.z.length, end = (v: number) => v === 0 || v === n - 1;
         // A bridge's or a tunnel's metres from its start at each vertex: it rests on its abutments, or runs on the ground into its portal, a few mesh cells from an end that meets the ground.
@@ -1262,7 +1240,7 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, plan = false
                     : [line.tilt?.[2 * v] ?? 0, line.tilt?.[2 * v + 1] ?? 0];
             // The surface code in the low 4 bits, the sides with a sidewalk above it. Beside the line's index, in
             // steps of 2 cm, how far its edge lies out at the start and the end, where it tapers to a partner's.
-            const taper = (w: number) => Math.max(-127, Math.min(127, Math.round((halfAt(line, w, partners) - line.h) / 0.02))) & 0xff;
+            const taper = (w: number) => Math.max(-127, Math.min(127, Math.round((line.h + (line.plan?.widen[w] ?? 0) - line.h) / 0.02))) & 0xff;
             // The mitres of the two ends, then the rise of the bank to the right at each. On a tunnel that draws as parts,
             // the decimetres from the segment's start and from its end in which it stamps nothing.
             const rise = (w: number) => -(line.plan?.bank[w] ?? 0);
@@ -1305,9 +1283,9 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, plan = false
             : { level: 0, ...(k < outlines.buildingsFrom ? shapes.areas[k - outlines.areasFrom] : buildings[k - outlines.buildingsFrom]) };
         return item(kind, box, lake);
     });
-    // With `plan` the records draw each deck over the ground: its ring takes the ground under it, as an area does; and so
+    // The records draw each deck over the ground: its ring takes the ground under it, as an area does; and so
     // does the ring of each part.
-    if (plan && areas && node.level >= NEAR) {
+    if (areas && node.level >= NEAR) {
         const decks = deckIndex(shapes);
         for (const k of nearBoxes(decks.grid, square, 1)) near.push(...item(AREA, decks.grid.boxes[k], { level: 0, ...decks.rings[k] }));
         for (const ring of parts?.taken ?? []) near.push(...item(AREA, ringsBox([ring]), { level: 0, rings: [ring], outer: [true] }));
@@ -1351,7 +1329,7 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, plan = false
     const count = entries.reduce((sum, list) => sum + list.length, 0);
     if (HEAD + OFFSETS + count + RECORD * records.length > STAMP_WORDS) {
         // The areas only take their insides out of the mask. Without them a node that still passes the limit stamps nothing.
-        const dropped = areas ? near.filter(({ kind }) => kind === AREA).length : 0, lean = dropped ? nodeStamps(list, tile, node, plan, false, parts) : { data: null, heights: false, mask: false, limits };
+        const dropped = areas ? near.filter(({ kind }) => kind === AREA).length : 0, lean = dropped ? nodeStamps(list, tile, node, false, parts) : { data: null, heights: false, mask: false, limits };
         return { ...lean, limits: (lean.limits ?? 0) + (dropped || 1) };
     }
     const data = new Uint32Array(HEAD + OFFSETS + count + RECORD * records.length);

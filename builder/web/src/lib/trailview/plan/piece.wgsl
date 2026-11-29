@@ -1,10 +1,301 @@
-// The ground plan's mesh of a cell (pieces.ts), drawn before the terrain with the corridors' fragment stage
-// (PIECE): its triangles at the corners' heights from corners.wgsl, and its step slots, two triangles each
+diagnostic(off, derivative_uniformity);
+// The ground plan's mesh of a cell (pieces.ts), drawn before the terrain, and the fragment stage that its
+// details share (details.wgsl, without PIECE): its triangles at the corners' heights from corners.wgsl, and its step slots, two triangles each
 // on the slot's four corners; and the meshes of its storeys over the ground, their slots all plain concrete. A terrain vertex of the strip is the terrain's own
 // vertex at its level-18 grid point, made by the same code, so the strip meets the terrain without a crack.
-// #include ../roads/corridor.wgsl
+// #include ../ground/look.wgsl
+// #include ../terrain/drawn-mesh.wgsl
+// #include ../roads/looks.wgsl
+// #include piece-in.wgsl
+// #include ../terrain/water-look.wgsl
 // #include ../terrain/portal-box.wgsl
 // #include cells.wgsl
+
+// As Frame of terrain.wgsl, which shares its buffer.
+struct Frame {
+    view_proj: mat4x4f,
+    sun: vec4f,
+    eye: f32,
+    curvature: f32,
+    debug: u32,
+    pixel: f32,
+}
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+// The debug view `owned` of DEBUG_VIEWS (view.ts).
+const OWNED_VIEW: u32 = 11u;
+
+// The fields of a corner's words, as corners.wgsl and look-codes.wgsl pack them.
+const ACROSS_STEP_M: f32 = 0.0078163;
+const ALONG_STEP: f32 = 0.015625;
+const MAT_BITS: u32 = 127u;
+const CODE_SHIFT: u32 = 7u;
+const FLAGS_SHIFT: u32 = 11u;
+const FLAGS_BITS: u32 = 31u;
+const PRIO_SHIFT: u32 = 16u;
+const HALF_SHIFT: u32 = 19u;
+const HALF_BITS: u32 = 511u;
+const FINE_SHIFT: u32 = 28u;
+// As MAT, LOOK and CF of section.ts. A piece's water face, and a step slot whose upper side is water: the
+// water's look (water-look.wgsl).
+const MAT_GROUND: u32 = 1u;
+const MAT_WATER: u32 = 50u;
+// In a piece's wall's word, the code bit (1 << CODE_SHIFT) that its look does not read: its road stands on its higher
+// side (plan/piece.wgsl).
+const WALL_FILL: u32 = 128u;
+// In a piece's concrete word, the next code bit, which its look does not read: the dark inside of a culvert's mouth
+// (plan/piece.wgsl), this colour.
+const CULVERT_DARK: u32 = 256u;
+// In a piece's word, the fine offset's top bit, which no corner of a cell's mesh sets: a storey's top
+// (plan/piece.wgsl), whose way paints its details at any distance (DETAIL_EVERYWHERE).
+const STOREY_TOP: u32 = 2147483648u;
+const CULVERT_INSIDE: vec3f = vec3f(0.018, 0.02, 0.018);
+
+// A piece of the ground plan's mesh, lit by its own normal; without it, a track or step detail (plan/details.wgsl).
+override PIECE: bool = false;
+// A stop arm's junction faces of the ground plan's mesh (plan/pieces.ts): their pixels find the mouth (corridor_in).
+override MOUTH: bool = false;
+// A piece that reaches past the level-18 plateau of the LOD fades out by a dither across the band where the
+// terrain morphs to level 17, and the terrain's far look shows through: the frames resolve the two. A piece's
+// triangles near a box draw with it too, and drop their pixels in a box (`corridor_dropped`).
+override CUT: bool = false;
+// A piece's edge looks (lines, fray, grass) lie within this of its frame's edge. Its edge opens by how much farther
+// the paved area goes on past the frame's edge, from the first to the second.
+const EDGE_LOOK_M: f32 = 0.6;
+const OPEN_FROM_M: f32 = 0.15;
+const OPEN_TO_M: f32 = 0.35;
+// Moves the dither of a detail's fade off the paint's.
+const DETAIL_DITHER: vec2f = vec2f(61.0, 7.0);
+
+fn across_of(place: u32) -> f32 {
+    return f32(bitcast<i32>(place << 20u) >> 20u) * ACROSS_STEP_M;
+}
+
+fn half_of(word: u32) -> f32 {
+    return f32((word >> HALF_SHIFT) & HALF_BITS) * HALF_STEP_M;
+}
+
+// The ground at a pixel of a detail, which reads no mask. A piece's ground is the terrain's: the
+// pages' normal and the texels of how far the heights moved the ground, which the stamp made from the same
+// heights, so it shades as the terrain beside it does. A slope's daylight line runs through the mesh's
+// triangles, whose vertices would draw it as a sawtooth. Its nearest way is its corners': a ground corner
+// holds the metres past that way's edge and its half-width (plan/corners.wgsl), a paved face's pixel its own
+// way's. The mask's texels give no half-width far from a way's middle.
+fn corridor_ground(in: PieceOut, su: vec2f, d: mat2x3f) -> vec3f {
+    if (PIECE) {
+        // A step's bank: its level normal, as long as its share of the light (slot_vertex of plan/piece.wgsl).
+        var n = drawn_relief(su);
+        let share = length(in.normal);
+        if (abs(in.normal.z) < 0.01 && share > 0.0) {
+            n = vec4f(normalize(mix(n.xyz, in.normal / share, min(share, 1.0))), n.w);
+        }
+        return piece_ground(in, su, d, n, 0.0);
+    }
+    return ground_colour(su, in.relative, d, in.altitude, u32(ceil(lod(su))), in.clip.xy, band_road(select(0.0, 1.0, in.road.y < PATH_HALF_M)), drawn_relief(su));
+}
+
+// A piece's ground at a pixel, lit and looked by the normal `n` in LOD-space axes and its turn per texel in w
+// (ground_colour); `wall` 1 for a wall that stands as rock (wall_rock), which ground_colour draws all rock.
+fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec3f {
+    let level = lod(su);
+    let edge = select(abs(in.road.x) - in.road.y, in.road.x, (in.word & MAT_BITS) == MAT_GROUND);
+    let g = model_reach(level, length(in.relative.xy)) * ground_terms(moved_at(su, u32(ceil(level))), edge, in.road.y);
+    return ground_colour(su, in.relative, d, in.altitude, u32(ceil(level)), in.clip.xy, Road(vec3f(0.0), 0.0, 0.0, max(g.x, wall), g.y, g.z), n);
+}
+
+// The face beside a piece's wall at a point of the wall, on the side `out` (a unit vector of LOD space from the wall
+// into it): x its rise per metre from one to three texels from the wall, of the finest level up to `top` that knows both
+// points, and y the metres that the heights moved it WALL_MOVED_M out, from the masks of `level`. A nearer texel would
+// hold the wall's own step; over two texels the read passes the round at the face's foot (`round_m`, 0.5 m).
+fn side_read(s: vec2f, out: vec2f, top: u32, level: u32) -> vec2f {
+    for (var k = top; k >= COARSEST; k--) {
+        let t = f32(1 << (22u - k)) * surface.unit;
+        let a = bilinear_rise(k, texel_of(s + t * out, k)).x;
+        let b = bilinear_rise(k, texel_of(s + 3.0 * t * out, k)).x;
+        if (known(a) && known(b)) {
+            return vec2f((b - a) / (2.0 * t), moved_at(s + WALL_MOVED_M * out, level));
+        }
+    }
+    return vec2f(0.0);
+}
+
+// A wall reads how far the heights moved its face this far out, in metres so that levels 17 and 18 read the same ground.
+const WALL_MOVED_M: f32 = 1.0;
+
+// A wall reads its face at knots this far apart along the world axis nearer to the wall, and between two knots its rock
+// share and its light run linearly: they change along a wall over metres, never at each bump of the ground or at each
+// edge of a cut face, and the knots stay where they are as the eye moves. (Three reads a knot gave the same walls and
+// cost 0.12 to 0.18 ms more on the portal flights.)
+const WALL_KNOT_M: f32 = 8.0;
+
+// What a wall needs of its face that rock_share does not read from the wall's own ground: the wall's ground `g`, the z
+// of its coarse normal, the reach of the one road model there and the half-width of its word.
+struct WallGround {
+    g: Ground,
+    coarse_z: f32,
+    reach: f32,
+    half: f32,
+}
+
+// The face beside a piece's wall at `s` (`world` its world metres), on the side `out`, `along` the wall's direction: x
+// the rock share that rock_share gives it and y its rise per metre, from the knots about it on the world axis nearer to
+// the wall (y, x, or both cross-faded within about 6° of 45°, as the masonry's).
+fn wall_side(s: vec2f, world: vec2f, out: vec2f, along: vec2f, top: u32, level: u32, w: WallGround) -> vec2f {
+    let north = smoothstep(-0.1, 0.1, (abs(along.y) - abs(along.x)) / (abs(along.x) + abs(along.y) + 1e-6));
+    var face = vec2f(0.0);
+    if (north < 1.0) {
+        face = knot_face(s, world.x, along.x, out, along, top, level, w);
+    }
+    if (north > 0.0) {
+        face = mix(face, knot_face(s, world.y, along.y, out, along, top, level, w), north);
+    }
+    return face;
+}
+
+// wall_side between the two knots about `u` (the world axis's metres at s), `du` the axis's share of `along`: the rock
+// share of each knot from its own read, blended linearly, so the share changes over metres whatever thresholds lie in
+// rock_share; and the rise, blended alike.
+fn knot_face(s: vec2f, u: f32, du: f32, out: vec2f, along: vec2f, top: u32, level: u32, w: WallGround) -> vec2f {
+    let u0 = floor(u / WALL_KNOT_M) * WALL_KNOT_M;
+    let step = along / select(du, 1e-3, abs(du) < 1e-3);
+    let a = side_read(s + (u0 - u) * step, out, top, level);
+    let b = side_read(s + (u0 + WALL_KNOT_M - u) * step, out, top, level);
+    let f = (u - u0) / WALL_KNOT_M;
+    return vec2f(mix(knot_rock(a, out, w), knot_rock(b, out, w), f), mix(a.x, b.x, f));
+}
+
+// The rock share of a knot's read (side_read) as rock_share.
+fn knot_rock(read: vec2f, out: vec2f, w: WallGround) -> f32 {
+    let z = render_normal(normalize(vec3f(-read.x * out, 1.0))).z;
+    return rock_share(w.g, z, w.coarse_z, w.reach * ground_terms(read.y, 0.0, w.half).y);
+}
+
+// A piece's wall continues the face beside it away from its road: below a wall that holds its road up, above a wall
+// that its road cuts. It stands as rock where rock_share draws that face partly as rock, so a vertical face beside rock
+// holds no soil and no wall is half of masonry. The share is taken at each knot from that knot's own read (the moved
+// ground WALL_MOVED_M out) and blended between the knots, so it changes along a wall only over metres. A rock wall is
+// lit by that face's normal. Under trees and between the legs of a hairpin a wall stays masonry. Only on steep land:
+// elsewhere the wall reads one texel of the coarse relief.
+struct WallRock {
+    share: f32,
+    face: vec3f,
+}
+
+fn wall_rock(in: PieceOut, su: vec2f) -> WallRock {
+    var out = WallRock(0.0, vec3f(0.0, 0.0, 1.0));
+    let lambda = lod(su);
+    let level = u32(ceil(lambda));
+    let coarse_z = coarse_z_at(level, su);
+    if (coarse_steep_of(coarse_z) <= 0.0) {
+        return out;
+    }
+    let top = min(surface.finest, 18u);
+    let lower = normalize(in.normal.xy + vec2f(1e-9, 0.0));
+    let side = select(-lower, lower, (in.word & WALL_FILL) != 0u);
+    let world = look.place.xy + in.relative.xy;
+    let w = WallGround(ground_at(level, su, world, 1e9), coarse_z, model_reach(lambda, length(in.relative.xy)), in.road.y);
+    let face = wall_side(su, world, side, vec2f(-lower.y, lower.x), top, level, w);
+    out.face = normalize(vec3f(-face.y * side, 1.0));
+    out.share = smoothstep(0.1, 0.4, face.x);
+    return out;
+}
+
+@fragment
+fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
+    if (PIECE && CUT && corridor_dropped(raw)) {
+        discard;
+    }
+    var in = raw;
+    if (PIECE) {
+        in = corridor_in(raw);
+    }
+    // Whole two level-17 cells past where the terrain sinks (level 18's morph start), as far as its sunk
+    // corners' triangles reach and the terrain takes no snap (PLAN_TRIANGLE_UNITS of cells.wgsl); gone
+    // where level 18 ends. In metres, so the same at the finest level 17.
+    if (PIECE && CUT) {
+        let sink = surface.range * exp2(-18.0 - surface.morph);
+        let d = length(vec3f(lod_space(in.u), surface.above));
+        if (dither(in.clip.xy + DETAIL_DITHER) >= 1.0 - smoothstep(sink + 256.0 * surface.unit, surface.range * exp2(-18.0), d)) {
+            discard;
+        }
+    }
+    let mat = in.word & MAT_BITS;
+    DETAIL_EVERYWHERE = PIECE && (in.word & STOREY_TOP) != 0u;
+    if (!PIECE && mat >= LOOK_TREAD && mat <= LOOK_LOG && dither(in.clip.xy + DETAIL_DITHER) < detail_fade(length(in.relative.xy))) {
+        discard;
+    }
+    let su = lod_space(in.u);
+    let d = mat2x3f(dpdx(in.relative), dpdy(in.relative));
+    // The owned view: a piece in green.
+    if (PIECE && frame.debug == OWNED_VIEW) {
+        return vec4f(0.0, 0.5, 0.0, 1.0);
+    }
+    // The crack view: a piece in grey, as the terrain.
+    if (PIECE && frame.debug == 3u) {
+        return vec4f(vec3f(0.25 + 0.5 * (max(dot(render_normal(select(normalize(in.normal), drawn_normal(su), (in.word & MAT_BITS) == MAT_GROUND)), frame.sun.xyz), 0.0) * frame.sun.w + 0.3) / 1.3), 1.0);
+    }
+    if (PIECE && (in.word & (MAT_BITS | CULVERT_DARK)) == (MAT_CAP | CULVERT_DARK)) {
+        return vec4f(atmosphere(CULVERT_INSIDE, in.relative, in.altitude), 1.0);
+    }
+    if (mat == MAT_GROUND) {
+        return vec4f(corridor_ground(in, su, d), 1.0);
+    }
+    // The fall of a piece's water is the slope of its surface, which is level across its line: a step's
+    // slot stands upright, so it foams.
+    if (PIECE && mat == MAT_WATER) {
+        let wn = normalize(in.normal);
+        let fall = length(wn.xy) / max(wn.z, 1e-3);
+        return vec4f(atmosphere(water_look(in.relative, su, fall, false, frame.pixel, frame.curvature), in.relative, in.altitude), 1.0);
+    }
+    // A piece's wall in a cliff is a rock cut (wall_rock).
+    var rock = WallRock(0.0, vec3f(0.0, 0.0, 1.0));
+    if (PIECE && mat == MAT_WALL) {
+        rock = wall_rock(in, su);
+        if (rock.share >= 1.0) {
+            return vec4f(piece_ground(in, su, d, vec4f(rock.face, 0.0), 1.0), 1.0);
+        }
+    }
+    var n = normalize(cross(d[0], d[1]));
+    n *= -sign(dot(n, in.relative));
+    if (PIECE) {
+        n = render_normal(normalize(in.normal));
+    }
+    let p = look.place.xy + in.relative.xy;
+    let pw = max(length(d[0]), length(d[1])) * look.screen.z;
+    let cw = max(length(vec2f(dpdx(in.road.x), dpdy(in.road.x))), 1e-4);
+    let aw = max(length(vec2f(dpdx(in.along), dpdy(in.along))), 1e-4);
+    // A piece's carriageway keeps its pixels within the half-width (PIECE_INSIDE of plan/corners.wgsl). A pixel past
+    // it lies where the face goes on past its frame's edge, as in a junction's mouth: that edge opens there.
+    let past = PIECE && ((in.word >> PRIO_SHIFT) & 1u) == 1u && abs(in.road.x) > in.road.y;
+    let across = select(in.road.x, clamp(in.road.x, -in.road.y, in.road.y), past);
+    // A face edge between two paved faces, as a way's toward a junction's mouth, lies inside the paved area: a piece
+    // draws its edge only where the frame's edge is the paved outline's, which the far look draws too (the paint).
+    var open = 0.0;
+    let inside = in.road.y - abs(in.road.x);
+    if (PIECE && inside < EDGE_LOOK_M) {
+        open = smoothstep(OPEN_FROM_M, OPEN_TO_M, -paved_edge(su, u32(ceil(lod(su)))) - inside);
+    }
+    let way = WayPixel(p, across, in.road.y, in.along, pw, cw, aw, open);
+    let code = (in.word >> CODE_SHIFT) & 15u;
+    let flags = ((in.word >> FLAGS_SHIFT) & FLAGS_BITS) | select(0u, CF_NO_LEFT_LINE | CF_NO_RIGHT_LINE, past);
+    let l = way_look(mat, code, region_at(su), su, way, flags, n.z, in.altitude, PIECE);
+    if (PIECE && l.ground >= 1.0) {
+        return vec4f(corridor_ground(in, su, d), 1.0);
+    }
+    if (l.ground >= 1.0) {
+        discard;
+    }
+    if (l.ground > 0.0) {
+        return vec4f(mix(margin_lit(l, n, su, in.relative, in.altitude), corridor_ground(in, su, d), l.ground), 1.0);
+    }
+    if (mat == LOOK_LOG) {
+        return vec4f(log_lit(l, n, su, in.relative, in.altitude), 1.0);
+    }
+    if (rock.share > 0.0) {
+        return vec4f(mix(way_lit(l, n, su, in.relative, in.altitude), piece_ground(in, su, d, vec4f(rock.face, 0.0), 1.0), rock.share), 1.0);
+    }
+    return vec4f(way_lit(l, n, su, in.relative, in.altitude), 1.0);
+}
 
 // As Piece of corners.wgsl.
 struct Piece {
@@ -91,7 +382,7 @@ fn octahedral(e: vec2f) -> vec3f {
 }
 
 // A corner's look word marks a wall class's road surface (LOOK_WALL_SIDE of plan/corners.wgsl) in the bit of the
-// corridors' fine offset, which pieces do not read.
+// fine offset, which pieces do not read.
 const WALL_SIDE: u32 = 1u << FINE_SHIFT;
 
 // Whether corner k lies on the road surface of a wall class.
@@ -138,11 +429,11 @@ fn ground_place(k: u32) -> CornerPlace {
     return CornerPlace(vec2f(abs(p.road.x) - p.road.y, p.road.y), p.along);
 }
 
-fn piece_out(v: PieceVertex, word: u32, place: CornerPlace, normal: vec3f) -> CorridorOut {
-    var out: CorridorOut;
+fn piece_out(v: PieceVertex, word: u32, place: CornerPlace, normal: vec3f) -> PieceOut {
+    var out: PieceOut;
     let p = corner_point(v);
     out.clip = frame.view_proj * vec4f(p, 1.0);
-    // The debug views show the terrain alone, as the corridors do; the crack and owned views show the meshes too.
+    // The debug views show the terrain alone; the crack and owned views show the meshes too.
     if (frame.debug != 0u && frame.debug != CRACKS_VIEW && frame.debug != OWNED_VIEW) {
         out.clip = vec4f(0.0, 0.0, 2.0, 1.0);
     }
@@ -157,7 +448,7 @@ fn piece_out(v: PieceVertex, word: u32, place: CornerPlace, normal: vec3f) -> Co
 }
 
 @vertex
-fn piece_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) tail: u32) -> CorridorOut {
+fn piece_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) tail: u32) -> PieceOut {
     let o = params.out + 4u * k;
     var out = piece_out(corner_at(k), piece[o + 1u], place_at(k), octahedral(unpack2x16snorm(piece[o + 3u])));
     corridor_tail(&out, tail);
@@ -174,7 +465,7 @@ fn piece_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) tail: u3
 // neighbour slot is that edge exactly and no pixel falls between them at any heights. Where the step turns,
 // the diagonal joins the lower corners at p and q: the fold then hangs below both faces, hidden.
 @vertex
-fn slot_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) tail: u32) -> CorridorOut {
+fn slot_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) tail: u32) -> PieceOut {
     let w = params.slots + 4u * (index / 6u);
     var c = array(corner_at(piece[w]), corner_at(piece[w + 1u]), corner_at(piece[w + 2u]), corner_at(piece[w + 3u]));
     let dp = c[0].h - c[3].h;
@@ -215,7 +506,7 @@ fn slot_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) tail:
     let share = select(smoothstep(BANK_LOW_M, BANK_HIGH_M, step), 1.0, mat != MAT_GROUND);
     let normal = vec3f(select(-left, left, rise > 0.0) * share, 0.0);
     // A wall whose road stands on its higher side holds the road up, and the face that it continues lies below it; else
-    // that face lies above it (wall_rock of roads/corridor.wgsl).
+    // that face lies above it (wall_rock).
     let fill = select(on_road(piece[w + 3u]), on_road(piece[w]), rise > 0.0);
     let word = mat | (480u << HALF_SHIFT) | select(0u, WALL_FILL, mat == MAT_WALL && fill);
     if (mat == MAT_WALL || mat == MAT_CAP) {
@@ -264,7 +555,7 @@ fn mouth_end(f: MouthFrame, p: vec3f) -> vec3f {
 }
 
 @vertex
-fn culvert_vertex(@builtin(vertex_index) index: u32) -> CorridorOut {
+fn culvert_vertex(@builtin(vertex_index) index: u32) -> PieceOut {
     let w = params.culverts + 4u * (index / (6u * MOUTH_QUADS));
     let cw = corner_at(piece[w]);
     let cz = corner_at(piece[w + 1u]);
@@ -330,7 +621,7 @@ fn culvert_vertex(@builtin(vertex_index) index: u32) -> CorridorOut {
 // (DECK_SHIFT of plan/corners.wgsl, its first corner's): the slab and its edge feature of concrete, dark timber or
 // steel, a railing of wood on timber and else of steel, the piers concrete.
 @vertex
-fn storey_vertex(@builtin(vertex_index) index: u32) -> CorridorOut {
+fn storey_vertex(@builtin(vertex_index) index: u32) -> PieceOut {
     let i = index / 3u;
     let t = params.tris + 3u * i;
     let k = piece[t + index % 3u];
@@ -340,7 +631,7 @@ fn storey_vertex(@builtin(vertex_index) index: u32) -> CorridorOut {
     let c = corner_at(piece[t + 2u]);
     let deck = piece[params.out + 4u * piece[t] + 1u] >> DECK_SHIFT;
     let build = select(select(MAT_CAP, MAT_STEEL, (deck & 3u) == 2u), MAT_TIMBER, (deck & 3u) == 1u);
-    var out: CorridorOut;
+    var out: PieceOut;
     if (i < params.top) {
         let o = params.out + 4u * k;
         var word = (piece[o + 1u] & ~(7u << DECK_SHIFT)) | STOREY_TOP;

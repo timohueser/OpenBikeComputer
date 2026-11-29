@@ -1,4 +1,4 @@
-// The records of the cells about the eye on the device (`ground=plan`): built in plan workers from the
+// The records of the cells about the eye on the device: built in plan workers from the
 // cells' inputs, kept nearest first within RECORDS_MB, in one texture of MODEL_ROW words per row that
 // the stamp pass reads (model.wgsl). Row 0 holds a table of the cells about the eye; each block takes
 // whole rows after it. One rank orders the rows: the block of a nearer cell is better, by the cell's own
