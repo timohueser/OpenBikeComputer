@@ -1034,7 +1034,7 @@ fn h_arms_of(block: u32, hp: ptr<function, HPoint>, id: u32) -> u32 {
 // or a slab), faded near each of its edges to the face beyond, as heights::region. The groups: a host's face beyond at
 // its material line's record index, then the fading faces beyond (the nearest H_REGIONS). Toward a slope or the
 // terrain the face keeps its own surface. `water`: the face's kind, its material line's.
-fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u32, arms: u32, host: u32, related: u32, kind: bool, water: bool, faded: bool) -> f32 {
+fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u32, arms: u32, own_host: u32, related: u32, own_water: bool, water: bool, faded: bool) -> f32 {
     let n = (*hp).n;
     var dist: array<f32, H_SLOTS>;
     for (var k = 0u; k < H_SLOTS; k++) {
@@ -1100,9 +1100,9 @@ fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u3
     var sigma: array<f32, H_SLOTS>;
     var vs: array<f32, H_SLOTS + H_REGIONS + 1u>;
     for (var i = 0u; i <= n + H_REGIONS; i++) {
-        var o = host;
+        var o = own_host;
         var args = related;
-        var of_water = kind;
+        var of_water = own_water;
         if (i < n) {
             if (dist[i] >= H.region_fade) {
                 continue;
