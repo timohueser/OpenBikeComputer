@@ -156,7 +156,7 @@ over BLE and USB. The custom PCB and enclosure are still under development. KiCa
 | `data/` | External data sources with their licences, regions, and targets |
 | `docs/` | Public documentation, website, and project blog |
 | `hardware/` | KiCad schematics, PCB layouts, footprints, and component models |
-| `tools/` | The `obc` command, repository tools, and verification console |
+| `tools/` | The `obc` command and repository tools |
 
 `Cargo.toml` lists the root workspace crates. The nRF54L board image,
 bootloader, and sensor simulator are standalone Cargo roots. The

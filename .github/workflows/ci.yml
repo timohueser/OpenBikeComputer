@@ -24,22 +24,14 @@ name: CI
 #   * `--locked` everywhere so a stale Cargo.lock (any of them) fails CI.
 
 on:
-  workflow_call:
-    inputs:
-      source_sha:
-        type: string
-        required: true
-      full_release:
-        type: boolean
-        default: false
   pull_request:
   push:
     branches: [main, develop]
 
 # One run per ref; a new push cancels the previous in-flight run for that ref.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ inputs.source_sha || github.ref }}-${{ inputs.full_release && github.run_id || 'development' }}
-  cancel-in-progress: ${{ !inputs.full_release }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -66,22 +58,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Select affected suites
         id: plan
         env:
-          FULL_RELEASE: ${{ inputs.full_release }}
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           BEFORE_SHA: ${{ github.event.before }}
         run: |
-          release_args=()
-          if [ "$FULL_RELEASE" = "true" ]; then
-            base="HEAD^"
-            release_args=(--release)
-          elif [ "$EVENT_NAME" = "pull_request" ]; then
+          if [ "$EVENT_NAME" = "pull_request" ]; then
             base="$(git merge-base HEAD "origin/$BASE_REF")"
           elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
             base="$BEFORE_SHA"
@@ -90,7 +76,7 @@ jobs:
           fi
           echo '[]' > selection-jobs.json
           set +e
-          python3 tools/test_plan.py select "${release_args[@]}" --base "$base" --format json \
+          python3 tools/test_plan.py select --base "$base" --format json \
             --jobs-file selection-jobs.json > selection-plan.json
           rc=$?
           set -e
@@ -111,7 +97,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - name: Every fetched host is a declared data source
         run: python3 tools/check_data_sources.py
@@ -171,7 +156,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -187,7 +171,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -217,7 +200,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -348,7 +330,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -392,7 +373,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -454,7 +434,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -546,7 +525,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -582,7 +560,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -607,7 +584,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -628,8 +604,8 @@ jobs:
         run: python3 tools/check_obc_data_licence.py
       # deny.toml gates which licences may enter the tree; THIRD-PARTY.md is the *text* those
       # licences require us to hand over with a binary. Both belong to the same job:
-      # the dependency bump that changes one changes the other, and a stale notice file is only
-      # ever discovered at a release tag otherwise, where release.yml links it by tag.
+      # the dependency bump that changes one changes the other, and a stale notice file would
+      # otherwise only be found at the next binary shipped.
       # Pinned: the committed file is a byte-for-byte diff target, so a generator that changed
       # its own formatting would fail this check with nothing wrong in the tree. Bump the pin
       # and regenerate in the same commit.
@@ -650,7 +626,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -702,7 +677,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
@@ -768,7 +742,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
@@ -793,7 +766,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -859,7 +831,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -925,7 +896,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -1006,7 +976,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
@@ -1075,7 +1044,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -1095,45 +1063,17 @@ jobs:
       - run: npm ci --prefix planner/tiles
       - run: npm test --prefix planner/tiles && npm run build --prefix planner/tiles
 
-  verification:
-    needs: selection
-    if: contains(fromJSON(needs.selection.outputs.jobs), 'verification')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.source_sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: tools/verification/package-lock.json
-      - run: npm ci --prefix tools/verification
-      - run: npm run check --prefix tools/verification
-      - run: npm run test:ci --prefix tools/verification
-      - run: npm run build --prefix tools/verification
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: web-verification-${{ github.run_attempt }}
-          path: tools/verification/verification-junit.xml
-          if-no-files-found: error
-          retention-days: 7
-
   # Single aggregate gate: make THIS the required status check on main/develop. It reports every
   # planned suite against the jobs the plan routed it to, so a job the plan never selected is
   # "not selected" and a selected job that was skipped is a failure. A failed `selection` job
   # publishes no plan, which fails this gate rather than silently passing.
   ci:
     if: always()
-    needs: [selection, guards, fmt, clippy, test, ui-snapshots, packer-python, embedded, boot, device, deny, wasm, wasm-bridges, docs, ios-unit, ios-app, web, web-browser, verification, planner-search]
+    needs: [selection, guards, fmt, clippy, test, ui-snapshots, packer-python, embedded, boot, device, deny, wasm, wasm-bridges, docs, ios-unit, ios-app, web, web-browser, planner-search]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.source_sha || github.sha }}
           persist-credentials: false
       - name: Verify selected suites and required jobs
         # The runner writes this script to a file; JSON stays outside exec's environment.

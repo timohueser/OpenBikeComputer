@@ -97,29 +97,3 @@ run's failures; never read a raw CI log. Resource figures come from one head bui
 against `resource_baseline.json`; never rebuild the base.
 
 Use `obc pr list|view` for PR metadata and `body|comments|checks` when needed; for narrower GitHub reads, select `gh --json` fields or filter connector results before they enter context.
-
-## System requirements and release evidence
-
-The [verification console](https://releases.openbikecomputer.com) holds the system requirements
-(`SYS-nnn`) and, for each, a coverage plan: acceptance criteria, the tests that are evidence for
-each criterion, and the gaps. The owner writes requirements and approves plans. Agents propose
-plans and suggest requirements, with the agent credential only; never invent a requirement or
-claim a test is linked.
-
-`obc req SYS-003` prints a requirement, its coverage state and its criteria numbered 1..n; bare
-`obc req` lists every other subcommand. Always `propose --check` before `propose`, and
-`suggest --check` before `suggest`. The agent token is at
-`~/.config/openbikecomputer/verification-agent.token`.
-
-- **Every pull request** carries one line: `Requirements: SYS-012, SYS-030` or
-  `Requirements: none`. List a requirement when the change alters behavior it describes or adds or
-  renames a test its plan cites. That line is the whole per-PR duty.
-- **When a listed requirement's plan is affected**, propose the update after the change lands:
-  new criteria, evidence for new tests, a gap where a test is missing. Proposing never approves.
-- **When a change needs a requirement that does not exist**, or a requirement no longer describes
-  the product, `obc req suggest` it with a title, a statement and the reason. The owner writes the
-  requirement by hand.
-- **Alert the owner** when requested behavior contradicts a requirement, or when a test cited as
-  evidence was deleted or hollowed out.
-
-[tools/verification/README.md](tools/verification/README.md) has the API and the release flow.

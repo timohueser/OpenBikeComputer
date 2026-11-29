@@ -241,14 +241,6 @@ triggers = [
 # The whole app is the subject, the bridge fixture is the input, and the shared catalog
 # generator is what publishes it. This catalog is cut from the bridge fixture.
 [[suite]]
-id = "web.verification"
-route = "ordinary"
-command = "npm run verify --prefix tools/verification"
-jobs = ["verification"]
-platforms = ["linux", "macos"]
-triggers = ["tools/verification/**"]
-
-[[suite]]
 id = "web.planner-requests"
 route = "ordinary"
 command = "npm run test:planner --prefix builder/web/tests/browser"
