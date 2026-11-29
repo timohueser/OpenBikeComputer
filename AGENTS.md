@@ -65,11 +65,11 @@ are searched when needed. So:
 
   ```sh
   obc test -p <crate>   # the inner loop: one package's tests, then its doctests
-  obc ready             # before a push: format, lint, docs and the affected suites
+  obc ready             # before a push: format, lint and the tests of the changed packages
   ```
 
-  `obc ready` prints each gate it runs or skips, with the reason. A change that reaches the whole
-  graph is left to CI. [docs/testing.md](docs/testing.md) explains the plan.
+  `obc ready` prints each gate it runs or skips, with the reason. CI runs the suites that build or
+  open a browser. [docs/testing.md](docs/testing.md) explains the plan.
 - Run a command that no task covers with `obc exec`: a raw shell lacks the tools of `obc.local`,
   GEOS and the Cargo target of the checkout.
 - For a non-Rust surface, run that surface's own command from its README. Select whole suites,
@@ -92,7 +92,7 @@ are searched when needed. So:
 
 A pull request gets one review round; a re-review covers the delta. Do not demonstrate a test
 against deliberately broken code unless the reviewer asks for one specific case. Do not mirror
-the CI suite locally before a push; run the affected suites, CI is the gate. `obc ci` prints a red
+the CI suite locally before a push; CI is the gate. `obc ci` prints a red
 run's failures; never read a raw CI log. Resource figures come from one head build compared
 against `resource_baseline.json`; never rebuild the base.
 

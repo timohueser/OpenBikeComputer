@@ -2,7 +2,7 @@
 
 A browser journey counts the requests of one planning session: browse the map, plan a trip,
 drag markers, switch bikes, search, and highlight a kind of places. Two stand-in hosts answer
-for the tile Worker and the route service, so nothing leaves the machine.
+for the tile Worker and the route service, so nothing leaves the machine. CI runs it. To debug it:
 
 ```sh
 npm run test:planner --prefix builder/web/tests/browser

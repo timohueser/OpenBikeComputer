@@ -19,6 +19,8 @@ bytes and `CellPlan.storey_time()` their stages' milliseconds. Without it the pa
 
 ## Check 7: native and WASM bytes
 
+CI runs it. To debug a digest that differs:
+
 ```sh
 obc exec bash builder/ground-plan-wasm/check-bytes.sh
 ```
