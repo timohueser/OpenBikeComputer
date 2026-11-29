@@ -257,9 +257,8 @@ platforms = ["linux", "macos"]
 triggers = [
   "planner/search/place-kinds.json",
   "docs/assets/theme.css", "docs/assets/fonts/**",
-  # The journeys draw no TrailView frame: `web.planner-trailview` follows the engine.
-  "builder/web/src/**", "!builder/web/src/lib/trailview/**",
   # The area and Device journeys build a map in the tab from the fixture catalog, with the wasm core.
+  "builder/web/src/**",
   "builder/wasm/**", "!builder/wasm/wasm_size_guard.py",
   "tools/fixture_catalog.py",
   "builder/web/planner.html",
@@ -271,15 +270,6 @@ triggers = [
   "builder/web/vite.config.ts",
   "planner/search/query/contract.json",
 ]
-
-# The one planner journey that a TrailView change reaches: the planner opens the TrailView window.
-[[suite]]
-id = "web.planner-trailview"
-route = "ordinary"
-command = "npm run test:planner --prefix builder/web/tests/browser -- trailview.test.js"
-jobs = ["web-browser"]
-platforms = ["linux", "macos"]
-triggers = ["builder/web/src/lib/trailview/**"]
 
 # The run loop of the UX study with a stand-in environment and participant: no browser, no model call.
 [[suite]]

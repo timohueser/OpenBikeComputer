@@ -1043,15 +1043,12 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium --only-shell
-      # A change that reaches only TrailView runs the one journey that opens its window.
       - name: Web app journeys and the planner request budget
         id: browser-journey
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.planner-requests') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.planner-trailview')
-        env:
-          JOURNEYS: ${{ !contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.planner-requests') && 'trailview.test.js' || '' }}
-        run: npm run test:planner --prefix builder/web/tests/browser -- $JOURNEYS
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.planner-requests')
+        run: npm run test:planner --prefix builder/web/tests/browser
       - name: Require browser journey execution
-        if: ${{ !cancelled() && (contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.planner-requests') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.planner-trailview')) }}
+        if: ${{ !cancelled() && contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.planner-requests') }}
         env:
           JOURNEY_OUTCOME: ${{ steps.browser-journey.outcome }}
         run: test "$JOURNEY_OUTCOME" = success
