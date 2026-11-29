@@ -2,7 +2,10 @@
 // drawnHeight and the normals read it. A stored page keeps its raw heights for the syntheses below
 // it and draws a stamped copy; a synthesized page reads the raw stored pages only, so no level ever
 // upsamples a stamped parent. Near pages get the feature mask. With MODEL the records of the cells
-// shape and paint the ways; today's stamps then hold only the water and the structures.
+// shape and paint the ways; today's stamps then hold only the water and the structures. With MODEL the
+// pass is two pipelines over the same jobs: `stamp` looks up the records (model_at) and writes the mask
+// and the paint, `stamp_heights` writes the heights (height_at). The iPhone refuses a compute pipeline
+// whose entry point reaches both.
 // #include drawn-height.wgsl
 // #include stamp-core.wgsl
 // #include mask-walk.wgsl
@@ -39,6 +42,9 @@ struct StampJob {
 // the ground, four texels of a row in one texel, as features.wgsl reads them.
 @group(0) @binding(9) var paint_out: texture_storage_2d_array<rgba8unorm, write>;
 @group(0) @binding(10) var moved_out: texture_storage_2d_array<rgba8unorm, write>;
+// With MODEL, two words per texel of each job, by its index in stamp_jobs: the label and the first word
+// of the height lists of the point, from `stamp` for `stamp_heights`.
+@group(0) @binding(11) var<storage, read_write> lookups: array<u32>;
 var<workgroup> moved_share: array<f32, 64>;
 
 const SYNTHESIZED: u32 = 0xffffffffu;
@@ -91,78 +97,121 @@ fn code_distance(code: f32) -> f32 {
 }
 
 @compute @workgroup_size(8, 8)
-fn stamp(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_id) lane: vec3u) {
+fn stamp(@builtin(global_invocation_id) id: vec3u) {
     let job = stamp_jobs[id.z];
     let t = job.first + vec2i(id.xy);
-    let shift = 22u - job.level;
-    let p = (t << vec2u(shift)) + vec2i(1 << (shift - 1u));
+    let p = texel_point(job.level, t);
     let s = stamp_at(job.level, job.first, job.data, p);
-    var mp = ModelPoint(0u, vec2i(0), M_NONE, M_NONE, M_FAR, M_FAR, M_FAR, 0.0, 0.0, 0u, M_NONE);
-    if (MODEL && job.level >= M_CELL_LEVEL) {
-        mp = model_at(p, PAINT_TEXELS * unit_metres(p.y) * f32(1 << shift));
+    if (MODEL) {
+        var mp = ModelPoint(0u, vec2i(0), M_NONE, M_NONE, M_FAR, M_FAR, M_FAR, 0.0, 0.0, 0u, M_NONE);
+        if (job.level >= M_CELL_LEVEL) {
+            mp = model_at(p, PAINT_TEXELS * unit_metres(p.y) * f32(1 << (22u - job.level)));
+        }
+        let w = lookup_at(id);
+        lookups[w] = mp.label;
+        lookups[w + 1u] = mp.heights;
+        if ((job.mode & MASK) != 0u) {
+            textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u, model_mask(mp, s));
+            textureStore(paint_out, in_layer(job.mask, t), job.mask >> 6u, paint_texel(mp));
+        }
+        return;
     }
     var h = NONE;
-    // The ground that the ways shape: the plain terrain after the water and the structures.
-    var ground = NONE;
     if ((job.mode & HEIGHTS) != 0u) {
-        let at = job.out * 65536u + id.y * 256u + id.x;
-        var base = NONE;
-        if (job.base == SYNTHESIZED) {
-            let raw = out[at];
-            base = select(bitcast<f32>(raw), NONE, raw == UNKNOWN32);
-        } else {
-            base = slot_height(job.base, t);
-        }
-        ground = select(NONE, stamped_ground(base, s), known(base));
-        h = model_height(mp, ground, s);
-        out[at] = select(UNKNOWN32, bitcast<u32>(h), known(h));
-        if (known(h)) {
-            atomicMin(&extent[2u * job.out], ordered(h));
-            atomicMax(&extent[2u * job.out + 1u], ordered(h));
-        }
+        h = heights_ground(job, id, t, s);
+        store_height(job, id, h);
     }
     if ((job.mode & MASK) != 0u) {
         if ((job.mode & HEIGHTS) == 0u) {
             h = page_height(job, t);
-            // A late mask: the plain terrain is the bicubic that made the page.
-            if (MODEL) {
-                let plain = stored_base(p, job.level);
-                ground = select(NONE, stamped_ground(plain, s), known(plain));
-            }
         }
-        if (MODEL) {
-            textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u, model_mask(mp, s));
-            textureStore(paint_out, in_layer(job.mask, t), job.mask >> 6u, paint_texel(mp));
-        } else {
-            // A cut or a fill face of a road, where the look draws a retaining wall if it is steep.
-            let faced = known(h) && ((s.fill && h <= s.lo + FACE_M) || (s.cut && h >= s.hi - FACE_M));
-            let flags = select(0u, WALL_FLAG, faced) | select(0u, CONFLICT_FLAG, s.conflict) | select(0u, FORD_FLAG, s.ford && s.road < 0.0) | select(0u, TAKEN_FLAG, s.taken);
-            let surface = select(0u, s.surface, s.road < MASK_RANGE);
-            let across = clamp(s.across / (2.0 * select(MASK_RANGE, TRACK_RANGE, surface >= TRACK_CODE)) + 0.5, 0.0, 1.0);
-            let walk = f32(walk_byte(s.walk, s.shoulder, s.trodden, s.marked)) / 255.0;
-            textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u,
-                vec4f(distance_code(s.road), select(walk, fract(s.sleepers), surface >= TRACK_CODE), across, f32(surface | (flags << 4u)) / 255.0));
-        }
-    }
-    if (MODEL) {
-        moved_share[lane.y * 8u + lane.x] = select(0.0, clamp(abs(h - ground) / MOVED_RANGE_M, 0.0, 1.0), known(h) && known(ground));
-        workgroupBarrier();
-        if ((job.mode & MASK) != 0u && (lane.x & 3u) == 0u) {
-            let k = lane.y * 8u + lane.x;
-            let at = in_layer(job.mask, t);
-            textureStore(moved_out, vec2i(at.x >> 2u, at.y), job.mask >> 6u, vec4f(moved_share[k], moved_share[k + 1u], moved_share[k + 2u], moved_share[k + 3u]));
-        }
+        // A cut or a fill face of a road, where the look draws a retaining wall if it is steep.
+        let faced = known(h) && ((s.fill && h <= s.lo + FACE_M) || (s.cut && h >= s.hi - FACE_M));
+        let flags = select(0u, WALL_FLAG, faced) | select(0u, CONFLICT_FLAG, s.conflict) | select(0u, FORD_FLAG, s.ford && s.road < 0.0) | select(0u, TAKEN_FLAG, s.taken);
+        let surface = select(0u, s.surface, s.road < MASK_RANGE);
+        let across = clamp(s.across / (2.0 * select(MASK_RANGE, TRACK_RANGE, surface >= TRACK_CODE)) + 0.5, 0.0, 1.0);
+        let walk = f32(walk_byte(s.walk, s.shoulder, s.trodden, s.marked)) / 255.0;
+        textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u,
+            vec4f(distance_code(s.road), select(walk, fract(s.sleepers), surface >= TRACK_CODE), across, f32(surface | (flags << 4u)) / 255.0));
     }
 }
 
-// The height of the records at a texel over the ground that the water and the structures shaped. A
-// water's core and, off the paved area, a bore's cover and a deck's underside bound it, so a road runs
-// on onto its deck.
-fn model_height(mp: ModelPoint, ground: f32, s: Stamp) -> f32 {
-    if (!MODEL || mp.block == 0u || !known(ground)) {
+// With MODEL, after `stamp`: the heights of the records over the jobs of `stamp`, from the words that it
+// looked up, and how far they moved the ground.
+@compute @workgroup_size(8, 8)
+fn stamp_heights(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_id) lane: vec3u) {
+    let job = stamp_jobs[id.z];
+    let t = job.first + vec2i(id.xy);
+    let p = texel_point(job.level, t);
+    let s = stamp_at(job.level, job.first, job.data, p);
+    var h = NONE;
+    // The ground that the ways shape: the plain terrain after the water and the structures.
+    var ground = NONE;
+    if ((job.mode & HEIGHTS) != 0u) {
+        ground = heights_ground(job, id, t, s);
+        // As model_at: a coarser job holds no block.
+        var block = 0u;
+        if (job.level >= M_CELL_LEVEL) {
+            block = model_block(p);
+        }
+        let w = lookup_at(id);
+        h = model_height(block, (p & vec2i(16383)) * 16, lookups[w], lookups[w + 1u], ground, s);
+        store_height(job, id, h);
+    } else if ((job.mode & MASK) != 0u) {
+        h = page_height(job, t);
+        // A late mask: the plain terrain is the bicubic that made the page.
+        let plain = stored_base(p, job.level);
+        ground = select(NONE, stamped_ground(plain, s), known(plain));
+    }
+    moved_share[lane.y * 8u + lane.x] = select(0.0, clamp(abs(h - ground) / MOVED_RANGE_M, 0.0, 1.0), known(h) && known(ground));
+    workgroupBarrier();
+    if ((job.mode & MASK) != 0u && (lane.x & 3u) == 0u) {
+        let k = lane.y * 8u + lane.x;
+        let at = in_layer(job.mask, t);
+        textureStore(moved_out, vec2i(at.x >> 2u, at.y), job.mask >> 6u, vec4f(moved_share[k], moved_share[k + 1u], moved_share[k + 2u], moved_share[k + 3u]));
+    }
+}
+
+// The world point at the centre of texel t of a level.
+fn texel_point(level: u32, t: vec2i) -> vec2i {
+    let shift = 22u - level;
+    return (t << vec2u(shift)) + vec2i(1 << (shift - 1u));
+}
+
+// The first of the two words in `lookups` of a texel of a job.
+fn lookup_at(id: vec3u) -> u32 {
+    return 2u * (id.z * 65536u + id.y * 256u + id.x);
+}
+
+// The ground of a heights job at a texel: its base, shaped by the water and the structures.
+fn heights_ground(job: StampJob, id: vec3u, t: vec2i, s: Stamp) -> f32 {
+    var base = NONE;
+    if (job.base == SYNTHESIZED) {
+        let raw = out[job.out * 65536u + id.y * 256u + id.x];
+        base = select(bitcast<f32>(raw), NONE, raw == UNKNOWN32);
+    } else {
+        base = slot_height(job.base, t);
+    }
+    return select(NONE, stamped_ground(base, s), known(base));
+}
+
+// Writes a height to the job's page in `out` and widens the page's extent.
+fn store_height(job: StampJob, id: vec3u, h: f32) {
+    out[job.out * 65536u + id.y * 256u + id.x] = select(UNKNOWN32, bitcast<u32>(h), known(h));
+    if (known(h)) {
+        atomicMin(&extent[2u * job.out], ordered(h));
+        atomicMax(&extent[2u * job.out + 1u], ordered(h));
+    }
+}
+
+// The height of the records at a texel of a block (0 for none) at point q over the ground that the water
+// and the structures shaped. A water's core and, off the paved area, a bore's cover and a deck's
+// underside bound it, so a road runs on onto its deck.
+fn model_height(block: u32, q: vec2i, label: u32, heights: u32, ground: f32, s: Stamp) -> f32 {
+    if (!MODEL || block == 0u || !known(ground)) {
         return ground;
     }
-    let hk = height_at(mp.block, vec2f(mp.q), mp.label, ground, mp.heights);
+    let hk = height_at(block, vec2f(q), label, ground, heights);
     return stamp_bounded(hk.x, hk.y == H_PAVED, s);
 }
 
