@@ -92,7 +92,7 @@ test('the legends of the signed routes, the roads, the slope angle and the snow 
 // The map fits a route clear of the pills, so a pill whose height follows the zoom would move the zoom across 12 again.
 // A note at the name must not move the swatches to another line. Windows of 480 px and of 1092 px give the stack of
 // legends a width where the swatches of the slope angle, and those of the steepness, have room beside the name alone
-// and not beside the name with its note: at other widths, the note and the swatches share or leave a line alike.
+// and not beside the name with its note.
 for (const width of [480, 1092]) {
   test(`the pills of the steepness and of the slope angle keep their height across zoom 12 in a window of ${width} px`, async ({ page }) => {
     const { popup } = await settings(page, width);

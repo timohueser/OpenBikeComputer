@@ -61,7 +61,7 @@ describe('hosted corridor places', () => {
         expect(await placeTileKeys('https://tiles.example/places.json', [8.3, 47.0, 8.5, 47.1])).toEqual(['11/1071/719', '11/1071/720', '11/1072/719', '11/1072/720']);
     });
 
-    it('loads each place tile once in a session, and a tile that failed loads again', async () => {
+    it('fetches a loaded key once, and a key whose fetch failed again', async () => {
         let failed = false;
         const fetch = vi.fn(async (url: string) => {
             if (url.endsWith('.json')) return new Response(JSON.stringify({ maxzoom: 11, tiles: ['https://tiles.example/places/{z}/{x}/{y}.mvt'] }));
@@ -71,7 +71,7 @@ describe('hosted corridor places', () => {
         vi.stubGlobal('fetch', fetch);
         const { placeTile } = await import('./place-index');
         const url = 'https://tiles.example/places.json';
-        // The keys of a view, of pans inside it, of a pan west and of the pan back.
+        // Each key comes more than once, as the place marks ask for the keys of each view while the map pans.
         for (const key of ['11/1075/705', '11/1075/706', '11/1075/705', '11/1075/706']) await placeTile(url, key);
         await expect(placeTile(url, '11/1074/705')).rejects.toThrow('503');
         for (const key of ['11/1074/705', '11/1074/706', '11/1075/705', '11/1075/706', '11/1074/705']) await placeTile(url, key);
