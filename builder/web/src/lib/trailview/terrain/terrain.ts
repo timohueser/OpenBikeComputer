@@ -157,6 +157,8 @@ interface Resources extends Pipelines {
     cliffJobs: GPUBuffer;
     stampJobs: GPUBuffer;
     stampData: GPUBuffer;
+    /** With `ground=plan`: two words per texel of each stamp job, from `stamp` for `stamp_heights` (stamp.wgsl). */
+    lookups: GPUBuffer;
     profiles: GPUBuffer;
     surface: GPUBuffer;
     map: GPUBuffer;
@@ -443,6 +445,7 @@ export class Terrain {
             masks: buffer('features', (2 + pages) * 4, storage),
             stampJobs: buffer('compute', ARRIVALS * STAMP_JOB_BYTES, storage),
             stampData: buffer('compute', STAMP_WORDS * 4, storage),
+            lookups: buffer('compute', plan ? ARRIVALS * texels * 8 : 8, GPUBufferUsage.STORAGE),
             profiles: buffer('compute', this.profileTable.byteLength, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
             surface: buffer('terrain', SURFACE_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
             map: buffer('terrain', (FINEST + 1) * MAP * MAP * 4, storage),
@@ -475,7 +478,7 @@ export class Terrain {
             stampGroup: device.createBindGroup({
                 layout: L.stamp, entries: [
                     ...[{ buffer: r.stampJobs }, { buffer: r.stampData }, { buffer: r.synthOut }, { buffer: r.extent }, { buffer: r.profiles }, view(r.mask)].map((resource, binding) => ({ binding, resource })),
-                    { binding: 8, resource: r.model.createView() }, { binding: 9, resource: view(r.paint) }, { binding: 10, resource: view(r.moved) },
+                    { binding: 8, resource: r.model.createView() }, { binding: 9, resource: view(r.paint) }, { binding: 10, resource: view(r.moved) }, { binding: 11, resource: { buffer: r.lookups } },
                 ],
             }),
             snapGroup: device.createBindGroup({
@@ -643,6 +646,10 @@ export class Terrain {
             pass.setBindGroup(0, r.stampGroup);
             pass.setBindGroup(1, r.surfaceGroup);
             pass.dispatchWorkgroups(PAGE / 8, PAGE / 8, work.stamps.length);
+            if (r.stampHeights) {
+                pass.setPipeline(r.stampHeights);
+                pass.dispatchWorkgroups(PAGE / 8, PAGE / 8, work.stamps.length);
+            }
             // The snaps of the mesh vertices, from the masks just written: one vertex per 4 × 4 texels.
             pass.setPipeline(r.snap);
             pass.setBindGroup(0, r.snapGroup);
@@ -1149,6 +1156,7 @@ function terrainLayouts({ device }: Gpu) {
                 ...[read, read, write, write, { type: 'uniform' } as const].map((buffer, binding) => ({ binding, visibility: C, buffer })),
                 ...[5, 9, 10].map(binding => ({ binding, visibility: C, storageTexture: { format: 'rgba8unorm', viewDimension: '2d-array' } as const })),
                 { binding: 8, visibility: C, texture: { sampleType: 'uint' } },
+                { binding: 11, visibility: C, buffer: write },
             ],
         }),
         cliff: device.createBindGroupLayout({
@@ -1202,17 +1210,18 @@ const planPipelines = (gpu: Gpu) => pipelines(gpu, true);
 
 async function pipelines(gpu: Gpu, model: boolean) {
     const L = gpu.once(terrainLayouts), { surface, features } = gpu.once(layouts);
-    const [mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, snap, cliff] = await Promise.all([
+    const [mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, stampHeights, snap, cliff] = await Promise.all([
         meshPipeline(gpu, true, false, model), meshPipeline(gpu, false, false, model),
         compute(gpu, 'pages', 'synthesize', [L.job, surface]),
         compute(gpu, 'quantize', 'quantize', [L.quantize]),
         compute(gpu, 'probe', 'probe', [L.probe, surface, L.empty, features]),
         compute(gpu, 'probe', 'clamp_eye', [L.eye, surface, L.empty, features]),
         compute(gpu, 'stamp', 'stamp', [L.stamp, surface], { MODEL: model ? 1 : 0 }),
+        model ? compute(gpu, 'stamp', 'stamp_heights', [L.stamp, surface], { MODEL: 1 }) : undefined,
         compute(gpu, 'stamp', 'snap', [L.snap, surface]),
         model ? compute(gpu, 'cliff', 'cliff', [L.cliff, surface, L.empty, features]) : undefined,
     ]);
-    return { mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, snap, cliff };
+    return { mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, stampHeights, snap, cliff };
 }
 
 /** The draw of the nodes with a tunnel's portal, with its hole. */
