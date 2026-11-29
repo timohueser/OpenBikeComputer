@@ -13,7 +13,9 @@ export default defineConfig({
   snapshotPathTemplate: '{testDir}/{testFileName}-snapshots/{arg}{ext}',
   expect: { toHaveScreenshot: { threshold: 0.2, maxDiffPixels: 50 } },
   timeout: 180_000,
-  workers: 1,
+  // Files run in parallel and the tests of a file in order. Each test has its own browser context, so its storage and
+  // the requests it counts are its own; the static server and the fixture catalog of a file keep no state.
+  workers: 3,
   retries: 0,
   forbidOnly: true,
   outputDir: '../../../../.artifacts/web-builder/planner',
