@@ -81,9 +81,10 @@ test('the Explore page searches the day hikes of the map view, plans one and com
   const card = page.getByRole('region', { name: 'Westweg 2' });
   await expect(card).toContainText('There and back, 2.5 km each way');
   await expect(card.getByRole('link', { name: 'Westweg 2' })).toHaveAttribute('href', '#/signed/9-267-177/202');
-  // The card with its long text leaves a part of the map free, and the map moves the route there.
+  // The card with its long text leaves a part of the map free, and the map moves the route there. The page writes the
+  // view into its address and its history entry at the same time.
   await expect.poll(() => viewOf(page)).not.toEqual(wide);
-  const kept = await page.evaluate(() => new Promise(done => setTimeout(() => done(history.state.explore), 500)));
+  const kept = await page.evaluate(() => history.state.explore);
   expect(kept.query).toBe('shapes=back,liftDown,liftUp');
 
   await card.getByRole('button', { name: 'Plan this route' }).click();
