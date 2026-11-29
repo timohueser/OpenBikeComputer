@@ -259,7 +259,7 @@ triggers = [
   "docs/assets/theme.css", "docs/assets/fonts/**",
   # The area and Device journeys build a map in the tab from the fixture catalog, with the wasm core.
   "builder/web/src/**",
-  "builder/wasm/**",
+  "builder/wasm/**", "!builder/wasm/wasm_size_guard.py",
   "tools/fixture_catalog.py",
   "builder/web/planner.html",
   "builder/web/tests/browser/planner/**",
@@ -479,12 +479,12 @@ triggers = [
 # These tests wait on real time: condition polling has a 30-second default deadline, and
 # negative observation windows and mock/model timing assertions use bounded real time.
 
+# The pictures of the website are the app's own frames. No app function depends on them, so
+# `test-weekly.yml` checks them each Monday, not each pull request.
 [[suite]]
 id = "ios.xcuitest"
-scoped = true
-route = "ordinary"
+route = "manual"
 command = "companion-ios/scripts/capture-website-screenshots.sh --check"
-jobs = ["ios-app"]
 platforms = ["macos"]
 triggers = [
   "companion-ios/scripts/generate-website-fixture.py",
@@ -514,6 +514,32 @@ jobs = ["test"]
 fixtures = ["test"]
 triggers = ["fixtures/catalog.toml", "tools/fixtures.py"]
 
+# The device map cells of `obc data update` keep their golden bytes and open in the reader. The
+# bake crates and the device step of obc-data-steps make those bytes; the router and TrailView
+# steps of that crate do not, so they do not select it. The captured-fixture tier runs the target
+# when the plan selects this suite.
+[[suite]]
+id = "ci.device-cells"
+route = "ordinary"
+jobs = ["test"]
+package = "obc-data-steps"
+targets = ["cells_fixture"]
+fixtures = ["test"]
+rust_packages = ["obc-bake", "obc-data", "obc-dem", "obc-fixtures", "obc-formats", "obc-map-core", "obc-osm", "obc-pack", "obcm-assemble"]
+# The other triggers are every file outside these packages that the test or the bake compiles in
+# (`include_str!`, `include_bytes!`) or reads from the checkout at run time.
+triggers = [
+  "host/obc-data-steps/**", "!host/obc-data-steps/src/planner.rs", "!host/obc-data-steps/src/planner/**",
+  "!host/obc-data-steps/tests/planner_build.rs", "!host/obc-data-steps/tests/data/planner.*",
+  "builder/presets/**", "specs/content-languages.json", "specs/photo-pools.json", "tools/basemap_tool.py",
+  # The registry, the regions and the archive, which the bake reads from the checkout.
+  "data/**", "!data/trailview/**", "!data/planner*.toml",
+  # The Python steps of the bake and what `uv run` reads.
+  "tools/region_osm.py", "tools/step_request.py", "tools/step_pool.py", "tools/data_registry.py",
+  ".python-version", "pyproject.toml", "uv.lock",
+  "tools/fixtures.py",
+]
+
 [[suite]]
 id = "ci.rust-format"
 route = "required"
@@ -534,7 +560,7 @@ triggers = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
 id = "ci.rust-builds"
 route = "ordinary"
 command = "obc check device obc-fw-nrf54l obc-boot obc-sensor-sim wasm"
-jobs = ["boot", "device", "embedded", "packer-python", "ui-snapshots", "wasm"]
+jobs = ["boot", "device", "embedded", "packer-python", "wasm"]
 foundation = true
 triggers = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "tools/install-riscv.sh"]
 
@@ -715,7 +741,7 @@ jobs = ["clippy"]
 
 # The app links OBCKit, and no Swift dependency graph exists to derive that edge: an
 # OBCKit API change breaks `xcodebuild build` without touching a file under OBCCompanion/.
-# build-for-testing, because the same pass produces the UI-test bundle `ios.xcuitest` runs.
+# build-for-testing, because the same pass compiles the UI tests that the weekly suites run.
 [[suite]]
 id = "ci.ios-app-build"
 scoped = true
@@ -730,6 +756,7 @@ triggers = [
   "planner/search/place-kinds.json",
   "companion-ios/scripts/generate-website-fixture.py",
   "companion-ios/OBCCompanion/**",
+  "companion-ios/OBCCompanionUITests/**",
   "companion-ios/project.yml",
   "companion-ios/ReplayAssets/**",
   "companion-ios/Packages/OBCKit/Package.swift",
@@ -761,17 +788,12 @@ triggers = [
 ]
 
 # Mock and developer-panel code must never ship. The Debug grep rides the build above and
-# proves this grep is not vacuous; the Release build is its own job because it shares no
-# output with the Debug one and would otherwise extend the pull-request wall clock.
+# proves this grep is not vacuous. The Release build shares no output with the Debug one, and
+# `test-weekly.yml` runs it each Monday, with the grep that fails when the mock marker is in it.
 [[suite]]
 id = "ci.ios-release-build"
-scoped = true
-rust_packages = ["planner-service", "obc-ios-host"]
-# The phone library disables the HTTP feature.
-rust_excludes = ["planner/service/src/http.rs", "firmware/obc-app/src/harness/**"]
-route = "ordinary"
+route = "manual"
 command = "tools/build-ios-host.sh --sim-only && xcodebuild build -project companion-ios/OBCCompanion.xcodeproj -scheme OBCCompanion -configuration Release"
-jobs = ["ios-release"]
 platforms = ["macos"]
 triggers = [
   "planner/search/place-kinds.json",
