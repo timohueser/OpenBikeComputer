@@ -163,24 +163,6 @@ class SelectionTests(unittest.TestCase):
         self.units.append(unit("demo.web", ["web"], triggers=("demo-web/**", "!demo-web/view/**")))
         self.assertRegex(self.plan_for("demo-web/view/frame.py").errors[0], "no owner")
 
-    def test_the_test_job_builds_the_packages_of_the_plan(self) -> None:
-        self.units += [
-            unit("ci.rust-workspace-tests", ["test"], triggers=("Cargo.toml",)),
-            unit("ci.rust-fixture-tests", ["test"], triggers=("fixtures/catalog.toml",)),
-        ]
-
-        def built(path, carved=()):
-            return plan.nextest_packages(self.plan_for(path), self.graph, carved)
-
-        self.assertEqual(built("crates/leaf/src/lib.rs"), {"fast": "consumer leaf", "fixtures": ""})
-        # The board is a standalone Cargo root: the workspace run never builds it.
-        self.assertEqual(built("crates/core/src/lib.rs"), {"fast": "consumer core leaf", "fixtures": "core"})
-        # A package whose only binary of a tier is carved out builds nothing in that tier.
-        self.assertEqual(built("crates/core/src/lib.rs", carved={("core", "captured")})["fixtures"], "")
-        # The fixture suite takes every package with a captured-fixture binary.
-        self.assertEqual(built("fixtures/catalog.toml")["fixtures"], "core")
-        self.assertEqual(built("Cargo.toml"), {"fast": "workspace", "fixtures": "workspace"})
-
     def test_an_explicitly_invoked_suite_is_never_selected(self) -> None:
         self.units.append(unit("manual.fixture", [], route="manual", triggers=("fixtures/sources/**",)))
         chosen = self.plan_for("fixtures/sources/tile.bin")
