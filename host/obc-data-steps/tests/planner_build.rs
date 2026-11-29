@@ -218,18 +218,19 @@ time_zone = "Europe/Berlin"
         built.iter().find(|built| built.receipt.step == "planner/osm/bounds").unwrap().receipt.files[0].sha256.clone();
 
     let routing = &built.iter().find(|built| built.receipt.step == "planner/routing").unwrap().receipt;
-    let package: BTreeMap<String, PathBuf> = routing
-        .files
-        .iter()
-        .filter_map(|file| Some((file.path.strip_prefix("routing/")?.to_string(), store.object(&file.sha256))))
-        .collect();
-    let dir = temp.0.join("routing");
-    obc_data::engine::view(&package, &dir).unwrap();
-    planner_router::open(&dir).unwrap().verify().unwrap();
     let paths: Vec<&str> = routing.files.iter().map(|file| file.path.as_str()).collect();
-    for path in ["blocks/blocks.json", "blocks/catalog.json", "routes/9-267-177.json", "routing/route-catalog.json"] {
+    for path in ["cells/directory.bin", "cells/package.json", "routes/9-267-177.json", "routing/route-catalog.json"] {
         assert!(paths.contains(&path), "{path} is not in the layer");
     }
+    assert!(paths
+        .iter()
+        .all(|path| path.starts_with("cells/") || path.starts_with("routes/") || path.starts_with("routing/")));
+    let read = |path: &str| {
+        let file = routing.files.iter().find(|file| file.path == path).unwrap();
+        std::fs::read(store.object(&file.sha256)).unwrap()
+    };
+    let fetch = |sha256: &str| std::fs::File::open(store.object(sha256));
+    planner_router::install::check(&read("cells/directory.bin"), &read("cells/package.json"), 1, fetch).unwrap();
 
     if Command::new("uv").arg("--version").output().is_err() {
         // CI installs uv, so there a missing uv is a failure, not a skip.
@@ -268,7 +269,7 @@ time_zone = "Europe/Berlin"
     let archive = std::fs::read(store.object(&overlays.files[0].sha256)).unwrap();
     assert_eq!((&archive[..7], archive[7]), (&b"PMTiles"[..], 3), "overlays.pmtiles is a PMTiles v3 archive");
     assert!(overlays.metrics["tiles"].as_u64().unwrap() > 0, "the cycle route draws tiles");
-    for kind in ["places", "overlays", "terrain"] {
+    for kind in ["places", "overlays", "terrain", "ways"] {
         let name = format!("planner/{kind}/grid");
         let receipt = &built.iter().find(|built| built.receipt.step == name).unwrap().receipt;
         let index = receipt.files.iter().find(|file| file.path == "index.json").unwrap();
@@ -318,7 +319,7 @@ time_zone = "Europe/Berlin"
             "python",
             "-c",
             r#"
-import copy, json, pathlib, sqlite3, sys
+import copy, hashlib, json, pathlib, sqlite3, sys
 from tools import planner_offline as offline, planner_downloads as downloads, planner_grid_index as grid_index
 source = pathlib.Path(sys.argv[1])
 document = json.loads((source / 'release.json').read_bytes())
@@ -335,10 +336,12 @@ for kind, field, value in [('places', 'osm_sha256', '0' * 64), ('addresses', 'bo
         pass
     else:
         raise AssertionError('an inconsistent source or coverage is rejected')
-assert 'routing/blocks.json' not in document['files']
 files = {name: entry for path in (source / 'indexes').rglob('index.json')
     for name, entry in json.loads(path.read_bytes())['files'].items()} | document['files']
-offline.materialize(source, source / 'runtime', {'files': files}, ('offline/', 'routing/', 'search/'))
+offline.materialize(source, source / 'runtime', {'files': files}, ('offline/', 'routing/', 'search/', 'maps/overlays.json'))
+package = hashlib.sha256((source / 'runtime/routing/directory.bin').read_bytes()).hexdigest()
+assert document['routing_package'] == package
+assert json.loads((source / 'runtime/maps/overlays.json').read_bytes())['routing_package'] == package
 catalog = json.loads((source / 'runtime/offline/catalog.json').read_bytes())
 cells = [json.loads((source / f'runtime/offline/cells/{cell}.json').read_bytes()) for cell in catalog['cells']]
 assert cells and not any(name.startswith('maps/tiles/terrain/') for cell in cells for name in cell['packs'])
@@ -362,8 +365,9 @@ assert selection['source'] == public + '/bundles/' + selection['id']
 bundle = json.loads((source / 'selections' / selection['id'] / 'bundle.json').read_bytes())
 assert any(name.startswith('search/tiles/pois/') for name in bundle['files'])
 assert any(name.startswith('search/tiles/addresses/') for name in bundle['files'])
-assert any(name.startswith('routing/packs/') for name in bundle['files'])
-for entries in [catalog['assets'], *(cell[key] for cell in cells for key in ('files', 'packs', 'routing_packs'))]:
+assert {'routing/package.json', 'routing/directory.bin'} <= bundle['files'].keys()
+assert not any(name.startswith('routing/packs/') for name in bundle['files'])
+for entries in [catalog['assets'], *(cell[key] for cell in cells for key in ('files', 'packs'))]:
     for entry in entries.values():
         offline.verify(source / 'objects' / entry['transport']['sha256'], entry['transport'])
 "#,
@@ -416,6 +420,8 @@ for entries in [catalog['assets'], *(cell[key] for cell in cells for key in ('fi
     let tiles = format!("https://tiles.openbikecomputer.com/releases/{id}/routes/tiles");
     assert_eq!(pointer["active"]["trails"], format!("{tiles}/trails/{{cell}}.json"));
     assert_eq!(pointer["active"]["trail"], format!("{tiles}/long/{{id}}.json"));
+    let ways = format!("https://tiles.openbikecomputer.com/releases/{id}/ways.json");
+    assert_eq!(pointer["active"]["layers"], serde_json::json!({"ways": ways}), "the roads draw a ways archive");
     let settings = Settings { region: AREA.into(), ..Settings::default() };
     let files = Files { outputs, ..Files::default() };
     let time = "2026-10-01T00:00:00Z".to_string();
@@ -431,7 +437,7 @@ for entries in [catalog['assets'], *(cell[key] for cell in cells for key in ('fi
     assert!(!restored.object(&osm.files[0].sha256).exists());
     Planner.verify(&root, None, &release, &restored).unwrap();
     let output = |step: &str| files.outputs.iter().find(|output| output.step == step).unwrap();
-    let private = output("planner/routing").files.iter().find(|file| file.path == "routing/manifest.json").unwrap();
+    let private = output("planner/routing").files.iter().find(|file| file.path == "routing/overlays.sqlite").unwrap();
     assert!(!restored.object(&private.sha256).exists());
     let basemap = output("planner/basemap/grid").files.iter().find(|file| file.path == "index.json").unwrap();
     let basemap: serde_json::Value =
