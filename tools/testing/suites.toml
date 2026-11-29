@@ -536,12 +536,17 @@ package = "obc-data-steps"
 targets = ["cells_fixture"]
 fixtures = ["test"]
 rust_packages = ["obc-bake", "obc-data", "obc-dem", "obc-fixtures", "obc-formats", "obc-map-core", "obc-osm", "obc-pack", "obcm-assemble"]
+# The other triggers are every file outside these packages that the test or the bake compiles in
+# (`include_str!`, `include_bytes!`) or reads from the checkout at run time.
 triggers = [
   "host/obc-data-steps/**", "!host/obc-data-steps/src/planner.rs", "!host/obc-data-steps/src/planner/**",
   "!host/obc-data-steps/tests/planner_build.rs", "!host/obc-data-steps/tests/data/planner.*",
-  # The step reads the data registry and runs a Python step of obc-dem under uv.
+  "builder/presets/**", "specs/content-languages.json", "specs/photo-pools.json", "tools/basemap_tool.py",
+  # The registry, the regions and the archive, which the bake reads from the checkout.
   "data/**", "!data/trailview/**", "!data/planner*.toml",
-  ".python-version", "pyproject.toml", "uv.lock", "tools/step_request.py", "tools/step_pool.py", "tools/data_registry.py",
+  # The Python steps of the bake and what `uv run` reads.
+  "tools/region_osm.py", "tools/step_request.py", "tools/step_pool.py", "tools/data_registry.py",
+  ".python-version", "pyproject.toml", "uv.lock",
   "tools/fixtures.py",
 ]
 
