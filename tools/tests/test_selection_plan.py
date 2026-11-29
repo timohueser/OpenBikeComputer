@@ -728,7 +728,7 @@ class ShippedPlanTests(unittest.TestCase):
             self.assertNotIn(carved, expression)
 
     def test_an_ordinary_suites_targets_join_the_fast_tier_only_when_it_runs(self) -> None:
-        census = "(package(=obc-ground-plan) & binary(=heights_fixture))"
+        census = "(package(=obc-ground-plan) & binary(=fixture_census))"
         running = plan.cargo_filter(self.graph, "fast", carved=plan.carved_targets(self.document, ["ci.ground-plan-census"]))
         idle = plan.cargo_filter(self.graph, "fast", carved=plan.carved_targets(self.document, []))
         self.assertIn(census, running)

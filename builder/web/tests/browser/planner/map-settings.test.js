@@ -93,7 +93,7 @@ test('the legends of the signed routes, the roads, the slope angle and the snow 
 // A note at the name must not move the swatches to another line. Windows of 480 px and of 1092 px give the stack of
 // legends a width where the swatches of the slope angle, and those of the steepness, have room beside the name alone
 // and not beside the name with its note.
-for (const width of [390, 480, 1092, 1440]) {
+for (const width of [480, 1092]) {
   test(`the pills of the steepness and of the slope angle keep their height across zoom 12 in a window of ${width} px`, async ({ page }) => {
     const { popup } = await settings(page, width);
     await popup.getByRole('button', { name: 'Steepness', exact: true }).click();

@@ -632,15 +632,15 @@ triggers = [
   "docs/index.html",
 ]
 
-# The fixture census of the ground plan: every cell's faces, records, heights, mesh and graph. Its
-# inputs are the crate, the rule tables and the TrailView fixture. The fast tier runs its targets
-# when the suite is selected.
+# The fixture census of the ground plan: every cell's faces, records, heights, mesh and graph from
+# one build of the cell, and the storeys over the ground. Its inputs are the crate, the rule tables
+# and the TrailView fixture. The fast tier runs its targets when the suite is selected.
 [[suite]]
 id = "ci.ground-plan-census"
 route = "ordinary"
 jobs = ["test"]
 package = "obc-ground-plan"
-targets = ["faces", "records", "heights_fixture", "mesh", "graph"]
+targets = ["fixture_census", "storeys"]
 foundation = true
 triggers = [
   "host/obc-ground-plan/**",

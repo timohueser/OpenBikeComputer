@@ -28,8 +28,8 @@ Before a push:
 ./tools/obc ready
 ```
 
-This formats and lints the changed code, runs the suites the change selects, and prints a
-pull-request skeleton. [The test guide](../docs/testing.md) explains suites and fixtures.
+This runs the local gates of the change and prints a pull-request skeleton; CI runs every other
+suite. [The test guide](../docs/testing.md) lists the gates and explains suites and fixtures.
 
 ## Open a pull request
 

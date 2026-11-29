@@ -11,14 +11,15 @@ Agents and contributors use two commands:
 
 ```sh
 obc test -p obc-app                       # one package on nextest, then its doctests
-obc ready                                 # before a push: the gates the change selects
+obc ready                                 # before a push: the local gates of the change
 ```
 
 `obc test` always needs a scope; it never expands to the workspace on its own. `--lib` runs the
-library target alone. `obc ready` runs the format, lint and documentation gates of the changed
-paths, then `obc test affected`. A selection that takes the whole graph is left to CI.
+library target alone. `obc ready` formats the changed code, lints and tests each changed package,
+and checks the changed documentation, Cargo manifests and test policy. Of the suites the change
+selects, it runs those that build nothing; one line names the units that CI runs.
 
-The commands below serve `obc ready`, CI and people who debug the plan:
+The commands below serve CI and people who debug the plan:
 
 ```sh
 obc test affected --base origin/develop   # the selection CI runs; --dry-run prints it
