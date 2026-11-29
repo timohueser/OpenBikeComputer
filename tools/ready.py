@@ -5,8 +5,9 @@ The rule table below maps the changed paths to gates, and every gate prints `run
 reason: the format, the lint and the tests of each changed package, and the cheap checks of the
 changed documentation, manifests and test policy.
 
-The suites that the change selects are CI's. A selected suite that builds nothing runs here too,
-unless a gate already does its work; every other suite prints that CI runs it.
+Of the units that the change selects, a gate here does the work of some, and a suite that builds
+nothing runs here too. One line names the other selected units, which CI runs: the suites that
+build, and the Cargo packages that the change only reaches.
 
 The format gate writes. When it rewrites a file, the tree is no longer the tree that was about to be
 pushed, so the command names the files and stops.
@@ -119,7 +120,7 @@ def _package_gates(changed: Sequence[str], packages: Mapping[str, test_plan.Pack
         reason = f"package {name} changed: {hit}"
         if package.product_root == test_plan.ROOT_WORKSPACE:
             lints.append(Gate(f"cargo clippy -p {name} --all-targets -- -D warnings", reason, True, covered_by="ci.rust-clippy"))
-            tests.append(Gate(f"obc test -p {name}", reason, True))
+            tests.append(Gate(f"obc test -p {name}", reason, True, covered_by=f"rust.{name}"))
         else:
             lints.append(Gate(f"bash tools/ci/{Path(package.product_root).name}.sh clippy", reason, True, covered_by="ci.rust-clippy"))
     if not lints:
@@ -168,14 +169,14 @@ def builds_nothing(command: str) -> bool:
     return bool(executables) and all(word in FREE_EXECUTABLES for word in executables)
 
 
-def _suite_gate(unit: test_plan.Unit) -> Gate:
-    """The line of one selected suite that no gate does the work of."""
+def _suite_gate(unit: test_plan.Unit) -> Gate | None:
+    """The line of one selected suite that no gate does the work of, or None when CI runs it."""
 
     if unit.platforms and test_plan.host_platform() not in unit.platforms:
         return Gate(unit.command, f"{unit.id} runs only on {', '.join(unit.platforms)}", False)
     if builds_nothing(unit.command):
         return Gate(unit.command, f"{unit.id} builds nothing", True)
-    return Gate(unit.command, f"CI runs {unit.id}", False)
+    return None
 
 
 def plan(
@@ -226,8 +227,13 @@ def plan(
     )
     gates.extend(_package_gates(changed, packages))
     spoken = {gate.covered_by for gate in gates if gate.run and gate.covered_by}
-    suites = [_suite_gate(unit) for unit in selected if unit.command and unit.id not in spoken]
-    return gates + suites
+    rest = [unit for unit in selected if unit.id not in spoken]
+    suites = {unit.id: _suite_gate(unit) for unit in rest if unit.command}
+    gates.extend(gate for gate in suites.values() if gate)
+    left = [unit.id for unit in rest if not suites.get(unit.id)]
+    if left:
+        gates.append(Gate("CI", f"CI runs {len(left)} selected unit(s): {', '.join(left)}", False))
+    return gates
 
 
 def render(gates: Sequence[Gate], changed: Sequence[str], base: str) -> str:

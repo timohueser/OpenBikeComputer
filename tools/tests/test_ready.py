@@ -146,12 +146,12 @@ class ReadyPlanTests(unittest.TestCase):
                 tools_tests,
             ],
         )
-        for command, suite in (
-            ("bash builder/build-wasm-bridges.sh", "ci.wasm-size"),
-            ("npm run test:planner --prefix builder/web/tests/browser", "web.planner-requests"),
-            ("obc shot --check", "ci.ui-snapshots"),
-        ):
-            self.assertEqual(lines[command].reason, f"CI runs {suite}")
+        # One line names every selected unit that CI runs: the suites that build, and the packages the change only reaches.
+        self.assertEqual(
+            lines["CI"].reason,
+            "CI runs 5 selected unit(s): rust.obc-render, ci.wasm-size, web.planner-requests, ci.ui-snapshots, ci.docs",
+        )
+        self.assertNotIn("bash builder/build-wasm-bridges.sh", lines)
         self.assertEqual(
             lines["python3 companion-ios/scripts/check.py"].reason, "ios.checks runs only on windows"
         )
@@ -159,18 +159,19 @@ class ReadyPlanTests(unittest.TestCase):
         self.assertNotIn("obc check fmt", lines)
         self.assertNotIn("obc check clippy", lines)
         self.assertEqual(len([gate for gate in gates if gate.command.startswith("tools/licenses/")]), 1)
-        # Nothing under docs/ changed, so the documentation gate does not speak for ci.docs, which keeps its own line.
+        # Nothing under docs/ changed, so the documentation gate does not speak for ci.docs, which CI runs.
         self.assertEqual(
             [gate.reason for gate in gates if gate.command == "just check-docs"],
-            ["nothing under docs/ changed", "CI runs ci.docs"],
+            ["nothing under docs/ changed"],
         )
         # A selected Cargo package has no command of its own.
         self.assertNotIn("", lines)
         for gate in gates:
             self.assertTrue(gate.reason.strip(), gate.command)
 
-        docs = [gate for gate in self.plan("Cargo.toml", "docs/content/riding.md", suites=selected) if gate.command == "just check-docs"]
-        self.assertEqual([gate.run for gate in docs], [True])
+        gates = self.plan("Cargo.toml", "docs/content/riding.md", suites=selected)
+        self.assertEqual([gate.run for gate in gates if gate.command == "just check-docs"], [True])
+        self.assertNotIn("ci.docs", {gate.command: gate for gate in gates}["CI"].reason)
 
     def test_the_free_command_rule_reads_every_executable_a_command_names(self):
         # Each row is a form a suite command can take. A separator the lexer does not cut out
