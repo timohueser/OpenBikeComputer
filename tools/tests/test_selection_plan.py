@@ -589,16 +589,22 @@ class ShippedPlanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "testing").mkdir()
-            (root / "testing/suites.toml").write_text('schema = 2\n[[suite]]\nid = "swift.obckit-host"\ncommand = "before"\n')
+            (root / "testing/suites.toml").write_text(
+                'schema = 2\n[[suite]]\nid = "swift.obckit-host"\ncommand = "before"\n'
+                '[[suite]]\nid = "ci.ground-plan-census"\npackage = "obc-ground-plan"\ntargets = ["graph"]\n'
+            )
             for args in [("init", "-q"), ("add", "."), ("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "base")]:
                 subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
             (root / "tools/testing").mkdir(parents=True)
             subprocess.run(["git", "mv", "testing/suites.toml", "tools/testing/suites.toml"], cwd=root, check=True)
             previous = plan.load_document(root)
+            ios, census = previous["suite"]
             documents = [
                 ({"suite": previous["suite"] + [{"id": "non-ios", "command": "new"}]}, set()),
-                ({"suite": [{"id": "swift.obckit-host", "command": "after"}]}, {"swift.obckit-host"}),
+                ({"suite": [{"id": "swift.obckit-host", "command": "after"}, census]}, {"swift.obckit-host"}),
                 ({"suite": previous["suite"] + [{"id": "web.trailview-wgsl", "command": "new"}]}, {"web.trailview-wgsl"}),
+                # A deleted suite gives its targets back: their package runs them.
+                ({"suite": [ios]}, {"rust.obc-ground-plan"}),
             ]
             for document, expected in documents:
                 definitions = plan.changed_suite_ids(root, "HEAD", document)
