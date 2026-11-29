@@ -38,7 +38,7 @@ skills in `.agents/ui/`.
 cd builder/web && npm ci && npm run build:wasm    # needs wasm-pack and the wasm32 target
 npm run check && npm test                         # svelte-check, then Vitest
 obc site                                          # build the planner as the deploy does; serve on :4173
-npm run test:planner --prefix builder/web/tests/browser   # also test:data, test:trailview
+npm run test:planner --prefix builder/web/tests/browser   # CI runs it; also test:data, test:trailview
 obc test -p obc-builder-bridge                    # also obc-usb, obc-ground-plan-bridge
 python3 builder/wasm/wasm_size_guard.py           # the size budget of the bridges
 obc ux                                            # a UX study; a person starts it, it costs money
