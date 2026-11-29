@@ -686,8 +686,8 @@ jobs:
         run: bash tools/ci/wasm.sh obcm-assemble
 
   # Build the shared core, its test-device feature variant, the ground plan bridge and the parts
-  # bridge. Gate production bytes and run check 7 before handing the same artifacts to frontend
-  # tests and builds. The test device never ships.
+  # bridge. Gate production bytes before handing the same artifacts to frontend tests and builds.
+  # The test device never ships.
   wasm-bridges:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'wasm-bridges')
@@ -720,8 +720,9 @@ jobs:
         run: python3 builder/wasm/wasm_size_guard.py --module parts
       - name: WebP bridge size budget
         run: python3 builder/wasm/wasm_size_guard.py --module webp
-      # Every run: it writes the native digests that the browser jobs compare with the viewer's.
+      # Its native digests stay in a temporary folder: no later job reads them.
       - name: Ground plan check 7, native and WASM bytes
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ground-plan-bytes')
         run: bash builder/ground-plan-wasm/check-bytes.sh
       - uses: actions/upload-artifact@v4
         with:
