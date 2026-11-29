@@ -102,7 +102,7 @@ fn mask_view(s: vec2f, grey: vec3f) -> vec3f {
         return colour;
     }
     if (mask.kind.x != 0u && mask.edge < 0.0) {
-        colour = select(SURFACE_COLOURS[mask.kind.x - 1u], vec3f(0.2, 0.85, 0.9), (mask.kind.y & FORDED) != 0u);
+        colour = SURFACE_COLOURS[mask.kind.x - 1u];
     } else if (mask.kind.x != 0u && mask.edge < mask.walk) {
         colour = SURFACE_COLOURS[PAVING_CODE - 1u];
     }

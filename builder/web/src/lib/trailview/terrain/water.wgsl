@@ -7,7 +7,7 @@
 // horizon, with a sun glint; white where a ribbon runs down a steep bed. The sea's body is the deep
 // colour of the regions about the eye. The haze is that of the ground, from the look in group 2; a ribbon
 // blends in linear light. A ribbon passes under a way on the ground: it stops at the way's mask, which a bridge
-// and a tunnel past its ends leave out, and lies over a ford. Where a ground plan mesh draws whole, its water
+// and a tunnel past its ends leave out. Where a ground plan mesh draws whole, its water
 // faces are the water, and a ribbon draws only for a stream narrower on screen than THIN_PIXELS.
 // #include drawn-mesh.wgsl
 // #include stamp-core.wgsl
@@ -147,7 +147,7 @@ fn ribbon_fragment(in: WaterFragment) -> @location(0) vec4f {
     let edge = clamp((1.0 - abs(in.side)) * in.pixels + 0.5, 0.0, 1.0);
     let m = mask_at(in.lod, u32(ceil(lod(in.lod))), true);
     var open = 1.0;
-    if (m.level != 0u && m.kind.x != 0u && (m.kind.y & FORDED) == 0u) {
+    if (m.level != 0u && m.kind.x != 0u) {
         open = clamp((m.edge - m.walk - select(GIVE_WAY_M, 0.0, m.half < FOOT_HALF_M)) / (frame.pixel * length(in.relative)) + 0.5, 0.0, 1.0);
     }
     // Over a ground plan mesh, a stream narrower on screen than THIN_PIXELS keeps its ribbon on top: at a

@@ -35,7 +35,6 @@ const UNSHAPED: f32 = 1.0;
 
 const WALL: u32 = 1u;
 const CONFLICT: u32 = 2u;
-const FORDED: u32 = 4u;
 // In water or in a building.
 const TAKEN: u32 = 8u;
 // The coarsest level with masks, as NEAR of bins.ts.
