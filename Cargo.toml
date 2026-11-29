@@ -154,6 +154,10 @@ opt-level = 2
 [profile.dev.package.sha2]
 opt-level = 3
 
+# The map-cell fixture test bakes its cells through the semantic vectorizer of `obc-draw`.
+[profile.dev.package.obc-draw]
+opt-level = 2
+
 # The ground plan's fixture tests build and mesh every fixture cell.
 [profile.dev.package.obc-ground-plan]
 opt-level = 3
