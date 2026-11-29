@@ -66,7 +66,7 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - A `required` suite runs whenever one of its CI jobs starts. The job `guards` is unconditional,
   so its suites run on every pull request: the guards and the tests of `tools/`.
 - A change of a policy path (the workflows, `testing/`, `ci/`, `test_plan.py`, the justfile,
-  `obc`, `docs/testing.md`) or of a Rust foundation file (`Cargo.lock`) selects the whole graph.
+  `obc`) or of a Rust foundation file (`Cargo.lock`) selects the whole graph.
 - Selection fails closed. A selector error publishes no plan, and the final job `ci` fails on a
   missing plan and on a selected suite that did not run.
 
