@@ -120,10 +120,12 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         expect([rounded(10.8, cut(5)), rounded(9.2, fill(5))]).toEqual([10, 10]);
         // It never falls as the base rises.
         for (let base = 8; base < 12; base += 0.05) expect(rounded(base + 0.05, cut(5))).toBeGreaterThanOrEqual(rounded(base, cut(5)) - 1e-9);
-        // The stamp pass takes the ground from it, then clamps.
+        // The stamp pass takes the ground from it, then clamps: `stamp` without the records, `stamp_heights` with them.
         expect(functionOf(shader, 'stamped_ground')).toMatch(/return clamp\(rounded\(base, s\), s\.lo, s\.hi\);/);
         const stamp = readFileSync(new URL('./stamp.wgsl', import.meta.url), 'utf8');
-        expect(functionOf(stamp, 'stamp')).toMatch(/ground = select\(NONE, stamped_ground\(base, s\), known\(base\)\);/);
+        expect(functionOf(stamp, 'heights_ground')).toMatch(/return select\(NONE, stamped_ground\(base, s\), known\(base\)\);/);
+        expect(functionOf(stamp, 'stamp')).toContain('h = heights_ground(job, id, t, s);');
+        expect(functionOf(stamp, 'stamp_heights')).toContain('ground = heights_ground(job, id, t, s);');
     });
 
     it('marks a shoulder in the byte of a sidewalk, and the paint and the snap each read the part that is theirs', () => {
