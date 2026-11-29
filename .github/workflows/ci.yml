@@ -406,16 +406,19 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           version: *python-uv-version
+      # A debug build: the restored cache holds debug dependencies, and the tests pack a tiny corpus.
       - name: Prepare the packer profile tests
         run: |
           uv sync --locked --group packer-test
-          cargo build -p obc-bake --bin obc-pack --release --locked
+          cargo build -p obc-bake --bin obc-pack --locked
       - name: Packer binary and corpus are present
         run: |
-          test -x target/release/obc-pack
+          test -x target/debug/obc-pack
           test -f builder/tests/corpus/data/tiny.osm.pbf
       - name: Packer profile tests (pytest)
         id: python-packer
+        env:
+          OBC_PACK_BIN: ${{ github.workspace }}/target/debug/obc-pack
         run: |
           mkdir -p .artifacts/python
           rm -f .artifacts/python/packer.xml
