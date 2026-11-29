@@ -100,9 +100,11 @@ jobs:
           xcodebuild build -project OBCCompanion.xcodeproj -scheme OBCCompanion \
             -configuration Release -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
+      # grep exits 2 on a missing path, which the `if` reads as "absent": check the bundle first.
       - name: Mock marker absent from Release
         working-directory: companion-ios
         run: |
+          test -d DerivedData/Build/Products/Release-iphonesimulator/OBCCompanion.app
           if grep -raq "OBCMock:DEBUG-only" DerivedData/Build/Products/Release-iphonesimulator/OBCCompanion.app; then
             echo "::error::OBCMock build marker found in the Release binary — mock code is shipping"
             exit 1
