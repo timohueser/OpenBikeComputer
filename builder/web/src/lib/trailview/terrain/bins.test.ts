@@ -5,7 +5,7 @@ import KINDS from '../../../../../../data/trailview/kinds.json' with { type: 'js
 import FINISHES from '../../../../../../data/trailview/finishes.json' with { type: 'json' };
 import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { type: 'json' };
 import WATERWAYS from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
-import { functionOf, shaderFunctions } from '../gpu/shader-functions';
+import { functionOf, shaderFunctions } from '../../../../test-support/trailview/shader-functions';
 import { decodeFeatures, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature } from '../stream/features';
 import { PAGE } from '../stream/heights';
 import { auditSamples, IN_WATER, roadHeight, SAMPLE } from './audit-samples';

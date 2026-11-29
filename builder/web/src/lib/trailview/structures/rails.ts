@@ -6,7 +6,7 @@ import { MESSENGER_M, railMast, WIRE_M } from '../models/rail-mast';
 import { EXTENT, unitScale, type Feature } from '../stream/features';
 import { BRIDGE, metresPerUnit, RAIL, RAIL_CODE, type Line, type Node } from '../terrain/bins';
 import { ABSOLUTE, type AnchoredBuilder } from './anchored';
-import { stationsOf } from '../roads/stations';
+import { stationsOf } from './stations';
 import { GROUND, MeshBuilder, rgb, station } from './mesh';
 import type { Owns } from './node';
 

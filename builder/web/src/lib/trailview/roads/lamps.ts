@@ -5,7 +5,7 @@ import { add, along, BUILT_M, builtNear, gridOf, houseCover, LEFT, near, RIGHT, 
 import { LANTERN, LANTERN_GLASS, streetLamp, streetLantern } from '../models/amenities';
 import { unitModel, type Build, type Kind, type Placement } from '../kinds/kind';
 import { classOf, shoulderOf } from './section';
-import { stationAt, stationsOf, type Station } from './stations';
+import { stationAt, stationsOf, type Station } from '../structures/stations';
 
 /**
  * A lamp stands SPACING_M from the next, moved up to SEARCH_M along to a free place: on the sidewalk at

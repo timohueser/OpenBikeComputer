@@ -2,10 +2,9 @@
 import { insideRings, junctions, linesNear, metresPerUnit, nearBoxes, PATH, ringsDistance, RIVER, STREAM, tileIndex, type Line, type Shapes } from '../terrain/bins';
 import { halfAt, partnersOf } from '../terrain/corners';
 import { near, townOf, type Town } from '../terrain/town';
-import { direction } from './arms';
 import { isDeck } from './decks';
 import { CF, corridorLine, sideOf, type Part } from './section';
-import { between, stationsOf, type Station } from './stations';
+import { between, stationsOf, type Station } from '../structures/stations';
 
 /**
  * The ground of a tile that a model at a point keeps out of. Its ways (`isWay`) are the roads, tracks, paths and
@@ -103,10 +102,10 @@ function sidesNear(cores: Cores, of: (line: Line) => boolean, x: number, y: numb
 }
 
 /**
- * The side of a way, 1 left and -1 right, on the step to station t at `foot`: the step lies on t's segment, as
- * sweep.ts draws it, because a vertex's station holds the segment into it.
+ * The side of a way, 1 left and -1 right, on the step to station t at `foot`: the step lies on t's segment,
+ * because a vertex's station holds the segment into it.
  */
-export const stepSide = (line: Line, t: Station, foot: Station, side: 1 | -1) => sideOf(line, side, t.v, foot.h);
+const stepSide = (line: Line, t: Station, foot: Station, side: 1 | -1) => sideOf(line, side, t.v, foot.h);
 
 /** How far world point x, y lies ahead of station s's cross-section, along a step dx, dy; in world units, for its sign. */
 function beyond(s: Station, dx: number, dy: number, x: number, y: number): number {
@@ -318,4 +317,19 @@ export function widestGap({ x, y, lines }: Cores['meetings'][number], unit: numb
     // The front is square to the wider way, on the side toward the meeting.
     const side = Math.sin(middle - along) > 0 ? 1 : -1, faces = along - side * Math.PI / 2;
     return { bisector: [Math.cos(middle) / unit, Math.sin(middle) / unit], front: [Math.cos(faces), Math.sin(faces)] };
+}
+
+/** A way's direction is toward its point this far on, as in the bake. */
+const LOOK_M = 8;
+
+/** A way out of vertex v of a line, toward its point LOOK_M on. */
+function direction(line: Line, v: number, step: 1 | -1, unit: number): [number, number] {
+    const x = line.xy[2 * v], y = line.xy[2 * v + 1];
+    let left = LOOK_M, px = x, py = y;
+    for (let k = v + step; k >= 0 && k < line.z.length && left > 0; k += step) {
+        const qx = line.xy[2 * k], qy = line.xy[2 * k + 1], piece = Math.hypot(qx - px, qy - py) * unit, u = Math.min(1, left / (piece || 1));
+        [px, py, left] = [px + u * (qx - px), py + u * (qy - py), left - piece];
+    }
+    const dx = (px - x) * unit, dy = (py - y) * unit, l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
 }

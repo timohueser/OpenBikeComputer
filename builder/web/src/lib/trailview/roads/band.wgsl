@@ -1,5 +1,5 @@
 // The band of a way's corridor: its rows stand on the stamped ground, and dive under the drawn mesh where the
-// ground is steep. corridor.wgsl draws it; points.wgsl stands a model beside a way on it.
+// ground is steep. points.wgsl stands a model beside a way on it.
 // #include ../terrain/drawn-height.wgsl
 
 // Where the ground climbs or falls BAND_STEEP per metre from the core's outer edge out to a band's row, the

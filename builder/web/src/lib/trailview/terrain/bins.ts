@@ -31,7 +31,7 @@ export const INSIDE = 1 << 30;
  */
 export const ROAD = 1, PATH = 2, EDGE = 3, LAKE = 4, JUNCTION = 5, RIVER = 6, STREAM = 7, BRIDGE = 8, TUNNEL = 9, RAIL = 10, PAD = 11, AREA = 12, SEA = 13, CORNER = 14;
 /** Road flags: a ford, the round caps of the core and the cone at the start and the end, and of the paint where the through road runs on into another line, and lines on the road. */
-export const FORD = 1, CORE_A = 2, CORE_B = 4, CONE_A = 8, CONE_B = 16, JOIN_A = 32, JOIN_B = 64, MARKED = 128;
+const FORD = 1, CORE_A = 2, CORE_B = 4, CONE_A = 8, CONE_B = 16, JOIN_A = 32, JOIN_B = 64, MARKED = 128;
 /** No stamp reaches further than the feature tiles' buffer, so a primitive goes to each cell within it. */
 const REACH_M = 40;
 /** The levels whose pages get the feature mask: they bin every road, also one that their level cannot show. */
@@ -227,7 +227,7 @@ export interface Line {
     parts?: string;
 }
 /** An OSM guardrail or retaining wall beside a road, in world units, with a wall's `height` tag. */
-export interface Barrier { xy: number[]; wall: boolean; height?: number }
+interface Barrier { xy: number[]; wall: boolean; height?: number }
 /** A lake: its level, and its rings in world units; a ring after an outer ring and before the next is its hole. */
 export interface Lake { level: number; rings: number[][]; outer: boolean[] }
 /** A building's rings in world units. */
@@ -273,7 +273,7 @@ export function shows({ kind, h, profile }: Line, texel: number): boolean {
 }
 
 /** Whether a crossing node's tags say that stripes lie on the road: `crossing:markings` decides, else `crossing`. A signal says nothing of its marks. */
-export function zebraTagged(tags: Record<string, string>): boolean {
+function zebraTagged(tags: Record<string, string>): boolean {
     const markings = tags['crossing:markings'];
     return markings ? /^(zebra|ladder|yes)/.test(markings) : ['zebra', 'marked', 'uncontrolled'].includes(tags.crossing);
 }
@@ -675,7 +675,7 @@ const ROOM_ALONG_M = 6;
  * Per segment of a line with an alignment, the sides where a sidewalk whose outer edge lies `edge` metres out has no room: within
  * ROOM_ALONG_M of the inside of a bend tighter than that edge and BEND_ROOM_M.
  */
-export function cramped({ xy, plan }: Pick<Line, 'xy' | 'plan'>, edge: number): number[] {
+function cramped({ xy, plan }: Pick<Line, 'xy' | 'plan'>, edge: number): number[] {
     const n = xy.length / 2 - 1, lengths = Array.from({ length: n }, (_, v) => Math.hypot(xy[2 * v + 2] - xy[2 * v], xy[2 * v + 3] - xy[2 * v + 1]) * metresPerUnit(xy[2 * v + 1]));
     if (!plan) return lengths.map(() => 0);
     const starts: number[] = [];
