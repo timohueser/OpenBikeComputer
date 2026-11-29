@@ -653,6 +653,37 @@ def select_release(plan: Plan) -> Plan:
                 unit.reasons.append(reason)
     return plan
 
+WORKSPACE_SUITE = "ci.rust-workspace-tests"
+FIXTURE_SUITE = "ci.rust-fixture-tests"
+
+def nextest_packages(plan: Plan, graph: CargoGraph, carved: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """What each nextest tier of the `test` job builds: `workspace`, or the root-workspace packages
+    that have a binary in the tier, in one line that the workflow passes to `tools/ci/test.sh`.
+
+    The packages are those of the selected units: each Cargo package the change reaches or the job
+    carries, and each suite that owns targets. The fixture suite takes every package with a
+    captured-fixture binary.
+    """
+
+    selected = {unit.id for unit in plan.selected}
+    if WORKSPACE_SUITE in selected:
+        return {"fast": "workspace", "fixtures": "workspace"}
+    skip = set(carved)
+    named = {unit.package for unit in plan.selected if unit.package}
+
+    def tier(names: Iterable[str], targets: Callable[[Package], tuple[str, ...]]) -> str:
+        return " ".join(sorted(
+            name
+            for name in names
+            if graph.packages[name].product_root == ROOT_WORKSPACE
+            and any((name, target) not in skip for target in targets(graph.packages[name]))
+        ))
+
+    return {
+        "fast": tier(named, lambda package: package.ordinary_targets),
+        "fixtures": tier(graph.packages if FIXTURE_SUITE in selected else named, lambda package: package.fixture_targets),
+    }
+
 def required_jobs(plan: Plan) -> list[str]:
     """Close the selected jobs over the prerequisite graph so producers still run."""
 
@@ -1017,6 +1048,7 @@ def command_select(args: argparse.Namespace) -> int:
     if args.release:
         plan = select_release(plan)
     data = plan_data(plan)
+    data["nextest_packages"] = nextest_packages(plan, graph, carved_targets(document, data["selected_suite_ids"]))
     if args.jobs_file:
         Path(args.jobs_file).write_text(json.dumps(data["required_jobs"]), encoding="utf-8")
     print(json.dumps(data, sort_keys=True, separators=(",", ":")) if args.format == "json" else render_text(plan))
