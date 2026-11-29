@@ -24,7 +24,7 @@ export interface Budget {
         groundDecode: number; stamp: number; house: number; planHeap: number;
         nodes: number; debugRecords: number; terrainBodies: number; featureBodies: number; groundBodies: number;
     };
-    /** The plan workers of the ground plan (`ground=plan`). */
+    /** The plan workers of the ground plan. */
     planWorkers: number;
     /**
      * The terrain's CDLOD range in node sizes, and its morph band in levels of log2 distance (`cdlod` of lod.ts). Below the

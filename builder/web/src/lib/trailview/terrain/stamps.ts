@@ -84,14 +84,14 @@ export class Stamps implements StampSource {
     limits = 0;
 
     /**
-     * An abort of `stop` ends the worker. With `plan` the records draw the ways (nodeStamps of bins.ts). A node
+     * An abort of `stop` ends the worker. The records draw the ways (nodeStamps of bins.ts). A node
      * that `baked` holds comes from it, with the same bytes as from the worker. With `cache`, the release and the
      * version of the stamp code (`virtual:stamp-version`), the nodes go to the device cache. `budget` gives the requests
      * to the worker in flight at most, the bytes of the binned nodes and their water meshes kept, and the worker's cap.
      */
-    constructor(private readonly tiles: FeatureTiles | undefined, private readonly changed: () => void, stop: AbortSignal, readonly plan = false, private readonly baked?: BakedNodes, cache?: { release: string; version: string }, private readonly budget: Budget = BUDGETS.desktop) {
+    constructor(private readonly tiles: FeatureTiles | undefined, private readonly changed: () => void, stop: AbortSignal, private readonly baked?: BakedNodes, cache?: { release: string; version: string }, private readonly budget: Budget = BUDGETS.desktop) {
         if (!tiles) return;
-        if (cache) this.cache = DeviceCache.open('stamps', cache.release, `${cache.version}/${plan}`, CAPS.stamps).catch(error => {
+        if (cache) this.cache = DeviceCache.open('stamps', cache.release, cache.version, CAPS.stamps).catch(error => {
             console.warn(`The stamps' device cache did not open: ${error}`);
             return undefined;
         });
@@ -194,13 +194,13 @@ export class Stamps implements StampSource {
     }
 
     /**
-     * A BAKED node with the ground plan, and an owner node's structure meshes, from the stamp layer where it holds
+     * A BAKED node, and an owner node's structure meshes, from the stamp layer where it holds
      * them; the rest from the worker. The mask of a feature tile says which of its owner nodes have meshes: the
      * others are EMPTY_MESHES and cost no request. An owner node that the layer cannot give its meshes waits for
      * the worker's structure job.
      */
     private async features(tile: Node, node: Node): Promise<NodeFeatures> {
-        if (this.plan && node.level >= BAKED.from && node.level <= BAKED.to) {
+        if (node.level >= BAKED.from && node.level <= BAKED.to) {
             const baked = await this.read(node);
             if (baked) return baked as NodeFeatures;
         }
@@ -301,7 +301,7 @@ export class Stamps implements StampSource {
         const id = this.next++;
         const answer = await new Promise<unknown>((resolve, reject) => {
             this.waiting.set(id, { resolve, reject });
-            this.worker!.postMessage({ id, tile, node, body, what, plan: this.plan, wanted: this.wanted(), bytes: this.budget.caps.stamp * MiB }, body ? [body] : []);
+            this.worker!.postMessage({ id, tile, node, body, what, wanted: this.wanted(), bytes: this.budget.caps.stamp * MiB }, body ? [body] : []);
             if (body) this.sent.add(name);
         });
         if (answer !== MISSING) return answer as T;

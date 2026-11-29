@@ -70,7 +70,7 @@ describe('the quality', () => {
 
 describe('the frames of a still view', () => {
     const working = (calm: number) => Object.assign(Object.create(Terrain.prototype), {
-        pages: { idle: true, loads: 0 }, stamps: { loading: false }, newContent: false, calm,
+        pages: { idle: true, loads: 0 }, stamps: { loading: false }, pieces: { returning: false }, newContent: false, calm,
     }).working;
 
     it('go on for the frame after a quality step, in which a finer quality is tried, and then end', () => {

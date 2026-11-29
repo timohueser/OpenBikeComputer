@@ -7,13 +7,13 @@ export const WEATHERS = ['sunny', 'cloudy', 'rainy'] as const;
  * The false-colour views of the terrain shader, in the order of its `debug` switch. `cracks` clears to
  * red; `surface` paints red where drawnHeight leaves the mesh. The ground views key the material,
  * lithology and region codes, and show the snow on the date; `mask` draws the features of the mask flat.
- * `owned` (with `ground=plan`) draws the meshes green and the terrain red, blue where the mesh owns the point: a fault.
+ * `owned` draws the meshes green and the terrain red, blue where the mesh owns the point: a fault.
  */
 export const DEBUG_VIEWS = ['off', 'normals', 'lod', 'cracks', 'surface', 'material', 'lithology', 'region', 'snow', 'albedo', 'mask', 'owned'] as const;
 /** The clock of a view is the wall clock of the Alps, the only region that TrailView covers. */
 export const TIME_ZONE = 'Europe/Zurich';
 
-/** The views of the ground plan's debug draw: `faces` draws the plan over the view. Only with `ground=plan`. */
+/** The views of the ground plan's debug draw: `faces` draws the plan over the view. */
 export const PLAN_VIEWS = ['off', 'faces'] as const;
 
 export type Weather = (typeof WEATHERS)[number];
@@ -71,12 +71,6 @@ export function parseView(search: string, fallback: View): View {
         plan: choice(q.get('plan'), PLAN_VIEWS) ?? fallback.plan,
     };
 }
-
-/**
- * Whether the page builds the ground plan: `ground=plan`. A page option, as the render scale is, read
- * once: it decides which workers exist.
- */
-export const groundPlanOf = (search: string) => new URLSearchParams(search).get('ground') === 'plan';
 
 /** The finest terrain level of the page, `finest=16` to `18`: a debug option that caps it as a lower quality does. Read once. */
 export const finestOf = (search: string) => number(new URLSearchParams(search).get('finest'), 16, FINEST) ?? FINEST;

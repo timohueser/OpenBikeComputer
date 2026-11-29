@@ -139,8 +139,8 @@ export class Structures {
         this.unanchored = 0;
         for (const { meshes, near } of now) {
             const parts = near ? [meshes.far, meshes.near] : [meshes.far];
-            // The models on the surface reach no farther than the near meshes. With the ground plan, none stands in a part.
-            const off = this.stamps.plan ? (meshes.pointsOff ?? 0) * POINT_WORDS : 0;
+            // The models on the surface reach no farther than the near meshes. None stands in a part.
+            const off = (meshes.pointsOff ?? 0) * POINT_WORDS;
             if (near && meshes.points && meshes.points.length > off) this.points.push(off ? meshes.points.subarray(0, meshes.points.length - off) : meshes.points);
             for (const { structures } of parts) if (structures) this.draws.push(structures);
             const count = (meshes.anchors?.byteLength ?? 0) / (ANCHOR_WORDS * 4), hung = parts.map(({ anchored }) => anchored).filter(mesh => mesh !== null);
@@ -230,18 +230,15 @@ export class Structures {
         groups.forEach((group, k) => pass.setBindGroup(k, group));
         pass.setVertexBuffer(0, r.structures.vertices);
         pass.setIndexBuffer(r.structures.indices, 'uint32');
-        const plan = this.stamps.plan;
         pass.setPipeline(structures);
         for (const mesh of this.draws) {
-            const at = r.structures.at(mesh), { skip, count } = ownRange(mesh, plan);
-            if (at && count) pass.drawIndexed(count, 1, at.first + skip, at.base);
+            const at = r.structures.at(mesh), count = ownCount(mesh);
+            if (at && count) pass.drawIndexed(count, 1, at.first, at.base);
         }
-        if (plan) {
-            pass.setPipeline(bridges);
-            for (const mesh of this.draws) {
-                const at = r.structures.at(mesh);
-                if (at && mesh.decks) pass.drawIndexed(mesh.decks, 1, at.first + ownRange(mesh, plan).count, at.base);
-            }
+        pass.setPipeline(bridges);
+        for (const mesh of this.draws) {
+            const at = r.structures.at(mesh);
+            if (at && mesh.decks) pass.drawIndexed(mesh.decks, 1, at.first + ownCount(mesh), at.base);
         }
         pass.setPipeline(anchored);
         pass.setVertexBuffer(0, r.anchored.vertices);
@@ -254,14 +251,9 @@ export class Structures {
     }
 }
 
-/**
- * The indices of a mesh that the structures' own pipeline draws: `count` of them from the first `skip`. With the ground
- * plan, all but a bridge's (`decks`, which draw with a pipeline of their own, and `offPlan`); without it, all but the
- * parts (`planOnly`).
- */
-export function ownRange(mesh: StructureMesh, plan: boolean): { skip: number; count: number } {
-    const skip = plan ? 0 : (mesh.planOnly ?? 0);
-    return { skip, count: mesh.indices.length - skip - (plan ? (mesh.offPlan ?? 0) + (mesh.decks ?? 0) : 0) };
+/** The first indices of a mesh, which the structures' own pipeline draws: all but a bridge's (`decks`, which draw with a pipeline of their own). */
+function ownCount(mesh: StructureMesh): number {
+    return mesh.indices.length - (mesh.decks ?? 0);
 }
 
 /** The draws of the structures and the anchored meshes, the heights of the anchors, the casters, and their layouts. */

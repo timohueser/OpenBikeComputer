@@ -1,7 +1,7 @@
 // The corners of a cell's mesh (pieces.ts), once per cell: each corner's height from the one height function
 // (height_at with the corner's label over the ground that the water and the structures stamp), its normal from
-// the same function, and the look of its label in the corridors' words: material, surface code, half-width,
-// and the metres across and along of its line. A ground corner is ground: it shades as the terrain (corridor.wgsl); its words hold its nearest
+// the same function, and the look of its label in the pieces' words: material, surface code, half-width,
+// and the metres across and along of its line. A ground corner is ground: it shades as the terrain (piece.wgsl); its words hold its nearest
 // way's half-width and the metres past that way's edge, for the ways' ground terms (ground_terms).
 // #include ../terrain/drawn-height.wgsl
 // #include ../terrain/model.wgsl
@@ -54,7 +54,7 @@ const S_SIDEWALK: u32 = 14u;
 const MAT_SIDEWALK: u32 = 3u;
 // The code of a ground-looking shoulder without a line, until its nearest way gives its class.
 const CODE_ROAD_SURFACE: u32 = 1u;
-// In a corner's look word, the bit of the corridors' fine offset (1 << FINE_SHIFT), which pieces do not read:
+// In a corner's look word, the bit of the fine offset (1 << FINE_SHIFT), which pieces do not read:
 // the face lies on the road surface of a wall class (the line's M_WALL, from `leg_wall` of roads.json), so a step
 // beside it is a wall (piece.wgsl's WALL_SIDE).
 const LOOK_WALL_SIDE: u32 = 268435456u;
@@ -68,7 +68,7 @@ const S_PLATFORM: u32 = 8u;
 // A face without a frame has no edge in its look: this far across a way this wide on each side, as a junction's faces in section.ts.
 const FACE_ACROSS_M: f32 = 2.0;
 const FACE_HALF_M: f32 = 12.0;
-// As piece.ts.
+// As piece.wgsl reads a corner's place.
 const ACROSS_STEP_M: f32 = 0.0078163;
 const ALONG_STEPS: f32 = 64.0;
 
@@ -265,7 +265,7 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     if (f.x == M_FAR) {
         return uniform;
     }
-    // Inside a carriageway its pixels keep the frame within the half-width (corridor.wgsl), so the look draws no
+    // Inside a carriageway its pixels keep the frame within the half-width (piece.wgsl), so the look draws no
     // verge there; between the corners the frame stays linear, so its lines stay straight.
     let inside = select(PIECE_INSIDE, 0u, soil || shoulder);
     // A bed counts its sleepers along, wrapped below place_word's clamp: its look paints them where the near ones stand.
@@ -326,7 +326,7 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
         return;
     }
     var look = corner_look(q, label, mpu);
-    // Ground takes the pages' normal (corridor.wgsl); a paved face the function's, over NORMAL_STEP_M each side.
+    // Ground takes the pages' normal (piece.wgsl); a paved face the function's, over NORMAL_STEP_M each side.
     var n = vec3f(0.0, 0.0, 1.0);
     if ((look.x & 127u) != MAT_GROUND) {
         let low = max(q - vec2i(step), vec2i(0));

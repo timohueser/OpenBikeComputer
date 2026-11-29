@@ -35,9 +35,6 @@ struct Node {
 // shows through. Only their pipeline discards: a discard turns off the hidden-surface removal of
 // tile-based GPUs such as Apple's.
 override HOLES: bool = false;
-// With the ground plan's meshes (plan/pieces.ts): a level-18 or level-17 vertex takes no snap of its own where a
-// mesh draws whole, and its triangles go inside the mesh's owned region.
-override PLAN: bool = false;
 
 // Metres from a point of the terrain, `u` units about the anchor at height `h`, to the nearest box, negative
 // inside; with `footprint`, to the nearest box's footprint, whatever the height.
@@ -63,8 +60,9 @@ fn vertex_main(@builtin(vertex_index) index: u32, @builtin(instance_index) insta
     let node = nodes[instance];
     let grid = vec2i(vec2u(index % (CELLS + 1u), index / (CELLS + 1u)));
     let u = node.origin + grid * (1 << (24u - node.level));
-    // The meshes lie over the nodes of the finest level, 18 or 17 (pieces.ts).
-    let meshed = PLAN && node.level == min(surface.finest, 18u);
+    // The meshes lie over the nodes of the finest level, 18 or 17 (pieces.ts): a vertex there takes no snap of its own where a
+    // mesh draws whole, and its triangles go inside the mesh's owned region.
+    let meshed = node.level == min(surface.finest, 18u);
     let v = grid_vertex_by(u, node.level, !meshed || !plan_near(u), true);
     // A sunk vertex under a mesh drops each triangle that has one, as an unknown height does: the mesh draws there.
     let sunk = meshed && plan_sunk(u);
@@ -132,7 +130,7 @@ fn fragment_main(in: Fragment) -> @location(0) vec4f {
     if (frame.debug == OWNED_VIEW) {
         // Blue where the mesh draws the point by the strip's rule: the terrain should sink or lie behind the
         // mesh there, so a blue pixel is a fault from any view. Red elsewhere.
-        return select(vec4f(0.25, 0.0, 0.0, 1.0), vec4f(0.0, 0.0, 0.5, 1.0), MODEL && plan_owns(in.s, in.level));
+        return select(vec4f(0.25, 0.0, 0.0, 1.0), vec4f(0.0, 0.0, 0.5, 1.0), plan_owns(in.s, in.level));
     }
     if (frame.debug == 0u || (frame.debug > 4u && frame.debug != MASK_VIEW)) {
         return vec4f(ground_colour(in.s, in.relative, mat2x3f(dpdx(in.relative), dpdy(in.relative)), in.h, in.level, in.clip.xy, band_road(0.0), drawn_relief(in.s)), 1.0);

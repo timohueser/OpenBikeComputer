@@ -13,8 +13,7 @@
 // requests, the red pixels of a `debug=cracks` view and page errors.
 // --pages is the number of views that draw at once, each on its own page (default 3 with --gpu, else
 // 1). The JSON lines come in the order in which the views finish. --query Q appends `&Q` to each view,
-// such as `ground=plan&plan=faces`; with the ground plan, a line holds its cells, failures, ready time and heap,
-// the records, and the meshes: the cells that draw, their triangles and slots in view, their bytes and the
+// such as `plan=faces`. A line holds the plan's cells, failures, ready time and heap, the records, and the meshes: the cells that draw, their triangles and slots in view, their bytes and the
 // milliseconds to the first frame in which every cell of level 18 draws its mesh.
 
 import { mkdirSync, readFileSync } from 'node:fs';

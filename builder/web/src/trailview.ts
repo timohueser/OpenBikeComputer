@@ -8,7 +8,7 @@ import { scaleOf } from './lib/trailview/resolve/targets';
 import { canRenderStills, credits, still, type StillJob } from './lib/trailview/still';
 import { coverView } from './lib/trailview/still-view';
 import { BUDGETS } from './lib/trailview/budget';
-import { defaultView, finestOf, formatView, groundPlanOf, parseView, tierOf } from './lib/trailview/view';
+import { defaultView, finestOf, formatView, parseView, tierOf } from './lib/trailview/view';
 
 /** The address follows the view at most this often. */
 const ADDRESS_MS = 200;
@@ -23,17 +23,17 @@ function notice(text: string): void {
 }
 
 /**
- * The release and the device, and with `plan` the plan's bridge and its workers, which load side by side; undefined
+ * The release and the device, and the plan's bridge and its workers, which load side by side; undefined
  * after the notice that the browser has no WebGPU. The device rejects when the browser has no adapter.
  */
-async function open(plan = false): Promise<{ gpu: Promise<Gpu>; release: PlannerConfig } | undefined> {
+async function open(): Promise<{ gpu: Promise<Gpu>; release: PlannerConfig } | undefined> {
     if (!navigator.gpu) return void notice(NO_WEBGPU);
     const preview: string | undefined = import.meta.env.VITE_PLANNER_CONFIG;
     const config = (async () => plannerConfig(preview ? JSON.parse(preview) : await activeRelease()))();
     config.catch(() => {});
     // `start` reports a failed load. The pipelines compile at the attach: a compile from the device on would hold the
     // start of the ground's workers, whose WebGL waits for the same GPU process.
-    if (plan) preload(BUDGETS[tierOf(location.search)].planWorkers);
+    preload(BUDGETS[tierOf(location.search)].planWorkers);
     const gpu = Gpu.request().then(gpu => {
         if (!gpu) throw new Error(NO_WEBGPU);
         return gpu;
@@ -63,11 +63,11 @@ async function stills(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-    const plan = groundPlanOf(location.search), opened = await open(plan);
+    const opened = await open();
     if (!opened) return;
     const { gpu, release } = opened;
     const view = parseView(location.search, defaultView(release.bounds));
-    const engine = await TrailView.start(document.querySelector('canvas')!, gpu, release, view, scaleOf(location.search), { plan, finest: finestOf(location.search), tier: tierOf(location.search) });
+    const engine = await TrailView.start(document.querySelector('canvas')!, gpu, release, view, scaleOf(location.search), { finest: finestOf(location.search), tier: tierOf(location.search) });
 
     const address = () => `${location.origin}${location.pathname}${formatView(engine.view, location.search)}`;
     let writing: ReturnType<typeof setTimeout> | undefined;

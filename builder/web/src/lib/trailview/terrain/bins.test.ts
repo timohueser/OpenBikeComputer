@@ -72,23 +72,6 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         expect(Object.values(SURFACES).slice(RAIL_CODE - 1)).toEqual([rail, narrow, rail, narrow]);
     });
 
-    it('holds the tangent, the bank and the widening of an alignment in each record of a line', () => {
-        const tile = { level: 13, x: 4287, y: 2889 }, tangent = Math.PI / 4, xy = [4000, 4000, 4400, 4400].map(v => v * 4);
-        const plan = { along: 0, backward: false, tangent: Float32Array.of(tangent, tangent), grade: new Float32Array(2), bank: Float32Array.of(0.05, 0.05), widen: Float32Array.of(0.5, 0.5), side: new Float32Array(2), walk: new Float32Array(2) };
-        const list = [{ kind: 'road', tags: { highway: 'tertiary' }, geometry: 'line' as const, parts: [{ outer: false, xy: Float32Array.from(xy, v => v / 4), z: Float32Array.of(1000, 1000), plan }] }];
-        const [line] = features(list, tile).lines, shift = 22 - 17, node = { level: 17, x: Math.floor(line.xy[0] / (PAGE * 2 ** shift)), y: Math.floor(line.xy[1] / (PAGE * 2 ** shift)) };
-        const { data } = nodeStamps(list, tile, node);
-        const records = 2 + GRID * GRID + 1 + data![1], word = (i: number) => data![records + RECORD * (data![0] - 1) + i];
-        const snorm = (w: number) => [(w << 16) >> 16, w >> 16].map(v => v / 32767);
-        expect(word(4)).toBe(ROAD);
-        for (const end of [9, 10]) for (const value of snorm(word(end) | 0)) expect(value).toBeCloseTo(Math.SQRT1_2, 3);
-        // The rise to the right: x runs east and y south, so the left of the line is its higher side.
-        for (const value of snorm(word(11) | 0)) expect(value).toBeCloseTo(-0.05, 3);
-        expect([(word(13) << 8) >> 24, (word(13) | 0) >> 24]).toEqual([25, 25]);
-        const unit = metresPerUnit(line.xy[1]), left = [line.xy[0] + (100 + 2 * Math.SQRT1_2 / unit), line.xy[1] + (100 - 2 * Math.SQRT1_2 / unit)] as [number, number];
-        expect(roadHeight(line, left, 3 / unit, unit)).toBeCloseTo(1000.1, 3);
-    });
-
     it('reads the mitres and the bank in the words that a record packs them in', () => {
         expect([/let ma = unpack2x16snorm\(word\(r \+ (\d+)u\)\)/, /let mb = unpack2x16snorm\(word\(r \+ (\d+)u\)\)/, /let bank = unpack2x16snorm\(word\(r \+ (\d+)u\)\)/].map(word => Number(word.exec(shader)?.[1]))).toEqual([9, 10, 11]);
     });
@@ -126,7 +109,7 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         expect(functionOf(stamp, 'stamp')).toMatch(/ground = select\(NONE, stamped_ground\(base, s\), known\(base\)\);/);
     });
 
-    it('marks a shoulder in the byte of a sidewalk, and the paint and the snap each read the part that is theirs', () => {
+    it('packs the metres of a sidewalk and its shoulder, trodden and marked bits in one byte, which the snap and the mask read', () => {
         const source = readFileSync(new URL('./mask-walk.wgsl', import.meta.url), 'utf8');
         const { walk_byte: pack, walk_metres: metres, holds_shoulder: holds, is_trodden: trodden, is_marked: lined } = shaderFunctions<{ walk_byte: (walk: number, shoulder: boolean, trodden: boolean, marked: boolean) => number; walk_metres: (byte: number) => number; holds_shoulder: (byte: number) => boolean; is_trodden: (byte: number) => boolean; is_marked: (byte: number) => boolean }>(source, ['walk_byte', 'walk_metres', 'holds_shoulder', 'is_trodden', 'is_marked']);
         for (const walk of [...Object.values(PROFILES).map(({ walk }) => walk), 0]) for (const shoulder of [false, true]) for (const worn of [false, true]) for (const lines of [false, true]) {
@@ -138,14 +121,8 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
             expect(lined(byte)).toBe(lines);
         }
         const stamp = readFileSync(new URL('./stamp.wgsl', import.meta.url), 'utf8'), mask = readFileSync(new URL('./features.wgsl', import.meta.url), 'utf8');
-        expect(functionOf(stamp, 'stamp')).toContain('walk_byte(s.walk, s.shoulder, s.trodden, s.marked)');
         expect(functionOf(stamp, 'snap')).toMatch(/walk = max\(walk, walk_metres\(wide\)\);\s+shoulder = max\(shoulder, select\(0\.0, shoulder_of\(surface\), holds_shoulder\(wide\)\)\);/);
         expect(functionOf(mask, 'mask_in')).toMatch(/walk_metres\(past\), is_trodden\(past\), is_marked\(past\)/);
-        // Only a plain road marks it, and a corner's arc takes it away.
-        const body = functionOf(shader, 'stamp_at');
-        expect(body).toContain('let plain = kind == ROAD && walk == 0.0 && !gallery && road_shows(own, rule, level);');
-        expect(body).toContain('out.shoulder = plain;');
-        expect(body.match(/out\.shoulder = false;/g)).toHaveLength(2);
     });
 
     it('keeps the material of the painted way in the paint, and paints a way without one as before', () => {
@@ -196,7 +173,7 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         }
     });
 
-    it('keeps only the lines of the water mesh where no line shows, and writes no junction or corner there', () => {
+    it('keeps only the lines of the water mesh where no line shows', () => {
         const coarse = { level: 10, x: 535, y: 360 };
         expect(linesShow(coarse.level + 1)).toBe(false);
         const kinds = new Set(features(fixture(coarse.level, coarse.x, coarse.y), coarse).lines.map(({ kind }) => kind));
@@ -205,18 +182,6 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         // A zoom 12 tile serves level 13, where lines show: it keeps its roads.
         const finer = { level: 12, x: 2143, y: 1444 };
         expect(features(fixture(finer.level, finer.x, finer.y), finer).lines.some(({ kind }) => kind === ROAD)).toBe(true);
-        // The junctions and corners of the fixture tile in its four level 14 nodes, and in the level 12 node over it.
-        const list = fixture(TILE.level, TILE.x, TILE.y);
-        const joints = (node: { level: number; x: number; y: number }) => {
-            const { data } = nodeStamps(list, TILE, node);
-            if (!data) return 0;
-            const records = 2 + GRID * GRID + 1 + data[1];
-            return Array.from({ length: data[0] }, (_, r) => data[records + RECORD * r + 4]).filter(kind => kind === JUNCTION || kind === CORNER).length;
-        };
-        const fine = [0, 1, 2, 3].map(k => joints({ level: 14, x: 2 * TILE.x + (k % 2), y: 2 * TILE.y + (k >> 1) }));
-        expect(fine.reduce((a, b) => a + b)).toBeGreaterThan(0);
-        expect(linesShow(12)).toBe(false);
-        expect(joints({ level: 12, x: TILE.x >> 1, y: TILE.y >> 1 })).toBe(0);
     });
 
     it('lists in each cell every segment and edge within the buffer of the feature tiles, and the lakes over its centre, in the order of the shader', () => {
@@ -254,30 +219,17 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         expect(held.mask).toBe(true);
     });
 
-    it('lists a segment whose box comes within the reach of a node only at its corner, and not one past the reach', () => {
-        const tile = { level: 13, x: 4287, y: 2889 }, node = { level: 18, x: tile.x * 32 + 10, y: tile.y * 32 + 10 }, shift = 22 - node.level, cell = CELL * 2 ** shift;
-        const x0 = node.x * PAGE * 2 ** shift - cell, y0 = node.y * PAGE * 2 ** shift - cell, reach = 40 / metresPerUnit(y0);
-        // North-west of the node, across the diagonal: the box's corner lies `share` of the reach from the node's corner on both axes, the segment far off.
-        const road = (share: number) => {
-            const ax = x0 - share * reach, ay = y0 - share * reach, world = [ax - 3000, ay, ax, ay - 3000];
-            return { kind: 'road', tags: { highway: 'tertiary' }, geometry: 'line' as const, parts: [{ outer: false, xy: Float32Array.from(world, (v, i) => v / 8 - (i % 2 ? tile.y : tile.x) * EXTENT), z: Float32Array.of(1000, 1000) }] };
-        };
-        const { data } = nodeStamps([road(0.9), road(1.5)], tile, node), corner = cellOf(data!, node, 0).entries;
-        expect(data![0]).toBe(1);
-        expect(Array.from(corner)).toEqual([0]);
-    });
-
-    it('takes the ground under a bridge deck with the plan only, out to its band, round its bends and at its OSM width', () => {
+    it('takes the ground under a bridge deck, out to its band, round its bends and at its OSM width', () => {
         // A residential bridge, 5 m up, across a level-18 node with a bend of 60° in its middle. Its deck reaches its
-        // carriageway (2.5 m) and the band (0.5 m) past it. With `plan` a point under the deck's edge band on the
-        // outside of the bend is taken, and a point 10 m off the deck is not; without `plan` the node holds no area.
+        // carriageway (2.5 m) and the band (0.5 m) past it. A point under the deck's edge band on the outside of the
+        // bend is taken, and a point 10 m off the deck is not.
         const tile = { level: 13, x: 4287, y: 2889 }, node = { level: 18, x: tile.x * 32 + 10, y: tile.y * 32 + 10 }, shift = 22 - node.level, cell = CELL * 2 ** shift;
         const x0 = node.x * PAGE * 2 ** shift - cell, y0 = node.y * PAGE * 2 ** shift - cell, mid = [x0 + (GRID / 2) * cell, y0 + (GRID / 2) * cell], m = 1 / metresPerUnit(mid[1]);
         const leg = 12 * cell, turn = Math.PI / 3, world = [mid[0] - leg, mid[1], mid[0], mid[1], mid[0] + leg * Math.cos(turn), mid[1] + leg * Math.sin(turn)];
         const bridgeOf = (tags: Record<string, string>, xy: number[]) => ({ kind: 'road', tags: { ...tags, bridge: 'yes' }, geometry: 'line' as const, parts: [{ outer: false, xy: Float32Array.from(xy, (v, i) => v / 8 - (i % 2 ? tile.y : tile.x) * EXTENT), z: Float32Array.from(xy.filter((_, i) => i % 2 === 0), () => 1005) }] });
         const bridge = bridgeOf({ highway: 'residential' }, world);
-        const taken = (plan: boolean, p: number[], feature = bridge) => {
-            const { data } = nodeStamps([feature], tile, node, plan);
+        const taken = (p: number[], feature = bridge) => {
+            const { data } = nodeStamps([feature], tile, node);
             const records = 2 + GRID * GRID + 1 + data![1], word = (r: number, i: number) => data![records + RECORD * r + i] | 0;
             const c = Math.floor((p[1] - y0) / cell) * GRID + Math.floor((p[0] - x0) / cell), { entries, origin } = cellOf(data!, node, c);
             let crossed = false, inside = false;
@@ -296,7 +248,7 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         // tag, the paved shoulder (0.6 m) and the band (0.5 m), so a point 8.9 m off its middle is taken.
         const wide = bridgeOf({ highway: 'motorway', width: '16' }, [mid[0] - leg, mid[1], mid[0] + leg, mid[1]]);
         const edge = [mid[0], mid[1] + 8.9 * m];
-        expect([taken(true, bend), taken(true, off), taken(false, bend), taken(true, edge, wide)]).toEqual([true, false, false, true]);
+        expect([taken(bend), taken(off), taken(edge, wide)]).toEqual([true, false, true]);
     });
 
     it('takes the points inside the buildings and the river areas, from each cell origin and the edges that the cell lists', () => {
@@ -377,29 +329,24 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         }
     });
 
-    it('numbers the lines with records per node in a tile past the 16-bit index, and leaves a node with more of them empty and counted', () => {
-        // A level-17 node spans 1024 tile units; 65,537 paths in the tile's far corner come between the bridge and the river.
+    it('numbers the lines with records per node in a tile past the 16-bit index', () => {
+        // A level-17 node spans 1024 tile units; 65,537 streams in the tile's far corner come between the bridge and the river.
         const tile = { level: 13, x: 4287, y: 2889 }, node = { level: 17, x: tile.x * 16 + 8, y: tile.y * 16 + 8 };
         const line = (kind: string, tags: Record<string, string>, ...parts: number[][]) =>
             ({ kind, tags, geometry: 'line' as const, parts: parts.map(xy => ({ outer: false, xy: Float32Array.from(xy), z: new Float32Array(xy.length / 2).fill(1000) })) });
-        const paths = Array.from({ length: 0x10001 }, (_, i) => [100 + (i % 256) * 8, 100 + Math.floor(i / 256) * 8, 104 + (i % 256) * 8, 100 + Math.floor(i / 256) * 8]);
+        const streams = Array.from({ length: 0x10001 }, (_, i) => [100 + (i % 256) * 8, 100 + Math.floor(i / 256) * 8, 104 + (i % 256) * 8, 100 + Math.floor(i / 256) * 8]);
         const list = [
             { kind: 'lake', tags: {}, geometry: 'area' as const, parts: [{ outer: true, xy: Int32Array.from([8600, 8600, 8800, 8600, 8800, 8800, 8600, 8800]), z: Float32Array.of(990) }] },
-            line('road', { highway: 'tertiary', bridge: 'yes' }, [8200, 8500, 9200, 8500]), line('path', { highway: 'path' }, ...paths), line('river', { waterway: 'river' }, [8200, 8900, 9200, 8900]),
+            line('road', { highway: 'tertiary', bridge: 'yes' }, [8200, 8500, 9200, 8500]), line('stream', { waterway: 'stream' }, ...streams), line('river', { waterway: 'river' }, [8200, 8900, 9200, 8900]),
         ];
         expect(features(list, tile).lines.length).toBe(0x10001 + 2);
-        for (const plan of [false, true]) {
-            const { data, limits } = nodeStamps(list, tile, node, plan), records = 2 + GRID * GRID + 1 + data![1];
-            const word = (r: number, i: number) => data![records + RECORD * r + i], all = Array.from({ length: data![0] }, (_, r) => r);
-            expect(limits).toBeUndefined();
-            // With `plan` a bridge has no record on a near level: the records hold the ground under it.
-            expect([BRIDGE, LAKE, RIVER].map(kind => all.some(r => word(r, 4) === kind))).toEqual([!plan, true, true]);
-            const kinds = plan ? [RIVER] : [BRIDGE, RIVER];
-            expect(kinds.map(kind => word(all.find(r => word(r, 4) === kind)!, 13) & 0xffff)).toEqual(plan ? [0] : [0, 1]);
-        }
+        const { data, limits } = nodeStamps(list, tile, node), records = 2 + GRID * GRID + 1 + data![1];
+        const word = (r: number, i: number) => data![records + RECORD * r + i], all = Array.from({ length: data![0] }, (_, r) => r);
+        expect(limits).toBeUndefined();
+        // A bridge has no record on a near level: the records hold the ground under it.
+        expect([BRIDGE, LAKE, RIVER].map(kind => all.some(r => word(r, 4) === kind))).toEqual([false, true, true]);
+        expect(word(all.find(r => word(r, 4) === RIVER)!, 13) & 0xffff).toBe(0);
         expect(waterMesh(list, tile, node)!.lakes).toBeGreaterThan(0);
-        // Over the paths, a level-16 node holds 65,537 lines with records: their records alone pass STAMP_WORDS.
-        expect(nodeStamps(list, tile, { level: 16, x: tile.x * 8, y: tile.y * 8 })).toEqual({ data: null, heights: false, mask: false, limits: 1 });
     });
 });
 
@@ -502,20 +449,6 @@ describe('a junction', () => {
     it('names the driveway bit and the gravel code as the shader does', () => {
         expect(Number(/const DRIVEWAY: u32 = (\d+)u;/.exec(shader)?.[1])).toBe(DRIVEWAY);
         expect(Number(/const GRAVEL_CODE: u32 = (\d+)u;/.exec(shader)?.[1])).toBe(Object.keys(SURFACES).indexOf('gravel') + 1);
-    });
-
-    it('holds a road\'s round core and paint past a dead end only: a path that runs on leaves a plain end', () => {
-        const road = way('road', { highway: 'residential' }, [1000, 4000, 3000, 4000], [1000, 1000]), path = way('path', { highway: 'path' }, [3000, 4000, 5000, 4000], [1000, 1000]);
-        /** The flags of the last segment of the road, from a level-18 node about its end. */
-        const flags = (list: Feature[]) => {
-            const [x, y] = features(list, tile).lines[0].xy.slice(2), node = { level: 18, x: Math.floor(x / 2 ** 12), y: Math.floor(y / 2 ** 12) }, { data } = nodeStamps(list, tile, node);
-            const start = 2 + GRID * GRID + 1 + data![1];
-            for (let r = start; r < data!.length; r += RECORD) if (data![r + 4] === ROAD) return data![r + 5] >>> 8 & 255;
-            throw new Error('no road');
-        };
-        const CORE_B = 4;
-        expect(flags([road]) & CORE_B).toBe(CORE_B);
-        expect(flags([road, path]) & CORE_B).toBe(0);
     });
 
     /** A way with no alignment; with `side`, the alignment of a straight way that marks those ways out as sides. */

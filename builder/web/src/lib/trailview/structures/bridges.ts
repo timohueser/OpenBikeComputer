@@ -2,9 +2,8 @@
 // a railing for a path, cables for a bridge that hangs and walls and a roof for a covered one, and a pier
 // at each `bridge-pier` point of the bake, down into the drawn surface.
 import { EXTENT, unitScale, type Feature } from '../stream/features';
-import { BRIDGE, isPath, LIFT_M, metresPerUnit, RAIL_CODE, type Line, type Node } from '../terrain/bins';
+import { BRIDGE, isPath, KERB_RISE_M, LIFT_M, metresPerUnit, RAIL_CODE, type Line, type Node } from '../terrain/bins';
 import { decksOf, isPaved, onDeck, PARAPET_M, teesOf, wider, type DeckPlan } from '../roads/decks';
-import { KERB_RISE_M } from '../roads/section';
 import type { Owns } from './node';
 import { curveStops, GROUND, MeshBuilder, mix, PAINT, paintOf, posts, rgb, type Corner, type Station } from './mesh';
 
@@ -18,8 +17,6 @@ const RAIL_M = 1.05, BAR_M = 0.08, CABLE_M = 0.04, POSTS_M = 2;
 const COVER_WALL_M = 1.0, EAVES_M = 2.6, PITCH = 0.5, OVERHANG_M = 0.4;
 /** A pier: its thickness along the bridge for a road and a path, the share of the deck's width that it takes, and how deep it stands in the ground. */
 const PIER_M = { road: 1.6, path: 0.5 }, PIER_WIDTH = 0.6, PIER_SINK_M = 1.5;
-/** An abutment's thickness along the bridge. */
-const ABUTMENT_M = 1.0;
 /** A deck is tested every PIECE_M for a wider deck that carries it. */
 const PIECE_M = 1.0;
 /** A pier stands on the nearest bridge line within this many metres. */
@@ -102,27 +99,9 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
                 if (walks[i]) cap(side * h, side * (h + walks[i]), top, LIFT_M + KERB_RISE_M);
                 cap(side * (h + walks[i]), side * edge, top, PARAPET[1]);
             }
-            if (line.abut?.[v ? 1 : 0]) {
-                const depth = Math.min(ABUTMENT_M, (to - from) / 2);
-                // The ground plan's end faces stand under the deck ends instead.
-                b.offPlan(() => abutment(b, s, point(v ? to - depth : from + depth), Math.max(wl, wr), t, out));
-            }
         }
     }
     piers(b, list, tile, lines, owns);
-}
-
-/**
- * The abutment under a deck's end at station s: a wall from the deck's underside down into the drawn
- * ground, `half` metres to each side and back to station `inner`, so the deck never ends in the air
- * where the ground falls away under it. Where the ground holds the road's height, it hides the wall.
- */
-function abutment(b: MeshBuilder, s: Station, inner: Station, half: number, depth: number, out: [number, number, number]): void {
-    const down = (st: Station, a: number) => b.vertex(st.x + st.ax * a, st.y + st.ay * a, -PIER_SINK_M, CONCRETE | (GROUND << 24));
-    const up = (st: Station, a: number) => b.at(st, [a, -depth], CONCRETE);
-    b.quad([down(s, -half), down(s, half), up(s, half), up(s, -half)], out);
-    b.quad([down(inner, half), down(inner, -half), up(inner, -half), up(inner, half)], [-out[0], -out[1], 0]);
-    for (const side of [1, -1]) b.quad([down(s, side * half), down(inner, side * half), up(inner, side * half), up(s, side * half)], b.outward(s, inner, [side, 0]));
 }
 
 /** What a stretch of a deck holds: its sidewalks' widths left and right, whether each side gives way to a road, and whether a corridor draws its road near the eye. */
