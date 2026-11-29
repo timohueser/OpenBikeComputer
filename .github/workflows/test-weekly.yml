@@ -22,6 +22,12 @@ jobs:
         with:
           node-version: "22"
       - run: brew install xcodegen
+      # The OBCKit package links the Rust host as a local binary target.
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+      - name: Pack the iOS host (simulator slice)
+        run: tools/build-ios-host.sh --sim-only
       - name: Run registered weekly iOS suites
         id: test
         run: companion-ios/scripts/test-application.sh
