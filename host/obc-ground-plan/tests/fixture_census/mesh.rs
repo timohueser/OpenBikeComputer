@@ -48,7 +48,6 @@ pub fn every_fixture_cell_meshes_validly_with_the_records_labels_and_agrees_with
         })
         .collect();
     let rims: BTreeMap<CellKey, Rim> = census.cells.iter().map(|(&k, c)| (k, c.mesh.rim.clone())).collect();
-    // Each cell meshes with the rims of its neighbours, on every core.
     let meshed = crate::fixture::map_items(&built, |&(key, plan, words, _)| {
         let around: Vec<Rim> = (-1..=1i64)
             .flat_map(|dy| {
