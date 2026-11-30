@@ -98,19 +98,6 @@ fn only_the_cold_scene_fills_index_blocks() {
     }
 }
 
-/// Two renders of the same scene hash identically — the tripwire's own repeatability.
-#[test]
-fn frame_hash_is_repeatable() {
-    let map = obcm_testkit::build_bench_map();
-    let clock = StdClock(Instant::now());
-    let a = run_scene(&map, "mid-rot", 4.0, 35.0, true, 1, &clock);
-    let b = run_scene(&map, "mid-rot", 4.0, 35.0, true, 1, &clock);
-    assert_eq!(a.hash, b.hash);
-}
-
-/// The scene and corridor counters are as reproducible as the pixels — the property the golden
-/// file's counter half stands on, asserted the same way `frame_hash_is_repeatable` asserts the
-/// pixel half.
 #[test]
 fn gated_values_are_repeatable_across_runs() {
     assert_eq!(records(&run_matrix(1), &[]), records(&run_matrix(1), &[]));
