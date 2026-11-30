@@ -95,8 +95,10 @@ struct DayNoteModelTests {
         writer.draft = "Windy."
         writer.draftChanged()
         #expect(library.dayNote(.ride(ride.id)) == "")
-        try await Task.sleep(for: DayNoteModel.saveDelay * 2)
-        #expect(library.dayNote(.ride(ride.id)) == "Windy.")
+        try await waitFor("draft autosaves", timeout: DayNoteModel.saveDelay * 2) {
+            library.dayNote(.ride(ride.id)) == "Windy."
+        }
+        #expect(writer.note == "Windy.")
     }
 
     @Test func anotherRideOfTheDayShowsTheNoteAndNoRow() async throws {

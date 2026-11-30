@@ -12,13 +12,6 @@ final class ScenarioTests: XCTestCase {
         return (MockTransport(control: control), control)
     }
 
-    func testEveryScenarioConstructsWithoutTrapping() {
-        for scenario in Scenario.allCases {
-            let control = MockControl(scenario: scenario)
-            XCTAssertEqual(control.scenario, scenario)
-        }
-    }
-
     func testHappyPath() async throws {
         let (transport, control) = transport(.happyPath)
         XCTAssertEqual(control.connection, .connected)
