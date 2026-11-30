@@ -63,9 +63,9 @@ pub static PLANNER_ROUTING: Layer = Layer {
 pub static PLANNER_ROUTE_FACTS: Layer = whole(step::FACTS, planner_router_build::facts::FORMAT, &[&WEB_PLANNER]);
 /// The search databases and the query model. Its format is the search schema of
 /// `specs/planner-release.md`.
-pub static PLANNER_SEARCH: Layer = Layer { revision: 3, ..whole("planner/search", 6, &[&SEARCH_SERVICE]) };
+pub static PLANNER_SEARCH: Layer = Layer { revision: 3, ..whole("planner/search", 7, &[&SEARCH_SERVICE, &IOS]) };
 /// The rider places of the search.
-pub static PLANNER_PLACES: Layer = whole("planner/places", 1, &[&WEB_PLANNER]);
+pub static PLANNER_PLACES: Layer = Layer { revision: 2, ..whole("planner/places", 1, &[&WEB_PLANNER]) };
 /// The steepness and the trail grades of the ways. Its format is `ways_format` of
 /// `specs/planner-release.md`.
 pub static PLANNER_WAYS: Layer = whole("planner/ways", 1, &[&WEB_PLANNER]);
