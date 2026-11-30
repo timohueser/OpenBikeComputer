@@ -2,23 +2,25 @@
 //! answer, and for a dir target the pointers of the current release, the files of the target, and
 //! its tiles.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use axum::body::Body;
-use axum::extract::{Path as Params, Request, State};
+use axum::extract::{ConnectInfo, Path as Params, Request, State};
 use axum::handler::Handler;
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tower_http::cors::CorsLayer;
 use tower_http::services::ServeDir;
 
+use super::gate::{self, Gate};
 use super::services::SERVICES;
 use super::{Served, PLANNER};
 use crate::release::POINTERS;
@@ -75,12 +77,33 @@ pub struct Version {
 /// The commit that this program was built from, when its build named one.
 pub const COMMIT: Option<&str> = option_env!("OBC_DATA_COMMIT");
 
+/// The [`Gate`] of each service that answers, by its port. A service that starts again answers on
+/// another port, with a new gate.
+struct Gates {
+    /// The requests that each of the [`SERVICES`] takes at once.
+    slots: [usize; SERVICES.len()],
+    open: Mutex<HashMap<u16, Arc<Gate>>>,
+}
+
+impl Gates {
+    /// The gate of the service `service` at `port`. The gates of ports that `view` names no more
+    /// go.
+    fn at(&self, view: &View, service: usize, port: u16) -> Arc<Gate> {
+        let mut open = self.open.lock().unwrap();
+        let live = |port: &u16| view.planners.values().any(|planner| planner.ports.contains(&Some(*port)));
+        open.retain(|port, _| live(port));
+        open.entry(port).or_insert_with(|| Gate::new(self.slots[service])).clone()
+    }
+}
+
 /// Whether each planner release is ready at `/planner-api/releases/<id>/ready`, its API at
 /// `/planner-api/releases/<id>/<service>/`, the downloads of the current release at
-/// `/planner-offline/`, and `version` at `/planner-api/version`. With `files`, a dir target and the
-/// port of its tile server on this machine: also the pointers of the current release and the files
-/// of the target, and a path that names no file goes to the tile server. Any origin may read it.
-pub fn router(shared: Shared, files: Option<(&Path, u16)>, version: Version) -> Router {
+/// `/planner-offline/`, and `version` at `/planner-api/version`. Each service takes at most
+/// `slots` requests at once, its [`SERVICES`] in order, in turns of the clients that wait. With
+/// `files`, a dir target and the port of its tile server on this machine: also the pointers of
+/// the current release and the files of the target, and a path that names no file goes to the
+/// tile server. Any origin may read it. Serve it with `ConnectInfo<SocketAddr>`.
+pub fn router(shared: Shared, files: Option<(&Path, u16)>, version: Version, slots: [usize; SERVICES.len()]) -> Router {
     let version = Json(version);
     let mut router = Router::new()
         .route("/planner-api/version", get(|| async move { ([(header::CACHE_CONTROL, "no-store")], version) }))
@@ -94,7 +117,8 @@ pub fn router(shared: Shared, files: Option<(&Path, u16)>, version: Version) -> 
             .route(&format!("/{PLANNER}"), get(pointer))
             .fallback_service(files);
     }
-    router.with_state(shared).layer(CorsLayer::permissive())
+    let gates = Arc::new(Gates { slots, open: Mutex::default() });
+    router.with_state(shared).layer(Extension(gates)).layer(CorsLayer::permissive())
 }
 
 /// The port of the service `name` of the planner release `planner`, while it answers.
@@ -124,39 +148,69 @@ async fn ready(State(shared): State<Shared>, Params(id): Params<String>) -> Resp
 
 async fn api(
     State(shared): State<Shared>,
+    Extension(gates): Extension<Arc<Gates>>,
     Params((id, name, _)): Params<(String, String, String)>,
     request: Request,
 ) -> Response {
+    let service = SERVICES.iter().position(|service| service.name == name);
     let (known, found) = {
         let view = shared.read().unwrap();
-        (view.planners.contains_key(&id), port(&view, &id, &name))
+        let found = service.zip(port(&view, &id, &name)).map(|(service, port)| (port, gates.at(&view, service, port)));
+        (view.planners.contains_key(&id), found)
     };
-    let Some(service) = SERVICES.iter().position(|service| service.name == name).filter(|_| known) else {
+    let Some(service) = service.filter(|_| known) else {
         return (StatusCode::NOT_FOUND, format!("No {name} service of planner release {id} runs here."))
             .into_response();
     };
-    let Some(port) = found else {
+    let Some((port, gate)) = found else {
         let message = format!("The {name} service restarts. Try again shortly.");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"code": "busy", "message": message}))).into_response();
     };
     let prefix = format!("/planner-api/releases/{id}/{name}");
     let rest = request.uri().path_and_query().map_or("", |path| path.as_str()).strip_prefix(&prefix).unwrap_or("/");
     let path = format!("{}{rest}", SERVICES[service].path);
+    let Some(_slot) = gate.enter(client(&request)).await else { return over() };
     forward(port, request, &path).await
 }
 
 /// The downloads service of the current release, for apps that know no planner release.
-async fn offline(State(shared): State<Shared>, request: Request) -> Response {
+async fn offline(State(shared): State<Shared>, Extension(gates): Extension<Arc<Gates>>, request: Request) -> Response {
     let found = {
         let view = shared.read().unwrap();
-        view.current.as_ref().and_then(|current| port(&view, &current.planner, "downloads"))
+        let service = SERVICES.iter().position(|service| service.name == "downloads").expect("a downloads service");
+        let port = view.current.as_ref().and_then(|current| port(&view, &current.planner, "downloads"));
+        port.map(|port| (port, gates.at(&view, service, port)))
     };
-    let Some(port) = found else {
+    let Some((port, gate)) = found else {
         return (StatusCode::SERVICE_UNAVAILABLE, "The downloads of the current release do not run.").into_response();
     };
     let path = request.uri().path_and_query().map_or("", |path| path.as_str());
     let rest = path.strip_prefix("/planner-offline").unwrap_or("/").to_string();
+    let Some(_slot) = gate.enter(client(&request)).await else { return over() };
     forward(port, request, &rest).await
+}
+
+/// Who sends `request`, by [`gate::client`]. Behind a proxy on this machine, such as Caddy on the
+/// VPS, it is the last address of `X-Forwarded-For`: the proxy writes it and drops one that a
+/// client sent.
+fn client(request: &Request) -> IpAddr {
+    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
+    let peer = peer.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
+    let forwarded = || {
+        let header = request.headers().get_all("x-forwarded-for").iter().next_back()?.to_str().ok()?;
+        header.rsplit(',').next()?.trim().parse().ok()
+    };
+    gate::client(match peer.is_loopback() {
+        true => forwarded().unwrap_or(peer),
+        false => peer,
+    })
+}
+
+/// The answer to a client with [`gate::QUEUE`] requests that wait for the service.
+fn over() -> Response {
+    let message = "This address has too many requests waiting. Try again shortly.";
+    let headers = [(header::RETRY_AFTER, "1")];
+    (StatusCode::TOO_MANY_REQUESTS, headers, Json(json!({"code": "busy", "message": message}))).into_response()
 }
 
 async fn pointer(State(shared): State<Shared>, uri: Uri, headers: HeaderMap) -> Response {
@@ -243,7 +297,8 @@ mod tests {
     fn listen(runtime: &tokio::runtime::Runtime, router: Router) -> u16 {
         let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
         let port = listener.local_addr().unwrap().port();
-        runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let service = router.into_make_service_with_connect_info::<SocketAddr>();
+        runtime.spawn(async move { axum::serve(listener, service).await.unwrap() });
         port
     }
 
@@ -283,7 +338,10 @@ mod tests {
             manifest: 1,
             grids: Vec::new(),
         };
-        let port = listen(&runtime, router(Arc::new(RwLock::new(view)), Some((&scratch.0, upstream)), version.clone()));
+        let port = listen(
+            &runtime,
+            router(Arc::new(RwLock::new(view)), Some((&scratch.0, upstream)), version.clone(), [1; 3]),
+        );
         let origin = format!("http://127.0.0.1:{port}");
         let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).http_status_as_error(false).build().into();
         let text = |mut response: axum::http::Response<ureq::Body>| response.body_mut().read_to_string().unwrap();
@@ -316,5 +374,69 @@ mod tests {
         let tiles = text(agent.get(format!("{origin}/releases/{planner}/basemap.json")).call().unwrap());
         assert_eq!(tiles, format!("GET /releases/{planner}/basemap.json host=127.0.0.1:{port} origin=None"));
         assert_eq!(text(agent.get(format!("{origin}/cell-catalog/catalog.json")).call().unwrap()), "{}");
+    }
+
+    #[test]
+    fn riders_keep_their_answers_while_two_clients_flood_the_routing_service() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        // The rules of the routing service: a request waits up to 1 s for one of its workers.
+        let workers = Arc::new(tokio::sync::Semaphore::new(2));
+        let service = Router::new().fallback(move || {
+            let workers = workers.clone();
+            async move {
+                match tokio::time::timeout(Duration::from_secs(1), workers.acquire()).await {
+                    Ok(Ok(_worker)) => {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        StatusCode::OK
+                    }
+                    _ => StatusCode::SERVICE_UNAVAILABLE,
+                }
+            }
+        });
+        let upstream = listen(&runtime, service);
+        let planner = "a".repeat(64);
+        let ready = Planner { status: Status::Ready, ports: [Some(upstream); 3] };
+        let view = View { current: None, planners: [(planner.clone(), ready)].into() };
+        let port = listen(&runtime, router(Arc::new(RwLock::new(view)), None, Version::default(), [2; 3]));
+        let url = format!("http://127.0.0.1:{port}/planner-api/releases/{planner}/routing/v1/route");
+        let send = |client: &str| -> u16 {
+            let agent: ureq::Agent =
+                ureq::Agent::config_builder().proxy(None).http_status_as_error(false).build().into();
+            agent
+                .post(&url)
+                .header("X-Forwarded-For", format!("198.51.100.7, {client}"))
+                .send("{}")
+                .unwrap()
+                .status()
+                .as_u16()
+        };
+
+        let (stop, over) = (AtomicBool::new(false), std::sync::atomic::AtomicUsize::new(0));
+        std::thread::scope(|scope| {
+            for flood in ["192.0.2.1", "192.0.2.2"] {
+                for _ in 0..16 {
+                    scope.spawn(|| {
+                        while !stop.load(Ordering::Relaxed) {
+                            if send(flood) == 429 {
+                                over.fetch_add(1, Ordering::Relaxed);
+                            }
+                        }
+                    });
+                }
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            let riders: Vec<_> = (1..=3)
+                .map(|rider| {
+                    scope.spawn(move || (0..5).map(|_| send(&format!("203.0.113.{rider}"))).collect::<Vec<_>>())
+                })
+                .collect();
+            let answers: Vec<u16> = riders.into_iter().flat_map(|rider| rider.join().unwrap()).collect();
+            stop.store(true, Ordering::Relaxed);
+            assert_eq!(answers, [200; 15], "each request of a rider answers");
+        });
+        assert!(over.load(Ordering::Relaxed) > 0, "a client with a full queue is over its limit");
     }
 }
