@@ -138,6 +138,11 @@ impl Entry {
     /// forbids. What an extent is worth is the card's, so the covering rule takes its geometry.
     fn check(&self, geometry: Geometry) -> Result<()> {
         let err = |reason| DecodeError::new(Record::Entry, reason);
+        if (self.meta.flags.has(EntryFlags::RECORDING) && self.meta.kind != ObjectKind::Ride)
+            || (self.meta.flags.has(EntryFlags::RESERVED) && self.meta.kind != ObjectKind::RollbackReserve)
+        {
+            return Err(err(Reason::UnknownEnum));
+        }
         if self.meta.flags.has(EntryFlags::ASSISTANT_ACCEPTED)
             && (self.meta.kind != ObjectKind::Route || self.meta.flags.holds_slack())
         {
@@ -357,16 +362,31 @@ mod tests {
 
         let over = entry(2, 1, EntryFlags::NONE, 10, 4, 2);
         assert_eq!(fresh().accept(&over).unwrap_err().reason, Reason::Ranges);
-        let recording = entry(2, 1, EntryFlags::RECORDING, 10, 4, 2);
+        let mut recording = entry(2, 1, EntryFlags::RECORDING, 10, 4, 2);
+        recording.meta.kind = ObjectKind::Ride;
         assert!(fresh().accept(&recording).is_ok());
 
         let under = entry(3, 1, EntryFlags::NONE, extent + 1, 4, 1);
         assert_eq!(fresh().accept(&under).unwrap_err().reason, Reason::Ranges);
 
         let mut reserve = entry(4, 1, EntryFlags::RESERVED, 1, 4, 1);
+        reserve.meta.kind = ObjectKind::RollbackReserve;
         assert_eq!(fresh().accept(&reserve).unwrap_err().reason, Reason::Ranges);
         reserve.meta.payload_len = 0;
         assert!(fresh().accept(&reserve).is_ok());
+    }
+
+    #[test]
+    fn slack_flags_are_specific_to_the_object_kind() {
+        for (flag, valid_kind) in
+            [(EntryFlags::RECORDING, ObjectKind::Ride), (EntryFlags::RESERVED, ObjectKind::RollbackReserve)]
+        {
+            let mut candidate = entry(1, 1, flag, 0, 0, 1);
+            for kind in [ObjectKind::Route, ObjectKind::Ride, ObjectKind::RollbackReserve] {
+                candidate.meta.kind = kind;
+                assert_eq!(fresh().accept(&candidate).is_ok(), kind == valid_kind, "{kind:?} {flag:?}");
+            }
+        }
     }
 
     /// The same rule on a card whose extents are 2 MiB. This is the one structural check that
