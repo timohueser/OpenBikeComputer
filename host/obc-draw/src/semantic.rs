@@ -16,7 +16,7 @@ use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::ops::{Index, IndexMut};
 
 use geos::{Geom as _, Geometry};
-use obc_map_scene::M_PER_DEG;
+use obc_formats::geo::M_PER_DEG;
 
 #[cfg(any(debug_assertions, test))]
 use crate::geom::coverage_is_valid;

@@ -5,6 +5,7 @@ use super::{
     PeakViewPeak, PeakViewProfile,
 };
 use obc_elevation::surface::Patch;
+use obc_formats::geo::M_PER_DEG;
 
 const DRAW_RAYS: usize = SECTOR + 2;
 // Fill the quarter-degree bearings between the picture's 3/8-degree samples only near named peaks.
@@ -153,7 +154,7 @@ impl Builder {
             addr_of_mut!((*out).stack).write(heapless::Vec::new());
         }
         let result = unsafe { &mut *out };
-        result.lat_scale = 1e6 / 111_320.0;
+        result.lat_scale = 1e6 / M_PER_DEG as f32;
         result.lon_scale = result.lat_scale / libm::cosf((profile.observer_lat as f32 / 1e6).to_radians());
         let light = 315.0f32.to_radians();
         result.light_north = libm::cosf(light);

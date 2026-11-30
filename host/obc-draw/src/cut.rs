@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use obc_map_scene::M_PER_DEG;
+use obc_formats::geo::M_PER_DEG;
 
 use crate::geom::{clip_to_box, footprint_below, strip_small_holes, topology_preserve_simplify, Bounds, Geom};
 use crate::ingest::{IngestFeature, Ingested};

@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use geos::{Geom as _, Geometry, GeometryTypes};
-use obc_map_scene::M_PER_DEG;
+use obc_formats::geo::M_PER_DEG;
 use obc_pbf::area::{read_coords, ring_to_coordseq};
 use rayon::prelude::*;
 
@@ -1237,7 +1237,6 @@ mod tests {
     /// flatten every road.
     #[test]
     fn simplify_meters_to_degrees_scale() {
-        const M_PER_DEG: f64 = 111_320.0;
         let tol_deg = |m: f64| m / M_PER_DEG;
 
         let dev_deg = 0.0002; // ~22.3 m off the chord

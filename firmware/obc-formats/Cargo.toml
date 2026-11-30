@@ -6,6 +6,7 @@ publish = false
 description = "Allocator-free persistent-format constants and primitive codecs for OpenBikeComputer"
 
 [dependencies]
+libm = { workspace = true }
 # The bounded trip-progress list.
 heapless = { workspace = true }
 obc-ports = { workspace = true }

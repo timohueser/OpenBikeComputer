@@ -3797,7 +3797,6 @@ dependencies = [
  "obc-elevation",
  "obc-formats",
  "obc-map-core",
- "obc-map-scene",
  "obc-pbf",
  "obc-places",
  "obc-reader",
@@ -3844,6 +3843,7 @@ name = "obc-formats"
 version = "0.1.0"
 dependencies = [
  "heapless 0.9.4",
+ "libm",
  "obc-ports",
 ]
 
@@ -3969,7 +3969,7 @@ name = "obc-map-scene"
 version = "0.1.0"
 dependencies = [
  "heapless 0.9.4",
- "libm",
+ "obc-formats",
 ]
 
 [[package]]
@@ -3988,7 +3988,6 @@ dependencies = [
  "obc-elevation",
  "obc-formats",
  "obc-map-core",
- "obc-map-scene",
  "obc-places",
  "obc-tree-walk",
 ]
@@ -4140,6 +4139,7 @@ dependencies = [
  "flate2",
  "geo",
  "obc-data",
+ "obc-formats",
  "obc-map-core",
  "obc-places",
  "osmpbfreader",
@@ -4212,6 +4212,7 @@ dependencies = [
  "image",
  "libc",
  "obc-data",
+ "obc-formats",
  "obc-ground-plan",
  "obc-trailview-parts",
  "rayon",
@@ -4937,6 +4938,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "memmap2 0.9.11",
+ "obc-formats",
  "ruzstd",
  "serde",
  "serde_json",
@@ -4954,6 +4956,7 @@ dependencies = [
  "memmap2 0.9.11",
  "obc-data",
  "obc-dem",
+ "obc-formats",
  "osmpbfreader",
  "planner-router",
  "postcard",

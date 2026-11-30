@@ -1,6 +1,7 @@
 //! The OSM objects of the step: Osmium cuts the input to the region and to what the kind table can
 //! select, assembles the areas and exports the objects; this module reads them.
 
+use obc_formats::geo::M_PER_DEG;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -14,7 +15,6 @@ use crate::{world, Part, Tags};
 /// A lift can span the tiles of the region with no vertex in them: the near area of the input reaches
 /// this far past the tiles, more than the longest aerial lift.
 pub const LIFT_REACH_M: f64 = 20000.0;
-const METRES_PER_DEGREE: f64 = 111320.0;
 /// Up to this size, the input is renumbered before the cut. Osmium's extract keeps bit sets up to the
 /// largest ID of the file, 3.97 GiB on the Swiss OSM and as much on any file with the IDs of OSM.
 /// `osmium renumber` keeps 8 bytes per object in vectors that double, 16 bytes per object while one
@@ -66,7 +66,7 @@ pub fn reach(tiles: &Tiles, zoom: u8, reach_m: f64) -> [f64; 4] {
     let lon = |x: i64| x as f64 / n * 360.0 - 180.0;
     let lat = |y: i64| (std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).sinh().atan().to_degrees();
     let (west, north, east, south) = (lon(c0 - 1), lat(r0 - 1), lon(c1 + 2), lat(r1 + 2));
-    let dlat = reach_m / METRES_PER_DEGREE;
+    let dlat = reach_m / M_PER_DEG;
     let dlon = dlat / (south.abs().max(north.abs()) + dlat).min(85.0).to_radians().cos();
     [(west - dlon).max(-180.0), (south - dlat).max(-85.0), (east + dlon).min(180.0), (north + dlat).min(85.0)]
 }

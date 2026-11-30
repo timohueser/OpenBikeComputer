@@ -69,8 +69,7 @@ impl NavigatorCheckpoint {
             && self.original.is_none_or(PayloadFingerprint::valid)
             && (self.phase == JourneyPhase::Following || self.original.is_some())
             && (!self.selection || (self.original.is_none() && self.phase == JourneyPhase::Following))
-            && (-180_000_000..=180_000_000).contains(&self.lon)
-            && (-90_000_000..=90_000_000).contains(&self.lat)
+            && crate::geo::valid_position(self.lon, self.lat)
             && self.lower_m <= self.progress_m
             && self.progress_m <= self.upper_m
     }

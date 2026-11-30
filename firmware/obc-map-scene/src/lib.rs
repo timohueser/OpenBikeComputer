@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 use heapless::Vec;
+pub use obc_formats::geo::{cos_lat, delta_m, ground_dist_m, ground_dist_m_cl, M_PER_DEG};
 
 /// Axis-aligned bounds in integer microdegrees.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -348,30 +349,4 @@ pub trait MapScene {
         ring_lens: &mut Vec<usize, R>,
         selected: &mut impl SelectedFeatures,
     ) -> DecodeReport;
-}
-
-/// Meters of ground per degree in the shared local-equirectangular Earth model.
-pub const M_PER_DEG: f64 = 111_320.0;
-
-#[inline]
-pub fn cos_lat(lat_ud: i32) -> f32 {
-    libm::cosf((lat_ud as f32 / 1e6).to_radians())
-}
-
-#[inline]
-pub fn delta_m(from: (i32, i32), to: (i32, i32), cl: f32) -> (f32, f32) {
-    let dlon = (to.0 - from.0) as f32 * 1e-6;
-    let dlat = (to.1 - from.1) as f32 * 1e-6;
-    (dlon * M_PER_DEG as f32 * cl, dlat * M_PER_DEG as f32)
-}
-
-#[inline]
-pub fn ground_dist_m_cl(a: (i32, i32), b: (i32, i32), cl: f32) -> f32 {
-    let (mx, my) = delta_m(a, b, cl);
-    libm::sqrtf(mx * mx + my * my)
-}
-
-#[inline]
-pub fn ground_dist_m(a: (i32, i32), b: (i32, i32)) -> f32 {
-    ground_dist_m_cl(a, b, cos_lat(a.1))
 }
