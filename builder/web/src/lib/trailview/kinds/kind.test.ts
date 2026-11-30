@@ -63,7 +63,7 @@ describe('kinds', () => {
         const y = 2 ** 29, m = 1 / metresPerUnit(y);
         // A road of surface `road` 2.5 m each side with a 0.4 m shoulder: its core reaches 2.9 m from its middle,
         // and its band's first row 0.35 m further, where a moved model's room starts.
-        const road = (xy: number[]) => ({ kind: ROAD, xy, z: xy.filter((_, i) => i % 2 === 0).map(() => 0), h: 2.5, code: 2, ford: false, profile: 0 }) as Line;
+        const road = (xy: number[]) => ({ kind: ROAD, xy, z: xy.filter((_, i) => i % 2 === 0).map(() => 0), h: 2.5, code: 2, profile: 0 }) as Line;
         const EDGE = 2.9, ROOM = EDGE + 0.35, STEP = 0.1;
         const stand = (kind: string, lines: Line[], x: number, at: number, { cornered = (() => false) as Build['cornered'], buildings = [] as Shapes['buildings'] } = {}) => {
             const placed: Placement[] = [], shapes = tileOf(lines, buildings);
@@ -160,7 +160,7 @@ describe('kinds', () => {
 
     describe('street lamps stand from the stations of a lit road', () => {
         const y = 2 ** 29, m = 1 / metresPerUnit(y), profile = (name: string) => Object.keys(PROFILES).indexOf(name);
-        const road = (xy: number[], extra: Partial<Line> = {}) => ({ kind: ROAD, xy, z: xy.filter((_, i) => i % 2 === 0).map(() => 0), h: 2.5, code: 2, ford: false, profile: profile('residential'), ...extra }) as Line;
+        const road = (xy: number[], extra: Partial<Line> = {}) => ({ kind: ROAD, xy, z: xy.filter((_, i) => i % 2 === 0).map(() => 0), h: 2.5, code: 2, profile: profile('residential'), ...extra }) as Line;
         // A road 320 m east with a sidewalk on its right, and a house 10 m north of its first 100 m.
         const main = road([0, y, 112 * m, y, 320 * m, y], { sidewalks: [RIGHT, RIGHT] }), house = { rings: [[0, y - 10 * m, 100 * m, y - 10 * m, 100 * m, y - 20 * m]], outer: [true] };
         const places = (lines: Line[], { buildings = [house] as unknown[], cornered = (() => false) as (x: number, y: number) => boolean } = {}) => {
