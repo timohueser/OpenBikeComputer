@@ -127,6 +127,14 @@ describe("readUpdateImage", () => {
         expect(rejection(edited(60, CONTAINER[60] ^ 0xff)).code).toBe("header-crc");
     });
 
+    it("refuses an empty image with a matching checksum", () => {
+        const empty = resealed((header) => {
+            header.setUint32(8, 0, true);
+            header.setUint32(12, 0, true);
+        }).subarray(0, OBCU_HEADER_LEN + OBCU_SIG_LEN);
+        expect(rejection(empty).code).toBe("not-obcu");
+    });
+
     it("refuses a damaged image", () => {
         expect(rejection(edited(OBCU_HEADER_LEN + 3, CONTAINER[OBCU_HEADER_LEN + 3] ^ 0xff)).code).toBe(
             "image-crc",

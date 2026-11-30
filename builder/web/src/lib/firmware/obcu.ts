@@ -104,6 +104,9 @@ export function readUpdateImage(bytes: Uint8Array): { image: UpdateImage; contai
     }
 
     const imageLen = view.getUint32(8, true);
+    if (imageLen === 0) {
+        throw new FirmwareFileError("not-obcu", "That update contains no firmware image.");
+    }
     if (imageLen > OBCU_MAX_IMAGE_LEN) {
         throw new FirmwareFileError(
             "too-large",
