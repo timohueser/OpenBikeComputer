@@ -89,12 +89,15 @@ def caps(files: list[str]) -> list[str]:
 def page_paths(f: str, text: str, top: set[str]) -> list[str]:
     """Backticked paths that start at a real directory and end nowhere."""
     here = os.path.dirname(f)
+    anchors = {"": top}
+    if here:
+        anchors[here] = set(os.listdir(ROOT / here))
     missing = []
     for span in SPAN.findall(FENCE.sub("", text)):
         if not PATH.fullmatch(span) or LAYER.fullmatch(span):
             continue
         first = span.split("/")[0]
-        bases = [b for b in ("", here) if first in top or (ROOT / b / first).exists()]
+        bases = [base for base, names in anchors.items() if first in names or first in (".", "..")]
         if not bases:
             continue  # Not anchored in the tree: a URL path, a layer name, a path inside a package.
         if not any(any(True for _ in (ROOT / b).glob(span.rstrip("/"))) for b in bases):
@@ -156,7 +159,7 @@ def unpublished(files: list[str]) -> list[str]:
 
 def check() -> list[str]:
     files = tracked()
-    top = {f.split("/")[0] for f in files}
+    top = set(os.listdir(ROOT))
     known = tasks()
     problems = caps(files) + unpublished(files)
     for f in sorted(files):
