@@ -45,6 +45,7 @@ pub enum Response<'a> {
     Arm { reserve: ObjectId, sequence: u64 },
     Format(StoreId),
     ArchiveRide(ArchiveResult),
+    StorageInfo(StorageInfo),
     Error(Refusal),
 }
 
@@ -62,6 +63,7 @@ pub fn encode_request(out: &mut [u8], id: RequestId, request: Request) -> Option
         Request::Arm(_) => Opcode::Arm,
         Request::Format(_) => Opcode::Format,
         Request::ArchiveRide(_) => Opcode::ArchiveRide,
+        Request::StorageInfo => Opcode::StorageInfo,
     };
     let total = write_header(out, opcode, 0, opcode.request_body_len(), id)?;
     let body = &mut out[HEADER_LEN..total];
@@ -99,6 +101,7 @@ pub fn encode_request(out: &mut [u8], id: RequestId, request: Request) -> Option
             body[32..40].copy_from_slice(&r.payload_len.to_le_bytes());
             body[40..44].copy_from_slice(&r.payload_crc.to_le_bytes());
         }
+        Request::StorageInfo => {}
     }
     decode_request(&out[..total]).ok()?;
     Some(total)
@@ -190,6 +193,18 @@ pub fn decode_response(record: &[u8]) -> Result<(Header, Response<'_>), Response
         Opcode::Format if body.len() == 16 => Response::Format(StoreId(body.try_into().unwrap())),
         Opcode::ArchiveRide if body.len() == 16 && is_zero(&body[12..]) => {
             Response::ArchiveRide(ArchiveResult { sequence: u64_at(body, 0), timestamp: u32_at(body, 8) })
+        }
+        Opcode::StorageInfo if body.len() == STORAGE_INFO_LEN => {
+            let info = StorageInfo {
+                store: StoreId(body[..16].try_into().unwrap()),
+                sequence: u64_at(body, 16),
+                total_bytes: u64_at(body, 24),
+                free_bytes: u64_at(body, 32),
+            };
+            if info.total_bytes == 0 || info.free_bytes > info.total_bytes {
+                return Err(InvalidFrame);
+            }
+            Response::StorageInfo(info)
         }
         _ => return Err(InvalidFrame),
     };

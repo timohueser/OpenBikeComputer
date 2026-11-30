@@ -52,6 +52,14 @@ impl Client {
         }
         let pending = self.pending.as_ref().ok_or(Error::Protocol)?;
         if header.opcode != opcode(pending.request) {
+            // Older peers use LIST as the response opcode for a request they cannot decode.
+            if pending.request == Request::StorageInfo && header.opcode == Opcode::List {
+                let unsupported = Refusal::new(ErrorCode::Unsupported, detail::unsupported::OPCODE);
+                if response == Response::Error(unsupported) {
+                    self.finish(Ok(Outcome::StorageInfo(None)));
+                    return Ok(());
+                }
+            }
             return Err(Error::Protocol);
         }
         self.deadline = now.saturating_add(self.options.timeout_ms);
@@ -130,6 +138,10 @@ impl Client {
                         Outcome::Format(store)
                     }
                     (Request::ArchiveRide(_), Response::ArchiveRide(result)) => Outcome::ArchiveRide(result),
+                    (Request::StorageInfo, Response::StorageInfo(info)) => {
+                        self.observe_store(info.store)?;
+                        Outcome::StorageInfo(Some(info))
+                    }
                     _ => return Err(Error::Protocol),
                 };
                 self.finish(Ok(outcome));
@@ -408,5 +420,6 @@ pub(super) fn opcode(request: Request) -> Opcode {
         Request::Arm(_) => Opcode::Arm,
         Request::Format(_) => Opcode::Format,
         Request::ArchiveRide(_) => Opcode::ArchiveRide,
+        Request::StorageInfo => Opcode::StorageInfo,
     }
 }

@@ -21,6 +21,7 @@ enum BrowserRequest {
     Arm { id: String, revision: String },
     Format { expected: String, replacement: String },
     ArchiveRide { store: String, id: String, revision: String, length: String, crc: u32 },
+    StorageInfo,
 }
 
 #[derive(Deserialize)]
@@ -101,6 +102,7 @@ impl BrowserRequest {
                 payload_len: number(&length)?,
                 payload_crc: crc,
             }),
+            Self::StorageInfo => Request::StorageInfo,
         })
     }
 }
@@ -169,6 +171,11 @@ fn outcome(outcome: Outcome) -> Value {
         Outcome::ArchiveRide(result) => json!({
             "kind": "archiveRide", "commitSequence": result.sequence.to_string(), "timestamp": result.timestamp,
         }),
+        Outcome::StorageInfo(Some(info)) => json!({
+            "kind": "storageInfo", "storeId": store_text(info.store), "commitSequence": info.sequence.to_string(),
+            "totalBytes": info.total_bytes.to_string(), "freeBytes": info.free_bytes.to_string(),
+        }),
+        Outcome::StorageInfo(None) => json!({"kind": "storageInfoUnsupported"}),
     }
 }
 

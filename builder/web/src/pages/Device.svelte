@@ -87,6 +87,9 @@
         { label: 'Routes', bytes: device.bytes.routes, colour: 'var(--route)' },
         { label: 'Rides', bytes: device.bytes.rides, colour: 'var(--rust)' },
     ] : []);
+    const storage = $derived(session?.store?.storeId === device?.storeId ? device?.storage : null);
+    const otherUsed = $derived(storage ? Math.max(0,
+        storage.totalBytes - storage.freeBytes - parts.reduce((sum, part) => sum + part.bytes, 0)) : 0);
 
     const nameOf = (route: RouteRecord) => route.name || (isPlan(route) ? planTitle(route.trip) : 'Route');
     async function named(ids: string[]): Promise<Named[]> {
@@ -283,10 +286,13 @@
                             <span class="label">Memory card</span>
                             <div>
                                 {#if device.at !== null}
-                                    <div class="bar">
+                                    {#if storage}<p>{formatBytes(storage.freeBytes)} free of {formatBytes(storage.totalBytes)}</p>{/if}
+                                    <div class="bar" class:measured={!!storage} aria-hidden="true">
                                         {#each parts as part (part.label)}
                                             {#if part.bytes}<span style:flex-grow={part.bytes} style:background={part.colour}></span>{/if}
                                         {/each}
+                                        {#if otherUsed}<span class="other-used" style:flex-grow={otherUsed}></span>{/if}
+                                        {#if storage?.freeBytes}<span class="free" style:flex-grow={storage.freeBytes}></span>{/if}
                                     </div>
                                 {/if}
                                 <!-- In the place of the legend, so the row keeps its height. -->
@@ -536,6 +542,10 @@
         min-width: 4px;
         border-radius: 2px;
     }
+    .bar.measured { gap: 0; overflow: hidden; border-radius: 2px; }
+    .bar.measured span { min-width: 0; border-radius: 0; }
+    .bar .other-used { background: var(--ink-soft); }
+    .bar .free { background: var(--line); }
     .legend {
         display: flex;
         flex-wrap: wrap;

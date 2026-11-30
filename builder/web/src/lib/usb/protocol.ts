@@ -22,7 +22,7 @@ export const LIST_PREFIX_LEN = 24;
 /** One `LIST` entry. */
 export const LIST_ENTRY_LEN = 88;
 
-/** The opcode table. Nine, and there is no generic forwarding path. */
+/** The opcode table. */
 export const Opcode = {
     List: 0x01,
     Status: 0x02,
@@ -33,6 +33,7 @@ export const Opcode = {
     Arm: 0x07,
     Format: 0x08,
     ArchiveRide: 0x09,
+    StorageInfo: 0x0a,
 } as const;
 export type Opcode = (typeof Opcode)[keyof typeof Opcode];
 
@@ -46,6 +47,7 @@ const OPCODE_NAMES: Readonly<Record<Opcode, string>> = {
     [Opcode.Arm]: "ARM",
     [Opcode.Format]: "FORMAT",
     [Opcode.ArchiveRide]: "ARCHIVE_RIDE",
+    [Opcode.StorageInfo]: "STORAGE_INFO",
 };
 
 /** The spec's own name for an opcode, for a message a person will read. */

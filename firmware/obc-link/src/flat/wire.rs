@@ -1,4 +1,4 @@
-//! The protocol's bytes: the control frame, the nine request bodies, the response bodies, the
+//! The protocol's bytes: the control frame, the request and response bodies, the
 //! stream frame and the error body.
 //!
 //! `flat-store-protocol.md` is the sole authority and every offset below is transcribed from its
@@ -10,7 +10,7 @@
 
 use super::ids::{DisplayName, EntryMeta, ObjectId, ObjectKind, Revision, StoreId, NAME_CAPACITY};
 
-use super::store::{ArchiveResult, ArchiveSource};
+use super::store::{ArchiveResult, ArchiveSource, StorageInfo};
 
 #[cfg(feature = "client")]
 mod client;
@@ -51,6 +51,7 @@ const CANCEL_BODY_LEN: usize = 4;
 const ARM_BODY_LEN: usize = 16;
 const FORMAT_BODY_LEN: usize = 32;
 const ARCHIVE_BODY_LEN: usize = 44;
+const STORAGE_INFO_LEN: usize = 40;
 
 /// A client-chosen transfer identifier. Nonzero: a zero one is unanswerable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,6 +69,7 @@ pub enum Opcode {
     Arm = 0x07,
     Format = 0x08,
     ArchiveRide = 0x09,
+    StorageInfo = 0x0A,
 }
 
 impl Opcode {
@@ -83,6 +85,7 @@ impl Opcode {
             0x07 => Opcode::Arm,
             0x08 => Opcode::Format,
             0x09 => Opcode::ArchiveRide,
+            0x0A => Opcode::StorageInfo,
             _ => return None,
         })
     }
@@ -103,6 +106,7 @@ impl Opcode {
             Opcode::Arm => ARM_BODY_LEN,
             Opcode::Format => FORMAT_BODY_LEN,
             Opcode::ArchiveRide => ARCHIVE_BODY_LEN,
+            Opcode::StorageInfo => 0,
         }
     }
 }
@@ -319,6 +323,7 @@ pub enum Request {
     Arm(ArmRequest),
     Format(FormatRequest),
     ArchiveRide(ArchiveSource),
+    StorageInfo,
 }
 
 /// The `LIST` cursor: the entry key, plus the commit sequence the page was told.
@@ -438,6 +443,7 @@ pub fn decode_request(record: &[u8]) -> Result<(Header, Request), ControlError> 
         Opcode::Arm => decode_arm(body).map(Request::Arm),
         Opcode::Format => decode_format(body).map(Request::Format),
         Opcode::ArchiveRide => decode_archive(body).map(Request::ArchiveRide),
+        Opcode::StorageInfo => Ok(Request::StorageInfo),
     };
     match decoded {
         Ok(message) => Ok((Header { opcode, request }, message)),
@@ -733,6 +739,16 @@ pub fn encode_archive(out: &mut [u8], request: RequestId, result: ArchiveResult)
     body.fill(0);
     body[..8].copy_from_slice(&result.sequence.to_le_bytes());
     body[8..12].copy_from_slice(&result.timestamp.to_le_bytes());
+    Some(total)
+}
+
+pub fn encode_storage_info(out: &mut [u8], request: RequestId, info: StorageInfo) -> Option<usize> {
+    let total = write_header(out, Opcode::StorageInfo, flags::RESPONSE, STORAGE_INFO_LEN, request)?;
+    let body = &mut out[HEADER_LEN..total];
+    body[..16].copy_from_slice(&info.store.0);
+    body[16..24].copy_from_slice(&info.sequence.to_le_bytes());
+    body[24..32].copy_from_slice(&info.total_bytes.to_le_bytes());
+    body[32..40].copy_from_slice(&info.free_bytes.to_le_bytes());
     Some(total)
 }
 

@@ -15,9 +15,9 @@ use super::ids::{DisplayName, EntryFlags, EntryMeta, ObjectId, ObjectKind, Revis
 use super::store::{ArchiveError, ArchiveSource, Mode, Mutation, Policy, PutSource, Store, StoreError};
 use super::wire::{
     decode_request, detail, encode_archive, encode_arm, encode_cancel, encode_error, encode_format, encode_get,
-    encode_put, encode_remove, encode_status, write_stream, ArmRequest, ControlError, ErrorCode, FormatRequest,
-    GetRequest, ListRequest, ListWriter, ObjectState, Opcode, PutRequest, Refusal, RemoveRequest, Request, RequestId,
-    StatusRequest, StatusResponse, StreamFrame, CONTROL_FLOOR, STREAM_HEADER_LEN,
+    encode_put, encode_remove, encode_status, encode_storage_info, write_stream, ArmRequest, ControlError, ErrorCode,
+    FormatRequest, GetRequest, ListRequest, ListWriter, ObjectState, Opcode, PutRequest, Refusal, RemoveRequest,
+    Request, RequestId, StatusRequest, StatusResponse, StreamFrame, CONTROL_FLOOR, STREAM_HEADER_LEN,
 };
 
 /// The staging buffer a transfer fills before it reaches the card, in bytes. Whole 512-byte blocks
@@ -442,6 +442,15 @@ impl<S: Store, const STAGE: usize> Engine<S, STAGE> {
             Request::Arm(arm) => self.on_arm(store, policy, header.request, arm, out),
             Request::Format(format) => self.on_format(store, header.request, format, out),
             Request::ArchiveRide(source) => self.on_archive(store, header.request, source, out),
+            Request::StorageInfo => {
+                if let Some(refusal) = read_refusal(store.mode()) {
+                    return self.emit_error(out, Opcode::StorageInfo, header.request, refusal);
+                }
+                match encode_storage_info(out, header.request, store.storage_info()) {
+                    Some(len) => Reaction::Send { channel: Channel::Control, len },
+                    None => Reaction::Close(Channel::Control),
+                }
+            }
         }
     }
 

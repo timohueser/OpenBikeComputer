@@ -84,7 +84,8 @@ const changed = (plan: Plan, id: string, change: Partial<RoutePoint>): Plan =>
 
 /** `client` with some of its calls replaced. */
 const wrapped = (client: SyncClient, calls: Partial<SyncClient>): SyncClient => ({ list: options => client.list(options), get: (...args) => client.get(...args),
-    remove: (...args) => client.remove(...args), archiveRide: (...args) => client.archiveRide(...args), put: (...args) => client.put(...args), ...calls });
+    remove: (...args) => client.remove(...args), archiveRide: (...args) => client.archiveRide(...args), put: (...args) => client.put(...args),
+    storageInfo: signal => client.storageInfo(signal), ...calls });
 
 /** A trip of the phone named "Alps", with a random key and two routes named as days of the planner: no sync may touch them. */
 function seedPhoneTrip(rig: ReturnType<typeof flatDevice>): CatalogEntry[] {
@@ -118,6 +119,43 @@ function setup(storeId = CARD, extents?: number) {
 }
 
 describe('syncDevice', () => {
+    it('refreshes the catalog when the card commits before the capacity reply', async () => {
+        const { rig, sync } = setup(CARD, 8_192);
+        rememberCard(SERIAL, CARD);
+        expect(await sync()).toMatchObject({ problem: null });
+        expect(remembered.device?.storage).toEqual({ totalBytes: 8_194 * 2 ** 20, freeBytes: 8_192 * 2 ** 20 });
+
+        const readStorage = rig.client.storageInfo.bind(rig.client);
+        const storageInfo = vi.spyOn(rig.client, 'storageInfo').mockImplementationOnce(async signal => {
+            rig.device.seed({ kind: ObjectKind.Route, displayName: 'New on the device', bytes: new Uint8Array(1) });
+            return readStorage(signal);
+        });
+        expect(await sync()).toMatchObject({ problem: null });
+        expect(remembered.device).toMatchObject({ routes: 1, storage: { totalBytes: 8_194 * 2 ** 20, freeBytes: 8_191 * 2 ** 20 } });
+
+        storageInfo.mockResolvedValueOnce(null);
+        expect(await sync()).toMatchObject({ problem: null });
+        expect(remembered.device).toMatchObject({ routes: 1, storage: null });
+        await rig.close();
+    });
+
+    it('reconciles the completed catalog when the cable comes out during the capacity read', async () => {
+        const { rig, library, routes, send, sync } = setup();
+        rememberCard(SERIAL, CARD);
+        await send(plan());
+        expect(await sync()).toMatchObject({ sent: 1, problem: null });
+        await rig.client.remove(routes()[0]);
+
+        const controller = new AbortController();
+        const client = wrapped(rig.client, { storageInfo: async () => {
+            controller.abort();
+            throw new DeviceError('aborted', 'The storage read was cancelled.');
+        } });
+        expect(await syncDevice(client, SERIAL, library, controller.signal)).toMatchObject({ problem: CABLE_OUT });
+        expect(await library.state('sent')).toEqual({});
+        await rig.close();
+    });
+
     it('takes each new ride once, keeps deleted and demo rides out, and counts what came in today', async () => {
         const { rig, library, sync, seedRide } = setup();
         rememberCard(SERIAL, CARD);
@@ -214,11 +252,9 @@ describe('syncDevice', () => {
         rememberCard(SERIAL, CARD);
         const route = plan();
         await send(route);
-        const client = rig.client, deleting: Parameters<typeof syncDevice>[0] = {
-            list: options => client.list(options), get: (...args) => client.get(...args), remove: (...args) => client.remove(...args),
-            archiveRide: (...args) => client.archiveRide(...args),
+        const client = rig.client, deleting = wrapped(client, {
             put: async (...args) => { const answer = client.put(...args); await library.removeRoute(route.id); return answer; },
-        };
+        });
         await sync(deleting);
         expect([routes(), await library.state('leaving')]).toMatchObject([[{ displayName: 'Black Forest' }], [route.id]]);
         expect(await sync()).toMatchObject({ removed: 1 });
@@ -645,11 +681,10 @@ describe('syncDevice', () => {
         seedRide(ride(1_780_100_000));
         vi.spyOn(library, 'persist').mockResolvedValue(true);
         await send(plan());
-        const client = rig.client, refusing: Parameters<typeof syncDevice>[0] = {
-            list: options => client.list(options), put: (...args) => client.put(...args), remove: (...args) => client.remove(...args),
+        const client = rig.client, refusing = wrapped(client, {
             get: (ref, options) => options?.expectedLength ? Promise.reject(new DeviceError('checksum', 'bad ride')) : client.get(ref, options),
             archiveRide: () => Promise.reject(new DeviceError('busy', 'device busy')),
-        };
+        });
         const report = await sync(refusing);
         expect(report).toMatchObject({ rides: 0, marked: 0, sent: 1 });
         expect(report.problem).toMatch(/bad ride.*device busy/);
@@ -695,11 +730,9 @@ describe('syncDevice', () => {
         const { rig, library, sync, seedRide } = setup();
         rememberCard(SERIAL, CARD);
         seedRide(ride(1_780_000_000, {}, 400));
-        const client = rig.client, cut: Parameters<typeof syncDevice>[0] = {
-            list: options => client.list(options), put: (...args) => client.put(...args), remove: (...args) => client.remove(...args),
-            archiveRide: (...args) => client.archiveRide(...args),
+        const client = rig.client, cut = wrapped(client, {
             get: (ref, options) => client.get(ref, { ...options, onProgress: done => { if (done > 0) void rig.link.device.close(); } }),
-        };
+        });
         expect(await sync(cut)).toMatchObject({ rides: 0, problem: CABLE_OUT });
         expect(await library.rides()).toEqual([]);
         await rig.close().catch(() => undefined);

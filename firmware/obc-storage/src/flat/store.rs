@@ -252,6 +252,7 @@ struct Served {
 pub struct FlatStore<D> {
     dev: D,
     store: StoreId,
+    total_blocks: u64,
     /// The card's own extent size, read from its superblock and the source of every address below.
     geometry: Geometry,
     extents: u32,
@@ -626,6 +627,7 @@ impl<D: BlockDevice> FlatStore<D> {
         FlatStore {
             dev,
             store: StoreId([0; 16]),
+            total_blocks: 0,
             geometry: Geometry::DEFAULT,
             extents: 0,
             served: Cell::new(Served {
@@ -788,6 +790,10 @@ impl<D: BlockDevice> FlatStore<D> {
     /// Free extents, each of this card's recorded extent size.
     pub fn free_extents(&self) -> u32 {
         self.free.borrow().free()
+    }
+
+    pub(super) fn total_bytes(&self) -> u64 {
+        self.total_blocks * BLOCK as u64
     }
 
     /// That size, in bytes. A caller that wants free bytes rather than free extents needs both.
@@ -984,6 +990,7 @@ impl<D: BlockDevice> FlatStore<D> {
         }
         let Some(superblock) = superblock else { return };
         self.store = superblock.store;
+        self.total_blocks = superblock.total_blocks;
         // The decode above is what guarantees the count fits the entry's `u16` index, so nothing
         // below has to clamp it.
         self.geometry = superblock.geometry;
@@ -1499,7 +1506,7 @@ impl<D: BlockDevice> Store for FlatStore<D> {
         if u64::from(free.free()) < extents {
             return Err(StoreError::NoSpace { required: bytes });
         }
-        let ranges = free.first_fit(extents as u32).ok_or(StoreError::TooFragmented)?;
+        let ranges = free.first_fit(extents as u32, self.extents).ok_or(StoreError::TooFragmented)?;
         // Taken before the claim, so a full table gives the map back nothing to undo.
         let mut rows = self.reservations.borrow_mut();
         let slot = rows.iter().position(Option::is_none).ok_or(StoreError::Busy)?;
