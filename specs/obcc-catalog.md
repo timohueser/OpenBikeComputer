@@ -5,7 +5,8 @@ catalog, selects the [OBCA](obca-assembly.md) cells, and feeds them to the assem
 
 - Version: `"schema_version": 3`. Consumers MUST reject any other value before interpreting the rest
   of the document.
-- Writers: `host/obc-pack` (`obc-pack catalog`), run by `obc-bake`.
+- Writers: `host/obc-pack` generates the catalog for the `device/catalog` step of `obc data`,
+  and generates bake-tree catalogs through `obc-pack catalog` or `obc-bake`.
 - Readers: the web app (`builder/web/src/lib/catalog/`).
 - Code authority: [`host/obc-pack/src/catalog.rs`](../host/obc-pack/src/catalog.rs). Its checked-in
   JSON Schema and worked examples:
@@ -55,11 +56,12 @@ is not a band. A schema MUST NOT declare a band with that id.
 landmark sections. A map build fetches nothing in it (§14).
 
 `LICENSE.txt` is the store's human-readable provenance and licence statement (§3.1). A person, not a
-pin, reads it, so it keeps a stable key. `schema.json`, skin documents, cell sidecars, region
+pin, reads it by name. `schema.json`, skin documents, cell sidecars, region
 metadata, and boundaries are producer records and MAY retain stable keys because clients read inline
 schema and pinned satellites. Every root-referenced cell, satellite, and preview uses an immutable
-URL (§9). Local bake trees keep the unsuffixed names. An object pool uses `objects/<sha256>` for the
-same bytes.
+URL (§9). Local bake trees keep the unsuffixed names. The `obc data` target serves the root at
+`cell-catalog/catalog.json`, artifacts and satellites at `objects/<sha256>`, and named documents
+under `releases/<folder>/` (§11).
 
 The root and satellites are complete JSON documents. Unknown optional fields MAY be ignored. Missing
 required fields, unknown enum values, duplicate ids, unknown references, unsafe URLs, or invalid
@@ -93,7 +95,8 @@ ordering MUST reject the containing document.
 | `landmarks` | object | Optional. The landmark artifact class (§14). |
 | `articles` | object | Optional. The detached article index pin (§14.5). |
 
-Every field but `terrain`, `landmarks` and `articles` is required. A terrain-less catalog has no
+Writers include `source`. Readers also accept its absence. The other required fields are
+`schema_version`, `schema`, `skins`, `regions` and `cell_index`. A terrain-less catalog has no
 `terrain` block. Catalog generation introduces no wall clock. The live pointer records applied time
 separately from content identity.
 
@@ -125,9 +128,8 @@ All four fields are required and MUST be non-empty when the block is present. A 
 publish it**. §13.5's display rule applies here: a consumer that describes the map data MUST take
 the strings from the catalog rather than hard-code them.
 
-The publish also carries the same statement for a person at a stable key: `LICENSE.txt` at the store
-root, beside `catalog.json` (§11). The generator derives it from this block, and from §13.1's
-`attribution` when terrain is published.
+The named `LICENSE.txt` carries the credit for a person (§11). It includes
+the source declaration, terrain and reference credits (§13.5), and article credits when published.
 
 ## 4. SchemaEntry
 
@@ -169,7 +171,8 @@ invalidates the entire cell store, even when the OBCM format number does not cha
 | `preview` | object | Optional digest-pinned canonical rendering (§5.1). |
 
 A style record contains `feature_type`, `color`, `weight`, `z_index`, `priority`, `line_style`, and
-nullable `color2`. `line_style` is `"solid"`, `"dashed"` or `"ticked"`. A skin MUST cover every
+nullable `color2`. The boolean style flags `fixed_width` and `terrain_layer` default to false.
+`line_style` is `"solid"`, `"dashed"` or `"ticked"`. A skin MUST cover every
 `schema.styles[].feature_type` exactly once and MUST name no other feature type.
 
 A skin MUST NOT carry feature selection, LOD thresholds, simplification, routing, merge passes,
@@ -214,7 +217,7 @@ The pinned satellite has this shape:
 ```jsonc
 {
   "schema_version": 3,
-  "schema_sha256": "f5d34d1470f5ff021a5b5d35bb3a844e5a712f83aa7b16c33b2e9983d0de57858",
+  "schema_sha256": "80c632a3a0d8cc7185df9070dc234025a34d93cb5f663d79d7f2c4211777b11e",
   "region_id": "europe/switzerland",
   "cells": {
     "coarse": ["20/0301/0263"],
@@ -240,7 +243,7 @@ The cell list is stored, not derived from the simplified boundary.
 {
   "tolerance_udeg": 2000,
   "rings": [
-    [[47500000, 7500000], [47600000, 7500000], [47500000, 7500000]]
+    [[47500000, 7500000], [47600000, 7500000], [47500000, 7600000], [47500000, 7500000]]
   ]
 }
 ```
@@ -272,7 +275,7 @@ The pinned cell index has this shape:
 ```jsonc
 {
   "schema_version": 3,
-  "schema_sha256": "f5d34d1470f5ff021a5b5d35bb3a844e5a712f83aa7b16c33b2e9983d0de57858",
+  "schema_sha256": "80c632a3a0d8cc7185df9070dc234025a34d93cb5f663d79d7f2c4211777b11e",
   "band": "fine",
   "cells": [
     {
@@ -302,8 +305,8 @@ Artifact entries are sorted by cell id. `id` is `<cell_log2>/<i>/<j>`. Every sou
 extract id and `YYYY-MM-DD` snapshot.
 
 There is no stored cell bbox. The id defines the exact grid square, and the producer MUST verify
-that the cell's OBCM header bbox equals that square. It also MUST read `bytes`, `sha256`, and OBCM
-version from the artifact rather than a recipe or sidecar.
+that the cell's OBCM header bbox equals that square and check the version in the header. `bytes`
+and `sha256` describe the artifact itself. The `device/catalog` step takes them from its receipt.
 
 `partial` is true exactly when the baked sources do not fully cover the cell square. Consumers MUST
 disclose partial coverage when selected ground can extend beyond the source coverage. A named
@@ -365,7 +368,7 @@ A publish MUST make all referenced content available before replacing the root:
 
 1. generate the satellites, `LICENSE.txt`, and root from the verified tree;
 2. upload client artifacts and pinned satellites; place named schema, terrain, licence and region
-   metadata under `releases/<id>/`;
+   metadata under `releases/<folder>/` on an `obc data` target (§2);
 3. verify that every uploaded object is fetchable at the expected size;
 4. replace `catalog.json` last.
 
@@ -398,9 +401,10 @@ assembly, seams unify only exact serialized coordinates, and the resulting mount
 Every client that assembles a map MUST use the same selection arithmetic, verified cell bytes, skin,
 and assembler.
 
-A consumer MAY stream assembler output directly to a connected device instead of first saving it,
-and MUST verify the emitted file's announced length before transfer. A streaming consumer has no
-digest to compare; the device verifies the transport's whole-object CRC-32 before it commits.
+A consumer MAY send the assembled map directly to the device. The web app checks the completed
+file or memory buffer against the assembler's announced length and computes its CRC-32 before
+transfer. For a USB map upload the device records the supplied CRC with the committed object
+([flat-store protocol §3.6](flat-store-protocol.md#36-put)).
 Cancellation or failure MUST abandon the incomplete transfer and MUST NOT leave anything selectable
 as a map.
 
@@ -496,7 +500,7 @@ NOT be published as a cell.
 ### 13.2 The terrain lockstep — the whole rule
 
 > Every terrain cell in one assembly MUST share `(dataset_id, dataset_version, posting_log2,
-> cell_log2)`.
+> cell_log2)` and the same OBCT cell encoding (native or indexed).
 
 The producer MUST reject a terrain store that mixes these values. OBCM wire versions and map schema
 digests do not identify terrain bytes. A terrain resample at another posting or from another dataset
@@ -544,9 +548,9 @@ state an entry for.
 
 ### 13.6 Known-empty terrain
 
-An all-`NODATA` terrain cell (open ocean, or outside the source's coverage) has no object: OBCT §4.3
-makes an absent cell and an all-void one answer identically. The catalog records it with the same
-inclusive row runs §8 uses: `start` and `end` MUST be canonical ids of the terrain grid with the
+An all-`NODATA` terrain cell (open ocean, or outside the source's coverage) has no object. A query
+inside an absent or all-void cell returns no height (OBCT §5.1). The catalog uses §8's inclusive
+row runs: `start` and `end` MUST be canonical ids of the terrain grid with the
 same `i`, runs MUST be sorted by `(i, j)`, non-overlapping and non-empty, and adjacent runs MUST be
 merged. Their inclusive total MUST equal `cell_index.known_empty_count`. A square MUST NOT be both
 an artifact entry and inside a known-empty run.
@@ -616,7 +620,7 @@ The objects keep stable keys, unlike a cell or a satellite: nothing pins them.
 Every artifact directory also holds `landmarks.json`, the declaration that the landmark stage of
 `obc bake` writes beside the content document: the region, the recipe version, the digests of the
 boundary, the category policy, the UI language set and the candidate list that it was captured
-under, and `sha256`. A producer MUST refuse to publish a directory without one.
+under, and `artifact_sha256`. A producer MUST refuse to publish a directory without one.
 
 `sha256` is a listing digest over every file's name and content, the declaration excluded. A
 verifier re-computes it to find a file that moved. **It is not the key a cell bake cuts on.** That
@@ -666,12 +670,10 @@ regions of the map.
 
 ### 14.4 Keys
 
-An artifact has the version of the layer `device/landmarks`. Its key is as
-[obc-data-layers.md](obc-data-layers.md#keys) defines it: the version, the compiled capture, and for landmarks the OSM
-of the cell's leaf, which gives the OSM link and the hours of a landmark; and the options. The key
-of the compiled capture is the version, the capture, and the region's `.poly` and extract. A capture
-names the extract and the `.poly` that it read by their SHA-256, so its version says which OSM it
-found its places in.
+The [artifact key](obc-data-layers.md#keys) includes the version of the `device/landmarks` layer,
+the options and each selected area's compiled content. Landmark artifacts also depend on the
+leaf's OSM for links and hours. Each area's content step reads its extract, its `.poly` and the
+files selected from the prepared `wiki` source.
 
 ### 14.5 Detached article index
 

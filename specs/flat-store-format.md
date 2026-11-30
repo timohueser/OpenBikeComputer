@@ -1,9 +1,9 @@
 # Flat store on-card format
 
-The byte contract for the raw SD card of the flat store. There is no partition table and no
-filesystem: the card is five fixed regions and an array of equal extents. Every address is
-arithmetic on those constants and on one recorded value, the extent size, which §8 scales to the
-card and §4 stores.
+The flat store owns the raw SD card without a partition table or filesystem. A fixed 2 MiB region
+precedes the array of equal extents. The fixed
+layout and the recorded extent size determine every address. §8 scales the extent size to the card
+and §4 stores it.
 
 - Version: format version 1. A decoder refuses an unknown format version. There is no migration:
   an old card is re-initialized (§8).
@@ -92,9 +92,9 @@ durable record of a result.
 
 | Identity | Width | Scope |
 | :-- | --: | :-- |
-| `StoreId` | 16 bytes | the card. Drawn from the device CSPRNG at initialization; never changes; a new one means everything a client cached is void. |
+| `StoreId` | 16 bytes | the card. The formatting client supplies a fresh identity at initialization. It stays fixed until the next format, which invalidates the client cache. |
 | `ObjectId` | `u64` | store-global, allocated from the catalog header's monotonic cursor, **never reused**. `0` is reserved and names no object. |
-| `Revision` | `u64` | per object. `1` for the commit that creates it, `+1` for every commit that replaces it. Never wraps; reaching `u64::MAX` mounts the store read-only. |
+| `Revision` | `u64` | per object. `1` for the commit that creates it, `+1` for every commit that replaces it. A writer refuses revision `u64::MAX`. A catalog containing it mounts read-only. |
 
 An object is identified by `ObjectId` alone. `Revision` is the compare-and-swap token every mutation
 carries, and the discriminator between the two entries an object may have while a previous revision
@@ -290,8 +290,8 @@ normalise, trim or case-fold it. An empty name (length `0`) is legal: a ride has
 finalised.
 
 **Ordering and uniqueness.** Entries are sorted ascending by `(ObjectId, Revision)` and the pair is
-unique. A lookup is a binary search over the live prefix (at most nine block reads), and the byte
-image of the catalog is a function of the store's state.
+unique. A lookup finds the first matching object by binary search over the live prefix, then checks
+at most two entries for its revisions. The byte image of the catalog is a function of the store's state.
 
 For one `ObjectId` the array holds either one entry, or exactly two of which precisely one carries
 `RETAINED`. The entry without `RETAINED` is the **head** and has the greater `Revision`, so the
@@ -411,13 +411,12 @@ and §1 isolates per program page whatever command was programming it.
 
 Those five steps are the whole of mount. There is **no journal replay** (the catalog copy *is* the
 commit), **no garbage collection** (an extent is free exactly when no entry names it) and **no
-recovery scan** (nothing on the card can be committed that the winning gate does not describe). On a
-card with no ride in progress a mount reads at most 3 blocks plus the live catalog prefix: 261
-blocks at 1,025 entries. As in §5.5, the block count is normative and the time is not.
+recovery scan** (nothing on the card can be committed that the winning gate does not describe). With
+no recording and no fallback, a mount reads 3 blocks plus the live catalog prefix (261 blocks at
+1,025 entries). As in §5.5, the block count is normative and the time is not.
 
-Reconciling an update that armed before the last reboot, which may remove an orphaned rollback
-reserve ([`flat-store-protocol.md`](flat-store-protocol.md) §4), is not part of mount. It is device
-policy on a mounted store, on the ordinary commit path.
+A rollback reserve remains allocated across mount. When the device publishes a new rollback
+snapshot, the same commit removes stale reserves ([`flat-store-protocol.md`](flat-store-protocol.md) §4).
 
 ### 5.7 Vectors
 
@@ -481,7 +480,7 @@ records it in the superblock, the only place it is written. Every card of 64 GiB
 of blocks and a multiple of the 16,384-byte program page.
 
 ```
-extent_count = (total_card_blocks - 4096) / (E / 512)      // integer division
+extent_count = max(0, total_card_blocks - 4096) / (E / 512)      // integer division
 ```
 
 `extent_count` MUST be at most 65,536, the count the entry's `u16` extent index names. §8's rule
@@ -604,7 +603,8 @@ a card of the 1 MiB minimum, roughly 400 hours at the ride payload's byte rate) 
 kind `ride` with `RECORDING` set, length and CRC zero. No further commit happens until the ride
 ends, so the reserve is taken up front, and a start that cannot get it in 8 ranges fails.
 
-Then, on a fixed cadence of **10 seconds**:
+A checkpoint comes due after **10 seconds**. After a checkpoint write fails, the recorder waits
+30 seconds before retrying it.
 
 1. The recorder lends only the points appended since the last checkpoint that returned success,
    together with the running payload CRC and resume image. The production bound is sixteen 20-byte
@@ -711,10 +711,10 @@ unpaired proof does not change that state.
 ### 7.4 Loss cap
 
 Every power cut loses at most the points recorded since the newest **valid** slot. A cut that tears
-the slot being written costs the interval before it as well. With the 10-second cadence the worst
-case is therefore **two intervals, about 20 seconds of track**. Every byte before that point cannot
-be lost, because a payload page is only written from bytes a slot already holds and is never
-rewritten.
+the slot being written costs the interval before it as well. With checkpoints on the 10-second cadence, the bound is
+**two intervals, about 20 seconds of track**. Media failures can extend the time between durable
+checkpoints (§7.2). Earlier bytes survive because a payload page is only written from bytes a slot
+already holds.
 
 ### 7.5 Vector
 
@@ -750,8 +750,8 @@ The slot CRC-32 over the header with bytes `504..508` zero followed by the 16,38
 Initialization is explicit, destructive, and the only transition into this format. A card that is not
 already a valid flat store is never written to implicitly.
 
-1. Zero block 0 of superblock copy A and of copy B; synchronize.
-2. Draw a fresh `StoreId` from the device CSPRNG, and choose the card's extent size:
+1. Take the fresh `StoreId` supplied by the caller ([protocol §3.10](flat-store-protocol.md#310-format))
+   and choose the extent size from the observed card capacity:
 
    ```
    E = max(1 MiB, ceil(total_card_blocks × 512 / 65,536)) rounded up to a power of two
@@ -761,6 +761,7 @@ already a valid flat store is never written to implicitly.
    not by the extent area, so `E` is conservative and `extent_count` is strictly below 65,536.
    Initialization refuses a card past `65,536 × 2 GiB` (128 TiB), which no SD standard defines: a
    superblock whose size cannot cover its own card would not mount.
+2. Zero block 0 of superblock copy A and of copy B; synchronize.
 3. Zero the gate block of catalog copy B; synchronize.
 4. Zero the 16 page-isolated ride-journal header records; synchronize.
 5. Write catalog copy A's body (header with commit sequence `1`, next `ObjectId` `1`, entry count
@@ -768,9 +769,9 @@ already a valid flat store is never written to implicitly.
 6. Write superblock copy A, then copy B, both carrying `E`; synchronize.
 
 **The superblocks are destroyed first and written last, and that bracket is the invariant.** A valid
-superblock implies a valid catalog: a cut anywhere between steps 1 and 6 leaves a card that §5.6
+superblock implies a valid catalog: a cut anywhere after step 2 and before step 6 leaves a card that §5.6
 step 1 classifies as *not a flat store*, which is the destructive-initialization path and not a
-data-loss one. Step 1 makes this hold when the card is **already** a flat store (re-initialization
+data-loss one. Step 2 makes this hold when the card is **already** a flat store (re-initialization
 is the ordinary case): without it, the old superblock at LBA 0 would validate up to step 6, and a cut
 in between would leave a card that mounts with a valid `StoreId` and no catalog.
 
@@ -811,5 +812,6 @@ Catalog entry bytes `36..40` store the route added time as a little-endian `u32`
 A fresh route publication records the trusted device UTC time. An unknown clock records zero.
 An amendment preserves the date. A fresh replacement starts a new age. Non-route objects use zero.
 The field is device-local and is not part of the protocol LIST metadata or route content CRC.
-Explicit cleanup removes routes older than a confirmed cutoff; it excludes unknown dates and
-the active route. The catalog supplies the age for every route without a separate route index.
+Explicit cleanup skips routes with unknown dates, the active route and any route named by the
+durable journey checkpoint. It removes other routes older than the confirmed cutoff using their
+catalog timestamps.

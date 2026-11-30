@@ -23,8 +23,9 @@ A ride source is the tuple `(StoreId, ObjectId, Revision, payloadLength, payload
 | `payloadLength` | The verified `u64` byte length of the served object. |
 | `payloadCRC32` | The verified CRC-32/IEEE of those bytes. |
 
-The iOS library ride key also contains the device serial; the web ride key is `StoreId:ObjectId`,
-with no serial ([Web archive](#web-archive)). The source's store and object must match that key.
+The iOS library ride key contains the device serial and the source's store and object IDs. The web
+library keys rides by UTC start time and stores `StoreId:ObjectId` in the ride's `device` field
+([Web archive](#web-archive)).
 Neither the serial nor ObjectId alone identifies the archived device content.
 
 The iOS catalog carries this source for each finalized ride. Download requests pin its revision. The
@@ -47,8 +48,8 @@ Each `rides/<library-key>/summary.json` is a version 4 manifest. It contains the
 its source, the downloaded flag, and the name, length and CRC of one immutable `points-<UUID>.json`
 file. That points file contains version 4 canonical point records. The manifest is the only
 publication point. A list reads manifests without reading track samples. A local summary edit keeps
-the source and points reference; it does not rewrite samples. The summary's optional `isDemo` flag
-is false when absent. It does not change archive proof.
+the source and points reference. The summary requires the boolean `isDemo` flag. It does not change
+archive proof.
 
 The production persistence anchor is the existing `Library` directory inside the app container. The
 archive can create `Application Support/OBCLibrary` and its descendants below that anchor. A custom
@@ -58,15 +59,15 @@ never traverse ancestors outside the app container.
 
 The commit order is:
 
-1. Encode both records before changing the archive. Refuse an unreadable manifest or an unknown
-   reserved path. Do not overwrite unsupported archives.
+1. Encode both records before changing the archive. Refuse an unreadable manifest. Without a
+   manifest, the archive directory may contain only transaction files.
 2. Create missing directories and sync their parents. Write a new points file and complete its
    `F_FULLFSYNC` barrier. Sync the directory path before publishing a reference to the new file.
 3. Write a temporary manifest and complete its `F_FULLFSYNC` barrier.
 4. Rename the manifest atomically to `summary.json`. Sync the archive directory and its ancestors
    through the persistence anchor, then complete `F_FULLFSYNC` on the published manifest.
-5. Return a local `RideArchiveReceipt` with the source tuple. Unreferenced transaction files can
-   then be removed.
+5. Remove unreferenced transaction files on a best-effort basis, then return a local
+   `RideArchiveReceipt` with the source tuple.
 
 A write, rename or barrier failure throws an error and returns no receipt. Before publication, the
 previous generation remains visible. After publication, a failed final barrier is uncertain: the
@@ -116,12 +117,12 @@ object bytes unchanged. The `device` field of the ride record is `StoreId:Object
 serial: a card never gives an `ObjectId` twice, and a new card has a new `StoreId`.
 
 `Library.addRide`, and `Library.merge` for a loaded backup, commit the record and the file in one
-transaction with strict durability. The web sends `ARCHIVE_RIDE` only after that commit, and only while the browser grants persistent
-storage. On each sync, the web compares each finished ride entry with the rows of the Metadata
-object. For an entry with no row, it sends the receipt when a stored ride has the entry's
-`StoreId:ObjectId` and its stored file has the entry's length and CRC-32. A file from another
-source, such as a GPX file of the same ride, gets no receipt. There is no receipt queue: the next
-sync sends a receipt that had no answer.
+transaction with strict durability. The web sends `ARCHIVE_RIDE` only after that commit and while
+the browser grants persistent storage. It skips each finished ride entry with a Metadata row
+matching its object ID, revision, length and CRC-32. Otherwise, it sends the receipt when a stored
+ride has the entry's `StoreId:ObjectId` and its file has the entry's length and CRC-32. A file from
+another source, such as a GPX file of the same ride, gets no receipt. The next sync retries a
+receipt that had no answer.
 
 ## Device archive proof
 
