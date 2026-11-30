@@ -15,30 +15,29 @@ from the points. Import gives the plan a new ID and does not replace another pla
 | --- | --- |
 | `format` | `"openbikecomputer-plan"` |
 | `version` | `1` |
-| `name` | Non-empty string, at most 120 characters |
+| `name` | String with at least one non-whitespace character, at most 120 UTF-16 code units before trimming |
 | `trip` | Plan object |
 
 ## Plan object
 
-Required fields are `points`, `routeOrder` and `days`. The web planner writes `budget` as `"days"`,
-`target` as the value of `days` and `limit` as `0`, because the companion app requires them. A reader
-does not require them and the web planner ignores their values. A reader ignores `climbTarget` and
-`sleep` in older plans.
+The web planner requires `points`, `routeOrder` and `days`. The companion app also requires
+`budget`, `target` and `limit`. The web planner ignores these three fields on import, along with
+`climbTarget` and `sleep`.
 
 | Field | Value |
 | --- | --- |
 | `points` | Array of point objects |
 | `routeOrder` | Array of point IDs in route order, as specified below |
 | `days` | Integer from 1 to 64 |
-| `daysSet` | Optional `true`; the rider set `days`. Without it, the planner guessed `days`. |
-| `budget` | Optional; written as `"days"` |
-| `target` | Optional; written as the value of `days` |
-| `limit` | Optional; written as `0` |
+| `daysSet` | Optional `true` for a fixed day count. Without it, the web planner can estimate the days of a multi-day trip. |
+| `budget` | The web planner writes `"days"` |
+| `target` | The web planner writes the value of `days` |
+| `limit` | The web planner writes `0` |
 | `mode` | Optional `route` or `trip` |
 | `name` | Optional signed-route name |
 | `bike` | Optional activity: `road`, `gravel`, `touring`, `mtb` or `hiking` |
 | `preset` | Optional preset: `Balanced`, `Less climbing` (`touring`, `road` and `gravel` only), `Technical` (`mtb` only) or `Alpine` (`hiking` only). A reader uses `Balanced` for a preset that the activity does not have |
-| `pace` | Optional pace of a ride: `easy`, `moderate`, `sporty` or `fast`. A reader shows the times at `moderate` for a missing or unknown value |
+| `pace` | Optional pace of a ride: `easy`, `moderate`, `sporty` or `fast`. The web planner shows the times at `moderate` for a missing or unknown value |
 | `startDate` | Optional valid calendar date in `YYYY-MM-DD` form |
 | `loop` | Optional `true`; the start also ends the route |
 | `splits` | Optional object from night numbers to progress from 0 to 1 |
@@ -58,12 +57,12 @@ The point `kind` is `start`, `finish`, `pass`, `via`, `waypoint`, `night`, or `m
 Optional fields are boolean `autoLabel`, string `placeKind`, string `placeId` (the search id of the
 mapped place that the point stands for, such as `n123`), string `locality` (the town of that place),
 and `leg` (`routed`, `straight`, or `drawn`). A drawn leg can have a `drawn` array of coordinates
-between its endpoints. A drawn coordinate can have a third finite number, the elevation in metres.
+that can include its endpoints. A drawn coordinate can have a third finite number, the elevation in metres.
 Optional `turnaround` is `true` when the point turns the route back. Any point can have an optional string `note`, such as
 the description of a route file's waypoint.
 
 A point can have a `stages` pair. Its entries are the official stage numbers of the signed trail
-before and after that point, in riding order. Each is an integer of at least 1 or `null`.
+before and after that point, in riding order. Each is an integer from 1 to 2^53 − 1 or `null`.
 
 A marker can have a string `legEnd`: the ID of the route point that ends the leg the marker belongs
 to. In a loop, the start ends the closing leg. The route can pass a marker more than once. A pass at
@@ -73,7 +72,7 @@ Without `legEnd`, or when no leg ends at it, the planner shows the marker on the
 
 A night has integer `night` from 1 to `days - 1` and ID `night-N`, where `N` is that number. Night
 numbers are unique. Markers do not count as route points. An open plan with two or more route points
-has one start and one finish. An incomplete plan has zero points or one endpoint, with optional
+has one start and one finish. An incomplete plan has zero route points or one endpoint, with optional
 markers. A loop has at least two route points, one start, and no finish.
 
 The route goes from the start through the points of `routeOrder` to the finish. A loop goes back to

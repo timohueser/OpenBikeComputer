@@ -12,7 +12,7 @@
 
 use obc_formats::obct::TILE_BYTES;
 
-/// A slot holds one tile keyed by its absolute byte offset in the file. `0` is the empty key,
+/// A slot holds one tile keyed by its absolute halfword offset in the file. `0` is the empty key,
 /// because no tile can start at 0: the header does.
 const EMPTY: u32 = 0;
 
@@ -21,7 +21,7 @@ const EMPTY: u32 = 0;
 /// file's bytes: the keys are file offsets, which mean different things in different files.
 pub struct TileCache<const N: usize> {
     tiles: [[u8; TILE_BYTES]; N],
-    /// Absolute file offset of the tile in each slot, or [`EMPTY`].
+    /// Absolute halfword offset of the tile in each slot, or [`EMPTY`].
     keys: [u32; N],
     stamps: [u32; N],
     tick: u32,
@@ -76,7 +76,7 @@ impl<const N: usize> TileCache<N> {
         }
     }
 
-    /// The resident tile at absolute file offset `key`, or `None` on a miss.
+    /// The resident tile at absolute halfword offset `key`, or `None` on a miss.
     pub(crate) fn get(&mut self, key: u32) -> Option<&[u8; TILE_BYTES]> {
         let slot = self.keys.iter().position(|&k| k == key && k != EMPTY)?;
         self.tick = self.tick.wrapping_add(1);

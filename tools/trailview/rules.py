@@ -382,7 +382,7 @@ def validate(ruleset):
     if len(styles) > MAX_STYLES:
         out.append(f"styles/: {len(styles)} house styles, more than the {MAX_STYLES} that the engine's style table holds")
     # The packs' trees and the places resolve through the chains, which must be sound first.
-    return out or model_problems(regions, packs) + patch_problems(regions) + place_problems(ruleset)
+    return out or model_problems(regions, packs) + look_problems(regions) + place_problems(ruleset)
 
 
 def chain(table, name):
@@ -432,15 +432,22 @@ def model_problems(regions, packs, models=MODELS):
     return out
 
 
-def patch_problems(regions):
-    """The patches of each region with what it inherits: MAX_PATCHES at most, each whole."""
+def look_problems(regions):
+    """Check the patches and road markings of each region after inheritance."""
     out = []
     for name in sorted(regions):
         file = f"regions/{name}.json"
-        found = {key: value for key, value in (merged(regions, name).get("look", {}).get("patches") or {}).items() if value is not None}
+        look = merged(regions, name).get("look", {})
+        found = {key: value for key, value in (look.get("patches") or {}).items() if value is not None}
         if len(found) > MAX_PATCHES:
             out.append(f"{file}: look.patches: {len(found)} patches, more than the {MAX_PATCHES} that the ground draws")
         out += [f"{file}: {problem}" for key, value in found.items() for problem in patch(value, f"look.patches.{key}")]
+        # Place selection takes one whole entry, including when it falls back to the country or "*".
+        for marking, keys in (("dashes", ("line", "lane")), ("giveWay", ("dash_m", "triangle"))):
+            for place, rule in look.get(marking, {}).items():
+                for key in keys:
+                    if key not in rule:
+                        out.append(f"{file}: look.{marking}.{place}: has no {key}")
     return out
 
 

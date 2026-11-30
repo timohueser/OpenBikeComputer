@@ -73,13 +73,27 @@ final class RouteObjectCodecTests: XCTestCase {
         XCTAssertEqual(plain.totalDistanceMeters, waypoints.totalDistanceMeters)
         XCTAssertEqual(plain.totalAscentMeters, waypoints.totalAscentMeters)
         XCTAssertEqual(plain.points, waypoints.points)
+    }
+
+    func testHeaderFlagsAcceptTemporaryNavigationAndRejectReservedBits() throws {
         var candidate = try fixture("route-plain.obcr")
-        candidate[5] |= 8
-        XCTAssertEqual(try RouteObjectCodec.decode(candidate).points, plain.points)
-        candidate[5] |= 16  // a built trip day
-        XCTAssertEqual(try RouteObjectCodec.decode(candidate).points, plain.points)
-        candidate[5] |= 32
-        XCTAssertThrowsError(try RouteObjectCodec.decode(candidate))
+        let points = try RouteObjectCodec.decode(candidate).points
+        let fixtureFlags = candidate[5]
+        let assistantCandidate: UInt8 = 1 << 3
+        let builtTripDay: UInt8 = 1 << 4
+        let temporaryNavigation: UInt8 = 1 << 5
+        for flags in [
+            assistantCandidate, assistantCandidate | builtTripDay,
+            temporaryNavigation, temporaryNavigation | assistantCandidate, temporaryNavigation | builtTripDay,
+        ] {
+            candidate[5] = fixtureFlags | flags
+            XCTAssertEqual(try RouteObjectCodec.decode(candidate).points, points, "flags \(flags)")
+        }
+
+        for bit in 6...7 {
+            candidate[5] = fixtureFlags | temporaryNavigation | (1 << bit)
+            XCTAssertThrowsError(try RouteObjectCodec.decode(candidate), "reserved bit \(bit)")
+        }
     }
 
     // MARK: Encode → decode round-trips

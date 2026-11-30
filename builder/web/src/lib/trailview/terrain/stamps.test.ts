@@ -4,23 +4,28 @@ import { Stamps, type BakedNodes } from './stamps';
 import { stampRank } from './terrain';
 import type { Node } from './lod';
 import type { Request } from './stamp-worker';
+import { BUDGETS } from '../budget';
 
 const WORKER = { ...EMPTY_MESHES, anchors: new ArrayBuffer(4) };
 const name = ({ level, x, y }: Node) => `${level}/${x}/${y}`;
 
 /**
- * A stamp worker whose structure meshes hold a 4-byte `anchors` (so they are the worker's). `jobs` are the jobs in the
- * order in which it got them, which is the order in which a worker takes them; `answer` answers the first `count` jobs
- * that wait, `answerJob` the job named `job`. Without `held` each job answers at once.
+ * Stamp workers whose structure meshes hold a 4-byte `anchors` (so they are a worker's). `jobs` are the jobs in the
+ * order in which the workers got them, which is the order in which a worker takes them; `posts` name the worker of each,
+ * by the order of the workers' start, and whether the body of its tile came with it. `answer` answers the first `count`
+ * jobs that wait, `answerJob` the job named `job`. Without `held` each job answers at once.
  */
 function fakeWorker(held = false) {
-    const jobs: string[] = [], waiting: { job: string; answer: () => void }[] = [];
+    const jobs: string[] = [], posts: { worker: number; job: string; body: boolean }[] = [], waiting: { job: string; answer: () => void }[] = [];
+    let started = 0;
     Object.assign(globalThis, {
         Worker: class {
+            private readonly index = started++;
             onmessage?: (event: { data: unknown }) => void;
-            postMessage({ id, what, node }: { id: number; what: Request; node: Node }) {
+            postMessage({ id, what, node, body }: { id: number; what: Request; node: Node; body?: ArrayBuffer }) {
                 const job = `${what} ${name(node)}`;
                 jobs.push(job);
+                posts.push({ worker: this.index, job, body: body !== undefined });
                 const stamps = { data: null, heights: false, mask: false, water: null, meshes: null, floors: null, portals: null };
                 const answer = () => this.onmessage?.({ data: { id, result: what === 'meshes' ? WORKER : stamps } });
                 if (held) waiting.push({ job, answer });
@@ -31,6 +36,7 @@ function fakeWorker(held = false) {
     });
     return {
         jobs,
+        posts,
         answer: (count = waiting.length) => waiting.splice(0, count).forEach(({ answer }) => answer()),
         answerJob: (job: string) => {
             const at = waiting.findIndex(held => held.job === job);
@@ -88,11 +94,34 @@ describe('the stamp requests', () => {
     });
 });
 
+describe('the stamp workers', () => {
+    it('take each job on the worker of its tile, each with `loads.stamps` on their way at most', async () => {
+        const { posts, answerJob } = fakeWorker(true);
+        const budget = { ...BUDGETS.desktop, stampWorkers: 3, loads: { ...BUDGETS.desktop.loads, stamps: 2 } };
+        const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, undefined, undefined, budget);
+        // Level-14 nodes of three zoom-13 feature tiles that share edges: A, B east of it, C south of it.
+        const at = (dx: number, dy: number, i = 0) => ({ level: 14, x: 8576 + 2 * dx + (i & 1), y: 5774 + 2 * dy + (i >> 1) });
+        const a = [0, 1, 2].map(i => at(0, 0, i)), b = at(1, 0), c = at(0, 1), job = (node: Node) => `stamps ${name(node)}`;
+        const nodes = [...a, b, c];
+        for (const node of nodes) stamps.get(node);
+        stamps.send(node => nodes.indexOf(node));
+        await settle();
+        // The third node of A waits for its worker; B and C pass it, each on a worker of its own.
+        expect(posts.map(post => post.job)).toEqual([a[0], a[1], b, c].map(job));
+        const worker = Object.fromEntries(posts.map(post => [post.job, post.worker]));
+        expect(worker[job(a[1])]).toBe(worker[job(a[0])]);
+        expect(new Set([a[0], b, c].map(node => worker[job(node)])).size).toBe(3);
+        answerJob(job(a[0]));
+        await settle();
+        expect(posts.slice(4)).toEqual([{ worker: worker[job(a[0])], job: job(a[2]), body: false }]);
+    });
+});
+
 describe('the structure meshes of an owner node', () => {
     const owners = [0, 1, 2].map(i => ({ level: 15, x: L15.x + i, y: L15.y })), near = (i: number) => ({ level: 18, x: 8 * L15.x + i, y: 8 * L15.y });
-    /** Stamps on a worker that holds its answers, after a frame that wishes for `nodes` with `rank`. */
+    /** Stamps on one worker that holds its answers, so the jobs of every tile wait in one order, after a frame that wishes for `nodes` with `rank`. */
     const frame = async (nodes: Node[], rank: (node: Node) => number) => {
-        const worker = fakeWorker(true), stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal);
+        const worker = fakeWorker(true), stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, undefined, undefined, { ...BUDGETS.desktop, stampWorkers: 1 });
         const wish = async (more: Node[], order: (node: Node) => number) => {
             for (const node of more) stamps.get(node);
             stamps.send(order);
