@@ -432,7 +432,9 @@ fn claim(edge_id: u32, from: u32, cost: u32, kind: u8, origin: (i32, i32), desti
     r[4..8].copy_from_slice(&from.to_be_bytes());
     r[8..12].copy_from_slice(&cost.to_be_bytes());
     r[12] = kind;
-    for (slot, value) in r[13..].chunks_exact_mut(4).zip([origin.0, origin.1, destination.0, destination.1]) {
+    for (slot, value) in
+        r[13..].as_chunks_mut::<4>().0.iter_mut().zip([origin.0, origin.1, destination.0, destination.1])
+    {
         slot.copy_from_slice(&((value as u32) ^ 0x8000_0000).to_be_bytes());
     }
     r
