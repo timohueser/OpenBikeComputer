@@ -93,7 +93,6 @@ fn install(scratch: &Path) -> (PathBuf, Vec<u8>) {
         topology: &topology,
         costs: &costs,
         tables: &tables,
-        sizes: &[8, 32, 128],
         download_level: 2,
         info,
         level: 3,

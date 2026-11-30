@@ -130,7 +130,6 @@ fn package(bake: &Bake, download_level: u8, output: &Path) -> (Summary, Tables) 
         topology: &bake.topology,
         costs: &bake.costs,
         tables: &tables,
-        sizes: &[8, 25, 50],
         download_level,
         info,
         level: 3,

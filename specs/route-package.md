@@ -37,7 +37,7 @@ each integer with no alignment need. A digest is SHA-256 as 64 lower-case hexade
 | `format` | 10 |
 | `region`, `bounds`, `source_sha256`, `attribution`, `warnings` | The region ID, its bounds `[west, south, east, north]` in degrees, the SHA-256 of the OSM extract and then of the terrain inputs, the credit of the data, and the warnings of the bake |
 | `profiles` | Sorted by name. Each is `{"group", "profile"}`: the profile group number and the `Profile` of the engine |
-| `levels` | The size limit of each level of the package, level 1 first: the first values of `routing.cell_sizes`, one for each level of the partition |
+| `levels` | The size limit of each level of the package, level 1 first: the sizes that the roads layer stores with its cells: the first values of `routing.cell_sizes`, one for each level of the partition |
 | `download_level` | The download level of the package |
 | `counts` | Exactly `cells` (the cell count of each level, level 1 first), `long_roads`, `roads` and `turns` |
 

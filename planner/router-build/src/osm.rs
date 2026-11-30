@@ -1189,7 +1189,7 @@ mod tests {
             (BIKE | FOOT | PUSH, FOOT | PUSH)
         );
         let profile = Profile::presets().into_iter().find(|p| p.name == "road").unwrap();
-        let region = crate::cells::memory(&graph, &[2], &[profile], [-1.0, -1.0, 1.0, 1.0]).unwrap();
+        let region = crate::cells::memory(&graph, &[profile], [-1.0, -1.0, 1.0, 1.0]).unwrap();
         let closing = |road, mode| region.closing(road, mode).unwrap();
         let arriving =
             |id: i64| graph.roads.iter().position(|r| !r.reversed && r.to as usize == point(id)).unwrap() as u32;

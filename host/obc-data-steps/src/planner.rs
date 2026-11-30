@@ -109,7 +109,7 @@ const fn whole(name: &'static str, format: u32, readers: &'static [&'static Read
 /// `FORMAT`: raise it by hand when one of these types changes. The three work layers share this
 /// format, so a change of the files of one bakes all three again.
 const fn work(name: &'static str) -> Layer {
-    Layer { name, shape: Shape::Whole, format: 12, revision: 1, readers: &[], cache: true }
+    Layer { name, shape: Shape::Whole, format: 13, revision: 1, readers: &[], cache: true }
 }
 const BASEMAP_SOURCES: [&str; 7] = [
     "protomaps-basemaps",
@@ -499,7 +499,6 @@ impl Planner {
                 "region": name,
                 "bounds": bounds,
                 "attribution": attribution("osm-planet"),
-                "cell_sizes": config.routing.cell_sizes,
                 "download_level": config.routing.download_level,
             }),
             outputs: vec!["routing".into(), "routes".into(), "cells".into()],
@@ -1816,7 +1815,7 @@ mod tests {
         assert_eq!(options(step::SOURCE), ["bounds"]);
         assert_eq!(options(step::ROADS), ["bounds", "cell_sizes", "terrain_attribution"]);
         assert_eq!(options(step::COSTS), ["bounds", "profiles"]);
-        assert_eq!(options("planner/routing"), ["attribution", "bounds", "cell_sizes", "download_level", "region"]);
+        assert_eq!(options("planner/routing"), ["attribution", "bounds", "download_level", "region"]);
         assert_eq!(reads(step::SOURCE), ["planner/osm/bounds"]);
         assert_eq!(reads(step::ROADS), [step::SOURCE]);
         assert_eq!(reads(step::COSTS), [step::SOURCE, step::ROADS]);

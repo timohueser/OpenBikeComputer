@@ -66,6 +66,8 @@ pub struct Cells {
     /// The start of the leaving list of each cell of all levels, level by level, and the end.
     pub leaving_first: Column<u32>,
     pub leaving: Column<u32>,
+    /// The size limit of each level: the first values of `cell_sizes`, one for each level.
+    pub sizes: Column<u32>,
 }
 
 impl Cells {
@@ -252,7 +254,8 @@ impl Cells {
         layout.save("cells.counts", self.counts)?;
         layout.save("cells.border", self.border)?;
         layout.save("cells.leaving_first", self.leaving_first)?;
-        layout.save("cells.leaving", self.leaving)
+        layout.save("cells.leaving", self.leaving)?;
+        layout.save("cells.sizes", self.sizes)
     }
 
     pub(crate) fn open(layout: &Layout) -> Result<Self, String> {
@@ -265,6 +268,7 @@ impl Cells {
             border: layout.open("cells.border")?,
             leaving_first: layout.open("cells.leaving_first")?,
             leaving: layout.open("cells.leaving")?,
+            sizes: layout.open("cells.sizes")?,
         })
     }
 }
@@ -836,7 +840,8 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
         }
         starts.push(cells);
     }
-    let cells = cells(&starts, j as u32, ends, &rank)?;
+    let mut cells = cells(&starts, j as u32, ends, &rank)?;
+    cells.sizes = sizes[..starts.len()].iter().copied().collect();
     let mut hash = Sha256::new();
     let columns = [order.values(), cells.ids.values(), cells.upper.values(), cells.counts.values()];
     for value in columns.into_iter().flatten().chain(cells.level1.values().iter().flatten()) {
