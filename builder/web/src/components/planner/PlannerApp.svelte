@@ -43,7 +43,7 @@
     import { router } from '../../lib/router.svelte';
     import { ROUTES } from '../../lib/routes';
     import {
-        dayStage, addClickedPoint, addPointNear, allStay, closeLoop, releaseNight, multiDay, hasEndpoints as endpointsChosen,
+        dayStage, joinDays, splitDay, addClickedPoint, addPointNear, allStay, closeLoop, releaseNight, multiDay, hasEndpoints as endpointsChosen,
         insertPoint, maxRidingDays, partDays, planTitle, nightOrderConflicts, dragPointOut,
         orderedRoutePoints, pinNight, pinNights, planView, daySegments, reorderPoint, replacePoint, startLoopHere,
         setDrawnLeg, setLegMode, setSplit, setEndpoint, removeRoutePoint, endpointLabel,
@@ -388,6 +388,7 @@
                 : `Night ${night}: ${stayOptions.filter(option => kinds.includes(option.kind)).map(option => option.label.toLowerCase()).join(', ')}`);
         },
         release: night => { commit(releaseNight(trip, night), `Night ${night} is a suggestion again`); stopChoosing(); },
+        join: night => { commit(joinDays(trip, night), `Days ${night} and ${night + 1} joined`); stopChoosing(); },
         around: night => {
             if (proposals.has(night)) return proposals.get(night);
             const end = days[night - 1].to * total, kinds = nightKinds(trip, night);
@@ -963,6 +964,11 @@
         if (next !== trip) commit(next, camps.length === 1 ? `Night ${camps[0].night} at ${camps[0].label}` : 'Suggested campsites kept');
     }
 
+    function splitDayAt(day: Day) {
+        if (evenDays.length >= maxRidingDays) message = `${maxRidingDays} riding days is the most a trip can have`;
+        else commit(splitDay(trip, session.line, day), `Day ${day.number} split in two`);
+    }
+
     function stopChoosing() {
         choosingNight = nightToShow = null;
         stopId = litStop = null;
@@ -1326,6 +1332,7 @@
                             onInspect={inspectPoint}
                             onShowEnd={showDayEnd}
                             onShowConflict={([before, after]) => map?.fitCoordinates([before.coordinate, after.coordinate])}
+                            onSplit={session.line ? splitDayAt : undefined}
                         />
                     {:else}
                         <RouteList {stops} loop={!!trip.loop} {hoveredId} onHover={(id) => hoveredId = id} measured={!!currentRoute} onInspect={inspectPoint}

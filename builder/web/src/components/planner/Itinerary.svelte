@@ -16,7 +16,7 @@
 
     let {
         trip, line, days, theme, expandedDay, nights, conflicts, revealId, hoveredId = null, onHover,
-        onToggle, onOverview, onInspect, onShowEnd, onShowConflict, week = null, onWeek,
+        onToggle, onOverview, onInspect, onShowEnd, onShowConflict, onSplit, week = null, onWeek,
     }: {
         trip: Trip;
         /** The line of the trip, once it is calculated. */
@@ -36,6 +36,8 @@
         onInspect: (point: RoutePoint) => void;
         onShowEnd: (day: Day) => void;
         onShowConflict: (points: [RoutePoint, RoutePoint]) => void;
+        /** Makes this day, as the list shows it, two days; none while the line of the trip is calculated. */
+        onSplit?: (day: Day) => void;
         /** The week in focus of a long trip, by its first and last day: the list shows only its days. */
         week?: { start: number; end: number } | null;
         /** Moves the week to start at this day. */
@@ -201,7 +203,7 @@
     {#if focused}
         {@const conflict = conflictOf(focused.number)}
         <DayCard {trip} day={focused} from={fromOf(focused)} to={toOf(focused)} {theme} ascentKnown={line?.unknownElevationKm === 0} {nights}
-            conflict={conflict ? conflict[0].night! : null} profile={profileOf(focused)} onShowConflict={() => conflict && onShowConflict(conflict)} />
+            conflict={conflict ? conflict[0].night! : null} profile={profileOf(focused)} onShowConflict={() => conflict && onShowConflict(conflict)} onSplit={onSplit && (() => onSplit(focused))} />
         <DayLine {trip} {line} day={focused} {days} from={fromOf(focused)} {theme} {nights} {revealId} {hoveredId} {onHover} {onInspect} onShowEnd={() => onShowEnd(focused)} />
     {:else}
         {#each visible as day (day.number)}

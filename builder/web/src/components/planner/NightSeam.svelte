@@ -252,6 +252,7 @@
         {#if window && found?.state === 'error'}<button type="button" class="planner-action" onclick={() => nights.retry(night)}>Retry</button>{/if}
         <button type="button" class="planner-action quiet" onclick={() => nights.pick()}>Pick on the map</button>
         {#if day.pinned || day.split}<button type="button" class="planner-action quiet" onclick={() => nights.release(night)}>Let the planner choose</button>{/if}
+        <button type="button" class="planner-action quiet" onclick={() => nights.join(night)}>Join with next day</button>
     </p>
 </section>
 

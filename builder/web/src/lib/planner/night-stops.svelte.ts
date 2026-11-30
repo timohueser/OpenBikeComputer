@@ -88,6 +88,8 @@ export interface NightChoices {
     setKinds(night: number, kinds: Stay[] | null): void;
     /** Makes a kept or moved night a suggestion again. */
     release(night: number): void;
+    /** Makes the day that ends at the night and the next day one day. */
+    join(night: number): void;
     /** The suggestion for a night that is not pinned: the proposal, or the town at a day end the rider set. */
     around(night: number): Proposal | undefined;
     /** The suggested nights with a campsite. */
