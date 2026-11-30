@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FitSample } from '../core/fit';
 import type { RideSummary } from '../library/records';
-import { browserZone, photoRide, photoSample, placePhoto, type PhotoRide } from './photos';
+import { browserZone, matchingPhotoRides, photoSample, placePhoto, type PhotoRide } from './photos';
 
 const start = Date.UTC(2026, 9, 24, 7) / 1000;
 /** 60 samples 10 s apart, about 50 m each: 30 to the north, then back to the south on the same line. */
@@ -81,15 +81,15 @@ describe('the ride of a photo', () => {
 
     it('finds the ride of a photo among three rides, and reads only the files of rides whose times can hold it', async () => {
         const rides = [rideOn(2), rideOn(0), rideOn(1)];
-        expect(await photoRide(rides, { clock: start + day + 204, zone: 0 }, utc)).toEqual({ ride: rides[2], at: { time: start + day + 204 } });
+        expect((await matchingPhotoRides(rides, { clock: start + day + 204, zone: 0 }, utc).next()).value).toEqual({ ride: rides[2], at: { time: start + day + 204 } });
         expect(rides.map(ride => ride.samples.mock.calls.length)).toEqual([0, 0, 1]);
-        expect(await photoRide(rides, { place: placeOf(49) }, utc)).toEqual({ ride: rides[1], at: { time: null, place: placeOf(49) } });
+        expect((await matchingPhotoRides(rides, { place: placeOf(49) }, utc).next()).value).toEqual({ ride: rides[1], at: { time: null, place: placeOf(49) } });
     });
 
     it('gives no ride for a photo that fits none', async () => {
         const rides = [rideOn(0), rideOn(1), rideOn(2)];
-        expect(await photoRide(rides, { clock: start + day + 3600, zone: 0 }, utc)).toBeUndefined();
-        expect(await photoRide(rides, { place: [9, 47] }, utc)).toBeUndefined();
+        expect((await matchingPhotoRides(rides, { clock: start + day + 3600, zone: 0 }, utc).next()).done).toBe(true);
+        expect((await matchingPhotoRides(rides, { place: [9, 47] }, utc).next()).done).toBe(true);
         expect(rides.map(ride => ride.samples.mock.calls.length)).toEqual([0, 1, 0]);
     });
 });
