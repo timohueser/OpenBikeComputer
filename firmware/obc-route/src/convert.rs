@@ -7,7 +7,7 @@ use crate::reader::{ChunkMeta, MAX_POINTS_PER_CHUNK, MAX_ROUTE_CHUNKS, MAX_WAYPO
 use crate::symbol::category_for_symbol;
 use obc_elevation::DeadBand;
 use obc_formats::bike::BikeType;
-use obc_formats::geo::{cos_lat, delta_m, ground_dist_m, valid_position};
+use obc_formats::geo::{cos_lat, delta_m, ground_dist_m};
 use obc_formats::io::{put_i16, put_i32, put_u16, put_u32, ByteSink, ByteSource, Error};
 use obc_formats::obcr::{
     BIKE_TYPE_OFF, CHUNK_META_LEN, HEADER_FULL_LEN, MAGIC, NAME_CAP, POINT_RECORD_LEN, VERSION,
@@ -168,6 +168,8 @@ pub fn points_to_obcr(
     bike: BikeType,
     sink: &mut dyn ByteSink,
 ) -> Result<RouteStats, Error> {
+    use obc_formats::geo::valid_position;
+
     if waypoints.len() > u16::MAX as usize {
         return Err(Error::TooLarge);
     }
