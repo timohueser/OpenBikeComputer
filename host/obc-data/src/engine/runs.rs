@@ -1627,24 +1627,23 @@ pub(crate) mod tests {
             ..step(name, vec![snapshot("head", "1", &[])], "out.txt", StepRun::Rust(&NAMED))
         });
         let plan = fixture.plan(&steps).unwrap();
-        let receipt = fixture.build(&steps).unwrap().remove(0).receipt;
         let mut run = Run::create(&fixture.store, ["build", "test"]).unwrap();
         run.plan_layers(&plan, &steps.iter().collect::<Vec<_>>()).unwrap();
         for name in names {
             run.apply(&Event::StepStarted { step: name.into() });
         }
-        let finish = |name: &str, unchanged| Event::StepFinished {
-            step: name.into(),
-            reused: unchanged,
-            unchanged,
-            receipt: Box::new(receipt.clone()),
+        let finish = |step: &Step| Event::StepFinished {
+            step: step.name.clone(),
+            reused: false,
+            unchanged: false,
+            receipt: Box::new(crate::engine::prepare(&fixture.store, step, &HashMap::new()).unwrap().0),
         };
-        run.apply(&finish(names[0], true));
+        run.apply(&finish(&steps[0]));
         let layer = &run.status.layers[0];
         assert_eq!(layer.leaves_baking, ["0001-0002"]);
         assert!(layer.leaves_done.is_empty());
         assert_eq!((layer.done, layer.total), (1, 2));
-        run.apply(&finish(names[1], false));
+        run.apply(&finish(&steps[1]));
         let layer = &run.status.layers[0];
         assert_eq!(layer.leaves_done, ["0001-0002"]);
         assert!(layer.leaves_unchanged.is_empty() && layer.leaves_baking.is_empty());
