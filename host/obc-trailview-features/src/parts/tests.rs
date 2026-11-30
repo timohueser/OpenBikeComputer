@@ -126,6 +126,14 @@ fn site<'a>(ground: &'a dyn Fn([f64; 2]) -> f64, rooms: &[f64], building: bool) 
         Site {
             stations: a.stations.iter().map(|st| st.map(|p| Some(ground(back(p))))).collect(),
             row: (-(a.right as i64)..=a.left as i64).map(across).collect(),
+            front: (a.front.iter())
+                .map(|&d| {
+                    let line = offset(a.p, a.dir, -d);
+                    let n = (f64::from(a.right + a.left) / super::measure::FRONT_STEP_M).round() as i64;
+                    let at = |j: i64| j as f64 * super::measure::FRONT_STEP_M - f64::from(a.right);
+                    (0..=n).map(|j| Some(ground(back(offset(line, left_of(a.dir), at(j)))))).collect()
+                })
+                .collect(),
             decks: Vec::new(),
             rooms: rooms.clone(),
             building,
@@ -212,6 +220,33 @@ fn each_rung_gives_its_kinds_in_the_order_of_the_rungs() {
     case.ways[0].2[0].z.as_mut().unwrap()[1] = f64::NAN;
     let placed = case.place(&site(&ridge(200.0, 1.0), &[], false), &mut Vec::new());
     assert_eq!(of(&placed, 0), vec![(vec![], "a vertex of unknown height"); 2]);
+}
+
+#[test]
+fn the_checks_count_a_wall_over_the_limit_and_ground_in_front_of_an_opening() {
+    use Kind::*;
+    let mut case = Case::default();
+    case.tunnel(&ROAD, (0.0, 200.0), 0.0);
+    // The ridge of the rung test, with a crag 30 m high on the west frame line beside the axis: the wall there would
+    // rise 24 m over the crown, past `face_over_crown_max_m`. It is counted; the kinds stay.
+    let crag = |p: [f64; 2]| {
+        let on_line = (-0.2..=0.5).contains(&p[0]) && (1.0..=3.0).contains(&p[1].abs());
+        if on_line {
+            530.0
+        } else {
+            ridge(200.0, 1.0)(p)
+        }
+    };
+    let placed = case.place(&site(&crag, &[], false), &mut Vec::new());
+    assert_eq!(of(&placed, 0), vec![(vec![Arch, Free], "hill"); 2]);
+    let checks = &placed.metrics["checks"];
+    assert_eq!((checks["walls_over_the_limit"].as_u64(), checks["openings_not_clear"].as_u64()), (Some(1), Some(0)));
+    // The crag in front of the west opening instead: 3 m of ground on its axis.
+    let front =
+        |p: [f64; 2]| if (-1.5..=-0.4).contains(&p[0]) && p[1].abs() <= 3.0 { 503.0 } else { ridge(200.0, 1.0)(p) };
+    let placed = case.place(&site(&front, &[], false), &mut Vec::new());
+    let checks = &placed.metrics["checks"];
+    assert_eq!((checks["walls_over_the_limit"].as_u64(), checks["openings_not_clear"].as_u64()), (Some(0), Some(1)));
 }
 
 #[test]
