@@ -95,6 +95,7 @@ pub fn pointer(request: &Request) -> Result<(), String> {
         "downloads": format!("{}/planner-api/releases/{id}/downloads", origins.api_origin),
         "id": id, "manifest": format!("{}/releases/{id}/release.json", origins.objects_origin),
         "region": document["region"], "name": document["name"], "bounds": document["bounds"],
+        "areas": document["areas"],
         "basemap": format!("{tiles}/basemap.json"), "places": format!("{tiles}/places.json"),
         "overlays": format!("{tiles}/overlays.json"), "terrain": format!("{tiles}/terrain/{{z}}/{{x}}/{{y}}.webp"),
         "glyphs": format!("{tiles}/maps/assets/fonts/{{fontstack}}/{{range}}.pbf"),

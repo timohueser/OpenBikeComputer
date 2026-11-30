@@ -44,7 +44,7 @@
     const parts = $derived(record?.parts ?? []);
     const bike = $derived(record ? bikeOf(record) : 'hiking');
     const colour = $derived(routeColor(id));
-    const rows = $derived(record ? trailRows(parts, record.kind, config.bounds) : []);
+    const rows = $derived(record ? trailRows(parts, record.kind, config.areas) : []);
     const website = $derived(routeWebsite(record?.website));
 
     const items = $derived(stages?.trail === record ? stages!.records.map(one => signedItem(one, bike, String(id))) : []);
@@ -83,7 +83,7 @@
 
     // A trail that is one route record has the page of a route.
     $effect(() => {
-        const href = record?.line_udeg && signedHref(record, config.bounds);
+        const href = record?.line_udeg && signedHref(record, config.areas);
         if (href) router.replace(href);
     });
 
@@ -94,7 +94,7 @@
         if (!trail?.parts || trail.line_udeg) return;
         const recordOf = (one: number) => catalog.record(one);
         let live = true;
-        void Promise.allSettled(stageCells(trail.parts, recordOf, config.bounds).map(cell => catalog.cell(cell))).then(() => {
+        void Promise.allSettled(stageCells(trail.parts, recordOf, config.areas).map(cell => catalog.cell(cell))).then(() => {
             if (!live) return;
             const records = trail.parts!.flatMap(part => {
                 const found = part.missing ? undefined : recordOf(part.id);
@@ -116,7 +116,7 @@
 
     function open(next: string | undefined) {
         const found = next === undefined ? undefined : items.find(item => item.id === next);
-        const href = found && signedHref(found.record, config.bounds);
+        const href = found && signedHref(found.record, config.areas);
         if (href) location.hash = href;
     }
 

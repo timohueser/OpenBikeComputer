@@ -326,7 +326,7 @@ document = json.loads((source / 'release.json').read_bytes())
 assert document['osm_sha256'] == sys.argv[2]
 indexes = {index['kind']: index for path in (source / 'indexes').rglob('index.json')
     for index in [json.loads(path.read_bytes())]}
-options = {key: document[key] for key in ('region', 'bounds', 'attribution', 'landcover_attribution')}
+options = {key: document[key] for key in ('region', 'bounds', 'areas', 'attribution', 'landcover_attribution')}
 for kind, field, value in [('places', 'osm_sha256', '0' * 64), ('addresses', 'bounds', [0, 0, 1, 1])]:
     wrong = copy.deepcopy(indexes)
     wrong[kind]['metadata'][field] = value
@@ -415,6 +415,8 @@ for entries in [catalog['assets'], *(cell[key] for cell in cells for key in ('fi
         serde_json::from_slice(&std::fs::read(store.object(&catalog.files[0].sha256)).unwrap()).unwrap();
     assert_eq!(pointer["active"]["id"], id, "the planner release is the folder of its named files");
     assert_eq!(pointer["active"]["name"], "Test");
+    // A compact region is one area: its bounds.
+    assert_eq!(pointer["active"]["areas"], serde_json::json!([pointer["active"]["bounds"]]));
     assert_eq!(pointer["active"]["device_catalog"], "https://maps.openbikecomputer.com/cell-catalog/catalog.json");
     assert_eq!(pointer["active"]["manifest"], format!("https://maps.openbikecomputer.com/releases/{id}/release.json"));
     let tiles = format!("https://tiles.openbikecomputer.com/releases/{id}/routes/tiles");

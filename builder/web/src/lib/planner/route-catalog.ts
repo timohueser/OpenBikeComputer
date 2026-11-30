@@ -222,7 +222,7 @@ export class RouteCatalog {
 
     /** The far files of the box, or undefined while one is not loaded. A cell outside the release has no far file to wait for. */
     private farFilesNow(box: Box): (TrailEntry[] | null)[] | undefined {
-        const files = boxCells(box, 7).map(id => coversCell(config.bounds, id) ? this.farLoaded.get(id) : null);
+        const files = boxCells(box, 7).map(id => coversCell(config.areas, id) ? this.farLoaded.get(id) : null);
         return files.every(file => file !== undefined) ? files as (TrailEntry[] | null)[] : undefined;
     }
 

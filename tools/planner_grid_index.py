@@ -67,7 +67,7 @@ def compose(indexes, options):
         for kind, count in item["counts"].items():
             metadata["counts"][kind] = metadata["counts"].get(kind, 0) + count
         component_cells = {cell["id"]: cell for cell in index["cells"]}
-        expected = dict(grid.cells(options["bounds"]))
+        expected = dict(grid.reach(options["bounds"], options["areas"]))
         if set(component_cells) != set(expected):
             raise ValueError("Search cell coverage differs")
         for name, bounds in expected.items():
