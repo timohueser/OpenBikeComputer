@@ -733,10 +733,12 @@ and zero context indicates that the peer does not implement this query (§3.2).
 
 ## 4. Firmware update
 
-An update package arrives as an ordinary `PUT` of kind `7`. Uploading never installs. `ARM` is the
-one explicit step that makes an installed image the next boot.
+An update package arrives as an ordinary `PUT` of kind `7`. Uploading never installs. `ARM`
+requests installation over the wire. The board's wire policy returns `rejected` at package
+validation. The board also has an on-device installation path.
 
-Request, 16 bytes: package `ObjectId u64`, expected `Revision u64`. The device then, in this order:
+Request, 16 bytes: package `ObjectId u64`, expected `Revision u64`. A device that supports
+installation over the wire performs these steps in order:
 
 1. **Validates the pinned package**: `obc-dfu` checks the OBCU structure, the image CRC, the Ed25519
    signature, and version monotonicity against the running image. It refuses a package that is not
