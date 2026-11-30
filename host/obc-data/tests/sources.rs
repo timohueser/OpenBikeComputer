@@ -11,7 +11,7 @@ fn the_inventory_counts_nested_prepared_and_release_versions_and_their_requests(
     fs::create_dir_all(dir.join("data/archive")).unwrap();
     fs::write(dir.join("data/sources.toml"), include_str!("../../../data/sources.toml")).unwrap();
     fs::write(dir.join("data/targets.toml"), "").unwrap();
-    let store = Store::at(dir.join("store"));
+    let store = Store::open_at(dir.join("store")).unwrap();
     let pin = format!("2026-10-01/{}", "a".repeat(64));
     let cases = [("terrain", pin.as_str(), "file", "tile.obct"), ("hansen-gfc", "tags/v1", "tile", "50N")];
     for (id, version, param, value) in cases {
@@ -41,7 +41,7 @@ fn the_inventory_counts_nested_prepared_and_release_versions_and_their_requests(
         .output()
         .unwrap();
     fs::remove_dir_all(dir).unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
     let inventory: Value = serde_json::from_slice(&output.stdout).unwrap();
     for (id, version, param, value) in cases {
         let row = inventory["sources"].as_array().unwrap().iter().find(|row| row["id"] == id).unwrap();
