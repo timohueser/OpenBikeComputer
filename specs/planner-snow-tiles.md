@@ -149,14 +149,15 @@ The metadata of each archive is a JSON object:
 - TrailView reads `snow` only. A pixel has snow on a date where its run holds the band of the
   date, and data where its bytes are not 255.
 - The planner map draws 6 classes and a hatch for no data, on the band of the date. The hatch is
-  where `snow` has 255. Else the class is the highest level that holds the band while each lower
-  level holds it too, in the order any, quarter, half, three quarters, every; none when `any`
-  does not hold it.
+  where `snow` has 255. The class counts consecutive levels that hold the band, starting at
+  any, then quarter, half, three quarters and every. When a run tile spans more than two map
+  tiles per side, the four nearest pixels vote by bilinear weight. A level needs at least half
+  the weight, and the hatch needs more than half.
 - A route has samples: the points that the planner samples along the route for its profile.
   Before any read, the planner picks the finest zoom of `snow-seasons`, at most its max zoom, at
   which the samples fall in at most 25 tiles; else zoom 2. A tile of zoom 11 to 14 that the
   archive lacks then reads its ancestor of zoom 10. A point on the route uses the route samples.
-- A pin on the map samples one point, so it reads one tile at the max zoom of `snow-seasons`.
+- A pin on the map samples one point at the max zoom of `snow-seasons`, with the same fallback to zoom 10.
 - The route facts read `snow-seasons` at each sample of a route, in the deepest tile that the
   archive holds there, as the [facts files](route-catalog.md#facts-files) say. The planner can
   read a coarser zoom with the worst case of its pixels, so its profile can show snow on a day

@@ -30,8 +30,8 @@ One table per target. The name of the table is the name of the target, in lowerc
 | `prefix` | string | `r2` only, optional: the folder under `test/` of the bucket that holds the target, such as `test/run-1`, without `/` at the end. Without it, the root of the bucket. A collection deletes keys of the target, and a folder outside `test/` can hold live keys |
 | `dir` | string | `dir` only, optional: an absolute path, or a path that starts with `~/` for the home directory. Without it, the folder with the name of the target beside the store |
 
-The file has `prod`, the public bucket, and `local`, a folder on each machine. A `dir` target and
-the store do not overlap, also through a link.
+The file has `prod`, the public bucket, and `local`, a folder on each machine. The directories of
+`dir` targets and the store must be disjoint after resolving links.
 
 `obc data` reads an R2 target through the S3 API when it has the credentials, because the public
 origin can serve a cached pointer. Else, and always in [serve](obc-data-serve.md#serve), it reads through the public
@@ -47,7 +47,8 @@ public origin can give another form of it.
 
 ## Target layout
 
-A key is a path with `/` between its parts. No part is empty, `.` or `..`.
+A key is a path with `/` between its parts. No part is empty, `.` or `..`. A key contains no
+control characters.
 
 | Key | Holds |
 | --- | --- |
@@ -81,7 +82,7 @@ list, and the manifest grows with the number of steps, not with the number of fi
 | `outputs` | One output per step, sorted by `step` |
 | `pointers` | `[{key, size, sha256}]`, sorted by `key`: both pointer keys, each with the client file of an output that a client reads there |
 | `named` | The list of the files under `releases/<folder>/`: `[{key, size, sha256}]`, sorted by `key`. Each is a client file of an output |
-| `sources` | `[{source, version, params, list}]`, sorted by `source`, `params` and `version`: each fetch that an output read, with the sorted `NAME=VALUE`s. Its list holds the files that the outputs read: `[{name, url, size, sha256, retrieved}]`, sorted by `name`; `url` is where upstream gives the file, and `retrieved` when a machine retrieved it first. The target holds no copy of these files |
+| `sources` | `[{source, version, params, list}]`, sorted by `source`, `params` and `version`: each fetch that an output read, with `params` as sorted `[name, value]` pairs. Its list holds the files that the outputs read: `[{name, url, size, sha256, retrieved}]`, sorted by `name`; `url` is where upstream gives the file, and `retrieved` when a machine retrieved it first. The target holds no copy of these files |
 | `machine` | The machine that made the release |
 | `time` | When the machine made it, `YYYY-MM-DDTHH:MM:SSZ` |
 
@@ -91,7 +92,7 @@ An output has `layer`, `step`, `format`, `revision`, `key`, `options` and `diges
 | Key | Meaning |
 | --- | --- |
 | `list` | The list `{"files", "inputs"}` of the output, with `files` and `inputs` as in the receipt |
-| `snapshots` | `{source: {"version", "params"}}`: the version and the sorted `NAME=VALUE`s of each snapshot that the step read |
+| `snapshots` | `{source: {"version", "params"}}`: the version and the sorted `[name, value]` pairs of each snapshot that the step read |
 | `client` | The client outputs that the step selects (see [Layers](obc-data-layers.md#layers)) |
 | `cost` | The `wall_ms`, `peak_rss_bytes` (`null` when the system does not report it) and `bytes_out` of the build that made the receipt |
 
@@ -120,8 +121,8 @@ release.
 ```
 
 `since` is the time, by the clock of the target, at which the release took its role, or at which
-a switch to the serving release wrote its pointers again. `rollback` is `null` until the second
-switch.
+a switch to the serving release wrote its pointers again. `rollback` is `null` until the target switches
+to a different release.
 
 `planner/next.json` names one more release with the same fields as `serving`: a published release
 that the target does not serve yet. [Serve](obc-data-serve.md#serve) starts the services of its planner release
@@ -230,8 +231,8 @@ arguments of the person, before the run. One run does each phase in this order, 
 2. Review, as [Review](#review) says. A refused review changes nothing.
 3. Build. It fetches and bakes the groups.
 4. Verify. The new release has the output of each step, the pointer and the named files of each
-   product. When it serves as the serving release, with the same settings, outputs, pointers,
-   named files and source files, the update changes nothing but a pointer that drifts. A source
+   product. When it serves as the serving release, with the same settings, outputs apart from build costs,
+   pointers, named files and source files, the update changes nothing but a pointer that drifts. A source
    file that the serving release read with the same name, size and SHA-256 keeps its entry, so
    where and when a machine retrieved it changes no list. Else each product checks it, and a
    failed check changes nothing.
@@ -263,8 +264,8 @@ and of that release. Once that release has an install, the services of the rollb
 
 The run waits at most 24 hours (`GIVE_UP` in `ready.rs`). After that, or when the run stops or
 another run takes the lock, it fails with `<target> unchanged: <last reason>`. `release.json` and
-the pointers stay as they were; the next collection deletes the release that it uploaded. The run
-deletes `planner/next.json` at each end, but only while the file names its release, and never
+the pointers stay as they were. [Collection](#collection) removes the unserved release after the grace period.
+The run deletes `planner/next.json` at each end, but only while the file names its release, and never
 after it lost the lock: then the file belongs to the run that took it.
 
 ## Any machine
@@ -275,9 +276,10 @@ its bakes and the checks of the products read:
 - A fetch comes from the store, else from upstream. The target holds no copy of a fetch.
 - A version of a prepared source comes from the store, else from the archive. A machine without
   the archive bakes only what its store holds, as [Prepared sources](obc-data-prepared.md#prepared-sources) says.
-- A step that bakes and reads a file of a fetch that the serving release lists must find the same
-  SHA-256 in the record of the store: before the review, and again after the fetches of the
-  update, before any bake. Else nothing changes (`verify_failed`).
+- For each fetch of a step to be baked, the update compares the files already recorded in the
+  store with the serving release's files for that source, version and params. A matching name
+  with a different SHA-256 fails the update (`verify_failed`). The comparison runs before the
+  review and again after fetching, before any bake.
 - A fetch that the serving release read, of a source whose upstream gives only its newest version
   (a capture), refuses the update (`blocked`) before the fetch, also while the update lists the
   steps, when the store lacks it and a capture cannot give it. A capture gives the version of today, and a version of a manual source that the store started (see [Fetch](obc-data-store.md#fetch)).
@@ -306,20 +308,21 @@ the store only, and it never writes to the target.
   of the names of the steps of a tiled layer), the partitions whose steps bake, the steps of the
   release that no step makes now and their grid leaves, the readers, and a format change with what
   the new format means for each reader. With `--only`, a layer that bakes because it reads a named
-  layer follows that layer. A layer that only other layers read is not listed. A planned step can
-  end unchanged (see [Runs](obc-data-layers.md#runs)), so the text gives the bakes and the leaves as upper bounds ("at
+  layer follows that layer. A layer that only other layers read appears when a missing intermediate file
+  forces a bake. A planned step can end unchanged (see [Runs](obc-data-layers.md#runs)), so the text gives the bakes and the leaves as upper bounds ("at
   most").
 - `sources`: each fetch that a baked step reads at another version than the serving release.
-- `kept`, `fetches`, `downloads`, `bakes` and `reused`: the outputs that the release keeps by
-  reference, what this machine fetches upstream and downloads from the target, the steps that it
-  builds, and the steps whose output the store has from an earlier build, each with `built`. A
-  reused step does not build; its client files go to the target.
+- `kept` counts outputs kept by reference. `fetches` lists upstream fetches, and `downloads`
+  gives the file count and bytes to download from the target. `bakes` lists steps to build,
+  and `reused` lists steps whose earlier build is in the store, with its build time in `built`.
+  The client files of a reused step go to the target.
 - `cost`: the estimate of each bake, as [Plan](obc-data-layers.md#plan) says. `upload_bytes` is the size of the
   files of the bakes and of the reused steps that a client reads. `unknown` lists each bake
   without an estimate, with a guess or without a peak, and each fetch whose size is not known.
 - `machine`: the memory of the machine and the free bytes of the disk of the store after the
   listing. A bake whose estimated peak, also a guess, is more than the memory, or fetches,
-  downloads and bakes that leave less than 4 GiB free on the disk, refuse the update.
+  downloads and bakes that leave less than 4 GiB free on the disk, refuse the update. A planner
+  bake also requires the planner tools checked by `obc data setup`.
 - `after`: the release that becomes the rollback, and the rollback of now, which the collection
   drops, with the keys that the serving release does not name: what it deletes at most.
 - `args`: the arguments after `obc data` that start the update of this review.
@@ -327,9 +330,10 @@ the store only, and it never writes to the target.
   the command that gives it. A note does not stop the update.
 - `services`: for an R2 target at the root of its bucket whose steps include a `planner/` layer,
   why its follower or its tile Worker cannot serve the release, each with its fix, as
-  [Deploy](obc-data-serve.md#deploy) says: no follower answers `version`, the follower reads a layer of the
-  release in another format, or the Worker does not answer `version`. It does not stop the
-  update: the run would wait at `router-ready`.
+  [Deploy](obc-data-serve.md#deploy) says: the follower or Worker fails to answer `version`, the follower
+  reports another manifest or layer format, or the Worker lacks the release grid format. A
+  Worker that answers without support for that grid format blocks the update before the build.
+  The update waits for the follower at `router-ready`.
 
 The id is the first 12 hex digits of the SHA-256 of the canonical JSON, as for the release id, of
 an object: the name of the target, the tag of `release.json` (`null` while the target serves
@@ -351,8 +355,8 @@ when the rollback release is another one. The release that served becomes the ro
 second rollback undoes the first. A target without a rollback refuses. The target must have each
 key of the rollback release, else nothing changes. On an R2 target, the follower must also serve
 the planner release of the rollback: the rollback asks its `ready` once, as [Router
-ready](#router-ready) says, and any answer but 200 refuses (`blocked`) with its reason. The
-follower keeps that planner release running. Then it switches as
+ready](#router-ready) says, and only HTTP 200 with `{"state": "ready"}` permits the switch. Any other answer
+refuses the rollback (`blocked`) with its reason. The follower keeps that planner release running. Then it switches as
 [Publish and switch](#publish-and-switch) says. It holds the [lock](#lock) as an update does. A rollback bakes, uploads and deletes nothing: the next update collects.
 
 ## Collection
