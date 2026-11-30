@@ -4,7 +4,7 @@
 use alloc::{collections::VecDeque, vec, vec::Vec};
 use obc_crc::Crc32;
 
-use super::{wire::*, ArchiveResult, Ceilings, Channel, EntryFlags, EntryMeta, ObjectId, StoreId};
+use super::{wire::*, ArchiveResult, Ceilings, Channel, EntryFlags, EntryMeta, ObjectId, StorageInfo, StoreId};
 
 mod control;
 mod query;
@@ -63,15 +63,26 @@ pub enum Error {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    Catalog { store: StoreId, sequence: u64, entries: Vec<EntryMeta> },
+    Catalog {
+        store: StoreId,
+        sequence: u64,
+        entries: Vec<EntryMeta>,
+    },
     Status(StatusResponse),
     Get(TransferResponse),
     Put(TransferResponse),
-    Remove { sequence: Option<u64> },
+    Remove {
+        sequence: Option<u64>,
+    },
     Cancel(bool),
-    Arm { reserve: ObjectId, sequence: u64 },
+    Arm {
+        reserve: ObjectId,
+        sequence: u64,
+    },
     Format(StoreId),
     ArchiveRide(ArchiveResult),
+    /// `None` when the peer reports that it does not implement the query.
+    StorageInfo(Option<StorageInfo>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

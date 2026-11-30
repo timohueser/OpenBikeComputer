@@ -31,6 +31,7 @@ pub use records::{
     PREFIX_LEN as RECORD_PREFIX_LEN, USB_BINDING_MAJOR,
 };
 pub use store::{
-    ArchiveError, ArchiveResult, ArchiveSource, Mode, Mutation, OpenPolicy, Policy, PutSource, Store, StoreError,
+    ArchiveError, ArchiveResult, ArchiveSource, Mode, Mutation, OpenPolicy, Policy, PutSource, StorageInfo, Store,
+    StoreError,
 };
 pub use wire::{ErrorCode, Opcode, Refusal, RequestId, WIRE_MAJOR};

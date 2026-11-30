@@ -1,10 +1,10 @@
 #![cfg(feature = "client")]
 
-use obc_flat_device::{crc32, formatted_card, Device, Reaction, STORE, TOTAL_BLOCKS};
+use obc_flat_device::{blocks_for, crc32, formatted_card, Device, Reaction, STORE, TOTAL_BLOCKS};
 use obc_link::flat::{
     client::{Action, Client, Error, Event, Options, Outcome, QueryOutcome},
     wire::*,
-    ArchiveSource, Ceilings, Channel, DisplayName, Link, ObjectId, ObjectKind, Revision, StoreId,
+    ArchiveSource, Ceilings, Channel, DisplayName, Link, ObjectId, ObjectKind, Revision, StorageInfo, StoreId,
 };
 use obc_storage::flat::sim::SparseDisk;
 
@@ -168,6 +168,33 @@ fn first_put(session: &mut Session<'_>) -> TransferResponse {
         panic!("PUT result");
     };
     result
+}
+
+#[test]
+fn storage_info_reports_card_capacity_and_changes_by_whole_extents() {
+    for extents in [1, 8_192] {
+        let blocks = blocks_for(extents) + 1;
+        let disk = formatted_card(blocks, 1);
+        let mut session = Session::new(&disk);
+        let extent_bytes = 1 << 20;
+        let initial = StorageInfo {
+            store: StoreId(STORE.0),
+            sequence: 1,
+            total_bytes: blocks * 512,
+            free_bytes: u64::from(extents) * extent_bytes,
+        };
+        assert_eq!(session.run(Request::StorageInfo), Ok(Outcome::StorageInfo(Some(initial))));
+
+        let put = first_put(&mut session);
+        let used = StorageInfo { sequence: 2, free_bytes: initial.free_bytes - extent_bytes, ..initial };
+        assert_eq!(session.run(Request::StorageInfo), Ok(Outcome::StorageInfo(Some(used))));
+
+        session.run(Request::Remove(RemoveRequest { id: put.id, expected: put.revision })).unwrap();
+        assert_eq!(
+            session.run(Request::StorageInfo),
+            Ok(Outcome::StorageInfo(Some(StorageInfo { sequence: 3, ..initial })))
+        );
+    }
 }
 
 #[test]
@@ -367,6 +394,54 @@ fn introduced() -> Client {
     client.event(Event::Control(&response[..len]), 2);
     assert!(matches!(client.next_action(), Some(Action::Complete(Ok(Outcome::Catalog { .. })))));
     client
+}
+
+#[test]
+fn legacy_storage_info_refusal_does_not_interrupt_a_catalog_query() {
+    let mut client = introduced();
+    let refusal = Refusal::new(ErrorCode::Unsupported, detail::unsupported::OPCODE);
+    client.start(Request::StorageInfo, 3).unwrap();
+    let (token, request) = take_control(&mut client);
+    client.event(Event::Written(token), 4);
+    assert_eq!(&request[..12], b"OBC4\x04\x0a\0\0\0\0\0\0");
+    assert_eq!(request.len(), HEADER_LEN);
+    let storage_id = decode_request(&request).unwrap().0.request;
+
+    let query = client.query_catalog(None, None, 5).unwrap();
+    let (token, request) = take_control(&mut client);
+    client.event(Event::Written(token), 6);
+    let catalog_id = decode_request(&request).unwrap().0.request;
+    let mut response = [0; 256];
+    let len = encode_error(&mut response, Opcode::List, storage_id, &refusal).unwrap();
+    client.event(Event::Control(&response[..len]), 7);
+    assert_eq!(client.next_action(), Some(Action::Complete(Ok(Outcome::StorageInfo(None)))));
+    assert!(client.next_action().is_none());
+
+    let writer = ListWriter::start(&mut response, 256, StoreId([1; 16]), 1).unwrap();
+    let len = writer.finish(&mut response, catalog_id, false).unwrap();
+    client.event(Event::Control(&response[..len]), 8);
+    assert_eq!(
+        client.next_query_result(),
+        Some((query, Ok(QueryOutcome::Catalog { store: StoreId([1; 16]), sequence: 1, entries: vec![] })))
+    );
+}
+
+#[test]
+fn storage_info_refuses_a_different_card() {
+    let mut client = introduced();
+    let previous = StoreId([1; 16]);
+    let current = StoreId([2; 16]);
+    client.start_scoped(Request::StorageInfo, Some(previous), 3).unwrap();
+    let (token, request) = take_control(&mut client);
+    client.event(Event::Written(token), 4);
+    let id = decode_request(&request).unwrap().0.request;
+    let mut response = [0; 256];
+    let info = StorageInfo { store: current, sequence: 1, total_bytes: 4 << 20, free_bytes: 2 << 20 };
+    let len = encode_storage_info(&mut response, id, info).unwrap();
+    client.event(Event::Control(&response[..len]), 5);
+    assert_eq!(client.next_action(), Some(Action::ResetChannels));
+    assert_eq!(client.next_action(), Some(Action::Complete(Err(Error::StoreChanged { previous, current }))));
+    assert_eq!(client.store_id(), Some(previous));
 }
 
 #[test]

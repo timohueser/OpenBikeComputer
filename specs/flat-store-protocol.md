@@ -72,7 +72,7 @@ pub trait Store {
     /// `close` are a pair.
     fn close(&self, handle: Self::Handle);
 
-    /// Read-only catalog view. LIST, every menu, and the free-space answer come from here.
+    /// Read-only catalog view for LIST and catalog menus.
     /// It mutates nothing and names nothing below the seam, so it is not a sixth verb.
     /// A media failure or catalog change returns one error, then ends the traversal.
     /// Each traversal owns its result. Starting another traversal cannot change that result.
@@ -300,6 +300,7 @@ carry the same value (§3.8). There is no session identifier.
 | `0x07` | `ARM` | one commit, then the boot handoff and a reboot |
 | `0x08` | `FORMAT` | replaces the entire card with an empty store, then reboots |
 | `0x09` | `ARCHIVE_RIDE` | persists exact client archive possession for the synced indicator |
+| `0x0A` | `STORAGE_INFO` | none |
 
 An unknown opcode is `unsupported` with detail `opcode 1`. Its error response carries opcode `LIST`
 (`0x01`), because the unknown value names no operation to echo. There is no generic forwarding path.
@@ -709,6 +710,25 @@ is lost, the client can restore the link, check StoreId and retry the exact sour
 RequestId. A committed proof remains idempotent after remount. If the first attempt did not commit,
 a retry must complete the write or fail. If the ride was removed or replaced meanwhile, the source
 mismatch is terminal for that receipt; the device does not recreate the ride or its proof.
+
+### 3.13 `STORAGE_INFO`
+
+The request has an empty body. The response has a 40-byte body and no stream records.
+
+| Offset | Type | Field |
+| :-- | :-- | :-- |
+| 0 | 16 bytes | `StoreId` |
+| 16 | `u64` | catalog commit sequence |
+| 24 | `u64` | capacity in bytes recorded by the card's superblock |
+| 32 | `u64` | unallocated bytes in the live extent allocator |
+
+Capacity is positive. Free space may be zero and cannot exceed capacity. Reserved or held extents,
+store overhead and space outside the extent area are excluded from the free count. The count is
+the total free space across all extents, so a fragmented card may still refuse a single allocation.
+The engine serves this query from the mounted store without media I/O. An unreadable store returns
+the corresponding `readOnly` detail. Clients that combine the reply with a `LIST` snapshot must
+match both the store ID and the commit sequence. A matching `LIST` reply with `unsupported / opcode`
+and zero context indicates that the peer does not implement this query (§3.2).
 
 ## 4. Firmware update
 

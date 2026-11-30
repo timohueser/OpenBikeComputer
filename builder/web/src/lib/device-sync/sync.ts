@@ -13,16 +13,16 @@ import { takeDeviceValues } from '../settings/settings.svelte';
 import { DeviceError, type Catalog, type FlatStoreClient } from '../usb/client';
 import { Crc32 } from '../usb/crc32';
 import { decodeRideObject } from '../usb/objects';
-import { EntryFlags, ObjectKind, type CatalogEntry, type PutResponse } from '../usb/protocol';
+import { EntryFlags, ObjectKind, toSafeNumber, type CatalogEntry, type PutResponse } from '../usb/protocol';
 import type { MapArea } from './area';
 import { archivedRows } from './metadata';
-import { remember, rememberCard, remembered, type DeviceBytes } from './remembered.svelte';
+import { remember, rememberCard, remembered, type CardSpace, type DeviceBytes } from './remembered.svelte';
 import { rideRecord } from './ride';
 import { dayRoutes, type DeviceRoute } from './route';
 import { partName, startDay, tripKey, tripObject } from './trip';
 
 /** What a sync uses of the client. */
-export type SyncClient = Pick<FlatStoreClient, 'list' | 'get' | 'put' | 'remove' | 'archiveRide'>;
+export type SyncClient = Pick<FlatStoreClient, 'list' | 'get' | 'put' | 'remove' | 'archiveRide' | 'storageInfo'>;
 
 export interface SyncReport {
     /** Rides that came into the library. */
@@ -74,6 +74,7 @@ export async function syncDevice(client: SyncClient, serial: string, library: Li
     const report: SyncReport = { rides: 0, marked: 0, sent: 0, trips: 0, removed: 0, removedTrips: 0, waypointsLeft: 0, tried: [], problem: null };
     const problems: string[] = [];
     if (remembered.device?.serial !== serial) return report;
+    if (remembered.device.storage) remember({ storage: null });
     try {
         const catalog = await client.list({ signal });
         rememberCard(serial, catalog.storeId);
@@ -132,7 +133,24 @@ export async function syncDevice(client: SyncClient, serial: string, library: Li
             report.waypointsLeft += sent.left;
         }
 
-        const last = await client.list({ signal });
+        let last = await client.list({ signal });
+        let storage: CardSpace | null = null;
+        try {
+            let info = await client.storageInfo(signal);
+            // One retry covers a commit between the two reads without waiting on a busy catalog.
+            if (info?.storeId === last.storeId && info.commitSequence !== last.commitSequence) {
+                last = await client.list({ signal });
+                info = await client.storageInfo(signal);
+            }
+            if (info && info.storeId === last.storeId && info.commitSequence === last.commitSequence) {
+                storage = {
+                    totalBytes: toSafeNumber(info.totalBytes, 'the card capacity'),
+                    freeBytes: toSafeNumber(info.freeBytes, 'the free space'),
+                };
+            }
+        } catch (error) {
+            problems.push(cut(error) || signal.aborted ? CABLE_OUT : text(error));
+        }
         // A day route that the device lost, or that the rider deleted on it, is gone: the entry keeps its id, and the route
         // stays on the device. A gone trip object empties its slot, and while a day of its part is on the card also the key,
         // so the next send makes it again. With no object left, the entry goes.
@@ -149,7 +167,9 @@ export async function syncDevice(client: SyncClient, serial: string, library: Li
                 return left ? [[id, left]] : [];
             })));
         }
-        rememberContents(last);
+        if (!signal.aborted && remembered.device?.serial === serial && remembered.device.storeId === last.storeId) {
+            rememberContents(last, storage);
+        }
     } catch (error) {
         problems.push(cut(error) || signal.aborted ? CABLE_OUT : text(error));
     }
@@ -427,12 +447,12 @@ async function mark(client: SyncClient, catalog: Catalog, rides: CatalogEntry[],
 }
 
 /** Remembers the map, the number of routes and the bytes by kind of `catalog`. */
-function rememberContents(catalog: Catalog): void {
+function rememberContents(catalog: Catalog, storage: CardSpace | null): void {
     const bytes: DeviceBytes = { map: 0, routes: 0, rides: 0, other: 0 };
     for (const entry of catalog.entries) {
         const kind = entry.kind === ObjectKind.MapShard ? 'map' : entry.kind === ObjectKind.Route ? 'routes' : entry.kind === ObjectKind.Ride ? 'rides' : 'other';
         bytes[kind] += Number(entry.payloadLength);
     }
     const map = ofKind(catalog, ObjectKind.MapShard).sort(byId)[0];
-    remember({ at: Date.now(), map: map?.displayName ?? null, mapObject: map ? `${map.objectId}:${map.revision}` : null, routes: ofKind(catalog, ObjectKind.Route).length, bytes });
+    remember({ at: Date.now(), map: map?.displayName ?? null, mapObject: map ? `${map.objectId}:${map.revision}` : null, routes: ofKind(catalog, ObjectKind.Route).length, bytes, storage });
 }
