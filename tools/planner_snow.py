@@ -947,7 +947,8 @@ def main():
     command.add_argument("--block", type=lambda text: tuple(map(int, text.split("-"))), required=True, help="X-Y")
     command.add_argument("--seasons", type=lambda text: [int(season) for season in text.split(",")], required=True)
     command.add_argument("--modis", type=Path, required=True, help="a file that names the MODIS files, one a line")
-    command.add_argument("--canopy", type=lambda text: text.split(","), required=True, help="the Hansen GFC rasters")
+    command.add_argument("--canopy", type=lambda text: [path for path in text.split(",") if path], required=True,
+                         help="the Hansen GFC rasters, none north of 80° N")
     command.add_argument("--slots", type=Path, help="the lock files of the CDSE connections of the prepare")
     command.add_argument("--out", type=Path, required=True)
     command = commands.add_parser("box", help="bake the HR-WSI seasons of a box, without MODIS")
