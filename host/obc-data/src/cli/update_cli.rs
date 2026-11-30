@@ -567,7 +567,7 @@ fn same_bytes<'a>(
         };
         for file in &fetched.files {
             let Some(held) = record.files.iter().find(|held| held.name == file.name) else { continue };
-            if held.sha256 != file.sha256 {
+            if held.size != file.size || held.sha256 != file.sha256 {
                 return Err(Code::VerifyFailed
                     .error(format!(
                         "the store holds other bytes of {} of {source}@{version} than the serving release read; nothing changed",
@@ -855,8 +855,7 @@ pub(super) fn read(name: &str, target: &Target, id: &str) -> Result<Release, Err
     })
 }
 
-/// The files of each fetch that `outputs` read: from the snapshot record in the store, else from
-/// the serving release, whose kept outputs read them.
+/// The files each output read, keeping serving provenance for the same bytes.
 fn reads(store: &Store, outputs: &[Output], serving: Option<&Files>) -> Result<Vec<Fetched>, Error> {
     // The names of the files of each fetch and version.
     let mut names: BTreeMap<(RequestKey, String), BTreeSet<String>> = BTreeMap::new();
@@ -871,39 +870,31 @@ fn reads(store: &Store, outputs: &[Output], serving: Option<&Files>) -> Result<V
     }
     let mut fetched = Vec::new();
     for (((source, params), version), names) in names {
-        let pick = |files: Vec<FetchedFile>| {
-            let mut files: Vec<FetchedFile> = files.into_iter().filter(|file| names.contains(&file.name)).collect();
-            files.sort_by(|a, b| a.name.cmp(&b.name));
-            (files.len() == names.len()).then_some(files)
-        };
-        let recorded = store.snapshot(&source, &version)?.and_then(|snapshot| {
-            let files = snapshot.files.into_iter();
-            pick(
-                files
-                    .map(|file| FetchedFile {
-                        name: file.name,
-                        url: file.url,
-                        size: file.size,
-                        sha256: file.sha256,
-                        retrieved: file.retrieved,
-                    })
-                    .collect(),
-            )
-        });
-        let served = serving.iter().flat_map(|release| &release.sources);
-        let earlier = served.into_iter().find(|f| (&f.source, &f.version, &f.params) == (&source, &version, &params));
-        let earlier = earlier.and_then(|fetched| pick(fetched.files.clone()));
-        // A file that the serving release read keeps its entry there, so the manifest stays the same.
-        let files = match (recorded, earlier) {
-            (Some(recorded), Some(earlier)) => recorded
-                .into_iter()
-                .map(|file| earlier.iter().find(|served| served.same(&file)).cloned().unwrap_or(file))
-                .collect(),
-            (recorded, earlier) => recorded.or(earlier).ok_or_else(|| {
-                Code::Failed
-                    .error(format!("neither the store nor the serving release has the files of {source}@{version}"))
-            })?,
-        };
+        let mut served = serving.into_iter().flat_map(|release| &release.sources);
+        let earlier = served.find(|f| (&f.source, &f.version, &f.params) == (&source, &version, &params));
+        let recorded = store.snapshot(&source, &version)?;
+        let mut files: BTreeMap<String, FetchedFile> = earlier
+            .into_iter()
+            .flat_map(|f| &f.files)
+            .filter(|file| names.contains(&file.name))
+            .map(|file| (file.name.clone(), file.clone()))
+            .collect();
+        let known = recorded.is_some() || earlier.is_some();
+        // A kept output read the serving bytes. For rebuilt outputs, same_bytes checked the local copy.
+        for file in recorded.into_iter().flat_map(|record| record.files).filter(|file| names.contains(&file.name)) {
+            files.entry(file.name.clone()).or_insert_with(|| FetchedFile {
+                name: file.name,
+                url: file.url,
+                size: file.size,
+                sha256: file.sha256,
+                retrieved: file.retrieved,
+            });
+        }
+        if !known || files.len() != names.len() {
+            return Err(Code::Failed
+                .error(format!("neither the store nor the serving release has the files of {source}@{version}")));
+        }
+        let files = files.into_values().collect();
         fetched.push(Fetched { source, version, params, files });
     }
     Ok(fetched)
@@ -1955,6 +1946,39 @@ pub(super) mod tests {
             files.sources.into_iter().find(|f| f.source == "head")
         };
         assert_eq!(head(&revised.serving).unwrap().files, head(&first.serving).unwrap().files);
+    }
+
+    #[test]
+    fn expanding_a_snapshot_keeps_serving_provenance_per_file() {
+        let fixture = fixture("update-expanded-snapshot");
+        let step = pipeline().remove(2);
+        let built = fixture.build(std::slice::from_ref(&step)).unwrap().remove(0);
+        let mut output = Output::new(&built.receipt, &step);
+        let sources = reads(&fixture.store, std::slice::from_ref(&output), None).unwrap();
+        let earlier = sources[0].files[0].clone();
+        let serving = Files { sources, ..Default::default() };
+        let mut other = fixture.store.snapshot("head", "1").unwrap().unwrap();
+        other.files[0].sha256 = crate::store::sha256_hex(b"other bytes");
+        fixture.store.put_snapshot(&other).unwrap();
+        let kept = reads(&fixture.store, std::slice::from_ref(&output), Some(&serving)).unwrap();
+        assert_eq!(kept[0].files, serving.sources[0].files);
+        other.files[0].sha256 = earlier.sha256.clone();
+        fixture.store.put_snapshot(&other).unwrap();
+        fixture.fetched_version("head", "1", "extra.txt", b"extra");
+        output.inputs[0].files.push("extra.txt".into());
+        let mut record = fixture.store.snapshot("head", "1").unwrap().unwrap();
+        for local_head in [true, false] {
+            if local_head {
+                record.files.iter_mut().find(|f| f.name == "head.txt").unwrap().retrieved = crate::date::timestamp(0);
+            } else {
+                record.files.retain(|f| f.name != "head.txt");
+            }
+            fixture.store.put_snapshot(&record).unwrap();
+            let files = &reads(&fixture.store, std::slice::from_ref(&output), Some(&serving)).unwrap()[0].files;
+            assert_eq!(files.len(), 2);
+            assert_eq!(files[0].name, "extra.txt");
+            assert_eq!(files[1], earlier);
+        }
     }
 
     #[test]
