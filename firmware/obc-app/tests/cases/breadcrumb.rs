@@ -71,12 +71,14 @@ fn long_curvy_ride_distributes_and_stays_bounded() {
     }
     // Sample fixes along the full ride; measure deviation against every point on the weave.
     let &last = input.last().unwrap();
-    for &(lon, lat) in input.iter().step_by(3).chain([&last]) {
+    let fixes = input.iter().step_by(3);
+    let fix_count = fixes.len() + 1;
+    for &(lon, lat) in fixes.chain([&last]) {
         bc.push(lon, lat);
     }
     let spine: std::vec::Vec<(i32, i32)> = bc.spine_iter().collect();
     // Bounded regardless of the cap: a fixed budget, not ride-length, yet well populated.
-    assert!(spine.len() < input.len() / 4, "spine bounded well below ride length: {}", spine.len());
+    assert!(spine.len() < fix_count / 4, "spine bounded well below ride length: {}", spine.len());
     assert!(spine.len() > 100, "spine stays well populated: {}", spine.len());
     assert_eq!(bc.points().next(), Some((0, LAT0)), "start preserved");
     assert_eq!(bc.points().last(), Some(last), "ends at the latest fix");
