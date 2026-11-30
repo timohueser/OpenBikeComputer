@@ -2,9 +2,10 @@
  * cell files and the border points of the stage lines on its map. */
 import type { Tick } from '../../components/route/ticks';
 import type { Bounds } from '../../lib/planner/config';
+import { catalog } from '../../lib/planner/route-catalog';
 import { duration } from '../../lib/planner/editor';
 import { kmPerDegree, type Coordinate } from '../../lib/planner/geo';
-import { coversCell } from '../../lib/planner/map-data';
+import { config, coversCell } from '../../lib/planner/map-data';
 import type { ProfileLine } from '../../lib/planner/profile-data';
 import { gradeName, type CatalogRecord, type TrailPart } from '../../lib/planner/signed-routes';
 import { ROUTES } from '../../lib/routes';
@@ -103,4 +104,8 @@ export function stageCells(parts: TrailPart[], recordOf: (id: number) => Catalog
         if (cell !== undefined && !cells.includes(cell)) cells.push(cell);
     }
     return cells;
+}
+
+export async function loadStageRecords(parts: TrailPart[]): Promise<void> {
+    await Promise.all(stageCells(parts, id => catalog.record(id), config.bounds).map(cell => catalog.cell(cell)));
 }

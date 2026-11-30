@@ -654,7 +654,11 @@ describe('official day boundaries', () => {
         const labels = (t: Trip) => view(t).days.map(day => dayStage(t, day));
         expect(labels(reverseTrip(trip))).toEqual([7, 6, 5]);
         expect(labels(pin(trip, 1, along(.3), 'Renamed'))).toEqual([5, 6, 7]);
-        for (const edited of [pin(trip, 1, along(.4), 'Moved'), releaseNight(trip, 1)]) {
+        const unrouted = pinNight(trip, undefined, 2, along(.72), 'Moved without a line');
+        expect(orderedRoutePoints(unrouted).map(p => p.night ?? p.kind)).toEqual(['start', 1, 2, 'via', 'finish']);
+        const night = trip.points.find(p => p.night === 1)!;
+        const marked = replacePoint(trip, testLine(trip), night.id, { ...night, kind: 'marker', id: 'camp-marker', night: undefined });
+        for (const edited of [pin(trip, 1, along(.4), 'Moved'), releaseNight(trip, 1), marked]) {
             expect(isTrip(edited)).toBe(true);
             expect(labels(edited)).toEqual([undefined, undefined, 7]);
             const via = orderedRoutePoints(edited).find(p => p.kind === 'via');

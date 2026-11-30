@@ -4,7 +4,7 @@
 <script module lang="ts">
     import type { TrailEntry } from '../../lib/planner/signed-routes';
     import { signedNumbers } from './SignedCard.svelte';
-    import { stageCount, ridingOrder, defaultStretch, moveHandle } from './strip';
+    import { stageCount, ridingOrder, defaultStretch, loopStart, moveHandle } from './strip';
 
     /** The second line of a row of the far list. A far file does not say which stages the catalog holds. */
     export const trailParts = (entry: TrailEntry) => [...signedNumbers(entry), entry.loop && 'Loop', stageCount(entry.stage_count)];
@@ -23,7 +23,8 @@
     import { kindName } from './SignedCard.svelte';
     import SignedPicture from './SignedPicture.svelte';
     import StageStrip from './StageStrip.svelte';
-    import { trailHref } from './trail-page';
+    import { catalog } from '../../lib/planner/route-catalog';
+    import { loadStageRecords, trailHref } from './trail-page';
 
     let { about: trail, item, record, failed, opener, onplan, onclose }: {
         /** The record or the far entry of the trail. */
@@ -49,9 +50,21 @@
     const selected = $derived(range ? parts.slice(range[0], range[1] + 1) : []);
     const numbered = $derived((trail.stage_count ?? 0) >= 2);
     const start = $derived(selected[0]?.stage), end = $derived(selected.at(-1)?.stage);
+    // The small trail record has ascent in record order. Only a backwards part needs its cell for descent.
+    const gain = () => selected.reduce((sum, p) => sum + (p.missing ? 0 : !!p.backwards !== reverse
+        ? catalog.record(p.id)?.descent_m ?? NaN : p.ascent_m ?? 0), 0);
+    let ascent = $derived.by(gain);
+    $effect(() => {
+        if (Number.isFinite(ascent)) return;
+        let current = true;
+        void loadStageRecords(selected.filter(p => !!p.backwards !== reverse)).then(() => {
+            if (current) ascent = gain();
+        }).catch(() => { /* Keep the distance visible if the climb is unavailable. */ });
+        return () => { current = false; };
+    });
     const caption = $derived([start === undefined ? '' : start === end ? `Stage ${start}` : `Stages ${start}–${end}`,
         formatDistance(selected.reduce((sum, p) => sum + (p.length_m ?? 0), 0)),
-        `${formatHeight(selected.reduce((sum, p) => sum + (p.ascent_m ?? 0), 0))} up`].filter(Boolean).join(' · '));
+        Number.isFinite(ascent) && `${formatHeight(ascent)} up`].filter(Boolean).join(' · '));
     let busy = $state(false), loadFailed = $state(false), alive = true;
     onDestroy(() => { alive = false; });
 
@@ -65,6 +78,7 @@
     function pick(i: number) {
         if (trail.loop) {
             const n = parts.length;
+            i = loopStart(parts, i);
             first = ((first ?? (reverse ? n - 1 : 0)) + (reverse ? -i : i) + n) % n;
             range = defaultStretch(parts);
         } else {

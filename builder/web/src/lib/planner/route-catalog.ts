@@ -165,21 +165,21 @@ export class RouteCatalog {
      * cells of `from`. A long route is not one, but its stages are. Null, with no load, when `from` meets more than
      * `MAX_CELLS` cells.
      */
-    async inBox(box: Box, bike: BikeType, from = box): Promise<CatalogRecord[] | null> {
+    async inBox(box: Box, bike?: BikeType, from = box): Promise<CatalogRecord[] | null> {
         if (tooWide(from)) return null;
         await Promise.all(boxCells(from).map(id => this.cell(id)));
         return this.inBoxNow(box, bike, from)!;
     }
 
     /** The answer of `inBox` with no wait, or undefined while a cell of `from` is not loaded. */
-    inBoxNow(box: Box, bike: BikeType, from = box): CatalogRecord[] | null | undefined {
+    inBoxNow(box: Box, bike?: BikeType, from = box): CatalogRecord[] | null | undefined {
         if (tooWide(from)) return null;
         const cells = boxCells(from);
         if (!cells.every(id => this.loaded.has(id))) return undefined;
         const found = new Map<number, CatalogRecord>();
         for (const id of cells) {
             for (const route of this.loaded.get(id) ?? []) {
-                if (route.line_udeg && kinds[bike].includes(route.kind) && inBox(route.line_udeg, box)) found.set(route.id, route);
+                if (route.line_udeg && (!bike || kinds[bike].includes(route.kind)) && inBox(route.line_udeg, box)) found.set(route.id, route);
             }
         }
         return [...found.values()].sort((a, b) => a.id - b.id);
