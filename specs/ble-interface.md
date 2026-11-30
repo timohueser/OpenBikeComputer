@@ -13,7 +13,7 @@ and encryption are §8. The QR link that starts pairing is §9.
 - Test vectors: [`specs/vectors/`](vectors/) (`ride-v6.bin`, `trip-v3.bin`, `config-v1.bin`,
   `status-command-result.bin`, `command-set-clock.bin`), built by `host/obc-vectors` and read by
   both `cargo test` and `swift test`.
-- Related: [protocol v4](flat-store-protocol.md) (object transfers, §3.3),
+- Related: [protocol v4](flat-store-protocol.md) (object transfers, §3.5–§3.6),
   [OBCR route](obcr-route.md), [OBCU update](obcu-update.md),
   [ride archive metadata](ride-archive-metadata.md).
 
@@ -28,24 +28,18 @@ All multi-byte integers are **little-endian**.
 | Characteristic | UUID | Value |
 |---|---|---|
 | Firmware Revision String | `0x2A26` | UTF-8 version of the **running** image — see the dialect below |
-| Hardware Revision String | `0x2A27` | UTF-8 board id, e.g. `nrf54l15-dk`, `obc-lm20-r1` |
+| Hardware Revision String | `0x2A27` | UTF-8 board id, `nrf54lm20-dk` |
 | Serial Number String | `0x2A25` | 16 uppercase hex digits — the nRF `FICR.DEVICEID` |
 
-**The firmware-revision dialect.** The value is the version the running image was *wrapped* with,
-in this preference order:
+**The firmware-revision dialect.** The device reports the nonempty `fw_version` from the OBCU
+boot-state record when its image length and CRC match the running app slot
+([`obcu-update.md`](obcu-update.md) §1). For a release build this is the release tag, e.g.
+`v1.3.0`. Otherwise it reports the build's short git hash, or `unknown` if the hash was
+unavailable at build time. This fallback also applies after a probe flash replaces an installed
+image.
 
-1. the **installed image's OBCU version string, verbatim** — the `fw_version` field of the container
-   the device installed ([`obcu-update.md`](obcu-update.md) §1). For a released build that is the
-   release tag, e.g. `v1.3.0`;
-2. otherwise the **build's bare git short hash**, e.g. `ca9b336` — a device flashed over SWD, which
-   has never installed a container and has no version to report.
-
-Case 1 is the only string that can be compared against a published release. Hosts parse it as a
-release version with an optional leading `v`.
-
-Case 2 is **not parseable as a version**: a host that cannot read a running version MUST NOT offer
-an automatic update. A development device gets back onto the release track only through the manual
-install path.
+Hosts parse a release version with an optional leading `v`. A host that cannot parse the running
+version offers only the manual install path.
 
 The value is at most 32 bytes (the OBCU `fw_version` field width). This characteristic and the USB
 device-information read ([`flat-store-protocol.md`](flat-store-protocol.md) §5.2.1) always carry
@@ -80,11 +74,10 @@ takes a new meaning.
 
 ### 3.4 Connection parameters
 
-The device requests, and the app accepts where the OS allows: **2M PHY**, data length extension
-(**251-byte PDUs**), ATT MTU **247**. The L2CAP CoC MPS is aligned to the PDU so one SDU chunk of
-**244 bytes** rides in one packet. These are preferences, not requirements — the protocol is
-correct at any negotiated MTU at or above the floor of
-[`flat-store-protocol.md`](flat-store-protocol.md) §5.1, just slower.
+The device requests **2M PHY** and data length extension (**251-byte PDUs**). The central
+initiates ATT MTU exchange. The preferred ATT MTU of **247** allows a **244-byte** control value.
+The CoC stream ceiling uses the channel's negotiated SDU size. The protocol floors for both
+channels are in [`flat-store-protocol.md`](flat-store-protocol.md) §5.1.
 
 ## 4. Commands and status
 
@@ -134,11 +127,9 @@ Precedence: **`busy` > `ok`**. The two answers are the whole set. Whether a pack
 valid is the answer of the on-device scan: the multi-second image scan MUST NOT run inside the
 command handler, and the confirm card reports what the scan found.
 
-**Security posture — no silent installs.** Staging a package is authenticated only by the bonded,
-encrypted link (§8). **Installing** is gated on physical confirmation at the device. `installFw`
-therefore never arms and never reboots on its own. Image authenticity is separate and is checked on
-every delivery path: the armer verifies the container's Ed25519 signature, and refuses an unsigned
-container, before an install can be armed ([`obcu-update.md`](obcu-update.md) §1.3, §1.4).
+**Physical confirmation.** Staging over BLE requires the authenticated, encrypted link (§8).
+`installFw` opens the on-device confirmation flow. Before arming an install, the armer verifies
+the container's Ed25519 signature ([`obcu-update.md`](obcu-update.md) §1.3, §1.4).
 
 **`forgetBond`.** The bonded phone asks the device to clear its side of the bond, so an app-side
 "Forget device" does not leave the pair wedged under the reject-when-bonded posture (§8). The device
@@ -235,14 +226,15 @@ The final 154 bytes are the summary footer:
 - **Climb and descent.** The device counts both with the same dead band, from the same altitude
   samples.
 - **Energy.** Each power sample adds its watts × the time since the previous sample, at most 2 s,
-  while the ride records and is not paused. The total is rounded down to whole kJ. A ride without
-  power data writes the absent value, so `0` is a ride with power data and no work.
+  while the ride records and is not paused. Each contribution is rounded to the nearest joule, and the total
+  is rounded down to whole kJ. A ride without power data writes the absent value, so `0` is a ride
+  with power data and less than 1 kJ of work.
 - **Bike type.** The bike type that is current when the ride starts
   ([`obcr-route.md`](obcr-route.md) §1.2). The phone can change its own copy. The device copy does
   not change.
 - **Trip.** A ride is on a trip when it starts on a day of a stored trip (§7.7). The footer holds
-  the trip key, the index of that day and the trip's day count. The rider sees Day 1 for day index
-  0. A reader requires `day index < day count`.
+  the trip key, the index of that day and the number of days loaded on the device (at most 32). The rider
+  sees Day 1 for day index 0. A reader requires `day index < day count`.
 - **Trip name.** The device writes the name of the trip when the ride is saved, so the name stays
   after the trip is deleted. It is empty when the device no longer holds a trip with that key.
 - **No trip.** With trip key 0, the day index, the day count and every trip-name byte are zero.
@@ -392,8 +384,9 @@ Days count from 0 in the object; the rider sees Day 1 for day 0.
   point of the route counts as nearer only when it is more than 8 m nearer than an earlier one, so
   the outbound leg of an out-and-back wins. The device projects that one fix once, when it writes
   the record.
-- **Active trip.** The trip of the latest record, while it has a next day. A start record moves the
-  trip's record to the end, so the trip of a started ride is active before its Finish.
+- **Active trip.** The latest record for a stored trip selects that trip while its next day's route is
+  present. A start record moves the trip's record to the end, so the trip of a started ride is
+  active before its Finish.
 - **Ticks.** A day is ticked when it is at or before the last finished day, or when it is before
   the position day.
 - **Day dates.** Dates follow the rides. For day `k`, take the latest day `j ≤ k` with a finish
@@ -427,12 +420,10 @@ Days count from 0 in the object; the rider sees Day 1 for day 0.
 
 - **Single-peer policy — reject-when-bonded**: exactly one bond slot, and **while it is occupied the
   device refuses every new pairing attempt** — from a stranger and from a peer claiming the bonded
-  identity alike. A stored bond can only be cleared by the rider: the hold-guarded **Forget phone**
-  action in Settings ▸ Connections zeroes the bond slot, removes the peer from the host's bond table
-  and resolving list, and drops the connection if that peer is connected. A factory reset runs the
-  same clear. After the clear, the next pairing is open again. Physical possession guards the
-  *clear* step, so a stranger who can see the screen cannot silently evict the rider's phone by
-  pairing.
+  identity alike. The rider can clear the bond from the connected phone (§4.4) or on the device. The hold-guarded
+  **Forget phone** action in Settings ▸ Connections zeroes the bond slot, removes the peer from
+  the host's bond table and resolving list, and drops the connection if that peer is connected. A factory reset runs the
+  same clear. After the clear, the next pairing is open again. A new pairing cannot evict the stored phone.
 - **Reject mechanics.** The pairing link is not bondable while a bond is stored, and the device
   refuses the attempt at its first SMP surface: it suppresses the passkey display and drops the
   link. **No distinguishable SMP failure reason crosses the wire** — the host stack auto-answers the
@@ -450,9 +441,8 @@ Days count from 0 in the object; the rider sees Day 1 for day 0.
 ## 9. Pairing link
 
 While no phone is paired, the device shows a QR code. The code holds one fixed universal link, the
-same on every device. The link opens the companion app into its pairing flow, and pairing then runs
-as §8 specifies. The link identifies no device and carries no secret: the passkey stays the only
-proof that the rider holds the device.
+same on every device. The app handles the link as described in §9.4 when iOS delivers it (§9.6). The
+link identifies no device and carries no secret: the passkey stays the only proof that the rider holds the device.
 
 ### 9.1 The link
 
@@ -482,17 +472,18 @@ stores its modules and does not encode at run time.
 
 - The device shows the code only while its bond slot is empty (§8). A bonded device refuses every
   new pairing, so its code would be of no use.
-- While the device shows the code, it advertises the OBC Control service UUID (§3.3) and its name.
-- The device shows the name that it advertises under the code. With no stored name, this is the
-  factory name `OBC-XXXX`, where `XXXX` is the last four digits of the Serial Number String (§3.1).
+- Advertising carries the OBC Control service UUID (§3.3) and the scan response carries the name.
+  With Bluetooth disabled or the USB interlock active, the code stays visible with instructions.
+- The device shows its name under the code. The advertised name fits at most 29 UTF-8 bytes. With no
+  stored name, this is the factory name `OBC-XXXX`, where `XXXX` is the last four digits of the Serial Number String (§3.1).
   First-use setup follows a factory reset, which clears the name that the rider set, so setup shows
   the factory name.
 
 ### 9.4 App rules
 
-1. **Open.** The link opens the app into its pairing flow.
-2. **Scan.** The app scans for the OBC Control service UUID. It lists each device that it finds and
-   has no bond with, by the advertised name.
+1. **Open.** The app opens its pairing flow when it has no stored bond. An existing bond is kept.
+2. **Scan.** After the rider allows Bluetooth, the app scans for the OBC Control service UUID. It
+   collects devices by identifier and shows their advertised names.
 3. **Pair.** When the scan finds exactly one device, the app connects to it and starts pairing (§8).
    When it finds more, the rider selects the name that the device shows under the code.
 4. **Not found.** When the scan window ends with no device, the app tells the rider that it did not
@@ -502,14 +493,12 @@ A pairing failure is as §8 specifies: a wrong passkey and a bonded device look 
 
 ### 9.5 When the app is not installed
 
-The phone opens the link in the browser. `https://openbikecomputer.com/app` redirects the browser to
-the app's App Store page. Until a store listing exists, it redirects to the TestFlight invitation or
-to a landing page. After the install, the rider scans the code again, because iOS does not give the
-link to an app that it installs later.
+The browser shows the OBC app landing page with instructions to continue setup on the device.
 
 ### 9.6 Associated domains
 
-A universal link opens the app only when the app and the domain each name the other.
+The app's personal-team build has no Associated Domains entitlement, so the QR link opens in
+the browser. Universal-link delivery requires both of the following.
 
 - **App entitlement.** `com.apple.developer.associated-domains` holds
   `applinks:openbikecomputer.com`.
