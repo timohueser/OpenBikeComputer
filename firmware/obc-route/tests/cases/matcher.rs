@@ -2,7 +2,7 @@
 //! crafted fixes. The fixes are built from the decoded geometry, so the assertions do not depend on
 //! which vertices survived decimation.
 
-use obc_formats::geo::M_PER_DEG;
+use obc_formats::geo::{M_PER_DEG, M_PER_UDEG};
 use obc_formats::io::SliceSource;
 use obc_route::{RouteIndex, RouteMatch, RoutePoint, RouteReader};
 
@@ -30,7 +30,7 @@ fn decode_all(r: &RouteReader) -> Vec<RoutePoint> {
 
 /// Microdegrees of latitude for `d` meters north (latitude is unscaled).
 fn north_ud(d_m: f64) -> i32 {
-    (d_m / 0.111_320).round() as i32
+    (d_m / M_PER_UDEG).round() as i32
 }
 
 // A single straight segment due east at lat 48.0000, lon 7.800 to 7.810 (~745 m). One segment keeps
@@ -291,7 +291,7 @@ fn a_wide_tie_joins_the_earliest_candidate() {
     let start = decode_all(&r)[0];
     // 410 m from the start and finish, about 300 m from the loop's last stretch.
     let cl = (48.0_f64).to_radians().cos();
-    let (lon, lat) = (start.lon + (250.0 / 0.111_320 / cl) as i32, start.lat - north_ud(325.0));
+    let (lon, lat) = (start.lon + (250.0 / M_PER_UDEG / cl) as i32, start.lat - north_ud(325.0));
     let join = RouteMatch::nearest(lon, lat, &r, 200.0).unwrap();
     assert!(join.progress_m < total / 4, "the loop joins near its start, got {} of {total} m", join.progress_m);
     let live = RouteMatch::nearest(lon, lat, &r, 8.0).unwrap();
