@@ -308,10 +308,10 @@ fn cause(
                     found.push(Cause::Source { source: source.clone(), from, to: Some(version.clone()) });
                 } else if read.params != sorted(params) {
                     found.push(Cause::options());
-                } else if other_files(store, served, input)? {
-                    found.push(Cause::Input { name: source.clone() });
                 } else if let Some(to) = newer.get(&(source.clone(), sorted(params))) {
                     found.push(Cause::Source { source: source.clone(), from, to: to.clone() });
+                } else if other_files(store, served, input)? {
+                    found.push(Cause::Input { name: source.clone() });
                 }
             }
             Input::Step { name, files } => {
@@ -481,6 +481,19 @@ mod tests {
         assert_eq!(text(&newer).as_deref(), Some("head 1 → newer"));
         let other = Newer::from([(("head".into(), vec![("area".into(), "another".into())]), None)]);
         assert_eq!(text(&other), None, "another request of the source is due");
+    }
+
+    #[test]
+    fn a_newer_source_takes_precedence_over_changed_snapshot_files() {
+        let fixture = fixture("state-source-before-input");
+        let steps = [layered().remove(2)];
+        let mut release = released(&fixture, &steps);
+        release.get_mut("test/upper").unwrap().inputs[0].digest = "0".repeat(64);
+        let newer = Newer::from([(("head".into(), Vec::new()), Some("2".into()))]);
+        assert_eq!(
+            states(&fixture, &steps, &release, &newer),
+            expect(&[("upper", Verdict::Stale, Some("head 1 → 2"))])
+        );
     }
 
     #[test]
