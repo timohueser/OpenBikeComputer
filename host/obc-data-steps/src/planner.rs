@@ -354,6 +354,9 @@ impl Planner {
         let (west, south, east, north) = requested.bbox();
         let bounds = [west, south, east, north].map(|udeg| udeg as f64 / 1e6);
         let coverage = zoom_10_neighbourhood(bounds);
+        let areas = reach(&selection.outlines, bounds, config.osm.margin_m);
+        // The contours of a tile read a 3 × 3 neighbourhood of zoom 10 tiles.
+        let terrain_areas: Vec<[f64; 4]> = areas.iter().map(|area| zoom_10_neighbourhood(*area)).collect();
         let source_steps = crate::region_sources::inputs("planner", &selection);
         let osm = if selection.sources.len() == 1 {
             Step {
@@ -377,7 +380,8 @@ impl Planner {
         let (run, options) = match boxed {
             true => {
                 osmium.clone().map_err(Unplanned::Invalid)?;
-                (&functions::CUT, json!({"bbox": around(bounds, config.osm.margin_m)}))
+                let polygon = boxes_polygon(&selection.outlines, config.osm.margin_m).map_err(Unplanned::Failed)?;
+                (&functions::CUT, json!({ "polygon": polygon }))
             }
             false => (&obc_data::engine::PASS, json!({"path": "osm.pbf"})),
         };
@@ -409,7 +413,7 @@ impl Planner {
             ("tools.planner_basemap", None),
             &["basemap.pmtiles"],
         );
-        let reference = reference(inputs, store, coverage, &mut wanted)?;
+        let reference = reference(inputs, store, &terrain_areas, &mut wanted)?;
         // One step per area, so that each area keeps its own version; more than one area merge as
         // `planner/osm` does.
         let mut shapes = Vec::new();
@@ -432,12 +436,12 @@ impl Planner {
         let terrain = Step {
             layer: &PLANNER_TERRAIN,
             name: "planner/terrain".into(),
-            inputs: tiles(coverage, &land, &glo30)
+            inputs: tiles(&terrain_areas, &land, &glo30)
                 .into_iter()
                 .chain(reference.iter().map(|step| Input::step(&step.name)))
                 .chain(shapes.last().map(|step| Input::step(&step.name)))
                 .collect(),
-            options: json!({"bounds": coverage, "attribution": attribution(GLO30), "osm_attribution": attribution("osm-planet")}),
+            options: json!({"bounds": coverage, "areas": terrain_areas, "attribution": attribution(GLO30), "osm_attribution": attribution("osm-planet")}),
             outputs: vec!["terrain.mbtiles".into()],
             run: Run::Rust(&functions::PLANNER_TERRAIN),
             client: Client::All,
@@ -470,7 +474,7 @@ impl Planner {
         let routing_roads = work(
             &PLANNER_ROUTING_ROADS,
             std::iter::once(Input::step(step::SOURCE))
-                .chain(tiles(bounds, &land, &glo30))
+                .chain(tiles(&areas, &land, &glo30))
                 .chain(reference.iter().map(|step| Input::step(&step.name)))
                 .collect(),
             json!({"bounds": bounds, "terrain_attribution": attribution(GLO30), "cell_sizes": config.routing.cell_sizes}),
@@ -689,7 +693,7 @@ impl Planner {
         if on("route-facts") {
             let listed =
                 ["planner/trailview-canopy", "planner/snow"].map(|name| steps.iter().any(|step| step.name == name));
-            steps.extend(route_facts(bounds, tiles(bounds, &land, &glo30), listed));
+            steps.extend(route_facts(bounds, tiles(&areas, &land, &glo30), listed));
         }
         let roads = vec![Input::step(step::SOURCE), Input::step(step::ROADS)];
         steps.push(work(&PLANNER_ROUTING_WAYS, roads, json!({}), &functions::ROUTING_WAYS));
@@ -996,16 +1000,17 @@ fn snapshot(
     Ok(Input::Snapshot { source: source.into(), version, params, files: Vec::new() })
 }
 
-/// The mean tiles of `terrain` that the heights in `bounds` read, as one archive: the step
+/// The mean tiles of `terrain` that the heights in `areas` read, as one archive: the step
 /// `planner/reference`. `None` when the version has no tile there.
 fn reference(
     inputs: &Inputs,
     store: &Store,
-    bounds: [f64; 4],
+    areas: &[[f64; 4]],
     wanted: &mut Vec<Wanted>,
 ) -> Result<Option<Step>, Unplanned> {
     let tile = |(ti, tj): (u32, u32)| CellId::new(TILE_LOG2.into(), ti.into(), tj.into()).expect("a tile is a cell");
-    let tiles: BTreeSet<CellId> = obc_dem::planner::reach(bounds).tiles().map(tile).collect();
+    let reach = areas.iter().flat_map(|area| obc_dem::planner::reach(*area).tiles());
+    let tiles: BTreeSet<CellId> = reach.map(tile).collect();
     // Without a layer, the read writes no note and reads no polygon.
     let models = Models { tiles: &tiles, pool: "mean/", layer: None };
     let Some(read) = models.read(inputs, store, &mut BTreeMap::new(), wanted, &mut Vec::new())? else {
@@ -1070,10 +1075,12 @@ fn unbiased<'a>(
     Ok(Some(best.find(|key| !biased(key)).map(String::from)))
 }
 
-/// The GLO-30 tiles of `bounds` that the tile list names, as an input. A square that it does not
-/// name is sea, and `bounds` at sea reads no snapshot.
-fn tiles(bounds: [f64; 4], land: &HashSet<&str>, glo30: &str) -> Vec<Input> {
-    let tiles = obc_dem::planner::tiles(bounds).into_iter().map(|tile| tile.stem());
+/// The GLO-30 tiles of `areas` that the tile list names, as an input. A square that it does not
+/// name is sea, and `areas` at sea read no snapshot.
+fn tiles(areas: &[[f64; 4]], land: &HashSet<&str>, glo30: &str) -> Vec<Input> {
+    let squares = areas.iter().flat_map(|area| obc_dem::planner::tiles(*area));
+    let squares: BTreeSet<_> = squares.map(|tile| ((tile.lat, tile.lon), tile.stem())).collect();
+    let tiles = squares.into_iter().map(|(_, stem)| stem);
     let params: Vec<_> =
         tiles.filter(|tile| land.contains(tile.as_str())).map(|tile| ("tile".to_string(), tile)).collect();
     match params.is_empty() {
@@ -1474,6 +1481,63 @@ fn worldcover_squares([west, south, east, north]: [f64; 4]) -> Vec<String> {
 
 /// `bounds` and at least `margin_m` metres around them, within ±180° and ±90°: Osmium makes a box
 /// with a corner outside them a point, without an error.
+/// The cells of [`reach`]: 2^18 µdeg, about 29 km of latitude. Chosen: finer than the margin of
+/// the OSM, and coarse enough that a continent is a few thousand cells.
+const REACH_LOG2: u32 = 18;
+
+/// The ground of the release in `bounds`: the boxes of the rows of cells of each of its
+/// `outlines`, each grown by `margin_m`. Outlines far apart give boxes far apart, and the ground
+/// between them is in none. An outline across the antimeridian is split there, as a `.poly` has no
+/// longitude past ±180°, so its halves are far apart too.
+fn reach(outlines: &[Coverage], bounds: [f64; 4], margin_m: f64) -> Vec<[f64; 4]> {
+    let mut runs = Vec::new();
+    for outline in outlines {
+        // The cells come by row, west to east.
+        let mut run: Option<[i64; 4]> = None;
+        for cell in outline.cells(REACH_LOG2) {
+            let (w, s, e, n) = cell.square();
+            match &mut run {
+                Some(open) if open[1] == s && open[2] == w => open[2] = e,
+                _ => runs.extend(run.replace([w, s, e, n])),
+            }
+        }
+        runs.extend(run);
+    }
+    let [west, south, east, north] = bounds;
+    let mut boxes: Vec<[f64; 4]> = runs
+        .into_iter()
+        .map(|run| around(run.map(|udeg| udeg as f64 / 1e6), margin_m))
+        .map(|[w, s, e, n]| [w.max(west), s.max(south), e.min(east), n.min(north)])
+        .filter(|[w, s, e, n]| w < e && s < n)
+        .collect();
+    // Boxes of the same columns that meet go together: inside `bounds`, a compact region is one box.
+    boxes.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[2].total_cmp(&b[2])).then(a[1].total_cmp(&b[1])));
+    let mut merged: Vec<[f64; 4]> = Vec::new();
+    for area in boxes {
+        match merged.last_mut() {
+            Some(last) if last[0] == area[0] && last[2] == area[2] && area[1] <= last[3] => {
+                last[3] = last[3].max(area[3])
+            }
+            _ => merged.push(area),
+        }
+    }
+    merged
+}
+
+/// The OSM cut of a region with a box: the box of each of its `outlines`, grown by `margin_m`, as
+/// one GeoJSON multipolygon.
+fn boxes_polygon(outlines: &[Coverage], margin_m: f64) -> Result<serde_json::Value, String> {
+    let boxes = outlines.iter().map(|outline| {
+        let (w, s, e, n) = outline.bbox();
+        let [west, south, east, north] = around([w, s, e, n].map(|udeg| udeg as f64 / 1e6), margin_m);
+        let bbox = obc_data::regions::Bbox { west, south, east, north };
+        Coverage::parse_poly(&crate::device::box_poly(&bbox))
+    });
+    let boxes = boxes.collect::<Result<Vec<_>, _>>()?;
+    let union = Coverage::union(&boxes.iter().collect::<Vec<_>>()).ok_or("cannot union the boxes of the region")?;
+    serde_json::from_str(&union.geojson()).map_err(|e| e.to_string())
+}
+
 fn around([west, south, east, north]: [f64; 4], margin_m: f64) -> [f64; 4] {
     let latitude = margin_m / 110_000.0;
     let longitude = latitude / south.abs().max(north.abs()).to_radians().cos();
@@ -2409,6 +2473,19 @@ mod tests {
         assert_eq!(before["planner/terrain"], after["planner/terrain"], "the terrain keeps its extract");
     }
 
+    /// The corners of each polygon of the GeoJSON multipolygon `polygon`: west, south, east, north.
+    fn corners(polygon: &serde_json::Value) -> Vec<[f64; 4]> {
+        let polygons = polygon["coordinates"].as_array().unwrap();
+        let ring = |polygon: &serde_json::Value| polygon[0].as_array().unwrap().clone();
+        let corners = polygons.iter().map(|polygon| {
+            ring(polygon).iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |[w, s, e, n], point| {
+                let (lon, lat) = (point[0].as_f64().unwrap(), point[1].as_f64().unwrap());
+                [w.min(lon), s.min(lat), e.max(lon), n.max(lat)]
+            })
+        });
+        corners.collect()
+    }
+
     /// A box cuts its OSM to the bounds and 15 km around them, within ±180° and ±90°.
     #[test]
     fn a_box_cuts_its_osm_to_the_bounds_and_a_margin() {
@@ -2417,13 +2494,51 @@ mod tests {
         let steps = Planner.steps(&root(), &inputs("boxed", &[]), &regions(), &store).unwrap().steps;
         let cut = steps.iter().find(|step| step.name == "planner/osm/bounds").unwrap();
         assert!(matches!(cut.run, Run::Rust(function) if function.name == functions::CUT.name));
-        assert_eq!(
-            cut.options["bbox"],
-            json!([7.5861286945852555, 47.85363636363637, 8.023871305414746, 48.156363636363636])
-        );
+        assert_eq!(corners(&cut.options["polygon"]), [[7.586129, 47.853636, 8.023871, 48.156364]]);
         let [west, south, east, north] = around([179.95, 89.8, 180., 89.95], 15_000.);
         assert_eq!((east, north), (180., 90.));
         assert!((-180.0..179.95).contains(&west) && (-90.0..89.8).contains(&south));
+    }
+
+    /// Two areas far apart: the release reads, bakes and cuts only their ground and its margin,
+    /// not the box between them.
+    #[test]
+    fn two_areas_far_apart_read_and_cut_only_their_ground() {
+        let outline = |[w, s, e, n]: [f64; 4]| {
+            Coverage::parse_poly(&format!("a\n1\n {w} {s}\n {e} {s}\n {e} {n}\n {w} {n}\n {w} {s}\nEND\nEND\n"))
+                .unwrap()
+        };
+        let (freiburg, boulder) = ([7.79, 47.99, 7.82, 48.02], [-105.3, 39.9, -105.2, 40.0]);
+        let outlines = [outline(freiburg), outline(boulder)];
+        let bounds = [-105.3, 39.9, 7.82, 48.02];
+        let areas = reach(&outlines, bounds, 15_000.);
+        let near = |area: &[f64; 4], [w, s, e, n]: [f64; 4]| {
+            area[0] >= w - 0.7 && area[2] <= e + 0.7 && area[1] >= s - 0.5 && area[3] <= n + 0.5
+        };
+        assert!(areas.iter().all(|area| near(area, freiburg) || near(area, boulder)), "{areas:?}");
+        assert!(areas.iter().any(|area| near(area, freiburg)) && areas.iter().any(|area| near(area, boulder)));
+
+        // The tile list names land between the two; the release reads none of it.
+        let stem = |square: &str| format!("Copernicus_DSM_COG_10_{square}_00_DEM");
+        let land = ["N47_00_E007", "N48_00_E007", "N39_00_W106", "N40_00_W106", "N45_00_W050", "N46_00_E000"];
+        let land: Vec<String> = land.iter().map(|square| stem(square)).collect();
+        let land: HashSet<&str> = land.iter().map(String::as_str).collect();
+        let [Input::Snapshot { params, .. }] = &super::tiles(&areas, &land, "1")[..] else {
+            panic!("one GLO-30 input")
+        };
+        let read: Vec<&str> =
+            params.iter().map(|(_, tile)| tile.trim_start_matches("Copernicus_DSM_COG_10_")).collect();
+        assert_eq!(read, ["N39_00_W106_00_DEM", "N40_00_W106_00_DEM", "N47_00_E007_00_DEM", "N48_00_E007_00_DEM"]);
+
+        let cut = boxes_polygon(&outlines, 15_000.).unwrap();
+        let cut = corners(&cut);
+        assert_eq!(cut.len(), 2, "one box around each area: {cut:?}");
+        assert!(cut.iter().all(|area| near(area, freiburg) || near(area, boulder)));
+
+        // An island across the antimeridian is two rings, one at each edge of the map.
+        let poly = "a\n1\n 179.5 51\n 180 51\n 180 52\n 179.5 52\n 179.5 51\nEND\n2\n -180 51\n -179.5 51\n -179.5 52\n -180 52\n -180 51\nEND\nEND\n";
+        let areas = reach(&[Coverage::parse_poly(poly).unwrap()], [-180., 51., 180., 52.], 15_000.);
+        assert!(areas.iter().all(|area| area[2] <= -179.0 || area[0] >= 179.0), "{areas:?}");
     }
 
     #[test]

@@ -203,7 +203,7 @@ known height.
 
 | Zoom | Tiles |
 | --- | --- |
-| 0–12 | Each tile of `terrain_bounds` that has a known height |
+| 0–12 | Each tile of `terrain_bounds` that meets a terrain area of the bake ([`planner/terrain`](obc-data-products.md#planner)) and has a known height |
 | 13 | Only where a national terrain model holds the ground, in tiles whose centre is between 58.4° S and 58.4° N |
 
 The `planner/terrain/grid` step packs the tiles in two sets of archives, so the planner, the tile

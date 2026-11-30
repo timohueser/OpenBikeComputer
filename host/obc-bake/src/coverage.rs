@@ -177,20 +177,35 @@ impl Coverage {
     ///
     /// Exactly the boundary cells plus the cells whose square is wholly inside — and "wholly
     /// inside" needs only a centre test, because a cell the boundary misses cannot be partly in and
-    /// partly out.
+    /// partly out. The centres of a row share one scan of the edges: [`Coverage::contains`] counts
+    /// the crossings east of a point, and no crossing is in the square of a cell the boundary
+    /// misses, so a float crossing decides its centre exactly.
     pub fn cells(&self, log2: u32) -> BTreeSet<CellId> {
-        let mut out = self.boundary_cells(log2);
+        let boundary = self.boundary_cells(log2);
+        let mut out = boundary.clone();
         let s = 1i64 << log2;
         let n = axis_cells(log2);
         let index = |v: i64| (v - GRID_ORIGIN).div_euclid(s).clamp(0, n - 1);
         for i in index(self.bbox.1)..=index(self.bbox.3) {
+            let lat = GRID_ORIGIN + i * s + s / 2;
+            let mut crossings: Vec<f64> = (self.rings.iter())
+                .flat_map(|ring| ring.windows(2))
+                .filter(|edge| (edge[0].0 > lat) != (edge[1].0 > lat))
+                .map(|edge| {
+                    let ((a_lat, a_lon), (b_lat, b_lon)) = (edge[0], edge[1]);
+                    a_lon as f64 + (lat - a_lat) as f64 * (b_lon - a_lon) as f64 / (b_lat - a_lat) as f64
+                })
+                .collect();
+            crossings.sort_by(f64::total_cmp);
+            // The crossings west of the centre so far; the rest are east of it.
+            let mut west = 0;
             for j in index(self.bbox.0)..=index(self.bbox.2) {
                 let Ok(cell) = CellId::new(log2, i, j) else { continue };
-                if out.contains(&cell) {
-                    continue;
+                let centre = (GRID_ORIGIN + j * s + s / 2) as f64;
+                while west < crossings.len() && crossings[west] < centre {
+                    west += 1;
                 }
-                let (min_lon, min_lat, _, _) = cell.square();
-                if self.contains(min_lat + s / 2, min_lon + s / 2) {
+                if !boundary.contains(&cell) && (crossings.len() - west) % 2 == 1 {
                     out.insert(cell);
                 }
             }

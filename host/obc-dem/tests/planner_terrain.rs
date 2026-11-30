@@ -20,8 +20,9 @@ impl Drop for Temp {
     }
 }
 
-/// The bytes of the step and of `planner-dem`, from the fixture tile and the OSM file `osm`.
-fn bake(temp: &Path, name: &str, osm: Option<&Path>) -> (Vec<u8>, Vec<u8>) {
+/// The bytes of the step over `areas` and of `planner-dem`, from the fixture tile and the OSM file
+/// `osm`.
+fn bake(temp: &Path, name: &str, osm: Option<&Path>, areas: [[f64; 4]; 1]) -> (Vec<u8>, Vec<u8>) {
     let tile = obc_fixtures::file("assistant-terrain", format!("{STEM}.tif"));
     let (dem, output) = (temp.join("dem"), temp.join(name));
     std::fs::create_dir_all(&output).unwrap();
@@ -49,6 +50,7 @@ fn bake(temp: &Path, name: &str, osm: Option<&Path>) -> (Vec<u8>, Vec<u8>) {
         layer_files: BTreeMap::new(),
         options: serde_json::json!({
             "bounds": BOUNDS,
+            "areas": areas,
             "attribution": obc_data::sources::attribution(GLO30),
             "osm_attribution": obc_data::sources::attribution("osm-planet"),
         }),
@@ -64,12 +66,16 @@ fn bake(temp: &Path, name: &str, osm: Option<&Path>) -> (Vec<u8>, Vec<u8>) {
 fn the_step_writes_the_mbtiles_of_planner_dem_from_the_same_tile() {
     let temp = Temp(std::env::temp_dir().join(format!("obc-dem-planner-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&temp.0);
-    let (step, binary) = bake(&temp.0, "glo30", None);
+    let (step, binary) = bake(&temp.0, "glo30", None, [BOUNDS]);
     assert!(step == binary, "the bytes differ");
 
-    let db = rusqlite::Connection::open(temp.0.join("glo30/terrain.mbtiles")).unwrap();
-    let tiles: u32 = db.query_row("SELECT count(*) FROM tiles WHERE zoom_level = 12", [], |row| row.get(0)).unwrap();
-    assert!(tiles > 0, "the tile gives heights at zoom 12");
+    let tiles = |name: &str| -> u32 {
+        let db = rusqlite::Connection::open(temp.0.join(name).join("terrain.mbtiles")).unwrap();
+        db.query_row("SELECT count(*) FROM tiles WHERE zoom_level = 12", [], |row| row.get(0)).unwrap()
+    };
+    assert!(tiles("glo30") > 0, "the tile gives heights at zoom 12");
+    bake(&temp.0, "elsewhere", None, [[8.5, 46.8, 8.6, 46.9]]);
+    assert_eq!(tiles("elsewhere"), 0, "the step bakes only the tiles of its areas");
 
     // An island 200 m across: the water around it is at sea level.
     let osmium = std::env::var_os("OBC_OSMIUM").unwrap_or_else(|| "osmium".into());
@@ -88,7 +94,7 @@ fn the_step_writes_the_mbtiles_of_planner_dem_from_the_same_tile() {
     let pbf = temp.0.join("lake.osm.pbf");
     let status = Command::new(&osmium).arg("cat").arg(temp.0.join("lake.osm")).arg("-o").arg(&pbf).status().unwrap();
     assert!(status.success());
-    let (shaped, shaped_binary) = bake(&temp.0, "shaped", Some(&pbf));
+    let (shaped, shaped_binary) = bake(&temp.0, "shaped", Some(&pbf), [BOUNDS]);
     assert!(shaped == shaped_binary, "the bytes differ");
     assert!(shaped != step, "the coastline changes the terrain");
 }
