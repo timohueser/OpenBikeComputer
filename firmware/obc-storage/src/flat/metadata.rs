@@ -89,6 +89,17 @@ impl Row {
     }
 }
 
+/// Visit proof rows only after the entire payload and its card binding have been validated.
+pub fn decode_rows(store: StoreId, payload: &mut [u8], visit: impl FnMut(Row)) -> Result<(), Error> {
+    let len = payload.len();
+    let image = Image::decode(payload, len)?;
+    if image.store_id() != store {
+        return Err(Error::WrongStore);
+    }
+    image.rows().for_each(visit);
+    Ok(())
+}
+
 /// An editable payload image, not evidence that edits are durable.
 struct Image<'a> {
     buffer: &'a mut [u8],

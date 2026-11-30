@@ -9,7 +9,7 @@ description = "The builder's shared Rust core and browser bindings"
 crate-type = ["cdylib", "rlib"]
 
 [features]
-test-device = ["dep:obc-flat-device", "obc-link/std", "dep:obc-storage"]
+test-device = ["dep:obc-flat-device", "obc-link/std", "obc-storage/std"]
 
 [dependencies]
 obc-route = { workspace = true, features = ["alloc"] }
@@ -24,7 +24,7 @@ serde = { workspace = true, features = ["derive"] }
 sha2 = { workspace = true }
 obc-flat-device = { workspace = true, optional = true }
 obc-link = { workspace = true, features = ["client"] }
-obc-storage = { workspace = true, features = ["std"], optional = true }
+obc-storage = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 obc-fit = { workspace = true }
