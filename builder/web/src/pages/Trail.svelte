@@ -106,12 +106,12 @@
     });
 
     /** Back when Explore is the page before this one in this tab; else Explore opens in the view of this trail in the long
-     * trails tab, with the trail open when it is a hike. With no trail record, the link opens Explore as it is. */
+     * trails tab, with the trail open. With no trail record, the link opens Explore as it is. */
     function toExplore(event: MouseEvent) {
         if (router.from !== 'explore' && !record) return;
         event.preventDefault();
         if (router.from === 'explore') history.back();
-        else router.go(ROUTES.explore, { explore: { view: box, tab: 'long', ...bike === 'hiking' ? { trail: id } : {} } });
+        else router.go(ROUTES.explore, { explore: { view: box, tab: 'long', trail: id } });
     }
 
     function open(next: string | undefined) {

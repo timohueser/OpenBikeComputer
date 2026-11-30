@@ -31,6 +31,8 @@ export interface RoutePoint {
     autoLabel?: boolean;
     kind: PointKind;
     night?: number;
+    /** The official trail stages before and after this boundary, in riding order. */
+    stages?: [number | null, number | null];
     /** Mode of the leg that ends at this point; absent means routed. In a loop the start also ends the closing leg. */
     leg?: LegMode;
     /** Inner path of a drawn leg. The leg always joins its two points; moving a point routes its drawn legs again (`routeLegsAround`).
@@ -97,6 +99,14 @@ export interface Day extends Figures {
     split?: boolean;
 }
 
+export function dayStage(trip: Trip, day: Pick<Day, 'number'>): number | undefined {
+    const n = day.number;
+    const start = trip.points.find(p => n === 1 ? p.kind === 'start' : p.night === n - 1);
+    const end = trip.points.find(p => n === trip.days ? p.kind === (trip.loop ? 'start' : 'finish') : p.night === n);
+    const stage = start?.stages?.[1];
+    return stage != null && end?.stages?.[0] === stage ? stage : undefined;
+}
+
 /** A new plan has no route until the rider chooses both endpoints. */
 export function emptyTrip(mode: Trip['mode'] = 'route'): Trip {
     return { points: [], routeOrder: [], mode, bike: 'touring', days: 3 };
@@ -133,9 +143,10 @@ export function setEndpoint(trip: Trip, kind: 'start' | 'finish', coordinate: Co
         if (previous.coordinate[0] === coordinate[0] && previous.coordinate[1] === coordinate[1]) return trip;
         const point: RoutePoint = { id: crypto.randomUUID(), kind, coordinate: [...coordinate], ...name };
         const order = orderedRoutePoints(trip).slice(1).map(p => p.id);
-        return { ...trip, points: [...trip.points.map(p => p.id === previous.id ? { ...p, kind: 'waypoint' as const } : p), point], routeOrder: order };
+        return { ...trip, points: [...trip.points.map(p => p.id === previous.id ? { ...p, kind: 'waypoint' as const, stages: undefined } : p), point], routeOrder: order };
     }
-    const point: RoutePoint = { id: previous?.id ?? crypto.randomUUID(), kind, coordinate: [...coordinate], ...name };
+    const point: RoutePoint = { id: previous?.id ?? crypto.randomUUID(), kind, coordinate: [...coordinate], ...name,
+        ...previous?.stages && previous.coordinate.every((v, i) => v === coordinate[i]) && { stages: previous.stages } };
     return { ...trip, splits: undefined,
         points: previous ? trip.points.map(p => p.id === previous.id ? point : p) : [...trip.points, point] };
 }
@@ -147,6 +158,7 @@ export function setEndpoint(trip: Trip, kind: 'start' | 'finish', coordinate: Co
 export function removeRoutePoint(trip: Trip, id: string, placeName?: (coordinate: Coordinate) => string | undefined): Trip {
     const removed = trip.points.find(p => p.id === id);
     if (!removed) return trip;
+    if (removed.kind === 'night' && removed.stages) return releaseNight(trip, removed.night!);
     if (removed.kind === 'marker') return { ...trip, points: trip.points.filter(p => p.id !== id) };
     const route = orderedRoutePoints(trip).filter(p => p.id !== id);
     const neighbour = removed.kind === 'start' ? route[0] : removed.kind === 'finish' ? route.at(-1) : undefined;
@@ -181,6 +193,7 @@ export function reverseTrip(trip: Trip): Trip {
         ...p,
         ...(i ? legInto(i) : trip.loop ? legInto(order.length - 1) : { leg: undefined, drawn: undefined }),
         kind: i === 0 ? 'start' : !trip.loop && i === kept.length - 1 ? 'finish' : p.kind,
+        ...p.stages && { stages: [p.stages[1], p.stages[0]] },
         ...(p.night ? { id: renamed(p), night: trip.days - p.night } : {}),
     }));
     return {
@@ -503,16 +516,28 @@ export type PlaceRef = Pick<RoutePoint, 'placeKind' | 'placeId' | 'locality'>;
 export function pinNight(trip: Trip, line: RoutingLine | undefined, night: number, coordinate: Coordinate, label: string, sourceId?: string, place?: PlaceRef): Trip {
     if (!Number.isInteger(night) || night < 1 || night >= maxRidingDays) return trip;
     const id = `night-${night}`;
-    const source = trip.points.find(p => p.id === (sourceId ?? id));
+    const kept = trip.points.find(p => p.id === id);
+    let source = sourceId ? trip.points.find(p => p.id === sourceId) : kept;
     if (source?.kind === 'start' || source?.kind === 'finish') return trip;
+    const sameBoundary = kept?.stages && kept.coordinate.every((v, i) => v === coordinate[i]);
+    let oldEnd: string | undefined;
+    if (kept?.stages && !sameBoundary) {
+        // Keep the trail and its incoming leg. The new night finds its own leg on the same line.
+        const index = trip.routeOrder.indexOf(id);
+        trip = leaveStagePoint(trip, kept);
+        if (!line) oldEnd = trip.routeOrder[index];
+        if (source === kept) { source = undefined; sourceId = undefined; }
+    }
     const days = Math.max(trip.days, night + 1);
     const others: Trip = {
         ...trip, days,
         points: trip.points.filter(p => p.id !== id && p.id !== sourceId),
         routeOrder: sourceId ? trip.routeOrder.filter(pointId => pointId !== id || pointId === sourceId).map(pointId => pointId === sourceId ? id : pointId) : trip.routeOrder,
     };
-    const point: RoutePoint = { ...source, id, kind: 'night', night, coordinate, label, autoLabel: undefined, ...place && { placeKind: place.placeKind, placeId: place.placeId, locality: place.locality } };
-    const route = orderedRoutePoints(trip), at = route.findIndex(p => p.id === id), legEnd = nearestLegEnd(trip, line, coordinate);
+    const point: RoutePoint = { ...source,
+        id, kind: 'night', night, coordinate, label, stages: sameBoundary ? kept.stages : undefined, autoLabel: undefined,
+        ...place && { placeKind: place.placeKind, placeId: place.placeId, locality: place.locality } };
+    const route = orderedRoutePoints(trip), at = route.findIndex(p => p.id === id), legEnd = oldEnd ?? nearestLegEnd(trip, line, coordinate);
     const inPlace = others.routeOrder.includes(id) && (sourceId || !line || legEnd === id || legEnd === route[at + 1]?.id);
     // A moved night takes the mode of the leg it joins.
     const next = inPlace ? { ...others, points: [...others.points, point] }
@@ -522,11 +547,18 @@ export function pinNight(trip: Trip, line: RoutingLine | undefined, night: numbe
     return { ...next, splits };
 }
 
+function leaveStagePoint(trip: Trip, point: RoutePoint): Trip {
+    const via: RoutePoint = { kind: 'via', id: crypto.randomUUID(), label: shapeLabel, coordinate: point.coordinate,
+        leg: point.leg, drawn: point.drawn, turnaround: point.turnaround };
+    return replacePoint(trip, undefined, point.id, via);
+}
+
 /** Night `night` becomes a suggestion again: its kept point and its moved day end go. A marker of the leg that ended at the
  * night joins the next leg. */
 export function releaseNight(trip: Trip, night: number): Trip {
     const id = `night-${night}`, route = orderedRoutePoints(trip), at = route.findIndex(p => p.id === id);
     const { [night]: _, ...splits } = trip.splits ?? {};
+    if (route[at]?.stages) return { ...leaveStagePoint(trip, route[at]), splits };
     return { ...trip, splits, routeOrder: trip.routeOrder.filter(other => other !== id),
         points: trip.points.filter(p => p.id !== id).map(p => at > 0 && p.legEnd === id ? { ...p, legEnd: route[at + 1]?.id } : p) };
 }
@@ -547,6 +579,12 @@ export function addPointNear(trip: Trip, line: RoutingLine | undefined, point: R
  * nearest leg; a route point that becomes a marker leaves the route, and it and the markers of its leg join the next leg. */
 export function replacePoint(trip: Trip, line: RoutingLine | undefined, id: string, point: RoutePoint): Trip {
     const old = trip.points.find(p => p.id === id);
+    if (old?.kind === 'night' && old.stages && point.kind === 'marker') {
+        const next = leaveStagePoint(trip, old);
+        // On a trail that visits this place twice, the marker stays on the same pass as the original night.
+        const legEnd = next.routeOrder[trip.routeOrder.indexOf(id)];
+        return { ...next, points: [...next.points, { ...point, stages: undefined, legEnd }] };
+    }
     if (old?.kind === 'marker') return point.kind === 'marker' ? { ...trip, points: trip.points.map(p => p === old ? point : p) }
         : addPointNear({ ...trip, points: trip.points.filter(p => p !== old) }, line, { ...point, legEnd: undefined });
     const route = orderedRoutePoints(trip), order = trip.routeOrder.map(other => other === id ? point.id : other);

@@ -4,7 +4,6 @@
 <script lang="ts">
     import { tick, untrack } from 'svelte';
     import { keepInHistory } from '../lib/keep-in-history.svelte';
-    import type { Bike } from '../lib/library/records';
     import type { Library } from '../lib/library/store';
     import { config } from '../lib/planner/map-data';
     import { escapeMarkup } from '../lib/core/gpx';
@@ -12,6 +11,9 @@
     import { routeColor } from '../lib/planner/route-colors';
     import { catalog, tooWide, trailsTooWide, type Box } from '../lib/planner/route-catalog';
     import { kinds, recordCredits, routePlan, type CatalogRecord, type RouteRecord, type TrailEntry } from '../lib/planner/signed-routes';
+    import { stretchPlan, type RoutePlan, type StageEnd } from '../lib/planner/signed-route-plan';
+    import type { TrailPart } from '../lib/planner/signed-routes';
+    import { loadStageRecords } from './explore/trail-page';
     import { hasTrailView, loadTrailView } from '../lib/planner/trailview';
     import { router } from '../lib/router.svelte';
     import { ROUTES } from '../lib/routes';
@@ -39,7 +41,7 @@
     import { addMarkerLayers, MARKER_LAYERS, mapData, markerClick, markerTip, myLocation, startAt } from './explore/search-map';
     import type { MapOverlay } from './routes/RoutesMap.svelte';
     import { hikes, LENGTH_TOP_M, SORT_WORDS, suggestionText } from './explore/words';
-    import { signedHref } from './explore/signed-page';
+    import { bikeOf, signedHref } from './explore/signed-page';
     import { farOrder, farTrailId, findPlaces, nearTrails, PROFILE_STEP_M, results, scale, showAt, signedItem, splitDay, trailItem, type FoundPlace, type Item, type SignedItem,
         type TrailItem } from './routes/filter';
     import ListAndMap from './routes/ListAndMap.svelte';
@@ -55,7 +57,7 @@
     /** The files of a view: the records and the trails of a near view, or the trails of a far view. `trails` is null when
      * the view is too wide or the release has no trail files. The records are those of the cells of `from`, which the search
      * narrows to its reach, with their facts files when `facts`; `all` holds each trail of the far files of those cells. */
-    type Answer = { bike: Bike; view: Box; from: Box | null; facts: boolean; far: boolean; records: CatalogRecord[] | null; trails: TrailEntry[] | null; all: Map<number, TrailEntry> };
+    type Answer = { view: Box; from: Box | null; facts: boolean; far: boolean; records: CatalogRecord[] | null; trails: TrailEntry[] | null; all: Map<number, TrailEntry> };
 
     // The page reads the route catalog only.
     let {}: { library: Library; active: boolean } = $props();
@@ -75,14 +77,12 @@
     /** The place that the map shows: the kept view, a place of the search field, or the reach of the search. */
     let place = $state.raw<Place | undefined>(firstView && placeOf(firstView));
     let query = $state.raw<Query>(first.query), sort = $state<Sort>('match'), shape = $state(kept?.shape);
-    /** The answer of the last load, for its bike and view. Both tabs read it, so with no start point a tab change loads nothing. */
+    /** The answer of the last load for this view. Both tabs read it, so with no start point a tab change loads nothing. */
     let answer = $state.raw<Answer>(), failed = $state(false);
     /** The selected trail of the long trails tab, and its selected stage. The trail stays through a change between the far
      * and the near view. */
     let trail = $state.raw<{ id: number; entry?: TrailEntry; record?: CatalogRecord; failed?: boolean }>(), stage = $state<string>();
 
-    /** Explore searches hikes only: the bike kinds of the bar are greyed out. */
-    const bike: Bike = 'hiking';
     /** The day routes are the search. Without facts files, "From" and "On the way" are off. */
     const searching = $derived(tab === 'day');
     const facts = $derived(searching && !!config.facts);
@@ -97,8 +97,7 @@
     const far = $derived(!!view && tooWide(view));
     /** The day routes have no list: their cells are too many. */
     const dayClosed = $derived(searching ? !!from && tooWide(from) : far);
-    // The trails of a far answer are for each bike.
-    const answered = $derived(answer && answer.far === far && (far || answer.bike === bike) && (!facts || answer.facts) ? answer : undefined);
+    const answered = $derived(answer && answer.far === far && (!facts || answer.facts) ? answer : undefined);
     const recordOf = (id: number) => catalog.record(id);
     /** A place of the loaded facts files: a new answer gives a new function, so a name that waited for its file shows. */
     const placeById = $derived.by(() => {
@@ -108,27 +107,30 @@
     // An item is made once for each record or trail and bike, so a new answer changes no row that it keeps.
     const made = new WeakMap<CatalogRecord | TrailEntry, Item>();
     function signedOf(record: CatalogRecord, trail?: string): SignedItem {
+        const bike = bikeOf(record);
         let item = made.get(record) as SignedItem | undefined;
         if (item?.summary.bike !== bike || item.trail !== trail) made.set(record, item = signedItem(record, bike, trail));
         return item;
     }
     function trailOf(entry: TrailEntry): TrailItem {
+        const bike = bikeOf(entry);
         let item = made.get(entry) as TrailItem | undefined;
         if (item?.summary.bike !== bike) made.set(entry, item = trailItem(entry, bike));
         return item;
     }
     const split = $derived(answered?.records ? splitDay(answered.records, answered.all, recordOf) : { day: [], long: [] });
-    const dayItems = $derived(split.day.map(record => signedOf(record)));
+    const dayItems = $derived(split.day.filter(record => kinds.hiking.includes(record.kind)).map(record => signedOf(record)));
     /** The stages and single routes of the trails of a near view, in the colour of their trail. */
     const stageItems = $derived(split.long.map(record => signedOf(record, String(farTrailId(record, answered!.all, recordOf)))));
     const trailItems = $derived((!answered?.trails ? [] : answered.far ? answered.trails : nearTrails(answered.trails, answered.all, split.long, recordOf))
-        .filter(entry => kinds[bike].includes(entry.kind)).map(trailOf));
+        .map(trailOf));
     /** The answer is for another view: until the load of the new view ends, each tab shows its rows in the new view. */
     const stale = $derived(!!answer && (answer.view !== view || answer.from !== from));
     const inViewOf = <T extends Item>(items: T[]) => stale ? results(items, {}, '', view) as T[] : items;
     const dayInView = $derived(inViewOf(dayItems)), longInView = $derived(inViewOf(trailItems));
     // The long trails keep the hardest grade of the search; its other values are for day routes.
-    const longList = $derived((results(longInView, { bike, grade: query.grade[1] < GRADE_TOP ? query.grade[1] : undefined }, '') as TrailItem[]).sort(farOrder));
+    const longList = $derived(longInView.filter(item => query.grade[1] === GRADE_TOP ||
+        (kinds.hiking.includes(item.entry.kind) && (item.entry.hardest ?? 0) <= query.grade[1])).sort(farOrder));
     const wide = $derived(far && (!config.trails || trailsTooWide(view!)));
     const dayReady = $derived(!!answered && !dayClosed && !(stale && !dayInView.length));
     /** The loaded day routes with their facts, and the rows of the search in their order. */
@@ -209,29 +211,29 @@
     // The page keeps only the answer of its last load. The records and the far files of a view load together, so the day
     // routes never show a list that is not split yet. A failed file fails the answer of both tabs.
     let loads = 0;
-    async function load(box: Box, from: Box | null, kind: Bike, facts: boolean) {
+    async function load(box: Box, from: Box | null, facts: boolean) {
         const id = ++loads, far = tooWide(box);
         failed = false;
         try {
             const near = !!from && !tooWide(from);
-            const [records, trails] = await Promise.all([!from ? [] : near ? catalog.inBox(box, kind, from) : null, catalog.trailsInBox(box),
+            const [records, trails] = await Promise.all([!from ? [] : near ? catalog.inBox(box, undefined, from) : null, catalog.trailsInBox(box),
                 near && from !== box ? catalog.trailsInBox(from) : undefined, facts && near ? catalog.factsInBox(from) : undefined]);
             // The far files of the cells have just loaded.
-            if (id === loads) answer = { bike: kind, view: box, from, facts, far, records, trails, all: near ? catalog.trailsOfCellsNow(from) ?? new Map() : new Map() };
+            if (id === loads) answer = { view: box, from, facts, far, records, trails, all: near ? catalog.trailsOfCellsNow(from) ?? new Map() : new Map() };
         } catch {
             if (id === loads) failed = true;
         }
     }
     function retry() {
-        if (view && from !== undefined) void load(view, from, bike, facts);
+        if (view && from !== undefined) void load(view, from, facts);
     }
     /** The answer of a view whose files the catalog holds, else undefined. */
-    function answerNow(box: Box, from: Box | null, kind: Bike, facts: boolean): Answer | undefined {
+    function answerNow(box: Box, from: Box | null, facts: boolean): Answer | undefined {
         const far = tooWide(box), trails = catalog.trailsInBoxNow(box);
         const near = !!from && !tooWide(from);
-        const records = !from ? [] : near ? catalog.inBoxNow(box, kind, from) : null, all = near ? catalog.trailsOfCellsNow(from) : new Map();
+        const records = !from ? [] : near ? catalog.inBoxNow(box, undefined, from) : null, all = near ? catalog.trailsOfCellsNow(from) : new Map();
         if (records === undefined || trails === undefined || all === undefined || (facts && from && !catalog.factsInBoxNow(from))) return undefined;
-        return { bike: kind, view: box, from, facts, far, records, trails, all };
+        return { view: box, from, facts, far, records, trails, all };
     }
     /** A view with the numbers of the last one, as after a resize to the same size, is no new view: a new view starts
      * the list again. */
@@ -244,16 +246,16 @@
     // A view whose cell files or far files the catalog holds gets its answer before the page draws the view, so the list shows no
     // load. Another view loads its files `WAIT_MS` later.
     $effect.pre(() => {
-        const box = view, cells = from, kind = bike, withFacts = facts;
+        const box = view, cells = from, withFacts = facts;
         if (!box || cells === undefined) return;
-        const held = answerNow(box, cells, kind, withFacts);
+        const held = answerNow(box, cells, withFacts);
         if (held) {
             loads++;
             failed = false;
             answer = held;
             return;
         }
-        const timer = setTimeout(() => void load(box, cells, kind, withFacts), WAIT_MS);
+        const timer = setTimeout(() => void load(box, cells, withFacts), WAIT_MS);
         return () => clearTimeout(timer);
     });
 
@@ -312,6 +314,7 @@
     function select(id: string | undefined) {
         if (tab === 'day') return void ([selected, shape] = [id, undefined]);
         const item = id === undefined ? undefined : trailItems.find(item => item.id === id) ?? stageItems.find(item => item.id === id);
+        opener = item?.kind === 'signed' ? item.record.id : undefined;
         if (item?.kind === 'trail') return void openTrail(item.entry.id, item.entry);
         if (!item) {
             trail = undefined;
@@ -338,7 +341,9 @@
     }
 
     /** The trail button of a stage card opens the trail card; the focus moves to the new card. */
+    let opener = $state<number>();
     function trailOfCard(id: number) {
+        opener = staged?.record.id;
         void openTrail(id);
         void tick().then(() => document.querySelector<HTMLElement>('.selected .close')?.focus());
     }
@@ -359,7 +364,7 @@
     const offText = $derived(tab === 'long' ? 'Not for long trails' : !config.facts ? 'No data for this map' : undefined);
     const slots = $derived<Slot[]>([
         { id: 'from', icon: 'locate', label: 'From', words: words.from, unset: 'Anywhere on the map', set: slotSet(shownQuery, 'from', day), off: offText },
-        { id: 'hike', icon: 'hiking', label: 'Hike', words: words.hike, unset: tab === 'long' ? 'Any grade' : 'Any length and shape', set: slotSet(shownQuery, 'hike', day) },
+        { id: 'hike', icon: searching ? 'hiking' : 'route', label: searching ? 'Hike' : 'Trail', words: words.hike, unset: tab === 'long' ? 'All activities' : 'Any length and shape', set: slotSet(shownQuery, 'hike', day) },
         { id: 'way', icon: 'mountain', label: 'On the way', words: words.way, unset: 'Anything', set: slotSet(shownQuery, 'way', day), off: offText },
     ]);
     /** The open panel of the bar, and the query before the cross for its "Undo". */
@@ -522,9 +527,24 @@
 
     /** The planner makes the plan; "Find another route" there brings this state back. */
     function plan(item: SignedItem) {
-        keep();
         const route = item.record as RouteRecord;
-        router.go(`${ROUTES.planner}/new`, { signed: { route, plan: routePlan(route), back: $state.snapshot({ query: queryParams(query, day), view, tab, selected, shape, trail: trail?.id, stage }) } });
+        openSigned(route, routePlan(route));
+    }
+
+    async function planStretch(record: CatalogRecord, parts: TrailPart[], reverse: boolean, loop: boolean, active: () => boolean) {
+        await loadStageRecords(parts);
+        if (!active() || router.route !== 'explore') return;
+        const { plan, ends } = stretchPlan(parts.map(part => {
+            const record = recordOf(part.id);
+            if (!part.missing && (!record?.line_udeg || !record.via)) throw new Error('Stage record missing');
+            return { part, record: part.missing ? undefined : record as RouteRecord };
+        }), reverse, loop);
+        openSigned({ ...record, loop }, plan, ends);
+    }
+
+    function openSigned(route: CatalogRecord, plan: RoutePlan, ends?: StageEnd[]) {
+        keep();
+        router.go(`${ROUTES.planner}/new`, { signed: { route, plan, ends, back: $state.snapshot({ query: queryParams(query, day), view, tab, selected, shape, trail: trail?.id, stage }) } });
     }
 </script>
 
@@ -631,7 +651,7 @@
     {#if trailRoute}
         <SignedCard item={trailRoute} href={linkOf(trailRoute.record)} {oncover} onplan={() => plan(trailRoute)} onclose={() => { refocus(); trail = undefined; }} />
     {:else if trailAbout}
-        <TrailCard about={trailAbout} item={trail!.entry && trailOf(trail!.entry)} record={trail!.record} failed={!!trail!.failed} onclose={() => { refocus(); trail = undefined; }} />
+        {#key trailAbout.id}<TrailCard {opener} onplan={planStretch} about={trailAbout} item={trail!.entry && trailOf(trail!.entry)} record={trail!.record} failed={!!trail!.failed} onclose={() => { refocus(); trail = undefined; }} />{/key}
     {/if}
 {/snippet}
 

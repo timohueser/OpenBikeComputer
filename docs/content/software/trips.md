@@ -44,6 +44,15 @@ A save from the phone's planner keeps the trip's key, dates, device links, notes
 end that stays at its place keeps its day's name, its place name and its transfer label. Day notes
 and rides belong to a day number, so they stay with that number when the day count changes.
 
+## A trip from a signed trail
+
+In Explore, open a long trail and drag the two handles to the first and last stages you want to ride.
+Reverse the direction with the arrows. On a loop, tap the stage where you want to start.
+**Plan these stages** opens one riding day per stage, with a fixed night at each known stage end.
+Moving a night keeps the route through its original stage end. The two days beside the moved night
+lose their stage labels. On a trail with unnumbered sections, **Plan this route** lets the planner
+estimate the number of days.
+
 ## Planning a trip
 
 ### From files to a trip

@@ -1,6 +1,6 @@
 <!-- The panel of "Hike": the kind, the shape, the length, the climb and the path difficulty. Each row shows its value; a
      click shows its control under it and closes the row that was open. Only hiking can be chosen. On the long trails tab
-     only the kind and the hardest grade apply. -->
+     only the hiking difficulty applies. -->
 <script lang="ts">
     import { ridingProfiles, type BikeType } from '../../lib/planner/riding-profiles';
     import { distanceIn, formatHeight, heightIn, heightUnit } from '../../lib/settings/format';
@@ -42,11 +42,11 @@
 
     const grade = $derived(gradeText(query));
     const rows = $derived<{ id: Row; icon: string; label: string; value?: string; off?: boolean }[]>([
-        { id: 'kind', icon: 'hiking', label: 'Kind', value: ridingProfiles.hiking.label },
+        { id: 'kind', icon: 'hiking', label: 'Kind', value: trails ? 'All activities' : ridingProfiles.hiking.label, off: trails },
         { id: 'shape', icon: 'loop', label: 'Shape', value: shapesSet(query).map(shape => SHAPE_WORDS[shape].tag).join(', ') || undefined, off: trails },
         { id: 'length', icon: 'route', label: 'Length', value: query.length && rangeText(query.length, shortDistance), off: trails },
         { id: 'climb', icon: 'ascent', label: 'Climb', value: query.climb && rangeText(query.climb, formatHeight), off: trails },
-        { id: 'grade', icon: 'mountain', label: 'Path difficulty', value: grade && query.grade[0] === 0 ? `${grade} · ${GRADES[query.grade[1]][0]}` : grade },
+        { id: 'grade', icon: 'mountain', label: trails ? 'Hiking difficulty' : 'Path difficulty', value: grade && query.grade[0] === 0 ? `${grade} · ${GRADES[query.grade[1]][0]}` : grade },
     ]);
 </script>
 

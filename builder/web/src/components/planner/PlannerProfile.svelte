@@ -21,12 +21,13 @@
     let {
         lineData, total, days, walking = false, singleRoute = true, theme = 'light', activeNight, focus = null, window: view = { from: 0, to: 1 }, height = 260, open = true,
         totals = null, onToggle, onNight, onDayEndDrag, onHover, strip, part = null, onPart, marker = null, surface = $bindable(),
-        week = null, tripStrip,
+        week = null, tripStrip, stageOf,
     }: {
         /** Route length in km. */
         lineData?: RoutingLine;
         total: number;
         days: ProfileDay[];
+        stageOf?: (day: ProfileDay) => number | undefined;
         singleRoute?: boolean;
         walking?: boolean;
         theme?: 'light' | 'dark';
@@ -231,6 +232,14 @@
                 <line x1={day.to * 1000} x2={day.to * 1000} y1="0" y2="112" class:pinned={day.pinned} />
             {/each}
         </svg>
+        {#each shownDays as { day } (day.number)}
+            {@const stage = stageOf?.(day)}
+            {#if stage}
+                <div class="stage-span" style:left={`${share(day.from) * 100}%`} style:width={`${(share(day.to) - share(day.from)) * 100}%`}>
+                    <span>Day {day.number}<br />Stage {stage}</span>
+                </div>
+            {/if}
+        {/each}
         {#each handles as { day, left } (day.number)}
             <button
                 type="button"
@@ -415,4 +424,7 @@
         outline: 2px solid var(--forest);
         outline-offset: 3px;
     }
+    .stage-span { position: absolute; top: 4px; text-align: center; pointer-events: none; container-type: inline-size; }
+    .stage-span span { display: none; color: var(--ink-soft); font-size: 11px; line-height: 1.2; }
+    @container (min-width: 64px) { .stage-span span { display: inline; } }
 </style>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { releaseNight, reverseTrip, repartitionDays, closeLoop, isThereAndBack, loopTrip, oneWay, startLoopHere, thereAndBack, emptyTrip, setEndpoint, removeRoutePoint, maxRidingDays, reorderPoint, addClickedPoint, addPointNear, dayStops, guessDays, guessedTrip, insertPoint, nightOrderConflicts, orderedRoutePoints, overnightWindow, pinNight, pinNights, planTitle, planView, replacePoint, routeLegsAround, dragPointOut, fewerDays, multiDay, routeToTrip, setDrawnLeg, setDays, setLegMode, setSplit, type RoutePoint, type Trip } from './editor';
+import { dayStage, releaseNight, reverseTrip, repartitionDays, closeLoop, isThereAndBack, loopTrip, oneWay, startLoopHere, thereAndBack, emptyTrip, setEndpoint, removeRoutePoint, maxRidingDays, reorderPoint, addClickedPoint, addPointNear, dayStops, guessDays, guessedTrip, insertPoint, nightOrderConflicts, orderedRoutePoints, overnightWindow, pinNight, pinNights, planTitle, planView, replacePoint, routeLegsAround, dragPointOut, fewerDays, multiDay, routeToTrip, setDrawnLeg, setDays, setLegMode, setSplit, type RoutePoint, type Trip } from './editor';
 import { coordinateAt, kilometres, type Coordinate } from './geo';
 import { calculateLine, type RoutingLine } from './routing';
 import { LegCache } from './route-legs';
@@ -643,5 +643,28 @@ describe('Trip structural edits', () => {
     it('keeps pinned nights out of repartition', () => {
         const trip = testTrip(), line = testLine(trip), total = planView(trip, line).total;
         expect(() => repartitionDays(pinNight(trip, line, 1, along(.3), 'Camp'), line, [0, total], [])).toThrow('Unpin');
+    });
+});
+
+describe('official day boundaries', () => {
+    it('reverses stage labels and keeps the trail through a moved or released night', () => {
+        const pinned = pin(pin(testTrip(), 1, along(.3), 'Night one'), 2, along(.7), 'Night two');
+        const trip: Trip = { ...pinned, days: 3, points: pinned.points.map(p => ({ ...p,
+            stages: p.kind === 'start' ? [null, 5] : p.kind === 'finish' ? [7, null] : p.night === 1 ? [5, 6] : [6, 7] })) };
+        const labels = (t: Trip) => view(t).days.map(day => dayStage(t, day));
+        expect(labels(reverseTrip(trip))).toEqual([7, 6, 5]);
+        expect(labels(pin(trip, 1, along(.3), 'Renamed'))).toEqual([5, 6, 7]);
+        const unrouted = pinNight(trip, undefined, 2, along(.72), 'Moved without a line');
+        expect(orderedRoutePoints(unrouted).map(p => p.night ?? p.kind)).toEqual(['start', 1, 2, 'via', 'finish']);
+        const night = trip.points.find(p => p.night === 1)!;
+        const marked = replacePoint(trip, testLine(trip), night.id, { ...night, kind: 'marker', id: 'camp-marker', night: undefined });
+        expect(marked.points.find(p => p.kind === 'marker')?.legEnd).toBe(marked.routeOrder[0]);
+        for (const edited of [pin(trip, 1, along(.4), 'Moved'), releaseNight(trip, 1), marked]) {
+            expect(isTrip(edited)).toBe(true);
+            expect(labels(edited)).toEqual([undefined, undefined, 7]);
+            const via = orderedRoutePoints(edited).find(p => p.kind === 'via');
+            expect(via?.coordinate).toEqual(along(.3));
+            expect(via?.stages).toBeUndefined();
+        }
     });
 });

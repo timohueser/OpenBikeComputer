@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TrailPart } from '../../lib/planner/signed-routes';
-import { heldStages, stageCount, stripCells } from './strip';
+import { defaultStretch, loopStart, moveHandle, ridingOrder, heldStages, stageCount, stripCells } from './strip';
 
 describe('stripCells', () => {
     it('makes each part as wide as its length, and a part with no length as wide as the mean', () => {
@@ -33,5 +33,32 @@ describe('stripCells', () => {
         expect(stripCells(sections, false)).toEqual([
             { id: -101, share: 0.5, missing: false, jump: false }, { id: -102, share: 0.5, missing: false, jump: true },
         ]);
+    });
+});
+
+describe('the selected stretch', () => {
+    const parts: TrailPart[] = Array.from({ length: 80 }, (_, i) => ({ id: i + 1, stage: i + 1, length_m: 10, end_m: (i + 1) * 10 }));
+    it('opens at the entering stage on a long trail, and takes the whole run when it fits', () => {
+        expect(defaultStretch(parts, 10)).toEqual([9, 72]);
+        expect(defaultStretch(parts, 78)).toEqual([77, 79]);
+        expect(defaultStretch(parts.slice(0, 20), 10)).toEqual([0, 19]);
+        expect(moveHandle(parts, [10, 10], 1, 79)).toEqual([10, 73]);
+    });
+
+    it('rotates a loop to the first section of the chosen stage in riding order', () => {
+        const cut = [{ ...parts[0], cut: true as const }, { ...parts[1], stage: 1 }, parts[2]];
+        expect(loopStart(cut, 1)).toBe(0);
+        expect(loopStart(ridingOrder(cut, true), 2)).toBe(1);
+    });
+
+    it('snaps to held endpoints and keeps a jump between the same parts in reverse', () => {
+        const run = parts.slice(0, 8).map((part, i) => ({ ...part, ...i === 4 && { missing: true as const }, ...i === 2 && { jump: true as const } }));
+        expect(defaultStretch(run, 4)).toEqual([2, 7]);
+        expect(moveHandle(run, [2, 7], 0, 0)).toEqual([2, 7]);
+        expect(moveHandle(run, [2, 7], 1, 4)).toEqual([2, 3]);
+        const back = ridingOrder(run, true);
+        expect(back.map(p => p.id)).toEqual([8, 7, 6, 5, 4, 3, 2, 1]);
+        expect(defaultStretch(back, 3)).toEqual([0, 5]);
+        expect(ridingOrder(run, false, 2).map(p => p.id)).toEqual([3, 4, 5, 6, 7, 8, 1, 2]);
     });
 });
