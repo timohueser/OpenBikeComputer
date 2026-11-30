@@ -544,7 +544,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
 
     public func uploadFirmware(_ container: Data) -> TransferHandle {
         // The whole OBCU container is an ordinary update-kind create. Staging never installs;
-        // `installFirmware` performs the separate ARM request.
+        // `installFirmware` asks the board to open its confirmation screen.
         UploadService.start(
             over: self, payload: container, kind: .update,
             objectID: nil, displayName: "UPDATE.BIN", reportsAssignedID: false
@@ -552,22 +552,19 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
     }
 
     public func installFirmware() async throws -> FirmwareInstallResult {
-        guard let package = try await headEntries(kind: .update).max(by: { $0.revision < $1.revision })
-        else { return .noStaged }
-        do {
-            _ = try await transferClient.arm(
-                packageObjectID: package.objectID, expectedRevision: package.revision)
-            return .accepted
-        } catch WireError.remote(let body) {
-            switch body.code {
-            case .notFound: return .noStaged
-            case .busy: return .busy
-            case .unsupported: return .unsupported
-            case .rejected: return .rejected
-            default: return .rejected
-            }
-        } catch {
-            throw deviceError(for: error)
+        try await Self.requestFirmwareInstall(exchange: exchangeCommand)
+    }
+
+    static func requestFirmwareInstall(
+        exchange: (Data, UInt8) async throws -> CommandResult
+    ) async throws -> FirmwareInstallResult {
+        let installFw: UInt8 = 3
+        switch try await exchange(Data([installFw]), installFw).status {
+        case .ok: return .accepted
+        case .busy: return .busy
+        case .unknownCommand: return .unsupported
+        case .notFound: return .noStaged
+        case .error: return .rejected
         }
     }
 
