@@ -108,7 +108,12 @@ fn rejects_wrong_version() {
 
 #[test]
 fn rejects_zero_key() {
-    let bytes = encode(0, "X", 0, &whole(&[1]));
+    let mut sink = VecSink::default();
+    assert_eq!(write_trip(0, "X", 0, &whole(&[1]), &mut sink), Err(Error::BadOffset));
+    assert!(sink.0.is_empty());
+
+    let mut bytes = encode(1, "X", 0, &whole(&[1]));
+    bytes[56..64].fill(0);
     assert_eq!(TripMeta::read(&SliceSource(&bytes)), Err(Error::BadOffset));
     assert_eq!(read_trip_day(&SliceSource(&bytes), 0), Err(Error::BadOffset));
 }
