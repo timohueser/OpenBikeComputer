@@ -80,16 +80,19 @@ describe('the ride of a photo', () => {
     };
 
     it('finds the ride of a photo among three rides, and reads only the files of rides whose times can hold it', async () => {
-        const rides = [rideOn(2), rideOn(0), rideOn(1)];
-        expect(await photoRide(rides, { clock: start + day + 204, zone: 0 }, utc)).toEqual({ ride: rides[2], at: { time: start + day + 204 } });
-        expect(rides.map(ride => ride.samples.mock.calls.length)).toEqual([0, 0, 1]);
-        expect(await photoRide(rides, { place: placeOf(49) }, utc)).toEqual({ ride: rides[1], at: { time: null, place: placeOf(49) } });
+        const rides = [rideOn(0), rideOn(1), rideOn(2)];
+        expect(await photoRide(rides, { clock: start + day + 204, zone: 0 }, { zone: utc })).toEqual({ ride: rides[1], at: { time: start + day + 204 } });
+        expect(rides.map(ride => ride.samples.mock.calls.length)).toEqual([0, 1, 0]);
+        expect(await photoRide(rides, { place: placeOf(49) }, { eligible: ride => ride !== rides[0] })).toEqual({ ride: rides[1], at: { time: null, place: placeOf(49) } });
+        expect(rides.map(ride => ride.samples.mock.calls.length)).toEqual([0, 2, 0]);
+        expect(await photoRide(rides, { place: placeOf(49) }, { eligible: () => false })).toBeUndefined();
+        expect(rides.map(ride => ride.samples.mock.calls.length)).toEqual([0, 2, 0]);
     });
 
     it('gives no ride for a photo that fits none', async () => {
         const rides = [rideOn(0), rideOn(1), rideOn(2)];
-        expect(await photoRide(rides, { clock: start + day + 3600, zone: 0 }, utc)).toBeUndefined();
-        expect(await photoRide(rides, { place: [9, 47] }, utc)).toBeUndefined();
+        expect(await photoRide(rides, { clock: start + day + 3600, zone: 0 }, { zone: utc })).toBeUndefined();
+        expect(await photoRide(rides, { place: [9, 47] }, { zone: utc })).toBeUndefined();
         expect(rides.map(ride => ride.samples.mock.calls.length)).toEqual([0, 1, 0]);
     });
 });
