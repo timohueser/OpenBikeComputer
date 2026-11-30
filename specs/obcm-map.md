@@ -572,7 +572,7 @@ reserved bytes as zero. Assemblers keep this trailer and do not put settlements 
 
 ### 7.4 Canonical category / subtype table (normative)
 
-This is the **normative home** of the id table; `obc-formats/src/obcm.rs` is its code authority for
+This is the **normative home** of the id table; `obc-formats/src/obcm/poi.rs` is its code authority for
 subtype ids, categories and fallback labels. `obc-places`' `metadata.rs` adds only the OSM
 `key=value` classification that produces each subtype; the device reads the shared table directly.
 **Ids are append-only**: an existing row's category or subtype id must never be renumbered.
