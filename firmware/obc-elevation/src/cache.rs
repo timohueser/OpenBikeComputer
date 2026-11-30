@@ -12,17 +12,17 @@
 
 use obc_formats::obct::TILE_BYTES;
 
-/// A slot holds one tile keyed by its absolute byte offset in the file. `0` is the empty key,
+/// A slot holds one tile keyed by its absolute halfword offset in the file. `0` is the empty key,
 /// because no tile can start at 0: the header does.
-const EMPTY: u64 = 0;
+const EMPTY: u32 = 0;
 
 /// `N` tile slots plus the last-resolved cell offset. Bound to one [`TerrainReader`] parse by
 /// [`adopt`](TileCache::adopt), so a cache carried across a file switch cannot cross-serve another
 /// file's bytes: the keys are file offsets, which mean different things in different files.
 pub struct TileCache<const N: usize> {
     tiles: [[u8; TILE_BYTES]; N],
-    /// Absolute file offset of the tile in each slot, or [`EMPTY`].
-    keys: [u64; N],
+    /// Absolute halfword offset of the tile in each slot, or [`EMPTY`].
+    keys: [u32; N],
     stamps: [u32; N],
     tick: u32,
     /// The parse generation the resident slots belong to; `0` is never live, so a fresh cache
@@ -76,8 +76,8 @@ impl<const N: usize> TileCache<N> {
         }
     }
 
-    /// The resident tile at absolute file offset `key`, or `None` on a miss.
-    pub(crate) fn get(&mut self, key: u64) -> Option<&[u8; TILE_BYTES]> {
+    /// The resident tile at absolute halfword offset `key`, or `None` on a miss.
+    pub(crate) fn get(&mut self, key: u32) -> Option<&[u8; TILE_BYTES]> {
         let slot = self.keys.iter().position(|&k| k == key && k != EMPTY)?;
         self.tick = self.tick.wrapping_add(1);
         self.stamps[slot] = self.tick;
@@ -88,7 +88,7 @@ impl<const N: usize> TileCache<N> {
     /// Reserve the slot a tile at `key` will be filled into: the empty slot if there is one, else
     /// the least recently used. The key is stamped immediately, so a failed fill must be undone
     /// with [`invalidate`](Self::invalidate).
-    pub(crate) fn reserve(&mut self, key: u64) -> (usize, &mut [u8; TILE_BYTES]) {
+    pub(crate) fn reserve(&mut self, key: u32) -> (usize, &mut [u8; TILE_BYTES]) {
         // `tick` wraps only after billions of accesses, and the worst a wrap does is evict a warm
         // tile once.
         let slot = lru_victim(self.keys.iter().zip(&self.stamps).map(|(&k, &stamp)| (k == EMPTY, stamp)));

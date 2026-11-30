@@ -310,10 +310,12 @@ impl<'a> TerrainReader<'a> {
     /// cache. A read failure invalidates the reserved slot rather than serving a half-filled tile.
     fn tile_sample<const N: usize>(&self, cache: &mut TileCache<N>, tile: u64, row: u32, col: u32) -> Option<i16> {
         let at = sample_offset_in_tile(row, col);
-        if let Some(resident) = cache.get(tile) {
+        // Both u32 offsets are even, so their sum in halfwords fits a u32 cache key exactly.
+        let key = (tile / 2) as u32;
+        if let Some(resident) = cache.get(key) {
             return Some(i16::from_le_bytes([resident[at], resident[at + 1]]));
         }
-        let (slot, buf) = cache.reserve(tile);
+        let (slot, buf) = cache.reserve(key);
         if self.src.read_at(tile, buf).is_err() {
             cache.invalidate(slot);
             return None;
