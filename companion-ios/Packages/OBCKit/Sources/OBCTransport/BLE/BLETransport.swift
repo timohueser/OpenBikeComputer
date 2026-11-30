@@ -27,6 +27,8 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         centralStorage = manager
         return manager
     }
+    typealias CommandExchange = @Sendable (Data, UInt8) async throws -> CommandResult
+    private let commandExchange: CommandExchange?
     private let discoveryStore: any BLEDiscoveryStore
     private var discoveryPolicy = BLEDiscoveryIntentPolicy()
     private var pairingScan: AsyncPromise<Result<[PairingDevice], Error>>?
@@ -111,7 +113,8 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         self.init(discoveryStore: UserDefaultsBLEDiscoveryStore())
     }
 
-    init(discoveryStore: any BLEDiscoveryStore) {
+    init(discoveryStore: any BLEDiscoveryStore, commandExchange: CommandExchange? = nil) {
+        self.commandExchange = commandExchange
         self.discoveryStore = discoveryStore
         super.init()
     }
@@ -544,7 +547,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
 
     public func uploadFirmware(_ container: Data) -> TransferHandle {
         // The whole OBCU container is an ordinary update-kind create. Staging never installs;
-        // `installFirmware` performs the separate ARM request.
+        // `installFirmware` asks the board to open its confirmation screen.
         UploadService.start(
             over: self, payload: container, kind: .update,
             objectID: nil, displayName: "UPDATE.BIN", reportsAssignedID: false
@@ -552,22 +555,13 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
     }
 
     public func installFirmware() async throws -> FirmwareInstallResult {
-        guard let package = try await headEntries(kind: .update).max(by: { $0.revision < $1.revision })
-        else { return .noStaged }
-        do {
-            _ = try await transferClient.arm(
-                packageObjectID: package.objectID, expectedRevision: package.revision)
-            return .accepted
-        } catch WireError.remote(let body) {
-            switch body.code {
-            case .notFound: return .noStaged
-            case .busy: return .busy
-            case .unsupported: return .unsupported
-            case .rejected: return .rejected
-            default: return .rejected
-            }
-        } catch {
-            throw deviceError(for: error)
+        let installFw: UInt8 = 3
+        switch try await exchangeCommand(Data([installFw]), command: installFw).status {
+        case .ok: return .accepted
+        case .busy: return .busy
+        case .unknownCommand: return .unsupported
+        case .notFound: return .noStaged
+        case .error: return .rejected
         }
     }
 
@@ -972,6 +966,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
     /// operation gate; this much smaller lane covers only the command and status pair.
     private func exchangeCommand(_ payload: Data, command: UInt8) async throws -> CommandResult {
         precondition(payload.first == command)
+        if let commandExchange { return try await commandExchange(payload, command) }
         let slot = await acquireCommandSlot()
         defer { releaseCommandSlot(slot) }
         try Task.checkCancellation()
