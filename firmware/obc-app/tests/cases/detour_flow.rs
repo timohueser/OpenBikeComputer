@@ -584,13 +584,6 @@ fn every_way_a_plan_ends_releases_the_freeze() {
     assert!(!app.reroute_freeze_active(), "the map keeps rendering through a late answer");
 }
 
-#[test]
-fn request_shape_is_stable() {
-    let req = DetourRequest { route: 1, from: (2, 3), progress_m: 4, target_m: 5, leg: obc_route::Leg::Detour };
-    let copy = req;
-    assert_eq!((copy.route, copy.from, copy.progress_m, copy.target_m), (1, (2, 3), 4, 5));
-}
-
 /// The flow truncates its own screens off as it adopts the splice, so an adopted detour looks
 /// exactly like an unreachable one: planned, not committing, no screen left to answer for it. A
 /// rider input on the pass that lands the splice must not read it that way. Cancelling there

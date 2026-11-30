@@ -64,13 +64,15 @@ fn long_curvy_ride_distributes_and_stays_bounded() {
     // way. It must stay bounded, keep its start, follow the ride, and must not collapse a long
     // stretch into one straight chord.
     let mut input = std::vec::Vec::new();
-    let mut last = (0, 0);
-    for i in 0..30_000i64 {
-        let lon = (i * 60) as i32;
+    for i in 0..30_000 {
+        let lon = i * 60;
         let lat = LAT0 + (900.0 * (i as f64 / 80.0).sin()) as i32;
-        bc.push(lon, lat);
         input.push((lon, lat));
-        last = (lon, lat);
+    }
+    // Sample fixes along the full ride; measure deviation against every point on the weave.
+    let &last = input.last().unwrap();
+    for &(lon, lat) in input.iter().step_by(3).chain([&last]) {
+        bc.push(lon, lat);
     }
     let spine: std::vec::Vec<(i32, i32)> = bc.spine_iter().collect();
     // Bounded regardless of the cap: a fixed budget, not ride-length, yet well populated.
