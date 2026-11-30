@@ -141,21 +141,15 @@ impl Holdings {
         index: Option<BTreeMap<String, geofabrik::Area>>,
     ) -> Result<Self, Error> {
         let datasets = crate::datasets::load(root, registry).map_err(|e| Code::InvalidData.error(e))?;
-        let datasets = crate::datasets::status(&datasets, registry, roots).datasets;
         let mut archive = HashMap::new();
-        for dataset in &datasets {
-            let Some(root) = &dataset.root else { continue };
-            let root = Path::new(root);
-            let path = root.join("manifest").join(format!("{}.json", dataset.dataset));
-            let Ok(manifest) = crate::fetch::archive::Manifest::read(&path) else { continue };
-            for file in manifest.files {
-                let verified = crate::datasets::in_place(root, &file);
-                archive.insert(file.path, ArchiveFile { bytes: Some(file.bytes), verified });
-            }
-            for file in manifest.missing {
-                archive.insert(file.path, ArchiveFile { bytes: file.bytes, verified: false });
-            }
-        }
+        let datasets = datasets
+            .iter()
+            .map(|dataset| {
+                crate::datasets::row_with_files(dataset, roots, |path, bytes, verified| {
+                    archive.insert(path, ArchiveFile { bytes, verified });
+                })
+            })
+            .collect();
         let (mut homes, mut readers) = (BTreeMap::new(), BTreeMap::new());
         for source in registry.sources.iter().filter(|source| source.fetch.kind == FetchKind::Prepared) {
             let producer = crate::prepared::producer(producers, &source.id);
