@@ -167,9 +167,16 @@ pub fn main(products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Option<Ui
         Err(e) => e.exit(),
     };
     let json = cli.json;
-    // Not for the page: each command that it runs loads the file, so a credential set on the page
-    // serves the next command.
-    if !matches!(cli.command, Some(Command::Ui)) {
+    // The page passes its environment to later commands. Credential writers need the inherited
+    // environment to report which variables take precedence over the file.
+    if !matches!(
+        cli.command,
+        Some(
+            Command::Ui
+                | Command::Source { command: source_cli::SourceCommand::Credential { .. } }
+                | Command::Deploy { command: Some(deploy_cli::DeployCommand::Credential { .. }) }
+        )
+    ) {
         crate::credentials::load_home();
     }
     match run(cli, products, prepared, ui) {

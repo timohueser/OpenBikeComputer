@@ -348,11 +348,13 @@ pub(super) fn write(place: credentials::Place, env: bool, sources: Vec<String>) 
         std::io::stdin().read_line(&mut line).map_err(|e| e.to_string())?;
         values.push(line.trim().to_string());
     }
-    let before = credentials::env_file(home);
     let file = credentials::write(home, &place, &values).map_err(|e| Code::Usage.error(e))?;
-    let changed =
-        |name: &&String| std::env::var(name).is_ok_and(|now| !now.is_empty() && before.get(*name) != Some(&now));
-    let overridden = if env { place.names.iter().filter(changed).cloned().collect() } else { Vec::new() };
+    let overridden = place
+        .names
+        .iter()
+        .filter(|name| env && std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+        .cloned()
+        .collect();
     Ok(CredentialSet { file, names: place.names, sources, overridden })
 }
 
