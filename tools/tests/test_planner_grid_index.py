@@ -8,7 +8,7 @@ import unittest
 
 from tools import planner_grid as grid, planner_grid_index as grid_index, planner_grid_offline as grid_offline
 
-OPTIONS = {"region": "test", "name": "Test", "bounds": [7.8, 48.0, 9.0, 48.4], "attribution": "OSM",
+OPTIONS = {"region": "test", "name": "Test", "bounds": [7.8, 48.0, 9.0, 48.4], "areas": [[7.8, 48.0, 9.0, 48.4]], "attribution": "OSM",
            "landcover_attribution": "Daylight"}
 
 
@@ -19,7 +19,7 @@ def entry(name):
 
 def write_indexes(root):
     """The index of each grid step of a release of two cells, at `root`, as the layers of a step request."""
-    bounds, cells = OPTIONS["bounds"], dict(grid.cells(OPTIONS["bounds"]))
+    bounds, cells = OPTIONS["bounds"], dict(grid.reach(OPTIONS["bounds"], OPTIONS["areas"]))
     files = lambda *names: {name: entry(name) for name in names}
     tiles = lambda kind, *cells: [f"maps/tiles/{kind}/{cell}.pmtiles" for cell in cells]
     routing = files(*(f"routes/tiles/{cell}.json" for cell in cells))
@@ -82,6 +82,15 @@ class PlannerGridIndex(unittest.TestCase):
             self.assertEqual(document["routing_package"], directory["files"]["routing/directory.bin"]["sha256"])
             self.assertTrue((root / "index/public/maps/tiles/basemap/7-66-44.json").is_file(),
                             "the pointers name the files of the step indexes")
+
+    def test_a_release_of_two_areas_far_apart_has_the_cells_of_each_and_none_between(self):
+        bounds, areas = [7.0, 47.0, 12.0, 49.0], [[7.0, 47.0, 7.5, 47.5], [11.5, 48.5, 12.0, 49.0]]
+        cells = dict(grid.reach(bounds, areas))
+        self.assertLess(len(cells), len(dict(grid.cells(bounds))))
+        meets = lambda b, a: a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+        for area in areas:
+            self.assertTrue(any(meets(b, area) for b in cells.values()))
+        self.assertTrue(all(any(meets(b, area) for area in areas) for b in cells.values()))
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ of the planner](obc-data-products.md#planner).
 | `region` | Lowercase region ID, with letters, digits, and hyphens |
 | `name` | Region display name for an applied grid publication |
 | `bounds` | `[west,south,east,north]` in degrees |
+| `areas` | The ground of the release near its area outlines: a list of boxes `[west,south,east,north]` inside `bounds`. The grid cells, the far files and the search shards are those that meet a box |
 | `osm_sha256` | Hash of the common OSM PBF |
 | `routing_package` | SHA-256 of `routing/directory.bin`, the identity of the [route package](route-package.md) |
 | `profiles` | Sorted routing profile IDs |
@@ -278,7 +279,7 @@ manifests.
 
 `planner/catalog.json` has `format: 1`, `origins` and `active`. `origins` is the `[publication]`
 table of `data/planner-runtime.toml`. `active` contains the release `id`, manifest URL, region,
-bounds, attribution, land cover attribution when the release has one, terrain attribution, device
+bounds, `areas`, attribution, land cover attribution when the release has one, terrain attribution, device
 catalogue URL, map asset URLs, tile URLs, and routing, search and downloads API prefixes. `name` is
 the name of the recipe's region in `data/regions/`. `layers` maps the name of each data layer of the
 release to its TileJSON URL. It has `ways` when the release has `ways.pmtiles`. `trailview_rules` is the URL of TrailView's ruleset when the release

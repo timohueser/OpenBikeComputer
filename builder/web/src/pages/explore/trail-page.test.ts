@@ -7,7 +7,7 @@ import { borderPoints, stageBorders, stageCells, stageNumbers, stageStretches, t
 const bounds: [number, number, number, number] = [8.4375, 46.8, 9.1, 47.2];
 const CELL = '9-268-180';
 const ends = { start_udeg: [8_500_000, 46_900_000] as [number, number], end_udeg: [8_600_000, 46_950_000] as [number, number] };
-const rowsOf = (parts: TrailPart[], kind: CatalogRecord['kind'] = 'hiking') => trailRows(parts, kind, bounds).map(({ label, numbers, href, gap }) =>
+const rowsOf = (parts: TrailPart[], kind: CatalogRecord['kind'] = 'hiking') => trailRows(parts, kind, [bounds]).map(({ label, numbers, href, gap }) =>
     [label, numbers.join(' · ').replaceAll(' ', ' '), href, gap]);
 
 // The forms of the Swiss catalog. The Via Alpina: stages outside the release before and after the stages in the catalog,
@@ -80,7 +80,7 @@ describe('the map', () => {
         const parts: TrailPart[] = [
             { id: 1, end_m: 1, cells: ['9-267-180', CELL] }, { id: 2, end_m: 2, cells: [CELL] }, { id: 3, end_m: 3, cells: ['9-268-179', CELL] },
         ];
-        expect(stageCells(parts, () => undefined, bounds)).toEqual([CELL]);
-        expect(stageCells(parts, id => id < 3 ? {} as CatalogRecord : undefined, bounds)).toEqual(['9-268-179']);
+        expect(stageCells(parts, () => undefined, [bounds])).toEqual([CELL]);
+        expect(stageCells(parts, id => id < 3 ? {} as CatalogRecord : undefined, [bounds])).toEqual(['9-268-179']);
     });
 });

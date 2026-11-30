@@ -30,11 +30,11 @@ describe('signedHref', () => {
     const bounds: [number, number, number, number] = [8.4375, 46.8, 9.1, 47.2];
 
     it('names the first cell of the record that the release covers', () => {
-        expect(signedHref(record({ id: 7, cells: ['9-267-180', '9-268-180'] }), bounds)).toBe('#/signed/9-268-180/7');
+        expect(signedHref(record({ id: 7, cells: ['9-267-180', '9-268-180'] }), [bounds])).toBe('#/signed/9-268-180/7');
     });
 
     it('gives no address when the release covers no cell of the record', () => {
-        expect(signedHref(record({ cells: ['9-267-180'] }), bounds)).toBeUndefined();
+        expect(signedHref(record({ cells: ['9-267-180'] }), [bounds])).toBeUndefined();
     });
 });
 

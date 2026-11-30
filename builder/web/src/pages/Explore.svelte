@@ -465,7 +465,7 @@
     });
 
     /** The page of a signed route. In the TrailView window the name is no link: Back from the page would start TrailView again. */
-    const linkOf = (record: CatalogRecord) => trailView ? undefined : signedHref(record, config.bounds);
+    const linkOf = (record: CatalogRecord) => trailView ? undefined : signedHref(record, config.areas);
 
     // Back from another page brings the view, the search and the selection again. While the search shows, the page
     // address holds its query and the view.

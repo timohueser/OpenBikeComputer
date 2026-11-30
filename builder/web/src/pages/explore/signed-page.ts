@@ -10,8 +10,8 @@ import type { Bike } from '../../lib/library/records';
 
 /** `#/signed/<cell>/<id>` with the first cell of the record that the release covers: `cells` can name a cell outside the
  * grid, which has no file. Undefined when the release covers none. */
-export function signedHref(record: Pick<CatalogRecord, 'id' | 'cells'>, bounds: Bounds): string | undefined {
-    const cell = record.cells.find(cell => coversCell(bounds, cell));
+export function signedHref(record: Pick<CatalogRecord, 'id' | 'cells'>, areas: Bounds[]): string | undefined {
+    const cell = record.cells.find(cell => coversCell(areas, cell));
     return cell && `${ROUTES.signed}/${cell}/${record.id}`;
 }
 

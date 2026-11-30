@@ -57,6 +57,13 @@ pub fn cells_at(bounds: [f64; 4], zoom: u32) -> Vec<(String, [f64; 4])> {
     cells
 }
 
+/// The cells `<zoom>-<x>-<y>` of [`cells_at`] of `bounds` that overlap one of `areas` with a
+/// positive area: those of the ground of a release whose outlines lie far apart.
+pub fn cells_in(bounds: [f64; 4], areas: &[[f64; 4]], zoom: u32) -> Vec<(String, [f64; 4])> {
+    let meets = |[w, s, e, n]: &[f64; 4]| areas.iter().any(|a| a[0] < *e && *w < a[2] && a[1] < *n && *s < a[3]);
+    cells_at(bounds, zoom).into_iter().filter(|(_, clipped)| meets(clipped)).collect()
+}
+
 /// The tiles at `zoom` whose box intersects the bounding box of the segment from `a` to `b`,
 /// edges included.
 pub fn touched(a: P, b: P, zoom: u32) -> impl Iterator<Item = (u32, u32)> {
@@ -199,6 +206,10 @@ mod tests {
         let edge = tile_bounds(ZOOM, 267, 177)[1];
         assert_eq!(edge, tile_bounds(ZOOM, 267, 178)[3]);
         assert_eq!((cells[0].1, cells[1].1), ([7.77, edge, 7.93, 48.14], [7.77, 47.97, 7.93, edge]));
+        // An area in the north half of the bounds has only the northern cell, clipped to the bounds.
+        let north = cells_in(bounds, &[[7.8, edge + 0.01, 7.9, 48.1]], ZOOM);
+        assert_eq!(north, [cells[0].clone()]);
+        assert!(cells_in(bounds, &[], ZOOM).is_empty());
 
         let catalog = json!({"format": 1, "routes": [
             {"id": 2, "cells": ["9-267-178", "9-300-1"]},

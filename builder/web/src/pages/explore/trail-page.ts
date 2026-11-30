@@ -32,7 +32,7 @@ export const lastEnd = (parts: TrailPart[]) => parts.at(-1)?.end_m ?? 0;
 
 /** A row for each part in the catalog and for each gap, in trail order. A part outside the area of the release, with no
  * ends, has no row. A row shows the length, the climb, the time and the grade that the part has. */
-export function trailRows(parts: TrailPart[], kind: CatalogRecord['kind'], bounds: Bounds): TrailRow[] {
+export function trailRows(parts: TrailPart[], kind: CatalogRecord['kind'], areas: Bounds[]): TrailRow[] {
     return parts.filter(part => !part.missing || part.start_udeg).map(part => {
         const gap = !!part.missing;
         const numbers = [
@@ -41,7 +41,7 @@ export function trailRows(parts: TrailPart[], kind: CatalogRecord['kind'], bound
             !gap && part.moving_s !== undefined && duration(part.moving_s / 3600),
             !gap && kind !== 'bicycle' && part.hardest !== undefined && gradeName(kind, part.hardest),
         ].filter((number): number is string => !!number);
-        const href = gap || !part.cells ? undefined : signedHref({ id: part.id, cells: part.cells }, bounds);
+        const href = gap || !part.cells ? undefined : signedHref({ id: part.id, cells: part.cells }, areas);
         return { id: part.id, label: partLabel(part.stage, partSection(part), part.name), numbers, ...href ? { href } : {}, gap };
     });
 }
@@ -95,11 +95,11 @@ export function borderPoints(parts: TrailPart[], lineOf: (id: number) => number[
 
 /** The cell files that give the lines of the parts in the catalog whose records `recordOf` does not hold: in trail order,
  * a part takes a covered cell that an earlier part took, else its first covered cell. */
-export function stageCells(parts: TrailPart[], recordOf: (id: number) => CatalogRecord | undefined, bounds: Bounds): string[] {
+export function stageCells(parts: TrailPart[], recordOf: (id: number) => CatalogRecord | undefined, areas: Bounds[]): string[] {
     const cells: string[] = [];
     for (const part of parts) {
         if (part.missing || recordOf(part.id)) continue;
-        const covered = (part.cells ?? []).filter(cell => coversCell(bounds, cell));
+        const covered = (part.cells ?? []).filter(cell => coversCell(areas, cell));
         const cell = covered.find(one => cells.includes(one)) ?? covered[0];
         if (cell !== undefined && !cells.includes(cell)) cells.push(cell);
     }
@@ -107,5 +107,5 @@ export function stageCells(parts: TrailPart[], recordOf: (id: number) => Catalog
 }
 
 export async function loadStageRecords(parts: TrailPart[]): Promise<void> {
-    await Promise.all(stageCells(parts, id => catalog.record(id), config.bounds).map(cell => catalog.cell(cell)));
+    await Promise.all(stageCells(parts, id => catalog.record(id), config.areas).map(cell => catalog.cell(cell)));
 }

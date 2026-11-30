@@ -17,6 +17,9 @@ export interface PlannerConfig {
     manifest?: string;
     name: string;
     bounds: Bounds;
+    /** The ground of the release: a grid cell that meets one of these boxes has its route files. A release without them,
+     * such as a `VITE_PLANNER_CONFIG`, covers its bounds. */
+    areas: Bounds[];
     /** TileJSON URLs. */
     basemap: string;
     places: string;
@@ -59,6 +62,7 @@ export function plannerConfig(value: unknown): PlannerConfig {
     if (!value || typeof value !== 'object') throw new Error('The planner config is not an object.');
     const config: any = value;
     const bounds = config.bounds;
+    const areas = config.areas ?? [bounds];
     const urls = Object.fromEntries(URLS.map((key) => [key, configUrl(config[key])]));
     const optional = Object.fromEntries(OPTIONAL_URLS.map((key) => [key, config[key] === undefined ? undefined : configUrl(config[key])]));
     const layers = Object.fromEntries(Object.entries(config.layers ?? {}).map(([name, value]) => [name, configUrl(value)]));
@@ -72,7 +76,9 @@ export function plannerConfig(value: unknown): PlannerConfig {
         ...(config.layers && typeof config.layers === 'object' && Object.values(layers).every(Boolean) ? [] : ['layers']),
         ...(Array.isArray(bounds) && bounds.length === 4 && bounds.every(Number.isFinite) && bounds[0] >= -180 && bounds[2] <= 180
             && bounds[1] >= -85 && bounds[3] <= 85 && bounds[0] < bounds[2] && bounds[1] < bounds[3] ? [] : ['bounds']),
+        ...(Array.isArray(areas) && areas.every((area: unknown) => Array.isArray(area) && area.length === 4
+            && area.every(Number.isFinite)) ? [] : ['areas']),
     ];
     if (invalid.length) throw new Error(`The planner config has invalid fields: ${invalid.join(', ')}.`);
-    return { ...config, ...urls, ...optional, layers };
+    return { ...config, areas, ...urls, ...optional, layers };
 }

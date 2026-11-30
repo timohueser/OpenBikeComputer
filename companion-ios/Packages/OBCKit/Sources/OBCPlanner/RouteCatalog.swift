@@ -1,11 +1,11 @@
 import Foundation
 
 /// The route catalog of one release: a file for each covered zoom 9 cell.
-/// Online the release bounds give the grid cells; an offline grid selection lists its cells.
+/// Online the areas of the release give the grid cells; an offline grid selection lists its cells.
 public actor RouteCatalog {
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     private var source: String
-    private var bounds: [Double]
+    private var areas: [[Double]]
     private let transport: Transport
     private let active: @Sendable () async throws -> PlannerRelease
     /// The catalogue read that the cells of one switch share.
@@ -17,7 +17,7 @@ public actor RouteCatalog {
     public init?(release: PlannerRelease, transport: @escaping Transport = { try await URLSession.shared.data(for: $0) },
                  active: @escaping @Sendable () async throws -> PlannerRelease = { try await PlannerService.shared.reloadedRelease() }) {
         guard let routes = release.routes, OfflineMap.valid(release.bounds) else { return nil }
-        source = routes; bounds = release.bounds; self.transport = transport; self.active = active
+        source = routes; areas = release.areas ?? [release.bounds]; self.transport = transport; self.active = active
         covered = release.offlineCells.map(Set.init)
     }
 
@@ -27,7 +27,7 @@ public actor RouteCatalog {
     /// The records of the cell `9-X-Y`, or nil for a cell that the release does not cover.
     /// A covered cell without a file is an error, not a cell with no routes.
     public func loadCell(_ id: String) async throws -> [CatalogRecord]? {
-        guard covered?.contains(id) ?? Self.covers(bounds, id) else { return nil }
+        guard covered?.contains(id) ?? Self.covers(areas, id) else { return nil }
         let tried = source
         do { return try await file(tried.replacingOccurrences(of: "{cell}", with: id)) } catch is Gone {
             // Release objects are immutable, so a 404 means that a catalogue switch removed the release:
@@ -40,9 +40,9 @@ public actor RouteCatalog {
                 defer { reading = nil }
                 let release = try await read.value
                 guard let routes = release.routes, routes != tried else { throw PlannerFailure.unavailable }
-                if source == tried { source = routes; bounds = release.bounds }
+                if source == tried { source = routes; areas = release.areas ?? [release.bounds] }
             }
-            guard Self.covers(bounds, id) else { return nil }
+            guard Self.covers(areas, id) else { return nil }
             do { return try await file(source.replacingOccurrences(of: "{cell}", with: id)) } catch is Gone { throw PlannerFailure.unavailable }
         }
     }
@@ -67,17 +67,19 @@ public actor RouteCatalog {
         return file.routes
     }
 
-    /// Whether the cell overlaps the bounds with a positive area: the grid cells of an online release.
-    static func covers(_ bounds: [Double], _ id: String) -> Bool {
+    /// Whether the cell overlaps one of the `areas` with a positive area: the grid cells of an online release.
+    static func covers(_ areas: [[Double]], _ id: String) -> Bool {
         let parts = id.split(separator: "-")
         guard parts.count == 3, parts[0] == "9", let x = Int(parts[1]), let y = Int(parts[2]), (0..<512).contains(x), (0..<512).contains(y) else {
             return false
         }
         let n = 512.0
         func latitude(_ row: Int) -> Double { atan(sinh(.pi * (1 - 2 * Double(row) / n))) * 180 / .pi }
-        // The margin keeps a neighbour that only touches the bounds at an edge outside.
+        // The margin keeps a neighbour that only touches an area at an edge outside.
         let margin = 1e-9
-        return min(bounds[2], Double(x + 1) / n * 360 - 180) - max(bounds[0], Double(x) / n * 360 - 180) > margin
-            && min(bounds[3], latitude(y)) - max(bounds[1], latitude(y + 1)) > margin
+        return areas.contains { area in
+            area.count == 4 && min(area[2], Double(x + 1) / n * 360 - 180) - max(area[0], Double(x) / n * 360 - 180) > margin
+                && min(area[3], latitude(y)) - max(area[1], latitude(y + 1)) > margin
+        }
     }
 }

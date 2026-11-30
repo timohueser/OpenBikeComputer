@@ -55,7 +55,8 @@ describe('planner config', () => {
         expect(plannerConfig(testConfig)).toEqual(testConfig);
         const { layers: _, ...withoutLayers } = testConfig;
         for (const [config, field] of [[withoutLayers, 'layers'], [{ ...testConfig, terrain: 'tiles/{z}/{x}/{y}.webp' }, 'terrain'],
-            [{ ...testConfig, bounds: [10.5, 47.5, 7.45, 49.85] }, 'bounds'], [{ ...testConfig, name: '' }, 'name']] as const) {
+            [{ ...testConfig, bounds: [10.5, 47.5, 7.45, 49.85] }, 'bounds'], [{ ...testConfig, areas: [[7, 47, 8]] }, 'areas'],
+            [{ ...testConfig, name: '' }, 'name']] as const) {
             expect(() => plannerConfig(config)).toThrow(`invalid fields: ${field}.`);
         }
         expect(() => plannerConfig(undefined)).toThrow('not an object');
@@ -141,8 +142,8 @@ const BOUNDS = [7.734375, 47.51720069783939, 9.140625, 47.98992166741417];
 const record = (id: number, cells: string[]) => ({ id, kind: 'hiking', name: `Route ${id}`, rank: 1, loop: false,
     length_m: 3000, ascent_m: 10, descent_m: 10, cells, line_udeg: [8000000, 47800000, 100, 100], via: [] });
 
-async function catalog(url: string, files: Record<string, unknown>, trails = {}) {
-    vi.stubEnv('VITE_PLANNER_CONFIG', JSON.stringify({ ...testConfig, routes: url, bounds: BOUNDS, ...trails }));
+async function catalog(url: string, files: Record<string, unknown>, trails: object = {}) {
+    vi.stubEnv('VITE_PLANNER_CONFIG', JSON.stringify({ ...testConfig, routes: url, bounds: BOUNDS, areas: [BOUNDS], ...trails }));
     const fetch = vi.fn(async (url: string) => url in files
         ? new Response(JSON.stringify(files[url])) : new Response('Archive not found', { status: 404 }));
     vi.stubGlobal('fetch', fetch);
@@ -162,6 +163,16 @@ describe('route catalog cells', () => {
         // These neighbours share only an edge with the bounds.
         for (const cell of ['9-266-178', '9-269-178', '9-267-177', '9-268-179']) expect(await loadRouteCell(cell)).toBeNull();
         expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('never fetches a cell of the bounds between the areas of a release', async () => {
+        const tiles = 'https://tiles.example/releases/id/routes/tiles';
+        // One area inside the cell 9-267-178 alone.
+        const areas = [[7.8, 47.8, 8.0, 47.95]];
+        const { fetch, loadRouteCell } = await catalog(`${tiles}/{cell}.json`, { [`${tiles}/9-267-178.json`]: { format: 1, routes: [] } }, { areas });
+        expect(await loadRouteCell('9-267-178')).toEqual([]);
+        expect(await loadRouteCell('9-268-178')).toBeNull();
+        expect(fetch).toHaveBeenCalledTimes(1);
     });
 
     it('treats a covered cell without a file as an error', async () => {
