@@ -1,6 +1,9 @@
 //! The share of signed route length that a profile follows.
 use super::net::{signed, Net};
-use crate::catalog::assemble::{self, Member};
+use crate::catalog::{
+    assemble::{self, Member},
+    ordered_runs,
+};
 use crate::source::Relation;
 use crate::Graph;
 use planner_router::model::BIKE;
@@ -11,8 +14,6 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 const MIN_LINE_M: f64 = 5_000.0;
 /// A piece of a line shorter than this is not measured.
 const MIN_PIECE_M: f64 = 1_000.0;
-/// The largest gap that `assemble::chain` joins, as in the route catalog.
-const MAX_GAP_M: f64 = 500.0;
 
 /// The network levels of the routes of a profile, the highest first. A relation with no such
 /// `network` is `other`.
@@ -51,9 +52,8 @@ pub struct Signed {
 }
 
 /// The main line of `relation` inside the bounds as runs of node IDs, and the place of each node
-/// in `points`. The runs have the order of `assemble::chain`, or of the members where they do not
-/// chain: unlike the route catalog, no fork is pruned and no side trip is placed.
-fn line(graph: &Graph, relation: &Relation, points: &mut HashMap<i64, P>) -> Vec<Vec<i64>> {
+/// in `points`. Runs that meet at the same node form one measurable piece across the join.
+fn line(graph: &Graph, relation: &Relation, points: &mut HashMap<i64, P>) -> Option<Vec<Vec<i64>>> {
     let mut members = Vec::new();
     for (member, role) in relation.members().filter(|(_, role)| assemble::is_main(role)) {
         let Some(way) = member.way().and_then(|id| graph.osm.ways.get(id)) else { continue };
@@ -65,14 +65,7 @@ fn line(graph: &Graph, relation: &Relation, points: &mut HashMap<i64, P>) -> Vec
             members.push(Member { nodes, role: role.to_string(), roundabout });
         }
     }
-    if members.is_empty() {
-        return Vec::new();
-    }
-    let apart = |a: i64, b: i64| shape::distance(points[&a], points[&b]);
-    let mut runs = assemble::main_line(&members, &apart);
-    if runs.len() > 1 {
-        runs = assemble::chain(&runs, &apart, MAX_GAP_M).unwrap_or(runs);
-    }
+    let (runs, _) = ordered_runs(&members, points).ok()?;
     let mut joined: Vec<Vec<i64>> = Vec::new();
     for run in runs {
         match joined.last_mut() {
@@ -80,7 +73,7 @@ fn line(graph: &Graph, relation: &Relation, points: &mut HashMap<i64, P>) -> Vec
             _ => joined.push(run),
         }
     }
-    joined
+    Some(joined)
 }
 
 /// The directed road of each pair of consecutive nodes of the ways `rows`. A road covers the
@@ -173,7 +166,7 @@ pub fn signed_share(net: &Net, step_m: f64) -> Result<Signed, String> {
     let graph = net.graph;
     let (mut points, mut lines, mut rows) = (HashMap::new(), Vec::new(), BTreeSet::new());
     for relation in graph.osm.relations.iter().filter(|relation| signed(net.profile, &relation.tags)) {
-        let runs = line(graph, &relation, &mut points);
+        let Some(runs) = line(graph, &relation, &mut points) else { continue };
         let steps = runs.iter().flat_map(|run| run.windows(2));
         if steps.map(|w| shape::distance(points[&w[0]], points[&w[1]])).sum::<f64>() < MIN_LINE_M {
             continue;

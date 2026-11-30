@@ -85,7 +85,7 @@ type LineEnds = (f64, P, P);
 /// A route that `route` did not keep, with the length, first and last point of its main line when
 /// it built one.
 #[derive(Clone, Copy)]
-struct Failed {
+pub(crate) struct Failed {
     reason: Reason,
     line: Option<LineEnds>,
 }
@@ -1093,18 +1093,27 @@ fn route<H: Host>(
         .map_err(|reason| Failed { reason, line })
 }
 
-/// The runs of the main line of `members` in order (see `specs/route-catalog.md#plan`), and the
-/// length, first and last point of the line before its side branches are taken out.
+/// The catalog locates each ordered node on the map for shaping.
 fn runs(members: &[assemble::Member], points: &HashMap<i64, P>) -> Result<(Vec<Vec<P>>, Option<LineEnds>), Failed> {
+    let (runs, line) = ordered_runs(members, points)?;
+    Ok((runs.iter().map(|run| run.iter().map(|n| points[n]).collect()).collect(), line))
+}
+
+/// The ordered node IDs of the signed line, with its length and ends before pruning for the catalog report.
+pub(crate) fn ordered_runs(
+    members: &[assemble::Member],
+    points: &HashMap<i64, P>,
+) -> Result<(Vec<Vec<i64>>, Option<LineEnds>), Failed> {
     let apart = |a: i64, b: i64| distance(points[&a], points[&b]);
-    let located =
-        |runs: &[Vec<i64>]| -> Vec<Vec<P>> { runs.iter().map(|run| run.iter().map(|n| points[n]).collect()).collect() };
     let runs = assemble::main_line(members, &apart);
     // A shuffled member order with small jumps would retrace itself; the nearest-end chain does not.
     let chained = if runs.len() > 1 { assemble::chain(&runs, &apart, MAX_GAP_M) } else { None };
     let in_order = chained.is_some() || runs.windows(2).all(|w| apart(w[0][w[0].len() - 1], w[1][0]) <= MAX_GAP_M);
     let mut runs = chained.unwrap_or(runs);
-    let line = ends(&located(&runs));
+    let line = runs.first().zip(runs.last()).map(|(first, last)| {
+        let length = runs.iter().map(|run| run.windows(2).map(|w| apart(w[0], w[1])).sum::<f64>()).sum();
+        (length, points[&first[0]], points[last.last().unwrap()])
+    });
     let failed = |reason| Failed { reason, line };
     if !in_order {
         let ends = [runs[0][0], runs[runs.len() - 1][runs[runs.len() - 1].len() - 1]];
@@ -1112,7 +1121,7 @@ fn runs(members: &[assemble::Member], points: &HashMap<i64, P>) -> Result<(Vec<V
         runs = assemble::chain(&parts, &apart, MAX_GAP_M).ok_or(failed(Reason::Gap))?;
         assemble::side_trips(&mut runs, &branches, ends, &apart);
     }
-    Ok((located(&runs), line))
+    Ok((runs, line))
 }
 
 /// The line that a job plans: the runs of its main line in order; `own`, the line that a patch is
