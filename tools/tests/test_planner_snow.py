@@ -257,14 +257,13 @@ class BlockTest(unittest.TestCase):
         for zxy in quiet:
             np.testing.assert_array_equal(tiles[zxy], modis(*zxy), err_msg=str(zxy))
 
-    def test_a_tile_has_the_same_bytes_under_other_bounds(self):
-        everything, _ = self.make(None)
-        some = next(zxy for zxy in everything if zxy[0] == 11)
+        # Clipping the bake to one parent must preserve the parent and its children's bytes.
+        some = next(zxy for zxy in tiles if zxy[0] == 11)
         boxed, _ = self.make(snow.geo.tile_bounds(*some))
         for zxy in [some, *(child for _, child in snow.children(*some))]:
-            self.assertEqual(zxy in boxed, zxy in everything)
+            self.assertEqual(zxy in boxed, zxy in tiles)
             if zxy in boxed:
-                np.testing.assert_array_equal(boxed[zxy], everything[zxy], err_msg=str(zxy))
+                np.testing.assert_array_equal(boxed[zxy], tiles[zxy], err_msg=str(zxy))
 
 
 class CatalogueTest(unittest.TestCase):
