@@ -8,8 +8,19 @@ export class Gpu {
     private live = new Map<GPUBuffer | GPUTexture, [string, number]>();
     /** A scope inherits this map, so the pipelines compiled on the device are shared by every engine on it. */
     private readonly made = new Map<(gpu: Gpu) => unknown, unknown>();
+    private readonly loss = new AbortController();
 
-    private constructor(private readonly gpuAdapter: GPUAdapter, readonly device: GPUDevice, readonly format: GPUTextureFormat) {}
+    private constructor(private readonly gpuAdapter: GPUAdapter, readonly device: GPUDevice, readonly format: GPUTextureFormat) {
+        void device.lost.then(info => this.loss.abort(info));
+    }
+
+    /** The device can outlive many engines. Remove each loss listener when its owner ends. */
+    onLost(listener: (info: GPUDeviceLostInfo) => void, signal: AbortSignal): void {
+        const lost = this.loss.signal;
+        const notify = () => listener(lost.reason as GPUDeviceLostInfo);
+        if (lost.aborted) queueMicrotask(() => { if (!signal.aborted) notify(); });
+        else lost.addEventListener('abort', notify, { once: true, signal });
+    }
 
     get adapter(): string {
         const { vendor, architecture, description } = this.gpuAdapter.info;
