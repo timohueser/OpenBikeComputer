@@ -33,8 +33,8 @@ export type Item = File | FileSystemEntry;
 export type Found = { file: string; name: string } & (
     | { kind: 'ride'; ride: RideRecord; open: () => Promise<Blob>; other?: Found }
     | { kind: 'route'; id: string; lengthM: number; bike: Bike; open: () => Promise<Track>; other?: Found }
-    /** The caller finds the ride of a photo. */
-    | { kind: 'photo'; open: () => Promise<Blob>; ride?: { key: string; name: string; at: Pick<PhotoEntry, 'time' | 'place'> } }
+    /** The caller finds the rides a photo fits. */
+    | { kind: 'photo'; open: () => Promise<Blob>; rides?: { key: string; name: string; at: Pick<PhotoEntry, 'time' | 'place'>; canBeRoute: boolean }[] }
     | { kind: 'known' }
     | { kind: 'unreadable'; reason: string });
 

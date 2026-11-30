@@ -12,7 +12,7 @@
     import type { RideRecord } from '../lib/library/records';
     import type { Library } from '../lib/library/store';
     import { planFromFile } from '../lib/planner/gpx-import';
-    import { photoRide, type PhotoRide } from '../lib/ride/photos';
+    import { matchingPhotoRides, type PhotoRide } from '../lib/ride/photos';
     import { rideSamples } from '../lib/ride/samples';
     import { formatDistance } from '../lib/settings/format';
     import Segmented from '../lib/ui/Segmented.svelte';
@@ -20,6 +20,7 @@
 
     let { library, onClose }: { library: Library; onClose: () => void } = $props();
 
+    type PhotoFile = Extract<Found, { kind: 'photo' }>;
     const readers: Readers = { gpx: readGpx, fit: readFit };
     const KINDS = [
         { kind: 'ride', one: 'ride', label: 'rides' },
@@ -80,7 +81,7 @@
                 if (current.signal.aborted) return;
                 if (!file) { unplaced.push(read.name); continue; }
                 found.push(file);
-                if (file.kind !== 'photo' || !plannedRides.has(file.ride!.key)) counts[file.kind]++;
+                if (file.kind !== 'photo' || selectedRide(file)) counts[file.kind]++;
                 if (file.kind === 'route' && file.other?.kind === 'ride') plannedRides.add(file.other.ride.key);
                 if ('other' in file && file.other) choice = true;
                 version++;
@@ -93,28 +94,37 @@
     }
 
     /** Keep the ride form available so a change of choice never rereads a photo. */
-    async function photoRides(): Promise<(PhotoRide & { record: RideRecord })[]> {
-        const ride = (record: RideRecord, file: () => Promise<Blob | undefined>) => {
+    async function photoRides(): Promise<(PhotoRide & { record: RideRecord; canBeRoute: boolean })[]> {
+        const ride = (record: RideRecord, file: () => Promise<Blob | undefined>, canBeRoute = false) => {
             let samples: Promise<FitSample[] | undefined> | undefined;
-            return { record, summary: record.summary, samples: () => samples ??= file().then(blob => blob && rideSamples(record, blob)).catch(() => undefined) };
+            return { record, canBeRoute, summary: record.summary, samples: () => samples ??= file().then(blob => blob && rideSamples(record, blob)).catch(() => undefined) };
         };
         return [...(await library.rides()).map(record => ride(record, () => library.rideFile(record.key))),
             ...found.flatMap(file => {
                 const candidate = file.kind === 'route' ? file.other : file;
-                return candidate?.kind === 'ride' ? [ride(candidate.ride, candidate.open)] : [];
+                return candidate?.kind === 'ride' ? [ride(candidate.ride, candidate.open, !!candidate.other)] : [];
             })];
     }
 
     /** A photo with its ride, a file that the browser cannot open, or undefined for a photo that fits no ride. */
-    async function place(file: Found & { kind: 'photo' }, rides: () => ReturnType<typeof photoRides>): Promise<Found | undefined> {
+    async function place(file: PhotoFile, rides: () => ReturnType<typeof photoRides>): Promise<Found | undefined> {
         const unreadable = (reason: string): Found => ({ file: file.file, name: file.name, kind: 'unreadable', reason });
         const blob = await file.open().catch(() => undefined);
         if (!blob) return unreadable(reasons.damaged);
-        const match = await photoRide(await rides(), await photoFacts(blob));
-        if (!match) return undefined;
+        const matches: NonNullable<PhotoFile['rides']> = [];
+        for await (const { ride: { record, canBeRoute }, at } of matchingPhotoRides(await rides(), await photoFacts(blob))) {
+            matches.push({ key: record.key, name: record.name, at, canBeRoute });
+            // Any later match ranks behind a ride whose form cannot change.
+            if (!canBeRoute) break;
+        }
+        if (!matches.length) return undefined;
         // The browser opens each photo of a ride now, so that "Add" fails on none.
         if (!await smallPicture(blob).then(() => true, () => false)) return unreadable(isHeic({ name: file.name, type: blob.type }) ? reasons.heic : reasons.damaged);
-        return { ...file, ride: { key: match.ride.record.key, name: match.ride.record.name, at: match.at } };
+        return { ...file, rides: matches };
+    }
+
+    function selectedRide(file: PhotoFile) {
+        return file.rides?.find(ride => !ride.canBeRoute || !plannedRides.has(ride.key));
     }
 
     function drop(event: DragEvent): void {
@@ -137,12 +147,16 @@
         for (let i = 0; i < found.length && !signal.aborted; i++) {
             const file = found[i];
             if (file.kind !== 'ride' && file.kind !== 'route' && file.kind !== 'photo' || done.has(file)) continue;
-            if (file.kind === 'photo' && plannedRides.has(file.ride!.key)) continue;
             let ok: boolean;
             try {
-                ok = file.kind === 'ride' ? await library.addRide(file.ride, await file.open())
-                    : file.kind === 'route' ? await library.addRoute(await planFromFile(await file.open(), file.id, file.bike))
-                    : await addPhoto(library, file.ride!.key, await file.open(), file.ride!.at);
+                if (file.kind === 'photo') {
+                    const ride = selectedRide(file);
+                    if (!ride) continue;
+                    ok = await addPhoto(library, ride.key, await file.open(), ride.at);
+                } else {
+                    ok = file.kind === 'ride' ? await library.addRide(file.ride, await file.open())
+                        : await library.addRoute(await planFromFile(await file.open(), file.id, file.bike));
+                }
             } catch (error) {
                 message = error instanceof Error ? error.message : String(error);
                 phase = 'read';
@@ -174,9 +188,7 @@
             const key = ride.ride.key;
             if (file.kind === 'ride') plannedRides.add(key);
             else plannedRides.delete(key);
-            for (const photo of found) {
-                if (photo.kind === 'photo' && photo.ride?.key === key) counts.photo += file.kind === 'ride' ? -1 : 1;
-            }
+            counts.photo = found.filter(file => file.kind === 'photo' && selectedRide(file)).length;
         }
         version++;
     }
@@ -231,7 +243,8 @@
                                 {:else if file.kind === 'unreadable'}
                                     <span class="detail unreadable">not readable: {file.reason}</span>
                                 {:else if file.kind === 'photo'}
-                                    <span class="detail">{plannedRides.has(file.ride!.key) ? 'fits no ride' : `photo of ${file.ride!.name}`}</span>
+                                    {@const ride = selectedRide(file)}
+                                    <span class="detail">{ride ? `photo of ${ride.name}` : 'fits no ride'}</span>
                                 {:else}
                                     {#if file.other && (phase === 'reading' || phase === 'read') && !done.has(file)}
                                         <Segmented compact label={`${file.name}: ride or planned route`} options={[...FORMS]} value={file.kind} onChange={() => swap(i)} />
