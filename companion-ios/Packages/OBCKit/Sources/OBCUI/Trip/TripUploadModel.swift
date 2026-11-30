@@ -345,7 +345,7 @@ public final class TripUploadModel: Identifiable {
             }
             let blob = TripBlob(
                 name: trip.name, deviceStageIDs: object.days.map(\.routeID),
-                payload: TripObjectCodec.encode(object), targetObjectID: target)
+                payload: try TripObjectCodec.encode(object), targetObjectID: target)
             return (transport.uploadTrip(blob), CRC32.checksum(blob.payload))
         }
     }

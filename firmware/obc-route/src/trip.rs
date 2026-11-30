@@ -172,6 +172,9 @@ pub fn write_trip(
     days: &[TripDay],
     sink: &mut dyn ByteSink,
 ) -> Result<(), Error> {
+    if key == 0 {
+        return Err(Error::BadOffset);
+    }
     let mut end = name.len().min(NAME_CAP);
     while end > 0 && !name.is_char_boundary(end) {
         end -= 1;

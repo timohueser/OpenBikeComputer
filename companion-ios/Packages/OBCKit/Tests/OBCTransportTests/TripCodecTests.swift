@@ -39,9 +39,9 @@ struct TripCodecTests {
     func tripObjectVectorDecodesAndReEncodesByteExactly() throws {
         let bytes = try fixture("trip-v3.bin")
         #expect(try TripObjectCodec.decode(bytes) == Self.vectorTrip)
-        #expect(TripObjectCodec.encode(Self.vectorTrip) == bytes)
+        #expect(try TripObjectCodec.encode(Self.vectorTrip) == bytes)
         // The whole-object CRC protocol-v4 catalog metadata carries.
-        #expect(TripObjectCodec.payloadCRC(Self.vectorTrip) == 0x965F_55AF)
+        #expect(try TripObjectCodec.payloadCRC(Self.vectorTrip) == 0x965F_55AF)
     }
 
     @Test
@@ -53,8 +53,16 @@ struct TripCodecTests {
         var wrongVersion = bytes
         wrongVersion[wrongVersion.startIndex] = 2
         #expect(throws: DeviceError.self) { try TripObjectCodec.decode(wrongVersion) }
-        let zeroKey = TripObjectCodec.encode(.init(key: 0, name: "X", startDate: 0, days: []))
+        var zeroKey = bytes
+        zeroKey.replaceSubrange(56..<64, with: [UInt8](repeating: 0, count: 8))
         #expect(throws: DeviceError.self) { try TripObjectCodec.decode(zeroKey) }
+    }
+
+    @Test
+    func encodingRejectsTheReservedTripKey() {
+        #expect(throws: DeviceError.writeFailed) {
+            try TripObjectCodec.encode(.init(key: 0, name: "X", startDate: 0, days: []))
+        }
     }
 
     @Test
@@ -66,7 +74,7 @@ struct TripCodecTests {
     @Test
     func tripObjectEncodeTruncatesNameOnCharacterBoundary() throws {
         let long = String(repeating: "é", count: 40)  // 80 UTF-8 bytes
-        let data = TripObjectCodec.encode(.init(key: 1, name: long, startDate: 0, days: []))
+        let data = try TripObjectCodec.encode(.init(key: 1, name: long, startDate: 0, days: []))
         let decoded = try TripObjectCodec.decode(data)
         // The 48-byte cap lands on a character boundary: 24 "é" at 2 bytes each.
         #expect(decoded.name == String(repeating: "é", count: 24))
