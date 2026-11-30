@@ -95,7 +95,7 @@ a hotel keeps it. A kept night is a place, with a filled marker. A moved night i
 route, with a dotted marker. "Let the planner choose" makes the night a suggestion again. "Join
 with next day" on a night makes its two days one; a kept night there stays on the route as a
 point that shapes it. "Split day" on an open day adds a moved night halfway through its riding
-time. The other days stay as they are, and the days after count on. The night
+time. The days after count on, and the planner suggests the free nights again. The night
 sets other kinds for itself only. A night of one kind only (campsites, huts or shelters) ends at a
 place of that kind. Other nights end in the town, as "Sleep near Ulrichen", because the planner
 cannot pick a hotel in the rider's price range.
