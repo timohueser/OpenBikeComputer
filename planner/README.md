@@ -74,8 +74,13 @@ request, and never run two publications or deployments at the same time.
   `python3 lexicon.py marks`). A stale file fails a test and triggers web and iOS suites.
 - After you copy a model by hand into `search/data/model/`, do not run `setup.py`: it restores
   the pinned model.
-- The modules `directory` and `open` of the router do not exist on `wasm32`; a wasm host must
-  supply a `package::Source`.
+- `open`, `install` and `compare` of the router do not exist on `wasm32`; a wasm host lends
+  the parts of an install through `host::Host` (`host::Memory`).
+- `releases.openbikecomputer.com` is also the origin of the planner API and of the iOS offline
+  downloads. Never take it down with another service on it.
+- A panel number of the route bench of `router-build` holds only for its pairs file. Keep the
+  pairs file of a baseline and pass it to each run that compares with it: another import
+  numbers the junctions in another order and draws other pairs.
 
 ## Decisions
 
@@ -84,8 +89,10 @@ request, and never run two publications or deployments at the same time.
 - The service has one `respond`, so HTTP and the phone answer with the same code. The phone
   library has no `http` feature, so no HTTP stack ships in the app.
 - Search returns edits to a plan and never calls routing. The client applies the edits and routes.
-- `router-build` has three work layers (source, roads, costs), so a stopped bake or a new
+- `router-build` has four work layers (source, roads, costs, ways), so a stopped bake or a new
   profile list repeats only the later steps.
+- The route bench has its own exact search over the costs of the bake, so it measures the
+  costs of a checkout without the hierarchical search of the router.
 - The Worker counts only a cache miss against its rate limit, because only a miss reads the
   bucket. It refuses a zoom above 16 before any bucket read, because no archive is deeper. It
   caches a missing object for five minutes only, because a release gets its objects before it
