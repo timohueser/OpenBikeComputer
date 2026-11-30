@@ -119,7 +119,8 @@ pub fn planner_terrain(request: &Request) -> Result<(), String> {
             .map_err(|e| format!("{}: {e}", request.metrics.display()))?;
     }
     let text = bounds.map(|value| value.to_string()).join(",");
-    crate::terrarium::write(&mut terrain, bounds, &text, &request.output.join("terrain.mbtiles"))
+    let areas = boxes(&request.options, "areas")?;
+    crate::terrarium::write(&mut terrain, bounds, &areas, &text, &request.output.join("terrain.mbtiles"))
 }
 
 /// The step of the mean archive of the national models that the planner reads.
@@ -135,10 +136,19 @@ pub fn reference(request: &Request) -> Result<Option<PathBuf>, String> {
 
 /// The option `bounds`: `[west, south, east, north]` in degrees.
 pub fn bounds(options: &Value) -> Result<[f64; 4], String> {
-    let values = options["bounds"].as_array().map(|values| values.iter().filter_map(Value::as_f64).collect::<Vec<_>>());
-    values
-        .and_then(|values| values.try_into().ok())
-        .ok_or_else(|| "option `bounds` is not [west, south, east, north]".into())
+    let error = || "option `bounds` is not [west, south, east, north]".to_string();
+    corners(&options["bounds"]).ok_or_else(error)
+}
+
+/// The option `name`: a list of boxes, each `[west, south, east, north]` in degrees.
+pub fn boxes(options: &Value, name: &str) -> Result<Vec<[f64; 4]>, String> {
+    let list = options[name].as_array().map(|list| list.iter().map(corners).collect::<Option<Vec<_>>>());
+    list.flatten().ok_or_else(|| format!("option `{name}` is not a list of [west, south, east, north]"))
+}
+
+fn corners(value: &Value) -> Option<[f64; 4]> {
+    let values = value.as_array()?.iter().map(Value::as_f64).collect::<Option<Vec<_>>>()?;
+    values.try_into().ok()
 }
 
 /// The GLO-30 files of the request, in the order of [`crate::planner::tiles`] of `bounds`.

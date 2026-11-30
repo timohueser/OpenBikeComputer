@@ -31,8 +31,10 @@ fn latitude(y: f64, n: f64) -> f64 {
 }
 
 /// One zoom of the sweep: the row of tiles that it fills.
-struct Level {
+struct Level<'a> {
     z: u32,
+    /// The boxes whose tiles it fills.
+    areas: &'a [[f64; 4]],
     west: u32,
     y: u32,
     south: u32,
@@ -42,14 +44,15 @@ struct Level {
     lats: Vec<i32>,
     /// The RGBA pixels of each tile of row `y`, west to east, and whether a pixel has a height.
     tiles: Vec<(Vec<u8>, bool)>,
-    /// Whether each tile of row `y` is filled: at [`FINE`], only where the archive holds the ground.
+    /// Whether each tile of row `y` is filled: where it meets an area, and at [`FINE`] only where the
+    /// archive holds the ground. Only a wanted tile has pixels.
     wanted: Vec<bool>,
     /// The spool offset and length of each finished tile, with its column and MBTiles row.
     spooled: Vec<(u32, u32, u64, usize)>,
 }
 
-impl Level {
-    fn new(z: u32, [w, s, e, n]: [f64; 4], terrain: &Terrain) -> Result<Self, String> {
+impl<'a> Level<'a> {
+    fn new(z: u32, [w, s, e, n]: [f64; 4], areas: &'a [[f64; 4]], terrain: &Terrain) -> Result<Self, String> {
         let count = f64::from(1u32 << z);
         let row = |lat: f64| (1.0 - (lat.to_radians().tan() + 1.0 / lat.to_radians().cos()).ln() / PI) / 2.0 * count;
         let west = ((w + 180.0) / 360.0 * count).floor() as u32;
@@ -57,7 +60,7 @@ impl Level {
         let (y, south) = (row(n).floor() as u32, (row(s).ceil() as u32).min(count as u32));
         let tiles = vec![(Vec::new(), false); (east - west) as usize];
         let wanted = Vec::new();
-        let mut level = Self { z, west, y, south, py: 0, lats: Vec::new(), tiles, wanted, spooled: Vec::new() };
+        let mut level = Self { z, areas, west, y, south, py: 0, lats: Vec::new(), tiles, wanted, spooled: Vec::new() };
         level.start_row(terrain)?;
         Ok(level)
     }
@@ -71,15 +74,20 @@ impl Level {
             .collect();
         let (north, south) = (latitude(f64::from(self.y), count), latitude(f64::from(self.y + 1), count));
         let fine = (north + south).abs() / 2.0 < FINE_NORTH;
+        let lon = |x: u32| f64::from(x) / count * 360.0 - 180.0;
+        let meets = |[w, e]: [f64; 2]| self.areas.iter().any(|a| a[0] < e && w < a[2] && a[1] < north && south < a[3]);
         self.wanted = (0..self.tiles.len() as u32)
             .map(|i| {
-                let lon = |x: u32| f64::from(x) / count * 360.0 - 180.0;
                 let x = self.west + i;
-                Ok(self.z < FINE || fine && terrain.national_in([lon(x), south, lon(x + 1), north])?)
+                let (w, e) = (lon(x), lon(x + 1));
+                Ok(meets([w, e]) && (self.z < FINE || fine && terrain.national_in([w, south, e, north])?))
             })
             .collect::<Result<_, String>>()?;
-        for (rgba, known) in &mut self.tiles {
-            *rgba = vec![0; (SIZE * SIZE * 4) as usize];
+        for ((rgba, known), wanted) in self.tiles.iter_mut().zip(&self.wanted) {
+            *rgba = match wanted {
+                true => vec![0; (SIZE * SIZE * 4) as usize],
+                false => Vec::new(),
+            };
             *known = false;
         }
         Ok(())
@@ -159,9 +167,15 @@ pub fn terrarium(metres: f64) -> [u8; 4] {
     [(rg >> 8) as u8, rg as u8, ((tenths * 256 + 5) / 10) as u8, 255]
 }
 
-/// Write the tiles of `bounds` (west, south, east, north in degrees) to the new file `output`.
-/// The metadata `bounds` is the text `bounds_text`.
-pub fn write(terrain: &mut Terrain, bounds: [f64; 4], bounds_text: &str, output: &Path) -> Result<(), String> {
+/// Write the tiles of `bounds` (west, south, east, north in degrees) that meet one of `areas` to the
+/// new file `output`. The metadata `bounds` is the text `bounds_text`.
+pub fn write(
+    terrain: &mut Terrain,
+    bounds: [f64; 4],
+    areas: &[[f64; 4]],
+    bounds_text: &str,
+    output: &Path,
+) -> Result<(), String> {
     let [w, s, e, n] = bounds;
     if !bounds.iter().all(|v| v.is_finite()) || w < -180.0 || e > 180.0 || s < -85.0 || n > 85.0 || w >= e || s >= n {
         return Err("Invalid terrain bounds".into());
@@ -175,7 +189,7 @@ pub fn write(terrain: &mut Terrain, bounds: [f64; 4], bounds_text: &str, output:
     let spool = spool.map_err(|e| format!("{}: {e}", path.display()))?;
     std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
 
-    let mut levels: Vec<Level> = (0..=FINE).map(|z| Level::new(z, bounds, terrain)).collect::<Result<_, _>>()?;
+    let mut levels: Vec<Level> = (0..=FINE).map(|z| Level::new(z, bounds, areas, terrain)).collect::<Result<_, _>>()?;
     // The northmost pending pixel row decides the squares: no pending row needs one north of them.
     let mut last = None;
     while let Some(level) = levels.iter_mut().filter(|level| level.next().is_some()).max_by_key(|level| level.next()) {

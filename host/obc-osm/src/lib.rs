@@ -126,12 +126,14 @@ impl ShardRunner for OsmiumRunner {
 }
 
 impl OsmiumRunner {
-    /// Write the smart extract of `bbox` (west, south, east, north) of `input` to `output`. Each
-    /// multipolygon and each boundary that the box touches is complete: a place near the edge of
-    /// the box lies in the whole outline of its area.
-    pub fn cut(&self, input: &Path, output: &Path, bbox: [f64; 4]) -> Result<(), String> {
+    /// Write the smart extract of the GeoJSON feature of a polygon in the file `polygon` of `input`
+    /// to `output`.
+    /// Each multipolygon and each boundary that the polygon touches is complete: a place near its
+    /// edge lies in the whole outline of its area.
+    pub fn cut(&self, input: &Path, output: &Path, polygon: &Path) -> Result<(), String> {
         let status = Command::new(&self.binary)
-            .args(["extract", "-F", "pbf", "--bbox", &bbox.map(|value| value.to_string()).join(",")])
+            .args(["extract", "-F", "pbf", "--polygon"])
+            .arg(polygon)
             .args(["--strategy", "smart", "-S", "types=multipolygon,boundary"])
             .args(["--set-bounds", "--generator", GENERATOR, "--overwrite", "--output"])
             .arg(output)
@@ -441,7 +443,7 @@ mod tests {
             return;
         }
         let temp = Temp::new("cut");
-        // Node 1 is in the box [0, 0, 1, 1]. The ring 101, 102, 103 of boundary 201 leaves the box;
+        // Node 1 is in the square [0, 0, 1, 1]. The ring 101, 102, 103 of boundary 201 leaves the box;
         // way 102 has no node in it. Route 202 holds way 101 and the far way 104.
         let osm = r#"<?xml version="1.0"?><osm version="0.6">
             <node id="1" version="1" lat="0.5" lon="0.5"/><node id="2" version="1" lat="1.5" lon="0.5"/>
@@ -460,10 +462,28 @@ mod tests {
         std::fs::write(temp.0.join("base.osm"), osm).unwrap();
         let osmium = |args: &[&str]| Command::new(&runner.binary).args(args).current_dir(&temp.0).output().unwrap();
         assert!(osmium(&["cat", "base.osm", "-o", "base.osm.pbf"]).status.success());
-        runner.cut(&temp.0.join("base.osm.pbf"), &temp.0.join("cut.osm.pbf"), [0.0, 0.0, 1.0, 1.0]).unwrap();
-        let opl = String::from_utf8(osmium(&["cat", "cut.osm.pbf", "-f", "opl"]).stdout).unwrap();
-        let ids: Vec<&str> = opl.lines().filter_map(|line| line.split(' ').next()).collect();
-        assert_eq!(ids, ["n1", "n2", "n3", "n4", "w101", "w102", "w103", "r201", "r202"]);
+        let square = |w: f64, s: f64, e: f64, n: f64| format!("[[[{w},{s}],[{e},{s}],[{e},{n}],[{w},{n}],[{w},{s}]]]");
+        let one = format!(
+            r#"{{"type":"Feature","properties":{{}},"geometry":{{"type":"MultiPolygon","coordinates":[{}]}}}}"#,
+            square(0.0, 0.0, 1.0, 1.0)
+        );
+        std::fs::write(temp.0.join("one.geojson"), one).unwrap();
+        runner.cut(&temp.0.join("base.osm.pbf"), &temp.0.join("cut.osm.pbf"), &temp.0.join("one.geojson")).unwrap();
+        let ids = |file: &str| {
+            let opl = String::from_utf8(osmium(&["cat", file, "-f", "opl"]).stdout).unwrap();
+            opl.lines().filter_map(|line| line.split(' ').next().map(String::from)).collect::<Vec<_>>()
+        };
+        assert_eq!(ids("cut.osm.pbf"), ["n1", "n2", "n3", "n4", "w101", "w102", "w103", "r201", "r202"]);
+        // A second square far from the first also keeps what stands in it.
+        let two = format!(
+            r#"{{"type":"Feature","properties":{{}},"geometry":{{"type":"MultiPolygon","coordinates":[{},{}]}}}}"#,
+            square(0.0, 0.0, 1.0, 1.0),
+            square(2.9, 2.9, 3.2, 3.2)
+        );
+        std::fs::write(temp.0.join("two.geojson"), two).unwrap();
+        runner.cut(&temp.0.join("base.osm.pbf"), &temp.0.join("two.osm.pbf"), &temp.0.join("two.geojson")).unwrap();
+        let both = ["n1", "n2", "n3", "n4", "n5", "n6", "w101", "w102", "w103", "w104", "r201", "r202"];
+        assert_eq!(ids("two.osm.pbf"), both);
     }
 
     /// The operator page draws a leaf from its id: builder/web/src/lib/data/leaf.test.ts has these numbers.
