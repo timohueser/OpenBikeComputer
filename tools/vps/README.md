@@ -2,10 +2,10 @@
 
 The follower is `obc data serve prod` as the systemd unit `obc-data-serve`. It reads the bucket
 and runs the routing, search and downloads services of each planner release that prod names.
-Caddy sends `/planner-api/*` of `releases.openbikecomputer.com` to it, with the address of the
-client in `X-Client-IP`. The follower gives each client a fair share of each service by it
-([spec](../../specs/obc-data-serve.md#serve)). A proxy in front of Caddy must be in its
-`trusted_proxies`, or every client behind it is one client. Data never comes from this
+Caddy sends `/planner-api/*` of `releases.openbikecomputer.com` to it. The follower gives each
+client a fair share of each service by the last address of `X-Forwarded-For`, which Caddy writes
+([spec](../../specs/obc-data-serve.md#serve)). Behind another proxy, such as Cloudflare, that
+address is the proxy's, and every client behind it is one client. Data never comes from this
 folder: `obc data update prod` publishes it.
 
 ## Setup
