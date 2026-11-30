@@ -150,7 +150,6 @@ fn lru_victim(slots: impl Iterator<Item = (bool, u32)>) -> usize {
 mod tests {
     use super::*;
 
-    /// A fresh cache is empty, and a filled slot serves back exactly what was written into it.
     /// The three clauses of the one LRU rule: an empty slot outranks any stamp, the lowest stamp
     /// wins otherwise, and ties resolve to the lowest index.
     #[test]
@@ -160,6 +159,7 @@ mod tests {
         assert_eq!(lru_victim([(false, 4), (false, 4), (false, 4)].into_iter()), 0, "ties to the lowest index");
     }
 
+    /// A fresh cache is empty, and a filled slot serves back exactly what was written into it.
     #[test]
     fn a_filled_slot_hits_on_its_own_key() {
         let mut cache = TileCache::<4>::new();
