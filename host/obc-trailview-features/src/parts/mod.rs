@@ -2,6 +2,7 @@
 //! numbers from the ground of the ground plan there, written as the features `tunnel-tube` and `tunnel-end` and the
 //! tag `parts` of the tunnel ways (`specs/trailview-features.md`, Tunnel parts).
 
+mod checks;
 mod floor;
 mod heads;
 mod ladder;
@@ -488,7 +489,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
     let mut lone = vec![false; tubes.len()];
     let mut apart = vec![false; openings.len()];
     let mut pushed = vec![0.0f64; openings.len()];
-    let (rooms, mut decided, placed, not_whole, stands) = loop {
+    let (rooms, mut decided, placed, not_whole, stands, at_rooms) = loop {
         let moved: Vec<Opening> = (openings.iter().zip(&pushed))
             .map(
                 |(o, &m)| if m > o.shift { Opening { others: o.others, ..o.at(&tubes[o.tube], m) } } else { o.clone() },
@@ -525,7 +526,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
             }
         }
         if (&lone, &apart, &pushed) == (&before.0, &before.1, &was) {
-            break (rooms, decided, placed, found.not_whole, stands);
+            break (rooms, decided, placed, found.not_whole, stands, openings);
         }
     };
     if let Value::Object(m) = &mut decided.metrics {
@@ -544,6 +545,26 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
         m.insert("openings_moved_out_of_rooms".into(), heads_moved.into());
         m.insert("farthest_move_out_of_rooms_m".into(), ((farthest * 100.0).round() / 100.0).into());
         m.insert("heads_in_rooms".into(), stands.len().into());
+        // The checks: the heads whose wall the ground needs over the limit, the holes whose opening is not clear and the
+        // tubes out of the ground past their parts, of the rooms that draw at openings that the region's tiles hold (out
+        // of it, the ground has no ways).
+        let class = |o: &Opening| rooms.tubes[o.tube].class.as_str();
+        let drawn = |i: usize| decided.draws[at_rooms[i].tube] && input.tiles.holds(at_rooms[i].p);
+        let walls: Vec<[f64; 2]> = (decided.ends.iter().enumerate())
+            .filter(|(i, e)| drawn(*i) && e.numbers.as_ref().is_some_and(|n| n.capped))
+            .map(|(i, _)| at_rooms[i].p)
+            .collect();
+        let holes = (decided.ends.iter()).filter_map(|e| e.numbers.as_ref()).flat_map(|n| &n.holes);
+        let blocked: Vec<(f64, [f64; 2], &str)> = holes
+            .filter(|h| drawn(h.opening) && h.blocked > checks::CLEAR_M)
+            .filter(|h| decided.ends[h.opening].kind.is_some_and(|k| checks::opens(k, h.collar)))
+            .map(|h| (h.blocked, at_rooms[h.opening].p, class(&at_rooms[h.opening])))
+            .collect();
+        let out: Vec<(f64, [f64; 2], &str)> = (decided.ends.iter().enumerate())
+            .filter(|&(i, _)| drawn(i))
+            .filter_map(|(i, e)| e.exposed.map(|(p, under)| (under, p, class(&at_rooms[i]))))
+            .collect();
+        m.insert("checks".into(), checks::metrics(&walls, &blocked, &out));
         // The ways whose opening's front a way on top covers: the ground plan builds no approach there.
         let fronts = (placed.features.iter().filter(|f| f.0 == "tunnel-end"))
             .filter_map(|f| Some((f.1.get("front")?.split(' ').filter(|&x| x == "0").count(), f.2.points[0])))

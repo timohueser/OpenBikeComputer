@@ -15,8 +15,9 @@ use crate::levels::{run, Reader};
 use crate::tiles::{Tile, MAX_ZOOM};
 
 /// What to read about one opening: its point and unit direction into the tube, the metres across its frame row to the
-/// right and to the left, per metre in from it the points of the centre line and of both outer walls, and the ids of
-/// its chain's ways.
+/// right and to the left, per metre in from it the points of the centre line and of both outer walls, the metres out
+/// from the row of each row in front of it (read each `FRONT_STEP_M` across the row's span), and the ids of its chain's
+/// ways.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Ask {
     pub p: [f64; 2],
@@ -24,17 +25,22 @@ pub(crate) struct Ask {
     pub right: u32,
     pub left: u32,
     pub stations: Vec<[[f64; 2]; 3]>,
+    pub front: Vec<f64>,
     pub ids: Vec<u32>,
 }
 
+/// The metres between the reads of a row in front of an opening.
+pub(crate) const FRONT_STEP_M: f64 = 0.5;
+
 /// What the ground plan gives about an opening: the ground at each station point (centre, left wall, right wall); the
-/// ground each metre along the frame row, from `right` metres right to `left` metres left; per deck way over the row
-/// its metres to the left and its underside; the room of each crossing where a way of the chain is the lower way;
-/// whether a building ring holds a station of the centre line.
+/// ground each metre along the frame row, from `right` metres right to `left` metres left, and each `FRONT_STEP_M`
+/// along each row in front of it; per deck way over the row its metres to the left and its underside; the room of
+/// each crossing where a way of the chain is the lower way; whether a building ring holds a station of the centre line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Site {
     pub stations: Vec<[Option<f64>; 3]>,
     pub row: Vec<Option<f64>>,
+    pub front: Vec<Vec<Option<f64>>>,
     pub decks: Vec<(f64, f64)>,
     pub rooms: Vec<f64>,
     pub building: bool,
@@ -43,17 +49,26 @@ pub(crate) struct Site {
 impl Site {
     /// The ground at metres `m` to the left of the axis on the row (negative: right), linear between its metres.
     pub fn across(&self, right: u32, m: f64) -> Option<f64> {
-        let x = m + f64::from(right);
-        if x < 0.0 || x > (self.row.len() - 1) as f64 {
-            return None;
-        }
-        let (k, f) = (x.floor() as usize, x - x.floor());
-        let a = self.row[k]?;
-        if f <= 0.0 {
-            return Some(a);
-        }
-        Some(a + f * (self.row.get(k + 1).copied().flatten()? - a))
+        linear(&self.row, m + f64::from(right))
     }
+
+    /// The ground on front row r at metres `m` to the left of the axis (negative: right), linear between its reads.
+    pub fn in_front(&self, right: u32, r: usize, m: f64) -> Option<f64> {
+        linear(self.front.get(r)?, (m + f64::from(right)) / FRONT_STEP_M)
+    }
+}
+
+/// The value of a row of reads at place x (in reads), linear between them.
+fn linear(row: &[Option<f64>], x: f64) -> Option<f64> {
+    if x < 0.0 || x > (row.len() - 1) as f64 {
+        return None;
+    }
+    let (k, f) = (x.floor() as usize, x - x.floor());
+    let a = row[k]?;
+    if f <= 0.0 {
+        return Some(a);
+    }
+    Some(a + f * (row.get(k + 1).copied().flatten()? - a))
 }
 
 /// A cell as the measure reads it: its record words and terrain for the heights, the rooms of the crossings over a
@@ -156,19 +171,30 @@ pub(crate) fn meet(p: [f64; 2], q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> Option
 enum Read {
     Station(usize, usize, usize),
     Row(usize, usize),
+    Front(usize, usize, usize),
 }
 
 /// The reads in one cell, each with its world point.
 type Reads = Vec<(Read, [f64; 2])>;
 
-/// The points that ask k reads: its stations, then its row.
+/// The points that ask k reads: its stations, its row, then its rows in front.
 fn reads(k: usize, a: &Ask) -> impl Iterator<Item = (Read, [f64; 2])> + '_ {
     let stations = (a.stations.iter().enumerate())
         .flat_map(move |(i, st)| st.iter().enumerate().map(move |(w, &p)| (Read::Station(k, i, w), p)));
     let left = left_of(a.dir);
     let row = (0..=(a.right + a.left))
         .map(move |j| (Read::Row(k, j as usize), offset(a.p, left, f64::from(j) - f64::from(a.right))));
-    stations.chain(row)
+    let front = (a.front.iter().enumerate()).flat_map(move |(r, &d)| {
+        let line = offset(a.p, a.dir, -d);
+        (0..front_reads(a))
+            .map(move |j| (Read::Front(k, r, j), offset(line, left, j as f64 * FRONT_STEP_M - f64::from(a.right))))
+    });
+    stations.chain(row).chain(front)
+}
+
+/// The reads of each row in front of an ask.
+fn front_reads(a: &Ask) -> usize {
+    (f64::from(a.right + a.left) / FRONT_STEP_M).round() as usize + 1
 }
 
 /// What a cell answers: the ground at its points, and per ask that reads in it the decks over its row, the rooms of the
@@ -184,6 +210,7 @@ pub(crate) fn sites(asks: &[Ask], input: &Input, ends: &[OpenEnd], memory: usize
         .map(|a| Site {
             stations: vec![[None; 3]; a.stations.len()],
             row: vec![None; (a.right + a.left + 1) as usize],
+            front: vec![vec![None; front_reads(a)]; a.front.len()],
             ..Site::default()
         })
         .collect();
@@ -211,7 +238,7 @@ pub(crate) fn sites(asks: &[Ask], input: &Input, ends: &[OpenEnd], memory: usize
                 let heights: Vec<(Read, Option<f64>)> = reads.iter().map(|&(r, p)| (r, ground(p))).collect();
                 let mut readers: Vec<usize> = (reads.iter())
                     .map(|(r, _)| match *r {
-                        Read::Station(k, ..) | Read::Row(k, _) => k,
+                        Read::Station(k, ..) | Read::Row(k, _) | Read::Front(k, ..) => k,
                     })
                     .collect();
                 readers.dedup();
@@ -248,6 +275,7 @@ pub(crate) fn sites(asks: &[Ask], input: &Input, ends: &[OpenEnd], memory: usize
             match r {
                 Read::Station(k, i, w) => sites[k].stations[i][w] = h,
                 Read::Row(k, j) => sites[k].row[j] = h,
+                Read::Front(k, r, j) => sites[k].front[r][j] = h,
             }
         }
         for (k, decks, rooms, building) in per_ask {
@@ -305,14 +333,14 @@ impl Memo {
 }
 
 /// The ask of an opening: `in_m` metres in along its chain from `s` (in `sign` of the chain's metres), with its walls at
-/// `wall` metres across, and its row.
+/// `wall` metres across, its row and its rows `front` metres out.
 pub(crate) fn ask(
     curve: &super::Curve,
     (s, sign): (f64, f64),
     (p, dir): ([f64; 2], [f64; 2]),
     (right, left): (u32, u32),
-    in_m: f64,
-    wall: f64,
+    (in_m, wall): (f64, f64),
+    front: Vec<f64>,
     ids: Vec<u32>,
 ) -> Ask {
     let mut stations = Vec::new();
@@ -328,5 +356,5 @@ pub(crate) fn ask(
         stations.push([c, offset(c, l, wall), offset(c, l, -wall)]);
         k += 1.0;
     }
-    Ask { p, dir, right, left, stations, ids }
+    Ask { p, dir, right, left, stations, front, ids }
 }
