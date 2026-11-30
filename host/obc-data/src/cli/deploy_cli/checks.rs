@@ -210,7 +210,7 @@ echo "python=$(/var/lib/obc-data/.local/bin/python3 -c 'import sys; print(*sys.v
 echo "node=$(node -p 'process.versions.node.split(".").slice(0, 2).join(".")' 2>/dev/null)"
 command -v npm >/dev/null && echo npm
 systemctl is-enabled obc-data-serve >/dev/null 2>&1 && echo unit
-grep -qs X-Client-IP /etc/caddy/planner/obc-data-serve.caddy && echo caddy
+[ -f /etc/caddy/planner/obc-data-serve.caddy ] && echo caddy
 true"#;
 
 /// The options of every SSH check: no prompt, no host key that this machine does not know, and an
@@ -286,8 +286,7 @@ fn setup(said: &str, host: &str, (python, node): (&str, &str)) -> Vec<Check> {
         format!("scp tools/vps/obc-data-serve.caddy {host}:/etc/caddy/planner/"),
         ssh("caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy"),
     ];
-    // A route without `X-Client-IP` makes every rider one client of the follower.
-    need("Caddy route of /planner-api/ with X-Client-IP", "caddy", &format!("After the first deploy. {here}"), caddy);
+    need("Caddy route of /planner-api/", "caddy", &format!("After the first deploy. {here}"), caddy);
     // The follower runs without the route; only riders cannot reach it.
     if let Some(caddy) = checks.last_mut() {
         caddy.blocks = false;

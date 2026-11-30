@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
 /// The requests of one client that may wait for a service; one more is over its limit. Chosen: the
-/// web planner keeps at most two route requests and one search open, so a rider with the planner
-/// in a few tabs stays under it.
-pub const QUEUE: usize = 8;
+/// compare screen of the web planner sends a search for each night of two routes at once, so two
+/// routes of two weeks stay under it while search is busy.
+pub const QUEUE: usize = 16;
 
 /// Who sends a request: an IPv4 address, or the `/64` network of an IPv6 address, which one
 /// subscriber gets whole.

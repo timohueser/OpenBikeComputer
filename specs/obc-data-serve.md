@@ -29,14 +29,15 @@ each origin.
 | Another path | `dir` only: the file of the target at that key, with ranges; without a file, the tile handler of `planner/tiles` over the target |
 
 Serve passes each service at most as many requests at once as it takes: the routing service its
-workers (`planner-service --workers`) and its shape requests half of them, as the service does;
-search 16, its own limit; downloads 16. A request beyond them waits in the queue of its client.
-Each request that ends gives its place to the first waiting request of the next client in turn,
-so a client that floods a service waits behind its own requests and no other client waits behind
-them. A client with 8 requests waiting for one service is over its limit: a further one gets 429.
-A request that ends before its turn gives up its place. A request whose client leaves keeps its
-place while search or downloads work on; routing stops it. The client is the address of the peer,
-or for a peer on loopback, such as Caddy on the VPS, `X-Client-IP`, else the last address of
+workers (`planner-service --workers`) and its requests other than `POST /v1/route` half of them,
+as the service gives shape requests; search 16, its own limit; downloads 16. A GET passes at once.
+A request beyond them waits in the queue of its client. Each request that ends gives its place to
+the first waiting request of the next client in turn, so a client that floods a service waits
+behind its own requests and no other client waits behind them. A client with 16 requests waiting
+for one service is over its limit: a further one gets 429. A request that ends before its turn
+gives up its place. A routing request ends when its client leaves, as the service stops it; a
+search or downloads request ends when the service starts its answer. The client is the address
+of the peer, or for a peer on loopback, such as Caddy on the VPS, the last address of
 `X-Forwarded-For`. An IPv6 client is its `/64` network. An answer that a service does not give,
 such as after its restart, is 503 with the code `busy`.
 
@@ -187,7 +188,7 @@ commands in a row: the login, the configuration of `ssh` and the host key.
 | Action | Checks |
 | --- | --- |
 | Publish: an update of `prod` and `r2 legacy` | The `OBC_R2_*` variables; rclone on PATH |
-| `deploy services` | `OBC_VPS_SSH`, which does not start with `-`; this machine logs in as root without a prompt, with a host key that it knows; the one-time setup on the VPS: the user `obc-data`, `/opt/obc-data`, Rust, uv and the uv Python of `.python-version` of that user, a C compiler, Node of the `[target]` of `data/planner-runtime.toml`, and the enabled unit. The deploy installs the unit and the limit of memory maps of its commit, and applies the limit when the kernel has a lower one. The Caddy route of the API, which names the client in `X-Client-IP`, is a check that the deploy does not wait for. `tools/vps/`, `data/planner-runtime.toml` and `.python-version` have no change that the commit does not hold |
+| `deploy services` | `OBC_VPS_SSH`, which does not start with `-`; this machine logs in as root without a prompt, with a host key that it knows; the one-time setup on the VPS: the user `obc-data`, `/opt/obc-data`, Rust, uv and the uv Python of `.python-version` of that user, a C compiler, Node of the `[target]` of `data/planner-runtime.toml`, and the enabled unit. The deploy installs the unit and the limit of memory maps of its commit, and applies the limit when the kernel has a lower one. The Caddy route of the API is a check that the deploy does not wait for. `tools/vps/`, `data/planner-runtime.toml` and `.python-version` have no change that the commit does not hold |
 | `deploy tiles` | The two variables; the token may list the Workers of the account; `planner/tiles` has no change that the commit does not hold |
 | Both | The commit of the checkout is on `origin/develop` after a fetch. An older commit of develop serves to go back |
 
