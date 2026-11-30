@@ -26,9 +26,11 @@ class DreamWorkflowTests(unittest.TestCase):
         cls.index = dreams[0]
         cls.dream = cls.steps[cls.index]
 
-    def test_only_manual_trigger(self) -> None:
+    def test_only_manual_and_weekly_triggers(self) -> None:
         # PyYAML reads the key `on` as True.
-        self.assertEqual(list(self.workflow[True]), ["workflow_dispatch"], "a trigger other than workflow_dispatch")
+        # A trigger that another account can fire (a pull request, an issue) would let it spend
+        # the cap and open a pull request that merges alone.
+        self.assertEqual(sorted(self.workflow[True]), ["schedule", "workflow_dispatch"], "a trigger other than the manual start and the schedule")
 
     def test_api_key_is_the_only_secret_of_the_dream_job(self) -> None:
         for i, step in enumerate(self.steps):
