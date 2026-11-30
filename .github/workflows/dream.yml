@@ -7,9 +7,8 @@ on:
         description: Window start (ISO 8601) when no dream pull request has merged; default seven days ago
         required: false
         type: string
-  # The owner turns the schedule on after the first manual run has set the cap.
-  # schedule:
-  #   - cron: '17 3 * * 1'
+  schedule:
+    - cron: '17 3 * * 1'
 
 permissions: {}
 
@@ -58,6 +57,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.DREAM_ANTHROPIC_API_KEY }}
           CLAUDE_CODE_SUBAGENT_MODEL: opus
           CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1"
+        # The owner chose the cap of --max-budget-usd.
         run: |
           mkdir -p "$RUNNER_TEMP/dream"
           claude -p "$(cat tools/dream/brief.md)" --model opus --max-budget-usd 35 \
