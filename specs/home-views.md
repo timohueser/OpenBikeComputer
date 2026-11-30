@@ -10,11 +10,11 @@ the manifest of a set of views, and how the page chooses an image.
 - Readers: the Home page of the web app.
 - Code authority: `builder/web/tests/browser/trailview/home-views.mjs` (the sizes, the slots and
   their times).
-- Related: [planner-release.md](planner-release.md) (the credits come from the release).
+- Related: [planner-release.md](planner-release.md) (the still credits the release terrain and the layers it opens).
 
 ## Conventions
 
-- Each clock time is the wall clock of Europe/Zurich, which is the clock of TrailView, as `HH:MM`.
+- Render times use the wall clock of Europe/Zurich, as `HH:MM`.
 - Coordinates are WGS 84 degrees.
 
 ## 1. Keys
@@ -39,19 +39,19 @@ A UTF-8 JSON object.
 | Field | Value |
 | --- | --- |
 | `format` | `1` |
-| `set` | 16 lowercase hexadecimal digits: the start of the SHA-256 of the images and of this manifest with an empty `set`. A changed image, name or credit gives a new id. |
+| `set` | The first 16 lowercase hexadecimal digits of the SHA-256 of the compact JSON manifest with an empty `set`, followed by the image bytes in view order and, within each view, slot order from §4. |
 | `date` | `YYYY-MM-DD`: the date of every image of the set |
 | `width`, `height` | `2560`, `1440`: the size of each image in pixels |
 | `credits` | Array of strings: each credit of each image, one time each. The page shows them with the image. |
-| `views` | Array of [views](#3-view), each with a unique `id` |
+| `views` | Non-empty array of [views](#3-view), each with a unique `id` |
 
 ## 3. View
 
 | Field | Value |
 | --- | --- |
 | `id` | Lowercase letters, digits and hyphens: the folder of the images |
-| `name` | String: the name of the viewpoint |
-| `region` | String: the region of the viewpoint |
+| `name` | Name of the viewpoint, a string with at least one non-whitespace character |
+| `region` | Region of the viewpoint, a string with at least one non-whitespace character |
 | `lat`, `lon` | The eye |
 | `sunrise`, `sunset` | `HH:MM` on `date` |
 | `night` | `true` when the view has a `night` image |
@@ -84,5 +84,5 @@ active production release.
    - From the middle between noon and sunset to sunset: `evening`.
    - Else: `noon`.
 3. The page reads `home-views/manifest.json` and then the image at
-   `home-views/<set>/<id>/<slot>.webp`, with no query string. When an image answers 404, the set
-   is no longer live: the page reads the manifest again.
+   `home-views/<set>/<id>/<slot>.webp`, with no query string. On the first image error, the page
+   reloads the manifest and tries the image only if the set changed.
