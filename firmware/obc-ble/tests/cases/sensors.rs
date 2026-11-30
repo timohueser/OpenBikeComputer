@@ -83,30 +83,13 @@ fn cps_full_skip_chain() {
     frame.extend_from_slice(&9000u16.to_le_bytes()); // wheel event time (2 B)
     frame.extend_from_slice(&777u16.to_le_bytes()); // crank revs
     frame.extend_from_slice(&4096u16.to_le_bytes()); // crank event time
+    for n in 0..frame.len() {
+        assert_eq!(parse_power_measurement(&frame[..n]), None, "prefix len {n}");
+    }
     assert_eq!(
         parse_power_measurement(&frame),
         Some(PowerSample { watts: -30, crank: Some(CrankRevs { revs: 777, event_time_1024: 4096 }) })
     );
-}
-
-#[test]
-fn cps_short_at_every_boundary() {
-    // The full-skip-chain frame, truncated at each byte.
-    let flags: u16 = (1 << 0) | (1 << 2) | (1 << 4) | (1 << 5);
-    let mut frame = vec![];
-    frame.extend_from_slice(&flags.to_le_bytes());
-    frame.extend_from_slice(&250i16.to_le_bytes());
-    frame.push(0x7F);
-    frame.extend_from_slice(&500u16.to_le_bytes());
-    frame.extend_from_slice(&12345u32.to_le_bytes());
-    frame.extend_from_slice(&9000u16.to_le_bytes());
-    frame.extend_from_slice(&777u16.to_le_bytes());
-    frame.extend_from_slice(&4096u16.to_le_bytes());
-
-    for n in 0..frame.len() {
-        assert_eq!(parse_power_measurement(&frame[..n]), None, "prefix len {n} should be None");
-    }
-    assert!(parse_power_measurement(&frame).is_some());
 
     // The mandatory head alone needs exactly 4 bytes.
     assert_eq!(parse_power_measurement(&[0x00, 0x00, 0x01]), None);
@@ -164,24 +147,13 @@ fn csc_wheel_and_crank() {
     frame.extend_from_slice(&20u16.to_le_bytes()); // wheel event time
     frame.extend_from_slice(&30u16.to_le_bytes()); // crank revs
     frame.extend_from_slice(&40u16.to_le_bytes()); // crank event time
+    for n in 0..frame.len() {
+        assert_eq!(parse_csc_measurement(&frame[..n]), None, "prefix len {n}");
+    }
     assert_eq!(
         parse_csc_measurement(&frame),
         Some(CscSample { crank: Some(CrankRevs { revs: 30, event_time_1024: 40 }) })
     );
-}
-
-#[test]
-fn csc_short_at_every_boundary() {
-    let mut frame = vec![0b11];
-    frame.extend_from_slice(&10u32.to_le_bytes());
-    frame.extend_from_slice(&20u16.to_le_bytes());
-    frame.extend_from_slice(&30u16.to_le_bytes());
-    frame.extend_from_slice(&40u16.to_le_bytes());
-    for n in 0..frame.len() {
-        assert_eq!(parse_csc_measurement(&frame[..n]), None, "prefix len {n} should be None");
-    }
-    assert!(parse_csc_measurement(&frame).is_some());
-    assert_eq!(parse_csc_measurement(&[]), None); // no flags byte at all
 }
 
 #[test]
@@ -209,21 +181,12 @@ fn cadence_steady_90_rpm() {
 }
 
 #[test]
-fn cadence_u16_rev_wrap() {
-    // Revs wrap across zero; wrapping_sub gives the true small delta.
-    let mut c = CrankCadence::new();
-    assert_eq!(c.update(crank(65_534, 0)), None);
-    // +3 revs over 2048 ticks = 90 rpm.
-    assert_eq!(c.update(crank(1, 2048)), Some(90));
-}
-
-#[test]
-fn cadence_u16_time_wrap() {
-    // The event time wraps; wrapping_sub gives the true small Δt.
-    let mut c = CrankCadence::new();
-    assert_eq!(c.update(crank(0, 65_534)), None);
-    // 65534 + 2048 = 67582, which is 2046 mod 65536: +3 revs over 2048 ticks = 90 rpm.
-    assert_eq!(c.update(crank(3, 2046)), Some(90));
+fn cadence_survives_counter_rollover() {
+    for (first, next) in [(crank(65_534, 0), crank(1, 2048)), (crank(0, 65_534), crank(3, 2046))] {
+        let mut c = CrankCadence::new();
+        assert_eq!(c.update(first), None);
+        assert_eq!(c.update(next), Some(90), "{first:?} to {next:?}");
+    }
 }
 
 #[test]
@@ -392,14 +355,16 @@ fn classify_tolerates_truncation() {
 }
 
 #[test]
-fn classify_ad_truncation_fuzz_never_panics() {
-    // Every prefix of a rich multi-structure advertisement must return cleanly.
+fn classify_advertisement_uses_only_complete_fields() {
     let mut adv = ad(0x01, &[0x06]);
     adv.extend(ad(0x03, &0x180Du16.to_le_bytes()));
+    let hr_end = adv.len();
     adv.extend(ad(0x02, &0x1818u16.to_le_bytes()));
     adv.extend(ad(0x09, b"Sensor XYZ"));
     for n in 0..=adv.len() {
-        let _ = classify_advertisement(&adv[..n]);
+        let expected = (n >= hr_end)
+            .then_some(AdvMatch { kind: SensorKind::HeartRate, name: (n == adv.len()).then_some("Sensor XYZ") });
+        assert_eq!(classify_advertisement(&adv[..n]), expected, "prefix len {n}");
     }
 }
 
