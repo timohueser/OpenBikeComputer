@@ -35,7 +35,7 @@ each integer with no alignment need. A digest is SHA-256 as 64 lower-case hexade
 | Key | Value |
 | --- | --- |
 | `format` | 10 |
-| `region`, `bounds`, `source_sha256`, `attribution`, `warnings` | The region ID, its bounds `[west, south, east, north]` in degrees, the SHA-256 of the OSM extract and then of the terrain inputs, the credit of the data, and the warnings of the bake |
+| `region`, `bounds`, `source_sha256`, `attribution`, `warnings` | The region ID, its bounds `[west, south, east, north]` in degrees, the SHA-256 of each OSM file followed by the terrain input digests, the credit of the data, and the warnings of the bake |
 | `profiles` | Sorted by name. Each is `{"group", "profile"}`: the profile group number and the `Profile` of the engine |
 | `levels` | The size limit of each level of the package, level 1 first: the `routing.cell_sizes` that partitioned its roads, one for each level of the partition |
 | `download_level` | The download level of the package |
@@ -60,7 +60,7 @@ A **download cell** is a cell of the download level. An **upper cell** is a cell
 These cells have objects. No object is without a cell.
 
 The run-time ID of a road is `first_road` of its download cell plus its index in the cell. It is
-the number of the road in the cell order of the bake. No published byte holds it. The IDs of an install of some cells are sparse.
+the number of the road in the cell order of the bake. An install of some cells has sparse road IDs.
 
 A **road reference** has 8 bytes: `cell` (u32, a download cell ID) and `index` (u32). Its run-time
 ID is `first_road` of that cell plus `index`. Each list of road references is in ascending order
@@ -127,7 +127,7 @@ The block of a level-1 cell, in this order:
 | Column | Entries | Meaning |
 | --- | --- | --- |
 | `first` | `roads` + 1 | The turns of road `i` are `first[i]..first[i+1]`, counted from the first turn of the cell |
-| `head` | `turns` | The target of a turn. A value below `roads` is a road of this cell. Another value, less `roads`, is an index in `leaving`. The turns of a road are in ascending order of this value |
+| `head` | `turns` | The target of a turn. A value below `roads` is a road of this cell. For a value at least `roads`, subtract `roads` to get its index in `leaving`. The turns of a road are in ascending order of this value |
 | `leaving` | `leaving` road references | The roads that depart in this cell and arrive in another |
 | `departure` | `entering` × u32 | The level-1 cell ID of the departure junction of each entering road |
 
@@ -208,9 +208,7 @@ outside `C` and arrives in `C`. A leaving road `l` departs in `C` and arrives ou
 | by column | `rows × columns` values, when `layout` is 1 | Value (r, q) at 16 + (`rows` × `columns` + q × `rows` + r) × `width` |
 
 The writer sets `layout` to 1 when the values by row take more than 16,384 bytes and the table has
-more than one row and more than one column. Then a column read with a stride touches more than 4
-pages of 4 KiB or more than one page of 16 KiB. A reader accepts layout 0 and layout 1 for each
-table and does not check this threshold.
+more than one row and more than one column. A reader accepts either layout for each table.
 
 A legal transition costs the turn cost plus the cost of the destination road. The addition and
 the path cost use checked `u64` arithmetic. The departures of an end point are the finite turns
@@ -262,8 +260,8 @@ record has no junction.
 The set table is `sets` + 1 offsets (u32) from its first set, then the closure sets in the order of
 their first road. A set is a count (u8) and its entries: `modes` (u8), `kind` (u8, the order of
 `closures::Kind`: permit, private, farm, sidepath, discouraged, limited, seasonal, conditional,
-unclear), and the condition as a varint length and UTF-8. A set keeps the order of its source:
-access values before conditions. [The route API](route-api.md#edges) lists the kinds.
+unclear), and the condition as a varint length and UTF-8. Entries for the way in its direction come
+before those of the arrival node. A repeated entry keeps its first place. [The route API](route-api.md#edges) lists the kinds.
 
 ## Installed files and the installer
 
@@ -322,7 +320,6 @@ The rules of a reader:
    window, in the installed download cells whose `box` meets it, and each road of the long list
    whose box meets it, in the installed download cells whose `long_box` meets it. The snap bit and
    the distance then decide.
-6. **Spur.** The spur check compares the way and the two end points of a road.
 
 ## Limits
 
