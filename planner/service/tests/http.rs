@@ -249,12 +249,11 @@ async fn the_service_opens_an_install_of_format_10() {
 
     std::fs::remove_file(target.join(install::MARKER)).unwrap();
     assert!(matches!(planner_service::app(&target, 1), Err(planner_router::Error::MissingRegion(_))));
-    // An invalid port makes even an accidental attempt to serve exit immediately.
-    let output = Command::new(env!("CARGO_BIN_EXE_planner-service"))
-        .arg(&target)
-        .env("ROUTE_WORKERS", "1")
-        .env("ROUTE_LISTEN", "127.0.0.1:invalid")
-        .output()
+    let mut service = tokio::process::Command::new(env!("CARGO_BIN_EXE_planner-service"));
+    service.arg(&target).env("ROUTE_WORKERS", "1").env("ROUTE_LISTEN", "127.0.0.1:0").kill_on_drop(true);
+    let output = tokio::time::timeout(std::time::Duration::from_secs(10), service.output())
+        .await
+        .expect("the service stayed running on an incomplete install")
         .unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();

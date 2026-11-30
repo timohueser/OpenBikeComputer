@@ -85,11 +85,11 @@ test('regional constructors and setters match native DST gap and overlap disambi
     result.push(+date);
     return result;
   });
-  const expected = evaluate(Date), Calendar = calendarDate('Europe/Berlin');
+  const expected = evaluate(Date);
   try {
     for (const zone of ['Europe/Berlin','UTC','America/New_York','Asia/Tokyo','Pacific/Auckland']) {
       process.env.TZ = zone;
-      assert.deepEqual(evaluate(Calendar), expected, zone);
+      assert.deepEqual(evaluate(calendarDate('Europe/Berlin')), expected, zone);
     }
   } finally { process.env.TZ = 'Europe/Berlin'; }
 });
