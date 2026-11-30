@@ -27,6 +27,8 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         centralStorage = manager
         return manager
     }
+    typealias CommandExchange = @Sendable (Data, UInt8) async throws -> CommandResult
+    private let commandExchange: CommandExchange?
     private let discoveryStore: any BLEDiscoveryStore
     private var discoveryPolicy = BLEDiscoveryIntentPolicy()
     private var pairingScan: AsyncPromise<Result<[PairingDevice], Error>>?
@@ -111,7 +113,8 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         self.init(discoveryStore: UserDefaultsBLEDiscoveryStore())
     }
 
-    init(discoveryStore: any BLEDiscoveryStore) {
+    init(discoveryStore: any BLEDiscoveryStore, commandExchange: CommandExchange? = nil) {
+        self.commandExchange = commandExchange
         self.discoveryStore = discoveryStore
         super.init()
     }
@@ -552,14 +555,8 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
     }
 
     public func installFirmware() async throws -> FirmwareInstallResult {
-        try await Self.requestFirmwareInstall(exchange: exchangeCommand)
-    }
-
-    static func requestFirmwareInstall(
-        exchange: (Data, UInt8) async throws -> CommandResult
-    ) async throws -> FirmwareInstallResult {
         let installFw: UInt8 = 3
-        switch try await exchange(Data([installFw]), installFw).status {
+        switch try await exchangeCommand(Data([installFw]), command: installFw).status {
         case .ok: return .accepted
         case .busy: return .busy
         case .unknownCommand: return .unsupported
@@ -969,6 +966,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
     /// operation gate; this much smaller lane covers only the command and status pair.
     private func exchangeCommand(_ payload: Data, command: UInt8) async throws -> CommandResult {
         precondition(payload.first == command)
+        if let commandExchange { return try await commandExchange(payload, command) }
         let slot = await acquireCommandSlot()
         defer { releaseCommandSlot(slot) }
         try Task.checkCancellation()

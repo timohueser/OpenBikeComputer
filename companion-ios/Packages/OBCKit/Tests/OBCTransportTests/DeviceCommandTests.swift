@@ -29,12 +29,16 @@ struct DeviceCommandTests {
 
     #if canImport(CoreBluetooth)
     @Test func firmwareInstallRequestsOnDeviceConfirmation() async throws {
-        let result = try await BLETransport.requestFirmwareInstall { payload, command in
-            #expect(payload == Data([3]))
-            #expect(command == 3)
-            return CommandResult(command: command, status: .ok)
+        try await confirmation("installFw command sent") { sent in
+            let transport = BLETransport(discoveryStore: UserDefaultsBLEDiscoveryStore()) { payload, command in
+                #expect(payload == Data([3]))
+                #expect(command == 3)
+                sent()
+                return CommandResult(command: command, status: .ok)
+            }
+            let result = try await transport.installFirmware()
+            #expect(result == .accepted)
         }
-        #expect(result == .accepted)
     }
     #endif
 
