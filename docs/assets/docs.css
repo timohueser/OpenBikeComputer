@@ -87,6 +87,7 @@ body:not(.has-toc) .layout { grid-template-columns: var(--sidebar-w) minmax(0, 1
 
 .prose p, .prose li { font-size: 16.5px; }
 .prose p { margin: 14px 0; }
+.prose p img { max-width: 100%; height: auto; }
 .prose strong { color: var(--ink); font-weight: 650; }
 .prose em { color: var(--ink-soft); }
 
