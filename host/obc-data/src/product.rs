@@ -27,6 +27,11 @@ pub trait Product: Sync {
         true
     }
 
+    /// Check the selected parts of an enabled product before update planning discovers any sources.
+    fn check_parts(&self, _settings: &Settings) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Its steps for `inputs`, with tool paths relative to `root`. A step list that reads a
     /// snapshot, such as the `.poly` of a region or the Geofabrik index, gives
     /// `Unplanned::NeedsFetch` while the store lacks it.
