@@ -146,6 +146,19 @@ impl WayLine<'_> {
         out
     }
 
+    /// Whether the segment nearest q (units) lies in a water area (`in_area`).
+    pub(crate) fn in_area_at(&self, q: [f64; 2]) -> bool {
+        let d = |j: &usize| {
+            let (a, b) = (self.p[*j].map(f64::from), self.p[*j + 1].map(f64::from));
+            let u = [b[0] - a[0], b[1] - a[1]];
+            let t = ((q[0] - a[0]) * u[0] + (q[1] - a[1]) * u[1]) / (u[0] * u[0] + u[1] * u[1]).max(1e-12);
+            let t = t.clamp(0.0, 1.0);
+            libm::hypot(q[0] - a[0] - t * u[0], q[1] - a[1] - t * u[1])
+        };
+        let nearest = (0..self.in_area.len()).min_by(|a, b| d(a).total_cmp(&d(b)));
+        nearest.is_some_and(|j| self.in_area[j])
+    }
+
     /// Whether the segment from sample `at` along `dir` lies in a water area (`in_area`).
     fn pooled(&self, at: usize, dir: i8) -> bool {
         let seg = if dir > 0 { Some(at) } else { at.checked_sub(1) };
@@ -517,7 +530,6 @@ fn lines_with<'a>(
         line.cuts = line.cuts.iter().map(|&k| line.index[k]).collect();
         line.spans = line.spans.iter().map(|&(a, b)| (line.index[a], line.index[b])).collect();
     }
-    in_areas(ctx, input, &mut out);
     approach::widen(ctx, &mut out);
     // A bore's end on a portal takes the offsets of the ground way that ends there as storey 0 builds that way (its
     // own tapers included): one computation, so both strokes end on the same corners.
@@ -558,6 +570,7 @@ fn lines_with<'a>(
             }
         }
     }
+    in_areas(ctx, input, &mut out);
     let grow =
         |b: [i32; 4], p: P, h: i32| [b[0].min(p[0] - h), b[1].min(p[1] - h), b[2].max(p[0] + h), b[3].max(p[1] + h)];
     for line in &mut out {
@@ -1179,10 +1192,8 @@ pub(crate) fn record_lines<'a>(
     cell: CellKey,
 ) -> Vec<WayLine<'a>> {
     let ctx = Ctx { graph, rules, origin: cell.origin() };
-    let mut lines =
-        lines(&ctx, input, &|w| in_level(graph, w), grown(cell, rules::ways_m(&rules.plan, &rules.sections), true)).0;
-    lines.retain(|l| !l.sec.water);
-    lines
+    let dry = |w: u32| in_level(graph, w) && graph.ways[w as usize].family != Family::Water;
+    lines(&ctx, input, &dry, grown(cell, rules::ways_m(&rules.plan, &rules.sections), true)).0
 }
 
 /// The ceiling lines of a cell's records: its deck ways whose ceiling reaches a bin of the cell (at most
@@ -1834,7 +1845,8 @@ fn candidates<'a>(
                 }
             }
         }
-        // Line water in a water area draws only its slope layer: the slopes of the water's ends rise in it.
+        // Line water in a water area draws only its slope layer there, which takes the terrain's heights (no cone
+        // reaches it from the water's end, `records`) and paints as the ground: no face or bank stands in the area.
         let drawn = line.drawn((first, last));
         let own = union(&drawn.iter().flat_map(|&r| carriageway(r)).collect::<Vec<_>>(), [0, 0]);
         let own = match line.approach {
