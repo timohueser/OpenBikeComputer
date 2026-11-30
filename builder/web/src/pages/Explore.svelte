@@ -129,7 +129,8 @@
     const inViewOf = <T extends Item>(items: T[]) => stale ? results(items, {}, '', view) as T[] : items;
     const dayInView = $derived(inViewOf(dayItems)), longInView = $derived(inViewOf(trailItems));
     // The long trails keep the hardest grade of the search; its other values are for day routes.
-    const longList = $derived((results(longInView, { grade: query.grade[1] < GRADE_TOP ? query.grade[1] : undefined }, '') as TrailItem[]).sort(farOrder));
+    const longList = $derived(longInView.filter(item => query.grade[1] === GRADE_TOP ||
+        (kinds.hiking.includes(item.entry.kind) && (item.entry.hardest ?? 0) <= query.grade[1])).sort(farOrder));
     const wide = $derived(far && (!config.trails || trailsTooWide(view!)));
     const dayReady = $derived(!!answered && !dayClosed && !(stale && !dayInView.length));
     /** The loaded day routes with their facts, and the rows of the search in their order. */
@@ -363,7 +364,7 @@
     const offText = $derived(tab === 'long' ? 'Not for long trails' : !config.facts ? 'No data for this map' : undefined);
     const slots = $derived<Slot[]>([
         { id: 'from', icon: 'locate', label: 'From', words: words.from, unset: 'Anywhere on the map', set: slotSet(shownQuery, 'from', day), off: offText },
-        { id: 'hike', icon: 'hiking', label: 'Hike', words: words.hike, unset: tab === 'long' ? 'Any grade' : 'Any length and shape', set: slotSet(shownQuery, 'hike', day) },
+        { id: 'hike', icon: searching ? 'hiking' : 'route', label: searching ? 'Hike' : 'Trail', words: words.hike, unset: tab === 'long' ? 'All activities' : 'Any length and shape', set: slotSet(shownQuery, 'hike', day) },
         { id: 'way', icon: 'mountain', label: 'On the way', words: words.way, unset: 'Anything', set: slotSet(shownQuery, 'way', day), off: offText },
     ]);
     /** The open panel of the bar, and the query before the cross for its "Undo". */
