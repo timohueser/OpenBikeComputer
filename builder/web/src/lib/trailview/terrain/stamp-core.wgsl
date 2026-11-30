@@ -58,8 +58,7 @@ const CORE_A: u32 = 2u;
 const CORE_B: u32 = 4u;
 const CONE_A: u32 = 8u;
 const CONE_B: u32 = 16u;
-// A segment's code byte holds the sides with a sidewalk above its surface code, as LEFT and RIGHT of town.ts: its
-// left and its right.
+// A segment's low byte holds the sides with a sidewalk, as LEFT and RIGHT of town.ts: its left and its right.
 const LEFT_WALK: u32 = 16u;
 const RIGHT_WALK: u32 = 32u;
 

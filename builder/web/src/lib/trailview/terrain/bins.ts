@@ -28,8 +28,8 @@ export const INSIDE = 1 << 30;
  * ground inside it under its bed, as a lake does, and leaves the land as it is.
  */
 export const ROAD = 1, PATH = 2, EDGE = 3, LAKE = 4, JUNCTION = 5, RIVER = 6, STREAM = 7, BRIDGE = 8, TUNNEL = 9, RAIL = 10, PAD = 11, AREA = 12, SEA = 13, CORNER = 14;
-/** Road flags: a ford, the round caps of the core and the cone at the start and the end, and of the paint where the through road runs on into another line, and lines on the road. */
-const FORD = 1, CORE_A = 2, CORE_B = 4, CONE_A = 8, CONE_B = 16, JOIN_A = 32, JOIN_B = 64, MARKED = 128;
+/** Road flags: the round caps of the core and the cone at the start and the end. */
+const CORE_A = 2, CORE_B = 4, CONE_A = 8, CONE_B = 16;
 /** No stamp reaches further than the feature tiles' buffer, so a primitive goes to each cell within it. */
 const REACH_M = 40;
 /** The levels whose pages get the feature mask: they bin every road, also one that their level cannot show. */
@@ -91,9 +91,8 @@ export const PROFILES: Record<string, Profile> = {
     ...Object.fromEntries(Object.entries(WATERWAY_RULES).map(([name, { tol, reach, least, cut, fill }]) => [name, { tol, reach, least, cut, fill, tilt: 0, walk: 0, ditch: 0 }])),
 };
 const CLASSES = Object.keys(PROFILES);
-/** Classes that cross a town road's sidewalk, whose paint and mesh run on over them, and their bit in a segment's code byte. */
+/** Classes that cross a town road's sidewalk, whose paint and mesh run on over them. */
 export const DRIVEWAYS = ['service', 'track'];
-const DRIVEWAY = 64;
 /** Whether a way is a track, as `is_track` of host/obc-ground-plan/src/sections.rs: a `railway` of these and no `highway`. */
 const TRACKS = ['rail', 'narrow_gauge', 'light_rail', 'funicular'];
 const isTrack = (tags: Record<string, string>) => TRACKS.includes(tags.railway) && !tags.highway;
@@ -199,11 +198,10 @@ export const metresPerUnit = (y: number) => 2 * Math.PI * EARTH_RADIUS / UNITS /
  * A line; `anchors` marks its vertices of the tile among the points of its bends, and `plan` holds its
  * alignment per point where the tile has one. `tilt` holds, per
  * segment of a road, the slopes that its core takes across it from its start and from its end, as
- * `packTilt` packs them: the through road's surface near a junction, zero elsewhere. `join` marks the
- * first and the last vertex where the line runs on into the next line of the through road at a bend.
+ * `packTilt` packs them: the through road's surface near a junction, zero elsewhere.
  */
 export interface Line {
-    kind: number; xy: number[]; z: number[]; h: number; code: number; ford: boolean; profile: number; anchors?: boolean[]; plan?: Plan; tilt?: number[]; join?: [boolean, boolean];
+    kind: number; xy: number[]; z: number[]; h: number; code: number; profile: number; anchors?: boolean[]; plan?: Plan; tilt?: number[];
     /** On a road, a bridge or a tunnel, the metres along its stroke at its first vertex, and their sense along it, so that its dashes run on into the next way. */
     stroke?: { at: number; sign: 1 | -1 };
     /**
@@ -537,7 +535,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
                     if (to < n - 1 && paved(to) === paved(from)) continue;
                     const line: Line = {
                         kind: type, xy: shape.xy.slice(2 * from, 2 * to + 2), z: shape.z.slice(from, to + 1), anchors: shape.anchors.slice(from, to + 1), plan: shape.plan && planPart(shape.plan, from, to + 1),
-                        h: paved(from) ? halfWidth(tags, 'paving') : h, code: paved(from) ? PAVING_CODE : code, ford: !!tags.ford && tags.ford !== 'no', profile, deck, style,
+                        h: paved(from) ? halfWidth(tags, 'paving') : h, code: paved(from) ? PAVING_CODE : code, profile, deck, style,
                         gallery: kind === 'gallery' ? (tags.uphill === 'right' ? -1 : 1) : undefined, wire, sidewalks: sidewalk ? sides.slice(from, to) : undefined, sideWays: sideWays?.slice(from, to + 1), surface: tags.surface, roundabout: tags.junction === 'roundabout' || undefined, oneway: onewayOf(tags), stroke,
                         parts: bore ? tags.parts : undefined,
                     };
@@ -931,13 +929,7 @@ function junctionPlanes(lines: Line[]): void {
             if (line.plan) return { ...way, dir: [step * Math.cos(line.plan.tangent[v]), step * Math.sin(line.plan.tangent[v])], grade: step * line.plan.grade[v] };
             return { ...way, dir: [(line.xy[2 * w] - line.xy[2 * v]) / length, (line.xy[2 * w + 1] - line.xy[2 * v + 1]) / length], grade: (line.z[w] - line.z[v]) / metres(line, v, w) };
         });
-        const split = splitThrough(ways) as typeof ways | undefined, through = ways.filter(({ side }) => !side);
-        const kerbed = ({ line, v }: JunctionWay) => !!line.sidewalks?.[Math.min(v, line.z.length - 2)];
-        if (split?.every(({ line }) => line.kind === ROAD) && kerbed(split[0]) === kerbed(split[1])) {
-            // Where OSM splits the through road at a bend, the round cap of one end paints the outer wedge. Where a sidewalk stops, that would ring the way that runs on.
-            const [cap] = [...split].sort((p, q) => p.dir[0] - q.dir[0] || p.dir[1] - q.dir[1]);
-            (cap.line.join ??= [false, false])[cap.v === 0 ? 0 : 1] = true;
-        }
+        const through = ways.filter(({ side }) => !side);
         if (!through.length) continue;
         const reach = Math.max(APPROACH_M, ...through.map(({ line }) => line.h)) + WARP_M;
         for (const side of ways) {
@@ -1225,16 +1217,14 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             }
             const [mx, my] = mitre(line, v), [nx, ny] = mitre(line, v + 1);
             const dead = (w: number) => end(w) && !(PAVED_CODES.includes(line.code) ? runsOnOf : joinsOf)(lines).has(`${line.xy[2 * w]},${line.xy[2 * w + 1]}`);
-            const join = (w: number) => !!line.join?.[w === 0 ? 0 : 1] && end(w);
-            const flags = (line.kind === BRIDGE || line.kind === TUNNEL ? 0 : (line.ford ? FORD : 0) | (dead(v) ? CORE_A : 0) | (dead(v + 1) ? CORE_B : 0) | (end(v) ? CONE_A : 0) | (end(v + 1) ? CONE_B : 0)
-                | (join(v) ? JOIN_A : 0) | (join(v + 1) ? JOIN_B : 0)) | (marked(line) ? MARKED : 0);
+            const flags = line.kind === BRIDGE || line.kind === TUNNEL ? 0 : (dead(v) ? CORE_A : 0) | (dead(v + 1) ? CORE_B : 0) | (end(v) ? CONE_A : 0) | (end(v + 1) ? CONE_B : 0);
             // The deck, the bore or the roof in decimetres; the top bit marks a gallery whose hill is on its right.
             const deck = Math.min(line.gallery ? 127 : 255, Math.round(10 * (line.deck ?? 0))) | (line.gallery === -1 ? 128 : 0);
             // A bridge's or a tunnel's metres from its ends where they meet the ground, a gallery's from its ends, a track's sleepers; else a road's tilts.
             const ends = line.abut ? [line.abut[0] ? along[v] : 1e30, line.abut[1] ? along[n - 1] - along[v + 1] : 1e30].map(f)
                 : line.gallery ? [along[v], along[n - 1] - along[v + 1]].map(f) : line.sleepers ? [line.sleepers[v], line.sleepers[v + 1]].map(f)
                     : [line.tilt?.[2 * v] ?? 0, line.tilt?.[2 * v + 1] ?? 0];
-            // The surface code in the low 4 bits, the sides with a sidewalk above it. Beside the line's index, in
+            // Word 5 holds the sides with a sidewalk in bits 4 and 5. Word 13 holds, beside the line's index, in
             // steps of 2 cm, how far its edge lies out at the start and the end, where it tapers to a partner's.
             const taper = (w: number) => Math.max(-127, Math.min(127, Math.round((line.h + (line.plan?.widen[w] ?? 0) - line.h) / 0.02))) & 0xff;
             // The mitres of the two ends, then the rise of the bank to the right at each. On a tunnel that draws as parts,
@@ -1242,7 +1232,7 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             const rise = (w: number) => -(line.plan?.bank[w] ?? 0);
             const stop = parts?.stops.get(line), dm = (m: number) => Math.min(0xffff, Math.round(10 * Math.max(0, m)));
             const bare = stop ? dm(stop[0] - along[v]) | (dm(stop[1] - (along[n - 1] - along[v + 1])) << 16) : 0;
-            const at = record([ax, ay, bx, by, line.kind, line.code | ((line.sidewalks?.[v] ?? 0) << 4) | (DRIVEWAYS.includes(CLASSES[line.profile]) && !line.sidewalks?.some(Boolean) ? DRIVEWAY : 0) | (flags << 8) | (line.profile << 16) | (deck << 24), f(line.z[v]), f(line.z[v + 1]), f(line.h),
+            const at = record([ax, ay, bx, by, line.kind, ((line.sidewalks?.[v] ?? 0) << 4) | (flags << 8) | (line.profile << 16) | (deck << 24), f(line.z[v]), f(line.z[v + 1]), f(line.h),
                 pair(mx, my), pair(nx, ny), pair(rise(v), rise(v + 1)), bare, number | (taper(v) << 16) | (taper(v + 1) << 24), ...ends]);
             for (const c of touched) cells[2][c].push(at);
         }

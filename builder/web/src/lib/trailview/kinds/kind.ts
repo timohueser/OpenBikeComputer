@@ -193,7 +193,7 @@ export function along(feature: Placed, mesh: MeshBuilder, owns: Owns, { corners,
     for (const { xy } of feature.parts) {
         const n = xy.length / 2;
         if (n < 2) continue;
-        const line: Line = { kind: 0, xy, z: new Array(n).fill(0), h: 0, code: 0, ford: false, profile: 0 };
+        const line: Line = { kind: 0, xy, z: new Array(n).fill(0), h: 0, code: 0, profile: 0 };
         const paint = (v: number) => (colour(xy[2 * v], xy[2 * v + 1]) | (GROUND << 24)) >>> 0;
         for (let v = 0; v + 1 < n; v++) {
             if (!owns(xy[2 * v], xy[2 * v + 1])) continue;
