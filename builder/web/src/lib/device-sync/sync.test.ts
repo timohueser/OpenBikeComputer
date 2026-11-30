@@ -200,7 +200,7 @@ describe('syncDevice', () => {
         persist.mockResolvedValue(true);
         expect(await sync()).toMatchObject({ rides: 0, marked: 1 });
         const metadata = rig.device.entries.find(entry => entry.kind === ObjectKind.Metadata)!;
-        expect(archivedRows(rig.device.payloadOf(metadata.objectId)!).map(row => row.objectId)).toEqual([first.objectId]);
+        expect(archivedRows(rig.device.payloadOf(metadata.objectId)!, CARD).map(row => row.objectId)).toEqual([first.objectId]);
         expect(await sync()).toMatchObject({ marked: 0 });
         await rig.close();
     });

@@ -47,6 +47,17 @@ fn store(value: &str) -> Result<StoreId, JsValue> {
     Ok(StoreId(bytes))
 }
 
+#[wasm_bindgen]
+pub fn obc_archived_rows(mut payload: Vec<u8>, card: &str) -> Result<Vec<u64>, JsValue> {
+    let mut rows = Vec::new();
+    let card = obc_storage::flat::StoreId(store(card)?.0);
+    obc_storage::flat::metadata::decode_rows(card, &mut payload, |row| {
+        rows.extend([row.id.0, row.revision.0, row.payload_len, u64::from(row.payload_crc)]);
+    })
+    .map_err(|_| js_sys::Error::new("The ride metadata of the device cannot be read."))?;
+    Ok(rows)
+}
+
 fn store_text(store: StoreId) -> String {
     store.0.iter().map(|byte| format!("{byte:02x}")).collect()
 }
