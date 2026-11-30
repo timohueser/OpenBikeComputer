@@ -7,7 +7,7 @@ description: Why TrailView builds one ground plan of the roads and the water nea
 
 TrailView draws the roads, paths, railways and water near the eye from one ground plan. The plan is a
 map of faces in two dimensions, then their heights, then a mesh. The mesh near the eye, and the paint
-and the shape of the terrain farther out, take the same plan. Some objects still read the ways' lines in
+and the shape of the terrain farther out, take the same plan. Some objects read the ways' lines in
 the feature tiles: the point placement beside the ways, the street lamps, the bridges' decks and the
 crags of an arête. This page says why, and how the parts fit. The bytes are in the
 [feature tile contract](src:specs/trailview-features.md).
