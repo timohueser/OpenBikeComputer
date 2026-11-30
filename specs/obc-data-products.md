@@ -145,10 +145,11 @@ pick can reuse prior verification.
 The planner reads the `countries` of the region, or else the countries of its source areas in
 the Geofabrik index, sorted; a region without countries is blocked. It reads the `time_zone` of the
 region, or else `UTC`. It uses the shared source selection above. Its bounds enclose the
-requested Box or union of selected outlines. Its reach is the ground near its outlines: for each
-outline, the rows of its cells of 2^18 µdeg, each as a box grown by `osm.margin_m` and cut to the
-bounds, with the boxes of the same columns that meet joined. Outlines far apart give boxes far
-apart; an outline across the antimeridian is split there in its `.poly`. The terrain areas are the
+requested Box or union of selected outlines. Its reach is the ground near its outlines: the cells of
+2^18 µdeg that the outlines meet, as boxes, each grown by `osm.margin_m` and cut to the bounds. A
+box is a run of cells of a row, or the runs of the same columns in rows that follow each other.
+Outlines far apart give boxes far apart; an outline across the antimeridian is split there in its
+`.poly`. The terrain areas are the
 zoom 10 tiles that each box of the reach touches and their neighbours. Each snapshot, such as `copernicus-glo-30`, the extract, the `.poly` and the GLO-30 tile list, is
 at its version (see [Versions](obc-data-layers.md#versions)), as for `device`. The other options come from
 [`data/planner.toml`](obc-data-registry.md#dataplannertoml). A GLO-30 input reads the tile

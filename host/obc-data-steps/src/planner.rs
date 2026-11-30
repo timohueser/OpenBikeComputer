@@ -1479,49 +1479,43 @@ fn worldcover_squares([west, south, east, north]: [f64; 4]) -> Vec<String> {
     lats.iter().flat_map(|&lat| lons.iter().map(move |&lon| name(lat, lon))).collect()
 }
 
-/// `bounds` and at least `margin_m` metres around them, within ±180° and ±90°: Osmium makes a box
-/// with a corner outside them a point, without an error.
-/// The cells of [`reach`]: 2^18 µdeg, about 29 km of latitude. Chosen: finer than the margin of
-/// the OSM, and coarse enough that a continent is a few thousand cells.
+/// The cells of [`reach`]: 2^18 µdeg, about 29 km of latitude. Chosen: the ground of a release
+/// reaches at most a cell and the margin past its outlines, and a continent is a few thousand
+/// cells.
 const REACH_LOG2: u32 = 18;
 
-/// The ground of the release in `bounds`: the boxes of the rows of cells of each of its
-/// `outlines`, each grown by `margin_m`. Outlines far apart give boxes far apart, and the ground
-/// between them is in none. An outline across the antimeridian is split there, as a `.poly` has no
+/// The ground of the release in `bounds`: the cells of its `outlines` as boxes, each grown by
+/// `margin_m` and cut to `bounds`. Outlines far apart give boxes far apart, and the ground between
+/// them is in none. An outline across the antimeridian is split there, as a `.poly` has no
 /// longitude past ±180°, so its halves are far apart too.
 fn reach(outlines: &[Coverage], bounds: [f64; 4], margin_m: f64) -> Vec<[f64; 4]> {
-    let mut runs = Vec::new();
-    for outline in outlines {
-        // The cells come by row, west to east.
-        let mut run: Option<[i64; 4]> = None;
-        for cell in outline.cells(REACH_LOG2) {
-            let (w, s, e, n) = cell.square();
-            match &mut run {
-                Some(open) if open[1] == s && open[2] == w => open[2] = e,
-                _ => runs.extend(run.replace([w, s, e, n])),
-            }
-        }
-        runs.extend(run);
-    }
-    let [west, south, east, north] = bounds;
-    let mut boxes: Vec<[f64; 4]> = runs
-        .into_iter()
-        .map(|run| around(run.map(|udeg| udeg as f64 / 1e6), margin_m))
-        .map(|[w, s, e, n]| [w.max(west), s.max(south), e.min(east), n.min(north)])
-        .filter(|[w, s, e, n]| w < e && s < n)
-        .collect();
-    // Boxes of the same columns that meet go together: inside `bounds`, a compact region is one box.
-    boxes.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[2].total_cmp(&b[2])).then(a[1].total_cmp(&b[1])));
-    let mut merged: Vec<[f64; 4]> = Vec::new();
-    for area in boxes {
-        match merged.last_mut() {
-            Some(last) if last[0] == area[0] && last[2] == area[2] && area[1] <= last[3] => {
-                last[3] = last[3].max(area[3])
-            }
-            _ => merged.push(area),
+    let cells: BTreeSet<CellId> = outlines.iter().flat_map(|outline| outline.cells(REACH_LOG2)).collect();
+    // The runs of each row, west to east, as (row, first column, last column).
+    let mut runs: Vec<(i64, i64, i64)> = Vec::new();
+    for cell in cells {
+        match runs.last_mut() {
+            Some((i, _, last)) if *i == cell.i && *last + 1 == cell.j => *last = cell.j,
+            _ => runs.push((cell.i, cell.j, cell.j)),
         }
     }
-    merged
+    // A run of the same columns as the run of the row below joins its box.
+    runs.sort_by_key(|&(i, first, last)| (first, last, i));
+    let mut boxes: Vec<[i64; 4]> = Vec::new();
+    for (i, first, last) in runs {
+        match boxes.last_mut() {
+            Some([_, top, west, east]) if *west == first && *east == last && *top + 1 == i => *top = i,
+            _ => boxes.push([i, i, first, last]),
+        }
+    }
+    let corner = |i, j| CellId { log2: REACH_LOG2, i, j }.square();
+    let boxes = boxes.into_iter().map(|[bottom, top, west, east]| {
+        let ((w, s, ..), (.., e, n)) = (corner(bottom, west), corner(top, east));
+        // The cells of the poles reach past ±90°, where the margin of a longitude has no meaning.
+        let area = [w as f64 / 1e6, (s as f64 / 1e6).max(-90.), e as f64 / 1e6, (n as f64 / 1e6).min(90.)];
+        let [w, s, e, n] = around(area, margin_m);
+        [w.max(bounds[0]), s.max(bounds[1]), e.min(bounds[2]), n.min(bounds[3])]
+    });
+    boxes.filter(|[w, s, e, n]| w < e && s < n).collect()
 }
 
 /// The OSM cut of a region with a box: the box of each of its `outlines`, grown by `margin_m`, as
@@ -1538,6 +1532,8 @@ fn boxes_polygon(outlines: &[Coverage], margin_m: f64) -> Result<serde_json::Val
     serde_json::from_str(&union.geojson()).map_err(|e| e.to_string())
 }
 
+/// `bounds` and at least `margin_m` metres around them, within ±180° and ±90°: Osmium makes a box
+/// with a corner outside them a point, without an error.
 fn around([west, south, east, north]: [f64; 4], margin_m: f64) -> [f64; 4] {
     let latitude = margin_m / 110_000.0;
     let longitude = latitude / south.abs().max(north.abs()).to_radians().cos();
@@ -1628,6 +1624,7 @@ mod tests {
             region("no-countries", "kind = \"geofabrik\"\nareas = [\"europe/test\"]\ntime_zone = \"Europe/Berlin\"\n"),
             region("no-time-zone", "kind = \"geofabrik\"\nareas = [\"europe/test\"]\ncountries = [\"DE\"]\n"),
             region("boxed", "kind = \"box\"\nbox = [7.79, 47.99, 7.82, 48.02]\ncountries = [\"DE\"]\n"),
+            region("far-apart", "kind = \"geofabrik\"\nareas = [\"europe/test\", \"north-america/test\"]\ncountries = [\"DE\", \"US\"]\n"),
         ])
         .unwrap()
     }
@@ -2498,6 +2495,43 @@ mod tests {
         let [west, south, east, north] = around([179.95, 89.8, 180., 89.95], 15_000.);
         assert_eq!((east, north), (180., 90.));
         assert!((-180.0..179.95).contains(&west) && (-90.0..89.8).contains(&south));
+    }
+
+    /// A release of an area near Freiburg and one near Boulder: its terrain and its roads read the
+    /// GLO-30 squares near them, not the land between them.
+    #[test]
+    fn a_release_of_two_areas_far_apart_reads_only_their_ground() {
+        let temp = temp("planner-far-apart");
+        let store = store(&temp, &["2026-10-01"]);
+        let far = [("area".to_string(), "north-america/test".to_string())];
+        let poly = "test\n1\n -105.3 39.9\n -105.2 39.9\n -105.2 40.0\n -105.3 40.0\n -105.3 39.9\nEND\nEND\n";
+        fetched(&store, "geofabrik-poly", "2026-10-01", &far, &[("north-america/test.poly".into(), poly.into())]);
+        crate::device::tests::extracted(&store, "2026-10-01", &far, "north-america/test-2026-10-01.osm.pbf");
+        let pbf = include_bytes!("../tests/data/planner.osm.pbf").to_vec();
+        crate::device::tests::stored(
+            &store,
+            TERRAIN_OSM,
+            "2026-10-01",
+            &far,
+            &[("north-america/test.osm.pbf".into(), pbf)],
+        );
+        // The tile list also names a square in the Atlantic, between the two.
+        let squares = ["N47_00_E007", "N39_00_W106", "N45_00_W030"];
+        let list: String = squares.iter().map(|square| format!("Copernicus_DSM_COG_10_{square}_00_DEM\n")).collect();
+        fetched(&store, TILE_LIST, "2", &[], &[("tileList.txt".into(), list)]);
+        let mut inputs = inputs("far-apart", &[]);
+        inputs.serving.insert((TILE_LIST.into(), Vec::new()), "2".into());
+
+        let steps = Planner.steps_with_tool(&root(), &inputs, &regions(), &store, Ok(())).unwrap().steps;
+        let step = |name: &str| steps.iter().find(|step| step.name == name).unwrap();
+        for name in ["planner/terrain", "planner/routing-roads"] {
+            let glo30 = |input: &&Input| matches!(input, Input::Snapshot { source, .. } if source == GLO30);
+            let read: Vec<&str> = step(name).inputs.iter().filter(glo30).flat_map(tiles).collect();
+            assert_eq!(read, ["N39_00_W106", "N47_00_E007"], "{name}");
+        }
+        let areas: Vec<[f64; 4]> = serde_json::from_value(step("planner/terrain").options["areas"].clone()).unwrap();
+        let (west, east): (Vec<&[f64; 4]>, Vec<&[f64; 4]>) = areas.iter().partition(|area| area[2] < -100.0);
+        assert!(!west.is_empty() && east.iter().all(|area| area[0] > 6.0), "{areas:?}");
     }
 
     /// Two areas far apart: the release reads, bakes and cuts only their ground and its margin,
