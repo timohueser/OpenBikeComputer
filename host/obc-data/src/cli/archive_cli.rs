@@ -67,8 +67,8 @@ pub fn run(root: &Path, command: ArchiveCommand, json: bool) -> Result<(), Error
             (id, failure)
         }
         ArchiveCommand::Verify { dataset: id } => {
-            defined(&datasets, &id)?;
-            let bad = datasets::verify(&Store::open()?, &roots, &id).map_err(|e| Code::Failed.error(e))?;
+            let dataset = defined(&datasets, &id)?;
+            let bad = datasets::verify(&Store::open()?, &roots, dataset).map_err(|e| Code::Failed.error(e))?;
             let failure = bad.first().map(|first| {
                 Code::VerifyFailed
                     .error(format!(

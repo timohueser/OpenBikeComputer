@@ -79,7 +79,7 @@ Each `obc data archive` command and a test of `host/obc-data` refuse a dataset t
   of a dataset have the same `version` kind.
 - A dataset has `kept = true`, or else `urls`, `s3`, `stac`, `cmr` or more of them.
 - A dataset of `release` or `commit` sources, and a kept dataset, has `version`.
-- A dataset of `digest` sources has one URL and no `s3`.
+- A dataset of `digest` sources has exactly one URL. Its only listing is `urls`.
 
 The version of a dataset:
 
@@ -87,7 +87,7 @@ The version of a dataset:
 | --- | --- |
 | `date` | `version`, or else the latest `Last-Modified` day of its files. While no file has one, the version of the manifest before, or else the day of the first `archive get` |
 | `release`, `commit` | `version` |
-| `digest` | The SHA-256 of its one file |
+| `digest` | The lowercase SHA-256 of its verified file. A declared `version` must match. Without a verified match the manifest has no version |
 
 ## Manifest of a dataset
 
