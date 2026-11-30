@@ -66,15 +66,8 @@ fn write(roads: &Path, costs: &Path, out: &Path, level: i32) -> Result<(), Strin
     let (graph, topology, costs, tables) = planner_router_build::step::layers(roads, costs)?;
     let download_level = setting("download_level").parse().unwrap();
     let info = Info { region: "measure".into(), bounds: [0.0; 4], source_sha256: vec![], attribution: String::new() };
-    let input = Input {
-        graph: &graph,
-        topology: &topology,
-        costs: &costs,
-        tables: &tables,
-        download_level,
-        info,
-        level,
-    };
+    let input =
+        Input { graph: &graph, topology: &topology, costs: &costs, tables: &tables, download_level, info, level };
     let summary = measured(&format!("write, zstd level {level}"), || cells::write(&input, out))?;
     println!("{}", serde_json::to_string_pretty(&summary.to_json()).unwrap());
 
