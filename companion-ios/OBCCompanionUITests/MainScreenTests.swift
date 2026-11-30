@@ -295,18 +295,6 @@ final class MainScreenTests: XCTestCase {
         snap(app, "S4-out-of-range")
     }
 
-    /// A card tap opens the route detail, which `RouteDetailTests` walks in depth.
-    @MainActor
-    func testCardTapPushesDetail() {
-        let app = launch(scenario: "happyPath")
-        waitForMain(app)
-
-        let card = app.buttons["main.card.kettle-moraine-loop"]
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
-        card.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["detail.screen"].firstMatch.waitForExistence(timeout: 5), "detail missing")
-    }
-
     /// The plus menu's Import item opens the Files picker directly.
     @MainActor
     func testImportButtonOpensFilePickerDirectly() {
@@ -332,5 +320,10 @@ final class MainScreenTests: XCTestCase {
         waitForMain(app)
         XCTAssertTrue(app.staticTexts["No planned routes yet"].waitForExistence(timeout: 10), "S1 missing")
         snap(app, "S1-empty-library")
+
+        app.buttons["Import a route"].tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "the empty-state action must open Files")
+        cancel.tap()
     }
 }

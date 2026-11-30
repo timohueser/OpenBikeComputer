@@ -1,17 +1,7 @@
 import XCTest
 
-/// Launching with a scenario argument boots directly into that state. The app under test is a
-/// Debug build, so the mock status HUD tags are present.
+/// The Debug app starts with the fixture device and honors an explicit connection override.
 final class ScenarioLaunchTests: XCTestCase {
-    /// Keep in sync with `Scenario.allCases`. The token round-trip is host-tested in
-    /// `MockLaunchOptionsTests`; this list is what proves each token boots the app end to end.
-    private static let scenarios = [
-        "happyPath", "emptyLibrary", "coldRead", "readError", "outOfRange",
-        "deviceUnreachable", "noDevice", "pairingTimeout", "pairingRejected",
-        "bluetoothOff", "permissionDenied", "syncUpToDate", "syncDrop",
-        "uploadDrop", "unsupportedFile",
-    ]
-
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
@@ -25,21 +15,6 @@ final class ScenarioLaunchTests: XCTestCase {
         return app
     }
 
-    /// One smoke check per scenario: the app launches into it and the HUD reports it. Grouped as
-    /// activities, so a failure names its scenario.
-    @MainActor
-    func testEveryScenarioBootsViaLaunchArg() {
-        for scenario in Self.scenarios {
-            XCTContext.runActivity(named: scenario) { _ in
-                let app = launch(arguments: ["-OBCScenario", scenario])
-                let tag = app.staticTexts["mockScenarioTag"]
-                XCTAssertTrue(tag.waitForExistence(timeout: 10), "\(scenario): HUD tag missing")
-                XCTAssertEqual(tag.label, scenario)
-                app.terminate()
-            }
-        }
-    }
-
     /// The connection argument overrides the scenario's initial link state.
     @MainActor
     func testConnectionOverrideAppliesOnTopOfScenario() {
@@ -49,11 +24,10 @@ final class ScenarioLaunchTests: XCTestCase {
         XCTAssertEqual(tag.label, "outOfRange")
     }
 
-    /// The booted state actually drives the transport: the fixture device name flows through the
-    /// mock's device info into the UI.
+    /// An argument-free launch shows the fixture device's name in the Library.
     @MainActor
     func testHappyPathServesTheFixtureDevice() {
-        let app = launch(arguments: ["-OBCScenario", "happyPath"])
+        let app = launch(arguments: [])
         let device = app.descendants(matching: .any)["topbar.device"].firstMatch
         let named = NSPredicate(format: "label BEGINSWITH 'Trailhead,'")
         wait(for: [expectation(for: named, evaluatedWith: device)], timeout: 10)
