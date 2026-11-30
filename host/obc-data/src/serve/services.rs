@@ -59,7 +59,13 @@ pub struct Programs {
     routing: PathBuf,
     /// What each service reads: the service, a layer and its format.
     reads: Vec<(&'static str, String, u32)>,
+    /// The workers of the routing program, by its own rule: `routing --workers`.
+    workers: u64,
 }
+
+/// The requests that the search service answers at once (`planner/search/server.mjs`), and that
+/// the downloads service gets at once.
+const SLOTS: usize = 16;
 
 /// Where the clients of a planner release reach its API and the objects of its target.
 pub struct Origins {
@@ -83,7 +89,13 @@ impl Programs {
                 serde_json::from_slice(&output.stdout).map_err(|e| fail(e.to_string()))?;
             all.extend(reads.into_iter().map(|(layer, format)| (service.name, layer, format)));
         }
-        Ok(Self { root, routing, reads: all })
+        let workers = workers(&routing)?;
+        Ok(Self { root, routing, reads: all, workers })
+    }
+
+    /// The requests that each of the [`SERVICES`] takes at once.
+    pub fn slots(&self) -> [usize; SERVICES.len()] {
+        [self.workers as usize, SLOTS, SLOTS]
     }
 
     /// The format of each layer that the services read.
@@ -105,7 +117,7 @@ impl Programs {
             fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
             path
         });
-        Self { root: PathBuf::new(), routing: routing.clone(), reads }
+        Self { root: PathBuf::new(), routing: routing.clone(), reads, workers: 1 }
     }
 }
 
@@ -371,14 +383,8 @@ pub fn start(
             .args(["--objects-url", &origins.objects]),
     };
     let name = SERVICES[service].name;
-    let workers = match name == "routing" {
-        true => Some(workers(&programs.routing)?),
-        false => None,
-    };
     #[cfg(target_os = "linux")]
-    limit(&mut command, name, workers);
-    #[cfg(not(target_os = "linux"))]
-    let _ = workers;
+    limit(&mut command, name, programs.workers);
     let mut child =
         spawn(command.stderr(Stdio::piped())).map_err(|e| format!("cannot start the {name} service: {e}"))?;
     let said = crate::engine::copy_lines(child.stderr.take(), "");
@@ -402,10 +408,10 @@ fn workers(routing: &Path) -> Result<u64, String> {
 /// gets `RLIMIT_DATA` of 1 GiB for each of its `workers` and 1 GiB for the shared part; the limit
 /// counts its private writable memory, not the read-only maps of the files.
 #[cfg(target_os = "linux")]
-fn limit(command: &mut Command, service: &str, workers: Option<u64>) {
+fn limit(command: &mut Command, service: &str, workers: u64) {
     use std::os::unix::process::CommandExt;
-    match (service, workers) {
-        ("routing", Some(workers)) => {
+    match service {
+        "routing" => {
             let bytes = ((workers + 1) << 30) as libc::rlim_t;
             let limit = libc::rlimit { rlim_cur: bytes, rlim_max: bytes };
             // SAFETY: setrlimit is async-signal-safe, and the closure allocates nothing.
@@ -416,7 +422,7 @@ fn limit(command: &mut Command, service: &str, workers: Option<u64>) {
                 });
             }
         }
-        ("search" | "downloads", _) => {
+        "search" | "downloads" => {
             // SAFETY: open, write and close are async-signal-safe, and the closure allocates nothing.
             unsafe {
                 command.pre_exec(|| {
@@ -1195,14 +1201,11 @@ if [ "$action" = --missing ]; then echo $missing; else touch "$target/install.bi
         let scratch = Scratch::new("serve-limits");
         let (out, dir) = (scratch.0.join("out"), scratch.0.join("install"));
         fs::create_dir_all(dir.join(CELLS)).unwrap();
-        let script = format!(
-            "#!/bin/sh\n[ \"$1\" = --workers ] && {{ echo 3; exit 0; }}\necho \"$(ulimit -d) $1\" > {}\n",
-            out.display()
-        );
+        let script = format!("#!/bin/sh\necho \"$(ulimit -d) $1\" > {}\n", out.display());
         let routing = scratch.0.join("routing");
         fs::write(&routing, script).unwrap();
         fs::set_permissions(&routing, fs::Permissions::from_mode(0o755)).unwrap();
-        let programs = Programs { routing, ..Programs::reading(Vec::new()) };
+        let programs = Programs { routing, workers: 3, ..Programs::reading(Vec::new()) };
         let served = Served {
             id: String::new(),
             planner: String::new(),
@@ -1218,7 +1221,7 @@ if [ "$action" = --missing ]; then echo $missing; else touch "$target/install.bi
 
         let mut search = Command::new("sh");
         search.args(["-c", "cat /proc/self/oom_score_adj"]);
-        limit(&mut search, "search", None);
+        limit(&mut search, "search", 0);
         assert_eq!(String::from_utf8(search.output().unwrap().stdout).unwrap().trim(), "1000");
     }
 }

@@ -114,6 +114,7 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, json: bool) ->
         Target::R2(_) => None,
     };
     let programs = programs(root, dir.is_some())?;
+    let slots = programs.slots();
     let version = http::Version {
         commit: http::COMMIT.map(String::from),
         formats: programs.formats(),
@@ -164,7 +165,7 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, json: bool) ->
         let follower = std::thread::Builder::new().spawn(move || follow(&target, loader, &shared, &stop));
         follower.map_err(|e| format!("cannot start the follower: {e}"))?
     };
-    let router = http::router(shared, files, version);
+    let router = http::router(shared, files, version, slots);
     let ended = runtime.block_on(async {
         let signalled = Arc::new(tokio::sync::Notify::new());
         let shutdown = {
@@ -174,7 +175,8 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, json: bool) ->
                 signalled.notify_one();
             }
         };
-        let server = axum::serve(listener, router).with_graceful_shutdown(shutdown);
+        let service = router.into_make_service_with_connect_info::<std::net::SocketAddr>();
+        let server = axum::serve(listener, service).with_graceful_shutdown(shutdown);
         // A follower that ended, such as on a panic, runs no service: serve ends, and its supervisor
         // starts it again.
         let follows = async {

@@ -190,8 +190,10 @@ line, within its 200 route calculations.
 
 `limit` means that the request exceeds a fixed limit of the service. The same request fails again;
 plan the route in shorter parts. `busy` means that no worker became free within 1 s, or that a
-worker had no memory for the request at that moment. `internal` means that the service failed, not
-the request or the data. For `busy` and `internal`, send the request again later.
+worker had no memory for the request at that moment. Behind `obc data serve`, `busy` also comes
+with status 429 and `Retry-After` when the client has too many requests waiting. `internal` means
+that the service failed, not the request or the data. For `busy` and `internal`, send the request
+again later.
 
 Shape requests can use at most `max(1, workers / 2)` workers. With 1 worker, a route request waits
 behind a shape request. A body larger than the limit is an
@@ -204,5 +206,5 @@ behind a shape request. A body larger than the limit is an
 | `no_snap`, `no_path`, `missing_region` | 422 |
 | `line_too_long`, `line_not_reproducible`, `limit` | 422 |
 | `cancelled` | 408 |
-| `busy` | 503 |
+| `busy` | 503; 429 from `obc data serve` |
 | `invalid_data`, `internal` | 500 |
