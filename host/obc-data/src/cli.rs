@@ -558,7 +558,7 @@ enum View {
 
 /// What the store holds of the source `id`.
 fn in_store(store: &Store, id: &str) -> Result<holding::InStore, Error> {
-    let mut snapshots = store.snapshots(id)?;
+    let mut snapshots = store.inventory_snapshots(id)?;
     let requests = stored_requests(store, id, &snapshots)?;
     let retrieved = snapshots.iter().flat_map(|s| s.files.iter().map(|f| f.retrieved.clone())).max();
     snapshots.sort_by_cached_key(|s| std::cmp::Reverse(s.files.iter().map(|f| f.retrieved.clone()).max()));
