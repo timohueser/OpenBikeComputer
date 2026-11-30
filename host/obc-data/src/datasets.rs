@@ -730,7 +730,7 @@ fn take(
             None => Ok(listed(sha256, bytes)),
         };
     };
-    if upstream_size_and_day(&file, item) {
+    if upstream_size_and_day(&file, item) && wrong_magic(&file, &item.path).is_none() {
         let (sha256, md5, bytes) = store::digests(&file)?;
         if item.md5.as_ref().is_none_or(|want| *want == md5) {
             return Ok(listed(sha256, bytes));
@@ -1153,6 +1153,28 @@ mod tests {
         );
         assert!(!http::shown_in(line).contains(['?', '=']), "{blob}");
         assert_eq!(http::shown_in("no URL: here https://b/c"), "no URL: here https://b/c");
+    }
+
+    #[test]
+    fn a_tiff_of_matching_size_and_day_but_wrong_kind_is_fetched_again() {
+        let scratch = Scratch::new("datasets-adopt-tiff");
+        let (actual, _) = serve(|_, _| whole(b"II*\0"));
+        let actual = format!("{actual}.tif");
+        let url = actual.replacen("http://", "https://", 1);
+        let registry = Registry::load(&repository()).unwrap();
+        let text = format!("name = \"x\"\nsources = [\"land-polygons\"]\ncoverage = \"World\"\nurls = [\"{url}\"]\n");
+        let dataset = parse("x", &text, &registry).unwrap();
+        let store = Store::at(scratch.0.join("store"));
+        let file = scratch.0.join(archive::mirror_path(&url).unwrap());
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, b"html").unwrap();
+        set_time(&file, date::http_seconds("Mon, 05 Oct 2026 03:43:59 GMT").unwrap());
+
+        let roots = [scratch.0.clone()];
+        let got = get(&Http::loopback(&actual), &store, &dataset, &roots, None).unwrap();
+        assert!(got.errors.is_empty(), "{:?}", got.errors);
+        assert_eq!(fs::read(file).unwrap(), b"II*\0");
+        assert_eq!(got.manifest.files[0].sha256, store::sha256_hex(b"II*\0"));
     }
 
     #[test]
