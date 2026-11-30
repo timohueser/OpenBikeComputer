@@ -856,9 +856,8 @@ describe('planner app transitions', () => {
     });
 
     it('prevents adding an overnight past the riding-day limit', async () => {
+        stored.set('trip', JSON.stringify({ ...testTrip(), days: maxRidingDays }));
         await startApp();
-        await tick();
-        await setRidingDays(maxRidingDays);
         // The list shows the week in focus; End on the strip moves it to the last days.
         document.querySelector('[role="slider"][aria-label="Week in focus"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
         await tick();
@@ -875,8 +874,8 @@ describe('planner app transitions', () => {
     });
 
     it('keeps the week when the rider opens the night before it, at the left edge of the profile', async () => {
+        stored.set('trip', JSON.stringify({ ...testTrip(), days: 20 }));
         await startApp();
-        await setRidingDays(20);
         const strip = document.querySelector('[role="slider"][aria-label="Week in focus"]')!;
         strip.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })); await tick();
         expect(strip.getAttribute('aria-valuetext')).toBe('Days 8 to 14');
@@ -886,17 +885,19 @@ describe('planner app transitions', () => {
     });
 
     it('shows the week on the map when it rests after ›, and not when a day opens before it rests', async () => {
+        stored.set('trip', JSON.stringify({ ...testTrip(), days: 20 }));
         await startApp();
-        await setRidingDays(20);
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         weekFits.count = 0;
         button('7 days on').click(); await tick();
-        await vi.waitFor(() => expect(weekFits.count).toBe(1));
+        await vi.advanceTimersByTimeAsync(400);
+        expect(weekFits.count).toBe(1);
         // The map gets the week and the day under the pointer on the strip.
         document.querySelector('[role="slider"][aria-label="Week in focus"]')!.dispatchEvent(new PointerEvent('pointermove', { clientX: 1000, bubbles: true })); await tick();
         expect(document.querySelector('.map-week')?.textContent).toBe('8-14 20');
         button('7 days on').click(); await tick();
         dayButton(16).click(); await tick();
-        await new Promise(resolve => setTimeout(resolve, 400));
+        await vi.advanceTimersByTimeAsync(400);
         expect(weekFits.count).toBe(1);
     });
 
