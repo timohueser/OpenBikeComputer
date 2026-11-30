@@ -37,9 +37,11 @@ Repeated content uses one object. Paths are relative, contain no `..`, and canno
 ## Grid publication and selection
 
 A grid release has `grid: {format: 3, zoom: 9}`. Selection cells use Web Mercator XYZ
-coordinates at zoom 9. Cell IDs are `9-X-Y`. A requested rectangle selects every intersecting cell.
-The service rejects a rectangle that is not inside the release bounds. The returned coverage
-contains the complete requested rectangle.
+coordinates at zoom 9. Cell IDs are `9-X-Y`. A requested rectangle selects every intersecting cell
+of the release: a cell of the bounds between its `areas` has no data and is not selected. The
+service rejects a rectangle that is not inside the release bounds, or that selects no cell. The
+returned coverage is the box of the selected cells, and the selected release has it as its one
+area.
 
 The publisher creates search databases and PMTiles packs once. A map pack
 `maps/tiles/<kind>/<z>-<x>-<y>.pmtiles` holds the tiles of square `z/x/y` from zoom `z` to the last

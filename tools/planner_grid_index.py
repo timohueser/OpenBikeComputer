@@ -11,6 +11,8 @@ from . import planner_grid as grid, planner_offline as offline, planner_runtime 
 
 MAP_KINDS = {"basemap", "places", "overlays", "terrain", *runtime.DATA_LAYERS}
 GRID = {"format": 3, "zoom": grid.ZOOM}
+# The options of the release, which `release.json` repeats: a check that composes a release again reads them from it.
+RELEASE_OPTIONS = ("region", "name", "bounds", "areas", "attribution", "landcover_attribution")
 PACK_FORMATS = {
     "trailview-features": 4, "trailview-ground": 3, "trailview-canopy": 1,
     **{f"trailview-colour-q{quarter}": 2 for quarter in range(1, 5)},
@@ -53,6 +55,7 @@ def compose(indexes, options):
     # The identity of the route package: specs/route-package.md.
     package = files["routing/directory.bin"]["sha256"]
     metadata, cells = {}, {}
+    expected = dict(grid.reach(options["bounds"], options["areas"]))
     for component in ("pois", "addresses"):
         index = indexes[component]
         item = index["metadata"]
@@ -67,7 +70,6 @@ def compose(indexes, options):
         for kind, count in item["counts"].items():
             metadata["counts"][kind] = metadata["counts"].get(kind, 0) + count
         component_cells = {cell["id"]: cell for cell in index["cells"]}
-        expected = dict(grid.cells(options["bounds"]))
         if set(component_cells) != set(expected):
             raise ValueError("Search cell coverage differs")
         for name, bounds in expected.items():

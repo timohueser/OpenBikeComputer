@@ -101,8 +101,8 @@
             const section = partSection(one);
             return partLabel(section === undefined ? one.stage : undefined, section);
         };
-        const link = (one: TrailPart | undefined, word: string) => one && !one.missing && one.cells && signedHref({ id: one.id, cells: one.cells }, config.bounds)
-            ? { href: signedHref({ id: one.id, cells: one.cells }, config.bounds)!, label: name(one) || word } : undefined;
+        const link = (one: TrailPart | undefined, word: string) => one && !one.missing && one.cells && signedHref({ id: one.id, cells: one.cells }, config.areas)
+            ? { href: signedHref({ id: one.id, cells: one.cells }, config.areas)!, label: name(one) || word } : undefined;
         return at < 0 ? {} : { before: link(parts![at - 1], 'Part before'), after: link(parts![at + 1], 'Part after') };
     });
 
@@ -112,7 +112,7 @@
         cell = undefined;
         if (!target || target.zoom !== 9) return;
         // A cell id that the grid does not have gives no file.
-        if (!coversCell(config.bounds, target.cell)) return void (cell = { key: target.cell, records: null });
+        if (!coversCell(config.areas, target.cell)) return void (cell = { key: target.cell, records: null });
         let live = true;
         catalog.cell(target.cell).then(records => { if (live) cell = { key: target.cell, records }; },
             () => { if (live) cell = { key: target.cell, failed: true }; });

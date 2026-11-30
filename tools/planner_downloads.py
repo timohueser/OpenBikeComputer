@@ -105,7 +105,7 @@ class Downloads:
             metadata(f"maps/{kind}.json", {"tilejson": "3.0.0", "tiles": [
                 f"https://offline.openbikecomputer.invalid/{identity}/{kind}/{{z}}/{{x}}/{{y}}"],
                 "minzoom": minzoom, "maxzoom": maxzoom, "bounds": terrain if kind == "terrain" else actual})
-        release = {**self.manifest, "format": 1, "region": "area-" + identity[:24], "bounds": actual,
+        release = {**self.manifest, "format": 1, "region": "area-" + identity[:24], "bounds": actual, "areas": [actual],
                    "routing_package": files[DIRECTORY]["sha256"], "terrain_bounds": terrain,
                    "offline": {"format": 4, "id": identity, "zoom": publication["zoom"],
                                "cells": [{"id": c["id"], "bounds": c["bounds"], "files": list(c["files"])} for c in cells]},

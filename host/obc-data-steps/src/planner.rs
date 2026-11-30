@@ -504,6 +504,7 @@ impl Planner {
                 "bounds": bounds,
                 "attribution": attribution("osm-planet"),
                 "download_level": config.routing.download_level,
+                "areas": areas,
             }),
             outputs: vec!["routing".into(), "routes".into(), "cells".into()],
             run: Run::Rust(&functions::ROUTING),
@@ -693,7 +694,7 @@ impl Planner {
         if on("route-facts") {
             let listed =
                 ["planner/trailview-canopy", "planner/snow"].map(|name| steps.iter().any(|step| step.name == name));
-            steps.extend(route_facts(bounds, tiles(&areas, &land, &glo30), listed));
+            steps.extend(route_facts(bounds, &areas, tiles(&areas, &land, &glo30), listed));
         }
         let roads = vec![Input::step(step::SOURCE), Input::step(step::ROADS)];
         steps.push(work(&PLANNER_ROUTING_WAYS, roads, json!({}), &functions::ROUTING_WAYS));
@@ -739,7 +740,7 @@ impl Planner {
                 None => ("tools.planner_grid_pack", None),
             };
             let options = match search {
-                Some(component) => json!({"kind": component, "component": component, "bounds": bounds}),
+                Some(component) => json!({"kind": component, "component": component, "bounds": bounds, "areas": areas}),
                 None => json!({"kind": kind}),
             };
             steps.push(Step {
@@ -780,7 +781,7 @@ impl Planner {
         overlays.inputs.push(layer_files("planner/routing/cells/grid", &["index.json"]));
         let grid_index = |grid: &str| layer_files(grid, &["index.json"]);
         let release = json!({
-            "region": name, "name": region.name, "bounds": bounds,
+            "region": name, "name": region.name, "bounds": bounds, "areas": areas,
             "attribution": attribution("osm-planet"),
             "landcover_attribution": attribution("daylight-landcover"),
         });
@@ -926,7 +927,7 @@ fn route_source_step(
 
 /// The route facts and their grid. The facts read the canopy and the `snow-seasons` archive when
 /// `listed` says that their steps are in the list.
-fn route_facts(bounds: [f64; 4], glo30: Vec<Input>, [canopy, snow]: [bool; 2]) -> [Step; 2] {
+fn route_facts(bounds: [f64; 4], areas: &[[f64; 4]], glo30: Vec<Input>, [canopy, snow]: [bool; 2]) -> [Step; 2] {
     let reads = ["planner/osm/bounds", step::SOURCE, "planner/routing"].map(Input::step);
     let canopy = canopy.then(|| layer_files("planner/trailview-canopy", &["trailview-canopy.pmtiles"]));
     let snow = snow.then(|| layer_files("planner/snow", &["snow-seasons.pmtiles"]));
@@ -934,7 +935,7 @@ fn route_facts(bounds: [f64; 4], glo30: Vec<Input>, [canopy, snow]: [bool; 2]) -
         layer: &PLANNER_ROUTE_FACTS,
         name: step::FACTS.into(),
         inputs: reads.into_iter().chain(glo30).chain(canopy).chain(snow).collect(),
-        options: json!({"bounds": bounds, "terrain_attribution": attribution(GLO30)}),
+        options: json!({"bounds": bounds, "areas": areas, "terrain_attribution": attribution(GLO30)}),
         outputs: vec!["facts".into()],
         run: Run::Rust(&functions::ROUTE_FACTS),
         client: Client::None,
@@ -1512,7 +1513,9 @@ fn reach(outlines: &[Coverage], bounds: [f64; 4], margin_m: f64) -> Vec<[f64; 4]
         let ((w, s, ..), (.., e, n)) = (corner(bottom, west), corner(top, east));
         // The cells of the poles reach past ±90°, where the margin of a longitude has no meaning.
         let area = [w as f64 / 1e6, (s as f64 / 1e6).max(-90.), e as f64 / 1e6, (n as f64 / 1e6).min(90.)];
-        let [w, s, e, n] = around(area, margin_m);
+        // Outward to µdeg: the boxes go into the catalogue pointer that each page load reads.
+        let [w, s, e, n] = around(area, margin_m).map(|degrees| degrees * 1e6);
+        let [w, s, e, n] = [w.floor(), s.floor(), e.ceil(), n.ceil()].map(|udeg| udeg / 1e6);
         [w.max(bounds[0]), s.max(bounds[1]), e.min(bounds[2]), n.min(bounds[3])]
     });
     boxes.filter(|[w, s, e, n]| w < e && s < n).collect()
@@ -1876,7 +1879,7 @@ mod tests {
         assert_eq!(options(step::SOURCE), ["bounds"]);
         assert_eq!(options(step::ROADS), ["bounds", "cell_sizes", "terrain_attribution"]);
         assert_eq!(options(step::COSTS), ["bounds", "profiles"]);
-        assert_eq!(options("planner/routing"), ["attribution", "bounds", "download_level", "region"]);
+        assert_eq!(options("planner/routing"), ["areas", "attribution", "bounds", "download_level", "region"]);
         assert_eq!(reads(step::SOURCE), ["planner/osm/bounds"]);
         assert_eq!(reads(step::ROADS), [step::SOURCE]);
         assert_eq!(reads(step::COSTS), [step::SOURCE, step::ROADS]);
@@ -2519,7 +2522,7 @@ mod tests {
         let squares = ["N47_00_E007", "N39_00_W106", "N45_00_W030"];
         let list: String = squares.iter().map(|square| format!("Copernicus_DSM_COG_10_{square}_00_DEM\n")).collect();
         fetched(&store, TILE_LIST, "2", &[], &[("tileList.txt".into(), list)]);
-        let mut inputs = inputs("far-apart", &[]);
+        let mut inputs = inputs("far-apart", &["route-facts"]);
         inputs.serving.insert((TILE_LIST.into(), Vec::new()), "2".into());
 
         let steps = Planner.steps_with_tool(&root(), &inputs, &regions(), &store, Ok(())).unwrap().steps;
@@ -2529,7 +2532,14 @@ mod tests {
             let read: Vec<&str> = step(name).inputs.iter().filter(glo30).flat_map(tiles).collect();
             assert_eq!(read, ["N39_00_W106", "N47_00_E007"], "{name}");
         }
-        let areas: Vec<[f64; 4]> = serde_json::from_value(step("planner/terrain").options["areas"].clone()).unwrap();
+        // The route files and the search shards of the cells near them, the release and the pointer name the reach.
+        let reach = step("planner/routing").options["areas"].clone();
+        for name in [step::FACTS, "planner/search/pois/grid", "planner/search/addresses/grid", "planner/index"] {
+            assert_eq!(step(name).options["areas"], reach, "{name}");
+        }
+        let areas: Vec<[f64; 4]> = serde_json::from_value(reach).unwrap();
+        let terrain: Vec<[f64; 4]> = serde_json::from_value(step("planner/terrain").options["areas"].clone()).unwrap();
+        assert_eq!(terrain, areas.iter().map(|area| zoom_10_neighbourhood(*area)).collect::<Vec<_>>());
         let (west, east): (Vec<&[f64; 4]>, Vec<&[f64; 4]>) = areas.iter().partition(|area| area[2] < -100.0);
         assert!(!west.is_empty() && east.iter().all(|area| area[0] > 6.0), "{areas:?}");
     }

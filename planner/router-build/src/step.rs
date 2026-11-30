@@ -252,15 +252,15 @@ pub fn ways(request: &Request) -> Result<(), String> {
     fs::write(&request.metrics, metrics.to_string()).map_err(|e| e.to_string())
 }
 
-/// The package step. It reads the three work layers, the options `region`, `bounds`,
+/// The package step. It reads the three work layers, the options `region`, `bounds`, `areas`,
 /// `attribution`, the credit of the OSM data, and `download_level`, and, when the request has it,
 /// `route-sources.json` of the layer `planner/route-sources`: the routes of the second sources.
 /// The layer:
 ///
 /// - `routing/`: `overlays.sqlite` and `route-catalog.json`;
 /// - `cells/`: the objects, `package.json` and `directory.bin` of the package (`cells::write`);
-/// - `routes/<cell>.json`: the routes of each grid cell;
-/// - `routes/trails/<cell>.json`: the far file of each cell at `grid::TRAIL_ZOOM`;
+/// - `routes/<cell>.json`: the routes of each grid cell of [`grid::cells_in`];
+/// - `routes/trails/<cell>.json`: the far file of each such cell at `grid::TRAIL_ZOOM`;
 /// - `routes/long/<id>.json`: the record of each trail.
 ///
 /// Its metrics are the report of the route catalog and `trail_files`, the sizes of the trail files.
@@ -269,6 +269,7 @@ pub fn step(request: &Request) -> Result<(), String> {
     let _guard = start()?;
     Guard::stage("open");
     let bounds = obc_dem::step::bounds(options)?;
+    let areas = obc_dem::step::boxes(options, "areas")?;
     let (region, attribution) = (text(options, "region")?, text(options, "attribution")?);
     let level = download_level(options)?;
     let costs = Costs::open(&folder(request, COSTS)?)?;
@@ -304,7 +305,7 @@ pub fn step(request: &Request) -> Result<(), String> {
     eprintln!("Writing the route catalog");
     let sources = request.layers.get(ROUTE_SOURCES).and_then(|files| files.get(catalog::sources::FILE));
     let (trails, report) = catalog::write(&routing, &cells, osm, sources.map(PathBuf::as_path))?;
-    let cells = grid::cells(bounds);
+    let cells = grid::cells_in(bounds, &areas, grid::ZOOM);
     let catalog = fs::read(routing.join(catalog::FILE)).map_err(|e| e.to_string())?;
     let catalog: Value = serde_json::from_slice(&catalog).map_err(|e| e.to_string())?;
     let ids: Vec<&str> = cells.iter().map(|(id, _)| id.as_str()).collect();
@@ -319,7 +320,7 @@ pub fn step(request: &Request) -> Result<(), String> {
         sizes.collect()
     };
     files(&routes, grid::route_tiles(&catalog, &ids)?.into_iter().collect())?;
-    let far_cells = grid::cells_at(bounds, grid::TRAIL_ZOOM);
+    let far_cells = grid::cells_in(bounds, &areas, grid::TRAIL_ZOOM);
     let far_ids: Vec<&str> = far_cells.iter().map(|(id, _)| id.as_str()).collect();
     let entries: Vec<&Value> = trails.iter().map(|(entry, _)| entry).collect();
     let far = grid::trail_tiles(&entries, &far_ids, catalog::trails::TRAIL_FILE_BYTES)?;
@@ -442,8 +443,8 @@ fn catalog(files: &BTreeMap<String, PathBuf>, cells: impl IntoIterator<Item = St
 /// The route facts step. It reads the OSM extract of `planner/osm/bounds`, the source layer, the
 /// cell files of `planner/routing`, the GLO-30 tiles of its bounds and, when the request has them,
 /// the canopy archive of `planner/trailview-canopy` and `snow-seasons.pmtiles` of `planner/snow`.
-/// The options are `bounds` and `terrain_attribution`, the credit of GLO-30. The layer `facts/` holds the facts file of each
-/// grid cell. Its metrics are `facts::report`, the counts of the places and of the extract, the
+/// The options are `bounds`, `areas` and `terrain_attribution`, the credit of GLO-30. The layer
+/// `facts/` holds the facts file of each grid cell of [`grid::cells_in`]. Its metrics are `facts::report`, the counts of the places and of the extract, the
 /// sizes of the facts and the catalog files, and the seconds of each stage.
 pub fn facts(request: &Request) -> Result<(), String> {
     let _guard = start()?;
@@ -455,9 +456,10 @@ pub fn facts(request: &Request) -> Result<(), String> {
     };
     Guard::stage("routes");
     let bounds = obc_dem::step::bounds(&request.options)?;
+    let areas = obc_dem::step::boxes(&request.options, "areas")?;
     let credit = text(&request.options, "terrain_attribution")?;
     let routing = request.layers.get("planner/routing").ok_or("the step reads no layer planner/routing")?;
-    let cells = grid::cells(bounds).into_iter().map(|(id, _)| id);
+    let cells = grid::cells_in(bounds, &areas, grid::ZOOM).into_iter().map(|(id, _)| id);
     let Catalog { routes, cells, bytes: catalog_bytes, hiking, ungraded } = catalog(routing, cells)?;
     lap("routes");
     Guard::stage("places");
