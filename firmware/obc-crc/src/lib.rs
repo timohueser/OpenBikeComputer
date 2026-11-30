@@ -146,21 +146,11 @@ mod tests {
         for split in 0..=data.len() {
             let mut h = Crc32::new();
             h.update(&data[..split]);
-            h.update(&data[split..]);
-            assert_eq!(h.finalize(), whole, "split at {split}");
+            let mut resumed = h;
+            resumed.update(&data[split..]);
+            assert_eq!(resumed.finalize(), whole, "split at {split}");
+            assert_eq!(h.finalize(), crc32(&data[..split]), "saved prefix at {split}");
         }
-    }
-
-    /// A snapshot copy resumes to the same value.
-    #[test]
-    fn copy_resumes() {
-        let data: [u8; 128] = core::array::from_fn(|i| i as u8);
-        let mut h = Crc32::new();
-        h.update(&data[..50]);
-        let snapshot = h;
-        let mut resumed = snapshot;
-        resumed.update(&data[50..]);
-        assert_eq!(resumed.finalize(), crc32(&data));
     }
 
     #[test]
