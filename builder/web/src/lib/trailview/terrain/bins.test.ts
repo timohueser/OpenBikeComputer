@@ -725,7 +725,7 @@ describe('the lines near a point', () => {
     /** A steady value in [0, 1) for each call. */
     const random = (seed => () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31)(7);
     const tileOf = (lines: Line[], zoom = 13) => ({ zoom, lines, lakes: [], seas: [], pads: [], areas: [], buildings: [] }) as unknown as Shapes;
-    const way = (xy: number[]) => ({ kind: ROAD, xy, z: xy.filter((_, i) => i % 2 === 0).map(() => 0), h: 2.5, code: 2, ford: false, profile: 0 }) as Line;
+    const way = (xy: number[]) => ({ kind: ROAD, xy, z: xy.filter((_, i) => i % 2 === 0).map(() => 0), h: 2.5, code: 2, profile: 0 }) as Line;
     /** The world units from a point to the nearest segment of a line. */
     const distance = ({ xy }: Line, x: number, y: number) => {
         let best = Infinity;

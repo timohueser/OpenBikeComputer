@@ -225,7 +225,7 @@ function platform(b: MeshBuilder, rings: Point[][], outer: boolean[], square: nu
 
 /** A platform along a line of world points with a height at each vertex, `half` metres to each side: the segments that a square `owns`. */
 function platformLine(b: MeshBuilder, xy: number[], z: number[], half: number, owns: Owns): void {
-    const line: Line = { kind: 0, xy, z, h: half, code: 0, ford: false, profile: 0 }, n = z.length;
+    const line: Line = { kind: 0, xy, z, h: half, code: 0, profile: 0 }, n = z.length;
     const ground = PLATFORM_SIDE | (GROUND << 24);
     for (let v = 0; v + 1 < n; v++) {
         if (!owns(xy[2 * v], xy[2 * v + 1])) continue;
