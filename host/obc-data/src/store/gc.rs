@@ -414,7 +414,7 @@ fn names(dir: &Path, extension: &str) -> Result<Vec<String>, String> {
 
 /// The files below `dir` with one of `extensions`, or none when `dir` does not exist. Hidden
 /// names are skipped.
-fn files(dir: &Path, extensions: &[&str]) -> Result<Vec<PathBuf>, String> {
+pub(super) fn files(dir: &Path, extensions: &[&str]) -> Result<Vec<PathBuf>, String> {
     let mut found = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
     while let Some(current) = pending.pop() {
