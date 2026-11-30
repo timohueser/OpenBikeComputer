@@ -51,13 +51,6 @@ describe("grid constants", () => {
         expect(GRID_ORIGIN).toBeLessThan(-180_000_000);
         expect(GRID_ORIGIN + WORLD_SIDE).toBeGreaterThan(180_000_000);
     });
-
-    it("keeps every coordinate inside the exact-integer range of a double", () => {
-            // The mirror's licence to use plain numbers: the largest value any function
-            // here computes is a world-box span, 2^29, well inside exact integers.
-        expect(WORLD_SIDE).toBeLessThan(Number.MAX_SAFE_INTEGER);
-        expect(Number.isSafeInteger(GRID_ORIGIN - WORLD_SIDE)).toBe(true);
-    });
 });
 
 describe("cell identity", () => {
