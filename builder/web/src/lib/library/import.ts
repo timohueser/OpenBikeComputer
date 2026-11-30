@@ -1,7 +1,7 @@
 /** Finds the rides, the planned routes and the photos in GPX, FIT, JPEG and HEIC files, in folders and in the ZIP
  * exports of services. */
 import { settings } from '../settings/settings.svelte';
-import type { Bike, PhotoEntry, RideRecord } from './records';
+import type { Bike, RideRecord } from './records';
 import type { Library } from './store';
 import { rideSummary, type RideSample } from './summary';
 import { entries, open, UnsupportedPacking } from './zip';
@@ -33,8 +33,7 @@ export type Item = File | FileSystemEntry;
 export type Found = { file: string; name: string } & (
     | { kind: 'ride'; ride: RideRecord; open: () => Promise<Blob>; other?: Found }
     | { kind: 'route'; id: string; lengthM: number; bike: Bike; open: () => Promise<Track>; other?: Found }
-    /** The caller finds the ride of a photo. */
-    | { kind: 'photo'; open: () => Promise<Blob>; ride?: { key: string; name: string; at: Pick<PhotoEntry, 'time' | 'place'> } }
+    | { kind: 'photo'; open: () => Promise<Blob> }
     | { kind: 'known' }
     | { kind: 'unreadable'; reason: string });
 
