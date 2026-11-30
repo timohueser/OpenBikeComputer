@@ -66,6 +66,8 @@ pub struct Cells {
     /// The start of the leaving list of each cell of all levels, level by level, and the end.
     pub leaving_first: Column<u32>,
     pub leaving: Column<u32>,
+    /// The size limit of each level: the first values of `cell_sizes`, one for each level.
+    pub sizes: Column<u32>,
 }
 
 impl Cells {
@@ -252,7 +254,8 @@ impl Cells {
         layout.save("cells.counts", self.counts)?;
         layout.save("cells.border", self.border)?;
         layout.save("cells.leaving_first", self.leaving_first)?;
-        layout.save("cells.leaving", self.leaving)
+        layout.save("cells.leaving", self.leaving)?;
+        layout.save("cells.sizes", self.sizes)
     }
 
     pub(crate) fn open(layout: &Layout) -> Result<Self, String> {
@@ -265,6 +268,7 @@ impl Cells {
             border: layout.open("cells.border")?,
             leaving_first: layout.open("cells.leaving_first")?,
             leaving: layout.open("cells.leaving")?,
+            sizes: layout.open("cells.sizes")?,
         })
     }
 }
@@ -836,7 +840,7 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
         }
         starts.push(cells);
     }
-    let cells = cells(&starts, j as u32, ends, &rank)?;
+    let cells = cells(&starts, &sizes[..starts.len()], j as u32, ends, &rank)?;
     let mut hash = Sha256::new();
     let columns = [order.values(), cells.ids.values(), cells.upper.values(), cells.counts.values()];
     for value in columns.into_iter().flatten().chain(cells.level1.values().iter().flatten()) {
@@ -853,9 +857,15 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
     Ok(Partition { order, rank, cells })
 }
 
-/// The cells of the levels whose cells start at `starts`, and the roads of each level-1 cell: those
-/// of `ends` whose arrival junction has its final ID there.
-fn cells(starts: &[Vec<u32>], junctions: u32, ends: &Column<(u32, u32)>, rank: &Column<u32>) -> Result<Cells, String> {
+/// The cells of the levels whose cells start at `starts`, with the size limit of each level, and the
+/// roads of each level-1 cell: those of `ends` whose arrival junction has its final ID there.
+fn cells(
+    starts: &[Vec<u32>],
+    sizes: &[u32],
+    junctions: u32,
+    ends: &Column<(u32, u32)>,
+    rank: &Column<u32>,
+) -> Result<Cells, String> {
     let levels = starts.len();
     let ancestor = |level: usize, start: u32| starts[level].partition_point(|&first| first <= start) - 1;
     // The field of a level holds the place of a cell among the cells of its parent.
@@ -914,6 +924,7 @@ fn cells(starts: &[Vec<u32>], junctions: u32, ends: &Column<(u32, u32)>, rank: &
         upper,
         widths: widths.into_iter().collect(),
         counts: starts.iter().map(|level| level.len() as u32).collect(),
+        sizes: sizes.iter().copied().collect(),
         ..Cells::default()
     })
 }

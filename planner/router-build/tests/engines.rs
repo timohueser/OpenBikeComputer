@@ -176,16 +176,8 @@ fn bake_with(name: &str, sizes: &[u32]) -> Bake {
     let open = Tables::none(&graph.cells, profiles.len());
     for (folder, tables) in [("objects", &tables), ("open", &open)] {
         let info = Info { region: "town".into(), bounds, source_sha256: vec![], attribution: "test".into() };
-        let input = Input {
-            graph: &graph,
-            topology: &topology,
-            costs: &costs,
-            tables,
-            sizes,
-            download_level: 2,
-            info,
-            level: 3,
-        };
+        let input =
+            Input { graph: &graph, topology: &topology, costs: &costs, tables, download_level: 2, info, level: 3 };
         write(&input, &scratch.0.join(folder)).unwrap();
     }
     let directory = fs::read(scratch.0.join("objects").join("directory.bin")).unwrap();

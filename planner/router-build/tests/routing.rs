@@ -31,7 +31,7 @@ fn region_with_profiles(graph: &mut Graph, profiles: &[Profile]) -> Region<Memor
         }
         planner_router_build::layout::order(graph, &SIZES, None).unwrap();
     }
-    planner_router_build::cells::memory(graph, &SIZES, profiles, [-1.0, -1.0, 1.0, 1.0]).unwrap()
+    planner_router_build::cells::memory(graph, profiles, [-1.0, -1.0, 1.0, 1.0]).unwrap()
 }
 fn region(graph: &mut Graph) -> Region<Memory> {
     region_with_profiles(graph, &Profile::presets()[..5])
