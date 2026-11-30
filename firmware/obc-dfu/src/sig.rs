@@ -116,8 +116,7 @@ pub mod test_key {
 /// The production update-signing public key, compiled into every image.
 ///
 /// The key file still holds a copy of the committed test key. It must be rotated to a production
-/// key before the first public release; `keys/README.md` has the commands, and the release workflow
-/// refuses to publish while the two files are equal.
+/// key before the first public release; `keys/README.md` has the commands.
 pub const RELEASE_PUBKEY: PublicKey = PublicKey::from_hex(include_bytes!("../keys/obcu-release.pub"));
 
 /// Why a signature check failed. The armer folds it into a [`ScanError`](crate::armer::ScanError).
@@ -235,7 +234,7 @@ mod tests {
 
     #[test]
     fn release_key_parses_and_is_the_test_key_for_now() {
-        // This goes red when the release key is finally rotated; flip the workflow gate with it.
+        // This goes red when the release key is rotated; delete it in the commit that rotates the key.
         assert_eq!(RELEASE_PUBKEY, test_key::PUBLIC, "keys/obcu-release.pub still holds the test key (not rotated)");
     }
 

@@ -71,7 +71,6 @@ JOBS: dict[str, Job] = {
     "ios-app": Job(needs=("selection",)),
     "web": Job(needs=("selection", "wasm-bridges")),
     "web-browser": Job(needs=("selection", "wasm-bridges")),
-    "verification": Job(needs=("selection",)),
     "planner-search": Job(needs=("selection",)),
 }
 
@@ -121,7 +120,6 @@ TEST_POLICY_PATTERNS = (
 PUBLICATION_WORKFLOWS = {
     ".github/workflows/bake.yml",
     ".github/workflows/deploy-site.yml",
-    ".github/workflows/deploy-verification.yml",
     ".github/workflows/dream.yml",
 }
 SCOPED_POLICY_PATHS = {"tools/test_plan.py", "tools/ci_aggregate.py", ".github/workflows/ci.yml"}
@@ -646,20 +644,6 @@ def wholesale_reason(units: Iterable[Unit]) -> str:
         "",
     )
 
-# A release candidate is verified whole, not by its diff. The sweep keeps its
-# rendering-input budget, and no live or physical route is ever pulled in.
-RELEASE_EXCLUDED = {"ci.ui-snapshots"}
-
-def select_release(plan: Plan) -> Plan:
-    """Require every unit with a CI route, whatever the change touched."""
-
-    for unit in plan.units:
-        if unit.jobs and unit.route in CI_ROUTES and unit.id not in RELEASE_EXCLUDED:
-            reason = "release candidate requires the complete CI suite"
-            if reason not in unit.reasons:
-                unit.reasons.append(reason)
-    return plan
-
 def required_jobs(plan: Plan) -> list[str]:
     """Close the selected jobs over the prerequisite graph so producers still run."""
 
@@ -745,7 +729,6 @@ NPM_PROJECTS: dict[str, tuple[str, ...]] = {
     "wasm": ("sim/web-demo/tests/browser",),
     "web": ("builder/web",),
     "web-browser": ("builder/web", "builder/web/tests/browser"),
-    "verification": ("tools/verification",),
     "planner-search": ("planner/search", "planner/tiles"),
 }
 BRIDGES = (
@@ -1021,8 +1004,6 @@ def command_select(args: argparse.Namespace) -> int:
     changed, deleted = git_changed_paths(root, args.base, args.head)
     definitions = changed_suite_ids(root, args.base, document, args.head) if SUITE_DOCUMENT in changed else ()
     plan = select(units, graph, changed, deleted=deleted, changed_suites=definitions, base=args.base, head=args.head)
-    if args.release:
-        plan = select_release(plan)
     data = plan_data(plan)
     if args.jobs_file:
         Path(args.jobs_file).write_text(json.dumps(data["required_jobs"]), encoding="utf-8")
@@ -1078,9 +1059,6 @@ def build_parser() -> argparse.ArgumentParser:
     select_parser.add_argument("--base", required=True)
     select_parser.add_argument("--head", default="HEAD")
     select_parser.add_argument("--format", choices=("text", "json"), default="text")
-    select_parser.add_argument(
-        "--release", action="store_true", help="require every CI suite for a release candidate"
-    )
     select_parser.add_argument("--jobs-file", help="also write the required jobs as a JSON array")
     select_parser.set_defaults(func=command_select)
 

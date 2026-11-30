@@ -26,7 +26,7 @@ obc test affected --base origin/develop   # the selection CI runs; --dry-run pri
 obc test fixtures -p obc-route            # the captured-fixture tier, after a fixture sync
 obc check fmt obc-boot                    # run CI scripts of tools/ci locally
 obc suites check                          # plan drift, command resolution, the workflow's jobs
-obc suites select --base REF [--release]  # the plan as text or json
+obc suites select --base REF              # the plan as text or json
 obc suites prepare                        # the npm projects and wasm bridges of the web suites
 ```
 
@@ -100,7 +100,7 @@ targets it owned.
 The iOS suites are scoped. They follow their source, tests, build inputs and linked Rust libraries.
 Rust tests, examples, binaries and Markdown do not select a linked library build. A changed suite
 entry selects that suite; an unrelated entry does not select iOS. Changes to the selector, aggregate
-or CI workflow select scoped suites too. Full release verification includes every routed suite.
+or CI workflow select scoped suites too.
 Within `ios-unit`, only selected camera, OBCKit and PMTiles suites execute.
 
 ## Real time in tests

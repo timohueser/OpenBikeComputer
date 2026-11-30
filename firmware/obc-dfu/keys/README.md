@@ -11,9 +11,9 @@ A malformed file is a build error.
 | `test/obcu-test.seed` | The test secret seed. Public by construction — it is in the repo. |
 | `test/obcu-test.pub` | The test public key. Used by the host tests, `specs/vectors/update-container.bin` and the simulator's synthetic package. |
 
-**Never commit a production seed.** There is no private release key in this repository. The
-production seed lives only in the GitHub Actions environment secret `OBCU_SIGNING_SEED`
-(environment `release`) and in its offline backup.
+**Never commit a production seed.** There is no private release key in this repository. No
+workflow signs a release yet. The production seed, once made (see Rotate the key), stays offline
+until a release path exists.
 
 ## ⚠️ `obcu-release.pub` still holds a copy of the test key
 
@@ -21,9 +21,9 @@ Rotate it to a new production key before the first real release. Until then, any
 update this firmware installs: the matching seed is `test/obcu-test.seed`, in the repo. This is
 acceptable for development and CI only.
 
-The release workflow refuses to publish while `obcu-release.pub` equals `test/obcu-test.pub`.
+The release path must refuse to publish while `obcu-release.pub` equals `test/obcu-test.pub`.
 `obc_dfu::sig::tests::release_key_parses_and_is_the_test_key_for_now` goes red when the key is
-rotated; delete that test and open the workflow gate in the same commit.
+rotated; delete it in the commit that rotates the key.
 
 ### Rotate the key
 
@@ -37,11 +37,6 @@ cargo run -p obc-mkimage --release -- keygen --out-dir ~/obc-release-key --name 
 # Publish the public half.
 cp ~/obc-release-key/obcu-release.pub firmware/obc-dfu/keys/obcu-release.pub
 cargo test -p obc-dfu
-
-# Give CI the secret half. It is an environment secret, so a run must be approved to read it.
-gh api -X PUT repos/timohueser/OpenBikeComputer/environments/release   # once, if absent
-gh secret set OBCU_SIGNING_SEED --repo timohueser/OpenBikeComputer --env release \
-  < ~/obc-release-key/obcu-release.seed
 
 # Back the seed up offline, then destroy the working copy.
 shred -u ~/obc-release-key/obcu-release.seed   # macOS: rm -P

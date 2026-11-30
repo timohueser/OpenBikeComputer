@@ -1,6 +1,6 @@
 ---
 name: ui
-description: Use before you design, build, critique, polish or animate a user interface in this repository (the web planner, the docs site, the verification console, the iOS app). It routes to the third-party UI and motion skills in `.agents/ui/`. Not for firmware, data or backend work.
+description: Use before you design, build, critique, polish or animate a user interface in this repository (the web planner, the docs site, the iOS app). It routes to the third-party UI and motion skills in `.agents/ui/`. Not for firmware, data or backend work.
 ---
 
 # ui

@@ -94,16 +94,15 @@ class ObcTests(unittest.TestCase):
             shutil.copyfile(source / "justfile", root / "justfile")
             for name in ("justfile", "obc", "obc-dev.sh"):
                 shutil.copyfile(source / "tools" / name, root / "tools" / name)
-            (root / "tools/verification").mkdir()
-            (root / "tools/verification/req.py").write_text(
+            (root / "tools/dev_cleanup.py").write_text(
                 "import json,os,sys\nfrom pathlib import Path\n"
                 "print(json.dumps([os.environ['OBC_ROOT'],os.environ['OBC_TOOLS'],str(Path.cwd()),sys.argv[1:]]))\n"
             )
             args = ["../a map.obcm", "--check"]
             commands = [
-                ["just", "req", *args],
-                ["just", "--justfile", str(root / "tools/justfile"), "req", *args],
-                ["bash", str(root / "tools/obc"), "req", *args],
+                ["just", "clean", *args],
+                ["just", "--justfile", str(root / "tools/justfile"), "clean", *args],
+                ["bash", str(root / "tools/obc"), "clean", *args],
             ]
             env = dict(os.environ)
             env.pop("OBC_DRY_RUN", None)
