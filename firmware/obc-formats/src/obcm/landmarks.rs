@@ -79,8 +79,7 @@ impl LandmarkRecord {
             photo_attribution: ContentRef::decode(bytes, 76),
         };
         (record.qid > 0
-            && (-90_000_000..=90_000_000).contains(&record.lat)
-            && (-180_000_000..=180_000_000).contains(&record.lon)
+            && crate::geo::valid_position(record.lon, record.lat)
             && (1..=16).contains(&record.category)
             && bytes[17..20] == [0; 3]
             && bytes[22..24] == [0, 0]

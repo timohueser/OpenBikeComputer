@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use obc_data::store::hash_file;
+use obc_formats::geo::M_PER_UDEG;
 use rayon::prelude::*;
 
 use crate::fetch::TileId;
@@ -49,8 +50,6 @@ pub const FEATHER_M: f64 = 1000.0;
 const CELL_LOG2: u32 = 4;
 const CELLS: usize = TILE_PIXELS >> CELL_LOG2;
 const CELL_UDEG: f64 = (STEP << CELL_LOG2) as f64;
-/// Metres per µdeg of latitude.
-const M_PER_UDEG: f64 = 0.111_32;
 
 /// The GLO-30 squares that `bounds` (west, south, east, north in degrees) touches, south to north,
 /// then west to east: the order of [`Terrain::identities`].

@@ -7,13 +7,13 @@ use crate::reader::{ChunkMeta, MAX_POINTS_PER_CHUNK, MAX_ROUTE_CHUNKS, MAX_WAYPO
 use crate::symbol::category_for_symbol;
 use obc_elevation::DeadBand;
 use obc_formats::bike::BikeType;
+use obc_formats::geo::{cos_lat, delta_m, ground_dist_m};
 use obc_formats::io::{put_i16, put_i32, put_u16, put_u32, ByteSink, ByteSource, Error};
 use obc_formats::obcr::{
     BIKE_TYPE_OFF, CHUNK_META_LEN, HEADER_FULL_LEN, MAGIC, NAME_CAP, POINT_RECORD_LEN, VERSION,
     WAYPOINT_CATEGORY_GENERIC, WAYPOINT_ELE_NONE, WAYPOINT_LEN, WAYPOINT_NAME_OFF,
 };
 use obc_map_scene::BBox;
-use obc_map_scene::{cos_lat, delta_m, ground_dist_m};
 
 /// Decimation tolerance: drop a vertex within this perpendicular distance of the chord.
 const EPSILON_M: f32 = 1.0;
@@ -168,11 +168,11 @@ pub fn points_to_obcr(
     bike: BikeType,
     sink: &mut dyn ByteSink,
 ) -> Result<RouteStats, Error> {
+    use obc_formats::geo::valid_position;
+
     if waypoints.len() > u16::MAX as usize {
         return Err(Error::TooLarge);
     }
-    let valid_position =
-        |lon, lat| (-180_000_000..=180_000_000).contains(&lon) && (-90_000_000..=90_000_000).contains(&lat);
     if points.iter().any(|p| !valid_position(p.lon, p.lat) || p.surface > 7)
         || waypoints
             .iter()

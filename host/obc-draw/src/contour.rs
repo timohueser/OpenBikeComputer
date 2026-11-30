@@ -34,8 +34,8 @@ use rayon::prelude::*;
 
 use obc_elevation::grid::{lattice_coord, locate};
 use obc_elevation::ElevationSource;
+use obc_formats::geo::M_PER_DEG;
 use obc_formats::obct::{GRID_ORIGIN, NODATA, WORLD_SIDE};
-use obc_map_scene::M_PER_DEG;
 
 use crate::geom::{topology_preserve_simplify, Geom};
 use crate::ingest::{IngestFeature, Ingested};

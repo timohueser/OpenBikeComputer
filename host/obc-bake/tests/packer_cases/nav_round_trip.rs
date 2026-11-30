@@ -320,7 +320,7 @@ fn over_long_edge_splits_at_a_synthetic_node() {
     assert_eq!(rebuilt, polyline, "the pieces concatenate to the original polyline");
     // Piece costs are re-measured over their sub-polylines; the sum matches a
     // whole-polyline great-circle measure within per-piece rounding.
-    let whole: f64 = polyline.windows(2).map(|w| obc_map_scene::ground_dist_m(w[0], w[1]) as f64).sum();
+    let whole: f64 = polyline.windows(2).map(|w| obc_formats::geo::ground_dist_m(w[0], w[1]) as f64).sum();
     assert!(
         (len0 as i64 + len1 as i64 - whole.round() as i64).abs() <= 2,
         "piece costs sum to the whole: {len0} + {len1} vs {whole:.1}"

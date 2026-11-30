@@ -4,11 +4,11 @@
 //! area, so the kept points spread along the whole ride instead of collapsing to a chord.
 
 use obc_app::Breadcrumb;
+use obc_formats::geo::M_PER_UDEG;
 
 /// At lat 0, 1 µdeg ≈ 0.111 m on both axes (`cos 0 = 1`), so Euclidean µdeg distances scale
 /// uniformly to metres — these tests ride near the equator to keep the geometry honest.
 const LAT0: i32 = 0;
-const M_PER_UD: f64 = 0.111_320;
 /// Shape-error budget. The spine keeps the ride's bends within a few metres while it fits the
 /// point budget.
 const SHAPE_TOL_M: f64 = 4.0;
@@ -136,7 +136,7 @@ fn triangle(i: i64, half: i64, amp: i64) -> i32 {
     (v * amp / half) as i32
 }
 
-/// `(total length, longest segment)` of a polyline in metres (near lat 0, see [`M_PER_UD`]).
+/// `(total length, longest segment)` of a polyline in metres (near lat 0, see [`M_PER_UDEG`]).
 fn span_stats(pts: &[(i32, i32)]) -> (f64, f64) {
     let mut total = 0.0;
     let mut longest = 0.0f64;
@@ -150,7 +150,7 @@ fn span_stats(pts: &[(i32, i32)]) -> (f64, f64) {
 
 fn seg_len(a: (i32, i32), b: (i32, i32)) -> f64 {
     let (dx, dy) = ((b.0 - a.0) as f64, (b.1 - a.1) as f64);
-    dx.hypot(dy) * M_PER_UD
+    dx.hypot(dy) * M_PER_UDEG
 }
 
 /// Worst perpendicular distance (metres) from any `input` point to the `polyline` it should lie
@@ -186,7 +186,7 @@ fn max_deviation_m(input: &[(i32, i32)], polyline: &[(i32, i32)]) -> f64 {
         }
         worst = worst.max(best);
     }
-    worst * M_PER_UD
+    worst * M_PER_UDEG
 }
 
 /// Distance from point `p` to segment `a→b`, all in microdegrees (clamped to the segment).

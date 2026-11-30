@@ -2,6 +2,7 @@
 //! two layouts, and the table for the choice of the download level.
 use crate::{
     cells::{self, Directory, Geometry, Topology},
+    geometry::METRES_PER_UDEG,
     host::Host,
     install,
     model::{Point, Road, NO_ELEVATION},
@@ -93,7 +94,7 @@ pub fn requests<H: Host>(
                     None => [west + uniform() * (east - west), south + uniform() * (north - south)],
                     Some(a) => {
                         let lat = f64::from(a.lat) * 1e-6;
-                        let dlat = max_m / 111_320.0;
+                        let dlat = max_m / (METRES_PER_UDEG * 1e6);
                         let dlon = dlat / lat.to_radians().cos().max(0.01);
                         [f64::from(a.lon) * 1e-6 + (2.0 * uniform() - 1.0) * dlon, lat + (2.0 * uniform() - 1.0) * dlat]
                     }
