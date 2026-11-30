@@ -111,28 +111,18 @@ fn map_turn_multiplies_zoom_per_step() {
     assert!((st.zoom / one - one).abs() < 1e-3, "each step is the same ×ratio, got {} then {}", one, st.zoom);
 }
 
-/// A huge step must clamp: `1.2^1000` would multiply straight to infinity.
 #[test]
-fn map_turn_saturates_at_max_zoom() {
-    let mut rec = RecorderMachine::new();
-    let (mut st, mut act) = (AppState::new(0, 0, 1.0), Activity::new(Mode::Riding));
-    MapScreen::new().handle(Gesture::Step(1000), &mut ctx(&mut st, &mut act, &mut rec));
-    let saturated = st.zoom;
-    assert!(saturated.is_finite(), "a huge step must clamp, not overflow to inf, got {saturated}");
-    MapScreen::new().handle(Gesture::Step(1000), &mut ctx(&mut st, &mut act, &mut rec));
-    assert_eq!(st.zoom, saturated, "already at MAX_ZOOM — further zoom-in is a no-op");
-}
-
-/// A huge backward step clamps at `MIN_ZOOM`; a scale near 0 would blank the view.
-#[test]
-fn map_turn_saturates_at_min_zoom() {
-    let mut rec = RecorderMachine::new();
-    let (mut st, mut act) = (AppState::new(0, 0, 1.0), Activity::new(Mode::Riding));
-    MapScreen::new().handle(Gesture::Step(-1000), &mut ctx(&mut st, &mut act, &mut rec));
-    let saturated = st.zoom;
-    assert!(saturated > 0.0, "min-zoom clamp keeps the scale positive, got {saturated}");
-    MapScreen::new().handle(Gesture::Step(-1000), &mut ctx(&mut st, &mut act, &mut rec));
-    assert_eq!(st.zoom, saturated, "already at MIN_ZOOM — further zoom-out is a no-op");
+fn map_turn_clamps_at_both_zoom_limits() {
+    for step in [-1000, 1000] {
+        let mut rec = RecorderMachine::new();
+        let (mut st, mut act) = (AppState::new(0, 0, 1.0), Activity::new(Mode::Riding));
+        MapScreen::new().handle(Gesture::Step(step), &mut ctx(&mut st, &mut act, &mut rec));
+        let limit = st.zoom;
+        assert!(limit.is_finite() && limit > 0.0, "step {step} produced {limit}");
+        assert!(if step < 0 { limit < 1.0 } else { limit > 1.0 }, "step {step} reached {limit}");
+        MapScreen::new().handle(Gesture::Step(step), &mut ctx(&mut st, &mut act, &mut rec));
+        assert_eq!(st.zoom, limit, "another step at the limit: {step}");
+    }
 }
 
 #[test]
