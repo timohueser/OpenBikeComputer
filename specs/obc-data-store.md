@@ -21,14 +21,14 @@ The store is the directory in `OBC_DATA_STORE`, or else `~/.cache/openbikecomput
 | `snapshots/<source>/<version>.json` | The snapshot record of one source version |
 | `layers/<key>.json` | The receipt of the layer with that key, see [Layers](obc-data-layers.md#layers) |
 | `requests/<source>/<sha256>.json` | The files that a fetch with `NAME=VALUE` gave: `version`, `params` and `files` (names). The name is the SHA-256 of the compact JSON `[version, params]`, with `params` sorted. A record with no files selects no file |
-| `runs/<id>/` | `status.json`, `log` and `stop` of one run, see [Runs](obc-data-layers.md#runs) |
+| `runs/<id>/` | `status.json`, `log` and `stop` of one run, plus `review.json` for an update plan, see [Runs](obc-data-layers.md#runs) |
 | `refreshed/<source>.json` | `{source, from, to}`: the version that `obc data source refresh` took last (`to`), and the versions that the targets served then (`from`) |
 | `upstream/<source>/<sha256>.json` | The acquisition check descriptors and observation of one normalized request. The name is the SHA-256 of compact JSON sorted params. The observation has `checked_at` (UTC seconds or `null`), `result` and `last_success` (UTC seconds and version, or `null`). The result has `state`: `newest` with `value`, `failed` with `value`, `capture`, or `cannot_check` |
 | `partial/` | Downloads that are not complete, the validators that resume them, and the layers that steps write. A collection empties it |
 | `serve/<target>/<planner id>/` | The files that the services of a planner release read while [`obc data serve`](obc-data-serve.md#serve) runs them |
 | `follower/<target>/` | A store of its own with the objects of the releases that [`obc data serve`](obc-data-serve.md#serve) follows, and nothing else |
 | `unpacked/<sha256>/` | The one GeoPackage or FileGDB of the archived zip with that SHA-256, as an [`archive-features`](#fetch) capture unpacks it. `.complete` marks a whole copy. A bake from the store never reads it |
-| `prepared/<id>/<version>/` | The work of a [prepare](obc-data-prepared.md#prepare) that is not complete: `selection.json`, `[scope, languages]` of the run; `journal.jsonl`, the files that it moved into the archive and the source versions that it read; and `work/`, the files that it did not move yet |
+| `prepared/<id>/<version>/` | An unfinished [prepare](obc-data-prepared.md#prepare). `selection.json` holds `[archive root, scope, languages]`. `journal.jsonl` lists the files moved into the archive and the source versions read. `work/` holds unfinished files and `state/` holds the saved plan and producer state |
 | `locks/` | One lock file per key and per run |
 
 Rules:
@@ -70,9 +70,9 @@ is `<version>/<manifest sha256>`, see [Prepared sources](obc-data-prepared.md#pr
 ### Clean
 
 `obc data clean` shows one plan. With `--apply`, it asks once, as [Errors](obc-data-cli.md#errors) says, and
-then collects. The collection deletes only the plan that it showed: when the plan of now differs,
-also in the size of `partial/`, it deletes nothing. A receipt that the command cannot read, such
-as one that a newer `obc data` wrote, stops the collection. For reuse, such a receipt is absent and
+then collects. If the snapshots, objects or unpacked copies to remove change, or the size of
+`partial/` changes, it deletes nothing. A receipt that the command cannot read, such as one
+that a newer `obc data` wrote, stops the collection. For reuse, such a receipt is absent and
 its step builds again.
 
 The collection deletes what no release of a target or fixture reaches. Its roots are the serving
@@ -85,13 +85,13 @@ it runs in, and the store:
   newest version of each request record (`requests/`), by the latest `retrieved` of its files, such as the extract of each Geofabrik area, and each version
   that `obc data source refresh` took (`refreshed/`).
 - An object is reached when a reached snapshot record or a reached layer has it, or when its
-  SHA-256 is a file of an output of a root release (for an output of a `cache` layer, only a file
-  that a client reads), or is in `fixtures/catalog.toml` or a JSON or
-  TOML file below `fixtures/sources/`.
+  SHA-256 identifies a list or an output file of a root release (only client files of a `cache`
+  layer), or is in `fixtures/catalog.toml` or a JSON or TOML file below `fixtures/sources/`.
 - An unpacked copy (`unpacked/<sha256>/`) is reached while a manifest of the
-  [archive](obc-data-archive.md#archive) lists a file with that SHA-256. While `OBC_DATA_ARCHIVE` names no root, a
-  root or its `manifest/` does not exist, `manifest/` holds no manifest, or `manifest/` or a
-  manifest in it cannot be read, each copy is reached, and `obc data` warns and names the root.
+  [archive](obc-data-archive.md#archive) lists a file with that SHA-256. With no
+  configured archive root, every copy stays. If a configured root lacks a readable manifest
+  directory with at least one manifest, or any manifest is unreadable, every copy stays and
+  `obc data` warns.
 - A layer is reached when each of its inputs is reached: a snapshot input whose digest is the
   digest of the files that it names (`files`) of a reached record of its source, and a step input
   whose digest is the digest of the files that it selects of a reached layer of its step: the
@@ -124,8 +124,8 @@ deletes nothing.
 ## Fetch
 
 A fetch fills each `{name}` of `fetch.url`: `{version}` and `{yymmdd}` from the version, and each
-other name from a `NAME=VALUE` argument. A name can have more than one value; then the fetch gets one file
-for each value. A file that the snapshot record of the version has, and whose object exists,
+other name from a `NAME=VALUE` argument. A name can have more than one value. The fetch gets one file
+per combination of values. A file that the snapshot record of the version has, and whose object exists,
 comes from the store with no request. The fetch records each file when its download is complete,
 so a fetch that fails keeps the files before the failure. A record that has the URL with another
 SHA-256 fails the fetch.
@@ -134,20 +134,19 @@ Which version a fetch gets:
 
 - A URL with `{version}` or `{yymmdd}` gives the version that it names.
 - A URL without them gives only the newest file upstream. For a `date` source without a
-  version, a `HEAD` request for each URL, with one retry, gives the latest `Last-Modified` day,
-  and that day is the version. A date version accepts a file that changed on or before that day; a later file
-  fails the fetch before its body is read. A response without `Last-Modified` counts as changed
-  today. A `HEAD` that the server refuses with 405 is an answer without a size, an `ETag` and a
-  day. A file of a `keep = "archive"` source whose `HEAD` gives no `ETag` and no day comes only
-  from the [archive](obc-data-archive.md#archive), which dates its bytes: without the archive file, and with
-  `--refresh`, the fetch refuses and names `obc data archive get` with the dataset that lists
-  the source.
+  version, the fetch takes the latest day across its URLs, using the archive day when available
+  and otherwise the `Last-Modified` day from `HEAD`. A failed `HEAD` gets one retry except on 404.
+  A date version accepts a file that changed on or before that day. A later file fails the fetch
+  before its body is read. A response without `Last-Modified` counts as changed today. A `HEAD`
+  that returns 405 gives no size, `ETag` or day. If the unversioned fetch of a `keep = "archive"`
+  file has no archive day and `HEAD` gives neither a strong `ETag` nor a day, the fetch refuses
+  and names `obc data archive get` with the dataset that lists the source.
 - A `release` or `commit` version of a URL without `{version}` is only a name. The fetch accepts
   it only when the record of the version has the URL, and so pins its bytes.
 - For a `digest` source, the version is the SHA-256 of its one file.
 
-A download stops after four failed tries in a row, and waits 2, 4 and 8 seconds between them. A
-try that adds bytes to a resumed part resets the count; a try that starts the file again does
+A download stops after four failed tries in a row. The waits are 2, 4 and 8 seconds, or longer
+when a retryable HTTP response gives a `Retry-After` delay, up to 60 seconds. A try that adds bytes to a resumed part resets the count; a try that starts the file again does
 not. A try receives its body for at most 15 minutes; a stalled transfer is then a retry. It
 retries a connection error, a cut-off or stalled body, a
 refused resume and HTTP 408, 429 and 5xx. It keeps the bytes it has in `partial/`. The next
@@ -160,17 +159,19 @@ version. A file that fails it is deleted.
 
 | `fetch.kind` | Fetcher |
 | --- | --- |
-| `http`, `geofabrik`, `glo30`, `github` | One file per URL, as above |
+| `http`, `geofabrik`, `glo30`, `github` | One file per URL, as above. The `protomaps-basemaps` fetch also builds and stores its jar (see [Offline](obc-data-layers.md#offline)) |
 | `capture` | A program writes the files, see below |
 | `dtm`, `by-hand`, `installed` | None; the fetch fails. A `dtm-*` source is read through `terrain` |
 | `prepared` | The manifest and the files that a step names, from the archive, see [Prepared sources](obc-data-prepared.md#prepared-sources) |
 
-A `geofabrik` URL with `{yymmdd}` names the day of the data of the extract. Without a version, the
+A `geofabrik` extract URL containing `-{yymmdd}.osm.pbf` names the day of its data. Without a version, the
 fetch reads the day from the `timestamp` of `updates/state.txt` in the folder of the extract; for
-more than one area, it takes the earliest day.
+more than one area, it takes the earliest day. If a file of that day returns 404, the fetch
+tries the previous day.
 
 `osm-planet` is the weekly planet file of one day, an `http` URL with `{yymmdd}`. No step reads
-it: the [`wiki`](obc-data-producers.md#wiki) preparation reads a planet file of it, and it gives the OSM credit.
+it. The [`wiki` preparation](obc-data-producers.md#wiki) reads it when its selection has no regional
+Geofabrik extracts. Its registry row supplies the OSM credit.
 
 A `capture` fetch runs in the explicit repository root. The offline system selector
 of `uv python find` selects its Python and honors `UV_PYTHON`. A standard-library capture
@@ -243,8 +244,8 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
 `obc data source credential ID` reads the values of the credential of source ID on standard
 input, one line each, in the order of `fields` in `obc data setup`. It never takes a value as an
 argument. It writes them to a file under the home directory, with mode 0600, and makes a missing
-directory with mode 0700. The file keeps its other lines. The output names the file and the
-values, never a value.
+directory with mode 0700. The file keeps its other lines. The output gives the file path and the
+credential field names.
 
 | Credential | File | Lines |
 | --- | --- | --- |
@@ -254,10 +255,11 @@ values, never a value.
 | `file = "~/.config/openbikecomputer/clms-key.json"` | that file | None: a person saves the JSON service key whole, as the `hint` says, and the command refuses it |
 
 Each `obc data` command but `obc data ui`, and `obc bake publish --target r2`, loads
-`credentials.env` when it starts, and its steps get the variables. A variable that the
-environment already sets wins. `overridden` in the output names such variables: the new value serves only after they are removed from the environment.
+`credentials.env` when it starts, and its steps get the variables. A nonempty variable in the
+environment wins. `overridden` in the output names such variables: the new value serves only after they are removed from the environment.
 
-Each acquisition check has 15 seconds. The store keeps its answer or failure for one hour.
+Each upstream probe has 15 seconds per URL. The store reuses its answer or failure for one hour
+unless `sources --check-now` forces a new probe.
 Equal normalized requests share a check. A changed acquisition URL or check kind invalidates
 the cached observation. Refresh policy changes do not invalidate acquisition evidence.
 
@@ -266,6 +268,6 @@ the cached observation. Refresh policy changes do not invalidate acquisition evi
 | `http` or `geofabrik`, with `{yymmdd}` and known request params | `HEAD` of the URL with `latest` for `{yymmdd}`, not following the redirect; the day in the file name of its `Location` |
 | `capture` | On-demand capture policy, with no network check or probe time |
 | `github`, `commit` | The GitHub API: the newest commit of the default branch |
-| `github`, `release` | The GitHub API: the tag of the newest release that has the asset of the URL |
+| `github`, `release` | The tag of the first matching release among the most recent 100 returned by the GitHub API. The URL must name a release-download asset |
 | `http`, `geofabrik` or `glo30`, `date`, and a URL without a version placeholder, with known request params | `HEAD` of the URL; the `Last-Modified` day |
 | Every other source | None; the source cannot be checked |
