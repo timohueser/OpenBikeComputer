@@ -12,8 +12,9 @@ final class ConfigCodecTests: XCTestCase {
 
     func testRoundTripUnicodeAndEmptyName() throws {
         for name in ["", "Rad 🚲 Tourenrechner", "名前"] {
-            let config = DeviceConfig(name: name, units: .metric)
-            XCTAssertEqual(try ConfigObjectCodec.decode(ConfigObjectCodec.encode(config)), config)
+            let config = DeviceConfig(name: name)
+            let decoded = try ConfigObjectCodec.decode(ConfigObjectCodec.encode(config))
+            XCTAssertEqual(decoded, DeviceConfig(name: name, units: .metric))
         }
     }
 
