@@ -134,10 +134,15 @@ impl Prepared for SnowReference {
             let text: String = modis.iter().map(|(file, _)| format!("{}\n", root.join(&file.path).display())).collect();
             obc_data::store::write_atomic(&list, text.as_bytes())?;
             read.extend(modis.iter().map(|(file, _)| (file.path.clone(), file.sha256.clone())));
-            let (_, canopy) =
-                job.fetch(&canopy(job.sources(), canopy_tiles(block_bounds(block)).into_iter().collect())?)?;
+            let hansen: BTreeSet<String> = canopy_tiles(block_bounds(block)).into_iter().collect();
+            let canopy = match hansen.is_empty() {
+                true => String::new(),
+                false => {
+                    let (_, files) = job.fetch(&canopy(job.sources(), hansen)?)?;
+                    files.values().map(|file| file.display().to_string()).collect::<Vec<_>>().join(",")
+                }
+            };
             let seasons = lacking.iter().map(u16::to_string).collect::<Vec<_>>().join(",");
-            let canopy = canopy.values().map(|file| file.display().to_string()).collect::<Vec<_>>().join(",");
             let (list, slots) = (list.display().to_string(), slots.display().to_string());
             let named =
                 ["--block", &name, "--seasons", &seasons, "--modis", &list, "--canopy", &canopy, "--slots", &slots];
@@ -220,7 +225,8 @@ fn modis_file(path: &str) -> Option<((u32, u32), i64)> {
 
 /// Refuse a season of `seasons` when a MODIS tile of `block` lacks files of both platforms on
 /// more than [`MAX_GAP_DAYS`] days in a row: a tile of `files`, or a tile of `defined` that the block
-/// meets, which then lacks every day when the dataset holds none of its files.
+/// meets, which then lacks every day when the dataset holds none of its files. A day of polar night
+/// at the tile breaks a run: MODIS makes no file for a tile that the sun does not reach.
 fn modis_days(
     block: (u32, u32),
     files: &[Named],
@@ -241,7 +247,7 @@ fn modis_days(
             let (first, end) = (start(season), start(season + 1));
             let (mut run, mut gap, mut from) = (0, 0, first);
             for day in first..end {
-                run = if held.contains(&day) { 0 } else { run + 1 };
+                run = if held.contains(&day) || polar_night((h, v), day) { 0 } else { run + 1 };
                 if run > gap {
                     (gap, from) = (run, day + 1 - run);
                 }
@@ -257,6 +263,21 @@ fn modis_days(
         }
     }
     Ok(())
+}
+
+/// Whether the noon sun stays below the horizon on `day`, from 1970-01-01, at the latitude of MODIS
+/// row `v` nearest the equator, so that no part of the tile sees the sun.
+fn polar_night((_, v): (u32, u32), day: i64) -> bool {
+    let (north, south) = (90.0 - 10.0 * f64::from(v), 80.0 - 10.0 * f64::from(v));
+    if north > 0.0 && south < 0.0 {
+        return false;
+    }
+    // The declination of the sun, within about a degree.
+    let year = &obc_data::date::format(day)[..4];
+    let year_day = (day - obc_data::date::parse(&format!("{year}-01-01")).expect("a date")) as f64;
+    let declination = -23.44 * (2.0 * std::f64::consts::PI * (year_day + 10.0) / 365.0).cos();
+    let elevation = if south >= 0.0 { 90.0 - south + declination } else { 90.0 + north - declination };
+    elevation <= 0.0
 }
 
 /// The columns h and the rows v of the MODIS tiles that block `(x, y)` meets with two MODIS pixels
@@ -287,12 +308,12 @@ fn canopy(sources: &[Source], tiles: BTreeSet<String>) -> Result<Wanted, String>
 
 /// The 10° Hansen GFC tiles that `bounds` overlaps with two MODIS pixels, 2/240° of latitude, of
 /// margin: the MODIS grid of a block reaches up to two pixels past it. Named by their north-west
-/// corner.
+/// corner. The tiles reach from 80° N to 60° S; a place outside them has no canopy.
 fn canopy_tiles([west, south, east, north]: [f64; 4]) -> Vec<String> {
     let pad = 2.0 / 240.0;
     let widen = pad / south.abs().max(north.abs()).to_radians().cos();
     let [west, south, east, north] = [west - widen, south - pad, east + widen, north + pad];
-    let lats = (south / 10.0).floor() as i32 + 1..=(north / 10.0).ceil() as i32;
+    let lats = ((south / 10.0).floor() as i32 + 1).max(-5)..=((north / 10.0).ceil() as i32).min(8);
     let lons = (west / 10.0).floor() as i32..(east / 10.0).ceil() as i32;
     let name = |lat: i32, lon: i32| {
         let (ns, ew) = (if lat >= 0 { 'N' } else { 'S' }, if lon >= 0 { 'E' } else { 'W' });
@@ -503,6 +524,23 @@ echo "$block $seasons $(wc -l < "$modis")" >> made
         let error = check(&days(0), &[(18, 4), (19, 4)]).unwrap_err();
         assert!(error.contains("h19v04 for 365 days from 2016-09-01"), "{error}");
         assert_eq!(check(&days(0), &[(18, 4), (25, 4)]), Ok(()));
+    }
+
+    #[test]
+    fn canopy_tiles_stop_at_80_degrees_north() {
+        // A Svalbard block reaches past 80° N; north of the top row of Hansen there is no canopy.
+        assert_eq!(canopy_tiles([11.0, 78.0, 16.0, 80.5]), ["80N_010E"]);
+        assert!(canopy_tiles([11.0, 81.1, 16.0, 81.9]).is_empty());
+    }
+
+    #[test]
+    fn polar_night_is_no_gap_of_the_dataset() {
+        let day = |text: &str| date::parse(text).unwrap();
+        // h17v01 reaches down to 70° N: MODIS has no file of it from 2016-12-01 to 2017-01-10.
+        assert!((day("2016-12-01")..day("2017-01-11")).all(|d| polar_night((17, 1), d)));
+        assert!(!polar_night((17, 1), day("2016-11-01")) && !polar_night((17, 1), day("2017-02-01")));
+        assert!(!polar_night((18, 4), day("2016-12-21")));
+        assert!(polar_night((18, 17), day("2016-06-21")) && !polar_night((18, 17), day("2016-12-21")));
     }
 
     #[test]
