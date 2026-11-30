@@ -39,8 +39,6 @@ pub struct Input<'a> {
     pub costs: &'a Costs,
     /// The cost tables of the costs layer.
     pub tables: &'a Tables,
-    /// `cell_sizes` of the roads layer.
-    pub sizes: &'a [u32],
     /// The setting; the package takes the smaller of it and the levels of the partition.
     pub download_level: u8,
     pub info: Info,
@@ -558,9 +556,6 @@ pub fn write(input: &Input, output: &Path) -> Result<Summary, String> {
     let (graph, cells) = (input.graph, &input.graph.cells);
     let levels = cells.levels();
     download_level(input.download_level.into())?;
-    if input.sizes.len() < levels {
-        return Err(format!("`cell_sizes` has {} values; the partition has {levels} levels", input.sizes.len()));
-    }
     let download_level = usize::from(input.download_level).min(levels);
     let (order, groups) = groups(input.costs)?;
     let level1 = cells.level1.values();
@@ -679,7 +674,7 @@ pub fn write(input: &Input, output: &Path) -> Result<Summary, String> {
     let package = json!({
         "format": format::FORMAT, "region": info.region, "bounds": info.bounds,
         "source_sha256": info.source_sha256, "attribution": info.attribution, "warnings": graph.warnings,
-        "profiles": profiles, "levels": input.sizes[..levels], "download_level": download_level,
+        "profiles": profiles, "levels": cells.sizes.values(), "download_level": download_level,
         "counts": {"cells": counts, "long_roads": summary.long_roads, "roads": roads, "turns": turns},
     });
     let package = serde_json::to_vec(&crate::sort_keys(package)).map_err(|e| e.to_string())?;
@@ -714,18 +709,17 @@ pub fn write(input: &Input, output: &Path) -> Result<Summary, String> {
     Ok(summary)
 }
 
-/// The package of `graph`, which `layout::order` ordered into `sizes`, for `profiles`: download
-/// level 1, the tables by column from 16 bytes, all cells installed and held in memory. The data
-/// that a test routes on; each route that crosses a level-1 cell reads its table.
-pub fn memory(graph: &Graph, sizes: &[u32], profiles: &[Profile], bounds: [f64; 4]) -> Result<Region<Memory>, String> {
+/// The package of `graph`, which `layout::order` ordered, for `profiles`: download level 1, the
+/// tables by column from 16 bytes, all cells installed and held in memory. The data that a test
+/// routes on; each route that crosses a level-1 cell reads its table.
+pub fn memory(graph: &Graph, profiles: &[Profile], bounds: [f64; 4]) -> Result<Region<Memory>, String> {
     crate::check(graph, profiles)?;
     let topology = Topology::new(&graph.roads, graph.points.len())?;
     let costs = crate::costs(graph, &topology, profiles)?;
     let (first, head) = (topology.first.values(), topology.head.values());
     let tables = crate::tables::build(&graph.cells, first, head, &costs.columns(), 16)?;
     let info = Info { region: "test".into(), bounds, source_sha256: vec![], attribution: "test".into() };
-    let input =
-        Input { graph, topology: &topology, costs: &costs, tables: &tables, sizes, download_level: 1, info, level: 1 };
+    let input = Input { graph, topology: &topology, costs: &costs, tables: &tables, download_level: 1, info, level: 1 };
     let folder = crate::work::Folder::create().map_err(|e| e.to_string())?;
     let (objects, target) = (folder.path().join("objects"), folder.path().join("install"));
     write(&input, &objects)?;

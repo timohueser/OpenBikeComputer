@@ -355,7 +355,6 @@ fn the_search_gives_the_least_cost_and_candidates_on_random_graphs() {
             topology: &topology,
             costs: &costs,
             tables: &tables,
-            sizes,
             download_level: download as u8,
             info,
             level: 1,

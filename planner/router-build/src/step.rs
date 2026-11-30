@@ -141,9 +141,10 @@ pub fn source(request: &Request) -> Result<(), String> {
 /// has it, the layer `planner/reference`: the heights of the planner terrain without its shapes.
 /// The options are `bounds`, `terrain_attribution`, the credit of GLO-30, and `cell_sizes`
 /// (`partition::check_sizes`). The layer `roads/` holds the junctions and the roads in their final
-/// order, the roads with their heights, the cells (`partition::Cells`), the forbidden turns, the
-/// closure sets with those of the roads, the topology (`first`, `head`), and `roads.json`: the
-/// warnings of `package.json` and the identities of its inputs, the OSM files and then the terrain.
+/// order, the roads with their heights, the cells with their sizes (`partition::Cells`), the
+/// forbidden turns, the closure sets with those of the roads, the topology (`first`, `head`), and
+/// `roads.json`: the warnings of `package.json` and the identities of its inputs, the OSM files and
+/// then the terrain.
 pub fn roads(request: &Request) -> Result<(), String> {
     let sizes = cell_sizes(&request.options)?;
     let _guard = start()?;
@@ -252,9 +253,9 @@ pub fn ways(request: &Request) -> Result<(), String> {
 }
 
 /// The package step. It reads the three work layers, the options `region`, `bounds`,
-/// `attribution`, the credit of the OSM data, `cell_sizes` of the roads layer and
-/// `download_level`, and, when the request has it, `route-sources.json` of the layer
-/// `planner/route-sources`: the routes of the second sources. The layer:
+/// `attribution`, the credit of the OSM data, and `download_level`, and, when the request has it,
+/// `route-sources.json` of the layer `planner/route-sources`: the routes of the second sources.
+/// The layer:
 ///
 /// - `routing/`: `overlays.sqlite` and `route-catalog.json`;
 /// - `cells/`: the objects, `package.json` and `directory.bin` of the package (`cells::write`);
@@ -269,7 +270,7 @@ pub fn step(request: &Request) -> Result<(), String> {
     Guard::stage("open");
     let bounds = obc_dem::step::bounds(options)?;
     let (region, attribution) = (text(options, "region")?, text(options, "attribution")?);
-    let (sizes, level) = (cell_sizes(options)?, download_level(options)?);
+    let level = download_level(options)?;
     let costs = Costs::open(&folder(request, COSTS)?)?;
     catalog::check(&costs.profiles)?;
     let (mut graph, topology, identities) = graph(request)?;
@@ -284,7 +285,6 @@ pub fn step(request: &Request) -> Result<(), String> {
         topology: &topology,
         costs: &costs,
         tables: &tables,
-        sizes: &sizes,
         download_level: level,
         info,
         level: crate::cells::LEVEL,
