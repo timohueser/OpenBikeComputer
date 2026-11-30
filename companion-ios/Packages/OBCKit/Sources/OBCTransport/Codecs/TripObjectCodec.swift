@@ -72,7 +72,8 @@ public enum TripObjectCodec {
 
     /// Encode a trip object. The name is truncated to ``nameCap`` UTF-8 bytes on a character
     /// boundary, and the days to `UInt16.max`.
-    public static func encode(_ trip: Trip) -> Data {
+    public static func encode(_ trip: Trip) throws -> Data {
+        guard trip.key != 0 else { throw DeviceError.writeFailed }
         let days = trip.days.prefix(Int(UInt16.max))
         var data = Data(count: startDateOffset)
         data[data.startIndex] = version
@@ -94,8 +95,8 @@ public enum TripObjectCodec {
 
     /// The CRC-32 of the trip object an upload of `trip` would send: the trip-level
     /// ``OnDeviceState`` fingerprint.
-    public static func payloadCRC(_ trip: Trip) -> UInt32 {
-        CRC32.checksum(encode(trip))
+    public static func payloadCRC(_ trip: Trip) throws -> UInt32 {
+        CRC32.checksum(try encode(trip))
     }
 
     // MARK: Decode
