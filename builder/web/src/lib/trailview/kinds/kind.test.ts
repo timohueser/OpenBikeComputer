@@ -52,11 +52,11 @@ describe('kinds', () => {
         expect(facing(tileOf([way([-50 * m, y + 20 * m, 50 * m, y + 20 * m])]), 0, y)).toBeUndefined();
     });
 
-    it('puts a point on a road or path within its half-width and the margin past its edge, and on no stream', () => {
+    it('puts a point on a road, path or railway within its half-width and the margin past its edge, and on no stream', () => {
         const y = 2 ** 29, m = 1 / metresPerUnit(y), profile = Object.keys(PROFILES).indexOf('path');
         const line = (kind: number) => ({ kind, xy: [-50 * m, y, 50 * m, y], z: [0, 0], h: 1, profile }) as Line;
         const on = (kind: number, metres: number) => onWay(tileOf([line(kind)]), 0, y + metres * m, 0.5);
-        expect([on(PATH, 0), on(PATH, 1.45), on(PATH, -1.45), on(PATH, 1.55), on(STREAM, 0)]).toEqual([true, true, true, false, false]);
+        expect([on(PATH, 0), on(PATH, 1.45), on(PATH, -1.45), on(PATH, 1.55), on(RAIL, 1.45), on(STREAM, 0)]).toEqual([true, true, true, false, true, false]);
     });
 
     describe('a model at a point keeps out of the ways', () => {

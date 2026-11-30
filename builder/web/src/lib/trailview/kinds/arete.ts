@@ -8,7 +8,7 @@ import { onWay, type Kind } from './kind';
 /** Crags stand about SPACING_M apart, up to SCATTER_M off the line, HEIGHT_M tall, and draw to REACH_M. */
 const SPACING_M = 5, SCATTER_M = 1.5, HEIGHT_M: [number, number] = [1.5, 3.5], REACH_M = 2000;
 const SHAPES = 4;
-/** A crag keeps this far off a road's or path's edge: a path runs along many aretes. */
+/** A crag keeps this far off a road's, path's or railway's edge: a path runs along many aretes. */
 const CLEAR_M = 0.5;
 
 /** A steady value in [0, 1) for a world point and a salt. */
