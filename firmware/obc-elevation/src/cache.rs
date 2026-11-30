@@ -10,7 +10,6 @@
 //! LRU rather than a clock hand, because a single bilinear sample can touch four tiles at a cell
 //! corner and a round-robin hand would evict the tile the next corner needs.
 
-use obc_formats::cache::lru_victim;
 use obc_formats::obct::TILE_BYTES;
 
 /// A slot holds one tile keyed by its absolute byte offset in the file. `0` is the empty key,
@@ -131,9 +130,34 @@ impl<const N: usize> TileCache<N> {
     }
 }
 
+/// Evict the first empty slot, then the oldest stamp, breaking ties by slot order.
+fn lru_victim(slots: impl Iterator<Item = (bool, u32)>) -> usize {
+    let mut victim = 0usize;
+    let mut lowest: Option<u32> = None;
+    for (i, (empty, stamp)) in slots.enumerate() {
+        if empty {
+            return i;
+        }
+        if lowest.as_ref().is_none_or(|low| stamp < *low) {
+            lowest = Some(stamp);
+            victim = i;
+        }
+    }
+    victim
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The three clauses of the one LRU rule: an empty slot outranks any stamp, the lowest stamp
+    /// wins otherwise, and ties resolve to the lowest index.
+    #[test]
+    fn the_lru_victim_takes_an_empty_slot_then_the_lowest_stamp() {
+        assert_eq!(lru_victim([(false, 9), (true, 1), (false, 0)].into_iter()), 1, "empty first");
+        assert_eq!(lru_victim([(false, 9), (false, 2), (false, 7)].into_iter()), 1, "lowest stamp");
+        assert_eq!(lru_victim([(false, 4), (false, 4), (false, 4)].into_iter()), 0, "ties to the lowest index");
+    }
 
     /// A fresh cache is empty, and a filled slot serves back exactly what was written into it.
     #[test]

@@ -2,7 +2,7 @@
 
 use super::super::QuadIndex;
 use super::NAV_MAX_CHUNK_BYTES;
-use obc_formats::cache::IndexBlockCache;
+use crate::reader::index_cache::IndexBlockCache;
 use obc_formats::io::{ByteSource, Error as IoError};
 
 /// Graph-tile cache slots. Thirty-two: the frontier working set stays useful through 32 slots,
@@ -163,8 +163,8 @@ impl Default for NavTileCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reader::index_cache::INDEX_BLOCK;
     use crate::SliceSource;
-    use obc_formats::cache::INDEX_BLOCK;
     use obc_formats::obcm::NAV_CHUNK_SIZE;
 
     /// The graph-tile cache holds [`NAV_TILE_SLOTS`] distinct chunks resident at once, and
