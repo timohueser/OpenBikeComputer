@@ -5,8 +5,9 @@ waypoints pinned along it, and an optional accepted-visit descriptor.
 
 - Version: 5 (`0x05`). A reader refuses every other version. Re-import older routes from their
   source files.
-- Writers: `firmware/obc-route` (`convert.rs`, GPX import on the device and the simulator); the
-  companion app (GPX and TCX import before a [protocol v4](flat-store-protocol.md) upload).
+- Writers: `firmware/obc-route` generates device routes and encodes GPX imports for the simulator
+  and web app. The web planner and iOS companion use its point encoder before a
+  [protocol v4](flat-store-protocol.md) upload.
 - Readers: `firmware/obc-route` (`reader.rs`), the companion app.
 - Code authority: `firmware/obc-formats/src/obcr.rs` (version, fixed lengths, magic,
   sentinels); `firmware/obc-formats/src/io.rs` (byte source and sink, little-endian primitives).
@@ -30,7 +31,7 @@ waypoints pinned along it, and an optional accepted-visit descriptor.
 ```
 
 A reader accepts any physical order of the sections. The canonical writer emits the index and
-the waypoint table last (§5).
+the waypoint table after the chunks, followed by the visit descriptor when present (§5).
 
 ---
 
@@ -52,7 +53,7 @@ the waypoint table last (§5).
 | 32 | Point Count | 4 | `uint32` | Distinct stored points (seams counted once) |
 | 36 | Total Distance | 4 | `uint32` | Meters, measured from retained geometry |
 | 40 | Total Ascent | 4 | `uint32` | Meters, dead-banded retained geometry |
-| 44 | Total Descent | 4 | `uint32` | Meters, smoothed |
+| 44 | Total Descent | 4 | `uint32` | Meters, dead-banded retained geometry |
 | 48 | Min Elevation | 2 | `int16` | Meters |
 | 50 | Max Elevation | 2 | `int16` | Meters |
 | 52 | Chunk Count | 4 | `uint32` | Number of geometry chunks (≥ 1) |
@@ -185,8 +186,8 @@ for each record:
 Consecutive chunks MUST share their boundary vertex: chunk `k`'s last decoded point equals
 chunk `k+1`'s anchor. `Point Count` in the header counts that vertex once.
 
-A producer inserts intermediate points on any segment whose Δlon or Δlat exceeds the `int16`
-range (±32767 µdeg, about 3.6 km). A reader has no wide-delta path.
+The writer inserts intermediate points when the magnitude of Δlon or Δlat exceeds
+30,000 microdegrees. A reader has no wide-delta path.
 
 ---
 
@@ -221,10 +222,10 @@ accepted-visit producer supplies it when it has the original route's exact sourc
 `6` bike shop ([`obcm-map.md`](obcm-map.md) §7.4) — and `0` (generic) is first-class.
 Producers map their source symbols onto these ids; §4.1 is the canonical table for GPX.
 
-**`Distance Along`** is defined by nearest-point placement: the cumulative route distance at
-the raw track point nearest the waypoint's coordinate.
+For a GPX waypoint, **`Distance Along`** is the distance on the stored line at the nearest
+raw track vertex. For a planned line, the writer maps the supplied distance onto the retained geometry.
 
-**`Lateral Offset`** comes out of that same placement. Its **magnitude** is the ground
+For GPX, **`Lateral Offset`** comes from the same nearest vertex. Its **magnitude** is the ground
 distance from the waypoint to the track point that won it. Its **sign** is which side of the
 local direction of travel the waypoint fell on — negative left, positive right (the cross
 product of the travel vector with the offset vector). A waypoint exactly on the line of
@@ -311,8 +312,8 @@ durable checkpoint CRC/length are separate.
 
 `firmware/obc-route`: `reader.rs` (`RouteReader`, `RouteSummary`, `ChunkMeta`, `Waypoint`),
 `convert.rs` (GPX to OBCR), `gpx.rs` (`<trkpt>` and `<wpt>` scans) and `symbol.rs` (§4.1).
-`obc-route/tests/format.rs` and `tests/waypoints.rs` build `.obcr` bytes by hand from this
-layout. `route-visit.obcr` has a valid descriptor envelope. Both codecs MUST reject
+The format and waypoint cases in `firmware/obc-route/tests/cases/` use hand-built
+`.obcr` files. `route-visit.obcr` has a valid descriptor envelope. Both codecs MUST reject
 `route-visit-waypoint-overlap.obcr` and `route-visit-index-overlap.obcr`: each shares the
 descriptor's last four reserved-zero bytes with another section.
 
@@ -322,6 +323,7 @@ descriptor's last four reserved-zero bytes with another section.
 pub trait ByteSource {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), Error>;
     fn len(&self) -> u64;
+    fn is_empty(&self) -> bool { self.len() == 0 }
 }
 ```
 
