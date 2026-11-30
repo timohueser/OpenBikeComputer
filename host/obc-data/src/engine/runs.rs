@@ -1422,6 +1422,15 @@ pub fn detach(store: &Store, args: &[String]) -> Result<String, String> {
     }
 }
 
+/// Only the caller that creates the marker may signal the run.
+fn request_stop(path: &Path) -> Result<bool, String> {
+    match File::create_new(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
 /// Stop run `id`: write its stop file, and send SIGTERM to the process group of its process, once.
 /// It frees what it holds, and keeps what it baked. A run that starts, or whose process is not
 /// known because its status cannot be read, gets only the stop file.
@@ -1432,10 +1441,9 @@ pub fn stop(store: &Store, id: &str) -> Result<Status, String> {
     }
     let path = store.run(id).join(STOP);
     // A second signal would end the process at once, and leave its lock held.
-    if path.exists() {
-        return Ok(status);
+    if !request_stop(&path)? {
+        return self::status(store, id);
     }
-    fs::write(&path, "").map_err(|e| format!("{}: {e}", path.display()))?;
     // Read after the stop file: a process that takes the run later reads that file. The process of
     // a run that starts can be the one that reserved it.
     let status = self::status(store, id)?;
@@ -1675,6 +1683,22 @@ pub(crate) mod tests {
         write_status(&fixture.store.run(&gone), &status).unwrap();
         let never = super::status(&fixture.store, &gone).unwrap();
         assert_eq!((never.state, never.error.unwrap().message.as_str()), (State::Failed, "its process never started"));
+    }
+
+    #[test]
+    fn concurrent_stop_requests_claim_the_signal_once() {
+        let fixture = fixture("runs-stop-once");
+        let marker = fixture.store.root().join(STOP);
+        let start = std::sync::Barrier::new(2);
+        let request = || {
+            start.wait();
+            request_stop(&marker).unwrap()
+        };
+        std::thread::scope(|scope| {
+            let other = scope.spawn(request);
+            assert_ne!(request(), other.join().unwrap());
+        });
+        assert!(marker.is_file());
     }
 
     #[cfg(unix)]
