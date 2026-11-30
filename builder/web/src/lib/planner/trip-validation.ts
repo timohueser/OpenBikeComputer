@@ -33,6 +33,8 @@ function point(value: unknown): value is RoutePoint {
         && (value.placeId === undefined || typeof value.placeId === 'string')
         && (value.locality === undefined || typeof value.locality === 'string')
         && (value.autoLabel === undefined || typeof value.autoLabel === 'boolean')
+        && (value.stages === undefined || (Array.isArray(value.stages) && value.stages.length === 2
+            && value.stages.every(stage => stage === null || integer(stage, 1, Number.MAX_SAFE_INTEGER))))
         && (value.turnaround === undefined || value.turnaround === true)
         && (value.note === undefined || typeof value.note === 'string')
         && (value.legEnd === undefined || typeof value.legEnd === 'string');

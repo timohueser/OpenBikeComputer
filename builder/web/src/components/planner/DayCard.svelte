@@ -31,7 +31,7 @@
     import NightButton from './NightButton.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
     import { addDays, weekdayLabel } from '../../lib/planner/layers/data-layer';
-    import { duration, type Trip } from '../../lib/planner/editor';
+    import { dayStage, duration, type Trip } from '../../lib/planner/editor';
     import { heightIn, heightUnit } from '../../lib/settings/format';
 
     let { trip, day, from, to, foot = false, flash = false, theme, ascentKnown, nights, conflict, profile, onOpen, onShowEnd, onShowConflict }: {
@@ -59,6 +59,7 @@
     } = $props();
 
     const night = $derived(nightText(day, nights));
+    const stage = $derived(dayStage(trip, day));
     const height = (metres: number) => ascentKnown ? Math.round(heightIn(metres)) : '—';
 </script>
 
@@ -66,7 +67,7 @@
     <span class="badge">{day.number}</span>
     <span class="title">
         <strong>{from}<Icon name="arrow" size={14} />{to}</strong>
-        {#if trip.startDate}<small>{weekdayLabel(addDays(trip.startDate, day.number - 1), true)}</small>{/if}
+        {#if stage || trip.startDate}<small>{[stage && `Stage ${stage}`, trip.startDate && weekdayLabel(addDays(trip.startDate, day.number - 1), true)].filter(Boolean).join(' · ')}</small>{/if}
     </span>
     <span class="figures" class:open={!onOpen}>
         <span><b>{distanceIn(day.distance * 1000).toFixed(1)}</b><small>{settings.units}</small></span>
@@ -86,7 +87,7 @@
 
 <article class="day" style:--day-color={dayColor(day.number, theme)} style:--day-deep={dayColor(day.number, 'light')}>
     {#if onOpen}
-        <button type="button" class="main" data-day={day.number} onclick={onOpen} aria-label={`Open day ${day.number}: ${from} to ${to}`}>{@render main()}</button>
+        <button type="button" class="main" data-day={day.number} onclick={onOpen} aria-label={`Open day ${day.number}: ${from} to ${to}${stage ? `, Stage ${stage}` : ''}`}>{@render main()}</button>
     {:else}
         <div class="main">{@render main()}</div>
     {/if}

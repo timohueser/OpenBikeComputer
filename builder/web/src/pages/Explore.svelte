@@ -12,6 +12,9 @@
     import { routeColor } from '../lib/planner/route-colors';
     import { catalog, tooWide, trailsTooWide, type Box } from '../lib/planner/route-catalog';
     import { kinds, recordCredits, routePlan, type CatalogRecord, type RouteRecord, type TrailEntry } from '../lib/planner/signed-routes';
+    import { stretchPlan, type RoutePlan, type StageEnd } from '../lib/planner/signed-route-plan';
+    import type { TrailPart } from '../lib/planner/signed-routes';
+    import { stageCells } from './explore/trail-page';
     import { hasTrailView, loadTrailView } from '../lib/planner/trailview';
     import { router } from '../lib/router.svelte';
     import { ROUTES } from '../lib/routes';
@@ -312,6 +315,7 @@
     function select(id: string | undefined) {
         if (tab === 'day') return void ([selected, shape] = [id, undefined]);
         const item = id === undefined ? undefined : trailItems.find(item => item.id === id) ?? stageItems.find(item => item.id === id);
+        opener = item?.kind === 'signed' ? item.record.id : undefined;
         if (item?.kind === 'trail') return void openTrail(item.entry.id, item.entry);
         if (!item) {
             trail = undefined;
@@ -338,7 +342,9 @@
     }
 
     /** The trail button of a stage card opens the trail card; the focus moves to the new card. */
+    let opener = $state<number>();
     function trailOfCard(id: number) {
+        opener = staged?.record.id;
         void openTrail(id);
         void tick().then(() => document.querySelector<HTMLElement>('.selected .close')?.focus());
     }
@@ -522,9 +528,24 @@
 
     /** The planner makes the plan; "Find another route" there brings this state back. */
     function plan(item: SignedItem) {
-        keep();
         const route = item.record as RouteRecord;
-        router.go(`${ROUTES.planner}/new`, { signed: { route, plan: routePlan(route), back: $state.snapshot({ query: queryParams(query, day), view, tab, selected, shape, trail: trail?.id, stage }) } });
+        openSigned(route, routePlan(route));
+    }
+
+    async function planStretch(record: CatalogRecord, parts: TrailPart[], reverse: boolean, loop: boolean, active: () => boolean) {
+        await Promise.all(stageCells(parts, recordOf, config.bounds).map(cell => catalog.cell(cell)));
+        if (!active() || router.route !== 'explore') return;
+        const { plan, ends } = stretchPlan(parts.map(part => {
+            const record = recordOf(part.id);
+            if (!part.missing && (!record?.line_udeg || !record.via)) throw new Error('Stage record missing');
+            return { part, record: part.missing ? undefined : record as RouteRecord };
+        }), reverse, loop);
+        openSigned({ ...record, loop }, plan, ends);
+    }
+
+    function openSigned(route: CatalogRecord, plan: RoutePlan, ends?: StageEnd[]) {
+        keep();
+        router.go(`${ROUTES.planner}/new`, { signed: { route, plan, ends, back: $state.snapshot({ query: queryParams(query, day), view, tab, selected, shape, trail: trail?.id, stage }) } });
     }
 </script>
 
@@ -631,7 +652,7 @@
     {#if trailRoute}
         <SignedCard item={trailRoute} href={linkOf(trailRoute.record)} {oncover} onplan={() => plan(trailRoute)} onclose={() => { refocus(); trail = undefined; }} />
     {:else if trailAbout}
-        <TrailCard about={trailAbout} item={trail!.entry && trailOf(trail!.entry)} record={trail!.record} failed={!!trail!.failed} onclose={() => { refocus(); trail = undefined; }} />
+        {#key trailAbout.id}<TrailCard {opener} onplan={planStretch} about={trailAbout} item={trail!.entry && trailOf(trail!.entry)} record={trail!.record} failed={!!trail!.failed} onclose={() => { refocus(); trail = undefined; }} />{/key}
     {/if}
 {/snippet}
 

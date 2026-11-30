@@ -9,7 +9,7 @@ import { coordinateName, visitName } from './point-names';
 import { LegCache } from './route-legs';
 import { routePreview } from './route-preview';
 import { calculateLine, profileId, requestShape, routingKey, type RoutingLine } from './routing';
-import { planTrip, routeBase, type RoutePlan } from './signed-route-plan';
+import { planTrip, routeBase, stageTrip, type StageEnd, type RoutePlan } from './signed-route-plan';
 import type { CatalogRecord } from './signed-routes';
 import { isTrip } from './trip-validation';
 
@@ -54,7 +54,7 @@ function movedPoint(trip: Trip, line: RoutingLine | undefined, id: string, coord
     if (!point) return trip;
     if (point.kind === 'night') return routeLegsAround(pinNight(trip, line, point.night!, coordinate, point.label), id);
     const label = !point.autoLabel ? point.label : point.kind === 'start' || point.kind === 'finish' ? endpointLabel(point.kind) : coordinateName(coordinate);
-    const moved = { ...point, coordinate, label, placeId: undefined, placeKind: undefined };
+    const moved = { ...point, coordinate, label, stages: point.coordinate.every((v, i) => v === coordinate[i]) ? point.stages : undefined, placeId: undefined, placeKind: undefined };
     return routeLegsAround({ ...trip, points: trip.points.map(p => p !== point ? p : p.kind === 'marker' ? anchorMarker(trip, line, moved) : moved) }, id);
 }
 
@@ -401,8 +401,9 @@ export class PlanSession {
     }
 
     /** Opens a signed route as a new route that is not stored. */
-    planSignedRoute(route: CatalogRecord, plan: RoutePlan, placeName: PlaceName): Promise<boolean> {
-        const trip = planTrip(routeBase(route, this.trip), plan, route.loop);
+    planSignedRoute(route: CatalogRecord, plan: RoutePlan, placeName: PlaceName, ends?: StageEnd[]): Promise<boolean> {
+        const base = routeBase(route, this.trip);
+        const trip = ends ? stageTrip(base, plan, ends, route.loop, placeName) : planTrip(base, plan, route.loop);
         return this.openNew(newPlan({ ...trip, points: trip.points.map(p => p.kind === 'start' || p.kind === 'finish' ? { ...p, label: placeName(p.coordinate) ?? p.label } : p) }));
     }
 
