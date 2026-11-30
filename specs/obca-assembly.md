@@ -11,8 +11,8 @@ assembly built from cells must do (§4).
   `host/obcm-assemble` (assemblies, also used by `builder/wasm`).
 - Readers: [`firmware/obc-reader`](../firmware/obc-reader) (the device, and every verify pass of
   §4.8).
-- Code authority: [`host/obc-map-core`](../host/obc-map-core) (`src/grid.rs`: grid, cell
-  identity, band cell sizes; shared byte framing).
+- Code authority: [`firmware/obc-formats/src/grid.rs`](../firmware/obc-formats/src/grid.rs) (grid
+  arithmetic), [`host/obc-map-core`](../host/obc-map-core) (cell identity, band table and byte framing).
 - Related: [OBCM](obcm-map.md) (byte format of every cell and assembly);
   [`obcc-catalog.md`](obcc-catalog.md) (the catalog that publishes cells and names the selectable
   regions); [`obct-terrain.md`](obct-terrain.md) (the terrain raster: a second artifact class on
@@ -85,9 +85,8 @@ with `i` and `j` zero-padded to `max(4, decimal_width(WORLD_SIDE / S − 1))` di
 size at or above `2^16` (every band of the v1 table), wider for the smaller sizes §1.1 permits.
 Producers MUST widen rather than truncate.
 
-Catalog entries (§6) and object paths use this id. A cell's URL derives from its **band**, its id
-and a base URL; the band is necessary because two bands may share a cell size
-([`obcc-catalog.md` §2](obcc-catalog.md)). A cell's **square derives from its id alone**, so a
+Catalog entries (§6) identify a cell by its **band** and id, because two bands may share a
+cell size. Consumers use the entry's pinned URL ([OBCC §9](obcc-catalog.md)). A cell's **square derives from its id alone**, so a
 catalog cell entry carries no bbox ([`obcc-catalog.md` §8](obcc-catalog.md)).
 
 Implementations MAY use the packed convenience key `(log2(S) << 24) | (i << 12) | j`, valid for
@@ -111,7 +110,7 @@ not wrap**. Three consequences are normative:
 - **The poles are not special.** The grid rows nearest ±90° overhang the pole. No routable way
   reaches the overhang, so no boundary junction (§3.4) occurs there.
 
-### 1.5 The v1 band table (schema `bikepacking`, revision 1)
+### 1.5 The v1 band table (schema `bikepacking`)
 
 These values are **schema data**: a catalog states them (§6) and a producer reads them from the
 catalog. A change to them is a re-bake, not a change to this document.
@@ -184,7 +183,7 @@ A baked cell MUST be a complete, valid OBCM file of the catalog's OBCM version, 
 - the POI section and the nav section MUST be present, per `obcm-map.md` §7/§8, and MUST be
   **empty** unless the cell's band carries them;
 - both style tables MUST be the schema digest's **canonical table** (§6.2) — right ids, right
-  count, right order, placeholder values — and both marker colors the schema's placeholder.
+  count, right order and the schema's style values — and both marker colors the schema's marker color.
 
 The cell's bytes do not record its geometry band. Band membership is a property of the schema
 digest, read from the catalog (§6). A producer MUST NOT infer a cell's band from which of its LODs
@@ -228,7 +227,7 @@ half-open square (§1.1), and clipping is a geometric operation, so the rules ar
   is present and is a straight edge at the coverage boundary when it is not;
 - a feature reduced to nothing (zero-length line, zero-area polygon) by the clip is dropped;
 - the per-LOD sub-pixel area cull (`min_area_px`) is applied to the **clipped** geometry, so a
-  polygon may survive in one cell and be culled in its neighbour. The packer never culls lines.
+  polygon may survive in one cell and be culled in its neighbour. This area threshold applies only to polygons.
 
 Producers MUST NOT extend a cell's geometry beyond its square "for continuity": the overlap would
 be written twice and drawn twice.
@@ -250,11 +249,10 @@ computation verbatim:
      lat = P.lat + round_half_even( (Q.lat − P.lat) · (c − P.lon) / (Q.lon − P.lon) )
      lon = c
      ```
-     in exact `i64` arithmetic with banker's rounding, and symmetrically for a line at latitude
-     `c`. Both neighbours see the same `P`, `Q`, `c` and so produce the same integer pair.
-3. A segment exactly **collinear** with an edge line belongs to the cell on the lower side of that
-   line (the cell for which the line is a `min` edge, per the half-open convention), so it is
-   written exactly once.
+     with an `i128` numerator and denominator and ties rounded to even. Swap the axes for a
+     line at latitude `c`. Both neighbours see the same `P`, `Q`, `c` and so produce the same integer pair.
+3. A segment exactly **collinear** with an edge line belongs to the cell for which that line is
+   a `min` edge, so it is written exactly once.
 4. The boundary junction is materialised in **both** adjacent cells, each with its own stub edge
    inward. §4.6 unifies the pair.
 
@@ -265,10 +263,9 @@ packer mints interior synthetic nodes at a midpoint index of an edge as that run
 (`nav.rs::split_edge`, plus the serializer's `obcm-map.md` §8.4 chunk-fit and span splits), so two
 runs over a different set of ways place them metres apart.
 
-**Exact-coordinate unification only — an epsilon snap is forbidden.** At a cell seam, different
-junctions sit as close as **3.9 m**, so a useful tolerance would fuse distinct nodes and invent
-turns. Producers and assemblers MUST use exact integer equality and MUST NOT offer a tolerance
-knob.
+**Exact-coordinate unification only — an epsilon snap is forbidden.** A tolerance at a cell seam
+can fuse distinct junctions and invent turns. Producers and assemblers MUST use exact integer
+equality and MUST NOT offer a tolerance knob.
 
 **Wire limits survive.** Unifying two junctions unions their adjacency and recomputes nothing, so
 `obcm-map.md` §8.3's degree cap of 24, its `int16` neighbour deltas, and its `uint16` `Cost M` all
@@ -340,10 +337,11 @@ elevation. This section defines what an assembler does.
 ### 4.1 Inputs and preconditions
 
 An assembler takes a selection (any set of areas, holes allowed), a schema digest with its band
-table, a light skin, a dark skin, the artifacts the coverage rule (§1.2) selects, and any selected
-known-empty identities (§3.8). It MUST refuse to proceed if:
+table, a light skin, a dark skin, the artifacts the coverage rule (§1.2) selects, any selected
+known-empty identities (§3.8), and any selected detached article artifacts (OBCC §14). It MUST
+refuse to proceed if:
 
-- the cells do not all carry the same OBCM version, or that version is not the one it writes; or
+- a cell's OBCM version or offset scale differs from the one the assembler writes; or
 - the cells do not all belong to the same schema digest; or
 - two cells disagree on the style table's ordered ids, or on the
   `obcm-map.md` §8.6 profile table; or
@@ -353,29 +351,29 @@ known-empty identities (§3.8). It MUST refuse to proceed if:
 Missing cells are legal and produce **empty leaves**. Known-empty cells also produce empty leaves
 but are explicit canonical coverage, not holes. A *silent* hole is not legal.
 
-**The assembly's size is known before any download.** A cell's `bytes` is published per cell
+**The download size is known from the catalog.** A cell's `bytes` is published per cell
 ([`obcc-catalog.md` §8](obcc-catalog.md)) and, for a named region, per band in the catalog root
-(`bytes_by_band`, [`obcc-catalog.md` §6](obcc-catalog.md)). The other overheads do not depend on
-content: the header, the schema's style table, the LOD table, the POI and nav directories, and the
-per-LOD offset tables, whose sizes follow from the cell count. Therefore:
+(`bytes_by_band`, [`obcc-catalog.md` §6](obcc-catalog.md)). The assembler computes the exact output size
+from the grafted LODs, merged sections and terrain layout before it writes the map.
 
 - A consumer **MUST** project the file before the download and **MUST refuse the selection** if the
   projection exceeds the per-file wall, which is **whichever is smaller**: the interior the file's
   `Offset Scale` covers ([`obcm-map.md` §1.1](obcm-map.md)), and what the consumer's read seam
   addresses. It MUST NOT begin to fetch an assembly it cannot legally write **or read**.
-- A producer SHOULD warn above **seven eighths** of that wall, and the refusal MUST name the
+- A producer SHOULD warn at or above **seven eighths** of that wall, and the refusal MUST name the
   coverage as the thing to reduce. One file has no split.
 - An assembler **MUST** fail rather than emit an over-size file, and MUST NOT "solve" one by
   splitting the nav graph, dropping POIs, or degrading coverage silently.
-- §4.8's verify re-checks the file's actual size before the write.
+- §4.8's verify re-checks the file's actual size after the write.
 
-The terrain raster is projected the same way. Its size is
+For a native-only terrain raster the assembled size is
 `32 + 4 · rows · cols + present · T² · 512` — a header, a directory over the assembly rectangle, and
 one fixed-size block per square that has a published object. Every term is known from the
 catalog: the rectangle from the assembly bbox and the terrain block's `cell_log2`, the block length
 from the `posting_log2`/`cell_log2` pairing (`obct-terrain.md` §3.2), and which squares are present
-from the pinned terrain index. A consumer MUST show the raster's bytes as their own figure rather
-than fold them into the map's ([`obcc-catalog.md` §13.3](obcc-catalog.md)).
+from the pinned terrain index. A surface-indexed raster uses the padded prefix, cross-cell index and
+complete cell blocks of OBCT §8. A consumer MUST show the terrain download bytes separately
+([`obcc-catalog.md` §13.3](obcc-catalog.md)).
 
 ### 4.2 Choosing the assembly bbox
 
@@ -402,7 +400,7 @@ overhang: the cells there do not exist, so their leaves are empty. It MUST NOT e
 | :-- | :-- |
 | Geometry **chunk payload bytes** | **Verbatim.** Copied byte-for-byte (§2.1). |
 | Geometry **quadtree subtrees** at and below the cell depth | Copied with **two constants per cell**: leaf values `+ chunk_id_base`, branch child bases `+ (block_base − 1)` where the cell's nodes `1..` land at assembly index `block_base` (§7). Empty-leaf sentinels and the branch bit are preserved. |
-| Geometry **offset tables** | Copied with `+ chunk_byte_base` per cell; the assembler writes the `Chunk Count + 1` entries for the concatenated region. |
+| Geometry **offset tables** | Copied with the preceding cells' total chunk **units** added; the assembler writes the `Chunk Count + 1` entries for the concatenated region. |
 | Geometry **index nodes above the cell depth** | Rebuilt: a fresh tree over the assembly bbox down to the cell depth, with a branch wherever any descendant cell is present and an empty leaf where none is. |
 | **LOD table** | Rebuilt (new offsets and counts; `Max Meters/Pixel` and `Chunk Size` from the schema). |
 | **Header** | Rebuilt (bbox, section offsets, and both marker colors from the skins). |
@@ -415,11 +413,9 @@ overhang: the cells there do not exist, so their leaves are empty. It MUST NOT e
 An assembler MUST NOT decode a geometry chunk in the normal path. Decoding is for verification
 (§4.8).
 
-The raster's cell rectangle **is** the assembly bbox: a terrain cell no larger than the assembly
-square tiles it exactly, because the assembly corner is congruent to `GRID_ORIGIN` modulo `S_MAX`
-and so modulo the terrain cell too. An assembler MUST refuse a terrain `cell_log2` larger than the
-assembly's `span_log2` rather than overhang the box or grow it (§4.2 forbids growing it). Squares
-the selection covers but for which the catalog publishes no object — canonically void ocean
+The raster's cell rectangle **is** the assembly bbox. An assembler MUST refuse a terrain
+`cell_log2` larger than the assembly's `span_log2` or a minimum corner off the terrain grid. Squares the
+selection covers but for which the catalog publishes no object — canonically void ocean
 ([`obcc-catalog.md` §13.6](obcc-catalog.md)), or ground outside the dataset — are directory `0`.
 
 ### 4.4 Grafting geometry, per LOD
@@ -428,14 +424,13 @@ For each ladder LOD `L`, with band size `S = 2^s` and cell depth `d = n − s`:
 
 1. Order the band's present cells by their depth-`d` node index (the BFS order of
    `obcm-map.md` §4), so output order is deterministic and independent of fetch order.
-2. Emit the fresh upper tree for depths `0..d`, reserving a slot for every depth-`d` position and
-   writing `0x7FFFFFFF` (empty leaf) where the cell is absent. A depth-`d` position whose cell is
+2. Emit the fresh upper tree for depths `0..d`, branching only toward present cells and
+   writing `0x7FFFFFFF` (empty leaf) for absent subtrees. A depth-`d` position whose cell is
    present takes that cell's **root node** — which may itself be a leaf or a branch, relocated as
    in §4.3.
-3. Append each present cell's relocated subtree, then its offset-table entries, then its chunk
-   bytes.
+3. Append all relocated subtrees, then the combined offset table, then all chunk payloads.
 4. `Chunk Size` for the LOD is the schema's value; the assembler MUST verify every copied offset
-   pair still spans at most that (`obcm-map.md` §5.1).
+   pair spans at most that size rounded up to an offset unit (`obcm-map.md` §5.1).
 
 A cell whose LOD `L` region is empty contributes an empty leaf, like an absent cell.
 
@@ -446,8 +441,7 @@ A cell whose LOD `L` region is empty contributes an empty leaf, like an absent c
 2. Deduplicate by source identity (`obcm-map.md` §7.3). §3.6 gives each POI exactly one cell, so a
    duplicate is dropped and SHOULD be reported.
 3. Rebuild the hours pool: collect each source blob, deduplicate the 29-byte blobs, and remap every
-   service record's `HoursRef` to the new index. `0xFFFF` stays `0xFFFF`. Summit records
-   (subtype 19) keep their signed elevation trailer; they do not reference the hours pool.
+   service record's `HoursRef` to the new index. `0xFFFF` stays `0xFFFF`. Summits keep their signed elevation and settlements their population.
 4. Re-bin each category into a fresh quadtree over the **assembly** bbox and re-chunk at the
    directory's shared `Chunk Size`, per `obcm-map.md` §7.1–§7.3.
 5. Order records within a chunk by source identity so the output is deterministic.
@@ -459,7 +453,8 @@ The pool count MUST not exceed `0xFFFE` distinct blobs, because `HoursRef` is a 
 
 ### 4.5.1 Peak article associations
 
-Core cells carry the separate `obcm-map.md` §10 collection. Select associations by the summit
+Merge the `obcm-map.md` §10 collection from core cells and selected detached peak artifacts
+(OBCC §14). Select associations by the summit
 SourceIds retained in the merged POI set. Keep each selected summit's article without a geographic
 content filter. Union summit associations, reject conflicting identities, deduplicate article
 records, and relocate all indexes and guarded content references. Apply §10.4's deterministic
@@ -469,10 +464,8 @@ content precedence and bounded source-copy checks. Landmark queries remain separ
 
 The steps run in this order.
 
-1. **Read the serialized node set.** Walk each `network` cell's `obcm-map.md` §8 node quadtree
-   through a real reader and collect junction records, keyed by `Node Id` (`obcm-map.md` §8.2's
-   bin-packing means one leaf walk can yield a record more than once, so the collection MUST be
-   idempotent). Renumber the **serialized** set, not the set a graph builder produces: the
+1. **Read the serialized node set.** Read each `network` cell's `obcm-map.md` §8 node chunks once in
+   storage order and collect junction records keyed by the cell-local `Node Id`. Renumber the **serialized** set, not the set a graph builder produces: the
    serializer mints more synthetic degree-2 junctions after the builder finishes, and they are in
    the bytes.
 2. **Unify seam nodes, and only seam nodes.** Two records unify iff their coordinates are
@@ -491,8 +484,8 @@ The steps run in this order.
    **lowest-numbered node** in the collection order of step 1. The tie-break MUST be a property of
    the graph rather than of the search that found the components, or two assemblers of the same
    cells disagree about which islet reached the map.
-5. **Renumber** the surviving nodes densely from 0, in a deterministic order (`(lat, lon)`
-   ascending is sufficient and content-derived).
+5. **Renumber** the surviving nodes densely from 0, by ascending `(lat, lon)`, breaking coordinate ties
+   with a digest of the node's incident edges.
 6. **Rebuild the edge pool.** `Edge Id` names a record by its chunk and its position within that
    chunk (`obcm-map.md` §8.4), so it depends on placement: every edge record is re-emitted and
    every `Edge Id` re-derived. Edge polyline bytes MAY be copied from the source record (they are
@@ -508,8 +501,8 @@ no source cell is a bug.
 
 ### 4.7 Stamping the skins
 
-A **skin** is one authored presentation: per feature type a color, weight, dash bit, `color2`,
-z-index and priority, plus a marker color. Each assembly stamps one light and one dark skin:
+A **skin** is one authored presentation: per feature type a color, weight, line style, `color2`,
+z-index, priority, fixed-width flag and terrain-layer flag, plus a marker color. Each assembly stamps one light and one dark skin:
 
 - resolve each feature type's style **id** from the schema digest's canonical assignment (§6.2)
   — neither skin MUST introduce, remove, reorder, or renumber ids;
@@ -536,16 +529,16 @@ cover:
    catches a mis-relocated index (wrong `node_bbox`, so an anchor no longer fits) and a bad offset
    base (a stream that never meets its `0xFF` sentinel).
 3. **Offset-table invariants** of `obcm-map.md` §5.1 for every chunk: monotone offsets, in-region
-   end, and span ≤ `Chunk Size`.
+   end, and span ≤ `Chunk Size` rounded up to an offset unit.
 4. **Nav integrity.** Every neighbour entry's `Neighbor Id` resolves to a record in the same file;
    `Degree ≤ 24`; every `Edge Id` decodes to a record whose first and last vertices equal the two
    endpoints' coordinates; both directions of an edge agree on `Edge Id`, `Cost M`, and
    `Way Kind`; every `int16` neighbour delta reconstructs the neighbour's stored coordinate.
-5. **Nav reachability, as a report.** Emit the merged component histogram. An assembler SHOULD
-   surface a selection whose largest component covers an implausibly small share of the graph (the
+5. **Nav reachability, as a report.** Report the number of components and the share of nodes in the largest.
+   An assembler SHOULD surface a selection whose largest component covers an implausibly small share of the graph (the
    sign of a broken seam); it MUST NOT silently repair it.
 6. **The file answers for itself.** Two properties of the file alone: its header's `Offset Scale`
-   MUST cover its length (`obcm-map.md` §1.1), and its length MUST equal the pre-download
+   MUST cover its length (`obcm-map.md` §1.1), and its length MUST equal the pre-write
    projection (§4.1). An assembler MUST refuse rather than emit a file past the interior that scale
    addresses, and MUST apply that refusal **at plan time**, because every byte of an assembly is
    computable before any of it is written.
@@ -648,14 +641,14 @@ two of which hold chunks —
 
 ```
 A: [0x80000001, 0x00000000, 0x00000001, 0x7FFFFFFF, 0x7FFFFFFF]   chunks: 1200 B, 800 B
-                                                                  offsets: [0, 1200, 2000]
+                                                                  offsets: [0, 75, 125]
 ```
 
 and cell B's is a single leaf:
 
 ```
-B: [0x00000000]                                                   chunks: 1500 B
-                                                                  offsets: [0, 1500]
+B: [0x00000000]                                                   chunks: 1504 B
+                                                                  offsets: [0, 94]
 ```
 
 The assembler writes the fresh upper tree (root + four children) at indices `0..4`, inlines each
@@ -679,9 +672,8 @@ per cell**: `+0` and `+2` for chunk ids, `+4` and (unused) for branch child base
 branch delta is `block_base − 1` for a block starting at `block_base` (A's nodes `1..5` land at
 `5..9`, so `1 − 1 + 5 = 5` ✓, and any deeper branch in A relocates by the same `+4`).
 
-The offset table is A's entries verbatim followed by B's shifted by A's total:
-`[0, 1200, 2000, 3500]` for three chunks. The 3 500 bytes of chunk payload are one `memcpy` per
-cell. No feature is decoded.
+The offset table is the cell entries in 16-byte units, omitting the repeated join offset:
+`[0, 75, 125, 219]` for three chunks. The assembler copies the 3 504 payload bytes in cell order. No feature is decoded.
 
 The layout is breadth-first only down to the cell depth; below it, each cell's subtree is a
 contiguous block. That is legal: `obcm-map.md` §4's reader contract requires only that a branch's
