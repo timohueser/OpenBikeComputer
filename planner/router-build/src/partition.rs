@@ -5,13 +5,9 @@
 use crate::column::{Column, Layout};
 use crate::{sort, work, Roads};
 use planner_router::model::Point;
-use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering::Relaxed};
-
-/// The directions of a cut that run at the same time, each with its own work space and residuals.
-const SPACES: usize = 2;
 
 /// The largest number of levels: a road keeps its border level in a byte of its order key.
 pub const MAX_LEVELS: usize = 8;
@@ -278,8 +274,8 @@ impl Cells {
 /// order of a split use the walk-1 IDs, so these numbers change only the speed. The arrays never
 /// move: a part of a bisection is a range of positions, and an arc to a junction outside the part
 /// is skipped. Parts that run at the same time touch disjoint entries of `residual` and `pos`, and
-/// the directions of a part that run at the same time each have their own `residual`, so relaxed
-/// atomics suffice. A read of `pos` of a junction of another part gives a position in that
+/// the two directions of a part that run at the same time each have their own `residual`, so
+/// relaxed atomics suffice. A read of `pos` of a junction of another part gives a position in that
 /// part, before or after its split: outside.
 struct Junctions<'a> {
     /// The walk-1 ID of each junction.
@@ -290,11 +286,11 @@ struct Junctions<'a> {
     first: Vec<u32>,
     /// The neighbour of each arc. The arcs of a junction are sorted by neighbour.
     adj: Vec<u32>,
-    /// The residual of each arc, for each of the directions that run at the same time. It
+    /// The residual of each arc, for each of the two directions that run at the same time. It
     /// starts at the capacity, the same in both directions: the roads between the two junctions,
     /// at most 127, so that a residual of up to twice the capacity fits a byte. A flow keeps the sum
     /// of the residuals of an arc and its twin, so that sum gives the capacity again.
-    residual: [Vec<AtomicU8>; SPACES],
+    residual: [Vec<AtomicU8>; 2],
     /// The position of each junction.
     pos: Vec<AtomicU32>,
 }
@@ -313,12 +309,13 @@ const SINK: u32 = 1 << 30;
 /// On the source side of the best cut so far.
 const BEST: u32 = 1 << 31;
 
-/// One part of a bisection: the positions `lo..lo + at.len()`, and the work spaces of its directions.
+/// One part of a bisection: the positions `lo..lo + at.len()`, and two work spaces for each, so
+/// that two directions of a cut run at the same time.
 struct Part<'a> {
     lo: u32,
     /// The junction at each position.
     at: &'a mut [u32],
-    work: [Work<'a>; SPACES],
+    work: [Work<'a>; 2],
 }
 
 /// The work space of one direction, for each position of a part.
@@ -370,47 +367,46 @@ impl Junctions<'_> {
 }
 
 impl Part<'_> {
-    /// Splits the part at the smallest of the cuts of four directions, `SPACES` at a time. Returns
-    /// the size of the source side, which comes first in `at`.
+    /// Splits the part at the smallest of the cuts of four directions, two at a time. Returns the
+    /// size of the source side, which comes first in `at`.
     fn bisect(&mut self, graph: &Junctions) -> usize {
         let n = self.at.len();
         let k = (n / 4).max(1);
         // The smallest cut of the directions that finished: a flow that passes it cannot win.
         let bound = AtomicU64::new(u64::MAX);
         let (lo, at) = (self.lo, &*self.at);
-        self.work[0].level.fill(UNSEEN);
-        // (cut, smaller side) of the best direction; its source side has `BEST` in the first space.
+        let [a, b] = &mut self.work;
+        a.level.fill(UNSEEN);
+        // (cut, smaller side) of the best direction; its source side has `BEST` in `a`.
         let mut best: Option<(u64, usize)> = None;
-        for directions in [0, 1, 2, 3].chunks(SPACES) {
-            // With no free thread, rayon runs a direction after another, with its bound.
-            let found: Vec<_> = (self.work.par_iter_mut().zip(&graph.residual).zip(directions))
-                .map(|((work, residual), &direction)| {
-                    work.search(lo, at, residual).direction(graph, direction, k, &bound)
-                })
-                .collect();
-            for (space, found) in found.into_iter().enumerate() {
+        for direction in [0, 2] {
+            let (mut first, mut second) = (a.search(lo, at, &graph.residual[0]), b.search(lo, at, &graph.residual[1]));
+            // With no free thread, `join` runs the second direction after the first, with its bound.
+            let found = rayon::join(
+                || first.direction(graph, direction, k, &bound),
+                || second.direction(graph, direction + 1, k, &bound),
+            );
+            for (found, in_b) in [(found.0, false), (found.1, true)] {
                 let Some((cut, smaller)) = found else { continue };
                 if best.is_none_or(|best| (cut, std::cmp::Reverse(smaller)) < (best.0, std::cmp::Reverse(best.1))) {
                     best = Some((cut, smaller));
-                    let [first, rest @ ..] = &mut self.work;
                     for place in 0..n {
-                        let side = if space == 0 { first.level[place] } else { rest[space - 1].level[place] };
-                        let level = &mut first.level[place];
+                        let side = if in_b { b.level[place] } else { a.level[place] };
+                        let level = &mut a.level[place];
                         *level = if side & LEVEL == SINK_SIDE { *level & !BEST } else { *level | BEST };
                     }
                 }
             }
         }
         // A stable split of `at`, the source side first.
-        let Work { level, queue } = &mut self.work[0];
-        let sources = level.iter().filter(|&&level| level & BEST != 0).count();
+        let sources = a.level.iter().filter(|&&level| level & BEST != 0).count();
         let (mut source, mut sink) = (0, sources);
         for place in 0..n {
-            let slot = if level[place] & BEST != 0 { &mut source } else { &mut sink };
-            queue[*slot] = self.at[place];
+            let slot = if a.level[place] & BEST != 0 { &mut source } else { &mut sink };
+            a.queue[*slot] = self.at[place];
             *slot += 1;
         }
-        self.at.copy_from_slice(queue);
+        self.at.copy_from_slice(a.queue);
         for (place, &junction) in self.at.iter().enumerate() {
             graph.pos[junction as usize].store(self.lo + place as u32, Relaxed);
         }
@@ -702,19 +698,17 @@ impl Search<'_> {
 
 /// Splits the part until each piece has at most `size` junctions. Returns the tree: the range of
 /// positions of each node, each node before its source side and then its sink side.
-fn split<'a>(graph: &Junctions, size: usize, mut part: Part<'a>) -> Vec<[u32; 2]> {
+fn split(graph: &Junctions, size: usize, mut part: Part) -> Vec<[u32; 2]> {
     let n = part.at.len();
     let node = [part.lo, part.lo + n as u32];
     if n <= size {
         return vec![node];
     }
     let m = part.bisect(graph);
-    let Part { lo, at, work } = part;
-    let (source, sink): (Vec<_>, Vec<_>) = work.into_iter().map(|work| work.split_at(m)).unzip();
-    let spaces = |work: Vec<Work<'a>>| work.try_into().ok().expect("one half of each work space");
-    let at = at.split_at_mut(m);
-    let source = Part { lo, at: at.0, work: spaces(source) };
-    let sink = Part { lo: lo + m as u32, at: at.1, work: spaces(sink) };
+    let Part { lo, at, work: [a, b] } = part;
+    let (at, a, b) = (at.split_at_mut(m), a.split_at(m), b.split_at(m));
+    let source = Part { lo, at: at.0, work: [a.0, b.0] };
+    let sink = Part { lo: lo + m as u32, at: at.1, work: [a.1, b.1] };
     let (source, sink) = rayon::join(|| split(graph, size, source), || split(graph, size, sink));
     let mut tree = Vec::with_capacity(1 + source.len() + sink.len());
     tree.push(node);
@@ -762,7 +756,7 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
     let edges: Column<((u32, u32), u8)> =
         sort::sorted(pairs).counted().map(|(pair, count)| (pair, count.min(127) as u8)).collect();
     let arcs = 2 * edges.len();
-    let need = (16 + 8 * SPACES as u64) * j as u64 + (4 + SPACES as u64) * arcs as u64;
+    let need = 32 * j as u64 + 6 * arcs as u64;
     let budget = work::page_budget()?.0;
     if need > budget {
         return Err(format!("The partition needs {need} bytes; the page budget is {budget}"));
@@ -785,7 +779,7 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
         walk1,
         first: vec![0; j + 1],
         adj: vec![0; arcs],
-        residual: std::array::from_fn(|_| (0..arcs).map(|_| AtomicU8::new(0)).collect()),
+        residual: [0, 1].map(|_| (0..arcs).map(|_| AtomicU8::new(0)).collect()),
         pos: (0..j as u32).map(|_| AtomicU32::new(0)).collect(),
     };
     for (place, &junction) in at.iter().enumerate() {
@@ -822,12 +816,11 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
             graph.residual.iter().for_each(|residual| residual[arc].store(capacity, Relaxed));
         }
     }
-    drop(level);
-    let mut store: Vec<[Vec<u32>; 2]> = (0..SPACES).map(|_| [vec![0u32; j], vec![0u32; j]]).collect();
-    let mut spaces = store.iter_mut().map(|[level, queue]| Work { level, queue });
-    let work = std::array::from_fn(|_| spaces.next().expect("a work space"));
+    let mut queue = vec![0u32; j];
+    let (mut level2, mut queue2) = (vec![0u32; j], vec![0u32; j]);
+    let work = [Work { level: &mut level, queue: &mut queue }, Work { level: &mut level2, queue: &mut queue2 }];
     let tree = split(&graph, sizes[0] as usize, Part { lo: 0, at: &mut at, work });
-    drop(store);
+    drop((level, queue, level2, queue2));
     let mut rank = Column::filled(j, 0u32);
     for (junction, pos) in graph.pos.iter().enumerate() {
         rank.values_mut()[graph.walk1[junction] as usize] = pos.load(Relaxed);
@@ -1032,7 +1025,7 @@ mod tests {
             point: Vec::leak(vec![Point::default(); n as usize]),
             first,
             adj,
-            residual: std::array::from_fn(|_| capacity.iter().map(|&c| AtomicU8::new(c)).collect()),
+            residual: [0, 1].map(|_| capacity.iter().map(|&c| AtomicU8::new(c)).collect()),
             pos: (0..n).map(AtomicU32::new).collect(),
         }
     }
