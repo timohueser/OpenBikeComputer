@@ -221,7 +221,7 @@ Keys of `route` and `stage`:
 | `file` | both | Optional: the path of the file in a zip, for a source with more than one |
 | `key` | `route` | The field, or a list of fields, that gives the route of a feature. The features with one key are one route; a feature with a value in two fields of the list is a member of both routes. A text with `{`, such as `"{A}: {B}"`, is a template: the filled text, with outer spaces removed, is the key text, and a feature with no value in one of its fields is no route. A value whose text is a decimal integer from 0 to 10^10 − 1 with no leading zero is the key as it is; another text, such as `007` or `-5`, has as key its SHA-256, read as an integer, modulo 10^10 |
 | `of` | `stage` | The field that holds the key of the stage's route |
-| `number` | `stage` | The field of the stage number, an integer from 1 to 99 unique within its route |
+| `number` | `stage` | The stage-number field. For a route with at least two matching stages, each value must be a unique integer from 1 to 99 within that route |
 | `ref`, `name`, `description`, `operator`, `website` | both | A template of field values, such as `"{NameR}"`. `{key}` is the text of the key field that gives the route; in a stage, `{route}` is the name of its route |
 | `name_strip` | both | Optional: a regular expression (Python `re`) that removes a prefix or junk from the filled `name`. Each match is removed, each run of spaces becomes one space, and outer spaces are removed. When nothing is left, the name stays as filled |
 | `rank` | `route` | `{ field, values }`: the value maps to a level 0 to 4 as the catalog's `rank`; another value or none: 0 |
@@ -276,7 +276,7 @@ producer of each prepared source names the sources that it can read.
 | `where` | The archive root of its dataset, the home of the prepared source that holds it, `store`, or the host of an asset that R2 keeps; `null` when nothing is held |
 | `dataset`, `prepared_by` | The archive dataset that lists the source, or the prepared source that holds it, when applicable |
 | `bytes` | The bytes held: the verified files of the dataset, the newest version of a prepared source, or the newest record of each request or the newest version in the store |
-| `download_bytes` | The bytes an `archive get` still needs for an incomplete or absent dataset, even when the store holds the source. Uses the listed bytes or, with no listed files, `bytes_estimate`. Otherwise `null` |
+| `download_bytes` | For a dataset that is not complete, the listed bytes still missing or, with no listed files (including an absent or unreadable manifest), `bytes_estimate`. The store holding the source does not change this value. Otherwise `null` |
 | `date` | The day of the last `archive get`, of the newest version that holds it, or of the newest file in the store |
 | `archive_files` | The verified and the listed files of its dataset; `null` while no manifest lists a file |
 | `store_versions`, `store_requests` | The versions of the source in the store, and its sets of params |
@@ -324,8 +324,8 @@ of its coverage.
 | --- | --- |
 | `held` | The store has each fetch at the version that the step list reads, or the archive lists each of its files as verified; for a prepared source, the newest version in the format of its producer covers the region; for a source that only a prepare reads, the prepared source that reads it is `held` |
 | `download` | A fetch is not held. Its bytes are known when the manifest of an archive dataset lists each of its files with bytes |
-| `prepare` | No version of the prepared source covers the region, or the prepared source that reads it needs a prepare |
-| `unknown` | Coverage is undecided because the cached index lacks a scope’s Geofabrik area, or the step list stopped before it read the source (`after_stop`) |
+| `prepare` | The prepared source has no usable version, its newest compatible version does not cover the region, or the prepared source that reads this input needs a prepare |
+| `unknown` | Coverage is undecided because the cached index lacks a scope’s Geofabrik area, or the step list stopped before it read a source other than a prepared source (`after_stop`) |
 
 A version covers the region when one of its scopes is `null`, or each box of the region is inside
 one box of a scope that names no countries or contains every country of a region with known countries. `for_region` also counts

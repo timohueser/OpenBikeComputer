@@ -157,8 +157,10 @@ versions of the test root, and the other roots still serve their datasets.
 The archive is the reference: each target reads the versions that the home lists. Before an
 update or the [overview](obc-data-cli.md#overview) lists the steps, each prepared source (an update) or each
 that the steps read (the overview) gets a version in the `format` of the producer of this
-`obc data`: a `manual` source keeps its serving version. Otherwise the newest version in the
-home is selected, unless the target already serves a newer one. A newly selected version makes
+`obc data`. A serving version remains eligible unless the home lists its manifest in another
+format. A `manual` source with a serving version keeps it if eligible, or resolves to no version
+if ineligible. Otherwise the target selects the newest compatible version in the home, keeping
+an eligible serving version if it is newer or the home has no compatible version. A newly selected version makes
 each layer that reads an older one stale, with the cause `source`, in each
 target. When no root has the home, such as on a machine without the
 archive, a target keeps the version that it serves, and a bake from the store needs no archive.
