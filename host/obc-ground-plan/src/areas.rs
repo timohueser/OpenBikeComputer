@@ -1,6 +1,7 @@
 //! The water areas of a cell's input: the lakes (ponds and reservoirs too) and the rivers' areas. A tile holds a copy
 //! of each polygon that meets its buffered square, so a point reads the copy of the tile that owns it: inside the
 //! tile's square that copy is the polygon itself, and two cells that read the tile give the point the same answer.
+//! A point in no tile that the cell reads lies in no area: it lies past every reach of the cell's faces.
 
 use std::collections::BTreeMap;
 

@@ -529,18 +529,15 @@ fn the_paved_outline_holds_no_water() {
 
 #[test]
 fn a_river_in_a_water_area_draws_nothing_of_its_own_there() {
-    // A river runs east into a river's area that holds its whole band: its water ends on the area's edge, and in the
-    // area only its slope layer lies, which the records read alike.
-    let mut river = line("river", &[("waterway", "river")], &[[-300.0, 0.0], [300.0, 0.0]]);
-    river.z = vec![499.0; 2];
-    let (key, mut input, rules) = (cell(), input_of(cell(), &[river]), Rules::embedded());
-    input.features.push(area("river-area", &[[0.0, -60.0], [400.0, -60.0], [400.0, 60.0], [0.0, 60.0]]));
+    // A river crosses a river's area that holds its whole band: its water ends on the area's edges, and in the area
+    // only its slope layer lies, which the records read alike.
+    let (key, input, rules) = (cell(), river_through_area(), Rules::embedded());
     let graph = build(key, &input, &rules.sections);
     let built = records::build(&graph, &input, rules, key, 0, true);
     let p = &built.faces;
     assert!(partition(p, window(key, 0.0)).is_empty());
-    assert_eq!(surface_at(p, [-1.0, 0.0]), Surface::Water);
-    for x in [1.0, 60.0, 180.0] {
+    assert_eq!((surface_at(p, [-101.0, 0.0]), surface_at(p, [101.0, 0.0])), (Surface::Water, Surface::Water));
+    for x in [-99.0, 0.0, 99.0] {
         for y in [0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0] {
             for q in [[x, y], [x, -y]] {
                 let s = surface_at(p, q);
@@ -551,6 +548,16 @@ fn a_river_in_a_water_area_draws_nothing_of_its_own_there() {
     let overlay = records_check::Overlay::new(&graph, &input, rules, key, true);
     let a = records_check::agreement(&built.near.words, p, &overlay, 6, 8.0);
     assert!(a.area.is_empty(), "{} of {} points: {:?}", a.area.len(), a.points, &a.area[..a.area.len().min(4)]);
+}
+
+/// A river at 499 m east through the cell, and a river's area from 100 m west to 100 m east of the centre that holds
+/// its whole band.
+pub(crate) fn river_through_area() -> CellInput {
+    let mut river = line("river", &[("waterway", "river")], &[[-300.0, 0.0], [300.0, 0.0]]);
+    river.z = vec![499.0; 2];
+    let mut input = input_of(cell(), &[river]);
+    input.features.push(area("river-area", &[[-100.0, -60.0], [100.0, -60.0], [100.0, 60.0], [-100.0, 60.0]]));
+    input
 }
 
 /// A cell's records with its graph and feature names, for the records' checks.
