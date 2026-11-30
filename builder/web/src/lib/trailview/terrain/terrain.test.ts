@@ -83,7 +83,7 @@ describe('the attach to a device', () => {
     // Stops the attach at its first use of the device: what it does to the records comes before.
     const recordsLost = async (resources: object | undefined) => {
         const lost = vi.fn(), gpu = { get device(): never { throw new Error('no device'); } };
-        await expect(Terrain.prototype.attach.call({ resources, records: { lost }, pages: { lost() {} } } as never, gpu as never, {} as never)).rejects.toThrow('no device');
+        await expect(Terrain.prototype.attach.call({ resources, records: { lost }, pages: { lost() {} } } as never, gpu as never, {} as never, Promise.resolve())).rejects.toThrow('no device');
         return lost.mock.calls.length;
     };
 

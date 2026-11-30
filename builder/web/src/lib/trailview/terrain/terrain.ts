@@ -400,9 +400,10 @@ export class Terrain {
 
     /**
      * Takes the pools and the pipelines of the first frame on a device. A new device gets every page
-     * again, from the kept tile bodies.
+     * again, from the kept tile bodies. The meshes' pipelines start once `first`, the first frames' pipelines, resolves
+     * (Pieces.attach).
      */
-    async attach(gpu: Gpu, frameUniform: GPUBuffer): Promise<void> {
+    async attach(gpu: Gpu, frameUniform: GPUBuffer, first: Promise<unknown>): Promise<void> {
         // Blocks go to a device only once it has resources: the cells built before the first attach upload at its first frame.
         if (this.resources) this.records.lost();
         this.resources = undefined;
@@ -486,7 +487,7 @@ export class Terrain {
             probeGroup: group(L.probe, [{ buffer: r.points }, { buffer: r.probed }]),
             eyeGroup: device.createBindGroup({ layout: L.eye, entries: [{ binding: 2, resource: { buffer: frameUniform } }] }),
         };
-        this.piecesAttached = this.pieces.attach(gpu, frameUniform, r.cells, model, r.profiles);
+        this.piecesAttached = this.pieces.attach(gpu, frameUniform, r.cells, model, r.profiles, first);
         // `attachParts` reports a failure.
         this.piecesAttached.catch(() => {});
     }
