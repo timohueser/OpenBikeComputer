@@ -197,7 +197,11 @@ impl Dataset {
     fn version_of(&self, files: &[Listed], before: Option<&str>, today: &str) -> Option<String> {
         if self.scheme == Some(VersionScheme::Digest) {
             let [file] = files else { return None };
-            return self.declared_digest().is_none_or(|want| want == file.sha256).then(|| file.sha256.clone());
+            let hash = &file.sha256;
+            return (hash.len() == 64
+                && hash.bytes().all(|b| b.is_ascii_hexdigit())
+                && self.declared_digest().is_none_or(|want| want.eq_ignore_ascii_case(hash)))
+            .then(|| hash.to_ascii_lowercase());
         }
         self.version
             .clone()
@@ -878,7 +882,8 @@ fn assemble(
 /// that differs moves to `missing`; a mirrored one also moves to `.partial/<id>/rejected/`, so the
 /// next get downloads it again. A kept file stays in place, as it has no other source. Gives the
 /// files that differ.
-pub fn verify(store: &Store, roots: &[PathBuf], id: &str) -> Result<Vec<Missing>, String> {
+pub fn verify(store: &Store, roots: &[PathBuf], dataset: &Dataset) -> Result<Vec<Missing>, String> {
+    let id = dataset.id.as_str();
     let root = holder(roots, id).ok_or_else(|| format!("no root of OBC_DATA_ARCHIVE has manifest/{id}.json"))?;
     let _lock = lock(store, id)?;
     let path = manifest_path(root, id);
@@ -907,6 +912,9 @@ pub fn verify(store: &Store, roots: &[PathBuf], id: &str) -> Result<Vec<Missing>
         false
     });
     if !bad.is_empty() {
+        if dataset.scheme == Some(VersionScheme::Digest) {
+            manifest.version = None;
+        }
         manifest.missing.extend(bad.iter().cloned());
         manifest.write(&path)?;
     }
@@ -1111,8 +1119,17 @@ mod tests {
 
         let digest = store::sha256_hex(b"land");
         dataset.version = Some(digest.clone());
+        let mut valid = get(&dataset).manifest;
+        assert_eq!(valid.version.as_deref(), Some(digest.as_str()));
+        let path = manifest_path(&roots[0], "x");
+        valid.files[0].sha256.make_ascii_uppercase();
+        valid.write(&path).unwrap();
         assert_eq!(get(&dataset).manifest.version.as_deref(), Some(digest.as_str()));
         dataset.version = None;
+        assert_eq!(get(&dataset).manifest.version.as_deref(), Some(digest.as_str()));
+        fs::remove_file(roots[0].join(&valid.files[0].path)).unwrap();
+        assert_eq!(verify(&store, &roots, &dataset).unwrap().len(), 1);
+        assert_eq!(Manifest::read(&path).unwrap().version, None);
         assert_eq!(get(&dataset).manifest.version, Some(digest));
     }
 
@@ -1407,7 +1424,7 @@ mod tests {
         std::fs::write(root.join(&path), b"lane").unwrap();
         let upstream = date::http_seconds("Tue, 06 Oct 2026 03:43:59 GMT").unwrap();
         set_time(&root.join(&path), upstream);
-        assert_eq!(verify(&store, &roots, "x").unwrap().len(), 1);
+        assert_eq!(verify(&store, &roots, &dataset).unwrap().len(), 1);
         assert_eq!(std::fs::read(root.join(".partial/x/rejected").join(&path)).unwrap(), b"lane", "set aside");
         assert_eq!(row(&dataset, &roots).state, DatasetState::Incomplete);
         let got = get(&http, &store, &dataset, &roots, None).unwrap();
@@ -1422,7 +1439,7 @@ mod tests {
             (8, 1),
             "the file of upstream size and day is read in place"
         );
-        assert!(verify(&store, &roots, "x").unwrap().is_empty());
+        assert!(verify(&store, &roots, &dataset).unwrap().is_empty());
     }
 
     /// The answer of a service: a URL with a query, and a `HEAD` that the server refuses (405) or
@@ -1563,7 +1580,7 @@ mod tests {
         assert_eq!(got.manifest.version.as_deref(), Some("2026-10-28"));
 
         std::fs::write(root.join("kept/x/a/1.tif"), b"oNe").unwrap();
-        assert_eq!(verify(&store, &roots, "x").unwrap().len(), 1);
+        assert_eq!(verify(&store, &roots, &dataset).unwrap().len(), 1);
         let got = get(&http, &store, &dataset, &roots, None).unwrap();
         assert_eq!(
             (got.errors.len(), got.manifest.files.len()),
