@@ -12,7 +12,7 @@ import { SURFACES, type RoutingLine, type Surface } from '../planner/routing';
 /** The device reads this many waypoints of a route (`MAX_WAYPOINTS` of `obc-route`). */
 export const MAX_WAYPOINTS = 32;
 
-/** The device numbers of `PoiCategory` (`firmware/obc-formats/src/obcm.rs`); another place is generic, 0. */
+/** The device numbers of `PoiCategory` (`firmware/obc-formats/src/obcm/poi.rs`); another place is generic, 0. */
 const categories: Partial<Record<PlaceCategory, number>> = { water: 1, camp: 2, hotel: 3, shop: 4, food: 4, pharmacy: 5, bike: 6 };
 /** The device bike types: on foot is Touring. */
 const bikes = { road: 0, gravel: 1, mtb: 2, touring: 3, hiking: 3 };

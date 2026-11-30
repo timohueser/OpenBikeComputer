@@ -1,10 +1,138 @@
 //! Borrowed, byte-wise views of navigation records. Coordinates are `(lon, lat)` microdegrees.
 
-use super::{
-    CHUNK_END, NAV_CHUNK_SIZE, NAV_EDGE_ELEVATION_COMPLETE, NAV_EDGE_FIXED_LEN, NAV_EDGE_POINT_COUNT_MASK,
-    NAV_EDGE_PT_COUNT_SENTINEL, NAV_NEIGHBOR_ASCENT_OFF, NAV_NEIGHBOR_LEN, NAV_NODE_FIXED_LEN,
-};
+use super::{OffsetScale, CHUNK_END};
 use crate::io::{rd_i16, rd_i32, rd_u16, rd_u32};
+
+/// Width of the navigation directory: the graph and profile prefix, then the snap-index triple.
+pub const NAV_DIR_LEN: usize = 40;
+pub const NAV_CHUNK_SIZE: usize = 512;
+pub const NAV_NODE_FIXED_LEN: usize = 13;
+/// Width of one adjacency entry: `id u32, dlat i16, dlon i16, edge_id u32, cost_m u16,
+/// way_kind u8, ascent_m u16`.
+pub const NAV_NEIGHBOR_LEN: usize = 17;
+/// Offset of the `Ascent M` field inside a neighbor entry: the climb of riding the edge from this
+/// record's node toward the neighbor, so the two sides of an edge carry different values.
+pub const NAV_NEIGHBOR_ASCENT_OFF: usize = 15;
+pub const NAV_EDGE_FIXED_LEN: usize = 15;
+/// All terrain integration samples were present for this edge.
+pub const NAV_EDGE_ELEVATION_COMPLETE: u16 = 0x8000;
+pub const NAV_EDGE_POINT_COUNT_MASK: u16 = 0x7fff;
+/// Width of one routing-profile record.
+pub const NAV_PROFILE_LEN: usize = 56;
+pub const NAV_PROFILE_NAME_LEN: usize = 12;
+/// Offset of the `Climb Weight` byte inside a profile record: flat-metres-equivalent per metre of
+/// ascent, `0` = climb-blind.
+pub const NAV_PROFILE_CLIMB_WEIGHT_OFF: usize = 52;
+/// Length of the reserved tail after `Climb Weight`; written `0`, ignored on read.
+pub const NAV_PROFILE_RESERVED_LEN: usize = 3;
+pub const NAV_MAX_PROFILES: usize = 8;
+pub const NAV_MAX_DEGREE: usize = 24;
+/// One snap-anchor record: absolute `lat i32`, absolute `lon i32`, and `edge_id u32`.
+pub const NAV_SNAP_RECORD_LEN: usize = 12;
+/// Edges no longer than this need no interior anchor: every on-edge position is already within
+/// half this distance of a graph endpoint.
+pub const NAV_SNAP_EDGE_MIN_M: u32 = 300;
+/// Maximum along-polyline gap between graph endpoints / interior snap anchors.
+pub const NAV_SNAP_ANCHOR_GAP_M: u32 = 300;
+
+/// Padding inserted before a populated node or snap index, so that the fixed 512-byte chunks after
+/// it begin on a sector boundary and the index itself starts on a unit boundary. `unpadded` is the
+/// offset the index would take unpadded, and the return is always `0..512`.
+///
+/// The reader computes the first chunk as `align_up(index_offset × U + node_count × 4, U)`, so the
+/// index may end anywhere in the `U` bytes below the sector target. That slack is what makes both
+/// alignments satisfiable for every node count.
+#[inline]
+pub const fn nav_index_padding(scale: OffsetScale, unpadded: u64, index_len: u64) -> Option<usize> {
+    let sector = NAV_CHUNK_SIZE as u64;
+    let need = match scale.align_up(index_len) {
+        Some(need) => need,
+        None => return None,
+    };
+    let sum = match unpadded.checked_add(need) {
+        Some(sum) => sum,
+        None => return None,
+    };
+    let target = match sum.checked_add(sector - 1) {
+        Some(raised) => raised & !(sector - 1),
+        None => return None,
+    };
+    Some((target - need - unpadded) as usize)
+}
+
+/// Bits of an `Edge Id` naming the record's ordinal within its chunk. The remaining 27 name the
+/// 512-byte chunk, giving the pool a `2^27 × 512 = 2^36` byte reach.
+pub const NAV_EDGE_ORDINAL_BITS: u32 = 5;
+/// Mask of the ordinal half of an `Edge Id`.
+pub const NAV_EDGE_ORDINAL_MASK: u32 = (1 << NAV_EDGE_ORDINAL_BITS) - 1;
+/// Largest `Edge Chunk Count` a directory may declare: past it, no `Edge Id` could name the
+/// chunks, so the tail would be bytes the directory claims and no id reaches.
+pub const NAV_EDGE_MAX_CHUNKS: u64 = 1 << (32 - NAV_EDGE_ORDINAL_BITS);
+/// A chunk holds at most 31 records. 31 and not 32 is what makes [`NAV_EDGE_ID_NONE`] impossible
+/// unconditionally: `0xFFFFFFFF` is ordinal `31` of the last chunk, which a 32-record cap would
+/// permit the moment a record shrank.
+pub const NAV_EDGE_MAX_RECORDS_PER_CHUNK: usize = 31;
+/// The snap sentinel, and an impossible `Edge Id` under the cap above.
+pub const NAV_EDGE_ID_NONE: u32 = 0xFFFF_FFFF;
+/// `Pt Count == 0xFFFF` is the end-of-chunk sentinel: a real record has at least `2`, and a
+/// `0xFF`-filled gap already spells it.
+pub const NAV_EDGE_PT_COUNT_SENTINEL: u16 = 0xFFFF;
+/// The smallest record this format can express, which is what makes the record cap a property of
+/// the format rather than an observation about real maps.
+pub const NAV_EDGE_MIN_LEN: usize = NAV_EDGE_FIXED_LEN + 4;
+
+/// Pack a `(chunk_index, ordinal)` pair into the wire `Edge Id`. `None` when either half is out of
+/// its field.
+#[inline]
+pub const fn nav_edge_id(chunk_index: u32, ordinal: u32) -> Option<u32> {
+    if chunk_index >= (NAV_EDGE_MAX_CHUNKS as u32) || ordinal > NAV_EDGE_ORDINAL_MASK {
+        return None;
+    }
+    Some((chunk_index << NAV_EDGE_ORDINAL_BITS) | ordinal)
+}
+
+/// The 27-bit chunk half of an `Edge Id`.
+#[inline]
+pub const fn nav_edge_id_chunk(id: u32) -> u32 {
+    id >> NAV_EDGE_ORDINAL_BITS
+}
+
+/// The 5-bit ordinal half of an `Edge Id`: the record's position within its chunk, counting from
+/// `0`, not a byte offset into it.
+#[inline]
+pub const fn nav_edge_id_ordinal(id: u32) -> u32 {
+    id & NAV_EDGE_ORDINAL_MASK
+}
+
+/// One step of the edge-resolve walk: the length of the record at byte position `p` of a 512-byte
+/// chunk, or `None` to refuse.
+#[inline]
+pub fn nav_edge_step(chunk: &[u8], p: usize) -> Option<usize> {
+    if chunk.len() < NAV_CHUNK_SIZE {
+        return None;
+    }
+    Some(NavEdgeRecord::parse(chunk.get(p..NAV_CHUNK_SIZE)?)?.bytes().len())
+}
+
+/// Resolve `ordinal` to the record's byte range within its chunk, walking from the chunk's first
+/// byte and taking each record's length from its own `Pt Count`. Every record the walk touches
+/// gets the same checks, and a refused id is a malformed map, not an absent edge.
+#[inline]
+pub fn nav_edge_record_range(chunk: &[u8], ordinal: u32) -> Option<(usize, usize)> {
+    let mut p = 0usize;
+    for _ in 0..ordinal {
+        p += nav_edge_step(chunk, p)?;
+    }
+    let len = nav_edge_step(chunk, p)?;
+    Some((p, p + len))
+}
+
+const _: () = assert!(NAV_NODE_FIXED_LEN + NAV_MAX_DEGREE * NAV_NEIGHBOR_LEN <= NAV_CHUNK_SIZE);
+// The real per-chunk maximum sits below the cap, so the cap gives up nothing and keeps the
+// encoding sound if a record ever shrinks.
+const _: () = assert!(NAV_CHUNK_SIZE / NAV_EDGE_MIN_LEN <= NAV_EDGE_MAX_RECORDS_PER_CHUNK);
+// …and the cap is what makes `0xFFFFFFFF` an impossible id whatever the chunk index.
+const _: () = assert!((NAV_EDGE_MAX_RECORDS_PER_CHUNK as u32 - 1) < NAV_EDGE_ORDINAL_MASK);
 
 /// One validated edge record. Fields can sit at odd byte offsets.
 #[derive(Debug, Clone, Copy)]
