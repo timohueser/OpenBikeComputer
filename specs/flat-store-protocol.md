@@ -32,10 +32,9 @@ phone, a cable client or the simulator (§3, §4), and its bindings to BLE and U
 
 ## 2. The store seam
 
-Five object operations, and beside them the housekeeping a caller needs: the two releases, the
-catalog view and its mode, the four facts a `LIST` page and an admission are built from, and the
-ride exception. Nothing above this boundary names a block, an extent, an LBA, a path or a filename;
-`ObjectId`, `Revision`, byte offsets and byte lengths are the whole vocabulary.
+The store offers five object operations, explicit release, catalog and capacity queries, and the
+ride journal. The wire adapter also provides the format and archive operations of §§3.10 and 3.12.
+Callers address objects by `ObjectId`, `Revision`, byte offset and byte length.
 
 ```rust
 /// The card, as everything above it sees it.
@@ -86,6 +85,9 @@ pub trait Store {
 
     /// The catalog commit sequence: the staleness hint a paged listing is checked against.
     fn commit_sequence(&self) -> u64;
+
+    /// The capacity and live allocator space returned by STORAGE_INFO.
+    fn storage_info(&self) -> StorageInfo;
 
     /// The next `ObjectId` the cursor will hand out. **Reading it reserves nothing**: two creates
     /// that both read it before either commits name the same id, and the second commit is refused
@@ -164,8 +166,7 @@ pub enum StoreError {
 }
 ```
 
-A binding may name these members differently or fold the four facts into one. What is normative is
-that each is reachable and that nothing else is.
+A binding may name these members differently or return several catalog facts together.
 
 **Local sealed producer storage.**
 
@@ -193,9 +194,9 @@ consumes the result. A full request queue MUST return any non-copyable cleanup o
 
 A detour retains the boot map lease and another reference to the exact active route revision.
 That reference shares the active route's hold row. A replaced original can continue to occupy its
-old row; the existing swap row covers that overlap, and further contention returns `Busy`. The six
-hold rows and two reservation rows do not grow. A recording start or transfer that cannot reserve
-space while detour output uses both slots MUST refuse through its existing bounded path.
+old row. The swap row covers that overlap, and further contention returns `Busy`. The store has
+five hold rows and two reservation rows. A recording start or transfer that cannot reserve space
+while detour output uses both slots MUST refuse through its existing bounded path.
 
 **Every operation takes a shared reference to the store, the mutators included.** A store is shared,
 not owned: a mounted map holds its object open for the life of the image while an upload commits and
@@ -220,9 +221,8 @@ and are exempt: nothing else can reach the store while one runs. Initialization 
 explicit (`flat-store-format.md` §8).
 
 `EntryMeta` is the metadata half of a catalog entry — kind, flags, `ObjectId`, `Revision`, payload
-length, payload CRC, display name — and nothing else. `Allocation` is opaque: it exposes its
-reserved length. **Neither carries an extent.** Extents enter the store through `allocate` and never
-leave it; a caller holds only the opaque token that stands for them.
+length, payload CRC, display name and route added time (§10 of the on-card format). `Allocation`
+exposes the number of bytes written. Both types hide the extent ranges from the caller.
 
 ### 2.1 What a caller may rely on
 
@@ -237,8 +237,8 @@ leave it; a caller holds only the opaque token that stands for them.
   removes it, until it is **closed**. This hold is RAM-only. A dropped `Handle` or `Allocation`
   releases nothing until the next mount: `close` and `cancel` are the only ways back, and every
   abandonment path owes one of them.
-- `read` costs one media read: the address is arithmetic on the entry's ranges
-  (`flat-store-format.md` §6.1).
+- `read` addresses the entry's ranges directly. It reads contiguous whole blocks together and
+  partial blocks individually (`flat-store-format.md` §6.1).
 - A `journal` that returns `Ok` has consumed exactly `append` once, including when it completed a
   payload-page repair left by an earlier failed call; the caller clears its bounded append buffer. A
   `journal` that returns `Err` may have durably gated that logical checkpoint, but never reports it as
@@ -373,16 +373,16 @@ The reconcile path for everything that named an object. Request, 16 bytes: `Obje
 the object exists at a different revision. `absent` means no entry names that `ObjectId`.
 
 A client whose link broke with a **replace** outstanding asks `STATUS` for the `ObjectId` and the
-`Revision` it expected to produce. `committed` means the upload landed; anything else means it did
-not, and re-sending is safe, because a replace that in fact landed fails its compare-and-swap the
-second time.
+`Revision` it expected to produce. On `committed`, the client also checks the head
+length and CRC against the upload. On `absent` or `superseded` it retries the original
+compare-and-swap.
 
 A **create** cannot be reconciled this way: the client sent `ObjectId` zero, the device assigned
 the id, and that assignment was in the response that was lost. There is nothing to ask `STATUS`
-about. The client reconciles a lost create with `LIST`, matching on
-`(kind, payload length, payload CRC, display name)`; the CRC makes that match sound. Finding it
-means the create landed; not finding it means it did not. A false negative costs one duplicate
-object, which the client removes with `REMOVE` once it sees both.
+about. The client reconciles a lost create with `LIST`, matching heads on
+`(kind, payload length, payload CRC, display name)`. The client reports success with the greatest matching
+`ObjectId`, or retries the create if none matches. Duplicate cleanup, when enabled, removes the
+other matching heads.
 
 A `STATUS` naming `ObjectId` zero is `invalidRequest`; the identity of the store comes from `LIST`.
 
@@ -434,8 +434,9 @@ waiting for an acceptance: the device has admitted the request and allocated by 
 the first stream frame, and if it refuses it answers the request and discards frames bearing that
 `RequestId`. This relies on the cross-channel ordering every adapter supplies (§5).
 
-On the last byte the device verifies the length and the whole-payload CRC, runs the kind's validator,
-and commits. The response, 32 bytes:
+On the last byte the device checks the declared length, applies the kind policy and commits.
+It verifies the whole-payload CRC for every upload except a USB map shard, for which it records the
+host CRC and relies on USB packet integrity. The response, 32 bytes:
 
 | Offset | Size | Field |
 | --: | --: | :-- |
@@ -558,9 +559,10 @@ request is well formed and can succeed against the same device a moment later.
 
 `readOnly` is the wire face of a store that cannot be written: no usable catalog, an exhausted
 revision space, or a card §5.6 step 1 classified as **not a flat store**
-(`flat-store-format.md` §3, §5.6). Every opcode returns it in the unformatted and unreadable cases,
-including the reads, because there is nothing to read; only the exhausted case still serves reads.
-`FORMAT` is the sole exception: it is the explicit destructive recovery operation in §3.10.
+(`flat-store-format.md` §3, §5.6). An unreadable store refuses object operations and listings.
+An exhausted store still serves reads.
+`CANCEL` checks the link's transfer independently of store mode. `FORMAT` provides explicit
+destructive recovery (§3.10).
 
 Several of the store's modes share one detail:
 
@@ -573,9 +575,8 @@ Several of the store's modes share one detail:
 | `Unformatted` | `unformatted 3` |
 | `CardTooSmall` | `unformatted 3` — the card the superblock describes is not the card in the slot, so there is no flat store here either |
 
-An error means the mutation did not happen, with exactly one exception a client must handle: a
-response lost after the commit. That is what §3.4 is for, and it is why no error code claims an
-uncertain outcome.
+After a media error publishing a catalog gate, remount determines which generation is durable
+(§2.1). A client reconciles an uncertain or lost mutation response against the mounted store (§3.4).
 
 ### 3.10 `FORMAT`
 
@@ -755,20 +756,17 @@ Request, 16 bytes: package `ObjectId u64`, expected `Revision u64`. The device t
 5. **Reboots.**
 
 Step 3 is the one place an `ARM` can fail with a commit already made. When the page does not read
-back, the device takes step 2's commit back and answers `internal`, so §3.9's rule that an error
-means the mutation did not happen holds. If that removal is refused too, the device answers the
-error and stops: what it leaves is the state a cut leaves — a boot page that does not decode and an
-orphaned reserve — which the next boot's reconciliation settles with one commit.
+back, the device attempts to remove the reserve and answers `internal`. If that removal fails, the
+reserve remains allocated. The next rollback snapshot commit removes stale reserves.
 
 `ARM` is not cancellable once it has been answered. A cut anywhere before step 3 completes leaves a
 boot page that does not decode, which the bootloader reads as *no pending update*; the rollback
-reserve is then an ordinary object the next boot removes. A cut after step 3 is the bootloader's
-business: its trial boot and rollback are [`obcu-update.md`](obcu-update.md) §2.
+reserve remains allocated until a new rollback snapshot replaces it. After step 3 the bootloader
+handles trial boot and rollback ([`obcu-update.md`](obcu-update.md) §2).
 
 The rollback reserve is the single exception to the format's rule that the store writes an object's
 bytes: the device's update path writes the running image into those extents, and the bootloader
-reads them. The entry exists to keep them out of the allocator, and post-install reconciliation
-removes it with one commit.
+reads them. The entry keeps those extents out of the allocator until a new snapshot replaces it.
 
 There is no card-sideload path. The card is not user-accessible and the only delivery routes are
 BLE and USB.
@@ -808,14 +806,13 @@ their UUIDs and properties, and §8 has access, bonding and reconnect.
   SDUs and one SDU may contain the end of one frame and the start of the next. This is required by
   platforms such as CoreBluetooth, which expose the CoC through partial `InputStream` /
   `OutputStream` operations rather than an SDU-preserving API.
-- The control ceiling is `ATT_MTU - 3`; the device's preferred 247-byte MTU
-  ([`ble-interface.md`](ble-interface.md) §3.4) gives 244 bytes. The
+- The control ceiling is `ATT_MTU - 3`, capped at the board adapter's 256-byte buffer. The
+  preferred 247-byte MTU ([`ble-interface.md`](ble-interface.md) §3.4) gives 244 bytes. The
   largest fixed message in §3 is the 100-byte `PUT`, and a `LIST` page carries as many 88-byte
   entries as the ceiling allows — two on BLE, tens on USB — so the protocol floor is the 128 bytes a
   single-entry page needs. A link below that floor cannot carry this protocol and the adapter refuses
-  the connection rather than truncating. The stream ceiling is the CoC SDU, fixed at channel
-  establishment; it is the maximum complete stream-frame length, independent of how that frame is
-  segmented into SDUs.
+  the connection rather than truncating. The stream ceiling is the smaller of the negotiated CoC
+  SDU and the adapter buffer. It bounds the complete frame across any number of SDUs.
 - CoC credits are pacing. They acknowledge nothing about durability.
 - Before an `ARM` reboot, the terminal indication must be confirmed and accepted outbound records
   must complete, or the drain timeout must expire.
@@ -851,7 +848,7 @@ package signature and version check are what bound what may run on the device.
 | :-- | --: | :-- |
 | device → host, either channel | 8,208 B | §3.8's 16-byte stream frame plus 8,192 payload bytes. It is also the `LIST` page ceiling, which makes a page 92 entries. |
 | host → device, stream channel | 8,208 B | the same, so a client frames uploads and downloads against one number |
-| host → device, control channel | 256 B | §3's largest request is the 100-byte `PUT`; the device sizes this buffer to the protocol rather than to the ceiling, and a longer control record is `invalidFrame` with detail `length` |
+| host → device, control channel | 256 B | §3's largest request is the 100-byte `PUT`; the device sizes this buffer to the protocol rather than to the ceiling, and a longer control record ends the record stream |
 
 A client MUST NOT send a stream record whose payload exceeds 8,192 bytes; §3.8 already makes a
 length above the link's ceiling terminate the transfer.
@@ -871,8 +868,8 @@ is claimed and before any record is exchanged.
 | `wLength` | at least the payload below; the device returns a short transfer |
 
 The payload is `len u8 · UTF-8`, three times, in this order: **firmware revision**, **hardware
-revision**, **serial number**. Each length is `0..=255` and each string is at most 48 bytes; the whole
-payload is at most 192 bytes. The firmware revision is the value an update check compares; it
+revision**, **serial number**. Each string is at most 48 bytes. The board returns at most 147 bytes,
+and the web client requests 192 bytes. The firmware revision is the value an update check compares; it
 carries the same bytes as the BLE Firmware Revision String, whose dialect is
 [`ble-interface.md`](ble-interface.md) §3.1.
 
