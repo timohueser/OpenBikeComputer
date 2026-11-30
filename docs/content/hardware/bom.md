@@ -16,5 +16,5 @@ Component fields in the schematics are the source for specifications and prices.
 See the [hardware README](src:hardware/README.md) to edit fields or make local exports.
 
 Prices are in EUR, excluding VAT. They use recorded supplier quotes for builds
-of 10 and 1,000 complete devices. Quote dates appear in the table. The CSV files
+of 10 and 1,000 main boards with their USB daughterboards. Quote dates appear in the table. The CSV files
 also contain component review notes. Check prices, stock and delivery before you order.

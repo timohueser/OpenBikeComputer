@@ -25,7 +25,7 @@ one bit into each subpixel latch. The polarity waveform is continuous, and the s
 which rail the subpixel follows.
 
 Never stop that waveform while the panel has power: a liquid crystal held at a DC bias is damaged.
-A hardware timer generates it, so a busy or sleeping processor cannot interrupt it.
+A timer wakes a high-priority task on the main processor to toggle the three pins, even during a map render.
 
 ## Pixel encoding
 
@@ -58,14 +58,16 @@ holds what it has.
 
 ### Partial update
 
-The presenter compares row hashes and sends only the changed row spans. The scan advances past
-unchanged rows without latching them and stops after the last changed row, so a frame costs what
-changed and not what the screen holds. That is how a clock digit costs a few rows.
+The presenter compares row hashes and groups adjacent changes. A clock digit usually costs only a
+few rows of pixel data. The scan clocks past unchanged rows without latching them and stops after
+the last span. If the changes need more than 16 spans, the board sends the whole frame except
+for rows driven separately by an active overlay.
 
 ## Power-on, power-off, and retention
 
-Write a black frame at power-on, settle, then start the waveform. Write the safe state at power-off
-before the waveform stops. Refresh a static image at least every two days.
+At power-on the device writes a black frame, waits, then starts the waveform. The panel also
+requires a black frame at shutdown. The development kit enters system off after displaying the
+shutdown screen, while USB can still supply the panel. Refresh a static image at least every two days.
 
 ## Timing
 
@@ -75,8 +77,7 @@ builds the bus words, the [COM driver](src:firmware/obc-fw-nrf54l/src/com.rs) ma
 waveform, and the [scan program](src:firmware/obc-fw-nrf54l/src/flpr/flpr_scan.c) runs on the
 coprocessor that writes the panel.
 
-The current scan clocks the source bus faster than the datasheet maximum. It passed a visual test
-on one panel at room temperature, which is not production validation.
+The scan clocks the source bus faster than the datasheet maximum.
 
 Panel power follows the update rate, and partial updates are what keep the average near the cost of
 holding an image.

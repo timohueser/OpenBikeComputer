@@ -29,7 +29,7 @@ only when its bytes change.
 ## Shared landmark and peak content
 
 Landmarks and peaks use the same Wikimedia facts and selection policy. The prepared source `wiki`
-holds the facts of every OSM subject in geographic shards, so a region reads only the shards of
+holds facts for subjects linked from OSM in geographic shards, so a region reads only the shards of
 its cells and asks Wikimedia nothing. Exact OSM links identify subjects. A new version of `wiki`
 rebuilds the content and what reads it; a new layer revision rebuilds outputs from the same shards.
 
@@ -72,7 +72,8 @@ the next update reuses what it baked. Files of the older publishers are never wr
 `obc data serve` gives the apps a target, such as `local` on a laptop. It follows the target: the
 services of a new release start beside those of the current release, and clients get the new
 release only when its services answer. So a client never switches to a release whose routing or
-search does not answer. The rollback stays loaded, so a rollback is instant. The
+search does not answer. The service runs up to two planner releases at once. A rollback whose files are still on disk
+can need time to restart. The
 [serve contract](src:specs/obc-data-serve.md) defines what it answers.
 
 Use the [data README](src:host/obc-data/README.md) for setup, credentials and daily commands.

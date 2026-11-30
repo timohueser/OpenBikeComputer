@@ -55,8 +55,8 @@ and [`plan.json`](src:data/trailview/plan.json).
 
 Plan workers build the cells about the eye with the
 [bridge](src:builder/ground-plan-wasm/README.md), nearest first, and keep their blocks in one texture
-([`model.ts`](src:builder/web/src/lib/trailview/terrain/model.ts)). Each cell builds once: the same
-build gives its records and the input of its mesh, and a built cell goes to the device cache.
+([`model.ts`](src:builder/web/src/lib/trailview/terrain/model.ts)). The worker can keep the input for a nearby mesh when it builds the records.
+If that input is gone when the mesh is needed, the worker builds it again.
 
 A cell's mesh draws over the nodes of the finest terrain level, 18 or 17, within level 18's range
 ([`pieces.ts`](src:builder/web/src/lib/trailview/plan/pieces.ts)). It draws before the terrain, and the
@@ -78,8 +78,7 @@ dither with distance, and the look of the way's bed paints them past that.
 
 Past the meshes the terrain draws the far look. The
 [stamp pass](src:builder/web/src/lib/trailview/terrain/stamp.wgsl) reads the records of the cell that
-holds each texel ([`model.wgsl`](src:builder/web/src/lib/trailview/terrain/model.wgsl)). It shapes the
-terrain's pages with the heights of the faces and paints the ways into the feature mask. The GPU and
+holds each texel ([`model.wgsl`](src:builder/web/src/lib/trailview/terrain/model.wgsl)). It paints the ways into the feature mask. A second pass shapes the terrain with the heights of those faces. The GPU and
 the CPU find the same face at a point: every side test is exact on integers.
 
 The [stamps](src:builder/web/src/lib/trailview/terrain/stamp-core.wgsl) shape the ground for what the
@@ -136,7 +135,7 @@ of the ground shows, and the piece shader mixes that share of the ground's colou
 
 Rendering speed comes first.
 
-- **Work off the frame.** The cells build in workers, once per cell. A frame only draws.
+- **Work off the frame.** Workers build the cells while the renderer draws.
 - **One mesh per cell.** A cell's mesh draws in a few draws, and the CPU culls the cells by view and
   range. The terrain draws past them as before.
 - **Fixed pools.** The records and the meshes have fixed budgets, nearest cells first
