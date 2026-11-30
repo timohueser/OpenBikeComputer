@@ -41,7 +41,7 @@ pub const LOG: u32 = 7;
 const RING_M: f64 = 4.0;
 /// A stop face's edge is found to this (metres).
 const BISECT_M: f64 = 0.05;
-/// A rail's middle from its track's middle, and half a sleeper: standard and narrow gauge (`roads/parts.ts`).
+/// A rail's middle from its track's middle, and half a sleeper: standard and narrow gauge.
 const GAUGE_M: [f64; 2] = [0.7525, 0.53];
 const SLEEPER_HALF_M: [f64; 2] = [1.3, 0.9];
 /// A sleeper's place each `SLEEPER_M` of stroke metres, a roller's each `ROLLER_M`.
@@ -65,7 +65,7 @@ const TREAD_MIN_M: f64 = 0.26;
 const TREAD_MAX_M: f64 = 1.6;
 const TREAD_LIFT_M: f64 = 0.04;
 /// Trail steps: a log each `LOG_RISE_M` of height, never nearer than `LOG_MIN_M`, its shift along the way at most
-/// (its turn is a share of LOG_TURN of `plan/details.wgsl`); the half-lengths of the logs (`roads/parts.ts`); a
+/// (its turn is a share of LOG_TURN of `plan/details.wgsl`); the half-lengths of the logs; a
 /// trail's tread and a gravel path's fray (`roads/looks.wgsl`).
 const LOG_RISE_M: f64 = 0.2;
 const LOG_MIN_M: f64 = 0.9;

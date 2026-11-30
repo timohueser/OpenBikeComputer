@@ -1,11 +1,11 @@
 // The stamp pass: each page that arrives or is synthesized gets its node's stamps before the mesh,
 // drawnHeight and the normals read it. A stored page keeps its raw heights for the syntheses below
 // it and draws a stamped copy; a synthesized page reads the raw stored pages only, so no level ever
-// upsamples a stamped parent. Near pages get the feature mask. With MODEL the records of the cells
-// shape and paint the ways; today's stamps then hold only the water and the structures. With MODEL the
-// pass is two pipelines over the same jobs: `stamp` looks up the records (model_at) and writes the mask
-// and the paint, `stamp_heights` writes the heights (height_at). The iPhone refuses a compute pipeline
-// whose entry point reaches both.
+// upsamples a stamped parent. Near pages get the feature mask. The records of the cells shape and
+// paint the ways; the stamps of stamp-core.wgsl hold the water and the structures. The pass is two
+// pipelines over the same jobs: `stamp` looks up the records (model_at) and writes the mask and the
+// paint, `stamp_heights` writes the heights (height_at). The iPhone refuses a compute pipeline whose
+// entry point reaches both.
 // #include drawn-height.wgsl
 // #include stamp-core.wgsl
 // #include mask-walk.wgsl
@@ -38,12 +38,12 @@ struct StampJob {
 // features.wgsl reads it.
 @group(0) @binding(6) var mask_in: texture_2d_array<f32>;
 @group(0) @binding(7) var snaps: texture_storage_2d_array<r32uint, write>;
-// With MODEL, per mask texel: the paint of the paved label (paint_texel) and how far the heights moved
+// Per mask texel: the paint of the paved label (paint_texel) and how far the heights moved
 // the ground, four texels of a row in one texel, as features.wgsl reads them.
 @group(0) @binding(9) var paint_out: texture_storage_2d_array<rgba8unorm, write>;
 @group(0) @binding(10) var moved_out: texture_storage_2d_array<rgba8unorm, write>;
-// With MODEL, two words per texel of each job, by its index in stamp_jobs: the label and the first word
-// of the height lists of the point, from `stamp` for `stamp_heights`.
+// Two words per texel of each job, by its index in stamp_jobs: the label and the first word of the
+// height lists of the point, from `stamp` for `stamp_heights`.
 @group(0) @binding(11) var<storage, read_write> lookups: array<u32>;
 var<workgroup> moved_share: array<f32, 64>;
 
@@ -53,9 +53,6 @@ const UNKNOWN32: u32 = 0xffffffffu;
 // Modes: stamp the heights, write the mask.
 const HEIGHTS: u32 = 1u;
 const MASK: u32 = 4u;
-// A drawn height this close to a bound of the cones lies on their face: more than the rounding of a
-// page's 16-bit heights.
-const FACE_M: f32 = 0.02;
 // The mask holds the distance to a road's edge within ±MASK_RANGE metres on an asinh scale with its knee
 // at MASK_KNEE: its steps of 1.5 cm at the edge, where a kerb is 18 cm wide, grow to 0.4 m at MASK_RANGE.
 // It holds the metres from a road's middle in 0.1 m steps, and a track's within ±TRACK_RANGE in 2.5 cm
@@ -64,9 +61,7 @@ const MASK_RANGE: f32 = 12.75;
 const MASK_KNEE: f32 = 0.5;
 const TRACK_RANGE: f32 = 3.2;
 // Mask flags, as features.wgsl reads them.
-const WALL_FLAG: u32 = 1u;
 const CONFLICT_FLAG: u32 = 2u;
-const FORD_FLAG: u32 = 4u;
 const TAKEN_FLAG: u32 = 8u;
 // A mesh vertex moves onto a road edge within this many texels of its level: 3/4 of a mesh cell, so
 // that on every level with masks each triangle along an edge has a vertex on it.
@@ -74,7 +69,7 @@ const SNAP_TEXELS: f32 = 3.0;
 // A vertex outside an edge moves from this far, under a mesh cell: past 3 texels a
 // triangle from it reaches the far edge of a path, and rises over its tread.
 const SNAP_OUT_TEXELS: f32 = 3.75;
-// How far past a way's edge the snap compares the ground, past the bench that a path's stamp holds level.
+// How far past a way's edge the snap compares the ground.
 const UPHILL_TEXELS: f32 = 3.0;
 // As MOVED_RANGE_M of features.wgsl.
 const MOVED_RANGE_M: f32 = 0.5;
@@ -102,42 +97,21 @@ fn stamp(@builtin(global_invocation_id) id: vec3u) {
     let t = job.first + vec2i(id.xy);
     let p = texel_point(job.level, t);
     let s = stamp_at(job.level, job.first, job.data, p);
-    if (MODEL) {
-        var mp = ModelPoint(0u, vec2i(0), M_NONE, M_NONE, M_FAR, M_FAR, M_FAR, 0.0, 0.0, 0u, M_NONE);
-        if (job.level >= M_CELL_LEVEL) {
-            mp = model_at(p, PAINT_TEXELS * unit_metres(p.y) * f32(1 << (22u - job.level)));
-        }
-        let w = lookup_at(id);
-        lookups[w] = mp.label;
-        lookups[w + 1u] = mp.heights;
-        if ((job.mode & MASK) != 0u) {
-            textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u, model_mask(mp, s));
-            textureStore(paint_out, in_layer(job.mask, t), job.mask >> 6u, paint_texel(mp));
-        }
-        return;
+    var mp = ModelPoint(0u, vec2i(0), M_NONE, M_NONE, M_FAR, M_FAR, M_FAR, 0.0, 0.0, 0u, M_NONE);
+    if (job.level >= M_CELL_LEVEL) {
+        mp = model_at(p, PAINT_TEXELS * unit_metres(p.y) * f32(1 << (22u - job.level)));
     }
-    var h = NONE;
-    if ((job.mode & HEIGHTS) != 0u) {
-        h = heights_ground(job, id, t, s);
-        store_height(job, id, h);
-    }
+    let w = lookup_at(id);
+    lookups[w] = mp.label;
+    lookups[w + 1u] = mp.heights;
     if ((job.mode & MASK) != 0u) {
-        if ((job.mode & HEIGHTS) == 0u) {
-            h = page_height(job, t);
-        }
-        // A cut or a fill face of a road, where the look draws a retaining wall if it is steep.
-        let faced = known(h) && ((s.fill && h <= s.lo + FACE_M) || (s.cut && h >= s.hi - FACE_M));
-        let flags = select(0u, WALL_FLAG, faced) | select(0u, CONFLICT_FLAG, s.conflict) | select(0u, FORD_FLAG, s.ford && s.road < 0.0) | select(0u, TAKEN_FLAG, s.taken);
-        let surface = select(0u, s.surface, s.road < MASK_RANGE);
-        let across = clamp(s.across / (2.0 * select(MASK_RANGE, TRACK_RANGE, surface >= TRACK_CODE)) + 0.5, 0.0, 1.0);
-        let walk = f32(walk_byte(s.walk, s.shoulder, s.trodden, s.marked)) / 255.0;
-        textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u,
-            vec4f(distance_code(s.road), select(walk, fract(s.sleepers), surface >= TRACK_CODE), across, f32(surface | (flags << 4u)) / 255.0));
+        textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u, model_mask(mp, s));
+        textureStore(paint_out, in_layer(job.mask, t), job.mask >> 6u, paint_texel(mp));
     }
 }
 
-// With MODEL, after `stamp`: the heights of the records over the jobs of `stamp`, from the words that it
-// looked up, and how far they moved the ground.
+// After `stamp`: the heights of the records over the jobs of `stamp`, from the words that it looked up,
+// and how far they moved the ground.
 @compute @workgroup_size(8, 8)
 fn stamp_heights(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_id) lane: vec3u) {
     let job = stamp_jobs[id.z];
@@ -208,7 +182,7 @@ fn store_height(job: StampJob, id: vec3u, h: f32) {
 // and the structures shaped. A water's core and, off the paved area, a bore's cover and a deck's
 // underside bound it, so a road runs on onto its deck.
 fn model_height(block: u32, q: vec2i, label: u32, heights: u32, ground: f32, s: Stamp) -> f32 {
-    if (!MODEL || block == 0u || !known(ground)) {
+    if (block == 0u || !known(ground)) {
         return ground;
     }
     let hk = height_at(block, vec2f(q), label, ground, heights);
@@ -227,7 +201,7 @@ fn painted_finish(mp: ModelPoint) -> u32 {
 fn model_mask(mp: ModelPoint, s: Stamp) -> vec4f {
     let road = mp.block != 0u && mp.core < MASK_RANGE;
     let water = mp.block != 0u && mp.label != M_NONE && m_surface(mp.block, mp.label) == M_SURFACE_WATER;
-    let flags = select(0u, CONFLICT_FLAG, s.conflict) | select(0u, FORD_FLAG, s.ford && mp.core < 0.0) | select(0u, TAKEN_FLAG, s.taken || water);
+    let flags = select(0u, CONFLICT_FLAG, s.conflict) | select(0u, TAKEN_FLAG, s.taken || water);
     let side = select(1.0, sign(mp.across), mp.across != M_FAR && mp.across != 0.0);
     let half = select(mp.half, 0.0, mp.across == M_FAR);
     let across = clamp(side * min(max(mp.core, 0.0) + half, MASK_RANGE) / (2.0 * MASK_RANGE) + 0.5, 0.0, 1.0);

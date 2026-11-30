@@ -11,7 +11,7 @@ import type { Shapes } from './bins';
 export const BUILT_M = 20;
 /** The sides of a line from a to b; world y runs south, so its right is where the cross product is positive. */
 export const LEFT = 1, RIGHT = 2;
-/** The granite of a town's kerbs: the ground's paint and the corridors. */
+/** The granite of a town's kerbs in the ground's paint. */
 export const KERB = '#c3c0b8';
 /** Cells of 2^SHIFT world units: about 50 m in the Alps. */
 const SHIFT = 11;

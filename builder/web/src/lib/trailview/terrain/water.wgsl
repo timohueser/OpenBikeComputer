@@ -7,7 +7,7 @@
 // horizon, with a sun glint; white where a ribbon runs down a steep bed. The sea's body is the deep
 // colour of the regions about the eye. The haze is that of the ground, from the look in group 2; a ribbon
 // blends in linear light. A ribbon passes under a way on the ground: it stops at the way's mask, which a bridge
-// and a tunnel past its ends leave out, and lies over a ford. Where a ground plan mesh draws whole, its water
+// and a tunnel past its ends leave out. Where a ground plan mesh draws whole, its water
 // faces are the water, and a ribbon draws only for a stream narrower on screen than THIN_PIXELS.
 // #include drawn-mesh.wgsl
 // #include stamp-core.wgsl
@@ -54,22 +54,11 @@ const SEA_LIFT: f32 = 0.5;
 const RIBBON_PIXELS: f32 = 1.5;
 // Over a ground plan mesh, a ribbon draws for a stream narrower on screen than this, whole at a pixel less.
 const THIN_PIXELS: f32 = 2.0 * RIBBON_PIXELS;
-// A ribbon stops this far past a way's edge or its sidewalk, as GIVE_WAY_M of culverts.ts: past a guard rail's posts, 0.67 m (roads/details.ts).
-// Where a stream crosses the way, its ribbon has ended before this at a mouth's wall (standMouths of culverts.ts).
+// A ribbon stops this far past a way's edge or its sidewalk: past a guard rail's posts. So a stream that crosses a way
+// ends at each side of it.
 const GIVE_WAY_M: f32 = 0.8;
-// A ribbon runs to the edge of a way this narrow, as FOOT_HALF_M of culverts.ts: a stop short of it would leave a block of
-// water. A trail and a cycle way have no wall. A narrow track has one, and where no wall fits the ribbon still touches it.
+// A ribbon runs to the edge of a way this narrow, a trail or a cycle way: a stop short of it would leave a block of water.
 const FOOT_HALF_M: f32 = 1.6;
-// A ribbon draws this far toward the eye, plus a share of its distance, as a corridor does (corridor_biased of
-// corridor.wgsl) and past the crease that its band leaves over the mesh (BAND_SINK_M): it lies over a way's band.
-// The bias holds only within RIBBON_BIAS_REACH_M of a way's edge or its sidewalk, the outer row of its band past the widest
-// shoulder, and it fades over a metre: elsewhere it would show a ribbon through a deck or a lake.
-const RIBBON_BIAS_M: f32 = 0.36;
-const RIBBON_BIAS_SHARE: f32 = 0.003;
-const RIBBON_BIAS_REACH_M: f32 = 3.8;
-// Over this, a ribbon's level holds DECKED of water-mesh.ts: it lies under a bridge's deck, where the bias would show it through a low end.
-const DECKED: f32 = 1e6;
-const DECKED_OVER: f32 = 5e5;
 // The level of a vertex that lies on the drawn surface, as DRAPED of water-mesh.ts.
 const DRAPED: f32 = -1e30;
 
@@ -107,7 +96,7 @@ fn water_vertex(v: WaterIn, @builtin(instance_index) instance: u32) -> WaterOut 
     out.share = 1.0;
     out.pixels = 1e6;
     if (v.half != 0.0) {
-        let centre = vec3f(to_render(lod_space(u)), select(v.level, v.level - DECKED, v.level > DECKED_OVER) - frame.eye);
+        let centre = vec3f(to_render(lod_space(u)), v.level - frame.eye);
         let pixel = frame.pixel * length(centre);
         let half = max(abs(v.half), 0.5 * RIBBON_PIXELS * pixel);
         u += v.across * half / metres;
@@ -135,17 +124,7 @@ fn water_vertex(v: WaterIn, @builtin(instance_index) instance: u32) -> WaterOut 
     out.u = u;
     var p = vec3f(to_render(out.lod), z - frame.eye);
     p.z -= frame.curvature * dot(p.xy, p.xy);
-    let d = length(p);
-    var toward = 1.0;
-    let banded = (1.0 - paint_share(d));
-    if (v.half != 0.0 && banded > 0.0 && v.level <= DECKED_OVER) {
-        let m = mask_at(out.lod, u32(ceil(lod(out.lod))), true);
-        if (m.level != 0u && m.kind.x != 0u) {
-            let bias = (RIBBON_BIAS_M + RIBBON_BIAS_SHARE * d) * banded * (1.0 - smoothstep(RIBBON_BIAS_REACH_M, RIBBON_BIAS_REACH_M + 1.0, m.edge - m.walk));
-            toward = max(0.0, 1.0 - bias / max(d, 1e-3));
-        }
-    }
-    out.clip = frame.view_proj * vec4f(p * toward, 1.0);
+    out.clip = frame.view_proj * vec4f(p, 1.0);
     out.relative = p;
     out.altitude = z;
     return out;
@@ -165,7 +144,7 @@ fn ribbon_fragment(in: WaterFragment) -> @location(0) vec4f {
     let edge = clamp((1.0 - abs(in.side)) * in.pixels + 0.5, 0.0, 1.0);
     let m = mask_at(in.lod, u32(ceil(lod(in.lod))), true);
     var open = 1.0;
-    if (m.level != 0u && m.kind.x != 0u && (m.kind.y & FORDED) == 0u) {
+    if (m.level != 0u && m.kind.x != 0u) {
         open = clamp((m.edge - m.walk - select(GIVE_WAY_M, 0.0, m.half < FOOT_HALF_M)) / (frame.pixel * length(in.relative)) + 0.5, 0.0, 1.0);
     }
     // Over a ground plan mesh, a stream narrower on screen than THIN_PIXELS keeps its ribbon on top: at a

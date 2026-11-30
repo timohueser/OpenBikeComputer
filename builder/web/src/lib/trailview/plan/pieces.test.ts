@@ -1,9 +1,34 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { shaderFunctions } from '../../../../test-support/trailview/shader-functions';
 import { BUDGETS } from '../budget';
 import { anchorAt } from '../frame/space';
+import { CF, LOOK, MAT } from '../roads/section';
+import { SURFACES } from '../terrain/bins';
 import { CALM, cdlod, key, type Node } from '../terrain/lod';
 import type { CellMesh } from './mesh';
 import { meshLevel, Pieces, splitMouths, splitTails } from './pieces';
+
+describe('the shaders of the pieces', () => {
+    it("hold the ids of section.ts and bins.ts, and the steps of a corner's words as corners.wgsl packs them", () => {
+        const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+        const piece = read('./piece.wgsl'), corners = read('./corners.wgsl'), codes = read('../roads/look-codes.wgsl'), paint = read('../ground/roads.wgsl');
+        const looks = ['looks', 'look-codes', 'track-looks', 'details'].map(name => read(`../roads/${name}.wgsl`)).join('');
+        const number = (source: string, name: string) => Number(new RegExp(`const ${name}: [fu]32 = ([\\d.]+)u?;`).exec(source)![1]);
+        for (const [prefix, table] of [['MAT', MAT], ['LOOK', LOOK]] as const) for (const [name, value] of Object.entries(table)) expect(number(looks + piece, `${prefix}_${name}`), name).toBe(value);
+        for (const name of ['NO_LEFT_LINE', 'NO_RIGHT_LINE'] as const) expect(number(looks, `CF_${name}`)).toBe(CF[name]);
+        for (const name of ['GROUND', 'WATER'] as const) expect(number(corners, `MAT_${name}`)).toBe(MAT[name]);
+        const code = (surface: keyof typeof SURFACES) => Object.keys(SURFACES).indexOf(surface) + 1;
+        for (const [name, surface] of [['GRAVEL', 'gravel'], ['DIRT', 'dirt'], ['GRASS', 'grass'], ['PATH', 'path'], ['ONEWAY', 'oneway']] as const) expect(number(paint, `CODE_${name}`)).toBe(code(surface));
+        expect(number(piece, 'ACROSS_STEP_M')).toBe(number(corners, 'ACROSS_STEP_M'));
+        expect(number(piece, 'ALONG_STEP')).toBe(1 / number(corners, 'ALONG_STEPS'));
+        expect(number(piece, 'FINE_SHIFT')).toBe(number(corners, 'SIDE_SHIFT'));
+        expect(number(corners, 'LOOK_WALL_SIDE')).toBe(2 ** number(piece, 'FINE_SHIFT'));
+        const { look_word: lookWord } = shaderFunctions<{ look_word: (mat: number, code: number, half: number) => number }>(codes, ['look_word']);
+        const word = lookWord(LOOK.SETT, 9, 80 * number(codes, 'HALF_STEP_M'));
+        expect([word & number(piece, 'MAT_BITS'), (word >>> number(piece, 'CODE_SHIFT')) & 15, (word >>> number(piece, 'HALF_SHIFT')) & number(piece, 'HALF_BITS')]).toEqual([LOOK.SETT, 9, 80]);
+    });
+});
 
 const { least, morph } = BUDGETS.desktop.lod;
 

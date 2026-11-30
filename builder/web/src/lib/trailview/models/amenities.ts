@@ -1,7 +1,6 @@
 // The furniture of outdoor places, in metres with the base at the origin, z up and the front toward −y:
 // generic shapes that fit any region.
 import { rgb } from '../structures/mesh';
-import { MOUTH_BACK_M, MOUTH_FRONT_M, MOUTH_HALF_M, MOUTH_WATER_M } from '../terrain/culverts';
 import { Model, shade, type Vec } from './flat';
 import { alongY, bands, Sculpt, through, type Paint } from './sculpt';
 
@@ -12,7 +11,6 @@ const FLAME = rgb('#ff7a1c'), CORE = rgb('#ffd04a'), EMBER = rgb('#ee4b1a'), POS
 const OLIVE = rgb('#5c5a2e'), DARK_OLIVE = rgb('#45441f'), SIGN = rgb('#f4a81d');
 const POLE = rgb('#5b636b'), SLEEVE = rgb('#444b52'), HEAD = rgb('#3a4046'), LAMP = rgb('#fff1c4');
 const IRON = rgb('#2f3d36'), IRON_LIGHT = rgb('#3b4a42');
-const CONCRETE = rgb('#9b988e'), COPING = rgb('#b4b1a7'), DARK = rgb('#15181a');
 
 /**
  * A bench: a seat of three slats and a back of two, which leans back, on two iron frames with arm rests. It keeps the
@@ -164,26 +162,6 @@ export function streetLantern(tier = 0): Model {
         s.chain([[-0.3, 0, low - 0.22], [0.3, 0, low - 0.22]], [0.035, 0.035], IRON, 4);
     });
     return s.model;
-}
-
-/**
- * The mouth of a culvert: a low concrete headwall behind the origin, as wide as a stream's ribbon and 0.25 m on each
- * side, battered and capped so that from above it is no block, with a ring of 0.6 m round its dark bore and a wing wall
- * along each side of the water. A ribbon ends at the origin and draws up to 0.45 m nearer the eye: so it stays off the
- * ring, and the wall's foot is 0.5 m thick to hide it from behind. The wall's foot lies below a bank.
- */
-export function culvertMouth(): Model {
-    /** A profile [y, z] drawn along x. */
-    const across = (profile: [number, number][], x0: number, x1: number, colour: number) => new Model().prism(profile, -x1, -x0, colour).map(([x, y, z]) => [-y, x, z]);
-    const inner = MOUTH_WATER_M, outer = MOUTH_HALF_M - 0.1, wing: [number, number][] = [[-MOUTH_FRONT_M, -0.5], [0, -0.5], [0, 0.45], [-MOUTH_FRONT_M, 0]];
-    const m = across([[0, -0.7], [MOUTH_BACK_M, -0.7], [0.3, 0.58], [0, 0.58]], -outer, outer, CONCRETE);
-    m.add(across([[-0.04, 0.58], [0.38, 0.58], [0.3, 0.64], [0, 0.64]], -MOUTH_HALF_M, MOUTH_HALF_M, COPING));
-    m.add(across(wing, inner, outer, CONCRETE)).add(across(wing, -outer, -inner, CONCRETE));
-    /** A circle about the bore's middle, clockwise seen from its front, at y. */
-    const circle = (r: number, y: number) => Array.from({ length: 10 }, (_, k): Vec => [r * Math.cos((2 * Math.PI * k) / 10), y, 0.3 + r * Math.sin((2 * Math.PI * k) / 10)]);
-    const back = circle(0.3, 0), front = circle(0.3, -0.06);
-    for (let k = 0; k < 10; k++) m.poly([back[k], back[(k + 1) % 10], front[(k + 1) % 10], front[k]], COPING);
-    return m.poly(front, COPING).poly(circle(0.23, -0.07), DARK);
 }
 
 /**

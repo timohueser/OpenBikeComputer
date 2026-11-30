@@ -9,7 +9,7 @@ import type { AnchoredBuilder } from '../structures/anchored';
 import { GROUND, mix, type MeshBuilder, station, type Corner } from '../structures/mesh';
 import type { Light } from '../structures/light-pools';
 import type { Owns } from '../structures/node';
-import { linesNear, metresPerUnit, PATH, ROAD, type Line, type Node, type Shapes } from '../terrain/bins';
+import { linesNear, metresPerUnit, PATH, RAIL, ROAD, tileIndex, type Line, type Node, type Shapes } from '../terrain/bins';
 import { besideWays, type Beside, type Cores, type Stand, type Taken } from '../roads/cores';
 
 /**
@@ -107,6 +107,22 @@ function nearestWay(shapes: Shapes, x: number, y: number): { line: Line; v: numb
         }
     }
     return way;
+}
+
+/** Whether world point x, y lies on a road, path or railway of a tile: within its half-width and `past` metres of its line. */
+export function onWay(shapes: Shapes, x: number, y: number, past: number): boolean {
+    const unit = metresPerUnit(y);
+    // No half-width passes the reach of the tile's stamps, which bounds the search.
+    for (const k of linesNear(shapes, x, y, (tileIndex(shapes).reach + past) / unit)) {
+        const { kind, xy, h } = shapes.lines[k], reach = ((h + past) / unit) ** 2;
+        if (kind !== ROAD && kind !== PATH && kind !== RAIL) continue;
+        for (let i = 0; i + 3 < xy.length; i += 2) {
+            const ax = xy[i], ay = xy[i + 1], dx = xy[i + 2] - ax, dy = xy[i + 3] - ay, l = dx * dx + dy * dy;
+            const t = l ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l)) : 0;
+            if ((ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2 <= reach) return true;
+        }
+    }
+    return false;
 }
 
 /**

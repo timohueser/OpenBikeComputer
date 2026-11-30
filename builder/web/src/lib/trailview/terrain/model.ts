@@ -1,4 +1,4 @@
-// The records of the cells about the eye on the device (`ground=plan`): built in plan workers from the
+// The records of the cells about the eye on the device: built in plan workers from the
 // cells' inputs, kept nearest first within RECORDS_MB, in one texture of MODEL_ROW words per row that
 // the stamp pass reads (model.wgsl). Row 0 holds a table of the cells about the eye; each block takes
 // whole rows after it. One rank orders the rows: the block of a nearer cell is better, by the cell's own
@@ -671,21 +671,24 @@ export class Records {
         slot.worker.postMessage({ type: 'mesh', id, cell: cell.node, rims: all } satisfies PlanRequest, [all.buffer]);
     }
 
-    /** Whether a cell's block is to come: the cell can still get rows, and its block is not asked yet, on its way, or waits for a nearer one. */
+    /**
+     * Whether a cell's block is to come: the cell can still get rows, and its block is not asked yet, on its way, or waits
+     * for a nearer one. No block comes once the records failed.
+     */
     private coming(name: string): boolean {
         const cell = this.cells.get(name);
-        return this.open.has(name) && (!cell || cell.state === 'asked' || (cell.state === 'over' && !!cell.words));
+        return !this.error && this.open.has(name) && (!cell || cell.state === 'asked' || (cell.state === 'over' && !!cell.words));
     }
 
-    /** Whether a page of a near node waits for its cell's block. Nothing waits for a cell that gets no rows, or once the records failed. */
+    /** Whether a page of a near node waits for its cell's block. Nothing waits for a cell that gets no rows. */
     waits(node: Node): boolean {
-        return node.level >= CELL_LEVEL && !this.error && this.coming(key(cellOf(node)));
+        return node.level >= CELL_LEVEL && this.coming(key(cellOf(node)));
     }
 
     /** Whether the pages of a cell wait for its mesh: the mesh wants the cell, it is not settled, and no kept input of it was lost. */
     meshComing(node: Node): boolean {
         const name = key(node);
-        return !this.error && this.meshWanted.has(name) && !this.cells.get(name)?.lost && !this.settled(node);
+        return this.meshWanted.has(name) && !this.cells.get(name)?.lost && !this.settled(node);
     }
 
     /** The rows of each built cell's block, for the determinism check. */
@@ -699,10 +702,10 @@ export class Records {
         return cell?.state === 'built' ? cell.first * MODEL_ROW : undefined;
     }
 
-    /** Whether a cell is settled for the mesh: meshed, or with no mesh to come, as a cell that gets no rows. */
+    /** Whether a cell is settled for the mesh: meshed, or with no mesh to come, as a cell that gets no rows or any cell once the records failed. */
     settled(node: Node): boolean {
         const name = key(node), cell = this.cells.get(name);
-        return cell?.state === 'built' ? cell.mesh === 'done' : !this.coming(name);
+        return cell?.state === 'built' && !this.error ? cell.mesh === 'done' : !this.coming(name);
     }
 
     /** The cells whose block arrived or left since the last call: their pages are stamped again. */
@@ -737,9 +740,8 @@ export class Records {
         this.tableDirty = true;
     }
 
-    /** True while a block is to come, or a mesh cell is not settled. False once the records failed, so a wait for an idle view ends. */
+    /** True while a block is to come, or a mesh cell is not settled: never once the records failed, so a wait for an idle view ends. */
     get loading(): boolean {
-        if (this.error) return false;
         return [...this.open].some(name => this.coming(name)) || [...this.meshWanted].some(name => !this.settled(nodeOf(name)));
     }
 

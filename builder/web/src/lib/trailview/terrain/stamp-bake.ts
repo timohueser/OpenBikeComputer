@@ -23,11 +23,11 @@ function nodesOf(tile: Node): Node[] {
     return Array.from({ length: side * side }, (_, i) => ({ level, x: tile.x * side + (i % side), y: tile.y * side + Math.floor(i / side) }));
 }
 
-/** What the stamp worker posts for a job of `node` with the ground plan. */
+/** What the stamp worker posts for a job of `node`. */
 function posted<T>(what: Request, tile: Node, node: Node, body: ArrayBuffer): Promise<T> {
     return new Promise((resolve, reject) => {
         worker.postMessage = ({ result, error }) => (error === undefined ? resolve(result as T) : reject(new Error(error)));
-        worker.onmessage({ data: { id: 0, tile, node, body, what, plan: true, bytes: BUDGETS.desktop.caps.stamp * MiB } });
+        worker.onmessage({ data: { id: 0, tile, node, body, what, bytes: BUDGETS.desktop.caps.stamp * MiB } });
     });
 }
 

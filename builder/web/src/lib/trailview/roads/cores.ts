@@ -1,15 +1,14 @@
-// Where a model at a point stands beside the ways: the cores of a tile's ways as their corridors draw them, and the place out of them.
-import { insideRings, junctions, linesNear, metresPerUnit, nearBoxes, PATH, ringsDistance, RIVER, STREAM, tileIndex, type Line, type Shapes } from '../terrain/bins';
+// Where a model at a point stands beside the ways: the cores of a tile's ways, in their cross-sections (section.ts), and the place out of them.
+import { insideRings, junctions, linesNear, metresPerUnit, nearBoxes, PATH, RAIL, ringsDistance, RIVER, ROAD, STREAM, tileIndex, type Line, type Shapes } from '../terrain/bins';
 import { halfAt, partnersOf } from '../terrain/corners';
 import { near, townOf, type Town } from '../terrain/town';
-import { direction } from './arms';
 import { isDeck } from './decks';
-import { CF, corridorLine, sideOf, type Part } from './section';
-import { between, stationsOf, type Station } from './stations';
+import { CF, sideOf, type Part } from './section';
+import { between, stationsOf, type Station } from '../structures/stations';
 
 /**
  * The ground of a tile that a model at a point keeps out of. Its ways (`isWay`) are the roads, tracks, paths and
- * railways with a corridor on the ground; a deck stands over the ground, and the test is flat. `partners` set a
+ * railways on the ground; a deck stands over the ground, and the test is flat. `partners` set a
  * road's half-width at its ends. `meetings`: the points where three ways or more meet, decks included.
  * And the buildings and the water.
  */
@@ -30,8 +29,8 @@ export interface Cores {
     town: Town;
 }
 
-/** A way with a corridor on the ground, and a waterway. */
-const isWay = (line: Line) => corridorLine(line) && !isDeck(line) && line.z.length > 1;
+/** A road, track, path or railway on the ground and not in a gallery, and a waterway. */
+const isWay = (line: Line) => (line.kind === ROAD || line.kind === RAIL || line.kind === PATH) && !line.gallery && line.z.length > 1;
 const isWater = ({ kind }: Line) => kind === STREAM || kind === RIVER;
 
 /**
@@ -75,7 +74,7 @@ export function coresOf(shapes: Shapes): Cores {
     return cores;
 }
 
-/** The stations of a way, as its corridor sweeps them. */
+/** The stations of a way, each with the way's half-width there. */
 function stationsIn(cores: Cores, line: Line): Station[] {
     return stationsByLine.get(line) ?? stationsByLine.set(line, stationsOf(line, v => halfAt(line, v, cores.partners))).get(line)!;
 }
@@ -103,10 +102,10 @@ function sidesNear(cores: Cores, of: (line: Line) => boolean, x: number, y: numb
 }
 
 /**
- * The side of a way, 1 left and -1 right, on the step to station t at `foot`: the step lies on t's segment, as
- * sweep.ts draws it, because a vertex's station holds the segment into it.
+ * The side of a way, 1 left and -1 right, on the step to station t at `foot`: the step lies on t's segment,
+ * because a vertex's station holds the segment into it.
  */
-export const stepSide = (line: Line, t: Station, foot: Station, side: 1 | -1) => sideOf(line, side, t.v, foot.h);
+const stepSide = (line: Line, t: Station, foot: Station, side: 1 | -1) => sideOf(line, side, t.v, foot.h);
 
 /** How far world point x, y lies ahead of station s's cross-section, along a step dx, dy; in world units, for its sign. */
 function beyond(s: Station, dx: number, dy: number, x: number, y: number): number {
@@ -120,7 +119,7 @@ export interface Foot { line: Line; foot: Station; side: 1 | -1; metres: number;
 
 /**
  * Of the tile's lines with the numbers `ways`, the side that holds world point x, y most deeply, out to `reach` metres
- * from the line, as the corridors draw it: each step between two stations with its own width, and a round cap at each end.
+ * from the line, by its cross-section: each step between two stations with its own width, and a round cap at each end.
  */
 function deepest(cores: Cores, ways: number[], x: number, y: number, reach: (parts: Part[], edge: number) => number): Foot | undefined {
     const unit = metresPerUnit(y), { lines } = cores.shapes, { boxes } = tileIndex(cores.shapes).lines;
@@ -202,7 +201,7 @@ function waterNear({ shapes }: Cores, x: number, y: number, reach: number): numb
 interface Near { ways: number[]; rings: number[][][]; streams: Line[] }
 
 /**
- * A model keeps out to the band's first row: from the core's edge to there the corridor's face falls from a
+ * A model keeps out to the band's first row: from the core's edge to there the cross-section falls from a
  * kerb or a shoulder to the stamped ground.
  */
 const firstRow = (parts: Part[], edge: number) => parts.find(({ flags }) => flags === CF.SAMPLE)?.a ?? edge;
@@ -318,4 +317,19 @@ export function widestGap({ x, y, lines }: Cores['meetings'][number], unit: numb
     // The front is square to the wider way, on the side toward the meeting.
     const side = Math.sin(middle - along) > 0 ? 1 : -1, faces = along - side * Math.PI / 2;
     return { bisector: [Math.cos(middle) / unit, Math.sin(middle) / unit], front: [Math.cos(faces), Math.sin(faces)] };
+}
+
+/** A way's direction is toward its point this far on, as in the bake. */
+const LOOK_M = 8;
+
+/** A way out of vertex v of a line, toward its point LOOK_M on. */
+function direction(line: Line, v: number, step: 1 | -1, unit: number): [number, number] {
+    const x = line.xy[2 * v], y = line.xy[2 * v + 1];
+    let left = LOOK_M, px = x, py = y;
+    for (let k = v + step; k >= 0 && k < line.z.length && left > 0; k += step) {
+        const qx = line.xy[2 * k], qy = line.xy[2 * k + 1], piece = Math.hypot(qx - px, qy - py) * unit, u = Math.min(1, left / (piece || 1));
+        [px, py, left] = [px + u * (qx - px), py + u * (qy - py), left - piece];
+    }
+    const dx = (px - x) * unit, dy = (py - y) * unit, l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
 }
