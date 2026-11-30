@@ -77,22 +77,30 @@ pub struct Version {
 /// The commit that this program was built from, when its build named one.
 pub const COMMIT: Option<&str> = option_env!("OBC_DATA_COMMIT");
 
-/// The [`Gate`] of each service that answers, by its port. A service that starts again answers on
-/// another port, with a new gate.
+/// The [`Gate`]s of each service that answers, by its port, its place in [`SERVICES`] and whether
+/// they take its shape requests. A service that starts again answers on another port, with new
+/// gates.
 struct Gates {
     /// The requests that each of the [`SERVICES`] takes at once.
     slots: [usize; SERVICES.len()],
-    open: Mutex<HashMap<u16, Arc<Gate>>>,
+    open: Mutex<HashMap<(u16, usize, bool), Arc<Gate>>>,
 }
 
 impl Gates {
-    /// The gate of the service `service` at `port`. The gates of ports that `view` names no more
-    /// go.
-    fn at(&self, view: &View, service: usize, port: u16) -> Arc<Gate> {
+    /// The gates that a request to `path` of the service `service` at `port` passes, in order. A
+    /// shape request of the routing service first passes a gate of half its workers: the service
+    /// gives shape requests no more. The gates of services that `view` names no more go.
+    fn of(&self, view: &View, service: usize, port: u16, path: &str) -> Vec<Arc<Gate>> {
         let mut open = self.open.lock().unwrap();
-        let live = |port: &u16| view.planners.values().any(|planner| planner.ports.contains(&Some(*port)));
-        open.retain(|port, _| live(port));
-        open.entry(port).or_insert_with(|| Gate::new(self.slots[service])).clone()
+        let live = |port, service: usize| view.planners.values().any(|planner| planner.ports[service] == Some(port));
+        open.retain(|(port, service, _), _| live(*port, *service));
+        let slots = self.slots[service];
+        let shape = SERVICES[service].name == "routing" && path.starts_with("/v1/shape");
+        let mut gate = |shape: bool| {
+            let slots = if shape { (slots / 2).max(1) } else { slots };
+            open.entry((port, service, shape)).or_insert_with(|| Gate::new(slots)).clone()
+        };
+        shape.then(|| gate(true)).into_iter().chain([gate(false)]).collect()
     }
 }
 
@@ -155,62 +163,83 @@ async fn api(
     let service = SERVICES.iter().position(|service| service.name == name);
     let (known, found) = {
         let view = shared.read().unwrap();
-        let found = service.zip(port(&view, &id, &name)).map(|(service, port)| (port, gates.at(&view, service, port)));
-        (view.planners.contains_key(&id), found)
+        (view.planners.contains_key(&id), service.zip(port(&view, &id, &name)))
     };
     let Some(service) = service.filter(|_| known) else {
         return (StatusCode::NOT_FOUND, format!("No {name} service of planner release {id} runs here."))
             .into_response();
     };
-    let Some((port, gate)) = found else {
-        let message = format!("The {name} service restarts. Try again shortly.");
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"code": "busy", "message": message}))).into_response();
+    let Some((_, port)) = found else {
+        return busy(&format!("The {name} service restarts. Try again shortly."));
     };
     let prefix = format!("/planner-api/releases/{id}/{name}");
     let rest = request.uri().path_and_query().map_or("", |path| path.as_str()).strip_prefix(&prefix).unwrap_or("/");
     let path = format!("{}{rest}", SERVICES[service].path);
-    let Some(_slot) = gate.enter(client(&request)).await else { return over() };
-    forward(port, request, &path).await
+    let gates = gates.of(&shared.read().unwrap(), service, port, &path);
+    pass(gates, service, port, request, path).await
 }
 
 /// The downloads service of the current release, for apps that know no planner release.
 async fn offline(State(shared): State<Shared>, Extension(gates): Extension<Arc<Gates>>, request: Request) -> Response {
+    let service = SERVICES.iter().position(|service| service.name == "downloads").expect("a downloads service");
+    let path = request.uri().path_and_query().map_or("", |path| path.as_str());
+    let path = path.strip_prefix("/planner-offline").unwrap_or("/").to_string();
     let found = {
         let view = shared.read().unwrap();
-        let service = SERVICES.iter().position(|service| service.name == "downloads").expect("a downloads service");
         let port = view.current.as_ref().and_then(|current| port(&view, &current.planner, "downloads"));
-        port.map(|port| (port, gates.at(&view, service, port)))
+        port.map(|port| (port, gates.of(&view, service, port, &path)))
     };
-    let Some((port, gate)) = found else {
+    let Some((port, gates)) = found else {
         return (StatusCode::SERVICE_UNAVAILABLE, "The downloads of the current release do not run.").into_response();
     };
-    let path = request.uri().path_and_query().map_or("", |path| path.as_str());
-    let rest = path.strip_prefix("/planner-offline").unwrap_or("/").to_string();
-    let Some(_slot) = gate.enter(client(&request)).await else { return over() };
-    forward(port, request, &rest).await
+    pass(gates, service, port, request, path).await
+}
+
+/// Forward `request` to `path` of the service `service` at `port` once it has a slot of each of
+/// `gates`; 429 when its client already has [`gate::QUEUE`] requests waiting at one of them.
+async fn pass(gates: Vec<Arc<Gate>>, service: usize, port: u16, request: Request, path: String) -> Response {
+    let client = client(&request);
+    let mut slots = Vec::new();
+    for gate in &gates {
+        let Some(slot) = gate.enter(client).await else {
+            let message = "This address has too many requests waiting. Try again shortly.";
+            let headers = [(header::RETRY_AFTER, "1")];
+            return (StatusCode::TOO_MANY_REQUESTS, headers, Json(json!({"code": "busy", "message": message})))
+                .into_response();
+        };
+        slots.push(slot);
+    }
+    if SERVICES[service].cancels {
+        return forward(port, request, &path).await;
+    }
+    // The service works on after its client leaves, so its slots stay taken until it answers.
+    let answer = tokio::spawn(async move {
+        let answer = forward(port, request, &path).await;
+        drop(slots);
+        answer
+    });
+    answer.await.unwrap_or_else(|e| busy(&e.to_string()))
 }
 
 /// Who sends `request`, by [`gate::client`]. Behind a proxy on this machine, such as Caddy on the
-/// VPS, it is the last address of `X-Forwarded-For`: the proxy writes it and drops one that a
-/// client sent.
+/// VPS, it is the address that the proxy writes in `X-Client-IP`, else the last address of
+/// `X-Forwarded-For`. Only a proxy reaches a follower of an R2 target, which listens on loopback.
 fn client(request: &Request) -> IpAddr {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
     let peer = peer.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
-    let forwarded = || {
-        let header = request.headers().get_all("x-forwarded-for").iter().next_back()?.to_str().ok()?;
+    let last = |name: &str| {
+        let header = request.headers().get_all(name).iter().next_back()?.to_str().ok()?;
         header.rsplit(',').next()?.trim().parse().ok()
     };
     gate::client(match peer.is_loopback() {
-        true => forwarded().unwrap_or(peer),
+        true => last("x-client-ip").or_else(|| last("x-forwarded-for")).unwrap_or(peer),
         false => peer,
     })
 }
 
-/// The answer to a client with [`gate::QUEUE`] requests that wait for the service.
-fn over() -> Response {
-    let message = "This address has too many requests waiting. Try again shortly.";
-    let headers = [(header::RETRY_AFTER, "1")];
-    (StatusCode::TOO_MANY_REQUESTS, headers, Json(json!({"code": "busy", "message": message}))).into_response()
+/// 503 with the code `busy`, which clients answer with a retry.
+fn busy(message: &str) -> Response {
+    (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"code": "busy", "message": message}))).into_response()
 }
 
 async fn pointer(State(shared): State<Shared>, uri: Uri, headers: HeaderMap) -> Response {
@@ -282,7 +311,8 @@ async fn forward(port: u16, mut request: Request, path: &str) -> Response {
     };
     match answer.await {
         Ok(response) => response.map(Body::new),
-        Err(e) => (StatusCode::BAD_GATEWAY, e).into_response(),
+        // A service that restarts no longer answers at its port.
+        Err(e) => busy(&format!("The service does not answer: {e}. Try again shortly.")),
     }
 }
 
@@ -377,22 +407,28 @@ mod tests {
     }
 
     #[test]
-    fn riders_keep_their_answers_while_two_clients_flood_the_routing_service() {
-        use std::sync::atomic::{AtomicBool, Ordering};
+    fn riders_keep_their_answers_while_two_clients_flood_the_routing_service_with_shape_requests() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
         use std::time::Duration;
 
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        // The rules of the routing service: a request waits up to 1 s for one of its workers.
-        let workers = Arc::new(tokio::sync::Semaphore::new(2));
-        let service = Router::new().fallback(move || {
-            let workers = workers.clone();
+        // The rules of the routing service with 2 workers: a request waits up to 1 s for a worker,
+        // and shape requests get at most half of them.
+        let (workers, shapes) = (Arc::new(tokio::sync::Semaphore::new(2)), Arc::new(tokio::sync::Semaphore::new(1)));
+        let service = Router::new().fallback(move |uri: Uri| {
+            let (workers, shapes) = (workers.clone(), shapes.clone());
             async move {
-                match tokio::time::timeout(Duration::from_secs(1), workers.acquire()).await {
-                    Ok(Ok(_worker)) => {
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                        StatusCode::OK
-                    }
-                    _ => StatusCode::SERVICE_UNAVAILABLE,
+                let work = async {
+                    let _shape = match uri.path() == "/v1/shape" {
+                        true => Some(shapes.acquire().await.unwrap()),
+                        false => None,
+                    };
+                    let _worker = workers.acquire().await.unwrap();
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                };
+                match tokio::time::timeout(Duration::from_secs(1), work).await {
+                    Ok(()) => StatusCode::OK,
+                    Err(_) => StatusCode::SERVICE_UNAVAILABLE,
                 }
             }
         });
@@ -401,26 +437,22 @@ mod tests {
         let ready = Planner { status: Status::Ready, ports: [Some(upstream); 3] };
         let view = View { current: None, planners: [(planner.clone(), ready)].into() };
         let port = listen(&runtime, router(Arc::new(RwLock::new(view)), None, Version::default(), [2; 3]));
-        let url = format!("http://127.0.0.1:{port}/planner-api/releases/{planner}/routing/v1/route");
-        let send = |client: &str| -> u16 {
+        let api = format!("http://127.0.0.1:{port}/planner-api/releases/{planner}/routing/v1");
+        let send = |call: &str, (header, client): (&str, &str)| -> u16 {
             let agent: ureq::Agent =
                 ureq::Agent::config_builder().proxy(None).http_status_as_error(false).build().into();
-            agent
-                .post(&url)
-                .header("X-Forwarded-For", format!("198.51.100.7, {client}"))
-                .send("{}")
-                .unwrap()
-                .status()
-                .as_u16()
+            let request = agent.post(format!("{api}/{call}")).header(header, client);
+            request.send("{}").unwrap().status().as_u16()
         };
 
-        let (stop, over) = (AtomicBool::new(false), std::sync::atomic::AtomicUsize::new(0));
+        let (stop, over) = (AtomicBool::new(false), AtomicUsize::new(0));
+        let (send, stop, over) = (&send, &stop, &over);
         std::thread::scope(|scope| {
-            for flood in ["192.0.2.1", "192.0.2.2"] {
+            for flood in [("X-Client-IP", "192.0.2.1"), ("X-Forwarded-For", "198.51.100.7, 192.0.2.2")] {
                 for _ in 0..16 {
-                    scope.spawn(|| {
+                    scope.spawn(move || {
                         while !stop.load(Ordering::Relaxed) {
-                            if send(flood) == 429 {
+                            if send("shape", flood) == 429 {
                                 over.fetch_add(1, Ordering::Relaxed);
                             }
                         }
@@ -430,12 +462,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(300));
             let riders: Vec<_> = (1..=3)
                 .map(|rider| {
-                    scope.spawn(move || (0..5).map(|_| send(&format!("203.0.113.{rider}"))).collect::<Vec<_>>())
+                    scope.spawn(move || {
+                        let client = format!("203.0.113.{rider}");
+                        let calls = ["route", "shape"].into_iter().cycle().take(6);
+                        calls.map(|call| send(call, ("X-Client-IP", &client))).collect::<Vec<_>>()
+                    })
                 })
                 .collect();
             let answers: Vec<u16> = riders.into_iter().flat_map(|rider| rider.join().unwrap()).collect();
             stop.store(true, Ordering::Relaxed);
-            assert_eq!(answers, [200; 15], "each request of a rider answers");
+            assert_eq!(answers, [200; 18], "each request of a rider answers");
         });
         assert!(over.load(Ordering::Relaxed) > 0, "a client with a full queue is over its limit");
     }
