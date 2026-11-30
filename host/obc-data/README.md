@@ -54,7 +54,7 @@ Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc
 | `obc data update local --dry-run` | Review the update: what bakes and why, the cost, and its id |
 | `obc data update local --region dach --plan` | Plan the update in a run: fetch what the plan reads, with progress, and bake nothing. `obc data runs RUN` gives the review |
 | `obc data update local --expect ID` | Start the update only when its review still has this id |
-| `obc data update local --add device --add map --add sun` | Switch parts on; `--remove` switches a part off. Parts: `device`, `map`, `routing`, `search`, `climate`, `snow`, `sun`, `trailview-*` |
+| `obc data update local --add map --add routing --add search` | Switch on the required [planner parts](../../specs/obc-data-products.md#planner). `--add device` switches on device maps. `--remove` switches a part off. |
 | `obc data update local --refresh geofabrik-extracts=30` | Set a refresh policy for the target |
 | `obc data update local --only LAYER` | Bake a layer again after a code change with the same version |
 | `obc data update prod --dry-run` | Review an update of `prod`; the owner approves its id |

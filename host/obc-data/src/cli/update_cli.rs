@@ -447,13 +447,6 @@ pub(super) fn prepare(
 ) -> Result<Prepared, Error> {
     let base = release::serving(target)?;
     let serving = base.as_ref().map(|(serving, _)| read(name, target, &serving.serving.id)).transpose()?;
-    let rollback_id = base.as_ref().and_then(|(serving, _)| serving.rollback.as_ref()).map(|role| role.id.as_str());
-    let rollback = rollback_id.map(|id| read(name, target, id)).transpose()?;
-    let load = |release: &Release| {
-        release.load(release::in_store(store)).map_err(|e| Code::Failed.error(format!("target `{name}`: {e}")))
-    };
-    let served = serving.as_ref().map(load).transpose()?;
-    let rollback = rollback.as_ref().map(load).transpose()?;
     let mut settings = serving.as_ref().map(|release| release.settings.clone()).unwrap_or_default();
     edit(&mut settings)?;
     if settings.region.is_empty() {
@@ -467,6 +460,18 @@ pub(super) fn prepare(
             optional(products).join(", ")
         )));
     }
+    for product in products.iter().filter(|product| product.on(&settings)) {
+        product
+            .check_parts(&settings)
+            .map_err(|reason| Code::Blocked.error(reason).fix("Use `--add` to switch on the missing parts."))?;
+    }
+    let rollback_id = base.as_ref().and_then(|(serving, _)| serving.rollback.as_ref()).map(|role| role.id.as_str());
+    let rollback = rollback_id.map(|id| read(name, target, id)).transpose()?;
+    let load = |release: &Release| {
+        release.load(release::in_store(store)).map_err(|e| Code::Failed.error(format!("target `{name}`: {e}")))
+    };
+    let served = serving.as_ref().map(load).transpose()?;
+    let rollback = rollback.as_ref().map(load).transpose()?;
     let regions = settings.regions().map_err(|e| Code::InvalidData.error(e))?;
     let mut sources = Registry::load(root).map_err(|e| Code::InvalidData.error(e))?.sources;
     settings.policies(&mut sources).map_err(|e| Code::Usage.error(e))?;
