@@ -1,5 +1,5 @@
 //! The checks of the placed parts (Tunnel parts in the spec, Checks), on the ground that the device builds there: the
-//! wall that the ground over a head's frame line needs (`Numbers::capped`), the ground in front of an opening and over
+//! wall that the ground over a head's frame line needs (`Numbers::short`), the ground in front of an opening and over
 //! a tube past its part. They are counted with places; none takes a kind.
 
 use serde_json::{json, Value};
@@ -25,30 +25,36 @@ pub(crate) fn blocked(site: &Site, right: u32, x: f64, (floor, rise, frame): (f6
     over.fold(f64::NEG_INFINITY, f64::max) - floor
 }
 
-/// Where a tube shows out of the ground past its part: the first metre in from opening `o`, from `reach` to the middle
-/// of its room, where the ground over its centre line (`site`'s stations, `moved` metres behind the opening) lies under
-/// its crown and shell; the point there and the metres under. A box runs to the other end's part.
+/// Where a tube shows out of the ground past its part: of the metres in from opening `o` that its site measured, from
+/// `reach` to the middle of its floor, the one where the ground over its centre line (`site`'s stations, `moved` metres
+/// behind the opening) lies deepest under its crown and shell; the point there and the metres under.
 pub(crate) fn exposed(
     (o, curve): (&Opening, &Curve),
     (site, moved): (&Site, f64),
     (floor, reach, shell): (&Floor, f64, f64),
 ) -> Option<([f64; 2], f64)> {
     let sign = if o.end == 0 { 1.0 } else { -1.0 };
-    (site.stations.iter().enumerate()).find_map(|(j, st)| {
+    let middle = (floor.s[floor.s.len() - 1] - floor.s[0]) / 2.0;
+    let under = (site.stations.iter().enumerate()).filter_map(|(j, st)| {
         let m = j as f64 - moved;
-        if m < reach || m > curve.len / 2.0 {
+        if m < reach || m > middle {
             return None;
         }
         let s = o.s + sign * m;
         let (f, h) = floor.at(s);
-        let under = f + h + shell - st[0]?;
-        (under > 0.01).then(|| (curve.at(s).0.p, under))
-    })
+        Some((s, f + h + shell - st[0]?))
+    });
+    let (s, deepest) = under.max_by(|x, y| x.1.total_cmp(&y.1))?;
+    (deepest > 0.01).then(|| (curve.at(s).0.p, deepest))
 }
 
 /// The counts of the checks: the heads whose wall the ground needs over the limit, the holes whose opening is not clear
-/// and the tubes out of the ground past their parts, each with ten places (of the last two the worst).
-pub(crate) fn metrics(walls: &[[f64; 2]], blocked: &[(f64, [f64; 2], &str)], out: &[(f64, [f64; 2], &str)]) -> Value {
+/// and the tubes out of the ground past their parts, each with its ten worst places and their metres.
+pub(crate) fn metrics(
+    walls: &[(f64, [f64; 2], &str)],
+    blocked: &[(f64, [f64; 2], &str)],
+    out: &[(f64, [f64; 2], &str)],
+) -> Value {
     let place = |p: [f64; 2]| {
         let [lat, lon] = crate::degrees(p);
         format!("{lat:.5},{lon:.5}")
@@ -61,7 +67,7 @@ pub(crate) fn metrics(walls: &[[f64; 2]], blocked: &[(f64, [f64; 2], &str)], out
     };
     json!({
         "walls_over_the_limit": walls.len(),
-        "walls_over_the_limit_places": walls.iter().take(10).map(|&p| place(p)).collect::<Vec<_>>().join("; "),
+        "walls_over_the_limit_places": worst(walls),
         "openings_not_clear": blocked.len(),
         "openings_not_clear_places": worst(blocked),
         "tubes_out_of_the_ground": out.len(),

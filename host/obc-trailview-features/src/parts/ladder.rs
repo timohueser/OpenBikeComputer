@@ -20,14 +20,15 @@ pub use obc_trailview_parts::Part as Kind;
 /// The numbers of a drawn head (Plan 8 of the design): metres over the floor of its first hole, `left` and `right` per
 /// metre out from the frame's outer edge; per hole from the right its opening, the metres to its axis to the left, the
 /// inside height of the tube's chord there and its collar; `heading` is square to its frame line, into the tube of its
-/// group's far opening; `walls` whether the record holds `face`, `left` and `right`; `capped` whether the face that the
-/// ground over the frame line needs lies over `face_over_crown_max_m` over the lowest crown (a check of the bake).
+/// group's far opening; `walls` whether the record holds `face`, `left` and `right`; `short` the metres that the wall
+/// which the ground over the frame line needs lies over `face`, where `face_over_crown_max_m` caps it (a check of the
+/// bake; 0 where it does not).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Numbers {
     pub heading: f64,
     pub holes: Vec<Hole>,
     pub walls: bool,
-    pub capped: bool,
+    pub short: f64,
     pub face: f64,
     pub left: Vec<f64>,
     pub right: Vec<f64>,
@@ -672,8 +673,8 @@ fn numbers(
     // lower.
     let crowns = members.iter().map(|&k| openings[k].floor - floor + heights[k] + b.shell_m);
     let (low, high) = crowns.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), c| (l.min(c), h.max(c)));
-    let capped = highest - floor + b.coping_m > low + b.face_over_crown_max_m;
     let mut face = (high + b.band_m).max((highest - floor + b.coping_m).min(low + b.face_over_crown_max_m));
+    let short = (highest - floor + b.coping_m - face).max(0.0);
     // A deck over the frame line or its wing walls: its underside lies over the floor (a way that goes on from the
     // opening on a deck lies at the floor, not over it).
     for &(x, under) in &site.decks {
@@ -736,7 +737,7 @@ fn numbers(
     let lowest = under.chain(collar_ground).chain(floors).fold(floor, f64::min);
     // The ground in front of each hole, over its floor and the fall of its way in from the opening.
     let recess = obc_trailview_parts::Rules::embedded().design.recess_m;
-    let blocked = |k: usize| {
+    let front = |k: usize| {
         let (q, t) = (&openings[k], &tubes[openings[k].tube]);
         let sign = if q.end == 0 { 1.0 } else { -1.0 };
         let rise = (t.curve.at(q.s).0.z - t.curve.at(q.s + 2.0 * sign).0.z) / 2.0;
@@ -748,11 +749,12 @@ fn numbers(
             across: axis(k) - axis(i),
             height: heights[k],
             collar,
-            blocked: blocked(k),
+            blocked: front(k),
         })
         .collect();
     let numbers = if walls { (left, right) } else { (Vec::new(), Vec::new()) };
     let heading = openings[far].heading();
     let (left, right) = numbers;
-    Numbers { heading, holes, walls, capped: walls && capped, face, left, right, foot: lowest - b.foot_m - floor }
+    let short = if walls { short } else { 0.0 };
+    Numbers { heading, holes, walls, short, face, left, right, foot: lowest - b.foot_m - floor }
 }
