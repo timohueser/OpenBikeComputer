@@ -64,22 +64,26 @@ struct TransferActivityTests {
 
     // MARK: The upload sheet's claim
 
-    private func makeUpload(
-        _ scenario: Scenario, activity: TransferActivity, payloadBytes: Int = 100_000
-    ) -> UploadSheetModel {
+    private func makeUpload(_ scenario: Scenario, activity: TransferActivity) -> UploadSheetModel {
         let control = MockControl(scenario: scenario)
         control.latency = .zero
         control.throughputBytesPerSec = 40_000_000
+        return makeUpload(transport: MockTransport(control: control), activity: activity)
+    }
+
+    private func makeUpload(
+        transport: any DeviceLink & DeviceObjects, activity: TransferActivity
+    ) -> UploadSheetModel {
         let blob = RouteBlob(
             summary: RouteSummary(
                 id: RouteID("ledger-test"), name: "Kettle Moraine Loop",
                 distanceMeters: 62_400, elevationGainMeters: 840
             ),
             waypoints: [],
-            payload: Data(count: payloadBytes)
+            payload: Data(count: 100_000)
         )
         return UploadSheetModel(
-            transport: MockTransport(control: control),
+            transport: transport,
             blob: blob,
             deviceName: "Trailhead",
             timing: UploadSheetModel.Timing(doneAutoDismiss: .milliseconds(40)),
@@ -117,20 +121,7 @@ struct TransferActivityTests {
     @Test func staleTickDeliveredAfterTheDropDoesNotReclaim() async throws {
         let activity = TransferActivity()
         let transport = HandDrivenUploadTransport()
-        let model = UploadSheetModel(
-            transport: transport,
-            blob: RouteBlob(
-                summary: RouteSummary(
-                    id: RouteID("stale-tick"), name: "Kettle Moraine Loop",
-                    distanceMeters: 62_400, elevationGainMeters: 840
-                ),
-                waypoints: [],
-                payload: Data(count: 100_000)
-            ),
-            deviceName: "Trailhead",
-            timing: UploadSheetModel.Timing(doneAutoDismiss: .milliseconds(40)),
-            activity: activity
-        )
+        let model = makeUpload(transport: transport, activity: activity)
         model.start()
         #expect(activity.isActive)
 
@@ -166,12 +157,15 @@ struct TransferActivityTests {
 
     @Test func dismissedSheetReleasesItsClaim() async throws {
         let activity = TransferActivity()
-        let model = makeUpload(.happyPath, activity: activity, payloadBytes: 10_000_000)
+        let transport = HandDrivenUploadTransport()
+        let model = makeUpload(transport: transport, activity: activity)
         model.start()
         #expect(activity.isActive)
 
-        try await waitFor("progress movement") { model.progress.bytesDone > 0 }
-        model.sheetDismissed()  // cancels the unresolved transfer
+        transport.progress.yield(TransferProgress(bytesDone: 10_000, total: 100_000))
+        try await waitFor("progress movement") { model.progress.bytesDone == 10_000 }
+        #expect(model.phase == .uploading)
+        model.sheetDismissed()
         #expect(!activity.isActive, "a torn-down sheet must not hold the grace window open")
     }
 

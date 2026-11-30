@@ -12,13 +12,13 @@ final class OBCFormatTests: XCTestCase {
         return cal
     }
 
-    func testDistanceUsesOneDecimalUnder100km() {
-        XCTAssertEqual(OBCFormat.distance(meters: 62_400, locale: en), "62.4 km")
-        XCTAssertEqual(OBCFormat.distance(meters: 38_100, locale: en), "38.1 km")
-    }
-
-    func testDistanceDropsDecimalsAt100km() {
-        XCTAssertEqual(OBCFormat.distance(meters: 118_000, locale: en), "118 km")
+    func testDistancePrecisionChangesAt100km() {
+        let cases: [(meters: Double, expected: String)] = [
+            (38_100, "38.1 km"), (62_400, "62.4 km"), (100_000, "100 km"), (118_000, "118 km"),
+        ]
+        for (meters, expected) in cases {
+            XCTAssertEqual(OBCFormat.distance(meters: meters, locale: en), expected, "\(meters) m")
+        }
     }
 
     func testClimbGroupsThousands() {
@@ -147,26 +147,18 @@ final class OBCFormatTests: XCTestCase {
     }
 
     func testTransferSizeLineMatchesDesignF() {
-        XCTAssertEqual(
-            OBCFormat.transferSizeLine(bytesDone: 1_400_000, totalBytes: 2_300_000, hasWaypoints: true, locale: en),
-            "1.4 / 2.3 MB · route + waypoints"
-        )
-        XCTAssertEqual(
-            OBCFormat.transferSizeLine(bytesDone: 0, totalBytes: 1_180_000, hasWaypoints: false, locale: en),
-            "0.0 / 1.2 MB · route"
-        )
-    }
-
-    func testTransferSizeLineUsesKilobytesForRealRoutes() {
-        // A real OBCR route is tens of kB; MB would read a misleading "0.0".
-        XCTAssertEqual(
-            OBCFormat.transferSizeLine(bytesDone: 12_000, totalBytes: 24_000, hasWaypoints: true, locale: en),
-            "12 / 24 kB · route + waypoints"
-        )
-        XCTAssertEqual(
-            OBCFormat.transferSizeLine(bytesDone: 0, totalBytes: 3_200, hasWaypoints: false, locale: en),
-            "0 / 3 kB · route"
-        )
+        let cases: [(done: Int, total: Int, hasWaypoints: Bool, expected: String)] = [
+            (1_400_000, 2_300_000, true, "1.4 / 2.3 MB · route + waypoints"),
+            (0, 1_180_000, false, "0.0 / 1.2 MB · route"),
+            (12_000, 24_000, true, "12 / 24 kB · route + waypoints"),
+            (0, 3_200, false, "0 / 3 kB · route"),
+        ]
+        for (done, total, hasWaypoints, expected) in cases {
+            XCTAssertEqual(
+                OBCFormat.transferSizeLine(bytesDone: done, totalBytes: total, hasWaypoints: hasWaypoints, locale: en),
+                expected, "\(done) of \(total) bytes"
+            )
+        }
     }
 
     private func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 9, minute: Int = 0) -> Date {

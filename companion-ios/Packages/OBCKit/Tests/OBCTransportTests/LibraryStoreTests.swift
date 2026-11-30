@@ -240,33 +240,18 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertNil(store.ridePoints(RideID("never-synced")), "an unknown id has no tracklog")
     }
 
-    /// Listing summaries must not read, let alone decode, the points files. A deliberately
-    /// corrupt points file proves it without a flaky timing assert.
+    /// A corrupt tracklog leaves the summary available after reopening the library.
     func testRideSummariesNeverDecodeThePointsFiles() throws {
         let (store, dir) = makeFileStore()
         let ride = makeRide()
         try store.saveRide(ride)
-        try? Data("not json".utf8).write(
-            to: try pointsURL(in: dir, id: "ride-1"))
+        try Data("not json".utf8).write(to: pointsURL(in: dir, id: ride.id.rawValue))
 
-        XCTAssertEqual(store.rideSummaries(), [ride.summary],
+        let reopened = FileLibraryStore(directory: dir)
+        XCTAssertEqual(reopened.rideSummaries(), [ride.summary],
                        "a broken tracklog never costs the list row")
-        XCTAssertNil(store.ridePoints(ride.id),
+        XCTAssertNil(reopened.ridePoints(ride.id),
                      "the corrupt points read degrades to summary-only, not a crash")
-    }
-
-    /// A big library lists while every points file is unreadable: the only way that passes is if
-    /// `rideSummaries()` never touches them.
-    func testABigLibraryListsWithoutTouchingAnyPointsFile() throws {
-        let (store, dir) = makeFileStore()
-        for index in 0..<200 {
-            try store.saveRide(makeRide(id: "ride-\(index)",
-                                    date: Date(timeIntervalSince1970: Double(index))))
-            try? Data("points deliberately unreadable".utf8).write(
-                to: try pointsURL(in: dir, id: "ride-\(index)"))
-        }
-
-        XCTAssertEqual(store.rideSummaries().count, 200)
     }
 
     /// The map line is built once: a later read needs no points file, and a re-saved ride
