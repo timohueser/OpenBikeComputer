@@ -208,17 +208,20 @@ The step writes the packed bytes in `objects/<transport sha256>`, and selects `o
 encoding. `source` names the converted archive bytes, or the raw MBTiles when it has no tiles. `metadata`
 is the TileJSON. Empty terrain has TileJSON and no tile archives.
 
-The parts of the planner are `map`, `routing`, `route-facts`, `route-sources`, `search`, `climate`, `snow`,
-`trailview-features`, `trailview-rules`, `trailview-ground`, `trailview-colour` and
-`trailview-canopy`; the device maps are the part `device`. A planner step is in the list when a
-part that is on makes it or reads it: `map` makes the basemap, places, assets and terrain grids,
-`routing` the routing, routing cells and overlays grids and the steps `planner/routing-ways`,
-`planner/ways` and its grid, `search` the model and the two search grids; the other
-parts make their own steps. The fonts, the offline grid, the index and the catalog read only the grids that stay.
+A planner release requires `map`, `routing` and `search` together. If any planner part is on,
+update planning refuses a target that lacks a required part and names the parts to switch on with
+`--add`. On a full target, `--only planner/routing` can still select the routing layer for a re-bake.
+The device maps are the independent part `device`.
+
+`map` makes the basemap, places, assets and terrain grids. `routing` makes the routing, routing
+cells and overlays grids and the steps `planner/routing-ways`, `planner/ways` and its grid.
+`search` makes the model and the two search grids. The optional parts `route-facts`, `route-sources`,
+`climate`, `snow`, `trailview-features`, `trailview-rules`, `trailview-ground`, `trailview-colour`
+and `trailview-canopy` make their own steps while they are on.
 `trailview-features` makes the stamps step too.
 `trailview-ground` makes the material, lithology and region steps, and needs `trailview-rules`.
-`route-facts` needs `routing`. `route-sources` makes the step `planner/route-sources`, which
-adds the routes of the second sources to the catalog, and needs `routing`.
+`route-sources` makes the step `planner/route-sources`, which adds the routes of the second
+sources to the catalog.
 All producers are intermediate layers. Grid steps select their `objects/` and their
 `index.json`.
 

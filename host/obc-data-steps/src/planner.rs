@@ -20,6 +20,7 @@ use obc_data::prepared::Manifest;
 use obc_data::product::{version, Inputs, Pointer, Product, Steps, Unplanned, Wanted};
 use obc_data::regions::{geofabrik, Area, Regions};
 use obc_data::release::{Output, Release};
+use obc_data::settings::Settings;
 use obc_data::sources::{attribution, embedded};
 use obc_data::store::Store;
 use obc_dem::reference::TILE_LOG2;
@@ -186,6 +187,8 @@ pub fn colour_year() -> Result<u16, String> {
 
 pub struct Planner;
 
+const REQUIRED_PARTS: [&str; 3] = ["map", "routing", "search"];
+
 impl Product for Planner {
     fn name(&self) -> &'static str {
         "planner"
@@ -269,8 +272,20 @@ impl Product for Planner {
     }
 
     /// The planner bakes while one of its parts is on.
-    fn on(&self, settings: &obc_data::settings::Settings) -> bool {
+    fn on(&self, settings: &Settings) -> bool {
         settings.layers.iter().any(|layer| self.optional().contains(&layer.as_str()))
+    }
+
+    fn check_parts(&self, settings: &Settings) -> Result<(), String> {
+        let missing: Vec<_> =
+            REQUIRED_PARTS.into_iter().filter(|part| !settings.layers.iter().any(|name| name == part)).collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "a planner release needs the parts map, routing and search. This target lacks {}.",
+            missing.join(", ")
+        ))
     }
 
     fn steps(&self, root: &Path, inputs: &Inputs, regions: &Regions, store: &Store) -> Result<Steps, Unplanned> {
@@ -290,6 +305,8 @@ impl Planner {
         store: &Store,
         osmium: Result<(), String>,
     ) -> Result<Steps, Unplanned> {
+        self.check_parts(&inputs.settings)
+            .map_err(|reason| invalid(format!("{reason} Use `--add` to switch on the missing parts.")))?;
         let config = config().map_err(Unplanned::Failed)?;
         let origins = catalog::publication(root).map_err(Unplanned::Failed)?;
         let id = &inputs.settings.region;
@@ -428,15 +445,13 @@ impl Planner {
         // The last part of the id: the old planner names its files after it.
         let name = region.id.rsplit('/').next();
         // A bad profile, cell size or download level of the routing fails before any bake.
-        if on("routing") {
-            let routing = &config.routing;
-            let profiles: Vec<&str> = routing.profiles.iter().map(String::as_str).collect();
-            planner_router_build::profiles(&profiles)
-                .and_then(|profiles| planner_router_build::catalog::check(&profiles))
-                .and_then(|()| planner_router_build::partition::check_sizes(&routing.cell_sizes))
-                .and_then(|()| planner_router_build::cells::download_level(routing.download_level.into()).map(drop))
-                .map_err(|reason| invalid(format!("the routing of region `{id}`: {reason}")))?;
-        }
+        let routing = &config.routing;
+        let profiles: Vec<&str> = routing.profiles.iter().map(String::as_str).collect();
+        planner_router_build::profiles(&profiles)
+            .and_then(|profiles| planner_router_build::catalog::check(&profiles))
+            .and_then(|()| planner_router_build::partition::check_sizes(&routing.cell_sizes))
+            .and_then(|()| planner_router_build::cells::download_level(routing.download_level.into()).map(drop))
+            .map_err(|reason| invalid(format!("the routing of region `{id}`: {reason}")))?;
         let work = |layer: &'static Layer, inputs: Vec<Input>, options, run| Step {
             layer,
             name: layer.name.into(),
@@ -469,7 +484,6 @@ impl Planner {
         );
         // The part `route-sources` adds the routes of the second sources to the catalog.
         let route_sources = match on("route-sources") {
-            true if !on("routing") => return Err(invalid("the layer route-sources reads routing: name both".into())),
             true => route_source_step(root, inputs, store, (countries.as_slice(), bounds), &mut wanted)?,
             false => None,
         };
@@ -674,27 +688,20 @@ impl Planner {
             steps.extend(trailview_canopy(inputs, store, (bounds, &requested), &mut wanted)?);
         }
         if on("route-facts") {
-            if !on("routing") {
-                return Err(invalid("the layer route-facts reads routing: name both".into()));
-            }
             let listed =
                 ["planner/trailview-canopy", "planner/snow"].map(|name| steps.iter().any(|step| step.name == name));
             steps.extend(route_facts(bounds, tiles(bounds, &land, &glo30), listed));
         }
-        // The steps of the ways come with `routing`, but are not in `PARTS`: the offline files do
-        // not read them.
-        if on("routing") {
-            let roads = vec![Input::step(step::SOURCE), Input::step(step::ROADS)];
-            steps.push(work(&PLANNER_ROUTING_WAYS, roads, json!({}), &functions::ROUTING_WAYS));
-            steps.push(python(
-                &PLANNER_WAYS,
-                "planner/ways",
-                vec![Input::step(step::WAYS)],
-                json!({"bounds": bounds, "attribution": attribution("osm-planet")}),
-                ("tools.planner_ways", Some("planner-maps")),
-                &["ways.pmtiles"],
-            ));
-        }
+        let roads = vec![Input::step(step::SOURCE), Input::step(step::ROADS)];
+        steps.push(work(&PLANNER_ROUTING_WAYS, roads, json!({}), &functions::ROUTING_WAYS));
+        steps.push(python(
+            &PLANNER_WAYS,
+            "planner/ways",
+            vec![Input::step(step::WAYS)],
+            json!({"bounds": bounds, "attribution": attribution("osm-planet")}),
+            ("tools.planner_ways", Some("planner-maps")),
+            &["ways.pmtiles"],
+        ));
         let maps = [
             "basemap",
             "places",
@@ -768,23 +775,32 @@ impl Planner {
         });
         let overlays = steps.iter_mut().find(|step| step.name == "planner/overlays/grid").unwrap();
         overlays.inputs.push(layer_files("planner/routing/cells/grid", &["index.json"]));
-        let indexes =
-            |grids: &[String]| grids.iter().map(|grid| layer_files(grid, &["index.json"])).collect::<Vec<_>>();
+        let grid_index = |grid: &str| layer_files(grid, &["index.json"]);
         let release = json!({
             "region": name, "name": region.name, "bounds": bounds,
             "attribution": attribution("osm-planet"),
             "landcover_attribution": attribution("daylight-landcover"),
         });
-        // The offline files read the grids of the core parts and the fonts, so an optional layer
-        // does not change them.
-        let core: Vec<String> =
-            PARTS.iter().flat_map(|(_, roots)| *roots).chain(&["planner/fonts/grid"]).map(|s| s.to_string()).collect();
+        // Optional grids and the ways grid do not affect the offline bundle.
+        let offline_grids = [
+            "planner/basemap/grid",
+            "planner/places/grid",
+            "planner/assets/grid",
+            "planner/terrain/grid",
+            "planner/routing/grid",
+            "planner/routing/cells/grid",
+            "planner/overlays/grid",
+            "planner/model/grid",
+            "planner/search/pois/grid",
+            "planner/search/addresses/grid",
+            "planner/fonts/grid",
+        ];
         steps.push(Step {
             client: Client::Paths(vec!["objects".into(), "index.json".into()]),
             ..python(
                 &PLANNER_INDEX,
-                OFFLINE,
-                indexes(&core),
+                "planner/offline/grid",
+                offline_grids.into_iter().map(grid_index).collect(),
                 release.clone(),
                 ("tools.planner_grid_offline", None),
                 &["objects", "index.json"],
@@ -797,7 +813,7 @@ impl Planner {
             ..python(
                 &PLANNER_INDEX,
                 "planner/index",
-                indexes(&grids),
+                grids.iter().map(String::as_str).map(grid_index).collect(),
                 release,
                 ("tools.planner_grid_index", None),
                 &["objects", "release.json", "public"],
@@ -806,17 +822,14 @@ impl Planner {
         steps.push(Step {
             layer: &PLANNER_INDEX,
             name: catalog::STEP.into(),
-            inputs: std::iter::once(Input::step("planner/index")).chain(indexes(&grids)).collect(),
+            inputs: std::iter::once(Input::step("planner/index"))
+                .chain(grids.iter().map(String::as_str).map(grid_index))
+                .collect(),
             options: json!({"origins": origins}),
             outputs: vec!["catalog.json".into()],
             run: Run::Rust(&functions::PLANNER_CATALOG),
             client: Client::All,
         });
-        prune(&mut steps, &on);
-        // Without the terrain, no step reads `terrain-osm`: its extracts are not fetched.
-        if !steps.iter().any(|step| step.name == "planner/terrain") {
-            wanted.retain(|wanted| wanted.source != TERRAIN_OSM);
-        }
         match wanted.is_empty() {
             true => {
                 let mut listed: Steps = steps.into();
@@ -826,54 +839,6 @@ impl Planner {
             }
             false => Err(Unplanned::NeedsFetch(wanted)),
         }
-    }
-}
-
-/// The steps that make each core part of the planner. The other parts are optional layers whose
-/// steps are listed only while they are on.
-const PARTS: [(&str, &[&str]); 3] = [
-    ("map", &["planner/basemap/grid", "planner/places/grid", "planner/assets/grid", "planner/terrain/grid"]),
-    ("routing", &["planner/routing/grid", "planner/routing/cells/grid", "planner/overlays/grid"]),
-    ("search", &["planner/model/grid", "planner/search/pois/grid", "planner/search/addresses/grid"]),
-];
-
-/// The step that writes the offline catalog and its cell files from the other step indexes.
-const OFFLINE: &str = "planner/offline/grid";
-
-/// The steps that gather what the other steps make. They read only the steps that stay.
-const GATHERERS: [&str; 4] = ["planner/fonts/grid", OFFLINE, "planner/index", catalog::STEP];
-
-/// Remove the steps of each core part that is off, and then each step that no step reads any more.
-/// A step that a part that is on reads stays, such as the terrain that the TrailView features read or the POIs
-/// that the places of the map read.
-fn prune(steps: &mut Vec<Step>, on: &dyn Fn(&str) -> bool) {
-    let reads = |steps: &[Step]| -> HashSet<String> {
-        let names = steps.iter().flat_map(|step| &step.inputs);
-        names.filter_map(|input| if let Input::Step { name, .. } = input { Some(name.clone()) } else { None }).collect()
-    };
-    let gatherer = |step: &Step| GATHERERS.contains(&step.name.as_str());
-    let mut gone: HashSet<String> = PARTS
-        .iter()
-        .filter(|(part, _)| !on(part))
-        .flat_map(|(_, roots)| roots.iter().map(|root| root.to_string()))
-        .collect();
-    // Only a step that lost its readers goes, never one that no step read before.
-    let mut collectable = reads(steps);
-    collectable.extend(gone.iter().cloned());
-    while !gone.is_empty() {
-        for step in steps.iter_mut().filter(|step| gatherer(step)) {
-            step.inputs.retain(|input| !matches!(input, Input::Step { name, .. } if gone.contains(name)));
-        }
-        let read = reads(steps);
-        steps.retain(|step| !gone.contains(&step.name) || read.contains(&step.name));
-        let read = reads(steps);
-        let unread = |step: &Step| collectable.contains(&step.name) && !read.contains(&step.name);
-        let empty = |step: &Step| gatherer(step) && step.inputs.is_empty();
-        gone = steps
-            .iter()
-            .filter(|step| step.name != catalog::STEP && (unread(step) || empty(step)))
-            .map(|step| step.name.clone())
-            .collect();
     }
 }
 
@@ -1544,7 +1509,6 @@ mod tests {
     use crate::device::tests::{fetched, root, temp, Temp};
     use crate::device::{Device, EXTRACTS};
     use obc_data::prepared::MANIFEST;
-    use obc_data::settings::Settings;
 
     const AREA: &str = "europe/test";
     const OPTIONAL_SOURCES: [&str; 7] =
@@ -1567,8 +1531,7 @@ mod tests {
         let read = [GLO30, TILE_LIST, "protomaps-assets", "tangrams-icons", "query-model", "nominatim-country-data"];
         let read = read.into_iter().chain(BASEMAP_SOURCES).map(|source| (source, "1")).chain([("hansen-gfc", "v1.11")]);
         let serving = read.map(|(source, version)| ((source.to_string(), Vec::new()), version.to_string())).collect();
-        // The core parts are on unless a test names its parts.
-        let layers = ["map", "routing", "search"].iter().chain(layers).map(|layer| layer.to_string()).collect();
+        let layers = REQUIRED_PARTS.iter().chain(layers).map(|layer| layer.to_string()).collect();
         let mut inputs = Inputs {
             settings: Settings { region: region.into(), layers, ..Settings::default() },
             serving,
@@ -1959,34 +1922,39 @@ mod tests {
     }
 
     #[test]
-    fn a_part_that_is_off_keeps_only_the_steps_that_a_part_that_is_on_reads() {
+    fn a_partial_planner_is_refused_before_it_reads_inputs() {
         let temp = temp("planner-parts");
-        let store = store(&temp, &["2026-10-01"]);
-        let planned = |parts: &[&str]| {
+        let store = store(&temp, &[]);
+        for (parts, missing) in [
+            (&["routing"][..], "map, search"),
+            (&["device", "map", "search"][..], "routing"),
+            (&["trailview-features"][..], "map, routing, search"),
+        ] {
             let mut inputs = inputs(AREA, &[]);
             inputs.settings.layers = parts.iter().map(|part| part.to_string()).collect();
-            Planner.steps(&root(), &inputs, &regions(), &store).unwrap().steps
-        };
-        let only = |parts: &[&str]| planned(parts).into_iter().map(|step| step.name).collect::<HashSet<_>>();
-        let features = only(&["trailview-features"]);
-        let bake = planned(&["trailview-features"]).into_iter().find(|s| s.name == "planner/trailview-features");
-        let options = bake.unwrap().options;
+            assert!(Planner.on(&inputs.settings));
+            let Err(Unplanned::Invalid(reason)) = Planner.status_steps(&root(), &inputs, &regions(), &store) else {
+                panic!("a partial planner must fail before asking for fetches");
+            };
+            assert!(reason.contains(&format!("This target lacks {missing}.")), "{reason}");
+            assert!(reason.contains("--add"), "{reason}");
+            assert!(inputs.requests.borrow().is_empty());
+        }
+    }
+
+    #[test]
+    fn trailview_features_list_both_the_features_and_stamps_grids() {
+        let temp = temp("planner-features");
+        let store = store(&temp, &["2026-10-01"]);
+        let steps = Planner.steps(&root(), &inputs(AREA, &["trailview-features"]), &regions(), &store).unwrap().steps;
+        let features = steps.iter().find(|step| step.name == "planner/trailview-features").unwrap();
+        let options = &features.options;
         assert!(options["finishes"]["gravel"]["shoulder_m"].is_number() && options["roads"][0]["half_m"].is_number());
-        let stamps = planned(&["trailview-features"]).into_iter().find(|s| s.name == "planner/trailview-stamps");
-        assert_eq!(stamps.unwrap().options["stamp_sources"], json!(stamp_sources(&root()).unwrap()));
-        assert!(["planner/terrain/grid", "planner/trailview-features/grid", "planner/index", catalog::STEP]
+        let stamps = steps.iter().find(|step| step.name == "planner/trailview-stamps").unwrap();
+        assert_eq!(stamps.options["stamp_sources"], json!(stamp_sources(&root()).unwrap()));
+        assert!(["planner/trailview-features/grid", "planner/trailview-stamps/grid"]
             .iter()
-            .all(|step| features.contains(*step)));
-        let core =
-            |step: &String| ["routing", "search", "basemap", "places", "fonts"].iter().any(|part| step.contains(part));
-        assert!(!features.iter().any(core), "{features:?}");
-        let map = only(&["map"]);
-        assert!(
-            map.contains("planner/search/pois") && map.contains("planner/fonts/grid"),
-            "the places of the map read the POIs"
-        );
-        let gone = ["planner/search/addresses", "planner/search/pois/grid", "planner/routing", "planner/overlays/grid"];
-        assert!(!gone.iter().any(|step| map.contains(*step)), "{map:?}");
+            .all(|name| steps.iter().any(|step| step.name == *name)));
     }
 
     #[test]
