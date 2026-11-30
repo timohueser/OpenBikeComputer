@@ -305,7 +305,7 @@ const UNSEEN: u32 = (1 << 30) - 1;
 const SINK_SIDE: u32 = UNSEEN - 1;
 /// Above each level of a phase of the flow, and below the levels of the sides (`ISLAND`,
 /// `SINK_SIDE`, `UNSEEN`). Small in tests, so that their flows reset the levels; a part of
-/// 200 junctions or more then resets them at each phase.
+/// 198 junctions or more then resets them at each phase.
 const PHASE_END: u32 = if cfg!(test) { 200 } else { UNSEEN - 3 };
 const LEVEL: u32 = (1 << 30) - 1;
 /// A sink of the flow.
