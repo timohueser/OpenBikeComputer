@@ -78,14 +78,20 @@ final class RouteObjectCodecTests: XCTestCase {
     func testHeaderFlagsAcceptTemporaryNavigationAndRejectReservedBits() throws {
         var candidate = try fixture("route-plain.obcr")
         let points = try RouteObjectCodec.decode(candidate).points
-        candidate[5] |= 1 << 5  // temporary navigation
-        XCTAssertEqual(try RouteObjectCodec.decode(candidate).points, points)
-        candidate[5] |= (1 << 3) | (1 << 4)  // assistant candidate and built trip day
-        XCTAssertEqual(try RouteObjectCodec.decode(candidate).points, points)
+        let fixtureFlags = candidate[5]
+        let assistantCandidate: UInt8 = 1 << 3
+        let builtTripDay: UInt8 = 1 << 4
+        let temporaryNavigation: UInt8 = 1 << 5
+        for flags in [
+            assistantCandidate, assistantCandidate | builtTripDay,
+            temporaryNavigation, temporaryNavigation | assistantCandidate, temporaryNavigation | builtTripDay,
+        ] {
+            candidate[5] = fixtureFlags | flags
+            XCTAssertEqual(try RouteObjectCodec.decode(candidate).points, points, "flags \(flags)")
+        }
 
-        let validFlags = candidate[5]
         for bit in 6...7 {
-            candidate[5] = validFlags | (1 << bit)
+            candidate[5] = fixtureFlags | temporaryNavigation | (1 << bit)
             XCTAssertThrowsError(try RouteObjectCodec.decode(candidate), "reserved bit \(bit)")
         }
     }
