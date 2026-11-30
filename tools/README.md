@@ -65,7 +65,12 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - A `required` suite runs whenever one of its CI jobs starts. The job `guards` is unconditional,
   so its suites run on every pull request: the guards and the tests of `tools/`.
 - A change of a policy path (the workflows, `testing/`, `ci/`, `test_plan.py`, the justfile,
-  `obc`) or of a Rust foundation file (`Cargo.lock`) selects the whole graph.
+  `obc`) or of a Rust foundation file (`Cargo.toml`, `Cargo.lock`) selects the whole graph.
+  `suites.toml` is the exception: only its changed `[[suite]]` entries select, and an entry
+  that leaves a package gives its targets back to that package.
+- A trigger that starts with `!` takes its paths out of the other triggers of its unit. A path
+  that only such a trigger matches has no owner, so selection still fails closed. Prefer it to
+  a positive list, which misses a new file.
 - Selection fails closed. A selector error publishes no plan, and the final job `ci` fails on a
   missing plan and on a selected suite that did not run.
 
@@ -78,6 +83,9 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
   of the job `ci`.
 - `obc ready` and several suites call `obc` by name. It must be on PATH; `./tools/obc ready`
   alone is not enough.
+- A test target that a suite owns (`targets` in `suites.toml`, such as `cells_fixture` or
+  `fixture_census`) runs in CI only when the plan selects that suite. A new input of such a
+  target needs a trigger, or a change of the input runs nothing.
 - Uncommitted and untracked files are part of the selection.
 - The format gate of `obc ready` writes files and then stops. Commit them and run it again.
 - `obc test -p` uses default features; the fast tier of CI uses `--all-features`. A test behind
@@ -110,6 +118,13 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 
 - Cargo's graph is the truth about Rust; `suites.toml` holds only what Cargo cannot see.
 - One selector for the local run and for CI, so the two cannot disagree.
+- The test job runs `--workspace`, not the packages of the plan: a trigger claims only its own
+  package, not the packages that depend on it, and the triggers are not complete.
+- The repository keeps no release machinery (no release workflow, verification console or
+  requirement links) until a release is near ([#3881](https://github.com/timohueser/OpenBikeComputer/pull/3881)).
+  Do not add a `Requirements:` line.
+- Slow checks that guard no pull request run in `test-weekly.yml`: the iOS Release build with
+  its mock-marker grep, and the website screenshot check.
 - A selection of the whole graph is CI's work: it does not say that one machine should compile
   the whole repository again.
 - Each script of `ci/` is the one definition of the steps of its CI job; `obc check NAME` runs the
