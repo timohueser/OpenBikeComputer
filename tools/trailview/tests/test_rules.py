@@ -88,6 +88,17 @@ class RulesetTest(unittest.TestCase):
             with self.subTest(file=file, path=path):
                 self.assertIn(problem, rules.validate(edited(file, path, value)))
 
+    def test_road_markings_must_be_complete_at_each_place_after_inheritance(self):
+        ruleset = edited("regions/world", ["look", "dashes"], {"*": {"line": [3, 9]}})
+        ruleset["regions"] = {name: ruleset["regions"][name] for name in ("world", "alps")}
+        alps = ruleset["regions"]["alps"]["look"]
+        alps["dashes"] = {"*": {"lane": [6, 18]}}
+        alps["giveWay"] = {"*": {"triangle": False}, "ch": {"dash_m": 0.4}}
+        self.assertCountEqual(rules.validate(ruleset), [
+            "regions/world.json: look.dashes.*: has no lane",
+            "regions/alps.json: look.giveWay.ch: has no triangle",
+        ])
+
     def test_more_region_ids_than_one_byte_of_the_region_tiles_holds_is_a_problem(self):
         ruleset = copy.deepcopy(RULESET)
         world = ruleset["regions"]["world"]

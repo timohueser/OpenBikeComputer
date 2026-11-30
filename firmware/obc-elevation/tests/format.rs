@@ -150,6 +150,42 @@ impl ByteSource for FlakyDirectory<'_> {
     }
 }
 
+#[test]
+fn v1_tiles_four_gib_apart_are_sampled_and_cached_separately() {
+    // Place the second cell so its second tile is exactly 4 GiB above the first cell's first tile.
+    const FIRST: usize = HEADER_LEN + 2 * DIR_ENTRY_LEN;
+    const SECOND: u64 = (1u64 << 32) + FIRST as u64 - TILE_BYTES as u64;
+    struct SparseShard {
+        prefix: Vec<u8>,
+        second_cell: Vec<u8>,
+    }
+    impl ByteSource for SparseShard {
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), Error> {
+            if offset >= SECOND {
+                SliceSource(&self.second_cell).read_at(offset - SECOND, buf)
+            } else {
+                SliceSource(&self.prefix).read_at(offset, buf)
+            }
+        }
+        fn len(&self) -> u64 {
+            SECOND + self.second_cell.len() as u64
+        }
+    }
+
+    let mut prefix = build(1, 2, plane, |_, _| true);
+    let second_cell = prefix.split_off(FIRST + 4 * TILE_BYTES);
+    prefix[HEADER_LEN + DIR_ENTRY_LEN..FIRST].copy_from_slice(&(SECOND as u32).to_le_bytes());
+    let source = SparseShard { prefix, second_cell };
+    let reader = TerrainReader::parse(&source).unwrap();
+    let mut cache = TileCache::<2>::new();
+    let (i, j) = base_sample();
+    let high_j = j + CELL_SAMPLES + TILE_SAMPLES as u32;
+    for sample_j in [j, high_j, j, high_j] {
+        assert_eq!(reader.sample(&mut cache, coord(i), coord(sample_j)), Some(plane(i, sample_j)));
+    }
+    assert_eq!(cache.stats().1, 2);
+}
+
 /// Sample through a fresh reader and cache.
 fn sample_all(bytes: &[u8], points: &[(i32, i32)]) -> Vec<Option<i16>> {
     let src = SliceSource(bytes);

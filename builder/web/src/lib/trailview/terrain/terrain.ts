@@ -116,7 +116,7 @@ export interface TerrainStats {
     /** Water and structure meshes of the last frame that did not fit in their pools. */
     waterDropped: number;
     structuresDropped: number;
-    /** How often the stamp worker hit a limit of a node's stamps: it left a primitive out, or took a cell origin near a shore. */
+    /** How often the stamp workers hit a limit of a node's stamps: it left a primitive out, or took a cell origin near a shore. */
     stampLimits: number;
     /** The records on the device, and the meshes near the eye. */
     records: RecordsStats;
@@ -190,7 +190,7 @@ interface Resources extends Pipelines {
 }
 
 /**
- * The rank of a stamp wish in the order of the stamp worker (Stamps.send), and with `meshes` of an owner node's structure
+ * The rank of a stamp wish in the order of the stamp workers (Stamps.send), and with `meshes` of an owner node's structure
  * job: the `first` wishes, then the others, each by its metres from the eye. A structure job is never first: the view
  * about the eye does not wait for it.
  */
@@ -271,7 +271,7 @@ export class Terrain {
     private readonly profileTable: Float32Array<ArrayBuffer>;
 
     /**
-     * An abort of `stop` ends the stamp worker; `budget` sizes the page pools and the loads;
+     * An abort of `stop` ends the stamp workers; `budget` sizes the page pools and the loads;
      * `finest` caps the finest level (a debug option). The stamps read the nodes that `baked` holds. `cache` names the data of
      * the tiles and the versions of the stamp code and of the plan's input preparation, under which the nodes' stamps and the
      * plan's cells are cached on the device.
@@ -592,7 +592,7 @@ export class Terrain {
     }
 
     /**
-     * One near-first order for the stamp worker: every wish within EYE_M and the nodes that the meshes in view read, then every
+     * One near-first order for the stamp workers: every wish within EYE_M and the nodes that the meshes in view read, then every
      * other wish and the structure jobs, each by its distance from the eye. The coarse pages over the eye count, as they draw until
      * the eye's own do. A mesh's nodes are wished for before it comes, so its corners need not wait; those of a mesh out of view
      * wait their turn.
