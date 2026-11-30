@@ -35,7 +35,7 @@ fn run(args: &[String]) -> Result<(), String> {
         std::fs::remove_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
         terrain = terrain.shaped(shapes, obc_data::sources::attribution("osm-planet"));
     }
-    obc_dem::terrarium::write(&mut terrain, bounds, &text, &output)
+    obc_dem::terrarium::write(&mut terrain, bounds, &[bounds], &text, &output)
 }
 
 fn main() -> ExitCode {
