@@ -817,7 +817,7 @@ fn upstream_size_and_day(file: &Path, item: &Item) -> bool {
 }
 
 /// Whether the file of `listed` is in `root` with its listed size.
-pub(crate) fn in_place(root: &Path, listed: &Listed) -> bool {
+fn in_place(root: &Path, listed: &Listed) -> bool {
     fs::metadata(root.join(&listed.path)).is_ok_and(|metadata| metadata.is_file() && metadata.len() == listed.bytes)
 }
 
@@ -1002,6 +1002,15 @@ pub fn status(datasets: &[Dataset], registry: &Registry, roots: &[PathBuf]) -> A
 
 /// The status of `dataset`.
 pub fn row(dataset: &Dataset, roots: &[PathBuf]) -> ArchiveDataset {
+    row_with_files(dataset, roots, |_, _, _| {})
+}
+
+/// The status and each listed path, its expected size and whether its file is in place.
+pub(crate) fn row_with_files(
+    dataset: &Dataset,
+    roots: &[PathBuf],
+    mut listed: impl FnMut(String, Option<u64>, bool),
+) -> ArchiveDataset {
     let root = holder(roots, &dataset.id);
     let mut row = ArchiveDataset {
         dataset: dataset.id.clone(),
@@ -1030,12 +1039,20 @@ pub fn row(dataset: &Dataset, roots: &[PathBuf]) -> ArchiveDataset {
             return row;
         }
     };
-    for file in manifest.files.iter().filter(|file| in_place(root, file)) {
-        (row.verified, row.bytes) = (row.verified + 1, row.bytes + file.bytes);
-    }
     row.listed = manifest.listed.unwrap_or(manifest.files.len() + manifest.missing.len());
-    let missing = manifest.missing.iter().filter_map(|missing| missing.bytes);
-    row.listed_bytes = manifest.files.iter().map(|file| file.bytes).chain(missing).sum();
+    for file in manifest.files {
+        let verified = in_place(root, &file);
+        if verified {
+            row.verified += 1;
+            row.bytes += file.bytes;
+        }
+        row.listed_bytes += file.bytes;
+        listed(file.path, Some(file.bytes), verified);
+    }
+    for file in manifest.missing {
+        row.listed_bytes += file.bytes.unwrap_or(0);
+        listed(file.path, file.bytes, false);
+    }
     (row.version, row.got) = (manifest.version, manifest.got);
     // A get that lists no file names no dataset: a wrong prefix or an empty folder.
     row.state =
