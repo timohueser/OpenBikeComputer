@@ -1,5 +1,5 @@
-// The band of a way's corridor: its rows stand on the stamped ground, and dive under the drawn mesh where the
-// ground is steep. points.wgsl stands a model beside a way on it.
+// The band beside a way's core, in the rows of section.ts: they stand on the stamped ground, and dive under the drawn
+// mesh where the ground is steep. points.wgsl stands a model beside a way on it.
 // #include ../terrain/drawn-height.wgsl
 
 // Where the ground climbs or falls BAND_STEEP per metre from the core's outer edge out to a band's row, the
@@ -39,7 +39,7 @@ fn band_row(edge: vec2f, out: vec2f, plane: f32, a: f32) -> f32 {
 }
 
 // The band's face at point s of LOD space, `past` metres past the core's edge, which lies along unit `to`:
-// linear between its rows, as the corridor draws it. Before the first row it holds the first row's height.
+// linear between its rows. Before the first row it holds the first row's height.
 fn band_face(s: vec2f, to: vec2f, past: f32, path: bool, fallback: f32) -> f32 {
     let edge = s + to * past;
     let plane = band_ground(edge, fallback);

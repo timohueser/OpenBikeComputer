@@ -36,9 +36,6 @@ const BAND_M = [0.35, 1.0, 2.0], BAND_OUTER_M = 3.2, PATH_BAND_M = [0.3, 0.8], P
 /** A point across a way: metres out from the line, metres up, the material of the face that ends at it, its flags, and whether the far range keeps it. */
 export interface Part { a: number; dz: number; mat: number; flags: number; far: boolean }
 
-/** Whether a line gets a corridor: roads, tracks and paths on the ground, and the decks of road bridges. */
-export const corridorLine = (line: Line) => ((line.kind === ROAD || line.kind === RAIL || line.kind === PATH) && !line.gallery) || isDeck(line);
-
 /** The look of a line's carriageway, by its class, its surface code and its OSM surface. */
 function lookOf(line: Line): number {
     if (line.kind === RAIL || line.code >= RAIL_CODE) return LOOK.BALLAST;

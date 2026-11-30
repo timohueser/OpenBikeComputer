@@ -1,14 +1,15 @@
 ---
 title: How TrailView draws roads and water
-description: Why TrailView builds one ground plan of the roads and the water near the eye, and how the terrain, the far look and the objects read it.
+description: Why TrailView builds one ground plan of the roads and the water near the eye, and which parts of the view read it.
 ---
 
 # How TrailView draws roads and water
 
 TrailView draws the roads, paths, railways and water near the eye from one ground plan. The plan is a
-map of faces in two dimensions, then their heights, then a mesh. Every reader takes the same plan: the
-mesh near the eye, the paint and the shape of the terrain farther out, and the objects that stand on
-the ground. This page says why, and how the parts fit. The bytes are in the
+map of faces in two dimensions, then their heights, then a mesh. The mesh near the eye, and the paint
+and the shape of the terrain farther out, take the same plan. Some objects still read the ways' lines in
+the feature tiles: the point placement beside the ways, the street lamps, the bridges' decks and the
+crags of an arête. This page says why, and how the parts fit. The bytes are in the
 [feature tile contract](src:specs/trailview-features.md).
 
 ## Why one ground plan
@@ -19,7 +20,7 @@ hairpin need something to cover the terrain. A swept profile cannot describe a r
 ends and the insides of tight bends become special pieces without bound. When the stamps, the mask, the
 mesh and the bake each derive the road, they agree only by discipline. And a decision at run time
 that reads past a tile's buffer can differ between two tiles. The ground plan answers all four: it
-describes the ground near the ways once, as areas, and every consumer reads that one result.
+describes the ground near the ways once, as areas, and the mesh, the stamps and the paint read that one result.
 
 ## The plan of a cell
 
@@ -110,7 +111,9 @@ grows on a road or in the water: all of them read the same plan.
 
 Objects stand on the drawn surface. Each kind of `data/trailview/kinds.json` places its models
 ([`kind.ts`](src:builder/web/src/lib/trailview/kinds/kind.ts)), and a model at a point keeps out of the
-ways. Tunnels draw as ready-made [parts](src:builder/web/src/lib/trailview/structures/parts.ts): the
+ways. That placement, the street lamps, the bridges' decks and the crags of an arête read the ways'
+lines of the feature tile and their cross-sections
+([`section.ts`](src:builder/web/src/lib/trailview/roads/section.ts)), not the plan. Tunnels draw as ready-made [parts](src:builder/web/src/lib/trailview/structures/parts.ts): the
 feature bake places them, and their boxes tell the terrain and the meshes where the ground does not
 draw.
 
