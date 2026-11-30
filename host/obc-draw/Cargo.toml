@@ -13,7 +13,6 @@ obc-map-core = { workspace = true }
 obc-places = { workspace = true }
 obc-formats = { workspace = true }
 obc-elevation = { workspace = true }
-obc-map-scene = { workspace = true }
 geos = { version = "11.1.1", features = ["v3_14_0"] }
 osmpbf = "0.3.8"
 rayon = "1"

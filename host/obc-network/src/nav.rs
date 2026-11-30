@@ -17,7 +17,7 @@
 use std::collections::{HashMap, HashSet};
 
 use obc_elevation::{ElevationSource, ProfileIntegrator};
-use obc_map_scene::ground_dist_m;
+use obc_formats::geo::ground_dist_m;
 
 /// Dedup key for an edge: the unordered endpoint pair (canonicalized to `min <= max`), its geometry
 /// oriented to match, and its way-kind. A way and its reverse-order or parallel duplicate hash
@@ -616,6 +616,7 @@ pub fn format_summary(g: &NavGraph, stats: &NavStats) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use obc_formats::geo::M_PER_DEG;
     use obc_places::routing::classify;
 
     /// Build a `RoutableWay` of kind 0 from `(node_id, lon_udeg, lat_udeg)` triples.
@@ -809,7 +810,7 @@ mod tests {
         let ways = [way(&[(1, 7_800_000, 47_990_000), (2, 7_800_000, 48_000_000), (3, 7_800_000, 48_010_000)])];
         let (g, _) = build_graph(&ways);
         assert_eq!(g.edges.len(), 1);
-        let leg = 0.01f64 * 111_320.0; // 1113.2 m
+        let leg = 0.01f64 * M_PER_DEG; // 1113.2 m
         let expected = (2.0 * leg).round() as u32; // 2226 m
         let got = g.edges[0].length_m;
         assert!((got as i64 - expected as i64).abs() <= 2, "length {got} ≈ {expected} within rounding");

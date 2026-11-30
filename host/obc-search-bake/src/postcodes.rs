@@ -3,6 +3,7 @@ use super::{
     geometry::{center, envelope, Entry},
 };
 use geo::{CoordsIter, Distance, Euclidean, Geometry, Intersects, Point};
+use obc_formats::geo::M_PER_DEG;
 use osmpbfreader::OsmId;
 use rstar::{primitives::GeomWithData, Envelope, RTree, AABB};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -92,7 +93,7 @@ impl Postcodes {
             }
         };
         let around = |p: Point, metres: f64| {
-            let dy = metres / 111320.;
+            let dy = metres / M_PER_DEG;
             let dx = dy / p.y().to_radians().cos().abs().max(0.01);
             AABB::from_corners([p.x() - dx, p.y() - dy], [p.x() + dx, p.y() + dy])
         };

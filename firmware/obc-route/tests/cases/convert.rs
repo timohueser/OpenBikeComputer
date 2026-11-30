@@ -1,6 +1,7 @@
 //! GPX → OBCR conversion tests: convert an in-memory GPX, read it back with the
 //! reader, and check the geometry round-trips and the stats are exact.
 
+use obc_formats::geo::M_PER_DEG;
 use obc_formats::io::{Error, SliceSource};
 use obc_route::{gpx_to_obcr, RouteIndex, RoutePoint, RouteReader};
 
@@ -94,7 +95,7 @@ fn gpx(pts: &[(f64, f64, Option<f64>)]) -> String {
 
 #[test]
 fn vertex_just_inside_epsilon_is_decimated() {
-    let dlat = 0.8 / 111_320.0; // ~0.8 m north — inside EPSILON_M = 1.0 m
+    let dlat = 0.8 / M_PER_DEG; // ~0.8 m north — inside EPSILON_M = 1.0 m
     let bytes = convert(
         "Nearly Straight",
         &gpx(&[(48.0, 7.800, Some(100.0)), (48.0 + dlat, 7.801, Some(100.0)), (48.0, 7.802, Some(100.0))]),
@@ -116,7 +117,7 @@ fn vertex_just_inside_epsilon_is_decimated() {
 
 #[test]
 fn vertex_just_outside_epsilon_is_kept() {
-    let dlat = 1.5 / 111_320.0; // ~1.5 m north — outside EPSILON_M = 1.0 m
+    let dlat = 1.5 / M_PER_DEG; // ~1.5 m north — outside EPSILON_M = 1.0 m
     let bytes = convert(
         "Bent",
         &gpx(&[(48.0, 7.800, Some(100.0)), (48.0 + dlat, 7.801, Some(100.0)), (48.0, 7.802, Some(100.0))]),
@@ -203,7 +204,7 @@ fn an_oversized_span_is_densified_without_int16_wrap() {
 /// min/max or to the ascent.
 #[test]
 fn missing_elevation_stays_unknown() {
-    let dlat = 5.0 / 111_320.0; // zigzag north so all three vertices survive decimation
+    let dlat = 5.0 / M_PER_DEG; // zigzag north so all three vertices survive decimation
     let bytes = convert(
         "Partial Ele",
         &gpx(&[(48.0, 7.800, Some(200.0)), (48.0 + dlat, 7.801, Some(250.0)), (48.0, 7.802, None)]),

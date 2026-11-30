@@ -1301,6 +1301,7 @@ name = "obc-formats"
 version = "0.1.0"
 dependencies = [
  "heapless",
+ "libm",
  "obc-ports",
 ]
 
@@ -1356,7 +1357,7 @@ name = "obc-map-scene"
 version = "0.1.0"
 dependencies = [
  "heapless",
- "libm",
+ "obc-formats",
 ]
 
 [[package]]
