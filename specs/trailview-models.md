@@ -16,7 +16,8 @@ model keeps, whoever makes it.
 ## Conventions
 
 - All numbers are little-endian. `u32` is an unsigned 32-bit integer, `f32` an IEEE 754 single.
-- A model is 1 tall in model units, with its base at the origin and z up.
+- Models use z up, with ground at the origin. Trees and small objects are one model unit tall.
+  Plants keep the scale of their tallest season. Animals measure one unit to their standing withers.
 - "Coded" means the meshopt codec of the `meshoptimizer` package: `encodeVertexBuffer` with a stride
   of 16 bytes, and `encodeIndexSequence` with 4-byte indices, which keeps the order of the indices.
 
@@ -68,11 +69,11 @@ A vertex is 16 bytes, as the instance pipeline reads it:
 | Bytes | Type | Value |
 | --- | --- | --- |
 | 0–5 | 3 × snorm16 | the position over `extent` |
-| 6–7 | int16 | for a vertex of the trunk, the trunk's top in model units × 32767; else 0 |
+| 6–7 | int16 | for a trunk vertex, round(32767 × its tier’s trunk top in model units), clamped to 1–32767; else 0 |
 | 8–10 | 3 × snorm8 | the normal |
 | 11 | int8 | 127 for a vertex that rises at dusk, else 0 |
 | 12–14 | 3 × unorm8 | the colour in sRGB |
-| 15 | unorm8 | 255 − 255 × its glow at night |
+| 15 | unorm8 | 255 − round(255 × its glow at night) |
 
 Indices are three per triangle. The proxy is a mesh of 6 vertices in this format, packed over the extent as the head holds it (rounded to float32).
 
