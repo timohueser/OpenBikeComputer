@@ -1,5 +1,5 @@
 //! The OSM steps of `obc data`: for the device maps, the extract of the region cut into its source
-//! leaves with native Osmium extraction ([`crate::split`]); for the planner, the extract cut to a box.
+//! leaves with native Osmium extraction ([`crate::split`]); for the planner, the extract cut to a polygon.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -45,14 +45,19 @@ pub fn osm(request: &Request) -> Result<(), String> {
     crate::split(&osmium, extract, &leaves, &request.output.with_file_name("extract"), &osm)
 }
 
-/// The option `bbox` is west, south, east, north in degrees. The step reads the one file of its
+/// The option `polygon` is a GeoJSON polygon or multipolygon. The step reads the one file of its
 /// inputs and writes `osm.pbf`, its cut by [`OsmiumRunner::cut`]. Its metrics name the Osmium version.
 pub fn cut(request: &Request) -> Result<(), String> {
     let osmium = OsmiumRunner::default();
-    let bbox = request.options["bbox"].as_array().and_then(|bbox| bbox.iter().map(|value| value.as_f64()).collect());
-    let bbox: Vec<f64> = bbox.ok_or("option `bbox` is not a list of numbers")?;
-    let bbox = bbox.try_into().map_err(|_| "option `bbox` does not have four numbers")?;
-    osmium.cut(one_file(request, &osmium)?, &request.output.join("osm.pbf"), bbox)
+    let polygon = &request.options["polygon"];
+    if !polygon["type"].as_str().is_some_and(|kind| kind.ends_with("Polygon")) {
+        return Err("option `polygon` is not a GeoJSON polygon".into());
+    }
+    // The polygon goes beside the output: it is not part of the layer.
+    let file = request.output.with_file_name("polygon.geojson");
+    let feature = serde_json::json!({"type": "Feature", "properties": {}, "geometry": polygon});
+    std::fs::write(&file, feature.to_string()).map_err(|e| format!("{}: {e}", file.display()))?;
+    osmium.cut(one_file(request, &osmium)?, &request.output.join("osm.pbf"), &file)
 }
 
 /// The one file of the inputs of `request`. It writes the metrics: the Osmium version.
