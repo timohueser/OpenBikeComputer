@@ -79,6 +79,8 @@ test('connected, the rows show the sync, the routes, the rides, the memory card,
   await expect(row(page, 'Rides')).toContainText('The last on');
   await expect(row(page, 'Memory card')).toContainText('Map 39.1 KB');
   await expect(row(page, 'Memory card')).toContainText('Routes 1.2 KB');
+  await expect(row(page, 'Memory card')).toContainText(/\d+\.\d MB free of 66\.0 MB/);
+  await expect(row(page, 'Memory card').locator('.bar .free')).toBeVisible();
   await expect(row(page, 'Map')).toContainText('Baden-Württemberg');
   await expect(row(page, 'Software')).toContainText('Version 0.9.2');
   await expect(row(page, 'Software').getByRole('button')).toHaveCount(0);

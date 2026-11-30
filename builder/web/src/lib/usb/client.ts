@@ -5,7 +5,7 @@ import { DeviceError, asDeviceError } from "./errors";
 import { bytesSource, type ObjectSource } from "./source";
 import type { DeviceLink } from "./pipe";
 import { DEVICE_INFO_MAX, GET_DEVICE_INFO, decodeDeviceInfo, type DeviceInfo } from "./records";
-import { NO_OBJECT, Opcode, hex, toSafeNumber, type ObjectRef, type ObjectKind,
+import { Detail, NO_OBJECT, Opcode, hex, toSafeNumber, type ObjectRef, type ObjectKind,
     type ListPage, type CatalogEntry, type StatusResponse, type GetResponse, type PutResponse,
     type ArmResponse, type FormatResponse, type ArchiveResponse } from "./protocol";
 
@@ -78,6 +78,13 @@ export interface Catalog {
     readonly entries: readonly CatalogEntry[];
 }
 
+export interface StorageInfo {
+    readonly storeId: string;
+    readonly commitSequence: bigint;
+    readonly totalBytes: bigint;
+    readonly freeBytes: bigint;
+}
+
 /** Options for a {@link FlatStoreClient}. */
 export interface ClientOptions {
     /** Bound on every wait for a device answer. Defaults to {@link DEFAULT_TIMEOUT_MS}. */
@@ -85,7 +92,7 @@ export interface ClientOptions {
 }
 
 const WIDE_FIELDS = new Set(["objectId", "revision", "revisionServed", "payloadLength", "headRevision",
-    "headPayloadLength", "commitSequence", "rollbackObjectId"]);
+    "headPayloadLength", "commitSequence", "rollbackObjectId", "totalBytes", "freeBytes"]);
 
 function body<T>(outcome: NativeOutcome): T {
     const { kind: _kind, ...value } = outcome;
@@ -120,6 +127,16 @@ export class FlatStoreClient {
 
     async list(options: { kind?: ObjectKind; signal?: AbortSignal } = {}): Promise<Catalog> {
         return body(await this.io.query({ op: "catalog", kind: options.kind }, Opcode.List, options.signal));
+    }
+
+    async storageInfo(signal?: AbortSignal): Promise<StorageInfo | null> {
+        try {
+            return body(await this.io.run({ op: "storageInfo" }, Opcode.StorageInfo, { signal }));
+        } catch (error) {
+            if (error instanceof DeviceError && error.code === "unsupported" &&
+                error.refusal?.detail === Detail.unsupported.opcode && error.refusal.context === 0n) return null;
+            throw error;
+        }
     }
 
     async status(ref: ObjectRef, signal?: AbortSignal): Promise<StatusResponse> {

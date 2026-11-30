@@ -252,6 +252,7 @@ struct Served {
 pub struct FlatStore<D> {
     dev: D,
     store: StoreId,
+    total_blocks: u64,
     /// The card's own extent size, read from its superblock and the source of every address below.
     geometry: Geometry,
     extents: u32,
@@ -626,6 +627,7 @@ impl<D: BlockDevice> FlatStore<D> {
         FlatStore {
             dev,
             store: StoreId([0; 16]),
+            total_blocks: 0,
             geometry: Geometry::DEFAULT,
             extents: 0,
             served: Cell::new(Served {
@@ -788,6 +790,10 @@ impl<D: BlockDevice> FlatStore<D> {
     /// Free extents, each of this card's recorded extent size.
     pub fn free_extents(&self) -> u32 {
         self.free.borrow().free()
+    }
+
+    pub(super) fn total_bytes(&self) -> u64 {
+        self.total_blocks * BLOCK as u64
     }
 
     /// That size, in bytes. A caller that wants free bytes rather than free extents needs both.
@@ -984,6 +990,7 @@ impl<D: BlockDevice> FlatStore<D> {
         }
         let Some(superblock) = superblock else { return };
         self.store = superblock.store;
+        self.total_blocks = superblock.total_blocks;
         // The decode above is what guarantees the count fits the entry's `u16` index, so nothing
         // below has to clamp it.
         self.geometry = superblock.geometry;

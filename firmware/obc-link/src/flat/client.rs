@@ -4,7 +4,7 @@
 use alloc::{collections::VecDeque, vec, vec::Vec};
 use obc_crc::Crc32;
 
-use super::{wire::*, ArchiveResult, Ceilings, Channel, EntryFlags, EntryMeta, ObjectId, StoreId};
+use super::{wire::*, ArchiveResult, Ceilings, Channel, EntryFlags, EntryMeta, ObjectId, StorageInfo, StoreId};
 
 mod control;
 mod query;
@@ -72,6 +72,7 @@ pub enum Outcome {
     Arm { reserve: ObjectId, sequence: u64 },
     Format(StoreId),
     ArchiveRide(ArchiveResult),
+    StorageInfo(StorageInfo),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
