@@ -3,6 +3,7 @@
      one of the files. -->
 <script lang="ts">
     import { onDestroy } from 'svelte';
+    import { SvelteSet } from 'svelte/reactivity';
     import { readFit, type FitSample } from '../lib/core/fit';
     import { readGpx } from '../lib/core/gpx';
     import { readFiles, reasons, type Found, type Item, type Readers } from '../lib/library/import';
@@ -30,6 +31,7 @@
 
     // `found` is not reactive: a large export has thousands of records. `shown` follows `version`.
     const found: Found[] = [];
+    const plannedRides = new SvelteSet<string>();
     /** The files that are added, so that "Add" after an error goes on with the others. */
     const done = new Set<Found>();
     let version = $state(0);
@@ -47,7 +49,7 @@
     let input: HTMLInputElement;
     let controller = new AbortController();
 
-    const total = $derived(counts.ride + counts.route + counts.photo + counts.known + counts.unreadable + unplaced.length);
+    const total = $derived((void version, found.length + unplaced.length));
     const toAdd = $derived(counts.ride + counts.route + counts.photo - added.ride - added.route - added.photo);
     const shown = $derived((void version, expanded ? found.slice() : found.slice(0, 4)));
     const hidden = $derived((void version, found.length - shown.length));
@@ -59,6 +61,7 @@
         controller.abort();
         const current = controller = new AbortController();
         found.length = 0;
+        plannedRides.clear();
         done.clear();
         counts = { ride: 0, route: 0, photo: 0, known: 0, unreadable: 0 };
         added = { ride: 0, route: 0, photo: 0 };
@@ -77,7 +80,8 @@
                 if (current.signal.aborted) return;
                 if (!file) { unplaced.push(read.name); continue; }
                 found.push(file);
-                counts[file.kind]++;
+                if (file.kind !== 'photo' || !plannedRides.has(file.ride!.key)) counts[file.kind]++;
+                if (file.kind === 'route' && file.other?.kind === 'ride') plannedRides.add(file.other.ride.key);
                 if ('other' in file && file.other) choice = true;
                 version++;
             }
@@ -88,14 +92,17 @@
         phase = 'read';
     }
 
-    /** The stored rides and the rides of the files, which come before the photos. Each file is read at most once. */
+    /** Keep the ride form available so a change of choice never rereads a photo. */
     async function photoRides(): Promise<(PhotoRide & { record: RideRecord })[]> {
         const ride = (record: RideRecord, file: () => Promise<Blob | undefined>) => {
             let samples: Promise<FitSample[] | undefined> | undefined;
             return { record, summary: record.summary, samples: () => samples ??= file().then(blob => blob && rideSamples(record, blob)).catch(() => undefined) };
         };
         return [...(await library.rides()).map(record => ride(record, () => library.rideFile(record.key))),
-            ...found.flatMap(file => file.kind === 'ride' ? [ride(file.ride, file.open)] : [])];
+            ...found.flatMap(file => {
+                const candidate = file.kind === 'route' ? file.other : file;
+                return candidate?.kind === 'ride' ? [ride(candidate.ride, candidate.open)] : [];
+            })];
     }
 
     /** A photo with its ride, a file that the browser cannot open, or undefined for a photo that fits no ride. */
@@ -130,6 +137,7 @@
         for (let i = 0; i < found.length && !signal.aborted; i++) {
             const file = found[i];
             if (file.kind !== 'ride' && file.kind !== 'route' && file.kind !== 'photo' || done.has(file)) continue;
+            if (file.kind === 'photo' && plannedRides.has(file.ride!.key)) continue;
             let ok: boolean;
             try {
                 ok = file.kind === 'ride' ? await library.addRide(file.ride, await file.open())
@@ -161,6 +169,15 @@
         counts[file.kind]--;
         counts[file.other.kind as 'ride' | 'route']++;
         found[i] = file.other;
+        const ride = file.kind === 'ride' ? file : file.other;
+        if (ride.kind === 'ride') {
+            const key = ride.ride.key;
+            if (file.kind === 'ride') plannedRides.add(key);
+            else plannedRides.delete(key);
+            for (const photo of found) {
+                if (photo.kind === 'photo' && photo.ride?.key === key) counts.photo += file.kind === 'ride' ? -1 : 1;
+            }
+        }
         version++;
     }
 
@@ -214,7 +231,7 @@
                                 {:else if file.kind === 'unreadable'}
                                     <span class="detail unreadable">not readable: {file.reason}</span>
                                 {:else if file.kind === 'photo'}
-                                    <span class="detail">photo of {file.ride?.name}</span>
+                                    <span class="detail">{plannedRides.has(file.ride!.key) ? 'fits no ride' : `photo of ${file.ride!.name}`}</span>
                                 {:else}
                                     {#if file.other && (phase === 'reading' || phase === 'read') && !done.has(file)}
                                         <Segmented compact label={`${file.name}: ride or planned route`} options={[...FORMS]} value={file.kind} onChange={() => swap(i)} />

@@ -117,3 +117,25 @@ test('adds the photos of a ride file to that ride, and names a photo that fits n
   expect(photos).toEqual([start + 600, start + 1200]);
   expect(errors).toEqual([]);
 });
+
+test('excludes a ride photo when its GPX file is added as a planned route', async ({ page }) => {
+  await page.goto('/planner.html#/routes');
+  const jpeg = await drawnJpeg(page);
+  await page.getByRole('button', { name: 'Add files' }).click();
+  await page.getByLabel('Choose files').setInputFiles([files[0], photoFile(jpeg, 'top.jpg', start + 600)]);
+  const photo = page.getByRole('listitem').filter({ hasText: 'top.jpg' });
+  const form = page.getByRole('radiogroup', { name: 'ride: ride or planned route' });
+  const planned = form.getByRole('radio', { name: 'planned route' });
+  await expect(photo).toContainText('photo of ride');
+  await planned.click();
+  await expect(photo).toContainText('fits no ride');
+  await expect(page.getByText('2 files read')).toBeVisible();
+  await expect(page.locator('dl > div')).toHaveText(['rides0', 'planned route1', 'photos0', 'are in your library already0', 'not readable0']);
+  await form.getByRole('radio', { name: 'ride', exact: true }).click();
+  await expect(photo).toContainText('photo of ride');
+  await expect(page.getByRole('button', { name: 'Add 2 to the library' })).toBeEnabled();
+  await planned.click();
+  await page.getByRole('button', { name: 'Add 1 to the library' }).click();
+  await expect(page.getByRole('status')).toHaveText('Added 0 rides and 1 planned route.');
+  await expect(photo).toContainText('fits no ride');
+});
