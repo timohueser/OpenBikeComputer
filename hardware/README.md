@@ -20,6 +20,10 @@ board. Enclosure CAD is not in the repository yet.
 | `libraries/` | `obc.kicad_sym`, `obc.pretty/` and `3dmodels/` ([README](libraries/3dmodels/README.md): units, origin, source of each model). |
 | `bom.py` | The combined parts list of the main board and the USB board. |
 
+`OBC_PCB`, `USB_Baseboard` and `USB_Flex` each hold a PDF of their schematic, named after the
+project, for readers without KiCad; after a schematic change, re-export it with
+`kicad-cli sch export pdf --no-background-color`.
+
 ## Edit the parts data
 
 Open the `.kicad_pro` of `OBC_PCB` or `USB_Baseboard` in KiCad 10. In the Schematic Editor, open
