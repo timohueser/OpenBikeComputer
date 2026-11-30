@@ -246,10 +246,13 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
     // A run never writes a file of a complete version. When the manifest of a stopped version is
     // the one of its journal, that run crashed before it listed the version: this run lists it.
     let started = prepared::started(store, id)?;
-    let journaled = started.as_ref().map_or(Vec::new(), |started| prepared::journaled(store, id, started));
+    let (journaled, reused) =
+        started.as_ref().map(|started| prepared::journaled(store, id, started)).unwrap_or_default();
     let kept = started.as_ref().map(|started| prepared::manifest(&folder, id, started)).transpose()?.flatten();
     let (resumed, abandoned) = match started {
-        Some(started) if kept.as_ref().is_some_and(|kept| kept.files == journaled) => (Some(started), None),
+        Some(started) if kept.as_ref().is_some_and(|kept| kept.files == journaled && kept.reused == reused) => {
+            (Some(started), None)
+        }
         Some(started) if kept.is_some() || newest.is_some_and(|newest| Some(newest) >= prepared::order(&started)) => {
             (None, Some(started))
         }
@@ -521,8 +524,8 @@ fn make(context: &Context, home: &Path, planned: Planned, (run, held): (&mut Run
     };
     if review.listing {
         update_cli::enter_as((run, held), lock, Phase::Upload)?;
-        let journaled = prepared::journaled(context.store, id, version);
-        if let Some(missing) = prepared::absent(&folder, version, &journaled)?.first() {
+        let (journaled, reused) = prepared::journaled(context.store, id, version);
+        if let Some(missing) = prepared::absent(&folder, version, &journaled, &reused)?.first() {
             return Err(Code::Failed
                 .error(format!("{id}/{missing} is not in the archive; the version is not listed"))
                 .fix(format!(
@@ -1328,6 +1331,33 @@ pub(super) mod tests {
         fs::remove_file(fixture.root().join("fail-c.txt")).unwrap();
         let done = prepare(&fixture, "2026-10-03", Asked::default()).unwrap();
         assert_eq!((done.version.as_str(), done.files, done.uploaded), ("2026-10-01", 3, 3));
+    }
+
+    #[test]
+    fn a_stopped_extension_lists_its_manifest_with_the_reused_file_in_its_original_version() {
+        let (fixture, archive, _) = setup("prepare-list-extension");
+        prepare(&fixture, "2026-10-01", Asked::default()).unwrap();
+        write(&fixture.root().join("reuse-a.txt"), "");
+        let home = prepared::path(&archive, "sample");
+        let versions_file = home.join("versions.json");
+        let gate = fixture.root().join("gate");
+        fs::create_dir_all(&gate).unwrap();
+        std::thread::scope(|scope| {
+            let extension = scope.spawn(|| prepare(&fixture, "2026-10-02", Asked::default()));
+            arrives(&gate.join("waiting"));
+            fs::rename(&versions_file, home.join("saved")).unwrap();
+            fs::create_dir(&versions_file).unwrap();
+            write(&gate.join("open"), "");
+            extension.join().unwrap().unwrap_err();
+        });
+        fs::remove_dir(&versions_file).unwrap();
+        fs::rename(home.join("saved"), &versions_file).unwrap();
+        let digest = sha256_hex(&fs::read(home.join("2026-10-02/manifest.json")).unwrap());
+        let done = prepare(&fixture, "2026-10-03", Asked::default()).unwrap();
+        assert_eq!((done.version.as_str(), done.uploaded), ("2026-10-02", 0));
+        assert_eq!(versions(&archive), ["2026-10-01", "2026-10-02"]);
+        assert_eq!(done.manifest_sha256, digest);
+        assert_eq!(fs::read_to_string(fixture.root().join("made")).unwrap(), "a.txt\nb.txt\nc.txt\nb.txt\nc.txt\n");
     }
 
     #[cfg(unix)]
