@@ -62,6 +62,9 @@ between its endpoints. A drawn coordinate can have a third finite number, the el
 Optional `turnaround` is `true` when the point turns the route back. Any point can have an optional string `note`, such as
 the description of a route file's waypoint.
 
+A point can have a `stages` pair. Its entries are the official stage numbers of the signed trail
+before and after that point, in riding order. Each is an integer of at least 1 or `null`.
+
 A marker can have a string `legEnd`: the ID of the route point that ends the leg the marker belongs
 to. In a loop, the start ends the closing leg. The route can pass a marker more than once. A pass at
 most 100 m farther from the marker than the nearest pass is a near pass. The planner shows the
