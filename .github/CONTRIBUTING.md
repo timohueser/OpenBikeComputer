@@ -35,6 +35,3 @@ suite. [The test guide](../docs/testing.md) lists the gates and explains suites 
 
 Describe the problem and the resulting behavior. List the checks you run and the checks you leave
 out. Say whether public docs change; put those changes in their own `docs:` commit.
-
-List affected `SYS-*` IDs on the `Requirements:` line, or write `Requirements: none`.
-Find the requirements in the [verification console](https://releases.openbikecomputer.com).

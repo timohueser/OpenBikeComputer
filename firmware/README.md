@@ -95,8 +95,8 @@ plausible initial stack pointer, which usually means an ELF or a wrong section o
 **Signing is not optional.** `wrap` needs a seed, and the armer rejects an unsigned container.
 `obc-mkimage sign` replaces the trailer of an already-wrapped container, so you can wrap with the
 test seed on one machine and re-sign on the one that holds the release key; `keygen` makes a
-keypair. Keys, the `OBCU_SIGNING_SEED` secret and the **rotation still owed before the first
-real release** are in [`obc-dfu/keys/README.md`](obc-dfu/keys/README.md).
+keypair. Keys, the seed and the **rotation still owed before the first real release** are in
+[`obc-dfu/keys/README.md`](obc-dfu/keys/README.md).
 
 To install, upload the container and confirm on the device, or trigger the armer over the debug
 VCOM link ([board README](obc-fw-nrf54l/README.md#host-input-and-firmware-update)). The armer
