@@ -88,15 +88,8 @@ fn install(scratch: &Path) -> (PathBuf, Vec<u8>) {
     let (first, head) = (topology.first.values(), topology.head.values());
     let tables = planner_router_build::tables::build(&graph.cells, first, head, &costs.columns(), 16).unwrap();
     let info = Info { region: "test".into(), bounds, source_sha256: vec![], attribution: "test".into() };
-    let input = Input {
-        graph: &graph,
-        topology: &topology,
-        costs: &costs,
-        tables: &tables,
-        download_level: 2,
-        info,
-        level: 3,
-    };
+    let input =
+        Input { graph: &graph, topology: &topology, costs: &costs, tables: &tables, download_level: 2, info, level: 3 };
     write(&input, &objects).unwrap();
     let (directory, info) =
         (std::fs::read(objects.join("directory.bin")).unwrap(), std::fs::read(objects.join("package.json")).unwrap());

@@ -106,8 +106,8 @@ const fn whole(name: &'static str, format: u32, readers: &'static [&'static Read
 
 /// The files of a work layer hold router types: the closure sets, `Point` and the postcard
 /// `CostBasis` of the dictionary. Its format only grows, and it does not follow the router
-/// `FORMAT`: raise it by hand when one of these types changes. The three work layers share this
-/// format, so a change of the files of one bakes all three again.
+/// `FORMAT`: raise it by hand when the files of a work layer change. The three work layers share
+/// this format, so a change of the files of one bakes all three again.
 const fn work(name: &'static str) -> Layer {
     Layer { name, shape: Shape::Whole, format: 13, revision: 1, readers: &[], cache: true }
 }
