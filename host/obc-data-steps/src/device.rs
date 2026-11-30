@@ -47,7 +47,7 @@ pub static DEVICE_TERRAIN: Layer = Layer {
     name: "device/terrain",
     shape: obc_data::engine::Shape::Tiled,
     format: obct::SURFACE_VERSION as u32,
-    revision: 1,
+    revision: 2,
     readers: &[&readers::DEVICE, &readers::MAP_BUILDER],
     cache: false,
 };
