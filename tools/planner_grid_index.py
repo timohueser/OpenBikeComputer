@@ -11,6 +11,19 @@ from . import planner_grid as grid, planner_offline as offline, planner_runtime 
 
 MAP_KINDS = {"basemap", "places", "overlays", "terrain", *runtime.DATA_LAYERS}
 GRID = {"format": 3, "zoom": grid.ZOOM}
+PACK_FORMATS = {
+    "trailview-features": 4, "trailview-ground": 3, "trailview-canopy": 1,
+    **{f"trailview-colour-q{quarter}": 2 for quarter in range(1, 5)},
+    "snow": 1, "snow-levels": 1, "snow-seasons": 1,
+}
+
+
+def check_pack_format(kind, metadata):
+    if kind in PACK_FORMATS:
+        key = runtime.DATA_LAYERS[kind]
+        version = metadata.get(key)
+        if type(version) is not int or version != PACK_FORMATS[kind]:
+            raise ValueError(f"Unsupported {kind} {key}: {version!r} (expected {PACK_FORMATS[kind]})")
 
 
 def compose(indexes, options):
@@ -70,6 +83,7 @@ def compose(indexes, options):
         info = index["metadata"]
         if kind != "terrain" and info["bounds"] != options["bounds"]:
             raise ValueError("Map coverage differs")
+        check_pack_format(kind, info)
         if kind in runtime.DATA_LAYERS and runtime.DATA_LAYERS[kind] not in info:
             raise ValueError("Incomplete optional map metadata")
         if kind == "places" and info["osm_sha256"] != osm:
