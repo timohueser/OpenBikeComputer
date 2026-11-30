@@ -23,13 +23,15 @@ test('guide images fit their column at phone and desktop widths', async ({ page 
   await image.evaluate(img => img.decode());
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    expect(await image.evaluate(img => img.clientWidth)).toBeLessThanOrEqual(await image.evaluate(img => img.parentElement.clientWidth));
+    expect(await image.evaluate(img => img.clientWidth <= img.parentElement.clientWidth)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto('/docs/software/formats/');
   const diagram = page.locator('.diagram-scroll').first();
-  expect(await diagram.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await diagram.evaluate(el => { el.scrollLeft = 1; });
+  expect(await diagram.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test('mobile docs navigation closes with Escape and exposes section links', async ({ page }) => {
