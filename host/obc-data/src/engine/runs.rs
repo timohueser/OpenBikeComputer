@@ -153,6 +153,13 @@ const STOP: &str = "stop";
 /// How often a run writes its status at most while events come.
 const SAVE: Duration = Duration::from_secs(1);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LeafStep {
+    Pending,
+    Baking,
+    Done { unchanged: bool },
+}
+
 /// A run that this process runs. The process that holds the lock `run-<id>` is the process of the
 /// run, so a reader knows that a run whose status says `running` still runs. Its store stays in
 /// use until finish or drop.
@@ -166,6 +173,7 @@ pub struct Run {
     unsaved: bool,
     /// The index in `status.layers` and the leaf of each step that the plan bakes.
     planned: HashMap<String, (usize, Option<String>)>,
+    leaf_steps: HashMap<(usize, String), HashMap<String, LeafStep>>,
     /// Set when another run took the lock of the target of this run.
     stop: Arc<AtomicBool>,
     /// Whether another process reserved the run, and this one runs it without a terminal.
@@ -240,6 +248,7 @@ impl Run {
             saved: now,
             unsaved: false,
             planned: HashMap::new(),
+            leaf_steps: HashMap::new(),
             stop: Arc::new(AtomicBool::new(false)),
             detached,
             _lock: lock,
@@ -313,6 +322,26 @@ impl Run {
         self.log.write_all(line.as_bytes()).map_err(|e| format!("run {}: {e}", self.status.id))
     }
 
+    fn set_leaf_step(&mut self, step: &str, state: LeafStep) {
+        let Some((at, Some(leaf))) = self.planned.get(step) else { return };
+        let steps = self.leaf_steps.get_mut(&(*at, leaf.clone())).expect("planned leaf");
+        let was_baking = steps.values().any(|s| *s == LeafStep::Baking);
+        *steps.get_mut(step).expect("planned leaf step") = state;
+        let layer = &mut self.status.layers[*at];
+        let baking = steps.values().any(|s| *s == LeafStep::Baking);
+        if baking && !was_baking {
+            layer.leaves_baking.push(leaf.clone());
+        } else if was_baking && !baking {
+            layer.leaves_baking.retain(|name| name != leaf);
+        }
+        if steps.values().all(|s| matches!(s, LeafStep::Done { .. })) {
+            layer.leaves_done.push(leaf.clone());
+            if steps.values().all(|s| *s == (LeafStep::Done { unchanged: true })) {
+                layer.leaves_unchanged.push(leaf.clone());
+            }
+        }
+    }
+
     /// Apply `event` to the status, and give its line of the log.
     fn apply(&mut self, event: &Event) -> String {
         let at = Some(self.start.elapsed().as_millis() as u64);
@@ -364,14 +393,14 @@ impl Run {
             }
             Event::StepStarted { step } => {
                 let line = format!("{step} started");
-                if let Some((layer, leaf)) = self.planned.get(&step) {
+                if let Some((layer, _)) = self.planned.get(&step) {
                     let layer = &mut status.layers[*layer];
-                    layer.leaves_baking.extend(leaf.clone());
                     layer.started.get_or_insert_with(|| date::timestamp(date::now()));
                 }
                 // A tiled producer tries a failed step once more, and a step that starts again has no error yet.
                 let started = status.step(&step);
                 (started.start_ms, started.end_ms, started.error) = (at, None, None);
+                self.set_leaf_step(&step, LeafStep::Baking);
                 line
             }
             Event::StepFinished { step, reused, unchanged, receipt } => {
@@ -385,19 +414,8 @@ impl Run {
                 if !reused {
                     status.bytes_built += receipt.bytes_out;
                 }
-                if let Some((layer, leaf)) = self.planned.get(&step) {
-                    let layer = &mut status.layers[*layer];
-                    layer.done += 1;
-                    if let Some(leaf) = leaf {
-                        layer.leaves_baking.retain(|baking| baking != leaf);
-                        // A leaf is unchanged while each of its steps that finished is.
-                        match unchanged {
-                            true if !layer.leaves_done.contains(leaf) => layer.leaves_unchanged.push(leaf.clone()),
-                            true => {}
-                            false => layer.leaves_unchanged.retain(|kept| kept != leaf),
-                        }
-                        layer.leaves_done.push(leaf.clone());
-                    }
+                if let Some((layer, _)) = self.planned.get(&step) {
+                    status.layers[*layer].done += 1;
                 }
                 let run_step = status.step(&step);
                 run_step.layer = receipt.layer.clone();
@@ -410,15 +428,14 @@ impl Run {
                 run_step.peak_rss_bytes = receipt.peak_rss_bytes;
                 run_step.end_ms = at;
                 run_step.reads = receipt.inputs.iter().map(|input| input.name.clone()).collect();
+                self.set_leaf_step(&step, LeafStep::Done { unchanged });
                 line
             }
             Event::StepFailed { step, error } => {
                 let line = format!("{step} failed: {error}");
-                if let Some((layer, Some(leaf))) = self.planned.get(&step) {
-                    status.layers[*layer].leaves_baking.retain(|baking| baking != leaf);
-                }
                 let failed = status.step(&step);
                 (failed.error, failed.end_ms) = (Some(error), at);
+                self.set_leaf_step(&step, LeafStep::Pending);
                 line
             }
         }
@@ -456,6 +473,11 @@ impl Run {
             });
             layers[at].total += 1;
             let leaf = super::leaf(&step.name).filter(|_| step.layer.shape == Shape::Tiled).map(str::to_string);
+            if let Some(leaf) = &leaf {
+                self.leaf_steps.entry((at, leaf.clone())).or_default().insert(step.name.clone(), LeafStep::Pending);
+                layers[at].leaves_done.retain(|name| name != leaf);
+                layers[at].leaves_unchanged.retain(|name| name != leaf);
+            }
             self.planned.insert(step.name.clone(), (at, leaf));
         }
         self.save()
@@ -1593,6 +1615,40 @@ pub(crate) mod tests {
         let mut done: Vec<&str> = built.leaves_done.iter().map(String::as_str).collect();
         done.sort();
         assert_eq!((built.done, &done[..], built.leaves_baking.len()), (2, &["0001-0002", "0001-0003"][..], 0));
+    }
+
+    #[test]
+    fn a_leaf_stays_baking_until_both_planned_steps_finish() {
+        static TILED: crate::engine::Layer = crate::engine::Layer { shape: Shape::Tiled, ..crate::engine::tests::TEST };
+        let fixture = fixture("runs-shared-leaf");
+        let names = ["test/landmarks/0001-0002", "test/peaks/0001-0002"];
+        let steps = names.map(|name| Step {
+            layer: &TILED,
+            ..step(name, vec![snapshot("head", "1", &[])], "out.txt", StepRun::Rust(&NAMED))
+        });
+        let plan = fixture.plan(&steps).unwrap();
+        let receipt = fixture.build(&steps).unwrap().remove(0).receipt;
+        let mut run = Run::create(&fixture.store, ["build", "test"]).unwrap();
+        run.plan_layers(&plan, &steps.iter().collect::<Vec<_>>()).unwrap();
+        for name in names {
+            run.apply(&Event::StepStarted { step: name.into() });
+        }
+        let finish = |name: &str, unchanged| Event::StepFinished {
+            step: name.into(),
+            reused: unchanged,
+            unchanged,
+            receipt: Box::new(receipt.clone()),
+        };
+        run.apply(&finish(names[0], true));
+        let layer = &run.status.layers[0];
+        assert_eq!(layer.leaves_baking, ["0001-0002"]);
+        assert!(layer.leaves_done.is_empty());
+        assert_eq!((layer.done, layer.total), (1, 2));
+        run.apply(&finish(names[1], false));
+        let layer = &run.status.layers[0];
+        assert_eq!(layer.leaves_done, ["0001-0002"]);
+        assert!(layer.leaves_unchanged.is_empty() && layer.leaves_baking.is_empty());
+        assert_eq!((layer.done, layer.total), (2, 2));
     }
 
     #[test]
