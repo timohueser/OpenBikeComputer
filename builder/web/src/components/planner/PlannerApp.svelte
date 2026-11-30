@@ -34,7 +34,7 @@
     import { addDays, type DataLayer } from '../../lib/planner/layers/data-layer';
     import { bandShare, networkLegend, routeKindTitles, type OverlayOptions } from '../../lib/planner/route-overlays';
     import type { BikeType } from '../../lib/planner/riding-profiles';
-    import type { RoutePlan } from '../../lib/planner/signed-route-plan';
+    import type { RoutePlan, StageEnd } from '../../lib/planner/signed-route-plan';
     import type { CatalogRecord } from '../../lib/planner/signed-routes';
     import LibraryPanel from './PlanLibrary.svelte';
     import { savedWhen, type Plan } from '../../lib/planner/library';
@@ -43,7 +43,7 @@
     import { router } from '../../lib/router.svelte';
     import { ROUTES } from '../../lib/routes';
     import {
-        addClickedPoint, addPointNear, allStay, closeLoop, releaseNight, multiDay, hasEndpoints as endpointsChosen,
+        dayStage, addClickedPoint, addPointNear, allStay, closeLoop, releaseNight, multiDay, hasEndpoints as endpointsChosen,
         insertPoint, maxRidingDays, partDays, planTitle, nightOrderConflicts, dragPointOut,
         orderedRoutePoints, pinNight, pinNights, planView, daySegments, reorderPoint, replacePoint, startLoopHere,
         setDrawnLeg, setLegMode, setSplit, setEndpoint, removeRoutePoint, endpointLabel,
@@ -583,11 +583,11 @@
         if (!id || !session.ready) return;
         router.replace(ROUTES.planner);
         if (id === 'new') untrack(() => {
-            const signed = history.state?.signed as { route: CatalogRecord; plan: RoutePlan; back: unknown } | undefined;
+            const signed = history.state?.signed as { route: CatalogRecord; plan: RoutePlan; ends?: StageEnd[]; back: unknown } | undefined;
             if (!signed) return void newPlan().then(() => showStart(history.state?.place));
             // The entry keeps no route, so the planner never plans it twice.
             history.replaceState({ ...history.state, signed: undefined }, '');
-            void planSignedRoute(signed.route, signed.plan, signed.back);
+            void planSignedRoute(signed.route, signed.plan, signed.back, signed.ends);
         });
         // The open plan keeps its Undo history and its map view.
         else if (id !== untrack(() => session.plan.id)) untrack(() => void openPlan(id));
@@ -905,9 +905,9 @@
         commit(setLegMode(trip, legEndId, mode), mode === 'straight' ? 'Leg set to a straight line' : 'Leg set to routed');
     }
 
-    async function planSignedRoute(route: CatalogRecord, plan: RoutePlan, explore?: unknown) {
+    async function planSignedRoute(route: CatalogRecord, plan: RoutePlan, explore?: unknown, ends?: StageEnd[]) {
         if (!await leave()) return;
-        if (!await session.planSignedRoute(route, plan, coordinate => map?.placeName(coordinate))) {
+        if (!await session.planSignedRoute(route, plan, coordinate => map?.placeName(coordinate), ends)) {
             message = `${route.name ?? route.ref} could not be planned. ${session.libraryError}`;
             return;
         }
@@ -1093,7 +1093,7 @@
         const id = point.kind === 'night' ? crypto.randomUUID() : point.id;
         const autoLabel = kind === 'waypoint' && (point.kind === 'via' || point.autoLabel);
         const label = autoLabel ? coordinateName(point.coordinate) : point.label;
-        const next = replacePoint(trip, session.line, point.id, { ...point, id, kind, night: undefined, label, autoLabel: autoLabel || undefined,
+        const next = replacePoint(trip, session.line, point.id, { ...point, id, kind, stages: undefined, night: undefined, label, autoLabel: autoLabel || undefined,
             ...kind === 'via' && { placeId: undefined, placeKind: undefined } });
         commit(next, 'Point type updated');
         selectedId = id;
@@ -1425,7 +1425,7 @@
                 </section>
             {:else}
             <Profile
-                lineData={visualRoute} walking={shown.trip.bike === 'hiking'} singleRoute={!multi} height={drawerHeight} open={profileOpen} onToggle={() => profileOpen = !profileOpen} {total} {days} {theme}
+                lineData={visualRoute} walking={shown.trip.bike === 'hiking'} singleRoute={!multi} stageOf={day => dayStage(shown.trip, day)} height={drawerHeight} open={profileOpen} onToggle={() => profileOpen = !profileOpen} {total} {days} {theme}
                 activeNight={focusedDay?.number ?? 0} window={profileWindow} {totals}
                 focus={focusedDay ? { from: focusedDay.from, to: focusedDay.to, label: `Day ${focusedDay.number}` } : null}
                 onNight={openNight} onDayEndDrag={moveDayEnd} onHover={(progress) => hoverProgress = progress}

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { emptyTrip, orderedRoutePoints, startLoopHere } from './editor';
+import { dayStage, planView, emptyTrip, orderedRoutePoints, startLoopHere } from './editor';
 import { LegCache } from './route-legs';
 import { decodeCoordinates } from './route-answer';
 import { calculateLine } from './routing';
-import { joinedPlan, planTrip, routeBase } from './signed-route-plan';
+import { joinedPlan, planTrip, routeBase, stageTrip, stretchPlan, type StretchPart } from './signed-route-plan';
 import { routePlan, type RouteRecord } from './signed-routes';
 import { isTrip } from './trip-validation';
 
@@ -69,5 +69,62 @@ describe('signed route plans', () => {
         vi.stubGlobal('fetch', fetch);
         await calculateLine(trip, new AbortController().signal, new LegCache());
         expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ points: plan.points, turnarounds: plan.turnarounds });
+    });
+});
+
+describe('trips from stages', () => {
+    const part = (stage: number, from: number, to: number): StretchPart => ({
+        part: { stage, id: stage, end_m: 1000 * stage },
+        record: { ...record(402), loop: false, line_udeg: [from * 1e6, 0, (to - from) * 1e6, 0], via: [], turnarounds: [] },
+    });
+    const tripFor = (parts: StretchPart[], reverse = false, loop = false) => {
+        const { plan, ends } = stretchPlan(parts, reverse, loop);
+        const trip = stageTrip(base(), plan, ends, loop, at => at[0] === 1 ? 'Town' : undefined);
+        expect(isTrip(trip)).toBe(true);
+        return trip;
+    };
+    const labels = (trip: ReturnType<typeof tripFor>) => planView(trip, undefined).days.map(day => dayStage(trip, day));
+
+    it('joins shared boundaries, preserves both vertices of a gap, and reverses stage turnarounds', () => {
+        const a = part(5, 0, 1), b = part(6, 2, 1), c = part(7, 3, 4);
+        b.part.backwards = true;
+        a.record = { ...a.record!, line_udeg: [0, 0, 250000, 0, 250000, 0, 500000, 0], via: [1, 2], turnarounds: [1] };
+        const forward = tripFor([a, b, c]);
+        expect(labels(forward)).toEqual([5, 6, 7]);
+        expect(forward.points.filter(p => p.kind === 'night').map(p => [p.coordinate[0], p.label])).toEqual([[1, 'Town'], [2, 'Overnight spot']]);
+        const back = tripFor([c, b, a], true);
+        expect(labels(back)).toEqual([7, 6, 5]);
+        expect(back.points.map(p => p.coordinate[0])).toEqual([4, 3, 2, 1, .5, .25, 0]);
+        expect(back.points.find(p => p.turnaround)?.coordinate).toEqual([.25, 0]);
+    });
+
+    it('makes the start of a rotated full circuit the finish of its last stage', () => {
+        const loop = tripFor([part(3, 2, 0), part(1, 0, 1), part(2, 1, 2)], false, true);
+        expect(labels(loop)).toEqual([3, 1, 2]);
+        expect(orderedRoutePoints(loop).map(p => p.coordinate[0])).toEqual([2, 0, 1, 2]);
+        expect(loop.points.filter(p => p.kind === 'start')).toHaveLength(1);
+    });
+
+    it('keeps the night numbers through a run of missing parts', () => {
+        const gap = (n: number): StretchPart => ({ part: { id: n, stage: n, end_m: n * 1000, missing: true } });
+        const pieces = [part(1, 0, 1), gap(2), gap(3), gap(4), part(5, 4, 5)];
+        pieces[1].part.end_udeg = [2000000, 0];
+        const trip = tripFor(pieces);
+        expect(trip.points.map(p => [p.coordinate[0], p.night])).toEqual([[0, undefined], [1, 1], [2, 2], [4, 4], [5, undefined]]);
+        expect(labels(trip)).toEqual([1, 2, undefined, undefined, 5]);
+    });
+
+    it('guesses days only for unnumbered sections and joins a cut within a stage in either direction', () => {
+        const a = part(5, 0, 1), b = part(5, 1, 2);
+        a.part.cut = true;
+        expect(tripFor([a])).toMatchObject({ days: 1, daysSet: true });
+        expect(labels(tripFor([a, b]))).toEqual([5]);
+        expect(labels(tripFor([b, a], true))).toEqual([5]);
+        delete a.part.stage;
+        delete b.part.stage;
+        const trip = tripFor([a, b]);
+        expect(trip.mode).toBe('trip');
+        expect(trip.daysSet).toBeUndefined();
+        expect(trip.points.some(p => p.kind === 'night')).toBe(false);
     });
 });
