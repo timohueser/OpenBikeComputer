@@ -73,8 +73,8 @@ Heights are above the geoid, **not** ellipsoidal. A producer MUST NOT write `-32
 height.
 
 A sample is a **point sample** of the source at the lattice node, with one exception. At a crest
-node the sample MAY instead be the maximum reference ground height inside the node's half-posting
-cell, taken from a finer reference DEM. Section 9 states the rule that selects such a node and
+node a finer reference DEM MAY raise the sample toward the maximum reference height in the node's
+half-posting cell, up to the measured gap. Section 9 states the rule that selects such a node and
 computes its value. No flag records the exception; every consumer reads the sample it finds.
 
 ### 1.3 Posting and cell size are data
@@ -262,9 +262,7 @@ them are properties of the bytes, and are checked once at parse.
 
 ### 4.6 File naming
 
-A terrain artifact's file extension is **`.obcd`** (8.3: `.OBD`), *not* `.obct`: the device's
-recorded ride log already uses `.obct`
-([`obc-formats/src/track.rs`](../firmware/obc-formats/src/track.rs)). The magic stays `OBCT`.
+A published terrain artifact's file extension is **`.obcd`**. Its magic is `OBCT`.
 
 An assembly's raster is not a file on the card: it is spliced into the map file's terrain region
 ([`obcm-map.md` §1.3](obcm-map.md)). A **published cell** is an object of its own, named by the
@@ -300,8 +298,8 @@ Given `lat`, `lon` in µdeg:
 5. **`NODATA`.** If any resolved corner is `NODATA`, the result is `None` (§5.4).
 6. **Interpolate** per §5.2.
 
-A query exactly on a lattice point has `a = b = 0`, so the interpolation collapses to `v00` and
-returns that sample unchanged.
+When all four corners have heights, a query exactly on a lattice point has `a = b = 0` and returns
+`v00` unchanged.
 
 ### 5.2 Interpolation and rounding
 
@@ -342,10 +340,9 @@ Step 3 applies to **absence only**. A failed read — of a directory entry, of a
 absence, and an implementation MUST NOT let one fall into the clamp: it makes the whole sample
 `None` per §5.1.
 
-Clamping is the coverage-edge rule: the surface is flat over the last half posting at the outer
-boundary of coverage and does not jump to `None`. Step 3 also applies at a hole *inside* the
-rectangle: terrain is flat for at most one posting next to the hole, and §5.1 step 3 makes the
-hole itself `None`.
+Clamping uses the last sample along a missing axis for the full posting up to the high edge
+of coverage. Step 3 also applies at a hole inside the rectangle. A query in the hole returns
+`None` (§5.1).
 
 ### 5.4 `NODATA` propagation
 
@@ -357,13 +354,12 @@ elevation.
 
 ### 5.5 What a consumer may assume
 
-- **Determinism.** Two calls with the same coordinate against the same file return the same value,
-  always. A tile cache changes how many bytes are read, never what is returned.
-- **Continuity.** Within a connected covered region, the sampled surface is continuous — including
-  across cell and tile seams, which is the point of §5.3 step 2.
-- **Exactness on a plane.** If the sampled region's heights are an affine function of the lattice
-  indices, the interpolated value equals that function evaluated at the query point, rounded per
-  §5.2. A synthetic plane is therefore a test *oracle* for a second implementation.
+- **Determinism.** Successful reads at the same coordinate in the same file give the same value.
+  A tile cache changes how many bytes are read.
+- **Continuity.** Across a cell or tile seam with all four corners available, interpolation uses
+  the same shared edge heights before rounding (§5.3).
+- **Exactness on a plane.** If all four heights follow an affine function of their lattice indices and
+  no corner is clamped, the result equals that function at the query point, rounded per §5.2.
 
 ### 5.6 Worked example
 
@@ -580,9 +576,9 @@ A producer SHOULD report the largest lift of a run, the node it is at, and how m
 200 m, so that an operator can see a broken reference. Nothing in a container records this and no
 reader can check it; `obc-dem bake` prints it.
 
-A change of reference archive changes the baked samples, so it is a terrain revision bump and hence
-a navigation re-bake (`obcc-catalog.md` §13.4). The reference DEM keeps its own attribution, which
-MUST travel with every container derived from it.
+A change to the reference inputs rebuilds the affected terrain cells and the map layers that
+read their changed terrain ([OBCC §13.4](obcc-catalog.md)). The reference DEM keeps its own
+attribution, which MUST travel with every container derived from it.
 
 ---
 
@@ -595,7 +591,7 @@ The reference DEM of section 9.
 | Item | Value |
 | --- | --- |
 | Origin | OBCT `GRID_ORIGIN`, −2^28 µdeg on both axes |
-| Step | `2^6` µdeg (`REFERENCE_STEP_LOG2 = 6`) |
+| Step | `2^6` µdeg (`obc_dem::reference::STEP_LOG2 = 6`) |
 | Tile | A `2^16` µdeg square of 1024 × 1024 pixels, at `16/<ti:04>/<tj:04>.tif` under the archive root |
 | Tile id | `(ti, tj) = ((lat − GRID_ORIGIN) >> 16, (lon − GRID_ORIGIN) >> 16)`, written `<ti:04>/<tj:04>` |
 | Block | Only in a prepared version of `terrain`: 4 × 4 tiles in one file, `18/<bi:04>/<bj:04>.tif` for the maximum and `mean/18/<bi:04>/<bj:04>.tif` for the mean ([`obc-data-prepared.md`](obc-data-prepared.md#terrain)) |
