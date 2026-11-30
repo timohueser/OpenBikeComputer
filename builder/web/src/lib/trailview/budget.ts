@@ -11,7 +11,7 @@ export interface Budget {
     terrainShare: number;
     /** The ground look's pages: whole layers of 16. */
     groundPages: number;
-    /** Loads in flight at most: terrain tiles, ground tiles, house tiles, stamp jobs of the stamp workers, canopy tiles, tree model files. */
+    /** Loads in flight at most: terrain tiles, ground tiles, house tiles, stamp jobs of each stamp worker, canopy tiles, tree model files. */
     loads: { terrain: number; ground: number; houses: number; stamps: number; canopy: number; models: number };
     /**
      * Byte caps in MiB. They are not hard limits: a decode in flight stays, and a stamp worker keeps the tiles that a
@@ -26,10 +26,7 @@ export interface Budget {
     };
     /** The plan workers of the ground plan. */
     planWorkers: number;
-    /**
-     * The stamp workers (terrain/stamps.ts). The jobs of a feature tile go to one of them, as a tile's first job costs most
-     * of its stamp work. `loads.stamps` counts the jobs of them all.
-     */
+    /** The stamp workers (terrain/stamps.ts), each with feature tiles of its own. */
     stampWorkers: number;
     /**
      * The terrain's CDLOD range in node sizes, and its morph band in levels of log2 distance (`cdlod` of lod.ts). Below the
@@ -48,7 +45,7 @@ export const MiB = 2 ** 20;
  */
 export const BUDGETS: Record<Tier, Budget> = {
     desktop: {
-        frameRate: 60, terrainShare: 1, groundPages: 192, loads: { terrain: 6, ground: 4, houses: 6, stamps: 24, canopy: 9, models: 6 },
+        frameRate: 60, terrainShare: 1, groundPages: 192, loads: { terrain: 6, ground: 4, houses: 6, stamps: 8, canopy: 9, models: 6 },
         caps: { groundDecode: 96, stamp: 48, house: 32, planHeap: 55, nodes: 64, debugRecords: 32, terrainBodies: 64, featureBodies: 32, groundBodies: 16 },
         planWorkers: 2, stampWorkers: 3,
         lod: { least: 4.6, most: 8, morph: 0.3 },

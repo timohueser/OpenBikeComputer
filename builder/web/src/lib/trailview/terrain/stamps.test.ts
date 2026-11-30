@@ -4,7 +4,7 @@ import { Stamps, type BakedNodes } from './stamps';
 import { stampRank } from './terrain';
 import type { Node } from './lod';
 import type { Request } from './stamp-worker';
-import { BUDGETS, type Budget } from '../budget';
+import { BUDGETS } from '../budget';
 
 const WORKER = { ...EMPTY_MESHES, anchors: new ArrayBuffer(4) };
 const name = ({ level, x, y }: Node) => `${level}/${x}/${y}`;
@@ -95,35 +95,33 @@ describe('the stamp requests', () => {
 });
 
 describe('the stamp workers', () => {
-    it('take the jobs of a feature tile on the worker that holds it, and a new tile on the worker with the fewest jobs', async () => {
+    it('take each job on the worker of its tile, each with `loads.stamps` on their way at most', async () => {
         const { posts, answerJob } = fakeWorker(true);
-        const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, undefined, undefined, { ...BUDGETS.desktop, stampWorkers: 3 });
-        // Level-14 nodes of the zoom-13 feature tiles A to D, side by side.
-        const at = (tile: number, i = 0) => ({ level: 14, x: 8576 + 2 * tile + (i & 1), y: 5774 + (i >> 1) });
-        const wish = async (nodes: Node[]) => {
-            for (const node of nodes) stamps.get(node);
-            stamps.send(node => nodes.indexOf(node));
-            await settle();
-        };
-        const job = (node: Node) => `stamps ${name(node)}`;
-        await wish([at(0, 0), at(0, 1), at(0, 2), at(1), at(2)]);
-        expect(posts).toEqual([0, 0, 0, 1, 2].map((worker, i) => ({ worker, job: job([at(0, 0), at(0, 1), at(0, 2), at(1), at(2)][i]), body: true })));
-        // The second worker is free again. The last node of A goes to A's worker at once, without the body; tile D goes to
-        // the free worker once its body comes.
-        answerJob(job(at(1)));
+        const budget = { ...BUDGETS.desktop, stampWorkers: 3, loads: { ...BUDGETS.desktop.loads, stamps: 2 } };
+        const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, undefined, undefined, budget);
+        // Level-14 nodes of three zoom-13 feature tiles that share edges: A, B east of it, C south of it.
+        const at = (dx: number, dy: number, i = 0) => ({ level: 14, x: 8576 + 2 * dx + (i & 1), y: 5774 + 2 * dy + (i >> 1) });
+        const a = [0, 1, 2].map(i => at(0, 0, i)), b = at(1, 0), c = at(0, 1), job = (node: Node) => `stamps ${name(node)}`;
+        const nodes = [...a, b, c];
+        for (const node of nodes) stamps.get(node);
+        stamps.send(node => nodes.indexOf(node));
         await settle();
-        await wish([at(3), at(0, 3)]);
-        expect(posts.slice(5)).toEqual([{ worker: 0, job: job(at(0, 3)), body: false }, { worker: 1, job: job(at(3)), body: true }]);
+        // The third node of A waits for its worker; B and C pass it, each on a worker of its own.
+        expect(posts.map(post => post.job)).toEqual([a[0], a[1], b, c].map(job));
+        const worker = Object.fromEntries(posts.map(post => [post.job, post.worker]));
+        expect(worker[job(a[1])]).toBe(worker[job(a[0])]);
+        expect(new Set([a[0], b, c].map(node => worker[job(node)])).size).toBe(3);
+        answerJob(job(a[0]));
+        await settle();
+        expect(posts.slice(4)).toEqual([{ worker: worker[job(a[0])], job: job(a[2]), body: false }]);
     });
 });
 
 describe('the structure meshes of an owner node', () => {
-    /** The ordering below is of eight requests in flight. */
-    const budget: Budget = { ...BUDGETS.desktop, loads: { ...BUDGETS.desktop.loads, stamps: 8 } };
     const owners = [0, 1, 2].map(i => ({ level: 15, x: L15.x + i, y: L15.y })), near = (i: number) => ({ level: 18, x: 8 * L15.x + i, y: 8 * L15.y });
-    /** Stamps on a worker that holds its answers, after a frame that wishes for `nodes` with `rank`. */
+    /** Stamps on one worker that holds its answers, so the jobs of every tile wait in one order, after a frame that wishes for `nodes` with `rank`. */
     const frame = async (nodes: Node[], rank: (node: Node) => number) => {
-        const worker = fakeWorker(true), stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, undefined, undefined, budget);
+        const worker = fakeWorker(true), stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, undefined, undefined, { ...BUDGETS.desktop, stampWorkers: 1 });
         const wish = async (more: Node[], order: (node: Node) => number) => {
             for (const node of more) stamps.get(node);
             stamps.send(order);
