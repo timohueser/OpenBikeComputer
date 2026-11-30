@@ -85,6 +85,9 @@ pub(crate) struct WayLine<'a> {
     pub z: Vec<f64>,
     /// Whether it is a forecourt: the approach of a clear opening (`approach`).
     pub approach: bool,
+    /// Line water: per segment (i, i + 1), whether it lies in a water area, where the line draws nothing of its own
+    /// (`in_areas`). Empty where none does.
+    pub in_area: Vec<bool>,
 }
 
 /// The band layers about a carriageway, inner to outer: paved shoulder, shoulder, verge, bank, slope.
@@ -120,6 +123,33 @@ impl WayLine<'_> {
     /// The offsets of the layers at sample i, inner to outer: carriageway, then `LAYERS`.
     pub fn offsets(&self, i: usize) -> [f64; LAYERS + 1] {
         std::array::from_fn(|k| if k == 0 { self.h[i] } else { self.bands[i][k - 1] })
+    }
+
+    /// The runs of the samples `first..last` whose segments draw the line's own layers: line water's out of the water
+    /// areas (`in_area`).
+    fn drawn(&self, (first, last): (usize, usize)) -> Vec<(usize, usize)> {
+        if self.in_area.is_empty() {
+            return vec![(first, last)];
+        }
+        let (mut out, mut start) = (Vec::new(), None);
+        for (j, &pooled) in self.in_area.iter().enumerate().take(last - 1).skip(first) {
+            match (pooled, start) {
+                (false, None) => start = Some(j),
+                (true, Some(a)) => {
+                    out.push((a, j + 1));
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        out.extend(start.map(|a| (a, last)));
+        out
+    }
+
+    /// Whether the segment from sample `at` along `dir` lies in a water area (`in_area`).
+    fn pooled(&self, at: usize, dir: i8) -> bool {
+        let seg = if dir > 0 { Some(at) } else { at.checked_sub(1) };
+        seg.and_then(|j| self.in_area.get(j)).is_some_and(|&x| x)
     }
 
     /// The directions of the segments of the run of samples `first..last` (`stroke::pieces_along`): a portal's end
@@ -454,6 +484,7 @@ fn lines_with<'a>(
             spans: Vec::new(),
             z: samples.iter().map(|s| s.z_m).collect(),
             approach: false,
+            in_area: Vec::new(),
             sec,
         };
         for s in samples {
@@ -486,6 +517,7 @@ fn lines_with<'a>(
         line.cuts = line.cuts.iter().map(|&k| line.index[k]).collect();
         line.spans = line.spans.iter().map(|&(a, b)| (line.index[a], line.index[b])).collect();
     }
+    in_areas(ctx, input, &mut out);
     approach::widen(ctx, &mut out);
     // A bore's end on a portal takes the offsets of the ground way that ends there as storey 0 builds that way (its
     // own tapers included): one computation, so both strokes end on the same corners.
@@ -686,6 +718,76 @@ fn taper(ctx: &Ctx, lines: &mut [WayLine], of_way: &BTreeMap<u32, usize>) {
         line.key = rows.iter().map(|r| r.2).collect();
         line.walk = rows.iter().map(|r| r.3).collect();
         line.index = index;
+    }
+}
+
+/// A water line in a water area (a lake or a river's area) draws nothing of its own: the area is its water. Each
+/// water line gets a vertex where it crosses an area's edge, and `in_area` per segment. The line stays in the graph and
+/// in the records: it gives the area its level and its flow.
+fn in_areas(ctx: &Ctx, input: &CellInput, lines: &mut [WayLine]) {
+    if !lines.iter().any(|l| l.sec.water) {
+        return;
+    }
+    let areas = crate::areas::WaterAreas::new(input);
+    if areas.is_empty() {
+        return;
+    }
+    let holds = |p: P| areas.holds(p.map(f64::from));
+    for line in lines.iter_mut().filter(|l| l.sec.water) {
+        let inside: Vec<bool> = line.p.iter().map(|&p| holds(p)).collect();
+        let n = line.p.len();
+        // The vertices: position, offsets, key, walk; and the new place of each old one.
+        let mut rows: Vec<(P, f64, [f64; LAYERS], Glob, u8)> = Vec::with_capacity(n);
+        let mut moved = Vec::with_capacity(n);
+        for i in 0..n {
+            moved.push(rows.len());
+            rows.push((line.p[i], line.h[i], line.bands[i], line.key[i], line.walk[i]));
+            if i + 1 == n || inside[i] == inside[i + 1] {
+                continue;
+            }
+            // The edge's crossing, by halving the segment to a unit; a vertex there, as `taper` adds one, unless it
+            // lies as near a sample as GP2 keeps two.
+            let (a, b) = (line.p[i], line.p[i + 1]);
+            let at = |x: f64| {
+                let d = |c: usize| libm::round(x * f64::from(b[c] - a[c])) as i32;
+                [a[0] + d(0), a[1] + d(1)]
+            };
+            let len = libm::hypot(f64::from(b[0] - a[0]), f64::from(b[1] - a[1]));
+            let (mut lo, mut hi) = (0.0, 1.0);
+            while (hi - lo) * len > 1.0 {
+                let mid = 0.5 * (lo + hi);
+                if holds(at(mid)) == inside[i] {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            let x = 0.5 * (lo + hi);
+            let q = at(x);
+            let gap = ctx.units(crate::graph::MIN_STEP_M / 2.0, q);
+            let far = |r: P| libm::hypot(f64::from(q[0] - r[0]), f64::from(q[1] - r[1])) >= gap;
+            if far(a) && far(b) {
+                let lerp = |u: f64, v: f64| u + x * (v - u);
+                let bands = std::array::from_fn(|k| lerp(line.bands[i][k], line.bands[i + 1][k]));
+                rows.push((q, lerp(line.h[i], line.h[i + 1]), bands, line.key[i], line.walk[i]));
+            }
+        }
+        let mid = |w: &[(P, f64, [f64; LAYERS], Glob, u8)]| {
+            areas.holds([0.5 * f64::from(w[0].0[0] + w[1].0[0]), 0.5 * f64::from(w[0].0[1] + w[1].0[1])])
+        };
+        let in_area: Vec<bool> = rows.windows(2).map(mid).collect();
+        if !in_area.contains(&true) {
+            continue;
+        }
+        line.p = rows.iter().map(|r| r.0).collect();
+        line.h = rows.iter().map(|r| r.1).collect();
+        line.bands = rows.iter().map(|r| r.2).collect();
+        line.key = rows.iter().map(|r| r.3).collect();
+        line.walk = rows.iter().map(|r| r.4).collect();
+        line.index = line.index.iter().map(|&k| moved[k]).collect();
+        line.cuts = line.cuts.iter().map(|&k| moved[k]).collect();
+        line.spans = line.spans.iter().map(|&(a, b)| (moved[a], moved[b])).collect();
+        line.in_area = in_area;
     }
 }
 
@@ -910,7 +1012,8 @@ fn turn_points(ctx: &Ctx, lines: &[WayLine], taken: &[Vec<(f64, f64)>], bx: [i32
         }
         let r: Vec<f64> = line.p.iter().map(|&p| ctx.units(r_m, p)).collect();
         for i in turns(line, &r, ctx.units(check::SUPPORT_M, line.p[0])) {
-            if !near(line.p[i]) || taken[li].iter().any(|&(lo, hi)| (lo..=hi).contains(&(i as f64))) {
+            let pooled = line.pooled(i, 1) || line.pooled(i, -1);
+            if pooled || !near(line.p[i]) || taken[li].iter().any(|&(lo, hi)| (lo..=hi).contains(&(i as f64))) {
                 continue;
             }
             let (label, rank) = way_label(ctx.rules, line, legs::leg(&line.cuts, i, -1));
@@ -1509,7 +1612,9 @@ fn candidates<'a>(
     // The points within `bx` round their arms; the points past it only end their runs.
     let elsewhere = |w: u32| decks.as_ref().is_some_and(|d| d.goes_on(graph, w, level));
     let all = graph_points(&ctx, &lines, &of_way, &elsewhere, reach(rules::points_m(plan, &rules.sections)));
-    let (mut points, outer): (Vec<Point>, Vec<Point>) = all.into_iter().partition(|pt| near(pt.pos));
+    // A point of line water in a water area rounds nothing: it only ends its runs.
+    let pooled = |pt: &Point| !pt.arms.is_empty() && pt.arms.iter().all(|a| lines[a.line].pooled(a.at, a.dir));
+    let (mut points, outer): (Vec<Point>, Vec<Point>) = all.into_iter().partition(|pt| near(pt.pos) && !pooled(pt));
     let mut stats = FaceStats::default();
     let junction = |pt: &&Point| matches!(pt.label.owner, Owner::Junction(_));
     stats.junctions = points.iter().filter(|pt| own(pt.pos)).filter(junction).count() as u32;
@@ -1729,12 +1834,14 @@ fn candidates<'a>(
                 }
             }
         }
-        let own = union(&carriageway((first, last)), [0, 0]);
+        // Line water in a water area draws only its slope layer: the slopes of the water's ends rise in it.
+        let drawn = line.drawn((first, last));
+        let own = union(&drawn.iter().flat_map(|&r| carriageway(r)).collect::<Vec<_>>(), [0, 0]);
         let own = match line.approach {
             true => approach::legs(line, &own),
             false => vec![(legs::leg(&line.cuts, first, 1), own)],
         };
-        for (leg, rings) in own {
+        for (leg, rings) in own.into_iter().filter(|_| !drawn.is_empty()) {
             cands.push(Cand {
                 rings,
                 label: way_label(rules, line, leg).0,
@@ -1758,30 +1865,35 @@ fn candidates<'a>(
         // paved layers end square on the end line. A portal is no free end: the ground goes on over the bore, so
         // the bank ends square on the portal line too.
         let free = |k: usize| line.deck[k] && !(BORES && line.portal[k]);
-        let deck = [free(0) && first == 0, free(1) && last == line.p.len()];
         for k in 0..bands {
             let inner = |i: usize| if k == 0 { line.h[i] } else { line.bands[i][k - 1] };
-            let d: Vec<f64> = (first..last).map(|i| line.bands[i][k]).collect();
             if (first..last).all(|i| line.bands[i][k] <= inner(i)) {
                 continue;
             }
-            let cuts = [&cut(first, k + 1)[..], &cut(last - 1, k + 1)[..]];
             let layer = match own.as_deref_mut() {
                 Some(own) if decks.is_some() || BAND_LABELS[k].2 == HeightRule::Owner => &mut own[k],
                 _ => &mut layers[k],
             };
-            let ends = if k == SLOPE { [ends[0] || deck[0], ends[1] || deck[1]] } else { ends };
-            match top.filter(|_| BAND_LABELS[k].2 == HeightRule::Owner) {
-                Some(t) => {
-                    let (mut pieces, mut of) = (Vec::new(), Vec::new());
-                    let dirs = line.dirs(first, last);
-                    stroke::pieces_along_of(p, &d, &dirs, cuts, ends, false, &mut pieces, Some(&mut of));
-                    for (ring, [a, b]) in pieces.into_iter().zip(of) {
-                        let on_top = (first + a..=first + b).all(|i| t[i]);
-                        if on_top { &mut named[k] } else { &mut *layer }.push(ring);
-                    }
+            let runs = if k == SLOPE { vec![(first, last)] } else { drawn.clone() };
+            for (first, last) in runs {
+                let (p, d) = (&line.p[first..last], (first..last).map(|i| line.bands[i][k]).collect::<Vec<f64>>());
+                let cuts = [&cut(first, k + 1)[..], &cut(last - 1, k + 1)[..]];
+                let mut ends = [line.round[0] && first == 0, line.round[1] && last == line.p.len()];
+                if k == SLOPE {
+                    ends = [ends[0] || (free(0) && first == 0), ends[1] || (free(1) && last == line.p.len())];
                 }
-                None => pieces_along(p, &d, &line.dirs(first, last), cuts, ends, false, layer),
+                match top.filter(|_| BAND_LABELS[k].2 == HeightRule::Owner) {
+                    Some(t) => {
+                        let (mut pieces, mut of) = (Vec::new(), Vec::new());
+                        let dirs = line.dirs(first, last);
+                        stroke::pieces_along_of(p, &d, &dirs, cuts, ends, false, &mut pieces, Some(&mut of));
+                        for (ring, [a, b]) in pieces.into_iter().zip(of) {
+                            let on_top = (first + a..=first + b).all(|i| t[i]);
+                            if on_top { &mut named[k] } else { &mut *layer }.push(ring);
+                        }
+                    }
+                    None => pieces_along(p, &d, &line.dirs(first, last), cuts, ends, false, layer),
+                }
             }
         }
         if top.is_some() {

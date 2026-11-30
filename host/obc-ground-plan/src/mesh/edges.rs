@@ -14,6 +14,7 @@
 //! share.
 
 use super::shell::{clip, fan, prism, Build, DELINEATOR, P, RAIL};
+use crate::areas::WaterAreas;
 use crate::faces::records::find;
 use crate::faces::Rules;
 use crate::frame::{metres_per_unit_at, GlobalPoint, CELL_UNITS};
@@ -31,8 +32,6 @@ const RAILED: [&str; 5] = ["trunk", "primary", "secondary", "tertiary", "unclass
 /// water: water close to the road counts as a drop.
 const DROP_M: f64 = 1.35;
 const DROP_OUT_M: f64 = 4.0;
-/// The kinds of area water: a lake (a pond and a reservoir too) and a river's area. A stream drawn as a line is none.
-const WATER: [&str; 2] = ["lake", "river-area"];
 /// A rail runs on this far past the last ring that needs it, then ramps into the ground over `RAMP_M`, as a terminal
 /// does; it ramps down over `RAMP_M` before a stop too.
 const LEAD_M: f64 = 4.0;
@@ -192,13 +191,6 @@ pub(super) fn bbox(pts: &[[f64; 2]]) -> [f64; 4] {
     pts.iter().fold([hi, hi, lo, lo], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
 }
 
-/// A water area's copy in one tile: the tile's square and the edges of its rings by row (`row_of`).
-type Water = ([f64; 4], BTreeMap<i64, Vec<[[f64; 2]; 2]>>);
-
-fn row_of(y: f64) -> i64 {
-    libm::floor(y / BUCKET) as i64
-}
-
 /// What the rules read of the features and the graph: the buildings' boxes with their tile's square, the mapped guard
 /// rails, the water areas,
 /// and, at the first ring that asks, the chords of the ground ways but water and paths with the widest paved half-width
@@ -206,7 +198,7 @@ fn row_of(y: f64) -> i64 {
 struct Context<'a> {
     buildings: (Grid, Vec<[[f64; 4]; 2]>),
     rails: (Grid, Vec<[[f64; 2]; 2]>),
-    water: Vec<Water>,
+    water: WaterAreas,
     ways: OnceCell<(Grid, Vec<Chord>, f64)>,
     g: &'a WayGraph,
     half: &'a [Option<Info>],
@@ -221,22 +213,10 @@ impl<'a> Context<'a> {
             let [x0, y0, x1, y1] = tile_square(t);
             [x0 - o.x, y0 - o.y, x1 - o.x, y1 - o.y].map(|v| v as f64)
         };
-        let (mut boxes, mut segments, mut water) = (Vec::new(), Vec::new(), Vec::<Water>::new());
+        let (mut boxes, mut segments) = (Vec::new(), Vec::new());
         for f in &input.features {
             for part in &f.parts {
                 let pts: Vec<[f64; 2]> = part.points.iter().map(local).collect();
-                if WATER.contains(&f.kind.as_str()) && f.geometry == Geometry::Area {
-                    // A polygon's outer ring comes first, then its holes.
-                    if part.outer {
-                        water.push((square(part.tile), BTreeMap::new()));
-                    }
-                    let rows = &mut water.last_mut().expect("an outer ring first").1;
-                    for (&a, &b) in pts.iter().zip(pts.iter().cycle().skip(1)) {
-                        for row in row_of(a[1].min(b[1]))..=row_of(a[1].max(b[1])) {
-                            rows.entry(row).or_default().push([a, b]);
-                        }
-                    }
-                }
                 if f.kind == "building" && f.geometry == Geometry::Area && part.outer {
                     boxes.push([bbox(&pts), square(part.tile)]);
                 }
@@ -247,21 +227,7 @@ impl<'a> Context<'a> {
         }
         let buildings = (Grid::of(4.0 * BUCKET, &boxes.iter().map(|b| b[0]).collect::<Vec<_>>()), boxes);
         let rails = (Grid::of(BUCKET, &segments.iter().map(|s| bbox(s)).collect::<Vec<_>>()), segments);
-        Context { buildings, rails, water, ways: OnceCell::new(), g, half, input }
-    }
-
-    /// Whether q lies in area water, by each polygon's copy in the tile that owns q: inside its buffered square, a
-    /// tile's copy is the polygon itself.
-    fn water(&self, q: [f64; 2]) -> bool {
-        let row = row_of(q[1]);
-        let crosses = |&[a, b]: &[[f64; 2]; 2]| {
-            (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
-        };
-        self.water.iter().any(|([x0, y0, x1, y1], rows)| {
-            (*x0..*x1).contains(&q[0])
-                && (*y0..*y1).contains(&q[1])
-                && rows.get(&row).is_some_and(|edges| edges.iter().filter(|e| crosses(e)).count() % 2 == 1)
-        })
+        Context { buildings, rails, water: WaterAreas::new(input), ways: OnceCell::new(), g, half, input }
     }
 
     /// Whether q lies in the paved band of a ground way but a path that the chain `own` does not hold.
@@ -670,7 +636,7 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
                     let (p, e) = (&pts[i], rings[i].3);
                     let z = p.z + p.bank * side * p.dir * e;
                     let out = add(rings[i].0, rings[i].1, DROP_OUT_M / mpu[i]);
-                    rings[i].2 && (ctx.terrain(out).is_some_and(|t| z - t > DROP_M) || ctx.water(out))
+                    rings[i].2 && (ctx.terrain(out).is_some_and(|t| z - t > DROP_M) || ctx.water.holds(out))
                 });
                 let may = metres_to(&m, &vec![false; n], &flat(n, |i| mapped[i] || drops[i]));
                 let fold = |j: usize| dot(sub(rings[j + 1].0, rings[j].0), add(pts[j].t, pts[j + 1].t, 1.0)) <= 0.0;
@@ -962,8 +928,7 @@ mod tests {
 
     #[test]
     fn water_beside_a_level_road_needs_a_rail_on_its_side() {
-        use crate::faces::tests::{at, cell, input_of, main_road, plane};
-        use crate::tile::{Feature, Part};
+        use crate::faces::tests::{area, cell, input_of, main_road, plane};
         let mut input = input_of(cell(), &[main_road(&[[-150.0, 0.0], [150.0, 0.0]])]);
         input.terrain = plane(cell(), &|_, _| 500.0);
         let rails = |input: &CellInput| {
@@ -973,16 +938,7 @@ mod tests {
         };
         assert!(rails(&input).is_empty(), "no drop, no water");
         // A lake from 5 m south of the road's middle: the tertiary's edge lies 3.4 m out, its point 4 m past that.
-        let points: Vec<_> = [[-60.0, 5.0], [60.0, 5.0], [60.0, 80.0], [-60.0, 80.0]].map(at).to_vec();
-        let tile = (cell().feature_tiles().into_iter())
-            .find(|&t| {
-                let [x0, y0, x1, y1] = tile_square(t);
-                (x0..x1).contains(&at([0.0, 7.4]).x) && (y0..y1).contains(&at([0.0, 7.4]).y)
-            })
-            .expect("a tile owns the lake's shore");
-        let part = Part { outer: true, tile, own: vec![true; 4], points, heights: None, plan: None };
-        let (tags, parts) = (Default::default(), vec![part]);
-        input.features.push(Feature { index: 9, kind: "lake".into(), tags, geometry: Geometry::Area, parts });
+        input.features.push(area("lake", &[[-60.0, 5.0], [60.0, 5.0], [60.0, 80.0], [-60.0, 80.0]]));
         let sides = rails(&input);
         assert!(!sides.is_empty() && sides.iter().all(|&s| s > 0.0), "a rail on the lake's side only: {sides:?}");
     }
