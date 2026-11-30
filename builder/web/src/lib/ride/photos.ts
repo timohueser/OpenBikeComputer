@@ -84,7 +84,7 @@ export interface PhotoRide { summary: RideSummary; samples: () => Promise<FitSam
 const NEAR_DEGREES = 0.01;
 
 /** False for a ride whose times or bounds cannot give the photo a place, so that its file is not read. */
-function canHold({ start, seconds, bounds: [west, south, east, north] }: RideSummary, { clock, gpsTime, place }: PhotoFacts): boolean {
+export function canHoldPhoto({ start, seconds, bounds: [west, south, east, north] }: RideSummary, { clock, gpsTime, place }: PhotoFacts): boolean {
     if (seconds <= 0 || (clock === undefined && gpsTime === undefined)) {
         return !!place && place[0] >= west - NEAR_DEGREES && place[0] <= east + NEAR_DEGREES && place[1] >= south - NEAR_DEGREES && place[1] <= north + NEAR_DEGREES;
     }
@@ -92,12 +92,14 @@ function canHold({ start, seconds, bounds: [west, south, east, north] }: RideSum
     return time >= start - slack && time <= start + seconds + slack;
 }
 
-/** The rides a photo fits and its place on each. The caller supplies rides in start-time order. */
-export async function* matchingPhotoRides<R extends PhotoRide>(rides: R[], facts: PhotoFacts, zone = browserZone, signal?: AbortSignal): AsyncGenerator<{ ride: R; at: PhotoPlace }> {
+/** The first eligible ride a photo fits and its place on it. The caller supplies rides in start-time order. */
+export async function photoRide<R extends PhotoRide>(rides: R[], facts: PhotoFacts, {
+    zone = browserZone, signal, eligible = () => true,
+}: { zone?: typeof browserZone; signal?: AbortSignal; eligible?: (ride: R) => boolean } = {}): Promise<{ ride: R; at: PhotoPlace } | undefined> {
     for (const ride of rides) {
         if (signal?.aborted) return;
-        if (!canHold(ride.summary, facts)) continue;
+        if (!eligible(ride) || !canHoldPhoto(ride.summary, facts)) continue;
         const at = await ride.samples().then(samples => !signal?.aborted && samples?.length ? placePhoto(samples, facts, zone) : undefined);
-        if (at) yield { ride, at };
+        if (at) return { ride, at };
     }
 }
