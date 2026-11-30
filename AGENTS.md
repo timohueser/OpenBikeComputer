@@ -55,6 +55,9 @@ are searched when needed. So:
   from: measured on a named build, or chosen by the owner for a stated reason.
 - `obc paths` holds the pages to the tree: the line caps, and each path, task and link that a
   page names.
+- A weekly job (`tools/dream/`) reads the merged pull requests and keeps the area pages
+  current. A `Learned:` section is its best input. A change that it wants in this file waits
+  for the owner in a pull request.
 - Before a large change, the plan is in its issue and a fresh reader reviews it there (the
   skill `plan-review`).
 
