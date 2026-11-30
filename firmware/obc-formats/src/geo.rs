@@ -2,6 +2,8 @@
 
 /// Meters of ground per degree in the shared local-equirectangular Earth model.
 pub const M_PER_DEG: f64 = 111_320.0;
+/// Metres of latitude per integer coordinate unit.
+pub const M_PER_UDEG: f64 = M_PER_DEG / 1_000_000.0;
 
 #[inline]
 pub fn cos_lat(lat_ud: i32) -> f32 {

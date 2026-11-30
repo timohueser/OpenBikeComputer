@@ -24,8 +24,7 @@ pub fn seed<D: BlockDevice>(store: &FlatStore<D>, bytes: &[u8]) -> Result<Object
         let flags = u16::from_le_bytes([sample[10], sample[11]]);
         let point = decode_record(sample);
         if flags & !FLAG_SEGMENT_START != 0
-            || !(-180_000_000..=180_000_000).contains(&point.lon)
-            || !(-90_000_000..=90_000_000).contains(&point.lat)
+            || !obc_formats::geo::valid_position(point.lon, point.lat)
             || last_time.is_some_and(|time| point.t_ms < time)
         {
             return Err(StoreError::Invalid);

@@ -3824,6 +3824,9 @@ dependencies = [
 [[package]]
 name = "obc-fit"
 version = "0.1.0"
+dependencies = [
+ "obc-formats",
+]
 
 [[package]]
 name = "obc-fixtures"
@@ -4938,7 +4941,6 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "memmap2 0.9.11",
- "obc-formats",
  "ruzstd",
  "serde",
  "serde_json",
