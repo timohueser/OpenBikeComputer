@@ -67,9 +67,10 @@ same format.
 - In a zoom 12 tile with some canopy, each cell with a known height takes its leaf type from
   `hrl-dominant-leaf-type` of 2024 at 4 × 4 samples per cell, from its tiles on CDSE S3.
   A tile without canopy has unknown leaf type throughout.
-- The run moves the blocks into the home in batches of 64. The manifest names each model that the
-  version read and `hrl-dominant-leaf-type` at the date of the version, with the [digest](obc-data-layers.md#keys) of
-  the pixel SHA-256 of the blocks that read that input.
+- The run moves the blocks into the home in batches of 64. For each canopy model, the manifest records the
+  version date and a [digest](obc-data-layers.md#keys) of the pixel SHA-256s of the blocks made
+  with that model. The `hrl-dominant-leaf-type` digest covers all blocks made, including those
+  without canopy.
 
 ## `climate`
 

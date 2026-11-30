@@ -134,12 +134,12 @@ Which version a fetch gets:
 
 - A URL with `{version}` or `{yymmdd}` gives the version that it names.
 - A URL without them gives only the newest file upstream. For a `date` source without a
-  version, the fetch takes the latest day across its URLs, using the archive day when available
-  and otherwise the `Last-Modified` day from `HEAD`. A failed `HEAD` gets one retry except on 404.
+  version, the fetch takes the latest day across its URLs, using each URL’s archive day when available
+  and otherwise the `Last-Modified` day from `HEAD`. With `--refresh`, it uses `HEAD` for every URL. A failed `HEAD` gets one retry except on 404.
   A date version accepts a file that changed on or before that day. A later file fails the fetch
   before its body is read. A response without `Last-Modified` counts as changed today. A `HEAD`
   that returns 405 gives no size, `ETag` or day. If the unversioned fetch of a `keep = "archive"`
-  file has no archive day and `HEAD` gives neither a strong `ETag` nor a day, the fetch refuses
+  file uses `HEAD` and gets neither a strong `ETag` nor a day, the fetch refuses
   and names `obc data archive get` with the dataset that lists the source.
 - A `release` or `commit` version of a URL without `{version}` is only a name. The fetch accepts
   it only when the record of the version has the URL, and so pins its bytes.
