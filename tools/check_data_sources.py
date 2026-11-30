@@ -54,10 +54,9 @@ NOT_SOURCES = {
     "www.w3.org": "XML namespace",
     "cdn.jsdelivr.net": "search lexicon setup instructions",
     "writewithharper.com": "prose checker documentation",
-    "github.com": "repository links, user agents, sign-in and the RISC-V toolchain; no bake reads it",
+    "github.com": "repository links, user agents and the RISC-V toolchain; no bake reads it",
     # Toolchain installers: build tools, not bake inputs.
     "download.osgeo.org": "GEOS for obc-pack",
-    "nodejs.org": "Node for the verification console",
     # A service a host app queries while it runs; no bake reads it.
     "nominatim.openstreetmap.org": "obc-usb-host geocoder",
     # The deploy of the tiles Worker; no bake reads it.

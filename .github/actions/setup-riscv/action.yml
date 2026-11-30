@@ -1,9 +1,8 @@
 name: Set up the board C toolchains
 description: >
   The rv32emc GNU toolchain that the board's build.rs needs for the FLPR blob, and a libclang that
-  matches the clang on PATH for the radio bindings. CI and the release workflow both use this
-  action, so a shipped image is built by the compiler CI tested. The xPack
-  tarball comes from GitHub's release CDN, SHA-256-verified, and is cached after the first run;
+  matches the clang on PATH for the radio bindings. The xPack tarball comes from GitHub's
+  release CDN, SHA-256-verified, and is cached after the first run;
   the apt package is not used because the runner's Ubuntu mirror stalls on it.
 
 # Keep `version` in step with RISCV_XPACK_VER in tools/install-riscv.sh.

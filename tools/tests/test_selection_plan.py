@@ -169,22 +169,6 @@ class SelectionTests(unittest.TestCase):
         self.assertFalse(chosen.errors)
         self.assertNotIn("manual.fixture", {item.id for item in chosen.selected})
 
-    def test_release_selects_every_routed_suite_but_no_sweep_or_live_work(self) -> None:
-        self.units.append(unit("live.service", [], route="live"))
-        released = plan.select_release(self.plan_for("README.md"))
-        selected = {item.id for item in released.selected}
-        self.assertIn("rust.core", selected)
-        self.assertIn("swift.kit", selected)
-        self.assertNotIn("missing.route", selected)
-        self.assertNotIn("manual.writer", selected)
-        self.assertNotIn("live.service", selected)
-        self.assertEqual(released.errors, [])
-
-    def test_a_release_still_respects_the_snapshot_sweep_budget(self) -> None:
-        self.units.append(unit("ci.ui-snapshots", ["ui-snapshots"], triggers=("render/**",)))
-        released = plan.select_release(self.plan_for("README.md"))
-        self.assertNotIn("ci.ui-snapshots", {item.id for item in released.selected})
-
     def test_the_json_plan_reports_jobs_platforms_and_unselected_reasons(self) -> None:
         self.units[5].platforms = ("linux", "macos")
         data = plan.plan_data(self.plan_for("builder/web/src/panel.ts"))
@@ -493,12 +477,12 @@ class ShippedPlanTests(unittest.TestCase):
             (
                 "workflow",
                 [".github/workflows/ci.yml"],
-                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "ios-app", "ios-unit", "packer-python", "planner-search", "test", "verification", "wasm", "wasm-bridges", "web", "web-browser"],
+                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "ios-app", "ios-unit", "packer-python", "planner-search", "test", "wasm", "wasm-bridges", "web", "web-browser"],
             ),
             (
                 "nextest configuration",
                 [".config/nextest.toml"],
-                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "packer-python", "planner-search", "test", "verification", "wasm", "wasm-bridges", "web", "web-browser"],
+                ["boot", "clippy", "deny", "device", "docs", "embedded", "fmt", "packer-python", "planner-search", "test", "wasm", "wasm-bridges", "web", "web-browser"],
             ),
             ("web demo crate", ["sim/web-demo/src/lib.rs"], ["clippy", "fmt", "test", "wasm"]),
             ("web demo Trunk target", ["docs/index.html"], ["docs", "wasm", "wasm-bridges"]),
@@ -526,8 +510,7 @@ class ShippedPlanTests(unittest.TestCase):
         whole = self.jobs_for(".github/workflows/ci.yml")
         for path in (
             "tools/test_plan.py", "tools/ci/test.sh",
-            ".github/workflows/release.yml", ".github/workflows/test-weekly.yml",
-            ".github/workflows/verification-candidate.yml", ".github/workflows/new-check.yml",
+            ".github/workflows/test-weekly.yml", ".github/workflows/new-check.yml",
         ):
             with self.subTest(path=path):
                 expected = whole if path in plan.SCOPED_POLICY_PATHS else [job for job in whole if not job.startswith("ios-")]
@@ -543,7 +526,7 @@ class ShippedPlanTests(unittest.TestCase):
         unrelated = [
             "docs/testing.md", ".github/CONTRIBUTING.md", "justfile", "tools/justfile", "tools/ci/test.sh", ".rustfmt.toml",
             ".config/nextest.toml", "tools/testing/suites.toml", "tools/testing/coverage-policy.toml",
-            ".github/workflows/verification-publish.yml", "host/obc-data/src/cli.rs",
+            "host/obc-data/src/cli.rs",
             "planner/router-build/src/lib.rs", "planner/service/src/main.rs", "planner/service/src/http.rs",
             "planner/service/tests/http.rs", "planner/router/README.md",
             "planner/search/server.mjs", "planner/search/tests/native.test.mjs",
@@ -634,8 +617,6 @@ class ShippedPlanTests(unittest.TestCase):
                     if selected.intersection(re.findall(operand, condition)):
                         executed.add(step["name"])
                 self.assertEqual(executed, expected)
-        released = plan.select_release(plan.select(self.units, self.graph, []))
-        self.assertTrue({"ios-unit", "ios-app"}.issubset(plan.required_jobs(released)))
 
     def test_publication_workflows_keep_guards_without_product_builds(self) -> None:
         for path in sorted(plan.PUBLICATION_WORKFLOWS):
@@ -668,14 +649,11 @@ class ShippedPlanTests(unittest.TestCase):
             ("companion-ios/OBCCompanion/Assets.xcassets/AppIcon.appiconset/Contents.json", routed),
             ("companion-ios/project.yml", routed),
             (".github/workflows/ci.yml", routed),
-            (None, routed),  # Release candidates select every routed suite.
         ]
         operand = r"contains\(fromJSON\(needs.selection.outputs.plan\).selected_suite_ids, '([^']+)'\)"
         for path, expected in cases:
             with self.subTest(path=path):
-                chosen = plan.select(self.units, self.graph, [path] if path else [])
-                if path is None:
-                    chosen = plan.select_release(chosen)
+                chosen = plan.select(self.units, self.graph, [path])
                 selected = {item.id for item in chosen.selected}
                 executed = set()
                 for step in steps:
