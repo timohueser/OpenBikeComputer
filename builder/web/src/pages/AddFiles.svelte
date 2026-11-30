@@ -3,6 +3,7 @@
      one of the files. -->
 <script lang="ts">
     import { onDestroy } from 'svelte';
+    import { SvelteMap } from 'svelte/reactivity';
     import { readFit, type FitSample } from '../lib/core/fit';
     import { readGpx } from '../lib/core/gpx';
     import { readFiles, reasons, type Found, type Item, type Readers } from '../lib/library/import';
@@ -20,7 +21,7 @@
     let { library, onClose }: { library: Library; onClose: () => void } = $props();
 
     type PhotoFile = Extract<Found, { kind: 'photo' }>;
-    type RideCandidate = PhotoRide & { record: RideRecord; canBeRoute: boolean };
+    type RideCandidate = PhotoRide & { record: RideRecord };
     type PhotoMatch = { ride: RideCandidate; at: PhotoPlace };
     type PhotoSearch = { facts: PhotoFacts; rides: RideCandidate[]; match?: PhotoMatch };
     const readers: Readers = { gpx: readGpx, fit: readFit };
@@ -34,19 +35,17 @@
 
     // `found` is not reactive: a large export has thousands of records. `shown` follows `version`.
     const found: Found[] = [];
-    const plannedRides = new Set<string>();
-    const photoSearches = new Map<PhotoFile, PhotoSearch>();
-    let trackSamples = new Map<RideRecord, Promise<FitSample[] | undefined>>();
-    let formVersion = 0;
-    let matching = $state(false);
+    const plannedRides = new Set<RideRecord>();
+    const photoSearches = new SvelteMap<PhotoFile, PhotoSearch>();
     /** The files that are added, so that "Add" after an error goes on with the others. */
     const done = new Set<Found>();
     let version = $state(0);
-    let counts = $state({ ride: 0, route: 0, photo: 0, known: 0, unreadable: 0 });
+    let fileCounts = $state({ ride: 0, route: 0, known: 0, unreadable: 0 });
+    const counts = $derived({ ...fileCounts, photo: [...photoSearches.values()].filter(search => search.match).length });
     /** The names of the photos that fit no ride. */
     let unplaced = $state<string[]>([]);
     let source = $state('');
-    let phase = $state<'empty' | 'reading' | 'read' | 'adding' | 'added'>('empty');
+    let phase = $state<'empty' | 'reading' | 'matching' | 'read' | 'adding' | 'added'>('empty');
     let added = $state({ ride: 0, route: 0, photo: 0 });
     let message = $state('');
     let expanded = $state(false);
@@ -70,10 +69,8 @@
         found.length = 0;
         plannedRides.clear();
         photoSearches.clear();
-        trackSamples = new Map();
-        matching = false;
         done.clear();
-        counts = { ride: 0, route: 0, photo: 0, known: 0, unreadable: 0 };
+        fileCounts = { ride: 0, route: 0, known: 0, unreadable: 0 };
         added = { ride: 0, route: 0, photo: 0 };
         unplaced = [];
         source = items.length === 1 ? items[0].name : '';
@@ -90,8 +87,8 @@
                 if (current.signal.aborted) return;
                 if (!file) { unplaced.push(read.name); continue; }
                 found.push(file);
-                if (file.kind !== 'photo' || photoSearches.get(file)?.match) counts[file.kind]++;
-                if (file.kind === 'route' && file.other?.kind === 'ride') plannedRides.add(file.other.ride.key);
+                if (file.kind !== 'photo') fileCounts[file.kind]++;
+                if (file.kind === 'route' && file.other?.kind === 'ride') plannedRides.add(file.other.ride);
                 if ('other' in file && file.other) choice = true;
                 version++;
             }
@@ -100,26 +97,19 @@
             message = error instanceof Error ? error.message : String(error);
         }
         phase = 'read';
-        if (!matching) trackSamples.clear();
     }
 
     /** Keep the ride form available so a change of choice never rereads a photo. */
     async function photoRides(): Promise<RideCandidate[]> {
-        const cache = trackSamples;
-        const ride = (record: RideRecord, file: () => Promise<Blob | undefined>, canBeRoute = false): RideCandidate => ({
-            record, canBeRoute, summary: record.summary,
-            samples: () => {
-                const cached = cache.get(record);
-                if (cached) return cached;
-                const samples = file().then(blob => blob && rideSamples(record, blob)).catch(() => undefined);
-                cache.set(record, samples);
-                return samples;
-            },
-        });
+        const ride = (record: RideRecord, file: () => Promise<Blob | undefined>): RideCandidate => {
+            let samples: Promise<FitSample[] | undefined> | undefined;
+            return { record, summary: record.summary,
+                samples: () => samples ??= file().then(blob => blob && rideSamples(record, blob)).catch(() => undefined) };
+        };
         return [...(await library.rides()).map(record => ride(record, () => library.rideFile(record.key))),
             ...found.flatMap(file => {
                 const candidate = file.kind === 'route' ? file.other : file;
-                return candidate?.kind === 'ride' ? [ride(candidate.ride, candidate.open, !!candidate.other)] : [];
+                return candidate?.kind === 'ride' ? [ride(candidate.ride, candidate.open)] : [];
             })].sort((a, b) => a.summary.start - b.summary.start);
     }
 
@@ -129,28 +119,19 @@
         const blob = await file.open().catch(() => undefined);
         if (signal.aborted) return undefined;
         if (!blob) return unreadable(reasons.damaged);
-        const search: PhotoSearch = { rides: await rides(), facts: await photoFacts(blob) };
-        let checked = -1, opened = false;
-        while (checked !== formVersion) {
-            checked = formVersion;
-            search.match = await findRide(search, signal);
-            if (signal.aborted) return undefined;
-            if (checked !== formVersion) continue;
-            if (!search.match && !search.rides.some(ride => !eligible(ride) && canHoldPhoto(ride.summary, search.facts))) return undefined;
-            if (opened) break;
-            // Validate before offering the photo for Add, even if its only candidate is currently planned.
-            opened = await smallPicture(blob).then(() => true, () => false);
-            if (!opened) return unreadable(isHeic({ name: file.name, type: blob.type }) ? reasons.heic : reasons.damaged);
-        }
+        const search = await rematch({ rides: await rides(), facts: await photoFacts(blob) }, signal);
+        if (!search.match && !search.rides.some(ride => plannedRides.has(ride.record) && canHoldPhoto(ride.summary, search.facts))) return undefined;
+        // A later switch can make a planned ride eligible, so validate its photos too.
+        if (!await smallPicture(blob).then(() => true, () => false)) return unreadable(isHeic({ name: file.name, type: blob.type }) ? reasons.heic : reasons.damaged);
         if (signal.aborted) return undefined;
         photoSearches.set(file, search);
         return file;
     }
 
-    const eligible = (ride: RideCandidate) => !ride.canBeRoute || !plannedRides.has(ride.record.key);
-    const findRide = (search: PhotoSearch, signal: AbortSignal, include = eligible) => photoRide(search.rides, search.facts, {
-        signal, eligible: include,
-    });
+    async function rematch(search: PhotoSearch, signal: AbortSignal): Promise<PhotoSearch> {
+        const match = await photoRide(search.rides, search.facts, { signal, eligible: ride => !plannedRides.has(ride.record) });
+        return { ...search, match };
+    }
 
     function drop(event: DragEvent): void {
         event.preventDefault();
@@ -190,8 +171,9 @@
             done.add(file);
             if (ok) added[file.kind]++;
             else {
-                counts[file.kind]--;
-                counts.known++;
+                if (file.kind === 'photo') photoSearches.delete(file);
+                else fileCounts[file.kind]--;
+                fileCounts.known++;
                 found[i] = { file: file.file, name: file.name, kind: 'known' };
                 version++;
             }
@@ -203,52 +185,26 @@
 
     /** A GPX file with times becomes a ride or a planned route, as the rider chooses. */
     async function swap(i: number): Promise<void> {
-        if (matching) return;
         const file = found[i];
         if (file.kind !== 'ride' && file.kind !== 'route' || !file.other) return;
         const ride = file.kind === 'ride' ? file : file.other;
         if (ride.kind !== 'ride') return;
-        counts[file.kind]--;
-        counts[file.other.kind as 'ride' | 'route']++;
+        fileCounts[file.kind]--;
+        fileCounts[file.other.kind as 'ride' | 'route']++;
         found[i] = file.other;
-        const key = ride.ride.key;
-        if (file.kind === 'ride') plannedRides.add(key);
-        else plannedRides.delete(key);
-        formVersion++;
-        const pending: PhotoSearch[] = [];
-        for (const photo of found) {
-            if (photo.kind !== 'photo') continue;
-            const search = photoSearches.get(photo);
-            if (!search) continue;
-            const match = search.match;
-            if (match && !eligible(match.ride)) {
-                search.match = undefined;
-                counts.photo--;
-                pending.push(search);
-            } else if (file.kind === 'route' && (!match || ride.ride.summary.start < match.ride.summary.start)
-                && canHoldPhoto(ride.ride.summary, search.facts)) pending.push(search);
-        }
+        if (file.kind === 'ride') plannedRides.add(ride.ride);
+        else plannedRides.delete(ride.ride);
         version++;
-        if (!pending.length) return;
-        const { signal } = controller;
-        const include = (candidate: RideCandidate) => file.kind === 'route' ? candidate.record === ride.ride
-            : eligible(candidate) && candidate.summary.start >= ride.ride.summary.start;
-        matching = true;
-        try {
-            for (const search of pending) {
-                const match = await findRide(search, signal, include);
-                if (signal.aborted) return;
-                if (!match) continue;
-                if (!search.match) counts.photo++;
-                search.match = match;
-                version++;
-            }
-        } finally {
-            if (!signal.aborted) {
-                matching = false;
-                if (phase !== 'reading') trackSamples.clear();
-            }
+
+        controller.abort();
+        const { signal } = controller = new AbortController();
+        phase = 'matching';
+        for (const [photo, search] of photoSearches) {
+            const updated = await rematch(search, signal);
+            if (signal.aborted) return;
+            photoSearches.set(photo, updated);
         }
+        phase = 'read';
     }
 
     const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
@@ -280,7 +236,7 @@
 
         {#if phase !== 'empty'}
             <section aria-label="Files read">
-                <p class="head"><strong>{plural(total, 'file', 'files')} read</strong>{#if source}<span>from {source}</span>{/if}{#if phase === 'reading'}<span>reading…</span>{:else if matching}<span>matching photos…</span>{/if}</p>
+                <p class="head"><strong>{plural(total, 'file', 'files')} read</strong>{#if source}<span>from {source}</span>{/if}{#if phase === 'reading'}<span>reading…</span>{:else if phase === 'matching'}<span>matching photos…</span>{/if}</p>
                 <div class="bar" aria-hidden="true">
                     {#each KINDS as { kind } (kind)}<span class={kind} style:flex-grow={counts[kind]}></span>{/each}
                 </div>
@@ -301,12 +257,11 @@
                                 {:else if file.kind === 'unreadable'}
                                     <span class="detail unreadable">not readable: {file.reason}</span>
                                 {:else if file.kind === 'photo'}
-                                    {@const search = photoSearches.get(file)}
-                                    {@const match = (void version, search?.match)}
-                                    <span class="detail">{match ? `photo of ${match.ride.record.name}` : matching ? 'matching…' : 'fits no ride'}</span>
+                                    {@const match = photoSearches.get(file)?.match}
+                                    <span class="detail">{match ? `photo of ${match.ride.record.name}` : phase === 'matching' ? 'matching…' : 'fits no ride'}</span>
                                 {:else}
-                                    {#if file.other && (phase === 'reading' || phase === 'read') && !done.has(file)}
-                                        <Segmented compact label={`${file.name}: ride or planned route`} options={[...FORMS]} value={file.kind} onChange={() => swap(i)} />
+                                    {#if file.other && (phase === 'read' || phase === 'matching') && !done.has(file)}
+                                        <Segmented compact label={`${file.name}: ride or planned route`} options={[...FORMS]} value={file.kind} onChange={kind => { if (kind !== file.kind) void swap(i); }} />
                                     {:else}
                                         <span class="detail">{NAMES[file.kind]}</span>
                                     {/if}
@@ -333,7 +288,7 @@
                 <button type="button" class="primary" onclick={close}>Close</button>
             {:else}
                 <button type="button" onclick={() => { controller.abort(); close(); }}>Cancel</button>
-                <button type="button" class="primary" onclick={add} disabled={phase !== 'read' || matching || toAdd === 0}>
+                <button type="button" class="primary" onclick={add} disabled={phase !== 'read' || toAdd === 0}>
                     {phase === 'adding' ? `Adding… ${toAdd.toLocaleString('en')} left` : phase === 'empty' ? 'Add to the library' : `Add ${toAdd.toLocaleString('en')} to the library`}
                 </button>
             {/if}
