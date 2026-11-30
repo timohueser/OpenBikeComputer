@@ -15,8 +15,7 @@ A layer is data of the store with a version. An operator names an operator layer
 `device/map`. An internal layer, such as `osm`, has no readers: only the steps of other layers
 read it. One or more steps make a layer, and the version of the layer applies to each of them. A
 [plan](#plan) lists the steps to build, and a [run](#runs) builds them in dependency order. The
-engine builds a step only when the store has no receipt for the key of the step, or when an
-object of that receipt is missing.
+engine reuses a receipt whose objects are in the store, unless `--only` forces the step to bake.
 
 The `obc data` binary declares each layer beside the steps that make it:
 
@@ -38,12 +37,12 @@ The `obc data` binary declares each layer beside the steps that make it:
 | `device/catalog` | `device/catalog` |
 | `planner/basemap` | `planner/basemap`, `planner/assets` and their grids |
 | `planner/terrain` | `planner/reference`, `planner/terrain` and its grid |
-| `planner/places`, `planner/route-facts`, `planner/climate`, `planner/snow`, `planner/trailview-rules`, `planner/trailview-colour`, `planner/ways` | The step of the same name and its grids |
+| `planner/places`, `planner/route-facts`, `planner/climate`, `planner/snow`, `planner/trailview-rules`, `planner/trailview-colour`, `planner/trailview-canopy`, `planner/ways` | The step of the same name and its grids |
 | `planner/trailview-features` | `planner/trailview-features`, `planner/trailview-stamps` and their grids |
 | `planner/trailview-ground` | `planner/trailview-material`, `planner/trailview-lithology`, `planner/trailview-region`, `planner/trailview-ground` and its grid |
 | `planner/routing-source`, `planner/routing-roads`, `planner/routing-costs` | The step of the same name. Internal, `cache`. Their format is 12. Their files hold router types: the closure sets, `Point` and the `CostBasis` of the dictionary. Raise the format by hand when one of these types changes |
 | `planner/routing-ways` | The step of the same name. Internal, `cache`. Its format is the `user_version` of `ways.sqlite` |
-| `planner/routing` | `planner/route-sources`, `planner/routing`, `planner/overlays` and their grids |
+| `planner/routing` | `planner/route-sources`, `planner/routing`, `planner/routing/grid`, `planner/routing/cells/grid`, `planner/overlays`, `planner/overlays/grid` |
 | `planner/search` | `planner/search/…`, `planner/model` and their grids |
 | `planner/index` | `planner/fonts/grid`, `planner/offline/grid`, `planner/index`, `planner/catalog` |
 
@@ -90,9 +89,9 @@ of each object in byte order:
 | `inputs` | One `{"kind", "name", "digest"}` per input, sorted by `kind`, then `name`. `kind` is `snapshot` or `step`; `name` is the source id or the step name |
 | `options` | The options |
 
-Code is not in the key. A change of code with the same version reuses the files of the key. A
-change that gives other output changes the `revision` of its layer; a change of the readers
-changes its `format`.
+The engine hashes code only when a step includes it through an input or option, as
+`planner/trailview-stamps` does with its `stamp_sources` option. A change that improves output
+raises the layer's `revision`. A change that readers need raises its `format`.
 
 A step input enters a key with its digest, not with its key. A snapshot version enters a key the same way, by the digest of its files.
 
@@ -156,7 +155,7 @@ ends.
 | Key | Meaning |
 | --- | --- |
 | `layer`, `step`, `format`, `revision`, `key`, `options` | As in the key |
-| `inputs` | As in the key, and `files` for a step input that selects files: the selected paths, sorted |
+| `inputs` | As in the key, with a sorted `files` array. A snapshot records the exact file names it read, including an empty read. A step input records the selected paths, or `[]` for every file |
 | `digest` | The digest of `files` |
 | `files` | One item per file: `path` in the layer, `size` in bytes and `sha256`, sorted by `path` |
 | `built` | `YYYY-MM-DDTHH:MM:SSZ` |
@@ -164,7 +163,7 @@ ends.
 | `cpu_ms` | User and system time in milliseconds of the process of the step and of the children that it waited for, such as Osmium (`wait4`). `null` when the system does not report it |
 | `peak_rss_bytes` | The peak resident set of the process of the step, or of the largest child that it waited for. It is not the sum of processes that run at the same time. `null` when the system does not report it |
 | `cache` | The `cache` of the layer (`false` when absent) |
-| `used` | For a `cache` layer, `YYYY-MM-DDTHH:MM:SSZ` when the last run that built or read it ended. Absent before that |
+| `used` | For a `cache` layer, `YYYY-MM-DDTHH:MM:SSZ` when the last build phase that built or read it finished successfully. Absent before that |
 | `own_process` | Whether the step ran in a process of its own. Without it (`false` when absent), `cpu_ms` and `peak_rss_bytes` can be those of the engine, and no estimate reads the peak |
 | `bytes_in` | The size of the input files |
 | `bytes_out` | The size of `files` |
@@ -172,25 +171,27 @@ ends.
 
 ## Plan
 
-A plan lists what a run fetches and builds. It is a JSON object, `{"groups": [...]}`. The engine
-looks at the steps in dependency order:
+A plan lists what a run fetches and builds. It is a JSON object, `{"groups": [...]}`. The
+engine keeps unchanged serving outputs by reference and checks the remaining steps in dependency
+order:
 
 - A snapshot input needs a fetch when the store cannot give the files that it reads: no record
   of a fetch with its `params`, no record of the version, no selected file in it, or no object of
   a selected file.
 - A step needs a build when a snapshot that it reads needs a fetch, when a layer that it reads
   needs a build, or when the store has no layer for its key.
-- The plan does not list the other steps: the store has their layers.
+- A step with a complete receipt can reuse it. The steps of a layer named by `--only` build
+  again even with a complete receipt.
 
-A group is one change. Two builds are in the same group when one reads the layer of the other.
-Two groups can need the same
-fetch. An `id` names a group only in the plan that it comes from.
+A group covers one stale or removed layer and the dependencies it needs. Two groups can share
+builds and fetches. `--only` groups the named layers together. An `id` names a group only in
+the plan that it comes from.
 
 | Key | Value |
 | --- | --- |
-| `id` | The step of the first build of the group, in dependency order. For an update: the layer, or the layers that `--only` names, joined by `,` |
-| `cause` | `null`. For an update: `{"kind": "stale", "cause"}` with the [cause of the layer](#state-of-a-layer), `{"kind": "off"}` for a layer that no step makes now, or `{"kind": "named"}` for `--only` |
-| `layers`, `drops` | `[]`. For an update: the steps that the group changes, as `builds` gives them, and the steps of the serving release that the new release no longer has |
+| `id` | The layer, or the layers that `--only` names, joined by `,` |
+| `cause` | `{"kind": "stale", "cause"}` with the [cause of the layer](#state-of-a-layer), `{"kind": "off"}` for a layer that no step makes now, or `{"kind": "named"}` for `--only` |
+| `layers`, `drops` | The changed steps of the layer in the same format as `builds`, and the names of its removed steps. With `--only`, `layers` equals `builds` and `drops` is empty |
 | `fetches` | One per version and `params`: `source`, `version`, `params` (`[[NAME, VALUE], …]`), `files` and `bytes`. `files` are the names of the files that the store lacks. `[]` means that the store cannot name them, and the fetch gets every file that it gives |
 | `builds` | In dependency order: `step`, `recipe` (see [Keys](#keys)), `key` (`null` while the step waits for a fetch or another build), `estimate`, `again`: whether the step builds also when the store has its key, and `built`: when the store has the layer of its key, the time of that build, else `null` |
 
@@ -206,8 +207,9 @@ the receipt read some, else the area of the option `bounds` (`[west, south, east
 degrees, on a sphere) when both have it, else not at all. Its `peak_rss_bytes` does not scale.
 
 The `bytes` of a fetch is the size of its files in the record of the version. When that record does not list them all, it is the size in the record of
-another version that lists them all, the last in byte order. Without `files`, the files are those
-that a fetch with the same `params` gave, or else every file. Otherwise `bytes` is `null`. A run
+another version that lists them all, the last in byte order. Without `files`, it counts the files
+of a recorded fetch with the same `params`, or every file if there are no parameters. Without a
+matching nonempty record, `bytes` is `null`. A run
 fetches a version with the same `params` once, with the files of every group that needs it.
 
 ## Runs
@@ -245,9 +247,9 @@ when they are unchanged.
   512 MiB and 16 times its input bytes. A step that reserves more than the memory runs alone.
 - A step with worker processes reserves its largest process, not their sum. It gets
   `OBC_DATA_MEMORY_BYTES`: the part of the budget that the steps that run do not reserve when it
-  starts. A Python step pool forks no more workers than fit in it. This does not keep the budget:
-  the steps that start after a pool step do not see its workers, and can take the memory that
-  they use.
+  starts. On Linux a Python step pool defaults to the number of workers that fit in the available
+  cores and memory, with a minimum of one. On other systems it defaults to four threads.
+  Steps that start later can reserve memory already in use by these workers.
 - A step that does not fit in the free memory holds back the steps after it, so that it starts
   first.
 - After a fetch fails, no step starts. After a step fails, no other step starts, and the steps
@@ -267,11 +269,11 @@ process never started.
   waits (`waiting`, see [Router ready](obc-data-targets.md#router-ready)), the progress of each layer that it bakes
   (when its first step started, steps done of the total, and for a tiled layer the leaves done,
   the leaves that bake now and the leaves whose steps are all unchanged), its fetches and steps
-  (each `unchanged` or not, with when it started and ended, in milliseconds after the start of
-  the run), the releases that it switched the target to, and its error with the code, the fix and the steps
-  whose layers the store keeps. The run replaces it with one rename, at most each second while
-  events come, at each phase and at the start of each fetch. A reader ignores keys that it does not
-  know.
+  with their start and end times in milliseconds after the start of the run, the releases that it
+  switched the target to, and its error with the code, the fix and the steps whose layers the
+  store keeps. A step marked `unchanged` has no start time. The run replaces the status with one
+  rename, immediately for phase, wait, switch and fetch events, and at most once a second for
+  ordinary step events. A reader ignores keys that it does not know.
 - `log` has one line per event, with the time, and the output of the process of a detached run:
   any bytes, which a reader reads as UTF-8 with replacements. After the builds, one line per
   tiled layer gives its leaves: `<layer>: <baked> of <total> leaves baked, <unchanged> unchanged`.
@@ -283,7 +285,9 @@ process never started.
   start does nothing more. A run that stops frees the lock of its target, keeps what it baked, and ends as `stopped`; so does a
   detached `serve`.
 
-`obc data update` runs detached. It makes the review in its own process, refuses as the review
+`obc data update --plan` writes `runs/<id>/review.json` in a detached run. With `--json`, the
+command returns `{run, review}` with `review` set to `null`.
+An update that publishes makes the review in its own process, refuses as the review
 says, and then starts its own program in a new session, without a terminal, with the arguments of
 the review (with `--expect ID`) and `OBC_DATA_RUN=<id>`. That process is the run: it takes the
 lock and makes the review again, so an update whose target changed refuses. Closing the terminal
@@ -297,9 +301,10 @@ A step list gets the version of each fetch that it reads from one function
 (`obc_data::product::version`), by three rules:
 
 1. A due fetch reads the newest version upstream, and the update uses that version until it ends.
-   When the upstream of an HTTP fetch does not serve (no connection, a timeout, HTTP 404, 408, 429
-   or 5xx) or the credential is missing, the fetch reads rule 2, and a note of the
-   [review](obc-data-targets.md#review) names the fetch, the error and the version that it reads. Another failure,
+   While listing steps, a fetch of a non-prepared source can use a version known under rule 2 if
+   the upstream is unreachable, times out, returns HTTP 404, 408, 429 or 5xx, or the credential
+   is missing. A note of the [review](obc-data-targets.md#review) names the fetch, the
+   error and the version that it reads. Another failure,
    such as a failed capture program, stays an error.
 2. Otherwise the fetch reads the newest version that the machine knows: the newest of the serving
    version, the versions of the fetch in the store and the `start` of the source. The serving
@@ -336,7 +341,7 @@ output in the serving release of the target. A layer has one state:
 | State | When |
 | --- | --- |
 | `ok` | The release has each step of the layer as the steps make it now |
-| `off` | No step makes the layer: an optional layer that the settings switch off, or a layer that only the release has |
+| `off` | The serving release has the layer and no current step makes it |
 | `stale` | A build changes the layer |
 
 A stale layer has exactly one of three causes. A change of code, a commit or a compiler is no
@@ -352,12 +357,15 @@ that is first in byte order:
 
 A step that reads a step of its own layer, or of an internal layer, gets the cause of that step.
 
-Each layer also gives what a picture of the layers needs: `shape` (`tiled` or `whole`), the
-`format` and the `revision` of its steps, its `readers`, and `reads`, the layers and the sources
-that its steps read, sorted. A layer with partitions gives `partitions`, those of its steps, and
-`stale_partitions`, those whose steps a build changes. In place of an internal layer, `reads`
-names what that layer reads.
-A layer that only the release has gives `null` and empty lists.
-`obc data` does not list an internal layer: the layers that read it show its cause. In JSON, a
-layer is `{"layer", "state", "cause", "text"}`; `cause` and `text` are `null` unless it is stale.
+Each layer gives its `layer` name, `state`, `cause` and `text`. The last two are `null` unless
+the layer is stale. It also gives `shape` (`tiled` or `whole`), the `format` and `revision` of
+its steps, its `readers`, and `reads`, the layers and sources that its steps read, sorted. In
+place of an internal layer, `reads` names what that layer reads. `served_format` and
+`served_revision` give the versions in the release, or `null` when it has no such layer.
+`leaves` and `stale_leaves` list the grid leaves of a tiled layer and those a build changes.
+Both lists are empty for other shapes. A partitioned layer gives the same lists for its
+partitions as `partitions` and `stale_partitions`, omitting either when empty.
+A layer that only the release has gives `null` for its current shape and versions and has empty
+reader, input and leaf lists. An internal layer in the step list gives its cause to the layers
+that read it.
 A step that cannot be planned is not judged: `blocked` lists it with its layer and the reason.
