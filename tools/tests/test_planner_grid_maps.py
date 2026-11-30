@@ -186,12 +186,26 @@ class MapGrid(unittest.TestCase):
                 with write(path) as writer:
                     writer.write_tile(zxy_to_tileid(9, 0, 0), data)
                     writer.finalize({"tile_type": tile_type, "tile_compression": Compression.NONE, "min_zoom": 9, "max_zoom": 9},
-                                    {"trailview_format": 1})
+                                    {"trailview-ground": {"trailview_format": 3},
+                                     "trailview-colour-q1": {"trailview_format": 2}}.get(kind, {"snow_format": 1}))
                 if ok:
                     planner_verify.archive(path, kind)
                 else:
                     with self.assertRaisesRegex(ValueError, "tile (format|size)"):
                         planner_verify.archive(path, kind)
+
+    def test_valid_feature_bytes_require_a_supported_archive_version(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            for version in (None, 5, 4):
+                with self.subTest(version=version):
+                    metadata = {} if version is None else {"features_format": version}
+                    path = self.source(Path(temporary), "trailview-features", {(0, 0, 0): b"\x00\x00"},
+                                       TileType.UNKNOWN, **metadata)
+                    if version == 4:
+                        planner_verify.archive(path, "trailview-features")
+                    else:
+                        with self.assertRaisesRegex(ValueError, "features_format"):
+                            planner_verify.archive(path, "trailview-features")
 
     def test_trailview_feature_tiles_decode_as_the_shared_vectors(self):
         vectors = Path(__file__).resolve().parents[2] / "specs/vectors"
@@ -202,7 +216,7 @@ class MapGrid(unittest.TestCase):
             planner_verify.features((vectors / "trailview-features.bin").read_bytes() + b"\x00")
 
     def test_changed_binary_archives_check_the_decoded_consumer_layouts(self):
-        for kind, zoom, size, metadata in [('snow-seasons', 8, 2 * 2 * 64 * 64, {'seasons': 2}),
+        for kind, zoom, size, metadata in [('snow-seasons', 8, 2 * 2 * 64 * 64, {'snow_format': 1, 'seasons': 2}),
                                          ('climate', 8, 183552, {'years': 10}),
                                          ('climate', 9, 252096, {'years': 10})]:
             with self.subTest(kind=kind, zoom=zoom), tempfile.TemporaryDirectory() as temporary:
