@@ -203,7 +203,8 @@ impl Prepared for TerrainReference {
             made.extend(tiles);
         }
         let before = previous.as_ref().map(|manifest| index(job, manifest)).transpose()?;
-        let biases = crate::terrain_bias::measure(job, (previous.as_ref(), before.as_ref()), &made, self.glo30)?;
+        let biases =
+            crate::terrain_bias::measure(job, (previous.as_ref(), before.as_ref()), &made, &remade, self.glo30)?;
         let fetched: BTreeSet<&String> = keys.values().flatten().collect();
         let fetched: Vec<&str> = fetched.into_iter().map(String::as_str).collect();
         // A model has no versions of its own: the day of the prepare names what it read.
@@ -899,6 +900,21 @@ esac
         let ledger: BTreeMap<String, Vec<String>> =
             serde_json::from_slice(&fs::read(fixture.root().join("missing-seen")).unwrap()).unwrap();
         assert!(!ledger.is_empty(), "the ledger keeps the tiles of the hole");
+    }
+
+    #[test]
+    fn bias_omits_old_tiles_when_the_remade_block_has_no_heights() {
+        let fixture = Fixture::with("terrain-bias-empty-block", EAST);
+        let scope = || boxed(8.95, 46.30, 9.00, 46.35);
+        fixture.version("2026-10-01", scope()).0.unwrap();
+        let index = fixture.archive.join("prepared/terrain/2026-10-01/index.json");
+        let index: Index = serde_json::from_slice(&fs::read(index).unwrap()).unwrap();
+        assert!(index.contributors.values().any(|sources| sources.first().is_some_and(|key| key == "yy")));
+        assert!(index.sources.get("yy").and_then(|source| source.get("glo30_bias_m")).is_none());
+
+        fs::write(fixture.root().join("none-1200-1058"), "").unwrap();
+        fixture.version("2026-10-02", scope()).0.unwrap();
+        assert!(!fixture.root().join("squares").exists(), "the empty block contributes no bias samples");
     }
 
     /// `dtm-zz` has an area and a tile in block 1200/1058 too; `dtm-far` is far from the block.
