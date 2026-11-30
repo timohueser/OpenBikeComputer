@@ -797,13 +797,13 @@ mod tests {
         // A deterministic grid of segment endpoints — negative, zero, mid-screen, the last
         // column, the edge and beyond — crossed with the reachable half-width range. Every quad
         // it produces is one the stroker would sweep, so a mismatch is a real pixel drift.
-        let coords = [-6, -1, 0, 1, 7, 20, 33, 43, 44, 50];
+        let coords = |extent| [-6, -1, 0, 1, extent / 2, extent - 1, extent, extent + 6];
         let hws = [1.0f32, 1.5, 2.0, 2.5, 3.0, 4.0, 5.5];
         let mut checked = 0usize;
-        for &ax in &coords {
-            for &ay in &coords {
-                for &bx in &coords {
-                    for &by in &coords {
+        for ax in coords(GW) {
+            for ay in coords(GH) {
+                for bx in coords(GW) {
+                    for by in coords(GH) {
                         for &hw in &hws {
                             if let Some(quad) = butt_quad(Point::new(ax, ay), Point::new(bx, by), hw) {
                                 let (g, s) = draw_both(&quad);

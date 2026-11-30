@@ -1194,18 +1194,11 @@ mod heap_tests {
     }
 
     #[test]
-    fn empty_stream() {
-        check::<8>(&[]);
-    }
-
-    #[test]
-    fn under_capacity_keeps_everything() {
-        check::<16>(&[1, 4, 2, 3, 1, 4]);
-    }
-
-    #[test]
-    fn exactly_full_keeps_everything() {
-        check::<6>(&[3, 1, 4, 2, 4, 1]);
+    fn streams_up_to_capacity_keep_everything() {
+        let full = [1, 4, 2, 3, 1, 4];
+        for len in 0..=full.len() {
+            check::<6>(&full[..len]);
+        }
     }
 
     #[test]
