@@ -403,7 +403,7 @@ pub(crate) fn next(folder: &Target, id: &str, today: &str, listed: &[Version]) -
 pub fn complete(folder: &Target, manifest: &Manifest) -> Result<Version, String> {
     let (id, version) = (&manifest.source, &manifest.version);
     let key = format!("{version}/{MANIFEST}");
-    if let Some(missing) = absent_kept(folder, version, &manifest.files, &manifest.reused)?.first() {
+    if let Some(missing) = absent(folder, version, &manifest.files, &manifest.reused)?.first() {
         return Err(format!("{id}/{missing} is not in the archive; no manifest is written"));
     }
     if folder.put(&key, &manifest.canonical(), &Condition::Absent)?.is_none() {
@@ -417,12 +417,7 @@ pub fn complete(folder: &Target, manifest: &Manifest) -> Result<Version, String>
 
 /// The keys `<version>/<path>` of `files` that the source folder `folder` lacks or holds with
 /// another size.
-pub(crate) fn absent(folder: &Target, version: &str, files: &[LayerFile]) -> Result<Vec<String>, String> {
-    absent_kept(folder, version, files, &BTreeMap::new())
-}
-
-/// [`absent`], where `reused` names the earlier version that holds a file.
-fn absent_kept(
+pub(crate) fn absent(
     folder: &Target,
     version: &str,
     files: &[LayerFile],
@@ -595,7 +590,7 @@ impl<'a> Job<'a> {
         }
         // The cleanup of a newer version can delete the keys of the journal: the run makes them again.
         let files: Vec<LayerFile> = job.files.values().cloned().collect();
-        for key in absent_kept(&job.folder, version, &files, &job.reused)? {
+        for key in absent(&job.folder, version, &files, &job.reused)? {
             let path = key.split_once('/').map_or(key.as_str(), |(_, path)| path).to_string();
             job.files.remove(&path);
             job.reused.remove(&path);
@@ -939,16 +934,26 @@ pub(crate) fn forget(store: &Store, id: &str, version: &str) -> Result<(), Strin
 
 /// The files of `id@version` that the journal of its run on this machine names, sorted by path: a
 /// resume does not move them again.
-pub(crate) fn journaled(store: &Store, id: &str, version: &str) -> Vec<LayerFile> {
+pub(crate) fn journaled(store: &Store, id: &str, version: &str) -> (Vec<LayerFile>, BTreeMap<String, String>) {
     let journal = job_dir(store, id, version).join("journal.jsonl");
     let text = fs::read_to_string(journal).unwrap_or_default();
     let mut files = BTreeMap::new();
+    let mut reused = BTreeMap::new();
     for entry in text.lines().filter_map(|line| serde_json::from_str::<Entry>(line).ok()) {
-        if let Entry::File(file) = entry {
-            files.insert(file.path.clone(), file);
-        }
+        let file = match entry {
+            Entry::File(file) => {
+                reused.remove(&file.path);
+                file
+            }
+            Entry::Reused { file, version } => {
+                reused.insert(file.path.clone(), version);
+                file
+            }
+            Entry::Input { .. } => continue,
+        };
+        files.insert(file.path.clone(), file);
     }
-    files.into_values().collect()
+    (files.into_values().collect(), reused)
 }
 
 /// Give `inputs` the version of each prepared source of `read`, the fetches that the steps read, in
