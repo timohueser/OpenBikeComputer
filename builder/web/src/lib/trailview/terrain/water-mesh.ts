@@ -7,8 +7,7 @@ import earcut from 'earcut';
 import { CURVATURE } from '../frame/frame';
 import type { Feature } from '../stream/features';
 import { PAGE } from '../stream/heights';
-import { BRIDGE, features, metresPerUnit, mitre, nearBoxes, RIVER, RULES, STREAM, tileIndex, walkOf, type Line, type Node } from './bins';
-import { along, gridOf, near } from './town';
+import { features, metresPerUnit, mitre, nearBoxes, RIVER, RULES, STREAM, tileIndex, type Line, type Node } from './bins';
 
 /** Words of a vertex, as `WaterIn` of water.wgsl: x, y (int32 world units), level, across x and y, signed half-width. */
 export const WATER_VERTEX = 6;
@@ -16,12 +15,8 @@ export const WATER_VERTEX = 6;
 const MITRE = 3;
 /** The level of a vertex that lies on the drawn surface, as DRAPED of water.wgsl. */
 export const DRAPED = -1e30;
-/** Added to a ribbon's level where it lies under a bridge's deck, as DECKED of water.wgsl: it draws no nearer the eye there. A level is only a ribbon's distance on screen, so 0.06 m of float precision is enough. */
-export const DECKED = 1e6;
 /** The longest edge of a river area's triangles, in mesh cells. */
 const AREA_CELLS = 4;
-/** A ribbon's vertex this far past a deck's edge counts as under it: a ribbon reaches its half-width to the side, 0.5 m with no `width` tag, and its triangles run on to its next vertex. */
-const DECK_MARGIN_M = 2;
 
 export interface WaterMesh {
     vertices: ArrayBuffer;
@@ -33,33 +28,6 @@ export interface WaterMesh {
     seas: number;
 }
 
-/** Per tile's lines, whether a world point lies under a bridge's deck, or within DECK_MARGIN_M of it. */
-const decks = new WeakMap<Line[], (x: number, y: number) => boolean>();
-function underDeckOf(lines: Line[]): (x: number, y: number) => boolean {
-    const known = decks.get(lines);
-    if (known) return known;
-    const segments: [Line, number][] = [], boxes: number[][] = [];
-    for (const line of lines) {
-        if (line.kind !== BRIDGE) continue;
-        for (let v = 0; v + 1 < line.z.length; v++) {
-            const [ax, ay, bx, by] = line.xy.slice(2 * v, 2 * v + 4), pad = (line.h + walkOf(line) + DECK_MARGIN_M) / metresPerUnit(ay);
-            segments.push([line, v]);
-            boxes.push([Math.min(ax, bx) - pad, Math.min(ay, by) - pad, Math.max(ax, bx) + pad, Math.max(ay, by) + pad]);
-        }
-    }
-    const grid = gridOf(boxes);
-    const under = (x: number, y: number) => {
-        let found = false;
-        near(grid, x, y, x, y, 0, s => {
-            const [line, v] = segments[s], [ax, ay, bx, by] = line.xy.slice(2 * v, 2 * v + 4), t = along(ax, ay, bx, by, x, y);
-            found ||= Math.hypot(ax + t * (bx - ax) - x, ay + t * (by - ay) - y) * metresPerUnit(y) < line.h + walkOf(line) + DECK_MARGIN_M;
-        });
-        return found;
-    };
-    decks.set(lines, under);
-    return under;
-}
-
 /** The water mesh of a node from the features of its feature tile, null without water. */
 export function waterMesh(list: Feature[], tile: Node, node: Node): WaterMesh | null {
     const shapes = features(list, tile), { lines, lakes, seas, areas } = shapes, index = tileIndex(shapes);
@@ -68,7 +36,7 @@ export function waterMesh(list: Feature[], tile: Node, node: Node): WaterMesh | 
     const shift = 22 - node.level, side = PAGE * 2 ** shift, x0 = node.x * side, y0 = node.y * side, margin = 2 ** shift;
     const box: [number, number, number, number] = [x0 - margin, y0 - margin, x0 + side + margin, y0 + side + margin];
     // A ribbon has a pair of vertices at least every mesh cell, so that it follows the mesh that it lies on.
-    const longest = longestEdge(node), cell = RULES.MESH_TEXELS * 2 ** shift, underDeck = underDeckOf(lines);
+    const longest = longestEdge(node), cell = RULES.MESH_TEXELS * 2 ** shift;
 
     const ribbon = (line: Line, run: number[]) => {
         const first = words.length / WATER_VERTEX;
@@ -81,7 +49,7 @@ export function waterMesh(list: Feature[], tile: Node, node: Node): WaterMesh | 
             for (let p = 0; p < parts; p++, pairs++) {
                 // At a vertex the ribbon takes the mitre; inside a segment it runs straight across it.
                 const t = p / parts, [ux, uy] = p ? [dx, dy] : [tx, ty], scale = 1 / Math.max(ux * dx + uy * dy, 1 / MITRE);
-                const px = x + (nx - x) * t, py = y + (ny - y) * t, level = z + (nz - z) * t + (underDeck(px, py) ? DECKED : 0);
+                const px = x + (nx - x) * t, py = y + (ny - y) * t, level = z + (nz - z) * t;
                 for (const sign of [1, -1]) vertex(px, py, level, -sign * uy * scale, sign * ux * scale, sign * line.h);
             }
         }

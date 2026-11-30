@@ -59,9 +59,6 @@ const THIN_PIXELS: f32 = 2.0 * RIBBON_PIXELS;
 const GIVE_WAY_M: f32 = 0.8;
 // A ribbon runs to the edge of a way this narrow, a trail or a cycle way: a stop short of it would leave a block of water.
 const FOOT_HALF_M: f32 = 1.6;
-// Over this, a ribbon's level holds DECKED of water-mesh.ts: it lies under a bridge's deck, where the bias would show it through a low end.
-const DECKED: f32 = 1e6;
-const DECKED_OVER: f32 = 5e5;
 // The level of a vertex that lies on the drawn surface, as DRAPED of water-mesh.ts.
 const DRAPED: f32 = -1e30;
 
@@ -99,7 +96,7 @@ fn water_vertex(v: WaterIn, @builtin(instance_index) instance: u32) -> WaterOut 
     out.share = 1.0;
     out.pixels = 1e6;
     if (v.half != 0.0) {
-        let centre = vec3f(to_render(lod_space(u)), select(v.level, v.level - DECKED, v.level > DECKED_OVER) - frame.eye);
+        let centre = vec3f(to_render(lod_space(u)), v.level - frame.eye);
         let pixel = frame.pixel * length(centre);
         let half = max(abs(v.half), 0.5 * RIBBON_PIXELS * pixel);
         u += v.across * half / metres;
