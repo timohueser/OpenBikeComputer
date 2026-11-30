@@ -299,7 +299,8 @@ impl<'a> TerrainReader<'a> {
 
         let li = i - cell_base_sample(cell.0, self.header.posting_log2, self.header.cell_log2);
         let lj = j - cell_base_sample(cell.1, self.header.posting_log2, self.header.cell_log2);
-        let tile = offset + tile_offset_in_cell(li >> TILE_LOG2, lj >> TILE_LOG2, self.cell_tiles_log2);
+        let tile =
+            u64::from(offset) + u64::from(tile_offset_in_cell(li >> TILE_LOG2, lj >> TILE_LOG2, self.cell_tiles_log2));
         let mask = TILE_SAMPLES as u32 - 1;
         let value = self.tile_sample(cache, tile, li & mask, lj & mask)?;
         (value != NODATA).then_some(value)
@@ -307,13 +308,13 @@ impl<'a> TerrainReader<'a> {
 
     /// The `int16` at `(row, col)` of the tile starting at absolute offset `tile`, through the
     /// cache. A read failure invalidates the reserved slot rather than serving a half-filled tile.
-    fn tile_sample<const N: usize>(&self, cache: &mut TileCache<N>, tile: u32, row: u32, col: u32) -> Option<i16> {
+    fn tile_sample<const N: usize>(&self, cache: &mut TileCache<N>, tile: u64, row: u32, col: u32) -> Option<i16> {
         let at = sample_offset_in_tile(row, col);
         if let Some(resident) = cache.get(tile) {
             return Some(i16::from_le_bytes([resident[at], resident[at + 1]]));
         }
         let (slot, buf) = cache.reserve(tile);
-        if self.src.read_at(tile.into(), buf).is_err() {
+        if self.src.read_at(tile, buf).is_err() {
             cache.invalidate(slot);
             return None;
         }
