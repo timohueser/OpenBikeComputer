@@ -73,13 +73,21 @@ final class RouteObjectCodecTests: XCTestCase {
         XCTAssertEqual(plain.totalDistanceMeters, waypoints.totalDistanceMeters)
         XCTAssertEqual(plain.totalAscentMeters, waypoints.totalAscentMeters)
         XCTAssertEqual(plain.points, waypoints.points)
+    }
+
+    func testHeaderFlagsAcceptTemporaryNavigationAndRejectReservedBits() throws {
         var candidate = try fixture("route-plain.obcr")
-        candidate[5] |= 8
-        XCTAssertEqual(try RouteObjectCodec.decode(candidate).points, plain.points)
-        candidate[5] |= 16  // a built trip day
-        XCTAssertEqual(try RouteObjectCodec.decode(candidate).points, plain.points)
-        candidate[5] |= 32
-        XCTAssertThrowsError(try RouteObjectCodec.decode(candidate))
+        let points = try RouteObjectCodec.decode(candidate).points
+        candidate[5] |= 1 << 5  // temporary navigation
+        XCTAssertEqual(try RouteObjectCodec.decode(candidate).points, points)
+        candidate[5] |= (1 << 3) | (1 << 4)  // assistant candidate and built trip day
+        XCTAssertEqual(try RouteObjectCodec.decode(candidate).points, points)
+
+        let validFlags = candidate[5]
+        for bit in 6...7 {
+            candidate[5] = validFlags | (1 << bit)
+            XCTAssertThrowsError(try RouteObjectCodec.decode(candidate), "reserved bit \(bit)")
+        }
     }
 
     // MARK: Encode → decode round-trips
