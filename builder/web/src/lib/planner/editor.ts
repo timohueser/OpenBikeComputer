@@ -580,7 +580,10 @@ export function addPointNear(trip: Trip, line: RoutingLine | undefined, point: R
 export function replacePoint(trip: Trip, line: RoutingLine | undefined, id: string, point: RoutePoint): Trip {
     const old = trip.points.find(p => p.id === id);
     if (old?.kind === 'night' && old.stages && point.kind === 'marker') {
-        return addPointNear(leaveStagePoint(trip, old), line, { ...point, stages: undefined });
+        const next = leaveStagePoint(trip, old);
+        // On a trail that visits this place twice, the marker stays on the same pass as the original night.
+        const legEnd = next.routeOrder[trip.routeOrder.indexOf(id)];
+        return { ...next, points: [...next.points, { ...point, stages: undefined, legEnd }] };
     }
     if (old?.kind === 'marker') return point.kind === 'marker' ? { ...trip, points: trip.points.map(p => p === old ? point : p) }
         : addPointNear({ ...trip, points: trip.points.filter(p => p !== old) }, line, { ...point, legEnd: undefined });
