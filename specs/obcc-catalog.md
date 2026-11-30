@@ -403,7 +403,8 @@ and assembler.
 
 A consumer MAY send the assembled map directly to the device. The web app checks the completed
 file or memory buffer against the assembler's announced length and computes its CRC-32 before
-transfer. The device verifies that CRC before committing the object.
+transfer. For a USB map upload the device records the supplied CRC with the committed object
+([flat-store protocol §3.6](flat-store-protocol.md#36-put)).
 Cancellation or failure MUST abandon the incomplete transfer and MUST NOT leave anything selectable
 as a map.
 

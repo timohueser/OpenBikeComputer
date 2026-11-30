@@ -86,12 +86,10 @@ are unbound.
 A descriptor must fit inside the object and must not overlap the index or the waypoint
 table. Unsupported versions and nonzero absent-section fields are errors.
 
-An Assistant candidate is immutable. Its flag remains set after acceptance. A device can
-offer it as an ordinary route only when the current card Metadata has an accepted route row
-with the same object ID, revision, length, and CRC. An orphan candidate stays unavailable
-after reboot. The optional Navigator checkpoint and the accepted route row are published in
-the same Metadata operation. Clearing that checkpoint preserves the accepted row. Replacing
-the route does not inherit the old acceptance.
+An Assistant candidate is immutable. Its header flag remains set after acceptance. The device
+can offer it as an ordinary route only when its Route catalog entry carries `ASSISTANT_ACCEPTED`.
+Acceptance sets that flag in the same commit that publishes the Navigator checkpoint in Metadata.
+Clearing the checkpoint preserves the flag on that revision. Replacing the route clears acceptance.
 
 A built trip day is the rest of one trip day spliced in front of the next day. A device builds it
 for one ride. Route lists do not show it. A card holds at most one: the next build replaces it in

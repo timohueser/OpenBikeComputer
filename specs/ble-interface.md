@@ -233,8 +233,9 @@ The final 154 bytes are the summary footer:
   ([`obcr-route.md`](obcr-route.md) §1.2). The phone can change its own copy. The device copy does
   not change.
 - **Trip.** A ride is on a trip when it starts on a day of a stored trip (§7.7). The footer holds
-  the trip key, the index of that day and the number of days loaded on the device (at most 32). The rider
-  sees Day 1 for day index 0. A reader requires `day index < day count`.
+  the trip key, the index of that day and the number of day references in the stored trip part
+  (at most 32), including references to missing routes. The rider sees Day 1 for day index 0.
+  A reader requires `day index < day count`.
 - **Trip name.** The device writes the name of the trip when the ride is saved, so the name stays
   after the trip is deleted. It is empty when the device no longer holds a trip with that key.
 - **No trip.** With trip key 0, the day index, the day count and every trip-name byte are zero.
