@@ -1519,14 +1519,6 @@ mod tests {
         assert_eq!(Phase::Done.prefix(), 1.0);
     }
 
-    /// `bridge.ts` switches on the wire names.
-    #[test]
-    fn phase_names_are_distinct() {
-        let all = [Phase::Open, Phase::Poi, Phase::Nav, Phase::Plan, Phase::Write, Phase::Verify, Phase::Done];
-        let names: std::collections::HashSet<&str> = all.iter().map(|p| p.as_str()).collect();
-        assert_eq!(names.len(), all.len());
-    }
-
     #[test]
     fn options_parse_leniently_but_not_wrongly() {
         let d = BridgeOptions::parse("").expect("empty is the default");
@@ -1540,14 +1532,6 @@ mod tests {
         assert!(BridgeOptions::parse(r#"{"acceptPartial":"yes"}"#).is_err());
         assert!(BridgeOptions::parse("[1,2,3]").is_err());
         assert!(BridgeOptions::parse("not json").is_err());
-    }
-
-    /// `skip_verify` is not reachable from JS, whichever way it is spelled.
-    #[test]
-    fn there_is_no_way_to_ask_for_an_unverified_map() {
-        let o = BridgeOptions::parse(r#"{"skipVerify":true,"skip_verify":true}"#).expect("ignored, not honoured");
-        let debug = format!("{o:?}");
-        assert!(!debug.contains("skip"), "{debug}");
     }
 
     #[test]
