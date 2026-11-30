@@ -1,6 +1,6 @@
 // The heights of a lesser way where it leaves a road. The bake holds a way's heights from its junction on the road's
-// middle, so at the road's outer edge a path or a track can stand metres off that edge. The stamp and the corridors
-// both read a line's heights, so setting them here keeps the ground under the road's faces and the way on its ground.
+// middle, so at the road's outer edge a path or a track can stand metres off that edge. Every reader takes a line's
+// heights from the line, so setting them here keeps the ground under the road's faces and the way on its ground.
 import { pointOn, spanOf } from '../stream/curve';
 import { SIDE_BACK, SIDE_ON } from '../stream/features';
 import { DRIVEWAYS, KERB_RISE_M, metresPerUnit, PATH, PROFILES, ROAD, SHOULDER_M, SURFACES, walkOf, type Line } from './bins';

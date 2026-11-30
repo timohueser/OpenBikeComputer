@@ -9,7 +9,7 @@ import { curveStops, GROUND, MeshBuilder, mix, PAINT, paintOf, posts, rgb, type 
 
 /** A road's parapet: width and height above the road. */
 const PARAPET: Corner = [PARAPET_M, 1.0];
-/** A deck's kerb and sidewalk where corridors draw their own near the eye: this far inside theirs, so theirs show and these only past their range. */
+/** A planned deck's (decksOf) kerb and sidewalk stand this far inside the road's edge, and its paint this far under LIFT_M. */
 const WALK_INSIDE_M = 0.01;
 /** A railing: its height, the side of its rail and its posts, and the posts' spacing; a cable and its hangers are thinner. */
 const RAIL_M = 1.05, BAR_M = 0.08, CABLE_M = 0.04, POSTS_M = 2;
@@ -29,10 +29,10 @@ const pierColour = (road: boolean) => (road ? CONCRETE : rgb('#8d8a82'));
 /** A railway's bridge: no parapets, which would stand between the decks of two tracks side by side, but a steel railing. */
 const isTrack = (line: Line) => line.code >= RAIL_CODE;
 
-/** A bridge without a corridor's plan. */
+/** A bridge without a deck's plan. */
 const NO_DECK: DeckPlan = { walks: [0, 0], yields: [[0, 0], [0, 0]] };
 
-/** The bridges of a feature tile's `list` and `lines` whose pieces a square `owns`. Corridors draw the decks of road bridges, and these hand over to them. */
+/** The bridges of a feature tile's `list` and `lines` whose pieces a square `owns`. */
 export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[], owns: Owns): void {
     const lines = all.filter(line => line.kind === BRIDGE);
     if (!lines.length) return;
@@ -44,7 +44,7 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
     for (const line of lines) {
         const n = line.z.length, path = isPath(line), t = line.deck ?? 0.6, h = line.h, curve = curveStops(line), at = (k: number) => curve[k], metres = curve.map(({ along }) => along), last = metres.length - 1;
         // The deck runs from `from` to `to`, short of an end that leaves a road at a T.
-        const total = metres[last], [from, to] = tees(line, total), deck = plans.get(line) ?? NO_DECK, { walks } = deck, corridor = plans.has(line);
+        const total = metres[last], [from, to] = tees(line, total), deck = plans.get(line) ?? NO_DECK, { walks } = deck, planned = plans.has(line);
         const point = (d: number) => {
             let v = 0;
             while (v + 2 <= last && metres[v + 1] < d) v++;
@@ -63,7 +63,7 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
             for (let i = 0; i + 1 < breaks.length; i++) {
                 const [a0, a1] = [breaks[i], breaks[i + 1]];
                 if (a1 <= a0) continue;
-                const span = { walks, given: given((a0 + a1) / 2), corridor };
+                const span = { walks, given: given((a0 + a1) / 2), planned };
                 // Where the deck runs on a wider deck's road at its height, that deck carries it: it draws nothing there.
                 const pieces = decks.length ? Math.ceil((a1 - a0) / PIECE_M) : 0;
                 let run = a0;
@@ -91,8 +91,8 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
             const [ex, ey] = [line.xy[2 * (v ? v : 1)] - line.xy[2 * (v ? v - 1 : 0)], line.xy[2 * (v ? v : 1) + 1] - line.xy[2 * (v ? v - 1 : 0) + 1]];
             const l = Math.hypot(ex, ey) || 1, sign = v ? 1 : -1, out: [number, number, number] = [(sign * ex) / l, (-sign * ey) / l, 0];
             const cap = (a: number, c: number, bottom: number, top: number) => b.quad([b.at(s, [a, bottom], CONCRETE), b.at(s, [c, bottom], CONCRETE), b.at(s, [c, top], CONCRETE), b.at(s, [a, top], CONCRETE)], out);
-            // A corridor's mouth runs over the end of a side that gives way: the cap stays under it.
-            const top = corridor ? 0 : LIFT_M;
+            // A planned deck's end cap stays under its road: a road that leaves the end runs on over it.
+            const top = planned ? 0 : LIFT_M;
             cap(-wr, wl, -t, top);
             if (parapets) for (const [i, side, edge] of [[0, 1, wl], [1, -1, wr]]) {
                 if (v ? stops[i] < to : starts[i] > from) continue;
@@ -104,8 +104,8 @@ export function bridges(b: MeshBuilder, list: Feature[], tile: Node, all: Line[]
     piers(b, list, tile, lines, owns);
 }
 
-/** What a stretch of a deck holds: its sidewalks' widths left and right, whether each side gives way to a road, and whether a corridor draws its road near the eye. */
-interface Span { walks: [number, number]; given: [boolean, boolean]; corridor: boolean }
+/** What a stretch of a deck holds: its sidewalks' widths left and right, whether each side gives way to a road, and whether the deck is planned (decksOf). */
+interface Span { walks: [number, number]; given: [boolean, boolean]; planned: boolean }
 
 /** The deck from station s to t, `length` metres long, in the line's style. */
 function segment(b: MeshBuilder, s: Station, t: Station, line: Line, depth: number, length: number, span: Span): void {
@@ -113,7 +113,7 @@ function segment(b: MeshBuilder, s: Station, t: Station, line: Line, depth: numb
     if (line.style === 'beam' && road && !track) return roadBridge(b, s, t, line, depth, span);
     // A plank deck, or a road deck, its edges and its underside.
     const edge = line.style === 'cable' ? STEEL : track ? CONCRETE : WOOD_DARK;
-    if (isPaved(line) || track) roadway(b, s, t, line, span.corridor);
+    if (isPaved(line) || track) roadway(b, s, t, line, span.planned);
     else b.strip(s, t, [-h, LIFT_M], [h, LIFT_M], WOOD, [0, 1]);
     for (const side of [1, -1]) b.strip(s, t, [side * h, LIFT_M], [side * h, -depth], edge, [side, 0]);
     b.strip(s, t, [-h, -depth], [h, -depth], edge, [0, -1]);
@@ -122,12 +122,12 @@ function segment(b: MeshBuilder, s: Station, t: Station, line: Line, depth: numb
     railing(b, s, t, h, length, WOOD, BAR_M);
 }
 
-/** The paint's height over a deck: under a corridor it shows until the corridor's road arrives, then lies hidden. */
-const paintLift = (corridor: boolean) => (corridor ? LIFT_M - WALK_INSIDE_M : LIFT_M);
+/** The paint's height over a deck: WALK_INSIDE_M lower on a planned deck. */
+const paintLift = (planned: boolean) => (planned ? LIFT_M - WALK_INSIDE_M : LIFT_M);
 
 /** The road on a deck, painted as the road on the ground. */
-function roadway(b: MeshBuilder, s: Station, t: Station, line: Line, corridor: boolean): void {
-    const h = line.h, paint = paintOf(line, PAINT), up = paintLift(corridor);
+function roadway(b: MeshBuilder, s: Station, t: Station, line: Line, planned: boolean): void {
+    const h = line.h, paint = paintOf(line, PAINT), up = paintLift(planned);
     b.quad([b.at(s, [-h, up], paint, -h, h), b.at(s, [h, up], paint, h, h), b.at(t, [h, up], paint, h, h), b.at(t, [-h, up], paint, -h, h)], b.outward(s, t, [0, 1]));
 }
 
@@ -135,9 +135,9 @@ function roadway(b: MeshBuilder, s: Station, t: Station, line: Line, corridor: b
  * A road's deck from station s to t: the road, a sidewalk behind a kerb where the road on the ground has one, a
  * parapet on each side, the deck's faces and its underside. A side that gives way has neither, only a level top.
  */
-function roadBridge(b: MeshBuilder, s: Station, t: Station, line: Line, depth: number, { walks, given, corridor }: Span): void {
-    const h = line.h, [pw, ph] = PARAPET, kerb = LIFT_M + KERB_RISE_M - WALK_INSIDE_M, foot = h + WALK_INSIDE_M, paint = paintOf(line, PAINT), up = paintLift(corridor);
-    roadway(b, s, t, line, corridor);
+function roadBridge(b: MeshBuilder, s: Station, t: Station, line: Line, depth: number, { walks, given, planned }: Span): void {
+    const h = line.h, [pw, ph] = PARAPET, kerb = LIFT_M + KERB_RISE_M - WALK_INSIDE_M, foot = h + WALK_INSIDE_M, paint = paintOf(line, PAINT), up = paintLift(planned);
+    roadway(b, s, t, line, planned);
     for (const [side, walk, gives] of [[1, walks[0], given[0]], [-1, walks[1], given[1]]] as [number, number, boolean][]) {
         const inner = h + walk, outer = side * (inner + pw);
         if (gives) {

@@ -1,4 +1,4 @@
-// Street lamps from the stations of a lit road: where the corridor draws its sidewalk or behind its shoulder.
+// Street lamps from the stations of a lit road: on its sidewalk, or behind its shoulder (section.ts).
 import { BRIDGE, cores, insideRings, isCore, junctions, linesNear, metresPerUnit, PATH, ringsDistance, ROAD, RULES, TUNNEL, walkOf, type Line, type Shapes } from '../terrain/bins';
 import { halfAt, partnersOf } from '../terrain/corners';
 import { add, along, BUILT_M, builtNear, gridOf, houseCover, LEFT, near, RIGHT, townOf, type Grid, type Town } from '../terrain/town';

@@ -1,6 +1,6 @@
-// The decks of road bridges, which corridors draw as ways of their junctions: the sidewalks that a deck takes from the
-// road that runs on from it, and what gives way to a road that leaves its end. The stamp worker draws the deck's
-// parapets and the road worker its surface, so both read the same plan, a pure function of the tile's lines.
+// The decks of road bridges: the sidewalks that a deck takes from the road that runs on from it, and what gives way to
+// a road that leaves its end, a pure function of the tile's lines. The bridges (structures/bridges.ts) and the point
+// placement (cores.ts) read it.
 import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, ROAD, walkOf, type Line } from '../terrain/bins';
 import { LEFT, RIGHT } from '../terrain/town';
 import { stationsOf, type Station } from '../structures/stations';
@@ -26,7 +26,7 @@ export const deckHalf = (line: Line) => line.h + PARAPET_M;
 /** A paved road or path, by its surface, as `paved` of roads.wgsl: its deck is painted, not planked. */
 export const isPaved = (line: Line) => line.code <= 2 || line.code === 7;
 
-/** A road bridge whose surface a corridor draws near the eye. A look that leaves pixels to the ground, of soil or of a narrow way with grass over its edges, would open holes in a deck: its paint stays. */
+/** A paved road bridge at least NARROW_M wide, whose deck takes sidewalks and gives way (decksOf). */
 export const isDeck = (line: Line) => line.kind === BRIDGE && !isPath(line) && isPaved(line) && line.h >= NARROW_M;
 
 /** A deck's plan. `walks`: its sidewalks' widths, left and right of its line. `yields`: at its start and at its end, the metres that its left and its right give to a road that leaves there. */

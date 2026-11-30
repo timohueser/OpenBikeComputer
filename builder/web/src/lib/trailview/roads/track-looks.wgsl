@@ -3,10 +3,12 @@
 // #include looks.wgsl
 
 // Near the eye these faces draw over the way. From DETAIL_M to DETAIL_END_M they discard a growing share of their
-// pixels, over a way that paints them in full, so the two add up to one. DETAIL_END_M as REACH_M of plan/details.ts, which culls them past it.
+// pixels, over a way that paints them in full, so the two add up to one. plan/details.ts culls them past REACH_M, which
+// is DETAIL_END_M and a part's reach past its node.
 const DETAIL_M: f32 = 140.0;
 const DETAIL_END_M: f32 = 190.0;
-// As parts.ts: the middle of a rail from a track's middle, and half a sleeper, of each gauge.
+// As GAUGE_M and SLEEPER_HALF_M of host/obc-ground-plan/src/mesh/details.rs: the middle of a rail from a track's
+// middle, and half a sleeper, of each gauge.
 const RAIL_GAUGE_M: f32 = 0.7525;
 const NARROW_GAUGE_M: f32 = 0.53;
 const SLEEPER_HALF_M: f32 = 1.3;

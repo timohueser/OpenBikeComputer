@@ -284,7 +284,7 @@ fn structure_fragment(in: StructureOut) -> @location(0) vec4f {
     }
     if ((flags & BORE_FACE) != 0u) {
         let lamps = albedo * TUNNEL_LIGHT * (0.8 + 0.2 * n.z) * mix(DIM, 1.0, exp(-length(in.relative) / DIM_M));
-        // A part's face has its share of daylight; a bore of today's tunnels takes it from the portals' boxes.
+        // A part's face has its share of daylight; another bore's face takes it from the portals' boxes.
         var day = in.daylight;
         if (day < 0.0) {
             day = daylight(in.u, in.altitude);

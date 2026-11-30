@@ -115,7 +115,7 @@ fn asphalt_grain(p: vec2f, pw: f32) -> f32 {
 
 // A carriageway's asphalt, a function of the place alone, so that the ways at a junction and its faces show one
 // surface. Main, minor and one-way roads share one base near the eye, which turns to each class's own paint
-// toward the corridors' reach.
+// toward CORRIDOR_RANGE_M.
 fn asphalt(code: u32, region: u32, p: vec2f, pw: f32) -> vec3f {
     var base = surface_colour(region, code);
     if (code <= 2u || code == CODE_ONEWAY) {
@@ -278,8 +278,7 @@ fn concrete_look(code: u32, region: u32, w: WayPixel, track: bool, framed: bool)
     return out;
 }
 
-// The corridors' concrete: slabs 5 m long with sealed joints and a tone of its own; on a narrow track two strips on the
-// way's asphalt. It keeps the default path as it is and goes with the corridors.
+// Concrete: slabs 5 m long with sealed joints and a tone of its own; on a narrow track two strips on the way's asphalt.
 fn corridor_concrete_look(code: u32, region: u32, w: WayPixel, track: bool) -> WayLook {
     var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
