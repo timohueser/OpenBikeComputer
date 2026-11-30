@@ -47,8 +47,8 @@ same format.
 
   | Band | Value of a cell |
   | --- | --- |
-  | `height_dm` | The 95th percentile of the canopy pixels in decimetres, at most 800; 0 without a canopy pixel |
-  | `cover_pct` | The share of the pixels that are canopy, in % |
+  | `height_dm` | The canopy height in whole decimetres, at most 800, at zero-based rank ⌊0.95 × (n − 1)⌋ among the n canopy pixels sorted by height. A known cell without canopy has height 0 |
+  | `cover_pct` | The share of known pixels that are canopy, in % |
   | `stems_per_ha` | The tree tops per hectare of the known pixels |
   | `conifer_pct` | The share of coniferous trees of the leaf type samples with a tree, in %; 65535 without one |
 
@@ -64,11 +64,12 @@ same format.
 - `ch` reads `canopy-ch` through HTTP range requests, in strips of whole rows of its internal
   tiles, so each internal tile downloads once: at each 0.5 m pixel, the newest acquisition that has
   it.
-- The leaf type of a cell with a height is `hrl-dominant-leaf-type` of 2024 at 4 × 4 samples per
-  cell, from its tiles on CDSE S3.
+- In a zoom 12 tile with some canopy, each cell with a known height takes its leaf type from
+  `hrl-dominant-leaf-type` of 2024 at 4 × 4 samples per cell, from its tiles on CDSE S3.
+  A tile without canopy has unknown leaf type throughout.
 - The run moves the blocks into the home in batches of 64. The manifest names each model that the
   version read and `hrl-dominant-leaf-type` at the date of the version, with the [digest](obc-data-layers.md#keys) of
-  the pixel SHA-256 of the blocks that it made.
+  the pixel SHA-256 of the blocks that read that input.
 
 ## `climate`
 
@@ -81,8 +82,7 @@ same format.
 - A block holds 96 × 64 cells, 12 × 16 chunks of the ARCO stores, so no two blocks read one
   chunk. Block x, y holds the cells whose Zarr column, (i − 1) mod 3600 for the cell column i, is
   96x to 96x + 95, and whose Zarr row, 1800 − j for the cell row j, is 64y to 64y + 63. A block
-  with x = 37 or y = 28 holds fewer cells. A block has the size of a zoom 6 climate tile, but it is
-  not a tile of the archive.
+  with x = 37 or y = 28 holds fewer cells.
 - The blocks of a region are those that a box or a `geofabrik-poly` polygon of a leaf of the
   region meets, after the block grows by 0.2° on each side: the blocks of the cells that overlap
   the outline and of the two cells around each, which the bake of a box reads for the lapse
@@ -107,10 +107,10 @@ same format.
   a batch of files that waits for its move into the home.
 - A file is gzip, with no name and time 0, of planes in the order of the table. A plane has one
   value per cell for each of its indexes. For each index, from 0 in order, the cells of the block
-  follow in row order: the north row first, the west cell first. A value is little-endian. A
-  missing value is NaN, or 255 for `sector`. A day is a local solar day of
-  [the climate archive](planner-climate-tiles.md#time), from day 0 on 1 January; a day with a
-  missing hour is missing.
+  follow in row order, north row first and increasing Zarr column within each row. A value is
+  little-endian. A missing value is NaN, or 255 for `sector`. A day is a local solar day of
+  [the climate archive](planner-climate-tiles.md#time), from day 0 on 1 January. A missing input
+  hour makes the daily value that uses it missing. Each wind sector uses only its own hour.
 
   | Plane | Type | Indexes | Value of a cell |
   | --- | --- | --- | --- |
@@ -123,8 +123,9 @@ same format.
   The orography file has one plane: the geopotential of the cell in m²/s², float64, from the
   orography file of the climate archive. With these types, `planner/climate` computes the same
   values as from the hourly data, so its archive has the same bytes except `inputs`.
-- The run moves the files into the home in batches of 64. The manifest names `era5-land` at the
-  date of the version, with the [digest](obc-data-layers.md#keys) of the SHA-256 of the files that it made.
+- The run moves files into the home when a complete block brings the batch to at least 64 files,
+  then moves the final batch. When it makes files, the manifest names `era5-land` at the date of
+  the version, with the [digest](obc-data-layers.md#keys) of their SHA-256.
 
 ## `colour`
 
@@ -169,9 +170,9 @@ of `colour` in the home, in the same format.
   of an image is 8 + the RIFF size in bytes 4 to 7, little endian. A tile whose look is 0 in each
   quarter is not in the file.
 - A file depends only on its block, its year and the mosaics, never on the region.
-- The review counts into the store the windows of the 4 programs and a batch of files that waits
-  for its move into the home.
-- The run moves the files into the home in batches of 64. The manifest names
+- The review counts into the store the windows and output of up to 4 programs and the files
+  waiting to move into the home.
+- The run moves the files into the home in batches of 64. When it makes files, the manifest names
   `sentinel-2-mosaics` at the date of the version, with the [digest](obc-data-layers.md#keys) of the SHA-256 of the
   files that it made.
 
@@ -222,7 +223,8 @@ in the same format.
   Then it writes `<x>-<y>.<season>.sha256`, the SHA-256 of each file.
 - The review counts into the store the files of the programs that run at once, and a batch of
   files that waits for its move into the home.
-- The run moves the files into the home in batches of 64. The manifest names `hr-wsi` at the date
+- The run moves files into the home when a complete block brings the batch to at least 64 files,
+  then moves the final batch. When it makes files, the manifest names `hr-wsi` at the date
   of the version with the [digest](obc-data-layers.md#keys) of the SHA-256 of the files that it made, `modis-snow`
   at the version of its dataset with the digest of the SHA-256 of the files of the lists, and the
   `hansen-gfc` version that it fetched.
@@ -244,7 +246,8 @@ in the shards of [Shared Wikimedia content](wikimedia-content.md#the-wiki-source
   completed upstream version through metadata only. SQL jobs must be `done`; Wikidata JSON must
   have a checksum entry. Wikipedia HTML uses the Enterprise Snapshot API. The review shows each
   file, date, size and bytes to download. It does not download archives. Start downloads missing
-  archives serially, with Range resume and the reviewed size and ETag, then prepares the source.
+  archives serially, with Range resume, the reviewed size and the ETag when one is available,
+  then prepares the source. The Enterprise download requires a strong ETag.
   A changed remote identity refuses. The archive becomes visible only after the download ends.
   Credentials stay in the local environment and private token cache. No review or manifest holds
   them. The manifest names `wikidata`, `wikipedia` and
@@ -264,16 +267,18 @@ in the shards of [Shared Wikimedia content](wikimedia-content.md#the-wiki-source
   new one. A dump of the pinned size with another modification time is the pinned dump when its
   SHA-256 is. `tools.wiki` gets each SHA-256 and does not hash a dump again. A row without
   `publish_text` refuses.
-- `python -m tools.wiki` runs the steps: `subjects` lists the OSM objects with a `wikidata` or
-  `wikipedia` tag, `import` reads the Wikidata dump twice, `candidates` gives the classes, the
-  subjects and the peaks, `articles` reads the language links and the HTML, and `shards` writes
-  the version. A step whose output the run has does not run again, and `tools.wiki` does not
-  repeat an import that finished with the same input.
+- `python -m tools.wiki` runs the steps. `subjects` lists OSM objects with a valid `wikidata` or
+  `wikipedia` link, `import` reads the Wikidata dump twice, `candidates` gives the classes, the
+  subjects and the peaks, and `articles` reads the language links and the HTML. The compilers
+  use `facts` and `commons` to select photos before `shards` writes the version. A resume keeps
+  the subject list and candidate selection and skips completed imports with the same input and
+  parser revision.
 - The selection is the rule of the compilers: each subject of a landmark category, and each peak
   with a resolved link of a node that the map takes as a summit. Only their articles are read, and
   only the photos that the compilers choose for them come from Commons, as [Shared Wikimedia content](wikimedia-content.md#the-wiki-source)
   says.
-- A box keeps the subjects whose box meets it. A region whose leaves are all Geofabrik regions
+- A box or a union of boxes keeps the subjects whose box meets the bounding box of the region.
+  A region whose leaves are all Geofabrik regions
   reads the extract of each of their areas. An object in two extracts is the object of its
   highest version; extracts with one version give the box around their boxes. Other scopes, such
   as a union of a box and a Geofabrik region, refuse.
