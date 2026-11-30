@@ -309,33 +309,21 @@ mod tests {
     }
 
     #[test]
-    fn course_due_north_is_zero() {
-        // Move 0.01° north over 10 s (~111 m, well above the moving threshold).
-        let p = GpxPlayer::new(track(&[(0, 0, 0.0), (10_000, 0, 10.0)]));
-        let c = p.fix_at(0.0).unwrap().course.expect("moving -> has course");
-        assert!(!(1.0..=359.0).contains(&c), "due north should be ~0°, got {c}");
+    fn moving_fixes_report_the_bearing_in_degrees() {
+        for (start, end, expected) in [((0, 0), (10_000, 0), 0.0), ((45_000_000, 0), (45_000_000, 10_000), 90.0)] {
+            let p = GpxPlayer::new(track(&[(start.0, start.1, 0.0), (end.0, end.1, 10.0)]));
+            let course = p.fix_at(0.0).unwrap().course.expect("a moving fix has a course");
+            assert!((0.0..360.0).contains(&course));
+            let delta = (course - expected).abs();
+            assert!(delta.min(360.0 - delta) < 1.0, "expected {expected}°, got {course}°");
+        }
     }
 
     #[test]
-    fn course_due_east_is_ninety() {
-        // Same latitude, move east; initial bearing ~90°.
-        let p = GpxPlayer::new(track(&[(45_000_000, 0, 0.0), (45_000_000, 10_000, 10.0)]));
-        let c = p.fix_at(0.0).unwrap().course.expect("moving -> has course");
-        assert!((c - 90.0).abs() < 1.0, "due east should be ~90°, got {c}");
-    }
-
-    #[test]
-    fn stationary_has_no_course() {
-        // Identical points: zero speed -> no heading, like a real receiver.
-        let p = GpxPlayer::new(track(&[(1_000, 1_000, 0.0), (1_000, 1_000, 10.0)]));
-        assert_eq!(p.fix_at(0.0).unwrap().course, None);
-    }
-
-    #[test]
-    fn crawling_below_threshold_has_no_course() {
-        // ~0.11 m over 10 s ≈ 0.01 m/s, below the 0.5 m/s threshold.
-        let p = GpxPlayer::new(track(&[(0, 0, 0.0), (1, 0, 10.0)]));
-        assert_eq!(p.fix_at(0.0).unwrap().course, None);
+    fn stationary_and_crawling_fixes_have_no_course() {
+        for points in [[(1_000, 1_000, 0.0), (1_000, 1_000, 10.0)], [(0, 0, 0.0), (1, 0, 10.0)]] {
+            assert_eq!(GpxPlayer::new(track(&points)).fix_at(0.0).unwrap().course, None, "{points:?}");
+        }
     }
 
     #[test]

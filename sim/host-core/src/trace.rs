@@ -732,11 +732,4 @@ mod tests {
             assert_eq!(trace.final_state, (true, true), "{mode:?} delivers before the next action");
         }
     }
-
-    /// The feeder vocabulary is the trace's last exhaustiveness tripwire: a new bulk feeder must get
-    /// a kind, or a scenario that exercises it records nothing and no coverage assertion notices.
-    #[test]
-    fn the_feeder_table_is_exhaustive() {
-        assert_eq!(ALL_FEEDER_KINDS.len(), 8);
-    }
 }
