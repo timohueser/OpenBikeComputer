@@ -1181,8 +1181,11 @@ fn encode(
         let (a, b) = (plan.vertices[e.a as usize], plan.vertices[e.b as usize]);
         let eb = [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])].map(f64::from);
         let paved = |l: &Label| l.rule as u8 >= HeightRule::Owner as u8;
-        // Water casts no cone into a culvert's zone: the slopes there rise from its sides only (`culverts`).
-        let hidden = [(l, r), (r, l)].iter().any(|(a, b)| a.surface == Surface::Water && b.surface == Surface::Zone);
+        // Water casts no cone into a culvert's zone: the slopes there rise from its sides only (`culverts`). Nor into
+        // a water area, where only its slope layer lies (`faces::in_areas`): the area's water goes on there.
+        let hidden = [(l, r), (r, l)]
+            .iter()
+            .any(|(a, b)| a.surface == Surface::Water && matches!(b.surface, Surface::Zone | Surface::Slope));
         if with_outline && paved(&l) != paved(&r) && !hidden && bins_of(eb, reach_units).is_some() {
             rims.push(if paved(&l) { (a, b, label_id(&l)) } else { (b, a, label_id(&r)) });
         }

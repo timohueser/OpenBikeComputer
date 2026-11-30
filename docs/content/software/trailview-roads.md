@@ -96,7 +96,9 @@ the drawn surface ([`water-mesh.ts`](src:builder/web/src/lib/trailview/terrain/w
 stream or a river is a ribbon along its line. Near the eye the plan's mesh draws the water faces, the
 beds and the banks, and a culvert's mouth where a way crosses a stream. The ribbon there draws only for
 a stream that is thin on the screen, and the feature mask ends a ribbon at the edge of each way
-([`water.wgsl`](src:builder/web/src/lib/trailview/terrain/water.wgsl)).
+([`water.wgsl`](src:builder/web/src/lib/trailview/terrain/water.wgsl)). A stream or a river inside a
+lake or a river area draws no water face or bank of its own there: the area is its water, over the
+terrain.
 
 ## Readers of the plan
 

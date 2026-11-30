@@ -91,6 +91,19 @@ fn feature(l: &Line, tile: (u32, u32), index: u32) -> Feature {
     Feature { index, kind: l.kind.into(), tags, geometry: Geometry::Line, parts: vec![part] }
 }
 
+/// An area of one ring at metres from the cell's centre, in the tile that owns its first point.
+pub(crate) fn area(kind: &str, ring: &[[f64; 2]]) -> Feature {
+    let points: Vec<GlobalPoint> = ring.iter().map(|&p| at(p)).collect();
+    let tile = (cell().feature_tiles().into_iter())
+        .find(|&t| {
+            let [x0, y0, x1, y1] = tile::tile_square(t);
+            (x0..x1).contains(&points[0].x) && (y0..y1).contains(&points[0].y)
+        })
+        .expect("a tile owns the area");
+    let part = tile::Part { outer: true, tile, own: vec![true; points.len()], points, heights: None, plan: None };
+    Feature { index: 9, kind: kind.into(), tags: Tags::new(), geometry: Geometry::Area, parts: vec![part] }
+}
+
 pub(crate) fn input_of(key: CellKey, lines: &[Line]) -> CellInput {
     let tile = cell().feature_tiles()[0];
     CellInput {
@@ -512,6 +525,32 @@ fn the_paved_outline_holds_no_water() {
     stream.z = vec![499.0; 2];
     let p = plan(&[road(&[[-300.0, 0.0], [300.0, 0.0]]), stream]);
     assert!(p.corners.is_empty(), "rounds at {:?}", p.corners.iter().map(|c| c.centre).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_river_in_a_water_area_draws_nothing_of_its_own_there() {
+    // A river runs east into a river's area that holds its whole band: its water ends on the area's edge, and in the
+    // area only its slope layer lies, which the records read alike.
+    let mut river = line("river", &[("waterway", "river")], &[[-300.0, 0.0], [300.0, 0.0]]);
+    river.z = vec![499.0; 2];
+    let (key, mut input, rules) = (cell(), input_of(cell(), &[river]), Rules::embedded());
+    input.features.push(area("river-area", &[[0.0, -60.0], [400.0, -60.0], [400.0, 60.0], [0.0, 60.0]]));
+    let graph = build(key, &input, &rules.sections);
+    let built = records::build(&graph, &input, rules, key, 0, true);
+    let p = &built.faces;
+    assert!(partition(p, window(key, 0.0)).is_empty());
+    assert_eq!(surface_at(p, [-1.0, 0.0]), Surface::Water);
+    for x in [1.0, 60.0, 180.0] {
+        for y in [0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0] {
+            for q in [[x, y], [x, -y]] {
+                let s = surface_at(p, q);
+                assert!(matches!(s, Surface::Slope | Surface::Terrain), "{s:?} at {q:?}");
+            }
+        }
+    }
+    let overlay = records_check::Overlay::new(&graph, &input, rules, key, true);
+    let a = records_check::agreement(&built.near.words, p, &overlay, 6, 8.0);
+    assert!(a.area.is_empty(), "{} of {} points: {:?}", a.area.len(), a.points, &a.area[..a.area.len().min(4)]);
 }
 
 /// A cell's records with its graph and feature names, for the records' checks.
