@@ -36,8 +36,9 @@ also holds the plan that reproduces the route.
   [Trail files](#trail-files)).
 - A grid release publishes the cell and trail files. A client configured with one region file
   reads the whole records from that file.
-- A grid cell is a Web Mercator tile at zoom 9 whose box overlaps the release bounds with a positive
-  area. Each grid cell has a file. A cell with no routes has an empty `routes` list. Equal files
+- A grid cell is a Web Mercator tile at zoom 9 whose box, clipped to the release bounds, overlaps
+  one of the release `areas` with a positive area. A release without `areas` covers its bounds. Each
+  grid cell has a file. A cell with no routes has an empty `routes` list. Equal files
   share one object in the pool.
 - A record is in the file of each grid cell in its `cells`, with all of its fields. A long route is
   there without `parts` and `trail_profile_m`, which only the region file and the trail record files hold.
@@ -413,7 +414,8 @@ than 12 hours of moving time: its `moving_s`.
 A trail record file is `{"format": 1, "routes": [record]}` with the whole record of one trail, as
 in the region file, `parts` and `trail_profile_m` included. `ID` is the `id` of the trail.
 
-A far file is one for each zoom 7 cell whose box overlaps the release bounds with a positive area:
+A far file is one for each zoom 7 cell whose box, clipped to the release bounds, overlaps one of the
+release `areas` with a positive area:
 `{"format": 1, "tolerance_m": T, "trails": [...]}`. `trails` holds the trails whose far line
 touches the cell, in ascending `id` order. A cell with no trails has an empty list. An entry:
 

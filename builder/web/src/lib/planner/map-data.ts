@@ -8,8 +8,8 @@ const preview: string | undefined = import.meta.env.VITE_PLANNER_CONFIG;
 export const config = plannerConfig(preview ? JSON.parse(preview) : await activeRelease());
 pageRelease(config.id);
 
-/** Whether the zoom 9 cell `9-X-Y`, or the zoom 7 cell `7-X-Y`, overlaps the bounds with a positive area. */
-export function coversCell(bounds: Bounds, id: string): boolean {
+/** Whether the zoom 9 cell `9-X-Y`, or the zoom 7 cell `7-X-Y`, overlaps one of the `areas` of a release with a positive area. */
+export function coversCell(areas: Bounds[], id: string): boolean {
     const match = /^([79])-(\d+)-(\d+)$/.exec(id);
     const n = 2 ** Number(match?.[1]), x = Number(match?.[2]), y = Number(match?.[3]);
     if (!match || x >= n || y >= n) throw new Error(`Invalid route catalog cell ${id}`);
@@ -17,8 +17,8 @@ export function coversCell(bounds: Bounds, id: string): boolean {
     // Cell-aligned bounds are the edges of their cells. The margin keeps a neighbour that only touches
     // such an edge outside, also when its edge latitude differs from the release builder's in the last bit.
     const margin = 1e-9;
-    return Math.min(bounds[2], (x + 1) / n * 360 - 180) - Math.max(bounds[0], x / n * 360 - 180) > margin
-        && Math.min(bounds[3], latitude(y)) - Math.max(bounds[1], latitude(y + 1)) > margin;
+    return areas.some(area => Math.min(area[2], (x + 1) / n * 360 - 180) - Math.max(area[0], x / n * 360 - 180) > margin
+        && Math.min(area[3], latitude(y)) - Math.max(area[1], latitude(y + 1)) > margin);
 }
 
 /** The list `key` of a route catalog file; with `absent`, a missing file (404) gives it. */
@@ -45,22 +45,22 @@ function regionFile(url: string): Promise<CatalogRecord[]> {
 
 /**
  * The catalog records of the zoom 9 cell `9-X-Y`. A covered cell with no routes gives an empty list.
- * A cell outside the release bounds gives null and is not fetched.
+ * A cell outside the areas of the release gives null and is not fetched.
  */
 export async function loadRouteCell(id: string): Promise<CatalogRecord[] | null> {
     const url = config.routes;
-    if (!url || !coversCell(config.bounds, id)) return null;
+    if (!url || !coversCell(config.areas, id)) return null;
     if (url.includes("{cell}")) return routeFile(url.replace("{cell}", id));
     return (await regionFile(url)).filter((record) => record.cells.includes(id));
 }
 
 /**
  * The trails of the far file of the zoom 7 cell `7-X-Y`. A covered cell with no trails gives an empty list.
- * A cell outside the release bounds, or a release with no trail files, gives null and is not fetched.
+ * A cell outside the areas of the release, or a release with no trail files, gives null and is not fetched.
  */
 export async function loadTrailCell(id: string): Promise<TrailEntry[] | null> {
     const url = config.trails;
-    if (!url || !coversCell(config.bounds, id)) return null;
+    if (!url || !coversCell(config.areas, id)) return null;
     return catalogFile<TrailEntry>(url.replace("{cell}", id), "trails");
 }
 
@@ -68,11 +68,11 @@ const isObject = (value: unknown) => !!value && typeof value === "object" && !Ar
 
 /**
  * The facts file of the zoom 9 cell `9-X-Y`. Each covered cell has one, so a missing file is an error. A cell outside the
- * release bounds, or a release with no facts files, gives null and is not fetched.
+ * areas of the release, or a release with no facts files, gives null and is not fetched.
  */
 export async function loadFactsCell(id: string): Promise<FactsFile | null> {
     const url = config.facts;
-    if (!url || !coversCell(config.bounds, id)) return null;
+    if (!url || !coversCell(config.areas, id)) return null;
     const response = await releaseFetch(url.replace("{cell}", id));
     if (!response.ok) throw new Error(`Route facts request failed with status ${response.status}`);
     const document = await response.json();

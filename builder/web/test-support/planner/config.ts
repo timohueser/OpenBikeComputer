@@ -4,6 +4,7 @@ import type { PlannerConfig } from '../../src/lib/planner/config';
 export const testConfig: PlannerConfig = {
     name: 'Test region',
     bounds: [7.45, 47.5, 10.5, 49.85],
+    areas: [[7.45, 47.5, 10.5, 49.85]],
     basemap: 'https://tiles.test/basemap.json',
     places: 'https://tiles.test/places.json',
     overlays: 'https://tiles.test/overlays.json',

@@ -1,7 +1,7 @@
 //! The offline grid of the planner: the Web Mercator tiles of one zoom that the coverage overlaps,
 //! each clipped to the coverage. A rider downloads the routes and the route facts of a cell.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 
 use planner_router::shape::{self, P};
@@ -55,6 +55,14 @@ pub fn cells_at(bounds: [f64; 4], zoom: u32) -> Vec<(String, [f64; 4])> {
         }
     }
     cells
+}
+
+/// The cells `<zoom>-<x>-<y>` of [`cells_at`] of `bounds`, clipped to it, that overlap one of
+/// `areas` with a positive area: those of the ground of a release whose outlines lie far apart.
+/// Each area lies inside `bounds`, so its own cells are those.
+pub fn cells_in(bounds: [f64; 4], areas: &[[f64; 4]], zoom: u32) -> Vec<(String, [f64; 4])> {
+    let names: BTreeSet<String> = areas.iter().flat_map(|area| cells_at(*area, zoom)).map(|(id, _)| id).collect();
+    cells_at(bounds, zoom).into_iter().filter(|(id, _)| names.contains(id)).collect()
 }
 
 /// The tiles at `zoom` whose box intersects the bounding box of the segment from `a` to `b`,
@@ -199,6 +207,10 @@ mod tests {
         let edge = tile_bounds(ZOOM, 267, 177)[1];
         assert_eq!(edge, tile_bounds(ZOOM, 267, 178)[3]);
         assert_eq!((cells[0].1, cells[1].1), ([7.77, edge, 7.93, 48.14], [7.77, 47.97, 7.93, edge]));
+        // An area in the north half of the bounds has only the northern cell, clipped to the bounds.
+        let north = cells_in(bounds, &[[7.8, edge + 0.01, 7.9, 48.1]], ZOOM);
+        assert_eq!(north, [cells[0].clone()]);
+        assert!(cells_in(bounds, &[], ZOOM).is_empty());
 
         let catalog = json!({"format": 1, "routes": [
             {"id": 2, "cells": ["9-267-178", "9-300-1"]},

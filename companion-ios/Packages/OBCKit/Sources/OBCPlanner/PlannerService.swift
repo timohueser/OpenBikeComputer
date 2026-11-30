@@ -5,6 +5,9 @@ public struct PlannerRelease: Decodable, Equatable, Sendable {
     public let id: String
     public let region: String
     public let bounds: [Double]
+    /// The ground of the release: a grid cell that meets one of these boxes has its route file. Nil for a release
+    /// without them, which covers its bounds.
+    public let areas: [[Double]]?
     public let basemap: URL
     public let places: URL
     public let glyphs: String
@@ -30,8 +33,8 @@ public struct PlannerRelease: Decodable, Equatable, Sendable {
     public init(id: String, region: String, bounds: [Double], basemap: URL, places: URL, glyphs: String,
                 sprites: String, terrain: String, terrain_attribution: String, search: URL, routing: URL, manifest: URL,
                 overlays: URL, routes: String? = nil, offlineCells: [String]? = nil, attribution: String? = nil,
-                landcover_attribution: String? = nil, downloads: URL? = nil) {
-        self.id = id; self.region = region; self.bounds = bounds; self.basemap = basemap; self.places = places
+                landcover_attribution: String? = nil, downloads: URL? = nil, areas: [[Double]]? = nil) {
+        self.id = id; self.region = region; self.bounds = bounds; self.areas = areas; self.basemap = basemap; self.places = places
         self.glyphs = glyphs; self.sprites = sprites; self.terrain = terrain
         self.terrain_attribution = terrain_attribution; self.search = search; self.routing = routing; self.manifest = manifest
         self.overlays = overlays; self.routes = routes; self.offlineCells = offlineCells; self.attribution = attribution

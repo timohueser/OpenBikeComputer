@@ -136,10 +136,11 @@ struct SignedRoutesTests {
         try write(routes, "routes/tiles/9-267-178.json")
         // The union of cells 9-267-177 and 9-267-178.
         let bounds = [7.734375, 47.5172006978394, 8.4375, 48.45835188280866]
-        func release(_ routes: String, cells: [String]? = nil) -> PlannerRelease {
+        func release(_ routes: String, cells: [String]? = nil, areas: [[Double]]? = nil) -> PlannerRelease {
             PlannerRelease(id: String(repeating: "a", count: 64), region: "test", bounds: bounds, basemap: directory, places: directory, glyphs: "",
                            sprites: "", terrain: "", terrain_attribution: "", search: directory, routing: directory,
-                           manifest: directory.appending(path: "release.json"), overlays: directory, routes: routes, offlineCells: cells)
+                           manifest: directory.appending(path: "release.json"), overlays: directory, routes: routes, offlineCells: cells,
+                           areas: areas)
         }
         let tiles = directory.appending(path: "routes/tiles").absoluteString + "/{cell}.json"
         let grid = try #require(RouteCatalog(release: release(tiles, cells: ["9-267-177", "9-267-178"])))
@@ -152,5 +153,9 @@ struct SignedRoutesTests {
         // A neighbour that only shares an edge with the bounds is not covered.
         #expect(try await online.loadCell("9-268-178") == nil)
         #expect(try await online.loadCell("9-267-178")?.map(\.id) == [101, 105])
+        // A cell of the bounds that no area of the release meets has no file and is not covered.
+        let apart = try #require(RouteCatalog(release: release(tiles, areas: [[7.8, 47.6, 8.0, 47.9]])))
+        #expect(try await apart.loadCell("9-267-177") == nil)
+        #expect(try await apart.loadCell("9-267-178")?.map(\.id) == [101, 105])
     }
 }

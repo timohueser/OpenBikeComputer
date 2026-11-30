@@ -82,7 +82,7 @@ def step(request):
         work = Path(temporary)
         lookup = work / "lookup.sqlite"
         search_lookup(source, lookup)
-        for name, bounds in grid.cells(metadata["bounds"]):
+        for name, bounds in grid.reach(metadata["bounds"], request["options"]["areas"]):
             shard = work / f"{name}.sqlite"
             search_shard(source, lookup, shard, bounds, metadata)
             logical = f"search/tiles/{component}/{name}.sqlite"
