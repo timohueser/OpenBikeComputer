@@ -133,7 +133,24 @@ export async function syncDevice(client: SyncClient, serial: string, library: Li
             report.waypointsLeft += sent.left;
         }
 
-        const last = await client.list({ signal });
+        let last = await client.list({ signal });
+        let storage: CardSpace | null = null;
+        try {
+            let info = await client.storageInfo(signal);
+            // One retry covers a commit between the two reads without waiting on a busy catalog.
+            if (info?.storeId === last.storeId && info.commitSequence !== last.commitSequence) {
+                last = await client.list({ signal });
+                info = await client.storageInfo(signal);
+            }
+            if (info && info.storeId === last.storeId && info.commitSequence === last.commitSequence) {
+                storage = {
+                    totalBytes: toSafeNumber(info.totalBytes, 'the card capacity'),
+                    freeBytes: toSafeNumber(info.freeBytes, 'the free space'),
+                };
+            }
+        } catch (error) {
+            problems.push(cut(error) || signal.aborted ? CABLE_OUT : text(error));
+        }
         // A day route that the device lost, or that the rider deleted on it, is gone: the entry keeps its id, and the route
         // stays on the device. A gone trip object empties its slot, and while a day of its part is on the card also the key,
         // so the next send makes it again. With no object left, the entry goes.
@@ -149,18 +166,6 @@ export async function syncDevice(client: SyncClient, serial: string, library: Li
                 const left = now(copy);
                 return left ? [[id, left]] : [];
             })));
-        }
-        let storage: CardSpace | null = null;
-        try {
-            const info = await client.storageInfo(signal);
-            if (info && info.storeId === last.storeId && info.commitSequence === last.commitSequence) {
-                storage = {
-                    totalBytes: toSafeNumber(info.totalBytes, 'the card capacity'),
-                    freeBytes: toSafeNumber(info.freeBytes, 'the free space'),
-                };
-            }
-        } catch (error) {
-            problems.push(cut(error) || signal.aborted ? CABLE_OUT : text(error));
         }
         if (!signal.aborted && remembered.device?.serial === serial && remembered.device.storeId === last.storeId) {
             rememberContents(last, storage);

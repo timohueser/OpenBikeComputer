@@ -56,7 +56,8 @@ impl Client {
             if pending.request == Request::StorageInfo && header.opcode == Opcode::List {
                 let unsupported = Refusal::new(ErrorCode::Unsupported, detail::unsupported::OPCODE);
                 if response == Response::Error(unsupported) {
-                    return Err(Error::Remote(unsupported));
+                    self.finish(Ok(Outcome::StorageInfo(None)));
+                    return Ok(());
                 }
             }
             return Err(Error::Protocol);
@@ -137,7 +138,10 @@ impl Client {
                         Outcome::Format(store)
                     }
                     (Request::ArchiveRide(_), Response::ArchiveRide(result)) => Outcome::ArchiveRide(result),
-                    (Request::StorageInfo, Response::StorageInfo(info)) => Outcome::StorageInfo(info),
+                    (Request::StorageInfo, Response::StorageInfo(info)) => {
+                        self.observe_store(info.store)?;
+                        Outcome::StorageInfo(Some(info))
+                    }
                     _ => return Err(Error::Protocol),
                 };
                 self.finish(Ok(outcome));

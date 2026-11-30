@@ -171,10 +171,11 @@ fn outcome(outcome: Outcome) -> Value {
         Outcome::ArchiveRide(result) => json!({
             "kind": "archiveRide", "commitSequence": result.sequence.to_string(), "timestamp": result.timestamp,
         }),
-        Outcome::StorageInfo(info) => json!({
+        Outcome::StorageInfo(Some(info)) => json!({
             "kind": "storageInfo", "storeId": store_text(info.store), "commitSequence": info.sequence.to_string(),
             "totalBytes": info.total_bytes.to_string(), "freeBytes": info.free_bytes.to_string(),
         }),
+        Outcome::StorageInfo(None) => json!({"kind": "storageInfoUnsupported"}),
     }
 }
 

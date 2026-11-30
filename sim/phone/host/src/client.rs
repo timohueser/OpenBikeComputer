@@ -258,6 +258,7 @@ impl ObcClient {
                 result.sequence = archive.sequence;
                 result.timestamp = archive.timestamp;
             }
+            Ok(Outcome::StorageInfo(_)) => return failure(Error::Protocol),
         }
         result
     }

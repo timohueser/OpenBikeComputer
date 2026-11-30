@@ -63,16 +63,26 @@ pub enum Error {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    Catalog { store: StoreId, sequence: u64, entries: Vec<EntryMeta> },
+    Catalog {
+        store: StoreId,
+        sequence: u64,
+        entries: Vec<EntryMeta>,
+    },
     Status(StatusResponse),
     Get(TransferResponse),
     Put(TransferResponse),
-    Remove { sequence: Option<u64> },
+    Remove {
+        sequence: Option<u64>,
+    },
     Cancel(bool),
-    Arm { reserve: ObjectId, sequence: u64 },
+    Arm {
+        reserve: ObjectId,
+        sequence: u64,
+    },
     Format(StoreId),
     ArchiveRide(ArchiveResult),
-    StorageInfo(StorageInfo),
+    /// `None` when the peer reports that it does not implement the query.
+    StorageInfo(Option<StorageInfo>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
