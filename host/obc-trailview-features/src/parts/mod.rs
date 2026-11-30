@@ -550,9 +550,10 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
         // of it, the ground has no ways).
         let class = |o: &Opening| rooms.tubes[o.tube].class.as_str();
         let drawn = |i: usize| decided.draws[at_rooms[i].tube] && input.tiles.holds(at_rooms[i].p);
-        let walls: Vec<[f64; 2]> = (decided.ends.iter().enumerate())
-            .filter(|(i, e)| drawn(*i) && e.numbers.as_ref().is_some_and(|n| n.capped))
-            .map(|(i, _)| at_rooms[i].p)
+        let walls: Vec<(f64, [f64; 2], &str)> = (decided.ends.iter().enumerate())
+            .filter_map(|(i, e)| Some((e.numbers.as_ref()?.short, i)))
+            .filter(|&(short, i)| short > 0.005 && drawn(i))
+            .map(|(short, i)| (short, at_rooms[i].p, class(&at_rooms[i])))
             .collect();
         let holes = (decided.ends.iter()).filter_map(|e| e.numbers.as_ref()).flat_map(|n| &n.holes);
         let blocked: Vec<(f64, [f64; 2], &str)> = holes

@@ -247,6 +247,10 @@ fn the_checks_count_a_wall_over_the_limit_and_ground_in_front_of_an_opening() {
     let placed = case.place(&site(&front, &[], false), &mut Vec::new());
     let checks = &placed.metrics["checks"];
     assert_eq!((checks["walls_over_the_limit"].as_u64(), checks["openings_not_clear"].as_u64()), (Some(0), Some(1)));
+    // A gully 30 m to 36 m in from the west opening, past that end's part: the tube shows out of the ground there.
+    let gully = |p: [f64; 2]| if (30.0..=36.0).contains(&p[0]) { 500.0 } else { ridge(200.0, 1.0)(p) };
+    let placed = case.place(&site(&gully, &[], false), &mut Vec::new());
+    assert_eq!(placed.metrics["checks"]["tubes_out_of_the_ground"].as_u64(), Some(1));
 }
 
 #[test]

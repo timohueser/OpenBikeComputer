@@ -236,9 +236,11 @@ pub(crate) fn sites(asks: &[Ask], input: &Input, ends: &[OpenEnd], memory: usize
                     check::at(&c.words, &c.terrain, *key, [q[0] - o.x as f64, q[1] - o.y as f64]).map(|(h, _)| h.h)
                 };
                 let heights: Vec<(Read, Option<f64>)> = reads.iter().map(|&(r, p)| (r, ground(p))).collect();
+                // The rows in front feed the checks only, not the decks, rooms and buildings of an ask.
                 let mut readers: Vec<usize> = (reads.iter())
-                    .map(|(r, _)| match *r {
-                        Read::Station(k, ..) | Read::Row(k, _) | Read::Front(k, ..) => k,
+                    .filter_map(|(r, _)| match *r {
+                        Read::Station(k, ..) | Read::Row(k, _) => Some(k),
+                        Read::Front(..) => None,
                     })
                     .collect();
                 readers.dedup();
