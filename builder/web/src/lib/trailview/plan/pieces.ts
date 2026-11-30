@@ -250,12 +250,13 @@ export class Pieces {
 
     /**
      * Takes the pipelines on a device: `frame` is the frame uniform of the eye's view, `cells` the buffer of CELLS_BYTES, `records` the
-     * records' texture, `profiles` the stamps' profile table.
+     * records' texture, `profiles` the stamps' profile table. The pipelines start once `first`, the first frames' pipelines,
+     * resolves (`first` of engine.ts says why).
      */
-    async attach(gpu: Gpu, frame: GPUBuffer, cells: GPUBuffer, records: GPUTexture, profiles: GPUBuffer): Promise<void> {
+    async attach(gpu: Gpu, frame: GPUBuffer, cells: GPUBuffer, records: GPUTexture, profiles: GPUBuffer, first: Promise<unknown>): Promise<void> {
         this.resources = undefined;
         for (const piece of this.pieces.values()) Object.assign(piece, { gpu: undefined, computed: false, stale: 'all', done: 0 });
-        const made = await gpu.once(piecePipelines), noBoxes = gpu.buffer('plan', 16, GPUBufferUsage.STORAGE);
+        const made = await first.then(() => gpu.once(piecePipelines)), noBoxes = gpu.buffer('plan', 16, GPUBufferUsage.STORAGE);
         this.resources = { gpu, frame, cells, records, profiles, noBoxes, ...made };
         this.cellsDirty = true;
     }

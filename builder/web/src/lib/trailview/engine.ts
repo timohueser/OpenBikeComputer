@@ -102,6 +102,7 @@ export interface Stats {
  * which the first frames' stamps and corners need.
  */
 const first: ((gpu: Gpu) => Promise<unknown>)[] = [terrainPipelines, groundPipelines, skyPipeline, resolvePipeline];
+const firstFrames = (gpu: Gpu) => Promise.all(first.map(make => gpu.once(make)));
 /**
  * The longest from the attach that the other passes wait for the view about the eye: a view whose eye has no ground
  * draws none. Their compile, which takes about a second on a desktop, would stall the view about the eye.
@@ -232,7 +233,7 @@ export class TrailView {
      * starts; `start` on the same device takes what it compiled, also while it still compiles.
      */
     static prepare(gpu: Gpu): Promise<void> {
-        return Promise.all(first.map(make => gpu.once(make))).then(() => gpu.once(piecePipelines)).then(() => {});
+        return firstFrames(gpu).then(() => gpu.once(piecePipelines)).then(() => {});
     }
 
     /**
@@ -527,7 +528,7 @@ export class TrailView {
         this.temporal.reset();
         // The maps at once: the ground's group binds them.
         const shadow = this.shadow.attach(gpu), frames = [uniform, this.shadow.frame];
-        await this.terrain.attach(gpu, uniform);
+        await this.terrain.attach(gpu, uniform, firstFrames(gpu));
         const surface = this.terrain.surface!, features = this.terrain.features!;
         await Promise.all([this.groundLook.attach(gpu, look, surface, this.shadow.entries()), this.sky.attach(gpu), this.resolve.attach(gpu)]);
         const drawn = new Promise<void>(resolve => {
