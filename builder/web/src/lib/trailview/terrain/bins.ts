@@ -1224,7 +1224,7 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             const ends = line.abut ? [line.abut[0] ? along[v] : 1e30, line.abut[1] ? along[n - 1] - along[v + 1] : 1e30].map(f)
                 : line.gallery ? [along[v], along[n - 1] - along[v + 1]].map(f) : line.sleepers ? [line.sleepers[v], line.sleepers[v + 1]].map(f)
                     : [line.tilt?.[2 * v] ?? 0, line.tilt?.[2 * v + 1] ?? 0];
-            // The sides with a sidewalk in bits 4 and 5. Beside the line's index, in
+            // Word 5 holds the sides with a sidewalk in bits 4 and 5. Word 13 holds, beside the line's index, in
             // steps of 2 cm, how far its edge lies out at the start and the end, where it tapers to a partner's.
             const taper = (w: number) => Math.max(-127, Math.min(127, Math.round((line.h + (line.plan?.widen[w] ?? 0) - line.h) / 0.02))) & 0xff;
             // The mitres of the two ends, then the rise of the bank to the right at each. On a tunnel that draws as parts,

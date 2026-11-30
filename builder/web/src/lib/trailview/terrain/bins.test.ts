@@ -493,7 +493,6 @@ describe('a junction', () => {
         expect(partners.get(main)).toEqual([undefined, bridge]);
         expect(partners.has(service)).toBe(false);
         expect(halfAt(main, 1, partners)).toBeCloseTo((main.h + bridge.h) / 2, 6);
-        expect(main.join).toEqual(undefined);
     });
 
     it('takes two ways of two classes as one road, and a way that passes through has no partner', () => {

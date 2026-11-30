@@ -119,8 +119,8 @@ def by_place(check):
 
 
 def dash(v, p):
-    """Metres on and each period of a line's dashes."""
-    return listed(positive, 2)(v, p) or ([] if v[0] < v[1] else wrong(p, f"{said(v)}: its metres on are not less than its period"))
+    """Metres on and each period of a line's dashes. The bounds keep both finite and above 0 in the f32 rule table."""
+    return listed(number(0.1, 1000), 2)(v, p) or ([] if v[0] < v[1] else wrong(p, f"{said(v)}: its metres on are not less than its period"))
 
 
 def point(v, p):
