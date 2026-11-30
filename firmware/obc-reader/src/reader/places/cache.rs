@@ -1,13 +1,11 @@
 //! Disposable search work. Losing an arena claim loses speed, never query state.
 
 use super::{nearer, PathProjection, Reach};
+use crate::reader::index_cache::IndexBlockCache;
 use crate::RoutePath;
 use core::cell::{Cell, RefCell};
 use core::mem::MaybeUninit;
-use obc_formats::{
-    cache::IndexBlockCache,
-    io::{ByteSource, Error},
-};
+use obc_formats::io::{ByteSource, Error};
 
 const SLOTS: usize = 384;
 const CHUNK_SLOTS: usize = 8;

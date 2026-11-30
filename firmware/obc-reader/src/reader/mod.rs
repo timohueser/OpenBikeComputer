@@ -11,6 +11,7 @@
 mod cache;
 mod errors;
 mod geometry;
+mod index_cache;
 mod map_points;
 mod nav;
 pub mod places;
@@ -648,8 +649,8 @@ fn expand_walk_bbox(query: &BBox, root: &BBox) -> BBox {
 mod tests {
     use super::cache::{ChunkLoc, WalkEntry, MAP_CHUNK_SLOTS};
     use super::*;
+    use crate::reader::index_cache::INDEX_BLOCK;
     use crate::SliceSource;
-    use obc_formats::cache::INDEX_BLOCK;
     use obc_formats::io::Error as IoError;
 
     /// A `ByteSource` reproducing a flaky-SD partial overwrite: the read at `fail_at` copies
