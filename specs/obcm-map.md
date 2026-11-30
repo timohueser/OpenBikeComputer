@@ -12,9 +12,9 @@ embedded terrain region.
   (the assembler) writes a map from baked cells ([OBCA](obca-assembly.md)).
 - Readers: `firmware/obc-reader` (`src/reader/mod.rs`, `src/reader/nav.rs`), shared by the desktop
   simulator and the nRF54L firmware.
-- Code authority: `firmware/obc-formats/src/obcm.rs` (version numbers, fixed lengths, flags,
-  sentinels, the canonical POI id table); `firmware/obc-formats/src/io.rs` (little-endian
-  primitives). Producers and consumers import these facts directly.
+- Code authority: `firmware/obc-formats/src/obcm.rs` defines the header. Its `obcm/poi.rs` module
+  holds the canonical POI id table. Both producers and consumers use the little-endian primitives
+  in `firmware/obc-formats/src/io.rs`.
 - Test vectors: [`vectors/`](vectors/README.md) (`place-train-v15.bin` §7.3,
   `landmark-section-v16.bin` §9, `peak-section-v17.bin` §10).
 - Related: [OBCA](obca-assembly.md), [OBCT](obct-terrain.md), [OBCC](obcc-catalog.md),
@@ -1153,10 +1153,10 @@ distance (100 m in the reference router).
 
 ## Reference implementations
 
-- **Format authority (Rust, no_std):** `firmware/obc-formats/src/obcm.rs` (also `OffsetScale` /
-  `ScaledOffset` for §1.1, and `UnitWriter`, §1.2's boundary-and-filler rule as a cursor) and
-  `firmware/obc-formats/src/io.rs` (checked little-endian primitives, byte source and sink). It
-  contains no reader, packer, cache, or rendering policy.
+- **Format authority (Rust, no_std):** `firmware/obc-formats/src/obcm.rs` exports the wire definitions.
+  Its `obcm/offset.rs` module defines `OffsetScale` and `ScaledOffset` (§1.1). The producer cursor
+  `UnitWriter` in `obcm/writer.rs` implements §1.2’s boundary and filler rules. The byte source,
+  sink, and checked little-endian primitives live in `firmware/obc-formats/src/io.rs`.
 - **Writer (Rust, std host):** `host/obc-draw/src/serialize.rs` encodes feature trees.
   `host/obc-network/src/serialize.rs` encodes POI, graph and snap sections.
   `host/obc-map-core/src/serialize.rs` frames these bytes, styles and routing profiles.
