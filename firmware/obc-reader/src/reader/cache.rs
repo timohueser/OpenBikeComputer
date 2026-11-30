@@ -2,8 +2,8 @@
 
 use core::cell::{RefCell, RefMut};
 
+use crate::reader::index_cache::IndexBlockCache;
 use heapless::Vec;
-use obc_formats::cache::IndexBlockCache;
 use obc_formats::io::{ByteSource, Error as IoError};
 use obc_map_scene::BBox;
 
@@ -172,7 +172,8 @@ struct WalkCache {
 
 // An index window is its 512-byte buffer plus 8 bytes of tag and alignment.
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<WalkCache>() * WALK_CACHE_SLOTS == obc_formats::cache::INDEX_BLOCK + 8);
+const _: () =
+    assert!(core::mem::size_of::<WalkCache>() * WALK_CACHE_SLOTS == crate::reader::index_cache::INDEX_BLOCK + 8);
 
 /// The streamed-map cache: a scan-resistant five-slot geometry working set, a small block cache
 /// for quadtree-node reads, and two bounded expanded-walk results. Caller-owned and reusable
