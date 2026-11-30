@@ -89,14 +89,14 @@ interfaces. A sensor poll drains a mailbox. It does not start a bus transaction.
 </figure>
 
 The application renders on demand. It repaints a region only when the facts that the region draws
-have changed, so a static screen costs no processor and no panel traffic.
+have changed, so a static screen needs no repaint.
 
 <figure class="fig">
 <div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 760px">
 <img src="../../assets/diagrams/software-architecture-04.svg" alt="The device waits for input, sensor data, an animation deadline, or the watchdog guard. It runs one cycle after a wake." data-inline-svg>
 </div>
 <div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>The device sleeps between events. A hardware timer generates the display COM signal without CPU work.</figcaption>
+<figcaption>The device sleeps between events. A separate timer wakes the display task to toggle the COM signal.</figcaption>
 </figure>
 
 [`App::run_pass`](src:firmware/obc-app/src/device_core/pass.rs) takes what the platform finished,
