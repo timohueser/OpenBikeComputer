@@ -478,14 +478,20 @@ test('on a phone, the card of a hike with a long text and no profile stays on th
   await textScrolls(page, card, 1);
 });
 
-// 844 px wide has the layout of a computer, and 667 px wide that of a phone.
-for (const [width, height] of [[844, 390], [667, 375]]) {
-  test(`in a window of ${width} × ${height} px, the card of a hike with a profile shows no strip, and two lines of its text that scroll`, async ({ page }) => {
-    const card = await openCard(page, 'Schlossberg loop', width, height);
-    await expect(card.locator('.profile')).toBeHidden();
-    await textScrolls(page, card, 2);
-  });
-}
+test('a hike card with a profile hides the strip and scrolls two lines of text in landscape', async ({ page }) => {
+  await findFreiburg(page, 844, 390);
+  for (const [width, height] of [[844, 390], [667, 375]]) {
+    await test.step(`${width} × ${height} px`, async () => {
+      await page.setViewportSize({ width, height });
+      await rowsOf(page).filter({ hasText: 'Schlossberg loop' }).click();
+      const card = page.getByRole('region', { name: 'Schlossberg loop' });
+      await expect(card.locator('.profile')).toBeHidden();
+      await textScrolls(page, card, 2);
+      await card.getByRole('button', { name: 'Close' }).click();
+      await expect(card).toHaveCount(0);
+    });
+  }
+});
 
 test('in a wide and low window, the card is in the map with its close button, and a lower picture leaves three lines of its text', async ({ page }) => {
   const card = await openCard(page, 'Westweg 2', 1440, 420);
