@@ -1,7 +1,7 @@
 # Library backup file
 
-A library backup file is a ZIP file that holds the routes, the rides, the source
-file of each ride, the library state and the settings of one browser. It can hold the photos of the
+A library backup is a ZIP file with the saved routes, the rides that have a source file,
+those source files, the library state and the settings of one browser. It can hold the photos of the
 rides. It holds no covers: the browser renders them again.
 
 - Version: `version` is `1`. A reader refuses every other version. The photos are entries and a
@@ -20,8 +20,9 @@ rides. It holds no covers: the browser renders them again.
 
 ## 1. Entries
 
-Each entry is stored with no compression (method 0), with its CRC-32 and with UTF-8 names (flag bit
-11). The file has no ZIP64 records, so it is smaller than 4 GiB and has fewer than 65,536 entries.
+The writer stores each entry without compression (method 0), with its CRC-32 and a UTF-8 name
+(flag bit 11). Its ZIP file is smaller than 4 GiB and has fewer than 65,536 entries. The reader also
+accepts ZIP64 directories and unencrypted deflated entries (method 8).
 A writer writes no file whose entries do not fit. The web app then offers a file with no photos:
 no `photos` field and no photo entry.
 
@@ -100,7 +101,7 @@ Each field is optional.
 | `sent` | Object: for a route id, an object with `card`, the `storeId` of the card that holds the route; `days`, an array with the decimal `objectId` of the route of each riding day as last put, or an empty string before its first put; `crcs`, an array of the same length with the CRC-32 of the file of each day as last put or found on the card; `gone`, an array of the ids of `days` that the last listing of the card did not hold; `trips`, an array with the decimal `objectId` of the trip object of each part of 32 days, or an empty string for none; `tripKeys`, an array with the trip key in decimal of each part, stored before the put of its trip object, or an empty string; and `key`, a hash of the name and the plan of the route when its last send finished, else an empty string |
 | `apart` | Array of ride keys: the rides that the rider took out of their group of rides on the same route |
 | `deleted` | Array of objects with `key` and an optional `device`: the rides that the rider deleted |
-| `nextMap` | Object or `null`: the map that the rider chose for the device and that is not sent yet. `regions` is an array of region ids of the map catalog. `boxes` is an array of objects with `minLat`, `minLon`, `maxLat` and `maxLon` in whole microdegrees. `light` and `dark` are the ids of the map styles for the day and for the night. `bytes` is the size of the download of the whole map |
+| `nextMap` | Object or `null`: the map that the rider chose for the device and that is not sent yet. `regions` is an array of region ids of the map catalog. `boxes` is an array of objects with `minLat`, `minLon`, `maxLat` and `maxLon` in whole microdegrees. `light` and `dark` are the ids of the map styles for the day and for the night. Optional numbers `lightVersion` and `darkVersion` give their versions when known. `bytes` is the size of the download of the whole map |
 
 ## 7. Photo record
 
