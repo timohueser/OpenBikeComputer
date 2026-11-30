@@ -73,6 +73,9 @@ pub fn pointer(request: &Request) -> Result<(), String> {
     let path = request.layers.get(INDEX).and_then(|files| files.get("release.json")).ok_or("no release.json")?;
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let document: Value = serde_json::from_slice(&bytes).map_err(|e| format!("release.json: {e}"))?;
+    if !document["areas"].is_array() {
+        return Err("release.json names no areas".into());
+    }
     let tiles = format!("{}/releases/{id}", origins.tiles_origin);
     let files = files(
         &document,

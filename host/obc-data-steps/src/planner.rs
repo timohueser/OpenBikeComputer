@@ -694,7 +694,7 @@ impl Planner {
         if on("route-facts") {
             let listed =
                 ["planner/trailview-canopy", "planner/snow"].map(|name| steps.iter().any(|step| step.name == name));
-            steps.extend(route_facts((bounds, &areas), tiles(&areas, &land, &glo30), listed));
+            steps.extend(route_facts(bounds, &areas, tiles(&areas, &land, &glo30), listed));
         }
         let roads = vec![Input::step(step::SOURCE), Input::step(step::ROADS)];
         steps.push(work(&PLANNER_ROUTING_WAYS, roads, json!({}), &functions::ROUTING_WAYS));
@@ -927,7 +927,7 @@ fn route_source_step(
 
 /// The route facts and their grid. The facts read the canopy and the `snow-seasons` archive when
 /// `listed` says that their steps are in the list.
-fn route_facts((bounds, areas): ([f64; 4], &[[f64; 4]]), glo30: Vec<Input>, [canopy, snow]: [bool; 2]) -> [Step; 2] {
+fn route_facts(bounds: [f64; 4], areas: &[[f64; 4]], glo30: Vec<Input>, [canopy, snow]: [bool; 2]) -> [Step; 2] {
     let reads = ["planner/osm/bounds", step::SOURCE, "planner/routing"].map(Input::step);
     let canopy = canopy.then(|| layer_files("planner/trailview-canopy", &["trailview-canopy.pmtiles"]));
     let snow = snow.then(|| layer_files("planner/snow", &["snow-seasons.pmtiles"]));
@@ -1513,7 +1513,9 @@ fn reach(outlines: &[Coverage], bounds: [f64; 4], margin_m: f64) -> Vec<[f64; 4]
         let ((w, s, ..), (.., e, n)) = (corner(bottom, west), corner(top, east));
         // The cells of the poles reach past ±90°, where the margin of a longitude has no meaning.
         let area = [w as f64 / 1e6, (s as f64 / 1e6).max(-90.), e as f64 / 1e6, (n as f64 / 1e6).min(90.)];
-        let [w, s, e, n] = around(area, margin_m);
+        // Outward to µdeg: the boxes go into the catalogue pointer that each page load reads.
+        let [w, s, e, n] = around(area, margin_m).map(|degrees| degrees * 1e6);
+        let [w, s, e, n] = [w.floor(), s.floor(), e.ceil(), n.ceil()].map(|udeg| udeg / 1e6);
         [w.max(bounds[0]), s.max(bounds[1]), e.min(bounds[2]), n.min(bounds[3])]
     });
     boxes.filter(|[w, s, e, n]| w < e && s < n).collect()
@@ -2531,16 +2533,13 @@ mod tests {
             assert_eq!(read, ["N39_00_W106", "N47_00_E007"], "{name}");
         }
         // The route files and the search shards of the cells near them, the release and the pointer name the reach.
-        let reach = step("planner/terrain").options["areas"].clone();
-        for name in ["planner/routing", step::FACTS, "planner/search/pois/grid", "planner/index"] {
-            let terrain_areas: Vec<[f64; 4]> = serde_json::from_value(reach.clone()).unwrap();
-            let areas: Vec<[f64; 4]> = serde_json::from_value(step(name).options["areas"].clone()).unwrap();
-            assert!(
-                areas.len() == terrain_areas.len() && areas.iter().all(|area| area[2] < -100.0 || area[0] > 6.0),
-                "{name}"
-            );
+        let reach = step("planner/routing").options["areas"].clone();
+        for name in [step::FACTS, "planner/search/pois/grid", "planner/search/addresses/grid", "planner/index"] {
+            assert_eq!(step(name).options["areas"], reach, "{name}");
         }
         let areas: Vec<[f64; 4]> = serde_json::from_value(reach).unwrap();
+        let terrain: Vec<[f64; 4]> = serde_json::from_value(step("planner/terrain").options["areas"].clone()).unwrap();
+        assert_eq!(terrain, areas.iter().map(|area| zoom_10_neighbourhood(*area)).collect::<Vec<_>>());
         let (west, east): (Vec<&[f64; 4]>, Vec<&[f64; 4]>) = areas.iter().partition(|area| area[2] < -100.0);
         assert!(!west.is_empty() && east.iter().all(|area| area[0] > 6.0), "{areas:?}");
     }

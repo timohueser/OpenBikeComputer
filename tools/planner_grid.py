@@ -21,8 +21,8 @@ def cells(bounds):
 
 
 def reach(bounds, areas):
-    """The cells of `bounds` that overlap one of `areas` with a positive area, as `grid::cells_in`
-    of planner/router-build: the ground of a release whose outlines lie far apart."""
-    def meets(b):
-        return any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for a in areas)
-    return [(name, clipped) for name, clipped in cells(bounds) if meets(clipped)]
+    """The cells of `bounds`, clipped to it, that overlap one of `areas` with a positive area, as
+    `grid::cells_in` of planner/router-build: the ground of a release whose outlines lie far apart.
+    Each area lies inside `bounds`, so its own cells are those."""
+    names = {name for area in areas for name, _ in cells(area)}
+    return [(name, clipped) for name, clipped in cells(bounds) if name in names]

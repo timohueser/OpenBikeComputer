@@ -1,7 +1,7 @@
 //! The offline grid of the planner: the Web Mercator tiles of one zoom that the coverage overlaps,
 //! each clipped to the coverage. A rider downloads the routes and the route facts of a cell.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 
 use planner_router::shape::{self, P};
@@ -57,11 +57,12 @@ pub fn cells_at(bounds: [f64; 4], zoom: u32) -> Vec<(String, [f64; 4])> {
     cells
 }
 
-/// The cells `<zoom>-<x>-<y>` of [`cells_at`] of `bounds` that overlap one of `areas` with a
-/// positive area: those of the ground of a release whose outlines lie far apart.
+/// The cells `<zoom>-<x>-<y>` of [`cells_at`] of `bounds`, clipped to it, that overlap one of
+/// `areas` with a positive area: those of the ground of a release whose outlines lie far apart.
+/// Each area lies inside `bounds`, so its own cells are those.
 pub fn cells_in(bounds: [f64; 4], areas: &[[f64; 4]], zoom: u32) -> Vec<(String, [f64; 4])> {
-    let meets = |[w, s, e, n]: &[f64; 4]| areas.iter().any(|a| a[0] < *e && *w < a[2] && a[1] < *n && *s < a[3]);
-    cells_at(bounds, zoom).into_iter().filter(|(_, clipped)| meets(clipped)).collect()
+    let names: BTreeSet<String> = areas.iter().flat_map(|area| cells_at(*area, zoom)).map(|(id, _)| id).collect();
+    cells_at(bounds, zoom).into_iter().filter(|(id, _)| names.contains(id)).collect()
 }
 
 /// The tiles at `zoom` whose box intersects the bounding box of the segment from `a` to `b`,

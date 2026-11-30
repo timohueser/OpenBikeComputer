@@ -146,7 +146,8 @@ The planner reads the `countries` of the region, or else the countries of its so
 the Geofabrik index, sorted; a region without countries is blocked. It reads the `time_zone` of the
 region, or else `UTC`. It uses the shared source selection above. Its bounds enclose the
 requested Box or union of selected outlines. Its reach is the ground near its outlines: the cells of
-2^18 µdeg that the outlines meet, as boxes, each grown by `osm.margin_m` and cut to the bounds. A
+2^18 µdeg that the outlines meet, as boxes, each grown by `osm.margin_m`, rounded outward to whole
+µdeg and cut to the bounds. A
 box is a run of cells of a row, or the runs of the same columns in rows that follow each other.
 Outlines far apart give boxes far apart; an outline across the antimeridian is split there in its
 `.poly`. The terrain areas are the
@@ -236,7 +237,7 @@ All producers are intermediate layers. Grid steps select their `objects/` and th
 | `planner/routing/grid` | `planner/routing` | Packed `routes/tiles/<cell>.json`, `routes/tiles/trails/<cell>.json` and `routes/tiles/long/<id>.json` |
 | `planner/routing/cells/grid` | `planner/routing` | `cells/` of `planner/routing`: `routing/package.json`, `routing/directory.bin` and `routing/objects/<sha256>` of [the route package contract](route-package.md), each with the transport `identity`. Its index has the kind `routing-cells` and `metadata`: `region`, `bounds`, `source_sha256` and the sorted profile names of `package.json` |
 | `planner/route-facts/grid` | `planner/route-facts` | Packed `routes/tiles/facts/<cell>.json` |
-| `planner/search/pois/grid`, `planner/search/addresses/grid` | The database of its search component | `search/tiles/<component>/<cell>.sqlite`, packed, of each grid cell that meets the reach. A cell retains intersecting places, addresses, their streets and contexts. The index records regional metadata and clipped cell bounds |
+| `planner/search/pois/grid`, `planner/search/addresses/grid` | The database of its search component | `search/tiles/<component>/<cell>.sqlite`, packed, of each grid cell. A cell retains intersecting places, addresses, their streets and contexts. The index records regional metadata and clipped cell bounds |
 | `planner/assets/grid`, `planner/model/grid`, `planner/trailview-rules/grid` | `planner/assets`, `planner/model` or `rules.json` of `planner/trailview-rules` | The input files, packed as `maps/assets/`, `search/model/` or `trailview/`. The index maps logical paths to file and transport identities |
 | `planner/fonts/grid` | `planner/basemap/grid`, `planner/places/grid`, `planner/overlays/grid` and `planner/assets/grid`: client files only. The route references are the `ref` of the overlay tiles | Packed `offline/fonts/<stack>.pbf`: the joined used glyph ranges of [the offline contract](planner-offline.md). The index maps each original glyph range to its joined stack |
 | `planner/offline/grid` | Only `index.json` of the grid steps of the parts `map`, `routing` and `search`, without `planner/ways/grid`, and of `planner/fonts/grid`, so an optional layer does not change it | Packed `offline/catalog.json` and one `offline/cells/<cell>.json` for each cell of [the offline contract](planner-offline.md#grid-publication-and-selection) |
@@ -329,5 +330,5 @@ quote stays valid while its bundle exists; a missing bundle requires a new quote
 completes synchronously; there is no polling path.
 
 A grid cell is a zoom 9 Web Mercator tile that the bounds of the region overlap, clipped to the
-bounds, that meets a box of the reach, with the id `9-<x>-<y>`. The JSON objects that `planner/routing` writes have their keys in
+bounds, that overlaps a box of the reach with a positive area, with the id `9-<x>-<y>`. The JSON objects that `planner/routing` writes have their keys in
 byte order.
