@@ -277,11 +277,11 @@ impl Cells {
 /// the two directions of a part that run at the same time each have their own `residual`, so
 /// relaxed atomics suffice. A read of `pos` of a junction of another part gives a position in that
 /// part, before or after its split: outside.
-struct Junctions {
+struct Junctions<'a> {
     /// The walk-1 ID of each junction.
     walk1: Vec<u32>,
-    /// Longitude and latitude in microdegrees.
-    point: Vec<[i32; 2]>,
+    /// The point of each walk-1 ID.
+    point: &'a [Point],
     /// The first arc of each junction, and the end.
     first: Vec<u32>,
     /// The neighbour of each arc. The arcs of a junction are sorted by neighbour.
@@ -301,7 +301,7 @@ const UNSEEN: u32 = (1 << 30) - 1;
 const SINK_SIDE: u32 = UNSEEN - 1;
 /// Above each level of a phase of the flow, and below the levels of the sides (`ISLAND`,
 /// `SINK_SIDE`, `UNSEEN`). Small in tests, so that their flows reset the levels; a part of
-/// 200 junctions or more then resets them at each phase.
+/// 198 junctions or more then resets them at each phase.
 const PHASE_END: u32 = if cfg!(test) { 200 } else { UNSEEN - 3 };
 const LEVEL: u32 = (1 << 30) - 1;
 /// A sink of the flow.
@@ -322,8 +322,6 @@ struct Part<'a> {
 struct Work<'a> {
     /// The level of a search, with the flags `SINK` and `BEST`.
     level: &'a mut [u32],
-    /// The current arc of the flow search.
-    current: &'a mut [u32],
     /// The selection of sources and sinks, the search queue, the path of the flow search, and the
     /// space of the split.
     queue: &'a mut [u32],
@@ -331,16 +329,12 @@ struct Work<'a> {
 
 impl<'a> Work<'a> {
     fn split_at(self, m: usize) -> (Work<'a>, Work<'a>) {
-        let (level, current, queue) =
-            (self.level.split_at_mut(m), self.current.split_at_mut(m), self.queue.split_at_mut(m));
-        (
-            Work { level: level.0, current: current.0, queue: queue.0 },
-            Work { level: level.1, current: current.1, queue: queue.1 },
-        )
+        let (level, queue) = (self.level.split_at_mut(m), self.queue.split_at_mut(m));
+        (Work { level: level.0, queue: queue.0 }, Work { level: level.1, queue: queue.1 })
     }
 
     fn search<'s>(&'s mut self, lo: u32, at: &'s [u32], residual: &'s [AtomicU8]) -> Search<'s> {
-        Search { lo, at, residual, level: self.level, current: self.current, queue: self.queue }
+        Search { lo, at, residual, level: self.level, queue: self.queue }
     }
 }
 
@@ -350,11 +344,10 @@ struct Search<'a> {
     at: &'a [u32],
     residual: &'a [AtomicU8],
     level: &'a mut [u32],
-    current: &'a mut [u32],
     queue: &'a mut [u32],
 }
 
-impl Junctions {
+impl Junctions<'_> {
     fn arcs(&self, junction: u32) -> std::ops::Range<usize> {
         self.first[junction as usize] as usize..self.first[junction as usize + 1] as usize
     }
@@ -367,7 +360,8 @@ impl Junctions {
 
     /// The order key of a junction in direction `direction`, with its walk-1 ID: a strict order.
     fn key(&self, direction: usize, junction: u32) -> (i64, u32) {
-        let [lon, lat] = self.point[junction as usize].map(i64::from);
+        let point = self.point[self.walk1[junction as usize] as usize];
+        let (lon, lat) = (i64::from(point.lon), i64::from(point.lat));
         ([lon, lat, lon + lat, lon - lat][direction], self.walk1[junction as usize])
     }
 }
@@ -510,24 +504,18 @@ impl Search<'_> {
                 }
                 start = 2;
             }
-            let mut tail = k;
+            // The search queues the reached junctions from `k` up, and the reached sinks from `n` down.
+            let (mut tail, mut sinks) = (k, n);
             for i in 0..border {
-                let source = self.queue[i];
-                let place = self.place(graph, source).expect("a source of the part");
-                self.current[place] = graph.first[source as usize];
-                tail = self.expand(graph, source, tail, start);
+                (tail, sinks) = self.expand(graph, self.queue[i], tail, sinks, start);
             }
-            let (mut head, mut reached) = (k, false);
+            let mut head = k;
             while head < tail {
                 let junction = self.queue[head];
                 head += 1;
-                if self.level[self.place(graph, junction).expect("a queued junction")] & SINK != 0 {
-                    reached = true;
-                    continue;
-                }
-                tail = self.expand(graph, junction, tail, start);
+                (tail, sinks) = self.expand(graph, junction, tail, sinks, start);
             }
-            if !reached {
+            if sinks == n {
                 for place in 0..n {
                     if (1..start).contains(&(self.level[place] & LEVEL)) {
                         self.set_level(place, UNSEEN);
@@ -535,10 +523,10 @@ impl Search<'_> {
                 }
                 return Some(flow);
             }
-            // The highest level of this phase; `blocking` writes its path over the queue.
-            let last = self.queue[tail - 1];
-            let top = self.level[self.place(graph, last).expect("a queued junction")] & LEVEL;
-            for i in 0..border {
+            // The highest level of this phase, before `blocking` changes levels.
+            let level = |junction| self.level[self.place(graph, junction).expect("a reached junction")] & LEVEL;
+            let top = level(self.queue[sinks]).max(if tail > k { level(self.queue[tail - 1]) } else { 0 });
+            for i in (sinks..n).rev() {
                 flow += self.blocking(graph, self.queue[i], k, start);
                 if flow > bound.load(Relaxed) {
                     return None;
@@ -557,79 +545,96 @@ impl Search<'_> {
     }
 
     /// Gives the next level to each neighbour of `junction` over an arc with residual that this
-    /// phase did not reach, and queues it at `tail`. Returns the new tail.
-    fn expand(&mut self, graph: &Junctions, junction: u32, mut tail: usize, start: u32) -> usize {
+    /// phase did not reach, and queues it: a sink below `sinks`, else at `tail`. Returns the new
+    /// `tail` and `sinks`.
+    fn expand(
+        &mut self,
+        graph: &Junctions,
+        junction: u32,
+        mut tail: usize,
+        mut sinks: usize,
+        start: u32,
+    ) -> (usize, usize) {
         let next = self.next(self.place(graph, junction).expect("a junction of the part"), start);
         for arc in graph.arcs(junction) {
             let neighbour = graph.adj[arc];
             let Some(other) = self.place(graph, neighbour) else { continue };
             if self.residual[arc].load(Relaxed) > 0 && (1..start).contains(&(self.level[other] & LEVEL)) {
                 self.set_level(other, next);
-                self.current[other] = graph.first[neighbour as usize];
-                self.queue[tail] = neighbour;
-                tail += 1;
+                if self.level[other] & SINK != 0 {
+                    sinks -= 1;
+                    self.queue[sinks] = neighbour;
+                } else {
+                    self.queue[tail] = neighbour;
+                    tail += 1;
+                }
             }
         }
-        tail
+        (tail, sinks)
     }
 
-    /// Pushes flow from `source` along paths of rising level until no path is left. The path after
-    /// the source is in `queue[k..]`. Returns the flow.
-    fn blocking(&mut self, graph: &Junctions, source: u32, k: usize, start: u32) -> u64 {
+    /// The arc of `junction` to a junction one level lower, not a sink, whose arc to `junction`
+    /// has residual: a source for the first level of the phase.
+    fn parent(&self, graph: &Junctions, junction: u32, place: usize, start: u32) -> Option<usize> {
+        let level = self.level[place] & LEVEL;
+        let wanted = if level == start { 0 } else { level - 1 };
+        graph.arcs(junction).find(|&arc| {
+            let neighbour = graph.adj[arc];
+            self.place(graph, neighbour).is_some_and(|other| self.level[other] & (LEVEL | SINK) == wanted)
+                && self.residual[graph.twin(junction, neighbour)].load(Relaxed) > 0
+        })
+    }
+
+    /// Pushes flow from the sources to the reached sink `sink` along paths of falling level, from
+    /// the sink down, until no path is left. At the start of a phase each reached junction has a
+    /// parent (`parent`), so the walk meets a dead end only where this phase filled an arc; a dead
+    /// end gets level 1, unseen in the next phase. `queue[k + i]` holds the arc from the `i`-th
+    /// junction of the path, the sink first, to the next. Returns the flow.
+    fn blocking(&mut self, graph: &Junctions, sink: u32, k: usize, start: u32) -> u64 {
         let mut flow = 0;
         let mut depth = 0;
         loop {
-            let junction = if depth == 0 { source } else { self.queue[k + depth - 1] };
+            let junction = if depth == 0 { sink } else { graph.adj[self.queue[k + depth - 1] as usize] };
             let place = self.place(graph, junction).expect("a junction of the path");
-            if depth > 0 && self.level[place] & SINK != 0 {
-                flow += u64::from(self.augment(graph, source, k, depth));
-                depth = 0;
-                continue;
-            }
-            let end = graph.first[junction as usize + 1];
-            let next = self.next(place, start);
-            let mut found = None;
-            while self.current[place] < end {
-                let arc = self.current[place] as usize;
-                let neighbour = graph.adj[arc];
-                if self.residual[arc].load(Relaxed) > 0 {
-                    if let Some(other) = self.place(graph, neighbour).filter(|&o| self.level[o] & LEVEL == next) {
-                        found = Some((neighbour, other));
-                        break;
+            match self.parent(graph, junction, place, start) {
+                Some(arc) => {
+                    let parent = self.place(graph, graph.adj[arc]).expect("a parent in the part");
+                    if self.level[parent] & LEVEL == 0 {
+                        flow += u64::from(self.augment(graph, sink, k, depth, arc));
+                        depth = 0;
+                    } else {
+                        self.queue[k + depth] = arc as u32;
+                        depth += 1;
                     }
                 }
-                self.current[place] += 1;
-            }
-            match found {
-                Some((neighbour, _)) => {
-                    self.queue[k + depth] = neighbour;
-                    depth += 1;
-                }
                 None => {
+                    self.set_level(place, 1);
                     if depth == 0 {
                         return flow;
                     }
-                    // A dead end: no path passes here again in this phase.
-                    self.set_level(place, 1);
                     depth -= 1;
-                    let parent = if depth == 0 { source } else { self.queue[k + depth - 1] };
-                    let parent = self.place(graph, parent).expect("a junction of the path");
-                    self.current[parent] += 1;
                 }
             }
         }
     }
 
-    /// Pushes the bottleneck along the path from `source` through `queue[k..k + depth]`.
-    fn augment(&self, graph: &Junctions, source: u32, k: usize, depth: usize) -> u8 {
-        let path = |i: usize| if i == 0 { source } else { self.queue[k + i - 1] };
-        let arc = |i: usize| self.current[self.place(graph, path(i)).expect("a junction of the path")] as usize;
-        let bottleneck = (0..depth).map(|i| self.residual[arc(i)].load(Relaxed)).min().expect("a path of one arc");
-        for i in 0..depth {
-            let arc = arc(i);
-            let twin = graph.twin(path(i), graph.adj[arc]);
-            self.residual[arc].fetch_sub(bottleneck, Relaxed);
-            self.residual[twin].fetch_add(bottleneck, Relaxed);
+    /// Pushes the bottleneck along the path of `queue[k..k + depth]` and then `last`, from `sink`
+    /// to a source.
+    fn augment(&self, graph: &Junctions, sink: u32, k: usize, depth: usize, last: usize) -> u8 {
+        // Each arc of the path with the arc back, which the flow runs along.
+        let arcs = || {
+            let mut junction = sink;
+            (0..=depth).map(move |i| {
+                let arc = if i == depth { last } else { self.queue[k + i] as usize };
+                let back = graph.twin(junction, graph.adj[arc]);
+                junction = graph.adj[arc];
+                (arc, back)
+            })
+        };
+        let bottleneck = arcs().map(|(_, back)| self.residual[back].load(Relaxed)).min().expect("a path of one arc");
+        for (arc, back) in arcs() {
+            self.residual[back].fetch_sub(bottleneck, Relaxed);
+            self.residual[arc].fetch_add(bottleneck, Relaxed);
         }
         bottleneck
     }
@@ -751,7 +756,7 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
     let edges: Column<((u32, u32), u8)> =
         sort::sorted(pairs).counted().map(|(pair, count)| (pair, count.min(127) as u8)).collect();
     let arcs = 2 * edges.len();
-    let need = 48 * j as u64 + 6 * arcs as u64;
+    let need = 32 * j as u64 + 6 * arcs as u64;
     let budget = work::page_budget()?.0;
     if need > budget {
         return Err(format!("The partition needs {need} bytes; the page budget is {budget}"));
@@ -770,7 +775,7 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
     }
     let mut level = vec![0u32; j];
     let mut graph = Junctions {
-        point: walk1.iter().map(|&id| points.values()[id as usize]).map(|point| [point.lon, point.lat]).collect(),
+        point: points.values(),
         walk1,
         first: vec![0; j + 1],
         adj: vec![0; arcs],
@@ -811,14 +816,11 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
             graph.residual.iter().for_each(|residual| residual[arc].store(capacity, Relaxed));
         }
     }
-    let (mut current, mut queue) = (vec![0u32; j], vec![0u32; j]);
-    let (mut level2, mut current2, mut queue2) = (vec![0u32; j], vec![0u32; j], vec![0u32; j]);
-    let work = [
-        Work { level: &mut level, current: &mut current, queue: &mut queue },
-        Work { level: &mut level2, current: &mut current2, queue: &mut queue2 },
-    ];
+    let mut queue = vec![0u32; j];
+    let (mut level2, mut queue2) = (vec![0u32; j], vec![0u32; j]);
+    let work = [Work { level: &mut level, queue: &mut queue }, Work { level: &mut level2, queue: &mut queue2 }];
     let tree = split(&graph, sizes[0] as usize, Part { lo: 0, at: &mut at, work });
-    drop((level, current, queue, level2, current2, queue2));
+    drop((level, queue, level2, queue2));
     let mut rank = Column::filled(j, 0u32);
     for (junction, pos) in graph.pos.iter().enumerate() {
         rank.values_mut()[graph.walk1[junction] as usize] = pos.load(Relaxed);
@@ -1005,7 +1007,7 @@ mod tests {
     }
 
     /// Junctions `0..n` in their own order, with the roads `(a, b, capacity)`, each pair once.
-    fn junctions(n: u32, roads: &[(u32, u32, u8)]) -> Junctions {
+    fn junctions(n: u32, roads: &[(u32, u32, u8)]) -> Junctions<'static> {
         let mut lists = vec![Vec::new(); n as usize];
         for &(a, b, capacity) in roads {
             lists[a as usize].push((b, capacity));
@@ -1020,7 +1022,7 @@ mod tests {
         }
         Junctions {
             walk1: (0..n).collect(),
-            point: vec![[0, 0]; n as usize],
+            point: Vec::leak(vec![Point::default(); n as usize]),
             first,
             adj,
             residual: [0, 1].map(|_| capacity.iter().map(|&c| AtomicU8::new(c)).collect()),
@@ -1106,14 +1108,13 @@ mod tests {
 
             let graph = junctions(n, &roads);
             let (at, mut level) = ((0..n).collect::<Vec<_>>(), vec![0u32; n as usize]);
-            let (mut current, mut queue) = (vec![0u32; n as usize], vec![0u32; n as usize]);
+            let mut queue = vec![0u32; n as usize];
             queue[..sources.len()].copy_from_slice(&sources);
             for &sink in &sinks {
                 level[sink as usize] |= SINK;
             }
             let residual = &graph.residual[0];
-            let mut search =
-                Search { lo: 0, at: &at, residual, level: &mut level, current: &mut current, queue: &mut queue };
+            let mut search = Search { lo: 0, at: &at, residual, level: &mut level, queue: &mut queue };
             let flow = search.flow(&graph, sources.len(), &AtomicU64::new(u64::MAX));
             assert_eq!(flow, Some(expected), "round {round}");
             let found: Vec<bool> = level.iter().map(|&level| level & LEVEL != UNSEEN).collect();
@@ -1133,10 +1134,9 @@ mod tests {
         let graph = junctions(16, &roads);
         let at: Vec<u32> = (0..16).collect();
         let run = |bound: u64| {
-            let (mut level, mut current, mut queue) = (vec![UNSEEN; 16], vec![0u32; 16], vec![0u32; 16]);
+            let (mut level, mut queue) = (vec![UNSEEN; 16], vec![0u32; 16]);
             let residual = &graph.residual[0];
-            let mut search =
-                Search { lo: 0, at: &at, residual, level: &mut level, current: &mut current, queue: &mut queue };
+            let mut search = Search { lo: 0, at: &at, residual, level: &mut level, queue: &mut queue };
             let bound = AtomicU64::new(bound);
             let found = search.direction(&graph, 0, 4, &bound);
             (found, bound.load(Relaxed), level.iter().map(|&level| level & LEVEL == SINK_SIDE).collect::<Vec<_>>())
