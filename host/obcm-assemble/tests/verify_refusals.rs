@@ -354,6 +354,29 @@ fn an_adjacency_delta_that_points_elsewhere_is_refused() {
     });
 }
 
+#[test]
+fn a_one_way_edge_with_the_wrong_far_endpoint_is_refused() {
+    refuses("one-way edge to the wrong junction", "endpoints do not match", |bytes| {
+        let records = node_records(bytes);
+        let from = records[0];
+        let entry = neighbor(from, 0);
+        let to_id = u32::from_le_bytes(bytes[entry..entry + 4].try_into().unwrap());
+        let to = records.into_iter().find(|&at| node_id(bytes, at) == to_id).unwrap();
+
+        // Replace the reciprocal entry with another valid entry from the same junction.
+        let reverse = (0..bytes[to + 12] as usize)
+            .find(|&k| bytes[neighbor(to, k)..neighbor(to, k) + 4] == node_id(bytes, from).to_le_bytes())
+            .unwrap();
+        assert!(bytes[to + 12] >= 2 && bytes[from + 12] >= 2);
+        let other = neighbor(to, usize::from(reverse == 0));
+        bytes.copy_within(other..other + NAV_NEIGHBOR_LEN, neighbor(to, reverse));
+
+        // The remaining claim keeps its edge, but names a different, correctly located neighbour.
+        let sibling = neighbor(from, 1);
+        bytes.copy_within(sibling..sibling + 8, entry);
+    });
+}
+
 /// Every `Edge Id` decodes. An id past the edge pool is the graft's characteristic failure, a wrong
 /// chunk base, seen from the adjacency side.
 #[test]
