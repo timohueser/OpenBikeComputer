@@ -418,32 +418,23 @@ fn record_digest(node: &NavNodeRef<'_>) -> u64 {
     h
 }
 
-/// One adjacency entry's claim on its edge, as a spillable record:
-/// `(edge id, the claiming junction, cost m, way kind, the claimant's coordinate)` — everything the
-/// edge checks need once the walk has gone by.
-///
-/// The claimant's coordinate travels with the claim, which is what makes the banded table work: the
-/// edge-decode pass reads the stream in edge order, and edge ids have nothing to do with node ids,
-/// so looking the coordinate up would be a random access into a table that is only partly resident.
-///
-/// The fields are big-endian and in key order, so the byte-lexicographic comparator [`by_claim`] is
-/// the `(edge_id, from, cost, kind)` ordering. The coordinate sits last, where it can never change
-/// an ordering: it is a function of `from`.
+/// One adjacency entry's claim on its edge. Both junction coordinates travel in the scratch
+/// record because the edge-decode pass runs in edge order with only one node band resident.
+/// The big-endian key starts with (edge id, claiming junction, cost, kind).
 ///
 /// `Ascent M` is deliberately absent: it is the one adjacency field the two directions of an edge
 /// legitimately disagree about, so it is not a claim about the edge.
-const CLAIM_LEN: usize = 21;
+const CLAIM_LEN: usize = 29;
 
-fn claim(edge_id: u32, from: u32, cost: u32, kind: u8, lat: i32, lon: i32) -> [u8; CLAIM_LEN] {
+fn claim(edge_id: u32, from: u32, cost: u32, kind: u8, origin: (i32, i32), destination: (i32, i32)) -> [u8; CLAIM_LEN] {
     let mut r = [0u8; CLAIM_LEN];
     r[0..4].copy_from_slice(&edge_id.to_be_bytes());
     r[4..8].copy_from_slice(&from.to_be_bytes());
     r[8..12].copy_from_slice(&cost.to_be_bytes());
     r[12] = kind;
-    // Biased so the byte order is the signed order. The coordinate never decides a comparison, but
-    // an encoding that only sorts positive values correctly is a trap for whoever keys on it next.
-    r[13..17].copy_from_slice(&((lat as u32) ^ 0x8000_0000).to_be_bytes());
-    r[17..21].copy_from_slice(&((lon as u32) ^ 0x8000_0000).to_be_bytes());
+    for (slot, value) in r[13..].chunks_exact_mut(4).zip([origin.0, origin.1, destination.0, destination.1]) {
+        slot.copy_from_slice(&((value as u32) ^ 0x8000_0000).to_be_bytes());
+    }
     r
 }
 
@@ -464,12 +455,12 @@ fn claim_agreement(r: &[u8; CLAIM_LEN]) -> (u32, u8) {
     (be32(r, 8), r[12])
 }
 
-/// The claimant's `(lat, lon)` in absolute µdeg.
-fn claim_coord(r: &[u8; CLAIM_LEN]) -> (i32, i32) {
-    ((be32(r, 13) ^ 0x8000_0000) as i32, (be32(r, 17) ^ 0x8000_0000) as i32)
+/// An endpoint's `(lat, lon)` in absolute µdeg.
+fn claim_coord(r: &[u8; CLAIM_LEN], at: usize) -> (i32, i32) {
+    ((be32(r, at) ^ 0x8000_0000) as i32, (be32(r, at + 4) ^ 0x8000_0000) as i32)
 }
 
-/// Claims order by their bytes, which is `(edge_id, from, cost, kind)` — see [`claim`].
+/// Claims order by their bytes — see [`claim`].
 ///
 /// The edge id is compared first as one word, which is the same order: it decides every comparison
 /// but those between one edge's own claims, and this runs once per step of the claim sort, where a
@@ -642,7 +633,9 @@ fn verify_nav(
                 }
                 if let Some(sort) = claims.as_mut() {
                     union(&mut parent, node.id, n.id);
-                    if let Err(e) = sort.push(claim(n.edge_id, node.id, n.cost_m, n.way_kind, node.lat, node.lon)) {
+                    if let Err(e) =
+                        sort.push(claim(n.edge_id, node.id, n.cost_m, n.way_kind, (node.lat, node.lon), (n.lat, n.lon)))
+                    {
                         spill = Some(e);
                         return;
                     }
@@ -724,9 +717,7 @@ fn for_each_reached_node(
 /// The edge half, in one pass over the sorted claim stream: both directions agree, every `Edge Id`
 /// decodes, and the record's polyline ends at the junctions that claim it.
 ///
-/// The stream is sorted, so equal claims are adjacent and the dedup is a scan. Repeated records are
-/// already gone, through the `done` bitmap, so what it removes is the one case that survives: a
-/// junction with two neighbours over a single edge id at the same cost and kind.
+/// The stream is sorted, so equal claims are adjacent and the dedup is a scan.
 ///
 /// Because the pass is grouped by edge id, a map with both a disagreeing edge and an undecodable
 /// one names whichever comes first by id. Both are refusals and no check is weakened; only the
@@ -766,7 +757,7 @@ fn check_edges(
                 edges += 1;
             }
         }
-        open.expect("the group is open").check_endpoint(&record)?;
+        open.expect("the group is open").check_endpoints(&record)?;
     }
     if let Some(g) = open {
         g.check_length()?;
@@ -799,15 +790,13 @@ impl Group {
         Ok(())
     }
 
-    /// The polyline runs from endpoint `a` to endpoint `b` inclusive, so each claimant's stored
-    /// coordinate must be one of its ends. The claim carries `(lat, lon)` and the reader hands
-    /// polyline vertices back as `(lon, lat)`, so the comparison is made in the reader's order.
-    fn check_endpoint(&self, record: &[u8; CLAIM_LEN]) -> Result<()> {
-        let coord = claim_coord(record);
-        let want = (coord.1, coord.0);
-        if self.first != want && self.last != want {
+    fn check_endpoints(&self, record: &[u8; CLAIM_LEN]) -> Result<()> {
+        let (lat, lon) = claim_coord(record, 13);
+        let (to_lat, to_lon) = claim_coord(record, 21);
+        let endpoints = ((lon, lat), (to_lon, to_lat));
+        if endpoints != (self.first, self.last) && endpoints != (self.last, self.first) {
             return Err(Error::Verify(format!(
-                "edge {} does not end at node {}'s coordinate {coord:?} (§4.8.4)",
+                "edge {} endpoints do not match the adjacency from node {} (§4.8.4)",
                 self.edge_id,
                 claim_from(record)
             )));
@@ -979,27 +968,31 @@ mod tests {
     fn sorting_groups_the_claims_by_edge_and_dedup_leaves_the_distinct_set() {
         let rows = [(7, 1, 30, 2), (3, 9, 10, 1), (7, 1, 30, 2), (3, 2, 10, 1)];
         let mut claims: Vec<[u8; CLAIM_LEN]> =
-            rows.iter().map(|&(e, f, c, k)| claim(e, f, c, k, -1_000 - f as i32, 2_000)).collect();
+            rows.iter().map(|&(e, f, c, k)| claim(e, f, c, k, (-1_000 - f as i32, 2_000), (0, 0))).collect();
         claims.sort_by(by_claim);
         claims.dedup();
         let got: Vec<(u32, u32, u32, u8)> =
             claims.iter().map(|r| (claim_edge(r), claim_from(r), claim_agreement(r).0, claim_agreement(r).1)).collect();
         assert_eq!(got, vec![(3, 2, 10, 1), (3, 9, 10, 1), (7, 1, 30, 2)]);
         // …and the coordinate rides along untouched, negative µdeg included.
-        assert_eq!(claim_coord(&claims[0]), (-1_002, 2_000));
+        assert_eq!(claim_coord(&claims[0], 13), (-1_002, 2_000));
     }
 
     /// The whole claim record round-trips at the extremes of every field. A mis-sized slice in
     /// [`claim`] would otherwise show up as a mystery verify failure on one map in a thousand.
     #[test]
     fn a_claim_round_trips_at_the_extremes() {
-        let r = claim(u32::MAX, u32::MAX - 1, u32::MAX, 0xff, i32::MIN, i32::MAX);
+        let r = claim(u32::MAX, u32::MAX - 1, u32::MAX, 0xff, (i32::MIN, i32::MAX), (i32::MAX, i32::MIN));
         assert_eq!(claim_edge(&r), u32::MAX);
         assert_eq!(claim_from(&r), u32::MAX - 1);
         assert_eq!(claim_agreement(&r), (u32::MAX, 0xff));
-        assert_eq!(claim_coord(&r), (i32::MIN, i32::MAX));
-        assert_eq!(by_claim(&claim(1, 0, 0, 0, 0, 0), &claim(2, 0, 0, 0, 0, 0)), Ordering::Less);
-        assert_eq!(by_claim(&claim(1, 0, 0, 0, i32::MAX, 0), &claim(1, 0, 0, 0, i32::MIN, 0)), Ordering::Greater);
+        assert_eq!(claim_coord(&r, 13), (i32::MIN, i32::MAX));
+        assert_eq!(claim_coord(&r, 21), (i32::MAX, i32::MIN));
+        assert_eq!(by_claim(&claim(1, 0, 0, 0, (0, 0), (0, 0)), &claim(2, 0, 0, 0, (0, 0), (0, 0))), Ordering::Less);
+        assert_eq!(
+            by_claim(&claim(1, 0, 0, 0, (i32::MAX, 0), (0, 0)), &claim(1, 0, 0, 0, (i32::MIN, 0), (0, 0))),
+            Ordering::Greater
+        );
     }
 
     /// The `done` bitmap is what makes walk 2 one pass per junction rather than one per record.
