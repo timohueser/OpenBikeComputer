@@ -575,33 +575,29 @@ function renumberNights(trip: Trip, from: number, delta: 1 | -1): Trip {
             : p.legEnd && ids.has(p.legEnd) ? { ...p, legEnd: ids.get(p.legEnd) } : p) };
 }
 
-// Fixes the free ends of the days `nights` where they are now, as moved day ends, so that an edit of the days between them
-// changes no other day.
-function holdNights(trip: Trip, days: Day[], nights: number[]): Trip {
-    const free = nights.filter(night => night >= 1 && night < days.length && !days[night - 1].pinned);
-    return { ...trip, splits: { ...trip.splits, ...Object.fromEntries(free.map(night => [night, days[night - 1].to])) } };
+// The entries of a record by night without night `night`; none is no record.
+function withoutNight<T>(byNight: Record<number, T> | undefined, night: number): Record<number, T> | undefined {
+    const { [night]: _, ...others } = byNight ?? {};
+    return Object.keys(others).length ? others : undefined;
 }
 
 /** Day `night` and the next day become one day. A kept night between them becomes a shaping point, so the route stays,
  * and a moved one goes. The nights after it count one less. */
-export function joinDays(trip: Trip, line: RoutingLine | undefined, night: number): Trip {
-    const { days } = planView(trip, line);
-    if (!multiDay(trip) || !Number.isInteger(night) || night < 1 || night >= days.length) return trip;
-    const held = holdNights(trip, days, [night - 1, night + 1]), kept = held.points.find(p => p.kind === 'night' && p.night === night);
-    const { [night]: _, ...splits } = held.splits ?? {};
-    const { [night]: __, ...stay } = held.nightStay ?? {};
-    const joined = { ...kept ? shapeNight(held, kept) : held, splits, nightStay: Object.keys(stay).length ? stay : undefined };
-    return { ...renumberNights(joined, night + 1, -1), days: days.length - 1, daysSet: true };
+export function joinDays(trip: Trip, night: number): Trip {
+    const count = nightCount(trip), kept = trip.points.find(p => p.kind === 'night' && p.night === night);
+    if (!multiDay(trip) || !Number.isInteger(night) || night < 1 || night >= count) return trip;
+    const joined = { ...kept ? shapeNight(trip, kept) : trip, splits: withoutNight(trip.splits, night), nightStay: withoutNight(trip.nightStay, night) };
+    return { ...renumberNights(joined, night + 1, -1), days: count - 1, daysSet: true };
 }
 
-/** Day `day` becomes two days of the same riding time, with a moved day end between them. The nights after it count one
- * more. A trip of `maxRidingDays` days stays as it is. */
-export function splitDay(trip: Trip, line: RoutingLine | undefined, day: number): Trip {
-    const { days, line: paced } = planView(trip, line), split = days[day - 1];
-    if (!multiDay(trip) || !split || days.length >= maxRidingDays) return trip;
-    const effort = effortScale(paced), middle = effort.progress((effort.at(split.from) + effort.at(split.to)) / 2);
-    const held = renumberNights(holdNights(trip, days, [day - 1, day]), day, 1);
-    return { ...held, days: days.length + 1, daysSet: true, splits: { ...held.splits, [day]: middle } };
+/** `day`, as the day list shows it, becomes two days of the same riding time, with a moved day end between them. The
+ * nights after it count one more. A trip of `maxRidingDays` days, and a trip whose line is not calculated, stay as they are. */
+export function splitDay(trip: Trip, line: RoutingLine | undefined, day: Pick<Day, 'number' | 'from' | 'to'>): Trip {
+    const count = nightCount(trip);
+    if (!line || !multiDay(trip) || !Number.isInteger(day.number) || day.number < 1 || day.number > count || count >= maxRidingDays) return trip;
+    const effort = effortScale(planView(trip, line).line), middle = effort.progress((effort.at(day.from) + effort.at(day.to)) / 2);
+    const split = renumberNights(trip, day.number, 1);
+    return { ...split, days: count + 1, daysSet: true, splits: { ...split.splits, [day.number]: middle } };
 }
 
 /** A clicked point extends a single route at its end. On a trip it joins its nearest leg, so it stays in the day it lies in. */
