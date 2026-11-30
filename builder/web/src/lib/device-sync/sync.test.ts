@@ -119,7 +119,7 @@ function setup(storeId = CARD, extents?: number) {
 }
 
 describe('syncDevice', () => {
-    it('only keeps capacity from the same catalog snapshot', async () => {
+    it('refreshes the catalog when the card commits before the capacity reply', async () => {
         const { rig, sync } = setup(CARD, 8_192);
         rememberCard(SERIAL, CARD);
         expect(await sync()).toMatchObject({ problem: null });
@@ -131,11 +131,28 @@ describe('syncDevice', () => {
             return readStorage(signal);
         });
         expect(await sync()).toMatchObject({ problem: null });
-        expect(remembered.device).toMatchObject({ routes: 0, storage: null });
+        expect(remembered.device).toMatchObject({ routes: 1, storage: { totalBytes: 8_194 * 2 ** 20, freeBytes: 8_191 * 2 ** 20 } });
 
         storageInfo.mockResolvedValueOnce(null);
         expect(await sync()).toMatchObject({ problem: null });
         expect(remembered.device).toMatchObject({ routes: 1, storage: null });
+        await rig.close();
+    });
+
+    it('reconciles the completed catalog when the cable comes out during the capacity read', async () => {
+        const { rig, library, routes, send, sync } = setup();
+        rememberCard(SERIAL, CARD);
+        await send(plan());
+        expect(await sync()).toMatchObject({ sent: 1, problem: null });
+        await rig.client.remove(routes()[0]);
+
+        const controller = new AbortController();
+        const client = wrapped(rig.client, { storageInfo: async () => {
+            controller.abort();
+            throw new DeviceError('aborted', 'The storage read was cancelled.');
+        } });
+        expect(await syncDevice(client, SERIAL, library, controller.signal)).toMatchObject({ problem: CABLE_OUT });
+        expect(await library.state('sent')).toEqual({});
         await rig.close();
     });
 

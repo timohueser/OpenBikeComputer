@@ -1506,7 +1506,7 @@ impl<D: BlockDevice> Store for FlatStore<D> {
         if u64::from(free.free()) < extents {
             return Err(StoreError::NoSpace { required: bytes });
         }
-        let ranges = free.first_fit(extents as u32).ok_or(StoreError::TooFragmented)?;
+        let ranges = free.first_fit(extents as u32, self.extents).ok_or(StoreError::TooFragmented)?;
         // Taken before the claim, so a full table gives the map back nothing to undo.
         let mut rows = self.reservations.borrow_mut();
         let slot = rows.iter().position(Option::is_none).ok_or(StoreError::Busy)?;

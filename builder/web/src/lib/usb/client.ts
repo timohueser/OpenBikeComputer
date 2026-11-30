@@ -5,7 +5,7 @@ import { DeviceError, asDeviceError } from "./errors";
 import { bytesSource, type ObjectSource } from "./source";
 import type { DeviceLink } from "./pipe";
 import { DEVICE_INFO_MAX, GET_DEVICE_INFO, decodeDeviceInfo, type DeviceInfo } from "./records";
-import { Detail, NO_OBJECT, Opcode, hex, toSafeNumber, type ObjectRef, type ObjectKind,
+import { NO_OBJECT, Opcode, hex, toSafeNumber, type ObjectRef, type ObjectKind,
     type ListPage, type CatalogEntry, type StatusResponse, type GetResponse, type PutResponse,
     type ArmResponse, type FormatResponse, type ArchiveResponse } from "./protocol";
 
@@ -130,13 +130,8 @@ export class FlatStoreClient {
     }
 
     async storageInfo(signal?: AbortSignal): Promise<StorageInfo | null> {
-        try {
-            return body(await this.io.run({ op: "storageInfo" }, Opcode.StorageInfo, { signal }));
-        } catch (error) {
-            if (error instanceof DeviceError && error.code === "unsupported" &&
-                error.refusal?.detail === Detail.unsupported.opcode && error.refusal.context === 0n) return null;
-            throw error;
-        }
+        const answer = await this.io.run({ op: "storageInfo" }, Opcode.StorageInfo, { signal });
+        return answer.kind === "storageInfoUnsupported" ? null : body(answer);
     }
 
     async status(ref: ObjectRef, signal?: AbortSignal): Promise<StatusResponse> {

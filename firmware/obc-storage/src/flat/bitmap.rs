@@ -16,7 +16,6 @@ const WORDS: usize = MAX_EXTENTS as usize / 64;
 #[derive(Debug, Clone)]
 pub struct FreeMap {
     words: [u64; WORDS],
-    extents: u32,
 }
 
 impl Default for FreeMap {
@@ -32,11 +31,10 @@ impl FreeMap {
     /// A `const` and not only a [`Default`], because a constant expression is copied straight into the
     /// store being built while `FreeMap::default()` returns 8 KiB through a stack temporary. CI
     /// measures that frame.
-    pub const BLANK: FreeMap = FreeMap { words: [u64::MAX; WORDS], extents: 0 };
+    pub const BLANK: FreeMap = FreeMap { words: [u64::MAX; WORDS] };
 
     /// Every extent of a card with `extents` extents free, and every address above it unavailable.
     pub fn reset(&mut self, extents: u32) {
-        self.extents = extents;
         self.words = [0; WORDS];
         for word in self.words.iter_mut().skip((extents as usize).div_ceil(64)) {
             *word = u64::MAX;
@@ -84,17 +82,17 @@ impl FreeMap {
     /// First-fit over the free bitmap in ascending extent order, at most eight ranges. `None` is the
     /// refusal — the caller sees it, never a partial object. Nothing is marked here: the caller claims
     /// the result, so a refusal leaves the map untouched.
-    pub fn first_fit(&self, extents: u32) -> Option<Ranges> {
+    pub fn first_fit(&self, extents: u32, card_extents: u32) -> Option<Ranges> {
         let mut out = Ranges::default();
         let mut remaining = extents;
         let mut extent = 0u32;
-        while remaining > 0 && extent < self.extents {
+        while remaining > 0 && extent < card_extents {
             if self.is_used(extent) {
                 extent += 1;
                 continue;
             }
             let start = extent;
-            while extent < self.extents && !self.is_used(extent) && extent - start < remaining {
+            while extent < card_extents && !self.is_used(extent) && extent - start < remaining {
                 extent += 1;
             }
             out.push(start as u16, (extent - start) as u16)?;
@@ -116,14 +114,15 @@ mod tests {
 
     #[test]
     fn a_fresh_card_is_entirely_free_and_its_tail_is_unavailable() {
-        let map = map(30_718);
-        assert_eq!(map.free(), 30_718);
+        let extents = 30_718;
+        let map = map(extents);
+        assert_eq!(map.free(), extents);
         assert!(!map.is_used(30_717));
         assert!(map.is_used(30_718), "an extent past the card's count is not marked unavailable");
         assert!(map.is_used(MAX_EXTENTS - 1));
         // Eight ranges is the cap, so the whole card only fits in one when it is one run.
-        assert_eq!(map.first_fit(30_718).unwrap().extents(), 30_718);
-        assert!(map.first_fit(30_719).is_none());
+        assert_eq!(map.first_fit(extents, extents).unwrap().extents(), extents);
+        assert!(map.first_fit(extents + 1, extents).is_none());
 
         // A count that lands exactly on a word boundary takes the other branch of reset.
         let mut aligned = FreeMap::default();
@@ -141,7 +140,7 @@ mod tests {
         used.push(4, 1).unwrap();
         map.claim(&used).unwrap();
 
-        let allocated = map.first_fit(3).unwrap();
+        let allocated = map.first_fit(3, 64).unwrap();
         assert_eq!(allocated.iter().collect::<heapless::Vec<_, 8>>()[..], [(2, 2), (5, 1)]);
         assert_eq!(allocated.extents(), 3);
     }
