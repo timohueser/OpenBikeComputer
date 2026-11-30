@@ -226,6 +226,7 @@ impl Holdings {
             return held;
         }
         let dataset = self.datasets.iter().find(|dataset| dataset.sources.contains(&source.id));
+        held.no_dataset = source.keep == Keep::Archive && dataset.is_none();
         if let Some(dataset) = dataset {
             held.dataset = Some(dataset.dataset.clone());
             held.archive_files =
@@ -254,7 +255,6 @@ impl Holdings {
             return held;
         }
         held.gap = source.id.starts_with("dtm-");
-        held.no_dataset = source.keep == Keep::Archive && dataset.is_none();
         held
     }
 
@@ -1118,6 +1118,17 @@ mod tests {
         assert_eq!(held("osm-planet").status, SourceStatus::Live);
         assert!(held("nasa-svs-moon").no_dataset);
         assert_eq!(held("query-model").status, SourceStatus::Prepared, "R2 keeps our own asset");
+    }
+
+    #[test]
+    fn stored_archive_sources_still_show_their_missing_dataset() {
+        let mut holdings = holdings();
+        for (id, status) in [("nasa-svs-moon", SourceStatus::Held), ("hansen-gfc", SourceStatus::Partial)] {
+            let snapshots = vec![Stored { version: "v1".into(), bytes: 40 }];
+            holdings.stored.insert(id.into(), InStore { snapshots, ..InStore::default() });
+            let held = holdings.held(source(id));
+            assert_eq!((held.status, held.place.as_deref(), held.no_dataset), (status, Some("store"), true), "{id}");
+        }
     }
 
     #[test]
