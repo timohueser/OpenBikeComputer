@@ -65,6 +65,22 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         expect(Object.values(SURFACES).slice(RAIL_CODE - 1)).toEqual([rail, narrow, rail, narrow]);
     });
 
+    it('holds the tangent, the bank and the widening of an alignment in each record of a tunnel', () => {
+        const tile = { level: 13, x: 4287, y: 2889 }, tangent = Math.PI / 4, xy = [4000, 4000, 4400, 4400].map(v => v * 4);
+        const plan = { along: 0, backward: false, tangent: Float32Array.of(tangent, tangent), grade: new Float32Array(2), bank: Float32Array.of(0.05, 0.05), widen: Float32Array.of(0.5, 0.5), side: new Float32Array(2), walk: new Float32Array(2) };
+        const list = [{ kind: 'tunnel', tags: { highway: 'tertiary' }, geometry: 'line' as const, parts: [{ outer: false, xy: Float32Array.from(xy, v => v / 4), z: Float32Array.of(1000, 1000), plan }] }];
+        const [line] = features(list, tile).lines, shift = 22 - 17, node = { level: 17, x: Math.floor(line.xy[0] / (PAGE * 2 ** shift)), y: Math.floor(line.xy[1] / (PAGE * 2 ** shift)) };
+        const { data } = nodeStamps(list, tile, node);
+        const records = 2 + GRID * GRID + 1 + data![1], word = (i: number) => data![records + RECORD * (data![0] - 1) + i];
+        const snorm = (w: number) => [(w << 16) >> 16, w >> 16].map(v => v / 32767);
+        expect(word(4)).toBe(TUNNEL);
+        for (const end of [9, 10]) for (const value of snorm(word(end) | 0)) expect(value).toBeCloseTo(Math.SQRT1_2, 3);
+        // The rise to the right: x runs east and y south, so the left of the line is its higher side.
+        for (const value of snorm(word(11) | 0)) expect(value).toBeCloseTo(-0.05, 3);
+        // The widening in steps of 2 cm at each end, beside the line's number.
+        expect([(word(13) << 8) >> 24, (word(13) | 0) >> 24]).toEqual([25, 25]);
+    });
+
     it('reads the mitres and the bank in the words that a record packs them in', () => {
         expect([/let ma = unpack2x16snorm\(word\(r \+ (\d+)u\)\)/, /let mb = unpack2x16snorm\(word\(r \+ (\d+)u\)\)/, /let bank = unpack2x16snorm\(word\(r \+ (\d+)u\)\)/].map(word => Number(word.exec(shader)?.[1]))).toEqual([9, 10, 11]);
     });
@@ -308,7 +324,7 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
     });
 
     it('numbers the lines with records per node in a tile past the 16-bit index', () => {
-        // A level-17 node spans 1024 tile units; 65,537 streams in the tile's far corner come between the bridge and the river.
+        // A level-17 node spans 1024 tile units; 65,537 streams in the tile's far corner come between the bridge and the rivers.
         const tile = { level: 13, x: 4287, y: 2889 }, node = { level: 17, x: tile.x * 16 + 8, y: tile.y * 16 + 8 };
         const line = (kind: string, tags: Record<string, string>, ...parts: number[][]) =>
             ({ kind, tags, geometry: 'line' as const, parts: parts.map(xy => ({ outer: false, xy: Float32Array.from(xy), z: new Float32Array(xy.length / 2).fill(1000) })) });
@@ -316,14 +332,16 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         const list = [
             { kind: 'lake', tags: {}, geometry: 'area' as const, parts: [{ outer: true, xy: Int32Array.from([8600, 8600, 8800, 8600, 8800, 8800, 8600, 8800]), z: Float32Array.of(990) }] },
             line('road', { highway: 'tertiary', bridge: 'yes' }, [8200, 8500, 9200, 8500]), line('stream', { waterway: 'stream' }, ...streams), line('river', { waterway: 'river' }, [8200, 8900, 9200, 8900]),
+            line('river', { waterway: 'river' }, [8200, 8950, 9200, 8950]),
         ];
-        expect(features(list, tile).lines.length).toBe(0x10001 + 2);
+        expect(features(list, tile).lines.length).toBe(0x10001 + 3);
         const { data, limits } = nodeStamps(list, tile, node), records = 2 + GRID * GRID + 1 + data![1];
         const word = (r: number, i: number) => data![records + RECORD * r + i], all = Array.from({ length: data![0] }, (_, r) => r);
         expect(limits).toBeUndefined();
         // A bridge has no record on a near level: the records hold the ground under it.
         expect([BRIDGE, LAKE, RIVER].map(kind => all.some(r => word(r, 4) === kind))).toEqual([false, true, true]);
-        expect(word(all.find(r => word(r, 4) === RIVER)!, 13) & 0xffff).toBe(0);
+        // The rivers, lines 65,538 and 65,539 of the tile, are the node's first two lines with records.
+        expect([...new Set(all.filter(r => word(r, 4) === RIVER).map(r => word(r, 13) & 0xffff))].sort()).toEqual([0, 1]);
         expect(waterMesh(list, tile, node)!.lakes).toBeGreaterThan(0);
     });
 });
