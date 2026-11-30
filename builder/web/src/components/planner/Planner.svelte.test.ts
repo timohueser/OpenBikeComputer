@@ -428,7 +428,7 @@ describe('planner day views', () => {
         button('Choose night 2').click();
         expect(choose).toHaveBeenCalledWith(2);
         button('Split day').click();
-        expect(props.onSplit).toHaveBeenCalledWith(2);
+        expect(props.onSplit).toHaveBeenCalledWith(expect.objectContaining({ number: 2 }));
         const stop = document.querySelector<HTMLButtonElement>('.itinerary ol button.stop')!;
         stop.dispatchEvent(new MouseEvent('mouseenter'));
         stop.click();
