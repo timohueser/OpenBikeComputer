@@ -33,10 +33,10 @@ async function settings(page, width = 390) {
 
 /** Five steps in from zoom 7, where the map starts. */
 async function zoomTo12(page) {
-  for (let i = 0; i < 5; i++) {
-    await page.getByRole('button', { name: 'Zoom in' }).click();
-    await page.waitForTimeout(500);
-  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const button = page.getByRole('button', { name: 'Zoom in' });
+  for (let i = 0; i < 5; i++) await button.click();
+  await page.emulateMedia({ reducedMotion: null });
 }
 
 test('the map settings show their pictures, and the legend of a data layer stands on the map above the date bar', async ({ page }) => {
