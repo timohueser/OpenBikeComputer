@@ -92,10 +92,12 @@ function canHold({ start, seconds, bounds: [west, south, east, north] }: RideSum
     return time >= start - slack && time <= start + seconds + slack;
 }
 
-/** The rides a photo fits and its place on each, in order of start time. */
-export async function* matchingPhotoRides<R extends PhotoRide>(rides: R[], facts: PhotoFacts, zone = browserZone): AsyncGenerator<{ ride: R; at: PhotoPlace }> {
-    for (const ride of rides.filter(ride => canHold(ride.summary, facts)).sort((a, b) => a.summary.start - b.summary.start)) {
-        const samples = await ride.samples(), at = samples?.length ? placePhoto(samples, facts, zone) : undefined;
+/** The rides a photo fits and its place on each. The caller supplies rides in start-time order. */
+export async function* matchingPhotoRides<R extends PhotoRide>(rides: R[], facts: PhotoFacts, zone = browserZone, signal?: AbortSignal): AsyncGenerator<{ ride: R; at: PhotoPlace }> {
+    for (const ride of rides) {
+        if (signal?.aborted) return;
+        if (!canHold(ride.summary, facts)) continue;
+        const at = await ride.samples().then(samples => !signal?.aborted && samples?.length ? placePhoto(samples, facts, zone) : undefined);
         if (at) yield { ride, at };
     }
 }
