@@ -199,17 +199,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_bad_magic() {
-        let mut b = sample().encode();
-        b[0] = b'X';
-        assert!(ImageHeader::decode(&b).is_none());
-    }
-
-    #[test]
-    fn rejects_wrong_version() {
-        let mut b = sample().encode();
-        b[4] = 2; // header_version 2
-        assert!(ImageHeader::decode(&b).is_none());
+    fn rejects_foreign_headers_with_a_valid_crc() {
+        for (offset, value) in [(0, b'X'), (4, 2)] {
+            let mut header = sample().encode();
+            header[offset] = value;
+            let crc = crc32(&header[..HEADER_CRC_LEN]);
+            header[HEADER_CRC_LEN..].copy_from_slice(&crc.to_le_bytes());
+            assert!(ImageHeader::decode(&header).is_none(), "header byte {offset}");
+        }
     }
 
     #[test]
