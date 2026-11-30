@@ -118,7 +118,7 @@ extension MainScreenModel {
     /// The CRC of the trip object an upload would send now. A trip without a complete set of
     /// day copies has no object to compare, so it reads 0, which no committed CRC equals.
     private func currentTripPayloadCRC(for trip: Trip) -> UInt32 {
-        currentTripObject(for: trip).map(TripObjectCodec.payloadCRC) ?? 0
+        (try? currentTripObject(for: trip).map(TripObjectCodec.payloadCRC)) ?? 0
     }
 
     /// The trip twin of `provenCommittedCRC(for:)`.
@@ -207,15 +207,16 @@ extension MainScreenModel {
             }
             .sorted { $0.id.rawValue < $1.id.rawValue }
         for var trip in candidates {
-            guard let object = currentTripObject(for: trip) else { continue }
-            let currentCRC = TripObjectCodec.payloadCRC(object)
+            guard let object = currentTripObject(for: trip),
+                let currentCRC = try? TripObjectCodec.payloadCRC(object)
+            else { continue }
             guard let entry = adoptable.first(where: { entry in
                 guard !claimed.contains(entry.id) else { return false }
                 if entry.crc32 == currentCRC { return true }
                 guard entry.name != trip.name else { return false }
                 var renamed = object
                 renamed.name = entry.name
-                return entry.crc32 == TripObjectCodec.payloadCRC(renamed)
+                return entry.crc32 == (try? TripObjectCodec.payloadCRC(renamed))
             }) else { continue }
             trip.deviceLink = DeviceRouteLink(scope: scope, objectID: entry.id)
             // The entry's CRC is what the device holds, so the trip reads as out of date and
