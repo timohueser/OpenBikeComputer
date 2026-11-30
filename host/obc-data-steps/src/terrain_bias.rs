@@ -41,6 +41,7 @@ pub(crate) fn measure(
     job: &mut Job,
     (previous, base): (Option<&Manifest>, Option<&Index>),
     made: &BTreeMap<String, Made>,
+    remade: &BTreeSet<&str>,
     glo30: Glo30,
 ) -> Result<BTreeMap<String, f64>, String> {
     let stated = |key: &str| base.and_then(|index| index.sources.get(key)?.get("glo30_bias_m")).is_some();
@@ -59,7 +60,11 @@ pub(crate) fn measure(
         let found = match (made, previous) {
             (Some(made), _) => parse(&made.samples, ti, tj).map_err(|e| format!("the samples of tile {tile}: {e}"))?,
             (None, Some(previous)) => {
-                earlier(&job.earlier_file(previous, &crate::terrain_reference::block_file("mean/", ti, tj))?, ti, tj)?
+                let path = crate::terrain_reference::block_file("mean/", ti, tj);
+                if remade.contains(path.as_str()) {
+                    continue;
+                }
+                earlier(&job.earlier_file(previous, &path)?, ti, tj)?
             }
             (None, None) => unreachable!("a tile that the run did not make is of the version before"),
         };
