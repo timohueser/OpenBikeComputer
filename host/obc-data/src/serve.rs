@@ -4,6 +4,7 @@
 //! The services of two planner releases run, so a rollback, and a switch that waited for the next
 //! release, are instant.
 
+pub mod gate;
 pub mod http;
 pub mod services;
 
@@ -1073,7 +1074,7 @@ pub(crate) mod tests {
             let view = http::Shared::default();
             let api = format!(
                 "http://127.0.0.1:{}",
-                listen(&runtime, http::router(view.clone(), None, http::Version::default()))
+                listen(&runtime, http::router(view.clone(), None, http::Version::default(), [1; 3]))
             );
             Self { case, gets, view, api, runtime }
         }

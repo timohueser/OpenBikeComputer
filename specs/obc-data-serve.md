@@ -22,11 +22,24 @@ each origin.
 | --- | --- |
 | `/planner-api/version` | `{"commit", "formats", "manifest"}`: the commit that the build of serve names in `OBC_DATA_COMMIT`, or `null`, the format of each layer that its services read, and the format of the release manifest that it reads. Never cached |
 | `/planner-api/releases/<id>/ready` | `{"state": "ready"}` while each service of the planner release `<id>` answers. 503 with `{"state": "starting"}` while its objects download or a service starts, `{"state": "installed"}` while its files are on disk and its services do not run, or `{"state": "failed", "reason": "not ready: <why>"}` with the reason of each failed service or of the failed fetch. 404 with `{"state": "unknown", "reason"}` while serve does not know `<id>` yet: a publisher that waits for `<id>` keeps waiting, as on 503. Never cached |
-| `/planner-api/releases/<id>/<service>/<path>` | `<path>` of the `routing`, `search` or `downloads` service of the planner release `<id>`, while that service answers, also while another service of `<id>` failed. Search gets `/api/planner-search/<path>`. 503 with `{"code": "busy", "message": "The <service> service restarts. Try again shortly."}` while that service does not answer. 404 when serve does not know `<id>` |
-| `/planner-offline/<path>` | `<path>` of the downloads service of the current release, for apps that name no planner release. 503 while it does not answer |
+| `/planner-api/releases/<id>/<service>/<path>` | `<path>` of the `routing`, `search` or `downloads` service of the planner release `<id>`, while that service answers, also while another service of `<id>` failed. Search gets `/api/planner-search/<path>`. 503 with `{"code": "busy", "message": "The <service> service restarts. Try again shortly."}` while that service does not answer. 429 with `Retry-After: 1` and `{"code": "busy", "message"}` when the client is over its limit (below). 404 when serve does not know `<id>` |
+| `/planner-offline/<path>` | `<path>` of the downloads service of the current release, for apps that name no planner release. 503 while it does not answer; 429 as above |
 | `/cell-catalog/catalog.json` | `dir` only: the device pointer of the current release |
 | `/planner/catalog.json` | `dir` only: the planner pointer of the current release. Each string that starts with one of its `origins`, followed by `/` or nothing, starts with the origin of the request instead: `http://` and the `Host` of the request |
 | Another path | `dir` only: the file of the target at that key, with ranges; without a file, the tile handler of `planner/tiles` over the target |
+
+Serve passes each service at most as many requests at once as it takes: the routing service its
+workers (`planner-service --workers`) and its requests other than `POST /v1/route` half of them,
+as the service gives shape requests; search 16, its own limit; downloads 16. A GET passes at once.
+A request beyond them waits in the queue of its client. Each request that ends gives its place to
+the first waiting request of the next client in turn, so a client that floods a service waits
+behind its own requests and no other client waits behind them. A client with 16 requests waiting
+for one service is over its limit: a further one gets 429. A request that ends before its turn
+gives up its place. A routing request ends when its client leaves, as the service stops it; a
+search or downloads request ends when the service starts its answer. The client is the address
+of the peer, or for a peer on loopback, such as Caddy on the VPS, the last address of
+`X-Forwarded-For`. An IPv6 client is its `/64` network. An answer that a service does not give,
+such as after its restart, is 503 with the code `busy`.
 
 Serve reads `release.json` and `planner/next.json` of a `dir` target each second, and of an R2
 target every 30 seconds. It reads the manifest, the pointers and the list of the named files of a

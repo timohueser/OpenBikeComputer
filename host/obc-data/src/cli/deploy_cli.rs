@@ -550,7 +550,7 @@ mod tests {
         let version = Version { commit: Some("c".repeat(40)), formats, manifest, grids: Vec::new() };
         let worker =
             axum::routing::get(move || async move { axum::Json(serde_json::json!({"commit": null, "grids": grids})) });
-        let router = crate::serve::http::router(Arc::new(RwLock::new(Default::default())), None, version);
+        let router = crate::serve::http::router(Arc::new(RwLock::new(Default::default())), None, version, [1; 3]);
         let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
         let origin = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
         runtime.spawn(async move { axum::serve(listener, router.route("/version", worker)).await.unwrap() });
