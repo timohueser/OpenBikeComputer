@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TrailPart } from '../../lib/planner/signed-routes';
-import { defaultStretch, moveHandle, ridingOrder, heldStages, stageCount, stripCells } from './strip';
+import { defaultStretch, loopStart, moveHandle, ridingOrder, heldStages, stageCount, stripCells } from './strip';
 
 describe('stripCells', () => {
     it('makes each part as wide as its length, and a part with no length as wide as the mean', () => {
@@ -43,6 +43,12 @@ describe('the selected stretch', () => {
         expect(defaultStretch(parts, 78)).toEqual([77, 79]);
         expect(defaultStretch(parts.slice(0, 20), 10)).toEqual([0, 19]);
         expect(moveHandle(parts, [10, 10], 1, 79)).toEqual([10, 73]);
+    });
+
+    it('rotates a loop to the first section of the chosen stage in riding order', () => {
+        const cut = [{ ...parts[0], cut: true as const }, { ...parts[1], stage: 1 }, parts[2]];
+        expect(loopStart(cut, 1)).toBe(0);
+        expect(loopStart(ridingOrder(cut, true), 2)).toBe(1);
     });
 
     it('snaps to held endpoints and keeps a jump between the same parts in reverse', () => {

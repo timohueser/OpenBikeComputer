@@ -57,6 +57,17 @@ export function ridingOrder(parts: TrailPart[], reverse: boolean, first?: number
     });
 }
 
+/** A cut stage can occupy several cells. Rotate the circuit to its first held section in riding order. */
+export function loopStart(parts: TrailPart[], at: number): number {
+    const stage = parts[at].stage;
+    if (stage === undefined) return at;
+    let first = at;
+    for (let i = at; i > 0 && !parts[i].jump && parts[i - 1].stage === stage; i--) {
+        if (!parts[i - 1].missing) first = i - 1;
+    }
+    return first;
+}
+
 /** Selectable endpoints from a held part toward one end of its run, nearest first. */
 function endpoints(parts: TrailPart[], from: number, step: 1 | -1): number[] {
     const ends: number[] = [];

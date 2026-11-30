@@ -26,7 +26,7 @@ export function readAddress(address: string): { cell: string; zoom: number; box:
 }
 
 /** The bike of the kind of a record. */
-export const bikeOf = (record: CatalogRecord): Bike => record.kind === 'mtb' ? 'mtb' : record.kind === 'bicycle' ? 'touring' : 'hiking';
+export const bikeOf = (record: Pick<CatalogRecord, 'kind'>): Bike => record.kind === 'mtb' ? 'mtb' : record.kind === 'bicycle' ? 'touring' : 'hiking';
 
 /** The Explore state that shows `record`: the view of its line and, for a hike, its id. Explore searches hikes only, so a
  * bike route opens no card. Explore decides the tab and the card. */
