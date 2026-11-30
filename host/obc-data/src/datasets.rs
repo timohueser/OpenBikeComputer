@@ -817,7 +817,7 @@ fn upstream_size_and_day(file: &Path, item: &Item) -> bool {
 }
 
 /// Whether the file of `listed` is in `root` with its listed size.
-fn in_place(root: &Path, listed: &Listed) -> bool {
+pub(crate) fn in_place(root: &Path, listed: &Listed) -> bool {
     fs::metadata(root.join(&listed.path)).is_ok_and(|metadata| metadata.is_file() && metadata.len() == listed.bytes)
 }
 
