@@ -50,7 +50,7 @@ use crate::reference::{ReferenceArchive, TileLookup, Window, NO_PIXEL, STEP_LOG2
 ///
 /// A bakery puts it in its skip key, because the rule is as much an input to a baked sample as the
 /// archive tiles are. Nothing here reads it.
-pub const CREST_RULE_VERSION: u32 = 2;
+pub const CREST_RULE_VERSION: u32 = 3;
 
 /// A node is a candidate when the reference stands this far above our bilinear surface.
 const LIFT_M: f64 = 10.0;
@@ -65,7 +65,7 @@ const HALF_PIXEL: i64 = 1 << (STEP_LOG2 - 1);
 /// source lost a rock wall, the reference is the better measurement and a clamp would put the error
 /// back — but a reference with a spike in it looks exactly like a cliff, and the two have to be
 /// told apart by someone. 200 m is twice the error the rule was built to correct.
-pub const REPORT_M: i16 = 200;
+pub const REPORT_M: u16 = 200;
 
 /// What the rule did over a run, for the operator's summary. A reference with a spike in it shows
 /// up here rather than in a drawn panorama.
@@ -74,7 +74,7 @@ pub struct LiftTally {
     /// Nodes lifted at all.
     pub nodes: u64,
     /// The largest lift, in whole metres, and the node it is at, in µdeg.
-    pub max_m: i16,
+    pub max_m: u16,
     pub max_at: (i32, i32),
     /// Nodes lifted by more than [`REPORT_M`].
     pub over_report: u64,
@@ -131,7 +131,7 @@ pub struct LiftMap {
     /// Nodes per axis: the cell's own side, plus its inclusive high edge.
     stride: usize,
     /// Lift in whole metres per node, row-major, never negative.
-    lifts: Vec<i16>,
+    lifts: Vec<u16>,
     tally: LiftTally,
     /// Every source that contributed a pixel to a tile this cell decoded, sorted. An index entry
     /// whose tile a mirror does not hold is not in here: a container cannot be derived from bytes
@@ -219,7 +219,7 @@ impl LiftMap {
 
         let core = select(&node_max, &gap, &scan);
         let stride = (side + 1) as usize;
-        let mut lifts = vec![0i16; stride * stride];
+        let mut lifts = vec![0u16; stride * stride];
         let mut tally = LiftTally::default();
         for y in 0..=side {
             for x in 0..=side {
@@ -235,7 +235,7 @@ impl LiftMap {
                 // either: the reference may sit below our surface in a hollow, and the rule raises
                 // crests rather than editing the lattice wherever the two disagree.
                 let to_top = i32::from(top) - i32::from(here);
-                let lift = to_top.min(gap[at].round() as i32).clamp(0, i32::from(i16::MAX)) as i16;
+                let lift = to_top.min(gap[at].round() as i32).max(0) as u16;
                 if lift == 0 {
                     continue;
                 }
@@ -271,13 +271,13 @@ impl LiftMap {
             if height == NODATA {
                 height
             } else {
-                height.saturating_add(self.at(lat, lon))
+                height.saturating_add_unsigned(self.at(lat, lon))
             }
         }
     }
 
     /// Metres this node is lifted by; zero outside the map, and at a coordinate off its lattice.
-    pub fn at(&self, lat: i32, lon: i32) -> i16 {
+    pub fn at(&self, lat: i32, lon: i32) -> u16 {
         let node = |value: i32, origin: i64| -> Option<usize> {
             let delta = i64::from(value) - origin;
             (delta % self.step == 0).then_some(())?;
