@@ -148,7 +148,9 @@
     }
 
     const eligible = (ride: RideCandidate) => !ride.canBeRoute || !plannedRides.has(ride.record.key);
-    const findRide = (search: PhotoSearch, signal: AbortSignal) => photoRide(search.rides, search.facts, { signal, eligible });
+    const findRide = (search: PhotoSearch, signal: AbortSignal, include = eligible) => photoRide(search.rides, search.facts, {
+        signal, eligible: include,
+    });
 
     function drop(event: DragEvent): void {
         event.preventDefault();
@@ -229,12 +231,15 @@
         version++;
         if (!pending.length) return;
         const { signal } = controller;
+        const include = (candidate: RideCandidate) => file.kind === 'route' ? candidate.record === ride.ride
+            : eligible(candidate) && candidate.summary.start >= ride.ride.summary.start;
         matching = true;
         try {
             for (const search of pending) {
-                const match = await findRide(search, signal);
+                const match = await findRide(search, signal, include);
                 if (signal.aborted) return;
-                counts.photo += Number(!!match) - Number(!!search.match);
+                if (!match) continue;
+                if (!search.match) counts.photo++;
                 search.match = match;
                 version++;
             }
