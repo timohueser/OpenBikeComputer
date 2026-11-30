@@ -156,7 +156,7 @@ early stop, the row first builds the joined route.
 ### Stopping early
 
 When the rider finishes 20 km before the end of Day 2, Day 3 is next. The device then builds the
-next day itself: the rest of Day 2, then Day 3. It uses the same splice code as detours and visits
+next day itself. It joins the rest of Day 2 to Day 3 on the main line, skipping the spur to the missed overnight stop. It uses the same splice code as detours and visits
 ([`splice.rs`](src:firmware/obc-route/src/splice.rs)), so the navigator receives an ordinary route.
 
 <figure class="fig">
@@ -164,7 +164,7 @@ next day itself: the rest of Day 2, then Day 3. It uses the same splice code as 
 <img src="../../assets/diagrams/software-trips-01.svg" alt="A trip line with three days and two day ends. The rider rides all of Day 1 and stops early on Day 2. The next route on the device starts at the early stop, runs through the rest of Day 2 and continues through all of Day 3. It is one ordinary route." data-inline-svg>
 </div>
 <div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>The device makes one ordinary route from the early stop to the end of Day 3. A stop within the last 500 m of a day, or a transfer after it, gives the next day as it is.</figcaption>
+<figcaption>The device makes one ordinary route from the early stop to the end of Day 3. The next day loads as planned after a transfer or when the rider reaches the last 500 m before the day route leaves the main line.</figcaption>
 </figure>
 
 The device does not load one long route with a window on it: every consumer of a route total

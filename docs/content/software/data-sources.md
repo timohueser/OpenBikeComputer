@@ -21,12 +21,10 @@ blocked. Each product shows the credit exactly as the registry states it.
 OpenStreetMap is the base of the maps, the routes and the search. Its contributors map trails and
 tracks, and any rider can correct an error.
 
-For the maps, the routes and the terrain, a global source covers every region, so no region has
-a gap. Where a country or a continent publishes finer open data, the products also read it there:
+For the maps, the routes and the terrain, the bake starts from sources with worldwide coverage. Where a country or a continent publishes finer open data, the products also read it there:
 the national terrain models, the Swiss canopy model, the HR-WSI snow layer and the CORINE land
 cover of Europe. Elsewhere the canopy reads a global model from satellite imagery, corrected
-against the Swiss one. One TrailView layer has no global source: the lithology reads maps of
-Europe.
+against the Swiss one. The lithology layer uses geological maps where they have coverage.
 
 Some countries publish their signed routes as open data. The registry holds these route sources
 for the route catalog: the row of a source gives its licence and credit, and its route
@@ -48,8 +46,8 @@ table: used_by
 
 ## By country or area
 
-A national source names the Geofabrik areas that it covers. A source without areas covers the box
-of its extent, in degrees west, south, east and north, or the world.
+A national source names the Geofabrik areas that it covers. The table shows the extent of other sources in degrees west, south, east and north. It lists a
+source as Global when the registry gives neither areas nor an extent.
 
 ```sources
 table: areas

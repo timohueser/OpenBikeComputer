@@ -53,7 +53,7 @@ had complete coverage, and a profile leaves the gaps empty.
 | Imported route | Keeps the heights the source supplied. |
 | Device-planned route | Heights stay unknown, and the route records incomplete coverage. |
 | Ride recording | Stores the barometer measurement. |
-| Current elevation | Uses the raw barometric estimate. |
+| Current elevation | Uses the barometer. A settled map correction stays in effect across a gap in coverage. |
 | Time estimate | Treats the remaining ascent as zero. |
 
 ### Navigation coupling

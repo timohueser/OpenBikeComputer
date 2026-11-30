@@ -65,8 +65,7 @@ converts to floating point, so precision does not fall away far from the origin.
 </figure>
 
 The renderer selects the finest level whose stated scale still supports the current
-meters-per-pixel value. The selection uses zoom and latitude only, never the panel size, so the
-same geographic view selects the same level on every host.
+meters-per-pixel value. Zoom sets the ground meters per pixel. Latitude affects the projection of longitude.
 
 ## Visible chunks
 
@@ -191,13 +190,14 @@ the rider marker, and the status indicators, through the same stroker and filler
 <img src="../../assets/diagrams/software-rendering-12.svg" alt="Twelve schematic frame rows include a changed clock band. Equal row hashes are skipped; three adjacent changed hashes form one span. The panel scan skips to that span, writes it, then stops. The remaining rows retain their image." data-inline-svg>
 </div>
 <div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>The presenter stores one u32 hash for each of the 320 panel rows. It combines adjacent changes into spans and sends only those rows to the panel.</figcaption>
+<figcaption>The presenter stores one u32 hash for each of the 320 panel rows. Here the changed clock digits fit in one span.</figcaption>
 </figure>
 
 The device holds one frame byte per pixel in the panel's own 64-color gamut. The presenter hashes
-each panel row, joins the changed rows into spans, and sends only those. A partial update is what
-makes the panel cheap: an unchanged row costs no transfer and no scan time. The simulator
-implements the same display contracts, so its output is the same frame.
+each panel row and groups adjacent changes. A partial scan clocks past unchanged rows and stops
+after the last span. If the changes need more than 16 spans, the board sends the whole frame
+except for rows driven separately by an active overlay. The simulator implements the same display
+contracts.
 
 A transient overlay, such as hold feedback, is not stored in the clean base frame. The presenter
 reads the base window, composites the overlay, and sends the result, so clearing the overlay needs

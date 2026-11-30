@@ -30,12 +30,12 @@ The chain is built so that every failure has one safe answer:
 - The device verifies the package structure, the image CRC, the signature, and the version before
   it arms anything.
 - It refuses to install while a ride is recording or when the battery is too low.
-- The store reserves the rollback space before it writes the boot handoff.
+- When the running image matches its installed record, the device saves it before it writes the boot handoff.
 - The bootloader verifies the whole staged image before it erases the application.
 - A power loss during installation leaves the state armed, and the next boot repeats the whole
   install.
-- The new image gets one trial boot under a watchdog. An image that does not confirm itself is
-  replaced from the reserve.
+- The new image gets one trial boot under a watchdog. If it fails to confirm itself, the bootloader restores a valid snapshot.
+  Without one, it keeps the installed image.
 - A blank or invalid boot-state page means idle, and the bootloader starts the current
   application.
 
@@ -53,16 +53,16 @@ bootloader verifies the image CRC before it erases. See the
 
 ## Release publication
 
-Packages are wrapped and signed with [`obc-mkimage`](src:host/obc-mkimage). No release is published
-yet. The clients read a small manifest at the update service to find the current version, its size,
+Packages are wrapped and signed with [`obc-mkimage`](src:host/obc-mkimage). The clients read
+a small manifest at the update service to find the current version, its size,
 and its digest; there are two channels, stable and prerelease, and the path of a published package
 never changes.
 
-## Three ways a package arrives
+## How a package arrives
 
 <figure class="fig">
 <div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
-<img src="../../assets/diagrams/software-firmware-updates-02.svg" alt="A release will be built, signed, and inspected, then published to GitHub and the update service. The companion or the web app can upload a package with PUT. The rider then confirms the install on the device." data-inline-svg>
+<img src="../../assets/diagrams/software-firmware-updates-02.svg" alt="The companion or the web app can upload a package with PUT. The rider then confirms the install on the device." data-inline-svg>
 </div>
 <div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
 <figcaption>Release clients stage an update package. The install itself starts on the device.</figcaption>
