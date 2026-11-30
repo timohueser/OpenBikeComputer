@@ -734,6 +734,9 @@ pub(super) mod tests {
         }
 
         fn prepare(&self, job: &mut Job) -> Result<(), String> {
+            if job.root.join("fail-on-prepare").exists() {
+                return Err("unexpected producer invocation".into());
+            }
             let head = fs::read_to_string(&job.fetch(&head())?.1["head.txt"]).map_err(|e| e.to_string())?;
             for path in ["a.txt", "b.txt", "c.txt"] {
                 if job.done(path) {
@@ -1352,12 +1355,12 @@ pub(super) mod tests {
         });
         fs::remove_dir(&versions_file).unwrap();
         fs::rename(home.join("saved"), &versions_file).unwrap();
+        write(&fixture.root().join("fail-on-prepare"), "");
         let digest = sha256_hex(&fs::read(home.join("2026-10-02/manifest.json")).unwrap());
         let done = prepare(&fixture, "2026-10-03", Asked::default()).unwrap();
         assert_eq!((done.version.as_str(), done.uploaded), ("2026-10-02", 0));
         assert_eq!(versions(&archive), ["2026-10-01", "2026-10-02"]);
         assert_eq!(done.manifest_sha256, digest);
-        assert_eq!(fs::read_to_string(fixture.root().join("made")).unwrap(), "a.txt\nb.txt\nc.txt\nb.txt\nc.txt\n");
     }
 
     #[cfg(unix)]
