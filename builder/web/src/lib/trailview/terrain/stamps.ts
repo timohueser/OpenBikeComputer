@@ -13,7 +13,7 @@ import { BUDGETS, MiB, type Budget } from '../budget';
 const ENTRY_BYTES = 64;
 
 /**
- * What a node stamps, its water, the floors of its structures and the boxes of its tunnels' portals, from the worker;
+ * What a node stamps, its water, the floors of its structures and the boxes of its tunnels' portals, from a worker;
  * and the structures and kinds of an owner node: null until their own job answers, and for every other node.
  */
 export interface NodeFeatures extends NodeStamps {
@@ -23,8 +23,11 @@ export interface NodeFeatures extends NodeStamps {
     portals: Float64Array<ArrayBuffer> | null;
 }
 
-/** The worker's answer where it no longer holds a tile whose body went to it. */
+/** A worker's answer where it no longer holds a tile whose body went to it. */
 const MISSING = Symbol('missing');
+
+/** A stamp worker and its jobs on their way. */
+interface Stamper { worker: Worker; jobs: number }
 
 const NOTHING: NodeFeatures = { data: null, heights: false, mask: false, water: null, meshes: null, floors: null, portals: null };
 /** Whether a node lacks nothing: an owner node of a tile has its structure meshes. */
@@ -52,7 +55,7 @@ export interface NodeSamples {
 const NO_SAMPLES: NodeSamples = { samples: new Uint32Array(0), lakes: 0, mixed: 0, rivers: 0, rising: 0 };
 
 /**
- * The binned features and the water mesh of each node, made in a worker. A node without a feature tile
+ * The binned features and the water mesh of each node, made in the stamp workers. A node without a feature tile
  * above it, or without a feature archive, stamps nothing and has no water.
  */
 export class Stamps implements StampSource {
@@ -73,21 +76,25 @@ export class Stamps implements StampSource {
     private queued = new Set<string>();
     private nearRead = new Set<string>();
     private nearTiles = new Set<string>();
-    private readonly worker?: Worker;
+    private readonly workers: Stamper[] = [];
     private readonly waiting = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
     private next = 0;
     private readonly cache?: Promise<DeviceCache | undefined>;
-    /** The feature tiles whose body went to the worker: it keeps them decoded while its budget holds them. */
-    private readonly sent = new Set<string>();
+    /**
+     * The feature tiles whose body went to a worker, and that worker: it keeps them decoded while its budget holds them, and
+     * takes every job of the tile, as a tile's first job, its decode and the shapes that it builds once, costs most of a
+     * tile's stamp work.
+     */
+    private readonly sent = new Map<string, Stamper>();
     failed = 0;
     /** How often the nodes hit a limit of their stamps (NodeStamps.limits). */
     limits = 0;
 
     /**
-     * An abort of `stop` ends the worker. The records draw the ways (nodeStamps of bins.ts). A node
-     * that `baked` holds comes from it, with the same bytes as from the worker. With `cache`, the release and the
-     * version of the stamp code (`virtual:stamp-version`), the nodes go to the device cache. `budget` gives the requests
-     * to the worker in flight at most, the bytes of the binned nodes and their water meshes kept, and the worker's cap.
+     * An abort of `stop` ends the workers. The records draw the ways (nodeStamps of bins.ts). A node
+     * that `baked` holds comes from it, with the same bytes as from a worker. With `cache`, the release and the
+     * version of the stamp code (`virtual:stamp-version`), the nodes go to the device cache. `budget` gives the workers,
+     * the requests to them in flight at most, the bytes of the binned nodes and their water meshes kept, and each worker's cap.
      */
     constructor(private readonly tiles: FeatureTiles | undefined, private readonly changed: () => void, stop: AbortSignal, private readonly baked?: BakedNodes, cache?: { release: string; version: string }, private readonly budget: Budget = BUDGETS.desktop) {
         if (!tiles) return;
@@ -95,14 +102,18 @@ export class Stamps implements StampSource {
             console.warn(`The stamps' device cache did not open: ${error}`);
             return undefined;
         });
-        const worker = this.worker = new Worker(new URL('./stamp-worker.ts', import.meta.url), { type: 'module' });
-        stop.addEventListener('abort', () => worker.terminate());
-        this.worker.onmessage = ({ data }) => {
-            const wait = this.waiting.get(data.id);
-            this.waiting.delete(data.id);
-            if (data.error) wait?.reject(new Error(data.error));
-            else wait?.resolve(data.missing ? MISSING : data.result);
-        };
+        for (let k = 0; k < budget.stampWorkers; k++) {
+            const stamper = { worker: new Worker(new URL('./stamp-worker.ts', import.meta.url), { type: 'module' }), jobs: 0 };
+            stop.addEventListener('abort', () => stamper.worker.terminate());
+            stamper.worker.onmessage = ({ data }) => {
+                stamper.jobs--;
+                const wait = this.waiting.get(data.id);
+                this.waiting.delete(data.id);
+                if (data.error) wait?.reject(new Error(data.error));
+                else wait?.resolve(data.missing ? MISSING : data.result);
+            };
+            this.workers.push(stamper);
+        }
     }
 
     /** Whether features are on their way: each wakes the engine when it arrives. A wish waits only while `loads.stamps` of the budget are. */
@@ -122,7 +133,7 @@ export class Stamps implements StampSource {
     }
 
     /**
-     * Asks the worker for the frame's wishes, the lowest `rank` first, while it has fewer than `loads.stamps`
+     * Asks the workers for the frame's wishes, the lowest `rank` first, while fewer than `loads.stamps` are
      * on their way. The rest go as answers come, until the next frame states its wishes again. With `meshes`,
      * `rank` ranks the structure job of an owner node.
      */
@@ -140,7 +151,7 @@ export class Stamps implements StampSource {
      * The stamp wishes and the structure meshes of the owner nodes go in one order, the last frame's rank. The structure
      * meshes of a node are a job of their own, one at a time, which goes once no stamp wish of a lower rank waits or is on
      * its way: the tunnels and parts about the eye wait only for the far stamps already on their way, `loads.stamps` at most,
-     * and the stamps of a lower rank wait for no structure job of their frame. The worker takes its jobs in turn, so a
+     * and the stamps of a lower rank wait for no structure job of their frame. Each worker takes its jobs in turn, so a
      * stamp wish of a later frame waits for one structure job at most.
      */
     private refill(): void {
@@ -152,7 +163,7 @@ export class Stamps implements StampSource {
         let next: Node | undefined;
         for (const node of this.unbuilt.values()) if (!next || this.rank(node, true) < this.rank(next, true)) next = node;
         if (!next) return;
-        // A request reaches the worker only after its device cache read, and a job at once: one sent with it would pass it.
+        // A request reaches a worker only after its device cache read, and a job at once: one sent with it would pass it.
         const rank = this.rank(next, true);
         if ([...this.pending.values(), ...this.queue.slice(0, 1)].every(node => rank < this.rank(node))) this.build(next);
     }
@@ -176,7 +187,7 @@ export class Stamps implements StampSource {
         });
     }
 
-    /** A node's stamps from the device cache, or from the worker, which the cache then keeps. */
+    /** A node's stamps from the device cache, or from a worker, which the cache then keeps. */
     private async stamps(tile: Node, node: Node): Promise<NodeFeatures> {
         const cache = await this.cache, name = key(node);
         const hit = await cache?.read(name).catch(() => undefined);
@@ -195,7 +206,7 @@ export class Stamps implements StampSource {
 
     /**
      * A BAKED node, and an owner node's structure meshes, from the stamp layer where it holds
-     * them; the rest from the worker. The mask of a feature tile says which of its owner nodes have meshes: the
+     * them; the rest from a worker. The mask of a feature tile says which of its owner nodes have meshes: the
      * others are EMPTY_MESHES and cost no request. An owner node that the layer cannot give its meshes waits for
      * the worker's structure job.
      */
@@ -216,7 +227,7 @@ export class Stamps implements StampSource {
     }
 
     /**
-     * The structure meshes of an owner node from the worker: the node is whole when they come. A job that fails gives
+     * The structure meshes of an owner node from a worker: the node is whole when they come. A job that fails gives
      * none for this session and is not kept on the device: the next load asks again.
      */
     private build(node: Node): void {
@@ -294,15 +305,21 @@ export class Stamps implements StampSource {
         }
     }
 
-    /** The body of a tile goes once, and again where the worker no longer holds it. */
+    /**
+     * The body of a tile goes once, and again where its worker no longer holds it. A job goes to the worker of its tile, or
+     * of a new tile to the worker with the fewest jobs on their way.
+     */
     private async ask<T>(tile: Node, node: Node, what: Request): Promise<T> {
         const name = key(tile), sent = this.sent.has(name), body = sent ? undefined : await this.tiles!(tile.level, tile.x, tile.y);
         if (!sent && !body) return ({ stamps: NOTHING, meshes: EMPTY_MESHES, samples: NO_SAMPLES } as const)[what] as T;
+        // A job that waited for the body follows a job of its tile that went meanwhile.
+        const stamper = this.sent.get(name) ?? this.workers.reduce((idlest, other) => (other.jobs < idlest.jobs ? other : idlest));
         const id = this.next++;
         const answer = await new Promise<unknown>((resolve, reject) => {
             this.waiting.set(id, { resolve, reject });
-            this.worker!.postMessage({ id, tile, node, body, what, wanted: this.wanted(), bytes: this.budget.caps.stamp * MiB }, body ? [body] : []);
-            if (body) this.sent.add(name);
+            stamper.jobs++;
+            stamper.worker.postMessage({ id, tile, node, body, what, wanted: this.wanted(), bytes: this.budget.caps.stamp * MiB }, body ? [body] : []);
+            if (body) this.sent.set(name, stamper);
         });
         if (answer !== MISSING) return answer as T;
         this.sent.delete(name);
@@ -311,12 +328,12 @@ export class Stamps implements StampSource {
 
     /**
      * The feature tiles of the nodes on their way, still wished or without their structure meshes, and of the near levels'
-     * nodes that the last frame read: the worker keeps them. The eye's own tile has no wish for seconds between its waves of levels.
+     * nodes that the last frame read: their workers keep them. The eye's own tile has no wish for seconds between its waves of levels.
      */
     private wanted(): string[] {
         const tiles = new Set([...this.queued, ...this.nearTiles, ...[...this.pending.values(), ...this.unbuilt.values()].map(node => key(featureTile(node)!))]);
-        // A tile that no job reads now sends its body again when one does: the worker may have let it go.
-        for (const name of this.sent) if (!tiles.has(name)) this.sent.delete(name);
+        // A tile that no job reads now sends its body again when one does: its worker may have let it go.
+        for (const name of this.sent.keys()) if (!tiles.has(name)) this.sent.delete(name);
         return [...tiles];
     }
 }
