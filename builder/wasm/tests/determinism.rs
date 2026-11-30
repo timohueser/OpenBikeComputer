@@ -267,16 +267,6 @@ fn known_empty_cells_expand_coverage_without_payloads() {
     assert_eq!(json["cells"].as_u64(), base_json["cells"].as_u64().map(|n| n + 3));
 }
 
-/// The engine renumbers nav nodes and re-bins POIs through hash maps, so a run-order dependency in
-/// either would produce two different files from one fixture.
-#[test]
-fn two_runs_produce_identical_bytes() {
-    let a = assemble_cells(cells(), &sidecar(), &skin(), &dark_skin(), &options(), &mut NoHooks).expect("run one");
-    let b = assemble_cells(cells(), &sidecar(), &skin(), &dark_skin(), &options(), &mut NoHooks).expect("run two");
-    assert_same_bytes(taken(&a), taken(&b), "the map across two runs");
-    assert_eq!(a.sha256, b.sha256);
-}
-
 // The comparisons above cannot see a filler mistake, because both sides are the same engine: a run
 // that wrote its gaps as zeros, or left one out and slid every structure behind it down, would agree
 // with itself and every offset would still resolve. The gaps are part of the file, so they get an
@@ -490,6 +480,7 @@ fn the_order_cells_arrive_in_does_not_reach_the_output() {
     let got = assemble_cells(shuffled, &sidecar(), &skin(), &dark_skin(), &options(), &mut NoHooks)
         .expect("in reverse order");
     assert_same_bytes(taken(&got), taken(&want), "the map with the cells reversed");
+    assert_eq!(got.sha256, want.sha256);
 }
 
 /// The recorded (phase, fraction) stream, plus a clock that ticks once per call, so a `phases_us`
@@ -972,14 +963,21 @@ fn a_map_written_through_the_sink_is_the_native_clis_bytes() {
 /// read-back that answered out of an in-memory copy would ship a corrupt map with a clean verdict.
 #[test]
 fn a_map_the_sink_corrupts_on_disk_fails_verify() {
-    let disk = Disk { corrupt: Some(0), ..Disk::default() };
-    let mut hooks = Sinking::default();
-    let e = assemble_to_disk(&disk, &options(), &mut hooks).expect_err("the file on disk is not the one written");
-    assert_eq!(e.code, ErrorCode::Verify, "{}", e.message);
-    // Nothing was reported as sealed: the verify pass is a precondition of telling the caller it
-    // has a map.
-    assert!(hooks.sealed.is_empty(), "a map that failed its read-back was reported as finished");
-    assert!(disk.reads.get() > 0, "the read-back never asked the host for a byte");
+    for json in [
+        r#"{"acceptPartial":true}"#,
+        r#"{"acceptPartial":true,"skipVerify":true}"#,
+        r#"{"acceptPartial":true,"skip_verify":true}"#,
+    ] {
+        let opts = BridgeOptions::parse(json).unwrap();
+        let disk = Disk { corrupt: Some(0), ..Disk::default() };
+        let mut hooks = Sinking::default();
+        let e = assemble_to_disk(&disk, &opts, &mut hooks).expect_err("the file on disk is not the one written");
+        assert_eq!(e.code, ErrorCode::Verify, "{}", e.message);
+        // Nothing was reported as sealed: the verify pass is a precondition of telling the caller it
+        // has a map.
+        assert!(hooks.sealed.is_empty(), "a map that failed its read-back was reported as finished");
+        assert!(disk.reads.get() > 0, "the read-back never asked the host for a byte");
+    }
 }
 
 /// A sink that cannot take the map's bytes fails the run as `io`, in the host's own words. Not
