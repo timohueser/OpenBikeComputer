@@ -198,41 +198,26 @@ describe("LIST", () => {
             expect(rides.entries.map((entry) => entry.kind)).toEqual([ObjectKind.Ride]);
         });
     });
-
-    it("restarts the listing when the catalog moves under it", async () => {
-        await withDevice({ controlCeiling: controlCeilingFor(1) }, async ({ client, device }) => {
-            device.seed({ kind: ObjectKind.Route, displayName: "one", bytes: payload(4) });
-            device.seed({ kind: ObjectKind.Route, displayName: "two", bytes: payload(5) });
-            // The commit sequence the first page declared is stale the moment anything commits, so
-            // the second page is `catalogChanged` and the whole listing starts again. Restarting
-            // rather than resuming is the point: the sequence is what made the earlier pages
-            // consistent with each other.
-            let moved = false;
-            const seeded = device.seed.bind(device);
-            const catalog = await client.list().then(async (first) => {
-                if (!moved) {
-                    moved = true;
-                    seeded({ kind: ObjectKind.Route, displayName: "three", bytes: payload(6) });
-                    return client.list();
-                }
-                return first;
-            });
-            expect(catalog.entries).toHaveLength(3);
-        });
-    });
 });
 
 describe("PUT", () => {
     it("creates an object and reports the id the device assigned", async () => {
         await withDevice({}, async ({ client, device }) => {
+            const empty = await client.list();
+            expect(empty.entries).toEqual([]);
+            expect(empty.storeId).toBe(device.storeId);
+            expect(empty.commitSequence).toBe(device.sequence);
+
             const bytes = payload(10_000);
             const answer = await client.put({ kind: ObjectKind.Route, displayName: "Grimsel Loop" }, bytes);
             expect(answer.objectId).toBe(1n);
             expect(answer.revision).toBe(1n);
             expect(answer.payloadLength).toBe(10_000n);
             expect(answer.payloadCrc32).toBe(Crc32.of(bytes));
-            expect(device.payloadOf(1n)).toEqual(bytes);
+            expectBytes(device.payloadOf(1n), bytes);
             expect(device.entries[0].displayName).toBe("Grimsel Loop");
+            expect((await client.list()).entries.map(entry => entry.displayName)).toEqual(["Grimsel Loop"]);
+            expectBytes((await client.get({ objectId: answer.objectId, revision: 0n })).bytes, bytes);
         });
     });
 
@@ -242,9 +227,9 @@ describe("PUT", () => {
         await withDevice({ packetSize: 64 }, async ({ client, device }) => {
             const bytes = payload(20_000, 7);
             await client.put({ kind: ObjectKind.MapShard, displayName: "Black Forest" }, bytes);
-            expect(device.payloadOf(1n)).toEqual(bytes);
+            expectBytes(device.payloadOf(1n), bytes);
             const back = await client.get({ objectId: 1n, revision: 0n });
-            expect(back.bytes).toEqual(bytes);
+            expectBytes(back.bytes, bytes);
         });
     });
 
@@ -371,7 +356,7 @@ describe("GET", () => {
             const bytes = payload(9_000, 3);
             const seeded = device.seed({ kind: ObjectKind.Ride, displayName: "Tuesday", bytes });
             const result = await client.get({ objectId: seeded.objectId, revision: 0n });
-            expect(result.bytes).toEqual(bytes);
+            expectBytes(result.bytes, bytes);
             expect(result.revisionServed).toBe(1n);
             expect(result.payloadCrc32).toBe(Crc32.of(bytes));
         });

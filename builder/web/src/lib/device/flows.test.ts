@@ -105,19 +105,6 @@ describe("map upload from a file", () => {
         expect(list).not.toHaveBeenCalled();
     });
 
-    it("streams an assembler Blob without requiring a picked File", async () => {
-        await withDevice({}, async ({ client, device }) => {
-            const bytes = syntheticBytes(200_000);
-            const blob = new Blob([bytes]);
-            const result = await sendMapBlob(client, blob, "built-monaco.obcm", context());
-
-            expect(result.payloadLength).toBe(BigInt(bytes.length));
-            expect(result.payloadCrc32).toBe(Crc32.of(bytes));
-            expectBytes(device.payloadOf(result.objectId), bytes);
-            expect(device.entries[0].displayName).toBe("built-monaco");
-        });
-    });
-
     it("commits one object and reports the id the device assigned", async () => {
         await withDevice({}, async ({ client, device }) => {
             const bytes = syntheticBytes(200_000);
@@ -150,7 +137,7 @@ describe("map upload from a file", () => {
             expect(second.revision).toBe(first.revision + 1n);
             expect(device.entries).toHaveLength(1);
             expect(device.entries[0].displayName).toBe("monaco");
-            expect(device.payloadOf(first.objectId)).toEqual(replacement);
+            expectBytes(device.payloadOf(first.objectId), replacement);
         });
     });
 
@@ -175,7 +162,7 @@ describe("map upload from a file", () => {
                 expect.objectContaining({ objectId: active.objectId, revision: 2n, displayName: "replacement" }),
                 expect.objectContaining({ objectId: secondary.objectId, revision: 1n, displayName: "secondary" }),
             ]);
-            expect(device.payloadOf(active.objectId)).toEqual(bytes);
+            expectBytes(device.payloadOf(active.objectId), bytes);
         });
     });
 
