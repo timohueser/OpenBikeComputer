@@ -418,10 +418,10 @@ export async function sendMap(serial: string, library: Library, build: BuildMap,
  * object. It stops when the device has no archive or no room for it. */
 async function mark(client: SyncClient, catalog: Catalog, rides: CatalogEntry[], library: Library, signal: AbortSignal,
     problems: string[]): Promise<number> {
-    const metadata = ofKind(catalog, ObjectKind.Metadata);
+    const metadata = catalog.entries.filter(entry => entry.kind === ObjectKind.Metadata && !(entry.flags & EntryFlags.Retained));
     let rows;
     try {
-        if (metadata.length > 1) throw new Error('The device has multiple ride metadata objects.');
+        if (metadata.length > 1 || metadata.some(entry => entry.flags !== 0)) throw new Error('The device has invalid ride metadata.');
         rows = metadata.length ? archivedRows((await client.get(metadata[0], { signal })).bytes, catalog.storeId) : [];
     } catch (error) {
         if (cut(error)) throw error;
