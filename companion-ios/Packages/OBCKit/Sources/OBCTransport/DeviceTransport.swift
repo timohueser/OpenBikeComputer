@@ -119,11 +119,11 @@ public protocol DeviceUpdates: Sendable {
     // MARK: Firmware update
 
     /// Upload a firmware update: the whole OBCU container, with progress, cancel and whole-object
-    /// restart, exactly like a route upload. A verified commit replaces any staged file already
-    /// there, and a torn transfer never becomes a visible one. Staging never installs.
+    /// restart, exactly like a route upload. Each commit creates an update object. Multiple packages
+    /// can coexist on the card, and a torn transfer never becomes visible. Staging never installs.
     func uploadFirmware(_ container: Data) -> TransferHandle
-    /// Ask the device to install the staged update. The command only requests: the device runs its
-    /// own check and confirm flow and installs only on a physical press. Returns the mapped
+    /// Ask the device to check the staged update with the greatest object ID. The device opens its
+    /// confirmation flow and installs only on a physical press. Returns the mapped
     /// outcome, and throws only on a link failure, never on a device reply.
     func installFirmware() async throws -> FirmwareInstallResult
 }
