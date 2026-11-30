@@ -17,6 +17,23 @@ test('reading pages share the theme preference and fit a narrow phone', async ({
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
+test('guide images fit their column at phone and desktop widths', async ({ page }) => {
+  await page.goto('/docs/software/trailview-models/');
+  const image = page.locator('.prose p img').first();
+  await image.evaluate(img => img.decode());
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await image.evaluate(img => img.clientWidth <= img.parentElement.clientWidth)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/docs/software/formats/');
+  const diagram = page.locator('.diagram-scroll').first();
+  await diagram.evaluate(el => { el.scrollLeft = 1; });
+  expect(await diagram.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test('mobile docs navigation closes with Escape and exposes section links', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/docs/software/formats/');
