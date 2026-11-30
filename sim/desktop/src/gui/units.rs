@@ -66,30 +66,20 @@ mod tests {
 
     #[test]
     fn distance_formatting() {
-        assert_eq!(format_distance(0.4), "0.40 m");
-        assert_eq!(format_distance(5.0), "5 m");
-        assert_eq!(format_distance(240.0), "240 m");
-        assert_eq!(format_distance(2500.0), "2.5 km");
-    }
-
-    /// The two exact transition values, which the other test skips.
-    #[test]
-    fn distance_formatting_hits_exact_boundaries() {
-        // Just below 1 m is still the two-decimal sub-meter form.
-        assert_eq!(format_distance(0.999), "1.00 m");
-        // Exactly 1.0 takes the whole-meter form, not the sub-meter one.
-        assert_eq!(format_distance(1.0), "1 m");
-        // Just below 1 km stays in meters, and exactly 1000 flips to km.
-        assert_eq!(format_distance(999.0), "999 m");
-        assert_eq!(format_distance(1000.0), "1.0 km"); // `1000.0 < 1000.0` false → km
-    }
-
-    /// Below 1.0, including non-positive values, takes the sub-meter branch. There is no separate
-    /// clamp, so a negative distance prints with its sign rather than wrapping.
-    #[test]
-    fn distance_formatting_zero_and_negative() {
-        assert_eq!(format_distance(0.0), "0.00 m");
-        assert_eq!(format_distance(-5.0), "-5.00 m");
+        for (metres, expected) in [
+            (-5.0, "-5.00 m"),
+            (0.0, "0.00 m"),
+            (0.4, "0.40 m"),
+            (0.999, "1.00 m"),
+            (1.0, "1 m"),
+            (5.0, "5 m"),
+            (240.0, "240 m"),
+            (999.0, "999 m"),
+            (1000.0, "1.0 km"),
+            (2500.0, "2.5 km"),
+        ] {
+            assert_eq!(format_distance(metres), expected, "{metres} metres");
+        }
     }
 
     /// The three behaviours the GPX scrubber depends on: the `M:SS` form below an hour, the switch
