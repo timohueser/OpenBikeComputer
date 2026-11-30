@@ -13,7 +13,7 @@ function bend(radius: number, turn: number, chord: number, y = 2 ** 29): Line {
         tangent.push(a);
     }
     const zero = tangent.map(() => 0);
-    return { kind: 1, xy, z: zero.map(() => 1000), h: 3, code: 2, ford: false, profile: 0, anchors: tangent.map(() => true), plan: { tangent, grade: zero, bank: zero, widen: zero } };
+    return { kind: 1, xy, z: zero.map(() => 1000), h: 3, code: 2, profile: 0, anchors: tangent.map(() => true), plan: { tangent, grade: zero, bank: zero, widen: zero } };
 }
 const half = () => 3;
 
@@ -36,7 +36,7 @@ describe('the stations of a line', () => {
     it('lie on the curve of the alignment, between the points of the chords that the stamp holds', () => {
         const part: FeaturePart = { outer: false, xy: Float32Array.from([0, 0, 500, 500]), z: Float32Array.from([100, 100]), plan: { along: 0, backward: false, tangent: Float32Array.from([0, Math.PI / 2]), grade: new Float32Array(2), bank: new Float32Array(2), widen: new Float32Array(2), side: new Float32Array(2), walk: new Float32Array(2) } };
         const scale = 8, unit = metresPerUnit(2 ** 29), { xy, z, anchors, plan } = curveOf(part, 0, ROAD_SAG, scale, () => scale * unit);
-        const line: Line = { kind: 1, xy: xy.map((value, i) => value * scale + (i % 2) * 2 ** 29), z, h: 3, code: 2, ford: false, profile: 0, anchors, plan };
+        const line: Line = { kind: 1, xy: xy.map((value, i) => value * scale + (i % 2) * 2 ** 29), z, h: 3, code: 2, profile: 0, anchors, plan };
         const stations = stationsOf(line, half);
         expect(stations.length).toBeGreaterThan(z.length);
         const span = spanOf(4000, 4000, 0, Math.PI / 2, 100, 100, 0, 0, 4000 * Math.SQRT2 * unit), curve = Array.from({ length: 20001 }, (_, k) => pointOn(span, k / 20000));
