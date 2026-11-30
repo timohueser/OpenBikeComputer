@@ -108,8 +108,9 @@ On a device, accept the Local Network alert (Settings › Privacy & Security ›
 - CoreBluetooth stays inside `OBCTransport/BLE/`, and the app entry point does not import it.
   Tests hold both (`testCoreBluetoothConfinedToTheBLEFolder`,
   `testAppCompositionRootNeverImportsCoreBluetooth`).
-- No mock or developer-panel code ships in Release. `OBCMock` is all inside `#if DEBUG`; CI
-  greps the Release binary for the marker `OBCMock:DEBUG-only`.
+- No mock or developer-panel code ships in Release. `OBCMock` is all inside `#if DEBUG`; the
+  weekly job `ios-release` greps the Release binary for the marker `OBCMock:DEBUG-only`. A
+  pull request does not build Release, so a leak shows only on the next Monday.
 - `PlannerDataSource` supplies one release for maps, search, routes and viewport layers, and
   `obcPlannerSource` passes it to the map views. `OfflinePlanner` connects installed releases
   to native routing, search and map files. Offline maps are in Settings, with a shortcut in

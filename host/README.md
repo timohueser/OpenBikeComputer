@@ -75,6 +75,12 @@ Before you add a step or a product:
   WebAssembly. Keep the file system, HTTP and GeoTIFF out of their default paths.
 - `obc-ground-plan` must give the same bytes natively and in WebAssembly: `libm` only, no std
   `HashMap` or `HashSet`, no `mul_add`. A change of its width rules re-bakes the feature tiles.
+- The fixture tests of `obc-ground-plan` are one binary, `fixture_census`: it builds each
+  fixture cell once and runs each check on its own thread. Its heights check is most of its
+  time. The suite `ci.ground-plan-census` owns it, so CI runs it only for a change of its
+  triggers.
+- `obc-draw` and `obc-ground-plan` build optimized in the dev profile (`Cargo.toml`), because
+  their fixture tests are slow without it. An edit of either compiles slower.
 - A terrain bake needs the reference archive. A bake without `--reference` bakes every lifted
   cell again without its lift; `OBC_REFERENCE_ARCHIVE` in `tools/obc.local` names it once.
 - `obc-dem --bbox` is latitude first, the opposite of `obc-pack --bbox` and of the region

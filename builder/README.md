@@ -69,6 +69,19 @@ and `web.ux-study`; `web.trailview-gpu` is manual and needs a GPU.
   again before you render home views or route pictures.
 - Headless Chromium on Linux without a GPU needs SwiftShader, and its times are not GPU times.
   A test that draws for minutes gets the tag `@gpu`.
+- WebKit (Safari and the app's web view) decodes images premultiplied, and after a cold start
+  it can change the pixels of a stored terrain tile. TrailView reads the ground tiles and the
+  stored terrain through `web/src/lib/trailview/stream/exact-pixels.ts`, which falls back to
+  the WASM decode of `webp-wasm/`. A new TrailView read of a terrain tile uses
+  `terrainPixels`.
+- The iPhone's Metal is stricter than a desktop GPU. It refuses a compute pipeline that is
+  too large to compile (the two stamp pipelines of `web/src/lib/trailview/terrain/stamp.wgsl` exist for this), and
+  Metal copies a function into each call site, so a large WGSL function keeps one call site.
+  Assign a WGSL array through a pointer one element at a time. WebKit puts the Metal error at
+  the end of a long message; when a shader stops compiling with no change of its text,
+  compare the phone's WebGPU features between the two runs.
+- A slower TrailView first frame can be pure ordering in the GPU process. Take a Chromium
+  trace of the GPU main thread before you look for more work.
 - The checks of the UX study read the record shape of the library (`lib/library/records.ts`)
   and the points of a plan (`lib/planner/editor.ts`). No test of the study imports them. A
   change of the shape shows only as studies that never end as done.
