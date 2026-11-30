@@ -49,15 +49,7 @@ Offsets are stored in scaled units, so a 32-bit offset still reaches the end of 
 The map is a pyramid of pre-simplified levels of detail. Each level is independent and states the
 coarsest scale it serves, so the renderer opens one level and reads nothing else.
 
-<figure class="fig">
-<div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
-<img src="../../assets/diagrams/software-formats-03.svg" alt="Three byte rulers show all 65 bytes with equal byte widths: magic, version, four bounds, style offset, LOD count and table offset, marker color, POI and navigation offsets, scale, terrain, landmark and peak offsets and lengths." data-inline-svg>
-</div>
-<div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>Field widths show their actual byte sizes. Small fields have leader labels. The second row continues directly after byte 24.</figcaption>
-</figure>
-
-The header addresses the global sections. An absent section has a zero offset and length, which is
+The 71-byte header addresses the global sections. An absent section has a zero offset and length, which is
 how a map without terrain, landmarks, or peak articles says so. The paired Light and Dark style
 tables apply to the same geometry at every level. [OBCM](src:specs/obcm-map.md) defines each field.
 
@@ -175,8 +167,8 @@ An unknown point pauses ascent integration instead of adding a false climb. See 
 </figure>
 
 A ride is a run of fixed-size samples with a summary footer appended at the end. Finalization does
-not rewrite the samples, so a long ride closes in constant time and an interrupted recording keeps
-everything written before the interruption. The footer also records the bike type and the trip day
+not rewrite the samples, so a long ride closes in constant time and an interrupted recording recovers the samples through its
+last durable checkpoint. The footer also records the bike type and the trip day
 that the ride started on, so the device and the phone group the rides of a trip without dates. It
 keeps the rider's maximum heart rate and FTP from the start too, so a ride keeps its effort zones
 when the rider changes those settings later. The byte contract is in
@@ -227,7 +219,7 @@ not. See [`obcc-catalog.md`](src:specs/obcc-catalog.md).
 ## Cells and assemblies
 
 OBCA defines a global grid of power-of-two cells and the rules for joining them. A region is baked
-once as cells, and every map a rider selects is assembled from those cells.
+as cells, and maps that overlap can use the same cells.
 
 <figure class="fig">
 <div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
@@ -240,7 +232,7 @@ once as cells, and every map a rider selects is assembled from those cells.
 The cell grid and the map quadtree share one global origin, so a leaf of the assembled map is a
 leaf of a cell. Feature anchors are relative to their leaf and stay correct, and the assembler
 copies geometry chunks without decoding them. It rebuilds only the global parts: the header, the
-tables, the POIs, the hours pool, the navigation graph, and the terrain container. Routing nodes on
+tables, the POIs, the hours pool, the navigation graph, the article collections, and the terrain container. Routing nodes on
 a seam merge when their coordinates are equal.
 
 All cells in one assembly share the schema digest and the map version. The assembler writes the

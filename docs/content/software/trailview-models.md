@@ -30,7 +30,7 @@ sees it for a moment, at the side of a trail, so its shape must read at once.
 
 ## Why we make every model in code
 
-We make all models ourselves, in TypeScript. We do not ship models from asset packs or from
+We make the models ourselves. We do not ship models from asset packs or from
 image-to-3-D tools, even with a free licence. A model from another source has another style, and
 two sources never agree. Packs and photos are only references.
 
@@ -47,11 +47,11 @@ order. The animals share one more layer, a four-legged body
 ([`quadruped.ts`](src:builder/web/src/lib/trailview/models/animals/body/quadruped.ts)) that a
 breed fills with its numbers.
 
-## Tiers: one build, two levels of detail
+## Levels of detail
 
-Each model builds its near tier and its far tier from the same code. The far tier uses fewer sides
+Each animal builds its near tier and its far tier from the same code. The far tier uses fewer sides
 and leaves out fine details such as eyes and udders. So the outline and the colour areas stay the
-same when an animal moves from one tier to the other. For an animal, the near tier ends at 150 m.
+same when an animal moves from one tier to the other. For an animal, the reference distance for the near tier is 150 m. The renderer scales it with the view.
 Past it, an animal is only a few pixels tall.
 
 ![The cattle of TrailView in the near tier (left) and the far tier (right), drawn at the same size](../../assets/trailview-models/tiers.jpg)
@@ -146,5 +146,4 @@ colours, so a region gets its own look without code, and a hundred styles stay c
 
 A new model or a change to a model is a change of look. The review page
 (`builder/web/tests/browser/trailview/models.mjs`) shows each animal, tree species or plant in TrailView's
-own light, at each tier, with its triangle and vertex counts against the budget, and the old model
-beside it. The owner approves the pictures before the change merges.
+own light, at each tier, with its triangle and vertex counts against the budget. A comparison run can show the previous model beside it. The owner approves the pictures before the change merges.

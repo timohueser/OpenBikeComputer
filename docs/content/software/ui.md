@@ -69,7 +69,7 @@ the stack without it.</figcaption>
 | `Push(screen)` | Add a top screen. |
 | `Pop` | Remove the top screen, except Home. |
 | `Replace(screen)` | Replace the top screen. |
-| `OverRoot(screen)` | Keep Home and the view under it, and add one screen. |
+| `OverRoot(screen)` | Keep Home and its view. Open the requested screen there, or reuse it if it is already on top. |
 | `Root(screen)` | Keep Home and add one screen. |
 | `Home` | Remove all screens above Home. |
 
@@ -127,7 +127,7 @@ power. Brightness appears only on platforms with a controllable backlight.
 The **contextual drawer** rises with the screen's secondary actions. A shared drawer
 handles input and drawing from a static row table. Without a table, no sheet opens.
 
-Riding views list Up ahead, Detour, POIs, and Routes in that order. Unavailable rows
+Riding views list Ride Assistant, Detour, and Routes in that order. Map also offers Map display. Unavailable rows
 are recessed and inactive. An action replaces the sheet; Back returns to the riding view.
 
 A **value** row opens an editor with a notch per choice and a committed-value tick.
@@ -197,7 +197,7 @@ Delete lives on one row. A hold anywhere else deletes nothing.
 
 Hold **Up + Select** to open Ride Assistant over the riding view. It closes previous
 pages and cancels their searches or pending detours. Back returns to the ride.
-Find a place, What is next, Nearby landmarks, and Easier routes use installed offline data.
+Find a place, What's next, Nearby landmarks, and Easier routes use installed offline data.
 
 ### Help
 
@@ -229,9 +229,9 @@ Acceptance starts recording if needed; browsing changes nothing.
 A place is routable only where the map gives it a mapped approach. A straight-line distance never
 promises a rideable connection.
 
-### What is next
+### What's next
 
-The line shows the remaining route, with places ahead below the rider. Settlements group
+The line shows places ahead by distance along the remaining route. Settlements group
 nearby services; waypoints and the route end stay visible through filters. Larger spaces
 mark long distances between stops. Select opens details. Hold refreshes the list.
 Service records follow the [map format](src:specs/obcm-map.md).
@@ -254,15 +254,8 @@ shorter time; the device has no arrival model.
 
 ## POI browser
 
-<figure class="fig">
-<div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
-<img src="../../assets/diagrams/software-ui-08.svg" alt="The POIs browser flow. The compass Menu's POIs station opens the category screen: a six-row list of Water, Campsite, Lodging, Resupply, Pharmacy and Bike shop, each with a small icon. Pressing a category opens the list screen: a page of that category's nearby POIs sorted by distance, each row a name, a bearing arrow and a distance. Back climbs one step; selecting a POI opens its detail view." data-inline-svg>
-</div>
-<div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>The POI browser has seven categories. Each page holds at most eight nearby places.</figcaption>
-</figure>
-
-The POI menu lists the service categories, and a category returns pages of nearby places.
+In Ride Assistant, **Find a place** lists ten service categories. Choose one, then **More places**
+to browse nearby places in pages of up to eight.
 
 <figure class="fig">
 <div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
@@ -370,42 +363,7 @@ Waypoints come from the route file, and Navigator tracks the next one from the m
 The map, route, and statistics views place them on the same route-distance axis, so a waypoint is
 at the same progress in all three.
 
-### Up ahead
-
-<figure class="fig">
-<div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
-<img src="../../assets/diagrams/software-ui-14.svg" alt="Two panels comparing the device's two spatial queries. On the left, near me: a dashed circle drawn around the rider's fix, with points of interest scattered inside it and one greyed out beyond the edge; the route line crosses the panel faintly and plays no part. On the right, up ahead: the magenta route line runs through a pale band three hundred metres wide to each side, the rider sits on the line, and two points of interest inside the band are joined by dashed leaders to tick marks on the line itself, labelled with their along-route distances of one point two kilometres and four point eight kilometres; a third point outside the band is greyed out. Below each panel, a summary box: the left produces a browser list sorted by straight-line distance with a live bearing arrow, the right produces the Up ahead timeline sorted along the route, each row carrying a distance to go, a climb to go, and which side it sits on." data-inline-svg>
-</div>
-<div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>Nearby POIs use geographic distance. Up-ahead entries use distance along the route.</figcaption>
-</figure>
-
-Nearby POIs use the distance through the air. Up ahead uses the distance along the route, which is
-the distance a rider actually has to ride.
-
-<figure class="fig">
-<div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
-<img src="../../assets/diagrams/software-ui-15.svg" alt="One timeline row dissected, plus the source cue legend. The row is amber because it is under the cursor: line one carries a category icon with a small diamond pip beside it and the ellipsized name Fontaine du port; line two carries the distance to go, a climb to go prefixed by an up triangle, and at the right edge a left-pointing triangle followed by 271 metres, the off-route side hint. To the right, four icon states: a map POI unselected in muted olive, a map POI under the cursor in ink, a custom waypoint in amber with a pip, and a custom waypoint under the cursor in ink with a pip." data-inline-svg>
-</div>
-<div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>The Up-ahead view merges two sorted sources without copying rows.</figcaption>
-</figure>
-
-Each corridor pass adds one row at its nearest point. Leaving and returning adds
-another encounter; a road bend does not.
-
-A saved cursor applies only to its list. Changing filters selects the first row
-still ahead, so a previous scroll cannot skip nearer matches.
-
 ## Main rider flow
-
-<figure class="fig">
-<div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
-<img src="../../assets/diagrams/software-ui-16.svg" alt="Start a ride through Home, the main menu, Routes, and Overview. Start opens Map. Back cycles Map, Statistics, and an enabled active Climb. Select pauses. Select-hold on Map enters Inspect and Back leaves it. Chords open drawers; Back-hold opens the main menu except in blocking states." data-inline-svg>
-</div>
-<div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>Start opens Map on a clean ride stack. Back cycles the available riding views. Drawers and Inspect keep a direct return to the ride.</figcaption>
-</figure>
 
 Home opens the main menu, a route selection opens its overview, and Start opens Map on a clean ride
 stack. During a ride, Back cycles the riding views, a press pauses, and Back-hold reaches the main
@@ -471,7 +429,7 @@ The acceptance test is the copy-fit gate over every reachable screen and languag
 | Shared screen primitives | [`screen/vocab/`](src:firmware/obc-app/src/screen/vocab) |
 | Settings and translations | [`settings.rs`](src:firmware/obc-app/src/settings.rs), [`i18n/`](src:firmware/obc-app/i18n) |
 | Find a place and visits | [`find_place.rs`](src:firmware/obc-app/src/find_place.rs), [`visit.rs`](src:firmware/obc-route/src/visit.rs) |
-| POI and Up-ahead views | [`poi_list.rs`](src:firmware/obc-app/src/screen/poi_list.rs), [`whats_next.rs`](src:firmware/obc-app/src/screen/whats_next.rs) |
+| POI browser and What's next | [`poi_list.rs`](src:firmware/obc-app/src/screen/poi_list.rs), [`whats_next.rs`](src:firmware/obc-app/src/screen/whats_next.rs) |
 
 See [system architecture](../architecture/) for the host loop and [rendering pipeline](../rendering/)
 for pixel generation.

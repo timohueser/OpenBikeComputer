@@ -10,7 +10,7 @@ description: How OpenBikeComputer builds maps, navigation graphs, routes, and ro
 POIs, the opening hours, the contours, and the navigation graph the device plans routes on. The
 GPX converter writes OBCR routes, and the matcher puts the live position on the active route.
 
-Everything expensive happens here, on a computer, so that the device only reads.
+The computer builds the graph. The device searches it when the rider asks for a route.
 
 ## Packing a map
 
@@ -60,7 +60,7 @@ relations, and the second resolves ways and captures relation members. It then a
 and holes with GEOS. A closed way becomes a polygon only when its tags say it is an area, so a road
 that returns to its start stays a line.
 
-A bounding box adds a selection pass before those two. It keeps each selected way whole, with the
+A bounding box adds a selection step before those two passes. It keeps each selected way whole, with the
 nodes and relation members it needs, so roads do not stop at an artificial edge. Complete objects
 can reach outside the box, so the map's own bounding box is larger than the request and is not the
 box to ask for next time.
@@ -68,7 +68,8 @@ box to ask for next time.
 Several sources can be read in the same passes. For a duplicate object the first file listed wins,
 and objects are emitted in ascending identity order, so the same inputs always give the same map.
 
-One pack covers a limited area, and the packer refuses a larger region before it reads any data.
+By default the packer checks the requested box, or the bounds declared by the sources, before
+it packs a large region. If no bounds are available, it proceeds without the size check.
 
 ### Land and sea
 
@@ -110,9 +111,7 @@ an area, one of its own boundary nodes. A road that merely passes nearby is not 
 must not route to a gate that does not exist.
 
 Named summits get their own category for Peak View, with elevation in place of opening hours.
-
-The device font holds only ASCII, Latin-1 and Latin Extended-A, so the packer spells every other
-character in Latin, or takes `name:en`, rather than store question marks.
+The packer folds POI names to fit the ASCII name field.
 
 ### Parsing opening hours
 
@@ -157,7 +156,7 @@ A map carries four bike profiles in fixed order: Road, Gravel, MTB, and Touring
 ([OBCM §8.6](src:specs/obcm-map.md)). A profile gives a multiplier for each highway class and
 surface, and a climb weight.
 
-Every multiplier is at least one, and zero means forbidden. That is not a style choice: A* needs a
+A permitted multiplier is at least one. Zero marks a forbidden class or surface. That is not a style choice: A* needs a
 heuristic that never overestimates, and a multiplier below one would make the straight-line
 distance an overestimate and the answer wrong.
 
@@ -189,7 +188,7 @@ way round to avoid a hill, which is the whole point of having profiles.
 <img src="../../assets/diagrams/software-packer-routing-09.svg" alt="A pool of features each tagged with a min-LOD flows into three tiers. The country tier takes only features with min-LOD 0 and simplifies them at 120 metres. The region tier adds min-LOD 1 features at 18 metres. The street tier adds everything at full detail. Each tier becomes its own quadtree." data-inline-svg>
 </div>
 <div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>Each LOD applies its configured filters. The packer then builds and writes its quadtree.</figcaption>
+<figcaption>The three levels illustrate how simplification works. Each LOD applies its configured filters. The packer then builds and writes its quadtree.</figcaption>
 </figure>
 
 Each style names the coarsest level it may appear at, and each level applies its own filters:
@@ -220,18 +219,9 @@ does not deploy the website.
 
 ## Following a route
 
-<figure class="fig">
-<div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 760px">
-<img src="../../assets/diagrams/software-packer-routing-11.svg" alt="Converting GPX track points to an OBCR route in one streaming pass after waypoint collection. Left panel, the shape: the stored line keeps only the corners (and one vertex at least every 1.2 km) — vertices within 1 metre of the line between their neighbours are dropped — Distance and climb are measured from the retained points; validity gaps stop the elevation integrator. Right panel, the climb: a raw elevation trace is integrated through a 3-metre dead-band; small wiggles inside the band book no ascent, and only once the trace leaves the band is the climb booked and the reference re-anchored. The same dead-band is shared by the elevation profile and the live barometric climb on the device." data-inline-svg>
-</div>
-<div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>The GPX converter keeps exact ride statistics and reduces only the displayed geometry.</figcaption>
-</figure>
-
 The GPX converter writes an OBCR route. It measures the geometry it keeps, so the statistics
 describe the stored route and not the source file, and it preserves elevation changes, surface
-transitions, and the boundaries of missing data. The same `no_std` converter runs on the device, in
-the simulator, and in the browser.
+transitions, and the boundaries of missing data. The device reads the finished OBCR route.
 
 ### Map-matching: a forward-biased cursor
 
@@ -254,12 +244,9 @@ stays live and the route progress stays where it was.
 
 ## Landmark and peak content
 
-The host compiles landmark text and photos from captured Wikidata, Wikipedia, and Commons
-responses into the map. The candidates are the places the region's own OpenStreetMap extract tags
-with a Wikidata item: an explicit tag, never a name or a position match. So the search for them
-needs no network, it is bounded by the region instead of a box around it, and every landmark has a
-map object the rider can ride to. A class query over Wikidata stays available for natural
-curiosities, whose places are often unmapped, and it is off unless the operator asks for it.
+The host compiles landmark text and photos from the prepared Wikimedia source. The region's
+OpenStreetMap links identify the candidates. The compiler reads the region's extract, boundary,
+and the [Wikimedia shards](../data/#shared-landmark-and-peak-content) that cover it.
 
 Selection is deterministic: a fixed list of permitted types, matched through subclass steps, with
 excluded types winning. There is no popularity score and no per-place judgement, so the same
@@ -267,7 +254,7 @@ snapshot always gives the same landmarks. Lakes, mountains, and glaciers are
 excluded even where a permitted type also matches: lake names belong on the map and mountains
 belong in Peak View. Mountain passes are kept.
 
-Each usable article is kept in the four UI languages, and the device picks its own language, then
+The compiler keeps the available text in the supported UI languages, and the device picks its own language, then
 English, then the language the baker stored. Text and photos carry separate credits, and an asset
 whose credits do not fit is rejected; a rejected photo still leaves readable text. Photos are
 converted to the panel palette with ordered dithering at a fixed size, with no crop and no
@@ -277,25 +264,9 @@ Peak articles are a separate collection, linked only by an explicit tag on the O
 name and a coordinate cannot prove an article is about that summit. One article can serve several
 summits. See the [compiler](src:host/obc-pack/src/landmarks/mod.rs).
 
-Landmarks are an artifact class of the bake, beside the map cells and the terrain. The bakery runs
-them per curated region: the region's own boundary polygon selects the sources, a cache holds the
-raw capture, and the tree holds one compiled artifact for each region. The capture reads live
-sources, so it is the only step of a bake that two runs can disagree on. It is resumable, the run
-says when it starts one, and everything after it is a pure function of the bytes it wrote. Three
-documents decide what a region asks for: its candidate list, its boundary, the category policy, and
-the shared language set. A change in any of them is captured again, into its own directory, and a
-region is compiled again when its captured sources move.
-
-The cell bake reads those artifacts from the tree; there is no landmark flag. Each cell is cut
-with the compiled content of every region in the run whose coverage selects it, and the packer
-merges the artifacts by QID: one record for each place, and the same record whatever order the artifacts
-arrive in. A cell on a border is ground in two regions, so it carries both sides. A cell's cache
-key holds the artifacts it was cut from and no others, so a re-captured region re-cuts the cells
-that region reaches and leaves the rest of the tree alone.
-
-Verify re-computes each artifact's digest, so one that moved after the cut fails the tree.
-Publish uploads the artifacts and records them in the catalogue. Nobody downloads one: the cells
-already carry the content, so the published copies are provenance.
+The bake publishes landmark and peak content for each network cell separately from its map
+geometry. The web app downloads the selected cells' article files and merges them into the map.
+A change to an article can therefore reach a rider without a new geometry bake.
 
 ## Attribution and share-alike
 
