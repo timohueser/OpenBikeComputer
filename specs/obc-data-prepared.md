@@ -53,8 +53,8 @@ A version is complete when it has its manifest.
 ```
 
 `format` is the `format` of the manifest, `bytes` is the size of the files of the version, and
-`time` is when it was complete. The manifest
-is compact JSON with the keys of each object in byte order:
+`time` is when it was complete. A scoped version also lists its region id in `region`.
+The manifest is compact JSON with the keys of each object in byte order:
 
 ```json
 {
@@ -112,8 +112,8 @@ is compact JSON with the keys of each object in byte order:
    that is not newer than the newest complete version in the home, or whose manifest is in the
    home, is not resumed: the run starts a new version, deletes the work of the old one, and the
    review names it in `abandoned`. So a run never writes a file of a complete version.
-3. The review names the root of the home, the version, the inputs with the size of their files in
-   the store or on this machine (`unknown` lists an input whose size neither knows), the files of
+3. The review names the root of the home, the version, the inputs with their sizes from the store,
+   local files or upstream metadata (`unknown` lists inputs without a known size), the files of
    the version at most (`files`, `null` when the producer cannot tell before the run), the files
    that earlier runs moved into the home, the cost from the newest version in the home, only when
    its scope and languages match, the bytes that go into the store, with the disk that the
@@ -129,14 +129,15 @@ is compact JSON with the keys of each object in byte order:
 4. A detached run, as [Runs](obc-data-layers.md#runs) says, takes the lock of the source as an update takes the lock
    of a target. It makes the review again under the lock, and refuses a review that is not
    `--expect`.
-5. A run of a new version deletes the folders of older versions of the source in the home that
-   have no manifest: no run resumes them. Before each 100 deletes, it checks that it still holds
+5. A run of a new version deletes leftover files under its own name and older version names in
+   the home when they have no manifest. Before each 100 deletes, it checks that it still holds
    the lock. A version that `versions.json` lists and that has no manifest refuses the run: its
    manifest is lost, and the fix restores it from the backup.
-6. The producer writes each file. `terrain`, `forest`, `climate` and `snow` run the programs of
-   eight tiles at a time, `colour` of four. The run moves each file into the home at once, records its SHA-256 in the
-   journal and deletes it from the work. No reader reads a version before its manifest, so the
-   move replaces a file that a stopped run left with other bytes. The run shows each tile that a
+6. The producer writes each file. Up to eight tile programs run at once for `terrain`, `forest`,
+   `climate` and `snow`, and four for `colour`. Terrain also limits concurrent blocks per model
+   to its `fetch.at_once`, or four by default. The run moves completed files into the home in
+   batches, records their SHA-256 in the journal and deletes them from the work. Before the
+   manifest exists, the move can replace a file that a stopped run left with other bytes. The run shows each tile that a
    program makes as a step `<id>/<tile>` of the layer `<id>`, with its time, CPU, peak memory and
    the bytes of its files.
 7. The run checks that it still holds the lock, and that the home has each file of the journal
@@ -144,8 +145,8 @@ is compact JSON with the keys of each object in byte order:
    run of the version wrote stays when it names the same files. Then a conditional write adds the
    version to `versions.json`, with the time of the manifest, and the work of the version goes.
 
-`--region` and `--box` make a version of that region only. `obc data runs RUN --stop` stops a run,
-and the same command resumes it. `obc data unlock --source ID --from MACHINE` frees a lock that a stopped run left.
+`--region` and `--box` select the region to prepare. `obc data runs RUN --stop` stops a run.
+Repeating the prepare command resumes it. `obc data unlock --source ID --from MACHINE` frees a lock that a stopped run left.
 
 A test of a producer uses a root of its own: name it first in `OBC_DATA_ARCHIVE`, and make the
 empty folder `prepared/<id>/` in it. Then the prepare and each update with that variable use the
@@ -156,8 +157,11 @@ versions of the test root, and the other roots still serve their datasets.
 The archive is the reference: each target reads the versions that the home lists. Before an
 update or the [overview](obc-data-cli.md#overview) lists the steps, each prepared source (an update) or each
 that the steps read (the overview) gets a version in the `format` of the producer of this
-`obc data`: the serving version of a `manual` source, else the newest version of the home. So a
-new version makes each layer that reads an older one stale, with the cause `source`, in each
+`obc data`. A serving version remains eligible unless the home lists its manifest in another
+format. A `manual` source with a serving version keeps it if eligible, or resolves to no version
+if ineligible. Otherwise the target selects the newest compatible version in the home, keeping
+an eligible serving version if it is newer or the home has no compatible version. A newly selected version makes
+each layer that reads an older one stale, with the cause `source`, in each
 target. When no root has the home, such as on a machine without the
 archive, a target keeps the version that it serves, and a bake from the store needs no archive.
 When the home lists no version in that format and the target serves none, the listing blocks the
@@ -218,13 +222,14 @@ format.
 
 - A block is 4 × 4 archive tiles, `2^18` µdeg on a side, about 29 km. Block `(bi, bj)` holds the
   tiles `(ti, tj)` with `ti >> 2 = bi` and `tj >> 2 = bj`.
-- The models are the `dtm-*` rows with `redistribute = true`. The tiles of a model are those that
-  meet its `extent` and the `geofabrik-poly` polygon of one of its `areas`: the boundary of the
-  polygon crosses the tile, or the polygon holds the centre of the tile.
-- The blocks of a region are the blocks with a tile of a model that a box or a `geofabrik-poly`
-  polygon of a leaf of the region meets; for a version of everything, each block with a tile of a
-  model. A run keeps the version of each polygon that the first run of the version read. A
-  version makes each block of its region from each model with a tile in it, also from a model of
+- The models are the `dtm-*` rows with `redistribute = true`. A tile meets the model's `extent`
+  and, when the model has `areas`, the `geofabrik-poly` polygon of at least one area. The
+  polygon boundary crosses the tile or the polygon holds its centre. The run fetches only tiles
+  within one tile height (about 7 km) of a bounding box from `land-polygons`.
+- A box or a `geofabrik-poly` polygon of a leaf of the region selects each block it meets that
+  contains a model tile. A version of everything selects every block with a model tile.
+  A run keeps the version of each polygon source that its first run read. A version makes each
+  block of its region from each model with a tile in it, also from a model of
   a country that the region does not name. So the pixels of a block do not depend on the region.
   Each other block of the version before stays in `reused`; the manifest names the scopes of the
   versions before in `extends`. The review counts the two pools of the blocks that the boxes of the
@@ -243,17 +248,18 @@ format.
   centre of a model reaches and that lies between four of its centres with a height takes their
   bilinear height. A model whose step is longer than the east side of a lattice pixel in the tile
   asks for the tile with two of its steps of margin. A raster of one row or one column fills
-  nothing. The program writes `18/<bi:04>/<bj:04>.tif` and `mean/18/<bi:04>/<bj:04>.tif`, then
-  `<bi:04>-<bj:04>.tiles`, a JSON object of each tile `<ti:04>/<tj:04>` of the block with a height:
+  nothing. The program writes `<bi:04>-<bj:04>.tiles`, a JSON object of each tile
+  `<ti:04>/<tj:04>` of the block with a height or a missing input:
   `sources`, its sources best first, and `samples`, the bias samples of its mean: the decimetres of
   the 16 × 16 pixels whose row and column are 32 modulo 64, row by row from the south, `-` where the
-  tile has no height. Then it writes `<bi:04>-<bj:04>.mean.sha256` and `<bi:04>-<bj:04>.sha256`,
-  the SHA-256 of the pixels of the two blocks. Where no model has a height in the block, it writes
-  the empty `<bi:04>-<bj:04>.none`. The catalogues of `se`, `de-ni`, `pt` and `pt-20` can name a
-  file that the server does not hold. A 404 of such a file gets the retries of a fault; then the
-  program goes on without the file and states `<key> <file>` in `missing` of the tile in the mark,
-  with no `sources` where the tile has no height. Two such files in one fetch stop the run, and so
-  does such a file at the `summit` of the model. It asks a service only for the part of a tile in the `extent`,
+  tile has no height. It writes `mean/18/<bi:04>/<bj:04>.tif` and then `18/<bi:04>/<bj:04>.tif`,
+  each followed by its pixel SHA-256 in `<bi:04>-<bj:04>.mean.sha256` and `<bi:04>-<bj:04>.sha256`
+  respectively. A block without heights or missing inputs gets only an empty `<bi:04>-<bj:04>.none`.
+  A catalogue file still returning 404 after retries goes in the tile's `missing` list as
+  `<key> <file>`. A service box that repeatedly returns 500 while a known box is readable goes
+  in that list as `<key> <west,south,east,north>`. A tile without heights has an empty `sources`
+  array. More than four missing files or boxes in a model fetch, or any at its `summit`, fail
+  the block. It asks a service only for the part of a tile in the `extent`,
   and it removes the raw rasters of a tile after it pools the tile. The run keeps the marks of each
   block until the version is complete, so a resume fetches no block again that it has.
 - A block is a GeoTIFF of 4096 × 4096 lattice pixels with the encoding of an archive tile and
@@ -291,10 +297,11 @@ format.
   ```
 
   `contributors` names each tile with a height and its sources, best first; `sources` names each
-  source of a tile. `missing`, left out when empty, is the ledger: each tile and the files that its
-  models lack. A version that makes the block of a tile again replaces its entry, so a prepare of a
-  box in the tile, when the file is back, removes it. The run logs the ledger when it ends. The manifest names the input `dtm-<key>` of each model at that date, with the
-  [digest](obc-data-layers.md#keys) of the pixel SHA-256 of the blocks that it made.
+  source of a tile. `missing`, left out when empty, lists each tile and the files or service boxes
+  its models lack. A version that makes the block again replaces its entry. The run logs the ledger
+  when it ends. The manifest names each fetched `dtm-<key>` at that date, with the
+  [digest](obc-data-layers.md#keys) of the pixel SHA-256 of both pools of the blocks to which
+  that model contributed heights.
 - Only the machine that prepares needs the `credential` of each model. A `by-hand` model reads
   its delivery: `OBC_REFERENCE_<KEY>_INPUT` names its directory, as an absolute path, and
   `OBC_REFERENCE_<KEY>_DATUM` the vertical datum that the metadata of the order states.

@@ -11,6 +11,7 @@
 //!
 //! A height is a function of the point, the features and GLO-30 alone.
 
+use obc_formats::geo::M_PER_DEG;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -31,7 +32,6 @@ pub const SNAP_M: f64 = 30.0;
 /// snap of the point.
 pub const READ_M: f64 = 3.0 * PEAK_REACH_M;
 const _: () = assert!(PEAK_REACH_M + 2.0 * SNAP_M <= READ_M);
-const M_PER_DEG: f64 = 111_320.0;
 /// The side of an index cell in degrees, about 110 m of latitude.
 const CELL_DEG: f64 = 1.0 / 1024.0;
 /// The directions of the flanks of a summit, as unit vectors east and north.

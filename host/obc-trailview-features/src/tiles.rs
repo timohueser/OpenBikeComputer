@@ -858,6 +858,7 @@ fn crossings(sequences: &[(Vec<[f64; 2]>, Vec<usize>)]) -> BTreeSet<(usize, usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+    use obc_formats::geo::M_PER_DEG;
     use serde_json::{json, Value};
 
     /// A decoded feature as the JSON of the shared vectors writes it.
@@ -953,7 +954,7 @@ mod tests {
     #[test]
     fn an_island_near_a_curved_shore_does_not_cross_it_at_any_zoom() {
         // A lake whose shore curves 45 m over 2 km, with a 200 m island 8 m off the shore.
-        let metres = |x: f64, y: f64| world(8.2 + x / 76_220.0, 46.8 + y / 111_320.0);
+        let metres = |x: f64, y: f64| world(8.2 + x / 76_220.0, 46.8 + y / M_PER_DEG);
         let mut shore: Vec<[f64; 2]> =
             (0..=40).map(|k| 50.0 * k as f64).map(|x| [x, -45.0 * (1.0 - ((x - 1000.0) / 1000.0).powi(2))]).collect();
         shore.extend([[2000.0, 800.0], [0.0, 800.0]]);

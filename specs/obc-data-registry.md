@@ -14,7 +14,7 @@ machines and route descriptions. Also the settings of a target, and the state of
 
 ## Conventions
 
-- All files under `data/` are TOML. A file with an unknown key is refused.
+- The registry files described here are TOML. A file with an unknown key is refused.
 
 ## Files
 
@@ -39,7 +39,7 @@ One `[[source]]` table per source.
 | `fetch` | table | yes | `kind`, `url` and `at_once`. See below |
 | `hosts` | array of strings | no | Hosts the fetch reaches besides the host of `fetch.url`: lowercase letters, digits, `.` and `-`. `*.domain` is any subdomain |
 | `version` | string | yes | How upstream names a version: `date`, `release`, `commit` or `digest` |
-| `start` | string | no | The version that a step list reads while no serving release reads the source. It has the form of `version` |
+| `start` | string | no | A version in the form of `version`. It pins a commit or digest. For a date or release, the step list takes the newest of it, the serving version and the stored versions of the fetch |
 | `refresh` | integer or string | no, `"manual"` | The policy, which the settings of a target can replace: `1` through `65535` whole days, or `"manual"` |
 | `keep` | string | yes | Where the copy that a bake reads stays: `archive`, the [archive](obc-data-archive.md#archive) holds the whole dataset; `store`, the store keeps what each fetch took; `prepared`, we keep what we make: the [archive](obc-data-prepared.md#prepared-sources) keeps a prepared source and a source that only a prepare reads, and R2 keeps our own asset. `tools/check_data_sources.py` refuses a source without it |
 | `redistribute` | boolean | yes | The licence lets us give the upstream bytes to others |
@@ -73,7 +73,7 @@ Rules:
 - An id is listed once.
 - Each kind of fetch but `installed` and `prepared` has a `url`, and the `url` starts with `https://`.
 - `fetch.at_once` is only on a `dtm` fetch, and is an integer of 1 or more. The `terrain` prepare runs
-  at most that many block programs that read the source at the same time.
+  at most that many block programs that read the source at the same time. The default is four.
 - A `prepared` source has `version = "date"`, `redistribute = true` and `keep = "prepared"`.
 - Only the OSM sources and the prepared sources have a `refresh` in days. A prepared source
   changes when a person prepares a version.
@@ -95,13 +95,13 @@ here:
 | Device-map catalog `landmarks.attribution` | `wikipedia`, then `commons` |
 | Planner release `attribution`, routing package, search, route overlays | `osm-planet` |
 | Planner release `landcover_attribution` | `daylight-landcover`; the basemaps show it after `attribution` |
-| Planner `terrain_attribution` | `copernicus-glo-30`, after the reference models |
+| Planner `terrain_attribution` | The reference models used, then `copernicus-glo-30` when present and `osm-planet` when OSM coastlines or summits correct it |
 | Planner climate and snow layers | `era5-land`; `hr-wsi` when its `extent` meets the bounds, `modis-snow` and `hansen-gfc` |
 | Planner TrailView layers | The sources that each step reads, see [`planner`](obc-data-products.md#planner) |
 | Reference archive manifests | `dtm-<key>` for the national model with that key |
 
-A credit that a rider reads is the `attribution` text. An SPDX `licence` id goes only into a
-field for programs, such as the catalog `license`.
+A credit that a rider reads is the `attribution` text. The SPDX `licence` id identifies the
+licence in fields such as the catalog `license` and in `LICENSE.txt`.
 
 Rust code reads the file that the build embeds (`obc_data::sources::attribution`). Python
 reads it through `tools/data_registry.py`, and shell through
@@ -126,8 +126,8 @@ reads them, applies its flags, and keeps them in the new release.
 `--region ID` copies the definition of a region of `data/regions/`. `--region PATH[,PATH…]`
 defines a `geofabrik` region of these Geofabrik paths: its id is the path, or `areas` for more
 paths. `--box W,S,E,N` defines a `box` region with the id `box`. Another flag keeps the copy, so a
-change of `data/regions/` does not change a target. A change of `refresh` alone changes the
-release, and bakes nothing.
+change of `data/regions/` does not change a target. A change of `refresh` changes the release.
+The update checks which sources are due under the new policy.
 
 ### `data/regions/<id>.toml`
 
@@ -144,7 +144,7 @@ without `.toml`. Each part of the id is lowercase kebab-case.
 | `countries` | array of strings | The ISO 3166-1 alpha-2 codes of the countries in the region, such as `DE`. The first is the country of a place outside each country polygon |
 | `time_zone` | string | The IANA time zone of the region, such as `Europe/Berlin` |
 
-The planner reads `countries` and `time_zone` (see [`planner`](obc-data-products.md#planner)).
+The planner reads `countries` and uses `UTC` when `time_zone` is absent (see [`planner`](obc-data-products.md#planner)).
 
 A box has longitude in −180…180 and latitude in −90…90, with west < east and south < north.
 A box that crosses the antimeridian is refused. The order of the numbers is checked only
@@ -179,10 +179,12 @@ The options of the [planner layers](obc-data-products.md#planner) that are the s
 | --- | --- | --- |
 | `osm.margin_m` | number | `planner/osm/bounds` of a region with a box reaches at least this far around the region, in metres: the search puts a place in the town of a place node up to 15 km away |
 | `routing.profiles` | array of strings | The profiles of the routing package. The route catalog needs `touring`, `road`, `gravel`, `mtb/technical` and `hiking/alpine` |
-| `routing.cell_sizes` | array of integers | The largest number of junctions in a routing cell of level 1, 2, …: the option `cell_sizes` of `planner/routing-roads` |
+| `routing.cell_sizes` | array of integers | The maximum junction count per cell at each level of `planner/routing-roads`, from level 1 up. Give one to eight strictly increasing values, the first from 2 through 2²⁴ − 1 |
 | `routing.download_level` | integer | The level of the download cells of the routing package, 1 to 8: the option `download_level` of `planner/routing`. A package with fewer levels takes its top level. A change bakes `planner/routing` and `planner/route-facts` again, not the work layers |
 | `climate.first_year` | integer | The first of the ten years of ERA5-Land that the climate layer reads |
 | `snow.seasons` | array of 2 integers | The first and the last season of the snow layer, and of a version of [`snow`](obc-data-producers.md#snow) |
+| `trailview.colour_year` | integer | The year of the satellite colour that the TrailView material and colour layers read |
+| `trailview.colour` | string | The variant used to encode the TrailView colour tiles |
 
 ### `data/machines.toml`
 
@@ -219,7 +221,7 @@ Keys of `route` and `stage`:
 | `file` | both | Optional: the path of the file in a zip, for a source with more than one |
 | `key` | `route` | The field, or a list of fields, that gives the route of a feature. The features with one key are one route; a feature with a value in two fields of the list is a member of both routes. A text with `{`, such as `"{A}: {B}"`, is a template: the filled text, with outer spaces removed, is the key text, and a feature with no value in one of its fields is no route. A value whose text is a decimal integer from 0 to 10^10 − 1 with no leading zero is the key as it is; another text, such as `007` or `-5`, has as key its SHA-256, read as an integer, modulo 10^10 |
 | `of` | `stage` | The field that holds the key of the stage's route |
-| `number` | `stage` | The field of the stage number |
+| `number` | `stage` | The stage-number field. For a route with at least two matching stages, each value must be a unique integer from 1 to 99 within that route |
 | `ref`, `name`, `description`, `operator`, `website` | both | A template of field values, such as `"{NameR}"`. `{key}` is the text of the key field that gives the route; in a stage, `{route}` is the name of its route |
 | `name_strip` | both | Optional: a regular expression (Python `re`) that removes a prefix or junk from the filled `name`. Each match is removed, each run of spaces becomes one space, and outer spaces are removed. When nothing is left, the name stays as filled |
 | `rank` | `route` | `{ field, values }`: the value maps to a level 0 to 4 as the catalog's `rank`; another value or none: 0 |
@@ -232,17 +234,17 @@ that holds a null, which the file gives as a real number.
 
 ## State of a source
 
-A fetch is a source id with its sorted `NAME=VALUE`s. `obc data sources` gives, for each target
-that serves a release, the policy of each source and the state of each fetch that the release
-reads. The source has the least state of its fetches, in the order of this table. `obc data` and
+A fetch is a source id with its sorted `NAME=VALUE`s. `obc data sources` gives each target's policy for
+each source and the state of each fetch that its serving release reads. A target without a release uses the registry policies. A source with no fetches is `unused`.
+Otherwise its state is the least of its fetch states, in the order below. `obc data` and
 `obc data update` judge the fetches that the step lists read now in the same way.
 
 | State | When |
 | --- | --- |
+| `stale` | A licensed source or tool has an overdue date fetch and upstream names a later version, serves captures on demand, cannot be checked, or its latest probe failed. Prepared sources are exempt |
 | `blocked` | A `data` or `asset` source has no `licence` |
-| `stale` | A date fetch is older than its `refresh`, and upstream names a later version, the fetch is a capture, or the upstream check fails |
-| `unused` | The serving release reads no fetch of the source |
 | `ok` | Otherwise. A fetch without a serving version is never stale. A `manual` source and a `prepared` source are never stale by age |
+| `unused` | The serving release reads no fetch of the source |
 
 Data age is the number of days from the serving version to today (UTC). A fetch is due only when
 its age is greater than `refresh`. An unchanged successful check does not change data age: the
@@ -259,8 +261,8 @@ credential blocks only a new fetch.
 `obc data sources` also tells how this machine holds the copy of each source that a bake reads.
 It reads only the [status of the archive](obc-data-archive.md#status) and its manifests, the versions and the
 manifests in the homes of the [prepared sources](obc-data-prepared.md#prepared-sources), the records of the store and
-the cached Geofabrik index. It fetches nothing. The state of the table above stays the judgement
-of the targets.
+the cached Geofabrik index. The holding needs no network fetch. The target states can probe the
+upstream sources read by their serving releases.
 
 A source that only a prepare reads is a `data` source with `keep = "prepared"` that is not
 prepared, such as a `dtm-*` row. The prepared source that reads it stands for it in a bake. The
@@ -269,11 +271,12 @@ producer of each prepared source names the sources that it can read.
 | Field of `held` | Meaning |
 | --- | --- |
 | `rule` | `keep` for `keep = "archive"`, `prepare` for `keep = "prepared"`, `live` for `keep = "store"` with a `refresh` in days (the OSM sources), else `store` |
-| `covers` | Where the source has data, in words: the region of each scope of the newest version of a prepared source, or `World`; else the `coverage` of its dataset; else the countries of its `areas` in the cached Geofabrik index, or the paths without an index; else the box of its `extent`, or `World` |
-| `status` | The first that applies of the table below |
+| `covers` | Where the source has data, in words: the region of each scope of the newest version of a prepared source, or `World`; else the `coverage` of its dataset; else the countries of its `areas` in the cached Geofabrik index, or the paths without an index; else the box of its `extent`, or `World` for no extent or one spanning all longitudes and at least 85° S to 85° N |
+| `status` | The status in the table below |
 | `where` | The archive root of its dataset, the home of the prepared source that holds it, `store`, or the host of an asset that R2 keeps; `null` when nothing is held |
+| `dataset`, `prepared_by` | The archive dataset that lists the source, or the prepared source that holds it, when applicable |
 | `bytes` | The bytes held: the verified files of the dataset, the newest version of a prepared source, or the newest record of each request or the newest version in the store |
-| `download_bytes` | For `partial` and `missing`: the bytes that an `archive get` still takes, from the listed files of the manifest or else the `bytes_estimate` of the dataset; `null` when unknown |
+| `download_bytes` | For a dataset that is not complete, the listed bytes still missing or, with no listed files (including an absent or unreadable manifest), `bytes_estimate`. The store holding the source does not change this value. Otherwise `null` |
 | `date` | The day of the last `archive get`, of the newest version that holds it, or of the newest file in the store |
 | `archive_files` | The verified and the listed files of its dataset; `null` while no manifest lists a file |
 | `store_versions`, `store_requests` | The versions of the source in the store, and its sets of params |
@@ -286,7 +289,7 @@ producer of each prepared source names the sources that it can read.
 | `archived` | The dataset of the source is `complete` |
 | `prepared` | A prepared source whose home has a version in the format of its producer; a source that only a prepare reads, which the newest such version, or a version whose region and scope its `extends` names, reads (its `inputs`; a manifest of such a version that cannot be read gives none); or an asset with `keep = "prepared"`, which R2 keeps |
 | `live` | The `rule` is `live`: a bake reads it upstream when it is due |
-| `held` | The store has a version of a source that a fetch takes whole: no params, and no `capture`, `glo30`, `dtm`, `installed` or `prepared` fetch |
+| `held` | The store has a version of a source that a fetch takes whole and the archive holds no verified file of its dataset. A whole fetch has no params and its kind is outside `capture`, `glo30`, `dtm`, `installed` and `prepared` |
 | `partial` | The archive holds some files of its dataset, or the store holds requests or versions of another source |
 | `missing` | Nothing is held |
 
@@ -319,13 +322,13 @@ of its coverage.
 
 | `need` | When |
 | --- | --- |
-| `held` | The store has each fetch at the version that the step list reads, or the archive lists each of its files as verified; for a prepared source, a version in the format of its producer covers the region; for a source that only a prepare reads, the prepared source that reads it is `held` |
+| `held` | The store has each fetch at the version that the step list reads, or the archive lists each of its files as verified; for a prepared source, the newest version in the format of its producer covers the region; for a source that only a prepare reads, the prepared source that reads it is `held` |
 | `download` | A fetch is not held. Its bytes are known when the manifest of an archive dataset lists each of its files with bytes |
-| `prepare` | No version of the prepared source covers the region, or the prepared source that reads it needs a prepare |
-| `unknown` | A scope of the newest version has a Geofabrik area that the cached index lacks, or the step list stopped before it read the source (`after_stop`) |
+| `prepare` | The prepared source has no usable version, its newest compatible version does not cover the region, or the prepared source that reads this input needs a prepare |
+| `unknown` | Coverage is undecided because the cached index lacks a scope’s Geofabrik area, or the step list stopped before it read a source other than a prepared source (`after_stop`) |
 
 A version covers the region when one of its scopes is `null`, or each box of the region is inside
-one box of a scope that names no countries or each country of the region. `for_region` also counts
+one box of a scope that names no countries or contains every country of a region with known countries. `for_region` also counts
 the fetches, the held fetches and their known bytes, the known bytes to download and the fetches
-of unknown size. Each layer has the most of the needs of the sources that its steps read. The
+of unknown size. Each layer takes the highest need of its direct source inputs, in order `held`, `download`, `prepare`, `unknown`. The
 output sums the known bytes to download, and names the sources of unknown size or need and the sources to prepare.

@@ -1,4 +1,6 @@
 //! Conservative bounded GPX segment attribution. Ambiguity stays unknown.
+use obc_formats::geo::M_PER_UDEG;
+
 use obc_formats::io::Error;
 use obc_map_scene::{cos_lat, ground_dist_m, BBox};
 use obc_reader::{NavEdgeCandidate, NavTileCache, Reader};
@@ -43,8 +45,8 @@ pub fn attribute_segment(
 }
 
 fn candidate(reader: &Reader, tiles: &mut NavTileCache, p: (i32, i32)) -> Result<Option<NavEdgeCandidate>, Error> {
-    let dy = (ATTRIBUTION_QUERY_M / 0.11132) as i32 + 1;
-    let dx = (ATTRIBUTION_QUERY_M / (0.11132 * cos_lat(p.1).abs().max(0.01))) as i32 + 1;
+    let dy = (ATTRIBUTION_QUERY_M / M_PER_UDEG as f32) as i32 + 1;
+    let dx = (ATTRIBUTION_QUERY_M / (M_PER_UDEG as f32 * cos_lat(p.1).abs().max(0.01))) as i32 + 1;
     let view = BBox {
         min_lon: p.0.saturating_sub(dx),
         max_lon: p.0.saturating_add(dx),

@@ -4,6 +4,7 @@
 //! the archive the shapes change nothing; in its feather band they change the height. GLO-30 takes
 //! the bias that the index states, and a height does not depend on the bounds of the bake.
 
+use obc_formats::geo::{M_PER_DEG, M_PER_UDEG};
 mod common;
 
 use std::collections::BTreeMap;
@@ -24,7 +25,7 @@ fn heights_across_a_degree_line_from_the_squares_of_their_band_equal_those_from_
     let scratch = Scratch::new("planner-band");
     let step = 1.0 / 3600.0;
     let dome = |lat: f64, lon: f64| {
-        let r = ((lat - 47.0006) * 111_320.0).hypot((lon - 8.003) * 75_900.0);
+        let r = ((lat - 47.0006) * M_PER_DEG).hypot((lon - 8.003) * 75_900.0);
         (1000.0 + 40.0 * (1.0 - (r / 150.0).powi(2)).max(0.0)) as f32
     };
     // The northmost posts of N46E008, up to 47° N, and the southmost of N47E008, at the GLO-30 posting.
@@ -107,9 +108,9 @@ fn heights_without_a_load_equal_those_after_a_load_and_keep_at_most_12_squares()
 fn near_the_pole_a_height_without_a_load_reads_the_square_across_a_meridian_from_farther_away() {
     let scratch = Scratch::new("planner-north");
     let step = 1.0 / 3600.0;
-    let top = [84.5, -1.0 - 80.0 / (111_320.0 * 84.5f64.to_radians().cos())];
+    let top = [84.5, -1.0 - 80.0 / (M_PER_DEG * 84.5f64.to_radians().cos())];
     let dome = |lat: f64, lon: f64| {
-        let r = ((lat - top[0]) * 111_320.0).hypot((lon - top[1]) * 111_320.0 * 84.5f64.to_radians().cos());
+        let r = ((lat - top[0]) * M_PER_DEG).hypot((lon - top[1]) * M_PER_DEG * 84.5f64.to_radians().cos());
         (1000.0 + 40.0 * (1.0 - (r / 150.0).powi(2)).max(0.0)) as f32
     };
     // The posts of 0.03° on each side of 1° W.
@@ -154,7 +155,7 @@ fn the_shapes_change_the_feather_band_and_not_the_ground_that_the_archive_holds_
     set_bias(&archive, -20.0);
     let corner = |i: u32| (i64::from(GRID_ORIGIN) + i64::from(i) * tile) as i32;
     let (lat, middle) = (corner(ti) + tile as i32 / 2, corner(tj) + tile as i32 / 2);
-    let feather = corner(tj - 1) + (300.0 / (0.11132 * 46.5f64.to_radians().cos())) as i32;
+    let feather = corner(tj - 1) + (300.0 / (M_PER_UDEG * 46.5f64.to_radians().cos())) as i32;
     let step = 1.0 / 3600.0;
     let west = f64::from(corner(tj - 1)) * 1e-6 - 0.01;
     let dem = SyntheticDem::build(f64::from(lat) * 1e-6 + 0.02, west, step, 144, 450, PIXEL_IS_POINT, |_, _| 520.0);
@@ -201,9 +202,9 @@ fn a_height_does_not_depend_on_the_bounds_of_the_bake() {
     write_archive(&archive, "test", &tiles);
     set_bias(&archive, -20.0);
     let corner = |i: u32| (i64::from(GRID_ORIGIN) + i64::from(i) * tile) as i32;
-    let metres = |m: f64| (m / (0.11132 * 46.5f64.to_radians().cos())) as i32;
+    let metres = |m: f64| (m / (M_PER_UDEG * 46.5f64.to_radians().cos())) as i32;
     let lat = corner(ti) + tile as i32 / 2;
-    let north = corner(ti + 1) - (300.0 / 0.11132) as i32;
+    let north = corner(ti + 1) - (300.0 / M_PER_UDEG) as i32;
     let points = [
         (lat, corner(tj - 1) + metres(400.0)),
         (lat, corner(tj) + metres(100.0)),
@@ -263,7 +264,7 @@ fn the_seam_follows_an_edge_inside_a_tile() {
     let mut terrain = Terrain::open(&tiles_in(scratch.path(), bounds), "GLO-30", Some(&archive), bounds).unwrap();
     terrain.load(i32::MIN..=i32::MAX).unwrap();
     let mut recent = Recent::default();
-    let lon = |metres: f64| middle as i32 + (metres / (0.11132 * 46.5f64.to_radians().cos())) as i32;
+    let lon = |metres: f64| middle as i32 + (metres / (M_PER_UDEG * 46.5f64.to_radians().cos())) as i32;
     let [west, east] = [-600.0, 600.0].map(|m| terrain.height(lat, lon(m), &mut recent).unwrap().unwrap());
     assert!(east > 485.0 && east < 495.0, "the archive has about half its weight: {east} m");
     assert!(west > 505.0 && west < 515.0, "GLO-30 has about half the bias: {west} m");

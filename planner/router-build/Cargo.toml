@@ -26,6 +26,7 @@ image = { workspace = true, features = ["webp"] }
 obc-dem = { path = "../../host/obc-dem", default-features = false, features = ["geotiff", "fetch"] }
 
 [dev-dependencies]
+obc-formats = { workspace = true }
 # The test PBF of the extract reader: the message types of osmpbfreader.
 protobuf = "3"
 # The gzip tiles of the test snow archive.

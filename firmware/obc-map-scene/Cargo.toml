@@ -7,4 +7,4 @@ description = "Allocation-free semantic map-scene seam shared by map sources and
 
 [dependencies]
 heapless = { workspace = true }
-libm = { workspace = true }
+obc-formats = { workspace = true }

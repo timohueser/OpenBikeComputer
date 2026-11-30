@@ -3,6 +3,7 @@
 mod container;
 
 use container::{Message, Value, Writer};
+use obc_formats::geo::M_PER_UDEG;
 
 const FILE_ID: u16 = 0;
 const SESSION: u16 = 18;
@@ -260,10 +261,9 @@ fn fit_time(unix: i64) -> u32 {
 }
 
 fn metres(a: (i32, i32), b: (i32, i32)) -> f64 {
-    const METRES_PER_MICRODEGREE: f64 = 0.111_32;
     let cos = ((f64::from(a.0) + f64::from(b.0)) / 2.0 / 1e6).to_radians().cos();
-    let north = (f64::from(b.0) - f64::from(a.0)) * METRES_PER_MICRODEGREE;
-    let east = (f64::from(b.1) - f64::from(a.1)) * METRES_PER_MICRODEGREE * cos;
+    let north = (f64::from(b.0) - f64::from(a.0)) * M_PER_UDEG;
+    let east = (f64::from(b.1) - f64::from(a.1)) * M_PER_UDEG * cos;
     north.hypot(east)
 }
 

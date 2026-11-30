@@ -3,6 +3,7 @@ use super::{
     geometry::{center, envelope, expanded, Entry},
 };
 use geo::{Distance, Euclidean, Geometry, Intersects, Point};
+use obc_formats::geo::M_PER_DEG;
 use osmpbfreader::{OsmId, Tags};
 use rayon::prelude::*;
 use rstar::{Envelope, RTree, AABB};
@@ -23,7 +24,7 @@ fn fuzzy_area(p: Point, search: u8) -> AABB<[f64; 2]> {
         20 => 1000.,
         _ => 500.,
     };
-    let dy = metres / 111320.;
+    let dy = metres / M_PER_DEG;
     let dx = dy / p.y().to_radians().cos().abs().max(0.01);
     AABB::from_corners([p.x() - dx, p.y() - dy], [p.x() + dx, p.y() + dy])
 }

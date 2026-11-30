@@ -1,5 +1,7 @@
 //! Observer metadata, named summits, and bounded runtime panorama generation.
 
+use obc_formats::geo::M_PER_UDEG;
+
 /// An owned UTF-8 summit name with a fixed memory bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PeakName {
@@ -49,9 +51,9 @@ pub struct PeakViewPeak {
 
 impl PeakViewPeak {
     pub fn project(&mut self, lat: i32, lon: i32) {
-        let north = (i64::from(self.lat) - i64::from(lat)) as f32 * 0.11132;
+        let north = (i64::from(self.lat) - i64::from(lat)) as f32 * M_PER_UDEG as f32;
         let east = (i64::from(self.lon) - i64::from(lon)) as f32
-            * 0.11132
+            * M_PER_UDEG as f32
             * libm::cosf(((self.lat as f32 + lat as f32) / 2e6).to_radians());
         self.distance_m = libm::sqrtf(north * north + east * east) as u32;
         self.azimuth_q4 = (libm::roundf(libm::atan2f(east, north).to_degrees() * 4.0) as i32).rem_euclid(1440) as u16;
@@ -307,8 +309,9 @@ impl SummitSearch {
 
 /// Position changes do not cancel a panorama already being generated.
 pub fn moved(from: (i32, i32), to: (i32, i32)) -> bool {
-    let north = (i64::from(to.0) - i64::from(from.0)) as f32 * 0.11132;
-    let east = (i64::from(to.1) - i64::from(from.1)) as f32 * 0.11132 * libm::cosf((to.0 as f32 / 1e6).to_radians());
+    let north = (i64::from(to.0) - i64::from(from.0)) as f32 * M_PER_UDEG as f32;
+    let east =
+        (i64::from(to.1) - i64::from(from.1)) as f32 * M_PER_UDEG as f32 * libm::cosf((to.0 as f32 / 1e6).to_radians());
     north * north + east * east > 400.0
 }
 
