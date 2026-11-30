@@ -285,7 +285,7 @@ fn node_udeg(ci: u32, cj: u32, y: i64, x: i64) -> (i32, i32) {
 }
 
 /// The lift the rule gives node `(y, x)` of cell `(ci, cj)`.
-fn lift_at(map: &LiftMap, ci: u32, cj: u32, y: i64, x: i64) -> i16 {
+fn lift_at(map: &LiftMap, ci: u32, cj: u32, y: i64, x: i64) -> u16 {
     let (lat, lon) = node_udeg(ci, cj, y, x);
     map.at(lat, lon)
 }
@@ -469,11 +469,28 @@ fn a_tower_is_lifted_and_the_plane_it_stands_on_is_not() {
     let (tip_lat, tip_lon) = node_udeg(ci, cj, 8, 8);
     let native = cone.native();
     let mut lifted = map.apply(cone.native());
-    assert_eq!(lifted(tip_lat, tip_lon), native(tip_lat, tip_lon) + at(8, 8));
+    assert_eq!(lifted(tip_lat, tip_lon), native(tip_lat, tip_lon).checked_add_unsigned(at(8, 8)).unwrap());
     let mut over_hole =
         map.apply(|lat: i32, lon: i32| if (lat, lon) == (tip_lat, tip_lon) { NODATA } else { native(lat, lon) });
     assert_eq!(over_hole(tip_lat, tip_lon), NODATA, "a lift never fills a hole");
     assert_eq!(map.at(tip_lat + 256, tip_lon), 0, "half a posting off the lattice is not a node");
+}
+
+#[test]
+fn a_crest_lift_spans_the_full_valid_height_range() {
+    let rect = cell_rect(fixture_bbox(), POSTING_LOG2, CELL_LOG2).unwrap();
+    let (ci, cj) = (rect.min_i, rect.min_j);
+    let (lat, lon) = node_udeg(ci, cj, 8, 8);
+    let native = |_, _| i16::MIN + 1;
+    let scratch = Scratch::new("full-height-lift");
+    write_reference(scratch.path(), &[(ci, cj)], |y, x| {
+        let summit = (y - f64::from(lat)).abs() < 128.0 && (x - f64::from(lon)).abs() < 128.0;
+        Some(f64::from(if summit { i16::MAX } else { i16::MIN + 1 }))
+    });
+    let archive = ReferenceArchive::open(scratch.path()).unwrap();
+    let map = LiftMap::bake(ci, cj, POSTING_LOG2, CELL_LOG2, native, &archive).unwrap().map.unwrap();
+    assert_eq!(map.apply(native)(lat, lon), i16::MAX);
+    assert_eq!(map.tally().max_m, 65_534);
 }
 
 /// A reference that stands a uniform 8 m above our surface lifts nothing, however steep and however
@@ -569,7 +586,7 @@ fn cells_agree_on_every_node_they_share() {
 
     // The node all four describe, which is the one the tower stands on.
     let (lat, lon) = node_udeg(ci, cj, SPAN, SPAN);
-    let corner: Vec<i16> = [&nw, &ne, &sw, &se].map(|m| m.at(lat, lon)).into();
+    let corner = [&nw, &ne, &sw, &se].map(|m| m.at(lat, lon));
     assert!(corner.iter().all(|&lift| lift == corner[0]), "the shared corner disagrees: {corner:?}");
     assert!(corner[0] > 0, "the tower stands on that corner");
 }
