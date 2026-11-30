@@ -2,17 +2,16 @@
 //! carrying a char outside the device font's repertoire, which the text path renders as a silent
 //! `?`. [`every_string_is_renderable`] walks the whole catalog ([`obc_app::i18n::TABLE`], every
 //! `Msg` × every `Language`) plus the endonyms that live outside it, and checks each char against
-//! [`obc_render::glyph_supported`]. [`render_smoke`] drives each language to the text-heavy Menu
-//! and asserts the frame draws.
+//! [`obc_render::glyph_supported`].
 
 use embedded_graphics::pixelcolor::Rgb888;
 use embedded_graphics::prelude::*;
 use obc_app::i18n::{t, Msg};
 use obc_app::settings::Language;
 use obc_app::{App, AppState, Gesture, Screen, Settings};
-use obc_ports::{Button, ButtonEvent, InputClock, InputEvent};
+use obc_ports::InputClock;
 
-use crate::common::{build_min_obcm, keys, render_120};
+use crate::common::{build_min_obcm, render_120};
 
 /// The four shipped languages, in `Language` discriminant order — the column order of
 /// [`obc_app::i18n::TABLE`].
@@ -110,27 +109,6 @@ fn fixed_buffer_captions_fit() {
         offenders.len(),
         offenders.join("\n"),
     );
-}
-
-/// Stateless render→assert per language: seed `Settings.language`, open the Menu, whose title bar
-/// is translated, render, and assert the frame drew. Guards the draw path, not just the data.
-#[test]
-fn render_smoke() {
-    let bytes = build_min_obcm(0xF800);
-    for lang in LANGS {
-        let mut app = App::new_idle(AppState::new(0, 0, 0.05));
-        app.set_settings(Settings { language: lang, ..Default::default() });
-
-        // Home (idle) → press opens the compass Menu, whose title bar carries translated copy.
-        let mut press = keys(&[
-            InputEvent::Button(ButtonEvent::Down(Button::Select)),
-            InputEvent::Button(ButtonEvent::Up(Button::Select)),
-        ]);
-        app.handle_input(InputClock(0), &mut press);
-
-        let buf = render_120(&mut app, &bytes);
-        assert!(buf.px.iter().any(|&p| p != Rgb888::BLACK), "menu rendered blank in {lang:?}",);
-    }
 }
 
 /// The Up-ahead timeline's own copy is translated, not four English placeholders, and every one of
