@@ -707,12 +707,12 @@ fn take(
     old: Option<&Listed>,
     recorded: Option<&str>,
 ) -> Result<Listed, String> {
+    if let Some(error) = &item.error {
+        return Err(error.clone());
+    }
     let file = root.join(&item.path);
     if let Some(old) = old.filter(|old| in_place(root, old) && unchanged(old, item)) {
         return Ok(old.clone());
-    }
-    if let Some(error) = &item.error {
-        return Err(error.clone());
     }
     let listed = |sha256, bytes| Listed {
         path: item.path.clone(),
@@ -1381,6 +1381,28 @@ mod tests {
         assert!(verify(&store, &roots, "x").unwrap().is_empty());
     }
 
+    #[test]
+    fn a_failed_head_reports_the_error_and_keeps_the_archived_file() {
+        let scratch = Scratch::new("datasets-head-error");
+        let (actual, _) = serve(|index, _| if index < 2 { whole(b"land") } else { not_found() });
+        let url = actual.replacen("http://", "https://", 1);
+        let registry = Registry::load(&repository()).unwrap();
+        let text = format!("name = \"x\"\nsources = [\"land-polygons\"]\ncoverage = \"World\"\nurls = [\"{url}\"]\n");
+        let dataset = parse("x", &text, &registry).unwrap();
+        let store = Store::at(scratch.0.join("store"));
+        let roots = [scratch.0.clone()];
+        let http = Http::loopback(&actual);
+        let first = get(&http, &store, &dataset, &roots, None).unwrap();
+        let next = get(&http, &store, &dataset, &roots, None).unwrap();
+
+        let path = archive::mirror_path(&url).unwrap();
+        assert_eq!(next.errors.len(), 1);
+        assert_eq!(next.errors[0].path, path);
+        assert!(next.errors[0].error.ends_with("HTTP 404"), "{:?}", next.errors);
+        assert_eq!(next.manifest.files, first.manifest.files);
+        assert_eq!(fs::read(scratch.0.join(path)).unwrap(), b"land");
+    }
+
     /// The answer of a service: a URL with a query, and a `HEAD` that the server refuses (405) or
     /// that gives no `ETag`, no day and another size than the body. Only other bytes make a new
     /// version, dated by the day of the get, and one day never names two contents.
@@ -1479,7 +1501,7 @@ mod tests {
         let got = get(&http, &store, &dataset, &roots, None).unwrap();
         assert_eq!(
             (requests(), got.errors.len(), &got.manifest.files),
-            (12, 0, &before.files),
+            (12, 1, &before.files),
             "a failed HEAD keeps the entry"
         );
 
