@@ -467,6 +467,11 @@ pub(super) fn prepare(
             optional(products).join(", ")
         )));
     }
+    for product in products.iter().filter(|product| product.on(&settings)) {
+        product
+            .check_parts(&settings)
+            .map_err(|reason| Code::Blocked.error(reason).fix("Use `--add` to switch on the missing parts."))?;
+    }
     let regions = settings.regions().map_err(|e| Code::InvalidData.error(e))?;
     let mut sources = Registry::load(root).map_err(|e| Code::InvalidData.error(e))?.sources;
     settings.policies(&mut sources).map_err(|e| Code::Usage.error(e))?;
