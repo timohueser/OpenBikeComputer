@@ -3,8 +3,6 @@
 
 use core::cell::{Ref, RefCell};
 
-use obc_formats::cache::lru_victim;
-
 use crate::walk::BODY_CAP;
 
 /// Resident chunk slots. Only the chunks crossing the view are read, so a small LRU
@@ -180,9 +178,34 @@ impl RouteCacheInner {
     }
 }
 
+/// Evict the first empty slot, then the oldest stamp, breaking ties by slot order.
+fn lru_victim(slots: impl Iterator<Item = (bool, u16)>) -> usize {
+    let mut victim = 0usize;
+    let mut lowest: Option<u16> = None;
+    for (i, (empty, stamp)) in slots.enumerate() {
+        if empty {
+            return i;
+        }
+        if lowest.as_ref().is_none_or(|low| stamp < *low) {
+            lowest = Some(stamp);
+            victim = i;
+        }
+    }
+    victim
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The three clauses of the one LRU rule: an empty slot outranks any stamp, the lowest stamp
+    /// wins otherwise, and ties resolve to the lowest index.
+    #[test]
+    fn the_lru_victim_takes_an_empty_slot_then_the_lowest_stamp() {
+        assert_eq!(lru_victim([(false, 9), (true, 1), (false, 0)].into_iter()), 1, "empty first");
+        assert_eq!(lru_victim([(false, 9), (false, 2), (false, 7)].into_iter()), 1, "lowest stamp");
+        assert_eq!(lru_victim([(false, 4), (false, 4), (false, 4)].into_iter()), 0, "ties to the lowest index");
+    }
 
     #[test]
     fn lru_clock_rebases_without_changing_eviction_order() {

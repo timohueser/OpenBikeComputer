@@ -4,11 +4,11 @@
 //! block-aligned windows coalesce a whole descent into a handful of source reads. One driver
 //! serves every walker; callers own only the slot count and the insertion decision.
 
-use crate::io::{ByteSource, Error as IoError};
+use obc_formats::io::{ByteSource, Error as IoError};
 
 /// Size of one cached index window. One 512-byte block holds 128 quadtree nodes, so a descent that
 /// stays inside one subtree is served from a single fill.
-pub const INDEX_BLOCK: usize = 512;
+pub(super) const INDEX_BLOCK: usize = 512;
 
 const INDEX_META_RRPV_SHIFT: u8 = 5;
 const INDEX_META_VALID: u8 = 0x80;
@@ -35,7 +35,7 @@ const _: () = assert!(core::mem::size_of::<IndexBlock>() == INDEX_BLOCK + 8);
 // The last byte of the largest interior the format permits must still have a block number a `u32`
 // can hold, or [`IndexBlock::block`] would be the wall instead of the format.
 const _: () = assert!(
-    ((1u64 << 32) * (1u64 << crate::obcm::OFFSET_SCALE_MAX) - 1) / INDEX_BLOCK as u64 <= u32::MAX as u64,
+    ((1u64 << 32) * (1u64 << obc_formats::obcm::OFFSET_SCALE_MAX) - 1) / INDEX_BLOCK as u64 <= u32::MAX as u64,
     "a block number must reach every byte an `Offset Scale` can cover"
 );
 
@@ -78,7 +78,7 @@ impl IndexBlock {
 ///
 /// All-zero is a valid empty cache, so an embedding cache may zero-init it. Tags mean nothing
 /// across files: reset before binding to a different source.
-pub struct IndexBlockCache<const SLOTS: usize> {
+pub(super) struct IndexBlockCache<const SLOTS: usize> {
     blocks: [IndexBlock; SLOTS],
     hits: u32,
     misses: u32,
@@ -211,32 +211,10 @@ fn rrip_victim(slots: &mut [IndexBlock]) -> usize {
     }
 }
 
-/// Pick the next LRU victim: the first empty slot, else the lowest stamp, ties to the lowest
-/// index. Input is `(is_empty, stamp)` per slot in slot order, where `stamp` is whatever monotonic
-/// recency counter the caller writes on access.
-///
-/// The LRU counterpart of [`rrip_victim`]. A rule, not a cache: both callers keep their own slots,
-/// keys, payloads and I/O. An empty iterator answers `0`, an out-of-range index the caller must
-/// not dereference; both embedding caches have `SLOTS >= 1`.
-pub fn lru_victim<S: Ord>(slots: impl Iterator<Item = (bool, S)>) -> usize {
-    let mut victim = 0usize;
-    let mut lowest: Option<S> = None;
-    for (i, (empty, stamp)) in slots.enumerate() {
-        if empty {
-            return i;
-        }
-        if lowest.as_ref().is_none_or(|low| stamp < *low) {
-            lowest = Some(stamp);
-            victim = i;
-        }
-    }
-    victim
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::io::SliceSource;
+    use obc_formats::io::SliceSource;
 
     /// The render cache's seven windows and the router's sixteen.
     const MAP_SLOTS: usize = 7;
@@ -361,14 +339,5 @@ mod tests {
             "the block number must not wrap into a resident window's tag"
         );
         assert_eq!(cache.misses(), 0);
-    }
-
-    /// The three clauses of the one LRU rule: an empty slot outranks any stamp, the lowest stamp
-    /// wins otherwise, and ties resolve to the lowest index.
-    #[test]
-    fn the_lru_victim_takes_an_empty_slot_then_the_lowest_stamp() {
-        assert_eq!(lru_victim([(false, 9u16), (true, 1), (false, 0)].into_iter()), 1, "empty first");
-        assert_eq!(lru_victim([(false, 9u16), (false, 2), (false, 7)].into_iter()), 1, "lowest stamp");
-        assert_eq!(lru_victim([(false, 4u32), (false, 4), (false, 4)].into_iter()), 0, "ties to the lowest index");
     }
 }
