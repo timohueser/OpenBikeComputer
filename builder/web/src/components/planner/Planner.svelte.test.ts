@@ -146,7 +146,7 @@ function nightChoices(choices: Partial<NightChoices> = {}): NightChoices {
     return { choosing: null, stopId: null, shownId: null, lit: null, light: vi.fn(), kinds: () => allStay, found: () => undefined, window: () => null, around: () => undefined,
         campsites: 0, keepCampsites: vi.fn(),
         choose: vi.fn(), open: vi.fn(), endHere: vi.fn(), stay: vi.fn(),
-        selectPlace: vi.fn(), pick: vi.fn(), retry: vi.fn(), setKinds: vi.fn(), release: vi.fn(), ...choices };
+        selectPlace: vi.fn(), pick: vi.fn(), retry: vi.fn(), setKinds: vi.fn(), release: vi.fn(), join: vi.fn(), ...choices };
 }
 
 const sleep = (town: string, name: string, placeKind: string, km: number, off = .2): Stop['sleep'][number] => ({ km, off,
@@ -159,7 +159,7 @@ function itineraryProps(expandedDay: number | null, trip = testTrip()) {
         trip, line, expandedDay, days: planView(trip, line).days, theme: 'light' as const,
         nights: nightChoices(), conflicts: [], revealId: null as string | null,
         onToggle: vi.fn(), onOverview: vi.fn(), onInspect: vi.fn(), onShowEnd: vi.fn(),
-        onShowConflict: vi.fn(),
+        onShowConflict: vi.fn(), onSplit: vi.fn(),
     };
 }
 
@@ -347,11 +347,11 @@ describe('planner day views', () => {
     });
 
     it('sets the kinds of place of one night, and gives a set night back to the planner', async () => {
-        const props = itineraryProps(null), setKinds = vi.fn(), release = vi.fn(), pick = vi.fn();
+        const props = itineraryProps(null), setKinds = vi.fn(), release = vi.fn(), pick = vi.fn(), join = vi.fn();
         const kept = { id: 'night-2', kind: 'night' as const, night: 2, label: 'Olten', coordinate: [7.6, 47.3] as [number, number] };
         props.trip = { ...props.trip, nightStay: { 2: ['camp'] } };
         props.days = props.days.map(day => day.number === 2 ? { ...day, pinned: kept } : day);
-        const nights = $state(nightChoices({ kinds: () => ['camp'], window: () => [0, 50], found: () => ({ state: 'ready', stops: [] }), setKinds, release, pick }));
+        const nights = $state(nightChoices({ kinds: () => ['camp'], window: () => [0, 50], found: () => ({ state: 'ready', stops: [] }), setKinds, release, pick, join }));
         props.nights = nights;
         mounted.push(mount(Itinerary, { target: document.body, props }));
         await tick();
@@ -370,6 +370,8 @@ describe('planner day views', () => {
         expect(pick).toHaveBeenCalledOnce();
         button('Let the planner choose').click();
         expect(release).toHaveBeenCalledWith(2);
+        button('Join with next day').click();
+        expect(join).toHaveBeenCalledWith(2);
     });
 
     it('names a camping night by its campsite and keeps every suggested campsite at once', async () => {
@@ -416,7 +418,7 @@ describe('planner day views', () => {
 
         // The card of the open day is not a button and has no night; the descent stands after the climb.
         const card = document.querySelector('.day')!;
-        expect([card.querySelector('button'), card.querySelector('.title strong')?.textContent]).toEqual([null, 'LaufenZwingen']);
+        expect([card.querySelector('button.main'), card.querySelector('.title strong')?.textContent]).toEqual([null, 'LaufenZwingen']);
         expect([...card.querySelectorAll('.figures > span')].map(figure => figure.textContent)).toEqual([
             expect.stringMatching(/^\d+\.\dkm$/), expect.stringMatching(/^\d+m$/), `${Math.round(days[1].descent)}m`, expect.stringMatching(/^\dh \d+m$/)]);
         // The stops count from the start of the day.
@@ -425,6 +427,8 @@ describe('planner day views', () => {
             ['suggested', 'Sleep near Zwingen1 campsite', 'Choose']]);
         button('Choose night 2').click();
         expect(choose).toHaveBeenCalledWith(2);
+        button('Split day').click();
+        expect(props.onSplit).toHaveBeenCalledWith(2);
         const stop = document.querySelector<HTMLButtonElement>('.itinerary ol button.stop')!;
         stop.dispatchEvent(new MouseEvent('mouseenter'));
         stop.click();

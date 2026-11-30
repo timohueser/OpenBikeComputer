@@ -524,7 +524,7 @@ export function pinNight(trip: Trip, line: RoutingLine | undefined, night: numbe
     if (kept?.stages && !sameBoundary) {
         // Keep the trail and its incoming leg. The new night finds its own leg on the same line.
         const index = trip.routeOrder.indexOf(id);
-        trip = leaveStagePoint(trip, kept);
+        trip = shapeNight(trip, kept);
         if (!line) oldEnd = trip.routeOrder[index];
         if (source === kept) { source = undefined; sourceId = undefined; }
     }
@@ -547,7 +547,8 @@ export function pinNight(trip: Trip, line: RoutingLine | undefined, night: numbe
     return { ...next, splits };
 }
 
-function leaveStagePoint(trip: Trip, point: RoutePoint): Trip {
+// A kept night becomes a shaping point, so the route stays as it is.
+function shapeNight(trip: Trip, point: RoutePoint): Trip {
     const via: RoutePoint = { kind: 'via', id: crypto.randomUUID(), label: shapeLabel, coordinate: point.coordinate,
         leg: point.leg, drawn: point.drawn, turnaround: point.turnaround };
     return replacePoint(trip, undefined, point.id, via);
@@ -558,9 +559,49 @@ function leaveStagePoint(trip: Trip, point: RoutePoint): Trip {
 export function releaseNight(trip: Trip, night: number): Trip {
     const id = `night-${night}`, route = orderedRoutePoints(trip), at = route.findIndex(p => p.id === id);
     const { [night]: _, ...splits } = trip.splits ?? {};
-    if (route[at]?.stages) return { ...leaveStagePoint(trip, route[at]), splits };
+    if (route[at]?.stages) return { ...shapeNight(trip, route[at]), splits };
     return { ...trip, splits, routeOrder: trip.routeOrder.filter(other => other !== id),
         points: trip.points.filter(p => p.id !== id).map(p => at > 0 && p.legEnd === id ? { ...p, legEnd: route[at + 1]?.id } : p) };
+}
+
+// Night N from `from` on becomes night N + `delta`: its point, its place in the route order, the markers of its leg, its
+// moved day end and its kinds of place to sleep.
+function renumberNights(trip: Trip, from: number, delta: 1 | -1): Trip {
+    const ids = new Map(trip.points.filter(p => p.kind === 'night' && p.night! >= from).map(p => [p.id, `night-${p.night! + delta}`]));
+    const byNight = <T>(values: Record<number, T> | undefined) => values && Object.fromEntries(Object.entries(values)
+        .map(([night, value]) => [Number(night) >= from ? Number(night) + delta : night, value])) as Record<number, T>;
+    return { ...trip, routeOrder: trip.routeOrder.map(id => ids.get(id) ?? id), splits: byNight(trip.splits), nightStay: byNight(trip.nightStay),
+        points: trip.points.map(p => ids.has(p.id) ? { ...p, id: ids.get(p.id)!, night: p.night! + delta }
+            : p.legEnd && ids.has(p.legEnd) ? { ...p, legEnd: ids.get(p.legEnd) } : p) };
+}
+
+// Fixes the free ends of the days `nights` where they are now, as moved day ends, so that an edit of the days between them
+// changes no other day.
+function holdNights(trip: Trip, days: Day[], nights: number[]): Trip {
+    const free = nights.filter(night => night >= 1 && night < days.length && !days[night - 1].pinned);
+    return { ...trip, splits: { ...trip.splits, ...Object.fromEntries(free.map(night => [night, days[night - 1].to])) } };
+}
+
+/** Day `night` and the next day become one day. A kept night between them becomes a shaping point, so the route stays,
+ * and a moved one goes. The nights after it count one less. */
+export function joinDays(trip: Trip, line: RoutingLine | undefined, night: number): Trip {
+    const { days } = planView(trip, line);
+    if (!multiDay(trip) || !Number.isInteger(night) || night < 1 || night >= days.length) return trip;
+    const held = holdNights(trip, days, [night - 1, night + 1]), kept = held.points.find(p => p.kind === 'night' && p.night === night);
+    const { [night]: _, ...splits } = held.splits ?? {};
+    const { [night]: __, ...stay } = held.nightStay ?? {};
+    const joined = { ...kept ? shapeNight(held, kept) : held, splits, nightStay: Object.keys(stay).length ? stay : undefined };
+    return { ...renumberNights(joined, night + 1, -1), days: days.length - 1, daysSet: true };
+}
+
+/** Day `day` becomes two days of the same riding time, with a moved day end between them. The nights after it count one
+ * more. A trip of `maxRidingDays` days stays as it is. */
+export function splitDay(trip: Trip, line: RoutingLine | undefined, day: number): Trip {
+    const { days, line: paced } = planView(trip, line), split = days[day - 1];
+    if (!multiDay(trip) || !split || days.length >= maxRidingDays) return trip;
+    const effort = effortScale(paced), middle = effort.progress((effort.at(split.from) + effort.at(split.to)) / 2);
+    const held = renumberNights(holdNights(trip, days, [day - 1, day]), day, 1);
+    return { ...held, days: days.length + 1, daysSet: true, splits: { ...held.splits, [day]: middle } };
 }
 
 /** A clicked point extends a single route at its end. On a trip it joins its nearest leg, so it stays in the day it lies in. */
@@ -580,7 +621,7 @@ export function addPointNear(trip: Trip, line: RoutingLine | undefined, point: R
 export function replacePoint(trip: Trip, line: RoutingLine | undefined, id: string, point: RoutePoint): Trip {
     const old = trip.points.find(p => p.id === id);
     if (old?.kind === 'night' && old.stages && point.kind === 'marker') {
-        const next = leaveStagePoint(trip, old);
+        const next = shapeNight(trip, old);
         // On a trail that visits this place twice, the marker stays on the same pass as the original night.
         const legEnd = next.routeOrder[trip.routeOrder.indexOf(id)];
         return { ...next, points: [...next.points, { ...point, stages: undefined, legEnd }] };
