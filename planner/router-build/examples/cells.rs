@@ -1,7 +1,7 @@
 //! Measures the package of format 10 on the layers of a bake.
 //!
 //! `cells write ROADS COSTS OUT [LEVEL]` writes the package of the roads and the costs layer
-//! folders into OUT with zstd level LEVEL (default `cells::LEVEL`), with `cell_sizes` and `download_level` of
+//! folders into OUT with zstd level LEVEL (default `cells::LEVEL`), with `download_level` of
 //! `data/planner.toml`. `cells install OUT TARGET [THREADS]` installs all cells of OUT into TARGET
 //! and then checks each object. `cells tables ROADS COSTS` builds the cost tables of the two layer
 //! folders and writes nothing. Each prints its summary, the time and the peak `RssAnon`.
@@ -64,8 +64,6 @@ fn spread(mut values: Vec<usize>) -> (usize, usize) {
 
 fn write(roads: &Path, costs: &Path, out: &Path, level: i32) -> Result<(), String> {
     let (graph, topology, costs, tables) = planner_router_build::step::layers(roads, costs)?;
-    let sizes: Vec<u32> =
-        setting("cell_sizes").trim_matches(['[', ']']).split(',').map(|size| size.trim().parse().unwrap()).collect();
     let download_level = setting("download_level").parse().unwrap();
     let info = Info { region: "measure".into(), bounds: [0.0; 4], source_sha256: vec![], attribution: String::new() };
     let input = Input {
@@ -73,7 +71,6 @@ fn write(roads: &Path, costs: &Path, out: &Path, level: i32) -> Result<(), Strin
         topology: &topology,
         costs: &costs,
         tables: &tables,
-        sizes: &sizes,
         download_level,
         info,
         level,

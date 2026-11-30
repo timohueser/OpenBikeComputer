@@ -107,7 +107,7 @@ fn memory(graph: &mut Graph, bounds: [f64; 4]) -> Region<Memory> {
     graph.node_closures = std::iter::repeat_n(u32::MAX, junctions).collect();
     crate::layout::order(graph, &[4, 16], None).unwrap();
     let profiles: Vec<_> = Profile::presets().into_iter().filter(|p| PROFILES.contains(&p.name.as_str())).collect();
-    crate::cells::memory(graph, &[4, 16], &profiles, bounds).unwrap()
+    crate::cells::memory(graph, &profiles, bounds).unwrap()
 }
 
 /// A package of `ways` on flat ground: each a highway value, a road class and its points in metres

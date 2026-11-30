@@ -423,7 +423,6 @@ mod tests {
             topology: &topology,
             costs: &costs,
             tables: &tables,
-            sizes: &[2, 8],
             download_level: 1,
             info,
             level: 3,

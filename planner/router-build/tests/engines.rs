@@ -181,7 +181,6 @@ fn bake_with(name: &str, sizes: &[u32]) -> Bake {
             topology: &topology,
             costs: &costs,
             tables,
-            sizes,
             download_level: 2,
             info,
             level: 3,
