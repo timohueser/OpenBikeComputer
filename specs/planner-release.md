@@ -226,8 +226,8 @@ coverage cell (about 114 m × 78 m at 47° N) of a cell where the national model
 rises to 1 over the next 1 km. GLO-30 takes the bias of a national model there: the median of
 national − GLO-30 that `index.json` of `terrain` states for the best model of the tile, or outside
 the coverage for that of the nearest full cell, faded out over 1 km. The height is continuous, also
-at a concave edge such as a national border. A height reads the archive tiles of `terrain_bounds`
-and one ring of tiles around them, so it does not depend on the bounds of the bake. The routes read
+at a concave edge such as a national border. A height reads the archive tiles of the terrain areas
+of the bake and one ring of tiles around each, so it does not depend on the bounds of the bake. The routes read
 the same heights, without the OSM corrections of coastlines and summits.
 
 ## Canonical grid storage
