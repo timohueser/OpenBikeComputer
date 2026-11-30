@@ -1,15 +1,14 @@
-// The GPU half of the TrailView fault census: reads the samples that scripts/road-census.ts wrote to
-// SAMPLES_DIR, probes the drawn terrain and the mask at them, and prints the tears, the lifts and the plants in
-// water over the fixture, one JSON line each, as {"count":"tears","samples":767,"places":86}.
+// The GPU half of the TrailView census: reads the water samples that scripts/road-census.ts wrote to
+// SAMPLES_DIR, probes the mask at them, and prints the plants in water over the fixture as one JSON line,
+// as {"count":"plants-in-water","samples":767,"places":86}.
 //
 //   npm run pretest:trailview                    # build against the fixture
 //   flock /tmp/trailview-gpu.lock node trailview/census.mjs [--gpu] [--ground DIR] SAMPLES_DIR
 //
 // Per square of CELL_M metres, an eye EYE_M metres over the square's highest sample, at its middle, draws the
 // terrain all round within REACH_M metres, at the finest level near it. Once the terrain is idle, the probe
-// reads drawnHeight at the square's face samples and kept_off at its water samples. A sample farther from the
-// eye than REACH_M, or a water sample past the mask pool's reach, stays unknown, as does a sample that no page
-// knows. --gpu draws on the machine's GPU, else SwiftShader: the census then takes hours. Prints to stderr the
+// reads kept_off at the square's water samples. A sample farther from the eye than REACH_M or past the mask
+// pool's reach stays unknown, as does a sample that no page knows. --gpu draws on the machine's GPU, else SwiftShader: the census then takes hours. Prints to stderr the
 // time, the squares per terrain quality (a quality over 0 coarsens the levels) and the unknown samples.
 
 import { readFileSync } from 'node:fs';
@@ -20,13 +19,7 @@ import { errorsOf, launch, routeFixture, serve } from './harness.js';
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { ground: { type: 'string' }, gpu: { type: 'boolean' } } });
 if (positionals.length !== 1) throw new Error('usage: node trailview/census.mjs [--gpu] [--ground DIR] SAMPLES_DIR');
 
-/** A tear: a face sample more than this many metres under the drawn terrain, which shows through the face. */
-const TEAR_M = 0.1;
-/** A lift: a face sample more than this many metres over the drawn terrain, which leaves the face in the air. */
-const LIFT_M = 0.6;
-/** As DECK_BIT of census.ts: a face sample near a deck, whose faces stand over the terrain by design. */
-const DECK_BIT = 2 ** 20;
-/** As PLACE_M of census.ts: a place is a square of this many metres with 2 or more samples of a count. */
+/** A place is a square of this many metres with 2 or more samples of a count. */
 const PLACE_M = 10;
 /** A square's corner lies 212 m from its middle, well inside REACH_M. */
 const CELL_M = 300, REACH_M = 340, EYE_M = 20, UNITS = 2 ** 30;
@@ -38,7 +31,7 @@ const rowsOf = name => {
     const bytes = readFileSync(join(positionals[0], `${name}.bin`));
     return new Float64Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 8);
 };
-const sets = [{ rows: rowsOf('faces'), width: 4 }, { rows: rowsOf('water'), width: 3 }];
+const sets = [{ rows: rowsOf('water'), width: 3 }];
 const results = sets.map(({ rows, width }) => new Float32Array(rows.length / width).fill(NaN));
 
 // The samples per set, by their square of CELL_M metres, in world units at the first sample's latitude.
@@ -46,7 +39,7 @@ const squares = new Map(), cell = CELL_M / metresPerUnit(sets[0].rows[1]);
 sets.forEach(({ rows, width }, s) => {
     for (let i = 0; i < rows.length / width; i++) {
         const name = `${Math.floor(rows[width * i] / cell)},${Math.floor(rows[width * i + 1] / cell)}`;
-        (squares.get(name) ?? squares.set(name, [[], []]).get(name))[s].push(i);
+        (squares.get(name) ?? squares.set(name, [[]]).get(name))[s].push(i);
     }
 });
 
@@ -86,7 +79,7 @@ try {
             // The terrain only: the plants, the shadows and the still view's frames change no probe.
             for (let i = 0; i < 3000 && !(t.terrain.idle && t.terrain.pages.idle); i++) await t.nextFrame();
             await t.nextFrame();
-            const read = await Promise.all(points.map((text, s) => t.terrain.probeAt(decode(text), s === 1)));
+            const read = await Promise.all(points.map(text => t.terrain.probeAt(decode(text), true)));
             return {
                 reach: t.terrain.pages.maskReach,
                 quality: t.terrain.quality,
@@ -103,7 +96,7 @@ try {
             const values = new Float32Array(new Uint8Array(Buffer.from(text, 'base64')).buffer), { rows, width } = sets[s];
             members[s].forEach((n, k) => {
                 const metres = Math.hypot(rows[width * n] - ex, rows[width * n + 1] - ey) * unit;
-                if (metres <= REACH_M && (s === 0 || metres <= reach)) results[s][n] = values[k];
+                if (metres <= REACH_M && metres <= reach) results[s][n] = values[k];
             });
         });
     }
@@ -113,7 +106,7 @@ try {
     close();
 }
 
-/** The census line of a count from the indices of its samples in a set: as countLine of census.ts. */
+/** The census line of a count from the indices of its samples in a set. */
 function countLine(count, { rows, width }, hits) {
     const places = new Map();
     for (const i of hits) {
@@ -123,22 +116,12 @@ function countLine(count, { rows, width }, hits) {
     return JSON.stringify({ count, samples: hits.length, places: [...places.values()].filter(n => n >= 2).length });
 }
 
-// Tears and lifts are measured against the drawn mesh everywhere, also where a way owns the ground.
-const [faces, water] = sets, tears = [], lifts = [], wet = [], unknown = [0, 0];
-for (let i = 0; i < faces.rows.length / 4; i++) {
-    if (faces.rows[4 * i + 3] >= DECK_BIT) continue;
-    const drawn = results[0][i];
-    if (Number.isNaN(drawn)) { unknown[0]++; continue; }
-    const over = faces.rows[4 * i + 2] - drawn;
-    if (over < -TEAR_M) tears.push(i);
-    if (over > LIFT_M) lifts.push(i);
-}
+const [water] = sets, wet = [];
+let unknown = 0;
 for (let i = 0; i < water.rows.length / 3; i++) {
-    if (Number.isNaN(results[1][i])) unknown[1]++;
-    else if (results[1][i] === 0) wet.push(i);
+    if (Number.isNaN(results[0][i])) unknown++;
+    else if (results[0][i] === 0) wet.push(i);
 }
-console.log(countLine('tears', faces, tears));
-console.log(countLine('lifts', faces, lifts));
 console.log(countLine('plants-in-water', water, wet));
 const byQuality = [...qualities].sort(([a], [b]) => a - b).map(([q, n]) => `quality ${q}: ${n}`).join(', ');
-console.error(`${((Date.now() - start) / 1000).toFixed(0)} s, ${squares.size} squares (${byQuality}); unknown: ${unknown[0]} of ${faces.rows.length / 4} face samples, ${unknown[1]} of ${water.rows.length / 3} water samples`);
+console.error(`${((Date.now() - start) / 1000).toFixed(0)} s, ${squares.size} squares (${byQuality}); unknown: ${unknown} of ${water.rows.length / 3} water samples`);

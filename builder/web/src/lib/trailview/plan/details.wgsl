@@ -1,7 +1,7 @@
 // Storey 0's track and step details (`mesh/details.rs` of obc-ground-plan): each part built here from its rings,
 // corners of the cell's storey mesh at their heights from corners.wgsl, as culvert_vertex builds a mouth; an instance
 // is a part and a vertex one of its corners, which its draw's triangles share (details.ts). They shade with the
-// corridors' fragment stage without PIECE, as the parts of roads/parts.ts: by their facets, each triangle with the look
+// pieces' fragment stage without PIECE: by their facets, each triangle with the look
 // of its first corner, faded out from DETAIL_M to DETAIL_END_M (track-looks.wgsl) as the bed's look paints them.
 // #include piece.wgsl
 
@@ -17,7 +17,7 @@ const D_CAP: u32 = 6u;
 const D_LOG: u32 = 7u;
 const D_AXIS: u32 = 1u;
 const D_LEFT: u32 = 8u;
-// As roads/parts.ts: a sleeper's top over the bed, its depth and half-width along the track; a roller's half-width
+// A sleeper's top over the bed (SLEEPER_UP_M of mesh/details.rs), its depth and half-width along the track; a roller's half-width
 // across and along and its top; a rail 0.125 m high, 1.2 times on standard gauge.
 const D_SLEEPER_UP_M: f32 = 0.05;
 const D_SLEEPER_DEPTH_M: f32 = 0.12;
@@ -26,14 +26,13 @@ const D_ROLLER_M: vec3f = vec3f(0.16, 0.05, 0.11);
 const D_RAIL_SCALE: f32 = 1.2;
 // A tread's foot under its face.
 const D_TREAD_SINK_M: f32 = 0.05;
-// As roads/parts.ts: a log's radius, its axis over the way's face and its foot under it, its half-lengths; its turn at
-// most (roads/tracks.ts).
+// A log's radius, its axis over the way's face and its foot under it; its turn at most.
 const D_LOG_R_M: f32 = 0.08;
 const D_LOG_AXIS_M: f32 = 0.03;
 const D_LOG_SUNK_M: f32 = 0.03;
 const D_LOG_TURN: f32 = 0.07;
 
-// As roads/tracks.ts: a rail's section from right to left (metres across from its middle, up), a rack's and a cable's.
+// A rail's section from right to left (metres across from its middle, up), a rack's and a cable's.
 fn d_section(kind: u32, k: u32) -> vec2f {
     var rail = array(vec2f(-0.05, 0.0), vec2f(-0.05, 0.012), vec2f(-0.009, 0.028), vec2f(-0.009, 0.088), vec2f(-0.03, 0.097), vec2f(-0.031, 0.125),
         vec2f(0.031, 0.125), vec2f(0.03, 0.097), vec2f(0.009, 0.088), vec2f(0.009, 0.028), vec2f(0.05, 0.012), vec2f(0.05, 0.0));
@@ -226,7 +225,7 @@ fn d_swept(kind: u32, bits: u32, r: DRing, k: u32, code: u32) -> DVertex {
 }
 
 // Corner c of a log across a trail's steps at its ring: round over the face, flat below, a point of its arc at a side;
-// its length, turn and grade from its words (roads/parts.ts).
+// its length, turn and grade from its words (mesh/details.rs).
 fn d_log(w0: u32, w1: u32, c: u32) -> DVertex {
     let r = d_ring(w0 & 0xffffu);
     var halves = array(0.3, 0.35, 0.45, 0.55, 0.7, 0.85);
@@ -244,7 +243,7 @@ fn d_log(w0: u32, w1: u32, c: u32) -> DVertex {
 }
 
 @vertex
-fn detail_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) item: u32) -> CorridorOut {
+fn detail_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) item: u32) -> PieceOut {
     let d = d_vertex(index, item);
     var out = piece_out(PieceVertex(units_of(d.s), d.s, d.h), d.word, CornerPlace(vec2f(d.across, 0.0), d.along), vec3f(0.0, 0.0, 1.0));
     if (!known(d.h)) {

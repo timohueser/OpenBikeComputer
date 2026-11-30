@@ -22,7 +22,7 @@ class StampWorker {
         StampWorker.asked++;
         if (StampWorker.fails && what === 'meshes') return queueMicrotask(() => this.onmessage?.({ data: { id, error: 'no memory' } }));
         const result = what === 'meshes' ? structureMeshes(features, TILE, node)
-            : { ...nodeStamps(features, TILE, node, true), water: waterMesh(features, TILE, node), meshes: null, floors: floorsOf(features, TILE, node), portals: portalBoxes(features, TILE, node) };
+            : { ...nodeStamps(features, TILE, node), water: waterMesh(features, TILE, node), meshes: null, floors: floorsOf(features, TILE, node), portals: portalBoxes(features, TILE, node) };
         queueMicrotask(() => this.onmessage?.({ data: { id, result } }));
     }
 
@@ -32,7 +32,7 @@ class StampWorker {
 // Nodes of the fixture's tile with stamps and a water mesh, at levels 15 and 17.
 const nodes = [{ level: 15, x: 17144, y: 11553 }, { level: 17, x: 68582, y: 46208 }];
 const load = async (version: string) => {
-    const stamps = new Stamps(async () => new ArrayBuffer(4), () => {}, new AbortController().signal, true, undefined, { release: 'release', version });
+    const stamps = new Stamps(async () => new ArrayBuffer(4), () => {}, new AbortController().signal, undefined, { release: 'release', version });
     for (const node of nodes) stamps.get(node);
     stamps.send(() => 0);
     for (let i = 0; i < 50 && (stamps.loading || nodes.some(node => !stamps.known(node))); i++) await new Promise(resolve => setTimeout(resolve, 5));

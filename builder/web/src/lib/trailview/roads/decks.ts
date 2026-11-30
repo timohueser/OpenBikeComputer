@@ -1,10 +1,9 @@
-// The decks of road bridges, which corridors draw as ways of their junctions: the sidewalks that a deck takes from the
-// road that runs on from it, and what gives way to a road that leaves its end. The stamp worker draws the deck's
-// parapets and the road worker its surface, so both read the same plan, a pure function of the tile's lines.
+// The decks of road bridges: the sidewalks that a deck takes from the road that runs on from it, and what gives way to
+// a road that leaves its end, a pure function of the tile's lines. The bridges (structures/bridges.ts) and the point
+// placement (cores.ts) read it.
 import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, ROAD, walkOf, type Line } from '../terrain/bins';
 import { LEFT, RIGHT } from '../terrain/town';
-import { between, CUT, stationsOf, type Station } from './stations';
-import type { Run } from './sweep';
+import { stationsOf, type Station } from '../structures/stations';
 
 /** A road's parapet: its width. */
 export const PARAPET_M = 0.35;
@@ -15,7 +14,7 @@ const NARROW_M = 2;
 /** A deck that runs on another deck's road within MEET_M of its height joins it there. */
 const MEET_M = 1.0;
 /** A road's core reaches this far past its carriageway, where it gives way or holds a deck's level. */
-export const CORE_M = 0.6;
+const CORE_M = 0.6;
 /** A road that leaves a deck's end counts with its way out this far, and within SLACK_M past the deck's outer face. */
 const LEAVES_M = 20, SLACK_M = 0.5;
 /** A side gives way over at most this share of the deck, and this far past the leaving road's core. */
@@ -27,7 +26,7 @@ export const deckHalf = (line: Line) => line.h + PARAPET_M;
 /** A paved road or path, by its surface, as `paved` of roads.wgsl: its deck is painted, not planked. */
 export const isPaved = (line: Line) => line.code <= 2 || line.code === 7;
 
-/** A road bridge whose surface a corridor draws near the eye. A look that leaves pixels to the ground, of soil or of a narrow way with grass over its edges, would open holes in a deck: its paint stays. */
+/** A paved road bridge at least NARROW_M wide, whose deck takes sidewalks and gives way (decksOf). */
 export const isDeck = (line: Line) => line.kind === BRIDGE && !isPath(line) && isPaved(line) && line.h >= NARROW_M;
 
 /** A deck's plan. `walks`: its sidewalks' widths, left and right of its line. `yields`: at its start and at its end, the metres that its left and its right give to a road that leaves there. */
@@ -81,17 +80,6 @@ export function decksOf(lines: Line[]): Map<Line, DeckPlan> {
     }
     plans.set(lines, plan);
     return plan;
-}
-
-/** Marks what a deck's corridor leaves out: short of a T, on a side that gives way, and where a wider deck carries it. */
-export function markDeck(run: Run, lines: Line[], mark: (way: { run: Run }, from: number, to: number, bits: number) => void): void {
-    const { line, stations } = run, total = stations[stations.length - 1].along, [from, to] = teesOf(lines)(line, total), carriers = wider(line, lines), plan = decksOf(lines).get(line);
-    if (from > 0) mark({ run }, 0, from, CUT.ALL);
-    if (to < total) mark({ run }, total, to, CUT.ALL);
-    plan?.yields.forEach((sides, end) => sides.forEach((d, i) => {
-        if (d > 0) mark({ run }, end ? total : 0, end ? total - d : d, i ? CUT.RIGHT : CUT.LEFT);
-    }));
-    if (carriers.length) for (let j = 0; j + 1 < stations.length; j++) if (onDeck(between(stations[j], stations[j + 1], 0.5), carriers)) mark({ run }, stations[j].along, stations[j + 1].along, CUT.ALL);
 }
 
 /** A world point's metres along stations, and to their left. */

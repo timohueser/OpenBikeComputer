@@ -80,10 +80,10 @@ describe('the records store', () => {
         again.worker.answer(again.build, 1200);
         expect(records.takeChanged()).toEqual([A, B]);
         expect([records.stats.cells, records.stats.failed, records.loading]).toEqual([1, 0, false]);
-        // Without feature tiles, no page waits and the store does not count as loading.
+        // Without feature tiles, no page waits, no mesh is to come, so the meshes do not wait, and the store does not count as loading.
         const none = new Records(undefined, async () => undefined, () => {}, new AbortController().signal);
-        none.update([{ node: A, distance: 100 }]);
-        expect([none.waits(A), none.loading, none.stats.error]).toEqual([false, false, 'the release has no feature tiles']);
+        none.update([{ node: A, distance: 100 }], [{ node: A, distance: 100 }]);
+        expect([none.waits(A), none.settled(A), none.meshComing(A), none.loading, none.stats.error]).toEqual([false, true, false, false, 'the release has no feature tiles']);
     });
 
     it('starts a build only with the reserve free after the nearer blocks, and holds a block that arrives before them', async () => {

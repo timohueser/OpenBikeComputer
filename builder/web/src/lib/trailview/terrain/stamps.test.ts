@@ -45,7 +45,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 /** The features of `node` through Stamps with the stamp layer `baked`, once nothing is on its way. */
 async function load(node: Node, baked: BakedNodes) {
     const { jobs } = fakeWorker();
-    const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, true, baked);
+    const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, baked);
     expect(stamps.get(node)).toBeUndefined();
     stamps.send(() => 0);
     for (let i = 0; i < 20 && (stamps.loading || !stamps.known(node)); i++) await settle();

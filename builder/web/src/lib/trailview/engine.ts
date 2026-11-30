@@ -90,16 +90,19 @@ export interface Stats {
     ground: GroundStats;
     houses: HouseStats;
     instances: InstanceStats;
-    /** The ground plan, only with `ground=plan`. */
-    plan?: PlanStats;
+    /** The ground plan. */
+    plan: PlanStats;
 }
 
 /**
- * The pipelines of the first frames: the terrain and its compute, the ground pages, the sky and the resolve, and with the
- * records (`plan`) the meshes, which draw the view about the eye. The other passes compile theirs at their attach, once
- * the view about the eye is drawn: a compile holds the GPU process, which the first frames' stamps and corners need.
+ * The pipelines of the first frames: the terrain and its compute, the ground pages, the sky and the resolve. The meshes'
+ * pipelines, which draw the view about the eye, start once these resolve: the GPU process parses a shader module on the
+ * thread that also hands over finished pipelines, and the meshes' large modules would hold back the first frame. The
+ * other passes compile theirs at their attach, once the view about the eye is drawn: a compile holds the GPU process,
+ * which the first frames' stamps and corners need.
  */
-const first = (plan: boolean): ((gpu: Gpu) => Promise<unknown>)[] => [terrainPipelines(plan), groundPipelines, skyPipeline, resolvePipeline, ...(plan ? [piecePipelines] : [])];
+const first: ((gpu: Gpu) => Promise<unknown>)[] = [terrainPipelines, groundPipelines, skyPipeline, resolvePipeline];
+const firstFrames = (gpu: Gpu) => Promise.all(first.map(make => gpu.once(make)));
 /**
  * The longest from the attach that the other passes wait for the view about the eye: a view whose eye has no ground
  * draws none. Their compile, which takes about a second on a desktop, would stall the view about the eye.
@@ -107,7 +110,7 @@ const first = (plan: boolean): ((gpu: Gpu) => Promise<unknown>)[] => [terrainPip
 const REST_WAIT_MS = 5000;
 
 /** The options of `TrailView.start`. */
-interface StartOptions extends Pointer { plan?: boolean; finest?: number; tier?: Tier; size?: [number, number] }
+interface StartOptions extends Pointer { finest?: number; tier?: Tier; size?: [number, number] }
 
 /** Where the eye stands: a height, and whether it lies in a tunnel. */
 interface Feet { z: number; tunnel: boolean; floor: boolean }
@@ -191,7 +194,7 @@ export class TrailView {
      */
     private skyMagnitude = DARK_SKY;
 
-    private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, readonly groundPlan: boolean, finest: number, budget: Budget, pointer: Pointer, private readonly output?: [number, number]) {
+    private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, finest: number, budget: Budget, pointer: Pointer, private readonly output?: [number, number]) {
         // `destroy()` aborts it: it ends the tile requests, the workers and the listeners.
         const { signal } = stop;
         this.context = canvas.getContext('webgpu')!;
@@ -202,7 +205,7 @@ export class TrailView {
         const { features } = tiles;
         // The release ID, and the tile URLs for a config without one.
         const release = JSON.stringify([config.id, config.manifest, config.terrain, config.layers]);
-        this.terrain = new Terrain(this.frame, { fetch: tiles.terrain, decode: pageDecoder(signal) }, features, config.bounds, () => this.request(), signal, budget, groundPlan, finest, tiles.stamps, { release, version: STAMP_VERSION, plan: PLAN_VERSION });
+        this.terrain = new Terrain(this.frame, { fetch: tiles.terrain, decode: pageDecoder(signal) }, features, config.bounds, () => this.request(), signal, budget, finest, tiles.stamps, { release, version: STAMP_VERSION, plan: PLAN_VERSION });
         this.groundLook = new Ground(ground, budget, () => this.request());
         this.houses = new Houses(this.frame, features, this.groundLook.rules, () => this.request(), signal, budget, { release, version: HOUSE_VERSION });
         this.models = new ModelFiles(MODELS, () => this.request(), signal);
@@ -229,24 +232,23 @@ export class TrailView {
      * shader cache that takes seconds. Call it as soon as a view is likely, such as when a drag toward one
      * starts; `start` on the same device takes what it compiled, also while it still compiles.
      */
-    static prepare(gpu: Gpu, plan = false): Promise<void> {
-        return Promise.all(first(plan).map(make => gpu.once(make))).then(() => {});
+    static prepare(gpu: Gpu): Promise<void> {
+        return firstFrames(gpu).then(() => gpu.once(piecePipelines)).then(() => {});
     }
 
     /**
      * Starts the terrain and feature tiles under the eye, reads the ruleset and opens the ground layers,
      * attaches what the first frame draws, then starts the other tile loads once the tiles under the eye
      * are in, or after EYE_WAIT_MS: on a slow link the other loads would share it with them. The other
-     * passes draw once they attach after the view about the eye. `scale` is the render scale; `plan` builds the
-     * ground plan beside the old ground (`ground=plan`); `finest` caps the terrain's finest level (`finest=`), and `tier`
+     * passes draw once they attach after the view about the eye. `scale` is the render scale; `finest` caps the terrain's finest level (`finest=`), and `tier`
      * chooses the budget: the pools, the loads and the frame rate (`tier=`). `size` is the output of a still in pixels,
      * in place of the element's size on the screen. `onclick` and `onhover` get a click and a move with no button on the canvas, in CSS pixels (`Pointer`).
      * All but the attach run while `gpu` comes: the frames before it ask for the view's records and stamps.
      */
-    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { plan = false, finest = FINEST, tier = 'desktop', size, onclick, onhover }: StartOptions = {}): Promise<TrailView> {
+    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { finest = FINEST, tier = 'desktop', size, onclick, onhover }: StartOptions = {}): Promise<TrailView> {
         const budget = BUDGETS[tier], stop = new AbortController(), tiles = eyeTiles(config, [view.lon, view.lat], budget.caps, stop.signal);
         const ground = await GroundSource.open(config, budget.caps, stop.signal).catch(error => void console.warn(`TrailView draws no ground: ${error instanceof Error ? error.message : error}`));
-        const engine = new TrailView(canvas, config, view, ground ?? undefined, tiles, stop, scale, plan, finest, budget, { onclick, onhover }, size);
+        const engine = new TrailView(canvas, config, view, ground ?? undefined, tiles, stop, scale, finest, budget, { onclick, onhover }, size);
         engine.request();
         // No caller holds an engine whose start fails, so it ends itself: its workers and listeners run already.
         await Promise.resolve(gpu).then(device => engine.attach(device)).catch(error => {
@@ -300,7 +302,7 @@ export class TrailView {
             adapter: gpu.adapter, gpu: { ...times.ms }, timed: times.tag, cpu: this.cpu, pools: new Map(gpu.pools),
             requests: pages.requests + ground.requests + forest.requests, bytes: pages.bytes + ground.bytes + forest.bytes, failed: pages.failed + ground.failed + forest.failed + this.terrain.failed,
             drawn: this.drawn, scale: this.scaleNow, resident: terrain.resident.stored + terrain.resident.synth, recoveries: this.recoveries, terrain, ground, houses: this.houses.stats, instances: this.instances.stats,
-            ...(this.terrain.plan ? { plan: this.terrain.plan.stats } : {}),
+            plan: this.terrain.plan.stats,
         };
     }
 
@@ -515,7 +517,7 @@ export class TrailView {
     private async attach(base: Gpu): Promise<void> {
         const gpu = base.scope();
         // The passes' attaches report a failed compile.
-        TrailView.prepare(gpu, this.groundPlan).catch(() => {});
+        TrailView.prepare(gpu).catch(() => {});
         this.complete = false;
         // A still copies the canvas.
         this.context.configure({ device: gpu.device, format: gpu.format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | (this.output ? GPUTextureUsage.COPY_SRC : 0) });
@@ -526,7 +528,7 @@ export class TrailView {
         this.temporal.reset();
         // The maps at once: the ground's group binds them.
         const shadow = this.shadow.attach(gpu), frames = [uniform, this.shadow.frame];
-        await this.terrain.attach(gpu, uniform);
+        await this.terrain.attach(gpu, uniform, firstFrames(gpu));
         const surface = this.terrain.surface!, features = this.terrain.features!;
         await Promise.all([this.groundLook.attach(gpu, look, surface, this.shadow.entries()), this.sky.attach(gpu), this.resolve.attach(gpu)]);
         const drawn = new Promise<void>(resolve => {
@@ -543,7 +545,7 @@ export class TrailView {
             });
             // A destroy during these attaches released the scope before they made their buffers, also when one fails.
             try {
-                await Promise.all([shadow, this.terrain.attachParts(frames), this.houses.attach(gpu, frames, surface, features), this.instances.attach(gpu, frames, { surface, features }), this.lightPools.attach(gpu, uniform), this.route.attach(gpu, uniform), this.terrain.plan?.draw.attach(gpu, uniform)]);
+                await Promise.all([shadow, this.terrain.attachParts(frames), this.houses.attach(gpu, frames, surface, features), this.instances.attach(gpu, frames, { surface, features }), this.lightPools.attach(gpu, uniform), this.route.attach(gpu, uniform), this.terrain.plan.draw.attach(gpu, uniform)]);
             } finally {
                 if (this.destroyed) gpu.release();
             }
@@ -698,7 +700,7 @@ export class TrailView {
         const viewProj = viewProjection(this.pose.heading, this.pose.pitch, aspect);
         const lonLat = this.frame.lonLat(place.east, place.north);
         // The shipping render scale selects the nodes, also for a debug view: it shows the LOD that ships.
-        if (this.terrain.plan) this.terrain.plan.debug = this.extras.plan === 'faces';
+        this.terrain.plan.debug = this.extras.plan === 'faces';
         this.terrain.update({ lonLat, above: place.above, z: eye?.z, viewProj, pixels: targets.viewport(this.scale)[1], ahead: ahead(this.pose) }, this.groundLook.reads);
         this.models.update();
         this.kindPoints.update(this.terrain.kindPoints);
@@ -801,7 +803,7 @@ export class TrailView {
             const canvas = this.context.getCurrentTexture().createView();
             this.resolve.encode(encoder, targets, canvas, group,
                 { viewProj, eye: [eye.east, eye.north, eye.z], render: [width, height], jitter: offset }, { weight: step.weight, clip: step.clip, copy: debug }, times.writes('resolve'));
-            if (this.extras.plan === 'faces' && this.terrain.plan && this.terrain.surface && this.terrain.features) {
+            if (this.extras.plan === 'faces' && this.terrain.surface && this.terrain.features) {
                 this.terrain.plan.draw.encode(encoder, canvas, targets.depth!, [width / targets.width, height / targets.height], this.terrain.surface, this.terrain.features);
             }
             targets.swap();

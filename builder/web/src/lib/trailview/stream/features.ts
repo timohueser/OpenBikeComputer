@@ -30,7 +30,7 @@ export const WALK_LEFT = 1, WALK_RIGHT = 2;
  * that decodes to about 8 MB. The four quarters of a tile reach a worker far apart in its queue.
  */
 let budget = 32 * 2 ** 20;
-const kept = new Map<string, { features: Promise<Feature[]>; bytes: number; charged: number; pinned?: boolean }>();
+const kept = new Map<string, { features: Promise<Feature[]>; bytes: number; pinned?: boolean }>();
 let held = 0;
 
 /** Sets the bytes that this worker keeps, for a worker that hangs more than decoded features on its tiles. */
@@ -51,15 +51,15 @@ export function wantTiles(names: Iterable<string>): void {
  * The tiles that have gone longest without use go, but never `newest` or a wanted one: an unpinned one past the
  * budget, a pinned one past a third of it, so the unpinned tiles always keep the rest.
  */
-function trim(newest?: { bytes: number; charged: number }): void {
+function trim(newest?: { bytes: number }): void {
     let pins = 0;
-    for (const item of kept.values()) if (item.pinned) pins += item.bytes + item.charged;
+    for (const item of kept.values()) if (item.pinned) pins += item.bytes;
     for (const [old, item] of kept) {
         if (held <= budget && pins <= budget / 3) break;
         if (item === newest || wanted.has(old) || (item.pinned ? pins <= budget / 3 : held <= budget)) continue;
         kept.delete(old);
-        held -= item.bytes + item.charged;
-        if (item.pinned) pins -= item.bytes + item.charged;
+        held -= item.bytes;
+        if (item.pinned) pins -= item.bytes;
     }
 }
 
@@ -67,15 +67,6 @@ function trim(newest?: { bytes: number; charged: number }): void {
 export function pinTile(name: string, pinned: boolean): void {
     const entry = kept.get(name);
     if (entry) entry.pinned = pinned;
-}
-
-/** Counts `bytes` that hang from the features of a kept tile, in place of what was counted for it before. */
-export function chargeTile(name: string, bytes: number): void {
-    const entry = kept.get(name);
-    if (!entry) return;
-    held += bytes - entry.charged;
-    entry.charged = bytes;
-    trim(entry);
 }
 
 /** The features of tile `name` while it is among the last bytes of the budget; undefined after it left. */
@@ -92,7 +83,7 @@ export function decodedTile(name: string, body: ArrayBuffer): Promise<Feature[]>
     const known = heldTile(name);
     if (known) return known;
     // The Promise is kept at once, so a second message for the tile waits for this decode.
-    const created = { features: decodeBody(body), bytes: 0, charged: 0 };
+    const created = { features: decodeBody(body), bytes: 0 };
     created.features.then(features => {
         if (kept.get(name) !== created) return;
         created.bytes = decodedBytes(features);

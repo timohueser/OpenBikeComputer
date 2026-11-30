@@ -1,6 +1,6 @@
 // Flies scripted paths through the built TrailView page, one frame per step, and prints per flight
 // the GPU time per pass, the CPU time, the terrain selection, nodes, triangles and pages, the
-// corridors, and the requests.
+// ground plan's meshes, and the requests.
 //
 //   npm run pretest:trailview --prefix builder/web/tests/browser     # build against the fixture
 //   node builder/web/tests/browser/trailview/flight.mjs --gpu [--flights FILE] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--cracks N] [--audit N] [--resolve MS] [--query Q]
@@ -21,9 +21,9 @@
 // idle and adds up its invariant audit (`trailView.audit()`). --resolve names the expected median of the
 // `resolve` pass, a fixed load per pixel: a flight past RESOLVE_DRIFT_MS prints `valid: false`. --gpu
 // draws 2560 × 1600 pixels on the machine's GPU, headless on Linux and in a window on macOS, with exact
-// timestamps. Without it SwiftShader draws on the CPU, and its times say nothing about a GPU. With the
-// ground plan's meshes a line holds the cells that draw, their triangles and slots in view, and their bytes.
-// --query Q appends `&Q` to the start view of each flight, such as `ground=plan`.
+// timestamps. Without it SwiftShader draws on the CPU, and its times say nothing about a GPU. A line holds the
+// cells whose meshes draw, their triangles and slots in view, and their bytes.
+// --query Q appends `&Q` to the start view of each flight, such as `finest=17`.
 
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -154,8 +154,7 @@ try {
             cpu: summary(frames.map(frame => frame.cpu)), selection: summary(of('selection')),
             nodes: summary(of('nodes')), triangles: summary(of('triangles')), quality: summary(of('quality')),
             pages: { stored: Math.max(...of('resident').map(r => r.stored)), synth: Math.max(...of('resident').map(r => r.synth)), capacity: last.terrain.capacity },
-            ...(last.terrain.roads ? { roads: { first: frames[0].terrain.roads, vertices: summary(of('roads').map(r => r.vertices)), triangles: summary(of('roads').map(r => r.triangles)), dropped: Math.max(...of('roads').map(r => r.dropped)) } } : {}),
-            ...(last.terrain.pieces ? { pieces: { drawn: summary(of('pieces').map(p => p.drawn)), triangles: summary(of('pieces').map(p => p.triangles)), steps: summary(of('pieces').map(p => p.steps)), megabytes: +(last.terrain.pieces.bytes / 2 ** 20).toFixed(1) } } : {}),
+            pieces: { drawn: summary(of('pieces').map(p => p.drawn)), triangles: summary(of('pieces').map(p => p.triangles)), steps: summary(of('pieces').map(p => p.steps)), megabytes: +(last.terrain.pieces.bytes / 2 ** 20).toFixed(1) },
             ground: { wanted: summary(frames.map(frame => frame.ground.wanted)), short: summary(frames.map(frame => frame.ground.shortage)), capacity: last.ground.capacity, colour: last.ground.colour },
             poolMegabytes: Object.fromEntries(stats.pools.map(([pool, bytes]) => [pool, +(bytes / 2 ** 20).toFixed(1)])),
             requests: last.requests, megabytes: +(last.bytes / 2 ** 20).toFixed(2),

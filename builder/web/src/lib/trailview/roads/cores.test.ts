@@ -37,7 +37,7 @@ describe('the cores of the ways', () => {
         expect(coreAt(cores, 0, y)).toBeUndefined();
     });
 
-    it('give the stand of points.wgsl the band rows that the corridor draws', () => {
+    it('give the stand of points.wgsl the band rows of the cross-section', () => {
         const wgsl = readFileSync(new URL('./band.wgsl', import.meta.url), 'utf8');
         const rows = (name: string) => [...new RegExp(`const ${name} = vec3f\\(([^)]*)\\);`).exec(wgsl)![1].split(',').map(Number)];
         const sampled = (kind: number) => {

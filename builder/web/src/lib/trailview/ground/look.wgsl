@@ -38,9 +38,9 @@
 // its largest frame, an iPad of 2752 pixels in portrait (3:4), gives about 0.22 m at a corner.
 // Blotches do not fade: rules.py keeps them two such pixels across.
 override DETAIL: bool = true;
-// A corridor's band: the ground beside a road, shaped by it, under no paint and with facets of its own.
+// The ground of the ground plan's mesh: the ground beside a road, shaped by it, under no paint and with facets of its own.
 override BAND: bool = false;
-// With the one road model (MODEL, `ground=plan`), a road's cut or fill steeper than 60° is rock, as a cliff (all rock
+// With the one road model, a road's cut or fill steeper than 60° is rock, as a cliff (all rock
 // below CUT_ROCK_ALL of its fine normal's z, none above CUT_ROCK_NONE: 66° to 60°), where the coarse normal that the
 // cliffs take is also steep: soil faces to about 55° hold grass, and a steep cut on a gentle hillside is no cliff. The
 // terrain and the ground plan's mesh take it alike, from the share that a road shaped and the drawn normal, so a mesh
@@ -776,13 +776,6 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     if (skirt > 0.0) {
         skirt *= 1.0 - road.shaped;
     }
-    // A road's retaining wall, but for a cut in bare rock, and in woodland, as rock walls.
-    // On the plan path, `road.wall` marks a piece's wall that stands as rock (wall_rock of corridor.wgsl): it is all rock,
-    // as a vertical face holds no soil, snow or ground detail, whose texels vary along a wall and not up it.
-    let masoned = select(road.wall, 0.0, MODEL) * (1.0 - road.cover) * (1.0 - g.barren) * (1.0 - g.tree);
-    // The masonry runs along the world axis nearer to the wall, cross-faded within about 6° of 45°. By
-    // the fine normal: the coarse one that a cliff takes below does not see a road's wall.
-    let east = face_east(n);
     // How steep the land is a few texels across: a road cutting or a bank is steep only at the finest
     // level, and stays vegetated.
     var broad = 0.0;
@@ -800,7 +793,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
         // pages with masks hold it filtered (cliff_at), faded out before the mask pool's reach as the paint is
         // (model_reach). A wall's face is no terrain normal. The filter carries the share onto flatter ground than
         // SLOPED, where this block does not run: it fades out before SLOPED, or it would end there in a hard edge.
-        let held = select(0.0, model_reach(lod(s), length(relative.xy)) * (1.0 - smoothstep(SLOPED - 0.05, SLOPED, fine_z)), MODEL && road.wall == 0.0);
+        let held = select(0.0, model_reach(lod(s), length(relative.xy)) * (1.0 - smoothstep(SLOPED - 0.05, SLOPED, fine_z)), road.wall == 0.0);
         if (held > 0.0) {
             cliff = mix(cliff, cliff_at(s, cliff), held);
         }
@@ -927,24 +920,11 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
         albedo = mix(albedo, rock_seen(relative / far, n), rocks_painted(s, vec4u(g.material, g.lithology, region, 0u), rise, far, end, footprint));
     }
     albedo = mix(albedo, road.colour, road.cover * (1.0 - road.share));
-    if (DETAIL && masoned > 0.0) {
-        let stone = rule(region, slot_lithologies() + i32(g.lithology)).rgb;
-        // A coordinate along the wall itself would turn with its normal: far from the frame's origin, a
-        // slight turn is a large step.
-        var blocks = vec3f(0.0);
-        if (east < 1.0) {
-            blocks = masonry(stone, world.y, altitude, surface_size);
-        }
-        if (east > 0.0) {
-            blocks = mix(blocks, masonry(stone, world.x, altitude, surface_size), east);
-        }
-        albedo = mix(albedo, blocks, masoned);
-    }
     let bare_from = g.bare_from;
     // Rock breaks into crags about 26 m across, in the plane of the face.
     // A crag that faces up holds turf where the satellite sees green.
-    let cut_rock = select(0.0, road.shaped * coarse_steep * (1.0 - spread_step(CUT_ROCK_ALL, CUT_ROCK_NONE, fine_z, drawn.w)), MODEL);
-    let rock = skirt > 0.0 || cut_rock > 0.0 || (broad > 0.0 && slope < mix(bare_from + 0.12, 0.95, banded)) || (MODEL && road.wall > 0.0);
+    let cut_rock = road.shaped * coarse_steep * (1.0 - spread_step(CUT_ROCK_ALL, CUT_ROCK_NONE, fine_z, drawn.w));
+    let rock = skirt > 0.0 || cut_rock > 0.0 || (broad > 0.0 && slope < mix(bare_from + 0.12, 0.95, banded)) || road.wall > 0.0;
     let on_face = vec2f(select(world.x, world.y, abs(n.x) > abs(n.y)), altitude);
     let big = select(0.0, 1.0 - smoothstep(4.0, 12.0, surface_size), rock);
     // Gullies and buttresses tens of metres wide and a hundred tall bend the crags.
@@ -968,7 +948,9 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     if (view >= 5u) {
         return ground_debug(view, level, s, g) * (0.45 + 0.55 * max(dot(n, vec3f(-0.4, 0.4, 0.82)), 0.0));
     }
-    let walled = max(steep * (1.0 - g.tree) * (1.0 - road.cover) * (1.0 - masoned), select(0.0, road.wall, MODEL));
+    // A piece's wall that stands as rock (`road.wall`) is all rock, as a vertical face holds no soil, snow or ground
+    // detail, whose texels vary along a wall and not up it.
+    let walled = max(steep * (1.0 - g.tree) * (1.0 - road.cover), road.wall);
     if (walled > 0.0) {
         // Variegated clays erode into badlands, so their beds show on gentler slopes: red, white and
         // green-grey, streaked by gullies.
@@ -980,7 +962,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
             stone = mix(stone, beds, banded);
         }
         let wall = rule(region, slot_cliff());
-        var face = mix(mix(stone, wall.rgb, wall.a), g.albedo, g.barren * smoothstep(0.68, 0.8, n.z) * (1.0 - select(0.0, road.wall, MODEL)));
+        var face = mix(mix(stone, wall.rgb, wall.a), g.albedo, g.barren * smoothstep(0.68, 0.8, n.z) * (1.0 - road.wall));
         // Lit and weathered stretches of the wall, tens of metres across.
         let stain = noise(world / 70.0 + altitude / 50.0);
         // Each crag faces a little across the face and up or down it; the gullies and buttresses tilt
@@ -1014,7 +996,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
         let bed = hash(vec2f(floor(dot(vec3f(world, altitude), rule(region, slot_cliff() + 4).xyz) / 11.0), 3.0));
         tone *= 1.0 + 0.08 * (bed - 0.5) * (1.0 - smoothstep(0.4, 0.6, stain)) * (1.0 - smoothstep(3.0, 10.0, surface_size));
         face *= tone * bulge * (0.85 + 0.3 * stain) * mix(0.75, 1.25, gully) * (1.0 + 0.04 * sheer);
-        face = mix(face, albedo, top * smoothstep(0.35, 0.6, plain.z) * g.green * (1.0 - select(0.0, road.wall, MODEL)));
+        face = mix(face, albedo, top * smoothstep(0.35, 0.6, plain.z) * g.green * (1.0 - road.wall));
         if (altitude < 16.0) {
             face *= 1.0 - 0.45 * (1.0 - smoothstep(1.0, 4.0, altitude));
             face = mix(face, vec3f(0.42, 0.2, 0.06), 0.28 * smoothstep(3.0, 6.0, altitude) * (1.0 - smoothstep(10.0, 16.0, altitude))
@@ -1023,7 +1005,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
         // On the plan path a near face breaks into blocks (rock_near), each lit as a facet as the crags are: the crags
         // are tens of metres across and calm close by, so a near face showed none. Read last, and only by the near
         // pipeline (DETAIL): a value kept live through the face costs every pixel of the terrain.
-        if (MODEL && DETAIL && far < NEAR_ROCK_M) {
+        if (DETAIL && far < NEAR_ROCK_M) {
             // In the plane of the face as it is lit (plain): the fine normal kept live to here cost every pixel 0.1 ms,
             // and a wall's own plane passed in 0.09 ms.
             let k = rock_near(world, altitude, plain, surface_size);
@@ -1036,7 +1018,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     // The snow under the trees stays at every distance; past their reach the crowns that no longer stand
     // hide a share of it. Snow slides off walls, which the data's texels are too wide to see.
     let crowns = g.tree * CROWN_SHARE * smoothstep(0.8 * TREE_REACH_M, TREE_REACH_M, length(relative.xy));
-    let snow = g.snow * (1.0 - crowns) * smoothstep(0.4, 0.6, n.z) * (1.0 - select(0.0, road.wall, MODEL));
+    let snow = g.snow * (1.0 - crowns) * smoothstep(0.4, 0.6, n.z) * (1.0 - road.wall);
     albedo = mix(albedo, rule(region, i32(COVER_SNOW) * 3).rgb, snow) * (1.0 - 0.3 * look.light.w * (1.0 - snow));
     // Rock shows its relief in the smooth light: the bands would light every face toward the sun alike.
     let c = light_spread(albedo, n, sun_share(g.sun, relative, n, LIFT_GROUND), open, mix(look.horizon.w, 0.5, walled), spread);

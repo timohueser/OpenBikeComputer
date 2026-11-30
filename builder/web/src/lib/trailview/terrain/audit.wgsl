@@ -66,6 +66,13 @@ const ROUNDING: f32 = 0.002;
 // A point of the mesh reads the texels within 13 texels of it, through its triangle, the four texels of
 // each vertex and the slide of a morphing vertex: a conflict there may move it.
 const CONFLICT_TEXELS: i32 = 13;
+// A miss within the reach of a junction counts apart: there the simple profiles of its roads meet.
+const JUNCTION_CAP: f32 = 15.0;
+
+// Half the reach of a junction, with the widest half-width of its roads; at most JUNCTION_CAP.
+fn junction_reach(h: f32, texel: f32) -> f32 {
+    return min(min(JUNCTION_CAP, 2.0 * h), reach_limit(texel) * 0.5);
+}
 
 // Counts a checked sample with its error and what it may leave: a miss near a junction, where the
 // simple profiles of its roads meet, a conflict, or a violation.

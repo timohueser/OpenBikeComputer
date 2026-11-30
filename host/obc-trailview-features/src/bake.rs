@@ -29,7 +29,7 @@ const LAKES: [&str; 1] = ["lake"];
 const MARKS: [&str; 3] = ["waterfall", "dam", "dam-point"];
 /// The ways that the road solver sets the heights of, but a cable route on rock: it has no bench to stamp.
 const ROADS: [&str; 6] = ["main-road", "road", "path", "railway", "tunnel", "gallery"];
-/// The `tunnel` values of a waterway part that can be a culvert: as `joinCulverts` of terrain/culverts.ts.
+/// The `tunnel` values of a waterway part that can be a culvert.
 const CULVERT_TUNNELS: [&str; 2] = ["culvert", "yes"];
 /// The `surface` values of a way that is not paved, as `surfaceOf` of bins.ts reads them.
 const UNPAVED: [&str; 12] = [

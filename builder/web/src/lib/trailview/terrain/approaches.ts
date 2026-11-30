@@ -1,14 +1,14 @@
 // The heights of a lesser way where it leaves a road. The bake holds a way's heights from its junction on the road's
-// middle, so at the road's outer edge a path or a track can stand metres off that edge. The stamp and the corridors
-// both read a line's heights, so setting them here keeps the ground under the road's faces and the way on its ground.
+// middle, so at the road's outer edge a path or a track can stand metres off that edge. Every reader takes a line's
+// heights from the line, so setting them here keeps the ground under the road's faces and the way on its ground.
 import { pointOn, spanOf } from '../stream/curve';
 import { SIDE_BACK, SIDE_ON } from '../stream/features';
 import { DRIVEWAYS, KERB_RISE_M, metresPerUnit, PATH, PROFILES, ROAD, SHOULDER_M, SURFACES, walkOf, type Line } from './bins';
 import { LEFT, RIGHT } from './town';
 
-/** The metres along a way that the search reads from its junction, in steps; as WINDOW_M of roads/arms.ts, so a tile that holds the junction holds what it reads. */
+/** The metres along a way that the search reads from its junction, in steps. */
 const WINDOW_M = 16, STEP_M = 0.25;
-/** A path at a road's edge without a sidewalk stands this far over the road's plane: the first triangle past the edge, which the road's tolerance lifts, stays under its tread. A way with a mouth stays on the plane, or it raises the through road's edge (roads/planes.ts). */
+/** A path at a road's edge without a sidewalk stands this far over the road's plane: the first triangle past the edge, which the road's tolerance lifts, stays under its tread. A way with a mouth stays on the plane, or it raises the through road's edge. */
 const OVER_PLANE_M = 0.08;
 /** A way's return to its own heights: the mean grade that it adds at most, the fewest metres and the chords that it takes. A change under SAME_M stays out, and the return ends this far short of another junction. */
 const RETURN_GRADE = 0.15, RETURN_LEAST_M = 2, RETURN_CHORDS = 3, SAME_M = 0.01, STOP_CLEAR_M = 2;
@@ -123,7 +123,7 @@ function cutLine(line: Line, cuts: number[], along: number[]): void {
 /**
  * Puts each lesser way out of a road's junction on that road's outer edge where it leaves it, and back to its own
  * heights past that. A lesser way is a path, or a track or service way that the bake marks a side. A side road has a
- * mouth, whose faces meet the through road (roads/planes.ts).
+ * mouth that meets the through road.
  */
 export function approaches(lines: Line[]): void {
     const counted = new Set(lines.filter(({ kind, gallery }) => (kind === ROAD || kind === PATH) && !gallery)), at = new Map<string, { line: Line; v: number }[]>(), stops = new Set<string>();

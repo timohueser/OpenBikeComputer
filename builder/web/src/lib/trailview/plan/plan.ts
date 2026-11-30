@@ -1,4 +1,4 @@
-// The ground plan about the eye, with `ground=plan`: picks the cells, collects their inputs, and builds
+// The ground plan about the eye for its debug draw: picks the cells, collects their inputs, and builds
 // them in one plan worker. The main thread's instance of the bridge only names inputs; no build runs
 // here, because one synchronous build would block the frames.
 import { stopped } from '../stream/terrain';

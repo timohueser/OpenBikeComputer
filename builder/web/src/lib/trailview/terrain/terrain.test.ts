@@ -70,7 +70,7 @@ describe('the quality', () => {
 
 describe('the frames of a still view', () => {
     const working = (calm: number) => Object.assign(Object.create(Terrain.prototype), {
-        pages: { idle: true, loads: 0 }, stamps: { loading: false }, newContent: false, calm,
+        pages: { idle: true, loads: 0 }, stamps: { loading: false }, pieces: { returning: false }, newContent: false, calm,
     }).working;
 
     it('go on for the frame after a quality step, in which a finer quality is tried, and then end', () => {
@@ -83,7 +83,7 @@ describe('the attach to a device', () => {
     // Stops the attach at its first use of the device: what it does to the records comes before.
     const recordsLost = async (resources: object | undefined) => {
         const lost = vi.fn(), gpu = { get device(): never { throw new Error('no device'); } };
-        await expect(Terrain.prototype.attach.call({ resources, records: { lost }, pages: { lost() {} } } as never, gpu as never, {} as never)).rejects.toThrow('no device');
+        await expect(Terrain.prototype.attach.call({ resources, records: { lost }, pages: { lost() {} } } as never, gpu as never, {} as never, Promise.resolve())).rejects.toThrow('no device');
         return lost.mock.calls.length;
     };
 

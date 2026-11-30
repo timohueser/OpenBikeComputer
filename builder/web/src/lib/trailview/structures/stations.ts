@@ -2,7 +2,6 @@
 // cuts into chords, each with its height and its frame across the road.
 import { crossSlope, metresPerUnit, mitre, type Line } from '../terrain/bins';
 import { pointOn, spanOf } from '../stream/curve';
-import type { Paint } from './marks';
 
 /** The longest step between two stations: the band anchors to the ground at each. */
 export const STEP_M = 2;
@@ -17,13 +16,7 @@ const FINE_M = 0.25;
 
 /** A band may reach this share of the way to a tight bend's middle: past it, its faces fold into spikes. */
 const FOLD = 0.9;
-/** The far range keeps a station every this many metres at most, and where a chord would leave the skipped ones by more than these. */
-const FAR_STEP_M = 10, FAR_SAG_M = 0.1, FAR_SAG_Z_M = 0.05;
 
-/** Two stations this near are one. */
-export const SAME_M = 0.01;
-/** What a junction leaves out of the faces from a station to the next: its carriageway, its left side, its right side. */
-export const CUT = { ROAD: 1, LEFT: 2, RIGHT: 4, ALL: 7 } as const;
 
 export interface Station {
     x: number;
@@ -42,12 +35,6 @@ export interface Station {
     h: number;
     /** A track's count of sleepers from its start. */
     sleepers?: number;
-    /** The bits of CUT to the next station. */
-    cut?: number;
-    /** The paint in place of the carriageway to the next station. */
-    paint?: Paint;
-    /** The share of its kerb's drop on its left and its right. */
-    drop?: [number, number];
     /** Near a sidewalk's end, the share that its kerb and slab lie lowered to the road, on its left and its right. */
     end?: [number, number];
 }
@@ -96,20 +83,6 @@ export function stationsOf(line: Line, half: (v: number) => number): Station[] {
     return out;
 }
 
-/** The index of the station nearest to metres `along`. */
-export function stationIndex(stations: Station[], along: number): number {
-    let lo = 0, hi = stations.length - 1;
-    while (lo < hi) {
-        const middle = (lo + hi) >> 1;
-        if (stations[middle].along < along) lo = middle + 1;
-        else hi = middle;
-    }
-    return lo > 0 && along - stations[lo - 1].along < stations[lo].along - along ? lo - 1 : lo;
-}
-
-/** The station nearest to metres `along`: where the plan asked for one, within SAME_M of them. */
-export const stationOn = (stations: Station[], along: number) => stations[stationIndex(stations, along)];
-
 /** A station a share u of the way from s to t. */
 export function between(s: Station, t: Station, u: number): Station {
     const mix = (a: number, b: number) => a + (b - a) * u;
@@ -119,12 +92,12 @@ export function between(s: Station, t: Station, u: number): Station {
     };
 }
 
-/** The station `metres` along stations of a line, at most at its ends. It keeps the cut of its segment. */
+/** The station `metres` along stations of a line, at most at its ends. */
 export function stationAt(stations: Station[], metres: number): Station {
     let j = 0;
     while (j + 2 < stations.length && stations[j + 1].along <= metres) j++;
     const s = stations[j], t = stations[j + 1];
-    return { ...between(s, t, Math.max(0, Math.min(1, (metres - s.along) / Math.max(t.along - s.along, 1e-6)))), cut: s.cut };
+    return between(s, t, Math.max(0, Math.min(1, (metres - s.along) / Math.max(t.along - s.along, 1e-6))));
 }
 
 /**
@@ -143,41 +116,12 @@ export function reachOf(stations: Station[]): Float64Array {
 }
 
 /** Of the steps from station j to k, the least metres across on the left and on the right where an offset shrinks to nothing. */
-export function foldOf(stations: Station[], j: number, k: number): [number, number] {
+function foldOf(stations: Station[], j: number, k: number): [number, number] {
     const out: [number, number] = [Infinity, Infinity];
     for (let i = j; i < k; i++) {
         const s = stations[i], t = stations[i + 1], dx = t.x - s.x, dy = t.y - s.y, l = Math.hypot(dx, dy);
         const shorter = l > 0 ? ((t.ax - s.ax) * dx + (t.ay - s.ay) * dy) / l : 0;
         if (Math.abs(shorter) >= 1e-12) out[shorter < 0 ? 0 : 1] = Math.min(out[shorter < 0 ? 0 : 1], l / Math.abs(shorter));
-    }
-    return out;
-}
-
-/** Whether a chord from station s to t stays within the far range's sags at station p. */
-function holds(s: Station, t: Station, p: Station): boolean {
-    const dx = t.x - s.x, dy = t.y - s.y, l2 = dx * dx + dy * dy || 1, u = ((p.x - s.x) * dx + (p.y - s.y) * dy) / l2;
-    const off = Math.hypot(p.x - s.x - u * dx, p.y - s.y - u * dy) * metresPerUnit(p.y);
-    return off <= FAR_SAG_M && Math.abs(s.z + (t.z - s.z) * u - p.z) <= FAR_SAG_Z_M;
-}
-
-/**
- * The indices of the stations that the far range keeps: the ends, each side of a change of the sidewalks,
- * each station that a junction cuts, whose edges its faces start from, each that bounds paint, the first station in each square of
- * `side` world units, and enough for its chords. A near range ends on that first station too, so the two
- * ranges meet on it whichever square draws which, and from it on each tile that holds the way keeps the same
- * stations.
- */
-export function farStations(line: Line, stations: Station[], side: number): number[] {
-    const square = ({ x, y }: Station) => Math.floor(x / side) * 2 ** 20 + Math.floor(y / side);
-    const stays = (j: number) => line.sidewalks?.[stations[j].v] === line.sidewalks?.[stations[j + 1]?.v] && square(stations[j]) === square(stations[j - 1]) && !stations[j].cut && !stations[j - 1].cut && !stations[j].paint && !stations[j - 1].paint;
-    const out = [0];
-    for (let from = 0, j = 2; j <= stations.length; j++) {
-        const last = j === stations.length, held = !last && stations[j].along - stations[from].along <= FAR_STEP_M && stays(j - 1);
-        let fits = held;
-        for (let k = from + 1; fits && k < j; k++) fits = holds(stations[from], stations[j], stations[k]);
-        if (fits) continue;
-        out.push(j - 1);
-        from = j - 1;
     }
     return out;
 }

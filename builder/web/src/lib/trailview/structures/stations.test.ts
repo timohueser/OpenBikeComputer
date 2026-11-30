@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { metresPerUnit, type Line } from '../terrain/bins';
 import { curveOf, pointOn, ROAD_SAG, spanOf } from '../stream/curve';
 import type { FeaturePart } from '../stream/features';
-import { farStations, reachOf, STEP_M, stationsOf } from './stations';
+import { reachOf, STEP_M, stationsOf } from './stations';
 
 /** A line along a circle of `radius` metres from east to the south (world y runs south), `turn` radians long, level, through vertices `chord` metres apart, with its alignment. */
 function bend(radius: number, turn: number, chord: number, y = 2 ** 29): Line {
@@ -15,7 +15,7 @@ function bend(radius: number, turn: number, chord: number, y = 2 ** 29): Line {
     const zero = tangent.map(() => 0);
     return { kind: 1, xy, z: zero.map(() => 1000), h: 3, code: 2, ford: false, profile: 0, anchors: tangent.map(() => true), plan: { tangent, grade: zero, bank: zero, widen: zero } };
 }
-const half = () => 3, side = 2 ** 14;
+const half = () => 3;
 
 describe('the stations of a line', () => {
     it('keep to 2 m and 2° and hold 1 m apart inside a line, on the curve that the stamp cuts into chords', () => {
@@ -73,32 +73,5 @@ describe('the reach of a station', () => {
         expect(reach[middle + 1]).toBeGreaterThan(3);
         expect(reach[middle + 1]).toBeLessThan(4);
         expect(reach[middle]).toBe(Infinity);
-    });
-});
-
-describe('the far range', () => {
-    it('keeps the first station in each square, where a near range ends', () => {
-        const stations = stationsOf(bend(1e6, 1e-2, 40), half), far = new Set(farStations({ z: [] } as unknown as Line, stations, side));
-        const entries = stations.flatMap(({ x }, j) => (j > 0 && Math.floor(x / side) !== Math.floor(stations[j - 1].x / side) ? [j] : []));
-        expect(entries.length).toBeGreaterThan(0);
-        for (const j of entries) expect(far.has(j)).toBe(true);
-    });
-
-    it('keeps the ends, skips most of a straight, and keeps a bend within its sag', () => {
-        const straight = stationsOf(bend(1e6, 1e-4, 40, 2 ** 29 + 1000), half), bent = stationsOf(bend(60, Math.PI / 2, 10), half);
-        const far = farStations({ z: [] } as unknown as Line, straight, 2 ** 20);
-        expect(far[0]).toBe(0);
-        expect(far.at(-1)).toBe(straight.length - 1);
-        expect(far.length).toBeLessThan(straight.length / 4);
-        const curved = farStations({ z: [] } as unknown as Line, bent, 2 ** 20);
-        expect(curved.length).toBeLessThan(0.6 * bent.length);
-        const unit = metresPerUnit(2 ** 29);
-        for (let k = 0; k + 1 < curved.length; k++) {
-            const [s, t] = [bent[curved[k]], bent[curved[k + 1]]], chord = Math.hypot(t.x - s.x, t.y - s.y);
-            for (let j = curved[k] + 1; j < curved[k + 1]; j++) {
-                const p = bent[j], off = Math.abs((t.x - s.x) * (p.y - s.y) - (t.y - s.y) * (p.x - s.x)) / chord * unit;
-                expect(off).toBeLessThanOrEqual(0.1);
-            }
-        }
     });
 });

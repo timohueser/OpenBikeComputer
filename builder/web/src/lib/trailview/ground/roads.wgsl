@@ -6,9 +6,6 @@
 // #include look.wgsl
 // #include ../roads/look-codes.wgsl
 
-// The look of the one road model (`ground=plan`): the paint and the ground terms of the stamp's textures, as
-// model_road draws them, and the rock of its steep cuts (look.wgsl). The terrain and the pieces set it on that path.
-override MODEL: bool = false;
 
 struct Road {
     colour: vec3f,
@@ -16,8 +13,7 @@ struct Road {
     cover: f32,
     // The share of the ground that shows through the road's paint.
     share: f32,
-    // On a cut or a fill face of a paved road that is a retaining wall: faded as the paint. On the plan path, where no
-    // road paints a wall, 1 on a piece's wall that stands as rock (wall_rock of roads/corridor.wgsl).
+    // 1 on a piece's wall that stands as rock (wall_rock of plan/piece.wgsl), else 0.
     wall: f32,
     // The share of the ground that a road's or a path's cut or fill shaped: within its reach of the edge.
     shaped: f32,
@@ -25,13 +21,8 @@ struct Road {
     bench: f32,
 }
 
-// The cone of a road's cut or fill (cut and fill 0.85, reach 10 m in roads.json) leaves the road's edge
-// at 40° and passes 75° this many metres out.
-const WALL_M: f32 = 5.2;
-// The reach of a road's cut and fill and of a path's (reach in roads.json). A line narrower than PATH_HALF_M
-// is a path: PATH_HALF of bins.ts holds most paths to 1 m, and no road without a `width` tag is narrower
-// than 1.25 m.
-const SHAPED_M: f32 = 10.0;
+// The reach of a path's cut and fill (reach in roads.json). A line narrower than PATH_HALF_M is a path:
+// PATH_HALF of bins.ts holds most paths to 1 m, and no road without a `width` tag is narrower than 1.25 m.
 const PATH_SHAPED_M: f32 = 3.0;
 const PATH_HALF_M: f32 = 1.2;
 // The one road model shapes the ground where its heights moved it from the plain terrain by more than this.
@@ -81,14 +72,8 @@ fn dashes(along: f32, on: f32, period: f32, phase: f32, aw: f32) -> f32 {
     return mix(min(cov, 1.0), on / period, dash_mean(on, aw));
 }
 
-// Whether the paint draws this pixel of a way that a corridor draws, at `distance` metres from the eye. The
-// corridor discards exactly these pixels, so the two hand over without a pixel drawn twice or left out.
-fn paint_draws(distance: f32, pixel: vec2f) -> bool {
-    return dither(pixel) < paint_share(distance);
-}
-
 // The share of the ground in a way of soil or grass far off, where a pixel spans its ruts or its tread: what a
-// corridor shows at the end of its reach (dirt_look and trail_look of roads/looks.wgsl), which the metres of
+// piece shows at the end of its reach (dirt_look and trail_look of roads/looks.wgsl), which the metres of
 // each side that stay bare give.
 fn ground_mean(code: u32, half: f32, trodden: bool) -> f32 {
     let bare = select(select(TREAD_MEAN_M, RUTS_MEAN_M, code == CODE_DIRT), GRASSED_MEAN_M, code == CODE_GRASS);
@@ -195,7 +180,7 @@ fn road_surface(region: u32, code: u32, inside: f32, across: f32, half: f32, sle
     var c = rule(region, slot_roads() + i32(code) - 1).rgb;
     // Patched asphalt, compacted gravel: broad tone, too faint to alias far off, and a grain near by.
     c *= 0.94 + 0.1 * noise(p / 4.0) + 0.06 * (noise(p / 0.35) - 0.5) * (1.0 - smoothstep(0.05, 0.3, w));
-    // The mask holds no metres along the road for dashes. The paint takes the corridors' lines, so the two hand
+    // The mask holds no metres along the road for dashes. The paint takes the pieces' lines, so the two hand
     // over unseen: `marked`, their widths, and far off the share of their dashes. A deck or a bore has the metres
     // in `sleepers`, and the dashes themselves.
     if (marked && half >= MARKED_HALF_M) {
@@ -220,21 +205,6 @@ fn road_surface(region: u32, code: u32, inside: f32, across: f32, half: f32, sle
     return vec4f(c, 0.0);
 }
 
-// A retaining wall of `stone`, `along` metres along its face and `altitude` up it, seen by a pixel w
-// metres wide: courses 0.42 m high of blocks 0.9 m long, each its own tone, in dark joints.
-fn masonry(stone: vec3f, along: f32, altitude: f32, w: f32) -> vec3f {
-    let course = altitude / 0.42;
-    let row = floor(course);
-    let block = along / 0.9 + 0.5 * row + 0.3 * hash(vec2f(row, 7.0));
-    let near = 1.0 - smoothstep(0.3, 1.0, w);
-    let c = stone * (1.0 + 0.3 * (hash(vec2f(floor(block), row)) - 0.5) * near);
-    let bed = abs(fract(course + 0.5) - 0.5) * 0.42;
-    let head = abs(fract(block + 0.5) - 0.5) * 0.9;
-    let joint = max(band(bed, -0.025, 0.025, w), band(head, -0.025, 0.025, w));
-    // Far off, the joints are a share of the tone.
-    return c * mix(0.93, 1.0 - 0.45 * joint, near);
-}
-
 // The road at a point of the ground: `s` in LOD space with its screen derivatives `ds`, `p` in world
 // metres, a pixel `w` metres wide, `distance` metres from the eye. A road narrower than a pixel draws one pixel wide, as
 // faint as its share of it. The paint fades out before the reach of the mask pool and in the outer
@@ -244,37 +214,7 @@ fn road_at(s: vec2f, ds: mat2x2f, p: vec2f, w: f32, distance: f32, region: u32, 
     if (!DETAIL) {
         return Road(vec3f(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
     }
-    if (MODEL) {
-        return model_road(s, ds, p, w, distance, region, pixel, flat);
-    }
-    let level = lod(s);
-    let reach = (1.0 - smoothstep(0.75 * masks.reach, masks.reach, distance)) * smoothstep(f32(MASK_LEVEL) - 1.0, f32(MASK_LEVEL) - 0.5, level);
-    if (reach <= 0.0) {
-        return Road(vec3f(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
-    }
-    let mask = mask_at(s, u32(ceil(level)), true);
-    if (mask.level == 0u || mask.kind.x == 0u) {
-        return Road(vec3f(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
-    }
-    let code = mask.kind.x;
-    // The paint and the road's cut and fill reach past its sidewalk on this side.
-    let walk = mask.walk;
-    // A wall stands under a road's or a track's paint, never under a footway's paving. Inside
-    // the corridors' reach its masonry fades out, or a mesh wall shows a translucent ghost.
-    var wall = select(0.0, reach * mask.face * paint_share(distance), code <= 2u || code == 7u || code >= RAIL_CODE);
-    // A face is a wall from the road's edge out where it is still a face WALL_M out, where its cone is
-    // steeper than 75°; elsewhere the slope stays ground.
-    if (wall > 0.0) {
-        let out = mask_at(s + mask.away * (WALL_M + walk - mask.edge), mask.level, false);
-        wall *= out.face;
-    }
-    let edge = mask.edge;
-    let half = max(mask.half, 0.05);
-    let shaped_m = select(SHAPED_M, PATH_SHAPED_M, half < PATH_HALF_M);
-    let shaped = reach * (1.0 - smoothstep(0.75 * shaped_m, shaped_m, edge - walk));
-    // The bench reaches a metre past the edge: the band and a texel of the heights about it.
-    let bench = select(0.0, reach * (1.0 - smoothstep(0.75, 1.25, edge)), half < PATH_HALF_M);
-    return mask_paint(mask, 0u, ds, p, w, distance, region, pixel, flat, reach, vec3f(wall, shaped, bench));
+    return model_road(s, ds, p, w, distance, region, pixel, flat);
 }
 
 // The paint of the road that a mask holds at a point, its top of `material` (0 for its finish's own), over the ground
@@ -312,13 +252,7 @@ fn mask_paint(mask: Mask, material: u32, ds: mat2x2f, p: vec2f, w: f32, distance
         edge += 0.36 * (0.7 * noise(p / 1.1) + 0.3 * noise(p / 0.35) - 0.5);
     }
     let thin = max(0.0, 0.5 * cross_w - half);
-    // A corridor draws an unpaved way, and the ground shows through it: its paint keeps only the pixels that the
-    // corridor leaves it. A paved way keeps its paint: where the stamped ground lies over its corridor, the paint
-    // is the way.
-    let corridor = code >= CODE_GRAVEL && code <= CODE_PATH && !paint_draws(distance, pixel);
-    // A triangle that rises over a sidewalk's edge would carry its paint up the cut: a corridor draws the sidewalk.
-    let riding = edge > 0.0 && flat < 0.86 && !paint_draws(distance, pixel);
-    let cover = select(1.0, 0.0, corridor || riding) * (1.0 - smoothstep(-cross_w, cross_w, edge - walk - thin)) * min(1.0, 2.0 * half / cross_w + 0.35) * reach;
+    let cover = (1.0 - smoothstep(-cross_w, cross_w, edge - walk - thin)) * min(1.0, 2.0 * half / cross_w + 0.35) * reach;
     return Road(surface.rgb, cover, surface.w, ground.x, ground.y, ground.z);
 }
 

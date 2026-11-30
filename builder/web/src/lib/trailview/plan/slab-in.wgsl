@@ -5,7 +5,7 @@
 // top from a distance that is too small by more than a round's sagitta.
 // #include ../terrain/outline.wgsl
 // The metres that a pixel spans on the ground, for slab_across.
-fn slab_pixel(in: CorridorOut) -> f32 {
+fn slab_pixel(in: PieceOut) -> f32 {
     return max(length(dpdx(in.relative)), length(dpdy(in.relative)));
 }
 

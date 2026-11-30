@@ -33,7 +33,7 @@ fn plan_sink_m() -> f32 {
     return surface.range * exp2(-18.0 - surface.morph);
 }
 
-// Units past plan_sink_m to which a mesh draws whole (corridor.wgsl): two level-17 cells, the reach of a
+// Units past plan_sink_m to which a mesh draws whole (piece.wgsl): two level-17 cells, the reach of a
 // terrain triangle with a sunk corner. Level 17 starts to morph only at twice plan_sink_m, farther out.
 const PLAN_TRIANGLE_UNITS: f32 = 256.0;
 
@@ -43,7 +43,7 @@ fn plan_within(u: vec2i, m: f32) -> bool {
 }
 
 // The share of a mesh's pixels that draw at `u` units about the anchor: 1 to where a cut piece starts to fade into
-// the far look (CUT of roads/corridor.wgsl), 0 where level 18 ends and where no mesh draws. A pixel draws by
+// the far look (CUT of piece.wgsl), 0 where level 18 ends and where no mesh draws. A pixel draws by
 // dither(clip + PLAN_DITHER) < share, as a cut piece's.
 const PLAN_DITHER: vec2f = vec2f(61.0, 7.0);
 
