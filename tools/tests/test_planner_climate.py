@@ -363,6 +363,7 @@ class OracleSource(climate.Source):
 
 
 class OrientationTest(unittest.TestCase):
+    @mock.patch.object(climate, "YEARS", 2)  # One leap year and one ordinary year of the same spatial signal.
     def test_each_cell_of_two_edge_blocks_keeps_its_place_from_the_chunks_to_the_bake(self):
         # Block 37, 28 holds the 9 northernmost rows and the 48 easternmost columns; block 36, 28 is west of it.
         block = climate.Region.block(37, 28)
@@ -379,7 +380,8 @@ class OrientationTest(unittest.TestCase):
         rows, cols = region.zarr_index()
         # Columns 3548 to 3551 are in block 36, the others in block 37.
         self.assertEqual((rows[[0, -1]].tolist(), cols[[0, -1]].tolist()), ([1800, 1794], [3548, 3554]))
-        self.assertTrue(np.allclose(weekly["tmax"][0, 0], (rows[:, None] - 1790) + (cols[None, :] - 3550) / 100, atol=1e-4))
+        self.assertEqual(weekly["tmax"].shape, (2, climate.WEEKS, len(rows), len(cols)))
+        self.assertTrue(np.allclose(weekly["tmax"], (rows[:, None] - 1790) + (cols[None, :] - 3550) / 100, atol=1e-4))
         self.assertTrue((z == 1000 * rows[:, None] + cols[None, :]).all())
 
 

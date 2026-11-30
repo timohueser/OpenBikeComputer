@@ -66,11 +66,12 @@ CASES = [
 
 
 def edited(file, path, value):
-    ruleset = copy.deepcopy(RULESET)
-    folder, _, name = file.rpartition("/")
-    data = ruleset[folder][name] if folder else ruleset[file]
+    """A ruleset with a private copy of the collection under edit, including its siblings."""
+    collection, *keys = file.split("/")
+    ruleset = {**RULESET, collection: copy.deepcopy(RULESET[collection])}
+    data = ruleset[collection]
     *head, last = path
-    for key in head:
+    for key in [*keys, *head]:
         data = data[key]
     if value is DELETE:
         del data[last]
