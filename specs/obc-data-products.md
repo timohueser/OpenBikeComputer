@@ -24,20 +24,20 @@ A product gives its steps for the settings of a target, the versions of [Version
 its regions and the store. When the step list depends on a snapshot that the store does not have,
 such as the `.poly` of a region, the product names those fetches instead. The command fetches them
 and then asks the product again, as long as each round names only new fetches: a fetched file can
-name the next fetch. A fetch that fails, fails the command with its own code, `fetch_failed` or
-`blocked`. A product that names a fetch it named before, that still names fetches after 8 rounds,
+name the next fetch. If a due fetch encounters an upstream outage, the listing can use the newest
+known version of that request and record a note, as [Versions](obc-data-layers.md#versions) specifies.
+An unresolved fetch fails the update with `fetch_failed` or `blocked`. A product that names a
+fetch it named before, that still names fetches after 8 rounds,
 a step name without the name of a product, or a step that differs from the same step of another
 product, fails the command with `failed` and a fix that points at the code of the product. A
-product that has no steps for the settings, such as for a kind of region that it does not read, is
-blocked. An error of the store, a file or the data of a fetch in a step list fails the command with
-`failed`.
+product that reports invalid settings is blocked. An error of the store, a file or the data of a
+fetch in a step list fails the command with `failed`.
 
 A product returns usable steps and blocked layers together. Each blocked layer has `step`,
 `layer` and `reason`. An update with a blocked layer fails with `blocked` before it bakes. A
-failed capture fetch blocks its content and artifacts; other map layers keep their steps. `obc
-data` lists blocked layers with the reason. A read-only command fetches only small metadata: the
-Geofabrik polygons, the Geofabrik index and the GLO-30 tile list. Another fetch that it needs
-blocks the product with the fix `obc data update TARGET`.
+read-only listing reports the reason for each blocked layer. It can fetch Geofabrik polygons,
+the Geofabrik index, the GLO-30 tile list and prepared-source metadata. A missing bulk input
+from another source blocks its product with the fix `obc data update TARGET`.
 
 A product also gives what clients read of a release: its pointer, which is one of the two pointer
 keys with the client file of a step that a client reads there, and its named files, the client
@@ -59,7 +59,7 @@ outline of the region touches. The outline of a `box` region is its box; the out
 
 Both products resolve the same source areas. A Geofabrik definition names its areas directly.
 For a Box, the cached index selects candidates by polygon coverage: of the areas whose polygons
-meet the Box, each area that the others cover drops out, largest first. Full `.poly` files must then cover the
+meet the Box, an area drops out if the remaining polygons still cover the Box, largest area first. Full `.poly` files must then cover the
 complete Box. A gap tries the parent extract before selecting bulk inputs.
 An uncovered Box gives an actionable error. Country metadata does not remove required geography.
 
@@ -151,14 +151,14 @@ at its version (see [Versions](obc-data-layers.md#versions)), as for `device`. T
 of each 1° square that its box touches and that `copernicus-glo-30-tiles` names; a box at sea
 reads no snapshot. `planner/terrain` reads the mean of the national terrain models as `device`
 reads their maximum: the blocks `mean/18/<bi:04>/<bj:04>.tif` that hold the archive tiles of its
-`bounds` in the version of `terrain` that the target reads, and `index.json`.
+`bounds` and the surrounding ring in the version of `terrain` that the target reads, and `index.json`.
 
 | Layer | Reads | Options | Files |
 | --- | --- | --- | --- |
 | `planner/osm` | The selected PBF of each `planner/source/<area>` | `path`: `osm.pbf` for one area; none for multiple areas | `osm.pbf`: one extract as it is, or the available-snapshot union |
 | `planner/osm/bounds` | `planner/osm` | For a region with a box, `bbox`: west, south, east and north of the bounds of the region, widened by `osm.margin_m`, within ±180° and ±90°. For a region without a box, `path`: `osm.pbf` | `osm.pbf`: for a region with a box, the `osmium extract --strategy smart -S types=multipolygon,boundary --set-bounds --generator obc-data` of `bbox`, in which each multipolygon and each boundary that `bbox` touches is complete, and the metrics name the version (`osmium`). For a region without a box, `planner/osm` as it is: its extracts are its whole area |
 | `planner/basemap` | `planner/osm/bounds`; The selected jar of `protomaps-basemaps`; `natural-earth`, `water-polygons`, `land-polygons`, `daylight-landcover`, `qrank`, `pgf-encoding` | `bounds` of the region; `attribution` of `osm-planet`, `natural-earth` and `daylight-landcover` | `basemap.pmtiles`: the Protomaps map at zooms 0 to 14 |
-| `planner/reference` | `terrain`, without params: the mean blocks of the tiles in `bounds` of `planner/terrain` and in the ring of tiles around them, and `index.json`; only when the version has one of them | `source` and `tiles` as for `device/reference`, of the tiles of `bounds`; `pool`: `mean` | `reference/`: the mean archive of those tiles. A Python step with the group `terrain-reference` |
+| `planner/reference` | `terrain`, without params: the mean blocks of the tiles in `bounds` of `planner/terrain` and in the ring of tiles around them, and `index.json`; only when the version has one of them | `source` and `tiles` as for `device/reference`, for the tiles of `bounds` and their surrounding ring; `pool`: `mean` | `reference/`: the mean archive of those tiles. A Python step with the group `terrain-reference` |
 | `planner/terrain-osm/<area>` | `terrain-osm`, `area=<area>`, for each source area | `path`: `source.osm.pbf` | `source.osm.pbf`: the extract as it is |
 | `planner/terrain-osm` | Only for more than one source area: `source.osm.pbf` of each `planner/terrain-osm/<area>` | None | `osm.pbf`: their union, as `planner/osm` merges |
 | `planner/terrain` | The GLO-30 tiles of `bounds`; `planner/reference` when there is one; `planner/terrain-osm`, or for one source area its `planner/terrain-osm/<area>` | `bounds`: west, south, east and north of the zoom 10 tiles that the bounds of the region touch and of their neighbours; `attribution`: the credit of GLO-30; `osm_attribution`: the credit of `osm-planet` | `terrain.mbtiles`: the terrain tiles of [the planner release](planner-release.md#terrain-tiles), the bytes that `planner-dem` writes from the same tiles, archive and OSM. `terrain-osm` is the Geofabrik extract with `refresh = "manual"`: the terrain keeps the extract of each area that it read first, and a newer `geofabrik-extracts` does not build the terrain again. `obc data fetch terrain-osm area=<area>` puts a newer extract in the store, which the next update reads. Where GLO-30 has weight, its heights follow the OSM within 300 m of `bounds` (`host/obc-dem/src/shape.rs`): the water side of `natural=coastline` is at 0 m up to 45 m from the line; within 45 m of the top of GLO-30 within 30 m of a `natural=peak` or `natural=volcano` with a numeric `ele`, the cone of its flanks continued from 45 m and 90 m, only rising and never above `ele`. With OSM, the metrics name the Osmium version (`osmium`) |
@@ -180,10 +180,10 @@ reads their maximum: the blocks `mean/18/<bi:04>/<bj:04>.tif` that hold the arch
 | `planner/places` | `planner/search/pois` | None | `places.pmtiles`: the rider places of the POI database, at zoom 11 |
 | `planner/climate` | The files of [`climate`](obc-data-producers.md#climate) of the blocks of the outline of the region, as `climate` defines the blocks of a region: the orography and the ten years from `climate.first_year`. A version that lacks one of them refuses | `bounds`, `first_year`, and `attribution` of `era5-land`, whose `{year}` is the year after the ten years, `first_year` + 10; `climate`: the version that it reads | `climate.pmtiles`: [the climate archive](planner-climate-tiles.md). A cell of a block that the step does not read is missing |
 | `planner/snow` | The files of [`snow`](obc-data-producers.md#snow) of the blocks of the outline of the region, as `snow` defines the blocks of a region, for each season of `snow.seasons`. A version that lacks one of them refuses | `bounds`, `seasons`; `attribution`: the credits of `hr-wsi` when its `extent` meets the bounds, `modis-snow` and `hansen-gfc`; `year`: the year of the `snow` version, which fills the `{year}` of `hr-wsi` | `snow.pmtiles`, `snow-levels.pmtiles` and `snow-seasons.pmtiles`: [the snow archives](planner-snow-tiles.md). A tile of zoom 6 or more of `snow` and `snow-levels`, and of zoom 8 or more of `snow-seasons`, that lies inside the bounds has the same bytes in each region whose step reads its block |
-| `planner/trailview-features` | `planner/osm`, `planner/terrain/grid`, `water-polygons` | `bounds`; `kinds`: the kind table of `data/trailview/kinds.json`; `roads`: the name, the grade, the smoothing length, the alignment fields and the sidewalk fields (`sidewalk_m`, `sidewalk_margin_m`) of each class of `data/trailview/roads.json`, as an array in its order; `waterways`: `width_m`, `cover_m`, `cover_lift_max_m` and `culvert_max_m` of each `waterway` value of `data/trailview/waterways.json`; `attribution` of `osm-planet` | `trailview-features.pmtiles`: [the feature archive](trailview-features.md) at zooms 8 to 13 |
+| `planner/trailview-features` | `planner/osm`, `planner/terrain/grid`, `water-polygons` | `bounds`; `kinds`: the kind table of `data/trailview/kinds.json`; `roads`: the ordered classes with their widths, grades, smoothing, alignment and sidewalk fields; `finishes`: the half-width and shoulder caps; `waterways`: the width, culvert, cover, bank and curve fields; `levels`: the road and waterway graph fields, road fill and reach, and the structures of `plan.json`; `parts`: the `groups` and `bake` of `parts.json`; `attribution` of `osm-planet` | `trailview-features.pmtiles`: [the feature archive](trailview-features.md) at zooms 8 to 13 |
 | `planner/trailview-stamps` | `planner/trailview-features` | `bounds`; `attribution` of `osm-planet`; `stamp_sources`: the digest of the files that the stamp code can read, so a change of them bakes the step again | `trailview-stamps.pmtiles`: [the stamp archive](trailview-tiles.md#stamps), made by the TrailView stamp code in Node |
 | `planner/trailview-rules` | `data/trailview/` of the repository | `ruleset`: the digest of its JSON files by their paths in it. The step fails when the files differ | `rules.json`: [the TrailView rules](trailview-tiles.md#rules); `regions.json`, `materials.json` and `ground.json`: the region ids, the region areas, the ecoregions, the places, the vocabulary and the ground sources that the ground steps read |
-| `planner/trailview-material` | `materials.json` and `ground.json` of `planner/trailview-rules`; `lithology.pmtiles` of `planner/trailview-lithology`; each [material source](trailview-tiles.md#ground-sources) that meets the bounds: `osm.pbf` of `planner/osm` for `osm-planet`; `esa-worldcover`, `tile=` of each 3° tile that the bounds touch and that `esa-worldcover-grid` lists; the files of [`colour`](obc-data-producers.md#colour) of `trailview.colour_year` of the blocks that the outline of the region meets, for `colour`. A version that lacks one of them refuses; a `capture` source with `bbox=<bounds>`, another without params | `layer`: `material`; `bounds`; `year`: `trailview.colour_year` | `material.pmtiles`: the material bytes and the barren shares of [the ground](trailview-tiles.md#ground) |
+| `planner/trailview-material` | `materials.json` and `ground.json` of `planner/trailview-rules`; `lithology.pmtiles` of `planner/trailview-lithology`; each [material source](trailview-tiles.md#ground-sources) that meets the bounds: `osm.pbf` of `planner/osm` for `osm-planet`; `esa-worldcover`, `tile=` of each 3° tile that the bounds touch and that `esa-worldcover-grid` lists; the files of [`colour`](obc-data-producers.md#colour) of `trailview.colour_year` of the blocks that the outline of the region meets, for `colour`. A version that lacks one of them refuses; an `arcgis-features` or `archive-features` capture with `bbox=<bounds>` and `ground=<capture digest>`, another source without params | `layer`: `material`; `bounds`; `year`: `trailview.colour_year` | `material.pmtiles`: the material bytes and the barren shares of [the ground](trailview-tiles.md#ground) |
 | `planner/trailview-lithology` | `materials.json` and `ground.json` of `planner/trailview-rules`; each lithology source that meets the bounds, as for the material | `layer`: `lithology`; `bounds` | `lithology.pmtiles`: the lithology bytes |
 | `planner/trailview-region` | `regions.json` of `planner/trailview-rules` | `layer`: `region`; `bounds` | `region.pmtiles`: the region bytes |
 | `planner/trailview-ground` | `planner/trailview-material`, `planner/trailview-lithology`, `planner/trailview-region` | `layer`: `ground`; `bounds`; `attribution` of the sources of the three | `ground.pmtiles`: [the ground archive](trailview-tiles.md#ground) |
@@ -200,7 +200,8 @@ PMTiles library. It groups the tiles as
 [grid publication](planner-offline.md#grid-publication-and-selection) says: each tile goes into
 a map pack of the square of its base level, split where a pack is larger than 15 MiB, and zoom 13
 terrain has archives of its own ([terrain tiles](planner-release.md#terrain-tiles)). Each
-archive is packed as `maps/tiles/<kind>/<z>-<x>-<y>.pmtiles`, and its TileJSON
+archive is packed as `maps/tiles/<kind>/<z>-<x>-<y>.pmtiles`, with zoom 13 terrain packs under
+`maps/tiles/terrain/13/`, and its TileJSON
 as `maps/<kind>.json`, with the transport rules of [the offline contract](planner-offline.md).
 The step writes the packed bytes in `objects/<transport sha256>`, and selects `objects` and
 `index.json` for clients. Its `index.json` has `format: 1`, `kind`, `files`,
@@ -249,7 +250,9 @@ and preparation provenance; the client manifest holds the [planner release](plan
 data. It contains no deployment probe, device catalogue snapshot or source mirror.
 
 A Python step runs `env PYTHONHASHSEED=0 uv run --locked --offline --no-default-groups
---no-python-downloads --group <group> python <entry> --step` in the repository root.
+--no-python-downloads [--group <group>] python [-m] <entry> --step` in the repository root.
+A module takes `-m` and a script takes its path. The runner sets `UV_PYTHON` to the system
+interpreter selected by uv offline and enables sync.
 `uv sync --all-groups` prepares the packages on a machine. A credit that it writes comes in its
 options.
 
@@ -274,7 +277,7 @@ writes `route-sources.json`: UTF-8 JSON, the keys of each object in byte order, 
   options, `origin` from the description.
 - A route: `key`; `kind`; `rank` (0 when the description maps none); `ref`, `name`,
   `description`, `operator`, `website`: the filled template, with outer spaces removed, absent
-  when empty; `ascent_m`: an integer, absent when the description maps no field or the value is
+  when empty. The optional `name_strip` rule applies to the filled name. `ascent_m` is rounded to an integer, absent when the description maps no field or the value is
   empty.
 - `members`: each line of each feature of the route, in the order of the feature ids and then of
   the parts of a multi-line or a collection; a point or a polygon is no member: a flat list of integer microdegrees, longitude then latitude, in WGS
@@ -288,9 +291,9 @@ writes `route-sources.json`: UTF-8 JSON, the keys of each object in byte order, 
   all its stages, and a stage with no point inside has `"members": []`. A stage row whose route has
   no row is not read.
 - The routes are in the order of `key`, the stages in the order of `stage`.
-- The program fails, with the source and the feature, when: a layer or a field of the description
-  is not in the file; a description without `layer` reads a file of more layers; two routes of one source have one key from two texts; a stage number is not
-  an integer from 1 to 99, or comes twice in one route.
+- A missing field or layer, or a multi-layer file without a selected layer, fails with the source
+  name. Two texts that give the same key fail with the source and feature. For a route with two
+  or more stages, stage numbers must be unique integers from 1 to 99.
 
 ## Service runtimes
 
