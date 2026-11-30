@@ -174,8 +174,10 @@ fn parse(id: &str, text: &str, registry: &Registry) -> Result<Dataset, String> {
     if named && dataset.version.is_none() {
         return Err("give `version`".into());
     }
-    if dataset.scheme == Some(VersionScheme::Digest) && (dataset.urls.len() != 1 || !dataset.s3.is_empty()) {
-        return Err("a dataset of `digest` sources has one URL and no `s3`".into());
+    if dataset.scheme == Some(VersionScheme::Digest)
+        && (dataset.urls.len() != 1 || !dataset.s3.is_empty() || !dataset.stac.is_empty() || !dataset.cmr.is_empty())
+    {
+        return Err("a dataset of `digest` sources has one URL and no other listing".into());
     }
     if let Some(url) = dataset.urls.iter().find(|url| archive::mirror_path(url).is_none()) {
         return Err(format!("`{url}` is not an `https://` URL of a plain path"));
@@ -187,17 +189,20 @@ fn parse(id: &str, text: &str, registry: &Registry) -> Result<Dataset, String> {
 }
 
 impl Dataset {
-    /// The version of the dataset with `files`: `before` is the version of the manifest before,
-    /// which a date dataset keeps while no file gives a day.
-    fn version_of(&self, files: &[Listed], before: Option<&str>, today: &str) -> String {
-        if let Some(version) = &self.version {
-            return version.clone();
+    fn declared_digest(&self) -> Option<&str> {
+        self.version.as_deref().filter(|_| self.scheme == Some(VersionScheme::Digest))
+    }
+
+    /// A digest version needs its file. A date dataset keeps its previous day while no file gives one.
+    fn version_of(&self, files: &[Listed], before: Option<&str>, today: &str) -> Option<String> {
+        if self.scheme == Some(VersionScheme::Digest) {
+            let [file] = files else { return None };
+            return self.declared_digest().is_none_or(|want| want == file.sha256).then(|| file.sha256.clone());
         }
-        let found = match self.scheme {
-            Some(VersionScheme::Digest) => files.first().map(|file| file.sha256.clone()),
-            _ => files.iter().filter_map(|file| file.modified.clone()).max(),
-        };
-        found.or_else(|| before.map(str::to_string)).unwrap_or_else(|| today.to_string())
+        self.version
+            .clone()
+            .or_else(|| files.iter().filter_map(|file| file.modified.clone()).max())
+            .or_else(|| Some(before.unwrap_or(today).to_string()))
     }
 }
 
@@ -616,8 +621,8 @@ pub fn get(
                     let index = next.fetch_add(1, Ordering::Relaxed);
                     let Some(item) = items.get(index) else { break };
                     let old = previous.get(item.path.as_str()).copied();
-                    let recorded = recorded.get(item.path.as_str()).copied();
-                    let result = take((http, &sas), &root, &partial, item, old, recorded);
+                    let expected = dataset.declared_digest().or_else(|| recorded.get(item.path.as_str()).copied());
+                    let result = take((http, &sas), &root, &partial, item, old, expected);
                     let result = result.map_err(|error| http::shown_in(&error));
                     if let Err(error) = &result {
                         eprintln!("obc data: archive {}: {}: {error}", dataset.id, item.path);
@@ -693,7 +698,7 @@ fn with_lost_kept_files(dataset: &Dataset, mut items: Vec<Item>, old: &Manifest)
 
 /// The file of `item` in `root`:
 /// - the entry `old` of the manifest, when its file is in place and upstream did not change it;
-/// - for a kept file, the bytes of its `recorded` SHA-256, or else read in place when the manifest
+/// - for a kept file, the bytes of its `expected` SHA-256, or else read in place when the manifest
 ///   has no entry for it: a get never gives a kept file other bytes than the manifest records;
 /// - a file on disk whose size and modification day are the `Content-Length` and the
 ///   `Last-Modified` day of upstream, read in place once;
@@ -705,10 +710,14 @@ fn take(
     partial: &Path,
     item: &Item,
     old: Option<&Listed>,
-    recorded: Option<&str>,
+    expected: Option<&str>,
 ) -> Result<Listed, String> {
     let file = root.join(&item.path);
-    if let Some(old) = old.filter(|old| in_place(root, old) && unchanged(old, item)) {
+    if let Some(old) = old.filter(|old| {
+        expected.is_none_or(|want| want.eq_ignore_ascii_case(&old.sha256))
+            && in_place(root, old)
+            && unchanged(old, item)
+    }) {
         return Ok(old.clone());
     }
     if let Some(error) = &item.error {
@@ -723,7 +732,7 @@ fn take(
     };
     let Some(url) = &item.url else {
         let (sha256, bytes) = store::hash_file(&file)?;
-        return match recorded.filter(|want| !want.eq_ignore_ascii_case(&sha256)) {
+        return match expected.filter(|want| !want.eq_ignore_ascii_case(&sha256)) {
             Some(want) => Err(format!(
                 "the SHA-256 is {sha256}, but the manifest records {want}; to replace a kept file, remove its entry from the manifest"
             )),
@@ -732,14 +741,15 @@ fn take(
     };
     if upstream_size_and_day(&file, item) {
         let (sha256, md5, bytes) = store::digests(&file)?;
-        if item.md5.as_ref().is_none_or(|want| *want == md5) {
+        if item.md5.as_ref().is_some_and(|want| *want != md5) {
+            eprintln!("obc data: {}: the MD5 is {md5}, not the one of upstream; downloading it again", file.display());
+        } else if expected.is_none_or(|want| want == sha256) {
             return Ok(listed(sha256, bytes));
         }
-        eprintln!("obc data: {}: the MD5 is {md5}, not the one of upstream; downloading it again", file.display());
     }
     let part = partial.join(http::key(url));
     let expect = Expect {
-        sha256: None,
+        sha256: expected,
         modified_by: item.modified.as_deref(),
         etag: item.etag.as_deref(),
         bytes: item.bytes,
@@ -854,7 +864,7 @@ fn assemble(
         name: dataset.name.clone(),
         coverage: dataset.coverage.clone(),
         notes: dataset.notes.clone(),
-        version: Some(dataset.version_of(&files, old.version.as_deref(), today)),
+        version: dataset.version_of(&files, old.version.as_deref(), today),
         got: Some(today.to_string()),
         files,
         missing,
@@ -1070,6 +1080,40 @@ mod tests {
             let refused = parse("x", &text, &registry).map(|_| ()).unwrap_err();
             assert!(refused.contains(error), "{sources}: {refused}");
         }
+    }
+
+    #[test]
+    fn a_digest_dataset_only_versions_its_one_file_with_its_verified_hash() {
+        let scratch = Scratch::new("datasets-digest");
+        let (actual, _) = serve(|index, _| if index == 0 { not_found() } else { whole(b"land") });
+        let http = Http::loopback(&actual);
+        let url = actual.replacen("http://", "https://", 1);
+        let registry = Registry::load(&repository()).unwrap();
+        let text = format!("name = \"x\"\nsources = [\"egdi-geology\"]\ncoverage = \"World\"\nurls = [\"{url}\"]\n");
+        for listing in [
+            r#"stac = [{search="s", sas="s", collection="c", asset="a", bbox=[0,0,1,1], days=["a","b"], names=[]}]"#,
+            r#"cmr = [{provider="p", short_names=[], version="1", origin="s", bbox=[0,0,1,1], days=["a","b"], names=[]}]"#,
+        ] {
+            assert!(parse("x", &format!("{text}{listing}"), &registry).unwrap_err().contains("one URL"));
+        }
+
+        let mut dataset = parse("x", &text, &registry).unwrap();
+        let roots = [scratch.0.clone()];
+        let store = Store::at(scratch.0.join("store"));
+        let get = |dataset: &Dataset| get(&http, &store, dataset, &roots, None).unwrap();
+        assert_eq!(get(&dataset).manifest.version, None);
+
+        dataset.version = Some(store::sha256_hex(b"other"));
+        let mismatch = get(&dataset);
+        assert!(mismatch.errors[0].error.contains("SHA-256"), "{:?}", mismatch.errors);
+        assert_eq!(mismatch.manifest.version, None);
+        assert!(mismatch.manifest.files.is_empty());
+
+        let digest = store::sha256_hex(b"land");
+        dataset.version = Some(digest.clone());
+        assert_eq!(get(&dataset).manifest.version.as_deref(), Some(digest.as_str()));
+        dataset.version = None;
+        assert_eq!(get(&dataset).manifest.version, Some(digest));
     }
 
     #[test]
