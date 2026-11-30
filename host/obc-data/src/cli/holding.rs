@@ -141,19 +141,15 @@ impl Holdings {
         index: Option<BTreeMap<String, geofabrik::Area>>,
     ) -> Result<Self, Error> {
         let datasets = crate::datasets::load(root, registry).map_err(|e| Code::InvalidData.error(e))?;
-        let datasets = crate::datasets::status(&datasets, registry, roots).datasets;
         let mut archive = HashMap::new();
-        for dataset in &datasets {
-            let Some(root) = &dataset.root else { continue };
-            let path = Path::new(root).join("manifest").join(format!("{}.json", dataset.dataset));
-            let Ok(manifest) = crate::fetch::archive::Manifest::read(&path) else { continue };
-            for file in manifest.files {
-                archive.insert(file.path, ArchiveFile { bytes: Some(file.bytes), verified: true });
-            }
-            for file in manifest.missing {
-                archive.insert(file.path, ArchiveFile { bytes: file.bytes, verified: false });
-            }
-        }
+        let datasets = datasets
+            .iter()
+            .map(|dataset| {
+                crate::datasets::row_with_files(dataset, roots, |path, bytes, verified| {
+                    archive.insert(path, ArchiveFile { bytes, verified });
+                })
+            })
+            .collect();
         let (mut homes, mut readers) = (BTreeMap::new(), BTreeMap::new());
         for source in registry.sources.iter().filter(|source| source.fetch.kind == FetchKind::Prepared) {
             let producer = crate::prepared::producer(producers, &source.id);
@@ -1306,6 +1302,35 @@ mod tests {
         fn reads(&self, _: &Path) -> Vec<String> {
             ["land-polygons", "climate", "land-cover-ie"].map(str::to_string).into()
         }
+    }
+
+    #[test]
+    fn regional_fetches_count_a_truncated_archive_tile_as_a_download() {
+        let scratch = Scratch::new("holding-truncated-tile");
+        let roots = [scratch.0.clone()];
+        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let registry = Registry::load(&checkout).unwrap();
+        let tile = scratch.0.join(HANSEN);
+        std::fs::create_dir_all(tile.parent().unwrap()).unwrap();
+        std::fs::write(&tile, b"II*\0").unwrap();
+        let manifest = serde_json::json!({"version": "v1.11", "files": [
+            {"path": HANSEN, "sha256": crate::store::sha256_hex(b"II*\0"), "bytes": 4}
+        ]});
+        crate::engine::tests::write(
+            &scratch.0.join("manifest/hansen-gfc-treecover2000-v1.11.json"),
+            &manifest.to_string(),
+        );
+        let store = Store::at(scratch.0.join("store"));
+        let need = || {
+            let holdings = Holdings::read((&checkout, &roots), &registry, &[], BTreeMap::new(), None).unwrap();
+            let params = vec![("tile".into(), "50N_000E".into())];
+            let result =
+                fetches(&holdings, &store, &Inputs::default(), source("hansen-gfc"), [&params].into_iter()).unwrap();
+            (result.need, result.held_requests, result.download_bytes)
+        };
+        assert_eq!(need(), (Need::Held, 1, 0));
+        std::fs::write(tile, b"II").unwrap();
+        assert_eq!(need(), (Need::Download, 0, 4));
     }
 
     #[test]
