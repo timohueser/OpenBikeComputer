@@ -567,7 +567,7 @@ fn same_bytes<'a>(
         };
         for file in &fetched.files {
             let Some(held) = record.files.iter().find(|held| held.name == file.name) else { continue };
-            if held.sha256 != file.sha256 {
+            if held.size != file.size || held.sha256 != file.sha256 {
                 return Err(Code::VerifyFailed
                     .error(format!(
                         "the store holds other bytes of {} of {source}@{version} than the serving release read; nothing changed",
@@ -880,17 +880,15 @@ fn reads(store: &Store, outputs: &[Output], serving: Option<&Files>) -> Result<V
             .map(|file| (file.name.clone(), file.clone()))
             .collect();
         let known = recorded.is_some() || earlier.is_some();
+        // A kept output read the serving bytes. For rebuilt outputs, same_bytes checked the local copy.
         for file in recorded.into_iter().flat_map(|record| record.files).filter(|file| names.contains(&file.name)) {
-            let file = FetchedFile {
+            files.entry(file.name.clone()).or_insert_with(|| FetchedFile {
                 name: file.name,
                 url: file.url,
                 size: file.size,
                 sha256: file.sha256,
                 retrieved: file.retrieved,
-            };
-            if !files.get(&file.name).is_some_and(|earlier| earlier.same(&file)) {
-                files.insert(file.name.clone(), file);
-            }
+            });
         }
         if !known || files.len() != names.len() {
             return Err(Code::Failed
@@ -1959,6 +1957,13 @@ pub(super) mod tests {
         let sources = reads(&fixture.store, std::slice::from_ref(&output), None).unwrap();
         let earlier = sources[0].files[0].clone();
         let serving = Files { sources, ..Default::default() };
+        let mut other = fixture.store.snapshot("head", "1").unwrap().unwrap();
+        other.files[0].sha256 = crate::store::sha256_hex(b"other bytes");
+        fixture.store.put_snapshot(&other).unwrap();
+        let kept = reads(&fixture.store, std::slice::from_ref(&output), Some(&serving)).unwrap();
+        assert_eq!(kept[0].files, serving.sources[0].files);
+        other.files[0].sha256 = earlier.sha256.clone();
+        fixture.store.put_snapshot(&other).unwrap();
         fixture.fetched_version("head", "1", "extra.txt", b"extra");
         output.inputs[0].files.push("extra.txt".into());
         let mut record = fixture.store.snapshot("head", "1").unwrap().unwrap();
