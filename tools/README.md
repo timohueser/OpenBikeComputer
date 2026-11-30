@@ -1,8 +1,8 @@
 # Tools
 
 The developer workflow: the `obc` command, test selection and `obc ready`, the CI scripts, the
-guards, fixture and licence tooling, and the verification console. An agent that changes how the
-repository builds, tests or gates starts here.
+guards, and fixture and licence tooling. An agent that changes how the repository builds, tests
+or gates starts here.
 
 This directory also holds Python that other areas start. The planner bake scripts
 (`planner_*.py`), `wiki/`, `trailview/`, `forest_reference.py` and `clms.py` are steps of
@@ -16,13 +16,12 @@ request on standard input. Their product logic belongs to `host/` and `data/`.
 | The `obc` command | `obc` (the wrapper), `justfile` (every task), `obc-dev.sh` (the shell helpers of the recipes), `tasks.py` (the listing) |
 | Test selection | `test_plan.py` (the selector and the table of CI jobs), `testing/suites.toml` (what Cargo cannot see), `ready.py` (`obc ready`), `ci/*.sh` (the body of each CI job), `ci_aggregate.py` (the final CI gate) |
 | Guards | `check_paths.py` (pages, links, named tasks), `check_data_sources.py`, `check_obc_data_licence.py`, `check_fixture_policy.py`; the firmware guards are in `firmware/tools/` |
-| Reading GitHub | `ci_log.py` (`obc ci`), the `pr` recipe, `verification/req.py` (`obc req`) |
+| Reading GitHub | `ci_log.py` (`obc ci`), the `pr` recipe |
 | Fixtures | `fixtures.py` (see [`fixtures/README.md`](../fixtures/README.md)), `fixture_catalog.py` and `loopback_port.mjs` for the browser suites |
 | Steps of `obc data` | `step_request.py`, `step_pool.py`, `data_registry.py`; `planner_runtime.py` is the hub of the planner bake |
 | Boards and machines | `board.py`, `install-geos.sh`, `install-riscv.sh`, [`vps/`](vps/README.md) |
 | Licences | `licenses/` (`gen-third-party.sh`, `deny.toml`) |
 | The weekly dream job | `dream/` (`collect.py`, `brief.md`, `publish.py`), [`dream.yml`](../.github/workflows/dream.yml) |
-| Verification console | [`verification/`](verification/README.md), a SvelteKit app; [`verification/ops/`](verification/ops/README.md) is the server runbook |
 
 [`docs/testing.md`](../docs/testing.md) explains routes, the fields of `suites.toml`, fixtures
 and CI artifacts. This page does not repeat it.
@@ -66,7 +65,12 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - A `required` suite runs whenever one of its CI jobs starts. The job `guards` is unconditional,
   so its suites run on every pull request: the guards and the tests of `tools/`.
 - A change of a policy path (the workflows, `testing/`, `ci/`, `test_plan.py`, the justfile,
-  `obc`) or of a Rust foundation file (`Cargo.lock`) selects the whole graph.
+  `obc`) or of a Rust foundation file (`Cargo.toml`, `Cargo.lock`) selects the whole graph.
+  `suites.toml` is the exception: only its changed `[[suite]]` entries select, and an entry
+  that leaves a package gives its targets back to that package.
+- A trigger that starts with `!` takes its paths out of the other triggers of its unit. A path
+  that only such a trigger matches has no owner, so selection still fails closed. Prefer it to
+  a positive list, which misses a new file.
 - Selection fails closed. A selector error publishes no plan, and the final job `ci` fails on a
   missing plan and on a selected suite that did not run.
 
@@ -79,6 +83,9 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
   of the job `ci`.
 - `obc ready` and several suites call `obc` by name. It must be on PATH; `./tools/obc ready`
   alone is not enough.
+- A test target that a suite owns (`targets` in `suites.toml`, such as `cells_fixture` or
+  `fixture_census`) runs in CI only when the plan selects that suite. A new input of such a
+  target needs a trigger, or a change of the input runs nothing.
 - Uncommitted and untracked files are part of the selection.
 - The format gate of `obc ready` writes files and then stops. Commit them and run it again.
 - `obc test -p` uses default features; the fast tier of CI uses `--all-features`. A test behind
@@ -92,7 +99,7 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - `obc pr comments` holds the conversation only. Review threads on lines need the GitHub
   connector.
 - `obc clean --days` below 2 can remove Cargo units that are in use.
-- `obc data update prod`, `obc data deploy` and the console's `publish` act on production. See
+- `obc data update prod` and `obc data deploy` act on production. See
   [`data/README.md`](../data/README.md) and [`planner/README.md`](../planner/README.md).
 - `check_paths.py` reads backticked paths in `AGENTS.md` and the READMEs. A path with two or
   more segments that starts at a real directory must exist; a build output must be ignored by
@@ -111,6 +118,13 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 
 - Cargo's graph is the truth about Rust; `suites.toml` holds only what Cargo cannot see.
 - One selector for the local run and for CI, so the two cannot disagree.
+- The test job runs `--workspace`, not the packages of the plan: a trigger claims only its own
+  package, not the packages that depend on it, and the triggers are not complete.
+- The repository keeps no release machinery (no release workflow, verification console or
+  requirement links) until a release is near ([#3881](https://github.com/timohueser/OpenBikeComputer/pull/3881)).
+  Do not add a `Requirements:` line.
+- Slow checks that guard no pull request run in `test-weekly.yml`: the iOS Release build with
+  its mock-marker grep, and the website screenshot check.
 - A selection of the whole graph is CI's work: it does not say that one machine should compile
   the whole repository again.
 - Each script of `ci/` is the one definition of the steps of its CI job; `obc check NAME` runs the
@@ -121,5 +135,3 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - A README change selects the suite `ci.docs` only, apart from the unconditional guards.
 - Licences are per artifact: the host tools ship as source, and the web bundle writes its own
   notices.
-- Requirement links (`obc req`, the `Requirements:` line of a pull request) belong to the
-  verification console; [`verification/README.md`](verification/README.md) has the flow.

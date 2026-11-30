@@ -53,28 +53,16 @@ bootloader verifies the image CRC before it erases. See the
 
 ## Release publication
 
-An owner prepares a candidate in the release console, which fixes the source commit and the
-requirement revision. Candidate verification runs the ordinary CI suite and builds the firmware. A
-tag push publishes nothing by itself.
-
-Publication is gated on verification, not on a green build alone: every active requirement needs an
-approved coverage plan, and every test that plan cites has to pass for this candidate. A missing or
-failing test blocks publication unless an administrator records an exception for that candidate,
-with a reason, and the report says which requirements were accepted that way. The
-[publication workflow](src:.github/workflows/verification-publish.yml) re-checks the frozen
-evidence, tags the tested commit, and publishes the firmware that was already built. Nothing is
-rebuilt at publication.
-
-The GitHub release is the archive: the binaries, the package, the checksums, and the frozen
-verification report. The workflow also copies the package and a small manifest to the update
-service, which clients read to find the current version, its size, and its digest. There are two
-channels, stable and prerelease, and the path of a published package never changes.
+Packages are wrapped and signed with [`obc-mkimage`](src:host/obc-mkimage). No release is published
+yet. The clients read a small manifest at the update service to find the current version, its size,
+and its digest; there are two channels, stable and prerelease, and the path of a published package
+never changes.
 
 ## Three ways a package arrives
 
 <figure class="fig">
 <div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
-<img src="../../assets/diagrams/software-firmware-updates-02.svg" alt="A release candidate triggers a build, signature, and inspection. Verified packages are published to GitHub and the update service. The companion or the web app can upload a package with PUT. The rider then confirms the install on the device." data-inline-svg>
+<img src="../../assets/diagrams/software-firmware-updates-02.svg" alt="A release will be built, signed, and inspected, then published to GitHub and the update service. The companion or the web app can upload a package with PUT. The rider then confirms the install on the device." data-inline-svg>
 </div>
 <div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
 <figcaption>Release clients stage an update package. The install itself starts on the device.</figcaption>
@@ -133,6 +121,5 @@ during an install.
 - Shared update logic: [`obc-dfu`](src:firmware/obc-dfu)
 - Bootloader: [`obc-boot`](src:firmware/obc-boot)
 - Package tool: [`obc-mkimage`](src:host/obc-mkimage)
-- Release workflow: [`release.yml`](src:.github/workflows/release.yml)
 - Web release client: [`release.ts`](src:builder/web/src/lib/firmware/release.ts)
 - iOS release client: [`Firmware`](src:companion-ios/Packages/OBCKit/Sources/OBCTransport/Firmware)

@@ -31,13 +31,6 @@
       "runtimeExecutable": "python3",
       "runtimeArgs": ["-m", "http.server", "8081", "--directory", "docs"],
       "port": 8081
-    },
-    {
-      "name": "verification-demo",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "demo:coverage"],
-      "cwd": "tools/verification",
-      "port": 4180
     }
   ]
 }
