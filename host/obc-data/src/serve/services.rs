@@ -24,13 +24,15 @@ pub struct Service {
     pub path: &'static str,
     /// A GET that answers 200 once the service serves.
     ready: &'static str,
+    /// Whether it stops the work of a request whose client leaves.
+    pub cancels: bool,
 }
 
 /// The services of each planner release, in the order of their ports.
 pub const SERVICES: [Service; 3] = [
-    Service { name: "routing", path: "", ready: "/health" },
-    Service { name: "search", path: "/api/planner-search", ready: "/api/planner-search/status" },
-    Service { name: "downloads", path: "", ready: "/catalog" },
+    Service { name: "routing", path: "", ready: "/health", cancels: true },
+    Service { name: "search", path: "/api/planner-search", ready: "/api/planner-search/status", cancels: false },
+    Service { name: "downloads", path: "", ready: "/catalog", cancels: false },
 ];
 
 /// The folders of a planner release that its services read.
