@@ -543,7 +543,7 @@ export class Records {
         // A target cell that lost its block asks again once its rows are free.
         const rows = [...this.target].flatMap(name => {
             const cell = this.cells.get(name);
-            return askable(cell) || (cell?.state === 'over' && cell.job === undefined && this.room(cell.rows, this.leaving())) ? [this.rank.get(name)!] : [];
+            return askable(cell) || (cell?.state === 'over' && cell.job === undefined && !cell.waiting && this.room(cell.rows, this.leaving())) ? [this.rank.get(name)!] : [];
         });
         const rims = mesh.filter(({ node }) => this.reads(key(node))).flatMap(({ node, distance }) => around(node).filter(other => askable(this.cells.get(key(other)))).map(other => ({ node: other, distance })));
         const own = (node: Node) => this.rank.get(key(node))?.distance ?? Infinity;
@@ -644,6 +644,8 @@ export class Records {
             leave();
             this.empty(cell);
         } catch (error) {
+            // A restarted worker may have handed the cell to a newer job.
+            if (!slot.jobs.has(id) || slot !== this.pool[k]) return;
             leave();
             this.lose(cell, error);
         }
