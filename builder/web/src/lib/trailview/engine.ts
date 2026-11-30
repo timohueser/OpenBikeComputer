@@ -555,7 +555,7 @@ export class TrailView {
         });
         this.rest.catch(error => console.error('TrailView: a pass failed to attach:', error));
         // A lost device is created again and gets every pool again, without a reload of the page.
-        gpu.device.lost.then(async info => {
+        gpu.onLost(async info => {
             if (this.destroyed || info.reason === 'destroyed') return;
             console.warn(`The WebGPU device was lost (${info.reason}): ${info.message}`);
             this.ready = false;
@@ -572,7 +572,7 @@ export class TrailView {
             this.eyeDrawn?.();
             this.recoveries++;
             this.request();
-        });
+        }, this.stop.signal);
         this.ready = !this.destroyed;
     }
 
