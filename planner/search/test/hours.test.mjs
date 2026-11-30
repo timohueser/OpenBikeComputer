@@ -67,9 +67,14 @@ test('regional hours match native Berlin results on hosts in other time zones', 
 
 test('regional constructors and setters match native DST gap and overlap disambiguation', () => {
   const inputs = [];
-  for (let year=2024; year<=2030; year++) for (const month of [2,9])
-    for (let day=20; day<=31; day++) for (let hour=0; hour<5; hour++)
-      for (let minute=0; minute<60; minute+=15) inputs.push([year,month,day,hour,minute]);
+  // Berlin changes clocks on the last Sunday in March and October. Include the
+  // preceding day so setDate(+1) also lands inside the gap or overlap.
+  for (let year=2024; year<=2030; year++) for (const month of [2,9]) {
+    const sunday = 31 - new Date(Date.UTC(year,month,31)).getUTCDay();
+    inputs.push([year,month,sunday-1,2,30]);
+    for (const [hour,minute] of [[1,59],[2,0],[2,30],[2,59],[3,0]])
+      inputs.push([year,month,sunday,hour,minute]);
+  }
   inputs.push([2026,0,0], [2026,12,32,-1], [NaN], [undefined],
     ['2026-03-29T02:30:00'], ['2026-10-25T02:30:00'], ['2026-10-25'], ['2026-10-25T01:00:00Z']);
   const evaluate = Calendar => inputs.map(args => {
@@ -80,11 +85,11 @@ test('regional constructors and setters match native DST gap and overlap disambi
     result.push(+date);
     return result;
   });
-  const expected = evaluate(Date), Calendar = calendarDate('Europe/Berlin');
+  const expected = evaluate(Date);
   try {
     for (const zone of ['Europe/Berlin','UTC','America/New_York','Asia/Tokyo','Pacific/Auckland']) {
       process.env.TZ = zone;
-      assert.deepEqual(evaluate(Calendar), expected, zone);
+      assert.deepEqual(evaluate(calendarDate('Europe/Berlin')), expected, zone);
     }
   } finally { process.env.TZ = 'Europe/Berlin'; }
 });
