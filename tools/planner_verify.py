@@ -199,7 +199,7 @@ def verify(source):
     found = {path.parent.relative_to(source / 'indexes').as_posix() for path in (source / 'indexes').rglob('index.json')}
     if found != named.keys():
         raise ValueError('The planner descriptor does not name each grid index')
-    options = {key: document[key] for key in ('region', 'name', 'bounds', 'areas', 'attribution', 'landcover_attribution')}
+    options = {key: document[key] for key in index.RELEASE_OPTIONS}
     files, release, _, search = index.compose(indexes, options)
     grid = f"search/{document['region']}.grid.json"
     if set(document['files']) != {grid} or document != index.document(release, named, document['files']):

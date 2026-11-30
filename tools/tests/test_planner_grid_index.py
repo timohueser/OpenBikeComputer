@@ -83,15 +83,14 @@ class PlannerGridIndex(unittest.TestCase):
             self.assertTrue((root / "index/public/maps/tiles/basemap/7-66-44.json").is_file(),
                             "the pointers name the files of the step indexes")
 
-    def test_a_release_of_two_areas_far_apart_has_the_cells_of_each_and_none_between(self):
-        bounds, areas = [7.0, 47.0, 12.0, 49.0], [[7.0, 47.0, 7.5, 47.5], [11.5, 48.5, 12.0, 49.0]]
-        cells = dict(grid.reach(bounds, areas))
-        self.assertLess(len(cells), len(dict(grid.cells(bounds))))
-        meets = lambda b, a: a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
-        for area in areas:
-            self.assertTrue(any(meets(b, area) for b in cells.values()))
-        self.assertTrue(all(any(meets(b, area) for area in areas) for b in cells.values()))
-
+    def test_the_cells_of_an_area_are_those_of_grid_cells_in_of_the_router_build(self):
+        # The bounds and the cells of `the_cells_of_freiburg_are_the_zoom_9_tiles_it_overlaps_clipped_to_it`.
+        bounds = [7.77, 47.97, 7.93, 48.14]
+        ids = lambda areas: [name for name, _ in grid.reach(bounds, areas)]
+        self.assertEqual(ids([bounds]), ["9-267-177", "9-267-178"])
+        self.assertEqual(ids([[7.8, 48.0, 7.9, 48.1]]), ["9-267-177"])
+        self.assertEqual(dict(grid.reach(bounds, [[7.8, 48.0, 7.9, 48.1]]))["9-267-177"], dict(grid.cells(bounds))["9-267-177"])
+        self.assertEqual(ids([]), [])
 
 if __name__ == "__main__":
     unittest.main()

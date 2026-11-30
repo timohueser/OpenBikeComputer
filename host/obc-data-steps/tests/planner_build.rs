@@ -326,7 +326,7 @@ document = json.loads((source / 'release.json').read_bytes())
 assert document['osm_sha256'] == sys.argv[2]
 indexes = {index['kind']: index for path in (source / 'indexes').rglob('index.json')
     for index in [json.loads(path.read_bytes())]}
-options = {key: document[key] for key in ('region', 'bounds', 'areas', 'attribution', 'landcover_attribution')}
+options = {key: document[key] for key in grid_index.RELEASE_OPTIONS}
 for kind, field, value in [('places', 'osm_sha256', '0' * 64), ('addresses', 'bounds', [0, 0, 1, 1])]:
     wrong = copy.deepcopy(indexes)
     wrong[kind]['metadata'][field] = value
