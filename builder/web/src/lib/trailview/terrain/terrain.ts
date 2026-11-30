@@ -434,7 +434,7 @@ export class Terrain {
             mask, snaps, model, paint, moved, cliffShare,
             // A page with a mask has one whole job or one toward each of its eight neighbours (cliffJobs).
             cliffJobs: buffer('compute', 8 * MASKS * CLIFF_JOB_BYTES, storage),
-            masks: buffer('features', (2 + pages) * 4, storage),
+            masks: buffer('features', (1 + pages) * 4, storage),
             stampJobs: buffer('compute', ARRIVALS * STAMP_JOB_BYTES, storage),
             stampData: buffer('compute', STAMP_WORDS * 4, storage),
             lookups: buffer('compute', ARRIVALS * texels * 8, GPUBufferUsage.STORAGE),
@@ -464,7 +464,7 @@ export class Terrain {
         const group = (layout: GPUBindGroupLayout, resources: GPUBindingResource[]) => device.createBindGroup({ layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
         const view = (texture: GPUTexture) => texture.createView({ dimension: '2d-array' });
         // No mask yet, and a reach of the paint that no view meets.
-        device.queue.writeBuffer(r.masks, 0, new Float32Array(2 + pages).fill(NO_LIMIT, 0, 1));
+        device.queue.writeBuffer(r.masks, 0, new Float32Array(1 + pages).fill(NO_LIMIT, 0, 1));
         this.resources = {
             ...r, ...pipelines,
             stampGroup: device.createBindGroup({

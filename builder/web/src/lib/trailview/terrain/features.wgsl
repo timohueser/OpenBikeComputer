@@ -3,11 +3,9 @@
 // #include drawn-height.wgsl
 // #include mask-walk.wgsl
 
-// Metres from the eye that the mask pool holds the near pages to, a word that no shader reads, and per page
-// layer the mask layer + 1, 0 for none.
+// Metres from the eye that the mask pool holds the near pages to, and per page layer the mask layer + 1, 0 for none.
 struct Masks {
     reach: f32,
-    free: f32,
     layer: array<u32>,
 }
 @group(3) @binding(0) var<storage, read> masks: Masks;
@@ -33,7 +31,6 @@ struct Masks {
 const SHARE_STEPS: f32 = 254.0;
 const UNSHAPED: f32 = 1.0;
 
-const WALL: u32 = 1u;
 const CONFLICT: u32 = 2u;
 // In water or in a building.
 const TAKEN: u32 = 8u;
@@ -82,18 +79,11 @@ fn mask_flags(page: u32, t: vec2i) -> u32 {
     return mask_byte(page, t) >> 4u;
 }
 
-// 1 where a texel lies on a road's cut or fill face.
-fn faced(texel: vec4f) -> f32 {
-    return select(0.0, 1.0, ((u32(round(texel.w * 255.0)) >> 4u) & WALL) != 0u);
-}
-
 struct Mask {
     // The metres to the painted road's edge, filtered as metres: the asinh codes bend between texels.
     edge: f32,
-    // The share of the texels on a road's cut or fill face.
-    face: f32,
     // The surface code and the flags. A paint mask holds the material of the way's top in place of the flags, so
-    // its `kind.y` and `face` are no flags: no reader takes flags from a paint mask.
+    // its `kind.y` holds no flags: no reader takes flags from a paint mask.
     kind: vec2u,
     // The level of the page that holds it; 0 where no page within reach has a mask.
     level: u32,
@@ -159,7 +149,7 @@ fn mask_at(s: vec2f, top: u32, roads: bool) -> Mask {
             return mask_in(mask_texels, s, level, slot - 1u, false);
         }
     }
-    return Mask(0.0, 0.0, vec2u(0u), 0u, vec2f(0.0), 0.0, 0.0, 0.0, vec2f(0.0), 0.0, false, false, 0u);
+    return Mask(0.0, vec2u(0u), 0u, vec2f(0.0), 0.0, 0.0, 0.0, vec2f(0.0), 0.0, false, false, 0u);
 }
 
 // The mask at a point of the page in layer `page` of `texels` (a texture in the mask's format, or with `paint`
@@ -183,7 +173,6 @@ fn mask_in(texels: texture_2d_array<f32>, s: vec2f, level: u32, page: u32, paint
         }
     }
     let edge = mix(mix(e[0], e[1], t.part.x), mix(e[2], e[3], t.part.x), t.part.y);
-    let face = mix(mix(faced(ab[0]), faced(ab[1]), t.part.x), mix(faced(ab[2]), faced(ab[3]), t.part.x), t.part.y);
     // Texel rows run along -y of LOD space.
     let rise = vec2f(mix(e[1] - e[0], e[3] - e[2], t.part.y), -mix(e[2] - e[0], e[3] - e[1], t.part.x));
     let away = select(vec2f(0.0), normalize(rise), dot(rise, rise) > 0.0);
@@ -198,7 +187,7 @@ fn mask_in(texels: texture_2d_array<f32>, s: vec2f, level: u32, page: u32, paint
     let y = nearest.y;
     let sleepers = y + dot(t.part - round(t.part), ahead) * texel_metres(level, whole.y) / SLEEPER_SPACING_M;
     let past = select(u32(round(y * 255.0)), 0u, (byte & 15u) >= RAIL_CODE);
-    return Mask(edge, face, vec2u(byte & 15u, byte >> 4u), level, away, half, sleepers, across, axis, walk_metres(past), is_trodden(past), is_marked(past), page);
+    return Mask(edge, vec2u(byte & 15u, byte >> 4u), level, away, half, sleepers, across, axis, walk_metres(past), is_trodden(past), is_marked(past), page);
 }
 
 fn texel_in(texels: texture_2d_array<f32>, page: u32, t: vec2i) -> vec4f {

@@ -13,8 +13,7 @@ struct Road {
     cover: f32,
     // The share of the ground that shows through the road's paint.
     share: f32,
-    // On a cut or a fill face of a paved road that is a retaining wall: faded as the paint. On the plan path, where no
-    // road paints a wall, 1 on a piece's wall that stands as rock (wall_rock of plan/piece.wgsl).
+    // 1 on a piece's wall that stands as rock (wall_rock of plan/piece.wgsl), else 0.
     wall: f32,
     // The share of the ground that a road's or a path's cut or fill shaped: within its reach of the edge.
     shaped: f32,
@@ -204,21 +203,6 @@ fn road_surface(region: u32, code: u32, inside: f32, across: f32, half: f32, sle
         return vec4f((0.35 * (1.0 - r) * c + r * rule(region, slot_roads() + i32(CODE_DIRT) - 1).rgb) / (0.35 + 0.65 * r), 0.65 * (1.0 - r));
     }
     return vec4f(c, 0.0);
-}
-
-// A retaining wall of `stone`, `along` metres along its face and `altitude` up it, seen by a pixel w
-// metres wide: courses 0.42 m high of blocks 0.9 m long, each its own tone, in dark joints.
-fn masonry(stone: vec3f, along: f32, altitude: f32, w: f32) -> vec3f {
-    let course = altitude / 0.42;
-    let row = floor(course);
-    let block = along / 0.9 + 0.5 * row + 0.3 * hash(vec2f(row, 7.0));
-    let near = 1.0 - smoothstep(0.3, 1.0, w);
-    let c = stone * (1.0 + 0.3 * (hash(vec2f(floor(block), row)) - 0.5) * near);
-    let bed = abs(fract(course + 0.5) - 0.5) * 0.42;
-    let head = abs(fract(block + 0.5) - 0.5) * 0.9;
-    let joint = max(band(bed, -0.025, 0.025, w), band(head, -0.025, 0.025, w));
-    // Far off, the joints are a share of the tone.
-    return c * mix(0.93, 1.0 - 0.45 * joint, near);
 }
 
 // The road at a point of the ground: `s` in LOD space with its screen derivatives `ds`, `p` in world

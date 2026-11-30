@@ -93,8 +93,7 @@ const SURFACE_COLOURS = array<vec3f, 12>(vec3f(0.2, 0.2, 0.22), vec3f(0.35, 0.35
     vec3f(0.5, 0.36, 0.22), vec3f(0.45, 0.6, 0.3), vec3f(0.85, 0.75, 0.55), vec3f(0.16, 0.22, 0.34), vec3f(0.75, 0.74, 0.7),
     vec3f(0.45, 0.2, 0.55), vec3f(0.62, 0.35, 0.75), vec3f(0.3, 0.1, 0.4), vec3f(0.5, 0.25, 0.6));
 
-// The decoded features, flat on grey terrain: roads by surface, sidewalks as paving, cut and fill faces
-// orange, conflicts red, fords cyan.
+// The decoded features, flat on grey terrain: roads by surface, sidewalks as paving, conflicts red.
 fn mask_view(s: vec2f, grey: vec3f) -> vec3f {
     let mask = mask_at(s, u32(ceil(lod(s))), false);
     var colour = grey;
@@ -106,7 +105,6 @@ fn mask_view(s: vec2f, grey: vec3f) -> vec3f {
     } else if (mask.kind.x != 0u && mask.edge < mask.walk) {
         colour = SURFACE_COLOURS[PAVING_CODE - 1u];
     }
-    colour = mix(colour, vec3f(0.95, 0.55, 0.1), 0.7 * mask.face);
     if ((mask.kind.y & CONFLICT) != 0u) {
         colour = vec3f(0.9, 0.1, 0.1);
     }

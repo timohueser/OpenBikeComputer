@@ -139,7 +139,7 @@ struct WallGround {
 
 // The face beside a piece's wall at `s` (`world` its world metres), on the side `out`, `along` the wall's direction: x
 // the rock share that rock_share gives it and y its rise per metre, from the knots about it on the world axis nearer to
-// the wall (y, x, or both cross-faded within about 6° of 45°, as the masonry's).
+// the wall (y, x, or both cross-faded within about 6° of 45°, as face_east of ground/look.wgsl).
 fn wall_side(s: vec2f, world: vec2f, out: vec2f, along: vec2f, top: u32, level: u32, w: WallGround) -> vec2f {
     let north = smoothstep(-0.1, 0.1, (abs(along.y) - abs(along.x)) / (abs(along.x) + abs(along.y) + 1e-6));
     var face = vec2f(0.0);

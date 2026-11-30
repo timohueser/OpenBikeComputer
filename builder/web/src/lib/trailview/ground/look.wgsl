@@ -776,13 +776,6 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     if (skirt > 0.0) {
         skirt *= 1.0 - road.shaped;
     }
-    // A road's retaining wall, but for a cut in bare rock, and in woodland, as rock walls.
-    // On the plan path, `road.wall` marks a piece's wall that stands as rock (wall_rock of plan/piece.wgsl): it is all rock,
-    // as a vertical face holds no soil, snow or ground detail, whose texels vary along a wall and not up it.
-    let masoned = 0.0 * (1.0 - road.cover) * (1.0 - g.barren) * (1.0 - g.tree);
-    // The masonry runs along the world axis nearer to the wall, cross-faded within about 6° of 45°. By
-    // the fine normal: the coarse one that a cliff takes below does not see a road's wall.
-    let east = face_east(n);
     // How steep the land is a few texels across: a road cutting or a bank is steep only at the finest
     // level, and stays vegetated.
     var broad = 0.0;
@@ -927,19 +920,6 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
         albedo = mix(albedo, rock_seen(relative / far, n), rocks_painted(s, vec4u(g.material, g.lithology, region, 0u), rise, far, end, footprint));
     }
     albedo = mix(albedo, road.colour, road.cover * (1.0 - road.share));
-    if (DETAIL && masoned > 0.0) {
-        let stone = rule(region, slot_lithologies() + i32(g.lithology)).rgb;
-        // A coordinate along the wall itself would turn with its normal: far from the frame's origin, a
-        // slight turn is a large step.
-        var blocks = vec3f(0.0);
-        if (east < 1.0) {
-            blocks = masonry(stone, world.y, altitude, surface_size);
-        }
-        if (east > 0.0) {
-            blocks = mix(blocks, masonry(stone, world.x, altitude, surface_size), east);
-        }
-        albedo = mix(albedo, blocks, masoned);
-    }
     let bare_from = g.bare_from;
     // Rock breaks into crags about 26 m across, in the plane of the face.
     // A crag that faces up holds turf where the satellite sees green.
@@ -968,7 +948,9 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     if (view >= 5u) {
         return ground_debug(view, level, s, g) * (0.45 + 0.55 * max(dot(n, vec3f(-0.4, 0.4, 0.82)), 0.0));
     }
-    let walled = max(steep * (1.0 - g.tree) * (1.0 - road.cover) * (1.0 - masoned), road.wall);
+    // A piece's wall that stands as rock (`road.wall`) is all rock, as a vertical face holds no soil, snow or ground
+    // detail, whose texels vary along a wall and not up it.
+    let walled = max(steep * (1.0 - g.tree) * (1.0 - road.cover), road.wall);
     if (walled > 0.0) {
         // Variegated clays erode into badlands, so their beds show on gentler slopes: red, white and
         // green-grey, streaked by gullies.
