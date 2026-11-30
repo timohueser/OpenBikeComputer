@@ -52,7 +52,7 @@ export async function still(gpu: Gpu, config: PlannerConfig, job: StillJob, { si
         aborted();
         document.addEventListener('visibilitychange', hidden, { signal: done.signal });
         signal?.addEventListener('abort', aborted, { signal: done.signal });
-        void gpu.device.lost.then(info => fail('device-lost', `The WebGPU device was lost: ${info.message}`));
+        gpu.onLost(info => fail('device-lost', `The WebGPU device was lost: ${info.message}`), done.signal);
     });
     const started = TrailView.start(document.createElement('canvas'), gpu, config, job.view, MAX_SCALE, { size: [job.width, job.height] });
     try {
