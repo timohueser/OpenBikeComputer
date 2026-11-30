@@ -11,5 +11,4 @@ obc-map-core = { workspace = true }
 obc-places = { workspace = true }
 obc-formats = { workspace = true }
 obc-elevation = { workspace = true }
-obc-map-scene = { workspace = true }
 obc-tree-walk = { workspace = true }

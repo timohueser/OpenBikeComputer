@@ -7,6 +7,7 @@ license = "GPL-3.0-only"
 description = "OSM enrichment for planner search and place tiles"
 
 [dependencies]
+obc-formats = { workspace = true }
 obc-places = { workspace = true }
 # The planner search dump step of `obc data`.
 obc-data = { workspace = true }

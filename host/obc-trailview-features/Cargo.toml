@@ -16,6 +16,7 @@ name = "census"
 path = "src/bin/census/main.rs"
 
 [dependencies]
+obc-formats = { workspace = true }
 # The sparse Cholesky factorization of the road solver's normal equations.
 faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg"] }
 flate2 = { workspace = true }

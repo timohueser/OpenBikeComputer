@@ -2,6 +2,7 @@
 //! crafted fixes. The fixes are built from the decoded geometry, so the assertions do not depend on
 //! which vertices survived decimation.
 
+use obc_formats::geo::M_PER_DEG;
 use obc_formats::io::SliceSource;
 use obc_route::{RouteIndex, RouteMatch, RoutePoint, RouteReader};
 
@@ -174,8 +175,8 @@ fn skip_floor_blocks_the_skipped_stretch_and_never_moves_backward() {
 fn sawtooth_gpx(n: usize) -> String {
     let (lat0, lon0) = (48.0_f64, 7.8_f64);
     let cl = (lat0 * std::f64::consts::PI / 180.0).cos();
-    let dlon = 8.0 / (111_320.0 * cl); // ~8 m east per step
-    let dlat = 4.0 / 111_320.0; // ±4 m north sawtooth
+    let dlon = 8.0 / (M_PER_DEG * cl); // ~8 m east per step
+    let dlat = 4.0 / M_PER_DEG; // ±4 m north sawtooth
     let pts: Vec<(f64, f64, f64)> = (0..n)
         .map(|i| {
             let lat = lat0 + if i % 2 == 0 { 0.0 } else { dlat };
@@ -235,7 +236,7 @@ fn clipped_interval_streams_continuously_across_a_chunk_seam() {
 /// there and only the forward bias keeps progress from snapping back.
 fn loop_gpx() -> String {
     let (clat, clon) = (48.0_f64, 7.8_f64);
-    let r_deg = 800.0 / 111_320.0; // ~800 m in latitude degrees
+    let r_deg = 800.0 / M_PER_DEG; // ~800 m in latitude degrees
     let cl = (clat * std::f64::consts::PI / 180.0).cos();
     let n = 20;
     let pts: Vec<(f64, f64, f64)> = (0..=n)
@@ -368,8 +369,8 @@ fn out_and_back_first_lock_biases_to_the_start() {
 fn zigzag_gpx(n: usize) -> String {
     let (lat0, lon0) = (48.0_f64, 7.8_f64);
     let cl = (lat0 * std::f64::consts::PI / 180.0).cos();
-    let dlon = 30.0 / (111_320.0 * cl); // ~30 m east per step
-    let dlat = 5.0 / 111_320.0; // ±5 m north zig — survives decimation
+    let dlon = 30.0 / (M_PER_DEG * cl); // ~30 m east per step
+    let dlat = 5.0 / M_PER_DEG; // ±5 m north zig — survives decimation
     let pts: Vec<(f64, f64, f64)> = (0..=n)
         .map(|i| {
             let lat = lat0 + if i % 2 == 0 { 0.0 } else { dlat };
@@ -577,7 +578,7 @@ fn hairpin_close_legs_progress_stays_monotonic() {
     // Out east along lat 48.0000, back west along lat 48.00005: the legs run ~5.5 m apart.
     let mut pts: Vec<(f64, f64, f64)> = Vec::new();
     let cl = (48.0_f64 * std::f64::consts::PI / 180.0).cos();
-    let dlon = 30.0 / (111_320.0 * cl);
+    let dlon = 30.0 / (M_PER_DEG * cl);
     let n = 8;
     for i in 0..=n {
         pts.push((48.0, 7.8 + dlon * i as f64, 100.0)); // outbound

@@ -21,13 +21,13 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
+use obc_formats::geo::ground_dist_m;
 use obc_formats::obcm::{
     nav_edge_id, nav_edge_id_chunk, nav_edge_id_ordinal, nav_edge_record_range, nav_index_padding, NavEdgeRecord,
     NavNodeRecord, CHUNK_END, NAV_CHUNK_SIZE, NAV_DIR_LEN, NAV_EDGE_MAX_CHUNKS, NAV_EDGE_MAX_RECORDS_PER_CHUNK,
     NAV_MAX_DEGREE, NAV_NEIGHBOR_LEN, NAV_NODE_FIXED_LEN, NAV_SNAP_ANCHOR_GAP_M, NAV_SNAP_EDGE_MIN_M,
     NAV_SNAP_RECORD_LEN,
 };
-use obc_map_scene::ground_dist_m;
 
 use crate::emit::{scaled, MapWriter, SCALE};
 use crate::extsort::{ByteSpill, ExternalSort, Order, SpillReader, SpillWriter};

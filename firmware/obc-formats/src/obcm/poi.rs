@@ -79,7 +79,7 @@ impl PoiMetadata {
             }
             let lat = i32::from_le_bytes(bytes[16..20].try_into().ok()?);
             let lon = i32::from_le_bytes(bytes[20..24].try_into().ok()?);
-            if !(-90_000_000..=90_000_000).contains(&lat) || !(-180_000_000..=180_000_000).contains(&lon) {
+            if !crate::geo::valid_position(lon, lat) {
                 return None;
             }
             Some(PoiApproach { source: access, lat, lon, profile_mask: bytes[24] })

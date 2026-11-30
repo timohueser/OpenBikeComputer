@@ -4,6 +4,7 @@
 //! the archive the shapes change nothing; in its feather band they change the height. GLO-30 takes
 //! the bias that the index states, and a height does not depend on the bounds of the bake.
 
+use obc_formats::geo::M_PER_DEG;
 mod common;
 
 use std::collections::BTreeMap;
@@ -24,7 +25,7 @@ fn heights_across_a_degree_line_from_the_squares_of_their_band_equal_those_from_
     let scratch = Scratch::new("planner-band");
     let step = 1.0 / 3600.0;
     let dome = |lat: f64, lon: f64| {
-        let r = ((lat - 47.0006) * 111_320.0).hypot((lon - 8.003) * 75_900.0);
+        let r = ((lat - 47.0006) * M_PER_DEG).hypot((lon - 8.003) * 75_900.0);
         (1000.0 + 40.0 * (1.0 - (r / 150.0).powi(2)).max(0.0)) as f32
     };
     // The northmost posts of N46E008, up to 47° N, and the southmost of N47E008, at the GLO-30 posting.
@@ -107,9 +108,9 @@ fn heights_without_a_load_equal_those_after_a_load_and_keep_at_most_12_squares()
 fn near_the_pole_a_height_without_a_load_reads_the_square_across_a_meridian_from_farther_away() {
     let scratch = Scratch::new("planner-north");
     let step = 1.0 / 3600.0;
-    let top = [84.5, -1.0 - 80.0 / (111_320.0 * 84.5f64.to_radians().cos())];
+    let top = [84.5, -1.0 - 80.0 / (M_PER_DEG * 84.5f64.to_radians().cos())];
     let dome = |lat: f64, lon: f64| {
-        let r = ((lat - top[0]) * 111_320.0).hypot((lon - top[1]) * 111_320.0 * 84.5f64.to_radians().cos());
+        let r = ((lat - top[0]) * M_PER_DEG).hypot((lon - top[1]) * M_PER_DEG * 84.5f64.to_radians().cos());
         (1000.0 + 40.0 * (1.0 - (r / 150.0).powi(2)).max(0.0)) as f32
     };
     // The posts of 0.03° on each side of 1° W.

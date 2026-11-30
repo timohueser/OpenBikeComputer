@@ -14,6 +14,7 @@ extern crate std;
 pub mod articles;
 pub mod bike;
 pub mod cache;
+pub mod geo;
 pub mod grid;
 pub mod io;
 pub mod navigator;

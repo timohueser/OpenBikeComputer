@@ -173,10 +173,7 @@ impl VisitDescriptor {
         }
         let lon = i32::from_le_bytes(bytes[64..68].try_into().unwrap());
         let lat = i32::from_le_bytes(bytes[68..72].try_into().unwrap());
-        if !(-180_000_000..=180_000_000).contains(&lon)
-            || !(-90_000_000..=90_000_000).contains(&lat)
-            || bytes[56..64].iter().all(|b| *b == 0)
-        {
+        if !crate::geo::valid_position(lon, lat) || bytes[56..64].iter().all(|b| *b == 0) {
             return Err(DecodeError::Bounds);
         }
         Ok(Self {

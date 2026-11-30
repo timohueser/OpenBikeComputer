@@ -9,6 +9,7 @@ use crate::{
     snap::{Candidates, Policy, Position, REACH_M},
     Control, Error, Request, Router,
 };
+use obc_formats::geo::M_PER_DEG;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -93,7 +94,7 @@ pub fn requests<H: Host>(
                     None => [west + uniform() * (east - west), south + uniform() * (north - south)],
                     Some(a) => {
                         let lat = f64::from(a.lat) * 1e-6;
-                        let dlat = max_m / 111_320.0;
+                        let dlat = max_m / M_PER_DEG;
                         let dlon = dlat / lat.to_radians().cos().max(0.01);
                         [f64::from(a.lon) * 1e-6 + (2.0 * uniform() - 1.0) * dlon, lat + (2.0 * uniform() - 1.0) * dlat]
                     }
