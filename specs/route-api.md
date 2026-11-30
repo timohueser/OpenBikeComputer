@@ -18,7 +18,7 @@ a line. `GET /v1/region` describes the routing package. Request and answer bodie
 | --- | --- |
 | `points` | 2 to 64 ordered `[longitude, latitude]` pairs in degrees |
 | `profile` | A profile ID from `GET /v1/region` |
-| `pace` | Optional: `cycling_kmh` (1 to 80, default 19), `walking_kmh` (0.5 to 15, default 4.5) and `personal_multiplier` (0.25 to 4, default 1) |
+| `pace` | Optional object requiring `cycling_kmh` (1 to 80), `walking_kmh` (0.5 to 15) and `personal_multiplier` (0.25 to 4). Omitting the object uses 19, 4.5 and 1, respectively |
 | `turnarounds` | Optional interior point indices where the route may leave in either direction |
 | `start_position` | Optional leg position from an earlier answer. It pins the first point to that road position |
 | `end_position` | Optional leg position from an earlier answer. It pins the last point to that road position |
@@ -39,7 +39,7 @@ The answer is `{"routes": [...]}`. It holds one route. The route has these field
 | `elapsed_s` | Integer moving seconds |
 | `edges` | One run channel for each fact of an edge, by name |
 | `legs` | `{"from_index", "to_index", "start", "end", "totals"}` for each pair of request points |
-| `snap_truncated` | `true` when the service dropped road candidates for a request point |
+| `snap_truncated` | `true` when a request point has more than eight candidates within 3 m of its nearest snap distance |
 | `totals` | `distance_m`, `ascent_m`, `seconds`, `surface_m`, `unknown_elevation_m` and `pushing_m`, all integers |
 
 ### Deltas
@@ -71,13 +71,13 @@ channel is `null` on every edge. A client accepts a channel that it does not kno
 | `sac_scale` | The OSM `sac_scale` as an integer from `0` (`strolling`) through `1` (`hiking`, T1) to `6` (`difficult_alpine_hiking`, T6), or `null` when the way has none |
 
 The router blocks a mode only for the access value `no`; `dismount` blocks riding only. It uses an
-edge that is possibly closed for the mode that the route uses on it, and reports it. A way or a
-node whose access value is `destination`, alone, in a list with other groups or in a conditional
-clause, carries no closure. A closure on a node, such as a gate,
-belongs to the edges of the road that arrives at the node. A closure applies
-only to the direction of travel that its tag names. A closure from an access value makes the road
-cost three times its length, and a node cost as much as 300 m of good road. A `seasonal` or
-`conditional` closure adds no cost:
+edge that is possibly closed for the mode that the route uses on it, and reports it. A `destination`
+value, alone or with other `limited` groups, contributes no closure, including in a conditional
+clause. A list such as `private;destination` still contributes a closure. A closure on a node, such
+as a gate, belongs to the edges of the road that arrives at the node. A closure applies
+only to the direction of travel that its tag names. A closure from an access value triples the road's
+distance cost factor. Passing a node with such a closure adds the cost of 300 m of good road. A
+`seasonal` or `conditional` closure adds no cost:
 
 | `kind` | Source | `condition` |
 | --- | --- | --- |
@@ -131,9 +131,9 @@ points and the same profile follows the line.
 | `line` | 2 to 2,000 `[longitude, latitude]` pairs in degrees, at most 200 km long |
 | `profile` | A profile ID from `GET /v1/region` |
 
-The service rejects unknown fields. The body limit is 64 KiB for both requests. Simplify a track
-within 10 m and send 6 decimals before the request: then a 200 km track fits. The service also
-simplifies the line within 10 m.
+The service rejects unknown fields. The body limit is 64 KiB for both requests. The web planner
+simplifies an imported track within 3 m. The companion planner simplifies its shape line within
+10 m and rounds to six decimals. The service simplifies the received line within 10 m.
 
 The answer is `{"points": [...], "turnarounds": [...]}`:
 
@@ -142,14 +142,14 @@ The answer is `{"points": [...], "turnarounds": [...]}`:
 | `points` | 2 to 64 `[longitude, latitude]` pairs in degrees, in route order |
 | `turnarounds` | Ascending indices in `points` where the line turns back |
 
-Each point is on a road, where the route attaches it. The first point is the start of the line, and
-the last point is the end of the line. Send `turnarounds` unchanged as the `turnarounds` of the
-route request.
+Each point is on a road, where the route attaches it. The first and last points are the snapped endpoints of
+the line. Send `turnarounds` unchanged as the `turnarounds` of the route request.
 
-The route follows the line when its deviation is at most 2 % of the line length. The deviation is
-the length of the route farther than 30 m from the line, plus the length of the line farther than 30
-m from the route. The line turns back at a point when, for 150 m before and after the point, it
-stays within 30 m of itself. A hairpin bend is not a turnaround.
+The route follows the simplified line when its deviation is at most 2 % of the input line length.
+The service samples both lines at midpoints of intervals up to 10 m long and sums the lengths of
+intervals whose midpoint is more than 30 m from the other line. A turnaround has a pair of points
+at each of 30, 60, 90, 120 and 150 m before and after the vertex. Every pair is at most 30 m apart.
+Among adjacent qualifying vertices, the one with the smallest maximum gap is the turnaround.
 
 One shape request uses one profile and at most 200 route calculations. Each has the limits of a
 route request. The deadline is 30 s.
@@ -179,10 +179,11 @@ An error answer is `{"code", "message"}`; a `no_snap` answer also has `point`, t
 point, from 0; a `no_path` answer also has `leg`, the index of the leg from 0, between point `leg`
 and `leg + 1`. It never contains a substitute route.
 
-The service attaches each point to the nearest road that the profile can use and that lies in a
-large connected part of its road graph, within 250 m. When none is that near, it uses the nearest
-such road within 1 km. `no_snap` means that no such road is within 1 km. `no_path` means that no
-legal route joins two consecutive points; the service does not try other roads for them.
+The service searches within 250 m for roads that the profile can use in a large connected part of
+its graph. When it finds none, it searches within 1 km. It keeps up to eight candidates within 3 m
+of the nearest snap distance. `no_snap` means that no eligible road is within 1 km. `no_path`
+means that no legal route reaches a retained candidate of the next point from a reachable
+candidate of the current point.
 
 `line_too_long` means that a shape line has more than 2,000 points or is longer than 200 km.
 `line_not_reproducible` means that the search found no plan of at most 64 points that follows the

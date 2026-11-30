@@ -13,8 +13,8 @@ holds, and how the compilers read them. The compiled device formats in [obc-data
 ## Policy owners
 
 `host/obc-pack/src/landmarks/policy.json` owns the category roots and exclusions. `policy.rs` owns
-category precedence and its tests. The sixteen category ids and the excluded glacier group remain
-unchanged. Ordinary OSM service-place filters remain separate. Peak content does not need a landmark
+the precedence of the sixteen categories. The policy excludes glaciers.
+Ordinary OSM service-place filters remain separate. Peak content does not need a landmark
 category.
 
 `specs/content-languages.json` owns supported languages and order: English, German, French, Spanish.
@@ -32,7 +32,7 @@ acquisition rule language.
 A subject id is the resolved Wikidata QID. An exact Wikipedia link without a Wikidata item uses
 `wiki-<language>-<pageid>`, as the peak compiler does. The canonical language follows
 supported-language order over confirmed language links. Titles and coordinates are not stable ids.
-Acquisition retains the exact API normalization, redirect and language-link proof used to resolve an
+Acquisition retains the sitelink, redirect or language-link evidence from the dumps that resolves an
 input link. It does not infer identity from a name, proximity, filename or camera position.
 
 A pin contains source identity, source revision and SHA-256 of retained bytes:
@@ -44,14 +44,12 @@ A pin contains source identity, source revision and SHA-256 of retained bytes:
 | Commons metadata | Commons page id | description-page revision id |
 | Image bytes | Commons file identity | file timestamp and upstream SHA-1 |
 
-An image retains its canonical filename and source URL as well as its identity. Metadata and file
-revisions are separate: a credit edit must not require another image download. A successful check
-time controls freshness, not content identity. A confirmed missing response retains the exact
-requested identity, response digest and check time. It has no invented revision. A refresh may
-replace that outcome.
+An image retains its canonical filename and source URL as well as its identity. The producer
+reuses a retained file with the same Commons identity and file revision. A confirmed missing fact
+carries its requested key and the evidence of absence from the dump or Commons response. It has no revision.
 
 A region, OSM extract, transport implementation or image transform is not part of a source pin.
-Release manifests pin the complete source dependency set used for a compile. The same pin can serve
+The prepared version manifest pins the input dumps and output shards. The same fact can serve
 more than one region and collection.
 
 ## Retained inputs and Store boundary
@@ -59,11 +57,9 @@ more than one region and collection.
 The acquired record keeps only fields needed for compilation and provenance: subject id; supported
 labels; coordinates; relevant claims and sitelinks; class and locale dependency pins; exact link
 proofs; and per-asset outcomes. Each article retains language, canonical title, page id, revision
-id, revision source URL, compact lead HTML, licence and required original notices. The article API
-representation must bind that input to its stated revision. The REST page `with_html` response
-supplies HTML, page id, current revision and licence together. Retain its lead and required notices,
-not its full envelope. A rendered lead or a later API response must not inherit an earlier revision
-id.
+id, revision source URL, compact lead HTML, licence and required original notices. The producer
+reads the Wikipedia Enterprise HTML dump. The rendered HTML must identify the page in the record
+and supplies the revision of the retained lead.
 
 Each image candidate retains its source claim or eligible article identity, Commons identity,
 metadata/file pins, thumbnail URL, dimensions, relevant subject metadata and required licence/credit
@@ -79,8 +75,8 @@ from the shards of a `wiki` version, with its OSM associations and the compiler 
 Wikimedia request. A fact that the version lacks is no content; the step counts it.
 
 Acquisition returns confirmed present or confirmed missing facts. Transport failure, incomplete
-required identity, language-link or dependency pagination, and server pressure are unresolved work,
-never confirmed missing content. An interrupted or failed run of the producer publishes no version.
+identity or language-link evidence, incomplete Commons metadata pagination and server pressure
+leave work unresolved. An interrupted or failed run of the producer publishes no version.
 The next run reuses its successful responses.
 
 ### Compact facts
@@ -90,7 +86,7 @@ Each compact JSON object repeats its kind, key, status, identity and revision wh
 | Kind | Compact fact |
 | --- | --- |
 | `entity` | Supported labels, relevant ranked claims and supported sitelinks |
-| `link` | Canonical subject and exact normalization, redirect and language-link proof |
+| `link` | Canonical subject and the sitelink, redirect or language-link evidence used to resolve it |
 | `article` | Wiki, page id, title, revision, lead HTML, licence and original notices |
 | `commons` | File identity, description revision, file revision, categories and image metadata |
 | `mediainfo` | MediaInfo identity, revision and ranked P180 statements |
@@ -102,29 +98,30 @@ observation. `bounded`, `limit`, `limit_reached` and `truncated` describe its sc
 metadata pagination must finish; a bounded category response may retain continuation without
 following it.
 
-An image asset has relative `path`, `sha256`, `bytes`, `url` and `input` fields. `input` is
-`thumbnail500` or a validated retained `original`. The shards hold the JSON facts and every asset
-that they reference. Request envelopes stay in the work directory of the producer; no version holds
-them.
+An image asset has relative `path`, `sha256`, `bytes`, `url` and `input` fields. The producer
+writes `thumbnail500`. The compiler also accepts original bytes that match the source URL and SHA-1.
+The shards hold the JSON facts and every asset that they reference. Request envelopes stay in the
+work directory of the producer.
 
 An article pin records the resolved page's actual Wikidata item and alias proof. A redirect to
 another subject is a present source fact. Compilation rejects that article for the requested subject
-and records an identity omission. Other eligible languages remain usable. An unresolved API response
-still blocks acquisition. A QID subject requires the article's matching Wikidata item. A no-item
+and records an identity omission. Other eligible languages remain usable.
+A QID subject requires the article's matching Wikidata item. A no-item
 article remains eligible for a confirmed synthetic Wikipedia subject.
 
 A thumbnail file fact retains `revision_before` and `revision_after` witnesses. Both match the
-canonical filename, file timestamp and SHA-1, required credit fields, and description revision when
-present. A retained thumbnail without both coherent witnesses does not become a shared file pin.
+canonical filename, file timestamp and SHA-1. The compiler checks the description revision when
+present and the credit fields otherwise. A retained thumbnail without both coherent witnesses
+does not become a shared file pin.
 
 ## Selection and projections
 
-Selection retains a reason for each selected subject and omitted asset. The selected reason names
-its landmark category or explicit peak link. Omission reasons distinguish policy exclusion, no
-matching category, outside region, identity failure, absent source content, unsupported text, credit
-rejection and image rejection. An API outcome is distinct from a compiler rejection. A selected
-article states the chosen language and locale dependency evidence. A selected photo states its
-candidate source and identity evidence.
+Landmark records give the category. Peak associations give the OSM node and article id.
+The landmark view records policy exclusion and no matching category under one omission reason.
+The compilers skip points outside the region and record omissions for identity failure, absent
+source content, unsupported text, credit rejection and image rejection. A selected article
+states the default language and the locale entities used to choose it. A selected photo carries
+its file identity and revisions.
 
 Landmarks require usable supported article text. Peaks may have article text, a photo, or both. A
 peak without content remains an OSM summit. A missing optional article or photo does not invalidate
@@ -145,22 +142,22 @@ selected inputs and policy.
 
 ## The `wiki` source
 
-The prepared source `wiki` ([obc-data](obc-data-producers.md#wiki)) holds the compact facts of each OSM
-subject in the selected coverage: an object with a `wikidata` or `wikipedia` tag. Its version has
-these files:
+The prepared source `wiki` ([obc-data](obc-data-producers.md#wiki)) holds the compact facts of OSM
+objects with a valid `wikidata` or `wikipedia` link in the selected coverage. Its version has these files:
 
 | Path | Holds |
 | --- | --- |
 | `cells/<i>-<j>.tar.zst` | The facts of each subject whose box touches the `2^20` µdeg OBCA cell `(i, j)`; `<i>` and `<j>` have four digits or more |
-| `common.tar.zst` | The classes, and the facts of each subject without a box or whose box touches more than 16 cells. A version that [extends](obc-data-producers.md#wiki) another keeps each earlier common fact whose kind and key no shard of this run holds, until a version of everything replaces it |
-| `index.json` | `shards`: `path`, `sha256`, `bytes` and `facts` of each shard; `counts`: the subjects that the run read, those in `common`, those without a resolved link, the unresolved work of each kind, and the compiles of the producer that failed (`photo_compile_failures`) |
+| `common.tar.zst` | The classes, and the facts of each subject without a box or whose box touches more than 16 cells. A version that [extends](obc-data-producers.md#wiki) another keeps the earlier fact keys in each shard |
+| `index.json` | `shards`: `path`, `sha256`, `bytes` and `facts` of each shard; `counts`: the subjects that the run read, those in `common`, those missing a link fact for at least one tag, the unresolved work of each kind, and the distinct subjects whose photo compile failed (`photo_compile_failures`) |
 
-The version manifest records the coverage, the article languages and `publish_text` of its run. An
-earlier fact that a version keeps keeps its languages, so a run with fewer languages keeps the
-earlier articles; a newer revision is never replaced by an older one. Regional preparation selects
-subjects from the regional OSM extract before it asks Commons. An article in an excluded language is
-a `missing` fact with `reason: "language_not_prepared"`. This means that the version excludes it,
-not that Wikipedia lacks it. It supplies no text or lead-image candidate. Subject identity still
+The version manifest records the coverage, the article languages and `publish_text` of its run.
+An extension keeps earlier articles when it prepares fewer languages. A newer revision is never
+replaced by an older one. Regional preparation selects
+subjects from the regional extracts or a bounding box in the planet before it asks Commons.
+For a selected subject's sitelink in an excluded language, acquisition records a `missing` article
+with `reason: "language_not_prepared"`. A retained earlier article takes precedence. Without
+published text, every article becomes a missing stub and supplies no lead image. Subject identity still
 uses the supported-language order; incomplete canonical identity proof remains unresolved work.
 
 A shard is a tar under zstd. Its members are `content/<kind>/<sha256>.json`, as the shared content
@@ -181,7 +178,7 @@ have not answered, with these limits: one request at a time, at most four a seco
 `Retry-After`, three backoffs on 429 and 503, and media at 3 MB/s. When Wikimedia is busy, the
 producer waits ten minutes, then twice as long each time up to two hours, and asks again. A subject
 whose compile fails alone has no photo in the version: the producer logs it and `index.json` counts
-it. When more than half the subjects of a chunk fail, or on an I/O error, the run stops.
+it. When more than half the subjects of a chunk of two or more fail, or on an I/O error, the run stops.
 
 ## Photo fallback and reachability
 
@@ -193,11 +190,11 @@ file bound in `fallback` of [`photo-pools.json`](photo-pools.json). Continuation
 a complete bounded outcome. The record states the limit reached. Files require subject evidence and
 valid credits.
 
-A target holds the versions of `wiki`. A bake reads the shards of the version that its target reads,
-so a warm bake needs no network, and another machine gets the facts and the thumbnails from the
-target. A new version refreshes the facts: the content layers and the layers that read them bake
-again. Other thumbnails, full originals, rejected candidates and request logs are not published. The
-device cell layers publish the final device images.
+The archive holds the versions of `wiki`. A bake reads the common shard and the available cells
+of its area from its pinned version. A warm bake uses the cached shards, and another machine gets
+them from the archive. When a new version refreshes the facts, the content layers and the layers
+that read them bake again. Other thumbnails, full originals, rejected candidates and request logs
+are not published. The device cell layers publish the final device images.
 
 `Content.aliases` maps exact Wikidata aliases to canonical subject ids. `Content.wikipedia_aliases`
 maps proven `language:title` aliases of accepted article variants to those ids. Planner search uses

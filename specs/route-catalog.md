@@ -3,12 +3,11 @@
 The route catalog lists the signed routes of a region: OSM route relations for hiking, foot, bicycle
 and mountain-bike routes, and, when the target has the part `route-sources`, the routes of the
 second sources of the region's countries (see [Second sources](#second-sources)). Each route record
-also holds the plan that reproduces the route. A relation with a member outside the extract leaves
-the catalog.
+also holds the plan that reproduces the route.
 
 - Version: `format` `1`. A new field does not change the format. A reader ignores a field that it
   does not know.
-- Writers: the region prepare step, `planner/router-build` (`src/catalog/mod.rs`,
+- Writers: the `planner/routing` step of `planner/router-build` (`src/catalog/mod.rs`,
   `src/catalog/connector.rs`, `src/catalog/sources.rs`, `src/catalog/merge.rs`,
   `src/catalog/trails.rs`, `src/grid.rs`); the facts files: `src/facts/`. The routes of the second
   sources come from `route-sources.json` of the step `planner/route-sources`
@@ -24,9 +23,9 @@ the catalog.
 
 ## Files
 
-| Release | Path | Content |
+| Location | Path | Content |
 | --- | --- | --- |
-| Regional | `routes/REGION.json` | Every record of the region |
+| Routing step output | `routing/route-catalog.json` | Every record of the region |
 | Grid | `routes/tiles/9-X-Y.json` | One file for each grid cell |
 | Grid | `routes/tiles/trails/7-X-Y.json` | Far file: the trails of one zoom 7 cell (see [Trail files](#trail-files)) |
 | Grid | `routes/tiles/long/ID.json` | Trail record file: the whole record of one trail (see [Trail files](#trail-files)) |
@@ -35,14 +34,13 @@ the catalog.
 - A region file, a cell file and a trail record file are UTF-8 JSON: `{"format": 1, "routes": [...]}`.
   The records are in ascending `id` order. A far file has its own form (see
   [Trail files](#trail-files)).
-- A grid release has no region file. A regional release has no trail files: its region file holds
-  every record whole.
+- A grid release publishes the cell and trail files. A client configured with one region file
+  reads the whole records from that file.
 - A grid cell is a Web Mercator tile at zoom 9 whose box overlaps the release bounds with a positive
   area. Each grid cell has a file. A cell with no routes has an empty `routes` list. Equal files
   share one object in the pool.
 - A record is in the file of each grid cell in its `cells`, with all of its fields. A long route is
-  there without `parts` and `trail_profile_m`, which only the region file, the trail record files
-  and the routing package hold.
+  there without `parts` and `trail_profile_m`, which only the region file and the trail record files hold.
 - The tile API serves a cell file at `/releases/ID/routes/tiles/9-X-Y.json`. An offline selection
   holds the files of its `offline.cells`.
 - A client reads only the files of covered cells: the grid cells online, and `offline.cells`
@@ -62,7 +60,7 @@ route. A relation is a connector leg when each row is true:
 | Test | A connector leg has |
 | --- | --- |
 | `route` | `hiking` or `foot` |
-| `osmc:symbol` | absent, `yellow::yellow_diamond`, `red:white:red_bar` or `blue:white:blue_bar` |
+| `osmc:symbol` | absent, empty, `yellow::yellow_diamond`, `red:white:red_bar` or `blue:white:blue_bar` |
 | `ref` | absent or empty |
 | `roundtrip` | not `yes` |
 | Child routes | none: no member is a route relation, or the relation is a joined trail (see Long routes) |
@@ -110,10 +108,11 @@ microdegrees, longitude before latitude. Lengths and heights are integer metres.
 | `parts` | Long route only: each of its parts, in order (see [Long routes](#long-routes)) |
 | `stage_count` | Long route only: the number of its stages, the parts of its relation by the table of [Long routes](#long-routes) before any part leaves for a second source; `0` for a cut line; for a source trail, the highest stage number of its route (see [Source trails](#source-trails)) |
 | `trail_profile_m` | Long route only: 201 heights of the whole trail (see [Long routes](#long-routes)) |
-| `credit` | The `attribution` in `data/sources.toml` of the second route source of the record's line; on a long route, the distinct credits of its own origin and of its parts in the catalog (see [Record](#record)); absent otherwise |
+| `credit` | The `attribution` in `data/sources.toml` of the second route source of the record's line, with `{year}` filled from its source version; on a long route, the distinct credits of its own origin and of its parts in the catalog (see [Record](#record)); absent otherwise |
 
 - Each record has a `name` or a `ref`, or both.
-- The builder cuts a longer `description` at a word boundary.
+- The builder cuts a longer `description` at the last whitespace up to character 201, or at 200
+  characters if it finds no word boundary.
 - `symbol` is absent when a vertex of the route's full planned line, before the simplification of
   `line_udeg`, is in France, and on a long route when one of its kept parts is in France. The client
   then draws the `ref`. The rule is per route in each region: a route of a French region that stays
@@ -130,7 +129,7 @@ The plan is the start, the shaping points and the finish:
 - `turnarounds` has the meaning of `turnarounds` in the [route API request](route-api.md#request):
   at each of these shaping points the plan route turns back on purpose. The request index of an
   entry is its position in `via` plus 1. For a loop, `turnarounds` can hold 0: the plan route turns
-  back at its start. It is absent when there are none.
+  back at its start. The request sends only interior indices. The field is absent when there are none.
 
 Profiles:
 
@@ -172,15 +171,16 @@ The shaping points:
    main line, plus the length of the main line that is more than 30 m from the routed line. For each
    plan profile, the router's route for the plan has a deviation of at most 2 % of the main-line
    length.
-2. The shaping points are points of the main line. The builder first adds a point to the main line
-   at least every 60 m.
-3. The builder routes each leg of the plan alone and adds shaping points while they make the
-   deviation of the legs smaller. When 8 points in a row for each profile do not make it smaller by
-   2 %, or when no new point is left, it removes each point that does not help, and the route of the
-   whole plan decides. When that fails, the point of its worst leg is added, up to 6 times.
+2. The builder chooses candidate points on the main line, adding vertices at most 60 m apart.
+   It snaps the plan points with the first profile before checking the whole plan.
+3. The builder routes each leg alone and adds shaping points until all profiles meet the budget,
+   no new point is left, or 8 × the number of profiles consecutive points fail to reduce the
+   combined excess by more than 2 % from its best value. It prunes unneeded points and checks the
+   whole plan with each profile. A failed check adds a shaping point from the worst leg that has
+   one. The search runs at most 6 rounds.
 4. The plan route is the route that the router gives for the plan with `touring` for `bicycle`,
    else with the only plan profile.
-5. The plan runs in the member order of the relation, also for a loop. A route is a loop when its
+5. The plan follows the assembled main line, also for a loop. A route is a loop when its
    main line is a closed ring, or when it has `roundtrip=yes` and its ends are within 200 m. A loop
    plan ends at its start: the last vertex equals vertex 0.
 
@@ -214,8 +214,8 @@ point of the plan route is more than 10 m from the line. Each shaping point is a
 - `profile_m` is absent when no height of the plan route is known.
 - The profile samples the smoothed heights that `ascent_m` and `descent_m` come from.
 - A reader that needs the height at a vertex of `line_udeg` takes the profile at the share of the
-  line's length that the vertex has. The profile is for a picture and for the pick of a route in
-  TrailView, not for a figure.
+  line's length that the vertex has. The planner also uses the profile to draw the route, pick it in
+  TrailView and find its highest sampled elevation.
 
 ### Grades
 
@@ -230,7 +230,8 @@ The grade of a road comes from its way. For `hiking` and `foot`, `sac_scale` giv
 | `demanding_alpine_hiking` | T5 |
 | `difficult_alpine_hiking` | T6 |
 
-For `mtb`, the first digit of `mtb:scale` gives S0 to S5; S6 counts as S5. A road without a valid
+For `mtb`, the builder strips trailing `+` and `-` from `mtb:scale` and reads an integer from
+0 to 6. Values 0 to 5 give S0 to S5, and 6 counts as S5. A road without a valid
 value has no explicit grade and counts as T1 or S0.
 
 `grades_m[i]` is the length of the plan route with grade T(i + 1), or with grade S(i) for `mtb`.
@@ -370,12 +371,11 @@ Clients:
   the catalog, and has no jump after its first part. A part not in the catalog, or a run of such
   parts, inside a stretch is an ordinary leg from the trail end of the part before to the trail
   start of the part after.
-- A trip can end a day at the trail end of each part without `cut`.
-- A client that sends a plan of more than 64 points in several route requests plans a whole complete
-  long route or a stretch with any number of points. A client that sends one request for a plan
-  offers the stages only when the joined plan has more than 64 points.
-- A reader that needs the profile of a complete long route joins the profiles of its stages, and
-  places the entries of each stage by the `length_m` of the stage.
+- A trip can end a day at a change of stage number where the builder has not cut the line.
+- Explore selects up to 64 riding days per stretch, counting a new day at each change of stage
+  number. It splits plans with more than 64 points into several requests. A client that sends one
+  request for a plan offers the stages only when the joined plan has more than 64 points.
+- The trail page and card draw the profile of a long route from its `trail_profile_m`.
 
 ### Sections
 
@@ -442,7 +442,7 @@ touches the cell, in ascending `id` order. A cell with no trails has an empty li
 A facts file holds the facts of the route records of one grid cell for the search of the Explore
 page: the car parks, the lifts and the places near each route, the shares of its length, and its
 snow window. The optional layer `route-facts` writes them; a release without it has no facts files.
-The facts come from the OSM extract of the region bounds with their margin, the routing source,
+The facts come from `planner/osm/bounds`, the routing source,
 GLO-30 and, when the release has them, the [canopy archive](trailview-tiles.md#canopy) and
 [`snow-seasons`](planner-snow-tiles.md#snow-seasons). They do not change a record.
 
@@ -495,7 +495,7 @@ nearest point of `line_udeg`, in whole metres. The distance of an area is to its
 when the line enters the area. A list is in the order of the distance, then of the place id. An
 empty list is absent. A share is a whole percent of the samples, rounded to the nearest.
 
-The samples of a route are the points of `line_udeg` at each entry of `profile_m`: at `i × 100` m,
+The samples of a route are points along `line_udeg` at `i × 100` m,
 with the line scaled to `length_m`, and at its end. A sample is:
 
 - Paved when the nearest way of the routing source within 15 m that has a `highway` class of the
@@ -504,7 +504,7 @@ with the line scaled to `length_m`, and at its end. A sample is:
   `motorway`, `trunk`, `primary`, `secondary`, `tertiary` (each also `_link`), `unclassified` or
   `residential` way.
 - Near a big road when a `motorway`, `trunk` or `primary` way of the routing source without
-  `tunnel` (or with `tunnel=no`) is within 200 m. The routing source holds no node outside the
+  `area=yes` and without `tunnel` (or with `tunnel=no`) is within 200 m. The routing source holds no node outside the
   region bounds.
 - By water within 100 m of the edge of an area with `natural=water` and `water` `lake`, `pond`,
   `reservoir` or `river`, or of a way with `waterway` `river` or `canal`.
@@ -542,15 +542,14 @@ distances, then the smallest place id.
 
 - A map view is a box of longitude and latitude. Its cells are the zoom 9 cells whose box intersects
   the view, edges included.
-- A client loads no more than 12 cell files for one view. When the view has more cells, the client
-  loads none and shows no routes.
+- A client loads zoom 9 cell files only when the view has at most 12 such cells.
 - A route record is in the view when its `kind` fits the activity and a vertex of its `line_udeg`
   is in the box, edges included. A long route is never in the view, but its stages can be. Each
   record is in the view once, also when several of its cells are loaded. A cell outside the covered
   set adds no record.
-- A far view is a view with more than 12 zoom 9 cells and at most 12 zoom 7 cells. It reads the far
-  files of its zoom 7 cells, and a trail record file when the rider selects a trail. A trail is in
-  the far view when a segment of a piece of its far line meets the box, edges included. Each trail
+- Explore reads the far files for a view with at most 12 zoom 7 cells, including near views,
+  and reads a trail record file when the rider selects a trail. A far view has more than 12 zoom 9
+  cells and at most 12 zoom 7 cells. A trail is in the far view when a segment of a piece of its far line meets the box, edges included. Each trail
   is in the view once, with the pieces of all far files of the view.
 - Test vectors: [`vectors/route-boxes.json`](vectors/route-boxes.json).
 
@@ -580,12 +579,12 @@ and then OSM. "Earlier" means earlier in this rank.
 - The origin is 1 to 9006, the key of a route is below 10¹⁰, and the stage is 0 (a route) to 99.
 - A reader that needs the number of a section reads `-id % 100` of an `id` in the first range only.
 - A record has the `id` of the origin of its line.
-- A route with stages has no record of its own.
+- A route with stages has no route record of its own. Its long record uses the stage 0 ID.
 
 ### Jobs
 
 A job is one OSM relation, one source route without `stages`, or one stage of a source route. A
-stage job takes the `ref`, the `rank` and the `kind` of its route, its own `name` and `ascent_m`,
+stage job takes the `ref`, the `rank` and the `kind` of its route, its own `name`,
 and the `description`, `operator` and `website` of its route when it has none of its own. A stage
 with no members is no job; it is a part not in the catalog of its source trail (see
 [Source trails](#source-trails)).
@@ -628,8 +627,8 @@ The match line of a job is a set of pieces, with no line between two pieces:
   for a job that leaves as `ExtractEdge` or whose plan fails;
 - for a source job, the runs of its main line before the cut.
 
-The share of a match line along a set of match lines is the share of its points, at each 10 m of
-each piece, that lie within 30 m of a piece of the set.
+The builder subdivides each segment of a match line into equal steps of at most 10 m. Its share
+along a set of match lines is the fraction of these sampled points within 30 m of a piece of the set.
 
 ### Pairs
 
@@ -704,8 +703,9 @@ in France takes no `symbol`.
 5. Then the rules of [Long routes](#long-routes) apply as to any part.
 
 A reader shows "Stage n of N" with n the stage number of the part and N the `stage_count` of the
-long route, and "K of N stages", with K = N less the stage numbers that only parts not in the
-catalog have, or 0 when no part is in the catalog.
+long route. For N of at least 2, the trail card shows "N stages" when all are listed, "K of N
+stages" when some are listed, or "N stages, none listed". K is N less the stage numbers that only
+parts outside the catalog have, or 0 when no part is listed.
 
 ### Source trails
 

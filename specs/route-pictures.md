@@ -7,17 +7,17 @@ files of a set of covers, the key of a cover, and how a reader finds the cover o
 
 - Version: manifest, cell file `format` `1`. A reader refuses every other `format`.
 - Writers: `route-pictures.mjs` (`builder/web/tests/browser/trailview/`).
-- Readers: the pages that list the signed routes of a region.
-- Code authority: `builder/web/tests/browser/trailview/route-pictures.mjs` (the size, the version
-  of the camera rule, the months of a set and their light), `builder/web/src/lib/covers/line.ts`
-  (`pack`, the code of `eye`).
+- Readers: the pages that list signed routes and the signed-route detail page.
+- Code authority: `builder/web/tests/browser/trailview/route-pictures.mjs` (the size, camera rule
+  version, months, light and `pointsOf` encoding), `builder/web/src/lib/covers/line.ts`
+  (the distance and visibility in `eye`).
 - Related: [route-catalog.md](route-catalog.md) (the records and their cells),
   [planner-release.md](planner-release.md) (the release and its credits),
   [home-views.md](home-views.md) (the same bucket and host).
 
 ## Conventions
 
-- Each clock time is the wall clock of Europe/Zurich, which is the clock of TrailView, as `HH:MM`.
+- Render times use the wall clock of Europe/Zurich. In a light identifier the time is `HHMM`.
 - A route record is a record of the route catalog with `line_udeg`, also a section of a cut line.
   A long route has no cover.
 - `<id>` is the `id` of a route record in decimal. A section and a record of a second source have
@@ -100,13 +100,14 @@ The points file is a UTF-8 JSON object with one entry in `x`, `y` and `eye` for 
 
 ## 5. Reader
 
-1. The reader reads `route-pictures/manifest.json` for each planner release, with no query
-   string.
+1. The reader loads `route-pictures/manifest.json` on the first cover request and caches it for
+   the page. The URL has no query string.
 2. For a route record, it reads the cell file of the first ID in the record's `cells`. A cell file
    that answers 404 has no cover.
 3. It uses the cover only when the key in the cell file is the key that it computes from `look` and
    the record's `line_udeg`. So the covers stay through a new planner release, and a route whose
    line changed shows no cover until the next render.
-4. A list row shows the row image, a card the full image. It shows the image of the current month on the clock of the rider's own device when `months` holds it, else the image of
-   `default_month`.
-5. When a cover file answers 404, the set is no longer live: the reader reads the manifest again.
+4. A list row shows the row image, a card the full image. When the reader loads the manifest,
+   it chooses the current month on the rider's device if `months` holds it, else `default_month`.
+5. When a cover image or points file answers 404, the reader reloads the manifest if at least
+   one minute has passed since it last requested it.
