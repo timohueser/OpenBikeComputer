@@ -586,7 +586,7 @@ fn cells_agree_on_every_node_they_share() {
 
     // The node all four describe, which is the one the tower stands on.
     let (lat, lon) = node_udeg(ci, cj, SPAN, SPAN);
-    let corner: Vec<i16> = [&nw, &ne, &sw, &se].map(|m| m.at(lat, lon)).into();
+    let corner = [&nw, &ne, &sw, &se].map(|m| m.at(lat, lon));
     assert!(corner.iter().all(|&lift| lift == corner[0]), "the shared corner disagrees: {corner:?}");
     assert!(corner[0] > 0, "the tower stands on that corner");
 }
