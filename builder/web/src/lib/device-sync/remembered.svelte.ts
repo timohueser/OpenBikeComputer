@@ -4,6 +4,7 @@ import type { NextMap } from '../library/records';
 
 /** Bytes on the card by the kind of object. */
 export interface DeviceBytes { map: number; routes: number; rides: number; other: number }
+export interface CardSpace { totalBytes: number; freeBytes: number }
 
 export interface RememberedDevice {
     serial: string;
@@ -19,6 +20,7 @@ export interface RememberedDevice {
     built: ({ object: string } & Omit<NextMap, 'bytes'>) | null;
     routes: number;
     bytes: DeviceBytes;
+    storage?: CardSpace | null;
     /** The rides that came in on `day`, a local `YYYY-MM-DD`. */
     came: { day: string; count: number } | null;
     /** The `ObjectId`s of the rides that the library does not take: demo rides and rides with no points or no clock. */

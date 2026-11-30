@@ -107,6 +107,14 @@ pub struct ArchiveResult {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StorageInfo {
+    pub store: StoreId,
+    pub sequence: u64,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchiveError {
     Unsupported,
     SourceMismatch,
@@ -133,6 +141,9 @@ pub trait Store {
 
     /// The catalog commit sequence: the staleness hint a paged listing is checked against.
     fn commit_sequence(&self) -> u64;
+
+    /// Card capacity and live allocator space for a readable store, without media I/O.
+    fn storage_info(&self) -> StorageInfo;
 
     /// The next `ObjectId` the cursor will hand out. Reading it reserves nothing: the commit that
     /// publishes a create is what advances the cursor.

@@ -987,10 +987,10 @@ pub fn fixtures() -> Vec<Fixture> {
     ));
 
     let mut unknown_opcode = put_create_request();
-    unknown_opcode[5] = 0x0A;
+    unknown_opcode[5] = 0x7F;
     all.push(negative(
         "unknown-opcode",
-        "Nine opcodes, and no generic forwarding path.",
+        "An unassigned opcode has no generic forwarding path.",
         Target::ControlRecord { code: ("unsupported", 1), detail: ("opcode", 1) },
         unknown_opcode,
     ));

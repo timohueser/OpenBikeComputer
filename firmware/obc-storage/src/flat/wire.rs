@@ -166,6 +166,15 @@ impl<D: BlockDevice> v4::Store for FlatStore<D> {
         self.sequence()
     }
 
+    fn storage_info(&self) -> v4::StorageInfo {
+        v4::StorageInfo {
+            store: v4::Store::store_id(self),
+            sequence: self.sequence(),
+            total_bytes: self.total_bytes(),
+            free_bytes: u64::from(self.free_extents()) * self.extent_size(),
+        }
+    }
+
     fn next_object_id(&self) -> v4::ObjectId {
         v4::ObjectId(FlatStore::next_object_id(self).0)
     }

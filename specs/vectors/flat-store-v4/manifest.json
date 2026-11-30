@@ -313,7 +313,7 @@
     {
       "name": "unknown-opcode",
       "file": "negative/unknown-opcode.json",
-      "sha256": "380817a4f9bbf0d27e38772d6eb3cad29c94ab3ecf29818ce32f1152612b613c"
+      "sha256": "a432df013279ca48491fdd8552dc83ae354062a8cfb5795cc5f78007d29f08b9"
     },
     {
       "name": "request-carrying-a-response-flag",
