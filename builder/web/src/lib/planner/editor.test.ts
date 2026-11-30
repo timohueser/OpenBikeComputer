@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dayStage, releaseNight, reverseTrip, repartitionDays, closeLoop, isThereAndBack, loopTrip, oneWay, startLoopHere, thereAndBack, emptyTrip, setEndpoint, removeRoutePoint, maxRidingDays, reorderPoint, addClickedPoint, addPointNear, dayStops, guessDays, guessedTrip, insertPoint, nightOrderConflicts, orderedRoutePoints, overnightWindow, pinNight, pinNights, planTitle, planView, replacePoint, routeLegsAround, dragPointOut, fewerDays, multiDay, routeToTrip, setDrawnLeg, setDays, setLegMode, setSplit, type RoutePoint, type Trip } from './editor';
+import { dayStage, joinDays, splitDay, releaseNight, reverseTrip, repartitionDays, closeLoop, isThereAndBack, loopTrip, oneWay, startLoopHere, thereAndBack, emptyTrip, setEndpoint, removeRoutePoint, maxRidingDays, reorderPoint, addClickedPoint, addPointNear, dayStops, guessDays, guessedTrip, insertPoint, nightOrderConflicts, orderedRoutePoints, overnightWindow, pinNight, pinNights, planTitle, planView, replacePoint, routeLegsAround, dragPointOut, fewerDays, multiDay, routeToTrip, setDrawnLeg, setDays, setLegMode, setSplit, type RoutePoint, type Trip } from './editor';
 import { coordinateAt, kilometres, type Coordinate } from './geo';
 import { calculateLine, type RoutingLine } from './routing';
 import { LegCache } from './route-legs';
@@ -666,5 +666,53 @@ describe('official day boundaries', () => {
             expect(via?.coordinate).toEqual(along(.3));
             expect(via?.stages).toBeUndefined();
         }
+    });
+});
+
+describe('joining and splitting days', () => {
+    // Four days: a kept night at the end of a trail stage, a moved day end, and a kept night with a marker on its leg and
+    // a kind of place to sleep of its own.
+    const fourDays = (): Trip => {
+        const first = pin({ ...testTrip(), days: 4 }, 1, along(.3), 'Olten');
+        const kept = pin(setSplit(first, testLine(first), 2, .5), 3, along(.8), 'Bern');
+        return { ...kept, nightStay: { 3: ['camp'] },
+            points: [...kept.points.map(p => p.night === 1 ? { ...p, stages: [1, 2] as [number, number] } : p),
+                { id: 'view', kind: 'marker', label: 'View', coordinate: along(.7), legEnd: 'night-3' }] };
+    };
+    const ends = (trip: Trip) => view(trip).days.map(day => day.to);
+
+    it('joins at a kept night, which stays on the route as a shaping point, and renumbers the nights after it', () => {
+        const trip = fourDays(), joined = joinDays(trip, 1);
+        expect(orderedRoutePoints(joined).map(p => p.coordinate)).toEqual(orderedRoutePoints(trip).map(p => p.coordinate));
+        expect(orderedRoutePoints(joined).map(p => p.night ?? p.kind)).toEqual(['start', 'via', 2, 'finish']);
+        expect(orderedRoutePoints(joined)[1]).toMatchObject({ kind: 'via', label: 'Shaping point' });
+        expect(orderedRoutePoints(joined)[1].stages).toBeUndefined();
+        expect(joined).toMatchObject({ days: 3, daysSet: true, splits: { 1: .5 }, nightStay: { 2: ['camp'] } });
+        expect(joined.points.find(p => p.id === 'view')?.legEnd).toBe('night-2');
+        expect(ends(joined)).toEqual([.5, ends(trip)[2], 1]);
+        expect(isTrip(joined)).toBe(true);
+    });
+
+    it('joins at a moved day end, which goes', () => {
+        const joined = joinDays(fourDays(), 2);
+        expect(joined).toMatchObject({ days: 3, splits: undefined, nightStay: { 2: ['camp'] } });
+        expect(ends(joined)).toEqual([ends(fourDays())[0], ends(fourDays())[2], 1]);
+    });
+
+    it('splits the shown day in the middle of its riding time and renumbers the nights after it', () => {
+        const trip = fourDays(), day = view(trip).days[2], split = splitDay(trip, testLine(trip), day);
+        expect(split.points.filter(p => p.kind === 'night').map(p => p.id).sort()).toEqual(['night-1', 'night-4']);
+        expect(split).toMatchObject({ days: 5, daysSet: true, splits: { 2: .5, 3: expect.closeTo(.65, 6) }, nightStay: { 4: ['camp'] } });
+        expect(split.points.find(p => p.id === 'view')?.legEnd).toBe('night-4');
+        expect(ends(split)).toEqual([ends(trip)[0], .5, expect.closeTo(.65, 6), ends(trip)[2], 1]);
+        // The first half of this line takes twice as long per kilometre, so the riding time from .25 to the finish halves at .5,
+        // not at .625.
+        const two = { ...testTrip(), days: 2 }, line = testLine(two), km = view(two).total;
+        const slow: RoutingLine = { ...line, coordinates: [line.coordinates[0], along(.5), line.coordinates[1]], elevation: [null, null, null],
+            elapsed: [0, km * 240, km * 360], seconds: km * 360 };
+        expect(splitDay(two, slow, { number: 2, from: .25, to: 1 }).splits?.[2]).toBeCloseTo(.5, 6);
+        expect(splitDay(two, undefined, { number: 2, from: .5, to: 1 })).toBe(two);
+        const longest = setDays(testTrip(), maxRidingDays);
+        expect(splitDay(longest, testLine(longest), view(longest).days[0])).toBe(longest);
     });
 });

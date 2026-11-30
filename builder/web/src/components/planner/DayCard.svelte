@@ -34,7 +34,7 @@
     import { dayStage, duration, type Trip } from '../../lib/planner/editor';
     import { heightIn, heightUnit } from '../../lib/settings/format';
 
-    let { trip, day, from, to, foot = false, flash = false, theme, ascentKnown, nights, conflict, profile, onOpen, onShowEnd, onShowConflict }: {
+    let { trip, day, from, to, foot = false, flash = false, theme, ascentKnown, nights, conflict, profile, onOpen, onShowEnd, onShowConflict, onSplit }: {
         trip: Trip;
         day: Day;
         /** Where the day starts and ends: a town, or the start or the finish of the trip. */
@@ -56,6 +56,8 @@
         /** Shows the place of a set night on the map. */
         onShowEnd?: () => void;
         onShowConflict: () => void;
+        /** Makes the day two days. */
+        onSplit?: () => void;
     } = $props();
 
     const night = $derived(nightText(day, nights));
@@ -93,6 +95,9 @@
     {/if}
     {#if conflict !== null}
         <p class="warn"><Icon name="warning" size={15} />Ends before day {conflict}'s overnight · <button type="button" class="planner-action" onclick={onShowConflict}>Show</button></p>
+    {/if}
+    {#if onSplit}
+        <p class="actions"><button type="button" class="planner-action quiet" onclick={onSplit}>Split day</button></p>
     {/if}
     {#if foot}
         <div class="night" class:set={!!day.pinned} class:flash>
@@ -223,6 +228,11 @@
         color: var(--coral);
     }
     .warn :global(svg) { margin-right: 2px; }
+    .actions {
+        margin: 0;
+        padding: 8px 12px;
+        border-top: 1px solid var(--line);
+    }
     .night {
         display: flex;
         align-items: center;

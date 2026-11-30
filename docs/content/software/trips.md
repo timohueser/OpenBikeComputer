@@ -92,7 +92,10 @@ days as they become with the stop under the pointer, so the rider compares befor
 opens in place, and one button ends the day in the town or at a place selected in it. "All days" or
 Escape goes back one level. The town moves the night, as does a drag of the day end. A campsite or
 a hotel keeps it. A kept night is a place, with a filled marker. A moved night is a point on the
-route, with a dotted marker. "Let the planner choose" makes the night a suggestion again. The night
+route, with a dotted marker. "Let the planner choose" makes the night a suggestion again. "Join
+with next day" on a night makes its two days one; a kept night there stays on the route as a
+point that shapes it. "Split day" on an open day adds a moved night halfway through its riding
+time. The days after count on, and the planner suggests the free nights again. The night
 sets other kinds for itself only. A night of one kind only (campsites, huts or shelters) ends at a
 place of that kind. Other nights end in the town, as "Sleep near Ulrichen", because the planner
 cannot pick a hotel in the rider's price range.
