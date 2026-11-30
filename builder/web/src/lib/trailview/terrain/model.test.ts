@@ -40,7 +40,10 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 const A = { level: CELL_LEVEL, x: 4286 * 8, y: 2888 * 8 }, B = { level: CELL_LEVEL, x: 4286 * 8 + 1, y: 2888 * 8 };
 
 describe('the records store', () => {
-    afterEach(() => vi.unstubAllGlobals());
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+    });
 
     /** A records store with its two workers ready; `features` gives a feature tile's body. */
     async function store(features: () => Promise<ArrayBuffer> = async () => new ArrayBuffer(4)) {
@@ -302,6 +305,30 @@ describe('the records store', () => {
         await settle();
         const [fresh] = FakeWorker.all[2].builds;
         expect([worker.dead, bodies(fresh)]).toEqual([true, [true]]);
+    });
+
+    it('fetches a cell\'s inputs again after a failure while its pages wait, and fails the cell after the last try', async () => {
+        let failures = 3;
+        const { records, posted } = await store(async () => {
+            if (failures-- > 0) throw new TypeError('Failed to fetch');
+            return new ArrayBuffer(4);
+        });
+        vi.useFakeTimers();
+        // Cells in the middle of tile 4286/2888 read it alone: one fetch a try.
+        const [C, D] = [3, 4].map(dx => ({ level: CELL_LEVEL, x: A.x + dx, y: A.y + 3 }));
+        records.update([{ node: C, distance: 0 }]);
+        // Three failures, 1, 3 and 9 s apart: meanwhile the cell is to come.
+        await vi.advanceTimersByTimeAsync(12_000);
+        expect([posted(), records.waits(C), records.loading]).toEqual([[], true, true]);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(posted().map(({ build }) => build.cell)).toEqual([C]);
+        // A cell whose inputs never come fails after its last try: nothing waits for it.
+        failures = Infinity;
+        records.update([{ node: D, distance: 0 }]);
+        await vi.advanceTimersByTimeAsync(12_000);
+        expect([records.waits(D), records.loading]).toEqual([true, true]);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect([records.waits(D), records.loading, records.stats.failed]).toEqual([false, false, 1]);
     });
 
     it('frees the job of a miss whose cell left', async () => {

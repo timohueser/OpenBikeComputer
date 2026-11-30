@@ -38,6 +38,8 @@ const JOBS = 2;
  * A larger block (`large`), and the block of a cell that is tried with fewer free rows, can find no rows.
  */
 export const RESERVE_ROWS = 384;
+/** The waits before each new fetch of a cell's inputs after a failure: a short outage passes, then the cell fails. */
+const RETRY_MS = [1000, 3000, 9000];
 
 type Ranked = { node: Node; distance: number };
 
@@ -577,7 +579,7 @@ export class Records {
                     if (done) return;
                 }
                 // A feature tile that every worker parsed goes by name.
-                const inputs = await cellInputs(node, { feature_tiles, wanted, words: this.words }, this.features!, this.stored, (column, row) => this.pool.every(slot => slot.tiles.has(`${column}/${row}`)));
+                const inputs = await this.inputs(node, () => this.asked.includes(job), (column, row) => this.pool.every(slot => slot.tiles.has(`${column}/${row}`)));
                 if (!this.asked.includes(job)) return;
                 if (inputs === 'empty') {
                     leave();
@@ -621,15 +623,30 @@ export class Records {
             slot.jobs.delete(id);
             if (slot.build === id) slot.build = undefined;
         };
+        const mine = () => slot.jobs.has(id) && slot === this.pool[k];
         try {
-            const inputs = await cellInputs(cell.node, { feature_tiles, wanted, words: this.words }, this.features!, this.stored);
-            if (!slot.jobs.has(id) || slot !== this.pool[k]) return;
+            const inputs = await this.inputs(cell.node, mine);
+            if (!mine()) return;
             if (inputs !== 'empty') return this.post(k, id, cell, inputs, true);
             leave();
             this.empty(cell);
         } catch (error) {
+            if (!mine()) return;
             leave();
             this.lose(cell, error);
+        }
+    }
+
+    /** A cell's inputs, fetched again RETRY_MS apart after each failure while `asked` holds; the last failure throws. */
+    private async inputs(node: Node, asked: () => boolean, held?: (column: number, row: number) => boolean): Promise<CellInputs | 'empty'> {
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await cellInputs(node, { feature_tiles, wanted, words: this.words }, this.features!, this.stored, held);
+            } catch (error) {
+                if (stopped(error) || attempt === RETRY_MS.length) throw error;
+                await new Promise(resolve => setTimeout(resolve, RETRY_MS[attempt]));
+                if (!asked()) throw error;
+            }
         }
     }
 
@@ -640,7 +657,7 @@ export class Records {
         this.answered();
     }
 
-    /** A build whose inputs did not come: its cell fails, unless the engine stopped. */
+    /** A build whose inputs did not come by the last try: its cell fails, unless the engine stopped. */
     private lose(cell: Cell, error: unknown): void {
         if (stopped(error)) return;
         cell.job = undefined;
