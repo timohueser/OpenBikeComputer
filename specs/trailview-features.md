@@ -6,7 +6,7 @@ the features and the tags that the tiles keep.
 
 - Version: `features_format` 4. A reader reads only the format that it knows.
 - Writers: the bake `host/obc-trailview-features`. Its step reads the OSM of `planner/osm` and the
-  master terrain of the grid of `planner/terrain` in the same release, and the water polygons of
+  master terrain of `planner/terrain/grid` in the same release, and the water polygons of
   the source `water-polygons`.
 - Readers: the TrailView engine (`builder/web/src/lib/trailview/stream/features.ts`), the ground
   plan (`host/obc-ground-plan/src/tile.rs`), `tools/planner_verify.py`.
@@ -49,12 +49,12 @@ lower. A tile that meets `bounds` and that the archive does not hold has no feat
 
 1. Zoom 13 keeps each vertex, except on a way that the road solver aligns (see Alignment).
 2. Below zoom 13, the bake simplifies each line and ring with Douglas-Peucker to `extent / 2048`
-   tile units. A vertex that two features share stays, and so do the ends of a line. Then each edge
-   of an area that crosses another edge of the same feature gets back the vertex at which
-   Douglas-Peucker would split it next, until no two edges cross.
+   tile units. A vertex repeated among the features selected for low zooms stays, and so do the
+   ends of a line. Each edge of an area that crosses another edge of the same feature gets back
+   the next Douglas-Peucker split point, until no two edges cross.
 3. The bake simplifies a feature once for each zoom, before it cuts the feature into tiles.
 4. Below zoom 13 the features have no alignment: a reader draws the chords.
-5. After the cut, the bake rounds each vertex to tile units and removes repeated vertices. A line
+5. After the cut, the bake rounds each vertex to tile units and removes consecutive duplicates. A line
    part with fewer than 2 vertices goes. A ring with fewer than 3 vertices or with no area goes;
    when an outer ring goes, its holes go too.
 
@@ -89,8 +89,9 @@ The features of a tile come in this order:
 
 1. The kinds that no solver sets, in the order of the OSM file, the points and the lines before the
    areas.
-2. The crosses, the buildings, the lifts, the rivers and lakes, the roads, paths and tracks, the
-   bridge piers, the catenary masts, the platforms, the sea, the tunnel tubes and the tunnel ends.
+2. The crosses, the buildings, the lifts, the water solver's features (rivers, streams, lakes,
+   waterfalls, dams and dam points), the roads, paths and tracks, the bridge piers, the catenary
+   masts, the platforms, the sea, the tunnel tubes and the tunnel ends.
 
 The bytes of a tile do not depend on how much of the OSM file lies outside the region.
 
@@ -102,7 +103,8 @@ buffer is below 0 or above 16384. For tile column `c` and row `r` at zoom `z`, a
 coordinates `wx`, `wy` in [0, 1] has `x = round(wx × 2^z × 16384) − 16384c` and
 `y = round(wy × 2^z × 16384) − 16384r`. A feature with `has_plan` 1 counts in quarters of a tile
 unit: `x = round(wx × 2^z × 65536) − 65536c`, and the same for `y`. A vertex that such a feature
-shares with a river or a stream lies on a whole tile unit.
+shares with a river or a stream lies on a whole tile unit. Rounding takes an exact half to the
+nearest even integer.
 
 `dx` and `dy` are the difference from the vertex before, across the parts of the feature. The
 first vertex of a feature is the difference from (0, 0).
@@ -132,14 +134,13 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
 - A track is a way with a `railway` of `rail`, `narrow_gauge`, `light_rail` or `funicular` and no
   `highway`. The class of a track is its `railway`, or `rack` when it has a `rack` tag other than
   `no`. The class of another way is its `highway`.
-- The options of the step hold, in the order of the table, the grade, the smoothing length, the
-  half-width, the shoulder and the fields of the alignment (see Alignment) of each class, and the
-  half-width and the shoulder of each finish of
-  [`data/trailview/finishes.json`](../data/trailview/finishes.json). The other fields of the table
-  (the stamp profile and the cross-section of the engine) are not options of the step.
-- The half-width of a way is that of its carriageway: for a way that is not a track, half its
-  `width` (the number at the start of the tag, at least 0.4 m) where it has one; else `half_m` of
-  its class, at most `half_m` of its finish; at most 15 m.
+- The options of the step hold, in the order of the table, the grade, smoothing length, half-width,
+  shoulder, sidewalk width and margin, and alignment fields of each class. They also hold the
+  half-width and shoulder caps of each finish in
+  [`data/trailview/finishes.json`](../data/trailview/finishes.json) and the fields used by Levels.
+- The carriageway half-width of a non-track way with a numeric `width` prefix is half that
+  number, clamped to 0.4–15 m. Otherwise the half-width is `half_m` of its class, capped by
+  `half_m` of its finish and by 15 m.
 - The outer half-width of a way is its half-width plus the wider of its shoulder (`shoulder_m` of
   its class, at most that of its finish) and `sidewalk_m` of its class.
 - The finish of a way is `Finish::of` of `host/obc-ground-plan/src/sections.rs`, with no town. The
@@ -174,9 +175,10 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
    its grade differs from the terrain's under it by at most 25 %. The ramps are solved last, with
    every other height fixed. Over unknown terrain, a way has no ramp.
 6. Junctions: ways that share a vertex have one height there. The first 4 m of a side road (1.5 m
-   where paths meet) lie on the surface of the through road of a junction, but not past the middle
-   of a way between two junctions. The through road is the first class of the table at the
-   junction; of two ways of that class, the pair that runs most nearly straight on.
+   where paths meet) lie on the surface of the through road of a junction. These pins apply only
+   to vertices at least 1 m nearer to that junction than to the next, and exclude side tunnels.
+   The through road is the first class of the table at the junction; of two ways of that class,
+   the pair that runs most nearly straight on.
 7. Beds: ways side by side lie on one bed (rule 8).
 8. A vertex of a way is beside the nearest way that meets each of these conditions:
    1. That way runs within 26° of the way, it is not of the way's stroke (see Alignment), and the
@@ -187,8 +189,8 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
       shared opening between the two.
    4. It comes first: a class earlier in the table, or of one class a way earlier in the bake's
       order. It is the leader.
-   5. No other way of the two groups (tracks; roads with `highway=track`; paths) lies nearer on
-      that side. A way whose stroke meets the vertex does not count.
+   5. No way in either way's group lies nearer on that side. The three groups are railway tracks,
+      roads (including `highway=track`) and paths. A way whose stroke meets the vertex does not count.
    6. It is near: for a path beside a road or a `highway=track`, the edges of the two carriageways
       lie at most 2 m apart; a track lies within 6 m of a track; two other ways of one group have
       carriageways that overlap.
@@ -282,7 +284,8 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
 - The grades, the ground, the decks, the sags, the covers and the passes are limits.
 - The solve seeks the minimum of the fit plus, per limit, a cost times the square of its distance
   past its band.
-- Its rounds stop where no vertex alone would move by 1 cm.
+- Each scale stops when no vertex alone would move by 1 cm or when it reaches its round limit,
+  40 rounds at the first scale and 80 at the final scale.
 - Costs: the ground past 5 m costs the least, the other limits 100 times more, and the ground past
   8 m 100 times more again.
 - A first solve without limits gives the weights of the fit, the culverts and the covers that
@@ -441,7 +444,7 @@ A way is paved when it has no `surface` tag or one other than `gravel`, `compact
 
 1. OSM decides first. `sidewalk` `both` or `yes` gives both sides, `left` or `right` that side
    only, `no`, `none` and `separate` none. Then `sidewalk:both`, `sidewalk:left` and
-   `sidewalk:right` set their sides: `yes` gives one, `no` and `separate` none.
+   `sidewalk:right` set their sides: `yes` gives one, `no`, `none` and `separate` none.
 2. A side without a tag has a sidewalk where 2 buildings stand within 25 m of the road's middle
    line, on either side of it. A building counts by the box of its outer ring.
 3. A side has no sidewalk inside a bend whose radius is less than the road's edge, the
@@ -488,7 +491,7 @@ The bake adds these to the features of the road solver:
 | tag `storey` | each way of a deck that lies over another deck, at zoom 13 | Its storey over the ground, 2 or more. A deck without the tag lies on storey 1 |
 | tag `slab` | each way of a deck whose room gives less than its full depth (ladder step 2), at zoom 13 | The depth of its slab in metres |
 | line `tunnel-tube` | each chord of the curve of a chain of tunnel ways with a part, at zoom 13 | Two vertices; the heights are the floor. See Tunnel parts |
-| point `tunnel-end` | each opening with a part of its own, at zoom 13 | The middle of its frame line; the height is the floor there. See Tunnel parts |
+| point `tunnel-end` | each head or seam, at zoom 13 | On the axis of the head's first hole or of the room before the seam. Its height is the floor there. See Tunnel parts |
 | tag `parts` | each tunnel way of a room that draws, at zoom 13 | The parts of the two ends of its chain, as `ends` of a `tunnel-tube`: of the head that its opening enters |
 
 #### Levels
@@ -496,8 +499,9 @@ The bake adds these to the features of the road solver:
 1. The bake decides `levels`, `storey` and `slab` by the levels of the ground plan (`graph::levels`
    of `host/obc-ground-plan`, and `graph::level_tags` for the tags) with the rule tables of its own
    build. The options of the step hold the rule values that the levels read (`level_rows` of
-   `kinds.rs`: the graph's fields of each class and waterway kind, and the `structures` of
-   `plan.json`). A change of the code of the levels takes a new revision.
+   `kinds.rs`: the graph's fields of each class and waterway kind, `fill` and `reach` of each
+   class, and the `structures` of `plan.json`). A change of the code of the levels takes a new
+   revision.
 2. The bake builds each zoom-16 cell of each zoom-13 tile that holds a way of the road solver as the
    viewer does: from the zoom-13 tiles of the bake and the terrain tiles of zooms 13 and 12 of the
    grid. Each cell decides the ways inside its square.
@@ -540,7 +544,8 @@ The bake adds these to the features of the road solver:
 
 #### Masts and platforms
 
-- The masts of a track stand evenly along each of its ways, at most 50 m apart, 3 m beside its
+- The masts of a track stand evenly along each of its ways, at most 50 m apart with a 1 cm
+  tolerance on the way's length, 3 m beside its
   middle, or 2.5 m for a narrow gauge (`gauge` below 1200 mm, else `narrow_gauge` and `funicular`).
 - On a bridge a mast stands against the deck's edge: 2.02 m beside the middle, or 1.62 m for a
   narrow gauge.
@@ -569,8 +574,9 @@ The bake adds these to the features of the road solver:
 - Each vertex of an `aerialway` between its ends is a pylon. A way splits at each vertex where
   another `aerialway` ends: there is a mid-station.
 - Where a span is longer than its rig allows, or where a carrier would come nearer the terrain than
-  its clearance, the bake adds a pylon: in the middle of a long span, else at the point of the span
-  at least 25 m from both of its ends where the carrier comes nearest. The rigs are those of
+  its clearance, the bake adds a pylon while the way has fewer than 200 vertices. It takes the
+  middle of a long span. Otherwise it takes the point of least clearance among the 15 interior
+  samples spaced at sixteenths of the span and at least 25 m from both ends. The rigs are those of
   `host/obc-trailview-features/src/lifts.rs`.
 - Each end point has one station, of the first way in the OSM data that ends there (tag
   `stations`). A `building` with an outer ring that holds an end or passes within 0.5 m of it is
@@ -592,7 +598,8 @@ tiles do not hold these areas.
 3. The level comes from the terrain at the waterway's own line, every 5 m: the highest level that
    never rises downstream and lies under the lowest terrain within ±(w/2 + 2 m) across the line and
    at least `freeboard_m` of the kind under the lower terrain at ±(w/2 + `bank_m`). Where the
-   terrain is unknown, a sample takes the level before it.
+   terrain is unknown, a sample takes the preceding level, or the first known level at the start
+   of a reach. A reach with no known levels has unknown heights.
 4. Near a junction, within the bank top's distance of the widest waterway there, the bank tops lie
    in the other waterway's channel and do not count.
 5. A pit on the line lowers the level there and after it, until the terrain falls under it.
@@ -635,7 +642,6 @@ tiles do not hold these areas.
 - A pond (`water=pond`) takes the lowest terrain 2 m inside its shore. A reservoir
   (`water=reservoir` or `landuse=reservoir`) takes the median of the terrain on its outline.
 - An `ele` tag within 1.5 m of the level wins.
-- Of the other kinds, only the `sea` has a height (see Sea).
 - The water solver solves each network apart, with each lake whose bounding box comes within 120 m
   of the bounding box of one of its waterways, and each other lake alone. A lake near two networks
   joins them into one solve. The levels are those of one solve of all waterways and lakes.
@@ -645,8 +651,8 @@ tiles do not hold these areas.
 The bake selects a part for each opening of a tunnel and writes it as the kinds `tunnel-tube` and
 `tunnel-end` (`parts` of `host/obc-trailview-features`). The rule values come from
 `data/trailview/parts.json`, the option `parts` of the step: per group of road classes `look`,
-`collar_max_m`, `wing_max_m` and `least_height_m`, and the values of `bake`. The values below are
-those names. The bake's centimetre is 0.01 m.
+`collar_max_m`, `wing_max_m`, `least_height_m`, `rock` and `bore`, and the values of `bake`.
+The values below are those names. The bake's centimetre is 0.01 m.
 
 Chains and openings:
 
@@ -791,9 +797,10 @@ The numbers, in metres over the floor of the opening unless named:
 - `foot`: the lowest ground under the frame, its wing walls and its collars, less `foot_m`. The
   floors count as ground there, so `foot` is at most −`foot_m`.
 
-The tags hold numbers in metres with at most 2 decimals, and the values of a row separated by a
-space. A row holds one value per lane of a room from its right wall to its left, or per hole of a
-head from the right of its line. A row of pairs holds `a b` per item, its values at the first and
+Lengths in the tags have at most two decimals in metres. On a seam, `across`, `half` and a door's
+offset and half-width have up to three. Spaces separate row values. A row holds one value per lane
+of a room from its right wall to its left, or per hole of a head from the right of its line.
+A row of pairs holds `a b` per item, its values at the first and
 the second vertex. A room of one lane writes no `off`, `edge` or `up`, and a head of one hole no
 `across`, `up` or `kind`.
 
@@ -802,7 +809,7 @@ the second vertex. A room of one lane writes no `off`, `edge` or `up`, and a hea
 | `section` | both | `round`, or `box` for an underpass and for each room of a seam with one; a row on an end |
 | `half`, `height` | both | The inside half-width and height: of a tube, of the room; `height` of a chord its room's height at each vertex, a pair (of a lone tube one value where both are the same); of an end, a row: of each hole's room, its height there (see The floor of a tube). A room of two lanes or more rounds both up to the centimetre |
 | `look` | both | `concrete`, `masonry` or `rock`: of the group, `rock` for a head whose holes are all `rock` |
-| `class`, `surface` | tube | A row: the class of `roads.json` and the `surface` tag of each lane's way, `-` for a way with none |
+| `class`, `surface` | tube | A row per tag, giving each lane's class in `roads.json` and its surface. The tube omits `surface` if every lane lacks it, and uses `-` for a missing value in a mixed row |
 | `road` | tube | A row: the half-width of each lane's carriageway |
 | `along` | tube | A row: the metres along the stroke of each lane's way at the first vertex, negative where the way runs against the chord |
 | `off` | tube | A row of pairs: the metres to the left of the chord to each lane's axis |
@@ -815,7 +822,7 @@ the second vertex. A room of one lane writes no `off`, `edge` or `up`, and a hea
 | `across`, `up` | end | A row: each hole's metres to the left of the point, and its floor over the point's floor |
 | `kind` | end | A row: the part of each hole |
 | `face`, `left`, `right` | end | Where the head is a wall: not on `free`, nor on a head of rims |
-| `foot` | end | |
+| `foot` | end | The bottom of the head relative to its floor |
 | `way` | end | A row of the ways that enter the head, from the right: the end vertex of each, `x y` in the frame of the ground plan (2^34 units per side): the point that each zoom-13 tile holds, a quarter unit times 32, or a whole unit times 128 on a way with no alignment |
 | `shift` | end | A row: per way the metres along it from `way` to the line; 0 where it did not move |
 | `front` | end | A row: per way 1 where its hole's front is clear, else 0: no way that lies over the room there (its surface over the hole's floor plus `height`) has its core on the frame line within `half` + `frame_m` of the hole's axis; a deck and a tunnel way do not count. The ground plan builds the approach of a clear front only |
@@ -823,7 +830,7 @@ the second vertex. A room of one lane writes no `off`, `edge` or `up`, and a hea
 
 Seams:
 
-- A seam has the tags `part`, `heading`, `half`, `height`, `across`, `up` and `door` only.
+- A seam has the tags `part`, `heading`, `half`, `height`, `across` and `up`, plus `door` where a lane ends on the line.
 - Its point lies on the axis of the room before the line, at that room's end; its height is that
   room's floor there.
 - Its first hole is that room: `across` and `up` 0, the room's `half` and its height there. Each
@@ -841,12 +848,13 @@ Tubes:
 - The two chords at a vertex write the same values for it.
 - A tube of one lane at a seam has a vertex between its ends, in the middle of its metres outside
   the `clear` of each end (`vertex_gap_m` at an end with none).
-- The app reads neither kind. The tag `levels` and the heights of a tunnel way do not change with
-  the parts.
-- A way that ends at an opening of a built head widens its shoulder and the layers out of it, so its
-  core's edge (where its wall or bank stands) reaches the jamb lines of its lane (the wall or the
-  edge to the next lane, the farther of the two from its axis). It narrows back to its own width
-  over `approach_m` of `design` in `data/trailview/parts.json`, or over the way where it is shorter.
+- The viewer reads both kinds to build the tunnel parts. The tag `levels` and the heights of a
+  tunnel way do not change with the parts.
+- At a clear front the ground plan builds one forecourt per room. Its carriageway and core span
+  the lanes' jambs plus `frame_m` on either side, then taper beyond the front of the head wall.
+  At an obstructed front the way widens its shoulder and the layers outside it to the farther
+  jamb of its lane. It narrows back to its own width over `approach_m` of `design` in
+  `data/trailview/parts.json`, or over the way where it is shorter.
 
 #### Rooms
 
@@ -865,8 +873,9 @@ Definitions:
   `wall_m`, two `shell_m`, or one lies over the other by its `height`, `shell_m` and `slab_m`, each
   less the bake's centimetre.
 
-The bake reads each arm every whole metre from opening to opening against the axes of the other arms
-near it, with the heights of the road solver. At a metre another arm is, tested in this order:
+The bake samples each arm at equal intervals of at most 1 m from opening to opening against the
+axes of the other arms near it, with the heights of the road solver. At a metre another arm is,
+tested in this order:
 
 1. open: its foot lies past its openings;
 2. apart: the gap is `wall_m` or more, less 0.01 m;
@@ -959,7 +968,7 @@ vertex from both rooms (`rooms_that_touch`, with places). For this count:
 
 Between its openings, the floor of a tube touches no other way. The bake lowers it so that the shell
 of the crown lies under each way on top. The heights of a `tunnel-tube` are this floor, and the `z`
-of a `tunnel-end` is the height of the road solver there. The bake sets the floor before the numbers
+of a `tunnel-end` is the floor of its first hole there. The bake sets the floor before the numbers
 of the openings.
 
 Order:
@@ -1060,7 +1069,7 @@ and a selector that matches its tags. An object that no entry takes is not in th
 
 | Field | Value |
 | --- | --- |
-| `kind` | The name: lowercase kebab-case, unique. A tile names its kinds; the engine module of the same name, `builder/web/src/lib/trailview/kinds/KIND.ts`, draws it |
+| `kind` | The unique name in lowercase kebab-case. For a kind drawn by an engine module, the module is `builder/web/src/lib/trailview/kinds/KIND.ts` |
 | `geometry` | `point`: a node. `line`: a way, open or closed. `area`: a closed way, or a multipolygon relation with its holes. A closed way with `area=yes` is an area only, and one with `area=no` is a line only. Another closed way is a line and an area, and can give one feature of each, except when one tag selects it for a line entry and for an area entry: then it is an area only, as a closed `waterway=dam` is |
 | `match` | A list of selectors. One selector must match. A selector maps OSM keys to `"*"`, any value other than `no`, or to a list of values. Each key of the selector must match |
 | `keep` | The OSM keys whose values the tiles keep, when the object has them |

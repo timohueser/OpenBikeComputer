@@ -108,7 +108,7 @@ Daily values:
 | --- | --- |
 | Maximum temperature | Maximum of the hourly 2 m temperatures at local 00:00 to 23:00 |
 | Minimum temperature | Minimum of the same 24 values |
-| Rain | Sum of the 24 hourly precipitation totals that end at local 01:00 to 24:00 |
+| Rain | Sum of the 24 nonnegative hourly precipitation totals (negative values count as zero) that end at local 01:00 to 24:00 |
 | Daytime wind | Mean of the 10 hourly 10 m wind speeds at local 09:00 to 18:00 |
 
 Detail planes, for each year and week:
@@ -121,7 +121,7 @@ Detail planes, for each year and week:
 | `tmin` | Mean of the daily minimum temperatures |
 | `wind` | Mean of the daily daytime wind × `wind_factor` |
 
-A week with a missing hour is missing.
+A missing hourly input makes the weekly fields that use it missing for that cell.
 
 Overview planes, for each week, use the decoded detail values of the years that are not missing:
 
@@ -144,11 +144,12 @@ T + `lapse_tmin` × (h − `orography`) ÷ 1000, with the rate of the month.
 
 `lapse_tmax`: the monthly mean of a cell is the mean of the daily maximum temperatures over the days
 of the month in all years. A least-squares fit T = a + b × height + c × lon + d × lat through the
-5 × 5 cells around the cell gives b. When the heights of these cells differ by less than 100 m, b is
-−6.5 K/km. `lapse_tmin` is the same for the daily minimum temperatures.
+5 × 5 cells around the cell gives b. Only cells with height and all monthly means enter the fit. A missing monthly mean at the centre
+leaves its rates missing. With fewer than six usable cells or less than 100 m of relief, b is −6.5 K/km. `lapse_tmin` is the same for the daily minimum temperatures.
 
 `rose`: the wind comes from the direction atan2(−u, −v), clockwise from north. Sector s holds the
-directions from 22.5 s − 11.25° up to, but not including, 22.5 s + 11.25°.
+directions from 22.5 s − 11.25° up to, but not including, 22.5 s + 11.25°. A missing daytime wind
+sample leaves every month of that cell’s rose missing.
 
 ## Metadata
 

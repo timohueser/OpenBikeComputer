@@ -28,8 +28,7 @@ so are the versions of a prepared source. A prepared version has no other copy. 
 | `.partial/<dataset>/` | The unfinished downloads of `archive get`. You can delete it when no `archive get` runs |
 
 A file goes into `mirror/` only after its check: the size, the `ETag` and the MD5 that the listing
-gives, and a `Last-Modified` day that is not after the one of the listing. The modification time of
-a file in `mirror/` is the `Last-Modified` time of upstream.
+gives, and a `Last-Modified` day that is not after the one of the listing. When the listing gives a modification time, the download preserves it in `mirror/`.
 
 ## `data/archive/<dataset>.toml`
 
@@ -72,8 +71,7 @@ the `origin` of a `cmr` table sends `EARTHDATA_TOKEN`, an Earthdata Login user t
 token. A file whose name ends with `.hdf` or `.tif` enters `mirror/` only when it starts with the
 magic of HDF4 or TIFF, so a login page is no file; `verify` checks the magic too. SIGINT or
 SIGTERM stops a get after the files that it takes, and the get fails. A file that a stopped get did
-not try is not in `missing`; `listed` keeps the dataset incomplete. A file in place without a size
-or a day upstream downloads again.
+not try is not in `missing`; `listed` keeps the dataset incomplete. A file without a manifest entry downloads when upstream gives neither a size nor a modification day.
 
 Each `obc data archive` command and a test of `host/obc-data` refuse a dataset that breaks a rule:
 
@@ -103,7 +101,7 @@ The version of a dataset:
 | `got` | The day of the last `archive get`, `YYYY-MM-DD` in UTC |
 | `files` | Each verified file: `path` under the root, `bytes`, `sha256`, and, when upstream gives them, `modified`, its `Last-Modified` day, and `etag`, the `ETag` of a bucket listing. A file without `sha256` makes the manifest unreadable |
 | `missing` | Each listed file that the get tried and the root does not hold: `path`, `bytes` when known, `error`, and for a kept file the `sha256` that the manifest recorded |
-| `listed` | The files that the last get listed. The dataset is complete when each is in `files` and in place |
+| `listed` | The number of files the last get listed. The dataset is complete when this is nonzero and every listed file is in place with its recorded size |
 | `clms_dataset_uid`, `clms_file_id` | The `dataset` and `file` of `clms` |
 
 ## Get
@@ -112,11 +110,11 @@ The version of a dataset:
 
 - The get refuses while a root of `OBC_DATA_ARCHIVE` does not exist, such as a drive that is not
   mounted: that root can hold the dataset.
-- The root is `--root`, which must be a root of `OBC_DATA_ARCHIVE` and refuses while another root
-  has the manifest of the dataset. Else it is the root that has the manifest, or else the
-  `.partial/<dataset>/` of a get that stopped before it wrote one. Else, for a kept
-  dataset, the first root that has `kept/<dataset>/`; for another dataset, the first root that has
-  the free space for the listed bytes and 4 GiB more.
+- The root that holds the manifest takes priority, then the first root with an unfinished
+  `.partial/<dataset>/`. An explicit `--root` must be in `OBC_DATA_ARCHIVE` and match that root
+  when one exists. For a new kept dataset it must contain `kept/<dataset>/`. Without `--root`,
+  a new kept dataset takes the first root with that folder. Other new datasets take the first
+  root with space for the larger of the listed bytes and `bytes_estimate`, plus 4 GiB.
 - The listing: for each URL, a `HEAD` request for its `Content-Length` and `Last-Modified`;
   for each `s3` table, the pages of the bucket listing, with the size, the `ETag` and the
   `LastModified` of each object, each page with the retries of [Fetch](obc-data-store.md#fetch). A page that fails
@@ -132,8 +130,8 @@ The version of a dataset:
   bytes keep the entry and its day. Other bytes replace the file in place and have the day of the
   get as `modified`. Other bytes on the day of the entry fail the file and leave the file in place:
   one day names one set of bytes.
-- A file on disk with the `Content-Length` and the `Last-Modified` day of upstream as its size and
-  modification day is read in place once.
+- Before downloading, the get can read a file in place when upstream gives a size or modification
+  day, each value it gives matches, and any listed MD5 matches.
 - Each other file downloads into `.partial/<dataset>/` with the retries and the resume of
   [Fetch](obc-data-store.md#fetch), four files at a time, and goes into `mirror/` after its check. An `ETag` of 32
   hex digits in a bucket listing, which S3 and GCS give for a file of one part, is its MD5.

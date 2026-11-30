@@ -1,6 +1,7 @@
 //! Place, graph and snap section encoding.
 use crate::nav::{polyline_len_m, NavGraph};
 use obc_elevation::ElevationSource;
+use obc_formats::geo::ground_dist_m;
 use obc_formats::obcm::{
     nav_edge_id, settlement_class_of, BRANCH_BIT, CHUNK_END, EMPTY_LEAF, FILLER, NAV_CHUNK_SIZE, NAV_EDGE_FIXED_LEN,
     NAV_EDGE_MAX_CHUNKS, NAV_EDGE_MAX_RECORDS_PER_CHUNK, NAV_MAX_DEGREE, NAV_MAX_PROFILES, NAV_NEIGHBOR_LEN,
@@ -12,7 +13,6 @@ use obc_map_core::serialize::{
     densify, emit_nav_section, emit_poi_section, pack_profile_table, NavBody, NavProfile, PoiBytes,
 };
 use obc_map_core::tree::{flatten_tree, FlattenTree, TreeWalk};
-use obc_map_scene::ground_dist_m;
 use obc_places::metadata::{table_row, Poi};
 use std::io;
 

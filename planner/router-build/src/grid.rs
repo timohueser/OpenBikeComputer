@@ -188,6 +188,7 @@ pub fn route_tiles(catalog: &Value, cells: &[&str]) -> Result<BTreeMap<String, V
 mod tests {
     use super::*;
     use crate::catalog::{decode, encode};
+    use obc_formats::geo::M_PER_DEG;
 
     #[test]
     fn the_cells_of_freiburg_are_the_zoom_9_tiles_it_overlaps_clipped_to_it() {
@@ -220,7 +221,7 @@ mod tests {
         // Across the edge of 66 and 67, a vertex each 760 m, 75 m north and south in turn.
         let line: Vec<P> = (0..40)
             .map(|k| {
-                let north = if k % 2 == 0 { 75.0 } else { -75.0 } / 111_320.0;
+                let north = if k % 2 == 0 { 75.0 } else { -75.0 } / M_PER_DEG;
                 [((b[2] - 0.195 + 0.01 * k as f64) * 1e6).round() as i32, ((lat + north) * 1e6).round() as i32]
             })
             .collect();

@@ -52,6 +52,19 @@ class CheckPathsTests(unittest.TestCase):
             ["tools/README.md: `tools/gone.py` does not exist", "tools/README.md: `docs/content/gone/` does not exist"],
         )
 
+    def test_path_anchors_use_exact_directory_spelling(self):
+        exists = Path.exists
+
+        def case_insensitive_exists(path):
+            return exists(path.with_name("data") if path.name == "DATA" else path)
+
+        page = "`DATA/addresses` and `data/missing`"
+        with mock.patch.object(Path, "exists", case_insensitive_exists):
+            self.assertEqual(
+                self.problems({"data/README.md": "", "tools/README.md": page}),
+                ["tools/README.md: `data/missing` does not exist"],
+            )
+
     def test_a_page_names_only_tasks_that_exist(self):
         page = "Run `obc test -p CRATE`, `obc help test` or `obc TASK --help`.\n```sh\n./tools/obc gone --now\nobc check-docs\n```\n"
         self.assertEqual(

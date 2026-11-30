@@ -16,7 +16,7 @@ the stamp worker makes of the feature tiles for some terrain nodes.
 
 ## Archives
 
-Each archive is a tile pyramid over the region bounds.
+The ground and colour archives are tile pyramids over the region bounds.
 
 | Field | Value |
 | --- | --- |
@@ -29,15 +29,17 @@ Each archive is a tile pyramid over the region bounds.
 Texel (column, row) of tile z/x/y covers that cell of the 512 × 512 grid of the tile. Row 0 is
 the north edge and column 0 is the west edge. The value of a texel is the value at its centre.
 
-A tile that the archive does not hold has no data: the engine draws its parent. The release packs
-each archive in [map packs](planner-offline.md#grid-publication-and-selection):
+For a missing ground tile the viewer draws the nearest available ancestor. A missing colour tile
+supplies no satellite colour for that quarter. The release packs each archive in
+[map packs](planner-offline.md#grid-publication-and-selection):
 `maps/tiles/<kind>/<z>-<x>-<y>.pmtiles`, with the
 TileJSON `maps/<kind>.json`. The kind is `trailview-ground` for the ground, and
 `trailview-colour-<archive>` for the colour.
 
-Decode a tile without colour conversion and without premultiplied alpha (`createImageBitmap`
-with `colorSpaceConversion: 'none'` and `premultiplyAlpha: 'none'`): the bytes are data. A 2D canvas
-premultiplies alpha, so read the pixels through a WebGL texture, not `getImageData`.
+Decode without colour conversion or premultiplied alpha. Ground RGB must survive even under
+alpha 0. The viewer probes its WebGL decode with `createImageBitmap` options
+`colorSpaceConversion: 'none'` and `premultiplyAlpha: 'none'` and uses a lossless WebP
+decoder in WebAssembly if the browser changes those bytes.
 
 The archive metadata is a JSON object:
 
@@ -166,7 +168,7 @@ round(255 × refl^(1/2.2)). A rule reads the colour c of a texel as refl = (c ÷
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Fewer than 3 valid looks in the quarter: the engine paints the palette |
+| 0 | Fewer than 3 valid looks in the quarter. The viewer uses the other quarter around the date when it has colour, otherwise the palette |
 | 1 | The quarter saw snow. The colour is that of the nearest quarter without snow, the previous one first, or black |
 | 2–255 | NDVI = (code − 1) / 127 − 1 |
 
@@ -204,8 +206,9 @@ NDVI code of those that measured one. It is 1 where more children saw snow than 
 
 ## Rules
 
-`trailview-rules` is one file, `trailview/rules.json`, from `data/trailview/`. The bake rejects a
-ruleset with a problem.
+The release publishes `trailview/rules.json` from `data/trailview/`. The rules step rejects a
+ruleset with a problem. It also writes `regions.json`, `materials.json` and `ground.json` for
+the ground bake.
 
 | Key | Value |
 | --- | --- |
@@ -272,9 +275,9 @@ bits are never 15.
 
 | Bits | Meaning |
 | --- | --- |
-| 0–6 | Canopy height h, 1 to 127: h × 0.5 m, the 95th percentile of the canopy pixels. A higher canopy has 127 |
+| 0–6 | Canopy height from the prepared forest's `height_dm` band, in 0.5 m steps. Forest cells use codes 6 to 127, with taller canopies at 127 |
 | 7–10 | Cover c, 1 to 10: c × 10 %, the share of the cell where the canopy is 3 m high or more |
-| 11–13 | Stems class, the trees 5 m high or more per hectare: see the table below |
+| 11–13 | Class of the prepared forest's `stems_per_ha` band, as listed below |
 | 14–15 | Leaf type: 0 unknown, 1 broadleaved, 2 coniferous, 3 mixed |
 
 | Stems class | Stems per hectare |
@@ -289,7 +292,8 @@ bits are never 15.
 | 7 | 600 or more |
 
 The leaf type comes from the conifer share of the cell: 25 % or less is broadleaved, 75 % or
-more is coniferous, and a share in between is mixed. A cell without a share is unknown.
+more is coniferous, and a share in between is mixed. A forest cell without a conifer share retains
+its height, cover and stems class with leaf type 0.
 
 ## Stamps
 
@@ -307,12 +311,13 @@ feature tile.
 | Tile compression | gzip |
 | Bounds | The region bounds |
 
-The archive holds each node of zooms 9 to 12 whose feature tile `trailview-features` holds. At zoom
-13 it holds, for each zoom 13 feature tile, a u16 little-endian mask of its 16 nodes of zoom 15: bit
-(x mod 4) + 4 × (y mod 4) is set when the archive holds node 15/x/y. It holds only the nodes of
-zoom 15 that have a structure mesh; the structure meshes of the others are `EMPTY_MESHES` of
-`node-bytes.ts`. A node that the archive does not hold, or whose bytes do not decode, the viewer
-makes in the stamp worker. The release packs the archive in [map
+Each feature tile at zooms 8 to 11 supplies all four terrain nodes one zoom finer. For each zoom
+13 feature tile, the stamp archive holds a u16 little-endian mask of its 16 nodes of zoom 15: bit
+(x mod 4) + 4 × (y mod 4) is set when the archive holds node 15/x/y. A zoom 15 entry holds the
+structure job's result, including anchored meshes, anchors and point models. A clear bit means
+the result is `EMPTY_MESHES` of `node-bytes.ts` and needs no mesh request. The viewer uses the
+stamp worker when a required entry or mask is missing or fails to decode.
+The release packs the archive in [map
 packs](planner-offline.md#grid-publication-and-selection):
 `maps/tiles/trailview-stamps/<z>-<x>-<y>.pmtiles`, with the TileJSON `maps/trailview-stamps.json`.
 

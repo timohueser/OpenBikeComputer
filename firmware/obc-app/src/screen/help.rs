@@ -35,9 +35,7 @@ impl HelpScreen {
     }
 
     pub(crate) fn refresh(&mut self, fix: Option<Fix>, age: Option<u32>, live: bool, elevation: Option<i32>) -> bool {
-        let position = fix
-            .filter(|f| (-90_000_000..=90_000_000).contains(&f.lat) && (-180_000_000..=180_000_000).contains(&f.lon))
-            .map(|f| (f.lon, f.lat));
+        let position = fix.filter(|f| obc_formats::geo::valid_position(f.lon, f.lat)).map(|f| (f.lon, f.lat));
         let live = live && position.is_some();
         let changed = (self.position, self.age_s, self.live, self.elevation) != (position, age, live, elevation);
         self.position = position;
