@@ -1,17 +1,17 @@
 # Ride archive metadata
 
-The device keeps proof that a client holds the exact finalized ride bytes. This proof controls the
-synced indicator. It does not authorize deletion. The device never deletes routes or rides
-automatically.
+The device keeps proof that a client archived the exact finalized ride identified by each source
+tuple. This proof controls the synced indicator. It does not authorize deletion.
 
 - Version: `OBRM` version 2. Unknown versions are errors.
 - Writers: `firmware/obc-storage` (`src/flat/metadata.rs`).
-- Readers: `firmware/obc-storage` (`src/flat/metadata/read.rs`).
+- Readers: `firmware/obc-storage` (`src/flat/metadata/read.rs`), the web sync
+  (`builder/web/src/lib/device-sync/metadata.ts`, proof rows).
 - Code authority: `firmware/obc-storage/src/flat/metadata.rs` (header and row lengths, row cap);
   `firmware/obc-formats/src/navigator.rs` (checkpoint); `firmware/obc-formats/src/trip_progress.rs`
   (progress records).
 - Test vectors: the [two-ride vector](vectors/ride-archive-metadata/two-rides.bin) binds two exact
-  source tuples on StoreId `42` repeated 16 times.
+  source tuples on a StoreId of 16 `0x42` bytes.
 - Related: [archive receipts](ride-archive-receipts.md), [flat-store format](flat-store-format.md).
 
 One current Metadata object stores the proof rows. Its object identity and revision follow the
@@ -39,9 +39,10 @@ rows. Integers use little-endian encoding.
 | 32 | 2 | kind `3` (Ride) |
 | 34 | 6 | zero |
 
-Rows have strictly increasing nonzero object IDs and revisions. Duplicate IDs, other kinds, unknown
-versions, nonzero reserved bytes, and invalid lengths are errors. Absence of a row means no proof. A
-zero timestamp still proves archive possession. There is no background timestamp update.
+Rows have nonzero object IDs and revisions, in strictly increasing order of object ID. Duplicate
+IDs, other kinds, unknown versions, nonzero reserved bytes, and invalid lengths are errors. Absence
+of a row means no proof. A zero timestamp still proves archive possession. There is no background
+timestamp update.
 
 ## Navigator checkpoint
 
@@ -84,11 +85,10 @@ payload CRCs with bounded block scratch, closes temporary holds, and completes t
 barrier before offering Resume. Route removal or replacement must refuse while the checkpoint
 depends on that exact object. Clearing or completing the journey releases its original dependency.
 
-Acceptance adds a route-only `ASSISTANT_ACCEPTED` catalog amendment to the same batch that replaces
-Metadata. The amendment preserves the exact source tuple and payload extents. Readback checks both
-the Metadata bytes and the accepted catalog entry. The commit is atomic: recovery cannot expose a
-checkpoint without its acceptance flag. Clear preserves the flag; a new route payload cannot inherit
-it.
+Writing a checkpoint for a followed route without `ASSISTANT_ACCEPTED` sets that flag in the same
+batch that replaces Metadata, including for a rider-selected route. The amendment preserves the
+exact source tuple and payload extents. Readback checks both the Metadata bytes and the accepted
+catalog entry. The commit is atomic. Clear preserves the flag. A new route payload cannot inherit it.
 
 Explicit cleanup skips both checkpoint source IDs and the live active route. Explicit removal or
 replacement of either checkpoint source is refused. Invalid Metadata makes cleanup fail closed. It

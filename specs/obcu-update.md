@@ -6,9 +6,11 @@ The byte format of a field firmware update: the update-image container (§1), th
 - Version: container Header Version `1` (§1.1). Boot-state Format Version `0x0002` (§2.1). Stage
   Version `0x0001` (§3.2).
 - Writers: `host/obc-mkimage` (`wrap`, `sign`: containers); the app-side armer
-  (`firmware/obc-dfu/src/armer.rs`: rollback snapshots, boot-state page, stage carve); `obc-boot`
+  (`firmware/obc-fw-nrf54l/src/dfu.rs` and `firmware/obc-dfu/src/armer.rs` for rollback snapshots,
+  boot-state page and stage carve); `obc-boot`
   (boot-state page).
-- Readers: the armer; `obc-boot`; `obc-mkimage inspect`; the iOS app (container header).
+- Readers: the armer; `obc-boot`; `obc-mkimage inspect`; the iOS app and the web builder (container header
+  and image CRC).
 - Code authority: `firmware/obc-dfu` (`no_std`), which `obc-boot` links.
 - Test vectors: [`vectors/`](vectors/README.md) (`update-container.bin`).
 - Related: [flat-store format](flat-store-format.md), [flat-store protocol](flat-store-protocol.md);
@@ -42,7 +44,7 @@ The header's `Sig Scheme` field selects the container's signature:
 
 | `Sig Scheme` | Bytes | Produced by | Armer verdict |
 | :-- | :-- | :-- | :-- |
-| `1`, Ed25519 | `64 + image_len + 64` | `obc-mkimage wrap` / `sign` | accepted iff the signature verifies |
+| `1`, Ed25519 | `64 + image_len + 64` | `obc-mkimage wrap` / `sign` | accepted when the staging scan passes (§1.4) |
 | `0`, unsigned | `64 + image_len` | the device's own rollback snapshot (§2.3) only | **rejected** (§1.4) |
 
 ### 1.1 Header (64 bytes)
@@ -54,7 +56,7 @@ The header's `Sig Scheme` field selects the container's signature:
 | 6 | Reserved | 2 | — | `0` |
 | 8 | Image Len | 4 | `uint32` | Bytes of the raw image following the header |
 | 12 | Image CRC-32 | 4 | `uint32` | CRC-32/IEEE over the raw image **only** |
-| 16 | FW Version | 32 | `char[32]` | UTF-8 `git describe` string, NUL-padded |
+| 16 | FW Version | 32 | `char[32]` | UTF-8 `--version` value from `wrap`, NUL-padded |
 | 48 | Sig Scheme | 2 | `uint16` | `0` unsigned · `1` Ed25519 (§1.3) |
 | 50 | Sig Len | 2 | `uint16` | Bytes of the signature trailer: `0` when Sig Scheme = 0, `64` for Ed25519 |
 | 52 | Reserved | 8 | — | `0` |
@@ -63,22 +65,20 @@ The header's `Sig Scheme` field selects the container's signature:
 Bytes `6..8` and `52..60` are reserved and MUST be zero.
 
 **Decode rule** (`ImageHeader::decode(&[u8; 64]) -> Option`): return `None` on bad magic, a Header
-Version other than `1`, or a Header CRC-32 that doesn't match bytes `0..60`; otherwise `Some`. A
-**valid CRC ⇒ `Some`**, and a version change is a hard reject, never a silent migration.
+Version other than `1`, or a Header CRC-32 that does not match bytes `0..60`. Otherwise it returns `Some`.
 `Sig Scheme`/`Sig Len` are decoded but never validated here. Whether a decoded container may be
 *installed* is the armer's policy call (§1.4), not the codec's. The raw-image CRC (offset 12) is
 verified **separately**, against the staged image bytes, by whoever is about to trust them (the
 armer over the file, the bootloader over the resolved extents).
 
-`FW Version` is read back with trailing NULs trimmed; an over-long version string is truncated to 32
-bytes on a UTF-8 char boundary at wrap time (never mid-codepoint).
+The device reads `FW Version` up to the first NUL or the end of the field. Invalid UTF-8 reads
+as an empty string. The wrapper truncates to 32 bytes on a UTF-8 character boundary.
 
 `Image Len` must not exceed **`MAX_IMAGE_LEN` = 2,023,424** bytes: the whole app slot,
-`__semmc_stage_base - __app_slot_base` in §3's map. The bootloader's install engine erases and
-writes exactly that span. `obc-mkimage wrap` refuses a larger image. The **whole container** is
-`64 + Image Len + Sig Len` bytes, so a transfer that gates on a length gates at the **container**
-ceiling `MAX_CONTAINER_LEN` = `MAX_IMAGE_LEN + 64 + 64` = 2,023,552: a raw image at the cap must not
-be refused for its own framing. A container is delivered as a `PUT` of kind `7`
+`__semmc_stage_base - __app_slot_base` in §3's map. The install engine writes the image in 16-byte RRAM lines,
+padding its last line with `0xFF`. `obc-mkimage wrap` refuses a larger image. The **whole container** is
+`64 + Image Len + Sig Len` bytes, so the largest signed container is
+`MAX_CONTAINER_LEN` = `MAX_IMAGE_LEN + 64 + 64` = 2,023,552 bytes. A container is delivered as a `PUT` of kind `7`
 ([`flat-store-protocol.md`](flat-store-protocol.md) §3.6, §4). Bytes past `64 + Image Len + Sig Len`
 in the delivered file are ignored (§2.3).
 
@@ -86,8 +86,8 @@ in the delivered file are ignored (§2.3).
 
 `obc-boot` is flashed by SWD probe and is not updated by DFU. Its install engine decodes the
 container header off the card (§1.1) and compares it with the `ImageHeader` embedded in the
-boot-state page's `StagedRef` (§2.3). It then CRCs the next `Image Len` bytes and flashes exactly
-those. It reads nothing past the image, and it performs **no signature check**.
+boot-state page's `StagedRef` (§2.3). It then CRCs and flashes the next `Image Len` bytes,
+padding the final write line. It ignores the signature trailer.
 
 ### 1.3 The signature (normative)
 
@@ -121,10 +121,10 @@ firmware change: a device trusts exactly the key its own build carries. See
 ### 1.4 Armer acceptance rules (normative)
 
 The app-side armer's staging scan MUST reject a container unless **all** of the following hold. The
-order is normative: each check is cheap relative to the next, and the order determines which message
-the rider sees:
+order determines which error the scan returns:
 
-1. The 64-byte header decodes per §1.1 → else *bad header*.
+1. A package is staged → else *missing*. It has at least 64 bytes → else *truncated*. Its header
+   decodes per §1.1 → else *bad header*.
 2. `0 < Image Len ≤ MAX_IMAGE_LEN` → else *oversize*.
 3. `Sig Scheme` = `1` **and** `Sig Len` = `64` → else ***unsigned***. This covers a container
    with no signature and any scheme this firmware cannot verify. **An unsigned container is
@@ -134,6 +134,7 @@ the rider sees:
    before the image is read.)
 6. CRC-32 over the image body matches `Image CRC-32` → else *bad CRC*.
 7. Ed25519 verification over §1.3's message succeeds → else *bad signature*.
+8. The whole-object extent chain resolves within `MAX_EXTENTS` (§2.3) → else *I/O error*.
 
 Steps 6 and 7 run over a **single streaming pass** of the image: the same bytes feed the CRC and the
 signature hash. Verification adds no second read of the card and no image-sized buffer. Corruption
@@ -171,8 +172,8 @@ CRC-32. `blob_len` (offset 8) is the total encoded length including the CRC; the
 `Trial`, and recorded inside the `Idle` payload's **Last Outcome** record (§2.2). Its one consumer
 is the app's boot-outcome reconcile, which matches the recorded generation against the arm marker it
 left behind. Nothing compares generations to *reject* a page. `Idle` pins the header field to `0`,
-so the counter is not monotonic across a cycle (`Idle 0 → Armed 1 → Idle 0`). A torn, blank or stale
-page fails the CRC frame and decodes to `Idle` regardless of generation (§2.4).
+so the counter is not monotonic across a cycle (`Idle 0 → Armed 1 → Idle 0`). A page that fails
+its CRC frame decodes to `Idle` regardless of generation (§2.4).
 
 ### 2.2 Payload by State Tag
 
@@ -189,8 +190,8 @@ arm that produced this `Idle`.
 | … | Outcome Generation | 4 | `uint32` | Present only when Has Outcome = 1: the `Generation` of the arm this outcome belongs to |
 
 The bootloader's engine (and the app's trial confirm) writes the **Last Outcome** record into the
-`Idle` it lands on. `Installed` = the staged image is now running (a first-install trial accepted,
-or a rollback that kept the freshly-flashed image because its snapshot was unreadable);
+`Idle` it lands on. `Installed` = the staged image is now running (a confirmed trial, a trial with
+no rollback snapshot, or a rollback whose snapshot failed verification);
 `RolledBack` = an unconfirmed trial was restored to its snapshot; `StageRejected` = the staged image
 failed verification before the app slot was erased; `ArmAbandoned` = the bootloader gave up on an
 `Armed` card it could not read within a bounded retry budget and, **because nothing had been erased
@@ -255,9 +256,8 @@ followed by the raw image. Everything past `64 + Len` — the signature trailer 
 slack in the object's last extent — is ignored by the installer. `Len` / `Image CRC-32` remain
 **raw-image** values: the installer's verify pass reads the leading 64 bytes only to check they
 decode to exactly the `Header` recorded above, then CRCs the next `Len` bytes — and its flash pass
-writes those same `Len` bytes (the container header is skipped, never flashed; the trailer is never
-even read) to the app slot. This is normative for both the armer and the bootloader; the skip
-arithmetic lives once, in `obc-dfu`'s install engine.
+writes those same `Len` image bytes to the app slot. Both passes skip the container header and
+ignore any trailer bytes in the final SD block.
 
 **The rollback snapshot is unsigned.** The armer's copy of the running image, written from the app
 slot into the **rollback reserve** ([`flat-store-format.md`](flat-store-format.md) §3.1, kind `8`)
@@ -285,7 +285,7 @@ The bootloader turns the decoded state into an action with the pure function
 | `Idle` | `Jump` — run the app |
 | `Armed` | `Install(update)` — verify + flash the staged image, then write `Trial` and jump straight into it (the one trial boot) |
 | `Trial` with a rollback snapshot | `Rollback(snapshot)` — flash the snapshot back |
-| `Trial` with no snapshot | `AcceptAndClear` — accept the running image (first-install case) and clear to `Idle` |
+| `Trial` with no snapshot | `AcceptAndClear` — accept the running image and clear to `Idle` |
 
 A healthy app confirms by writing `Idle { installed }` mid-run, so a `Trial` still present at the
 next bootloader entry is *unconfirmed* and means "roll back". After writing `Trial` the install path
@@ -332,7 +332,7 @@ BOOT_STATE and SETTINGS keep their addresses:
 0x001F_C000  SETTINGS page       4 KB
 ```
 
-The addresses live only in the linker scripts (`__semmc_stage_base`, `__boot_state_base`). The carve
+The board generates its linker map from `obc_dfu::layout`, and `obc-boot/memory.x` mirrors it. The carve
 length matches the RAM carve the image executes in (`SEMMC_CARVE_BYTES`).
 
 ### 3.2 Contents
@@ -348,8 +348,8 @@ One 16-byte header line (the RRAMC write-line granularity), then the raw image b
 | 14 | 2 | Reserved (zero) |
 | 16 | Blob Len | The soft-peripheral image, byte-exact |
 
-Decode follows the crate-wide rule: **valid CRC ⇒ staged blob, anything else ⇒ "no blob staged"**
-(`blobstage::validate_stage`), total over arbitrary bytes.
+`blobstage::validate_stage` requires the magic, version, a nonempty blob that fits the carve
+and the supplied bytes, and a matching CRC.
 
 ### 3.3 Armer ordering (normative)
 
@@ -359,7 +359,7 @@ header line **last**, readback-verified through the same validator the bootloade
 then the boot-state page write. A power cut anywhere before the page write leaves nothing armed; a
 torn stage fails its CRC and reads as "never staged". Corollary: **a valid `Armed` or
 `Trial`/`Rollback` page implies a valid stage carve.** The stage is idempotent — a re-arm with the
-same app image skips the write — and inert without a boot-state record, like the rollback snapshot.
+same sEMMC blob skips the write — and inert without a boot-state record, like the rollback snapshot.
 A stage that cannot be written or verified aborts the arm (`ArmError::BlobStage`) with the page
 untouched.
 

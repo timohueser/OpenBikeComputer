@@ -151,9 +151,9 @@ the same input have the same gaps.
 
 ### 1.3 The terrain region
 
-`Terrain Offset` and `Terrain Length` are a scaled pointer to a region at the file tail that holds
-one [OBCT](obct-terrain.md) container, byte for byte the bytes that `obc-dem` bakes and the
-assembler splices. Terrain is last so that splicing it moves no other offset.
+`Terrain Offset` and `Terrain Length` are a scaled pointer to one [OBCT](obct-terrain.md) container
+before the dark style table. The assembler copies the baked terrain cell blocks into the container.
+A v3 container starts on a 512-byte file boundary (OBCT §8.4).
 
 **Terrain is part of the map.** A terrain re-bake re-emits the map. There is no terrain-only update
 path and no separable raster object.
@@ -179,7 +179,8 @@ so a window is sufficient and a copy is not necessary.
 
 ### Marker Colors
 
-The **user-position marker** is a chevron at the user's GPS fix that points along the course. It is
+The **user-position marker** is a chevron pointing along the course at the user's GPS fix, or a
+diamond when the course is unknown. It is
 not an OSM feature, so its colors are header fields, not style records. They are RGB565. The
 renderer selects the light or dark marker with the matching style table. The renderer fixes the
 marker's shape and size.
@@ -203,7 +204,7 @@ geometry. Each table is:
 | 1 | Z-Index | 1 | `int8` | Painter's-order layer (lower drawn first) |
 | 2 | Color | 2 | `uint16` | RGB565 (the primary color) |
 | 4 | Weight | 1 | `uint8` | Stroke width in pixels (lines) |
-| 5 | Flags | 1 | `uint8` | Bits 0-1: priority level (1=highest/render first, 4=lowest/render last). **Bit 2: dashed** line (ignored for polygons). **Bit 3: color2 present.** **Bit 4: fixed width.** **Bit 5: terrain layer.** **Bit 6: ticked** line — a solid stroke with regular perpendicular ticks, the cableway mark; a writer MUST leave bit 2 clear with it, and a reader that meets both MUST draw the line ticked. A line with neither bit 2 nor bit 6 is solid. Bit 7 reserved, written 0 — a reader MUST **ignore** it, not reject the record (see below) |
+| 5 | Flags | 1 | `uint8` | Bits 0-1: priority minus one (0 = highest priority, 3 = lowest) for feature selection. **Bit 2: dashed** line (ignored for polygons). **Bit 3: color2 present.** **Bit 4: fixed width.** **Bit 5: terrain layer.** **Bit 6: ticked** line — a solid stroke with regular perpendicular ticks, the cableway mark; a writer MUST leave bit 2 clear with it, and a reader that meets both MUST draw the line ticked. A line with neither bit 2 nor bit 6 is solid. Bit 7 reserved, written 0 — a reader MUST **ignore** it, not reject the record (see below) |
 | 6 | Color2 | 2 | `uint16` | RGB565 **secondary color**. Written `0x0000` when flag bit 3 is clear; readers MUST ignore it then (`0x0000` is a legit color — black — not a "no color2" sentinel) |
 
 The **secondary color** and **line style** drive the finest-LOD line and polygon embellishments
@@ -441,7 +442,7 @@ Among the LODs whose range covers `mpp` (`Max Meters/Pixel[i] >= mpp`), pick the
 **finest** (largest index). The coarsest level's `+inf` always qualifies, so the
 result is always valid; clamp to `[0, N-1]`.
 
-Worked example (the 3-level default):
+Worked example with a three-level ladder:
 
 | LOD | content | Max m/px |
 | :-- | :-- | :-- |
@@ -473,7 +474,7 @@ map. The optional settlement category 9 is walked by viewport and drawn on the m
 category gets its own quadtree over 64-byte point records.
 
 The section is reached from `POI Section Offset` (header offset 32) and is
-**always present**: a map with no POIs writes a directory of seven empty service
+**always present**: a map with no POIs writes a directory of ten empty service
 categories, never a zero offset. Service POI records reference the **hours-pool section**
 (§7.5).
 
@@ -608,7 +609,7 @@ Subtype `0` is reserved; `0xFF` is the end-of-chunk sentinel and can never be a 
 | 11 | Cafe | 26 | `amenity=cafe` | Cafe |
 | 12 | Fuel station | 27 | `amenity=fuel` | Fuel station |
 
-Additional service categories 10–12 are optional. Fuel stations are distinct from shops.
+The packer and assembler include service categories 10–12 even when empty. Fuel stations are distinct from shops.
 
 The seven base service categories (IDs 1–6 and 8) are always present in the directory. Category 7
 is an optional landmark index for Peak View and is not part of the service POI browser. The
@@ -878,8 +879,8 @@ step(p)                                  # the target record, same four checks
 the chunk.
 
 **Evaluate `15 + 4 × (n - 1)` in at least 32 bits** (§1.1's widening rule). `n` is a `uint16`, but
-for the largest `n` the guards let through, `0xFFFE`, `len = 15 + 4 × 65 533 = 262 147`; in 16 bits
-that wraps to `3` and passes the `record claims bytes past its chunk` check.
+for the largest masked count, `0x7FFF`, `len = 15 + 4 × 32 766 = 131 079`; in 16 bits
+that wraps to `7` and passes the `record claims bytes past its chunk` check.
 
 Four refusal rules, and a reader MUST apply all of them, because an `Edge Id` reaches it from an
 adjacency entry or a snap record and is arbitrary in a corrupt map: `chunk_index < Edge Chunk
@@ -949,7 +950,7 @@ Packer guarantees that make the fixed `int16` deltas, the `int16` neighbor delta
 
 ### 8.5 Worked example
 
-A minimal graph — two junctions `A`(lat 100, lon 200) and `B`(lat 900, lon 800)
+A minimal graph — two junctions `A`(lat 100, lon 200) and `B`(lat 8968, lon 6850)
 joined by one 3-vertex edge of 1234 m and way-kind `0x2A` (tertiary/paved: highway
 class 10 `| (`surface class 1 `<< 5)`) that climbs 300 m from `A` to `B` and
 re-climbs 42 m of dips on the way back — with one profile "`Road`" (climb weight 10; a real
@@ -983,16 +984,16 @@ S+496  Node Quadtree (4 B):  [0x00000000]          single leaf → node chunk 0
 S+500  Filler (12 B, 0xFF)                         align_up(S+500, 16) = S+512
 S+512  Node Chunk 0 (512 B):
          rec A: lat=100 lon=200 id=0 degree=1
-                nbr { id=1, dLat=+800, dLon=+600, edge_id=0, cost_m=1234,
+                nbr { id=1, dLat=+8868, dLon=+6650, edge_id=0, cost_m=1234,
                       way_kind=0x2A, ascent_m=300 }                          (30 B)
-         rec B: lat=900 lon=800 id=1 degree=1
-                nbr { id=0, dLat=-800, dLon=-600, edge_id=0, cost_m=1234,
+         rec B: lat=8968 lon=6850 id=1 degree=1
+                nbr { id=0, dLat=-8868, dLon=-6650, edge_id=0, cost_m=1234,
                       way_kind=0x2A, ascent_m=42 }                           (30 B)
          0xFF × 452                                (padding = sentinel)
 S+1024 Edge Pool chunk 0 (512 B):
          edge 0 (chunk 0, ordinal 0 ⇒ edge_id = (0 << 5) | 0 = 0):
            length_m=1234  pt_count=3  way_kind=0x2A  anchor=(lat 100, lon 200)
-           deltas: (+400,+300) (+400,+300)          → (500,500), (900,800)   (23 B)
+           deltas: (+4434,+3325) (+4434,+3325)          → (4534,3525), (8968,6850)   (23 B)
          0xFF × 489                    (filler; its pt_count reads 0xFFFF = end of records)
 S+1536 Alignment Filler (496 B, 0xFF)
 S+2032 Snap Quadtree (4 B): [0x00000000]            single leaf → snap chunk 0
@@ -1012,13 +1013,13 @@ The section ends at `S+2560`. The two offsets that the scaling constrains:
   `(S+492, S+508]`, which leaves `S+496`: `index_offset = s+31`, the index occupies
   `S+496..S+500`, and twelve bytes of filler carry it to the boundary.
 
-Node `A` reconstructs neighbor `B` as `(100 + 800, 200 + 600) = (900, 800)` with no edge fetch for
+Node `A` reconstructs neighbor `B` as `(100 + 8868, 200 + 6650) = (8968, 6850)` with no edge fetch for
 `h`. The only edge is the first record of the first chunk, so `(0 << 5) | 0` is `edge_id = 0`; a
 second edge behind it would be `edge_id = 1`. Both directions of the edge carry `edge_id = 0`,
 `cost_m = 1234` and `way_kind = 0x2A`; only `ascent_m` differs (the §8.3 exception): 300 m of
 climb uphill and 42 m down. Under "`Road`" the uphill arc weighs
 `(1234 × 16) >> 4 + 300 × 10 = 4234` and the downhill one `1234 + 42 × 10 = 1654`. Fetching the
-edge decodes the polyline `(100,200) → (500,500) → (900,800)`, its way-kind `0x2A`, and its 1234 m
+edge decodes the polyline `(100,200) → (4534,3525) → (8968,6850)`, its way-kind `0x2A`, and its 1234 m
 length in one ≤ 512-byte read.
 
 ### 8.6 Profile table (bike-type routing)
@@ -1109,9 +1110,8 @@ their multipliers by these class names.
 
 **Bike legality** (which ways make it into the graph at all): a way is dropped when
 `highway=motorway|motorway_link`; `highway=trunk|trunk_link` without `bicycle=yes`;
-`motorroad=yes`; `bicycle=no|use_sidepath`; or `access=no|private`. Everything else
-— including `footway`/`steps` (legal to *walk* a bike) — is kept; preference (not
-legality) is the profile's job.
+`motorroad=yes`; `bicycle=no|use_sidepath`; or `access=no|private`. Ways with a listed highway class that pass these filters
+are kept, including `footway` and `steps` (legal to *walk* a bike). The profile weights the retained ways.
 
 ### 8.7 Sparse exact-edge snap index
 
@@ -1145,9 +1145,9 @@ small candidate `Edge Id` set, projects the requested coordinate segment-by-segm
 §8.4 polyline, selects the nearest projection (lower `Edge Id` breaks an exact distance tie), and
 resolves the winning edge's two endpoint node records. Routing represents an interior projection as
 a virtual node with two partial-edge arcs; emission clips the first/last polyline at the same stored
-segment/fraction. Exact edge projection is the normal endpoint operation; the 251 m query is only
-the candidate-discovery window, while the final result is accepted against its true point-to-road
-distance (100 m in the reference router).
+segment/fraction. Exact edge projection is the normal endpoint operation; the reference router searches
+a 200 m candidate window and widens it to 251 m unless the first window yields a projection within 49 m. The final point-to-road distance
+must be at most 100 m.
 
 ---
 
@@ -1295,8 +1295,9 @@ metadata or directory reads fail the query instead of producing a completed empt
 ### 9.4 Cell ownership and assembly
 
 Cut cells own display coordinates in half-open longitude/latitude bounds `[west, east)` and
-`[south, north)`. Core cells carry the section; geometry-only cells do not duplicate it. Whole-map
-packs use their stated geographic coverage. The compiled input contains unique QIDs.
+`[south, north)`. The assembler takes this content from core cells and from detached landmark
+artifacts for those cells ([OBCC §14](obcc-catalog.md)). Whole-map packs use their stated
+geographic coverage. The compiled input contains unique QIDs.
 
 Assembly deduplicates QIDs. Prefer a record with an explicit approach, then the lower OSM source
 identity (missing identity last), then the canonical record/content digest. Input order must not
@@ -1393,7 +1394,8 @@ SourceId to the compiler's explicit node association; never match names, truncat
 coordinates or proximity. A linked summit selects its entire article, irrespective of the
 article's geographic location or the coordinates recorded in the source catalogue.
 
-Core cells contain peak content. A cell's existing half-open summit ownership rule selects its
+The assembler takes peak content from core cells and from detached peak artifacts for those cells
+([OBCC §14](obcc-catalog.md)). A cell's existing half-open summit ownership rule selects its
 associations. Geometry-only cells have no peak section. Clipping MUST keep an article whenever
 any linked summit remains. Assembly selects associations from the summit SourceIds in its merged
 POI set. It unions associations, deduplicates article identities and remaps all article indexes
