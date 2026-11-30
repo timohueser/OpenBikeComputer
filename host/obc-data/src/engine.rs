@@ -320,6 +320,7 @@ pub fn recipe(step: &Step) -> String {
                 serde_json::json!({"kind": InputKind::Step, "name": name, "files": files})
             }
         })
+        .map(sorted)
         .collect();
     inputs.sort_by_key(|input| input.to_string());
     let spec = serde_json::json!({
@@ -1167,6 +1168,18 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         let outputs = plan::outputs(&fixture.store, &[sea()], &plan::Kept::new()).unwrap().unwrap();
         assert_eq!(outputs[0].client_files().count(), 0);
         assert_eq!(outputs[0].files.len(), 1);
+    }
+
+    #[test]
+    fn recipe_orders_inputs_by_their_canonical_json() {
+        let inputs = vec![Input::step("a"), Input::Step { name: "z".into(), files: vec!["index.json".into()] }];
+        let grid = step("test/grid", inputs, "out.txt", Run::Rust(&NAMED));
+        let canonical = concat!(
+            r#"{"client":"all","format":1,"inputs":["#,
+            r#"{"files":["index.json"],"kind":"step","name":"z"},{"files":[],"kind":"step","name":"a"}],"#,
+            r#""layer":"test","options":{},"revision":1,"step":"test/grid"}"#,
+        );
+        assert_eq!(recipe(&grid), sha256_hex(canonical.as_bytes()));
     }
 
     #[test]

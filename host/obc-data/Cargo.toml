@@ -29,6 +29,8 @@ tower-http = { version = "0.6", features = ["cors", "fs"] }
 
 [dev-dependencies]
 boon = "0.6"
+# Exercise canonical JSON with the same map ordering as the product binary.
+serde_json = { version = "1", features = ["preserve_order"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
