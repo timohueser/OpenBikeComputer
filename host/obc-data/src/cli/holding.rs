@@ -168,7 +168,11 @@ impl Holdings {
     }
 
     pub fn held(&self, source: &Source) -> Held {
-        self.by_prepare(source).unwrap_or_else(|| self.kept(source))
+        let mut held = self.by_prepare(source).unwrap_or_else(|| self.kept(source));
+        if let Some(stored) = self.stored.get(&source.id) {
+            (held.store_versions, held.store_requests) = (stored.snapshots.len(), stored.requests.len());
+        }
+        held
     }
 
     /// A prepared source, a source that a prepared version reads, or an asset that R2 keeps.
@@ -207,9 +211,6 @@ impl Holdings {
     fn kept(&self, source: &Source) -> Held {
         let mut held = self.empty(source);
         let stored = self.stored.get(&source.id).filter(|stored| !stored.snapshots.is_empty());
-        if let Some(stored) = stored {
-            (held.store_versions, held.store_requests) = (stored.snapshots.len(), stored.requests.len());
-        }
         let in_store = |held: &mut Held| {
             if let Some(stored) = stored {
                 held.place = Some("store".into());
