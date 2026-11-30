@@ -82,8 +82,9 @@ pub fn chain(runs: &[Vec<i64>], distance: &dyn Fn(i64, i64) -> f64, max_gap: f64
     if forks {
         return None;
     }
-    let mut chain = std::collections::VecDeque::from([runs[0].clone()]);
-    let mut rest = runs[1..].to_vec();
+    let (first, rest) = runs.split_first()?;
+    let mut chain = std::collections::VecDeque::from([first.clone()]);
+    let mut rest = rest.to_vec();
     while !rest.is_empty() {
         let (head, tail) = (chain[0][0], chain[chain.len() - 1][chain[chain.len() - 1].len() - 1]);
         // (gap, run, reverse the run, join at the head)

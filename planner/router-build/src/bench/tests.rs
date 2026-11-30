@@ -131,6 +131,22 @@ fn a_signed_line_is_cut_where_the_profile_may_not_ride_and_a_short_piece_is_not_
 }
 
 #[test]
+fn signed_share_measures_a_short_spur_in_both_directions_and_skips_an_unresolved_fork() {
+    let mut region = region();
+    let main: Vec<_> = (10..20).chain((20..30).rev()).collect();
+    let ways = main.windows(2).map(|w| way(w[0], w[1]));
+    let tags = Tags::from_pairs([("type", "route"), ("route", "bicycle")]);
+    let mut relations = Builder::<Relations>::default();
+    // A 600 m spur fits the 10% branch allowance of the 11.4 km main line. A 1.2 km spur exceeds it.
+    for (id, spur) in [(1, vec![way(15, 5)]), (2, vec![way(15, 5), way(5, 4)])] {
+        relations.push(id, &tags, ways.clone().chain(spur).map(|w| (Id::Way(w), "")));
+    }
+    region.graph.osm.relations = relations.finish().0;
+    let share = signed_share(&region.net(), 5_000.0).unwrap().total;
+    assert_eq!((share.relations, share.measured_m), (1, 12_600.0));
+}
+
+#[test]
 fn a_sample_gives_the_same_pairs_of_its_classes_again() {
     const CLASSES: &[Class] = &[(1.0, 2.0, 4), (4.0, 6.0, 4)];
     let region = region();
