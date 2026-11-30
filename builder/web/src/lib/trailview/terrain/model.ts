@@ -38,8 +38,13 @@ const JOBS = 2;
  * A larger block (`large`), and the block of a cell that is tried with fewer free rows, can find no rows.
  */
 export const RESERVE_ROWS = 384;
-/** The waits before each new fetch of a cell's inputs after a failure: a short outage passes, then the cell fails. */
+/** The growing waits before a cell whose inputs failed is asked for again: a short outage passes, then the cell fails. */
 const RETRY_MS = [1000, 3000, 9000];
+/**
+ * After a cell fails its last try, a failure within this time fails its cell at once, and keeps the records down
+ * longer: a lasting outage, or a tile broken for good, ends a load after one series of tries, not one per cell.
+ */
+const DOWN_MS = 60_000;
 
 type Ranked = { node: Node; distance: number };
 
@@ -62,6 +67,9 @@ type Cell = {
     partial?: boolean;
     /** The crate refused the far block of its last build. */
     farFailed?: boolean;
+    /** The failed fetches of its inputs since it last built, and whether it waits out RETRY_MS before it is asked again. */
+    tries?: number;
+    waiting?: boolean;
 } & (
     // `rows` is the block's size once known. An `over` cell's block has no rows: it asks again when the rank gives it rows.
     // It holds `words`, its block, while a nearer block on its way decides whether it fits.
@@ -178,6 +186,8 @@ export class Records {
     private hits = 0;
     /** The arguments of the last `update`, which every answer of a worker asks again with. */
     private last?: Parameters<Records['update']>;
+    /** Until this time a failed fetch fails its cell at once (DOWN_MS). */
+    private down = 0;
 
     /**
      * `meshed` takes each cell's mesh as it arrives, `unmeshed` each cell whose mesh leaves. `cache` names the
@@ -332,6 +342,7 @@ export class Records {
     /** Takes a cell's block and rim, from its worker or the cache. A built cell that built again for its mesh keeps its block. */
     private built(cell: Cell, words: Uint32Array, rim: Uint32Array): void {
         cell.job = undefined;
+        cell.tries = undefined;
         cell.rim = rim;
         if (cell.state === 'built') return;
         const rows = Math.ceil(words.length / MODEL_ROW);
@@ -522,17 +533,19 @@ export class Records {
         }
         this.wantedM = cells.length ? cells[cells.length - 1].distance : 0;
         this.decide();
+        // A cell is asked for when it has no entry, or when its inputs failed and its wait is over.
+        const askable = (cell: Cell | undefined) => !cell || (cell.state === 'asked' && cell.job === undefined && !cell.waiting);
         // A mesh cell built without its input builds again first.
         const again = mesh.filter(({ node }) => {
             const cell = this.cells.get(key(node));
-            return cell?.state === 'built' && cell.job === undefined && cell.worker === undefined && cell.mesh === undefined;
+            return cell?.state === 'built' && cell.job === undefined && cell.worker === undefined && cell.mesh === undefined && !cell.waiting;
         });
         // A target cell that lost its block asks again once its rows are free.
         const rows = [...this.target].flatMap(name => {
             const cell = this.cells.get(name);
-            return !cell || (cell.state === 'over' && cell.job === undefined && this.room(cell.rows, this.leaving())) ? [this.rank.get(name)!] : [];
+            return askable(cell) || (cell?.state === 'over' && cell.job === undefined && this.room(cell.rows, this.leaving())) ? [this.rank.get(name)!] : [];
         });
-        const rims = mesh.filter(({ node }) => this.reads(key(node))).flatMap(({ node, distance }) => around(node).filter(other => !this.cells.has(key(other))).map(other => ({ node: other, distance })));
+        const rims = mesh.filter(({ node }) => this.reads(key(node))).flatMap(({ node, distance }) => around(node).filter(other => askable(this.cells.get(key(other)))).map(other => ({ node: other, distance })));
         const own = (node: Node) => this.rank.get(key(node))?.distance ?? Infinity;
         const nearest = (list: Ranked[]) => list.sort((a, b) => a.distance - b.distance || own(a.node) - own(b.node));
         const order = meshLater ? [...nearest(rows), ...again, ...nearest(rims)] : [...again, ...nearest([...rims, ...rows])];
@@ -556,8 +569,9 @@ export class Records {
         if (!this.module || this.asked.length + this.pool.filter(slot => slot.build !== undefined).length >= this.budget.planWorkers * JOBS) return false;
         const name = key(node), id = this.next++, keep = this.meshWanted.has(name);
         const old = this.cells.get(name);
-        // A built cell keeps its block while it builds again for its mesh; an `over` cell keeps its size and its rim.
-        const cell: Cell = old?.state === 'built' ? old : old?.state === 'over' ? (Object.assign(old, { state: 'asked' }) as Cell) : { node, distance: this.rank.get(name)?.distance ?? distance, state: 'asked' };
+        // A built cell keeps its block while it builds again for its mesh; an `over` cell keeps its size and its rim; a cell
+        // whose inputs failed keeps its tries.
+        const cell: Cell = old?.state === 'over' ? (Object.assign(old, { state: 'asked' }) as Cell) : old ?? { node, distance: this.rank.get(name)?.distance ?? distance, state: 'asked' };
         Object.assign(cell, { job: id, keep });
         this.cells.set(name, cell);
         const job: Job = { id, name, cell };
@@ -579,7 +593,7 @@ export class Records {
                     if (done) return;
                 }
                 // A feature tile that every worker parsed goes by name.
-                const inputs = await this.inputs(node, () => this.asked.includes(job), (column, row) => this.pool.every(slot => slot.tiles.has(`${column}/${row}`)));
+                const inputs = await cellInputs(node, { feature_tiles, wanted, words: this.words }, this.features!, this.stored, (column, row) => this.pool.every(slot => slot.tiles.has(`${column}/${row}`)));
                 if (!this.asked.includes(job)) return;
                 if (inputs === 'empty') {
                     leave();
@@ -623,30 +637,15 @@ export class Records {
             slot.jobs.delete(id);
             if (slot.build === id) slot.build = undefined;
         };
-        const mine = () => slot.jobs.has(id) && slot === this.pool[k];
         try {
-            const inputs = await this.inputs(cell.node, mine);
-            if (!mine()) return;
+            const inputs = await cellInputs(cell.node, { feature_tiles, wanted, words: this.words }, this.features!, this.stored);
+            if (!slot.jobs.has(id) || slot !== this.pool[k]) return;
             if (inputs !== 'empty') return this.post(k, id, cell, inputs, true);
             leave();
             this.empty(cell);
         } catch (error) {
-            if (!mine()) return;
             leave();
             this.lose(cell, error);
-        }
-    }
-
-    /** A cell's inputs, fetched again RETRY_MS apart after each failure while `asked` holds; the last failure throws. */
-    private async inputs(node: Node, asked: () => boolean, held?: (column: number, row: number) => boolean): Promise<CellInputs | 'empty'> {
-        for (let attempt = 0; ; attempt++) {
-            try {
-                return await cellInputs(node, { feature_tiles, wanted, words: this.words }, this.features!, this.stored, held);
-            } catch (error) {
-                if (stopped(error) || attempt === RETRY_MS.length) throw error;
-                await new Promise(resolve => setTimeout(resolve, RETRY_MS[attempt]));
-                if (!asked()) throw error;
-            }
         }
     }
 
@@ -657,12 +656,27 @@ export class Records {
         this.answered();
     }
 
-    /** A build whose inputs did not come by the last try: its cell fails, unless the engine stopped. */
+    /**
+     * A build whose inputs did not come. Its cell leaves the queue and is asked for again after its wait of RETRY_MS, and
+     * counts as coming meanwhile. After its last try, or while the records are down, it fails: a built cell gives up its
+     * mesh. Nothing is asked for once the engine stopped.
+     */
     private lose(cell: Cell, error: unknown): void {
         if (stopped(error)) return;
         cell.job = undefined;
-        if (cell.state === 'asked') Object.assign(cell, { state: 'failed' });
-        else cell.mesh = 'done';
+        const tries = cell.tries ?? 0, now = Date.now();
+        if (tries < RETRY_MS.length && now >= this.down) {
+            Object.assign(cell, { tries: tries + 1, waiting: true });
+            setTimeout(() => {
+                if (this.stop.aborted) return;
+                cell.waiting = false;
+                this.answered();
+            }, RETRY_MS[tries]);
+        } else {
+            this.down = now + DOWN_MS;
+            if (cell.state === 'asked') Object.assign(cell, { state: 'failed' });
+            else cell.mesh = 'done';
+        }
         this.answered();
     }
 
