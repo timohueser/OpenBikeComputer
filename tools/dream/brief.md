@@ -32,7 +32,9 @@ it is the truth about the present.
 ## What happens to your changes
 
 - A change to an area page merges with no review when CI passes. No person reads it first.
-- A change to `AGENTS.md` or to another `README.md` goes to the owner as a proposal.
+- A change to `AGENTS.md` or to another `README.md` goes to the owner as a proposal. The owner
+  wants these proposals. When a `README.md` next to the code is wrong, or when a lesson belongs
+  there and not in an area page, change that file. Do not only name it in your final message.
 - A change to any other file is thrown away.
 - Your final message goes to the owner as you write it. Put there what you could not settle,
   and each place where a spec or a guide page disagrees with the code.
