@@ -427,6 +427,19 @@ fn report_reference(cutter: &obc_bake::terrain::DemCutter, root: Option<&Path>) 
     }
 }
 
+fn terrain_dataset(flags: &Flags) -> Result<(&str, &str), String> {
+    let id = flags.get("dataset-id").unwrap_or("copernicus-glo-30");
+    let source = obc_data::sources::all()
+        .iter()
+        .find(|source| source.id == id)
+        .ok_or_else(|| format!("unknown terrain dataset `{id}`"))?;
+    let credit = source.attribution.as_deref().ok_or_else(|| format!("terrain dataset `{id}` has no attribution"))?;
+    if id != "copernicus-glo-30" && flags.get("sources").is_none() {
+        return Err(format!("--dataset-id {id} needs --sources DIR; automatic fetch supplies copernicus-glo-30"));
+    }
+    Ok((id, credit))
+}
+
 fn run_terrain(args: &[String]) -> Result<(), String> {
     let (flags, positional) = Flags::parse(
         args,
@@ -459,15 +472,16 @@ fn run_terrain(args: &[String]) -> Result<(), String> {
     let log2 = |name: &str, default: u8| -> Result<u8, String> {
         u8::try_from(number(name, u32::from(default))?).map_err(|_| format!("--{name} is out of range"))
     };
+    let (dataset_id, credit) = terrain_dataset(&flags)?;
     let doc = obc_bake::terrain::TerrainDoc {
-        dataset_id: flags.get("dataset-id").unwrap_or("copernicus-glo-30").to_string(),
+        dataset_id: dataset_id.to_string(),
         dataset_version: flags.get("dataset-version").unwrap_or("2021-1").to_string(),
         posting_log2: log2("posting-log2", obc_dem::bake::V1_POSTING_LOG2)?,
         cell_log2: log2("cell-log2", obc_dem::bake::V1_CELL_LOG2)?,
         revision: number("terrain-revision", 1)?,
         // The credit is a licence obligation and is never retyped here: it comes from
         // data/sources.toml, travels into the catalog, and a consumer reads it from there.
-        attribution: obc_data::sources::attribution("copernicus-glo-30").to_string(),
+        attribution: credit.to_string(),
         // Filled from the archive by the run itself: the wording lives in its `index.json`, and a
         // credit an operator could retype here is one that can go stale.
         references: Vec::new(),
@@ -511,7 +525,7 @@ fn run_terrain(args: &[String]) -> Result<(), String> {
     };
     // Unconditional, and before the `?`: the credit is a licence obligation of the data that was
     // just written, so it cannot be something only a fully successful catalog pass gets to print.
-    println!("\n{}", obc_data::sources::attribution("copernicus-glo-30"));
+    println!("\n{credit}");
     finished
 }
 
@@ -681,6 +695,15 @@ mod tests {
 
     fn rectangle(w: f64, s: f64, e: f64, n: f64) -> Coverage {
         Coverage::parse_poly(&format!("test\n1\n {w} {s}\n {e} {s}\n {e} {n}\n {w} {n}\n {w} {s}\nEND\nEND\n")).unwrap()
+    }
+
+    #[test]
+    fn terrain_credits_the_dataset_selected_for_local_rasters() {
+        let args = ["--sources", "dem", "--dataset-id", "dtm-ch"].map(String::from);
+        let parse = |args: &[String]| super::Flags::parse(args, &[], &["sources", "dataset-id"]).unwrap().0;
+        let flags = parse(&args);
+        assert_eq!(super::terrain_dataset(&flags).unwrap(), ("dtm-ch", obc_data::sources::attribution("dtm-ch")));
+        assert!(super::terrain_dataset(&parse(&args[2..])).is_err());
     }
 
     #[test]
