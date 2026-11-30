@@ -1,14 +1,6 @@
 name: Weekly dream
 
-on:
-  workflow_dispatch:
-    inputs:
-      since:
-        description: Window start (ISO 8601) when no dream pull request has merged; default seven days ago
-        required: false
-        type: string
-  schedule:
-    - cron: '17 3 * * 1'
+on: [workflow_dispatch, schedule]
 
 permissions: {}
 
