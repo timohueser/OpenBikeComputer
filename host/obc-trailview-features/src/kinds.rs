@@ -37,7 +37,7 @@ const FINISH_FIELDS: [&str; 2] = ["half_m", "shoulder_m"];
 /// widest water that an untagged way crosses on a culvert, the bank top that the level keeps under:
 /// `freeboard_m` under the terrain `bank_m` past the waterline, the reader's curve of the water's
 /// spans (`curve_turn_max_deg`, `curve_off_max_m`), on which the vertices that the levels add lie, and
-/// the depth under the terrain at which the water is underground (`underground_m`).
+/// the depth under the terrain past which the water is underground (`underground_m`).
 const WATERWAY_FIELDS: [&str; 10] = [
     "width_m",
     "cover_m",
