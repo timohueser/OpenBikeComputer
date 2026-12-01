@@ -23,7 +23,7 @@ export class Refused extends Error {
     }
 }
 
-const ROLE = { start: 'owner', feedback: 'owner', open: 'agent', claim: 'agent', requeue: 'agent', block: 'agent', submit: 'agent', land: 'agent' };
+const ROLE = { start: 'owner', model: 'owner', feedback: 'owner', open: 'agent', claim: 'agent', requeue: 'agent', block: 'agent', submit: 'agent', land: 'agent' };
 
 /** The id of a unit, `KIND/ID`, or throws. */
 export function unitKey(kind, id) {
@@ -66,6 +66,10 @@ export function step(key, unit, action, role, input, now) {
                 comment: status ? `**Started again** by the owner.` : undefined,
             };
         }
+        case 'model':
+            from('queued', 'changes', 'approved');
+            // The unit keeps its place in the queue.
+            return { unit: { ...unit, model: input.model ? text(input.model, 'model', 40) : undefined } };
         case 'open':
             if (!key.startsWith('task/')) throw new Refused(403, 'an agent opens only a task; the owner starts a region or a country');
             from(undefined);

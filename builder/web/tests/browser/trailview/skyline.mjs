@@ -29,7 +29,7 @@ try {
         await page.goto(`${origin}/trailview.html${view}`);
         await page.waitForFunction(() => window.trailView, null, { timeout: 60_000 });
         await page.evaluate(() => window.trailView.waitForIdle());
-        await page.addStyleTag({ content: '#hud, #credits { display: none; }' });
+        await page.addStyleTag({ content: '#hud { display: none; }' });
         const png = (await page.screenshot()).toString('base64');
         const skyline = await page.evaluate(async ({ png, vfov }) => {
             const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
