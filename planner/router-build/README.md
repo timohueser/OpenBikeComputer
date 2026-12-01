@@ -202,7 +202,7 @@ tracker. No road has a cost for a bend inside it.
 
 | Rule | Cost |
 | --- | --- |
-| Turn | 100 m × (1 − cosine of the change of heading), where two or more roads other than the road back depart and the next road is not the through road. The headings are taken over the last and the first 15 m |
+| Turn | 100 m × (1 − cosine of the change of heading): onto the road back always, which is 200 m, and elsewhere where two or more roads other than the road back depart and the next road is not the through road. The headings are taken over the last and the first 15 m |
 | Through road | The next road is of the same way, its way has the same `name`, or both ways are members of one signed cycle route. The road back is never the through road |
 | Signalled junction | 60 m where a road enters a signal group from outside it. A group is the signal nodes that roads of at most 40 m in total join, in any direction, with the junctions on those roads; the joins chain |
 
