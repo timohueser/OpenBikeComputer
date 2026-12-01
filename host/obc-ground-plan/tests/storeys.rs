@@ -1,10 +1,10 @@
 //! The storeys over the ground over every cell of the TrailView fixture: storey 0 reads the same with them, each
-//! storey is a planar partition, each shell part and each run of track details closes, no parapet or railing stands in a paved face of its
-//! storey or in a way of storey 0, no slot of a top is a wall between two deck ways, no bar stands on two decks, no
-//! edge stands across the
-//! mouth of a way that goes on at another level, something goes on past every open piece, a stub and its deck share
-//! their points and heights on their end line, and two neighbouring cells give a storey the same corners and
-//! heights on their shared line.
+//! storey is a planar partition, each shell part and each run of track details closes, no parapet or railing stands in
+//! a paved face of its storey or in a way of storey 0, no slot of a top is a wall between two deck ways, no bar stands
+//! on two decks, no edge stands across the mouth of a way that goes on at another level, something goes on past every
+//! open piece, a stub and its deck share their points and heights on their end line, no deck's top joins storey 0's
+//! shoulder to its own carriageway, and two neighbouring cells give a storey the same corners and heights on their
+//! shared line.
 #![cfg(feature = "storeys")]
 
 #[path = "fixture/mod.rs"]
@@ -261,6 +261,26 @@ fn stub_meets_deck(key: CellKey, ground: &CellMesh, m: &StoreyMesh, b: &CellBuil
 /// each deck has its own edge (`mesh::shell`).
 const DECK_STEP_M: f64 = 1.5;
 
+/// Top triangles of a deck that join a corner of storey 0's shoulder (a stub's label at the end line) to a corner of
+/// the deck's carriageway or edge band: the corner takes its stub's look, so the shoulder's look would cross the deck.
+fn ground_shoulder_on_deck(key: CellKey, m: &StoreyMesh, w: &[u32]) -> Vec<String> {
+    let surface = |l: u32| records::label(w, l)[0] & 0xff;
+    let shoulder = Surface::Shoulder as u32;
+    let mut out = Vec::new();
+    for t in &m.triangles[m.part(0)] {
+        let ls = t.map(|k| m.corner(k as usize).1).map(|l| (l != NO_LABEL).then_some(l));
+        let stub = ls.iter().flatten().any(|&l| storey_of(w, l) == 0 && surface(l) == shoulder);
+        let deck = ls.iter().flatten().any(|&l| storey_of(w, l) != 0 && surface(l) != shoulder);
+        if stub && deck {
+            out.push(format!(
+                "{key:?}: a deck's top triangle at {:?} joins storey 0's shoulder",
+                m.corner(t[0] as usize).0
+            ));
+        }
+    }
+    out
+}
+
 /// The slots of the tops between two deck ways higher than `DECK_STEP_M`, by the crate's height function.
 fn walls_between_decks(key: CellKey, m: &StoreyMesh, b: &CellBuild) -> Vec<String> {
     let w = &b.records;
@@ -423,6 +443,7 @@ fn the_storeys_close_stand_on_their_sheets_meet_their_neighbours_and_leave_store
         }
         faults.extend(on_paved(&mesh, &with.storeys, &with.records));
         faults.extend(walls_between_decks(key, &mesh, &with));
+        faults.extend(ground_shoulder_on_deck(key, &mesh, &with.records));
         faults.extend(edges_in_mouths(key, &mesh, &with, rules.structures.edge_band_m));
         open_ends.extend(open_without_ground(key, &mesh, &with.records));
         faults.extend(bars_across_decks(key, &mesh, &with.records));

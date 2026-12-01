@@ -52,7 +52,7 @@ const S_ZONE: u32 = 11u;
 const S_SIDEWALK: u32 = 14u;
 // As MAT.SIDEWALK of roads/section.ts.
 const MAT_SIDEWALK: u32 = 3u;
-// The code of a ground-looking shoulder without a line, until its nearest way gives its class.
+// The code of a ground-looking shoulder of storey 0, until its way gives its look.
 const CODE_ROAD_SURFACE: u32 = 1u;
 // In a corner's look word, the bit of the fine offset (1 << FINE_SHIFT), which pieces do not read:
 // the face lies on the road surface of a wall class (the line's M_WALL, from `leg_wall` of roads.json), so a step
@@ -207,7 +207,7 @@ fn sidewalk_look(q: vec2i, label: u32, line: u32, wall: u32, mpu: f32) -> vec2u 
 }
 
 // The look word and the place word of a corner with a label. A paved face takes its way's look and a frame:
-// a way's carriageway, bed and shoulder their line's, a junction's carriageway its one or two through lines',
+// a way's carriageway and bed and a deck's shoulder their line's, a junction's carriageway its one or two through lines',
 // and soil its line's, in a junction the nearest arm's (from the junction's record). A junction's corner fill and a
 // platform are one surface without edges. A water face is water. Every other face is ground.
 fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
@@ -234,8 +234,9 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     if (surface_code == S_SIDEWALK && line != M_NONE) {
         return sidewalk_look(q, label, line, wall, mpu);
     }
-    // A shoulder without a line looks like ground; its nearest way decides whether a step beside it is a wall.
-    if (line == M_NONE && shoulder) {
+    // A shoulder of storey 0 looks like ground; its nearest way decides whether a step beside it is a wall. A deck's
+    // shoulder takes its line's look.
+    if (shoulder && params.offsets == 0u) {
         return vec2u(look_word(MAT_GROUND, CODE_ROAD_SURFACE, 0.0), 0u);
     }
     if (line != M_NONE && code == 0u && surface_code != S_RAILBED) {
