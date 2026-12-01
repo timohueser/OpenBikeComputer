@@ -279,10 +279,10 @@ pub(crate) struct Beds {
 /// grade. The runs that meet where a way runs on into the next (`align::joins`), through an opening too, make
 /// a stretch; a stretch of BESIDE_MIN_M or more with a run on the ground is a bed. So a bed in a tunnel or on
 /// a bridge continues a bed on the ground, where the terrain can witness it.
-pub(crate) fn beds(net: &Network, classes: &Classes, terrain: &dyn Terrain) -> Beds {
+pub(crate) fn beds(net: &Network, classes: &Classes, terrain: &dyn Terrain, pit: &[bool]) -> Beds {
     let total = net.vertex_xy.len();
     let links = joins(net);
-    let mut leader = leaders(net, classes, &links);
+    let mut leader = leaders(net, classes, &links, pit);
     let mut along = vec![0.0; total];
     for (s, &v) in net.segment_start.iter().enumerate() {
         along[v + 1] = along[v] + net.length[s];
@@ -425,13 +425,20 @@ fn walk(
 /// overlap. An opening is an end of a way where a way in another state (on the ground, in a tunnel, on a
 /// bridge) runs on within JOIN_COS of straight on, or at any angle where no way in its own state runs on: a
 /// portal or the end of a bridge, not a tunnel or a bridge that leaves a way to the side. On the ground its
-/// reach runs from it along the stroke while the ground lasts, for the ramp length of the leader, whichever of the two has the opening: the length that its class needs to
-/// leave the terrain by HARD_M at its grade, at least VERTEX_M; on a bridge or in a tunnel, which leave the
-/// terrain anyway, for VERTEX_M. The two strokes share each opening that reaches either of them: the other
-/// has one between the same two states on the same layers beside it, at most VERTEX_M farther apart than the
-/// two ways. So two ways part before an opening of one alone, where that one climbs or digs to it. The two lie
-/// in one state and on one layer, or each within VERTEX_M of their shared opening between the two.
-fn leaders(net: &Network, classes: &Classes, links: &[[Option<(usize, bool)>; 2]]) -> Vec<Option<(usize, f64)>> {
+/// reach runs from it along the stroke while the ground lasts, for the ramp length of the leader, whichever of the
+/// two has the opening: the length that its class needs to leave the terrain by HARD_M at its grade, at least
+/// VERTEX_M; it stops at the first vertex where the stroke lies in a pit (`pit`, per variable), though not within
+/// VERTEX_M. On a bridge or in a tunnel, which leave the terrain anyway, it reaches VERTEX_M. The two strokes
+/// share each opening that reaches either of them: the other has one between the same two states on the same
+/// layers beside it, at most VERTEX_M farther apart than the two ways. So two ways part before an opening of one
+/// alone, where that one climbs or digs to it. The two lie in one state and on one layer, or each within VERTEX_M
+/// of their shared opening between the two.
+fn leaders(
+    net: &Network,
+    classes: &Classes,
+    links: &[[Option<(usize, bool)>; 2]],
+    pit: &[bool],
+) -> Vec<Option<(usize, f64)>> {
     let total = net.vertex_xy.len();
     // The state of a way (on the ground, on a bridge, in a tunnel) and its layer, as a bit.
     let state = |w: usize| {
@@ -498,11 +505,18 @@ fn leaders(net: &Network, classes: &Classes, links: &[[Option<(usize, bool)>; 2]
                 openings.push((two, net.vertex_xy[at]));
                 of_stroke[stroke[w]].push(o);
                 opened[at].push((o, 0.0));
-                let reach = if kind(w) == (false, false) { longest } else { VERTEX_M };
+                let ground = kind(w) == (false, false);
+                let reach = if ground { longest } else { VERTEX_M };
+                // Where the stroke lies in a pit, its rims hold it there, not a ramp to the opening: the reach
+                // stops, though not within VERTEX_M, where two states join.
+                let mut held = f64::INFINITY;
                 walk(net, links, (w, at, step), reach, |s, u, gone| {
-                    let on = kind(net.segment_way[s]) == kind(w);
+                    let on = kind(net.segment_way[s]) == kind(w) && gone <= held;
                     if on {
                         opened[u].push((o, gone));
+                    }
+                    if ground && pit[net.vertex_var[u]] {
+                        held = held.min(gone.max(VERTEX_M));
                     }
                     on
                 });

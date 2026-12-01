@@ -156,9 +156,8 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
    the range from the lowest to the highest terrain at the sample and at ± the half-width of the
    way, square to it. Past 5 m the bound gives way to the other limits. Past 8 m it gives way only
    to the pins of the approaches, the fords and the beds, which cost as much. A sample of a segment
-   that ends where a bridge runs through has no bound, nor has a sample of a segment that holds a
-   vertex of a bed (rule 8): there the leader gives the height. The end of a bridge that meets no way
-   or a tunnel (a portal) stands on the terrain the same way.
+   that ends where a bridge runs through has no bound. The end of a bridge that meets no way or a
+   tunnel (a portal) stands on the terrain the same way.
 
    Over a pit the range reaches up to the pit's rims. Each side of a sample sees the samples along
    its stroke (see Alignment) within a descent of 8 m: a sample counts the highest terrain across its
@@ -170,9 +169,10 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
    than they can descend; a way without a grade has none of its own.
 
    The top at a vertex is the highest of the ways' that have a sample there and, at the end of a
-   side road's approach (rule 6), the through road's at the foot of that end. Between two vertices
-   the top is at least the straight line between theirs. So a way whose range is narrower never
-   holds a vertex that it shares with another way lower than the other's range lets it lie.
+   side road's approach (rule 6) or on a bed (rule 8), the leading road's at the foot. Between two
+   vertices the top is at least the straight line between theirs. So a way whose range is narrower
+   never holds a vertex that it shares with another way, or a leader that it follows, lower than
+   the other's range lets it lie.
 4. Grade: each segment lies within the grade of its class on the line of OSM, with these
    exceptions:
    - The approach of a side road where the through roads give it its heights has no grade: on the
@@ -215,8 +215,10 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
    on: a portal or the end of a bridge, not a tunnel or a bridge that leaves a way to the side. The
    reach of an opening on the ground runs from it along the stroke while the ground lasts, for the
    ramp length of the leader, whichever of the two has the opening: the length that the class of
-   the leader needs to leave the terrain by 8 m at its grade, at least 10 m. On a bridge or in a
-   tunnel the reach is 10 m.
+   the leader needs to leave the terrain by 8 m at its grade, at least 10 m. It stops at the first
+   vertex where the stroke lies in a pit: the rims (rule 3) of the terrain under its line rise more
+   than 5 m over it there, and they, not a ramp to the opening, hold it. It still reaches 10 m. On a
+   bridge or in a tunnel the reach is 10 m.
 
    On a run of such vertices along a way, d is the terrain under the way less the terrain under
    the foot, every 2 m on the ground, and d30 is the median of d over the 30 m around a vertex.
@@ -228,12 +230,18 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
 
    Runs that meet where a way runs on into the next, as the strokes join, make a stretch. A
    stretch of 30 m or more that has a run on the ground is a bed. On a bed the way has the height
-   of its leader at its foot and no forces of its own: no terrain sample, no grade and no smoothness
-   between vertices of the bed, no ground bound on a segment that holds a vertex of the bed (rule 3),
-   no line of its tunnel chain (a chain stops at each vertex of a bed), no approach, and no ford,
-   cover, deck or pass that holds a vertex of the bed. Where a way leaves a bed, its first 15 m are a
-   ramp (rule 5), also on the ways that it runs on into.
-9. The solver ignores the terrain under a bridge and in a tunnel. A tunnel keeps to a straight line
+   of its leader at its foot and no forces of its own: no terrain sample, no ground bound, no grade
+   and no smoothness between vertices of the bed, no line of its tunnel chain (a chain stops at
+   each vertex of a bed), no approach, and no ford, cover, deck or pass that holds a vertex of the
+   bed. Where a way leaves a bed, its first 15 m are a ramp (rule 5), also on the ways that it runs
+   on into.
+9. The solver ignores the terrain under a bridge and in a tunnel, and under a ledge between decks:
+   a way on the ground of a class without a grade, shorter than 30 m (two ramps, rule 5), whose two
+   ends each meet ends of bridges and no other way, that no way meets between them, and under most
+   of whose samples the terrain falls across it more steeply than 1:1. No path lies on such a
+   cliff, but on a ledge or a structure that the decks continue. For the terrain the solver takes it
+   as a bridge whose two ends stand on it (rule 3); every other rule takes it as a way on the ground.
+   A tunnel keeps to a straight line
    between the two ends of its chain of tunnel ways that meet end to end. The line weighs less than the
    ground: the ground at a portal and the limits along the tunnel bend it. A way on the ground that
    meets a tunnel ends its chain there: a portal, on the ground. A tunnel chain with an end that
