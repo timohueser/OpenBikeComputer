@@ -170,6 +170,11 @@ fn quad_at(page: u32, t: vec2i) -> vec2f {
     return (vec2f(in_layer(page, t)) + 1.0) / LAYER;
 }
 
+// A computed page's codes span its unstamped heights and this much more on each side (`quantize.wgsl`), so a
+// stamp that moves the ground less than this leaves the code of every other texel of the page as it was. It
+// holds a water's channel at the most that the feature bake lets water lie under the terrain (10 m) and its bed.
+const PAGE_MARGIN_M: f32 = 16.0;
+
 // The height of a raw texel of a page; NONE for unknown.
 fn decode(page: u32, raw: u32) -> f32 {
     if (raw == UNKNOWN16) {
