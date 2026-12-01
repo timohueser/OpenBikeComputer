@@ -18,7 +18,7 @@ import { metresPerUnit } from '../terrain/bins';
 import type { NodeFeatures } from '../terrain/stamps';
 import { BOX, BOX_GPU } from '../structures/node';
 import { cellMesh, SUNK_WORDS, type CellMesh, type StoreyMesh } from './mesh';
-import { detailPipelines, drawDetails } from './details';
+import { detailPipelines, drawDetails, VERGE } from './details';
 
 /** The cells per side of the window about the eye's cell, the words before the slots, and the slots of sunk points: as cells.wgsl. */
 export const WINDOW = 7;
@@ -694,7 +694,7 @@ export async function piecePipelines(gpu: Gpu) {
         label: `plan ${entryPoint}${mouth ? ' mouth' : ''}${cut ? ' cut' : ''}`, layout: device.createPipelineLayout({ bindGroupLayouts: [drawLayout, surface, ground, features] }),
         vertex: { module: modules[+mouth], entryPoint, constants: { MOUTH: +mouth } },
         // The ground without the road paint (BAND of ground/look.wgsl).
-        fragment: { module: modules[+mouth], entryPoint: 'piece_fragment', targets: [{ format: sceneFormat(gpu) }], constants: { BAND: 1, PIECE: 1, CUT: cut ? 1 : 0, MOUTH: +mouth } },
+        fragment: { module: modules[+mouth], entryPoint: 'piece_fragment', targets: [{ format: sceneFormat(gpu) }], constants: { BAND: 1, PIECE: 1, CUT: cut ? 1 : 0, MOUTH: +mouth, VERGE } },
         primitive: { topology: 'triangle-list', cullMode },
         depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
     });

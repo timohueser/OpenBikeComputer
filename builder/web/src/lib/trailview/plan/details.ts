@@ -7,7 +7,11 @@ import { wgsl } from '../gpu/wgsl';
 import { CASTER_DEPTH, CASTER_PRIMITIVE } from '../light/shadow';
 import { DEPTH, sceneFormat } from '../resolve/targets';
 import { distances, type Eye } from '../terrain/lod';
+import { vergeOf } from '../view';
 import type { StoreyMesh } from './mesh';
+
+/** The look of the verge (`verge` of the address), a constant of piece_fragment. */
+export const VERGE = vergeOf(globalThis.location?.search ?? '');
 
 /** DETAIL_END_M of roads/track-looks.wgsl and a part's reach past its node; the casters' reach. */
 const REACH_M = 194;
@@ -43,7 +47,7 @@ export async function detailPipelines(gpu: Gpu, layout: GPUBindGroupLayout, draw
         device.createRenderPipelineAsync({
             label: 'plan details', layout: device.createPipelineLayout({ bindGroupLayouts: [layout, ...draw] }), vertex: { module, entryPoint: 'detail_vertex' },
             // PIECE off: the faces shade by their facets and fade near DETAIL_END_M.
-            fragment: { module, entryPoint: 'piece_fragment', targets: [{ format: sceneFormat(gpu) }], constants: { BAND: 1 } },
+            fragment: { module, entryPoint: 'piece_fragment', targets: [{ format: sceneFormat(gpu) }], constants: { BAND: 1, VERGE } },
             primitive: { topology: 'triangle-list', cullMode: 'back' }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
         }),
         device.createRenderPipelineAsync({
