@@ -10,8 +10,9 @@ use std::collections::BTreeSet;
 use rstar::primitives::GeomWithData;
 use rstar::RTree;
 
+use crate::geometry::bounds;
 use crate::structures::KeepOut;
-use crate::{metres, Part, Tags};
+use crate::{metres, world_reach, Part, Tags};
 
 /// The most metres between two masts of a track, and how far beside the track's middle a mast
 /// stands, for a standard and for a narrow gauge. On a deck a mast stands against the deck's edge: the
@@ -191,14 +192,14 @@ pub fn platforms(platforms: &[Vec<Part>], tracks: &[Track]) -> Vec<Option<Vec<Pa
         for part in platform {
             let mut heights = vec![f64::NAN; part.points.len()];
             if !known.is_empty() {
-                let lowest = part.points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
-                let bound = PLATFORM_REACH_M / metres(lowest);
+                let [_, y0, _, y1] = bounds(&part.points);
+                let bound = world_reach(PLATFORM_REACH_M, y0, y1);
                 for (height, &p) in heights.iter_mut().zip(&part.points) {
                     // Of equally near samples, the first.
                     let Some(near) = rails.nearest_neighbors(&p).into_iter().min_by_key(|n| n.data) else { continue };
                     let [dx, dy] = [near.geom()[0] - p[0], near.geom()[1] - p[1]];
                     let d2 = dx * dx + dy * dy;
-                    if d2 < bound * bound && d2.sqrt() * metres(p[1]) <= PLATFORM_REACH_M {
+                    if d2 <= bound * bound && d2.sqrt() * metres(p[1]) <= PLATFORM_REACH_M {
                         let i = known[near.data];
                         *height = z[i] + lift[owner[i]];
                     }

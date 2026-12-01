@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use crate::geometry::{bounds, contains, key, Boxes};
 use crate::parts::segment_m;
 use crate::structures::KeepOut;
-use crate::{metres, Part, Tags, Terrain};
+use crate::{metres, world_reach, Part, Tags, Terrain};
 
 /// Per rig: the height of the cable over the ground at a pylon and at a station, the longest span,
 /// the sag at mid-span as a share of the span, and how far a carrier hangs under the cable and the
@@ -138,7 +138,7 @@ impl Ends {
         parts.iter().filter(|p| p.outer).any(|p| {
             let ring = &p.points;
             let [x0, y0, x1, y1] = bounds(ring);
-            let pad = TOUCH_M / metres(y0);
+            let pad = world_reach(TOUCH_M, y0, y1);
             let near = self.boxes.overlapping([x0 - pad, y0 - pad, x1 + pad, y1 + pad]);
             near.into_iter().map(|k| self.points[k]).any(|end| {
                 contains(&[ring.as_slice()], end)
