@@ -1,0 +1,101 @@
+// `obc tune shoot`: the spots of a region as pictures. The TrailView shoot script of the web app
+// renders the views; each render is then paired with the photograph of its spot.
+
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DEFAULT_VIEW, ROOT, commonsPage, spotsOf } from './catalog.mjs';
+import { Failure, scratch, unitOf, write } from './client.mjs';
+import { RENDER, frames, studio } from './pictures.mjs';
+
+const USER_AGENT = 'OpenBikeComputer-tune/1 (https://github.com/timohueser/OpenBikeComputer)';
+/** The eye of a spot that names no height, in metres above the ground: `WALK_EYE` of frame/camera.ts. */
+const EYE_M = 1.6;
+
+/** The address of a spot's view in the TrailView page. */
+export function viewOf(spot) {
+    const where = { ...DEFAULT_VIEW, ...spot };
+    const height = spot.alt !== undefined ? `alt=${spot.alt}` : `eye=${spot.eye ?? EYE_M}`;
+    return `?lat=${spot.lat}&lon=${spot.lon}&heading=${spot.heading}&pitch=${spot.pitch}&${height}&date=${where.date}&time=${where.time}&weather=${where.weather}`;
+}
+
+/** The checkout whose built TrailView page and browser tests draw the shots: a worktree of a unit has neither. */
+const main = () => process.env.OBC_TUNE_MAIN ?? ROOT;
+
+/**
+ * The folder that the shoot script serves as the ground of a unit: the bakes of OBC_TUNE_GROUND,
+ * with the rules of this checkout. Throws when the rules number the regions in another way than
+ * the baked region tiles do.
+ */
+export function groundOf(unit, bakes) {
+    const dir = scratch(unit, 'ground');
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    for (const entry of readdirSync(bakes)) if (entry !== 'rules.json') symlinkSync(join(bakes, entry), join(dir, entry));
+    const bundle = execFileSync('uv', ['run', '--locked', '--group', 'trailview', 'python', '-c',
+        'import sys\nfrom tools.trailview import rules\nruleset = rules.load()\nproblems = rules.validate(ruleset)\nif problems: sys.exit("\\n".join(problems))\nsys.stdout.buffer.write(rules.encoded(rules.bundle(ruleset)[0]))'],
+        { cwd: ROOT, maxBuffer: 1 << 28 });
+    const ids = text => JSON.stringify(JSON.parse(text).ids);
+    if (ids(bundle) !== ids(readFileSync(join(bakes, 'rules.json')))) {
+        throw new Failure('the rules of this checkout number the regions and places in another way than the baked region tiles (a new subregion or a new place in a pack). Bake the region tiles of the boxes again, then shoot.');
+    }
+    writeFileSync(join(dir, 'rules.json'), bundle);
+    return dir;
+}
+
+/** The photograph of a spot, kept on this machine after the first request. */
+async function photographOf(spot) {
+    const file = join(process.env.OBC_TUNE_SCRATCH ?? join(ROOT, '.artifacts/tune'), 'photographs', `${createHash('sha256').update(spot.photo.url).digest('hex').slice(0, 16)}.jpg`);
+    if (existsSync(file)) return readFileSync(file);
+    const response = await fetch(spot.photo.url, { headers: { 'user-agent': USER_AGENT } });
+    if (!response.ok) throw new Failure(`the photograph of ${spot.id} answered ${response.status}: ${spot.photo.url}`);
+    return readFileSync(write(file, new Uint8Array(await response.arrayBuffer())));
+}
+
+/** Renders `views` (`{name, view}`) into `dir` with the shoot script; `extra` are more of its arguments. */
+export function render(views, dir, extra = []) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'views.json'), JSON.stringify(views));
+    const args = [join(main(), 'builder/web/tests/browser/trailview/shoot.mjs'), '--views', join(dir, 'views.json'), '--out', dir,
+        '--width', String(RENDER.width), '--height', String(RENDER.height), ...(process.env.OBC_TUNE_SHOOT ?? '').split(/\s+/).filter(Boolean), ...extra];
+    // The TrailView scripts take turns on the GPU of a machine through this lock.
+    const gpu = args.includes('--gpu');
+    const done = spawnSync(gpu ? 'flock' : 'node', gpu ? ['/tmp/trailview-gpu.lock', 'node', ...args] : args, { stdio: ['ignore', 'inherit', 'inherit'] });
+    if (done.status !== 0) throw new Failure(`the shoot script ended with ${done.status ?? done.signal}. It needs the built TrailView page of ${main()}: see tune/README.md`);
+}
+
+export async function shoot({ positionals: [text], values, extra }) {
+    const unit = unitOf(text), [kind, region] = unit.split('/');
+    if (kind !== 'region') throw new Failure('shoot renders the spots of a region');
+    const wanted = values.spot?.split(',');
+    const spots = spotsOf(ROOT, region).filter(spot => !wanted || wanted.includes(spot.id));
+    if (!spots.length) throw new Failure(`no spot of ${region}${wanted ? ` is named ${values.spot}` : ''}: see tune/spots/${region}.json`);
+    const out = scratch(unit, 'shoot'), renders = join(out, 'renders');
+    rmSync(out, { recursive: true, force: true });
+    const ground = process.env.OBC_TUNE_GROUND ? ['--ground', groundOf(unit, process.env.OBC_TUNE_GROUND)] : [];
+    render(spots.map(spot => ({ name: spot.id, view: viewOf(spot) })), renders, [...ground, ...extra]);
+
+    const pictures = await studio(), images = [];
+    try {
+        for (const spot of spots) {
+            const drawn = readFileSync(join(renders, `${spot.id}.png`));
+            const image = { file: `${spot.id}.webp`, render: `${spot.id}.render.webp`, name: spot.name, golden: `${region}/${spot.id}`, view: viewOf(spot) };
+            write(join(out, image.render), await pictures.webp(drawn));
+            if (spot.photo) {
+                const photograph = await photographOf(spot), { width, height } = await pictures.size(photograph);
+                const frame = frames(width / height, spot.photo.vfov);
+                write(join(out, image.file), await pictures.pair(photograph, drawn, { leftCrop: frame.photo, rightCrop: frame.render, roll: spot.photo.roll }));
+                image.photo = { credit: spot.photo.credit, page: commonsPage(spot.photo.url) };
+            } else {
+                write(join(out, image.file), await pictures.webp(drawn, 0.86));
+            }
+            images.push(image);
+        }
+    } finally {
+        await pictures.close();
+    }
+    write(join(out, 'images.json'), JSON.stringify(images, null, 1));
+    console.log(`${images.length} pictures of ${region}, the photograph on the left and the render on the right. Look at each:`);
+    for (const image of images) console.log(`  ${join(out, image.file)}`);
+}

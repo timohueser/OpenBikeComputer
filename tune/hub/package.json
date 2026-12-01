@@ -1,0 +1,11 @@
+{
+  "name": "@obc/tune-hub",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs ../test/*.test.mjs",
+    "local": "node src/local.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": { "wrangler": "4.144.0" }
+}
