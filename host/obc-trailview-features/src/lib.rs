@@ -29,7 +29,7 @@ pub mod terrain;
 mod tiles;
 mod water;
 
-pub const EQUATOR_M: f64 = 40075016.686;
+pub use obc_trailview_parts::EQUATOR_M;
 
 /// Metres per world unit at world row y: the Mercator scale.
 pub fn metres(y: f64) -> f64 {
