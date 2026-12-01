@@ -2,6 +2,8 @@
 // verdict. The marks of a picture are a list in the order they were made, so Undo takes the last.
 // Positions are shares of the picture's width and height.
 
+import { markdown } from './markdown.js';
+
 const MARK = '#cc2a93';
 /** The widest marked picture that goes to the agent. */
 const MARKED_WIDTH = 1920;
@@ -142,7 +144,7 @@ export async function review(view, key, n, { api, esc, web, titleOf, image, fail
         view.innerHTML = `
             <div class="small soft"><a href="#/">Home</a> / <a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a> / Round ${n}</div>
             <h1>${esc(titleOf(key, unit))}</h1>
-            <section class="panel pad"><p class="notes">${esc(round.notes)}</p></section>
+            <section class="panel pad"><div class="prose">${markdown(round.notes)}</div></section>
             <section><h2><label for="round-note">Your answer</label></h2>
                 ${open ? `<textarea id="round-note" rows="4" placeholder="What should change?">${esc(draft.note)}</textarea>` : `<p class="notes">${esc(draft.note) || '<span class="soft">None</span>'}</p>`}</section>
             <div class="send" data-send>${sendBar()}</div>`;

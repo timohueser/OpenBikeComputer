@@ -50,37 +50,37 @@ pub fn hex((r, g, b): Rgb) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
-/// The surfaces in code order, with their fills; a terrain face gets none.
-pub const SURFACES: [(Surface, &str, Option<Rgba>); 15] = [
-    (Surface::Terrain, "terrain", None),
-    (Surface::Slope, "slope", Some((205, 190, 120, 110))),
-    (Surface::Carriageway, "carriageway", Some((105, 105, 110, 255))),
-    (Surface::Shoulder, "shoulder", Some((190, 182, 160, 255))),
-    (Surface::Verge, "verge", Some((140, 185, 110, 255))),
-    (Surface::CornerFill, "corner_fill", Some((230, 160, 50, 255))),
-    (Surface::Crossing, "crossing", Some((210, 60, 60, 255))),
-    (Surface::RailBed, "rail_bed", Some((125, 95, 75, 255))),
-    (Surface::Platform, "platform", Some((200, 200, 205, 255))),
-    (Surface::Water, "water", Some((40, 110, 220, 255))),
-    (Surface::Bank, "bank", Some((95, 150, 120, 255))),
-    (Surface::Zone, "zone", Some((150, 110, 190, 255))),
-    (Surface::DeckEdge, "deck_edge", Some((120, 175, 215, 255))),
-    (Surface::Cover, "cover", Some((120, 140, 90, 255))),
-    (Surface::Sidewalk, "sidewalk", Some((215, 200, 175, 255))),
+/// The surfaces in code order, with their fills; a terrain face gets none. A code that no surface has is a gap (None).
+pub const SURFACES: [(Option<Surface>, &str, Option<Rgba>); 15] = [
+    (Some(Surface::Terrain), "terrain", None),
+    (Some(Surface::Slope), "slope", Some((205, 190, 120, 110))),
+    (Some(Surface::Carriageway), "carriageway", Some((105, 105, 110, 255))),
+    (Some(Surface::Shoulder), "shoulder", Some((190, 182, 160, 255))),
+    (Some(Surface::Verge), "verge", Some((140, 185, 110, 255))),
+    (Some(Surface::CornerFill), "corner_fill", Some((230, 160, 50, 255))),
+    (Some(Surface::Crossing), "crossing", Some((210, 60, 60, 255))),
+    (Some(Surface::RailBed), "rail_bed", Some((125, 95, 75, 255))),
+    (Some(Surface::Platform), "platform", Some((200, 200, 205, 255))),
+    (Some(Surface::Water), "water", Some((40, 110, 220, 255))),
+    (Some(Surface::Bank), "bank", Some((95, 150, 120, 255))),
+    (Some(Surface::Zone), "zone", Some((150, 110, 190, 255))),
+    (Some(Surface::DeckEdge), "deck_edge", Some((120, 175, 215, 255))),
+    (None, "", None),
+    (Some(Surface::Sidewalk), "sidewalk", Some((215, 200, 175, 255))),
 ];
 /// The fill of a junction's face where it differs from its surface's.
 pub const JUNCTION_SURFACES: [(Surface, Rgba); 2] =
     [(Surface::Carriageway, (150, 90, 190, 255)), (Surface::RailBed, (165, 110, 80, 255))];
 
-/// The edge kinds in code order, with their colours.
-pub const EDGES: [(EdgeKind, &str, Rgb); 7] = [
-    (EdgeKind::Continuous, "continuous", (20, 20, 20)),
-    (EdgeKind::Kerb, "kerb", (255, 255, 255)),
-    (EdgeKind::Wall, "wall", (220, 30, 30)),
-    (EdgeKind::Headwall, "headwall", (255, 140, 0)),
-    (EdgeKind::Portal, "portal", (160, 0, 200)),
-    (EdgeKind::DeckEdge, "deck_edge", (0, 170, 220)),
-    (EdgeKind::CellBorder, "cell_border", (0, 0, 0)),
+/// The edge kinds in code order, with their colours. A code that no kind has is a gap (None).
+pub const EDGES: [(Option<EdgeKind>, &str, Rgb); 7] = [
+    (Some(EdgeKind::Continuous), "continuous", (20, 20, 20)),
+    (Some(EdgeKind::Kerb), "kerb", (255, 255, 255)),
+    (Some(EdgeKind::Wall), "wall", (220, 30, 30)),
+    (Some(EdgeKind::Headwall), "headwall", (255, 140, 0)),
+    (None, "", (0, 0, 0)),
+    (Some(EdgeKind::DeckEdge), "deck_edge", (0, 170, 220)),
+    (Some(EdgeKind::CellBorder), "cell_border", (0, 0, 0)),
 ];
 
 /// The fill of a face, or None.
@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn the_tables_are_in_code_order() {
-        assert!(SURFACES.iter().enumerate().all(|(i, s)| s.0 as usize == i));
-        assert!(EDGES.iter().enumerate().all(|(i, e)| e.0 as usize == i));
+        assert!(SURFACES.iter().enumerate().all(|(i, s)| s.0.is_none_or(|s| s as usize == i)));
+        assert!(EDGES.iter().enumerate().all(|(i, e)| e.0.is_none_or(|e| e as usize == i)));
     }
 }

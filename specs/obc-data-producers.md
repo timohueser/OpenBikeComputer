@@ -289,7 +289,9 @@ in the shards of [Shared Wikimedia content](wikimedia-content.md#the-wiki-source
   run and the earlier facts. A fact has one form in every shard of the version: the form of the
   run, unless the run lacks the fact, has an older revision of it, or has it only as an article
   of a language that the run did not prepare. Then the fact keeps its earlier bytes and its asset,
-  also its languages. A shard writes its facts in the order of kind and key, and an earlier shard
+  also its languages. A Commons file and its metadata follow the
+  [photo revision rule](wikimedia-content.md#the-wiki-source) together.
+  A shard writes its facts in the order of kind and key, and an earlier shard
   whose members do not change stays in `reused`. A version of everything extends no version.
 - An extension whose row has another `publish_text` than the version before refuses before its
   first step. The fix is the `publish_text` of the

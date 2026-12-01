@@ -120,7 +120,7 @@ reads them, applies its flags, and keeps them in the new release.
 | --- | --- | --- |
 | `region` | string | The id of the region; empty until an update names one |
 | `definitions` | object | The TOML text of the region and of the members of a union, by id |
-| `layers` | array of strings | The parts that are on, sorted, each once. A product with parts bakes only while one of its parts is on; an update with no part on refuses |
+| `layers` | array of strings | The parts that are on, sorted, each once. An update must include the [required product parts](obc-data-products.md#planner) |
 | `refresh` | object | Source id to `1` through `65535` whole days, or `"manual"`. This policy replaces the `refresh` of `data/sources.toml` for the target. Days need a date version |
 
 `--region ID` copies the definition of a region of `data/regions/`. `--region PATH[,PATH…]`

@@ -101,7 +101,7 @@ fn cell(key: CellKey, reader: &mut Reader, ends: &[OpenEnd], id: &dyn Fn(u32, u3
         (ends.iter().copied()).filter(|e| (x0..=x1).contains(&e.way.x) && (y0..=y1).contains(&e.way.y)).collect();
     let band = rules.structures.edge_band_m;
     let mut g = graph::build_open(key, &input, &rules.sections, Some(band), &near);
-    let (_, near_records, _, _) = records::near_under(&g, &input, rules, key);
+    let (_, near_records, _) = records::near(&g, &input, rules, key, 0, true);
     let o = key.origin();
     let global = |pos: [i32; 2]| [(o.x + i64::from(pos[0])) as f64, (o.y + i64::from(pos[1])) as f64];
     let feature =
