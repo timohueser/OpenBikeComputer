@@ -1327,7 +1327,7 @@ fn a_head_that_no_metre_in_clears_is_counted() {
 /// 47 m east, its floor 500 m. Its west end is free with a collar of 37 m, and its floor has a vertex 5 mm past or before
 /// the builder's reach. Past it, the builder ends the collar's shell there, short of the cycleway's room; before it, at
 /// 50 m, in that room. The bake reads the shell to the same vertex: it counts the head only where the builder draws it
-/// in the room.
+/// in the room. The records keep their points here; a tile holds them on its grid of whole tile units.
 #[test]
 fn the_bake_reads_a_collars_shell_to_the_builders_reach() {
     let design = &obc_trailview_parts::Rules::embedded().design;
