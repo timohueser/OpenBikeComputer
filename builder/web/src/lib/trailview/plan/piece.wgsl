@@ -103,9 +103,10 @@ fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec
     let reach = model_reach(level, length(in.relative.xy));
     let g = reach * ground_terms(moved_at(su, u32(ceil(level))), edge, in.road.y);
     // The ground's `along` holds the metres past the nearest asphalt road's edge (nearest_way of plan/corners.wgsl). A
-    // bank's upright face takes no verge.
+    // bank's upright face (its slot's level normal, corridor_ground) takes no verge, however low.
+    let bank = abs(in.normal.z) < 0.01 && dot(in.normal, in.normal) > 0.0;
     var v = vec4f(0.0);
-    if (ground && wall == 0.0 && in.along < VERGE_FAR_M) {
+    if (ground && wall == 0.0 && !bank && in.along < VERGE_FAR_M) {
         let flat = smoothstep(0.4, 0.7, n.z);
         if (flat > 0.0) {
             let pw = max(length(d[0]), length(d[1])) * look.screen.z;
