@@ -562,6 +562,47 @@
         }
       },
       {
+        "source": "land-cover-it-45",
+        "protocol": "vector",
+        "layer": "Uso_Suolo_Dettaglio_2023_RDN32",
+        "field": "COD_TOT",
+        "combine": "authority",
+        "about": "The mapped woods distinguish broadleaf stands, including chestnut and oak, from conifers. The joint high grassland and heath class retains the underlying material.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["2110", "arable"],
+            ["2121", "arable"],
+            ["2123", "arable"],
+            ["2130", "rice"],
+            ["2210", "vineyard"],
+            ["2220", "orchard"],
+            ["2230", "olive-grove"],
+            ["2241", "broadleaf-forest"],
+            ["2310", "pasture"],
+            ["3111", "broadleaf-forest"],
+            ["3112", "broadleaf-forest"],
+            ["3113", "broadleaf-forest"],
+            ["3114", "broadleaf-forest"],
+            ["3115", "broadleaf-forest"],
+            ["3120", "needleleaf-forest"],
+            ["3130", "mixed-forest"],
+            ["3220", "scrub"],
+            ["3310", "sand"],
+            ["3320", "bare-rock"],
+            ["3332", "sparse"],
+            ["4110", "marsh"],
+            ["4120", "bog"],
+            ["4211", "salt-marsh"],
+            ["5114", "inland-water"],
+            ["5121", "inland-water"],
+            ["5122", "inland-water"],
+            ["5123", "inland-water"],
+            ["5124", "inland-water"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-pt",
         "protocol": "archive-features",
         "layer": "cos2025v1",
