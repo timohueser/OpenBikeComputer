@@ -1,8 +1,8 @@
 //! The wall and hedge lines of the TrailView feature tiles. A line is cut where it crosses the paved
 //! outline of a way on the ground, and where it runs through the ring that a tunnel part takes from
-//! the ground. A run of a line inside a way's outline is cut only where it crosses the way's middle:
-//! the drawn widths are estimates, so a wall that runs along a way inside its outline stays. A piece
-//! shorter than MIN_M goes.
+//! the ground. Only a crossing cuts: from where the line crosses a way's middle, the cut grows while
+//! the line leaves the middle, to the edge of the outline. The drawn widths are estimates, so a wall
+//! that runs along a way inside its outline stays. A piece shorter than MIN_M goes.
 
 use crate::geometry::{bounds, contains, Boxes};
 use crate::parts::{distance, segment_m};
@@ -14,6 +14,9 @@ pub fn cuts(kind: &str) -> bool {
 }
 
 const MIN_M: f64 = 1.0;
+/// From a crossing a cut grows by each STEP_M on which the line leaves the way's middle by this much: a
+/// crossing, not a run along the way.
+const RISE_M: f64 = 0.01;
 /// The step at which a cut grows from a crossing to the edge of an outline, and at which a line is
 /// sampled in a ring.
 const STEP_M: f64 = 0.1;
@@ -61,16 +64,21 @@ impl<'a> Ground<'a> {
         let b = bounds(line);
         for i in self.way_boxes.overlapping(b) {
             let (half, way) = self.ways[i];
-            let inside = |s: f64| way.windows(2).any(|w| segment_m(at(s), w[0], w[1]) <= half);
+            let gap = |s: f64| way.windows(2).map(|w| segment_m(at(s), w[0], w[1])).fold(f64::INFINITY, f64::min);
+            // A step goes on while it stays in the outline and leaves the middle by RISE_M at least.
+            let on = |from: f64, to: f64| {
+                let g = gap(to);
+                g <= half && g >= gap(from) + RISE_M
+            };
             for k in 0..line.len() - 1 {
                 for w in way.windows(2) {
                     let Some(t) = crossing([line[k], line[k + 1]], [w[0], w[1]]) else { continue };
                     let s = along[k] + t * (along[k + 1] - along[k]);
                     let (mut lo, mut hi) = (s, s);
-                    while lo > 0.0 && inside((lo - STEP_M).max(0.0)) {
+                    while lo > 0.0 && on(lo, (lo - STEP_M).max(0.0)) {
                         lo = (lo - STEP_M).max(0.0);
                     }
-                    while hi < total && inside((hi + STEP_M).min(total)) {
+                    while hi < total && on(hi, (hi + STEP_M).min(total)) {
                         hi = (hi + STEP_M).min(total);
                     }
                     cuts.push((lo, hi));
@@ -97,18 +105,29 @@ impl<'a> Ground<'a> {
             return vec![line.to_vec()];
         }
         cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut pieces = Vec::new();
+        let mut kept: Vec<(f64, f64)> = Vec::new();
         let mut from = 0.0;
         for (lo, hi) in cuts.into_iter().chain([(total, total)]) {
-            if lo - from >= MIN_M {
-                let mut piece = vec![at(from)];
-                piece.extend((0..line.len()).filter(|&k| along[k] > from && along[k] < lo).map(|k| line[k]));
-                piece.push(at(lo));
-                pieces.push(piece);
+            if lo > from {
+                kept.push((from, lo));
             }
             from = from.max(hi);
         }
-        pieces
+        let points = |(a, b): (f64, f64)| {
+            let mut piece = vec![at(a)];
+            piece.extend((0..line.len()).filter(|&k| along[k] > a && along[k] < b).map(|k| line[k]));
+            piece.push(at(b));
+            piece
+        };
+        let mut pieces: Vec<(f64, Vec<[f64; 2]>)> = kept.iter().map(|&r| (r.1 - r.0, points(r))).collect();
+        // A closed line joins its last piece to its first where neither is cut at its first vertex.
+        let closed = line.len() > 3 && line[0] == line[line.len() - 1];
+        if closed && pieces.len() > 1 && kept[0].0 == 0.0 && kept[kept.len() - 1].1 == total {
+            let (length, mut last) = pieces.pop().unwrap();
+            last.extend(pieces[0].1.drain(1..));
+            pieces[0] = (pieces[0].0 + length, last);
+        }
+        pieces.into_iter().filter(|(length, _)| *length >= MIN_M).map(|(_, piece)| piece).collect()
     }
 }
 
@@ -161,6 +180,14 @@ mod tests {
         assert_eq!(ground.cut(&ending), vec![ending.to_vec()]);
         let stub = [at(0.0, 20.0), at(54.5, 20.0)];
         assert_eq!(ground.cut(&stub).len(), 1);
+        // A garden wall along the road that bends across its middle at the end loses the bend only.
+        let bend = [at(50.8, -20.0), at(50.8, 20.0), at(49.0, 22.0)];
+        assert_eq!(lengths(&ground.cut(&bend)), [40.0]);
+        // A closed wall crossed twice keeps two pieces, joined over its first vertex.
+        let fence = [at(30.0, 10.0), at(70.0, 10.0), at(70.0, -10.0), at(30.0, -10.0), at(30.0, 10.0)];
+        let pieces = ground.cut(&fence);
+        assert_eq!(pieces.len(), 2);
+        assert_eq!(pieces.iter().filter(|p| p.contains(&fence[0])).count(), 1);
     }
 
     #[test]
