@@ -1,0 +1,4 @@
+name = "BFW Baumartenkarte 4 Klassen, West GeoTIFF at 10 m"
+sources = ["forest-type-at-west"]
+coverage = "Austria, western grid (EPSG:32632)"
+urls = ["https://inspire.lfrz.gv.at/000605/ds/Baumartenkarte_4K_West_BFW.tif"]
