@@ -14,6 +14,10 @@ use crate::metres;
 
 /// An end nearer than this to a way's chord lies on it: the way takes the end's own point.
 const ON_CHORD_M: f64 = 0.01;
+/// A crossing this near, along either way, to a vertex that a bridge, a tunnel or an indoor way holds is no crossing at
+/// grade: the way goes over or under there, as OSM often draws it a little short. The reach of an opening of the beds
+/// (specs/trailview-features.md, Road solver, rule 8).
+const OPENING_M: f64 = 10.0;
 
 /// Per part (way, part), the crossings on it: (segment, share, the other way).
 type Crossings = BTreeMap<(usize, usize), Vec<(usize, f64, usize)>>;
@@ -21,12 +25,14 @@ type Crossings = BTreeMap<(usize, usize), Vec<(usize, f64, usize)>>;
 /// The order of an end's targets: the nearest edge, the better class, the lesser foot.
 type Order = (f64, usize, [u64; 2]);
 
-/// The pairs that `join` gave a vertex: ends joined end to end, ends joined to a way, and crossings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The pairs that `join` gave a vertex: ends joined end to end, ends joined to a way, and crossings, and each vertex
+/// with its rule (`end`, `foot`, `crossing`), for the bake's log.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Joined {
     pub ends: usize,
     pub feet: usize,
     pub crossings: usize,
+    pub places: Vec<(&'static str, [f64; 2])>,
 }
 
 /// A segment of a way on the ground: its way, part and first vertex, 12 bytes, as a region holds millions.
@@ -144,7 +150,7 @@ impl Vertices {
 }
 
 fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>, Joined) {
-    let ground = |f: usize| !all[f].free && !all[f].tunnel && !all[f].indoor;
+    let ground = |f: usize| !all[f].free && !all[f].tunnel && !all[f].indoor && !all[f].tunnelled;
     let rail = |f: usize| classes.rows[all[f].rule].rail;
     let snap = |f: usize| classes.rows[all[f].rule].snap_m;
     let way = |f: usize| ground(f) && !rail(f);
@@ -177,6 +183,33 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
                 && crossing(p, q, s.a(all), s.b(all)).is_some()
         })
     };
+    // Whether a point at share t of a segment lies within OPENING_M along its way of a vertex that a way off the ground
+    // holds: there it goes over or under what it crosses.
+    let at_opening = |s: &Seg, t: f64| {
+        let points = &all[s.f()].parts[s.part()];
+        let off = |p: [f64; 2]| vertices.at(p).iter().any(|v| !ground(v.1 as usize));
+        let p = {
+            let [a, b] = [s.a(all), s.b(all)];
+            [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+        };
+        [(s.i(), -1isize), (s.i() + 1, 1)].into_iter().any(|(mut k, dir)| {
+            let (mut along, mut prev) = (0.0, p);
+            loop {
+                along += metres_between(prev, points[k]);
+                if along > OPENING_M {
+                    return false;
+                }
+                if off(points[k]) {
+                    return true;
+                }
+                prev = points[k];
+                match k.checked_add_signed(dir).filter(|&n| n < points.len()) {
+                    Some(n) => k = n,
+                    None => return false,
+                }
+            }
+        })
+    };
     let mut edits: BTreeMap<(usize, usize), Edit> = BTreeMap::new();
     let mut joined = Joined::default();
     // Crossings first, as the graph finds them before it snaps: an end past a way that it crosses meets it there.
@@ -192,7 +225,7 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
             }
             let Some((t, u)) = crossing(sa, sb, oa, ob) else { continue };
             let (r, q) = (sub(sb, sa), sub(ob, oa));
-            if cross(r, q).abs() < graze * r[0].hypot(r[1]) * q[0].hypot(q[1]) {
+            if cross(r, q).abs() < graze * r[0].hypot(r[1]) * q[0].hypot(q[1]) || at_opening(s, t) || at_opening(o, u) {
                 continue;
             }
             // A crossing within ON_CHORD_M of a vertex of either way is that vertex, which the other way takes.
@@ -216,6 +249,7 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
             crossings.entry((s.f(), s.part())).or_default().push((s.i(), ts, o.f()));
             crossings.entry((o.f(), o.part())).or_default().push((o.i(), uo, s.f()));
             joined.crossings += 1;
+            joined.places.push(("crossing", pt));
         }
     }
     let mut ends = Vec::new();
@@ -253,6 +287,7 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
         }
         edits.entry((l.f, l.part)).or_default().ends[usize::from(l.last)] = Some(b.p);
         joined.ends += 1;
+        joined.places.push(("end", b.p));
     }
     // End to a carriageway: the nearest edge, then the better class, then the lesser foot.
     for (n, e) in ends.iter().enumerate().filter(|(n, _)| !done[*n]) {
@@ -304,6 +339,7 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
             edits.entry((e.f, e.part)).or_default().ends[usize::from(e.last)] = Some(point);
         }
         joined.feet += 1;
+        joined.places.push(("foot", point));
     }
     (edits, joined)
 }
@@ -365,6 +401,10 @@ mod tests {
         way("residential", place.line(corners, None), |f| f.half = 2.5)
     }
 
+    fn counts(j: Joined) -> (usize, usize, usize) {
+        (j.ends, j.feet, j.crossings)
+    }
+
     fn shared(a: &Feature, b: &Feature) -> usize {
         a.parts[0].iter().filter(|p| b.parts[0].contains(p)).count()
     }
@@ -375,7 +415,7 @@ mod tests {
         // A path that stops 3 m from a road's middle line: 0.5 m past its 2.5 m half-width.
         let mut ways = vec![road(&place, &[(-50.0, 0.0), (50.0, 0.0)]), path(&place, &[(0.0, 30.0), (0.0, 3.0)])];
         let joined = join(&mut ways, &mut [], &table().1);
-        assert_eq!(joined, Joined { feet: 1, ..Joined::default() });
+        assert_eq!(counts(joined), (0, 1, 0));
         assert_eq!(shared(&ways[0], &ways[1]), 1);
         assert_eq!(ways[1].parts[0].last(), Some(&ways[0].parts[0][1]));
     }
@@ -404,10 +444,10 @@ mod tests {
     fn an_end_on_another_layer_or_out_of_reach_stays_apart() {
         let place = engelberg();
         let mut far = vec![road(&place, &[(-50.0, 0.0), (50.0, 0.0)]), path(&place, &[(0.0, 30.0), (0.0, 4.0)])];
-        assert_eq!(join(&mut far, &mut [], &table().1), Joined::default());
+        assert_eq!(counts(join(&mut far, &mut [], &table().1)), (0, 0, 0));
         let mut up = vec![road(&place, &[(-50.0, 0.0), (50.0, 0.0)]), path(&place, &[(0.0, 30.0), (0.0, 3.0)])];
         up[1].layer = 1;
-        assert_eq!(join(&mut up, &mut [], &table().1), Joined::default());
+        assert_eq!(counts(join(&mut up, &mut [], &table().1)), (0, 0, 0));
         assert_eq!(up[1].parts[0].len(), 2);
     }
 
@@ -419,7 +459,7 @@ mod tests {
             f.free = true;
         });
         let mut ways = vec![road(&place, &[(-50.0, 0.0), (50.0, 0.0)]), road(&place, &[(0.0, 30.0), (0.0, 3.0)]), deck];
-        assert_eq!(join(&mut ways, &mut [], &table().1), Joined::default());
+        assert_eq!(counts(join(&mut ways, &mut [], &table().1)), (0, 0, 0));
     }
 
     #[test]
@@ -427,10 +467,20 @@ mod tests {
         let place = engelberg();
         let mut ways = vec![road(&place, &[(-50.0, 0.0), (50.0, 0.0)]), path(&place, &[(0.0, 30.0), (0.0, -0.5)])];
         let joined = join(&mut ways, &mut [], &table().1);
-        assert_eq!(joined, Joined { crossings: 1, ..Joined::default() });
+        assert_eq!(counts(joined), (0, 0, 1));
         let path = &ways[1].parts[0];
         assert_eq!(path.len(), 3);
         assert_eq!(path[1], ways[0].parts[0][1]);
+    }
+
+    #[test]
+    fn a_path_that_leaves_a_shallow_tunnel_just_short_of_a_road_takes_no_crossing() {
+        // OSM draws the tunnel under the road 4 m short: the path on the ground crosses the road just past its end.
+        let place = engelberg();
+        let tube = way("path", place.line(&[(0.0, -10.0), (0.0, -4.0)], None), |f| f.tunnelled = true);
+        let mut ways =
+            vec![road(&place, &[(-50.0, 0.0), (50.0, 0.0)]), path(&place, &[(0.0, -4.0), (0.0, 30.0)]), tube];
+        assert_eq!(counts(join(&mut ways, &mut [], &table().1)), (0, 0, 0));
     }
 
     #[test]
@@ -438,7 +488,7 @@ mod tests {
         let place = engelberg();
         let mut ways = vec![road(&place, &[(-50.0, 0.0), (0.0, 0.0)]), path(&place, &[(0.5, 0.0), (40.0, 10.0)])];
         let joined = join(&mut ways, &mut [], &table().1);
-        assert_eq!(joined, Joined { ends: 1, ..Joined::default() });
+        assert_eq!(counts(joined), (1, 0, 0));
         assert_eq!(ways[1].parts[0][0], ways[0].parts[0][1]);
     }
 
@@ -449,9 +499,10 @@ mod tests {
             let mut upper = road(&place, &[(0.0, -50.0), (0.0, 50.0)]);
             edit(&mut upper);
             let mut ways = vec![road(&place, &[(-50.0, 0.0), (50.0, 0.0)]), upper];
-            (join(&mut ways, &mut [], &table().1), shared(&ways[0], &ways[1]))
+            (counts(join(&mut ways, &mut [], &table().1)), shared(&ways[0], &ways[1]))
         };
-        assert_eq!(crossing(plain), (Joined { crossings: 1, ..Joined::default() }, 1));
-        assert_eq!(crossing(super::super::tests::bridge), (Joined::default(), 0));
+        assert_eq!(crossing(plain), ((0, 0, 1), 1));
+        assert_eq!(crossing(super::super::tests::bridge), ((0, 0, 0), 0));
+        assert_eq!(crossing(|f| f.tunnelled = true), ((0, 0, 0), 0));
     }
 }
