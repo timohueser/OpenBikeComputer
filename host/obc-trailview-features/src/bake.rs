@@ -462,35 +462,43 @@ pub fn bake(
     let placed = parts::place(&input, memory.saturating_sub(crate::step::resident()));
     drop(input);
     eprintln!("parts: {} features in {:.1} s", placed.features.len(), pass.elapsed().as_secs_f64());
-    // The walls and hedges stand where no way on the ground and no part takes the ground.
-    let rings = part_rings(&placed.features);
-    let level = ways.iter().filter(|(e, tags, _)| kinds[*e].kind != "tunnel" && !is_bridge(&kinds[*e].kind, tags));
-    let barrier_parts: Vec<Part> = barriers.iter().flat_map(|(_, _, parts)| parts.iter().cloned()).collect();
-    let curves = near_decks(
-        &barrier_parts,
-        level.flat_map(|(e, tags, parts)| {
-            let outer = options.widths.way(&kinds[*e].kind, tags, false).outer_m();
-            parts.iter().map(move |p| (outer, p))
-        }),
-    );
-    let (cut, kept) = (curves.iter().map(|(half, p)| (*half, p.points.as_slice())).collect(), rings.len());
-    let ground = barriers::Ground::new(cut, rings);
+    // The walls and hedges stand where no way on the ground and no part takes the ground. Only the ways whose box
+    // meets a line's box can cross it, and only these get a polyline.
     let (mut cut_lines, mut gone) = (0, 0);
-    for (e, tags, parts) in barriers {
-        let pieces: Vec<Part> = parts
+    let rings = part_rings(&placed.features);
+    let kept = rings.len();
+    {
+        let lines: Vec<[f64; 4]> =
+            barriers.iter().flat_map(|(_, _, parts)| parts.iter().map(|p| bounds(&p.points))).collect();
+        let lines = Boxes::new(&lines);
+        let curves: Vec<(f64, Part)> = ways
             .iter()
-            .flat_map(|p| {
-                let pieces = ground.cut(&p.points);
-                cut_lines += usize::from(pieces.len() != 1 || pieces[0] != p.points);
-                pieces
+            .filter(|(e, tags, _)| kinds[*e].kind != "tunnel" && !is_bridge(&kinds[*e].kind, tags))
+            .flat_map(|(e, tags, parts)| {
+                let outer = options.widths.way(&kinds[*e].kind, tags, false).outer_m();
+                parts.iter().map(move |p| (outer, p))
             })
-            .map(|points| Part { outer: false, points, z: None, plan: None })
+            .filter(|(_, p)| !lines.overlapping(bounds(&p.points)).is_empty())
+            .map(|(half, p)| (half, roads::polyline(p)))
             .collect();
-        if pieces.is_empty() {
-            gone += 1;
-            continue;
+        let ground =
+            barriers::Ground::new(curves.iter().map(|(half, p)| (*half, p.points.as_slice())).collect(), rings);
+        for (e, tags, parts) in barriers {
+            let pieces: Vec<Part> = parts
+                .iter()
+                .flat_map(|p| {
+                    let pieces = ground.cut(&p.points);
+                    cut_lines += usize::from(pieces.len() != 1 || pieces[0] != p.points);
+                    pieces
+                })
+                .map(|points| Part { outer: false, points, z: None, plan: None })
+                .collect();
+            if pieces.is_empty() {
+                gone += 1;
+                continue;
+            }
+            placer.entry(&kinds[e], tags, pieces);
         }
-        placer.entry(&kinds[e], tags, pieces);
     }
     metrics.insert("barriers".into(), json!({"cut": cut_lines, "gone": gone, "part_rings": kept}));
     for (kind, tags, part) in placed.features {
@@ -653,10 +661,11 @@ fn part_rings(features: &[(&str, Tags, Part)]) -> Vec<Vec<[f64; 2]>> {
         let (Some(z), [a, ..]) = (&part.z, part.points.as_slice()) else { continue };
         let w = |p: [f64; 2]| [p[0] * U, p[1] * U];
         if *kind == "tunnel-end" {
-            ends.extend(obc_trailview_parts::End::from_tags(w(*a), z[0], tags, rules));
+            ends.push(obc_trailview_parts::End::from_tags(w(*a), z[0], tags, rules).expect("an end of the bake"));
         } else if let (Some(&b), Some(&zb)) = (part.points.get(1), z.get(1)) {
             let (a, b) = (w(*a), w(b));
-            chords.extend(obc_trailview_parts::Chord::from_tags([a[0], a[1], z[0]], [b[0], b[1], zb], tags, rules));
+            let chord = obc_trailview_parts::Chord::from_tags([a[0], a[1], z[0]], [b[0], b[1], zb], tags, rules);
+            chords.push(chord.expect("a chord of the bake"));
         }
     }
     let rings = obc_trailview_parts::footprints(&ends, &chords, rules);
