@@ -69,8 +69,9 @@ One unit finds the national data of a country, so that no region agent searches 
    `data/trailview/ground.json` whose extent meets the country.
 2. Search for open national maps of land cover, habitat, geology and lithology, forest types and
    tree species. Also judge again each source that is in use.
-3. A source passes only when its licence allows commercial use and derived products. A source
-   that needs a request, a fee or an account that an agent cannot make is rejected. Never guess a
+3. A source passes only when its licence allows commercial use and derived products. An official
+   record that says no conditions apply to access and use passes too, without a named licence. A
+   source that needs a request, a fee or an account that an agent cannot make is rejected. Never guess a
    licence: quote the licence text and give its address.
 4. The round has no pictures. The notes list each source: its name and publisher, what it maps,
    scale or resolution, how to download it, the licence with its address, the verdict, and which

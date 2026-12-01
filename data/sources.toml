@@ -716,11 +716,11 @@ id = "dtm-pt-30"
 kind = "data"
 group = "Elevation"
 used_by = ["device", "planner", "trailview"]
-use = "Terrain in Madeira, Portugal: MDT 5 m 2018/19, used while the project is non-commercial"
+use = "Terrain in Madeira, Portugal: MDT 5 m 2018/19"
 licence = "LicenseRef-DROTe-no-conditions"
 licence_url = "https://irig-catalogo.madeira.gov.pt/geonetwork/srv/api/records/abba9a83-cb1c-4d2c-ad1d-ccb592247754"
 attribution = "© Direção Regional do Ordenamento do Território (DROTe), Região Autónoma da Madeira"
-obligations = "Credit DROTe and the Região Autónoma da Madeira. The record states no named licence, only that no conditions apply to access and use; read it again before a commercial use"
+obligations = "Credit DROTe and the Região Autónoma da Madeira. The record names no licence; it states that no conditions apply to access and use, which allows commercial use"
 fetch = { kind = "dtm", url = "https://irig-storage.madeira.gov.pt/irig-catalogo/mdt_5m.zip" }
 # Madeira, Porto Santo and the Desertas: the Selvagens are left out.
 extent = [-17.3, 32.35, -16.2, 33.15]

@@ -1,5 +1,6 @@
 // The hub page: what waits for the owner, every unit, and the way into the review of a round.
 
+import { esc, markdown } from './markdown.js';
 import { review } from './review.js';
 
 const STATUS = { queued: 'Queued', working: 'Working', review: 'Your review', changes: 'Changes requested', approved: 'Approved', blocked: 'Blocked', done: 'Done' };
@@ -13,8 +14,6 @@ const DISPATCHER_MS = 180_000;
 
 const view = document.querySelector('#view');
 let catalog = { regions: [], countries: [] }, state = { units: {} }, drawn = '';
-
-const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /** A call of the service; throws its message when it refuses. */
 async function api(path, body) {
@@ -193,7 +192,7 @@ async function unitPage(key) {
         return `<article class="panel pad" style="display: flex; flex-direction: column; gap: 14px">
             <div class="row baseline"><h3>Round ${round.n}</h3><span class="soft small">${esc(round.by)}, ${ago(round.at)} ago</span>
                 <a href="#/${esc(key)}/round/${round.n}">${f ? 'See the review' : inReview ? 'Review' : 'See the pictures'}</a></div>
-            <p class="notes">${esc(round.notes)}</p>${verdict}
+            <div class="prose">${markdown(round.notes)}</div>${verdict}
             <div class="thumbs four">${round.images.slice(0, 8).map(i => `<a href="#/${esc(key)}/round/${round.n}" aria-label="${esc(i.name)}"><img src="${esc(image(key, round.n, i.file))}" alt="" loading="lazy"></a>`).join('')}</div></article>`;
     });
 

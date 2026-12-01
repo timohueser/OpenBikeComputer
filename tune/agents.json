@@ -1,4 +1,9 @@
 {
-  "claude": ["claude", "-p", "{prompt}", "--model", "opus", "--dangerously-skip-permissions"],
-  "astra-high": ["codex", "exec", "-m", "gpt-6.2-astra", "--dangerously-bypass-approvals-and-sandbox", "-c", "model_reasoning_effort=high", "{prompt}"]
+  "claude": {
+    "run": ["claude", "-p", "{prompt}", "--model", "opus", "--dangerously-skip-permissions", "--output-format", "json"],
+    "usage": ["claude", "-p", "/usage"]
+  },
+  "astra-high": {
+    "run": ["codex", "exec", "-m", "gpt-6.2-astra", "--dangerously-bypass-approvals-and-sandbox", "-c", "model_reasoning_effort=high", "{prompt}"]
+  }
 }

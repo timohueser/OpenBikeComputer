@@ -38,8 +38,6 @@ pub enum Surface {
     Zone = 11,
     /// The band about a deck's paved stroke, the seat of its parapet or railing (`faces::deck`).
     DeckEdge = 12,
-    /// The ground over a bore behind its portal lines, over its floor bound (`faces::bore_cover`).
-    Cover = 13,
     /// A sidewalk's slab (`faces::walk`): its way's surface raised by the kerb's rise.
     Sidewalk = 14,
 }
@@ -54,6 +52,7 @@ pub enum HeightRule {
     KerbOffset = 4,
 }
 
+/// The codes are bytes of the plan: later items append and never reuse one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum EdgeKind {
@@ -61,13 +60,10 @@ pub enum EdgeKind {
     Kerb = 1,
     Wall = 2,
     Headwall = 3,
-    Portal = 4,
     DeckEdge = 5,
     CellBorder = 6,
 }
 
-/// Edge flag `FRONT_LEFT`: on a portal edge (`EdgeKind::Portal`), the way that ends on it lies on the left; the bore on the right.
-pub const FRONT_LEFT: u8 = 8;
 /// The face index past the window's edge.
 pub const OUTSIDE: u32 = u32::MAX;
 
@@ -93,9 +89,6 @@ pub struct Face {
     pub legs: [u8; 2],
     /// Vertex indices; ring 0 has a positive shoelace sum (x east, y south), each hole a negative one.
     pub rings: Vec<Vec<u32>>,
-    /// The id of the floor under the face (`faces::NO_UNDER`: none): faces of one label over two floors are two faces,
-    /// so storey 0's mesh holds each floor's outline (`mesh::points::input`).
-    pub under: u32,
 }
 
 /// One edge of the planar map: `left` is the face on the side where the shoelace sum of (a, b, point)

@@ -41,6 +41,10 @@ test('a session takes a unit from the brief to the review, and a fresh one reads
         const path = /Look at the marked picture: (.+)/.exec(fix)[1];
         assert.deepEqual(new Uint8Array(readFileSync(path)), PIXEL);
         assert.match(await tune(hub, 'three', 'land', unit), /cannot land: the owner has not approved the last round/);
+
+        assert.match(await tune(hub, 'three', 'submit', unit, '--notes', notes, '--images', images), /Round 2 of task\/model-bosnian-pine waits for the owner/);
+        await hub.owner('POST', `/api/units/${unit}/rounds/2/feedback`, { verdict: 'approved', note: 'Land it with the second row.', images: {} });
+        assert.match(await tune(hub, 'three', 'brief', unit), /Phase: land[\s\S]*approved round 2[\s\S]*The owner wrote with the approval:\nLand it with the second row\./);
     } finally {
         await hub.close();
     }
@@ -57,7 +61,7 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
         const works = ['node', '-e', `fetch('${hub.origin}/api/units/{unit}/block', { method: 'POST', headers: { authorization: 'Basic ${btoa('x:agent')}' }, body: JSON.stringify({ by: process.env.OBC_TUNE_BY, reason: '{prompt}' }) })`];
         let clock = 0;
         const dirs = [];
-        const { tick, running } = dispatcher({ slots: 2, agents: { claude: ['node', '-e', '0'], 'astra-high': works }, now: () => clock, worktree: unit => (dirs.push(unit), folder()) });
+        const { tick, running } = dispatcher({ slots: 2, agents: { claude: { run: ['node', '-e', '0'] }, 'astra-high': { run: works } }, now: () => clock, worktree: unit => (dirs.push(unit), folder()) });
         /** One round of the dispatcher at `minutes`, then the end of each session that it started. */
         const round = async minutes => {
             clock = minutes * 60_000;

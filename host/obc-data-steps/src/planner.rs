@@ -51,7 +51,7 @@ pub static PLANNER_TERRAIN: Layer =
 /// or the terrain the roads, of the cost code the costs.
 pub static PLANNER_ROUTING_SOURCE: Layer = Layer { revision: 2, ..work(step::SOURCE) };
 pub static PLANNER_ROUTING_ROADS: Layer = work(step::ROADS);
-pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 3, ..work(step::COSTS) };
+pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 4, ..work(step::COSTS) };
 /// `ways.sqlite` holds no router types: its format is its `user_version`.
 pub static PLANNER_ROUTING_WAYS: Layer = Layer { format: 1, ..work(step::WAYS) };
 /// The routing package, its grid and the route network overlays.
@@ -77,7 +77,7 @@ pub static PLANNER_SNOW: Layer = whole("planner/snow", 2, &[&WEB_PLANNER]);
 /// holds what the stamp worker makes of the tiles; `stamp_version` of `specs/trailview-tiles.md` says
 /// which stamp code made it.
 pub static PLANNER_TRAILVIEW_FEATURES: Layer =
-    Layer { revision: 45, ..whole("planner/trailview-features", 4, &[&WEB_PLANNER]) };
+    Layer { revision: 46, ..whole("planner/trailview-features", 4, &[&WEB_PLANNER]) };
 /// The TrailView ruleset, `rules.json` of `specs/trailview-tiles.md`. Its format is `format` of
 /// `rules.json`, `FORMAT` of `tools/trailview/rules.py`.
 pub static PLANNER_TRAILVIEW_RULES: Layer =
@@ -276,16 +276,8 @@ impl Product for Planner {
         settings.layers.iter().any(|layer| self.optional().contains(&layer.as_str()))
     }
 
-    fn check_parts(&self, settings: &Settings) -> Result<(), String> {
-        let missing: Vec<_> =
-            REQUIRED_PARTS.into_iter().filter(|part| !settings.layers.iter().any(|name| name == part)).collect();
-        if missing.is_empty() {
-            return Ok(());
-        }
-        Err(format!(
-            "a planner release needs the parts map, routing and search. This target lacks {}.",
-            missing.join(", ")
-        ))
+    fn required(&self) -> &'static [&'static str] {
+        &REQUIRED_PARTS
     }
 
     fn steps(&self, root: &Path, inputs: &Inputs, regions: &Regions, store: &Store) -> Result<Steps, Unplanned> {
@@ -305,8 +297,13 @@ impl Planner {
         store: &Store,
         osmium: Result<(), String>,
     ) -> Result<Steps, Unplanned> {
-        self.check_parts(&inputs.settings)
-            .map_err(|reason| invalid(format!("{reason} Use `--add` to switch on the missing parts.")))?;
+        let missing = self.missing_parts(&inputs.settings);
+        if !missing.is_empty() {
+            return Err(invalid(format!(
+                "This target lacks {}. Use `--add` to switch on the missing parts.",
+                missing.join(", ")
+            )));
+        }
         let config = config().map_err(Unplanned::Failed)?;
         let origins = catalog::publication(root).map_err(Unplanned::Failed)?;
         let id = &inputs.settings.region;

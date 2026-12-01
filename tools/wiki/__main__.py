@@ -76,7 +76,7 @@ def main() -> int:
         catalog.links(db)
         catalog.finished(db, args.work)
     elif args.step == "facts":
-        shards.export(db, args.out, json.loads(args.selected.read_bytes()), json.loads(args.requests.read_bytes()),
+        shards.export(db, args.work, args.out, json.loads(args.selected.read_bytes()), json.loads(args.requests.read_bytes()),
                       text=not args.no_text)
     elif args.step == "commons":
         try:
