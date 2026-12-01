@@ -3,7 +3,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_VIEW, ROOT, commonsPage, spotsOf } from './catalog.mjs';
 import { Failure, scratch, unitOf, write } from './client.mjs';
@@ -24,24 +24,21 @@ export function viewOf(spot) {
 const main = () => process.env.OBC_TUNE_MAIN ?? ROOT;
 
 /**
- * The folder that the shoot script serves as the ground of a unit: the bakes of OBC_TUNE_GROUND,
- * with the rules of this checkout. Throws when the rules number the regions in another way than
- * the baked region tiles do.
+ * The rules of this checkout as a file for the shoot script's `--rules`, in place of the rules of
+ * the release that OBC_TUNE_RELEASE, a planner catalogue, serves. Throws when they number the
+ * regions in another way than the release, whose region tiles were baked with its rules.
  */
-export function groundOf(unit, bakes) {
-    const dir = scratch(unit, 'ground');
-    rmSync(dir, { recursive: true, force: true });
-    mkdirSync(dir, { recursive: true });
-    for (const entry of readdirSync(bakes)) if (entry !== 'rules.json') symlinkSync(join(bakes, entry), join(dir, entry));
+export async function rulesOf(unit, catalog) {
     const bundle = execFileSync('uv', ['run', '--locked', '--group', 'trailview', 'python', '-c',
         'import sys\nfrom tools.trailview import rules\nruleset = rules.load()\nproblems = rules.validate(ruleset)\nif problems: sys.exit("\\n".join(problems))\nsys.stdout.buffer.write(rules.encoded(rules.bundle(ruleset)[0]))'],
         { cwd: ROOT, maxBuffer: 1 << 28 });
+    const served = await fetch(catalog).then(r => r.json()).then(({ active }) => fetch(active.trailview_rules)).then(r => r.text())
+        .catch(error => { throw new Failure(`no release with TrailView rules at ${catalog} (${error.message}): start \`obc data serve TARGET\` with a box of the spots`); });
     const ids = text => JSON.stringify(JSON.parse(text).ids);
-    if (ids(bundle) !== ids(readFileSync(join(bakes, 'rules.json')))) {
-        throw new Failure('the rules of this checkout number the regions and places in another way than the baked region tiles (a new subregion or a new place in a pack). Bake the region tiles of the boxes again, then shoot.');
+    if (ids(bundle) !== ids(served)) {
+        throw new Failure('the rules of this checkout number the regions and places in another way than the served release (a new subregion or a new place in a pack). Bake the boxes again, then shoot.');
     }
-    writeFileSync(join(dir, 'rules.json'), bundle);
-    return dir;
+    return write(scratch(unit, 'rules.json'), bundle);
 }
 
 /** The photograph of a spot, kept on this machine after the first request. */
@@ -73,8 +70,8 @@ export async function shoot({ positionals: [text], values, extra }) {
     if (!spots.length) throw new Failure(`no spot of ${region}${wanted ? ` is named ${values.spot}` : ''}: see tune/spots/${region}.json`);
     const out = scratch(unit, 'shoot'), renders = join(out, 'renders');
     rmSync(out, { recursive: true, force: true });
-    const ground = process.env.OBC_TUNE_GROUND ? ['--ground', groundOf(unit, process.env.OBC_TUNE_GROUND)] : [];
-    render(spots.map(spot => ({ name: spot.id, view: viewOf(spot) })), renders, [...ground, ...extra]);
+    const rules = process.env.OBC_TUNE_RELEASE ? ['--rules', await rulesOf(unit, process.env.OBC_TUNE_RELEASE)] : [];
+    render(spots.map(spot => ({ name: spot.id, view: viewOf(spot) })), renders, [...rules, ...extra]);
 
     const pictures = await studio(), images = [];
     try {

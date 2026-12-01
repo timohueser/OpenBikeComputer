@@ -1,4 +1,4 @@
 {
-  "claude": ["claude", "-p", "{prompt}", "--dangerously-skip-permissions"],
-  "astra-high": ["codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "-c", "model_reasoning_effort=high", "{prompt}"]
+  "claude": ["claude", "-p", "{prompt}", "--model", "opus", "--dangerously-skip-permissions"],
+  "astra-high": ["codex", "exec", "-m", "gpt-6.2-astra", "--dangerously-bypass-approvals-and-sandbox", "-c", "model_reasoning_effort=high", "{prompt}"]
 }

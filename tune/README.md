@@ -87,16 +87,19 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 | --- | --- | --- |
 | `OBC_TUNE_TOKEN` | `~/.config/openbikecomputer/credentials.env` | The agent token |
 | `OBC_TUNE_HUB` | `tools/obc.local` | Another hub than `https://tune.openbikecomputer.com` |
-| `OBC_TUNE_SHOOT` | `tools/obc.local` | More arguments of `builder/web/tests/browser/trailview/shoot.mjs`: `--gpu`, `--tiles`, `--features` |
-| `OBC_TUNE_GROUND` | `tools/obc.local` | The folder of ground bakes that `shoot.mjs --ground` serves; a unit gets a copy of it with its own `rules.json` |
+| `OBC_TUNE_SHOOT` | `tools/obc.local` | More arguments of `builder/web/tests/browser/trailview/shoot.mjs`, such as `--gpu` |
+| `OBC_TUNE_RELEASE` | `tools/obc.local` | The planner catalogue of `obc data serve`: `shoot` draws its release with the rules of the unit's checkout in place of the release's (`shoot.mjs --rules`) |
 | `OBC_TUNE_WORKTREES` | `tools/obc.local` | Where the worktrees of the units go (default: a folder obc-tune beside the checkout) |
 
 `obc tune dispatch` runs in the main checkout, in a terminal that stays open. Each minute it
 claims the units that wait and starts one session per free slot with the command of
 `agents.json`, in a worktree of the unit. It passes `OBC_TUNE_MAIN`, the main checkout: a
 worktree has no built TrailView page, so `shoot` runs the shoot script of the main checkout.
-Build that page as the [TrailView README](../builder/web/src/lib/trailview/README.md) says.
-Without the dispatcher, paste the prompt of a unit from the hub into a session.
+Build that page as the [TrailView README](../builder/web/src/lib/trailview/README.md) says,
+against `obc data serve`: with `VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json`
+the page reads the served release, and `shoot` needs no data arguments, only `--gpu`. The
+release shows one box, so a region's spots need a box of theirs baked and served. Without the
+dispatcher, paste the prompt of a unit from the hub into a session.
 
 ## Pitfalls
 
@@ -112,8 +115,6 @@ Without the dispatcher, paste the prompt of a unit from the hub into a session.
 - The clock of a view is the wall clock of the Alps (`TIME_ZONE` of `view.ts`). A spot gives its
   time in that clock. A spot never takes today's date: a golden shot must not change with the
   calendar.
-- `MOVED` of `regress.mjs` was chosen before any run on a GPU. `regress` prints the share of
-  every view; put the number above the noise of unchanged views.
 - A pair picture holds a copy of its photograph. The hub shows the credit and links the Commons
   page; the bucket is private.
 - The first write of `state.json` has no condition; every later one needs the etag it read
