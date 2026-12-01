@@ -140,6 +140,9 @@ const ROUNDS: usize = 40;
 const FINAL_ROUNDS: usize = 150;
 const SETTLE_M: f64 = 1e-2;
 const PRECISION_M: f64 = 1e-4;
+/// A limit that changes side by more than ROUNDING_M holds the scale open: far over the round-off of a height of
+/// thousands of metres, far under a change that moves a deck.
+const ROUNDING_M: f64 = 1e-9;
 const REGION_M: f64 = 300.0;
 /// Halvings of the step in the line search, and the share of its slope by which a full step must cut the
 /// cost to be taken whole (the usual Armijo value).
