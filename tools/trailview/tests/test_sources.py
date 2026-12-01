@@ -318,6 +318,14 @@ class UnpackTest(unittest.TestCase):
             archive = self.zip(Path(tmp), {"a.gpkg": b"a", "b.gpkg": b"b"})
             self.assertRaisesRegex(ValueError, "not one GeoPackage or FileGDB", sources.unpack, archive, Path(tmp) / "copy")
 
+    def test_selects_the_requested_language_of_a_geopackage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "copy"
+            archive = self.zip(Path(tmp), {r"maps\fr\map.gpkg": b"fr", r"maps\de\map.gpkg": b"de"})
+            path = Path(sources.unpack(archive, work, "maps/de/map.gpkg"))
+            self.assertEqual(path, work / "map.gpkg")
+            self.assertEqual(path.read_bytes(), b"de")
+
 
 class Serial:
     """A pool that runs each call in turn, so a played service sees one order."""
