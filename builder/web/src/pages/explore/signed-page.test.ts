@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogRecord } from '../../lib/planner/signed-routes';
-import { partLabel, partSection, shownDescription, signedHref, stagePart } from './signed-page';
+import { osmCredit, partLabel, partSection, shownDescription, signedHref, stagePart } from './signed-page';
 
 const record = (fields: Partial<CatalogRecord>): CatalogRecord => ({
     id: 1, kind: 'hiking', rank: 1, loop: false, length_m: 1000, ascent_m: 0, descent_m: 0, cells: ['9-268-180'], ...fields,
@@ -56,6 +56,13 @@ describe('stagePart', () => {
         const trail = record({ id: 400, name: 'Six', stage_count: 6, stages: [11, -1000000056100, 12, 16] });
         expect(stagePart(record({ trail: 400, trail_stage: 3 }), id => id === 400 ? trail : undefined).part).toBe('Stage 3 of 6');
     });
+});
+
+it('credits OpenStreetMap for route geometry only on its relations and sections', () => {
+    expect(osmCredit(56)).toBe('Route from OpenStreetMap');
+    expect(osmCredit(-345678902)).toBe('Route from OpenStreetMap');
+    expect(osmCredit(-1_000_000_000_000)).toBe('Routing data from OpenStreetMap');
+    expect(osmCredit(-1_000_000_056_001)).toBe('Routing data from OpenStreetMap');
 });
 
 describe('partSection', () => {
