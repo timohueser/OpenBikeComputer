@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use obc_ground_plan::graph::OpenEnd;
 use obc_trailview_parts::PAST_M;
 
+use super::checks;
 use super::floor::{self, Floor};
 use super::measure::{self, Ask, Site};
 use super::rooms::Rooms;
@@ -19,12 +20,15 @@ pub use obc_trailview_parts::Part as Kind;
 /// The numbers of a drawn head (Plan 8 of the design): metres over the floor of its first hole, `left` and `right` per
 /// metre out from the frame's outer edge; per hole from the right its opening, the metres to its axis to the left, the
 /// inside height of the tube's chord there and its collar; `heading` is square to its frame line, into the tube of its
-/// group's far opening; `walls` whether the record holds `face`, `left` and `right`.
+/// group's far opening; `walls` whether the record holds `face`, `left` and `right`; `short` the metres that the wall
+/// which the ground over the frame line needs lies over `face`, where `face_over_crown_max_m` caps it (a check of the
+/// bake; 0 where it does not).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Numbers {
     pub heading: f64,
     pub holes: Vec<Hole>,
     pub walls: bool,
+    pub short: f64,
     pub face: f64,
     pub left: Vec<f64>,
     pub right: Vec<f64>,
@@ -32,23 +36,27 @@ pub(crate) struct Numbers {
 }
 
 /// A hole of a head: its opening, the metres to its axis to the left of the head's point, the inside height of the
-/// tube's chord there and its collar.
+/// tube's chord there, its collar, and the most that the ground in front of the head lies over its floor
+/// (`checks::blocked`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Hole {
     pub opening: usize,
     pub across: f64,
     pub height: f64,
     pub collar: f64,
+    pub blocked: f64,
 }
 
 /// An opening's decision: every kind that fits in the order of the rungs, the part of the end (the first), the rung
-/// that decided it, and the numbers where the opening is the first hole of a record.
+/// that decided it, the numbers where the opening is the first hole of a record, and where its tube shows out of the
+/// ground past its part (`checks::exposed`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct End {
     pub kinds: Vec<Kind>,
     pub kind: Option<Kind>,
     pub rung: &'static str,
     pub numbers: Option<Numbers>,
+    pub exposed: Option<([f64; 2], f64)>,
 }
 
 /// The decisions of all openings, the inside half-width and the floor of each room (None with no part), the rooms
@@ -128,7 +136,10 @@ fn ask_of(
     let in_m = g.collar_max_m.max(b.free_max_m) + reach[i].2;
     let sign = if o.end == 0 { 1.0 } else { -1.0 };
     let (right, left) = (reach[i].0.ceil() as u32, reach[i].1.ceil() as u32);
-    measure::ask(&t.curve, (o.s, sign), (o.p, o.dir), (right, left), in_m, half[o.tube] + b.shell_m, t.ids.clone())
+    let recess = obc_trailview_parts::Rules::embedded().design.recess_m;
+    let front = checks::FRONT_M.iter().map(|d| recess + d).collect();
+    let walls = (in_m, half[o.tube] + b.shell_m);
+    measure::ask(&t.curve, (o.s, sign), (o.p, o.dir), (right, left), walls, front, t.ids.clone())
 }
 
 /// The shift that moves opening `nearer` in along its way onto the frame line of opening `far`, within `pair_max_m`,
@@ -566,7 +577,26 @@ pub(crate) fn decide(
             let stop = |x: f64| blocked(&members[i], far_of[i], x);
             numbers(&members[i], &base, (far_of[i], &stop), &m, (openings, tubes), (&half, &heights), input)
         });
-        ends.push(End { kinds: kinds[i].clone(), kind, rung: rung[i].unwrap_or_default(), numbers });
+        ends.push(End { kinds: kinds[i].clone(), kind, rung: rung[i].unwrap_or_default(), numbers, exposed: None });
+    }
+    // Where the tube of each opening of a room that draws shows out of the ground past its part: from the first vertex
+    // of its floor at the builder's reach or past it. A box runs to the other end's part.
+    let mut collar: Vec<Option<f64>> = vec![None; n];
+    for h in ends.iter().filter_map(|e| e.numbers.as_ref()).flat_map(|nb| &nb.holes) {
+        collar[h.opening] = Some(h.collar);
+    }
+    for (i, e) in ends.iter_mut().enumerate() {
+        let o = &openings[i];
+        let (Some(kind), Some(c), Some(site), Some(fl)) = (e.kind, collar[i], &sites[i], &floors[o.tube]) else {
+            continue;
+        };
+        if kind == Kind::Box || !draws[o.tube] {
+            continue;
+        }
+        let sign = if o.end == 0 { 1.0 } else { -1.0 };
+        let need = obc_trailview_parts::need(kind, c, o.p[1] * (1u64 << 30) as f64, design);
+        let reach = fl.s.iter().map(|&s| sign * (s - o.s)).filter(|&m| m >= need - 1e-6).fold(f64::INFINITY, f64::min);
+        e.exposed = checks::exposed((o, &tubes[o.tube].curve), (site, moved[i]), (fl, reach, b.shell_m));
     }
     let shown = |e: &End| match e.kind {
         Some(k) => k.name().to_string(),
@@ -644,6 +674,7 @@ fn numbers(
     let crowns = members.iter().map(|&k| openings[k].floor - floor + heights[k] + b.shell_m);
     let (low, high) = crowns.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), c| (l.min(c), h.max(c)));
     let mut face = (high + b.band_m).max((highest - floor + b.coping_m).min(low + b.face_over_crown_max_m));
+    let short = (highest - floor + b.coping_m - face).max(0.0);
     // A deck over the frame line or its wing walls: its underside lies over the floor (a way that goes on from the
     // opening on a deck lies at the floor, not over it).
     for &(x, under) in &site.decks {
@@ -704,10 +735,26 @@ fn numbers(
     });
     let floors = members.iter().map(|&k| openings[k].floor);
     let lowest = under.chain(collar_ground).chain(floors).fold(floor, f64::min);
+    // The ground in front of each hole, over its floor and the fall of its way in from the opening.
+    let recess = obc_trailview_parts::Rules::embedded().design.recess_m;
+    let front = |k: usize| {
+        let (q, t) = (&openings[k], &tubes[openings[k].tube]);
+        let sign = if q.end == 0 { 1.0 } else { -1.0 };
+        let rise = (t.curve.at(q.s).0.z - t.curve.at(q.s + 2.0 * sign).0.z) / 2.0;
+        checks::blocked(site, rights[far], axis(k), (q.floor, rise, recess))
+    };
     let holes = (members.iter().zip(&collars))
-        .map(|(&k, &collar)| Hole { opening: k, across: axis(k) - axis(i), height: heights[k], collar })
+        .map(|(&k, &collar)| Hole {
+            opening: k,
+            across: axis(k) - axis(i),
+            height: heights[k],
+            collar,
+            blocked: front(k),
+        })
         .collect();
     let numbers = if walls { (left, right) } else { (Vec::new(), Vec::new()) };
     let heading = openings[far].heading();
-    Numbers { heading, holes, walls, face, left: numbers.0, right: numbers.1, foot: lowest - b.foot_m - floor }
+    let (left, right) = numbers;
+    let short = if walls { short } else { 0.0 };
+    Numbers { heading, holes, walls, short, face, left, right, foot: lowest - b.foot_m - floor }
 }

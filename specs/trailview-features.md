@@ -797,6 +797,24 @@ The numbers, in metres over the floor of the opening unless named:
 - `foot`: the lowest ground under the frame, its wing walls and its collars, less `foot_m`. The
   floors count as ground there, so `foot` is at most −`foot_m`.
 
+Checks, on the ground of the measure with the stretches that the device opens, of the rooms that
+draw at openings in the bake's region (past it the ground has no ways). Each is counted with its ten
+worst places; none takes a kind and none fails the bake:
+
+1. The wall: `walls_over_the_limit` counts the heads whose wall the ground over the frame line
+   needs higher than `face` before a deck lowers it, that is, where `face_over_crown_max_m` caps
+   it.
+2. The opening is clear: each ask reads three rows in front of the head wall, 0.05 m, 0.5 m and
+   1 m out from its front face, each 0.5 m across. On each row the ground on the hole's axis lies
+   at most 0.5 m over the floor, plus the fall of the way in from the opening (over its first
+   2 m) times the row's metres out from the frame line; a way that rises in gets no allowance. A
+   free end with a collar of 0 is closed and has no opening. `openings_not_clear` counts the holes
+   that fail. The rows in front feed no other number.
+3. The tube is under the ground: over the metres in from an opening that its ask measures, from the
+   first vertex of its floor at the builder's reach (`need` of `obc-trailview-parts`) to the middle
+   of its floor, the ground over the centre line lies over the crown and `shell_m`.
+   `tubes_out_of_the_ground` counts the ends that fail. A box runs to the other end's part.
+
 Lengths in the tags have at most two decimals in metres. On a seam, `across`, `half` and a door's
 offset and half-width have up to three. Spaces separate row values. A row holds one value per lane
 of a room from its right wall to its left, or per hole of a head from the right of its line.
