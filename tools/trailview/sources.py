@@ -556,7 +556,8 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
     the bounds and whose `field` the legend may name, as GeoJSON in EPSG:4326 with that field, simplified
     by `tolerance` degrees: `features-NNNNN.geojson`, ARCHIVE_PAGE each in the order of their ids. The
     file is read from its copy in `work`: a read in a deflated member inflates it from its start."""
-    path = unpack(archive, work)
+    geopackage = "GC-V-CH/de/GeoCover_CH.gpkg" if entry["source"] == "geology-ch" else None
+    path = unpack(archive, work, geopackage)
     for page in out.glob("features-*.geojson"):
         page.unlink()
     layers = [entry["layer"]]
@@ -596,8 +597,8 @@ def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
             for geometry, value in zip(shapely.to_geojson(geometries).tolist(), values.tolist())]}).encode())
 
 
-def unpack(archive, work):
-    """The path of the one GeoPackage or FileGDB folder in the zip `archive`, unpacked into `work` once:
+def unpack(archive, work, geopackage=None):
+    """The path of the selected GeoPackage or the sole GeoPackage/FileGDB, unpacked into `work` once:
     `.complete` marks a whole copy, which every later capture reads without the zip. A file already
     there with its size stays, so a stopped unpack resumes."""
     import shutil
@@ -607,20 +608,24 @@ def unpack(archive, work):
         (top,) = [path for path in work.iterdir() if path.name.endswith((".gpkg", ".gdb"))]
         return str(top)
     with zipfile.ZipFile(archive) as z:
-        members = [m for m in z.infolist() if not m.is_dir() and m.filename.split("/")[0].endswith((".gpkg", ".gdb"))]
-        tops = {member.filename.split("/")[0] for member in members}
-        if len(tops) != 1 or any(".." in member.filename.split("/") for member in members):
+        if geopackage:
+            # GeoCover distributes the same layers in German and French, with Windows path separators.
+            members = [(Path(geopackage).name, m) for m in z.infolist() if m.filename.replace("\\", "/") == geopackage]
+        else:
+            members = [(m.filename, m) for m in z.infolist()
+                       if not m.is_dir() and m.filename.split("/")[0].endswith((".gpkg", ".gdb"))]
+        tops = {name.split("/")[0] for name, _ in members}
+        if len(tops) != 1 or any(".." in name.split("/") for name, _ in members):
             raise ValueError(f"{archive}: the zip holds not one GeoPackage or FileGDB but {sorted(tops)}")
-        in_place = lambda member: (work / member.filename).is_file() and (work / member.filename).stat().st_size == member.file_size
-        missing = [member for member in members if not in_place(member)]
-        needed = sum(member.file_size for member in missing)
+        missing = [(work / name, m) for name, m in members
+                   if not (work / name).is_file() or (work / name).stat().st_size != m.file_size]
+        needed = sum(member.file_size for _, member in missing)
         disk = next(path for path in [work, *work.parents] if path.exists())
         if missing and (free := shutil.disk_usage(disk).free) < needed + RESERVE:
             raise RuntimeError(f"{disk} has {free / 2**30:.1f} GiB free; the copy of {Path(archive).name} needs "
                                f"{needed / 2**30:.1f} GiB more and keeps {RESERVE / 2**30:.0f} GiB free. Free space on "
                                f"that disk, or set OBC_DATA_STORE to a store on a disk with more space")
-        for member in missing:
-            target = work / member.filename
+        for target, member in missing:
             target.parent.mkdir(parents=True, exist_ok=True)
             part = target.with_name(target.name + ".part")
             with z.open(member) as source, open(part, "wb") as stream:
