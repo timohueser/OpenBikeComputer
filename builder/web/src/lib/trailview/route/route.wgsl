@@ -125,10 +125,12 @@ fn leg(s: vec2f, j: u32, k: u32) -> f32 {
 }
 
 // The side of a bend whose legs have the unit normals a and b: 1 from both legs, 1 / cos of half the turn from the
-// point, at most longest. Legs that turn back give the fallback.
-fn mitre(a: vec3f, b: vec3f, fallback: vec3f, longest: f32) -> vec3f {
+// point, at most MITRE and reaching along the legs at most reach, but at least 1. Legs that turn back give the fallback.
+fn mitre(a: vec3f, b: vec3f, fallback: vec3f, reach: f32) -> vec3f {
     let sum = a + b;
     let l = length(sum);
+    // A side of length m reaches m × sin of half the turn along the legs.
+    let longest = clamp(reach / max(sqrt(max(1.0 - 0.25 * l * l, 0.0)), 1e-6), 1.0, MITRE);
     return select(fallback, sum / max(0.5 * l * l, l / longest), l > 1e-3);
 }
 
@@ -194,14 +196,13 @@ fn route_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) instance
     let lying = 1.0 - smoothstep(1.0, 2.0, BODY_PIXELS / max(lying_pixels, 1e-6));
     let beyond = select(0.0, 1.0, ends) - select(0.0, 1.0, starts);
     let reach = min(leg(s, before, select(before, before - 1u, before > 0u)), leg(s, after, min(after + 1u, n - 1u))) / max(half, 1e-6);
-    let longest = min(MITRE, sqrt(1.0 + reach * reach));
-    let lie_side = mitre(vec3f(-back.y, back.x, 0.0), vec3f(-ahead.y, ahead.x, 0.0), left, longest);
+    let lie_side = mitre(vec3f(-back.y, back.x, 0.0), vec3f(-ahead.y, ahead.x, 0.0), left, reach);
     let foot = s + (lie_side.xy * side + tangent * beyond) * half;
     let foot_h = ground(foot);
     let lie = eye_space(foot, select(h, foot_h, known(foot_h)));
     let across = across_eye(tangent, c);
     // The bend as the eye sees it, which turns more or less than on the ground.
-    let stand_side = mitre(across_eye(back, c), across_eye(ahead, c), across, longest);
+    let stand_side = mitre(across_eye(back, c), across_eye(ahead, c), across, reach);
     // Along the line as the eye sees it, so that a standing cap shows its full length.
     let onward_eye = cross(c, across);
     let onward = select(vec3f(tangent, 0.0), normalize(onward_eye) * select(-1.0, 1.0, dot(onward_eye.xy, tangent) >= 0.0),
