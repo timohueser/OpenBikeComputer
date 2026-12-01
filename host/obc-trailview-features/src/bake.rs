@@ -277,8 +277,8 @@ pub fn bake(
         road_metrics.insert("cut_features".into(), cut_features.into());
         let culverts: Vec<usize> = solved.culverts.iter().map(|&i| kept[i]).collect();
         let underpasses: Vec<usize> = solved.underpasses.iter().map(|&i| kept[i]).collect();
-        // A vertex on a bed lies at the height of its leader, which the census reads; a vertex over a pit lies
-        // within the band up to its rim.
+        // A vertex on a bed lies at the height of its leader, which the census reads. The census measures each other
+        // vertex against the band of the solve, and leaves out one that the solve bounds with none.
         let mut on_bed: HashSet<[u64; 2]> = HashSet::new();
         let mut rims: HashMap<[u64; 2], f64> = HashMap::new();
         for (&f, parts) in kept.iter().zip(solved.ways) {
@@ -301,7 +301,7 @@ pub fn bake(
                 .map(|(p, k)| k.map_or_else(|| p.clone(), |(points, z)| Part { points, z: Some(z), ..p.clone() }))
                 .collect();
             if is_river(*e) && tags.get("bridge").is_none_or(|b| GROUND.contains(&b.as_str())) {
-                water_census.add(&kinds[*e].kind, &parts, 0.0, terrain, &|_| false, &|_| f64::NAN);
+                water_census.add(&kinds[*e].kind, &parts, 0.0, terrain, &|_| Some(f64::NEG_INFINITY));
             }
             placer.entry(&kinds[*e], tags.clone(), parts);
         }
@@ -372,8 +372,8 @@ pub fn bake(
                 if entry.kind != "tunnel" && tags.get("bridge").is_none_or(|b| GROUND.contains(&b.as_str())) {
                     let half = options.widths.way(&kinds[*e].kind, tags, false).half_m;
                     let skip = |p: [f64; 2]| on_deck.contains(&key(p)) || on_bed.contains(&key(p));
-                    let rim = |p: [f64; 2]| rims.get(&key(p)).copied().unwrap_or(f64::NAN);
-                    ground_census.add(&entry.kind, &parts, half, terrain, &skip, &rim);
+                    let top = |p: [f64; 2]| rims.get(&key(p)).copied().filter(|_| !skip(p));
+                    ground_census.add(&entry.kind, &parts, half, terrain, &top);
                 }
                 let mut all = tags.clone();
                 all.extend(extra.get(&n).cloned().unwrap_or_default());

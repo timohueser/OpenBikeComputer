@@ -5,8 +5,8 @@
 //! with Huber weights wᵢ, so that a spike or a gully of the terrain does not move the road, and
 //! λ = smooth_m⁴ of its class. A way on the ground lies within GROUND_M of the terrain across its width, up to the
 //! rims of a pit whose sides rise faster than its grade (`pits::rims`), and no other segment is steeper than the
-//! grade of its class. Ways that share a
-//! vertex share its height, and a side road leaves a junction on the surface of the through road. A
+//! grade of its class. Ways that share a vertex share its height, and a side road leaves a junction on the surface
+//! of the through road. A
 //! bridge or a tunnel ignores the terrain under it and runs between its ends, a tunnel in a straight
 //! line; a bridge never sags under the straight line between its ends, and rises where it would pass
 //! too low over the river, the road, the path or the track that it crosses; a short bridge that lies
@@ -246,8 +246,8 @@ pub struct Near<'a> {
 
 /// A way after the solve: its kept vertices on the fitted curve, their heights (NaN where unknown) and
 /// alignment, the index of the OSM vertex that each follows, which names the job that owns it, whether
-/// each lies on a bed, where its leader holds it, and the top of the terrain that its ground band reaches to there
-/// (`pits::rims`), None where it has no band.
+/// each lies on a bed, where its leader holds it, and the top of the terrain that the ground band of the solve
+/// reaches to there, None where the solve bounds it with none.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Way {
     pub points: Vec<[f64; 2]>,
@@ -727,11 +727,20 @@ pub fn solve(
     let width = across(&ground_samples, &h, edges, terrain);
     let highs: Vec<(usize, f64, f64)> = ground_samples.iter().zip(&width).map(|(&i, w)| (seg[i], t[i], w[1])).collect();
     let tops = pits::rims(&net, classes, &highs);
-    // Per variable, the top of the band at its vertices, for the census of the bake.
+    // The top of the band at a vertex is the highest of the ways' there and, at the end of a side's approach, the
+    // through road's at its foot; between two vertices it is at least the line between theirs. So no way's band
+    // holds a vertex lower than the band of a way that it meets lets it lie. The census of the bake reads it.
     let mut rim = vec![f64::NAN; n];
     for (&i, &top) in ground_samples.iter().zip(&tops).filter(|(&i, _)| t[i] == 0.0 || t[i] == 1.0) {
         rim[at_end(i)] = rim[at_end(i)].max(top);
     }
+    for (v, c) in approach.variables.iter().zip(&approach.coefficients) {
+        rim[v[0]] = rim[v[0]].max(-c[1] * rim[v[1]] - c[2] * rim[v[2]]);
+    }
+    let share = |v: usize, f: f64| if f == 0.0 { 0.0 } else { f * rim[v] };
+    let tops: Vec<f64> = (ground_samples.iter().zip(&tops))
+        .map(|(&i, &top)| top.max(share(a[seg[i]], 1.0 - t[i]) + share(b[seg[i]], t[i])))
+        .collect();
     // The limits: rows A·z with a band from lo to hi, each with a cost per square metre past its band, so a
     // limit only pushes, and only where the heights pass it. First the grades of the segments; then the
     // ground of the vertices; then the rows of one side, A·z ≥ lo, that the first solve chooses: the decks
