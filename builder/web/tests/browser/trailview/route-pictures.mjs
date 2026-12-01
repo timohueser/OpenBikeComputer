@@ -287,18 +287,20 @@ export function writeSet(out, records, release) {
     return { set: manifest.set, manifest, cells: ids };
 }
 
+const rowOf = file => file.replace(/\.webp$/, '-row.webp');
+function needsRow(file) {
+    const row = rowOf(file);
+    return !existsSync(row) || statSync(row).mtimeMs < statSync(file).mtimeMs;
+}
+
 /**
  * Writes the row image of each full image `covers/<id>/<name>.webp` in `out` whose `<name>-row.webp` is
  * missing or older, in one page with no render: a full image that render writes again gets a new row image.
- * Gives the count it made and the images that do not decode, which get none.
+ * Gives the count it made and the images that do not decode, which get no new row.
  */
 export async function rowImages(out = OUT) {
     const dir = join(out, 'covers'), names = existsSync(dir) ? readdirSync(dir, { recursive: true }) : [];
-    const rowOf = file => file.replace(/\.webp$/, '-row.webp');
-    const todo = names.filter(name => FULL_IMAGE.test(name)).map(name => join(dir, name)).filter(file => {
-        const row = rowOf(file);
-        return !existsSync(row) || statSync(row).mtimeMs < statSync(file).mtimeMs;
-    });
+    const todo = names.filter(name => FULL_IMAGE.test(name)).map(name => join(dir, name)).filter(needsRow);
     const broken = [];
     if (todo.length) {
         const browser = await launch(false);
@@ -318,7 +320,6 @@ export async function rowImages(out = OUT) {
                     return { error: error.message };
                 });
                 if (result.error) {
-                    // `upload` refuses a set whose cover has no row image.
                     broken.push(`${file}: ${result.error}`);
                     continue;
                 }
@@ -330,7 +331,7 @@ export async function rowImages(out = OUT) {
         }
     }
     console.log(`${todo.length - broken.length} row images.`);
-    if (broken.length) console.log(`These images do not decode and have no row image:\n${broken.join('\n')}`);
+    if (broken.length) console.log(`These images do not decode and have no current row image:\n${broken.join('\n')}`);
     return { made: todo.length - broken.length, broken };
 }
 
@@ -455,8 +456,8 @@ export async function upload({ out = OUT, without = [], r2 = obcR2, fetch = glob
     const release = await productionRelease(fetch), records = (await releaseRoutes(release, fetch, wait)).filter(record => !without.includes(record.id));
     const missing = records.filter(record => !stateOf(out, record)).map(record => record.id);
     if (missing.length) throw new Error(`These routes of the production release ${release.id} have no cover and no mark of no view: ${missing.join(', ')}. Run render first, or leave them out with --without.`);
-    const norow = records.filter(record => stateOf(out, record) === 'cover' && !existsSync(coverFile(out, record, ROW_IMAGE))).map(record => record.id);
-    if (norow.length) throw new Error(`These covers have no row image: ${norow.join(', ')}. Run row first.`);
+    const norow = records.filter(record => stateOf(out, record) === 'cover' && needsRow(coverFile(out, record, IMAGE))).map(record => record.id);
+    if (norow.length) throw new Error(`These covers have no current row image: ${norow.join(', ')}. Run row first.`);
     const { set, cells } = writeSet(out, records, release.id), dir = join(out, 'sets', set);
     const covered = records.filter(record => stateOf(out, record) === 'cover'), held = await listed(r2, `${PREFIX}/covers`);
     const filesOf = record => [['image/webp', IMAGE], ['image/webp', ROW_IMAGE], ['application/json', POINTS]].map(([type, end]) => ({ type, file: coverFile(out, record, end), key: `${PREFIX}/covers/${record.id}/${keyOf(record)}${end}` }));

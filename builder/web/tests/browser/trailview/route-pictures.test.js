@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
@@ -148,7 +148,7 @@ test('upload refuses a route with no cover and no mark, else sends the points, t
     rendered(out);
     const rowFile = join(out, 'covers', '1001', `${keyOf(VALLEY)}${ROW}`);
     rmSync(rowFile);
-    await expect(upload({ out, ...fake })).rejects.toThrow('These covers have no row image: 1001. Run row first.');
+    await expect(upload({ out, ...fake })).rejects.toThrow('These covers have no current row image: 1001. Run row first.');
     expect(fake.puts).toEqual([]);
     writeFileSync(rowFile, 'row');
     const cover = `route-pictures/covers/1001/${keyOf(VALLEY)}`;
@@ -182,6 +182,16 @@ test('upload refuses a route with no cover and no mark, else sends the points, t
     fake.objects.delete(`route-pictures/sets/${set}/cells/9-268-180.json`);
     await expect(switchTo(set, fake)).rejects.toThrow(`The cell files of set ${set} in the bucket do not give its id`);
     expect(fake.puts.length).toBe(puts);
+});
+
+test('upload refuses a stale row after its full image fails to decode', async () => {
+    const out = test.info().outputPath('out'), fake = bucket();
+    rendered(out);
+    const cover = join(out, 'covers', String(VALLEY.id), keyOf(VALLEY));
+    utimesSync(cover + ROW, 1, 1);
+    expect((await rowImages(out)).broken).toHaveLength(1);
+    await expect(upload({ out, ...fake })).rejects.toThrow('no current row image: 1001');
+    expect(fake.puts).toEqual([]);
 });
 
 test('check names each route record of the production release with no cover in the live set, also one of a second source', async () => {

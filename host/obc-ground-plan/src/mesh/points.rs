@@ -24,8 +24,7 @@ pub struct Input {
     pub segments: Vec<Segment>,
     /// `segments[..edges]` are face edges, the rest D's border.
     pub edges: usize,
-    /// Per face edge piece, the kind of its edge: on a deck end line (`EdgeKind::DeckEdge`) its slot is an end face; on
-    /// a portal line (`EdgeKind::Portal`) it has none, as the bore's shell stands there (`mesh::shell`).
+    /// Per face edge piece, the kind of its edge: on a deck end line (`EdgeKind::DeckEdge`) its slot is an end face.
     pub kinds: Vec<EdgeKind>,
     pub grid_points: u32,
     /// Face edges of a sharp face that do not lie in D: none, as R grows past every sharp face.
@@ -92,11 +91,8 @@ pub fn input(plan: &FacePlan, region: &Region, lines: &[Vec<i32>; 4], origin_y: 
     let mut kinds = Vec::new();
     let mut outside_d = 0;
     for e in plan.edges.iter().filter(|e| e.left != OUTSIDE && e.right != OUTSIDE) {
-        // An edge where the floor under the ground changes is a constraint too: a bore's mesh is storey 0's triangles
-        // over its floor.
         let face = |f: u32| &plan.faces[f as usize];
-        let under = crate::graph::BORES && face(e.left).under != face(e.right).under;
-        if !super::params::sharp_face(face(e.left)) && !super::params::sharp_face(face(e.right)) && !under {
+        if !super::params::sharp_face(face(e.left)) && !super::params::sharp_face(face(e.right)) {
             continue;
         }
         let (a, b) = (plan.vertices[e.a as usize], plan.vertices[e.b as usize]);

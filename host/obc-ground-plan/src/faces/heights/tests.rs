@@ -450,6 +450,18 @@ fn a_junction_region_meets_the_faces_beyond_its_edges_with_no_unnamed_step() {
 }
 
 #[test]
+fn a_joint_relates_its_two_arms_with_no_step_between_them() {
+    // A road that goes on straight as a track 0.8 m higher: the joint's face blends both arms, so the two meet in it
+    // with no step of two unrelated sides.
+    let mut upper = track(&[[0.0, 0.0], [150.0, 0.0]]);
+    upper.z = vec![500.8; 2];
+    let s = ways(&[road(&[[-200.0, 0.0], [0.0, 0.0]]), upper], &|_, _| 500.0).scan();
+    assert_eq!(s.steps.iter().filter(|st| st.class == Class::Named(Step::Unrelated)).count(), 0);
+    assert_eq!(count(&s, Class::Unnamed), 0);
+    assert_eq!(count(&s, Class::Inside), 0);
+}
+
+#[test]
 fn a_level_t_junction_gets_no_berm_in_its_corners() {
     // Roads at the height of flat terrain: the fills of the two arms tie along the corner, and the
     // envelope of the fills must not rise above them.
@@ -733,7 +745,7 @@ fn a_deck_end_turned_up_to_the_flat_turn_lists_its_ceiling_in_every_bin_where_it
                 let b = super::Block::at(&c.words, q);
                 let Some(items) = super::bin_items(&b, q) else { continue };
                 for &item in &ceilings {
-                    let Some((out, ..)) = super::decks(&b, q, &[item], &p, false).next() else { continue };
+                    let Some((out, ..)) = super::decks(&b, q, &[item], &p).next() else { continue };
                     if out < release {
                         assert!(
                             items.segs.contains(&item),

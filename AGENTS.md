@@ -37,6 +37,7 @@ it is the way it is. A page states the present.
 | The site, the guide, the blog | [docs/README.md](docs/README.md) |
 | The electronics and the parts list | [hardware/README.md](hardware/README.md) |
 | The `obc` command, test selection, CI, the guards | [tools/README.md](tools/README.md) |
+| The TrailView tune: the hub, `obc tune`, the dispatcher, the photo spots | [tune/README.md](tune/README.md) |
 
 The READMEs below the top level have the build, flash and run instructions of their code.
 [PRODUCT.md](PRODUCT.md) holds the principles that decide a design question. The root Cargo

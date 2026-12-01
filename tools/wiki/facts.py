@@ -162,14 +162,19 @@ def commons_metadata(fetch, titles: list[str]):
                 break
             seen.add(token)
             following = fetch(api("commons.wikimedia.org", **params, **continuation))
-            if not following:
+            query = (following or {}).get("query", {})
+            if not following or any(link not in raw["query"].get("redirects", []) for link in query.get("redirects", [])):
                 raw = None
                 break
-            previous = {page["pageid"]: page for page in raw["query"]["pages"]}
-            for page in following.get("query", {}).get("pages", []):
-                old = previous.get(page.get("pageid"))
+            pages = raw["query"]["pages"]
+            previous = {(page["pageid"], page["title"]): page for page in pages if "pageid" in page and "missing" not in page}
+            missing = {page["title"] for page in pages if "missing" in page}
+            for page in query.get("pages", []):
+                if "missing" in page and page.get("title") in missing:
+                    continue
+                old = previous.get((page.get("pageid"), page.get("title")))
                 # A continued page repeats only what is not complete, such as its categories.
-                if old is None or any(field in page and page[field] != old.get(field) for field in ("revisions", "imageinfo")):
+                if old is None or "missing" in page or any(field in page and page[field] != old.get(field) for field in ("revisions", "imageinfo")):
                     raw = None
                     break
                 old.setdefault("categories", []).extend(page.get("categories", []))

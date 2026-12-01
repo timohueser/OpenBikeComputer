@@ -91,7 +91,7 @@ def thumbnail(value: dict) -> str | None:
 def witness(value: dict) -> dict:
     revision = dict(timestamp=value["file_revision"]["timestamp"], sha1=value["file_revision"]["sha1"],
                     description_revision=value["revision"], extmetadata=value["imageinfo"].get("extmetadata"))
-    return {"query": {"pages": {"compact": {"title": value["key"], "imageinfo": [revision]}}}}
+    return {"query": {"pages": {"compact": {"title": "File:" + value["filename"], "imageinfo": [revision]}}}}
 
 
 def photos(db, capture: Capture, work: Path, titles: list[str]):
@@ -101,7 +101,7 @@ def photos(db, capture: Capture, work: Path, titles: list[str]):
     pending = {}
     for key in titles:
         pinned, kept = catalog.fact(db, "commons", key), catalog.fact(db, "file", key)
-        if not pinned or pinned["status"] != "present" or (kept and kept["identity"] == pinned["identity"] and kept["revision"] == pinned["file_revision"]):
+        if not pinned or pinned["status"] != "present" or (kept and catalog.matches_photo(pinned, kept)):
             continue
         if thumbnail(pinned):
             pending[key] = pinned
@@ -109,7 +109,7 @@ def photos(db, capture: Capture, work: Path, titles: list[str]):
             catalog.fail(db, "file", key, "Commons file has no standard 500 px thumbnail")
     chunks, start = list(batches(sorted(pending))), time.monotonic()
     for number, chunk in enumerate(chunks, 1):
-        prefix = "photos/" + digest(encoded([(key, pending[key]["revision"]) for key in chunk]))
+        prefix = "photos/" + digest(encoded([(key, pending[key]["identity"], catalog.photo_revision(pending[key])) for key in chunk]))
 
         def check(phase):
             return dict(commons_metadata(lambda url: capture.json(f"{prefix}/{phase}-{digest(url.encode())}.json", url), chunk))
@@ -126,7 +126,7 @@ def photos(db, capture: Capture, work: Path, titles: list[str]):
                 db.execute("DELETE FROM facts WHERE kind='commons' AND key=?", (key,))
                 catalog.put(db, current)
                 catalog.fail(db, "file", key, "Commons file was deleted")
-            elif current["revision"] < pending[key]["revision"]:
+            elif catalog.fact_order(current) < catalog.fact_order(pending[key]):
                 # A lagging replica: the newer stored fact stays, and the older checks are no witness.
                 catalog.fail(db, "file", key, "Commons answered an older revision than the stored metadata")
             elif outcome is None:

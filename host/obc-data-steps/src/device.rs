@@ -68,7 +68,7 @@ pub static DEVICE_LANDMARKS: Layer = Layer {
     shape: obc_data::engine::Shape::Tiled,
     // The device checks both section versions; each only grows, so the sum grows when either changes.
     format: (obcm::landmarks::SECTION_VERSION + obcm::peaks::VERSION) as u32,
-    revision: 1,
+    revision: 2,
     readers: &[&readers::DEVICE],
     cache: false,
 };
@@ -80,8 +80,7 @@ impl Product for Device {
         "device"
     }
 
-    /// The device maps are one part.
-    fn optional(&self) -> &'static [&'static str] {
+    fn required(&self) -> &'static [&'static str] {
         &["device"]
     }
 

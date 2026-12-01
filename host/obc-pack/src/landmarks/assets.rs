@@ -225,12 +225,12 @@ pub(super) fn photo(
     root: &Path,
     sources: &Sources,
     capture: &Value,
-    allowed: &BTreeSet<String>,
+    expected_filename: &str,
     qid: &str,
 ) -> Result<(Photo, Vec<u8>), String> {
     let metadata = json_pinned(root, sources, string(capture, "metadata_path")?)?;
     let (page, filename) = described(&metadata)?;
-    if !allowed.contains(&filename) {
+    if filename != expected_filename {
         return Err("photo_identity_mismatch".into());
     }
     let info = &page["imageinfo"][0];

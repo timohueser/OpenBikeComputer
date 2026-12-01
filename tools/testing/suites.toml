@@ -445,7 +445,7 @@ jobs = ["ios-unit"]
 platforms = ["linux", "macos"]
 triggers = ["builder/web/src/lib/planner/poi-kinds.*", "planner/search/place-kinds.json", "companion-ios/ReplayAssets/**", "companion-ios/Packages/OBCKit/Sources/OBCUI/Resources/Replay/**",
   # The replay-assets prepare step transpiles the web map style.
-  "builder/web/src/lib/planner/map-style.ts", "data/sources.toml"]
+  "builder/web/src/lib/planner/map-style.ts"]
 
 [[suite]]
 id = "swift.obckit-host"
@@ -466,7 +466,6 @@ triggers = [
   "companion-ios/ReplayAssets/prepare.mjs",
   # The replay-assets prepare step transpiles the web map style.
   "builder/web/src/lib/planner/map-style.ts",
-  "data/sources.toml",
   "planner/search/query/contract.json",
   "specs/vectors/**",
 ]
@@ -705,6 +704,13 @@ jobs = ["guards"]
 triggers = ["tools/check_data_sources.py", "data/sources.toml"]
 
 [[suite]]
+id = "ci.trailview-height-shaders"
+route = "ordinary"
+command = "tools/check_height_shaders.mjs"
+jobs = ["guards"]
+triggers = ["builder/web/src/lib/trailview/**/*.wgsl", "builder/web/src/lib/trailview/gpu/include.ts", "tools/check_height_shaders.mjs", "builder/web/tests/browser/trailview/phone-compile.js"]
+
+[[suite]]
 id = "ci.memory-x-guard"
 route = "required"
 command = "python3 firmware/tools/check_memory_x.py"
@@ -775,9 +781,9 @@ triggers = [
   "planner/search/web/**",
   "planner/search/query/contract.json",
   "planner/search/query/lexicon/kinds.json",
-  # The project step runs planner/search/native-build.mjs, which loads the notice module.
+  # The project step runs planner/search/native-build.mjs, which loads the notice module. Its one
+  # credit from data/sources.toml, `osm-planet`, is checked on Linux by web.builder-vitest.
   "builder/web/vite/third-party-licenses.ts",
-  "data/sources.toml",
   "rust-toolchain.toml",
 ]
 
@@ -816,9 +822,9 @@ triggers = [
   "planner/search/web/**",
   "planner/search/query/contract.json",
   "planner/search/query/lexicon/kinds.json",
-  # The project step runs planner/search/native-build.mjs, which loads the notice module.
+  # The project step runs planner/search/native-build.mjs, which loads the notice module. Its one
+  # credit from data/sources.toml, `osm-planet`, is checked on Linux by web.builder-vitest.
   "builder/web/vite/third-party-licenses.ts",
-  "data/sources.toml",
   "rust-toolchain.toml",
 ]
 
@@ -963,6 +969,26 @@ command = "npm test --prefix planner/tiles && npm run build --prefix planner/til
 jobs = ["planner-search"]
 platforms = ["linux", "macos"]
 triggers = ["planner/tiles/**"]
+
+# The tune hub: the service on its local twin, the command, the catalog of the real ruleset and the
+# dispatcher with stand-in sessions. Node only: no package to install.
+[[suite]]
+id = "tune.hub"
+route = "ordinary"
+command = "node --test tune/hub/test/*.test.mjs tune/test/*.test.mjs"
+jobs = ["planner-search"]
+platforms = ["linux", "macos"]
+triggers = ["tune/**", "data/trailview/ecoregions.json", "data/trailview/countries.json", "data/trailview/regions/**", "data/trailview/packs/**", "data/regions/europe.toml"]
+
+# One review in a browser, and the picture commands with a stand-in for the TrailView shoot script.
+# Playwright and Chromium are those of the web app's browser tests.
+[[suite]]
+id = "tune.browser"
+route = "ordinary"
+command = "node --test tune/hub/test/browser/*.test.mjs tune/test/browser/*.test.mjs"
+jobs = ["web-browser"]
+platforms = ["linux", "macos"]
+triggers = ["tune/**", "builder/web/tests/browser/package.json", "builder/web/tests/browser/package-lock.json"]
 
 [[suite]]
 id = "planner.query-decoder"

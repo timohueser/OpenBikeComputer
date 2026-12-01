@@ -1,0 +1,4 @@
+name = "Carta de Uso e Ocupação do Solo 2025 (COS2025) of mainland Portugal, series 2, GeoPackage, EPSG:3763"
+sources = ["land-cover-pt"]
+coverage = "Mainland Portugal"
+urls = ["https://geo2.dgterritorio.gov.pt/cos/S2/COS2025/COS2025v1-S2-gpkg.zip"]

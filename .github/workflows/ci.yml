@@ -89,15 +89,25 @@ jobs:
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "required jobs: $(cat selection-jobs.json)"
 
-  # Every guard is a fast Python check over the source tree. They share nothing but runner
+  # Every guard is a fast check over the source tree. They share nothing but runner
   # setup, so one job runs them all; each keeps its own step name and failure message. The
-  # job is unconditional: every guard suite is required on every pull request.
+  # job runs every guard on every pull request.
   guards:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # The merge commit and its first parent, the base: the tune guard compares the two.
+          fetch-depth: 2
+      - name: A tune region branch changes only its region
+        if: github.event_name == 'pull_request'
+        run: node tune/scope.mjs HEAD^1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: TrailView height-model shader budgets
+        run: tools/check_height_shaders.mjs
       - name: Every fetched host is a declared data source
         run: python3 tools/check_data_sources.py
       - name: No memory.x shadows the board image's carved map
@@ -1028,6 +1038,9 @@ jobs:
       - name: TrailView smoke on SwiftShader
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-smoke')
         run: npm run test:trailview --prefix builder/web/tests/browser -- --grep-invert @gpu
+      - name: Tune hub review and pictures
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'tune.browser')
+        run: node --test tune/hub/test/browser/*.test.mjs tune/test/browser/*.test.mjs
       - name: Upload builder browser evidence
         if: ${{ !cancelled() && (steps.browser-journey.outcome == 'success' || steps.browser-journey.outcome == 'failure') }}
         uses: actions/upload-artifact@v4
@@ -1062,6 +1075,9 @@ jobs:
       - run: npm run test:query --prefix planner/search
       - run: npm ci --prefix planner/tiles
       - run: npm test --prefix planner/tiles && npm run build --prefix planner/tiles
+      - name: Tune hub service, command and dispatcher
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'tune.hub')
+        run: node --test tune/hub/test/*.test.mjs tune/test/*.test.mjs
 
   # Single aggregate gate: make THIS the required status check on main/develop. It reports every
   # planned suite against the jobs the plan routed it to, so a job the plan never selected is

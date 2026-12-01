@@ -31,7 +31,7 @@ const GLYPHS: [(CrossingKind, char, [u8; 7]); 9] = [
 ];
 
 /// The levels of each cell, under the cell's mask: the runs of each way with a state by colour (DECK
-/// blue, BORE violet, OPEN grey, HIDDEN red); the end lines black (A), white (portal) or red (closed).
+/// blue, OPEN grey, HIDDEN red); the end lines black (A) or red (closed).
 pub fn levels(canvas: &mut Canvas, graphs: &BTreeMap<CellKey, WayGraph>) {
     use obc_ground_plan::graph::{EndKind, State};
     for (&key, g) in graphs {
@@ -47,7 +47,6 @@ pub fn levels(canvas: &mut Canvas, graphs: &BTreeMap<CellKey, WayGraph>) {
             let points: Vec<GlobalPoint> = samples.iter().filter(inside).map(|s| global(s.pos)).collect();
             let colour = match r.state {
                 State::Deck => paint(30, 90, 230, 200),
-                State::Bore => paint(140, 40, 200, 200),
                 State::Open => paint(120, 120, 120, 200),
                 State::Hidden => paint(230, 30, 30, 200),
             };
@@ -58,7 +57,6 @@ pub fn levels(canvas: &mut Canvas, graphs: &BTreeMap<CellKey, WayGraph>) {
         for l in &g.levels.end_lines {
             let colour = match l.kind {
                 EndKind::A => paint(0, 0, 0, 255),
-                EndKind::Portal => paint(255, 255, 255, 255),
                 EndKind::Closed => paint(230, 30, 30, 255),
             };
             let width = 2.0;
