@@ -259,9 +259,9 @@ fn past(x: f64, lo: f64, hi: f64) -> f64 {
 /// bound that follows other heights (`Limits::lo`) changes between rounds. The first round of a scale solves
 /// all of `moved`; the next ones only within `reach` in `graph` of the limits that changed side and of the
 /// pieces that did not take a full step, and all of `moved` again where none is left. A scale ends after a round
-/// on all of `moved` whose model moves no variable by SETTLE_M, or after ROUNDS, FINAL_ROUNDS at the last scale.
-/// Where the limits of the model are those of the minimum, the model's minimum is the minimum, so the stop rule
-/// bounds the distance to it.
+/// on all of `moved`, each variable once, whose model moves no variable of a piece that steps by SETTLE_M and
+/// after which no limit changed side, or after ROUNDS, FINAL_ROUNDS at the last scale. Where the limits of the
+/// model are those of the minimum, the model's minimum is the minimum, so the stop rule bounds the distance to it.
 pub(crate) fn settle(
     terms: &[Term],
     limits: &Limits,
@@ -314,17 +314,14 @@ pub(crate) fn settle(
             let (next, converged) = fit_rows(&model, n, Some((&*z, &region[..])), candidates);
             unconverged += usize::from(!converged);
             let d: Vec<f64> = next.iter().zip(z.iter()).map(|(next, z)| next - z).collect();
-            step = region.iter().map(|&v| d[v].abs()).fold(0.0, f64::max);
             let (piece, alphas) = steps(terms, limits, scale, (z, &d), (&near, &x, &lo), (&held, &region));
+            // A line search can stop a piece short at a stiff limit that it passes, so the move of a round bounds
+            // nothing: the model's step does. A piece whose step saves nothing does not step and does not count.
+            step = region.iter().filter(|&&v| alphas[piece[v]] > 0.0).map(|&v| d[v].abs()).fold(0.0, f64::max);
             for &v in &region {
                 z[v] += alphas[piece[v]] * d[v];
             }
             rounds += 1;
-            // A line search stops a step at the first limit that it passes, so the move of a round bounds nothing.
-            if region.len() == moved.len() && step < SETTLE_M {
-                region.clear();
-                break;
-            }
             // The limits that changed side, by more than a tenth of PRECISION_M in or out, and the pieces that
             // stopped short start the next region. A lower bound that follows other heights may change too.
             let lo_now = (limits.lo)(z);
@@ -340,6 +337,11 @@ pub(crate) fn settle(
                 let x = blocks[last as usize].at(i, z);
                 (excess(i, x, &lo) > 0.0) != (excess(i, x, &lo_now) > 0.0)
             }));
+            // A limit that the step moved across its bound changes the model, which may then move a weak deck far.
+            if region.len() == moved.len() && step < SETTLE_M && changed.is_empty() {
+                region.clear();
+                break;
+            }
             let mut sources: Vec<usize> = changed.iter().flat_map(|&i| limits.rows.row(i).map(|(v, _)| v)).collect();
             // A piece where the model's step does not fall at all is settled within the solve's precision.
             sources.extend(
@@ -359,7 +361,8 @@ pub(crate) fn settle(
 }
 
 /// What `settle` did: its rounds, the refinements that did not converge, and per scale, where it ended at its
-/// round cap and not at its stop rule, the largest move of the model of its last round.
+/// round cap and not at its stop rule, the largest move of the model of its last round, which may solve only a
+/// region.
 pub(crate) struct Settled {
     pub rounds: usize,
     pub unconverged: usize,
@@ -828,5 +831,31 @@ mod tests {
         assert!(apart < SETTLE_M, "{apart}");
         // The clearance acts: the minimum is 2 m under the start.
         assert!((ends[0][n / 2] - 3.0).abs() < 0.02, "{}", ends[0][n / 2]);
+    }
+    /// A deck of 201 vertices, stiff in bending and pulled weakly to 4 m, with a clearance of 3 m at its middle. It
+    /// starts just under the clearance: the first round holds the limit at its bound, moves the deck by millimetres
+    /// and takes the limit back inside its band. The minimum, at 4 m, lies a metre away, and the rounds reach it.
+    #[test]
+    fn settle_does_not_stop_in_the_round_where_a_limit_changes_side() {
+        let n = 201;
+        let mut pull = Rows::default();
+        (0..n).for_each(|v| pull.push([(v, 1.0)]));
+        let mut bend = Rows::default();
+        (1..n - 1).for_each(|v| bend.push([(v - 1, 1.0), (v, -2.0), (v + 1, 1.0)]));
+        let (weak, height, flat, stiff) = (vec![1e-4; n], vec![4.0; n], vec![0.0; n - 2], vec![1e6; n - 2]);
+        let terms = [
+            Term { block: Block::Rows(&pull), w: &weak, c: &height },
+            Term { block: Block::Rows(&bend), w: &stiff, c: &flat },
+        ];
+        let mut rows = Rows::default();
+        rows.push([(n / 2, 1.0)]);
+        let lows = |_: &[f64]| vec![3.0];
+        let limits = Limits { rows: &rows, lo: &lows, hi: &[f64::INFINITY], cost: &[1e6] };
+        let graph = Graph::new(n, &(0..n - 1).map(|v| (v, v + 1, 1.0)).collect::<Vec<_>>());
+        let all: Vec<usize> = (0..n).collect();
+        let mut z = vec![2.999; n];
+        let settled = settle(&terms, &limits, &mut z, &all, (&graph, 300.0), &[1.0]);
+        assert_eq!(settled.capped, [None]);
+        assert!(z.iter().all(|z| (z - 4.0).abs() < SETTLE_M), "{z:?}");
     }
 }

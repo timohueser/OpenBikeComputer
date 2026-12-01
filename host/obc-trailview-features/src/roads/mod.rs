@@ -134,8 +134,8 @@ const REFINE_STEPS: usize = 30;
 /// between solve only the network within REGION_M of the limits that changed side, and the bridges and tunnels
 /// that it meets: the terrain anchors the rest. They follow the limits to PRECISION_M: a stiff limit that
 /// changes side by a millimetre moves a deck that only weak rows hold by metres. FINAL_ROUNDS is about twice the
-/// most rounds that a job of test box B takes at the last scale. An earlier scale need not settle: the last one
-/// ends at the same minimum from any start.
+/// most rounds that a job of test box B, with GLO-30 terrain only, takes at the last scale. An earlier scale need
+/// not settle: with fixed bands the cost is convex, so the last one ends at the same minimum from any start.
 const ROUNDS: usize = 40;
 const FINAL_ROUNDS: usize = 150;
 const SETTLE_M: f64 = 1e-2;
@@ -267,7 +267,7 @@ pub struct Metrics {
     pub culverts: usize,
     pub rounds: usize,
     /// Per scale of SCALES, the jobs whose Newton rounds ended at their cap, not at their stop rule, and the
-    /// largest move of the model of their last round.
+    /// largest move of the model of their last round, which may solve only a region.
     pub capped: [usize; SCALES.len()],
     pub capped_step_m: [f64; SCALES.len()],
     pub held: usize,
