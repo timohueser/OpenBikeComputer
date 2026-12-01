@@ -615,12 +615,14 @@ tiles do not hold these areas.
    under the levels that flow into it (rule 6). Where its level would lie more than `underground_m`
    of the kind under the terrain at the sample's point on the curve of rule 8, where an added vertex
    would lie, the chain ends and the samples from there are underground: they have no level. Until
-   then the level runs flat into higher ground. The underground stretch runs to its crest: the first
+   then the level runs flat into higher ground. The crest of the underground stretch is the first
    sample of the highest bound after the stretch's first sample, before a bound falls
-   `underground_m` under that highest one or the run ends. A new chain starts at the crest at its
-   bound. So a line over higher ground is underground from where it lies `underground_m` deep to the
-   crest, and after the crest the water lies in its own channel. A run whose last sample is
-   underground gives its junction no level.
+   `underground_m` under that highest one or the run ends. A new chain starts at its bound at the
+   first sample past the crest whose terrain at the line lies no higher than at the sample before:
+   there the head of the water lies in a cut, as a spring's does, where at the crest the terrain
+   falls away behind it. So a line over higher ground is underground from where it lies
+   `underground_m` deep to just past the crest, and after it the water lies in its own channel. A
+   run whose last sample is underground gives its junction no level.
 6. Waterways that share a vertex are one network: a level never rises through a junction, and the
    waterways at a junction have one level there. In a loop of waterways, the waterways go from the
    highest start down, and one that flows back into a junction before it ends below that junction's
