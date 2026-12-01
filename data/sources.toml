@@ -1487,6 +1487,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "habitats-ie-ssco"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Confirmed dune, salt meadow, blanket bog and limestone pavement habitats for the TrailView material"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/site-specific-conservation-objectives"
+attribution = "Site Specific Conservation Objectives © Government of Ireland, National Parks and Wildlife Service, Department of Housing, Local Government and Heritage"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://www.npws.ie/sites/default/files/SSCO_March2025_shp.zip" }
+extent = [-11, 51, -5, 56]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-gb-sct"
 kind = "data"
 group = "Land cover and imagery"
