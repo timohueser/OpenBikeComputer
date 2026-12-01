@@ -1019,6 +1019,27 @@ fn a_reader_ignores_levels_on_a_tunnel_way() {
 }
 
 #[test]
+fn a_way_that_runs_through_a_junction_keeps_both_end_nodes() {
+    // Road a starts at a junction with b and c, runs through the later junction where d ends, and ends free.
+    let a = road(&[[0.0, 0.0], [50.0, 0.0], [100.0, 0.0]], 0.0);
+    let (b, c) = (road(&[[0.0, 0.0], [0.0, 40.0]], 0.0), road(&[[0.0, 0.0], [0.0, -40.0]], 0.0));
+    let g = graph(&[a, b, c, road(&[[50.0, 0.0], [50.0, 40.0]], 0.0)]);
+    let way = |f: u32| {
+        let of: Vec<u32> = (g.ways.iter()).filter(|w| g.parts[w.part as usize].feature.0 == f).map(|w| w.id).collect();
+        assert_eq!(of.len(), 1);
+        of[0]
+    };
+    let nodes = levels::end_nodes(&g);
+    let a = 2 * way(0) as usize;
+    let mut start = nodes[a + 1].clone().expect("a junction at a's start");
+    let mut want = vec![(way(1), true), (way(2), true)];
+    start.sort_unstable();
+    want.sort_unstable();
+    assert_eq!(start, want);
+    assert_eq!(nodes[a], Some(Vec::new()));
+}
+
+#[test]
 fn a_tunnel_lies_in_a_tunnel_and_a_ground_kind_only_when_its_tunnel_is_shallow() {
     let level = |kind: &'static str, tunnel: &'static str, shallow: bool| {
         let l = line(kind, &[("highway", "residential"), ("tunnel", tunnel)], &[[-20.0, 0.0], [20.0, 0.0]], 500.0);
