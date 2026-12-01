@@ -14,6 +14,7 @@ import io
 from itertools import groupby
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 
@@ -54,10 +55,11 @@ def published(kind: str, data: bytes, text: bool) -> bytes:
     return json.dumps(stub, ensure_ascii=False, separators=(",", ":")).encode()
 
 
-def export(db, out: Path, ids: list[str], links: list[list[str | None]], text: bool = True):
+def export(db, work: Path, out: Path, ids: list[str], links: list[list[str | None]], text: bool = True):
     """The facts that the compilers read of the subjects `ids` and of the peaks with the
     `[wikidata, wikipedia]` tags of `links`, with the classes of their types, as
-    `content/<kind>/<sha256>.json` under `out`; without `text`, as [`published`] gives them."""
+    `content/<kind>/<sha256>.json` under `out`; without `text`, as [`published`] gives them.
+    Each selected file's retained bytes go under `content/assets/<sha256>`."""
     targets = catalog.graph(db)
     keys = set()
     for qid in ids:
@@ -74,6 +76,11 @@ def export(db, out: Path, ids: list[str], links: list[list[str | None]], text: b
             path = out / "content" / kind / f"{hashlib.sha256(data).hexdigest()}.json"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
+            if kind == "file":
+                asset = json.loads(data)["asset"]
+                target = out / "content" / "assets" / asset["sha256"]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(work / asset["path"], target)
 
 
 def archive(path: Path, members):
