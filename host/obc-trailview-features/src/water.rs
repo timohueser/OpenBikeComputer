@@ -89,14 +89,14 @@ impl std::ops::AddAssign for Metrics {
 }
 
 /// A river observes the terrain every STEP_M along it, at its lowest within ±(w/2 + BESIDE_M)
-/// across it, at its line and the ACROSS points.
+/// across it, at the ACROSS points.
 const STEP_M: f64 = 5.0;
 /// A waterway keeps a sample as a vertex where a level drawn between the vertices around it (`kept`)
 /// leaves the sample's level by more than this: half the least freeboard (a stream's 0.4 m), so the water
 /// between two vertices stays under its banks.
 const LEVEL_TOL_M: f64 = 0.2;
 const BESIDE_M: f64 = 2.0;
-const ACROSS: [f64; 4] = [-1.0, -0.5, 0.5, 1.0];
+const ACROSS: [f64; 5] = [-1.0, -0.5, 0.0, 0.5, 1.0];
 /// A way turns round when its terrain rises by more than this from end to end: OSM draws it uphill.
 const UPHILL_M: f64 = 5.0;
 /// A sample in a lake, or this near its shore, holds the lake's level with the weight PIN.
@@ -274,11 +274,9 @@ fn solve_group(features: &[Feature], group: &[usize], terrain: &dyn Terrain) -> 
     let (mut kept_parts, mut added) = (Vec::with_capacity(ways.len()), 0);
     for (way, z) in ways.iter().zip(&levels) {
         heights.get_mut(&way.feature).unwrap()[way.part] = Some(way.vertices.iter().map(|&v| z[v]).collect());
-        let curve = features[way.feature].curve;
-        let curves = curves(&way.points, curve);
-        let samples = kept(way, z, &curves, curve);
+        let samples = kept(way, z, features[way.feature].curve);
         added += samples.len() - way.vertices.len();
-        let points = samples.iter().map(|&i| way.point(i, &curves)).collect();
+        let points = samples.iter().map(|&i| way.point(i)).collect();
         kept_parts.push(((way.feature, way.part), (points, samples.iter().map(|&i| z[i]).collect())));
     }
     let mut spilling = 0;
@@ -323,8 +321,8 @@ fn curves(points: &[[f64; 2]], curve: Curve) -> Vec<WaterCurve> {
 /// vertices (`water_curves`, `WaterCurve::share_near`): the ground plan's cubic `water_level` with
 /// `water_grades` over that curve's length, and the straight level of the water ribbons and the stamp's
 /// channel. A kept vertex changes the curve and the grades beside it, so the rounds test every span again.
-fn kept(way: &Way, z: &[f64], curves: &[WaterCurve], curve: Curve) -> Vec<usize> {
-    let at: Vec<[f64; 2]> = (0..z.len()).map(|i| way.point(i, curves)).collect();
+fn kept(way: &Way, z: &[f64], curve: Curve) -> Vec<usize> {
+    let at: Vec<[f64; 2]> = (0..z.len()).map(|i| way.point(i)).collect();
     let level = |i: usize| z[i].is_finite().then_some(z[i]);
     let ends = (1..z.len()).filter(|&i| z[i].is_finite() != z[i - 1].is_finite()).flat_map(|i| [i - 1, i]);
     let mut out: Vec<usize> = way.vertices.iter().copied().chain(ends).collect();
@@ -361,7 +359,7 @@ fn kept(way: &Way, z: &[f64], curves: &[WaterCurve], curve: Curve) -> Vec<usize>
 }
 
 /// A river part: its points (world coordinates, y down) in the direction of its flow, the samples
-/// along it every STEP_M with the terrain at its line (on the map's chords) and the lowest terrain across
+/// along it every STEP_M with the terrain at its line (at its `point`) and the lowest terrain across
 /// it, their weights, the most level that keeps the freeboard under the lower bank top (NaN where the
 /// terrain is unknown), how far its bank top lies from its middle, and the depth under the terrain at its
 /// line where it is underground.
@@ -372,6 +370,8 @@ struct Way {
     /// The sample of each point.
     vertices: Vec<usize>,
     bounds: [f64; 4],
+    /// The reader's curve of each span of the map (`curves`).
+    curves: Vec<WaterCurve>,
     ground: Vec<f64>,
     low: Vec<f64>,
     weight: Vec<f64>,
@@ -423,7 +423,8 @@ impl Way {
                 .collect();
             terrain.heights(&across)
         };
-        let lowest = |mut low: Vec<f64>, offsets: &[f64]| {
+        let lowest = |offsets: &[f64]| {
+            let mut low = vec![f64::NAN; xy.len()];
             for &o in offsets {
                 for (low, h) in low.iter_mut().zip(beside(o)) {
                     if h < *low || low.is_nan() {
@@ -433,29 +434,29 @@ impl Way {
             }
             low
         };
-        let ground = beside(0.0);
-        let low = lowest(ground.clone(), &ACROSS.map(|o| o * (half + BESIDE_M)));
+        let low = lowest(&ACROSS.map(|o| o * (half + BESIDE_M)));
         let banks = half + feature.bank;
-        let channel =
-            lowest(vec![f64::NAN; xy.len()], &[-banks, banks]).iter().map(|h| h - feature.freeboard).collect();
+        let channel = lowest(&[-banks, banks]).iter().map(|h| h - feature.freeboard).collect();
         let weight = low.iter().map(|h| if h.is_finite() { 1.0 } else { 0.0 }).collect();
-        let bounds = bounds(&xy);
-        let underground = feature.underground;
-        Self {
+        let mut way = Self {
+            curves: curves(&points, feature.curve),
             points,
+            bounds: bounds(&xy),
             xy,
             along,
             vertices,
-            bounds,
-            ground,
+            ground: Vec::new(),
             low,
             weight,
             channel,
             banks,
-            underground,
+            underground: feature.underground,
             feature: 0,
             part: 0,
-        }
+        };
+        // The terrain at the line where the kept vertices, the census and the ground plan read it.
+        way.ground = terrain.heights(&(0..way.xy.len()).map(|i| way.point(i)).collect::<Vec<_>>());
+        way
     }
 
     /// The span of the map that sample i starts or lies in.
@@ -466,13 +467,13 @@ impl Way {
     /// The point of sample i: a vertex of the map keeps its own point, which other features share. Another
     /// sample lies on the curve of its span (`curves`) at its share of the span's length: on the chord, it
     /// would pull a curved span to its chord.
-    fn point(&self, i: usize, curves: &[WaterCurve]) -> [f64; 2] {
+    fn point(&self, i: usize) -> [f64; 2] {
         if let Ok(j) = self.vertices.binary_search(&i) {
             return self.points[j];
         }
         let k = self.span_of(i);
         let (a, b) = (self.along[self.vertices[k]], self.along[self.vertices[k + 1]]);
-        let q = curves[k].at_share((self.along[i] - a) / (b - a));
+        let q = self.curves[k].at_share((self.along[i] - a) / (b - a));
         [self.points[k][0] + q[0], self.points[k][1] + q[1]]
     }
 
@@ -1288,6 +1289,27 @@ mod tests {
                 .collect();
             assert_eq!(starts.len(), 2, "{starts:?}");
             assert!((starts[1] - 600.0).abs() < 0.01, "{starts:?}");
+        }
+    }
+
+    #[test]
+    fn no_kept_level_lies_deeper_than_underground_under_the_terrain_at_its_point_on_the_curve() {
+        // The climb of the test above, in a gorge with walls of 3:1 whose floor zigzags 8 m to each side:
+        // the map's vertices and chords lie on its floor, and the reader's curve between them up to 1.5 m up
+        // its walls.
+        let height = |e: f64| match e {
+            e if e < 200.0 => 1100.0 - 0.55 * e,
+            e if e < 600.0 => 990.0 + 0.15 * (e - 200.0),
+            e => 1050.0 - 0.15 * (e - 600.0),
+        };
+        let floor = |e: f64| 8.0 - 16.0 * (1.0 - ((e / 50.0) % 2.0 - 1.0).abs());
+        let ground = terrain(move |e, s| height(e) + 3.0 * (s - floor(e)).abs());
+        let points = (0..=20).map(|n| at(50.0 * n as f64, floor(50.0 * n as f64))).collect();
+        let stream = Feature { half: 0.5, bank: 0.6, freeboard: 0.4, ..river(points) };
+        let (points, z) = lines_of(&[stream], &ground).remove(0);
+        assert!(z.iter().any(|z| z.is_nan()), "the climb is underground");
+        for ((p, z), t) in points.iter().zip(&z).zip(ground.heights(&points)).filter(|((_, z), _)| z.is_finite()) {
+            assert!(t - z <= 10.0, "{p:?}: {z} lies {} m under the terrain", t - z);
         }
     }
 
