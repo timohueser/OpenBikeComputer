@@ -123,8 +123,7 @@ fn stamp_heights(@builtin(global_invocation_id) id: vec3u, @builtin(local_invoca
     // The ground that the ways shape: the plain terrain after the water and the structures.
     var ground = NONE;
     if ((job.mode & HEIGHTS) != 0u) {
-        let base = heights_base(job, id, t);
-        ground = select(NONE, stamped_ground(base, s), known(base));
+        ground = heights_ground(job, id, t, s);
         // As model_at: a coarser job holds no block.
         var block = 0u;
         if (job.level >= M_CELL_LEVEL) {
@@ -132,7 +131,7 @@ fn stamp_heights(@builtin(global_invocation_id) id: vec3u, @builtin(local_invoca
         }
         let w = lookup_at(id);
         h = model_height(block, (p & vec2i(16383)) * 16, lookups[w], lookups[w + 1u], ground, s);
-        store_height(job, id, h, base);
+        store_height(job, id, h);
     } else if ((job.mode & MASK) != 0u) {
         h = page_height(job, t);
         // A late mask: the plain terrain is the bicubic that made the page.
@@ -159,23 +158,24 @@ fn lookup_at(id: vec3u) -> u32 {
     return 2u * (id.z * 65536u + id.y * 256u + id.x);
 }
 
-// The base of a heights job at a texel, before the water and the structures shape it.
-fn heights_base(job: StampJob, id: vec3u, t: vec2i) -> f32 {
+// The ground of a heights job at a texel: its base, shaped by the water and the structures.
+fn heights_ground(job: StampJob, id: vec3u, t: vec2i, s: Stamp) -> f32 {
+    var base = NONE;
     if (job.base == SYNTHESIZED) {
         let raw = out[job.out * 65536u + id.y * 256u + id.x];
-        return select(bitcast<f32>(raw), NONE, raw == UNKNOWN32);
+        base = select(bitcast<f32>(raw), NONE, raw == UNKNOWN32);
+    } else {
+        base = slot_height(job.base, t);
     }
-    return slot_height(job.base, t);
+    return select(NONE, stamped_ground(base, s), known(base));
 }
 
-// Writes a height over its base to the job's page in `out` and widens the page's extent by the base and
-// PAGE_MARGIN_M, and by the height only where a stamp moves it farther: a stamp elsewhere on the page then
-// keeps the page's codes. A known height has a known base.
-fn store_height(job: StampJob, id: vec3u, h: f32, base: f32) {
+// Writes a height to the job's page in `out` and widens the page's extent.
+fn store_height(job: StampJob, id: vec3u, h: f32) {
     out[job.out * 65536u + id.y * 256u + id.x] = select(UNKNOWN32, bitcast<u32>(h), known(h));
     if (known(h)) {
-        atomicMin(&extent[2u * job.out], ordered(min(h, base - PAGE_MARGIN_M)));
-        atomicMax(&extent[2u * job.out + 1u], ordered(max(h, base + PAGE_MARGIN_M)));
+        atomicMin(&extent[2u * job.out], ordered(h));
+        atomicMax(&extent[2u * job.out + 1u], ordered(h));
     }
 }
 

@@ -41,7 +41,7 @@ fn synthesize(@builtin(global_invocation_id) id: vec3u) {
     }
     out[at] = bitcast<u32>(h);
     if (job.stamped == 0u) {
-        atomicMin(&extent[2u * id.z], ordered(h - PAGE_MARGIN_M));
-        atomicMax(&extent[2u * id.z + 1u], ordered(h + PAGE_MARGIN_M));
+        atomicMin(&extent[2u * id.z], ordered(h));
+        atomicMax(&extent[2u * id.z + 1u], ordered(h));
     }
 }
