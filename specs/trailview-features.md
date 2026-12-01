@@ -4,7 +4,8 @@ The archive of the layer `planner/trailview-features`: the OSM features that Tra
 their heights. The kind table [`data/trailview/kinds.json`](../data/trailview/kinds.json) selects
 the features and the tags that the tiles keep.
 
-- Version: `features_format` 4. A reader reads only the format that it knows.
+- Version: `features_format` 5. A reader reads only the format that it knows; a reader of format 5 also reads format 4,
+  whose words have no `level`.
 - Writers: the bake `host/obc-trailview-features`. Its step reads the OSM of `planner/osm` and the
   master terrain of `planner/terrain/grid` in the same release, and the water polygons of
   the source `water-polygons`.
@@ -23,7 +24,7 @@ packs](planner-offline.md#grid-publication-and-selection).
 
 | Metadata | Value |
 | --- | --- |
-| `features_format` | 4 |
+| `features_format` | 5 |
 | `extent` | 16384: tile units across a tile |
 | `buffer_m` | 40: the buffer on the ground, in metres |
 | `attribution` | The credit of OpenStreetMap |
@@ -409,8 +410,8 @@ A class with a `design_kmh` banks and widens in a bend of signed curvature `k`, 
 Kept vertices:
 
 - The tiles keep the vertices that do not move, each end of a run of known heights, each vertex
-  where `walk` changes (see Sidewalks), each vertex that has a `side`, and the first vertex of OSM
-  in each area along a way.
+  where `walk` changes (see Sidewalks), each vertex that has a `side`, each vertex with `level` next
+  to one without, and the first vertex of OSM in each area along a way.
 - After a kept vertex, the next one is the farthest point of the fit for which the curve below
   holds the fit and the solved heights within `keep_m` of the class table, with its tangents and
   grades as this format rounds them, and its chord holds the fit within 2 m and between its ends.
@@ -434,10 +435,11 @@ The fields follow the direction of the part:
 | `tangent` | The difference from the vertex before, 0 before the first vertex of a part, in 1/1024 of a turn from +x to +y, wrapped to −512 to 511. A reader takes the sum modulo 1024 |
 | `grade` | The difference from the vertex before, 0 before the first vertex of a part, in 1/250. The rise per metre: from the solved heights, not fitted a second time |
 | `bank` | In 1/1000. The rise per metre to the left of the direction |
-| `word` | 16 × `widen` + 4 × `walk` + `side` |
+| `word` | 16 × `widen` + 4 × `walk` + `side` + 2^20 × `level` |
 | `widen` | In centimetres. What the half-width of the road gains at the vertex |
 | `walk` | The sides of the segment from the vertex on that have a sidewalk: 1 for the left of the direction, 2 for the right, 3 for both. At the last vertex of a part no segment starts: a reader ignores its `walk`, which the cut of a tile can leave set |
 | `side` | The ways out of the vertex that leave its junction as a side: 1 for the way back along the part, 2 for the way on, 3 for both |
+| `level` | 1 for a vertex of a way on the ground on a bed (Road solver, rules 7–8): of two neighbouring vertices of a follower's run whose heights lie within `APART_M` (5 cm) of their leader, both, and the leader's own vertices from the segment under the one's foot to the segment under the other's, on one leader way. A vertex that the way shares with another way is the way's own: a way that crosses a bed takes none. A segment whose two ends have it lies at grade with the way beside it. The widening stays under 2^16 cm, so the bit lies over it |
 
 The metres along run on through a stroke across tiles and ways.
 
