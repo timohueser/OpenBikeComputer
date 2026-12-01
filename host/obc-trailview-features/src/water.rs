@@ -36,6 +36,8 @@ pub struct Feature {
     pub half: f64,
     pub bank: f64,
     pub freeboard: f64,
+    /// A waterway's level more than this under the terrain at its line is underground.
+    pub underground: f64,
     /// The reader's curve of its spans, on which the vertices that its levels add lie.
     pub curve: Curve,
     /// The `ele` tag, NaN without one.
@@ -71,6 +73,8 @@ pub struct Metrics {
     pub turned: usize,
     /// The vertices that the levels add to the rivers and streams (`kept`).
     pub added: usize,
+    /// The underground stretches of the rivers and streams (`reach_levels`).
+    pub underground: usize,
 }
 
 impl std::ops::AddAssign for Metrics {
@@ -80,18 +84,19 @@ impl std::ops::AddAssign for Metrics {
         self.river_parts += other.river_parts;
         self.turned += other.turned;
         self.added += other.added;
+        self.underground += other.underground;
     }
 }
 
 /// A river observes the terrain every STEP_M along it, at its lowest within ±(w/2 + BESIDE_M)
-/// across it, at the ACROSS points.
+/// across it, at its line and the ACROSS points.
 const STEP_M: f64 = 5.0;
 /// A waterway keeps a sample as a vertex where a level drawn between the vertices around it (`kept`)
 /// leaves the sample's level by more than this: half the least freeboard (a stream's 0.4 m), so the water
 /// between two vertices stays under its banks.
 const LEVEL_TOL_M: f64 = 0.2;
 const BESIDE_M: f64 = 2.0;
-const ACROSS: [f64; 5] = [-1.0, -0.5, 0.0, 0.5, 1.0];
+const ACROSS: [f64; 4] = [-1.0, -0.5, 0.5, 1.0];
 /// A way turns round when its terrain rises by more than this from end to end: OSM draws it uphill.
 const UPHILL_M: f64 = 5.0;
 /// A sample in a lake, or this near its shore, holds the lake's level with the weight PIN.
@@ -259,7 +264,7 @@ fn solve_group(features: &[Feature], group: &[usize], terrain: &dyn Terrain) -> 
     let mut ways: Vec<Way> = solved.into_iter().map(|(way, _)| way).collect();
     pin(&mut ways, &lakes);
     let boxes = Boxes::new(&ways.iter().map(|w| w.bounds).collect::<Vec<_>>());
-    let levels = network(&ways);
+    let (levels, underground) = network(&ways);
     let mut heights: HashMap<usize, Vec<Option<Vec<f64>>>> =
         group.iter().map(|&i| (i, vec![None; features[i].parts.len()])).collect();
     for (index, lake) in &lakes {
@@ -287,8 +292,14 @@ fn solve_group(features: &[Feature], group: &[usize], terrain: &dyn Terrain) -> 
             .collect();
         spilling += (lake.level.is_finite() && spills(lake.level, &lake.rings, terrain, &near)) as usize;
     }
-    let metrics =
-        Metrics { lakes: lakes.len(), lakes_spilling: spilling, river_parts: ways.len(), turned: turned.len(), added };
+    let metrics = Metrics {
+        lakes: lakes.len(),
+        lakes_spilling: spilling,
+        river_parts: ways.len(),
+        turned: turned.len(),
+        added,
+        underground,
+    };
     let mut heights: Vec<_> = heights.into_iter().collect();
     heights.sort_unstable_by_key(|(i, _)| *i);
     Solved { heights, kept: kept_parts, turned, metrics }
@@ -304,17 +315,21 @@ fn curves(points: &[[f64; 2]], curve: Curve) -> Vec<WaterCurve> {
     water_curves(points, curve.turn_max_deg, curve.off_max_m, chord_metres)
 }
 
-/// The samples of a way that it keeps as vertices: its own vertices, and the samples that a level drawn
-/// between the kept ones leaves by more than LEVEL_TOL_M: in each round the farthest of each such span,
-/// until none is left. So the levels hold along the line, not only at the vertices of the map. Two readers
-/// draw a level, both read at the foot of each sample on the ground plan's curve through the kept vertices
-/// (`water_curves`, `WaterCurve::share_near`): the ground plan's cubic `water_level` with `water_grades`
-/// over that curve's length, and the straight level of the water ribbons and the stamp's channel. A kept
-/// vertex changes the curve and the grades beside it, so the rounds test every span again.
+/// The samples of a way that it keeps as vertices: its own vertices, the samples at each end of a run
+/// without a level, so that no drawn span crosses an underground stretch, and the samples that a level
+/// drawn between the kept ones leaves by more than LEVEL_TOL_M: in each round the farthest of each such
+/// span, until none is left. So the levels hold along the line, not only at the vertices of the map. Two
+/// readers draw a level, both read at the foot of each sample on the ground plan's curve through the kept
+/// vertices (`water_curves`, `WaterCurve::share_near`): the ground plan's cubic `water_level` with
+/// `water_grades` over that curve's length, and the straight level of the water ribbons and the stamp's
+/// channel. A kept vertex changes the curve and the grades beside it, so the rounds test every span again.
 fn kept(way: &Way, z: &[f64], curves: &[WaterCurve], curve: Curve) -> Vec<usize> {
     let at: Vec<[f64; 2]> = (0..z.len()).map(|i| way.point(i, curves)).collect();
     let level = |i: usize| z[i].is_finite().then_some(z[i]);
-    let mut out = way.vertices.clone();
+    let ends = (1..z.len()).filter(|&i| z[i].is_finite() != z[i - 1].is_finite()).flat_map(|i| [i - 1, i]);
+    let mut out: Vec<usize> = way.vertices.iter().copied().chain(ends).collect();
+    out.sort_unstable();
+    out.dedup();
     loop {
         let points: Vec<[f64; 2]> = out.iter().map(|&i| at[i]).collect();
         let drawn = self::curves(&points, curve);
@@ -346,9 +361,10 @@ fn kept(way: &Way, z: &[f64], curves: &[WaterCurve], curve: Curve) -> Vec<usize>
 }
 
 /// A river part: its points (world coordinates, y down) in the direction of its flow, the samples
-/// along it every STEP_M with the lowest terrain across it, their weights, the most level that keeps
-/// the freeboard under the lower bank top (NaN where the terrain is unknown), and how far its bank
-/// top lies from its middle.
+/// along it every STEP_M with the terrain at its line and the lowest terrain across it, their weights,
+/// the most level that keeps the freeboard under the lower bank top (NaN where the terrain is unknown),
+/// how far its bank top lies from its middle, and the depth under the terrain at its line where it is
+/// underground.
 struct Way {
     points: Vec<[f64; 2]>,
     xy: Vec<[f64; 2]>,
@@ -356,10 +372,12 @@ struct Way {
     /// The sample of each point.
     vertices: Vec<usize>,
     bounds: [f64; 4],
+    ground: Vec<f64>,
     low: Vec<f64>,
     weight: Vec<f64>,
     channel: Vec<f64>,
     banks: f64,
+    underground: f64,
     feature: usize,
     part: usize,
 }
@@ -405,8 +423,7 @@ impl Way {
                 .collect();
             terrain.heights(&across)
         };
-        let lowest = |offsets: &[f64]| {
-            let mut low = vec![f64::NAN; xy.len()];
+        let lowest = |mut low: Vec<f64>, offsets: &[f64]| {
             for &o in offsets {
                 for (low, h) in low.iter_mut().zip(beside(o)) {
                     if h < *low || low.is_nan() {
@@ -416,12 +433,29 @@ impl Way {
             }
             low
         };
-        let low = lowest(&ACROSS.map(|o| o * (half + BESIDE_M)));
+        let ground = beside(0.0);
+        let low = lowest(ground.clone(), &ACROSS.map(|o| o * (half + BESIDE_M)));
         let banks = half + feature.bank;
-        let channel = lowest(&[-banks, banks]).iter().map(|h| h - feature.freeboard).collect();
+        let channel =
+            lowest(vec![f64::NAN; xy.len()], &[-banks, banks]).iter().map(|h| h - feature.freeboard).collect();
         let weight = low.iter().map(|h| if h.is_finite() { 1.0 } else { 0.0 }).collect();
         let bounds = bounds(&xy);
-        Self { points, xy, along, vertices, bounds, low, weight, channel, banks, feature: 0, part: 0 }
+        let underground = feature.underground;
+        Self {
+            points,
+            xy,
+            along,
+            vertices,
+            bounds,
+            ground,
+            low,
+            weight,
+            channel,
+            banks,
+            underground,
+            feature: 0,
+            part: 0,
+        }
     }
 
     /// The span of the map that sample i starts or lies in.
@@ -495,12 +529,12 @@ fn pin(ways: &mut [Way], lakes: &[(usize, Lake)]) {
     });
 }
 
-/// The levels of every sample of the ways. The ways split into reaches at the points that they
-/// share; the reaches are solved downstream in turn, each held under the levels that flow into its
-/// start, and all reaches at a junction then take one level there. A loop of reaches has no order of
-/// flow: its reaches go from the highest start down (a spanning DAG), and a reach that flows back
-/// into a junction solved before it keeps its own end there, a step down to it.
-fn network(ways: &[Way]) -> Vec<Vec<f64>> {
+/// The levels of every sample of the ways, and their number of underground stretches. The ways split
+/// into reaches at the points that they share; the reaches are solved downstream in turn, each held
+/// under the levels that flow into its start, and all reaches at a junction then take one level there.
+/// A loop of reaches has no order of flow: its reaches go from the highest start down (a spanning DAG),
+/// and a reach that flows back into a junction solved before it keeps its own end there, a step down to it.
+fn network(ways: &[Way]) -> (Vec<Vec<f64>>, usize) {
     // Per point, how many ways have it, and the farthest bank top of those ways from it.
     let mut counts: HashMap<Key, usize> = HashMap::new();
     let mut banks: HashMap<Key, f64> = HashMap::new();
@@ -549,14 +583,15 @@ fn network(ways: &[Way]) -> Vec<Vec<f64>> {
     let mut solved = vec![(f64::NAN, f64::NAN); reaches.len()];
     let after: Vec<&[usize]> = at.iter().map(|&(_, stop)| junctions[stop].1.as_slice()).collect();
     let start = |r: usize| ways[reaches[r].0].low[reaches[r].1];
-    let mut ranked = 0;
+    let (mut ranked, mut stretches) = (0, 0);
     for mut component in components(&after).into_iter().rev() {
         let order = |r: usize| if start(r).is_finite() { -start(r) } else { f64::INFINITY };
         component.sort_by(|&p, &q| order(p).partial_cmp(&order(q)).unwrap());
         for r in component {
             let (w, a, b, first, end) = reaches[r];
             let cap = ends.get(&first).map_or(f64::INFINITY, |v| v.iter().copied().fold(f64::INFINITY, f64::min));
-            let z = reach_levels(&ways[w], (a, b), cap, (skip(first), skip(end)));
+            let (z, n) = reach_levels(&ways[w], (a, b), cap, (skip(first), skip(end)));
+            stretches += n;
             levels[w][a..=b].copy_from_slice(&z);
             rank[r] = ranked;
             ranked += 1;
@@ -588,7 +623,7 @@ fn network(ways: &[Way]) -> Vec<Vec<f64>> {
             levels[reaches[r].0][reaches[r].1] = level;
         }
     }
-    levels
+    (levels, stretches)
 }
 
 /// The strongly connected components of the graph whose node r leads to the nodes after[r], each
@@ -650,14 +685,18 @@ fn components(after: &[&[usize]]) -> Vec<Vec<usize>> {
     out
 }
 
-/// The levels of the samples a..=b of a way: the highest levels that never rise downstream, lie under
-/// the cap, and lie at each sample under its low and its channel, so that the water lies in a channel
-/// under its banks at its own line. Within `skip` metres of a junction at its (start, end), the bank
-/// tops lie in the other waterway's channel and do not count, nor do they at a sample in a lake. A sample
-/// with no known terrain takes the level before it, or after it at the start. A reach never goes
-/// under a lake that it flows into.
-fn reach_levels(way: &Way, (a, b): (usize, usize), cap: f64, (start, end): (f64, f64)) -> Vec<f64> {
+/// The levels of the samples a..=b of a way, and its number of underground stretches. The reach goes down
+/// in chains. The first starts under the cap. A chain's levels are the highest that never rise within it
+/// and lie at each sample under its low and its channel, so that the water lies in a channel under its
+/// banks at its own line. Where a level would lie more than `underground` under the terrain at the line,
+/// the chain ends: the samples from there to the `crest` after them have no level, and a new chain starts
+/// at the crest from its own terrain, so that a line over higher ground does not climb it in steps of
+/// flat water. Within `skip` metres of a junction at its (start, end), the bank tops lie in the other
+/// waterway's channel and do not count, nor do they at a sample in a lake. A sample with no known terrain
+/// takes the level before it, or after it at the start. A reach never goes under a lake that it flows into.
+fn reach_levels(way: &Way, (a, b): (usize, usize), cap: f64, (start, end): (f64, f64)) -> (Vec<f64>, usize) {
     let (low, channel, weight, along) = (&way.low[a..=b], &way.channel[a..=b], &way.weight[a..=b], &way.along[a..=b]);
+    let ground = &way.ground[a..=b];
     let total = along[along.len() - 1] - along[0];
     let banks = |i: usize| {
         let s = along[i] - along[0];
@@ -668,7 +707,7 @@ fn reach_levels(way: &Way, (a, b): (usize, usize), cap: f64, (start, end): (f64,
         }
     };
     let under: Vec<f64> = (0..low.len()).map(|i| low[i].min(banks(i))).collect();
-    let Some(first) = under.iter().copied().find(|v| v.is_finite()) else { return vec![f64::NAN; low.len()] };
+    let Some(first) = under.iter().copied().find(|v| v.is_finite()) else { return (vec![f64::NAN; low.len()], 0) };
     // The level of a lake that the reach flows into: a pinned sample after a free one. A reach that
     // flows out of a lake starts pinned and takes no such floor.
     let free = weight.iter().position(|&w| w < PIN).unwrap_or(under.len());
@@ -678,14 +717,37 @@ fn reach_levels(way: &Way, (a, b): (usize, usize), cap: f64, (start, end): (f64,
         lake[i] = if weight[i] >= PIN && i > free { below.max(low[i]) } else { below };
     }
     let mut least = cap.min(first);
-    (0..under.len())
-        .map(|i| {
-            if under[i].is_finite() {
-                least = least.min(under[i]);
-            }
-            least.max(lake[i])
-        })
-        .collect()
+    let (mut z, mut stretches, mut i) = (vec![f64::NAN; under.len()], 0, 0);
+    while i < under.len() {
+        if under[i].is_finite() {
+            least = least.min(under[i]);
+        }
+        let level = least.max(lake[i]);
+        if ground[i] - level > way.underground {
+            stretches += 1;
+            let Some(top) = crest(&under[i + 1..], way.underground) else { break };
+            (i, least) = (i + 1 + top, f64::INFINITY);
+            continue;
+        }
+        z[i] = level;
+        i += 1;
+    }
+    (z, stretches)
+}
+
+/// The crest of an underground stretch whose samples after its first allow the levels `under`: the first
+/// of their highest before one lies `depth` under it or the reach ends. None where none is known.
+fn crest(under: &[f64], depth: f64) -> Option<usize> {
+    let mut top: Option<usize> = None;
+    for (k, &h) in under.iter().enumerate() {
+        match top {
+            Some(t) if h < under[t] - depth => break,
+            Some(t) if h <= under[t] => {}
+            _ if h.is_finite() => top = Some(k),
+            _ => {}
+        }
+    }
+    top
 }
 
 /// The level of a lake: the median of its interior where it is flat; else the SHORE_QUANTILE of its
@@ -881,6 +943,7 @@ mod tests {
             half: 1.0,
             bank: 0.0,
             freeboard: 0.0,
+            underground: 10.0,
             curve: Curve { turn_max_deg: 60.0, off_max_m: 2.0 },
             ele: f64::NAN,
             parts: vec![Part { outer: kind == Kind::Lake, points, z: None, plan: None }],
@@ -1136,6 +1199,46 @@ mod tests {
             let line = height(10.0 * n as f64);
             assert!((level - (line - 0.4)).abs() < 0.01, "{n}: {level} against {line}");
         }
+    }
+
+    #[test]
+    fn a_stream_over_higher_ground_leaves_the_climb_underground_and_starts_again_at_the_crest() {
+        // The line falls into a valley, climbs 60 m over 400 m and falls again; a tributary from the south
+        // joins it 800 m east. Never rising from the valley, the stream would lie more than 10 m under the
+        // terrain from 265 m to 935 m east.
+        let height = |e: f64| match e {
+            e if e < 200.0 => 1100.0 - 0.55 * e,
+            e if e < 600.0 => 990.0 + 0.15 * (e - 200.0),
+            e => 1050.0 - 0.15 * (e - 600.0),
+        };
+        let ground = terrain(move |e, s| height(e) + 0.05 * s.abs());
+        let stream = |points| Feature { half: 0.5, bank: 0.6, freeboard: 0.4, ..river(points) };
+        let mut features = vec![
+            stream((0..=1000).step_by(50).map(|e| at(e as f64, 0.0)).collect()),
+            stream(vec![at(800.0, 300.0), at(800.0, 150.0), at(800.0, 0.0)]),
+        ];
+        let (heights, metrics) = solve(&mut features, &ground);
+        let (z, tributary) = (levels(&heights, 0), levels(&heights, 1));
+        assert_eq!(metrics.underground, 1);
+        // The climb up to the crest at 600 m has no level; the rest lies in its channel, at most 10 m under
+        // the terrain.
+        for (n, level) in z.iter().enumerate() {
+            let (e, line) = (50 * n, height(50.0 * n as f64));
+            assert_eq!(level.is_nan(), (300..600).contains(&e), "{e} m: {level}");
+            assert!(level.is_nan() || (*level <= line - 0.3 && *level >= line - 10.0), "{e} m: {level} at {line}");
+        }
+        // The new chain starts at the crest from its own terrain, and nothing rises through the confluence.
+        assert!((z[12] - (height(600.0) - 0.345)).abs() < 0.01, "{}", z[12]);
+        assert!(falls(&z[..6]) && falls(&z[12..]) && falls(&tributary));
+        assert_eq!(tributary[2], z[16]);
+        // The kept line has two runs with levels, the second from the crest on.
+        let (east, kept) = kept_of(&features, &ground).remove(0);
+        let starts: Vec<f64> = (0..kept.len())
+            .filter(|&i| kept[i].is_finite() && (i == 0 || kept[i - 1].is_nan()))
+            .map(|i| east[i])
+            .collect();
+        assert_eq!(starts.len(), 2, "{starts:?}");
+        assert!((starts[1] - 600.0).abs() < 0.01, "{starts:?}");
     }
 
     #[test]
