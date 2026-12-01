@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 pub mod bake;
+mod barriers;
 mod gate;
 mod geometry;
 pub mod kinds;
@@ -33,6 +34,11 @@ pub const EQUATOR_M: f64 = 40075016.686;
 /// Metres per world unit at world row y: the Mercator scale.
 pub fn metres(y: f64) -> f64 {
     EQUATOR_M * (std::f64::consts::PI * (1.0 - 2.0 * y)).sinh().atan().cos()
+}
+
+/// World units covering a metric reach at every row from y0 to y1.
+fn world_reach(reach_m: f64, y0: f64, y1: f64) -> f64 {
+    reach_m / metres(y0).min(metres(y1))
 }
 
 /// Web Mercator coordinates in [0, 1], y down.

@@ -77,7 +77,7 @@ pub static PLANNER_SNOW: Layer = whole("planner/snow", 2, &[&WEB_PLANNER]);
 /// holds what the stamp worker makes of the tiles; `stamp_version` of `specs/trailview-tiles.md` says
 /// which stamp code made it.
 pub static PLANNER_TRAILVIEW_FEATURES: Layer =
-    Layer { revision: 41, ..whole("planner/trailview-features", 4, &[&WEB_PLANNER]) };
+    Layer { revision: 44, ..whole("planner/trailview-features", 4, &[&WEB_PLANNER]) };
 /// The TrailView ruleset, `rules.json` of `specs/trailview-tiles.md`. Its format is `format` of
 /// `rules.json`, `FORMAT` of `tools/trailview/rules.py`.
 pub static PLANNER_TRAILVIEW_RULES: Layer =
@@ -85,7 +85,7 @@ pub static PLANNER_TRAILVIEW_RULES: Layer =
 /// The TrailView ground tiles: the material, the lithology and the region in one tile. Its format is
 /// `trailview_format` of the ground archive in `specs/trailview-tiles.md`.
 pub static PLANNER_TRAILVIEW_GROUND: Layer =
-    Layer { revision: 2, ..whole("planner/trailview-ground", 3, &[&WEB_PLANNER]) };
+    Layer { revision: 3, ..whole("planner/trailview-ground", 3, &[&WEB_PLANNER]) };
 /// The TrailView colour tiles. Its format is `trailview_format` of a colour archive in
 /// `specs/trailview-tiles.md`.
 pub static PLANNER_TRAILVIEW_COLOUR: Layer = whole("planner/trailview-colour", 2, &[&WEB_PLANNER]);

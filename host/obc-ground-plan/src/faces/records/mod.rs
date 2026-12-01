@@ -1136,8 +1136,24 @@ fn encode(
         let (a, b) = (plan.vertices[e.a as usize], plan.vertices[e.b as usize]);
         let eb = [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])].map(f64::from);
         let paved = |l: &Label| l.rule as u8 >= HeightRule::Owner as u8;
-        // Water casts no cone into a culvert's zone: the slopes there rise from its sides only (`culverts`).
-        let hidden = [(l, r), (r, l)].iter().any(|(a, b)| a.surface == Surface::Water && b.surface == Surface::Zone);
+        // Water casts no cone into a culvert's zone: the slopes there rise from its sides only (`culverts`). Nor past
+        // its end into a water area, where the area's water goes on (`faces::in_areas`): the ground there is the
+        // terrain. The slope side of the edge, 4 units past its middle (past the snap's rounding), tells which part of the
+        // line ends there.
+        let in_area = |water: &Label, left: bool| {
+            let Some(line) = water.material.and_then(|m| lines.iter().find(|x| x.way == m && x.sec.water)) else {
+                return false;
+            };
+            let (fa, fb) = (a.map(f64::from), b.map(f64::from));
+            let len = libm::hypot(fb[0] - fa[0], fb[1] - fa[1]).max(1e-9);
+            let side = if left { 4.0 } else { -4.0 } / len;
+            let n = [-(fb[1] - fa[1]) * side, (fb[0] - fa[0]) * side];
+            line.in_area_at([0.5 * (fa[0] + fb[0]) + n[0], 0.5 * (fa[1] + fb[1]) + n[1]])
+        };
+        let hidden = [(l, r, false), (r, l, true)].iter().any(|(w, s, left)| {
+            w.surface == Surface::Water
+                && (s.surface == Surface::Zone || (s.surface == Surface::Slope && in_area(w, *left)))
+        });
         if with_outline && paved(&l) != paved(&r) && !hidden && bins_of(eb, reach_units).is_some() {
             rims.push(if paved(&l) { (a, b, label_id(&l)) } else { (b, a, label_id(&r)) });
         }
