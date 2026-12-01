@@ -455,6 +455,20 @@ fn a_junction_region_meets_the_faces_beyond_its_edges_with_no_unnamed_step() {
 }
 
 #[test]
+fn the_faces_of_one_junction_meet_with_no_step_on_their_shared_edges() {
+    // A road that falls 12 m over 120 m and one that climbs as much from its middle, 30° north of it: the arms differ,
+    // and the junction's region and its shoulder band read one field, so no step stands between them, at the seams'
+    // corners either.
+    let mut fall = road(&[[-60.0, 0.0], [0.0, 0.0], [60.0, 0.0]]);
+    let mut climb = road(&[[0.0, 0.0], [52.0, -30.0]]);
+    (fall.z, climb.z) = (vec![506.0, 500.0, 494.0], vec![500.0, 506.0]);
+    let c = ways(&[fall, climb], &|_, _| 500.0);
+    let blend = |l: Option<u32>| l.is_some_and(|id| records::label(&c.words, id)[0] >> 24 == 3);
+    let s = c.scan();
+    assert!(s.steps.iter().all(|st| !(blend(st.labels[0]) && blend(st.labels[1]))));
+}
+
+#[test]
 fn a_level_t_junction_gets_no_berm_in_its_corners() {
     // Roads at the height of flat terrain: the fills of the two arms tie along the corner, and the
     // envelope of the fills must not rise above them.
