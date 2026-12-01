@@ -144,6 +144,17 @@ td.act { text-align: right; padding-block: 5px; white-space: nowrap; }
 .unit > div { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 32px; }
 .unit > aside { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
 .notes { white-space: pre-line; max-width: 70ch; }
+.prose { max-width: 75ch; line-height: 1.55; overflow-wrap: anywhere; }
+.prose > :first-child { margin-top: 0; }
+.prose h2 { font-size: 22px; margin: 28px 0 8px; }
+.prose h3 { font-size: 18px; margin: 22px 0 6px; }
+.prose h4, .prose h5 { font-size: 16px; margin: 18px 0 4px; }
+.prose p, .prose ul, .prose ol { margin: 8px 0; }
+.prose ul, .prose ol { padding-left: 22px; }
+.prose li { margin: 4px 0; }
+.prose blockquote { margin: 6px 0; padding: 4px 12px; border-left: 3px solid var(--ground-2); color: var(--ink-soft); }
+.prose code { padding: 1px 4px; background: var(--ground); border-radius: 4px; font: 0.9em var(--mono); }
+.prose hr { border: 0; border-top: 1px solid var(--ground-2); margin: 20px 0; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tags span { padding: 3px 10px; background: var(--ground); border-radius: 6px; font-size: 14px; }
 .tags .standin { background: color-mix(in srgb, var(--amber) 22%, var(--panel)); border: 1px dashed var(--ink-soft); }
