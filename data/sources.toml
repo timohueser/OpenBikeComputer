@@ -1640,6 +1640,22 @@ version = "digest"
 keep = "archive"
 redistribute = true
 
+[[source]]
+id = "land-cover-gb-wls"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Welsh Terrestrial Phase 1 vegetation surveys for the TrailView material"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "Contains Natural Resources Wales information © Natural Resources Wales and Database Right. All rights Reserved. Contains Ordnance Survey Data. Ordnance Survey Licence number AC0000849444. Crown Copyright and Database Right."
+obligations = "Credit the source as the attribution says"
+fetch = { kind = "http", url = "https://datamap.gov.wales/geoserver/ows?service=WFS&version=1.0.0&request=GetFeature&typename=geonode%3Anrw_phase1_vegetation_voronoi&outputFormat=gpkg&srsName=EPSG%3A27700&propertyName=phase1_code,geom&CQL_FILTER=phase1_code%20IN%20%28%27B.1.1%27%2C%27B.2.1%27%2C%27B.3.1%27%2C%27B.5%27%2C%27B.5.1%27%2C%27B.5.2%27%2C%27C.1.1%27%29%20OR%20phase1_code%20LIKE%20%27D.%25%27%20OR%20phase1_code%20LIKE%20%27E.%25%27%20OR%20phase1_code%20LIKE%20%27F.%25%27%20OR%20phase1_code%20LIKE%20%27H.%25%27%20OR%20phase1_code%20LIKE%20%27I.%25%27" }
+extent = [-6, 51, -2, 54]
+version = "digest"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"
