@@ -19,6 +19,8 @@ const MITRE = 3;
 const SHARPEST = 2 / MITRE ** 2 - 1;
 /** A vertex nearer than this to the one before is the jitter of a recorded track, whose bends would fold the line. */
 const JITTER_M = 1;
+/** A leg shorter than this is shorter than the bold line is wide up to about 1 km: a bend of over 90° beside it rounds. */
+const SHORT_M = 5;
 /** The side of a badge image in image pixels, as BADGE_PIXELS of route.wgsl: twice its output pixels. */
 export const BADGE_SIZE = 64;
 /** Words of a pin, as `Pin` of route.wgsl. */
@@ -42,10 +44,11 @@ export interface RouteLine {
  * line but those within JITTER_M of the one kept before them, its last vertex kept, and between them points at
  * most STEP_M apart, so that the ribbon follows the surface. A point takes the colour of the edge that ends at
  * it, the first one that of the first edge. The first and the last point of a route are copies of its ends,
- * its caps, which route.wgsl draws as round ends. Between two routes that draw stand two break points with the number 0: a copy of the last point of the one route and a
- * copy of the first point of the next. A bend sharper than the mitre holds ends the line with a cap and starts
- * it again with one, past two break points, so that the round ends make its outer corner. A route of fewer
- * than two points draws none.
+ * its caps, which route.wgsl draws as round ends. Between two routes that draw stand two break points with the
+ * number 0: a copy of the last point of the one route and a copy of the first point of the next. A bend sharper
+ * than the mitre holds, or of over 90° beside an edge shorter than SHORT_M, ends the line with a cap and starts
+ * it again with one, past two break points, so that the round ends make its outer corner. A route of fewer than
+ * two points draws none.
  */
 export function routePoints(routes: readonly RouteLine[]): Uint32Array<ArrayBuffer> {
     const words: number[] = [];
@@ -60,8 +63,8 @@ export function routePoints(routes: readonly RouteLine[]): Uint32Array<ArrayBuff
         }
         push(x0, y0, first, k + 1);
         repeat(k + 1);
-        // The direction of the last edge that added a point, and the vertex that it ends at.
-        let heading: number[] | undefined, [lx, ly] = [x0, y0];
+        // The direction and the length of the last edge that added a point, and the vertex that it ends at.
+        let heading: number[] | undefined, before = Infinity, [lx, ly] = [x0, y0];
         for (let i = 1; i < line.length; i++) {
             const [x, y] = worldPixel(line[i], UNITS), units = Math.hypot(x - lx, y - ly), metres = units * metresPerUnit((y + ly) / 2);
             if (metres < JITTER_M && i < line.length - 1) continue;
@@ -71,8 +74,9 @@ export function routePoints(routes: readonly RouteLine[]): Uint32Array<ArrayBuff
                 const px = Math.round(lx + (x - lx) * s / steps), py = Math.round(ly + (y - ly) * s / steps);
                 // A point on the one before it gives the line no direction.
                 if (px === words.at(-4) && py === words.at(-3)) continue;
-                // An edge that the strip draws decides whether the bend before it is too sharp for the mitre.
-                if (!pushed && heading && (x - lx) * heading[0] + (y - ly) * heading[1] < SHARPEST * units) {
+                // An edge that the strip draws decides whether the bend before it rounds.
+                const cos = heading && ((x - lx) * heading[0] + (y - ly) * heading[1]) / units;
+                if (!pushed && cos !== undefined && (cos < SHARPEST || (cos < 0 && Math.min(metres, before) < SHORT_M))) {
                     repeat(k + 1);
                     repeat(0);
                     repeat(0);
@@ -82,7 +86,7 @@ export function routePoints(routes: readonly RouteLine[]): Uint32Array<ArrayBuff
                 push(px, py, colour, k + 1);
                 pushed = true;
             }
-            if (pushed) heading = [(x - lx) / units, (y - ly) / units];
+            if (pushed) [heading, before] = [[(x - lx) / units, (y - ly) / units], metres];
             [lx, ly] = [x, y];
         }
         repeat(k + 1);

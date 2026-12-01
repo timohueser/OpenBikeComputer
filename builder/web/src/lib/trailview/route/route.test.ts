@@ -44,6 +44,12 @@ describe('routePoints', () => {
         }]));
         // The mitre holds a bend whose half has the cosine 1 / MITRE: about 141°.
         expect(bend(135).some(point => point.route === 0)).toBe(false);
+        // A bend of 100° rounds beside an edge of 3 m, a jitter vertex 0.5 m on gives no edge of its own.
+        const short = (metres: number) => pointsOf(routePoints([{
+            line: [frame.lonLat(0, 0), frame.lonLat(0, 50), frame.lonLat(0.5, 50), frame.lonLat(metres * Math.sin(100 * degrees), 50 + metres * Math.cos(100 * degrees))],
+            colours: ['#ff0000', '#ff0000', '#ff0000'],
+        }])).filter(point => point.route === 0).length;
+        expect([short(3), short(50)]).toEqual([2, 0]);
         const points = bend(147), first = points.findIndex(point => point.route === 0);
         // The bend, its end cap, the break points, the start cap and the bend again, the line leaving it in blue (0xff0000).
         const at = points.slice(first - 2, first + 4);
