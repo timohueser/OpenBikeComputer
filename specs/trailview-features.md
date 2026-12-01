@@ -487,7 +487,7 @@ The bake adds these to the features of the road solver:
 | point `bridge-pier` | each pier of a bridge | Its height is the bridge's road there, on the curve of its deck (see Alignment). Its kind has the `min_zoom` of its bridge |
 | tag `stations` | each `aerialway` with an end that has no station of its own | `start`, `end` or `none`: the ends that have one |
 | point `catenary-mast` | each mast of the contact wire of a `railway` tagged `electrified` `contact_line` or `yes`, but not a funicular | Its height is its track's rail there. Tag `on` `deck` on a bridge |
-| tag `levels` | each way of the road solver with a state (see below), at zoom 13 | `S` then `m K S` per end line: the state where the way's metres along begin, then per end line in rising metres its metres along, its kind (`A` a deck's end, `P` a portal, `C` a closed end) and the state past it. A state is `D` on a deck, `B` in a bore, `O` on the ground, `H` not drawn |
+| tag `levels` | each way of the road solver with a state (see below), at zoom 13 | `S` then `m K S` per end line: the state where the way's metres along begin, then per end line in rising metres its metres along, its kind (`A` a deck's end, `C` a closed end) and the state past it. A state is `D` on a deck, `O` on the ground, `H` not drawn |
 | tag `storey` | each way of a deck that lies over another deck, at zoom 13 | Its storey over the ground, 2 or more. A deck without the tag lies on storey 1 |
 | tag `slab` | each way of a deck whose room gives less than its full depth (ladder step 2), at zoom 13 | The depth of its slab in metres |
 | line `tunnel-tube` | each chord of the curve of a chain of tunnel ways with a part, at zoom 13 | Two vertices; the heights are the floor. See Tunnel parts |
@@ -505,42 +505,24 @@ The bake adds these to the features of the road solver:
 2. The bake builds each zoom-16 cell of each zoom-13 tile that holds a way of the road solver as the
    viewer does: from the zoom-13 tiles of the bake and the terrain tiles of zooms 13 and 12 of the
    grid. Each cell decides the ways inside its square.
-3. A way has a state where it is a bridge or a tunnel, or where it ends at the body of a way that it
-   crosses (the smaller way, the later row of `roads.json`; of one row, the tunnel).
-4. A tunnel is a way of the kind `tunnel`, or a way of a ground kind tagged `tunnel=yes` (the
-   shallow tunnels of Heights).
-5. A point of a tunnel has room where, at five points across the floor of its way (the edges of its
-   core, of its carriageway, and its centre line), the ground over the floor lies at least the least
-   room of its class over it (`bore_least_m` and `roof_least_m`). That ground is the lowest paved way
-   on the ground that covers the point, else the plain terrain lifted by `lift_max_m`. A way that
-   ends at the tunnel is not part of it.
-6. A cell finds, of its tunnel ways: their stretches with room, under a paved way on top (more than
-   the lower `snap_height_m` of the two ways over its floor) and over the body of a way that they end
-   at; their tag ends; and the tunnel ways that go on at each end. The cell that holds an end finds
-   it.
-7. The bake decides the states along each whole chain of tunnel ways from what all cells found:
-   - From each tag end the tunnel is `O` up to the first point with room, its portal line, at most
-     `open_max_m` (300 m).
-   - Behind the line it is `B` where it has room, up to `body_m` (30 m) along the chain; else `H`.
-   - A way on top of an open stretch makes it `H` there (a door), except where it goes on over a
-     stretch with room: there it is the lid of the bore.
-   - A stretch over the body of a way that the tunnel ends at is `H`.
-   - A chain goes on at an end only where one tunnel way goes on.
-   - A cell reads no chain, so the open stretch takes none of a cell's reach.
-8. The A lines of one deck group that cross or lie within `edge_band_m` of each other move in
+3. A way has a state where it is a bridge, or where it ends at the body of a way that it crosses
+   (the smaller way, the later row of `roads.json`; of one row, the tunnel).
+4. A tunnel way has no state: a tunnel is a way of the kind `tunnel`, or a way of a ground kind
+   tagged `tunnel=yes` (the shallow tunnels of Heights). A reader ignores `levels` on a tunnel way.
+5. The A lines of one deck group that cross or lie within `edge_band_m` of each other move in
    together: each A moves in along its way to where its centre line meets the line normal to their
    mean direction into the decks through the farthest one in. Each end line stays square to its own
    way. An A does not move onto or past a way that passes below its deck with room. One pass merges
    them; a cell merges the A lines that it sees.
-9. The storey is one per deck group, the deck ways that share a point, joined over all cells: 1, and
+6. The storey is one per deck group, the deck ways that share a point, joined over all cells: 1, and
    one more than each group under it at a crossing that a cell owns and whose ladder gives a deck
    (full or thin). A crossing of a group over itself lifts nothing.
-10. The metres along of a way are those of its stroke (see Alignment): `along_code` at the first
-    vertex of each part, and the length of the ground plan's curve of each span (`graph::curve`)
-    from there, in the tile that owns the span.
-11. Every zoom-13 copy of a way holds the lines of the whole way. Two lines at one metre come in the
-    order A, portal, closed. A number is the shortest decimal that gives the same 64-bit float.
-12. A way with a part that has no alignment has none of these tags.
+7. The metres along of a way are those of its stroke (see Alignment): `along_code` at the first
+   vertex of each part, and the length of the ground plan's curve of each span (`graph::curve`)
+   from there, in the tile that owns the span.
+8. Every zoom-13 copy of a way holds the lines of the whole way. Two lines at one metre come in the
+   order A, closed. A number is the shortest decimal that gives the same 64-bit float.
+9. A way with a part that has no alignment has none of these tags.
 
 #### Masts and platforms
 
@@ -865,8 +847,8 @@ Tubes:
 - The two chords at a vertex write the same values for it.
 - A tube of one lane at a seam has a vertex between its ends, in the middle of its metres outside
   the `clear` of each end (`vertex_gap_m` at an end with none).
-- The viewer reads both kinds to build the tunnel parts. The tag `levels` and the heights of a
-  tunnel way do not change with the parts.
+- The viewer reads both kinds to build the tunnel parts. The heights of a tunnel way do not change
+  with the parts.
 - At a clear front the ground plan builds one forecourt per room. Its carriageway and core span
   the lanes' jambs plus `frame_m` on either side, then taper beyond the front of the head wall.
   At an obstructed front the way widens its shoulder and the layers outside it to the farther

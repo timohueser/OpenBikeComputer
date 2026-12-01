@@ -888,7 +888,7 @@ fn a_deck_over_another_deck_lies_on_storey_2() {
     // The bake's merge, with the features' positions as their ids.
     let ids = |k: [u32; 3]| k[2];
     let cells = BTreeMap::from_iter(found.found.into_iter().map(|(k, f)| (ids(k), vec![f])));
-    let tags = super::level_tags::merge(&cells, &[], &[(1, 0)], &[], &crate::faces::Rules::embedded().structures);
+    let tags = super::level_tags::merge(&cells, &[], &[(1, 0)]);
     let storey = |id: u32| tags.get(&id).and_then(|t| t.get(super::level_tags::STOREY)).cloned();
     assert_eq!((storey(0), storey(1)), (Some("2".to_string()), None));
 }
@@ -977,133 +977,28 @@ fn a_bridge_that_keeps_a_passage_is_a_deck_however_short() {
     assert!(a <= 0.25 + 0.01 && b >= 1.25 - 0.01, "deck {a} to {b}");
 }
 
-/// The states of a way's runs in order, and its end lines by kind and metres along it.
-type WayLevels = (Vec<State>, Vec<(EndKind, f64)>);
-
-/// The levels of the tunnel feature (the second line) of lines on terrain z, as the bake's merge writes them of one
-/// cell that holds them all.
-fn tunnel_levels(lines: &[Line], z: &dyn Fn(f64, f64) -> f64) -> WayLevels {
-    let mut input = input_of(cell(), lines);
-    input.terrain = crate::faces::tests::plane(cell(), z);
-    let g = graph_with(input.clone());
-    let found = super::level_tags::found(&g, &input, Sections::embedded());
-    let cells = BTreeMap::from_iter(found.found.into_iter().map(|(k, f)| (k[2], vec![f])));
-    let links: Vec<level_tags::Link<u32>> =
-        found.links.iter().map(|&(a, ma, da, b, mb, db)| (a[2], ma, da, b[2], mb, db)).collect();
-    let tags = super::level_tags::merge(&cells, &[], &[], &links, &crate::faces::Rules::embedded().structures);
-    let text = tags.get(&1).and_then(|t| t.get(super::level_tags::LEVELS)).cloned().unwrap_or_default();
-    let letter = |t: &str| match t {
-        "D" => State::Deck,
-        "B" => State::Bore,
-        "O" => State::Open,
-        _ => State::Hidden,
-    };
-    let t: Vec<&str> = text.split(' ').collect();
-    let mut states = vec![letter(t[0])];
-    let mut ends = Vec::new();
-    for l in t[1..].chunks(3) {
-        let kind = match l[1] {
-            "A" => EndKind::A,
-            "P" => EndKind::Portal,
-            _ => EndKind::Closed,
-        };
-        ends.push((kind, l[0].parse::<f64>().unwrap()));
-        states.push(letter(l[2]));
-    }
-    (states, ends)
-}
-
 #[test]
-fn a_tunnel_is_open_up_to_its_first_station_with_room_and_its_body_reaches_body_m_behind() {
-    use EndKind::*;
-    use State::*;
-    // A residential way 3 m over flat terrain, a tunnel of `len` metres about the cell's centre through a ridge that
-    // rises `slope` per metre from each tag end. The cover lifts the terrain by at most 1 m and the bore needs 3.0 + 0.3
-    // m of room, so the body starts where the ridge stands 3 + 2.3 m high: (3 + 2.3) / slope in from each tag end.
-    // Before it the way is open (a cut, however long: 106 m on the gentle ridge); the body reaches `body_m` (30 m)
-    // behind each portal line and the rest is hidden, so a short tunnel is one body.
-    let street = [("highway", "residential")];
-    let tunnel = [("highway", "residential"), ("tunnel", "yes")];
-    let cases: [(f64, f64, WayLevels); 3] = [
-        (
-            0.5,
-            100.0,
-            (
-                vec![Open, Bore, Hidden, Bore, Open],
-                vec![(Portal, 10.6), (Closed, 40.6), (Closed, 59.4), (Portal, 89.4)],
-            ),
-        ),
-        (0.5, 50.0, (vec![Open, Bore, Open], vec![(Portal, 10.6), (Portal, 39.4)])),
-        (
-            0.05,
-            300.0,
-            (
-                vec![Open, Bore, Hidden, Bore, Open],
-                vec![(Portal, 106.0), (Closed, 136.0), (Closed, 164.0), (Portal, 194.0)],
-            ),
-        ),
-    ];
-    for (slope, len, (want_states, want_lines)) in cases {
-        let h = len / 2.0;
-        let lines = [
-            line("road", &street, &[[-h - 50.0, 0.0], [-h, 0.0]], 3.0),
-            line("tunnel", &tunnel, &[[-h, 0.0], [h, 0.0]], 3.0),
-            line("road", &street, &[[h, 0.0], [h + 50.0, 0.0]], 3.0),
-        ];
-        let (states, lines) = tunnel_levels(&lines, &|x, _| (slope * (h - x.abs())).max(0.0));
-        assert_eq!(states, want_states, "slope {slope}, {len} m: {lines:?}");
-        assert_eq!(lines.len(), want_lines.len(), "slope {slope}, {len} m: {lines:?}");
-        for (got, want) in lines.iter().zip(&want_lines) {
-            assert!(got.0 == want.0 && (got.1 - want.1).abs() < 0.3, "slope {slope}, {len} m: {got:?}, want {want:?}");
-        }
-    }
-}
-
-#[test]
-fn an_underpass_is_a_bore_under_the_paved_stroke_of_the_way_on_top() {
-    // A residential tunnel at the height of the flat terrain under a residential road 6 m up on its bank, square to it
-    // at x 20. The terrain gives no room; the road's paved stroke (2.5 m each side) gives the 3.3 m of room. Its bank
-    // gives none: the cover holds no more than the terrain and its lift by construction.
+fn a_tunnel_way_has_no_levels_where_it_ends_at_a_way_on_top() {
+    // A residential tunnel at the height of the flat terrain under a residential road 1 m up, square to it at x 20:
+    // too little room, so the tunnel way ends there (step 3). It has no state and no `levels`.
     let street = [("highway", "residential")];
     let tunnel = [("highway", "residential"), ("tunnel", "yes")];
     let lines = [
         line("road", &street, &[[-60.0, 0.0], [0.0, 0.0]], 0.0),
         line("tunnel", &tunnel, &[[0.0, 0.0], [40.0, 0.0]], 0.0),
         line("road", &street, &[[40.0, 0.0], [100.0, 0.0]], 0.0),
-        line("road", &street, &[[20.0, -60.0], [20.0, 60.0]], 6.0),
+        line("road", &street, &[[20.0, -60.0], [20.0, 60.0]], 1.0),
     ];
-    let (states, lines) = tunnel_levels(&lines, &|_, _| 0.0);
-    assert_eq!(states, [State::Open, State::Bore, State::Open], "{lines:?}");
-    let edge = 2.5;
-    for (got, want) in lines.iter().zip([20.0 - edge, 20.0 + edge]) {
-        assert!(got.0 == EndKind::Portal && (got.1 - want).abs() < 0.3, "{got:?}, want a portal at {want}");
-    }
-}
-
-#[test]
-fn a_paved_stroke_hides_a_tunnel_station_only_where_it_lies_on_top() {
-    // A residential tunnel with no cover on flat terrain between two roads at its height, and a residential road
-    // beside it from x 5 to 30, 2 m off its middle, so that the road's paved stroke covers the tunnel's middle line.
-    // Lower than the tunnel's floor, or within `snap_height_m` (0.5 m) over it, the road lies beside it and the tunnel
-    // is open along its whole length; higher, the road lies on top and hides the tunnel under its stroke.
-    let street = [("highway", "residential")];
-    let tunnel = [("highway", "residential"), ("tunnel", "yes")];
-    for (dz, hidden) in [(-2.0, false), (0.5, false), (0.55, true)] {
-        let lines = [
-            line("road", &street, &[[-60.0, 0.0], [0.0, 0.0]], 0.0),
-            line("tunnel", &tunnel, &[[0.0, 0.0], [40.0, 0.0]], 0.0),
-            line("road", &street, &[[40.0, 0.0], [100.0, 0.0]], 0.0),
-            line("road", &street, &[[5.0, 2.0], [30.0, 2.0]], dz),
-        ];
-        let (states, lines) = tunnel_levels(&lines, &|_, _| 0.0);
-        if hidden {
-            assert_eq!(states, [State::Open, State::Hidden, State::Open], "dz {dz}: {lines:?}");
-            let (a, b) = (lines[0].1, lines[1].1);
-            assert!(a > 2.0 && a < 5.0 && b > 30.0 && b < 33.0, "dz {dz}: the road's stroke, {lines:?}");
-        } else {
-            assert_eq!((states, lines), (vec![State::Open], Vec::new()), "dz {dz}");
-        }
-    }
+    let mut input = input_of(cell(), &lines);
+    input.terrain = crate::faces::tests::plane(cell(), &|_, _| 0.0);
+    let g = graph_with(input.clone());
+    let tunnel_way = |w: u32| g.ways[w as usize].level == Level::Tunnel;
+    let ladders = g.crossings.iter().filter_map(|c| c.ladder.as_ref());
+    assert!(ladders.filter_map(|l| l.ends).any(tunnel_way), "the tunnel way ends at the road");
+    assert!(!g.levels.runs.iter().any(|r| tunnel_way(r.way)));
+    let found = super::level_tags::found(&g, &input, Sections::embedded());
+    let cells = BTreeMap::from_iter(found.found.into_iter().map(|(k, f)| (k[2], vec![f])));
+    assert_eq!(super::level_tags::merge(&cells, &[], &[]).get(&1), None);
 }
 
 #[test]
