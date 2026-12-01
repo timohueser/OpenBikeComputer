@@ -1212,14 +1212,18 @@ fn a_shoulder_that_two_roads_reach_takes_its_heights_from_its_own_road() {
         }
         last = Some((id, h));
     }
-    // Each road's shoulder at its road's height, within its crossfall.
-    let mut mean: Vec<f64> = by_line.values().map(|v| v.iter().sum::<f64>() / v.len() as f64).collect();
-    mean.sort_by(f64::total_cmp);
+    // Each road's shoulder at its own road's height (its first sample's), within its crossfall.
+    let road_z = |l: u32| {
+        let first = words[words[6] as usize + records::LINE * l as usize + 2] as usize;
+        f64::from(f32::from_bits(words[words[7] as usize + records::SAMPLE * first + 5]))
+    };
     assert!(!by_line.contains_key(&u32::MAX), "a shoulder with no host line");
-    assert!(
-        mean.len() == 2 && (mean[0] - 500.0).abs() < 0.1 && (mean[1] - 501.0).abs() < 0.1,
-        "the shoulders' heights by host line: {mean:?}"
-    );
+    let z: Vec<f64> = by_line.keys().map(|&l| road_z(l)).collect();
+    assert!(z.len() == 2 && (z[0] - z[1]).abs() > 0.9, "the shoulders' host lines stand at {z:?}");
+    for (&l, h) in &by_line {
+        let mean = h.iter().sum::<f64>() / h.len() as f64;
+        assert!((mean - road_z(l)).abs() < 0.1, "line {l}'s shoulder at {mean:.2} m, its road at {:.2} m", road_z(l));
+    }
 }
 
 #[test]
