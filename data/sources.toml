@@ -1769,6 +1769,23 @@ version = "digest"
 keep = "archive"
 redistribute = true
 
+[[source]]
+id = "priority-habitats-england"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Selected Priority Habitats Inventory polygons for the TrailView material in England"
+licence = "OGL-UK-3.0 AND CC-BY-4.0"
+licence_url = "https://www.arcgis.com/sharing/rest/content/items/39403df11c8044d998772db5b54ad86c?f=pjson"
+attribution = "© Natural England copyright. Contains Ordnance Survey data © Crown copyright and database right 2024. © Cumbria Biodiversity Data Centre on behalf of Cumbria Wildlife Trust (CC BY 4.0). Habitat classes selected and converted to TrailView materials."
+obligations = "Credit Natural England and Ordnance Survey under OGL v3. Credit the Cumbria Wildlife Trust Grassland Inventory supplied by Cumbria Biodiversity Data Centre, link https://creativecommons.org/licenses/by/4.0/ and identify modifications."
+fetch = { kind = "capture", url = "https://naturalengland-defra.opendata.arcgis.com/api/download/v1/items/39403df11c8044d998772db5b54ad86c/filegdb?layers=0" }
+extent = [-7, 49, 2, 56]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"
