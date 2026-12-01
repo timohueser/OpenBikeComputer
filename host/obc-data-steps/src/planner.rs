@@ -1570,8 +1570,16 @@ mod tests {
     use obc_data::prepared::MANIFEST;
 
     const AREA: &str = "europe/test";
-    const OPTIONAL_SOURCES: [&str; 7] =
-        ["climate", "snow", "esa-worldcover", "corine-land-cover", "colour", "egdi-geology", "igme5000"];
+    const OPTIONAL_SOURCES: [&str; 8] = [
+        "climate",
+        "snow",
+        "esa-worldcover",
+        "corine-land-cover",
+        "colour",
+        "egdi-geology",
+        "igme5000",
+        "land-cover-de",
+    ];
     const OPTIONAL: [&str; 7] = [
         "climate",
         "snow",
@@ -2117,7 +2125,12 @@ mod tests {
         let Input::Snapshot { source, version, params, .. } = &source.inputs[0] else { panic!("not a snapshot") };
         assert_eq!((source.as_str(), version.as_str(), params), (EXTRACTS, "2026-10-02", &area));
         // The terrain covers the zoom 10 tiles of the region and their neighbours.
-        assert_eq!(terrain.options["bounds"], json!([7.3828125, 47.754097979680026, 8.4375, 48.45835188280866]));
+        let bounds: [f64; 4] = serde_json::from_value(terrain.options["bounds"].clone()).unwrap();
+        let expected = [7.3828125_f64, 47.754097979680026, 8.4375, 48.45835188280866];
+        for (coordinate, want) in bounds.into_iter().zip(expected) {
+            // The inverse Mercator projection can round to a neighbouring float across platforms.
+            assert!((want.next_down()..=want.next_up()).contains(&coordinate), "{coordinate} differs from {want}");
+        }
         assert_eq!(
             tiles(&terrain.inputs[0]),
             ["N47_00_E007", "N48_00_E007"],
@@ -2646,6 +2659,8 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
+        let ground = obc_data::ground::Ground::load(&root()).unwrap();
+        let lbm = ground.material.sources.iter().find(|step| step.source == "land-cover-de").unwrap();
         assert_eq!(
             read(get("planner/trailview-material")),
             [
@@ -2655,12 +2670,13 @@ mod tests {
                 "colour[]",
                 r#"planner/osm["osm.pbf"]"#,
                 "corine-land-cover[]",
+                &format!(r#"land-cover-de[("bbox", "7.79,47.99,7.82,48.02"), ("ground", "{}")]"#, lbm.capture_digest()),
             ]
         );
         assert_eq!(
             read(get("planner/trailview-lithology")),
             [r#"planner/trailview-rules["materials.json", "ground.json"]"#, "igme5000[]", "egdi-geology[]",],
-            "no national map meets the box"
+            "no national geology map meets the box"
         );
         assert_eq!(read(get("planner/trailview-region")), [r#"planner/trailview-rules["regions.json"]"#]);
         assert_eq!(
