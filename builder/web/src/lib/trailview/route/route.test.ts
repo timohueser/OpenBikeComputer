@@ -28,11 +28,11 @@ describe('routePoints', () => {
         expect(points[bend + 1].x).toBeGreaterThan(points[0].x);
     });
 
-    it('leaves out a point that rounds onto the point before it, so that the start cap takes the direction of the line', () => {
-        // The second vertex lies about 8 mm east of the first, less than one unit of the buffer.
-        const points = pointsOf(routePoints([{ line: [[8.3, 46.8], [8.3000001, 46.8], [8.301, 46.8]], colours: ['#ff0000', '#ff0000'] }]));
-        expect(points[2].x).toBeGreaterThan(points[1].x);
-        points.slice(2, -1).forEach((point, i) => expect(point).not.toEqual(points[i + 1]));
+    it('leaves out a point that rounds onto the point before it, so that the end cap takes the direction of the line', () => {
+        // The last vertex, which stays however near, lies about 8 mm east of the one before: less than one unit of the buffer.
+        const points = pointsOf(routePoints([{ line: [[8.3, 46.8], [8.301, 46.8], [8.3010001, 46.8]], colours: ['#ff0000', '#ff0000'] }]));
+        expect(points.at(-1)).toEqual(points.at(-2));
+        points.slice(1, -2).forEach((point, i) => expect(point).not.toEqual(points[i + 2]));
     });
 
     it('ends the line and starts it again at a bend sharper than the mitre holds, with a cap on each side of two break points', () => {
@@ -50,6 +50,9 @@ describe('routePoints', () => {
             colours: ['#ff0000', '#ff0000', '#ff0000'],
         }])).filter(point => point.route === 0).length;
         expect([short(3), short(50)]).toEqual([2, 0]);
+        // The bend after an edge of 3 m rounds too.
+        expect(pointsOf(routePoints([{ line: [frame.lonLat(0, 0), frame.lonLat(0, 3), frame.lonLat(50 * Math.sin(100 * degrees), 3 + 50 * Math.cos(100 * degrees))], colours: ['#ff0000', '#ff0000'] }]))
+            .filter(point => point.route === 0).length).toBe(2);
         const points = bend(147), first = points.findIndex(point => point.route === 0);
         // The bend, its end cap, the break points, the start cap and the bend again, the line leaving it in blue (0xff0000).
         const at = points.slice(first - 2, first + 4);

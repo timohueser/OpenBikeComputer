@@ -7,7 +7,7 @@
 // them. The first and the last point of a route are its caps: copies of its ends that move half the
 // width beyond them along the line, so that the fragment stage cuts a round end from the quad between.
 // At a bend, each side moves out to where the edges of the two legs meet, at most MITRE half-widths and no further
-// along a leg than the next point, so that the line holds its width and has a sharp outer corner, and a bend between
+// along a leg than the next bend, so that the line holds its width and has a sharp outer corner, and a bend between
 // short legs grows no shard. route.ts ends the line and starts it again at a sharper bend, whose round ends make its
 // outer corner. A bend held at a limit, or that the eye sees sharper than MITRE allows, narrows. Within the limits
 // each vertex lies on the edges of both legs, so that `side` stays the distance from the middle of each triangle's
@@ -116,6 +116,14 @@ fn across_eye(d: vec2f, c: vec3f) -> vec3f {
     return select(vec3f(-d.y, d.x, 0.0), normalize(facing), dot(facing, facing) > 1e-6 * dot(c, c));
 }
 
+// The length from s to point j, unbounded where the line runs straight on through j to point k: a step point of route.ts.
+fn leg(s: vec2f, j: u32, k: u32) -> f32 {
+    let to = centre(j) - s;
+    let on = centre(k) - centre(j);
+    let straight = points[k].route == points[j].route && dot(to, on) > 0.999 * length(to) * length(on);
+    return select(length(to), 1e9, straight);
+}
+
 // The side of a bend whose legs have the unit normals a and b: 1 from both legs, 1 / cos of half the turn from the
 // point, at most longest. Legs that turn back give the fallback.
 fn mitre(a: vec3f, b: vec3f, fallback: vec3f, longest: f32) -> vec3f {
@@ -185,8 +193,8 @@ fn route_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) instance
     let lying_pixels = BODY_M * length(cross(left, c)) / (distance * metre);
     let lying = 1.0 - smoothstep(1.0, 2.0, BODY_PIXELS / max(lying_pixels, 1e-6));
     let beyond = select(0.0, 1.0, ends) - select(0.0, 1.0, starts);
-    let leg = min(length(s - centre(before)), length(centre(after) - s)) / max(half, 1e-6);
-    let longest = min(MITRE, sqrt(1.0 + leg * leg));
+    let reach = min(leg(s, before, select(before, before - 1u, before > 0u)), leg(s, after, min(after + 1u, n - 1u))) / max(half, 1e-6);
+    let longest = min(MITRE, sqrt(1.0 + reach * reach));
     let lie_side = mitre(vec3f(-back.y, back.x, 0.0), vec3f(-ahead.y, ahead.x, 0.0), left, longest);
     let foot = s + (lie_side.xy * side + tangent * beyond) * half;
     let foot_h = ground(foot);
