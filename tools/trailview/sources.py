@@ -556,7 +556,7 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
     the bounds and whose `field` the legend may name, as GeoJSON in EPSG:4326 with that field, simplified
     by `tolerance` degrees: `features-NNNNN.geojson`, ARCHIVE_PAGE each in the order of their ids. The
     file is read from its copy in `work`: a read in a deflated member inflates it from its start."""
-    geopackage = "GC-V-CH/de/GeoCover_CH.gpkg" if entry["source"] == "geology-ch" else None
+    geopackage = {"geology-ch": "GC-V-CH/de/GeoCover_CH.gpkg", "land-cover-de": "lbm-de_2024/LBMDE.gpkg"}.get(entry["source"])
     path = unpack(archive, work, geopackage)
     for page in out.glob("features-*.geojson"):
         page.unlink()
@@ -576,9 +576,16 @@ def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
     field = entry["field"]
     crs = pyogrio.read_info(path, layer=layer)["crs"]
     box = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform_bounds(*bounds, densify_pts=21)
+    paired = entry["source"] == "land-cover-de"
+    columns = [field, "LN_AKT"] if paired else [field]
+
+    def native(values, extra):
+        return np.array([f"{cover}/{use}" for cover, use in zip(values, extra[0])]) if paired else values
+
     quality = {"living-england": ["Relblty", "Mixd_Sg"], "priority-habitats-england": ["PrimSource"]}.get(entry["source"], [])
-    _, ids, _, (values, *flags) = pyogrio.raw.read(path, layer=layer, columns=[field, *quality], bbox=box,
+    _, ids, _, (values, *flags) = pyogrio.raw.read(path, layer=layer, columns=[*columns, *quality], bbox=box,
                                                   read_geometry=False, return_fids=True)
+    values = native(values, flags)
     if entry["source"] == "living-england":
         reliable = np.isin(flags[0], ["High", "Very High"]) & (flags[1] == "Unlikely")
         ids, values = ids[reliable], values[reliable]
@@ -589,7 +596,8 @@ def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
     ids = np.sort(ids[np.array([named(value) > 0 for value in values], bool)])
     to_degrees = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
     for start in range(0, len(ids), ARCHIVE_PAGE):
-        _, _, wkb, (values,) = pyogrio.raw.read(path, layer=layer, columns=[field], fids=ids[start:start + ARCHIVE_PAGE])
+        _, _, wkb, (values, *extra) = pyogrio.raw.read(path, layer=layer, columns=columns, fids=ids[start:start + ARCHIVE_PAGE])
+        values = native(values, extra)
         degrees = shapely.transform(shapely.from_wkb(wkb), lambda xy: np.stack(to_degrees.transform(xy[:, 0], xy[:, 1]), axis=-1))
         geometries = shapely.transform(shapely.simplify(degrees, tolerance), lambda xy: np.round(xy, 6))
         write(out / f"features-{next(page_numbers):05}.geojson", json.dumps({"type": "FeatureCollection", "features": [

@@ -1471,6 +1471,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-cover-de"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "LBM-DE2024 land cover and land use of Germany at 1:25 000 for the TrailView material"
+licence = "CC-BY-4.0"
+licence_url = "https://sgx.geodatenzentrum.de/web_public/gdz/lizenz/deu/nutzungsbedingungen_lbm-de2024.pdf"
+attribution = "LBM-DE2024 © BKG (2026) CC BY 4.0, Datenquellen: https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_lbm-de2024.pdf. Adapted for TrailView."
+obligations = "Show the source note with the year of last acquisition and state modifications. On websites link BKG to https://www.bkg.bund.de and CC BY 4.0 to https://creativecommons.org/licenses/by/4.0/"
+fetch = { kind = "capture", url = "https://daten.gdz.bkg.bund.de/produkte/dlm/lbm-de_2024/aktuell/lbm-de2024.utm32s.gpkg.zip" }
+extent = [5.8, 47.2, 15.1, 55.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-ie"
 kind = "data"
 group = "Land cover and imagery"

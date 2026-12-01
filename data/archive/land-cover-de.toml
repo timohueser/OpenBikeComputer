@@ -1,0 +1,4 @@
+name = "LBM-DE2024, national land cover GeoPackage"
+sources = ["land-cover-de"]
+coverage = "Germany"
+urls = ["https://daten.gdz.bkg.bund.de/produkte/dlm/lbm-de_2024/aktuell/lbm-de2024.utm32s.gpkg.zip"]
