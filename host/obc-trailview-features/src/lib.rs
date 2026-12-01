@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 pub mod bake;
+mod barriers;
 mod gate;
 mod geometry;
 pub mod kinds;
