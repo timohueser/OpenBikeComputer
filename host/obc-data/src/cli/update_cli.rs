@@ -457,9 +457,9 @@ pub(super) fn prepare(
     let missing: Vec<_> = products.iter().flat_map(|product| product.missing_parts(&settings)).collect();
     if !missing.is_empty() {
         let flags = missing.iter().map(|part| format!("--add {part}")).collect::<Vec<_>>().join(" ");
-        return Err(Code::Blocked
-            .error(format!("target `{name}` lacks required parts: {}", missing.join(", ")))
-            .fix(format!("Include `{flags}` in the update command.")));
+        return Err(Code::Blocked.error(format!("target `{name}` lacks required parts: {}", missing.join(", "))).fix(
+            format!("Drop any `--remove` flags for the missing parts and include `{flags}` in the update command."),
+        ));
     }
     let rollback_id = base.as_ref().and_then(|(serving, _)| serving.rollback.as_ref()).map(|role| role.id.as_str());
     let rollback = rollback_id.map(|id| read(name, target, id)).transpose()?;
