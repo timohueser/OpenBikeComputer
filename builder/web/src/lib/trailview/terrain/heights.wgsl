@@ -658,17 +658,27 @@ fn h_paved_as(hp: ptr<function, HPoint>, o: u32, arms: u32, water: bool) -> f32 
         if (near == H_SLOTS || (*hp).recs[j].d < (*hp).recs[near].d) {
             near = j;
         }
+        // A blend face's arms are its hosts; another record weighs as far as it agrees with an arm present.
+        let host = j == o || (o >= n && ((arms >> j) & 1u) != 0u);
         var w = beta[j];
-        if (j != o && o < n) {
+        if (!host && o < n) {
             w *= h_agree(hp, o, j, arms);
+        } else if (!host && arms != 0u) {
+            var related = 0.0;
+            for (var k = 0u; k < n; k++) {
+                if (((arms >> k) & 1u) != 0u) {
+                    related = max(related, beta[k] * h_agree(hp, k, j, arms));
+                }
+            }
+            w *= related;
         }
         for (var i = 0u; i < n; i++) {
             if (!h_kind(hp, i, water)) {
                 continue;
             }
             if (i < j) {
-                w *= select(1.0 - beta[i], 1.0 - beta[i] * h_agree(hp, i, j, arms), j == o);
-            } else if (i > j && j != o) {
+                w *= select(1.0 - beta[i], 1.0 - beta[i] * h_agree(hp, i, j, arms), host);
+            } else if (i > j && !host) {
                 w *= 1.0 - beta[i] * (1.0 - h_agree(hp, i, j, arms));
             }
         }
@@ -1036,30 +1046,12 @@ fn h_one_field(block: u32, a: u32, b: u32) -> bool {
     return select(a == b, ja == m_junction(block, b), ja != M_NONE);
 }
 
-// A junction's own surface: the painter over its arms of its kind alone, as heights::arms_blend.
-fn h_arms_blend(hp: ptr<function, HPoint>, arms: u32, water: bool) -> f32 {
-    var left = 1.0;
-    var sw = 0.0;
-    var sz = 0.0;
-    for (var k = 0u; k < (*hp).n; k++) {
-        if (((arms >> k) & 1u) != 0u && h_kind(hp, k, water)) {
-            let d = (*hp).recs[k].d;
-            let beta = h_phi(d / (*hp).recs[k].feather);
-            let w = left * (beta + 1e-6 / (1.0 + d * d));
-            sw += w;
-            sz += w * (*hp).recs[k].z;
-            left *= 1.0 - beta;
-        }
-    }
-    return select(0.0, sz / sw, sw > 0.0);
-}
-
-// The paved field of a face at q: a slab's h_paved_as(hp, host, 0, kind), a blend face's h_arms_blend of its arms; with
-// `faded` a fading face's (a face of a junction, or a slab), faded near each of its edges to the face beyond, as
-// heights::region. Every face of one junction reads the edges of all its faces and skips those between two of them.
-// The groups: a host's face beyond at its material line's record index, then the fading faces beyond (the nearest H_REGIONS). Toward a slope or the terrain the face keeps its own surface.
-// `water`: the face's kind, its material line's.
-fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u32, arms: u32, own_host: u32, own_water: bool, water: bool, faded: bool) -> f32 {
+// The paved field of a face at q, h_paved_as(hp, host, related, kind); with `faded` a fading face's (a face of a
+// junction, or a slab), faded near each of its edges to the face beyond, as heights::region. Every face of one junction
+// reads the edges of all its faces and skips those between two of them. The groups: a host's face beyond at its
+// material line's record index, then the fading faces beyond (the nearest H_REGIONS, the faces of one junction one
+// group). Toward a slope or the terrain the face keeps its own surface. `water`: the face's kind, its material line's.
+fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u32, arms: u32, own_host: u32, related: u32, own_water: bool, water: bool, faded: bool) -> f32 {
     let n = (*hp).n;
     var dist: array<f32, H_SLOTS>;
     for (var k = 0u; k < H_SLOTS; k++) {
@@ -1091,7 +1083,6 @@ fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u3
             }
             let rule = select(0u, mw(m_label(block, other)) >> 24u, other != M_NONE);
             if (rule == 3u || rule == 4u) {
-                // The faces of one junction beyond are one group.
                 var k = H_REGIONS - 1u;
                 for (var j = 0u; j < H_REGIONS; j++) {
                     if (beyond_id[j] != M_NONE && h_one_field(block, beyond_id[j], other)) {
@@ -1123,13 +1114,14 @@ fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u3
             }
         }
     }
-    // The fields: the hosts' beyond (index g) and a slab's own (index n), from one call of h_paved_as. Metal's compiler
-    // inlines each call, and the iPhone stops it over its memory limit with a call for each field. σ: the host's
-    // presence times the face's agreement with it.
+    // The fields: the hosts' beyond (index g), the regions' beyond (index n + k) and the face's own (index
+    // n + H_REGIONS), from one call of h_paved_as. Metal's compiler inlines each call, and the iPhone stops it over
+    // its memory limit with a call for each field. σ: the host's presence times the region's agreement with it.
     var sigma: array<f32, H_SLOTS>;
-    var vs: array<f32, H_SLOTS + 1u>;
-    for (var i = 0u; i <= n; i++) {
+    var vs: array<f32, H_SLOTS + H_REGIONS + 1u>;
+    for (var i = 0u; i <= n + H_REGIONS; i++) {
         var o = own_host;
+        var args = related;
         var of_water = own_water;
         if (i < n) {
             if (dist[i] >= H.region_fade) {
@@ -1146,13 +1138,20 @@ fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u3
                 continue;
             }
             o = i;
+            args = 0u;
             of_water = ((*hp).recs[i].rank & H_WATER) != 0u;
-        } else if (own_host == H_SLOTS) {
-            continue;
+        } else if (i < n + H_REGIONS) {
+            let id = beyond_id[i - n];
+            if (id == M_NONE) {
+                continue;
+            }
+            o = H_SLOTS;
+            args = arms | h_arms_of(block, hp, id);
+            of_water = water;
         }
-        vs[i] = h_paved_as(hp, o, 0u, of_water);
+        vs[i] = h_paved_as(hp, o, args, of_water);
     }
-    let own = select(vs[n], h_arms_blend(hp, arms, water), own_host == H_SLOTS);
+    let own = vs[n + H_REGIONS];
     if (!faded) {
         return own;
     }
@@ -1174,9 +1173,7 @@ fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u3
     // The regions beyond, nearest first (equal distances by their target): both regions' arms related.
     var vr: array<f32, H_REGIONS>;
     for (var k = 0u; k < H_REGIONS; k++) {
-        if (beyond_id[k] != M_NONE) {
-            vr[k] = h_arms_blend(hp, arms | h_arms_of(block, hp, beyond_id[k]), water);
-        }
+        vr[k] = vs[n + k];
     }
     for (var j = 1u; j < H_REGIONS; j++) {
         if (beyond_id[j] != M_NONE && beyond[j].x == beyond[j - 1u].x && vr[j] < vr[j - 1u]) {
@@ -1310,16 +1307,12 @@ fn h_ceiling(block: u32, q: vec2f, mpu: f32, at: vec2u) -> f32 {
 fn h_paved_at(block: u32, q: vec2f, mpu: f32, label: u32, rule: u32, material: u32, t: f32, start: u32) -> vec2f {
     var hp: HPoint;
     h_present(&hp, block, q, mpu, vec2u(material, M_NONE), start);
-    // A blend face (a junction's region or shoulder band) has no host: it blends the junction's arms (its material,
-    // host and guest lines), as heights::by_label; with no arm of its kind, the plain terrain.
+    // A blend face (a junction's region or shoulder band) has no host, and it relates the junction's arms (its
+    // material, host and guest lines), as heights::by_label; with no record of its kind, the plain terrain.
     let water = h_line_water(block, material);
-    var arms = 0u;
-    if (rule == 3u || rule == 4u) {
-        arms = h_arms_of(block, &hp, label);
-    }
     var kind = false;
     for (var k = 0u; k < hp.n; k++) {
-        kind = kind || (((arms >> k) & 1u) != 0u && h_kind(&hp, k, water));
+        kind = kind || h_kind(&hp, k, water);
     }
     // A blend face (rule 3) has no host and relates its arms; another label's host: its material line; with none (a
     // way's band face), the first way record whose core holds q, else the nearest way record, as heights::host.
@@ -1353,7 +1346,11 @@ fn h_paved_at(block: u32, q: vec2f, mpu: f32, label: u32, rule: u32, material: u
     }
     // A blend face and a slab fade to the paved faces beside them; a slab takes its host's field and the kerb's rise.
     let faded = blend || rule == 4u;
-    let own = h_region(block, q, mpu, &hp, label, arms, o, host_water, water, faded);
+    var arms = 0u;
+    if (faded) {
+        arms = h_arms_of(block, &hp, label);
+    }
+    let own = h_region(block, q, mpu, &hp, label, arms, o, select(0u, arms, blend), host_water, water, faded);
     if (rule != 4u || blend) {
         return vec2f(own, H_PAVED);
     }

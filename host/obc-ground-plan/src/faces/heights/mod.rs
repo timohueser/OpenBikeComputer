@@ -995,15 +995,25 @@ fn paved_as(recs: &[Rec], o: usize, arms: u32, water: bool, p: &HeightRules) -> 
     // so a host's core is exact, and by (1 − β) toward it, so the weight goes to 0 at that core's edge
     // with no step. The host is ruled only as far as they agree and keeps its share (1 − c) there:
     // disagreeing ways meet in a step where the host changes, on a face edge. A lesser record keeps a
-    // greater one off its ground as far as they disagree, but the host is never kept off.
+    // greater one off its ground as far as they disagree, but the host is never kept off. A blend face's
+    // arms are its hosts, and another record weighs as far as it agrees with an arm present: no line that the
+    // face does not relate (another leg of an arm's way, a way beside it at another level) gives it its height, and
+    // where two disagreeing lines' cores overlap the face keeps a height of its own.
     let (mut sw, mut swz) = (0.0, 0.0);
     let kind = |k: usize| recs[k].water == water;
+    let arm = |k: usize| o >= n && arms >> k & 1 != 0;
+    let related = |j: usize| (0..n).filter(|&k| arm(k)).map(|k| beta[k] * agree(k, j)).fold(0.0, f64::max);
     for j in (0..n).filter(|&j| kind(j)) {
-        let mut w = if j == o || o >= n { beta[j] } else { beta[j] * agree(o, j) };
+        let host = j == o || arm(j);
+        let mut w = match (host, o < n) {
+            (false, true) => beta[j] * agree(o, j),
+            (false, false) if arms != 0 => beta[j] * related(j),
+            _ => beta[j],
+        };
         for (i, &bi) in beta[..n].iter().enumerate().filter(|&(i, _)| kind(i)) {
             if i < j {
-                w *= if j == o { 1.0 - bi * agree(i, j) } else { 1.0 - bi };
-            } else if i > j && j != o {
+                w *= if host { 1.0 - bi * agree(i, j) } else { 1.0 - bi };
+            } else if i > j && !host {
                 // The host is never kept off, so its face always has a height of its own.
                 w *= 1.0 - bi * (1.0 - agree(i, j));
             }
@@ -1733,8 +1743,7 @@ pub(crate) fn paved_end(words: &[u32], q: [f64; 2], id: u32, items: &Items) -> O
     let recs = present(&b, q, &p, [material(words, Some(id)), u32::MAX], items).recs;
     let h = by_label(&b, q, &recs, items, Some(id), f64::NAN, &p).0;
     let own = if rule_of(words, Some(id)) == 3 {
-        let arms = arms_of(words, &recs, id);
-        recs.iter().enumerate().any(|(k, r)| arms >> k & 1 != 0 && r.water == b.water(material(words, Some(id))))
+        recs.iter().any(|r| r.water == b.water(material(words, Some(id))))
     } else {
         h.owner != u32::MAX
     };
@@ -1874,11 +1883,12 @@ fn step(b: &Block, q: [f64; 2], recs: &[Rec], sides: &[(Height, Cause); 2], p: &
 pub const REGIONS: usize = 3;
 
 /// A fading face at q: a face of a junction (its region or its shoulder band, a blend face) or a slab (the kerb
-/// rule), with its own surface `own` (a junction's blend of its arms, `arms_blend`; a slab's host's field), and near
+/// rule), with its own surface `own` (a junction's painter, which relates its arms; a slab's host's field), and near
 /// each of its edges toward another paved face a fade to that face. Every face of one junction reads the edges of every
 /// face of that junction (`field`) and skips the edges between two of them, so the junction is one field: its faces
 /// meet with no step on their shared edges and at the seam corners. A host's face beyond gives its host's painter,
-/// which is that face's height. Another fading face gives the blend of both faces' arms, the same from both sides.
+/// which is that face's height. Another fading face gives the painter that relates both faces' arms, the same from both
+/// sides.
 /// Toward a slope or the terrain the face keeps its own surface: the slope starts at its outline from it. Per group of
 /// edges, D its least distance, s = smoothstep(D / `region_fade_m`) and ω = σ (1 − s) / s; the height is
 /// (own + Σ ω V) / (1 + Σ ω). So it is V on the edge, with V's slope there, and `own` from `region_fade_m` on. σ is a
@@ -1937,7 +1947,7 @@ fn region(
         groups.push((dist[g], beta(g) * agreed, paved(recs, g, p)));
     }
     let mut regions: Vec<(f64, f64, f64)> = (beyond.iter().filter(|g| g.0 != u32::MAX))
-        .map(|&(other, d)| (d, 1.0, arms_blend(recs, arms | arms_of(b.w, recs, other), water)))
+        .map(|&(other, d)| (d, 1.0, paved_as(recs, usize::MAX, arms | arms_of(b.w, recs, other), water, p)))
         .collect();
     regions.sort_by(|a, c| a.0.total_cmp(&c.0).then(a.2.total_cmp(&c.2)));
     groups.extend(regions);
@@ -1961,24 +1971,6 @@ fn field(words: &[u32], id: u32) -> (u32, u32) {
         (JUNCTION, l[1])
     } else {
         (0, id)
-    }
-}
-
-/// A junction's own surface: the painter over its arms of its kind (a bit each in `arms`) alone. In the painter's order
-/// each arm takes its presence of what the greater arms leave, so inside the core of the greatest arm present it is
-/// that arm's surface, and a lesser arm ramps to it. No other line takes part. A small weight that never reaches 0 keeps
-/// the blend defined past every arm's feather. NaN where no arm of its kind is present.
-fn arms_blend(recs: &[Rec], arms: u32, water: bool) -> f64 {
-    let (mut left, mut sw, mut sz) = (1.0, 0.0, 0.0);
-    for (k, r) in recs.iter().enumerate().filter(|(k, r)| arms >> k & 1 != 0 && r.water == water) {
-        let beta = phi(r.d / r.feather);
-        let w = left * (beta + 1e-6 / (1.0 + r.d * r.d));
-        (sw, sz, left) = (sw + w, sz + w * recs[k].z, left * (1.0 - beta));
-    }
-    if sw > 0.0 {
-        sz / sw
-    } else {
-        f64::NAN
     }
 }
 
@@ -2079,12 +2071,13 @@ fn by_label(
     }
     let host = host(recs, lw(2));
     let water = b.water(lw(2));
-    let id = label.unwrap_or(u32::MAX);
-    let arms = if rule == 3 { arms_of(words, recs, id) } else { 0 };
-    if rule == 3 && recs.iter().enumerate().any(|(k, r)| arms >> k & 1 != 0 && r.water == water) {
-        // A blend face (a junction's region or shoulder band) has no host: its arms of its kind take part (`arms_blend`),
-        // so they meet in it whichever lies nearest. With no arm of its kind it is a host missing: the plain terrain.
-        let h = region(b, q, recs, (id, arms, arms_blend(recs, arms, water)), items.blend, water, p);
+    if rule == 3 && recs.iter().any(|r| r.water == water) {
+        // A blend face (a junction's region or shoulder band) has no host: every record of its kind present takes part
+        // by the painter's priorities, and the face relates the junction's arms, so they meet in it whichever lies
+        // nearest. With no record of its kind it is a host missing: the plain terrain.
+        let id = label.unwrap_or(u32::MAX);
+        let arms = arms_of(words, recs, id);
+        let h = region(b, q, recs, (id, arms, paved_as(recs, usize::MAX, arms, water, p)), items.blend, water, p);
         return (height(h, Kind::Paved, host.map(|o| recs[o].line)), Cause { arms, ..NO_CAUSE });
     }
     match host {
