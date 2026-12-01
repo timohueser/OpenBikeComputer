@@ -341,6 +341,19 @@ class Wiki(unittest.TestCase):
         self.assertEqual(facts["File:Missing.jpg"]["proof"]["page"], {"title": "File:Missing.jpg", "missing": True})
         self.assertEqual([len(chunk) for chunk in title_batches(["File:" + "x" * 2900] * 3 + ["File:A.jpg"] * 60)], [2, 50, 11])
 
+    def test_commons_metadata_rejects_a_missing_title_that_resolves_during_pagination(self):
+        titles = ["File:A.jpg", "File:Missing.jpg"]
+        first = {"continue": {"clcontinue": "1|B"}, "query": {"pages": [
+            dict(pageid=1, title=titles[0], revisions=[{"revid": 3}], imageinfo=[dict(timestamp="t", sha1="ab")]),
+            dict(title=titles[1], missing=True)]}}
+        for change, query in (
+            ("move", {"pages": [dict(pageid=1, title=titles[1])]}),
+            ("redirect", {"pages": [dict(pageid=1, title=titles[0])], "redirects": [{"from": titles[1], "to": titles[0]}]}),
+        ):
+            with self.subTest(change=change):
+                facts = dict(commons_metadata(lambda url: {"query": query} if "clcontinue" in url else first, titles))
+                self.assertEqual(facts, dict.fromkeys(titles, "commons-query-failed"))
+
     def test_a_file_without_statements_depicts_nothing(self):
         raw = {"entities": {"M1": {"id": "M1", "lastrevid": 5, "type": "mediainfo", "statements": []}}}
         ((key, value),) = mediainfo(lambda url: raw, ["M1"])
