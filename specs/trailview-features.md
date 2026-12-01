@@ -551,10 +551,11 @@ The bake adds these to the features of the road solver:
   narrow gauge.
 - A mast stands on the side away from another track that lies 1 to 8 m beside it. A track with such
   tracks on both sides has no masts.
-- A mast that stands on a road, a path or water moves along its track to the nearest place off them,
-  in steps of 1 m, back before ahead, at most 25 m; else it goes. Water is as for the piers; a road
-  or a path is any way but a track and a tunnel, bridges included, within 1 m and its outer
-  half-width.
+- A mast on the ground that stands on a road, a path or water takes the other side of a track that
+  has no such neighbour, where that side is clear. Else it moves along its track to the nearest
+  clear place, on either side that it may take, in steps of 1 m, back before ahead, at most 25 m;
+  else it goes. A mast on a bridge stays. Water is as for the piers; a road or a path is any way
+  but a track and a tunnel, bridges included, within 1 m and its outer half-width.
 - The bake leaves out a mast that lies less than 8 m from a mast before it. A track in a tunnel has
   no masts.
 - Each vertex of a `platform` or a `platform-line` has the height of its top: 0.55 m, or 0.35 m for
