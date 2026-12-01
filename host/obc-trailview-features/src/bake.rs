@@ -16,10 +16,10 @@ use crate::kinds::{kind_of, Entry, Waterway};
 use crate::osm::{self, Selected, LANDUSE, LIFT_REACH_M};
 use crate::pmtiles::{self, Header};
 use crate::roads::{self, Classes, River, Surroundings};
-use crate::structures::{self, is_bridge, GROUND};
+use crate::structures::{self, is_bridge, KeepOut, GROUND};
 use crate::tiles::{simplified, Geometry, Tiles, BUFFER_M, EXTENT, FORMAT, MAX_ZOOM, MIN_ZOOM, TOLERANCE};
 use crate::water::{self, Kind, Level};
-use crate::{levels, lifts, metres, parts, rails, sea, summits, world, world_reach, Part, Tags, Terrain};
+use crate::{barriers, levels, lifts, metres, parts, rails, sea, summits, world, world_reach, Part, Tags, Terrain};
 
 const EARTH_RADIUS_KM: f64 = 6371.0088;
 /// The waterways and lakes that the water solver sets, and the falls, weirs and dams that keep the
@@ -145,11 +145,12 @@ pub fn bake(
     let cut = osm::selected(kinds, pbf, &binary, &placer.tiles, work)?;
     let Solution { waters, drawn, water, roads: solved, kept, cut: cut_features, ways: solved_ways } =
         solve(options, &cut, &binary, &placer.tiles, terrain, memory)?;
-    // The second read places the features in the order of the file. The lifts wait for the other lifts: the
-    // lifts that end at one point share a station. The features of the solvers wait for all of their kind.
+    // The second read places the features in the order of the file. The lifts wait for the other lifts, as the
+    // lifts that end at one point share a station, and for the roads, which their pylons keep off. The features
+    // of the solvers wait for all of their kind.
     let (mut lift_ways, mut lift_entry, mut landuse) = (Vec::new(), None, Vec::new());
     let (mut ways, mut stations, mut river_areas) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut crosses, mut peaks) = (Vec::new(), Vec::new());
+    let (mut crosses, mut peaks, mut barriers) = (Vec::new(), Vec::new(), Vec::new());
     osm::objects(kinds, &cut, &binary, &osm::ALL, |(selected, mut tags, mut parts)| {
         let Selected::Entry(e) = selected else {
             if placer.tiles.meets(MAX_ZOOM, &parts) {
@@ -188,6 +189,10 @@ pub fn bake(
                 stations.push((e, tags, parts));
                 return;
             }
+        }
+        if barriers::cuts(kind) {
+            barriers.push((e, tags, parts));
+            return;
         }
         if kind == "river-area" {
             river_areas.push(parts.iter().map(|p| p.points.clone()).collect::<Vec<_>>());
@@ -237,17 +242,6 @@ pub fn bake(
     metrics.insert("landuse".into(), landuse_counts.into());
     drop(landuse_at);
     drop(landuse);
-    if let Some(e) = lift_entry {
-        let (rigged, lift_metrics) = lifts::rigged(&lift_ways, terrain);
-        for (tags, points) in rigged {
-            placer.entry(&kinds[e], tags, line(points, None));
-        }
-        metrics.insert(
-            "lifts".into(),
-            json!({"lifts": lift_metrics.lifts, "added_pylons": lift_metrics.added_pylons,
-                   "shared_ends": lift_metrics.shared_ends, "station_buildings": station_buildings}),
-        );
-    }
     eprintln!("placed: {:.1} s", started.elapsed().as_secs_f64());
 
     let (mut ground_census, mut water_census) = (Census::default(), Census::default());
@@ -256,9 +250,23 @@ pub fn bake(
     let mut tunnel_ways: HashSet<usize> = HashSet::new();
     // The deck depth of each bridge way, by its place in `ways`: the floors of the tubes under them read it.
     let mut deck_depths: HashMap<usize, f64> = HashMap::new();
-    if !(waters.is_empty() && ways.is_empty() && stations.is_empty()) {
+    if !(waters.is_empty() && ways.is_empty() && stations.is_empty() && lift_ways.is_empty()) {
         metrics.insert("water".into(), water);
         let is_river = |e: usize| RIVERS.contains(&kinds[e].kind.as_str());
+        let waterways: Vec<(f64, &[[f64; 2]])> = waters
+            .iter()
+            .filter(|(e, _, _)| is_river(*e))
+            .flat_map(|(e, tags, parts)| {
+                let half = half_width(waterway(&kinds[*e].kind, tags, options), tags);
+                parts.iter().map(move |p| (half, p.points.as_slice()))
+            })
+            .collect();
+        let areas: Vec<Vec<&[[f64; 2]]>> = waters
+            .iter()
+            .filter(|(e, _, _)| LAKES.contains(&kinds[*e].kind.as_str()))
+            .map(|(_, _, parts)| parts.iter().map(|p| p.points.as_slice()).collect())
+            .chain(river_areas.iter().map(|rings| rings.iter().map(Vec::as_slice).collect()))
+            .collect();
         let m = &solved.metrics;
         eprintln!(
             "roads: jobs at the round cap per scale {:?}, largest move of the model of their last round {:?} m",
@@ -302,20 +310,6 @@ pub fn bake(
             let decks: Vec<usize> = (0..ways.len())
                 .filter(|&n| is_bridge(&kinds[ways[n].0].kind, &ways[n].1) && ways[n].2[0].z.is_some())
                 .collect();
-            let waterways: Vec<(f64, &[[f64; 2]])> = waters
-                .iter()
-                .filter(|(e, _, _)| is_river(*e))
-                .flat_map(|(e, tags, parts)| {
-                    let half = half_width(waterway(&kinds[*e].kind, tags, options), tags);
-                    parts.iter().map(move |p| (half, p.points.as_slice()))
-                })
-                .collect();
-            let areas: Vec<Vec<&[[f64; 2]]>> = waters
-                .iter()
-                .filter(|(e, _, _)| LAKES.contains(&kinds[*e].kind.as_str()))
-                .map(|(_, _, parts)| parts.iter().map(|p| p.points.as_slice()).collect())
-                .chain(river_areas.iter().map(|rings| rings.iter().map(Vec::as_slice).collect()))
-                .collect();
             // A pier stands on the curve of its deck, and off the outer half-width of a road under it.
             let deck_curves: Vec<Part> = decks.iter().map(|&n| roads::polyline(&ways[n].2[0])).collect();
             let grounded =
@@ -323,7 +317,8 @@ pub fn bake(
                     let outer = options.widths.way(&kinds[*e].kind, tags, false).outer_m();
                     parts.iter().map(move |p| (outer, p))
                 });
-            let under = near_decks(&deck_curves, grounded);
+            let decks_points: Vec<&[[f64; 2]]> = deck_curves.iter().map(|p| p.points.as_slice()).collect();
+            let under = near(&decks_points, grounded);
             let under: Vec<(f64, &[[f64; 2]])> = under.iter().map(|(half, p)| (*half, p.points.as_slice())).collect();
             let deck_ways: Vec<structures::Way> = decks
                 .iter()
@@ -413,7 +408,23 @@ pub fn bake(
             .filter(|t| t.0 == "railway" && rails::electrified(&t.1))
             .map(|t| (track(t), is_bridge(&t.0, &t.1)))
             .collect();
-        for (point, z, tags) in rails::masts(&wired, &outside) {
+        // A mast or a pylon keeps off the roads, paths and water: the curves of the ways near them only.
+        let anchors: Vec<&[[f64; 2]]> =
+            wired.iter().map(|((_, p, _), _)| *p).chain(lift_ways.iter().map(|(_, p)| p.as_slice())).collect();
+        let standing = near(
+            &anchors,
+            ways.iter().filter(|(e, tags, _)| kinds[*e].kind != "tunnel" && !is_track(tags)).flat_map(
+                |(e, tags, parts)| {
+                    let outer = options.widths.way(&kinds[*e].kind, tags, false).outer_m();
+                    parts.iter().map(move |p| (outer, p))
+                },
+            ),
+        );
+        let keep = KeepOut::new(
+            standing.iter().map(|(half, p)| (*half, p.points.as_slice())).chain(waterways.iter().copied()),
+            areas.clone(),
+        );
+        for (point, z, tags) in rails::masts(&wired, &outside, &keep) {
             placer.place("catenary-mast", Geometry::Point, MAX_ZOOM, tags, line(vec![point], Some(vec![z])));
         }
         let platforms =
@@ -424,6 +435,17 @@ pub fn bake(
         }
         let masts = placer.counts.get("catenary-mast").copied().unwrap_or(0);
         metrics.insert("rails".into(), json!({"tracks": tracks.len(), "masts": masts, "platforms_unknown": unknown}));
+        if let Some(e) = lift_entry {
+            let (rigged, lift_metrics) = lifts::rigged(&lift_ways, terrain, &keep);
+            for (tags, points) in rigged {
+                placer.entry(&kinds[e], tags, line(points, None));
+            }
+            metrics.insert(
+                "lifts".into(),
+                json!({"lifts": lift_metrics.lifts, "added_pylons": lift_metrics.added_pylons,
+                       "shared_ends": lift_metrics.shared_ends, "station_buildings": station_buildings}),
+            );
+        }
     }
     if let Some(zip) = &options.sea {
         for parts in sea::polygons(zip, &placer.tiles)? {
@@ -457,6 +479,45 @@ pub fn bake(
     let placed = parts::place(&input, memory.saturating_sub(crate::step::resident()));
     drop(input);
     eprintln!("parts: {} features in {:.1} s", placed.features.len(), pass.elapsed().as_secs_f64());
+    // The walls and hedges stand where no way on the ground and no part takes the ground. Only the ways whose box
+    // meets a line's box can cross it, and only these get a polyline.
+    let (mut cut_lines, mut gone) = (0, 0);
+    let rings = part_rings(&placed.features);
+    let kept = rings.len();
+    {
+        let lines: Vec<[f64; 4]> =
+            barriers.iter().flat_map(|(_, _, parts)| parts.iter().map(|p| bounds(&p.points))).collect();
+        let lines = Boxes::new(&lines);
+        let curves: Vec<(f64, Part)> = ways
+            .iter()
+            .filter(|(e, tags, _)| kinds[*e].kind != "tunnel" && !is_bridge(&kinds[*e].kind, tags))
+            .flat_map(|(e, tags, parts)| {
+                let outer = options.widths.way(&kinds[*e].kind, tags, false).outer_m();
+                parts.iter().map(move |p| (outer, p))
+            })
+            .filter(|(_, p)| !lines.overlapping(bounds(&p.points)).is_empty())
+            .map(|(half, p)| (half, roads::polyline(p)))
+            .collect();
+        let ground =
+            barriers::Ground::new(curves.iter().map(|(half, p)| (*half, p.points.as_slice())).collect(), rings);
+        for (e, tags, parts) in barriers {
+            let pieces: Vec<Part> = parts
+                .iter()
+                .flat_map(|p| {
+                    let pieces = ground.cut(&p.points);
+                    cut_lines += usize::from(pieces.len() != 1 || pieces[0] != p.points);
+                    pieces
+                })
+                .map(|points| Part { outer: false, points, z: None, plan: None })
+                .collect();
+            if pieces.is_empty() {
+                gone += 1;
+                continue;
+            }
+            placer.entry(&kinds[e], tags, pieces);
+        }
+    }
+    metrics.insert("barriers".into(), json!({"cut": cut_lines, "gone": gone, "part_rings": kept}));
     for (kind, tags, part) in placed.features {
         let geometry = if part.points.len() == 1 { Geometry::Point } else { Geometry::Line };
         placer.place(kind, geometry, MAX_ZOOM, tags, vec![part]);
@@ -592,18 +653,40 @@ fn solve(
     Ok(Solution { waters, drawn, water, roads, kept, cut: cut.len(), ways: ways.len() })
 }
 
-/// The curves of the `ways`, (outer half-width, part), that can hold a pier off a deck. Only these get a
-/// polyline: the ways of a region would take gigabytes of them.
-fn near_decks<'a>(decks: &[Part], ways: impl Iterator<Item = (f64, &'a Part)>) -> Vec<(f64, Part)> {
-    let reach = |p: &Part| {
-        let [x0, y0, x1, y1] = bounds(&p.points);
+/// The curves of the `ways`, (outer half-width, part), whose boxes meet a segment of `lines` grown by REACH_M.
+/// Only these get a polyline: the ways of a region would take gigabytes of them.
+fn near<'a>(lines: &[&[[f64; 2]]], ways: impl Iterator<Item = (f64, &'a Part)>) -> Vec<(f64, Part)> {
+    let reach = |s: &[[f64; 2]]| {
+        let [x0, y0, x1, y1] = bounds(s);
         let r = world_reach(structures::REACH_M, y0, y1);
         [x0 - r, y0 - r, x1 + r, y1 + r]
     };
-    let boxes = Boxes::new(&decks.iter().map(reach).collect::<Vec<_>>());
+    let boxes = Boxes::new(&lines.iter().flat_map(|p| p.windows(2).map(reach)).collect::<Vec<_>>());
     ways.filter(|(_, p)| !boxes.overlapping(bounds(&p.points)).is_empty())
         .map(|(half, p)| (half, roads::polyline(p)))
         .collect()
+}
+
+/// The rings that the built tunnel parts take from the ground, as the engine builds them from the features of
+/// the parts.
+fn part_rings(features: &[(&str, Tags, Part)]) -> Vec<Vec<[f64; 2]>> {
+    // The parts crate works in world units of 2^30 to the Mercator square.
+    const U: f64 = (1u64 << 30) as f64;
+    let rules = obc_trailview_parts::Rules::embedded();
+    let (mut ends, mut chords) = (Vec::new(), Vec::new());
+    for (kind, tags, part) in features {
+        let (Some(z), [a, ..]) = (&part.z, part.points.as_slice()) else { continue };
+        let w = |p: [f64; 2]| [p[0] * U, p[1] * U];
+        if *kind == "tunnel-end" {
+            ends.push(obc_trailview_parts::End::from_tags(w(*a), z[0], tags, rules).expect("an end of the bake"));
+        } else if let (Some(&b), Some(&zb)) = (part.points.get(1), z.get(1)) {
+            let (a, b) = (w(*a), w(b));
+            let chord = obc_trailview_parts::Chord::from_tags([a[0], a[1], z[0]], [b[0], b[1], zb], tags, rules);
+            chords.push(chord.expect("a chord of the bake"));
+        }
+    }
+    let rings = obc_trailview_parts::footprints(&ends, &chords, rules);
+    rings.into_iter().map(|r| r.into_iter().map(|[x, y]| [x / U, y / U]).collect()).collect()
 }
 
 fn track((_, tags, part): &(String, Tags, Part)) -> rails::Track<'_> {
@@ -951,7 +1034,7 @@ mod tests {
         };
         let deck = line(0.0, 120.0);
         let (beside, far) = (line(3.5, 120.0), line(300.0, 120.0));
-        let near = near_decks(std::slice::from_ref(&deck), [(3.0, &beside), (3.0, &far)].into_iter());
+        let near = near(&[deck.points.as_slice()], [(3.0, &beside), (3.0, &far)].into_iter());
         assert_eq!(near.len(), 1);
         let none = Tags::new();
         let ways = [("road", &none, deck.points.as_slice(), &[510.0, 510.0][..])];
