@@ -675,8 +675,7 @@ impl Arms {
 /// The OSM vertices that a ford pins, with the level of their water: a vertex of a road or a path on the
 /// ground that open water shares, where each passes through it or meets another part of its own there.
 /// A railway takes the untagged rule there, a road or a track too where the water is a culvert's
-/// (`River::untagged_culvert`), and stepping stones keep their path's height. Water deeper under the
-/// terrain than `underground_max_m` is underground: the ground plan draws none there, so there is no ford.
+/// (`River::untagged_culvert`), and stepping stones keep their path's height. Only `open` water has a ford.
 fn shared_fords(
     net: &Network,
     rivers: &[&River],
@@ -697,7 +696,6 @@ fn shared_fords(
         }
     }
     let wet = |o: usize| arms.water.get(&key(net.osm_xy[o])).is_some_and(|&n| n >= 2);
-    let underground = Sections::embedded().underground_max_m();
     let fords: Vec<(usize, f64)> = (0..net.osm_xy.len())
         .filter(|&o| {
             let w = net.osm_way[o];
@@ -707,17 +705,21 @@ fn shared_fords(
         .filter(|&o| wet(o))
         .filter_map(|o| Some((o, *levels.get(&key(net.osm_xy[o]))?)))
         .collect();
-    let ground = terrain.heights(&fords.iter().map(|&(o, _)| net.osm_xy[o]).collect::<Vec<_>>());
-    fords
-        .into_iter()
-        .zip(ground)
-        .filter(|&((_, level), ground)| ground.is_nan() || ground - level <= underground)
-        .map(|f| f.0)
-        .collect()
+    let open = open(fords.iter().map(|&(o, level)| (net.osm_xy[o], level)), terrain);
+    fords.into_iter().zip(open).filter_map(|(ford, open)| open.then_some(ford)).collect()
+}
+
+/// Whether each water of (point, level) lies open: no more than `underground_max_m` under the terrain there.
+/// Deeper water is underground: the ground plan draws none there, so a way fords none.
+fn open(water: impl Iterator<Item = ([f64; 2], f64)>, terrain: &dyn Terrain) -> Vec<bool> {
+    let (points, levels): (Vec<[f64; 2]>, Vec<f64>) = water.unzip();
+    let underground = Sections::embedded().underground_max_m();
+    let ground = terrain.heights(&points);
+    ground.into_iter().zip(levels).map(|(ground, level)| ground.is_nan() || ground - level <= underground).collect()
 }
 
 /// The rows of the fords: a shared vertex of `shared_fords`, and the point where a way tagged as a ford
-/// crosses a waterway, lie FORD_M below the water there; a road or a track tagged as a ford takes the
+/// crosses `open` water, lie FORD_M below the water there; a road or a track tagged as a ford takes the
 /// untagged rule over a culvert's water. A bridge or a tunnel has no ford.
 pub(crate) fn fords(net: &Network, rivers: &[&River], classes: &Classes, terrain: &dyn Terrain) -> Pins<3> {
     let mut pins = Pins::default();
@@ -742,6 +744,7 @@ pub(crate) fn fords(net: &Network, rivers: &[&River], classes: &Classes, terrain
         return pins;
     }
     let grid = Grid::new(segments.iter().map(|s| (s.0, s.1)));
+    let mut crossings = Vec::new();
     for w in fords {
         for v in net.way_first[w]..net.way_last[w] {
             let (p, q) = (net.vertex_xy[v], net.vertex_xy[v + 1]);
@@ -752,10 +755,14 @@ pub(crate) fn fords(net: &Network, rivers: &[&River], classes: &Classes, terrain
                 }
                 if let Some((u, tr)) = crossing(p, q, r0, r1) {
                     let variables = [net.vertex_var[v], net.vertex_var[v + 1], net.vertex_var[v]];
-                    pins.push(variables, [1.0 - u, u, 0.0], z0 + (z1 - z0) * tr - FORD_M);
+                    crossings.push((variables, u, lerp(p, q, u), z0 + (z1 - z0) * tr));
                 }
             }
         }
+    }
+    let open = open(crossings.iter().map(|c| (c.2, c.3)), terrain);
+    for ((variables, u, _, level), _) in crossings.into_iter().zip(open).filter(|c| c.1) {
+        pins.push(variables, [1.0 - u, u, 0.0], level - FORD_M);
     }
     pins
 }

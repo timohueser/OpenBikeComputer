@@ -622,7 +622,7 @@ fn solve(
     drop(pool);
     let water = json!({"lakes": water_metrics.lakes, "lakes_spilling": water_metrics.lakes_spilling,
                        "river_parts": water_metrics.river_parts, "turned": water_metrics.turned,
-                       "added_vertices": water_metrics.added});
+                       "added_vertices": water_metrics.added, "underground": water_metrics.underground});
     // A waterway that OSM draws uphill has turned round in `features`.
     for ((_, _, parts), (feature, z)) in waters.iter_mut().zip(features.into_iter().zip(levels)) {
         *parts = feature.parts.into_iter().zip(z).map(|(p, z)| Part { z, ..p }).collect();
@@ -892,12 +892,12 @@ fn water_feature(name: &str, tags: &Tags, parts: Vec<Part>, options: &Options) -
     } else {
         Level::Natural
     };
-    let (half, bank, freeboard, curve) = if kind == Kind::River {
+    let (half, bank, freeboard, underground, curve) = if kind == Kind::River {
         let rules = waterway(name, tags, options);
         let curve = water::Curve { turn_max_deg: rules.curve_turn_max_deg, off_max_m: rules.curve_off_max_m };
-        (half_width(rules, tags), rules.bank_m, rules.freeboard_m, curve)
+        (half_width(rules, tags), rules.bank_m, rules.freeboard_m, rules.underground_m, curve)
     } else {
-        (0.0, 0.0, 0.0, water::Curve::default())
+        (0.0, 0.0, 0.0, f64::INFINITY, water::Curve::default())
     };
     water::Feature {
         kind,
@@ -905,6 +905,7 @@ fn water_feature(name: &str, tags: &Tags, parts: Vec<Part>, options: &Options) -
         half,
         bank,
         freeboard,
+        underground,
         curve,
         ele: tags.get("ele").and_then(|e| leading_number(e)).unwrap_or(f64::NAN),
         parts,
