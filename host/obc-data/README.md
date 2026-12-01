@@ -49,12 +49,12 @@ Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc
 | Command | Action |
 | --- | --- |
 | `obc data` | Show each target and what needs attention |
-| `obc data update local --region ID` | Name the region of a target, bake and switch |
+| `obc data update local --region ID --add device --add map --add routing --add search` | Set up a fresh target with both catalogs, bake and switch |
 | `obc data update local` | Bake what is stale, keep the rest, switch, in a run that closing the terminal does not stop |
 | `obc data update local --dry-run` | Review the update: what bakes and why, the cost, and its id |
 | `obc data update local --region dach --plan` | Plan the update in a run: fetch what the plan reads, with progress, and bake nothing. `obc data runs RUN` gives the review |
 | `obc data update local --expect ID` | Start the update only when its review still has this id |
-| `obc data update local --add map --add routing --add search` | Switch on the required [planner parts](../../specs/obc-data-products.md#planner). `--add device` switches on device maps. `--remove` switches a part off. |
+| `obc data update local --add snow` | Switch on an optional [planner part](../../specs/obc-data-products.md#planner). `--remove snow` switches it off. |
 | `obc data update local --refresh geofabrik-extracts=30` | Set a refresh policy for the target |
 | `obc data update local --only LAYER` | Bake a layer again after a code change with the same version |
 | `obc data update prod --dry-run` | Review an update of `prod`; the owner approves its id |

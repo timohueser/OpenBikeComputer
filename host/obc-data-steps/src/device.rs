@@ -80,8 +80,7 @@ impl Product for Device {
         "device"
     }
 
-    /// The device maps are one part.
-    fn optional(&self) -> &'static [&'static str] {
+    fn required(&self) -> &'static [&'static str] {
         &["device"]
     }
 
