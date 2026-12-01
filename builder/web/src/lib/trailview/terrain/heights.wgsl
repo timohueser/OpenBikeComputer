@@ -1049,24 +1049,25 @@ fn h_arms_of(block: u32, hp: ptr<function, HPoint>, id: u32) -> u32 {
     return arms;
 }
 
-// The field of a fading face, as heights::field: a blend face's owner kind and id, else 0 and the label.
-fn h_field(block: u32, id: u32) -> vec2u {
+// The field of a fading face, as heights::field: a blend face's owner kind, id and material line, else no kind and the
+// label.
+fn h_field(block: u32, id: u32) -> vec3u {
     if (id == M_NONE) {
-        return vec2u(0u, M_NONE);
+        return vec3u(M_NONE, M_NONE, M_NONE);
     }
     let l = m_label(block, id);
-    return select(vec2u(0u, id), vec2u((mw(l) >> 8u) & 0xffu, mw(l + 1u)), mw(l) >> 24u == 3u);
+    return select(vec3u(M_NONE, id, M_NONE), vec3u((mw(l) >> 8u) & 0xffu, mw(l + 1u), mw(l + 2u)), mw(l) >> 24u == 3u);
 }
 
-// Whether two fading faces are one field: two blend faces of one owner, or one face.
+// Whether two fading faces are one field: two blend faces of one owner and material line, or one face.
 fn h_one_field(block: u32, a: u32, b: u32) -> bool {
     return all(h_field(block, a) == h_field(block, b));
 }
 
-// The paved field of a face at q, h_paved_as(hp, host, related, kind); with `faded` a fading face's (a face of a
-// junction, or a slab), faded near each of its edges to the face beyond, as heights::region. Every face of one junction
-// reads the edges of all its faces and skips those between two of them. The groups: a host's face beyond at its
-// material line's record index, then the fading faces beyond (the nearest H_REGIONS, the faces of one junction one
+// The paved field of a face at q, h_paved_as(hp, host, related, kind); with `faded` a fading face's (a blend face, or a
+// slab), faded near each of its edges to the face beyond, as heights::region. Every face of one field (h_field) reads
+// the edges of all its faces and skips those between two of them. The groups: a host's face beyond at its
+// material line's record index, then the fading faces beyond (the nearest H_REGIONS, the faces of one field one
 // group). Toward a slope or the terrain the face keeps its own surface. `water`: the face's kind, its material line's.
 fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u32, arms: u32, own_host: u32, related: u32, own_water: bool, water: bool, faded: bool) -> f32 {
     let n = (*hp).n;
@@ -1324,8 +1325,8 @@ fn h_ceiling(block: u32, q: vec2f, mpu: f32, at: vec2u) -> f32 {
 fn h_paved_at(block: u32, q: vec2f, mpu: f32, label: u32, rule: u32, material: u32, t: f32, start: u32) -> vec2f {
     var hp: HPoint;
     h_present(&hp, block, q, mpu, vec2u(material, M_NONE), start);
-    // A blend face (a junction's region or shoulder band) has no host, and it relates the junction's arms (its
-    // material, host and guest lines), as heights::by_label; with no record of its kind, the plain terrain.
+    // A blend face (a junction's region or shoulder band, a joint's face, a platform) has no host, and it relates its
+    // arms (its material, host and guest lines), as heights::by_label; with no record of its kind, the plain terrain.
     let water = h_line_water(block, material);
     var kind = false;
     for (var k = 0u; k < hp.n; k++) {

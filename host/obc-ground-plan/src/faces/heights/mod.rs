@@ -124,7 +124,7 @@ pub struct HeightRules {
     pub face_max: f64,
     /// A step over this between the two sides of a face edge needs a rule.
     pub step_m: f64,
-    /// A junction's region fades to the faces beyond its edges over this (at most `MARGIN_M`, up to
+    /// A blend face fades to the faces beyond its edges over this (at most `MARGIN_M`, up to
     /// which the records give the distance to its edges).
     pub region_fade_m: f64,
     /// The ground under a deck stays this far under its underside (`ceiling`).
@@ -1900,11 +1900,11 @@ fn step(b: &Block, q: [f64; 2], recs: &[Rec], sides: &[(Height, Cause); 2], p: &
 /// the same, and the fixture check `slots_full` shows that no point has more.
 pub const REGIONS: usize = 3;
 
-/// A fading face at q: a face of a junction (its region or its shoulder band, a blend face) or a slab (the kerb
-/// rule), with its own surface `own` (a junction's painter, which relates its arms; a slab's host's field), and near
-/// each of its edges toward another paved face a fade to that face. Every face of one junction reads the edges of every
-/// face of that junction (`field`) and skips the edges between two of them, so the junction is one field: its faces
-/// meet with no step on their shared edges and at the seam corners. A host's face beyond gives its host's painter,
+/// A fading face at q: a blend face (a junction's region or shoulder band, a joint's face, a platform) or a slab (the
+/// kerb rule), with its own surface `own` (the painter that relates its arms; a slab's host's field), and near each of
+/// its edges toward another paved face a fade to that face. Every face of one field (`field`: a junction's faces) reads
+/// the edges of all of them and skips the edges between two of them, so they meet with no step on their shared edges
+/// and at the seam corners. A host's face beyond gives its host's painter,
 /// which is that face's height. Another fading face gives the painter that relates both faces' arms, the same from both
 /// sides.
 /// Toward a slope or the terrain the face keeps its own surface: the slope starts at its outline from it. Per group of
@@ -1939,7 +1939,7 @@ fn region(
         let Some(other) = e.other.filter(|&o| field(b.w, o) != field(b.w, label)) else { continue };
         let rule = label_words(b.w, other)[0] >> 24;
         if rule == 3 || rule == 4 {
-            // The faces of one junction beyond are one group.
+            // The faces of one field beyond are one group.
             let one = |g: &(u32, f64)| g.0 != u32::MAX && field(b.w, g.0) == field(b.w, other);
             let k = beyond.iter().position(one).unwrap_or(REGIONS - 1);
             if !one(&beyond[k]) && beyond[k].0 != u32::MAX {
@@ -1981,14 +1981,14 @@ fn region(
     own + sv / sw
 }
 
-/// The field of a fading face: every blend face of one owner shares its owner's (its kind and id: a junction's region
-/// and bands, a joint's, a platform), a slab is its own (the kind 0 and its label).
-fn field(words: &[u32], id: u32) -> (u32, u32) {
+/// The field of a fading face: the blend faces of one owner and material line share theirs (a junction's region and
+/// bands, a joint's face on one leg, a platform), a slab is its own (no kind and its label).
+fn field(words: &[u32], id: u32) -> (u32, u32, u32) {
     let l = label_words(words, id);
     if l[0] >> 24 == 3 {
-        ((l[0] >> 8) & 0xff, l[1])
+        ((l[0] >> 8) & 0xff, l[1], l[2])
     } else {
-        (0, id)
+        (u32::MAX, id, u32::MAX)
     }
 }
 
@@ -1996,7 +1996,7 @@ fn field(words: &[u32], id: u32) -> (u32, u32) {
 /// of q: then the farthest are left out.
 fn regions_full(w: &[u32], q: [f64; 2], label: u32, p: &HeightRules) -> bool {
     let mpu = Block::at(w, q).mpu;
-    let mut seen: Vec<(u32, u32)> = Vec::new();
+    let mut seen: Vec<(u32, u32, u32)> = Vec::new();
     for e in super::records::blend_edges(w, q).filter(|e| field(w, e.region) == field(w, label)) {
         let v = |p: [i32; 2]| [f64::from(p[0]), f64::from(p[1])];
         let other = e.other.filter(|&o| field(w, o) != field(w, label)).unwrap_or(u32::MAX);
@@ -2011,8 +2011,8 @@ fn regions_full(w: &[u32], q: [f64; 2], label: u32, p: &HeightRules) -> bool {
     seen.len() > REGIONS
 }
 
-/// The records that a region relates as its junction's arms (its material line and its junction's arms,
-/// or a way's host and other lines), a bit each.
+/// The records that a blend face relates as its arms (its material line and its junction's arms, or a way's host and
+/// other lines: a joint's two arms), a bit each.
 fn arms_of(words: &[u32], recs: &[Rec], id: u32) -> u32 {
     let l = label_words(words, id);
     let jr = junction(words, id);
@@ -2090,9 +2090,9 @@ fn by_label(
     let host = host(recs, lw(2));
     let water = b.water(lw(2));
     if rule == 3 && recs.iter().any(|r| r.water == water) {
-        // A blend face (a junction's region or shoulder band) has no host: every record of its kind present takes part
-        // by the painter's priorities, and the face relates the junction's arms, so they meet in it whichever lies
-        // nearest. With no record of its kind it is a host missing: the plain terrain.
+        // A blend face (a junction's region or shoulder band, a joint's face, a platform) has no host: every record of
+        // its kind present takes part by the painter's priorities, and the face relates its arms, so they meet in it
+        // whichever lies nearest. With no record of its kind it is a host missing: the plain terrain.
         let id = label.unwrap_or(u32::MAX);
         let arms = arms_of(words, recs, id);
         let h = region(b, q, recs, (id, arms, paved_as(recs, usize::MAX, arms, water, p)), items.blend, water, p);
