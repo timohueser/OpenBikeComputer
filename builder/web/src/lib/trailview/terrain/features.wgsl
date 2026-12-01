@@ -270,9 +270,23 @@ fn paved_edge(s: vec2f, top: u32) -> f32 {
 }
 
 // Whether the mask keeps a thing off a point: in water or in a building, on a road, its sidewalk, a path or
-// a track, or nearer to their outer edge than `clear` metres.
+// a track, or nearer to their outer edge than `clear` metres. A thing reaches `clear` about the point, so it
+// also keeps off what the mask takes (a building, a deck, a tunnel part) `clear` metres to each side.
 fn kept_off(s: vec2f, clear: f32) -> bool {
     let mask = mask_at(s, u32(ceil(lod(s))), true);
     let edge = select(mask.edge - mask.walk, abs(mask.across) - TREAD_CLEAR_M + TREAD_GRACE_M, mask.trodden);
-    return mask.level != 0u && ((mask.kind.y & TAKEN) != 0u || (mask.kind.x != 0u && edge < clear));
+    if (mask.level != 0u && ((mask.kind.y & TAKEN) != 0u || (mask.kind.x != 0u && edge < clear))) {
+        return true;
+    }
+    if (clear <= 0.0) {
+        return false;
+    }
+    return taken_at(s + vec2f(clear, 0.0)) || taken_at(s - vec2f(clear, 0.0)) || taken_at(s + vec2f(0.0, clear))
+        || taken_at(s - vec2f(0.0, clear));
+}
+
+// Whether the mask takes a point for a building, a deck or a tunnel part.
+fn taken_at(s: vec2f) -> bool {
+    let mask = mask_at(s, u32(ceil(lod(s))), true);
+    return mask.level != 0u && (mask.kind.y & TAKEN) != 0u;
 }
