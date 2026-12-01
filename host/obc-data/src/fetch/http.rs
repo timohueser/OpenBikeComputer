@@ -285,15 +285,28 @@ impl Http {
     /// What a `HEAD` request of `url` tells, after redirects. A 404 is an error that [`not_found`]
     /// knows. A server that does not answer `HEAD` (405) tells nothing: a [`Head::bare`] head.
     pub fn head(&self, url: &str) -> Result<Head, String> {
-        // The size of the bytes as upstream stores them, as a download asks for them.
-        let request = self.authorize("HEAD", url, self.agent.head(url)).header("accept-encoding", "identity");
-        let response =
-            request.config().timeout_global(Some(SMALL)).build().call().map_err(|e| no_answer("HEAD", url, e))?;
+        use ureq::ResponseExt;
+        let headers = |method, request| {
+            self.authorize(method, url, request)
+                .header("accept-encoding", "identity")
+                .config()
+                .timeout_global(Some(SMALL))
+                .build()
+                .call()
+                .map_err(|e| no_answer(method, url, e))
+        };
+        let response = headers("HEAD", self.agent.head(url))?;
         if response.status().as_u16() == 405 {
             return Ok(Head::default());
         }
+        // A public download can redirect to a URL signed for GET. Read only the headers on that path.
+        let (method, response) = if response.status().as_u16() == 403 && response.get_uri() != url {
+            ("GET", headers("GET", self.agent.get(url))?)
+        } else {
+            ("HEAD", response)
+        };
         if !response.status().is_success() {
-            return Err(format!("HEAD {url}: HTTP {}", response.status().as_u16()));
+            return Err(format!("{method} {}: HTTP {}", shown(url), response.status().as_u16()));
         }
         Ok(Head {
             bytes: header(&response, "content-length").and_then(|value| value.parse().ok()),
