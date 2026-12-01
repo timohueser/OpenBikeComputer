@@ -160,9 +160,12 @@ struct DrawOf {
 
 const NO_DRAW: u32 = 0xffffffffu;
 // A house over a tunnel part (bit 11 of its record, PARTED of its drawn bits): no pixel of it draws in the space of a
-// portal or a part near the eye, nor this far below its ground, where only the inside of a part shows its walls.
+// portal or a part near the eye; and to an eye under its ground within UNDER_M of its footprint, as inside the part,
+// none more than BURIED_M below its ground. From above the ground its walls stay whole: its ground is a blend of four
+// samples, which can lie metres over the ground at a wall.
 const PARTED: u32 = 1u << 13u;
 const BURIED_M: f32 = 0.5;
+const UNDER_M: f32 = 50.0;
 // The draws: two per template.
 const DRAWS: u32 = 18u;
 // Lanes per house, and houses per workgroup of `refit`, as in houses.ts.
@@ -826,6 +829,13 @@ fn house_vertex(v: u32, s: vec2f, local: vec3f, face: u32, along: f32) -> HouseO
     return out;
 }
 
+// Whether the eye lies under a house's lowest ground and within UNDER_M of its footprint.
+fn eye_under(d: Drawn) -> bool {
+    let g = vec4f(unpack2x16float(d.ground.x), unpack2x16float(d.ground.y));
+    let low = d.floor + min(min(g.x, g.y), min(g.z, g.w));
+    return frame.eye < low - BURIED_M && length(to_render(d.centre)) < length(d.half) + UNDER_M;
+}
+
 // Whether a point `u` units about the anchor at height `h` lies in a box of `holes`.
 fn in_box(u: vec2f, h: f32) -> bool {
     for (var i = 0u; i < u32(holes[0].x); i++) {
@@ -1156,7 +1166,7 @@ fn house_fragment(in: HouseOut) -> @location(0) vec4f {
         discard;
     }
     let d = drawn[in.house];
-    if ((d.bits & PARTED) != 0u && (in.local.z < ground_under(d, in.local.xy) - BURIED_M || in_box(units_of(in.s), in.altitude))) {
+    if ((d.bits & PARTED) != 0u && ((eye_under(d) && in.local.z < ground_under(d, in.local.xy) - BURIED_M) || in_box(units_of(in.s), in.altitude))) {
         discard;
     }
     let material = in.face & 15u;

@@ -210,7 +210,7 @@ export class Houses {
 
     /**
      * `frames` are the frame uniforms of the eye's view and of the sun's; `surface` and `features` are groups 1 and 3 of the
-     * terrain; `holes` its boxes of the tunnels' portals and parts, in which no house draws.
+     * terrain; `holes` its boxes of the tunnels' portals and parts, in which no house over a part draws.
      */
     async attach(gpu: Gpu, [frame, sunFrame]: GPUBuffer[], surface: GPUBindGroup, features: GPUBindGroup, holes: GPUBuffer): Promise<void> {
         this.resources = undefined;
