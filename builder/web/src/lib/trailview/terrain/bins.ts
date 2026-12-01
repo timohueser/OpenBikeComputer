@@ -1243,7 +1243,7 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
     // Per lake, sea polygon, pad and area near the node, its edges in each cell that they reach.
     const { outlines } = index, all = Array.from({ length: GRID * GRID }, (_, c) => c);
     // No outline acts farther than REACH_M past its box.
-    const item = (kind: number, box: number[], lake: Lake) => {
+    const item = (kind: number, box: number[], lake: Lake, river = false) => {
         // An area acts only inside it: its edges go to the cells that they cross, so a village's cells stay
         // short. The sea acts no farther than the end of its bed's slope from its coast, so its long coasts
         // stay short too: BED_M past sea_band of stamp-core.wgsl, in units at most a shore band and the
@@ -1260,14 +1260,16 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
             for (const c of touched) (edges.get(c) ?? edges.set(c, []).get(c)!).push(at);
         }
         const cells = kind === AREA ? within(box, 0) : all;
-        return [{ lake, kind, edges, cells }];
+        return [{ lake, kind, edges, cells, river }];
     };
     const near = nearBoxes(outlines, square, REACH_M * units + 1).flatMap(k => {
         const kind = k < outlines.seasFrom ? LAKE : k < outlines.padsFrom ? SEA : k < outlines.areasFrom ? PAD : AREA, box = outlines.boxes[k];
-        if ((kind === SEA && !seaShows(node.level)) || (kind === PAD && node.level < PAD_LEVEL) || (kind === AREA && (node.level < NEAR || !areas))) return [];
+        // A river's area reaches every level, as its river's stamp does: the river stamps nothing in it (stamp-core.wgsl).
+        const river = kind === AREA && k < outlines.buildingsFrom;
+        if ((kind === SEA && !seaShows(node.level)) || (kind === PAD && node.level < PAD_LEVEL) || (kind === AREA && (!areas || (!river && node.level < NEAR)))) return [];
         const lake = kind === LAKE ? lakes[k] : kind === SEA ? seas[k - outlines.seasFrom] : kind === PAD ? pads[k - outlines.padsFrom]
             : { level: 0, ...(k < outlines.buildingsFrom ? shapes.areas[k - outlines.areasFrom] : buildings[k - outlines.buildingsFrom]) };
-        return item(kind, box, lake);
+        return item(kind, box, lake, river);
     });
     // The records draw each deck over the ground: its ring takes the ground under it, as an area does; and so
     // does the ring of each part.
@@ -1292,10 +1294,10 @@ export function nodeStamps(list: Feature[], tile: Node, node: Node, areas = true
         return [centre[0] + dx, centre[1] + dy];
     };
     const origins = Array.from({ length: GRID * GRID }, (_, c): [number, number] => (near.length ? origin(c) : [0, 0]));
-    for (const { lake, kind, edges, cells: reached } of near) {
+    for (const { lake, kind, edges, cells: reached, river } of near) {
         // A cell lists the lake after its edges, where an edge is near or where its origin lies inside it.
         // Without an edge in the node, every cell lies on the side of the first.
-        const marker = record([0, 0, 0, 0, kind, 0, f(lake.level)]);
+        const marker = record([0, 0, 0, 0, kind, river ? 1 : 0, f(lake.level)]);
         const side = edges.size || !reached.length ? undefined : insideRings(lake.rings, ...origins[reached[0]]);
         let used = false;
         for (const c of reached) {

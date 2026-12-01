@@ -3,7 +3,7 @@
 use super::check::{border, edge_steps, scan, terrain_at, Class, Scan};
 use super::{height_at, height_at_sides, Kind, Step};
 use crate::faces::records::{self, find};
-use crate::faces::tests::{at, cell, input_of, line, main_road, mpu, plane, road, track, Line};
+use crate::faces::tests::{at, cell, input_of, line, main_road, mpu, plane, river_through_area, road, track, Line};
 use crate::faces::Rules;
 use crate::frame::{CellKey, CELL_UNITS};
 use crate::graph::build;
@@ -771,4 +771,24 @@ fn two_decks_that_meet_at_a_bend_hold_the_ground_on_the_outside_of_their_joint()
             assert!(super::under_deck(&c.words, q).is_some(), "bend {bend}: {r} m out of the joint under no deck");
         }
     }
+}
+
+#[test]
+fn a_rivers_water_ends_on_a_water_area_whose_ground_is_the_terrain() {
+    // A river at 499 m crosses a river's area on terrain at 499.5 m: in the area its water casts no cone, so nothing
+    // rises over the terrain there, and each end steps to the terrain by the area's rule.
+    let rules = Rules::embedded();
+    let mut input = river_through_area();
+    input.terrain = plane(cell(), &|_, _| 499.5);
+    let graph = build(cell(), &input, &rules.sections);
+    let words = records::build(&graph, &input, rules, cell(), 0, true).near.words;
+    let c = Built { key: cell(), words, input };
+    assert!((c.h([-101.0, 0.0]).h - 499.0).abs() < 1e-3 && (c.h([101.0, 0.0]).h - 499.0).abs() < 1e-3);
+    for x in [-99.0, 0.0, 99.0] {
+        for y in [0.0, 3.0, 12.0] {
+            assert!((c.h([x, y]).h - 499.5).abs() < 1e-3, "{} at {x}, {y}", c.h([x, y]).h);
+        }
+    }
+    let steps: Vec<_> = c.scan().steps.into_iter().filter(|st| st.class != Class::Inside).collect();
+    assert!(!steps.is_empty() && steps.iter().all(|st| st.class == Class::Named(Step::Area)), "{steps:?}");
 }

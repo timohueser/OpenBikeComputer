@@ -2,6 +2,7 @@
 //! and the rule tables to exact integer geometry, terrain heights and cross-sections. A pure
 //! function of its inputs: integers, `libm` and ordered collections, no I/O and no threads.
 
+pub mod areas;
 pub mod cell;
 pub mod debug;
 pub mod faces;

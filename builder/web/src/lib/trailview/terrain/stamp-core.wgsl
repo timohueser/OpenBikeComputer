@@ -10,7 +10,8 @@
 // Per node: the record count, the entry count, GRID² + 1 cell offsets (each with the move of the
 // cell's origin in its top byte, x then y, 8 + units), the cell entries, then RECORD
 // words per primitive. A cell lists per lake, sea polygon, pad and area its edges and its marker, then the
-// segments of the rivers, bridges and tunnels, line by line: so no list of lakes or lines has a size limit.
+// segments of the rivers, bridges and tunnels, line by line: so no list of lakes or lines has a size limit. Word 5
+// of an area's marker is 1 for a river's area.
 @group(0) @binding(1) var<storage, read> stamp_data: array<u32>;
 
 // The profile of a class, as `Profile` in bins.ts: the core tolerance, the reach of the cut and fill, the least
@@ -365,6 +366,9 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
     var shore = INF;
     var water_in = -1e30;
     var in_lake = false;
+    // In a river's area: the sums of its river segments' weights, and of their levels and tolerances by weight.
+    var in_river_area = false;
+    var area_river = vec3f(0.0);
     // The bounds of the water's edge, and whether p lies on a bridge's abutment, which keeps its ground against them.
     var edge = vec2f(-INF, INF);
     var abutment = false;
@@ -400,7 +404,9 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             crossed = false;
             shore = INF;
         } else if (kind == AREA) {
-            out.taken = out.taken || ((entry & INSIDE) != 0u) != crossed;
+            let inside = ((entry & INSIDE) != 0u) != crossed;
+            out.taken = out.taken || inside;
+            in_river_area = in_river_area || (inside && word(r + 5u) == 1u);
             crossed = false;
             shore = INF;
         } else if (kind == LAKE || kind == SEA) {
@@ -426,12 +432,21 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             shore = INF;
         } else if (kind == RIVER) {
             // A river holds its level over its width as a road holds its height, with banks for cones.
-            // In a lake the lake's bed holds: its river line runs on through it. The cell lists its lakes
-            // before its lines, so in_lake is final here.
+            // In a lake the lake's bed holds: its river line runs on through it. In a river's area a level holds
+            // over the whole area, whose water lies on the ground: a level over the line's width alone would leave
+            // banks inside the area, whose tops show through its water. The level blends the segments' levels by a
+            // weight that falls smoothly to 0 at the reach, so where lines of other levels share the area no ridge
+            // stands between them. The cell lists its outlines before its lines, so in_lake and in_river_area are
+            // final here.
             let h = real(r + 8u);
             let rule = stamp_rules.profiles[(word(r + 5u) >> 16u) & 0xffu];
             let g = along(r, p, unit);
             if (g.lateral >= INF || in_lake || !road_shows(h, rule, level)) {
+                continue;
+            }
+            if (in_river_area) {
+                let w = max(0.0, 1.0 - g.lateral / reach_limit(texel)) / (g.lateral + 1.0);
+                area_river += w * w * vec3f(1.0, g.z, rule.tol);
                 continue;
             }
             let x = g.lateral - h;
@@ -526,6 +541,13 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
                 }
             }
         }
+    }
+    if (area_river.x > 0.0) {
+        let z = area_river.y / area_river.x;
+        let tol = area_river.z / area_river.x;
+        lo[WATER] = max(lo[WATER], z - tol);
+        hi[WATER] = min(hi[WATER], z + tol);
+        water_in = max(water_in, z);
     }
     out.conflict = out.conflict || (line_near && !line_held);
     out.water = water_in;
