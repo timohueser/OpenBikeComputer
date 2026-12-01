@@ -115,13 +115,23 @@ fn wall_side(finish: u32) -> u32 {
     return select(0u, LOOK_WALL_SIDE | select(0u, LOOK_BRIDGE_SIDE, (finish & M_BRIDGE_GROUND) != 0u), road_wall(finish));
 }
 
-// The metres past the core edge of the way whose core lies nearest q, or past the paved outline where that is nearer (a
-// junction's corner fill, on the ground), its half-width, and its wall_side bits (from SIDE_SHIFT): of the lines whose
-// heights reach q's bin, but water, and on the ground of storey 0's alone. M_FAR and FACE_HALF_M where none does. A bin
-// lists every line whose heights reach it, and every class's reach is at least a path's, so within a path's reach
-// (ground_terms) the answer does not depend on the bin.
-fn nearest_way(q: vec2i, mpu: f32) -> vec3f {
-    var out = vec3f(M_FAR, FACE_HALF_M, 0.0);
+// Whether a line of finish word `finish` is an asphalt road: a road class (a wall at its edge), not a rail or a path, of
+// an asphalt look. Only such a road has a verge (plan/piece.wgsl).
+fn asphalt_road(finish: u32) -> bool {
+    let look = line_look(finish).x;
+    let asphalt = look == LOOK_ASPHALT || look == LOOK_MAIN || look == LOOK_MOTORWAY;
+    return (finish & (M_WALL | M_RAIL | M_PATH)) == M_WALL && asphalt;
+}
+
+// Of the lines whose heights reach q's bin, but water, and on the ground of storey 0's alone: x the metres past the core
+// edge of the way whose core lies nearest q, y its half-width, z its wall_side bits (from SIDE_SHIFT); w the metres past
+// the nearest asphalt road's edge (asphalt_road), or past the paved outline where that is nearer and the nearest way is
+// such a road (its junction's corner fill). M_FAR and FACE_HALF_M where none does. A bin lists every line whose heights
+// reach it, and every class's reach is at least a path's, so within a path's reach (ground_terms) the answer does not
+// depend on the bin.
+fn nearest_way(q: vec2i, mpu: f32) -> vec4f {
+    var out = vec4f(M_FAR, FACE_HALF_M, 0.0, M_FAR);
+    var asphalt = false;
     let qf = vec2f(q);
     let head = m_bin_head(params.block, qf);
     if (head == 0u) {
@@ -148,12 +158,17 @@ fn nearest_way(q: vec2i, mpu: f32) -> vec3f {
         let t = clamp(dot(qf - a, u) / max(dot(u, u), 1e-9), 0.0, 1.0);
         let half = mix(mf(wa + 2u), mf(wb + 2u), t) * mpu;
         let edge = length(qf - a - t * u) * mpu - half;
+        let road = asphalt_road(finish);
         if (edge < out.x) {
-            out = vec3f(edge, half, f32(wall_side(finish) >> SIDE_SHIFT));
+            out = vec4f(edge, half, f32(wall_side(finish) >> SIDE_SHIFT), out.w);
+            asphalt = road;
+        }
+        if (road) {
+            out.w = min(out.w, edge);
         }
     }
-    if (params.offsets == 0u) {
-        out.x = min(out.x, m_outline_metres(params.block, q, mpu));
+    if (params.offsets == 0u && asphalt) {
+        out.w = min(out.w, m_outline_metres(params.block, q, mpu));
     }
     return out;
 }
@@ -324,7 +339,7 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
         let way = nearest_way(q, mpu);
         piece[o] = bitcast<u32>(NONE);
         piece[o + 1u] = look_word(MAT_GROUND, 0u, way.y);
-        piece[o + 2u] = place_word(way.x, 0.0);
+        piece[o + 2u] = place_word(way.x, max(way.w, 0.0));
         piece[o + 3u] = 0u;
         return;
     }
@@ -350,7 +365,7 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
         // Ground: its nearest way, for the ground terms; a shoulder takes that way's wall class.
         let way = nearest_way(q, mpu);
         let side = select(0u, u32(way.z) << SIDE_SHIFT, ((look.x >> 7u) & 15u) == CODE_ROAD_SURFACE);
-        look = vec2u(look_word(MAT_GROUND, 0u, way.y) | side, place_word(way.x, 0.0));
+        look = vec2u(look_word(MAT_GROUND, 0u, way.y) | side, place_word(way.x, max(way.w, 0.0)));
     }
     // A storey's corner: its deck's build and planks, from its label's line.
     if (params.offsets != 0u && label != M_NONE) {
