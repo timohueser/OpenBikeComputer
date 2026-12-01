@@ -3,7 +3,7 @@
 //! one height and the tiles carry the relation as every junction (specs/trailview-features.md, At grade). The rules
 //! mirror the ground plan's snap (`graph::snap`) on the ways of OSM.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use obc_ground_plan::graph::SNAP_REACH_M;
 use obc_ground_plan::sections::GRAZE_DEG;
@@ -14,6 +14,9 @@ use crate::metres;
 
 /// An end nearer than this to a way's chord lies on it: the way takes the end's own point.
 const ON_CHORD_M: f64 = 0.01;
+
+/// Per part (way, part), the crossings on it: (segment, share, the other way).
+type Crossings = BTreeMap<(usize, usize), Vec<(usize, f64, usize)>>;
 
 /// The order of an end's targets: the nearest edge, the better class, the lesser foot.
 type Order = (f64, usize, [u64; 2]);
@@ -26,12 +29,34 @@ pub struct Joined {
     pub crossings: usize,
 }
 
+/// A segment of a way on the ground: its way, part and first vertex, 12 bytes, as a region holds millions.
+#[derive(Clone, Copy)]
 struct Seg {
-    f: usize,
-    part: usize,
-    i: usize,
-    a: [f64; 2],
-    b: [f64; 2],
+    f: u32,
+    part: u32,
+    i: u32,
+}
+
+impl Seg {
+    fn f(self) -> usize {
+        self.f as usize
+    }
+
+    fn part(self) -> usize {
+        self.part as usize
+    }
+
+    fn i(self) -> usize {
+        self.i as usize
+    }
+
+    fn a(self, all: &[&Feature]) -> [f64; 2] {
+        all[self.f()].parts[self.part()][self.i()]
+    }
+
+    fn b(self, all: &[&Feature]) -> [f64; 2] {
+        all[self.f()].parts[self.part()][self.i() + 1]
+    }
 }
 
 struct End {
@@ -74,16 +99,9 @@ fn crossing(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> Option<(f64, 
     (t > 0.0 && t < 1.0 && u > 0.0 && u < 1.0).then_some((t, u))
 }
 
-/// Gives the pairs at grade of `ways` and `beyond` (numbered on from the ways) their vertices: the ways on the
-/// ground (no bridge, tunnel or indoor way), of one `layer`.
-/// - Two ends of roads or paths within the lesser `snap_m` of each other, each the other's nearest: the lesser end
-///   (the later class, then the greater point) runs on to the better one.
-/// - Any other end of a road or path within its `snap_m` of the carriageway of a road or path of its class or a better
-///   one, and within `SNAP_REACH_M` of its line: it runs on to its foot on the nearest, which that way takes as a
-///   vertex, or to a vertex of that way within `snap_m` of the foot. A way that the end's way meets within
-///   `SNAP_REACH_M` along it does not count.
-/// - No end runs on across another way.
-/// - Two ways of any class that cross at `GRAZE_DEG` or more with no shared vertex: both take the crossing point.
+/// Gives the pairs at grade of `ways` and `beyond` (numbered on from the ways) their vertices, by the rules of
+/// specs/trailview-features.md, At grade: the ways on the ground (no bridge, tunnel or indoor way), of one `layer`.
+/// Crossings first, as the graph finds them before it snaps; then ends to ends, then ends to carriageways.
 pub fn join(ways: &mut [Feature], beyond: &mut [Feature], classes: &Classes) -> Joined {
     let n = ways.len();
     let all: Vec<&Feature> = ways.iter().chain(beyond.iter()).collect();
@@ -113,23 +131,39 @@ fn apply(points: &mut Vec<[f64; 2]>, mut edit: Edit) {
     *points = out;
 }
 
+/// Every vertex of every way, sorted by point: (point, way, part, vertex).
+struct Vertices(Vec<([u64; 2], u32, u32, u32)>);
+
+impl Vertices {
+    fn at(&self, p: [f64; 2]) -> &[([u64; 2], u32, u32, u32)] {
+        let k = key(p);
+        let lo = self.0.partition_point(|v| v.0 < k);
+        let hi = lo + self.0[lo..].partition_point(|v| v.0 == k);
+        &self.0[lo..hi]
+    }
+}
+
 fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>, Joined) {
     let ground = |f: usize| !all[f].free && !all[f].tunnel && !all[f].indoor;
+    let rail = |f: usize| classes.rows[all[f].rule].rail;
     let snap = |f: usize| classes.rows[all[f].rule].snap_m;
-    let way = |f: usize| ground(f) && !classes.rows[all[f].rule].rail;
-    let mut seen: HashMap<[u64; 2], Vec<usize>> = HashMap::new();
+    let way = |f: usize| ground(f) && !rail(f);
+    // A vertex that a bridge, a tunnel or an indoor way holds is no end either.
+    let mut vertices = Vec::new();
     let mut segs = Vec::new();
-    for f in (0..all.len()).filter(|&f| ground(f)) {
-        for (part, points) in all[f].parts.iter().enumerate() {
+    for (f, feature) in all.iter().enumerate() {
+        for (part, points) in feature.parts.iter().enumerate() {
             for (i, &p) in points.iter().enumerate() {
-                seen.entry(key(p)).or_default().push(f);
-                if let Some(&b) = points.get(i + 1) {
-                    segs.push(Seg { f, part, i, a: p, b });
+                vertices.push((key(p), f as u32, part as u32, i as u32));
+                if i + 1 < points.len() && ground(f) {
+                    segs.push(Seg { f: f as u32, part: part as u32, i: i as u32 });
                 }
             }
         }
     }
-    let boxes = Boxes::new(&segs.iter().map(|s| bounds([&s.a, &s.b])).collect::<Vec<_>>());
+    vertices.sort_unstable();
+    let vertices = Vertices(vertices);
+    let boxes = Boxes::new(&segs.iter().map(|s| bounds([&s.a(all), &s.b(all)])).collect::<Vec<_>>());
     let around = |p: [f64; 2], m: f64| {
         let r = m / metres(p[1]);
         boxes.overlapping([p[0] - r, p[1] - r, p[0] + r, p[1] + r])
@@ -138,29 +172,71 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
         let b = bounds([&p, &q]);
         boxes.overlapping(b).into_iter().any(|k| {
             let s = &segs[k];
-            !skip.contains(&s.f) && all[s.f].layer == all[skip[0]].layer && crossing(p, q, s.a, s.b).is_some()
+            !skip.contains(&s.f())
+                && all[s.f()].layer == all[skip[0]].layer
+                && crossing(p, q, s.a(all), s.b(all)).is_some()
         })
     };
+    let mut edits: BTreeMap<(usize, usize), Edit> = BTreeMap::new();
+    let mut joined = Joined::default();
+    // Crossings first, as the graph finds them before it snaps: an end past a way that it crosses meets it there.
+    let mut crossings: Crossings = BTreeMap::new();
+    let graze = GRAZE_DEG.to_radians().sin();
+    for s in &segs {
+        let [sa, sb] = [s.a(all), s.b(all)];
+        for k in boxes.overlapping(bounds([&sa, &sb])) {
+            let o = &segs[k];
+            let [oa, ob] = [o.a(all), o.b(all)];
+            if o.f() <= s.f() || all[o.f()].layer != all[s.f()].layer || (rail(s.f()) && rail(o.f())) {
+                continue;
+            }
+            let Some((t, u)) = crossing(sa, sb, oa, ob) else { continue };
+            let (r, q) = (sub(sb, sa), sub(ob, oa));
+            if cross(r, q).abs() < graze * r[0].hypot(r[1]) * q[0].hypot(q[1]) {
+                continue;
+            }
+            // A crossing within ON_CHORD_M of a vertex of either way is that vertex, which the other way takes.
+            let p = [sa[0] + t * r[0], sa[1] + t * r[1]];
+            let vertex = [(s, 0.0, sa), (s, 1.0, sb), (o, 0.0, oa), (o, 1.0, ob)]
+                .into_iter()
+                .map(|(g, at, v)| (metres_between(p, v), g.f(), at, v))
+                .filter(|c| c.0 < ON_CHORD_M)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            let (pt, ts, uo) = match vertex {
+                Some((_, f, at, v)) if f == s.f() => (v, at, u),
+                Some((_, _, at, v)) => (v, t, at),
+                None => (p, t, u),
+            };
+            for (g, share) in [(s, ts), (o, uo)] {
+                let held = (share == 0.0 && pt == g.a(all)) || (share == 1.0 && pt == g.b(all));
+                if !held {
+                    edits.entry((g.f(), g.part())).or_default().inserts.push((g.i(), share, pt));
+                }
+            }
+            crossings.entry((s.f(), s.part())).or_default().push((s.i(), ts, o.f()));
+            crossings.entry((o.f(), o.part())).or_default().push((o.i(), uo, s.f()));
+            joined.crossings += 1;
+        }
+    }
     let mut ends = Vec::new();
     for f in (0..all.len()).filter(|&f| way(f)) {
         for (part, points) in all[f].parts.iter().enumerate().filter(|(_, p)| p.len() >= 2) {
             for (p, last) in [(points[0], false), (points[points.len() - 1], true)] {
-                if seen[&key(p)].len() == 1 {
+                if vertices.at(p).len() == 1 {
                     ends.push(End { f, part, last, p });
                 }
             }
         }
     }
     let ends_at = Boxes::new(&ends.iter().map(|e| [e.p[0], e.p[1], e.p[0], e.p[1]]).collect::<Vec<_>>());
-    let mut edits: BTreeMap<(usize, usize), Edit> = BTreeMap::new();
-    let mut joined = Joined::default();
     let order = |e: &End| (all[e.f].rule, key(e.p));
+    let reach: Vec<BTreeSet<usize>> = ends.iter().map(|e| reached(all, &vertices, &crossings, e)).collect();
     // End to end: each the other's nearest.
     let nearest = |i: usize| {
         let e = &ends[i];
         let r = snap(e.f) / metres(e.p[1]);
         (ends_at.overlapping([e.p[0] - r, e.p[1] - r, e.p[0] + r, e.p[1] + r]).into_iter())
-            .filter(|&j| ends[j].f != e.f && all[ends[j].f].layer == all[e.f].layer)
+            .filter(|&j| ends[j].f != e.f && all[ends[j].f].layer == all[e.f].layer && !reach[i].contains(&ends[j].f))
             .map(|j| (metres_between(e.p, ends[j].p), j))
             .filter(|&(d, j)| d <= snap(e.f).min(snap(ends[j].f)))
             .min_by(|a, b| a.0.total_cmp(&b.0).then(key(ends[a.1].p).cmp(&key(ends[b.1].p))))
@@ -169,30 +245,34 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
     let mut done = vec![false; ends.len()];
     for i in 0..ends.len() {
         let Some(j) = nearest(i).filter(|&j| j > i && nearest(j) == Some(i)) else { continue };
+        (done[i], done[j]) = (true, true);
         let (better, lesser) = if order(&ends[i]) <= order(&ends[j]) { (i, j) } else { (j, i) };
         let (b, l) = (&ends[better], &ends[lesser]);
         if crossed(l.p, b.p, [l.f, b.f]) {
             continue;
         }
         edits.entry((l.f, l.part)).or_default().ends[usize::from(l.last)] = Some(b.p);
-        (done[i], done[j]) = (true, true);
         joined.ends += 1;
     }
     // End to a carriageway: the nearest edge, then the better class, then the lesser foot.
-    for e in (0..ends.len()).filter(|&i| !done[i]).map(|i| &ends[i]) {
-        let reached = reached(all, &seen, e);
+    for (n, e) in ends.iter().enumerate().filter(|(n, _)| !done[*n]) {
         let mut best: Option<(Order, usize, f64, [f64; 2])> = None;
         for k in around(e.p, SNAP_REACH_M) {
             let s = &segs[k];
-            let t = &all[s.f];
-            if s.f == e.f || !way(s.f) || t.layer != all[e.f].layer || t.rule > all[e.f].rule || reached.contains(&s.f)
+            let t = &all[s.f()];
+            if s.f() == e.f
+                || !way(s.f())
+                || t.layer != all[e.f].layer
+                || t.rule > all[e.f].rule
+                || reach[n].contains(&s.f())
             {
                 continue;
             }
-            let (ab, ae) = (sub(s.b, s.a), sub(e.p, s.a));
+            let [sa, sb] = [s.a(all), s.b(all)];
+            let (ab, ae) = (sub(sb, sa), sub(e.p, sa));
             let len2 = ab[0] * ab[0] + ab[1] * ab[1];
             let u = if len2 > 0.0 { ((ae[0] * ab[0] + ae[1] * ab[1]) / len2).clamp(0.0, 1.0) } else { 0.0 };
-            let foot = [s.a[0] + u * ab[0], s.a[1] + u * ab[1]];
+            let foot = [sa[0] + u * ab[0], sa[1] + u * ab[1]];
             let d = metres_between(e.p, foot);
             let edge = d - t.half;
             if d > SNAP_REACH_M || edge > snap(e.f) {
@@ -207,59 +287,67 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
         let s = &segs[k];
         let on_chord = metres_between(e.p, foot) < ON_CHORD_M;
         // A vertex of the way within `snap_m` of the foot takes the end; else the foot, or the end on the chord.
-        let near = [s.a, s.b]
+        let near = [s.a(all), s.b(all)]
             .into_iter()
             .map(|v| (metres_between(foot, v), v))
             .filter(|&(d, _)| !on_chord && d <= snap(e.f))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, v)| v);
         let point = near.unwrap_or(if on_chord { e.p } else { foot });
-        if point != e.p && crossed(e.p, point, [e.f, s.f]) {
+        if point != e.p && crossed(e.p, point, [e.f, s.f()]) {
             continue;
         }
         if near.is_none() {
-            edits.entry((s.f, s.part)).or_default().inserts.push((s.i, u, point));
+            edits.entry((s.f(), s.part())).or_default().inserts.push((s.i(), u, point));
         }
         if point != e.p {
             edits.entry((e.f, e.part)).or_default().ends[usize::from(e.last)] = Some(point);
         }
         joined.feet += 1;
     }
-    // Crossings with no shared vertex.
-    let graze = GRAZE_DEG.to_radians().sin();
-    for s in &segs {
-        for k in boxes.overlapping(bounds([&s.a, &s.b])) {
-            let o = &segs[k];
-            if o.f <= s.f || all[o.f].layer != all[s.f].layer {
-                continue;
-            }
-            let Some((t, u)) = crossing(s.a, s.b, o.a, o.b) else { continue };
-            let (r, q) = (sub(s.b, s.a), sub(o.b, o.a));
-            if cross(r, q).abs() < graze * r[0].hypot(r[1]) * q[0].hypot(q[1]) {
-                continue;
-            }
-            let p = [s.a[0] + t * r[0], s.a[1] + t * r[1]];
-            edits.entry((s.f, s.part)).or_default().inserts.push((s.i, t, p));
-            edits.entry((o.f, o.part)).or_default().inserts.push((o.i, u, p));
-            joined.crossings += 1;
-        }
-    }
     (edits, joined)
 }
 
-/// The ways that the way of end `e` meets within `SNAP_REACH_M` along its part from the end.
-fn reached(all: &[&Feature], seen: &HashMap<[u64; 2], Vec<usize>>, e: &End) -> BTreeSet<usize> {
-    let points = &all[e.f].parts[e.part];
-    let walk: Box<dyn Iterator<Item = &[f64; 2]>> =
-        if e.last { Box::new(points.iter().rev()) } else { Box::new(points.iter()) };
-    let (mut out, mut along, mut prev) = (BTreeSet::new(), 0.0, e.p);
-    for &p in walk.skip(1) {
-        along += metres_between(prev, p);
-        if along > SNAP_REACH_M {
-            break;
+/// The ways that end `e` reaches within `SNAP_REACH_M` along the ways from it, through their shared vertices, and the
+/// ways that the ways on that walk cross there: as the graph's `reached`.
+fn reached(all: &[&Feature], vertices: &Vertices, crossings: &Crossings, e: &End) -> BTreeSet<usize> {
+    let start = if e.last { all[e.f].parts[e.part].len() - 1 } else { 0 };
+    let mut out = BTreeSet::from([e.f]);
+    let mut best: BTreeMap<(usize, usize, usize), f64> = BTreeMap::new();
+    let mut queue = vec![(e.f, e.part, start, SNAP_REACH_M)];
+    while let Some((f, part, i, left)) = queue.pop() {
+        if best.get(&(f, part, i)).is_some_and(|&b| b >= left) {
+            continue;
         }
-        out.extend(seen.get(&key(p)).into_iter().flatten().copied().filter(|&f| f != e.f));
-        prev = p;
+        best.insert((f, part, i), left);
+        out.insert(f);
+        let points = &all[f].parts[part];
+        let on = crossings.get(&(f, part));
+        for dir in [-1isize, 1] {
+            let (mut j, mut rest) = (i, left);
+            while let Some(next) = j.checked_add_signed(dir).filter(|&n| n < points.len()) {
+                let step = metres_between(points[j], points[next]);
+                let seg = j.min(next);
+                // A crossing on the segment within the rest: its way is reached there.
+                for &(_, share, other) in on.into_iter().flatten().filter(|c| c.0 == seg) {
+                    let at = if dir > 0 { share } else { 1.0 - share };
+                    if step * at <= rest {
+                        out.insert(other);
+                    }
+                }
+                rest -= step;
+                if rest < 0.0 {
+                    break;
+                }
+                for &(_, g, gp, gi) in vertices.at(points[next]) {
+                    let (g, gp, gi) = (g as usize, gp as usize, gi as usize);
+                    if (g, gp, gi) != (f, part, next) {
+                        queue.push((g, gp, gi, rest));
+                    }
+                }
+                j = next;
+            }
+        }
     }
     out
 }
@@ -321,6 +409,28 @@ mod tests {
         up[1].layer = 1;
         assert_eq!(join(&mut up, &mut [], &table().1), Joined::default());
         assert_eq!(up[1].parts[0].len(), 2);
+    }
+
+    #[test]
+    fn a_road_that_goes_on_as_a_bridge_has_no_end_there() {
+        let place = engelberg();
+        let deck = way("residential", place.line(&[(0.0, 3.0), (0.0, -30.0)], None), |f| {
+            f.half = 2.5;
+            f.free = true;
+        });
+        let mut ways = vec![road(&place, &[(-50.0, 0.0), (50.0, 0.0)]), road(&place, &[(0.0, 30.0), (0.0, 3.0)]), deck];
+        assert_eq!(join(&mut ways, &mut [], &table().1), Joined::default());
+    }
+
+    #[test]
+    fn an_end_past_a_way_it_crosses_meets_it_at_the_crossing_and_turns_back_nowhere() {
+        let place = engelberg();
+        let mut ways = vec![road(&place, &[(-50.0, 0.0), (50.0, 0.0)]), path(&place, &[(0.0, 30.0), (0.0, -0.5)])];
+        let joined = join(&mut ways, &mut [], &table().1);
+        assert_eq!(joined, Joined { crossings: 1, ..Joined::default() });
+        let path = &ways[1].parts[0];
+        assert_eq!(path.len(), 3);
+        assert_eq!(path[1], ways[0].parts[0][1]);
     }
 
     #[test]

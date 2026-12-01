@@ -639,10 +639,14 @@ fn solve(
     let [west, south, east, north] = osm::reach(tiles, MAX_ZOOM, LIFT_REACH_M);
     let ([x0, y1], [x1, y0]) = (world(west, south), world(east, north));
     let inside = |[x, y]: [f64; 2]| x > x0 && x < x1 && y > y0 && y < y1;
+    let pass = Instant::now();
     let at_grade = roads::join(&mut ways, &mut beyond, &options.classes);
     eprintln!(
-        "at grade: {} ends joined end to end, {} ends joined to a way, {} crossings",
-        at_grade.ends, at_grade.feet, at_grade.crossings
+        "at grade: {} crossings, {} ends joined end to end, {} ends joined to a way in {:.1} s",
+        at_grade.crossings,
+        at_grade.ends,
+        at_grade.feet,
+        pass.elapsed().as_secs_f64()
     );
     let (context, cut) = roads::context(&ways, &beyond, &inside);
     let kept: Vec<usize> = (0..ways.len()).filter(|f| !cut.contains(f)).collect();

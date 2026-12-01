@@ -153,20 +153,22 @@ Before the solve, the bake gives two ways that meet at grade with no shared vert
 both. The rule mirrors the ground plan's snap (`graph::snap`). It reads the ways of the OSM file, those past the
 region included, on the ground (no bridge, tunnel or indoor way, see Levels), of one `layer`:
 
-1. An end is the first or last vertex of a part of a road or path (not a track) that no other part holds.
-2. Two ends within the lesser `snap_m` of their classes of each other, each the other's nearest: the lesser end (of
-   the later class; of one class, the greater point) runs on to the better one.
-3. Any other end within `snap_m` of its class of the carriageway of a road or path of its class or an earlier one,
-   and within 20 m (the graph's `SNAP_REACH_M`) of its line, meets the nearest: the least distance past the edge,
-   then the earlier class, then the lesser foot. It runs on to a vertex of that way within `snap_m` of its foot,
-   else to the foot, which that way takes as a vertex; an end within 1 cm of the chord is the vertex itself. A way
-   that the end's way holds a vertex of within 20 m along it from the end does not count.
-4. No end runs on across another way of its `layer`.
-5. Two ways of any class that cross at `GRAZE_DEG` of the ground plan or more with no shared vertex both take the
-   crossing point.
+1. Two ways that cross at `GRAZE_DEG` of the ground plan or more with no shared vertex both take the crossing
+   point, but two tracks. A crossing within 1 cm of a vertex of either way is that vertex.
+2. An end is the first or last vertex of a part of a road or path (not a track) that no other vertex of any way holds,
+   a bridge's, a tunnel's and an indoor way's included.
+3. An end reaches the ways within 20 m (the graph's `SNAP_REACH_M`) along the ways from it, through their shared
+   vertices, and the ways that those cross there (rule 1). It joins none of them.
+4. Two ends of other ways within the lesser `snap_m` of their classes of each other, each the other's nearest: the
+   lesser end (of the later class; of one class, the greater point) runs on to the better one.
+5. Any other end within `snap_m` of its class of the carriageway of another road or path of its class or an earlier
+   one, and within 20 m of its line, meets the nearest: the least distance past the edge, then the earlier class,
+   then the lesser foot. It runs on to a vertex of that way within `snap_m` of its foot, else to the foot, which that
+   way takes as a vertex; an end within 1 cm of the chord is the vertex itself.
+6. No end runs on across another way of its `layer`.
 
 The junction rules of the solver then give each such vertex one height (rule 6 of the Road solver). The metrics
-count the ends of rule 2 (`at_grade.ends`), of rule 3 (`at_grade.feet`) and the crossings (`at_grade.crossings`).
+count the crossings (`at_grade.crossings`), the ends of rule 4 (`at_grade.ends`) and of rule 5 (`at_grade.feet`).
 
 #### Road solver
 
