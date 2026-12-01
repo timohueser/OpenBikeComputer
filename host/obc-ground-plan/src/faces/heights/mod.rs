@@ -1878,12 +1878,12 @@ pub const REGIONS: usize = 3;
 /// each of its edges toward another paved face a fade to that face. Every face of one junction reads the edges of every
 /// face of that junction (`field`) and skips the edges between two of them, so the junction is one field: its faces
 /// meet with no step on their shared edges and at the seam corners. A host's face beyond gives its host's painter,
-/// which is that face's height; a junction fades to it only where it is one of its arms and of its kind, so it keeps
-/// its step against any other line. Another fading face gives the blend of both faces' arms, the same from both sides.
+/// which is that face's height. Another fading face gives the blend of both faces' arms, the same from both sides.
 /// Toward a slope or the terrain the face keeps its own surface: the slope starts at its outline from it. Per group of
 /// edges, D its least distance, s = smoothstep(D / `region_fade_m`) and ω = σ (1 − s) / s; the height is
-/// (own + Σ ω V) / (1 + Σ ω). So it is V on the edge, with V's slope there, and `own` from `region_fade_m` on. A slab's
-/// σ is a host's presence times the slab's agreement with it, else 1. The distances are read up to `region_fade_m`
+/// (own + Σ ω V) / (1 + Σ ω). So it is V on the edge, with V's slope there, and `own` from `region_fade_m` on. σ is a
+/// host's presence times the face's agreement with it (a line that disagrees with every arm keeps its step on the
+/// edge), else 1. The distances are read up to `region_fade_m`
 /// only, where two cells give the same bits (the records' border check holds it). `water`: the face's kind, its
 /// material line's.
 fn region(
@@ -1898,7 +1898,6 @@ fn region(
     let n = recs.len();
     let beta = |k: usize| phi(recs[k].d / recs[k].feather);
     let arm = |k: usize| arms >> k & 1 != 0;
-    let junction = field(b.w, label).0 == JUNCTION;
     // The least metres to the edges of each host beyond, at its record's index; the regions beyond
     // apart, the nearest `REGIONS`.
     let mut dist = [f64::INFINITY; SLOTS];
@@ -1934,12 +1933,8 @@ fn region(
     // Each group's distance, σ and target, in the painter's order: the hosts, then the regions.
     let mut groups: Vec<(f64, f64, f64)> = Vec::with_capacity(n + REGIONS);
     for g in (0..n).filter(|&g| dist[g] < p.region_fade_m) {
-        let sigma = if junction {
-            f64::from(u8::from(arm(g) && recs[g].water == water))
-        } else {
-            beta(g) * (0..n).filter(|&k| arm(k)).map(|k| beta(k) * agree(recs, k, g, arms, p)).fold(0.0, f64::max)
-        };
-        groups.push((dist[g], sigma, paved(recs, g, p)));
+        let agreed = (0..n).filter(|&k| arm(k)).map(|k| beta(k) * agree(recs, k, g, arms, p)).fold(0.0, f64::max);
+        groups.push((dist[g], beta(g) * agreed, paved(recs, g, p)));
     }
     let mut regions: Vec<(f64, f64, f64)> = (beyond.iter().filter(|g| g.0 != u32::MAX))
         .map(|&(other, d)| (d, 1.0, arms_blend(recs, arms | arms_of(b.w, recs, other), water)))
@@ -1969,14 +1964,16 @@ fn field(words: &[u32], id: u32) -> (u32, u32) {
     }
 }
 
-/// A junction's own surface: the blend of its arms of its kind (a bit each in `arms`), each by its presence at q, so
-/// inside an arm's core alone it is that arm's surface. No other line takes part. A small weight that never reaches 0
-/// keeps the blend defined past every arm's feather. NaN where no arm of its kind is present.
+/// A junction's own surface: the painter over its arms of its kind (a bit each in `arms`) alone. In the painter's order
+/// each arm takes its presence of what the greater arms leave, so inside the core of the greatest arm present it is
+/// that arm's surface, and a lesser arm ramps to it. No other line takes part. A small weight that never reaches 0 keeps
+/// the blend defined past every arm's feather. NaN where no arm of its kind is present.
 fn arms_blend(recs: &[Rec], arms: u32, water: bool) -> f64 {
-    let (mut sw, mut sz) = (0.0, 0.0);
+    let (mut left, mut sw, mut sz) = (1.0, 0.0, 0.0);
     for (k, r) in recs.iter().enumerate().filter(|(k, r)| arms >> k & 1 != 0 && r.water == water) {
-        let w = phi(r.d / r.feather) + 1e-6 / (1.0 + r.d * r.d);
-        (sw, sz) = (sw + w, sz + w * recs[k].z);
+        let beta = phi(r.d / r.feather);
+        let w = left * (beta + 1e-6 / (1.0 + r.d * r.d));
+        (sw, sz, left) = (sw + w, sz + w * recs[k].z, left * (1.0 - beta));
     }
     if sw > 0.0 {
         sz / sw
