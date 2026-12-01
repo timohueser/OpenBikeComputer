@@ -6,7 +6,7 @@
 //! A track's lines are its rails (its middle ± the rail middle) and, on a rack line or a funicular, its middle. A
 //! line's rings are its way's samples and a point each `RING_M` of stroke metres, offset onto the line, and its cuts
 //! by the cell lines. A line stands on its bed and on crossing faces; where a ring finds another face (a platform over
-//! the rail, the cover behind a portal), the line stops at that face's edge, found to `BISECT_M`. Each run of spans
+//! the rail), the line stops at that face's edge, found to `BISECT_M`. Each run of spans
 //! has a cap at each end. A track's top sinks to `FLUSH_M` over its face over `RAMP_M` of stroke metres before a level
 //! crossing: where its middle line lies within a ground road's or path's carriageway (half-width and widening about
 //! the graph's chord), on its way or on a ground rail way that ends within `RAMP_M` of it at joints and junctions, its
