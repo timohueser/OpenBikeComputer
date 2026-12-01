@@ -286,7 +286,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// The metres of an arm's way from the arm's point on in its direction.
-    fn ahead(&self, a: &Arm) -> f64 {
+    fn onward_m(&self, a: &Arm) -> f64 {
         let m = between(&self.g.parts, &self.g.ways[a.way as usize].from, &a.at);
         if a.dir > 0 {
             self.lengths[a.way as usize] - m
@@ -296,7 +296,8 @@ impl<'a> Ctx<'a> {
     }
 
     /// The sample segments of an arm's way from the arm's point on in its direction, at most `n`, as the index of each
-    /// segment's first sample; and the sample at the point and the next one into the arm.
+    /// segment's first sample; and the sample at the point, or the last one before it in the arm's direction, and the next
+    /// one into the arm.
     fn arm_segments(&self, a: &Arm, n: usize) -> (Vec<usize>, [usize; 2]) {
         let r = &self.g.ways[a.way as usize].samples;
         let (lo, hi) = (r.start as usize, r.end as usize - 1);
@@ -462,7 +463,7 @@ impl<'a> Ctx<'a> {
         let mut any = false;
         for a in others.iter().filter(|a| same(a.way)) {
             any = true;
-            let len = self.ahead(a);
+            let len = self.onward_m(a);
             let rest = if len >= limit || depth >= 8 {
                 f64::INFINITY
             } else {
