@@ -272,6 +272,18 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         expect(seen.size).toBe(2);
     });
 
+    it('marks the river areas for their rivers on every level, and the buildings on the near levels only', () => {
+        // Engelberg's river through the village: per AREA marker of the node, word 5 (1 for a river's area).
+        const tile = { level: 13, x: 4287, y: 2887 }, list = fixture(tile.level, tile.x, tile.y), { areas } = features(list, tile);
+        const [x, y] = areas[0].rings[0];
+        const marks = (level: number) => {
+            const { data } = nodeStamps(list, tile, { level, x: Math.floor(x / 2 ** (30 - level)), y: Math.floor(y / 2 ** (30 - level)) });
+            const records = 2 + GRID * GRID + 1 + data![1];
+            return new Set(Array.from({ length: data![0] }, (_, r) => records + RECORD * r).filter(r => data![r + 4] === AREA).map(r => data![r + 5]));
+        };
+        expect([[...marks(NEAR + 1)].sort(), [...marks(NEAR - 2)]]).toEqual([[0, 1], [1]]);
+    });
+
     it('cuts the sea on the levels where its lift does not reach its bed, as stamp-core.wgsl gates it', () => {
         const gates = shaderGates(), seen = new Set<boolean>();
         for (let level = 8; level <= 18; level++) {

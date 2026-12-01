@@ -36,7 +36,7 @@ const INSIDE_MAX: usize = 9;
 /// move the seams of two paved faces and leave steps between them too small to show, and a slab's end whose lower face's edge lies beside it at a right or acute corner keeps the
 /// kerb's rise for a few centimetres, where as many steps of the faces without slabs go, and with each way's own
 /// shoulders, whose heights never change lines inside a face: the count must not grow.
-const EDGE_MAX: usize = 58;
+const EDGE_MAX: usize = 57;
 /// The scan's kerb steps whose size is more than `KERB_SLACK_M` off the kerb's rise there (`check::kerb_of`), measured
 /// on the revision 22 fixture with the sidewalks' slabs: a kerb's end against a slope, whose step the slope's cone
 /// makes less than the rise at the corner where slab, carriageway and slope meet. The count must not grow.
@@ -70,7 +70,7 @@ const WALL_STEPS_MAX: usize = 14;
 /// cover no fan, on the revision 23 fixture, and with each way's own shoulders, whose rims end at each seam of a
 /// junction, where its band's painter meets the arm's own line: the count must not grow.
 const SLOPE_STEP_GRADE: f64 = 0.1;
-const SLOPE_STEPS_MAX: usize = 13171;
+const SLOPE_STEPS_MAX: usize = 13150;
 /// A tile's water vertex whose level lies more than this off the terrain at the vertex has a level that
 /// the bake holds away from its line (a pit, or the low ground beside it): the design keeps the water at
 /// most `freeboard_m` (0.8 m) under its bank and `depth_m` (1 m) deep.

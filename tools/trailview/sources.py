@@ -66,14 +66,14 @@ def mercator_m(lon, lat):
 
 def spread(index, lost, otherwise, avoid=None, steps=None):
     """Lost texels take the value of the nearest texel that is neither lost nor in `avoid`, spreading
-    in from their edges; those it does not reach within `steps` take `otherwise`."""
+    one row or column per step; those it does not reach within `steps` take `otherwise`."""
     index = index.copy()
     source = ~lost if avoid is None else ~lost & ~avoid
     open_ = lost.copy()
     step = 0
     while open_.any() and step != steps:
         step += 1
-        filled = False
+        filled = np.zeros_like(source)
         for axis, d in ((0, 1), (0, -1), (1, 1), (1, -1)):
             near, near_source = np.zeros_like(index), np.zeros_like(source)
             to, src = (slice(1, None), slice(None, -1)) if d > 0 else (slice(None, -1), slice(1, None))
@@ -83,11 +83,11 @@ def spread(index, lost, otherwise, avoid=None, steps=None):
                 near[:, to], near_source[:, to] = index[:, src], source[:, src]
             fill = open_ & near_source
             index[fill] = near[fill]
-            source |= fill
+            filled |= fill
             open_ &= ~fill
-            filled |= bool(fill.any())
-        if not filled:
+        if not filled.any():
             break
+        source |= filled
     index[open_] = otherwise
     return index
 
