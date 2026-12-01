@@ -1,0 +1,4 @@
+name = "Living England 2022–23, all 13 biogeographic zones, Esri file geodatabase"
+sources = ["living-england"]
+coverage = "England"
+urls = ["https://s3.eu-west-1.amazonaws.com/data.defra.gov.uk/Natural_England/Habitat_Species/Habitats/Living_England/Living_England_2022_2023/Living_England_2022_2023_NE_FileGDB.zip"]

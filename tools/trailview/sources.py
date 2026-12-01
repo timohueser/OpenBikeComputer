@@ -544,24 +544,39 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
     the bounds and whose `field` the legend may name, as GeoJSON in EPSG:4326 with that field, simplified
     by `tolerance` degrees: `features-NNNNN.geojson`, ARCHIVE_PAGE each in the order of their ids. The
     file is read from its copy in `work`: a read in a deflated member inflates it from its start."""
+    path = unpack(archive, work)
+    for page in out.glob("features-*.geojson"):
+        page.unlink()
+    layers = [entry["layer"]]
+    if entry["source"] == "living-england":
+        layers = [f"{entry['layer']}{zone:02}" for zone in range(1, 14)]
+    page_numbers = itertools.count()
+    for layer in layers:
+        archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers)
+
+
+def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
     import pyogrio
     import shapely
     from pyproj import Transformer
 
-    path, layer, field = unpack(archive, work), entry["layer"], entry["field"]
+    field = entry["field"]
     crs = pyogrio.read_info(path, layer=layer)["crs"]
     box = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform_bounds(*bounds, densify_pts=21)
-    _, ids, _, (values,) = pyogrio.raw.read(path, layer=layer, columns=[field], bbox=box, read_geometry=False, return_fids=True)
+    quality = ["Relblty", "Mixd_Sg"] if entry["source"] == "living-england" else []
+    _, ids, _, (values, *flags) = pyogrio.raw.read(path, layer=layer, columns=[field, *quality], bbox=box,
+                                                  read_geometry=False, return_fids=True)
+    if quality:
+        reliable = np.isin(flags[0], ["High", "Very High"]) & (flags[1] == "Unlikely")
+        ids, values = ids[reliable], values[reliable]
     named = Legend(entry["legend"], collections.defaultdict(lambda: 1))
     ids = np.sort(ids[np.array([named(value) > 0 for value in values], bool)])
     to_degrees = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
-    for page in out.glob("features-*.geojson"):
-        page.unlink()
-    for page, start in enumerate(range(0, len(ids), ARCHIVE_PAGE)):
+    for start in range(0, len(ids), ARCHIVE_PAGE):
         _, _, wkb, (values,) = pyogrio.raw.read(path, layer=layer, columns=[field], fids=ids[start:start + ARCHIVE_PAGE])
         degrees = shapely.transform(shapely.from_wkb(wkb), lambda xy: np.stack(to_degrees.transform(xy[:, 0], xy[:, 1]), axis=-1))
         geometries = shapely.transform(shapely.simplify(degrees, tolerance), lambda xy: np.round(xy, 6))
-        write(out / f"features-{page:05}.geojson", json.dumps({"type": "FeatureCollection", "features": [
+        write(out / f"features-{next(page_numbers):05}.geojson", json.dumps({"type": "FeatureCollection", "features": [
             {"type": "Feature", "geometry": json.loads(geometry), "properties": {field: value}}
             for geometry, value in zip(shapely.to_geojson(geometries).tolist(), values.tolist())]}).encode())
 
