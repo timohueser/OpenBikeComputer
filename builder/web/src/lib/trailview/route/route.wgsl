@@ -8,8 +8,9 @@
 // width beyond them along the line, so that the fragment stage cuts a round end from the quad between.
 // At a bend, each side moves out to where the edges of the two legs meet, at most MITRE half-widths, so that
 // the line holds its width and has a sharp outer corner. route.ts ends the line and starts it again at a sharper bend,
-// whose round ends make its outer corner. A vertex that passes its neighbour on the inside of a bend folds the strip,
-// but each vertex still lies on an edge of the line, so that `side` stays the distance from its middle.
+// whose round ends make its outer corner. A bend that the eye sees sharper than the limit keeps MITRE and narrows.
+// Within the limit each vertex lies on the edges of both legs, so that `side` stays the distance from the middle of
+// each triangle's leg; where an inner vertex passes its neighbour, the strip folds and the later leg draws over the earlier.
 // The bold route draws in a second instance of the strip, BOLD times as wide, on top of the others.
 // A pin stands on a stem over a ring on the ground, all of a constant size on the screen: on top, a badge that
 // faces the eye, or a sphere in the sun. It shows faintly through what hides it.

@@ -36,15 +36,21 @@ describe('routePoints', () => {
     });
 
     it('ends the line and starts it again at a bend sharper than the mitre holds, with a cap on each side of two break points', () => {
-        // About 44 m north, back south 2 m to the east of it, and east: the first bend turns about 177°, the second 90°.
-        const points = pointsOf(routePoints([{ line: [[8.3, 46.8], [8.3, 46.8004], [8.30003, 46.8], [8.301, 46.8]], colours: ['#ff0000', '#0000ff', '#00ff00'] }]));
-        const routes = points.map(point => point.route), first = routes.indexOf(0);
-        expect(routes.lastIndexOf(0)).toBe(first + 1);
+        // 50 m north, then 50 m on, turned right by the angle at the bend.
+        const frame = frameAt(8.3, 46.8), degrees = Math.PI / 180;
+        const bend = (turn: number) => pointsOf(routePoints([{
+            line: [frame.lonLat(0, 0), frame.lonLat(0, 50), frame.lonLat(50 * Math.sin(turn * degrees), 50 + 50 * Math.cos(turn * degrees))],
+            colours: ['#ff0000', '#0000ff'],
+        }]));
+        // The mitre holds a bend whose half has the cosine 1 / MITRE: about 141°.
+        expect(bend(135).some(point => point.route === 0)).toBe(false);
+        const points = bend(147), first = points.findIndex(point => point.route === 0);
         // The bend, its end cap, the break points, the start cap and the bend again, the line leaving it in blue (0xff0000).
-        const bend = points.slice(first - 2, first + 4);
-        bend.forEach(point => expect([point.x, point.y]).toEqual([bend[0].x, bend[0].y]));
-        expect(bend.map(point => point.route)).toEqual([1, 1, 0, 0, 1, 1]);
-        expect(bend.map(point => point.colour)).toEqual([0x0000ff, 0x0000ff, 0x0000ff, 0x0000ff, 0xff0000, 0xff0000]);
+        const at = points.slice(first - 2, first + 4);
+        at.forEach(point => expect([point.x, point.y]).toEqual([at[0].x, at[0].y]));
+        expect(at.map(point => point.route)).toEqual([1, 1, 0, 0, 1, 1]);
+        expect(at.map(point => point.colour)).toEqual([0x0000ff, 0x0000ff, 0x0000ff, 0x0000ff, 0xff0000, 0xff0000]);
+        expect(points.filter(point => point.route === 0).length).toBe(2);
     });
 
     it('numbers the points of each route, caps included, and parts two routes with two break points; a route of one point keeps its number', () => {
