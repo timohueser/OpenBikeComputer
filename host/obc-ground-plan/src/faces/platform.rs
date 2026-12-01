@@ -51,7 +51,8 @@ pub(super) fn candidates(ctx: &Ctx, input: &CellInput, bx: [i32; 4], stats: &mut
         let label = Label {
             owner: Owner::Platform(index as u32),
             surface: Surface::Platform,
-            rule: HeightRule::Owner,
+            // A blend face over the records present: no host, which would change inside the face.
+            rule: HeightRule::Blend,
             material: None,
             crossing: None,
             rank: plan.rank(Rank::Platform),

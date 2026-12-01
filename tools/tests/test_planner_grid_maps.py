@@ -196,12 +196,12 @@ class MapGrid(unittest.TestCase):
 
     def test_valid_feature_bytes_require_a_supported_archive_version(self):
         with tempfile.TemporaryDirectory() as temporary:
-            for version in (None, 5, 4):
+            for version in (None, 4, 6, 5):
                 with self.subTest(version=version):
                     metadata = {} if version is None else {"features_format": version}
                     path = self.source(Path(temporary), "trailview-features", {(0, 0, 0): b"\x00\x00"},
                                        TileType.UNKNOWN, **metadata)
-                    if version == 4:
+                    if version == 5:
                         planner_verify.archive(path, "trailview-features")
                     else:
                         with self.assertRaisesRegex(ValueError, "features_format"):

@@ -57,7 +57,7 @@ impl Prepared for Wiki {
     }
 
     fn revision(&self) -> u32 {
-        1
+        2
     }
 
     fn reads(&self, source: &Source) -> bool {

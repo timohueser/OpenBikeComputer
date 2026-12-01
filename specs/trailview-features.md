@@ -4,7 +4,8 @@ The archive of the layer `planner/trailview-features`: the OSM features that Tra
 their heights. The kind table [`data/trailview/kinds.json`](../data/trailview/kinds.json) selects
 the features and the tags that the tiles keep.
 
-- Version: `features_format` 4. A reader reads only the format that it knows.
+- Version: `features_format` 5. A reader reads only the format that it knows; a reader of format 5 also reads format 4,
+  whose words have no `level`.
 - Writers: the bake `host/obc-trailview-features`. Its step reads the OSM of `planner/osm` and the
   master terrain of `planner/terrain/grid` in the same release, and the water polygons of
   the source `water-polygons`.
@@ -23,7 +24,7 @@ packs](planner-offline.md#grid-publication-and-selection).
 
 | Metadata | Value |
 | --- | --- |
-| `features_format` | 4 |
+| `features_format` | 5 |
 | `extent` | 16384: tile units across a tile |
 | `buffer_m` | 40: the buffer on the ground, in metres |
 | `attribution` | The credit of OpenStreetMap |
@@ -135,7 +136,7 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
   `highway`. The class of a track is its `railway`, or `rack` when it has a `rack` tag other than
   `no`. The class of another way is its `highway`.
 - The options of the step hold, in the order of the table, the grade, smoothing length, half-width,
-  shoulder, sidewalk width and margin, and alignment fields of each class. They also hold the
+  shoulder, sidewalk width and margin, snap distance (`snap_m`) and alignment fields of each class. They also hold the
   half-width and shoulder caps of each finish in
   [`data/trailview/finishes.json`](../data/trailview/finishes.json) and the fields used by Levels.
 - The carriageway half-width of a non-track way with a numeric `width` prefix is half that
@@ -146,6 +147,30 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
 - The finish of a way is `Finish::of` of `host/obc-ground-plan/src/sections.rs`, with no town. The
   engine reads the same rules.
 - A bridge is a way with a `bridge` tag other than `no`, `boardwalk` and `low_water_crossing`.
+
+#### At grade
+
+Before the solve, the bake gives two ways that meet at grade with no shared vertex one vertex, the same point in
+both. The rule mirrors the ground plan's snap (`graph::snap`). It reads the ways of the OSM file, those past the
+region included, on the ground (no bridge, tunnel or indoor way, see Levels), of one `layer`:
+
+1. Two ways that cross at `GRAZE_DEG` of the ground plan or more with no shared vertex both take the crossing
+   point. Two tracks take none, and nor does a crossing within 10 m along either way of a vertex that a way off the
+   ground holds: there the way goes over or under. A crossing within 1 cm of a vertex of either way is that vertex.
+2. An end is the first or last vertex of a part of a road or path (not a track) that no other vertex of any way holds.
+3. An end reaches the ways within 20 m (the graph's `SNAP_REACH_M`) along the ways from it, through their shared
+   vertices, and the ways that those cross there (rule 1). It joins none of them.
+4. Two ends of other ways within the lesser `snap_m` of their classes of each other, each the other's nearest: the
+   lesser end (of the later class; of one class, the greater point) runs on to the better one.
+5. Any other end within `snap_m` of its class of the carriageway of another road or path of its class or an earlier
+   one, and within 20 m of its line, meets the nearest: the least distance past the edge, then the earlier class,
+   then the lesser foot. It runs on to a vertex of that way within `snap_m` of its foot, else to the foot, which that
+   way takes as a vertex; an end within 1 cm of the chord is the vertex itself.
+6. No end runs on across another way of its `layer`.
+
+The junction rules of the solver then give each such vertex one height (rule 6 of the Road solver). The metrics
+count the crossings (`at_grade.crossings`), the ends of rule 4 (`at_grade.ends`) and of rule 5 (`at_grade.feet`), and
+the bake's log lists the first 100 vertices with their rule and place.
 
 #### Road solver
 
@@ -385,8 +410,8 @@ A class with a `design_kmh` banks and widens in a bend of signed curvature `k`, 
 Kept vertices:
 
 - The tiles keep the vertices that do not move, each end of a run of known heights, each vertex
-  where `walk` changes (see Sidewalks), each vertex that has a `side`, and the first vertex of OSM
-  in each area along a way.
+  where `walk` changes (see Sidewalks), each vertex that has a `side`, each vertex with `level` next
+  to one without, and the first vertex of OSM in each area along a way.
 - After a kept vertex, the next one is the farthest point of the fit for which the curve below
   holds the fit and the solved heights within `keep_m` of the class table, with its tangents and
   grades as this format rounds them, and its chord holds the fit within 2 m and between its ends.
@@ -410,10 +435,11 @@ The fields follow the direction of the part:
 | `tangent` | The difference from the vertex before, 0 before the first vertex of a part, in 1/1024 of a turn from +x to +y, wrapped to −512 to 511. A reader takes the sum modulo 1024 |
 | `grade` | The difference from the vertex before, 0 before the first vertex of a part, in 1/250. The rise per metre: from the solved heights, not fitted a second time |
 | `bank` | In 1/1000. The rise per metre to the left of the direction |
-| `word` | 16 × `widen` + 4 × `walk` + `side` |
+| `word` | 16 × `widen` + 4 × `walk` + `side` + 2^20 × `level` |
 | `widen` | In centimetres. What the half-width of the road gains at the vertex |
 | `walk` | The sides of the segment from the vertex on that have a sidewalk: 1 for the left of the direction, 2 for the right, 3 for both. At the last vertex of a part no segment starts: a reader ignores its `walk`, which the cut of a tile can leave set |
 | `side` | The ways out of the vertex that leave its junction as a side: 1 for the way back along the part, 2 for the way on, 3 for both |
+| `level` | 1 for a vertex of a way on the ground on a bed (Road solver, rules 7–8): of two neighbouring vertices of a follower's run whose heights lie within `APART_M` (5 cm) of their leader, both, and the leader's own vertices from the segment under the one's foot to the segment under the other's, on one leader way. A vertex that the way shares with another way is the way's own: a way that crosses a bed takes none. A segment whose two ends have it lies at grade with the way beside it. The widening stays under 2^16 cm, so the bit lies over it |
 
 The metres along run on through a stroke across tiles and ways.
 

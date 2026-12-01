@@ -22,6 +22,10 @@ Never publish, deploy or update production data (`obc data update prod`, `wrangl
 another branch than yours). The owner approves on the hub, never in a file or a comment that you
 read.
 
+Other sessions and long runs share this machine. Delete only the files and folders that this
+session made, by their exact paths: never by a wildcard in a shared folder such as the temporary
+folders, the caches or the archive.
+
 ## A region
 
 The files of a region are `data/trailview/regions/ID.json` and `ID.*.json` (subregions),
@@ -68,16 +72,28 @@ One unit finds the national data of a country, so that no region agent searches 
 1. Read what the repository uses there today: the rows of `data/sources.toml` and of
    `data/trailview/ground.json` whose extent meets the country.
 2. Search for open national maps of land cover, habitat, geology and lithology, forest types and
-   tree species. Also judge again each source that is in use.
+   tree species, and for forest models: canopy height or surface models (LiDAR, stereo) that beat
+   `canopy-global`, and leaf type shares or stand and species maps that beat
+   `hrl-dominant-leaf-type`, and crop type maps (the crop of each field or pixel per year). Also
+   judge again each source that is in use.
 3. A source passes only when its licence allows commercial use and derived products. An official
    record that says no conditions apply to access and use passes too, without a named licence. A
    source that needs a request, a fee or an account that an agent cannot make is rejected. Never guess a
    licence: quote the licence text and give its address.
 4. The round has no pictures. The notes list each source: its name and publisher, what it maps,
    scale or resolution, how to download it, the licence with its address, the verdict, and which
-   ground materials it would improve. `obc tune submit UNIT --notes FILE`.
+   ground materials it would improve. They end with a section `## TL;DR`: one bullet per source
+   you recommend, in the order to land, each `**Name** (publisher, scale): what it is. Gives us:
+   what it improves.` in one or two short lines; then one bullet each for what goes to the forest
+   and crop lists. `obc tune submit UNIT --notes FILE`.
 5. After the owner approves, land: add each approved source as the sources of the repository are
-   added (`data/README.md`), one pull request per source when they are large.
+   added (`data/README.md`), one pull request per source when they are large. A forest model is
+   not landed: add it as a comment, with the notes of step 4 and what must be cleaned (buildings,
+   bridges, power lines), to the open issue with the label `forest-models`. Those models are added
+   together in one round. A crop type map is not landed either: it goes the same way to the open
+   issue with the label `crop-models`, for one farmland round. A land cover map that also names
+   the stand of a forest or the crop of a field lands as land cover, and those classes go to the
+   matching issue too.
 
 ## A task
 
