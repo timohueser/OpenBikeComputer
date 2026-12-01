@@ -278,14 +278,14 @@ the bake's log lists the first 100 vertices with their rule and place.
     passes over or under a way on the ground of a negative `layer` without a `tunnel` tag.
 14. Fords: these vertices lie 0.2 m below the water:
     - A vertex that a road or a path shares with a river or a stream, where each passes through it
-      or meets another part of its own there. Only open water counts: a culvert part that starts
-      there makes no ford, and water more than the largest `underground_m` of `waterways.json`
-      under the terrain there is underground.
+      or meets another part of its own there. A culvert part that starts there makes no ford.
     - The crossing of a way tagged `ford` or `bridge=low_water_crossing` with a waterway.
 
-    A road or a track gets these vertices only over water wider than `culvert_width_m`. Over narrower
-    water it takes the culvert's cover of rule 15, tagged as a ford or not. A path tagged
-    `ford=stepping_stones` is no ford and gets no such vertex: it keeps its height.
+    Only open water counts: water more than the largest `underground_m` of `waterways.json` under
+    the terrain there is underground and has no ford. A road or a track gets these vertices only over
+    water wider than `culvert_width_m`. Over narrower water it takes the culvert's cover of rule 15,
+    tagged as a ford or not. A path tagged `ford=stepping_stones` is no ford and gets no such vertex:
+    it keeps its height.
 15. Covers: a road or a track on the ground that crosses a culvert lies at least `cover_m` of the
     waterway's kind in `data/trailview/waterways.json` over the water there. The water of a culvert
     lies on the straight line between the levels of the waterways at its two mouths, or at the level
@@ -622,28 +622,45 @@ tiles do not hold these areas.
 #### Waterways
 
 1. Each vertex of a `river` or `stream` that is not in a tunnel has a water level, never higher
-   than a vertex before it. The vertices run in the direction of the flow: the bake turns a way
-   whose terrain rises by more than 5 m from end to end.
+   than a vertex before it in its chain, or lies underground and has none (rule 5). The vertices run
+   in the direction of the flow: the bake turns a way whose terrain rises by more than 5 m from end
+   to end.
 2. The width w of a waterway is its `width` tag where it is above 0, else `width_m` of its
    `waterway` value in `data/trailview/waterways.json`. Its half-width is w/2.
 3. The level comes from the terrain at the waterway's own line, every 5 m: the highest level that
-   never rises downstream and lies under the lowest terrain within ±(w/2 + 2 m) across the line and
-   at least `freeboard_m` of the kind under the lower terrain at ±(w/2 + `bank_m`). Where the
-   terrain is unknown, a sample takes the preceding level, or the first known level at the start
-   of a reach. A reach with no known levels has unknown heights.
+   never rises downstream within its chain and lies under the lowest terrain within ±(w/2 + 2 m)
+   across the line and at least `freeboard_m` of the kind under the lower terrain at
+   ±(w/2 + `bank_m`). The bound of a sample is the lower of these two limits there. Where the
+   terrain is unknown, a sample takes the preceding level, or the first known level at the start of
+   a run (rule 5). A run with no known levels has unknown heights.
 4. Near a junction, within the bank top's distance of the widest waterway there, the bank tops lie
    in the other waterway's channel and do not count.
-5. A pit on the line lowers the level there and after it, until the terrain falls under it.
+5. A pit on the line lowers the level there and after it, until the terrain falls under it. The
+   waterways split into reaches at the points that they share. Reaches that meet one to one, at a
+   point where no other water flows in or out, are one run. A chain starts at the start of a run,
+   under the levels that flow into it (rule 6). Where its level would lie more than `underground_m`
+   of the kind under the terrain at the sample's point on the curve of rule 8, where an added vertex
+   would lie, the chain ends and the samples from there are underground: they have no level. Until
+   then the level runs flat into higher ground. The crest of the underground stretch is the first
+   sample of the highest bound after the stretch's first sample, before a bound falls
+   `underground_m` under that highest one or the run ends. A new chain starts at the first sample
+   past the crest whose terrain at the line lies no higher than at the sample before,
+   `freeboard_m` under its bound, so that its head and banks cut a channel into the terrain, as a
+   spring lies in one. At its bound its bank tops would stand on shoulders over a nose or a plain
+   slope, and lie flush with the terrain in a shallow hollow. So a line over higher ground is
+   underground from where it lies `underground_m` deep to past the crest. A run whose last sample
+   is underground gives its junction no level.
 6. Waterways that share a vertex are one network: a level never rises through a junction, and the
    waterways at a junction have one level there. In a loop of waterways, the waterways go from the
    highest start down, and one that flows back into a junction before it ends below that junction's
    level.
 7. A point in a lake, or within 2 m of its shore, holds the lake's level, but not the points that a
    waterway starts with there. A waterway never goes under a lake that it flows into.
-8. Between two vertices of the OSM way, the bake adds vertices at samples until both drawn levels
-   between the kept vertices lie within 0.2 m of the level of every sample. In each round, each span
-   between two kept vertices where a drawn level lies more than 0.2 m off a sample keeps its
-   farthest sample. An added vertex lies on the curve of its span that the ground plan draws through
+8. Between two vertices of the OSM way, the bake keeps the samples at each end of an underground
+   stretch as vertices, so that no span with two levels crosses one, and adds vertices at samples
+   until both drawn levels between the kept vertices lie within 0.2 m of the level of every sample.
+   In each round, each span between two kept vertices where a drawn level lies more than 0.2 m off a
+   sample keeps its farthest sample. An added vertex lies on the curve of its span that the ground plan draws through
    the vertices of the map, at the sample's share of the span along the chords of the map, taken as
    a share of the curve's length.
 9. The drawn level is read on the curve that the ground plan draws through the kept vertices. A
