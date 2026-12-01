@@ -1591,6 +1591,23 @@ refresh = "manual"
 keep = "store"
 redistribute = true
 
+[[source]]
+id = "living-england"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Living England 2022–23 broad habitats for the TrailView material"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "© Natural England 2024. Contains: OS data © Crown copyright and database rights 2023 OS AC0000851168; Natural England Licence No. 2011/052 British Geological Survey © NERC. All rights reserved; © Environment Agency 2023. All rights reserved; © Rural Payments Agency 2022; NERC EDS Environmental Information Data Centre;  National Plant Monitoring Scheme and survey data (2015-2023) organised and funded by the UKCEH, BSBI, Plantlife and JNCC, indebted to all volunteers who contribute data to the scheme; Modified Copernicus Sentinel data 2023; © Forestry Commission 2022; Soils Data © Cranfield University (NSRI) and for the Controller of HMSO 2005; © Carlos Bedson & Manchester Metropolitan University 2019; British Geological Survey materials © UKRI 2016; HadUK-Grid data © Met Office 2018; Modified Copernicus Climate Change Service information 2023; © Bluesky International Ltd 2024; Map services and data available from U.S. Geological Survey, National Geospatial Program; © Department for Energy Security and Net Zero; © OpenStreetMap 2024."
+obligations = "Credit the source as the attribution says"
+fetch = { kind = "capture", url = "https://s3.eu-west-1.amazonaws.com/data.defra.gov.uk/Natural_England/Habitat_Species/Habitats/Living_England/Living_England_2022_2023/Living_England_2022_2023_NE_FileGDB.zip" }
+extent = [-7, 49, 2, 56]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"

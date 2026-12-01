@@ -180,6 +180,29 @@
         }
       },
       {
+        "source": "living-england",
+        "protocol": "archive-features",
+        "layer": "main_LE2223_BGZ",
+        "field": "Prmry_H",
+        "combine": "authority",
+        "about": "The 13 zone layers share the numbered layer stem. High or very high reliability and an unlikely mixture identify a single habitat. The combined woodland and improved grassland classes leave the finer material in place.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Bare Sand", "sand"],
+            ["Bog", "bog"],
+            ["Bracken", "bracken"],
+            ["Coastal Saltmarsh", "salt-marsh"],
+            ["Coastal Sand Dunes", "sand"],
+            ["Coniferous Woodland", "needleleaf-forest"],
+            ["Dwarf Shrub Heath", "heath"],
+            ["Fen, Marsh and Swamp", "marsh"],
+            ["Scrub", "scrub"],
+            ["Unimproved Grassland", "rough-grass"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-gb-sct",
         "protocol": "archive-features",
         "layer": "HABMOSNVCCLEANED_SCOTLAND",
