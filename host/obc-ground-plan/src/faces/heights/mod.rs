@@ -52,6 +52,9 @@ pub enum Step {
     StructureEnd,
     /// Line water's end at a culvert's zone (`faces::culverts`), which takes no cone from it: the mouth.
     Mouth,
+    /// Line water's end at a water area, which takes no cone from it (`faces::in_areas`): the step to the area's
+    /// ground, the terrain.
+    Area,
     /// The end face of a deck end: a step on the end line of a line's `DECK` end, or one whose lower side a
     /// deck's ceiling holds.
     EndFace,
@@ -1696,8 +1699,18 @@ pub fn height_at_sides(words: &[u32], q: [f64; 2], labels: [Option<u32>; 2], t: 
     let sides = labels.map(|l| by_label(&b, q, &recs, &items, l, t, &p));
     let surface = |l: Option<u32>| l.map(|id| label_words(words, id)[0] & 0xff);
     let ends = labels.map(surface);
-    let [water, zone] = [Surface::Water, Surface::Zone].map(|s| Some(s as u32));
-    let mouth = (ends == [water, zone] || ends == [zone, water]) && (sides[0].0.h - sides[1].0.h).abs() > p.step_m;
+    let [water, zone, slope] = [Surface::Water, Surface::Zone, Surface::Slope].map(|s| Some(s as u32));
+    let end_at =
+        |other| (ends == [water, other] || ends == [other, water]) && (sides[0].0.h - sides[1].0.h).abs() > p.step_m;
+    // Water's end in a water area casts no cone (`records`): no outline edge lies there.
+    let rim = || {
+        let at = |e: &[u32]| {
+            let (a, b) = super::records::edge_ends(e);
+            to_segment(q, a.map(f64::from), b.map(f64::from))
+        };
+        super::records::outline_words(words).chunks(EDGE).any(|e| at(e) <= 2.0)
+    };
+    let (mouth, area) = (end_at(zone), end_at(slope) && !rim());
     // A kerb against the carriageways and shoulders beside a slab; against the ground only at the kerb's end, where
     // the slab and the paved outline meet the ground at one corner: within the kerb's top of the outline.
     let walk = Some(Surface::Sidewalk as u32);
@@ -1714,6 +1727,8 @@ pub fn height_at_sides(words: &[u32], q: [f64; 2], labels: [Option<u32>; 2], t: 
     });
     let step = if mouth {
         Step::Mouth
+    } else if area {
+        Step::Area
     } else if kerb {
         Step::Kerb
     } else {
