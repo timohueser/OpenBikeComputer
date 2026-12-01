@@ -1,0 +1,4 @@
+name = "Carta de Ocupação e Uso do Solo da Região Autónoma da Madeira 2018 (COSRAM), GeoPackage"
+sources = ["land-cover-pt-30"]
+coverage = "Madeira and Porto Santo"
+urls = ["https://irig-storage.madeira.gov.pt/irig-catalogo/COSRAM_2018.gpkg"]

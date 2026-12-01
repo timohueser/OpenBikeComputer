@@ -54,8 +54,15 @@ function startButton(key, waits = []) {
     return `<button class="btn small${waits.length ? '' : ' dark'}" data-start="${esc(key)}">${waits.length ? 'Start anyway' : 'Start'}</button>`;
 }
 
+/** What the running session of a unit did last, from the dispatcher's report of the last minutes; empty without one. */
+function step(key) {
+    const d = state.dispatcher, s = d && Date.now() - Date.parse(d.at) < DISPATCHER_MS ? d.sessions?.[key] : undefined;
+    if (!s?.started) return '';
+    return `${ago(s.started)} in${s.last ? `, last step ${ago(s.last)} ago` : ''}${s.step ? `: ${s.step}` : ''}`;
+}
+
 function now(key, unit) {
-    if (unit.status === 'working') return `${{ tune: 'Tuning', fix: 'Working on your notes', land: 'Landing' }[unit.phase]}, round ${unit.round + (unit.phase === 'land' ? 0 : 1)}`;
+    if (unit.status === 'working') return `${{ tune: 'Tuning', fix: 'Working on your notes', land: 'Landing' }[unit.phase]}, round ${unit.round + (unit.phase === 'land' ? 0 : 1)}${step(key) ? `. ${step(key)}` : ''}`;
     if (unit.status === 'changes') return `Your notes on round ${unit.round}; waits for a free slot`;
     if (unit.status === 'approved') return `Round ${unit.round} approved; waits to land`;
     return 'Waits for a free slot';
@@ -205,6 +212,7 @@ async function unitPage(key) {
             <div class="small soft"><a href="#/">Home</a> / ${{ region: 'Regions', country: '<a href="#/countries">Countries</a>', task: '<a href="#/tasks">Tasks</a>' }[kind]}</div>
             <div class="row"><h1>${esc(titleOf(key, unit))}</h1>${unit ? chip(unit.status) : '<span class="soft">Not started</span>'}</div>
             ${meta.length ? `<div class="soft">${meta.join(' · ')}</div>` : ''}
+            ${unit?.status === 'working' ? `<p class="soft">${esc(now(key, unit))}</p>` : ''}
             ${unit?.status === 'blocked' ? `<p class="notice notes">${esc(unit.reason)}</p>` : ''}
             <div class="row">${inReview ? `<a class="btn primary" href="#/${esc(key)}/round/${unit.round}">Review round ${unit.round}</a>` : ''}
                 ${!unit || unit.status === 'done' || unit.status === 'blocked' ? `<span class="row" data-startbox>${sessionSelect()}<button class="btn dark" data-start="${esc(key)}">${unit ? 'Start again' : r && waitsFor(r).length ? 'Start anyway' : 'Start'}</button></span>` : ''}</div>

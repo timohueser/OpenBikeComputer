@@ -215,6 +215,26 @@ fn segs_dist(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> f64 {
     f(a, c, d).min(f(b, c, d)).min(f(c, a, b)).min(f(d, a, b))
 }
 
+/// The other arms at each end of each way (`Ctx::nodes`), at `2 * way + start`. A point that a way runs through is no end
+/// of it: only the arm that leaves the way's own end writes that end's entry.
+pub(super) fn end_nodes(g: &WayGraph) -> Vec<Option<Vec<(u32, bool)>>> {
+    let mut nodes = vec![None; 2 * g.ways.len()];
+    let sets = (g.junctions.iter().map(|j| j.arms.iter().collect::<Vec<_>>()))
+        .chain(g.joints.iter().map(|j| j.arms.iter().collect()))
+        .chain(g.ends.iter().map(|e| vec![&e.arm]));
+    for arms in sets {
+        for a in &arms {
+            let w = &g.ways[a.way as usize];
+            if a.at != if a.dir > 0 { w.from } else { w.to } {
+                continue;
+            }
+            let others = arms.iter().filter(|b| !std::ptr::eq(**b, *a)).map(|b| (b.way, b.dir > 0)).collect();
+            nodes[2 * a.way as usize + usize::from(a.dir > 0)] = Some(others);
+        }
+    }
+    nodes
+}
+
 struct Ctx<'a> {
     g: &'a WayGraph,
     input: &'a CellInput,
@@ -241,16 +261,6 @@ impl<'a> Ctx<'a> {
                 classify(&input.features[p.feature.0 as usize], sections, true).expect("a part of a line feature").3
             })
             .collect();
-        let mut nodes: Vec<Option<Vec<(u32, bool)>>> = vec![None; 2 * g.ways.len()];
-        let sets = (g.junctions.iter().map(|j| j.arms.iter().collect::<Vec<_>>()))
-            .chain(g.joints.iter().map(|j| j.arms.iter().collect()))
-            .chain(g.ends.iter().map(|e| vec![&e.arm]));
-        for arms in sets {
-            for a in &arms {
-                let others = arms.iter().filter(|b| !std::ptr::eq(**b, *a)).map(|b| (b.way, b.dir > 0)).collect();
-                nodes[2 * a.way as usize + usize::from(a.dir > 0)] = Some(others);
-            }
-        }
         let mut way_of = vec![0; g.samples.len()];
         for w in &g.ways {
             way_of[w.samples.start as usize..w.samples.end as usize].fill(w.id);
@@ -265,7 +275,7 @@ impl<'a> Ctx<'a> {
             grid: Vec::new(),
             way_of,
             size: super::BUCKET_M / metres_per_unit_at(origin[1]),
-            nodes,
+            nodes: end_nodes(g),
             lengths: g.ways.iter().map(|w| between(&g.parts, &w.from, &w.to)).collect(),
         }
     }
@@ -791,31 +801,28 @@ fn states(ctx: &Ctx, ladders: &[Option<Ladder>]) -> Levels {
         .collect();
     let pass = Passages::new(ctx, ladders);
     // Deck ways that are ground, unless their deck keeps a passage (`Passages::holds`): over a culvert, or with no room
-    // for a deck between their A lines. A way with no passage station keeps none. A deck way that turns ground changes
-    // the A lines of the deck ways at its ends only.
+    // for a deck between their A lines. A way with no passage station keeps none. A deck way that turns ground can change
+    // the A lines of any deck way (`onward` reads on through decks), so every deck way still on a deck is asked again.
     let mut ground: Vec<bool> =
         (0..g.ways.len() as u32).map(|w| !ctx.deck_tagged(w) || (culvert[w as usize] && !pass.keeps(w))).collect();
     let mut deck_of: Vec<Option<DeckEnds>> = vec![None; g.ways.len()];
     let mut dirty: Vec<u32> = ways.iter().copied().filter(|&w| !ground[w as usize]).collect();
     for _ in 0..4 {
-        let mut turned = Vec::new();
+        let mut turned = false;
         for &w in &dirty {
             let ends = deck_ends(ctx, w, &ground, &pass);
             let len = ctx.lengths[w as usize];
             let short = |e: &DeckEnds| e.1 < ctx.s.deck_min_m || culvert[w as usize];
             if ends.is_none_or(|e| short(&e) && !pass.holds(ctx, w, e.0[0].unwrap_or(0.0), e.0[1].unwrap_or(len))) {
                 ground[w as usize] = true;
-                turned.push(w);
+                turned = true;
             }
             deck_of[w as usize] = ends;
         }
-        let next = turned.iter().flat_map(|&w| [(w, true), (w, false)]).flat_map(|(w, s)| ctx.others(w, s)).flatten();
-        dirty = next.map(|&(o, _)| o).filter(|&o| !ground[o as usize]).collect();
-        dirty.sort_unstable();
-        dirty.dedup();
-        if dirty.is_empty() {
+        if !turned {
             break;
         }
+        dirty.retain(|&o| !ground[o as usize]);
     }
     let mut out = Levels::default();
     for &w in &ways {

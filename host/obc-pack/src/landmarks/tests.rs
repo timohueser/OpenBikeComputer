@@ -130,7 +130,6 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
     let upstream =
         <sha1::Sha1 as sha1::Digest>::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let capture = json!({"path":"image.png", "metadata_path":"metadata.json"});
-    let allowed = BTreeSet::from(["Image.png".into()]);
     fs::write(root.join("image.png"), &bytes).unwrap();
     for (expected_sha1, license, artist, error) in [
         (upstream.as_str(), "licenses/by/4.0", Some("Example"), None),
@@ -167,7 +166,7 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
             },
         ];
         let sources = Sources::from(Vec::from(sources));
-        let result = assets::photo(&root, &sources, &capture, &allowed, "Q1");
+        let result = assets::photo(&root, &sources, &capture, "Image.png", "Q1");
         if let Some(error) = error {
             assert_eq!(result.unwrap_err(), error);
         } else {
@@ -200,12 +199,12 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
     });
     let sources = Sources::from(sources);
     assert_eq!(
-        assets::photo(&root, &sources, &capture, &allowed, "Q1").unwrap_err(),
+        assets::photo(&root, &sources, &capture, "Image.png", "Q1").unwrap_err(),
         "photo_thumbnail_revision_unverified"
     );
     let proven = json!({"path":"image.png","metadata_path":"metadata.json",
         "revision_before_path":"before.json","revision_after_path":"after.json"});
-    assert!(assets::photo(&root, &sources, &proven, &allowed, "Q1").is_ok());
+    assert!(assets::photo(&root, &sources, &proven, "Image.png", "Q1").is_ok());
     metadata["query"]["pages"]["1"]["imageinfo"][0]["sha1"] = json!("1111111111111111111111111111111111111111");
     let changed = serde_json::to_vec(&metadata).unwrap();
     fs::write(root.join("after.json"), &changed).unwrap();
@@ -213,7 +212,7 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
     list[2].bytes = changed.len() as u64;
     list[2].sha256 = hash(&changed);
     let sources = Sources::from(list);
-    assert_eq!(assets::photo(&root, &sources, &proven, &allowed, "Q1").unwrap_err(), "photo_revision_mismatch");
+    assert_eq!(assets::photo(&root, &sources, &proven, "Image.png", "Q1").unwrap_err(), "photo_revision_mismatch");
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -250,7 +249,7 @@ fn offline_compiler_and_filtered_photo_requests_preserve_production_order() {
         let filenames: &[&str] = match qid {
             "Q1" => &["Settled.png"],
             "Q2" => &["A-rejected.png", "B-fallback.png"],
-            _ => &["Unrelated.png"],
+            _ => &["Unrelated.png", "Unproven.png"],
         };
         let entity = json!({"id":qid,"labels":{"de":{"value":"Burg"}, "es":{"value":"Castillo"}},
         "sitelinks":{"dewiki":{"title":"Burg"}, "enwiki":{"title":"Castle"}, "eswiki":{"title":"Castillo"}},"claims":{
@@ -298,16 +297,24 @@ fn offline_compiler_and_filtered_photo_requests_preserve_production_order() {
             let sha1 = original.as_ref().map(|bytes| {
                 <sha1::Sha1 as sha1::Digest>::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>()
             });
-            let metadata = json!({"query":{"pages":{"1":{"title":format!("File:{filename}"),"imageinfo":[{
-                "url":format!("https://upload.wikimedia.org/{filename}"),"descriptionurl":format!("https://commons.wikimedia.org/wiki/File:{filename}"),
-                "timestamp":"2026-01-01T00:00:00Z","sha1":sha1.clone().unwrap_or_else(|| "0".repeat(40)),
+            let canonical = format!("Resolved-{filename}");
+            let key = format!("File:{filename}");
+            let aliases = if *filename == "Unproven.png" {
+                vec![]
+            } else {
+                vec![json!({"from":key,"to":format!("File:{canonical}")})]
+            };
+            let url = format!("https://upload.wikimedia.org/{canonical}");
+            let metadata = json!({"kind":"commons","key":key,"filename":canonical,"pageid":7,"revision":42,
+                "aliases":aliases,"imageinfo":{"url":url,"descriptionurl":format!("https://commons.wikimedia.org/wiki/File:{canonical}"),
+                "timestamp":"2026-01-01T00:00:00Z","sha1":sha1.unwrap_or_else(|| "0".repeat(40)),
                 "extmetadata":{"Artist":{"value":"Example"},"Credit":{"value":"Own work"},"LicenseUrl":{"value":"https://creativecommons.org/licenses/by/4.0/"}}
-            }]}}}});
+            }});
             pin(&metadata_path, "https://commons.wikimedia.org/w/api.php", serde_json::to_vec(&metadata).unwrap());
-            let mut image = json!({"source":"P18","metadata_path":metadata_path});
+            let mut image = json!({"source":"P18","filename":filename,"metadata_path":metadata_path});
             if let Some(bytes) = original {
                 let path = format!("photos/{qid}-{filename}");
-                pin(&path, &format!("https://upload.wikimedia.org/{filename}"), bytes);
+                pin(&path, &url, bytes);
                 image["path"] = path.into();
             }
             images.push(image);
@@ -328,9 +335,13 @@ fn offline_compiler_and_filtered_photo_requests_preserve_production_order() {
     assert!(first.records.iter().all(|record| record.default_language == "es"
         && record.variants.len() == 2
         && record.fallback_sources == ["Q29"]));
-    assert!(first.records[0].photo.is_some());
+    assert_eq!(
+        first.records[0].photo.as_ref().unwrap().file_identity.as_ref().unwrap().filename,
+        "Resolved-Settled.png"
+    );
     assert!(first.records[1..].iter().all(|record| record.photo.is_none()));
     assert!(first.omissions.iter().all(|omission| omission.reason == "no_usable_captured_image"
+        || (omission.qid == "Q3" && omission.reason == "photo_identity_mismatch")
         || omission.reason == "image_format"
         || omission.reason.starts_with("en:")));
     assert!(first
@@ -344,7 +355,10 @@ fn offline_compiler_and_filtered_photo_requests_preserve_production_order() {
     let request_output = root.join("requests");
     let requests = photo_requests(&manifest, &boundary, &request_output, Some(&BTreeSet::from(["Q2".into()]))).unwrap();
     let expected: Vec<_> = full.requests.iter().filter(|request| request.qid == "Q2").collect();
-    assert_eq!(full.requests.iter().map(|request| request.qid.as_str()).collect::<Vec<_>>(), ["Q2", "Q3"]);
+    assert_eq!(
+        full.requests.iter().map(|r| (r.qid.as_str(), r.filename.as_str())).collect::<Vec<_>>(),
+        [("Q2", "B-fallback.png"), ("Q3", "Unrelated.png")]
+    );
     assert_eq!(requests.requests.len(), 1);
     assert_eq!(requests.requests[0].metadata_path, "photos/Q2-B-fallback.png.json");
     assert_eq!(serde_json::to_value(&requests.requests).unwrap(), serde_json::to_value(expected).unwrap());

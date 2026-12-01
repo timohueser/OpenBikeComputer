@@ -71,7 +71,8 @@ pub struct Profile {
     pub walking: bool,
     /// Moving time follows the mountain-bike pace curve.
     pub mtb_pace: bool,
-    /// The cost discount per level of a signed cycle route, on a road the rider cycles.
+    /// The share of the class preference of a road that each level of a signed cycle route takes
+    /// away, on a road the rider cycles. 1 takes it away at every level.
     pub route_bonus: f64,
     /// The highest SAC grade on foot, or MTB grade by bike.
     pub max_difficulty: u8,
@@ -101,7 +102,7 @@ impl Profile {
                     climb: 10.0,
                 },
                 mtb_pace: false,
-                route_bonus: 0.1,
+                route_bonus: 1.0,
                 max_difficulty: 1,
             },
             Self {
@@ -113,7 +114,7 @@ impl Profile {
                     climb: 6.0,
                 },
                 mtb_pace: false,
-                route_bonus: 0.04,
+                route_bonus: 0.125,
                 max_difficulty: 1,
             },
             Self {
@@ -145,6 +146,7 @@ impl Profile {
             road: [1.2, 1.4, 4.0, 1.0, 1.0, 8.0, 2.0],
             climb: 6.0,
         };
+        mtb.route_bonus = 0.04;
         mtb.max_difficulty = 2;
         mtb.mtb_pace = true;
         profiles.push(mtb);
@@ -182,9 +184,8 @@ impl Profile {
                 return Err("Weights must be finite, positive and at most 1000; climb may be zero".into());
             }
         }
-        // Five route levels at the bonus must leave a positive factor.
-        if !self.route_bonus.is_finite() || !(0.0..0.2).contains(&self.route_bonus) {
-            return Err("A route bonus is a fraction below 0.2 per route level".into());
+        if !(0.0..=1.0).contains(&self.route_bonus) {
+            return Err("A route bonus is a share from 0 to 1 per route level".into());
         }
         Ok(())
     }
