@@ -268,7 +268,8 @@ fn carried_levels(key: CellKey, input: &CellInput, computed: &WayGraph) -> (usiz
 /// those that the bake's merge (`level_tags::merge`) gives of what the cells find, storey and slab included; and the
 /// graph of the storeys (`build_levelled`) gives every way inside a cell's square the level of its stretch's state,
 /// with no way on a HIDDEN stretch, and cuts each bridge at its end lines; a tunnel way keeps its level. A change of the
-/// levels or of their rules takes a new bake of the fixture.
+/// levels or of their rules takes a new bake of the fixture. The fixture's tunnel ways still carry `levels` of an older
+/// bake: the merge tags no tunnel way, so those are not compared, and the graph ignores them (`level_tags::split`).
 pub fn the_tiles_carry_the_levels_of_each_cell(census: &Census) {
     let (mut faults, mut ways, mut ends) = (Vec::new(), 0, 0);
     // A feature by its kind and tags, the same in each tile that holds it; and its level tags.
