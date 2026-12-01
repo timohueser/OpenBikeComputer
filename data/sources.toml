@@ -1673,6 +1673,22 @@ refresh = "manual"
 keep = "archive"
 redistribute = true
 
+[[source]]
+id = "geology-gb-nir"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Northern Ireland bedrock at 1:250 000 for the TrailView lithology"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "Contains Geological Survey of Northern Ireland information licensed under the Open Government Licence"
+obligations = "Credit the source as the attribution says"
+fetch = { kind = "http", url = "https://admin.opendatani.gov.uk/dataset/7c00c1f5-6cd3-405d-b79e-61c19c4990b9/resource/07b32481-a218-4591-b245-bea5543a060f/download/ni_250k_bedrock_geology_polygons.gpkg" }
+extent = [-9, 54, -5, 56]
+version = "digest"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"
