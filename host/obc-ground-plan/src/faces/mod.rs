@@ -994,13 +994,16 @@ fn graph_points(
             continue;
         }
         let at = [sample_at(g, &lines[la], &j.arms[0].at, j.pos), sample_at(g, &lines[lb], &j.arms[1].at, j.pos)];
-        // The face takes the label of the lesser key at the joint, and blends both arms (its label's host lines).
+        // The face takes the label of the lesser key at the joint, and blends both arms (its label's host lines); a
+        // bore's keeps its owner's floor (`heights::by_label`).
         let ka = (class(la), lines[la].key[at[0]]);
         let kb = (class(lb), lines[lb].key[at[1]]);
         let (owner, k) = if ka <= kb { (la, 0) } else { (lb, 1) };
         let (mut label, rank) =
             way_label(ctx.rules, &lines[owner], legs::leg(&lines[owner].cuts, at[k], j.arms[k].dir));
-        label.rule = HeightRule::Blend;
+        if j.arms[0].level != Level::Tunnel {
+            label.rule = HeightRule::Blend;
+        }
         let radius = lines[la].sec.inner_radius_m.min(lines[lb].sec.inner_radius_m);
         let gp = ctx.global(j.pos);
         out.push(Point {
