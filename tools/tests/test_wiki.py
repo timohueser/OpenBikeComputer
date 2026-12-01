@@ -298,6 +298,11 @@ class Wiki(unittest.TestCase):
         self.assertEqual(photo["revision_after"]["query"]["pages"]["compact"]["imageinfo"][0]["description_revision"], 21)
         self.assertEqual((self.work / photo["asset"]["path"]).read_bytes(), b"jpeg bytes")
         self.assertEqual(catalog.fact(self.db, "mediainfo", "M7")["revision"], 30)
+        for qid in ("Q1", "Q2"):
+            out = self.root / qid
+            shards.export(self.db, self.work, out, [qid], [])
+            assets = {path.name: path.read_bytes() for path in (out / "content/assets").glob("*")}
+            self.assertEqual(assets, {photo["asset"]["sha256"]: b"jpeg bytes"} if qid == "Q1" else {})
         if TOOLS:
             shards.write(self.db, self.work, self.root / "out")
             q1, q2 = (members(self.root / "out" / f"cells/{subjects.cells([lon, lat, lon, lat])[0]}.tar.zst") for lon, lat in ((7.1, 47.1), (7.2, 47.2)))
@@ -331,7 +336,7 @@ class Wiki(unittest.TestCase):
     def test_the_facts_of_a_chunk_hold_its_subjects_and_the_classes_of_their_types(self):
         self.subjects(dict(osm="n1", wikidata="Q1", box=[7.1, 47.1, 7.1, 47.1]), dict(osm="n2", wikidata="Q999"))
         self.wikidata()
-        shards.export(self.db, self.root / "facts", ["Q1"], [])
+        shards.export(self.db, self.work, self.root / "facts", ["Q1"], [])
         found = facts({str(path.relative_to(self.root / "facts")): path.read_bytes()
                        for path in (self.root / "facts").rglob("*.json")})
         self.assertEqual(found, {("link", "wikidata:Q1"), ("entity", "Q1"), ("entity", "Q2"), ("entity", "Q3"),
