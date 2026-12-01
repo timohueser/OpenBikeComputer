@@ -1570,7 +1570,7 @@ mod tests {
     use obc_data::prepared::MANIFEST;
 
     const AREA: &str = "europe/test";
-    const OPTIONAL_SOURCES: [&str; 8] = [
+    const OPTIONAL_SOURCES: [&str; 9] = [
         "climate",
         "snow",
         "esa-worldcover",
@@ -1579,6 +1579,7 @@ mod tests {
         "egdi-geology",
         "igme5000",
         "land-cover-de",
+        "geology-de",
     ];
     const OPTIONAL: [&str; 7] = [
         "climate",
@@ -2675,8 +2676,12 @@ mod tests {
         );
         assert_eq!(
             read(get("planner/trailview-lithology")),
-            [r#"planner/trailview-rules["materials.json", "ground.json"]"#, "igme5000[]", "egdi-geology[]",],
-            "no national geology map meets the box"
+            [
+                r#"planner/trailview-rules["materials.json", "ground.json"]"#,
+                "igme5000[]",
+                "egdi-geology[]",
+                "geology-de[]"
+            ]
         );
         assert_eq!(read(get("planner/trailview-region")), [r#"planner/trailview-rules["regions.json"]"#]);
         assert_eq!(

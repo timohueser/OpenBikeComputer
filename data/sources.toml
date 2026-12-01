@@ -1522,6 +1522,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-de"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BGR surface geology of Germany at 1:250 000 for the TrailView lithology"
+licence = "LicenseRef-GeoNutzV"
+licence_url = "https://sg.geodatenzentrum.de/web_public/gdz/lizenz/geonutzv.pdf"
+attribution = "GÜK250 © BGR, Hannover. Lithology adapted for TrailView."
+obligations = "Credit BGR and identify modifications"
+fetch = { kind = "http", url = "https://download.bgr.de/bgr/Geologie/GUEK250/shp/guek250.zip" }
+extent = [5.8, 47.2, 15.1, 55.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "geology-ie"
 kind = "data"
 group = "Land cover and imagery"
