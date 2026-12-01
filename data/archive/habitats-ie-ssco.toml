@@ -1,0 +1,4 @@
+name = "NPWS Site Specific Conservation Objectives, March 2025, habitat shapefiles"
+sources = ["habitats-ie-ssco"]
+coverage = "Republic of Ireland, surveyed SAC habitats"
+urls = ["https://www.npws.ie/sites/default/files/SSCO_March2025_shp.zip"]
