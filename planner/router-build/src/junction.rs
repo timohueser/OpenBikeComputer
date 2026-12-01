@@ -86,7 +86,8 @@ impl Junctions {
     /// where `onward` roads depart where `before` arrives (`onward`).
     pub fn cost(&self, graph: &Graph, before: u32, after: u32, onward: usize) -> u64 {
         let signal = if self.enters(graph, before) { SIGNAL_M } else { 0.0 };
-        let choice = onward >= 2 && !self.through(graph, before, after);
+        // The road back always pays, or a route rides a few metres into a spur to turn for free.
+        let choice = back(&graph.roads, before, after) || onward >= 2 && !self.through(graph, before, after);
         let turn = if choice { TURN_M * (1.0 - cosine(graph, before, after)) } else { 0.0 };
         (signal + turn).round() as u64
     }
@@ -327,6 +328,8 @@ pub(crate) mod tests {
         // A bend between two ways with no side road.
         let bend = graph(&CROSS, &[(1, &[0, 1], STREET), (3, &[1, 3], STREET)]);
         assert_eq!(turn(&bend, [0, 1, 3]), 0);
+        // The road back at the end of a spur with one other road.
+        assert_eq!(turn(&bend, [0, 1, 0]), 200);
     }
 
     #[test]
