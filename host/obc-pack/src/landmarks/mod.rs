@@ -344,9 +344,15 @@ fn json_pinned(root: &Path, sources: &Sources, path: &str) -> Result<Value, Stri
     } else if value["kind"] == "commons" {
         let mut info = value["imageinfo"].clone();
         info["description_revision"] = value["revision"].clone();
-        Ok(
-            serde_json::json!({"query":{"pages":{"compact":{"title":format!("File:{}",string(&value,"filename")?),"pageid":value["pageid"],"revisions":[{"revid":value["revision"]}],"imageinfo":[info],"categories":value["categories"].as_array().into_iter().flatten().map(|title|serde_json::json!({"title":title})).collect::<Vec<_>>()}}}}),
-        )
+        let page = serde_json::json!({
+            "title": format!("File:{}", string(&value, "filename")?),
+            "pageid": value["pageid"],
+            "revisions": [{"revid": value["revision"]}],
+            "imageinfo": [info],
+            "categories": value["categories"].as_array().into_iter().flatten()
+                .map(|title| serde_json::json!({"title": title})).collect::<Vec<_>>(),
+        });
+        Ok(serde_json::json!({"query": {"redirects": value["aliases"], "pages": {"compact": page}}}))
     } else if value["kind"] == "mediainfo" {
         Ok(serde_json::json!({"entities":{string(&value,"key")?:{"statements":value["statements"]}}}))
     } else if value["kind"] == "category" {
@@ -874,35 +880,39 @@ fn prepare_article(
         let near = summit.zip(signals.camera).is_some_and(|(summit, camera)| metres(summit, camera) <= CAMERA_METRES);
         let of = signals.views(&categories, "Views of ");
         let depicts = signals.depicts.contains(qid);
-        if !allowed.contains(&signals.filename) {
+        let metadata = json_pinned(root, sources, string(image, "metadata_path")?)?;
+        let requested = image["filename"].as_str().unwrap_or(&signals.filename).replace('_', " ");
+        if !allowed.contains(&requested)
+            || (requested != signals.filename
+                && assets::resolved_page(&metadata, &format!("File:{requested}")).is_err())
+        {
             omit("photo", "photo_identity_mismatch".into());
             continue;
         }
-        let metadata = json_pinned(root, sources, string(image, "metadata_path")?)?;
         let (page, _) = assets::described(&metadata)?;
         if let Err(reason) = assets::photo_attribution(&page["imageinfo"][0]) {
             omit("photo", reason);
             continue;
         }
-        ranked.push((((tier, near, !of, !depicts), signals.filename), image, allowed));
+        ranked.push((((tier, near, !of, !depicts), signals.filename), image, requested));
     }
     ranked.sort_by(|a, b| a.0.cmp(&b.0));
     let mut photo = None;
     let mut asked = 0;
-    for ((_, filename), image, allowed) in &ranked {
+    for ((_, filename), image, requested) in &ranked {
         // Metadata alone ranks a candidate. Bytes arrive only after the compiler has asked for them.
         if image.get("path").is_none() {
-            if select_photos && asked < PHOTO_REQUESTS && allowed.contains(filename) {
+            if select_photos && asked < PHOTO_REQUESTS {
                 asked += 1;
                 requests.push(PhotoRequest {
                     qid: qid.into(),
-                    filename: filename.clone(),
+                    filename: requested.clone(),
                     metadata_path: string(image, "metadata_path")?.to_owned(),
                 });
             }
             continue;
         }
-        match assets::photo(root, sources, image, allowed, qid) {
+        match assets::photo(root, sources, image, filename, qid) {
             Ok((candidate, pixels)) => {
                 fs::write(output.join(&candidate.path), pixels).map_err(|e| e.to_string())?;
                 photo = Some(candidate);
