@@ -66,8 +66,9 @@ checks 1 and 2, kinks, short features and crashes, with every kink, short featur
 Run it under a memory cap:
 `systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 timeout 600 <debug> --faces-bench`.
 `--sheet` puts the pictures in rows of `COLUMNS` into `out.png`.
-`--storeys` writes per place the storeys over the ground from above (`<place>-storeys.png`), seen obliquely with the
-crate's heights (`<place>-oblique.png`, `--oblique HEADING,PITCH`, default 30,35), their counts and checks
+`--storeys` writes per place the storeys over the ground and storey 0's guard rails (magenta) and delineators
+(cyan) from above (`<place>-storeys.png`), seen obliquely with the crate's heights (`<place>-oblique.png`,
+`--oblique HEADING,PITCH`, default 30,35), their counts, checks and the metres of guard rail of their cells
 (`<place>-storeys.json`) and with `--gltf` `<place>-storeys.glb`.
 
 The heights (run each under the memory cap above):

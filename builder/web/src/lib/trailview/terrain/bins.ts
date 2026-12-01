@@ -222,8 +222,6 @@ export interface Line {
     /** A tunnel's tag `parts`: the parts of the two ends of its chain. */
     parts?: string;
 }
-/** An OSM guardrail or retaining wall beside a road, in world units, with a wall's `height` tag. */
-interface Barrier { xy: number[]; wall: boolean; height?: number }
 /** A lake: its level, and its rings in world units; a ring after an outer ring and before the next is its hole. */
 export interface Lake { level: number; rings: number[][]; outer: boolean[] }
 /** A building's rings in world units. */
@@ -235,7 +233,7 @@ export interface Building { rings: number[][]; outer: boolean[] }
 export interface Shapes {
     /** The zoom of the tile, and its square in world units: west, north, east and south. */
     zoom: number; square?: number[];
-    lines: Line[]; lakes: Lake[]; seas: Lake[]; areas: Omit<Lake, 'level'>[]; pads: Lake[]; buildings: Building[]; barriers: Barrier[];
+    lines: Line[]; lakes: Lake[]; seas: Lake[]; areas: Omit<Lake, 'level'>[]; pads: Lake[]; buildings: Building[];
     crossings: { x: number; y: number }[];
     /** Each part of a bridge whole, missing heights included, in world units, and the half-width of its deck in metres. */
     bridges: { xy: number[]; half: number }[];
@@ -560,7 +558,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], feature: number, { 
 
 function shapesOf(list: Feature[], tile: Node): Shapes {
     const frame = frameOf(tile), { world, drawn, area } = frame;
-    const lines: Line[] = [], lakes: Lake[] = [], seas: Lake[] = [], areas: Shapes['areas'] = [], pads: Lake[] = [], barriers: Barrier[] = [], crossings: Shapes['crossings'] = [];
+    const lines: Line[] = [], lakes: Lake[] = [], seas: Lake[] = [], areas: Shapes['areas'] = [], pads: Lake[] = [], crossings: Shapes['crossings'] = [];
     const bridges: Shapes['bridges'] = [];
     // The beds are made at the first sidewalk that a building is near.
     const buildings = frame.buildings(list), town = townOf(buildings);
@@ -582,10 +580,6 @@ function shapesOf(list: Feature[], tile: Node): Shapes {
             if (tops.length) pads.push({ level: Math.min(...tops) - PLATFORM_GAP_M, ...area(parts) });
             continue;
         }
-        if (kind === 'guard-rail' || kind === 'retaining-wall') {
-            for (const { xy } of parts) barriers.push({ xy: Array.from({ length: xy.length / 2 }, (_, v) => world(xy, v)).flat(), wall: kind === 'retaining-wall', height: parseFloat(tags.height) || undefined });
-            continue;
-        }
         if (kind === 'crossing') {
             if (zebraTagged(tags)) for (const { xy } of parts) crossings.push({ x: world(xy, 0)[0], y: world(xy, 0)[1] });
             continue;
@@ -597,7 +591,7 @@ function shapesOf(list: Feature[], tile: Node): Shapes {
     junctionPlanes(lines);
     abutments(lines);
     const side = 2 ** (30 - tile.level);
-    return { zoom: tile.level, square: [tile.x * side, tile.y * side, (tile.x + 1) * side, (tile.y + 1) * side], lines, lakes, seas, areas, pads, buildings, barriers, crossings, bridges };
+    return { zoom: tile.level, square: [tile.x * side, tile.y * side, (tile.x + 1) * side, (tile.y + 1) * side], lines, lakes, seas, areas, pads, buildings, crossings, bridges };
 }
 
 /**

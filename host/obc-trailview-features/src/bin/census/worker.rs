@@ -59,6 +59,8 @@ struct Built {
     mesh: Option<CellMesh>,
     /// The cell's levels (`graph::levels`), for the census of the crossings.
     levels: Value,
+    /// The metres of guard rail in the cell (`Edges::rail_m`).
+    rail_m: f64,
 }
 
 impl Built {
@@ -163,6 +165,7 @@ impl Worker<'_> {
                 let mut graph = build.graph.clone();
                 obc_ground_plan::graph::levels(&mut graph, &input, &self.rules.sections, &self.rules.structures);
                 let levels = crate::fixture::levels_detail(&graph, &input.terrain);
+                let rail_m = obc_ground_plan::mesh::edges::place(&build.graph, &input, self.rules).rail_m();
                 Slot::Built(Box::new(Built {
                     build,
                     terrain: input.terrain,
@@ -172,6 +175,7 @@ impl Worker<'_> {
                     probe,
                     mesh: None,
                     levels,
+                    rail_m,
                 }))
             }
         };
@@ -293,6 +297,7 @@ impl Worker<'_> {
         line["heap"] = json!(b.heap);
         line["heap_mesh"] = json!(heap_mesh);
         line["rss_kb"] = json!(rss_kb());
+        line["rail_m"] = json!(b.rail_m);
         for (k, v) in [
             ("tiles", build.tiles),
             ("pages", build.pages),
