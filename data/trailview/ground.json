@@ -203,6 +203,34 @@
         }
       },
       {
+        "source": "land-cover-gb-sct-hlcm",
+        "protocol": "raster",
+        "combine": "authority",
+        "about": "The first-choice 10 m EUNIS raster fills gaps in the surveyed HabMoS polygons. Plantation origin alone gives no leaf type.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["2", "bog"],
+            ["3", "marsh"],
+            ["4", "marsh"],
+            ["5", "rough-grass"],
+            ["7", "wet-grassland"],
+            ["8", "rough-grass"],
+            ["10", "scrub"],
+            ["11", "scrub"],
+            ["12", "heath"],
+            ["13", "scrub"],
+            ["14", "broadleaf-forest"],
+            ["17", "needleleaf-forest"],
+            ["19", "scree"],
+            ["20", "bare-rock"],
+            ["26", "sand"],
+            ["27", "beach"],
+            ["28", "bare-rock"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-gb-sct",
         "protocol": "archive-features",
         "layer": "HABMOSNVCCLEANED_SCOTLAND",
