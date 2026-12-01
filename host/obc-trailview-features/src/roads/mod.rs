@@ -851,8 +851,15 @@ pub fn solve(
     let piped: Vec<rows::UntaggedCrossing> =
         (0..k_least.len()).filter(|&i| holds[i]).filter_map(|i| Some(untagged[k_untagged[i]?])).collect();
     let town = Town::new(&net, (rivers, &near.culverts), (&piped, classes), near.buildings);
-    let (ways, joins, walks) =
-        align::align(&net, &z, &known, &beds.held, &stay, &water, &ground, classes, &mine, &town);
+    // A follower more than APART_M off its leader is not level with it.
+    let mut level = beds.level.clone();
+    for (v, c) in beds.pins.variables.iter().zip(&beds.pins.coefficients) {
+        if !all_known(v) || (0..3).map(|j| c[j] * z[v[j]]).sum::<f64>().abs() > APART_M {
+            level[v[0]] = false;
+        }
+    }
+    let beds_of = align::Beds { held: &beds.held, level: &level };
+    let (ways, joins, walks) = align::align(&net, &z, &known, beds_of, &stay, &water, &ground, classes, &mine, &town);
     for (way, &(f, p)) in ways.into_iter().zip(&net.way_feature) {
         solved.ways[f][p] = Some(way);
     }

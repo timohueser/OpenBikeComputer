@@ -2,7 +2,7 @@
 //! the chains of tunnels and bridges, the beds of ways side by side, the decks over what they cross,
 //! and the ways that pass over each other.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rstar::primitives::GeomWithData;
 use rstar::{RTree, AABB};
@@ -263,6 +263,8 @@ pub(crate) struct Beds {
     pub pins: Pins<3>,
     /// Per variable, whether a bed holds it.
     pub held: Vec<bool>,
+    /// Per variable, whether it lies on a bed: a follower's, or its leader's from the first foot of a run to its last.
+    pub level: Vec<bool>,
     /// Per segment, whether it lies within RAMP_M past the end of a bed, along its way and the ways that run
     /// on from it: there the follower leaves as a ramp.
     pub ramp: Vec<bool>,
@@ -364,17 +366,31 @@ pub(crate) fn beds(net: &Network, classes: &Classes, terrain: &dyn Terrain) -> B
         length[r] += along[last] - along[first];
         witness[r] |= ground;
     }
-    let mut out = Beds { pins: Pins::default(), held: vec![false; net.count], ramp: vec![false; net.length.len()] };
+    let mut out = Beds {
+        pins: Pins::default(),
+        held: vec![false; net.count],
+        level: vec![false; net.count],
+        ramp: vec![false; net.length.len()],
+    };
     let mut bed = Vec::new();
     for (i, &(w, first, last, _)) in kept.iter().enumerate() {
         let r = root(&mut parent, i);
         if length[r] < BESIDE_MIN_M || !witness[r] {
             continue;
         }
+        // Per leader way, the first and last vertex of its segments under the run's feet.
+        let mut under: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
         for (v, l) in leader.iter().enumerate().take(last + 1).skip(first) {
             let (k, tau) = l.unwrap();
             out.pins.push([net.vertex_var[v], net.a[k], net.b[k]], [1.0, -(1.0 - tau), -tau], 0.0);
             out.held[net.vertex_var[v]] = true;
+            out.level[net.vertex_var[v]] = true;
+            let s = net.segment_start[k];
+            let span = under.entry(net.segment_way[k]).or_insert((s, s + 1));
+            *span = (span.0.min(s), span.1.max(s + 1));
+        }
+        for (lo, hi) in under.into_values() {
+            (lo..=hi).for_each(|u| out.level[net.vertex_var[u]] = true);
         }
         bed.push((w, first, last));
     }

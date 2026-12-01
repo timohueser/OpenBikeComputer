@@ -108,6 +108,10 @@ pub struct Plan {
     pub side: u8,
     /// The sides of the segment from the vertex on that have a sidewalk: `WALK_LEFT` and `WALK_RIGHT`.
     pub walk: u8,
+    /// The vertex lies on a bed on the ground (`roads::rows::beds`): a follower's, or an end of its leader's segment at
+    /// a follower's foot, within `APART_M` of the leader. A segment whose ends both have it lies at grade with the
+    /// way beside it.
+    pub level: bool,
 }
 
 /// A point, a line or a ring of a feature, in world coordinates, with a height per point (NaN where
