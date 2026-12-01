@@ -1640,6 +1640,23 @@ version = "digest"
 keep = "archive"
 redistribute = true
 
+[[source]]
+id = "geology-gb"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "UK bedrock at 1:625 000 for the TrailView lithology"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "Contains British Geological Survey materials © UKRI 2024"
+obligations = "Credit the source as the attribution says"
+fetch = { kind = "capture", url = "https://www.bgs.ac.uk/download/bgs-geology-625k-bedrock/?wpdmdl=115345" }
+extent = [-9, 49, 2, 61]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"
