@@ -304,6 +304,19 @@ class Wiki(unittest.TestCase):
             self.assertIn(f"content/assets/{photo['asset']['sha256']}", q1)
             self.assertFalse(any(name.startswith("content/assets/") for name in q2))
 
+    def test_matching_thumbnail_checks_from_a_lagging_replica_cannot_supply_an_older_upload(self):
+        key = "File:Hill.jpg"
+        info = dict(thumburl=commons.THUMBNAIL + "a/ab/Hill.jpg/500px-Hill.jpg", thumbwidth=500)
+        pinned = dict(kind="commons", key=key, status="present", identity="commons:7", revision=8, imageinfo=info,
+                      file_revision=dict(timestamp="2026-01-02T00:00:00Z", sha1="new"))
+        catalog.put(self.db, pinned)
+        stale = dict(pinned, file_revision=dict(timestamp="2026-01-01T00:00:00Z", sha1="old"))
+        with patch.object(commons, "commons_metadata", return_value=[(key, stale)]):
+            commons.photos(self.db, Mock(), self.work, [key])
+        self.assertEqual(catalog.fact(self.db, "commons", key), pinned)
+        self.assertIsNone(catalog.fact(self.db, "file", key))
+        self.assertTrue(catalog.failed(self.db, "file", key))
+
     def test_candidates_are_the_classes_the_subjects_and_the_resolved_links_of_peaks(self):
         self.subjects(dict(osm="n1", wikidata="Q1", peak=True, box=[7.1, 47.1, 7.1, 47.1]),
                       dict(osm="w2", wikidata="Q999", box=[7.2, 47.2, 7.2, 47.2]))
@@ -465,6 +478,53 @@ class Wiki(unittest.TestCase):
         self.assertTrue(all(len(found) == 1 for found in names.values()), "a fact has one form in the version")
         self.assertNotIn(fact(kind="entity", key="Q2", **old)[0], written["common.tar.zst"], "this run's fact wins")
         self.assertEqual(texts, [dict(kind="article", key="en:Monaco", status="missing")], "no kept text without publish_text")
+
+    @unittest.skipUnless(shutil.which("zstd"), "zstd is unavailable")
+    def test_extension_keeps_the_newest_commons_file_with_its_metadata_witness_and_asset(self):
+        self.wikidata()
+        published, expected = {}, {}
+
+        def photo(key, day, description):
+            image = day.encode()
+            sha = dumps.hashlib.sha256(image).hexdigest()
+            upload = dict(timestamp=f"2026-01-{day}T00:00:00Z", sha1=dumps.hashlib.sha1(image).hexdigest())
+            meta = dict(kind="commons", key=key, status="present", identity="commons:42",
+                        revision=description, file_revision=upload, imageinfo=upload)
+            proof = commons.witness(meta)
+            file = dict(kind="file", key=key, status="present", identity=meta["identity"], revision=upload,
+                        revision_before=proof, revision_after=proof,
+                        asset=dict(path=f"assets/{sha}", sha256=sha))
+            return meta, file, image
+
+        for key, prior_pin, local_pin, local_has_file, wins in [
+            ("File:Upload.jpg", ("02", 8), ("01", 8), True, "prior"),
+            ("File:Credit.jpg", ("03", 10), ("03", 9), True, "prior"),
+            ("File:Local.jpg", ("04", 11), ("05", 12), True, "local"),
+            ("File:Candidate.jpg", ("06", 11), ("07", 12), False, "prior"),
+            ("File:Restored.jpg", ("08", 12), ("09", 11), True, "local"),
+        ]:
+            prior, local = photo(key, *prior_pin), photo(key, *local_pin)
+            catalog.put(self.db, local[0])
+            if local_has_file:
+                catalog.put(self.db, local[1])
+                asset = self.work / local[1]["asset"]["path"]
+                asset.parent.mkdir(exist_ok=True)
+                asset.write_bytes(local[2])
+            if key == "File:Local.jpg":
+                for stale, kept in zip(prior[:2], local[:2]):
+                    catalog.put(self.db, stale)
+                    self.assertEqual(catalog.fact(self.db, stale["kind"], key), kept)
+            for record, contents in ((prior, published), (prior if wins == "prior" else local, expected)):
+                for value in record[:2]:
+                    data = encoded(value)
+                    contents[f"content/{value['kind']}/{dumps.hashlib.sha256(data).hexdigest()}.json"] = data
+                contents[f"content/{record[1]['asset']['path']}"] = record[2]
+
+        earlier = self.root / "before.tar.zst"
+        shards.archive(earlier, published.items())
+        out = self.root / "out"
+        shards.write(self.db, self.work, out, keep=dict(before=[dict(path="common.tar.zst", file=str(earlier))]))
+        self.assertEqual(members(out / "common.tar.zst"), expected)
 
     @unittest.skipUnless(TOOLS, "Osmium and zstd are unavailable")
     def test_a_second_run_keeps_every_shard_and_never_downgrades_an_earlier_fact(self):
