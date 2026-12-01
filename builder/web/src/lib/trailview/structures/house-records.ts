@@ -240,9 +240,12 @@ function door(angle: number, front?: [number, number]): number {
     return Math.abs(along) >= Math.abs(across) ? (along > 0 ? 2 : 4) : across > 0 ? 3 : 1;
 }
 
-/** A house whose footprint, the circle of its half sides and these metres, comes within a tunnel part's half-width of
- * its room may reach into the room: its eaves, its balconies and its walls below the ground. */
+/** A house whose footprint, the circle of its half sides and these metres, comes within a tunnel part's room may reach
+ * into it: its eaves, its balconies and its walls below the ground. */
 const PART_REACH_M = 2;
+/** A room reaches this many half-widths from its chord, at the outside of a sharp bend: `mitre_max` of
+ * data/trailview/parts.json. */
+const MITRE = 3;
 
 /** The metres from point (x, y) to the segment from (ax, ay) to (bx, by), all in tile units, at `m` metres per unit. */
 function segmentMetres(x: number, y: number, ax: number, ay: number, bx: number, by: number, m: number): number {
@@ -291,7 +294,7 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
             const [L, W, angle] = piece.width >= piece.depth ? [piece.width, piece.depth, fit.angle] : [piece.depth, piece.width, fit.angle + Math.PI / 2];
             const x = Math.round((left + x0 + piece.x / m) * scale), y = Math.round((top + y0 - piece.y / m) * scale);
             const cx = x0 + piece.x / m, cy = y0 - piece.y / m, reach = Math.hypot(L, W) / 2 + PART_REACH_M;
-            const over = rooms.some(([ax, ay, bx, by, half]) => segmentMetres(cx, cy, ax, ay, bx, by, m) <= half + reach);
+            const over = rooms.some(([ax, ay, bx, by, half]) => segmentMetres(cx, cy, ax, ay, bx, by, m) <= MITRE * half + reach);
             records.push(x, y, f32(angle), f32(L), f32(W), f32(outline ? wall || (kind === GREENHOUSE ? GREENHOUSE_WALL_M : OUTLINE_WALL_M) : wall), f32(unit),
                 (kind | (roof << 4) | (+outline << 6) | (+flatRoof << 7) | (door(angle, front) << 8) | (+over << 11) | (seed << 16)) >>> 0);
         }
