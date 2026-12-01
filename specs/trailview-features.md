@@ -505,8 +505,9 @@ The bake adds these to the features of the road solver:
 2. The bake builds each zoom-16 cell of each zoom-13 tile that holds a way of the road solver as the
    viewer does: from the zoom-13 tiles of the bake and the terrain tiles of zooms 13 and 12 of the
    grid. Each cell decides the ways inside its square.
-3. A way has a state where it is a bridge, or where it ends at the body of a way that it crosses
-   (the smaller way, the later row of `roads.json`; of one row, the tunnel).
+3. A way has a state where it is a bridge, or where it ends at the body of a way that it crosses.
+   The way that ends is the smaller one, the later row of `roads.json`; of one row, the tunnel
+   ends, and then neither way has a state (rule 4).
 4. A tunnel way has no state: a tunnel is a way of the kind `tunnel`, or a way of a ground kind
    tagged `tunnel=yes` (the shallow tunnels of Heights). A reader ignores `levels` on a tunnel way.
 5. The A lines of one deck group that cross or lie within `edge_band_m` of each other move in
