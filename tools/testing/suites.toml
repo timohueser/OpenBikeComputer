@@ -709,7 +709,7 @@ id = "ci.trailview-height-shaders"
 route = "ordinary"
 command = "tools/check_height_shaders.mjs"
 jobs = ["guards"]
-triggers = ["builder/web/src/lib/trailview/**/*.wgsl", "builder/web/src/lib/trailview/gpu/include.ts", "tools/check_height_shaders.mjs", "tools/wgsl-inlined.mjs"]
+triggers = ["builder/web/src/lib/trailview/**/*.wgsl", "builder/web/src/lib/trailview/gpu/include.ts", "tools/check_height_shaders.mjs", "builder/web/tests/browser/trailview/phone-compile.js"]
 
 [[suite]]
 id = "ci.memory-x-guard"

@@ -4,17 +4,18 @@
 // size: every call site inlines its callee, as Metal does. It posts the source bytes, the functions, the inlined
 // bytes, the compile time, the result and the errors. Controls: a tiny shader after a refused big one in the same
 // load, and in a fresh load. `node phone-compile.js FILE.wgsl ENTRY` prints the graded stub sets without a browser.
-(() => {
+(async () => {
     /** The functions of composed WGSL without comments: body range, return type without attributes, call sites. */
     function parse(code) {
         const fns = new Map(), re = /\bfn\s+([A-Za-z_]\w*)\s*\(/g;
         for (let m; (m = re.exec(code));) {
             let i = re.lastIndex, depth = 1;
-            while (depth) depth += { '(': 1, ')': -1 }[code[i++]] ?? 0;
+            while (depth && i < code.length) depth += { '(': 1, ')': -1 }[code[i++]] ?? 0;
             const open = code.indexOf('{', i);
             let j = open + 1;
             depth = 1;
-            while (depth) depth += { '{': 1, '}': -1 }[code[j++]] ?? 0;
+            while (depth && j < code.length) depth += { '{': 1, '}': -1 }[code[j++]] ?? 0;
+            if (open < 0 || depth) throw new Error(`Incomplete WGSL function: ${m[1]}`);
             fns.set(m[1], { start: m.index, open, close: j, ret: code.slice(i, open).replace(/^\s*->/, '').replace(/@\w+(\([^)]*\))?/g, '').trim() });
             re.lastIndex = j;
         }
@@ -62,8 +63,15 @@
     const TINY = '@group(0) @binding(0) var<storage, read_write> out: array<u32>;\n@compute @workgroup_size(1)\nfn tiny() {\n    out[0] = 1u;\n}\n';
 
     if (typeof window === 'undefined') {
-        const { readFileSync } = require('node:fs');
-        const [file, entry] = process.argv.slice(2), code = readFileSync(file, 'utf8'), fns = parse(code), whole = inlined(fns, entry, new Set());
+        const { readFileSync } = await import('node:fs');
+        const [file, entry] = process.argv.slice(2);
+        // --size ENTRY reads the engine's composed shader on stdin for the CI guard.
+        const code = readFileSync(file === '--size' ? 0 : file, 'utf8'), fns = parse(code);
+        const whole = inlined(fns, entry, new Set());
+        if (file === '--size') {
+            console.log(whole);
+            return;
+        }
         for (const share of [1, 0.7, 0.5, 0.35, 0.2]) {
             const stubbed = graded(fns, entry, share), out = stub(code, fns, stubbed);
             console.log(`share ${share}: ${stubbed.size} stubbed, inlined ${inlined(fns, entry, stubbed)} of ${whole}, source ${out.length} B; parse again ${parse(out).size} fns`);

@@ -1,9 +1,15 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { include, reached } from '../builder/web/src/lib/trailview/gpu/include.ts';
-import { inlinedSize } from './wgsl-inlined.mjs';
+
+const kit = fileURLToPath(new URL('../builder/web/tests/browser/trailview/phone-compile.js', import.meta.url));
+function inlinedSize(code, entry) {
+    return JSON.parse(execFileSync(process.execPath, [kit, '--size', entry], { input: code, encoding: 'utf8' }));
+}
 
 test('nested WGSL calls include one copy of the body per call site', () => {
     const leaf = '{ return 1u; }', pair = '{ return leaf() + leaf(); }', main = '{ let n = pair() + pair(); }';
