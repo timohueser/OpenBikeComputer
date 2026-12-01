@@ -58,11 +58,13 @@ describe('stagePart', () => {
     });
 });
 
-it('credits OpenStreetMap for route geometry only on its relations and sections', () => {
-    expect(osmCredit(56)).toBe('Route from OpenStreetMap');
-    expect(osmCredit(-345678902)).toBe('Route from OpenStreetMap');
-    expect(osmCredit(-1_000_000_000_000)).toBe('Routing data from OpenStreetMap');
-    expect(osmCredit(-1_000_000_056_001)).toBe('Routing data from OpenStreetMap');
+it('credits the origin of each route line and the available stages of a long trail', () => {
+    const official = { id: -1_000_000_000_000, end_m: 100 }, section = { id: -345678902, end_m: 200 };
+    expect(osmCredit({ id: 56 })).toBe('Route from OpenStreetMap');
+    expect(osmCredit(section)).toBe('Route from OpenStreetMap');
+    expect(osmCredit(official)).toBe('Routing data from OpenStreetMap');
+    expect(osmCredit({ id: 800, parts: [official, { ...section, missing: true }] })).toBe('Routing data from OpenStreetMap');
+    expect(osmCredit({ ...official, parts: [official, section] })).toBe('Some stages from OpenStreetMap');
 });
 
 describe('partSection', () => {
