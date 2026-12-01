@@ -9,7 +9,7 @@ use faer::sparse::linalg::cholesky::{factorize_symbolic_cholesky, SymmetricOrder
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMatRef};
 use faer::{Conj, MatMut, Par, Side};
 
-use super::{ARMIJO, BISECTIONS, FINAL_ROUNDS, REFINE_M, REFINE_STEPS, ROUNDS, SETTLE_M};
+use super::{ARMIJO, BISECTIONS, FINAL_ROUNDS, PRECISION_M, REFINE_M, REFINE_STEPS, ROUNDS, SETTLE_M};
 
 /// Sparse rows: per row, its (variable, coefficient) entries.
 #[derive(Clone)]
@@ -258,11 +258,10 @@ fn past(x: f64, lo: f64, hi: f64) -> f64 {
 /// falls. With fixed bands the cost is convex with a continuous slope, so it falls in every round; a lower
 /// bound that follows other heights (`Limits::lo`) changes between rounds. The first round of a scale solves
 /// all of `moved`; the next ones only within `reach` in `graph` of the limits that changed side and of the
-/// pieces that did not take a full step. A scale ends where a Newton step of each variable alone, from the rows
-/// that hold it, would move none by SETTLE_M (`unsettled`), or after ROUNDS, FINAL_ROUNDS at the last scale.
-/// The stop rule is local: on a long stiff piece, such as a deck, a joint move of metres can remain open where no
-/// variable alone would move by SETTLE_M, so a job can stop metres from the minimum, and where it stops depends on
-/// the start that the earlier scale gives.
+/// pieces that did not take a full step, and all of `moved` again where none is left. A scale ends after a round
+/// on all of `moved` whose model moves no variable by SETTLE_M, or after ROUNDS, FINAL_ROUNDS at the last scale.
+/// Where the limits of the model are those of the minimum, the model's minimum is the minimum, so the stop rule
+/// bounds the distance to it.
 pub(crate) fn settle(
     terms: &[Term],
     limits: &Limits,
@@ -286,7 +285,7 @@ pub(crate) fn settle(
             let distance = graph.distances(sources.into_iter().map(|v| (v, 0.0)), reach);
             (0..n).filter(|&v| inside[v] && distance[v].is_finite()).collect::<Vec<usize>>()
         };
-        let mut region = region_of(unsettled(terms, limits, z, scale, moved));
+        let mut region = moved.to_vec();
         let mut step: f64 = 0.0;
         let cap = if k + 1 == scales.len() { FINAL_ROUNDS } else { ROUNDS };
         for _ in 0..cap {
@@ -315,21 +314,25 @@ pub(crate) fn settle(
             let (next, converged) = fit_rows(&model, n, Some((&*z, &region[..])), candidates);
             unconverged += usize::from(!converged);
             let d: Vec<f64> = next.iter().zip(z.iter()).map(|(next, z)| next - z).collect();
+            step = region.iter().map(|&v| d[v].abs()).fold(0.0, f64::max);
             let (piece, alphas) = steps(terms, limits, scale, (z, &d), (&near, &x, &lo), (&held, &region));
-            step = 0.0;
             for &v in &region {
                 z[v] += alphas[piece[v]] * d[v];
-                step = step.max((alphas[piece[v]] * d[v]).abs());
             }
             rounds += 1;
-            // The limits that changed side, by more than a tenth of SETTLE_M in or out, and the pieces that
+            // A line search stops a step at the first limit that it passes, so the move of a round bounds nothing.
+            if region.len() == moved.len() && step < SETTLE_M {
+                region.clear();
+                break;
+            }
+            // The limits that changed side, by more than a tenth of PRECISION_M in or out, and the pieces that
             // stopped short start the next region. A lower bound that follows other heights may change too.
             let lo_now = (limits.lo)(z);
             let mut changed: Vec<usize> = (0..near.len())
                 .filter(|&j| {
                     let (was, is) =
                         (excess(near[j], x[j], &lo), excess(near[j], blocks[last as usize].at(near[j], z), &lo_now));
-                    (was > 0.0) != (is > 0.0) && (is - was).abs() > SETTLE_M / 10.0
+                    (was > 0.0) != (is > 0.0) && (is - was).abs() > PRECISION_M / 10.0
                 })
                 .map(|j| near[j])
                 .collect();
@@ -342,58 +345,25 @@ pub(crate) fn settle(
             sources.extend(
                 region
                     .iter()
-                    .filter(|&&v| alphas[piece[v]] > 0.0 && ((1.0 - alphas[piece[v]]) * d[v]).abs() >= SETTLE_M),
+                    .filter(|&&v| alphas[piece[v]] > 0.0 && ((1.0 - alphas[piece[v]]) * d[v]).abs() >= PRECISION_M),
             );
-            // Where the regions settle, the rest of the network may not have: the next region is around the
-            // heights that a step would still move.
-            if sources.is_empty() {
-                sources = unsettled(terms, limits, z, scale, moved);
-            }
+            // Where the regions settle, a round on all of `moved` tests the stop rule.
             region = region_of(sources);
+            if region.is_empty() {
+                region = moved.to_vec();
+            }
         }
-        capped.push((!region.is_empty()).then_some((step, region.len())));
+        capped.push((!region.is_empty()).then_some(step));
     }
     Settled { rounds, unconverged, capped }
 }
 
 /// What `settle` did: its rounds, the refinements that did not converge, and per scale, where it ended at its
-/// round cap and not at its stop rule, the largest move of its last round and the variables still unsettled.
-/// Neither the last move nor the stop rule bounds how far the heights are from the minimum.
+/// round cap and not at its stop rule, the largest move of the model of its last round.
 pub(crate) struct Settled {
     pub rounds: usize,
     pub unconverged: usize,
-    pub capped: Vec<Option<(f64, usize)>>,
-}
-
-/// The variables of `moved` that a Newton step of each alone would move by SETTLE_M or more, for a fall of the
-/// cost of SETTLE_M² or more: the slope of the cost at it over its curvature, both from the rows that hold it.
-fn unsettled(terms: &[Term], limits: &Limits, z: &[f64], scale: f64, moved: &[usize]) -> Vec<usize> {
-    let n = z.len();
-    let (mut slope, mut curve) = (vec![0.0; n], vec![0.0; n]);
-    for term in terms {
-        for i in 0..term.block.len() {
-            let p = term.block.at(i, z) - term.c[i];
-            term.block.each(i, |v, c| {
-                slope[v] += term.w[i] * p * c;
-                curve[v] += term.w[i] * c * c;
-            });
-        }
-    }
-    let (lo, x) = ((limits.lo)(z), limits.rows.times(z));
-    for i in (0..x.len()).filter(|&i| limits.cost[i] > 0.0) {
-        let beyond = past(x[i], lo[i], limits.hi[i]);
-        if beyond != 0.0 {
-            let w = scale * limits.cost[i];
-            limits.rows.row(i).for_each(|(v, c)| {
-                slope[v] += w * beyond * c;
-                curve[v] += w * c * c;
-            });
-        }
-    }
-    let far = |v: usize| {
-        curve[v] > 0.0 && slope[v].abs() >= SETTLE_M * curve[v] && slope[v].powi(2) >= SETTLE_M.powi(2) * curve[v]
-    };
-    moved.iter().copied().filter(|&v| far(v)).collect()
+    pub capped: Vec<Option<f64>>,
 }
 
 /// The pieces of `region` that the rows `held` tie, per variable, and per piece how far along z + α·d,
@@ -477,8 +447,8 @@ fn steps(
                     .sum();
                 s0[k] + s1[k] / 2.0 + scale * change / 2.0
             };
-            // A step that saves less than moving a metre of way by SETTLE_M is within the solve's precision.
-            if -slope(0.0) < SETTLE_M * SETTLE_M {
+            // A step that saves less than moving a metre of way by PRECISION_M is within the solve's precision.
+            if -slope(0.0) < PRECISION_M * PRECISION_M {
                 return 0.0;
             }
             // A full step that falls by ARMIJO of its slope is taken whole: a step short of 1 makes more rounds.
@@ -821,5 +791,42 @@ mod tests {
         // The band, which costs less, gives way to the grades: the spike passes it by more than a metre.
         let x = rows.times(&ends[0]);
         assert!(past(x[n - 1 + 4], lo[n - 1 + 4], hi[n - 1 + 4]) < -1.0);
+    }
+
+    /// A deck of 200 vertices 1 m apart, stiff in bending, held at its ends and by weak pulls to the ground, with
+    /// a clearance of 3 m at its middle. It starts 5 m up, where no vertex alone would move by SETTLE_M, though the
+    /// whole deck is metres off its minimum. From that start and from the ground, the rounds end at one minimum.
+    #[test]
+    fn settle_ends_a_stiff_deck_at_its_minimum_where_no_vertex_alone_would_move() {
+        let n = 200;
+        let (mut pull, mut w) = (Rows::default(), Vec::new());
+        for v in 0..n {
+            pull.push([(v, 1.0)]);
+            w.push(if v == 0 || v == n - 1 { 1.0 } else { 1e-4 });
+        }
+        let mut bend = Rows::default();
+        (1..n - 1).for_each(|v| bend.push([(v - 1, 1.0), (v, -2.0), (v + 1, 1.0)]));
+        let (ground, flat, stiff) = (vec![0.0; n], vec![0.0; n - 2], vec![1e6; n - 2]);
+        let terms = [
+            Term { block: Block::Rows(&pull), w: &w, c: &ground },
+            Term { block: Block::Rows(&bend), w: &stiff, c: &flat },
+        ];
+        let mut rows = Rows::default();
+        rows.push([(n / 2, 1.0)]);
+        let lows = |_: &[f64]| vec![3.0];
+        let limits = Limits { rows: &rows, lo: &lows, hi: &[f64::INFINITY], cost: &[1e6] };
+        let graph = Graph::new(n, &(0..n - 1).map(|v| (v, v + 1, 1.0)).collect::<Vec<_>>());
+        let all: Vec<usize> = (0..n).collect();
+        let ends: Vec<Vec<f64>> = [5.0, 0.0]
+            .map(|start| {
+                let mut z = vec![start; n];
+                settle(&terms, &limits, &mut z, &all, (&graph, 300.0), &[1.0]);
+                z
+            })
+            .into();
+        let apart = ends[0].iter().zip(&ends[1]).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        assert!(apart < SETTLE_M, "{apart}");
+        // The clearance acts: the minimum is 2 m under the start.
+        assert!((ends[0][n / 2] - 3.0).abs() < 0.02, "{}", ends[0][n / 2]);
     }
 }

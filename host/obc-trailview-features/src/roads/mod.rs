@@ -129,14 +129,17 @@ const SCALES: [f64; 2] = [1e-2, 1.0];
 /// GMRES refines each solve to REFINE_M, in at most REFINE_STEPS steps.
 const REFINE_M: f64 = 1e-6;
 const REFINE_STEPS: usize = 30;
-/// The Newton rounds of a scale end when a Newton step of each vertex alone would move none by SETTLE_M, or
-/// after ROUNDS (`Metrics::capped`), FINAL_ROUNDS at the last scale, whose heights are the result. The stop rule
-/// is local, so a job can end metres from the minimum of its cost, capped or not, and the start that the earlier
-/// scale gives changes where. The rounds after the first solve only the network within REGION_M of the limits
-/// that changed side, and the bridges and tunnels that it meets: the terrain anchors the rest.
+/// The Newton rounds of a scale end after a round on the whole network whose model moves no vertex by SETTLE_M,
+/// or after ROUNDS (`Metrics::capped`), FINAL_ROUNDS at the last scale, whose heights are the result. The rounds
+/// between solve only the network within REGION_M of the limits that changed side, and the bridges and tunnels
+/// that it meets: the terrain anchors the rest. They follow the limits to PRECISION_M: a stiff limit that
+/// changes side by a millimetre moves a deck that only weak rows hold by metres. FINAL_ROUNDS is about twice the
+/// most rounds that a job of test box B takes at the last scale. An earlier scale need not settle: the last one
+/// ends at the same minimum from any start.
 const ROUNDS: usize = 40;
-const FINAL_ROUNDS: usize = 80;
+const FINAL_ROUNDS: usize = 150;
 const SETTLE_M: f64 = 1e-2;
+const PRECISION_M: f64 = 1e-4;
 const REGION_M: f64 = 300.0;
 /// Halvings of the step in the line search, and the share of its slope by which a full step must cut the
 /// cost to be taken whole (the usual Armijo value).
@@ -263,12 +266,10 @@ pub struct Metrics {
     pub fords: usize,
     pub culverts: usize,
     pub rounds: usize,
-    /// Per scale of SCALES, the jobs whose Newton rounds ended at their cap, not at their stop rule, the largest
-    /// move of their last round and the variables still unsettled. Neither the last move nor the stop rule bounds
-    /// how far the heights are from the minimum.
+    /// Per scale of SCALES, the jobs whose Newton rounds ended at their cap, not at their stop rule, and the
+    /// largest move of the model of their last round.
     pub capped: [usize; SCALES.len()],
     pub capped_step_m: [f64; SCALES.len()],
-    pub capped_left: [usize; SCALES.len()],
     pub held: usize,
     pub clearances: usize,
     pub clearances_low_cm: usize,
@@ -335,7 +336,6 @@ impl Metrics {
         self.rounds = self.rounds.max(other.rounds);
         for k in 0..SCALES.len() {
             self.capped[k] += other.capped[k];
-            self.capped_left[k] += other.capped_left[k];
             self.capped_step_m[k] = self.capped_step_m[k].max(other.capped_step_m[k]);
         }
         self.residual_p99_m = self.residual_p99_m.max(other.residual_p99_m);
@@ -819,9 +819,8 @@ pub fn solve(
         let ramps = settle(&terms, &limit(&cost), &mut z, &ramp_region, graph, &[1.0]);
         (rounds, unconverged) = (rounds + ramps.rounds, unconverged + ramps.unconverged);
         // The ramps run at the last scale.
-        if let Some((step, left)) = ramps.capped[0] {
-            let (most, all) = at_cap[SCALES.len() - 1].unwrap_or((0.0, 0));
-            at_cap[SCALES.len() - 1] = Some((most.max(step), all + left));
+        if let Some(step) = ramps.capped[0] {
+            at_cap[SCALES.len() - 1] = Some(at_cap[SCALES.len() - 1].unwrap_or(0.0).max(step));
         }
     }
     // Per limit, whether it acts at the end: past its band.
@@ -882,8 +881,7 @@ pub fn solve(
         culverts: solved.culverts.len(),
         rounds,
         capped: std::array::from_fn(|k| usize::from(at_cap[k].is_some())),
-        capped_step_m: std::array::from_fn(|k| at_cap[k].map_or(0.0, |c| c.0)),
-        capped_left: std::array::from_fn(|k| at_cap[k].map_or(0, |c| c.1)),
+        capped_step_m: std::array::from_fn(|k| at_cap[k].unwrap_or(0.0)),
         held: count(&mut (0..limited.len()).map(|i| held[i] && segment_mine[limited[i]] && !free[limited[i]])),
         grounded: count(
             &mut (limited.len()..hard).map(|i| held[i] && segment_mine[seg[ground_samples[i - limited.len()]]]),

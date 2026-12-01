@@ -284,8 +284,9 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
 - The grades, the ground, the decks, the sags, the covers and the passes are limits.
 - The solve seeks the minimum of the fit plus, per limit, a cost times the square of its distance
   past its band.
-- Each scale stops when no vertex alone would move by 1 cm or when it reaches its round limit,
-  40 rounds at the first scale and 80 at the final scale.
+- Each scale stops after a round over the whole network whose quadratic model of the cost moves
+  no vertex by 1 cm, or when it reaches its round limit, 40 rounds at the first scale and 150 at
+  the final scale. A job that stops by this rule lies within about 1 cm of the minimum.
 - Costs: the ground past 5 m costs the least, the other limits 100 times more, and the ground past
   8 m 100 times more again.
 - A first solve without limits gives the weights of the fit, the culverts and the covers that
