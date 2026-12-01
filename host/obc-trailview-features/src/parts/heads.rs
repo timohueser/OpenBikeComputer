@@ -114,7 +114,7 @@ fn samples(
     let o = &openings[i];
     let kind_of = |h: &Hole| decided.ends[h.opening].kind.unwrap_or(kind);
     let rim = n.holes.iter().all(|h| matches!(kind_of(h), Kind::Rock | Kind::Free));
-    let closed = |h: &Hole| kind_of(h) == Kind::Free && h.collar < 0.005;
+    let closed = |h: &Hole| !super::checks::opens(kind_of(h), h.collar);
     // Per hole its opening, its way into the room, the metres to the end of its collar's shell, and the lowest floor
     // out to the builder's reach (`need`; of a box, the whole room). A box's shell meets the other end's at the middle.
     let reach: Vec<(usize, f64, f64, f64)> = (n.holes.iter())
