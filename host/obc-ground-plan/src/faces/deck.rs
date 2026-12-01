@@ -4,7 +4,8 @@
 
 use super::geom::P;
 use super::{WayLine, SLOPE};
-use crate::graph::{level_tags, Family, Level, WayGraph};
+use crate::frame::GlobalPoint;
+use crate::graph::{level_tags, point, s_at, u_at, Family, Level, WayGraph};
 use crate::sections::Finish;
 use crate::CellInput;
 
@@ -107,7 +108,7 @@ pub struct Storeys {
     pub details: crate::mesh::details::Details,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DeckWay {
     /// Its storey over the ground.
     pub storey: i8,
@@ -121,6 +122,10 @@ pub struct DeckWay {
     pub build: Build,
     /// A top of planks.
     pub planks: bool,
+    /// Per sample of its way, in rising metres along its line: those metres, and how far its top stands over the
+    /// terrain past the class's at-grade band (`snap_height_m`). A parapet or a railing stands only where that is more
+    /// than 0 (`stands_clear`): on the ground it would be a stray fence.
+    pub clear: Vec<[f64; 2]>,
 }
 
 /// What a deck's slab is made of: a road's on beams and a railway's are concrete, a hanging bridge's steel, any
@@ -185,6 +190,48 @@ impl DeckWay {
             pier_m: [PIER_ALONG_M[usize::from(sec.path)], PIER_SHARE * 2.0 * paved],
             build,
             planks: !beam_road && !rail && !paved_top,
+            clear: clearance(g, input, w, sec.snap_height_m),
         }
     }
+
+    /// Whether the deck at metres `m` along its line stands clear of the ground (`clear`, between its samples).
+    pub fn stands_clear(&self, m: f64) -> bool {
+        let c = &self.clear;
+        let k = c.partition_point(|x| x[0] < m);
+        let over = match (k.checked_sub(1).map(|i| c[i]), c.get(k).copied()) {
+            (Some(a), Some(b)) if b[0] > a[0] => a[1] + (m - a[0]) / (b[0] - a[0]) * (b[1] - a[1]),
+            (_, Some(x)) | (Some(x), None) => x[1],
+            (None, None) => return true,
+        };
+        over > 0.0
+    }
+}
+
+/// `DeckWay::clear` of way w, at its ends and at each whole metre along its stroke between them: the stroke's
+/// curve and the terrain there, which two cells read alike. An unknown terrain lies under every deck.
+fn clearance(g: &WayGraph, input: &CellInput, w: u32, band_m: f64) -> Vec<[f64; 2]> {
+    let way = &g.ways[w as usize];
+    let part = &g.parts[way.part as usize];
+    let sign = if part.backward { -1.0 } else { 1.0 };
+    let mut clear = Vec::new();
+    for k in way.from.span..=way.to.span {
+        let span = &part.spans[k as usize];
+        let u0 = if k == way.from.span { way.from.u } else { 0.0 };
+        let u1 = if k == way.to.span { way.to.u } else { 1.0 };
+        let along = |u: f64| span.along0_m + sign * s_at(span, u);
+        let (a0, a1) = (along(u0), along(u1));
+        let wholes = (a0.min(a1).ceil() as i64..=a0.max(a1).floor() as i64)
+            .map(|m| u_at(span, sign * (m as f64 - span.along0_m)));
+        for u in [u0, u1].into_iter().chain(wholes) {
+            let sp = point(part, k as usize, u);
+            let v = part.vertices[k as usize].pos;
+            let at = GlobalPoint {
+                x: libm::round(v[0] as f64 + sp.d[0]) as i64,
+                y: libm::round(v[1] as f64 + sp.d[1]) as i64,
+            };
+            clear.push([along(u), input.terrain.height(at).map_or(f64::INFINITY, |t| sp.z_m - t - band_m)]);
+        }
+    }
+    clear.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    clear
 }
