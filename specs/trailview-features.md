@@ -582,6 +582,15 @@ The bake adds these to the features of the road solver:
   `stations`). A `building` with an outer ring that holds an end or passes within 0.5 m of it is
   not in the tiles.
 
+#### Walls and hedges
+
+- A `wall` or `hedge` line is cut where it crosses the middle of a way on the ground (not a bridge,
+  not a tunnel): over the whole run of the line within the way's outer half-width there, to 0.1 m.
+  A run within the outer half-width that does not cross the middle stays: the widths are estimates.
+- A line is cut where it lies in the ring that a built tunnel part takes from the ground
+  (`footprints` of `obc-trailview-parts`), sampled every 0.1 m.
+- A piece shorter than 1 m goes, and a line with no piece left goes.
+
 #### Buildings
 
 A `building` in an area `landuse=industrial` or `landuse=farmyard` has the tag `landuse` of that
