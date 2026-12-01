@@ -1323,6 +1323,29 @@ fn a_head_that_no_metre_in_clears_is_counted() {
     assert!(!heads_in_rooms(&placed).is_empty());
 }
 
+/// A residential tunnel east from 0 m to 100 m through a ridge, its floor 505 m, over a cycleway tunnel across it at
+/// 47 m east, its floor 500 m. Its west end is free with a collar of 37 m, and its floor has a vertex 5 mm past or before
+/// the builder's reach. Past it, the builder ends the collar's shell there, short of the cycleway's room; before it, at
+/// 50 m, in that room. The bake reads the shell to the same vertex: it counts the head only where the builder draws it
+/// in the room.
+#[test]
+fn the_bake_reads_a_collars_shell_to_the_builders_reach() {
+    let design = &obc_trailview_parts::Rules::embedded().design;
+    let need = obc_trailview_parts::need(Kind::Free, 37.0, at([0.0, 0.0])[1] * (1u64 << 30) as f64, design);
+    for (x, counted) in [(need + 0.005, false), (need - 0.005, true)] {
+        let mut case = Case::default();
+        let road = [[0.0, 0.0], [x, 0.0], [50.0, 0.0], [100.0, 0.0]];
+        case.ways.push(("tunnel", tags(&ROAD), vec![part(&road, &[505.0; 4])]));
+        case.ways.push(("tunnel", tags(&CYCLE), vec![part(&[[47.0, -50.0], [47.0, 0.0], [47.0, 50.0]], &[500.0; 3])]));
+        let placed = case.place(&site(&ridge(100.0, 0.3), &[], false), &mut Vec::new());
+        let ends = records(&placed, "tunnel-end");
+        assert!(ends.iter().any(|t| t["part"] == "free" && t["collar"] == "37"), "{x}: {ends:?}");
+        let m = &placed.metrics;
+        assert_eq!(m["heads_in_rooms"].as_u64(), Some(u64::from(counted)), "{x}: {m}");
+        assert_eq!(heads_in_rooms(&placed).is_empty(), !counted, "{x}: {:?}", heads_in_rooms(&placed));
+    }
+}
+
 /// A footway underpass east from 0 m to 20 m, its floor 504 m, 502 m and 496 m, over a cycleway tunnel under its west
 /// end at 496.5 m: the builder draws the west head down to `foot_m` under the lowest floor of the whole underpass, into
 /// the cycleway's room. The bake reads the same foot: the head opens where it clears.
