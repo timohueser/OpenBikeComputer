@@ -9,7 +9,7 @@ use core::f64::consts::PI;
 pub const FRAME_BITS: u32 = 34;
 const SQUARE: f64 = (1u64 << FRAME_BITS) as f64;
 /// The bake's metres (the format's along, grades and widening are in them).
-pub const EQUATOR_M: f64 = 40075016.686;
+pub use obc_trailview_parts::EQUATOR_M;
 pub const CELL_ZOOM: u32 = 16;
 pub const CELL_UNITS: i64 = 1 << (FRAME_BITS - CELL_ZOOM);
 /// The input margin about a cell.
@@ -160,12 +160,15 @@ mod tests {
     }
 
     #[test]
-    fn the_scale_is_the_bakes_and_the_margin_holds_194_m() {
+    fn the_scale_is_the_bakes_and_the_builders_and_the_margin_holds_194_m() {
         for lat in [0.0, 47.0, 70.0] {
             let y = from_lon_lat(8.4, lat).y;
             let t = PI * (1.0 - 2.0 * y as f64 / SQUARE);
             let bake = EQUATOR_M * libm::cos(libm::atan(libm::sinh(t))) / SQUARE;
             assert!((metres_per_unit(y) / bake - 1.0).abs() < 1e-12, "{lat}");
+            // The builder's world unit is 16 frame units.
+            let builder = obc_trailview_parts::metres_per_unit(y as f64 / 16.0) / 16.0;
+            assert!((builder / bake - 1.0).abs() < 1e-12, "{lat}");
             let key = cell_at(lat);
             let pole = if key.origin().y < 1 << 33 { key.origin().y } else { key.origin().y + CELL_UNITS };
             let metres = key.margin() as f64 * metres_per_unit(pole);

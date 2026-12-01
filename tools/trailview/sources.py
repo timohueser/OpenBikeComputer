@@ -239,7 +239,8 @@ class Polygons(Burn):
 class Units(Burn):
     """The units of a vector source over the bounds that its legend names, kept in the GeoPackage `path`
     in EPSG:3857 with their code and area, and read per tile: a national map never fits in memory. A
-    file is a GeoPackage, a zipped Shapefile or GeoJSON, by its name; a store object has no extension."""
+    file is a GeoPackage or a zipped Shapefile by its name, else GeoJSON, as the answer of a WFS whose
+    name is its query; a store object has no extension."""
 
     def __init__(self, files, entry, bounds, legend, path):
         import pyogrio
@@ -251,10 +252,8 @@ class Units(Burn):
         for name, source in sorted(files.items()):
             if name.endswith(".zip"):
                 source, layer_of = shapefile(source, layer), None
-            elif name.endswith((".gpkg", ".geojson")):
-                source, layer_of = str(source), layer if name.endswith(".gpkg") else None
             else:
-                continue
+                source, layer_of = str(source), layer if name.endswith(".gpkg") else None
             crs = pyogrio.read_info(source, layer=layer_of)["crs"]
             if crs not in transformers:
                 to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
@@ -341,8 +340,20 @@ class Raster:
     """A raster source: its legend's codes, and with `px_m`, its shores rounded. With `values`, a raster
     value is the native class that `values` names for it."""
 
-    def __init__(self, entry, files, legend, vocabulary):
-        self.paths, self.px_m, self.vocabulary = sorted(files.values()), entry.get("px_m"), vocabulary
+    def __init__(self, entry, files, legend, vocabulary, scratch):
+        import shutil
+        import zipfile
+
+        self.paths, self.px_m, self.vocabulary = [], entry.get("px_m"), vocabulary
+        for i, (name, path) in enumerate(sorted(files.items())):
+            if name.lower().endswith(".zip"):
+                # Reproject many tiles from the same TIFF. Seeking inside a deflated member reinflates it.
+                with zipfile.ZipFile(path) as archive:
+                    member, = [m for m in archive.namelist() if m.lower().endswith((".tif", ".tiff"))]
+                    path = scratch / f"{entry['source']}-{i}.tif"
+                    with archive.open(member) as src, path.open("wb") as dst:
+                        shutil.copyfileobj(src, dst, 1 << 20)
+            self.paths.append(path)
         self.table = legend.table(entry.get("values"))
 
     def __call__(self, tile):
@@ -406,7 +417,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if protocol == "osm":
             propose = next(burnt)
         elif protocol == "raster":
-            propose = Raster(entry, found, legend, vocabulary)
+            propose = Raster(entry, found, legend, vocabulary, Path(scratch))
         else:
             propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{len(steps)}.gpkg")
         steps.append(Map(propose, entry["combine"], fine, keep, entry.get("reach_m", 0)))
@@ -545,24 +556,42 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
     the bounds and whose `field` the legend may name, as GeoJSON in EPSG:4326 with that field, simplified
     by `tolerance` degrees: `features-NNNNN.geojson`, ARCHIVE_PAGE each in the order of their ids. The
     file is read from its copy in `work`: a read in a deflated member inflates it from its start."""
+    path = unpack(archive, work)
+    for page in out.glob("features-*.geojson"):
+        page.unlink()
+    layers = [entry["layer"]]
+    if entry["source"] == "living-england":
+        layers = [f"{entry['layer']}{zone:02}" for zone in range(1, 14)]
+    page_numbers = itertools.count()
+    for layer in layers:
+        archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers)
+
+
+def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
     import pyogrio
     import shapely
     from pyproj import Transformer
 
-    path, layer, field = unpack(archive, work), entry["layer"], entry["field"]
+    field = entry["field"]
     crs = pyogrio.read_info(path, layer=layer)["crs"]
     box = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform_bounds(*bounds, densify_pts=21)
-    _, ids, _, (values,) = pyogrio.raw.read(path, layer=layer, columns=[field], bbox=box, read_geometry=False, return_fids=True)
+    quality = {"living-england": ["Relblty", "Mixd_Sg"], "priority-habitats-england": ["PrimSource"]}.get(entry["source"], [])
+    _, ids, _, (values, *flags) = pyogrio.raw.read(path, layer=layer, columns=[field, *quality], bbox=box,
+                                                  read_geometry=False, return_fids=True)
+    if entry["source"] == "living-england":
+        reliable = np.isin(flags[0], ["High", "Very High"]) & (flags[1] == "Unlikely")
+        ids, values = ids[reliable], values[reliable]
+    if entry["source"] == "priority-habitats-england":
+        surveyed = np.array([bool(v and v.strip()) for v in flags[0]], bool)
+        ids, values = ids[surveyed], values[surveyed]
     named = Legend(entry["legend"], collections.defaultdict(lambda: 1))
     ids = np.sort(ids[np.array([named(value) > 0 for value in values], bool)])
     to_degrees = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
-    for page in out.glob("features-*.geojson"):
-        page.unlink()
-    for page, start in enumerate(range(0, len(ids), ARCHIVE_PAGE)):
+    for start in range(0, len(ids), ARCHIVE_PAGE):
         _, _, wkb, (values,) = pyogrio.raw.read(path, layer=layer, columns=[field], fids=ids[start:start + ARCHIVE_PAGE])
         degrees = shapely.transform(shapely.from_wkb(wkb), lambda xy: np.stack(to_degrees.transform(xy[:, 0], xy[:, 1]), axis=-1))
         geometries = shapely.transform(shapely.simplify(degrees, tolerance), lambda xy: np.round(xy, 6))
-        write(out / f"features-{page:05}.geojson", json.dumps({"type": "FeatureCollection", "features": [
+        write(out / f"features-{next(page_numbers):05}.geojson", json.dumps({"type": "FeatureCollection", "features": [
             {"type": "Feature", "geometry": json.loads(geometry), "properties": {field: value}}
             for geometry, value in zip(shapely.to_geojson(geometries).tolist(), values.tolist())]}).encode())
 

@@ -120,7 +120,7 @@ A source of the chain has these keys:
 | `protocol` | Files |
 | --- | --- |
 | `raster` | GeoTIFFs of class values. With `px_m`, finer than its pixels, a shore takes the majority of `inland-water` within half a pixel |
-| `vector` | A GeoPackage, a zipped Shapefile or GeoJSON, by the file name |
+| `vector` | A GeoPackage or a zipped Shapefile by the file name, else GeoJSON, such as the answer of a WFS |
 | `arcgis-features`, `archive-features` | The GeoJSON of its capture over the bounds, see [Fetch](obc-data-store.md#fetch) |
 | `osm` | The areas of `osm.pbf` of `planner/osm` |
 

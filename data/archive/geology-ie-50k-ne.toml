@@ -1,0 +1,4 @@
+name = "GSI Bedrock Geology 1:50 000, North East survey shapefiles"
+sources = ["geology-ie-50k-ne"]
+coverage = "North East survey block, Ireland"
+urls = ["https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_NE_Block_October_2019.zip"]

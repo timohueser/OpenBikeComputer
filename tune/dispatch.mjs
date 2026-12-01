@@ -2,7 +2,7 @@
 // starts a headless session for it, one per free slot, each in a git worktree of its unit.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './catalog.mjs';
 import { Failure, WAITING, call, post } from './client.mjs';
@@ -51,6 +51,41 @@ function weekly(command) {
         return [...text.matchAll(/week \(([^)]+)\): (\d+)% used/g)].map(([, name, share]) => `${name} ${share} %`).join(', ') || '?';
     } catch {
         return '?';
+    }
+}
+
+/** How much of the end of a session's log is read for its last step. */
+const STEP_BYTES = 64 * 1024;
+
+/** The step of one event of a log: Claude's `stream-json` or Codex's `--json`, one event a line. */
+const said = event => event.type === 'assistant'
+    ? event.message?.content?.map(c => (c.type === 'tool_use' ? c.input?.description ?? c.input?.command ?? c.name : c.type === 'text' ? c.text : '')).filter(Boolean).at(-1)
+    : event.type?.startsWith('item.') ? event.item?.command ?? (event.item?.type === 'agent_message' ? event.item.text : undefined) : undefined;
+
+/** The last step that the end of a log shows, on one line; empty when it shows none. */
+export function lastStep(text) {
+    for (const line of text.trimEnd().split('\n').reverse()) {
+        let event;
+        try {
+            event = JSON.parse(line);
+        } catch {
+            continue;
+        }
+        const step = typeof event === 'object' && event && said(event);
+        if (typeof step === 'string' && step.trim()) return step.trim().split('\n')[0].slice(0, 160);
+    }
+    return '';
+}
+
+/** The time of the last write to a session's log, and its last step. */
+function progress(log) {
+    try {
+        const { size, mtime } = statSync(log), file = openSync(log, 'r'), length = Math.min(size, STEP_BYTES), buffer = Buffer.alloc(length);
+        readSync(file, buffer, 0, length, size - length);
+        closeSync(file);
+        return { last: mtime.toISOString(), step: lastStep(buffer.toString('utf8')) };
+    } catch {
+        return {};
     }
 }
 
@@ -130,7 +165,14 @@ export function dispatcher({ slots = 4, agents, now = Date.now, worktree = workt
                     running.set(unit, session);
                 }
             }
-            await call('POST', '/api/dispatcher', { slots, busy: running.size });
+            const sessions = {};
+            for (const [unit, session] of running) {
+                const { last, step } = progress(session.log);
+                // A long tool result can push the last step out of the end that is read: keep the one before.
+                if (step) session.step = step;
+                sessions[unit] = { started: new Date(session.started).toISOString(), last: last ?? null, step: session.step ?? '' };
+            }
+            await call('POST', '/api/dispatcher', { slots, busy: running.size, sessions });
         },
     };
 }

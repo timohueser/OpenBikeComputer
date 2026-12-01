@@ -77,7 +77,7 @@ pub static PLANNER_SNOW: Layer = whole("planner/snow", 2, &[&WEB_PLANNER]);
 /// holds what the stamp worker makes of the tiles; `stamp_version` of `specs/trailview-tiles.md` says
 /// which stamp code made it.
 pub static PLANNER_TRAILVIEW_FEATURES: Layer =
-    Layer { revision: 47, ..whole("planner/trailview-features", 4, &[&WEB_PLANNER]) };
+    Layer { revision: 50, ..whole("planner/trailview-features", 5, &[&WEB_PLANNER]) };
 /// The TrailView ruleset, `rules.json` of `specs/trailview-tiles.md`. Its format is `format` of
 /// `rules.json`, `FORMAT` of `tools/trailview/rules.py`.
 pub static PLANNER_TRAILVIEW_RULES: Layer =
@@ -2699,9 +2699,17 @@ mod tests {
             |chain| ground_sources(chain, kerry).unwrap().iter().map(|step| step.source.clone()).collect::<Vec<_>>();
         assert_eq!(
             ids(&chains.material.sources),
-            ["esa-worldcover", "colour", "osm-planet", "corine-land-cover", "land-cover-ie"]
+            [
+                "esa-worldcover",
+                "colour",
+                "osm-planet",
+                "land-cover-ie",
+                "corine-land-cover",
+                "geology-ie",
+                "habitats-ie-ssco"
+            ]
         );
-        assert_eq!(ids(&chains.lithology.sources), ["igme5000", "egdi-geology"]);
+        assert_eq!(ids(&chains.lithology.sources), ["igme5000", "egdi-geology", "geology-ie"]);
         let unknown: obc_data::ground::Ground =
             serde_json::from_str(r#"{"material": {"sources": [{"source": "nowhere"}]}, "lithology": {"sources": []}}"#)
                 .unwrap();

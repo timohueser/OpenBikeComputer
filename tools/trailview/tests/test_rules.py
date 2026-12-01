@@ -13,6 +13,8 @@ RULESET = rules.load()
 DELETE = object()
 # The messages are the ones that the prototype's check prints for the same edit. Each value breaks the
 # engine or the region tiles.
+CORINE = next(i for i, entry in enumerate(RULESET["ground"]["material"]["sources"]) if entry["source"] == "corine-land-cover")
+
 CASES = [
     ("materials", ["materials", 3, "cover"], "lava",
      "materials.json: materials[3].cover: lava is not one of tree, shrub, grass, crop, built, bare, snow, water, wetland, mangrove, moss"),
@@ -54,10 +56,10 @@ CASES = [
     ("materials", ["materials"], 65 * [{"id": "none", "cover": "grass"}],
      "materials.json: 65 materials, more than the 64 that a code of the ground tiles holds"),
     # Not the prototype's: a ground source is a row of data/sources.toml, and its legend names the vocabulary.
-    ("ground", ["material", "sources", 3, "source"], "land-cover-xx",
-     'ground.json: material.sources[3].source: "land-cover-xx" is not a source of data/sources.toml'),
-    ("ground", ["material", "sources", 3, "values", "256"], "999", 'ground.json: material.sources[3].values: "256" is not a byte value'),
-    ("ground", ["material", "sources", 3, "values", "07"], "131", 'ground.json: material.sources[3].values: "07" is not a byte value'),
+    ("ground", ["material", "sources", CORINE, "source"], "land-cover-xx",
+     f'ground.json: material.sources[{CORINE}].source: "land-cover-xx" is not a source of data/sources.toml'),
+    ("ground", ["material", "sources", CORINE, "values", "256"], "999", f'ground.json: material.sources[{CORINE}].values: "256" is not a byte value'),
+    ("ground", ["material", "sources", CORINE, "values", "07"], "131", f'ground.json: material.sources[{CORINE}].values: "07" is not a byte value'),
     ("ground", ["material", "sources", 2, "values"], {"1": "111"}, "ground.json: material.sources[2].values: only a raster source has values"),
     ("ground", ["lithology", "sources", 0, "legend", "classes", 0, 1], "lava",
      'ground.json: lithology.sources[0].legend.classes[0][1]: "lava" is not one of ' + ", ".join(

@@ -1454,6 +1454,23 @@ redistribute = true
 # The national maps of data/trailview/ground.json. Each box holds its map, in whole degrees.
 
 [[source]]
+id = "land-cover-ch"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Swiss habitats for the TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "The Habitat Map of Switzerland v1.2 © Price et al., WSL (DOI 10.16904/envidat.723), adapted for TrailView"
+obligations = "Credit the authors, link the licence and indicate modifications"
+fetch = { kind = "capture", url = "https://www.envidat.ch/dataset/d6182107-2086-49c0-97dd-f3a77056157c/resource/a90d17bf-221e-4819-a8b1-94b807a33720/download/n2025_habitatmap_ch_v1_2_20251211.gdb.zip" }
+extent = [5.9, 45.8, 10.5, 47.9]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-ie"
 kind = "data"
 group = "Land cover and imagery"
@@ -1467,6 +1484,102 @@ fetch = { kind = "capture", url = "https://services-eu1.arcgis.com/FH5XCsx8rYXqn
 extent = [-11, 51, -5, 56]
 version = "date"
 refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-ie"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "National bedrock units for TrailView lithology and mapped outcrops for bare rock in Ireland"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/bedrock-geology-1100000-ireland-roi-itm"
+attribution = "Contains Irish Public Sector Data (Geological Survey Ireland) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://gsi.geodata.gov.ie/downloads/Bedrock/Data/IE_GSI_Bedrock_Geology_Datasets_100K_IE26_ITM.zip" }
+extent = [-11, 51, -5, 56]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-ie-ssco"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Confirmed dune, salt meadow, blanket bog and limestone pavement habitats for the TrailView material"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/site-specific-conservation-objectives"
+attribution = "Site Specific Conservation Objectives © Government of Ireland, National Parks and Wildlife Service, Department of Housing, Local Government and Heritage"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://www.npws.ie/sites/default/files/SSCO_March2025_shp.zip" }
+extent = [-11, 51, -5, 56]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-ie-50k-ne"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GSI Bedrock Geology 1:50 000 for TrailView lithology in the North East survey area"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/bedrock-geology-150000-ireland-roi-itm-incomplete"
+attribution = "Contains Irish Public Sector Data (Geological Survey Ireland) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_NE_Block_October_2019.zip" }
+extent = [-8.4, 53.7, -6.5, 54.5]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-ie-50k-midlands"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GSI Bedrock Geology 1:50 000 for TrailView lithology in the North Midlands survey area"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/bedrock-geology-150000-ireland-roi-itm-incomplete"
+attribution = "Contains Irish Public Sector Data (Geological Survey Ireland) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_North_Midlands_Block_October_2019.zip" }
+extent = [-9.6, 53.1, -7.8, 54.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-ie-50k-cork"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GSI Bedrock Geology 1:50 000 for TrailView lithology in the Cork survey area"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/bedrock-geology-150000-ireland-roi-itm-incomplete"
+attribution = "Contains Irish Public Sector Data (Geological Survey Ireland) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_Cork.zip" }
+extent = [-8.8, 51.7, -8.0, 52.0]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-ie-50k-dublin"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GSI Bedrock Geology 1:50 000 for TrailView lithology in the Dublin survey area"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/bedrock-geology-150000-ireland-roi-itm-incomplete"
+attribution = "Contains Irish Public Sector Data (Geological Survey Ireland) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_Dublin_October_2019.zip" }
+extent = [-6.7, 53.2, -5.9, 53.7]
+version = "digest"
 keep = "archive"
 redistribute = true
 
@@ -1504,6 +1617,190 @@ version = "date"
 refresh = "manual"
 # IGME gives the whole GEODE map only on request and against a fee, so the store keeps the captures.
 keep = "store"
+redistribute = true
+
+[[source]]
+id = "land-cover-pt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Land cover of mainland Portugal at 1 ha, COS2025, for the TrailView material"
+licence = "CC-BY-4.0"
+licence_url = "https://snig.dgterritorio.gov.pt/rndg/srv/api/records/2034ca91-1752-44e6-b1b0-74146640fcfc"
+attribution = "COS2025 © Direção-Geral do Território (DGT)"
+obligations = "Name the source as «Fonte: Direção-Geral do Território (DGT)», with the licence CC BY 4.0; state modifications"
+fetch = { kind = "capture", url = "https://geo2.dgterritorio.gov.pt/cos/S2/COS2025/COS2025v1-S2-gpkg.zip" }
+extent = [-10, 36, -6, 43]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-cover-pt-30"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Land cover of Madeira at 1:5 000, COSRAM 2018, for the TrailView material"
+licence = "LicenseRef-DROTe-no-conditions"
+licence_url = "https://irig-catalogo.madeira.gov.pt/geonetwork/srv/api/records/c3918dd6-7171-4ff2-a1a3-b003e7beac73"
+attribution = "COSRAM 2018 © Direção Regional do Ordenamento do Território (DROTe), Região Autónoma da Madeira"
+obligations = "Credit DROTe and the Região Autónoma da Madeira. The record names no licence and states that no conditions apply to access and use"
+fetch = { kind = "http", url = "https://irig-storage.madeira.gov.pt/irig-catalogo/COSRAM_2018.gpkg" }
+extent = [-18, 32, -16, 34]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-cover-pt-20"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Land cover of the Azores, COS.A 2018, for the TrailView material"
+licence = "CC-BY-4.0"
+licence_url = "https://sma.idea.azores.gov.pt/geonetwork/srv/api/records/24758e5d-a951-4b09-98dc-b037863681f6"
+attribution = "COS.A 2018 © Governo dos Açores, Direção Regional do Ambiente"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://visualizador-idea.ambiente.azores.gov.pt/postgresql/idea/public/cosa/cgi-bin/qgis_mapserv.fcgi?SERVICE=WFS&VERSION=1.1.0&REQUEST=GetFeature&TYPENAME=cosa_2018_n3&PROPERTYNAME=codigo,geometry&OUTPUTFORMAT=GeoJSON&SRSNAME=EPSG:4326" }
+extent = [-32, 36, -24, 40]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-pt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Rock of mainland Portugal at 1:200 000, the harmonised map of LNEG, for the TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://dados.gov.pt/datasets/dados-harmonizados-da-carta-geologica-de-portugal-escala-1-200-000/"
+attribution = "Carta Geológica de Portugal 1:200 000 © LNEG"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "capture", url = "https://inspire.lneg.pt/arcgis/rest/services/CartografiaGeologica/CGP200k/MapServer/4" }
+extent = [-10, 36, -6, 43]
+version = "date"
+refresh = "manual"
+# LNEG gives the files of the map only through a form, so the store keeps the captures.
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-pt-50k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Rock of mainland Portugal at 1:50 000 where its sheets exist, the harmonised map of LNEG, for the TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://dados.gov.pt/datasets/dados-harmonizados-da-carta-geologica-de-portugal-escala-1-50-000/"
+attribution = "Carta Geológica de Portugal 1:50 000 © LNEG"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "capture", url = "https://inspire.lneg.pt/arcgis/rest/services/CartografiaGeologica/CGP50k/MapServer/2" }
+extent = [-10, 36, -6, 43]
+version = "date"
+refresh = "manual"
+# LNEG gives the files of the map only through a form, so the store keeps the captures.
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "living-england"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Living England 2022–23 broad habitats for the TrailView material"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "© Natural England 2024. Contains: OS data © Crown copyright and database rights 2023 OS AC0000851168; Natural England Licence No. 2011/052 British Geological Survey © NERC. All rights reserved; © Environment Agency 2023. All rights reserved; © Rural Payments Agency 2022; NERC EDS Environmental Information Data Centre;  National Plant Monitoring Scheme and survey data (2015-2023) organised and funded by the UKCEH, BSBI, Plantlife and JNCC, indebted to all volunteers who contribute data to the scheme; Modified Copernicus Sentinel data 2023; © Forestry Commission 2022; Soils Data © Cranfield University (NSRI) and for the Controller of HMSO 2005; © Carlos Bedson & Manchester Metropolitan University 2019; British Geological Survey materials © UKRI 2016; HadUK-Grid data © Met Office 2018; Modified Copernicus Climate Change Service information 2023; © Bluesky International Ltd 2024; Map services and data available from U.S. Geological Survey, National Geospatial Program; © Department for Energy Security and Net Zero; © OpenStreetMap 2024."
+obligations = "Credit the source as the attribution says"
+fetch = { kind = "capture", url = "https://s3.eu-west-1.amazonaws.com/data.defra.gov.uk/Natural_England/Habitat_Species/Habitats/Living_England/Living_England_2022_2023/Living_England_2022_2023_NE_FileGDB.zip" }
+extent = [-7, 49, 2, 56]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-cover-gb-sct-hlcm"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Scottish Habitat and Land Cover Map 2024, EUNIS level 2, for the TrailView material"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "Maps and data created by Space Intelligence with input and support from NatureScot, © NatureScot (Scottish Natural Heritage)"
+obligations = "Credit the source as the attribution says"
+fetch = { kind = "http", url = "https://gis-downloads.nature.scot/HLCM-2024-L2_SCOTLAND_TIFF_27700.zip" }
+extent = [-10, 54, 0, 61]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-cover-gb-wls"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Welsh Terrestrial Phase 1 vegetation surveys for the TrailView material"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "Contains Natural Resources Wales information © Natural Resources Wales and Database Right. All rights Reserved. Contains Ordnance Survey Data. Ordnance Survey Licence number AC0000849444. Crown Copyright and Database Right."
+obligations = "Credit the source as the attribution says"
+fetch = { kind = "http", url = "https://datamap.gov.wales/geoserver/ows?service=WFS&version=1.0.0&request=GetFeature&typename=geonode%3Anrw_phase1_vegetation_voronoi&outputFormat=gpkg&srsName=EPSG%3A27700&propertyName=phase1_code,geom&CQL_FILTER=phase1_code%20IN%20%28%27B.1.1%27%2C%27B.2.1%27%2C%27B.3.1%27%2C%27B.5%27%2C%27B.5.1%27%2C%27B.5.2%27%2C%27C.1.1%27%29%20OR%20phase1_code%20LIKE%20%27D.%25%27%20OR%20phase1_code%20LIKE%20%27E.%25%27%20OR%20phase1_code%20LIKE%20%27F.%25%27%20OR%20phase1_code%20LIKE%20%27H.%25%27%20OR%20phase1_code%20LIKE%20%27I.%25%27" }
+extent = [-6, 51, -2, 54]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-gb"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "UK bedrock at 1:625 000 for the TrailView lithology"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "Contains British Geological Survey materials © UKRI 2024"
+obligations = "Credit the source as the attribution says"
+fetch = { kind = "capture", url = "https://www.bgs.ac.uk/download/bgs-geology-625k-bedrock/?wpdmdl=115345" }
+extent = [-9, 49, 2, 61]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-gb-nir"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Northern Ireland bedrock at 1:250 000 for the TrailView lithology"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "Contains Geological Survey of Northern Ireland information licensed under the Open Government Licence"
+obligations = "Credit the source as the attribution says"
+fetch = { kind = "http", url = "https://admin.opendatani.gov.uk/dataset/7c00c1f5-6cd3-405d-b79e-61c19c4990b9/resource/07b32481-a218-4591-b245-bea5543a060f/download/ni_250k_bedrock_geology_polygons.gpkg" }
+extent = [-9, 54, -5, 56]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "priority-habitats-england"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Selected Priority Habitats Inventory polygons for the TrailView material in England"
+licence = "OGL-UK-3.0 AND CC-BY-4.0"
+licence_url = "https://www.arcgis.com/sharing/rest/content/items/39403df11c8044d998772db5b54ad86c?f=pjson"
+attribution = "© Natural England copyright. Contains Ordnance Survey data © Crown copyright and database right 2024. © Cumbria Biodiversity Data Centre on behalf of Cumbria Wildlife Trust (CC BY 4.0). Habitat classes selected and converted to TrailView materials."
+obligations = "Credit Natural England and Ordnance Survey under OGL v3. Credit the Cumbria Wildlife Trust Grassland Inventory supplied by Cumbria Biodiversity Data Centre, link https://creativecommons.org/licenses/by/4.0/ and identify modifications."
+fetch = { kind = "capture", url = "https://naturalengland-defra.opendata.arcgis.com/api/download/v1/items/39403df11c8044d998772db5b54ad86c/filegdb?layers=0" }
+extent = [-7, 49, 2, 56]
+version = "date"
+refresh = "manual"
+keep = "archive"
 redistribute = true
 
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.

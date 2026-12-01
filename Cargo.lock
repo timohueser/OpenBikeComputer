@@ -3926,16 +3926,14 @@ name = "obc-ios-host"
 version = "0.1.0"
 dependencies = [
  "obc-app",
- "obc-crc",
  "obc-display",
- "obc-flat-device",
  "obc-formats",
  "obc-host-core",
- "obc-link",
  "obc-platform",
  "obc-ports",
  "obc-route",
  "obc-storage",
+ "obc-store-client",
  "obcm-testkit",
 ]
 
@@ -4204,6 +4202,15 @@ dependencies = [
  "obc-reader",
  "obc-route",
  "obcm-testkit",
+]
+
+[[package]]
+name = "obc-store-client"
+version = "0.1.0"
+dependencies = [
+ "obc-crc",
+ "obc-flat-device",
+ "obc-link",
 ]
 
 [[package]]

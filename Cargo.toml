@@ -59,6 +59,7 @@ members = [
     "sim/desktop",
     "sim/web-demo",
     # Product bridges.
+    "companion-ios/store-client",
     "planner/service",
     "builder/wasm",
     "builder/ground-plan-wasm",
@@ -96,6 +97,7 @@ obc-reader = { path = "firmware/obc-reader" }
 obc-render = { path = "firmware/obc-render" }
 obc-route = { path = "firmware/obc-route" }
 obc-storage = { path = "firmware/obc-storage" }
+obc-store-client = { path = "companion-ios/store-client" }
 obc-vectors = { path = "host/obc-vectors" }
 obcm-testkit = { path = "host/obcm-testkit" }
 obc-app = { path = "firmware/obc-app" }
