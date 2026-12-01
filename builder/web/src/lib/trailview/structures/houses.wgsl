@@ -25,7 +25,7 @@ struct House {
     // Metres per world unit at the house.
     unit: f32,
     // The kind (4 bits), the roof that OSM names (2), the shape (1) at bit 6, a flat roof (1), the front wall + 1
-    // (3, 0 for none) at bit 8, a seed at bit 16.
+    // (3, 0 for none) at bit 8, over a tunnel part's room at bit 11, a seed at bit 16.
     bits: u32,
 }
 
@@ -68,7 +68,8 @@ struct Drawn {
     wall: f32,
     storey: f32,
     storeys: f32,
-    // The kind (4 bits), the form (4) at bit 4, the timber (2) at bit 8, shutters at bit 10, the front wall (2) at bit 11, the seed at bit 16.
+    // The kind (4 bits), the form (4) at bit 4, the timber (2) at bit 8, shutters at bit 10, the front wall (2) at bit 11, over a
+    // tunnel part at bit 13, the seed at bit 16.
     bits: u32,
     // The windows' size as a share of the kind's.
     windows: f32,
@@ -151,15 +152,17 @@ struct DrawOf {
 @group(0) @binding(6) var<storage, read> lists: array<u32>;
 @group(0) @binding(7) var<uniform> draw_of: DrawOf;
 @group(0) @binding(8) var<storage, read> template_words: array<vec2u>;
-// The boxes of the tunnels' portals and parts near the eye, as `holes` of terrain.wgsl: no house draws in them.
+// The boxes of the tunnels' portals and parts near the eye, as `holes` of terrain.wgsl.
 @group(0) @binding(9) var<storage, read> holes: array<vec4f>;
 @group(0) @binding(11) var<uniform> params: Params;
 @group(0) @binding(12) var<storage, read_write> drawn_out: array<Drawn>;
 @group(0) @binding(13) var<storage, read> drawn: array<Drawn>;
 
 const NO_DRAW: u32 = 0xffffffffu;
-// A house reaches this far past the circle of its half sides: its eaves and balconies.
-const EAVES_M: f32 = 2.0;
+// A house over a tunnel part (bit 11 of its record, PARTED of its drawn bits): no pixel of it draws in the space of a
+// portal or a part near the eye, nor this far below its ground, where only the inside of a part shows its walls.
+const PARTED: u32 = 1u << 13u;
+const BURIED_M: f32 = 0.5;
 // The draws: two per template.
 const DRAWS: u32 = 18u;
 // Lanes per house, and houses per workgroup of `refit`, as in houses.ts.
@@ -620,7 +623,7 @@ struct Seen {
 
 fn seen_at(h: House, floor: f32) -> Seen {
     let centre = house_space(h, vec2f(0.0));
-    let radius = 0.5 * length(vec2f(h.length, h.width)) + EAVES_M;
+    let radius = 0.5 * length(vec2f(h.length, h.width)) + 2.0;
     // A bound of the height: without OSM's, a kind's walls reach 16 m at most; a church's tower and
     // spire rise at most five tower sides over its roof.
     let height = max(h.wall, 16.0) + ROOF_M + select(0.0, 5.0 * min(0.6 * h.width, h.length / 3.0), kind_of(h) == CHURCH);
@@ -758,7 +761,7 @@ fn fit(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) loc
     let nearest = min(min(mids.x, mids.y), min(mids.z, mids.w));
     let walked = (h.bits >> 8u) & 7u;
     let front = select(select(select(select(3u, 2u, mids.z == nearest), 1u, mids.y == nearest), 0u, mids.x == nearest), walked - 1u, walked != 0u);
-    d.bits = s.kind | (s.form << 4u) | (s.timber << 8u) | (u32(s.shutters) << 10u) | (front << 11u) | (h.bits & 0xffff0000u);
+    d.bits = s.kind | (s.form << 4u) | (s.timber << 8u) | (u32(s.shutters) << 10u) | (front << 11u) | select(0u, PARTED, ((h.bits >> 11u) & 1u) == 1u) | (h.bits & 0xffff0000u);
     let seed = h.bits >> 16u;
     let wood = pick(out.style, 1u, seed);
     let shutter = select(pick(out.style, 4u, seed), wood, s.timber == 3u);
@@ -798,9 +801,8 @@ struct HouseOut {
     @location(5) along: f32,
     // The share of the sun that the horizons let through.
     @location(6) sun: f32,
-    // The point in LOD space, and 1 where the house's footprint meets a box of `holes`.
+    // The point in LOD space.
     @location(7) s: vec2f,
-    @location(8) @interpolate(flat) boxed: u32,
 }
 
 // Slot k of a drawn house.
@@ -821,24 +823,7 @@ fn house_vertex(v: u32, s: vec2f, local: vec3f, face: u32, along: f32) -> HouseO
     out.along = along;
     out.sun = sun_at(s);
     out.s = s;
-    out.boxed = select(0u, 1u, meets_box(drawn[v]));
     return out;
-}
-
-// Whether a house's footprint, a circle about its middle, meets a box of `holes` in plan. `box_plan` gives a slanted
-// end's distance times up to the root of 1 plus its slope squared, so the reach grows by as much.
-fn meets_box(d: Drawn) -> bool {
-    let u = units_of(d.centre);
-    let reach = length(d.half) + EAVES_M;
-    for (var i = 0u; i < u32(holes[0].x); i++) {
-        let b = holes[2u + 4u * i];
-        let c = holes[3u + 4u * i];
-        let slant = sqrt(1.0 + max(c.z * c.z, c.w * c.w));
-        if (box_plan(b, c, box_point(holes[1u + 4u * i], b, c, u, 0.0)) < reach * slant) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // Whether a point `u` units about the anchor at height `h` lies in a box of `holes`.
@@ -1170,11 +1155,10 @@ fn house_fragment(in: HouseOut) -> @location(0) vec4f {
     if (frame.debug == 3u || frame.debug == 4u) {
         discard;
     }
-    // A house draws nothing in the space of a tunnel's portal or part.
-    if (in.boxed != 0u && in_box(units_of(in.s), in.altitude)) {
+    let d = drawn[in.house];
+    if ((d.bits & PARTED) != 0u && (in.local.z < ground_under(d, in.local.xy) - BURIED_M || in_box(units_of(in.s), in.altitude))) {
         discard;
     }
-    let d = drawn[in.house];
     let material = in.face & 15u;
     let wall = (in.face >> 4u) & 7u;
     var n = normalize(cross(dpdx(in.relative), dpdy(in.relative)));

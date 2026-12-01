@@ -37,6 +37,15 @@ describe('the house records of a feature tile', () => {
         expect((records[7] >> 6) & 1).toBe(TEMPLATE);
     });
 
+    it('marks a house whose footprint comes near the room of a tunnel part, and no other', () => {
+        const tube = (xy: number[]): Feature => ({ kind: 'tunnel-tube', tags: { half: '3' }, geometry: 'line', parts: [{ outer: false, xy: new Int32Array(xy), z: null }] });
+        const house = building('yes', rectangle(3000, 3000, 20, 20, 0));
+        const over = (list: Feature[]) => (tileHouses(list, TILE).records[7] >> 11) & 1;
+        expect(over([house, tube([2900, 3000, 3100, 3000])])).toBe(1);
+        expect(over([house, tube([5000, 5000, 5200, 5000])])).toBe(0);
+        expect(over([house])).toBe(0);
+    });
+
     it('covers a footprint whose sides meet at right angles with rectangles that share its seed, and draws any other along its outline', () => {
         const ell = [3000, 3000, 3100, 3000, 3100, 3030, 3030, 3030, 3030, 3100, 3000, 3100];
         const { records } = tileHouses([building('barn', ell)], TILE);

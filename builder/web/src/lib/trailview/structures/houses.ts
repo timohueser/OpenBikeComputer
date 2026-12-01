@@ -523,7 +523,7 @@ async function housePipelines(gpu: Gpu) {
     ] });
     const renderLayout = device.createBindGroupLayout({ entries: [
         entry(0, VF, 'uniform'), entry(6, VF, 'read-only-storage'),
-        { binding: 7, visibility: VF, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 8 } }, entry(8, VF, 'read-only-storage'), entry(9, VF, 'read-only-storage'), entry(13, VF, 'read-only-storage'),
+        { binding: 7, visibility: VF, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 8 } }, entry(8, VF, 'read-only-storage'), entry(9, GPUShaderStage.FRAGMENT, 'read-only-storage'), entry(13, VF, 'read-only-storage'),
     ] });
     const module = device.createShaderModule({ label: 'houses', code: wgsl('structures/houses.wgsl') });
     const renderPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [renderLayout, surface, ground] });
