@@ -208,8 +208,11 @@ export class Houses {
         return { houses: this.count, tiles: this.ranges.length, ...this.drawnCounts, casters: this.casterCounts };
     }
 
-    /** `frames` are the frame uniforms of the eye's view and of the sun's; `surface` and `features` are groups 1 and 3 of the terrain. */
-    async attach(gpu: Gpu, [frame, sunFrame]: GPUBuffer[], surface: GPUBindGroup, features: GPUBindGroup): Promise<void> {
+    /**
+     * `frames` are the frame uniforms of the eye's view and of the sun's; `surface` and `features` are groups 1 and 3 of the
+     * terrain; `holes` its boxes of the tunnels' portals and parts, in which no house draws.
+     */
+    async attach(gpu: Gpu, [frame, sunFrame]: GPUBuffer[], surface: GPUBindGroup, features: GPUBindGroup, holes: GPUBuffer): Promise<void> {
         this.resources = undefined;
         this.drawn = '';
         const { device } = gpu, { computeLayout, renderLayout, pipelines: [fit, refit, templates, outlines, templateCaster, outlineCaster] } = await gpu.once(housePipelines);
@@ -241,7 +244,7 @@ export class Houses {
             return {
                 draws, params,
                 computeGroups: [0, 1].map(k => bind(computeLayout, [[0, frame], [1, b.houses], [2, b.fits[k]], [5, draws], [11, params], [12, drawn]])),
-                renderGroup: bind(renderLayout, [[0, frame], [6, draws], [7, drawOf, 8], [8, b.templates], [13, drawn]]),
+                renderGroup: bind(renderLayout, [[0, frame], [6, draws], [7, drawOf, 8], [8, b.templates], [9, holes], [13, drawn]]),
             };
         };
         this.resources = {
@@ -520,7 +523,7 @@ async function housePipelines(gpu: Gpu) {
     ] });
     const renderLayout = device.createBindGroupLayout({ entries: [
         entry(0, VF, 'uniform'), entry(6, VF, 'read-only-storage'),
-        { binding: 7, visibility: VF, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 8 } }, entry(8, VF, 'read-only-storage'), entry(13, VF, 'read-only-storage'),
+        { binding: 7, visibility: VF, buffer: { type: 'uniform', hasDynamicOffset: true, minBindingSize: 8 } }, entry(8, VF, 'read-only-storage'), entry(9, VF, 'read-only-storage'), entry(13, VF, 'read-only-storage'),
     ] });
     const module = device.createShaderModule({ label: 'houses', code: wgsl('structures/houses.wgsl') });
     const renderPipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [renderLayout, surface, ground] });

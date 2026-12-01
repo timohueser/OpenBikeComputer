@@ -11,6 +11,7 @@
 // #include ../terrain/drawn-mesh.wgsl
 // #include ../terrain/view.wgsl
 // #include ../ground/look.wgsl
+// #include ../terrain/portal-box.wgsl
 
 // As house-records.ts writes it.
 struct House {
@@ -150,11 +151,15 @@ struct DrawOf {
 @group(0) @binding(6) var<storage, read> lists: array<u32>;
 @group(0) @binding(7) var<uniform> draw_of: DrawOf;
 @group(0) @binding(8) var<storage, read> template_words: array<vec2u>;
+// The boxes of the tunnels' portals and parts near the eye, as `holes` of terrain.wgsl: no house draws in them.
+@group(0) @binding(9) var<storage, read> holes: array<vec4f>;
 @group(0) @binding(11) var<uniform> params: Params;
 @group(0) @binding(12) var<storage, read_write> drawn_out: array<Drawn>;
 @group(0) @binding(13) var<storage, read> drawn: array<Drawn>;
 
 const NO_DRAW: u32 = 0xffffffffu;
+// A house's footprint reaches this far past the circle of its half sides: an outline's corners.
+const BOX_REACH_M: f32 = 2.0;
 // The draws: two per template.
 const DRAWS: u32 = 18u;
 // Lanes per house, and houses per workgroup of `refit`, as in houses.ts.
@@ -793,6 +798,9 @@ struct HouseOut {
     @location(5) along: f32,
     // The share of the sun that the horizons let through.
     @location(6) sun: f32,
+    // The point in LOD space, and 1 where the house's footprint meets a box of `holes`.
+    @location(7) s: vec2f,
+    @location(8) @interpolate(flat) boxed: u32,
 }
 
 // Slot k of a drawn house.
@@ -812,7 +820,36 @@ fn house_vertex(v: u32, s: vec2f, local: vec3f, face: u32, along: f32) -> HouseO
     out.face = face;
     out.along = along;
     out.sun = sun_at(s);
+    out.s = s;
+    out.boxed = select(0u, 1u, meets_box(drawn[v]));
     return out;
+}
+
+// Whether a house's footprint, a circle about its middle, meets a box of `holes` in plan.
+fn meets_box(d: Drawn) -> bool {
+    let u = units_of(d.centre);
+    let reach = length(d.half) + BOX_REACH_M;
+    for (var i = 0u; i < u32(holes[0].x); i++) {
+        let b = holes[2u + 4u * i];
+        let c = holes[3u + 4u * i];
+        if (box_plan(b, c, box_point(holes[1u + 4u * i], b, c, u, 0.0)) < reach) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a point `u` units about the anchor at height `h` lies in a box of `holes`.
+fn in_box(u: vec2f, h: f32) -> bool {
+    for (var i = 0u; i < u32(holes[0].x); i++) {
+        let b = holes[2u + 4u * i];
+        let c = holes[3u + 4u * i];
+        let q = box_point(holes[1u + 4u * i], b, c, u, h);
+        if (box_plan(b, c, q) < 0.0 && box_wall(b, c, holes[4u + 4u * i], q) < 0.0 && q.z > b.w) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // A vertex of a drawn house: the house, its point in LOD space, its metres about the footprint's middle
@@ -1132,6 +1169,10 @@ fn tower_face(d: Drawn, x: f32, side: f32, z: f32, top: f32, wall: vec3f, face: 
 fn house_fragment(in: HouseOut) -> @location(0) vec4f {
     // The crack and surface views show the terrain alone.
     if (frame.debug == 3u || frame.debug == 4u) {
+        discard;
+    }
+    // A house draws nothing in the space of a tunnel's portal or part.
+    if (in.boxed != 0u && in_box(units_of(in.s), in.altitude)) {
         discard;
     }
     let d = drawn[in.house];
