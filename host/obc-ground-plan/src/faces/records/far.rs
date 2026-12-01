@@ -137,7 +137,7 @@ pub(crate) fn encode(
 
 #[cfg(test)]
 mod tests {
-    use super::super::MARGIN_M;
+    use super::super::{LEG_SHIFT, LINE, MARGIN_M, SAMPLE};
     use super::MASK_M;
 
     #[test]
@@ -147,5 +147,15 @@ mod tests {
         assert!(features.contains(&format!("const MASK_M: f32 = {MASK_M};")), "MASK_M of {path}");
         // Things keep off a way only as far as a bin lists its edges.
         assert!(features.contains(&format!("const CORE_REACH_M: f32 = {MARGIN_M:?};")), "CORE_REACH_M of {path}");
+    }
+
+    #[test]
+    fn the_strokes_read_the_layout_of_the_far_block() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../builder/web/src/lib/trailview/terrain/strokes.ts");
+        let strokes = std::fs::read_to_string(path).unwrap();
+        assert!(
+            strokes.contains(&format!("const LINE = {LINE}, SAMPLE = {SAMPLE}, LEG_SHIFT = {LEG_SHIFT};")),
+            "{path}"
+        );
     }
 }

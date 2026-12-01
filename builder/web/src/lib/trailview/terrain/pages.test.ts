@@ -354,6 +354,8 @@ describe('the stamps', () => {
         const stamped = works.flatMap(work => work.stamps);
         expect(stamped.filter(({ ways }) => ways?.kind === 'strokes').length).toBeGreaterThan(4);
         expect(Math.max(...works.map(work => work.stamps.filter(({ ways }) => ways?.kind === 'strokes').length))).toBe(4);
+        // The stroke jobs of a frame take the atlas's tiles in their order.
+        for (const work of works) expect(work.stamps.flatMap(({ ways, tile }) => (ways?.kind === 'strokes' ? [tile] : []))).toEqual(work.stamps.filter(({ ways }) => ways?.kind === 'strokes').map((_, k) => k));
         for (const { page, ways } of stamped) expect(ways?.kind ?? 'none').toBe(page.node.level < CELL_LEVEL ? 'none' : page.node.level === FINEST ? 'lookup' : 'strokes');
         const cellOf = ({ level, x, y }: Node) => ({ level: CELL_LEVEL, x: x >> (level - CELL_LEVEL), y: y >> (level - CELL_LEVEL) });
         const cell = cellOf(wanted.find(node => node.level === FINEST)!), inside = () => [...pages.pages.values()].filter(({ node, drawn }) => node.level >= CELL_LEVEL && drawn !== undefined && cellOf(node).x === cell.x && cellOf(node).y === cell.y);

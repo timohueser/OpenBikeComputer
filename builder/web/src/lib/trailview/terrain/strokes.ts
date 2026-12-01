@@ -49,7 +49,7 @@ export function strokesOf(words: Uint32Array): CellStrokes {
 export interface StrokeJob { tile: number; node: Node; far: number; strokes: CellStrokes }
 
 interface Targets { owner: GPUTexture; frame: GPUTexture; dist: GPUTexture; lower: GPUTexture; upper: GPUTexture; depth: GPUTexture }
-interface Pipelines { owner: GPURenderPipeline; dist: GPURenderPipeline; fill: GPURenderPipeline; cut: GPURenderPipeline; layout0: GPUBindGroupLayout; layout1: GPUBindGroupLayout }
+export interface StrokePipelines { owner: GPURenderPipeline; dist: GPURenderPipeline; fill: GPURenderPipeline; cut: GPURenderPipeline; layout0: GPUBindGroupLayout; layout1: GPUBindGroupLayout }
 
 /**
  * The atlas of the frame's stroke jobs, a page-sized tile each, and the far block of each tile (`stroke_tiles` of
@@ -58,7 +58,7 @@ interface Pipelines { owner: GPURenderPipeline; dist: GPURenderPipeline; fill: G
 export class Strokes {
     private readonly side: number;
     private targets?: Targets;
-    private pipelines?: Pipelines;
+    private pipelines?: StrokePipelines;
     private uniform?: GPUBuffer;
     private instances?: GPUBuffer;
     private group0?: GPUBindGroup;
@@ -71,13 +71,13 @@ export class Strokes {
         if (!Number.isInteger(this.side) || count > MOST_TILES) throw new Error(`The stroke atlas takes a square number of tiles up to ${MOST_TILES}, not ${count}.`);
     }
 
-    /** Takes the targets and the pipelines on a device; `model` is the records texture. Returns the views that the stamp binds. */
-    attach(gpu: Gpu, model: GPUTexture): GPUTextureView[] {
+    /** Takes the targets on a device with its pipelines; `model` is the records texture. Returns the views that the stamp binds. */
+    attach(gpu: Gpu, model: GPUTexture, p: StrokePipelines): GPUTextureView[] {
         this.gpu = gpu;
-        const size = [this.side * PAGE, this.side * PAGE], texels = size[0] * size[1], usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
-        const make = (format: GPUTextureFormat, bytes: number) => gpu.texture('strokes', { size, format, usage }, bytes * texels);
-        const t = this.targets = { owner: make('r32uint', 4), frame: make('rgba32float', 16), dist: make('rgba16float', 8), lower: make('r32float', 4), upper: make('r32float', 4), depth: make('depth32float', 4) };
-        const p = this.pipelines = gpu.once(strokePipelines);
+        this.pipelines = p;
+        const size = [this.side * PAGE, this.side * PAGE], texels = size[0] * size[1];
+        const make = (format: GPUTextureFormat, bytes: number, usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING) => gpu.texture('strokes', { size, format, usage }, bytes * texels);
+        const t = this.targets = { owner: make('r32uint', 4), frame: make('rgba32float', 16), dist: make('rgba16float', 8), lower: make('r32float', 4), upper: make('r32float', 4), depth: make('depth32float', 4, GPUTextureUsage.RENDER_ATTACHMENT) };
         this.uniform = gpu.buffer('strokes', UNIFORM * this.count, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
         this.tiles = gpu.buffer('strokes', 4 * MOST_TILES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
         this.instances = undefined;
@@ -86,7 +86,7 @@ export class Strokes {
         return [t.owner, t.frame, t.dist, t.lower, t.upper].map(texture => texture.createView());
     }
 
-    /** Encodes the four passes of the frame's stroke jobs, each into its tile. */
+    /** Encodes the four passes of the frame's stroke jobs, each into its tile, timed as one pass `strokes`. */
     encode(encoder: GPUCommandEncoder, jobs: StrokeJob[], time: (pass: string) => GPURenderPassTimestampWrites | undefined = () => undefined): void {
         const { gpu, targets: t, pipelines: p } = this;
         if (!jobs.length || !gpu || !t || !p) return;
@@ -127,20 +127,23 @@ export class Strokes {
         };
         const colour = (texture: GPUTexture, clear: GPUColor): GPURenderPassColorAttachment => ({ view: texture.createView(), loadOp: 'clear', storeOp: 'store', clearValue: clear });
         const depth = (clear: number): GPURenderPassDepthStencilAttachment => ({ view: t.depth.createView(), depthLoadOp: 'clear', depthStoreOp: 'discard', depthClearValue: clear });
-        draw(encoder.beginRenderPass({ label: 'strokes owner', colorAttachments: [colour(t.frame, [0, 0, 0, 0]), colour(t.owner, [0xffffffff, 0, 0, 0])], depthStencilAttachment: depth(1), timestampWrites: time('strokes') }), p.owner);
+        const w = time('strokes');
+        const begin = w && { querySet: w.querySet, beginningOfPassWriteIndex: w.beginningOfPassWriteIndex }, end = w && { querySet: w.querySet, endOfPassWriteIndex: w.endOfPassWriteIndex };
+        draw(encoder.beginRenderPass({ label: 'strokes owner', colorAttachments: [colour(t.frame, [0, 0, 0, 0]), colour(t.owner, [0xffffffff, 0, 0, 0])], depthStencilAttachment: depth(1), timestampWrites: begin }), p.owner);
         draw(encoder.beginRenderPass({ label: 'strokes distances', colorAttachments: [colour(t.dist, [60000, 60000, 60000, 60000])] }), p.dist);
         draw(encoder.beginRenderPass({ label: 'strokes fill', colorAttachments: [colour(t.lower, [-1e9, 0, 0, 0])], depthStencilAttachment: depth(0) }), p.fill);
-        draw(encoder.beginRenderPass({ label: 'strokes cut', colorAttachments: [colour(t.upper, [1e9, 0, 0, 0])], depthStencilAttachment: depth(1) }), p.cut, true);
+        draw(encoder.beginRenderPass({ label: 'strokes cut', colorAttachments: [colour(t.upper, [1e9, 0, 0, 0])], depthStencilAttachment: depth(1), timestampWrites: end }), p.cut, true);
     }
 }
 
-function strokePipelines(gpu: Gpu): Pipelines {
+/** The pipelines of the four passes, made once per device with the terrain's (`terrainPipelines`). */
+export async function strokePipelines(gpu: Gpu): Promise<StrokePipelines> {
     const { device } = gpu, VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
     const layout0 = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: VF, buffer: { type: 'uniform', hasDynamicOffset: true } }, { binding: 8, visibility: VF, texture: { sampleType: 'uint' } }] });
     const layout1 = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } }] });
     const module = device.createShaderModule({ label: 'strokes', code: wgsl('terrain/strokes.wgsl') });
     const buffers: GPUVertexBufferLayout[] = [{ arrayStride: 16, stepMode: 'instance', attributes: [{ shaderLocation: 0, format: 'uint32x4', offset: 0 }] }];
-    const pipeline = (label: string, pass: number, entryPoint: string, targets: GPUColorTargetState[], depth?: GPUCompareFunction, groups = [layout0]) => device.createRenderPipeline({
+    const pipeline = (label: string, pass: number, entryPoint: string, targets: GPUColorTargetState[], depth?: GPUCompareFunction, groups = [layout0]) => device.createRenderPipelineAsync({
         label, layout: device.createPipelineLayout({ bindGroupLayouts: groups }),
         vertex: { module, entryPoint: 'stroke_vertex', buffers, constants: { PASS: pass } },
         fragment: { module, entryPoint, targets },
@@ -148,11 +151,11 @@ function strokePipelines(gpu: Gpu): Pipelines {
         ...(depth ? { depthStencil: { format: 'depth32float', depthWriteEnabled: true, depthCompare: depth } } : {}),
     });
     const min: GPUBlendComponent = { operation: 'min', srcFactor: 'one', dstFactor: 'one' };
-    return {
-        owner: pipeline('strokes owner', 0, 'owner_fragment', [{ format: 'rgba32float' }, { format: 'r32uint' }], 'less'),
-        dist: pipeline('strokes distances', 1, 'distance_fragment', [{ format: 'rgba16float', blend: { color: min, alpha: min } }]),
-        fill: pipeline('strokes fill', 2, 'fill_fragment', [{ format: 'r32float' }], 'greater'),
-        cut: pipeline('strokes cut', 2, 'cut_fragment', [{ format: 'r32float' }], 'less', [layout0, layout1]),
-        layout0, layout1,
-    };
+    const [owner, dist, fill, cut] = await Promise.all([
+        pipeline('strokes owner', 0, 'owner_fragment', [{ format: 'rgba32float' }, { format: 'r32uint' }], 'less'),
+        pipeline('strokes distances', 1, 'distance_fragment', [{ format: 'rgba16float', blend: { color: min, alpha: min } }]),
+        pipeline('strokes fill', 2, 'fill_fragment', [{ format: 'r32float' }], 'greater'),
+        pipeline('strokes cut', 2, 'cut_fragment', [{ format: 'r32float' }], 'less', [layout0, layout1]),
+    ]);
+    return { owner, dist, fill, cut, layout0, layout1 };
 }
