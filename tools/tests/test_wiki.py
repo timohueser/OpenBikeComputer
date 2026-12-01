@@ -515,7 +515,7 @@ class Wiki(unittest.TestCase):
             image = day.encode()
             sha = dumps.hashlib.sha256(image).hexdigest()
             upload = dict(timestamp=f"2026-01-{day}T00:00:00Z", sha1=dumps.hashlib.sha1(image).hexdigest())
-            meta = dict(kind="commons", key=key, status="present", identity="commons:42",
+            meta = dict(kind="commons", key=key, filename=key.removeprefix("File:"), status="present", identity="commons:42",
                         revision=description, file_revision=upload, imageinfo=upload)
             proof = commons.witness(meta)
             file = dict(kind="file", key=key, status="present", identity=meta["identity"], revision=upload,
