@@ -263,6 +263,9 @@ pub(crate) struct Beds {
     pub pins: Pins<3>,
     /// Per variable, whether a bed holds it.
     pub held: Vec<bool>,
+    /// Per run of a follower on a bed, per vertex of it in order: the vertex, its leader's segment at its foot and its
+    /// pin.
+    pub runs: Vec<Vec<(usize, usize, usize)>>,
     /// Per segment, whether it lies within RAMP_M past the end of a bed, along its way and the ways that run
     /// on from it: there the follower leaves as a ramp.
     pub ramp: Vec<bool>,
@@ -364,18 +367,26 @@ pub(crate) fn beds(net: &Network, classes: &Classes, terrain: &dyn Terrain) -> B
         length[r] += along[last] - along[first];
         witness[r] |= ground;
     }
-    let mut out = Beds { pins: Pins::default(), held: vec![false; net.count], ramp: vec![false; net.length.len()] };
+    let mut out = Beds {
+        pins: Pins::default(),
+        held: vec![false; net.count],
+        runs: Vec::new(),
+        ramp: vec![false; net.length.len()],
+    };
     let mut bed = Vec::new();
     for (i, &(w, first, last, _)) in kept.iter().enumerate() {
         let r = root(&mut parent, i);
         if length[r] < BESIDE_MIN_M || !witness[r] {
             continue;
         }
+        let mut run = Vec::new();
         for (v, l) in leader.iter().enumerate().take(last + 1).skip(first) {
             let (k, tau) = l.unwrap();
+            run.push((v, k, out.pins.values.len()));
             out.pins.push([net.vertex_var[v], net.a[k], net.b[k]], [1.0, -(1.0 - tau), -tau], 0.0);
             out.held[net.vertex_var[v]] = true;
         }
+        out.runs.push(run);
         bed.push((w, first, last));
     }
     for (w, first, last) in bed {

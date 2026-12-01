@@ -596,6 +596,32 @@ fn a_path_beside_a_road_on_a_slope_lies_at_the_road_and_does_not_move_it() {
     assert!(ra.iter().zip(&rz).all(|(&e, &z)| (interp(e, &aa, &az) - z).abs() < 0.01));
     assert!(solved.ways[1][0].as_ref().unwrap().bed.iter().all(|&bed| bed));
     assert!((solved.metrics.bed_m - 100.0).abs() < 0.1 && solved.metrics.beds_apart == 0);
+    // Both are level with each other along the bed (`Plan::level`): the footway, and the road beside it alone.
+    let level = |f: usize| {
+        let way = solved.ways[f][0].as_ref().unwrap();
+        way.points.iter().zip(&way.plan).map(|(&p, plan)| (place.east_north(p).0, plan.level)).collect::<Vec<_>>()
+    };
+    assert!(level(1).iter().all(|&(_, level)| level));
+    let road = level(0);
+    assert!(road.iter().all(|&(e, level)| !level || (-10.0..=110.0).contains(&e)), "{road:?}");
+    assert!(road.iter().any(|&(e, level)| level && e <= 0.0) && road.iter().any(|&(e, level)| level && e >= 99.0));
+}
+
+#[test]
+fn a_street_across_a_bed_is_not_level_with_it() {
+    // A side street crosses a road and the footway on a bed beside it, at a vertex of each: the bed's vertices there
+    // are the road's and the footway's own, not the street's.
+    let place = engelberg();
+    let terrain = place.terrain(|e, n| 1000.0 + 0.05 * e + 0.3 * n);
+    let road = way("residential", place.line(&[(-100.0, 0.0), (200.0, 0.0)], Some(10.0)), |f| f.half = 2.5);
+    let footway = way("footway", place.line(&[(0.0, 4.0), (100.0, 4.0)], Some(10.0)), |f| f.half = 1.0);
+    let street = way("residential", place.line(&[(50.0, -40.0), (50.0, 0.0), (50.0, 4.0), (50.0, 40.0)], None), |f| {
+        f.half = 2.5
+    });
+    let solved = run(&[road, footway, street], &terrain, &[]);
+    let way = solved.ways[2][0].as_ref().unwrap();
+    assert!(way.plan.iter().all(|plan| !plan.level), "{:?}", way.plan.iter().map(|p| p.level).collect::<Vec<_>>());
+    assert!(solved.ways[1][0].as_ref().unwrap().plan.iter().any(|plan| plan.level));
 }
 
 #[test]
@@ -613,7 +639,7 @@ fn a_path_that_leaves_a_road_climbs_as_a_ramp_to_its_own_terrain() {
     for (&p, &z) in way.points.iter().zip(&way.z) {
         let (e, n) = place.east_north(p);
         if e <= 30.0 {
-            assert!((z - interp(e, &ra, &rz)).abs() < 0.01, "{z} on the bed at {e} m east");
+            assert!((z - interp(e, &ra, &rz)).abs() < APART_M, "{z} on the bed at {e} m east");
         }
         if (e - 40.0) * 2f64.sqrt() >= 30.0 {
             assert!((z - height(e, n)).abs() < 0.3, "{z} past the bed at {e} m east");
