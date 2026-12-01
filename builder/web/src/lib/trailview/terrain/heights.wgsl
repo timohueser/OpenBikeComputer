@@ -1049,10 +1049,18 @@ fn h_arms_of(block: u32, hp: ptr<function, HPoint>, id: u32) -> u32 {
     return arms;
 }
 
-// Whether two fading faces are one field, as heights::field: two faces of one junction, or one face.
+// The field of a fading face, as heights::field: a blend face's owner kind and id, else 0 and the label.
+fn h_field(block: u32, id: u32) -> vec2u {
+    if (id == M_NONE) {
+        return vec2u(0u, M_NONE);
+    }
+    let l = m_label(block, id);
+    return select(vec2u(0u, id), vec2u((mw(l) >> 8u) & 0xffu, mw(l + 1u)), mw(l) >> 24u == 3u);
+}
+
+// Whether two fading faces are one field: two blend faces of one owner, or one face.
 fn h_one_field(block: u32, a: u32, b: u32) -> bool {
-    let ja = m_junction(block, a);
-    return select(a == b, ja == m_junction(block, b), ja != M_NONE);
+    return all(h_field(block, a) == h_field(block, b));
 }
 
 // The paved field of a face at q, h_paved_as(hp, host, related, kind); with `faded` a fading face's (a face of a

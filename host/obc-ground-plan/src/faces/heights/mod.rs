@@ -20,8 +20,8 @@ mod tests;
 use super::deck::WALL_M;
 use super::records::{
     blend_edge, edge_ends, edge_line, junction, label as label_words, skip_item, BAND, BINS, BIN_UNITS, CAND, CEILING,
-    DECK, DISC, EDGE, FILL, GRADE_STEPS, HEAD, HEADER, JR, JR_ARM, JUNCTION, LABEL, LEG_SHIFT, LEVEL, LINE, MARGIN_M,
-    RAIL, SAMPLE, STOREY, TURN_STEPS, WALL, WATER,
+    DECK, DISC, EDGE, FILL, GRADE_STEPS, HEAD, HEADER, JR, JR_ARM, LABEL, LEG_SHIFT, LEVEL, LINE, MARGIN_M, RAIL,
+    SAMPLE, STOREY, TURN_STEPS, WALL, WATER,
 };
 use super::Surface;
 use crate::frame::{metres_per_unit_at, CELL_UNITS};
@@ -1981,12 +1981,12 @@ fn region(
     own + sv / sw
 }
 
-/// The field of a fading face: every face of one junction shares its junction's (`JUNCTION` and its record), any other
-/// face is its own (the kind 0 and its label).
+/// The field of a fading face: every blend face of one owner shares its owner's (its kind and id: a junction's region
+/// and bands, a joint's, a platform), a slab is its own (the kind 0 and its label).
 fn field(words: &[u32], id: u32) -> (u32, u32) {
     let l = label_words(words, id);
-    if (l[0] >> 8) & 0xff == JUNCTION {
-        (JUNCTION, l[1])
+    if l[0] >> 24 == 3 {
+        ((l[0] >> 8) & 0xff, l[1])
     } else {
         (0, id)
     }

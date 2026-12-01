@@ -35,8 +35,10 @@ const INSIDE_MAX: usize = 9;
 /// kept vertices follow more walk bits, and the sidewalks' slabs on the revision 23 fixture: their kerbs' corner rounds
 /// move the seams of two paved faces and leave steps between them too small to show, and a slab's end whose lower face's edge lies beside it at a right or acute corner keeps the
 /// kerb's rise for a few centimetres, where as many steps of the faces without slabs go, and with each way's own
-/// shoulders, whose heights never change lines inside a face: the count must not grow.
-const EDGE_MAX: usize = 57;
+/// shoulders, whose heights never change lines inside a face, and a joint's face that blends its arms: its outline
+/// edges read the blend at their ends only, so a few small steps to the slope stand where steps of up to 0.8 m
+/// between the arms went: the count must not grow.
+const EDGE_MAX: usize = 60;
 /// The scan's kerb steps whose size is more than `KERB_SLACK_M` off the kerb's rise there (`check::kerb_of`), measured
 /// on the revision 22 fixture with the sidewalks' slabs: a kerb's end against a slope, whose step the slope's cone
 /// makes less than the rise at the corner where slab, carriageway and slope meet. The count must not grow.
@@ -68,9 +70,10 @@ const WALL_STEPS_MAX: usize = 14;
 /// 22 fixture, whose junction radii and kept vertices follow more walk bits, and the sidewalks' slabs, whose tapers
 /// and rings end short rim pieces, whose heights fade to the faces beside them and whose ends that a lower face meets
 /// cover no fan, on the revision 23 fixture, and with each way's own shoulders, whose rims end at each seam of a
-/// junction, where its band's painter meets the arm's own line: the count must not grow.
+/// junction, where its band's painter meets the arm's own line, and a joint's face that blends its arms, whose
+/// outline edges read the blend at their ends only: the count must not grow.
 const SLOPE_STEP_GRADE: f64 = 0.1;
-const SLOPE_STEPS_MAX: usize = 13150;
+const SLOPE_STEPS_MAX: usize = 13161;
 /// A tile's water vertex whose level lies more than this off the terrain at the vertex has a level that
 /// the bake holds away from its line (a pit, or the low ground beside it): the design keeps the water at
 /// most `freeboard_m` (0.8 m) under its bank and `depth_m` (1 m) deep.

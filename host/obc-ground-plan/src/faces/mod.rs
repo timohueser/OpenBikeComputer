@@ -994,11 +994,13 @@ fn graph_points(
             continue;
         }
         let at = [sample_at(g, &lines[la], &j.arms[0].at, j.pos), sample_at(g, &lines[lb], &j.arms[1].at, j.pos)];
-        // The face takes the label of the lesser key at the joint.
+        // The face takes the label of the lesser key at the joint, and blends both arms (its label's host lines).
         let ka = (class(la), lines[la].key[at[0]]);
         let kb = (class(lb), lines[lb].key[at[1]]);
         let (owner, k) = if ka <= kb { (la, 0) } else { (lb, 1) };
-        let (label, rank) = way_label(ctx.rules, &lines[owner], legs::leg(&lines[owner].cuts, at[k], j.arms[k].dir));
+        let (mut label, rank) =
+            way_label(ctx.rules, &lines[owner], legs::leg(&lines[owner].cuts, at[k], j.arms[k].dir));
+        label.rule = HeightRule::Blend;
         let radius = lines[la].sec.inner_radius_m.min(lines[lb].sec.inner_radius_m);
         let gp = ctx.global(j.pos);
         out.push(Point {
@@ -2736,7 +2738,7 @@ fn blend_bands(
     for ((i, k), rings) in by {
         let pt = &points[i];
         let (rank, surface) = (plan.rank(BAND_LABELS[k].0), BAND_LABELS[k].1);
-        // A junction's face blends its arms; a joint's is its owner way's, so its band is that way's own shoulder.
+        // A junction's band blends its arms with its region; a joint's is its owner way's own shoulder.
         let label = match pt.label.owner {
             Owner::Junction(_) => Label { rank, surface, ..pt.label },
             _ => Label {
