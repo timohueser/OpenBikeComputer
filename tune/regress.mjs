@@ -7,12 +7,13 @@ import { join } from 'node:path';
 import { ROOT } from './catalog.mjs';
 import { call, hub, post, scratch, write } from './client.mjs';
 import { studio } from './pictures.mjs';
-import { groundOf, render } from './shoot.mjs';
+import { render, rulesOf } from './shoot.mjs';
 
 /**
- * A view moved when more than this share of its pixels differ. Chosen before the first run on the
- * tune machine: the command prints the share of every view, so the noise of an unchanged view
- * shows there, and this number goes above it.
+ * A view moved when more than this share of its pixels differ. Measured on the tune machine's GPU:
+ * three renders of `western-europe/kandel` from one build differ in 0 % of the pixels, so 2 % is
+ * far above the noise. The command prints the share of every view: lower it if the pilot's views
+ * stay as quiet.
  */
 const MOVED = 0.02;
 
@@ -23,8 +24,8 @@ export async function regress({ values, extra }) {
     const unit = 'task/regress', out = scratch(unit, 'shoot'), renders = join(out, 'renders');
     rmSync(out, { recursive: true, force: true });
     const file = name => name.replace('/', '--');
-    const ground = process.env.OBC_TUNE_GROUND ? ['--ground', groundOf(unit, process.env.OBC_TUNE_GROUND)] : [];
-    render(names.map(name => ({ name: file(name), view: golden[name].view })), renders, [...ground, ...extra]);
+    const rules = process.env.OBC_TUNE_RELEASE ? ['--rules', await rulesOf(unit, process.env.OBC_TUNE_RELEASE)] : [];
+    render(names.map(name => ({ name: file(name), view: golden[name].view })), renders, [...rules, ...extra]);
 
     const pictures = await studio(), images = [];
     try {
