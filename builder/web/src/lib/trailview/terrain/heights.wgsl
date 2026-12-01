@@ -651,6 +651,7 @@ fn h_paved_as(hp: ptr<function, HPoint>, o: u32, arms: u32, water: bool) -> f32 
     var sw = 0.0;
     var swz = 0.0;
     var near = H_SLOTS;
+    var near_arm = H_SLOTS;
     for (var j = 0u; j < n; j++) {
         if (!h_kind(hp, j, water)) {
             continue;
@@ -658,8 +659,12 @@ fn h_paved_as(hp: ptr<function, HPoint>, o: u32, arms: u32, water: bool) -> f32 
         if (near == H_SLOTS || (*hp).recs[j].d < (*hp).recs[near].d) {
             near = j;
         }
+        let is_arm = o >= n && ((arms >> j) & 1u) != 0u;
+        if (is_arm && (near_arm == H_SLOTS || (*hp).recs[j].d < (*hp).recs[near_arm].d)) {
+            near_arm = j;
+        }
         // A blend face's arms are its hosts; another record weighs as far as it agrees with an arm present.
-        let host = j == o || (o >= n && ((arms >> j) & 1u) != 0u);
+        let host = j == o || is_arm;
         var w = beta[j];
         if (!host && o < n) {
             w *= h_agree(hp, o, j, arms);
@@ -690,6 +695,10 @@ fn h_paved_as(hp: ptr<function, HPoint>, o: u32, arms: u32, water: bool) -> f32 
     }
     if (o < n) {
         return (*hp).recs[o].z;
+    }
+    // The nearest arm's own surface, else the nearest record's, as heights::paved_as.
+    if (near_arm < H_SLOTS) {
+        return (*hp).recs[near_arm].z;
     }
     return select(0.0, (*hp).recs[min(near, H_SLOTS - 1u)].z, near < H_SLOTS);
 }

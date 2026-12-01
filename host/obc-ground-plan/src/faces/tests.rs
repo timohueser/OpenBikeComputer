@@ -1198,20 +1198,28 @@ fn a_shoulder_that_two_roads_reach_takes_its_heights_from_its_own_road() {
     };
     let shoulder = |id: u32| records::label(&words, id)[0] & 0xff == Surface::Shoulder as u32;
     let mut last: Option<(u32, f64)> = None;
-    let mut owned = 0;
+    // The heights on the shoulders, by their host line.
+    let mut by_line: BTreeMap<u32, Vec<f64>> = BTreeMap::new();
     for k in 0..=56 {
         let q = q([0.0, 0.1 * f64::from(k)]);
         let id = records::find(&words, q).unwrap();
         let h = heights::height_at(&words, q, Some(id), 500.0).h;
         if shoulder(id) {
-            owned += usize::from(records::label(&words, id)[2] != u32::MAX);
+            by_line.entry(records::label(&words, id)[2]).or_default().push(h);
             if let Some((was, h0)) = last.filter(|&(was, _)| was == id) {
                 assert!((h - h0).abs() < 0.05, "a step of {:.2} m inside shoulder face {was}", h - h0);
             }
         }
         last = Some((id, h));
     }
-    assert!(owned >= 4, "{owned} points on a shoulder with a host line");
+    // Each road's shoulder at its road's height, within its crossfall.
+    let mut mean: Vec<f64> = by_line.values().map(|v| v.iter().sum::<f64>() / v.len() as f64).collect();
+    mean.sort_by(f64::total_cmp);
+    assert!(!by_line.contains_key(&u32::MAX), "a shoulder with no host line");
+    assert!(
+        mean.len() == 2 && (mean[0] - 500.0).abs() < 0.1 && (mean[1] - 501.0).abs() < 0.1,
+        "the shoulders' heights by host line: {mean:?}"
+    );
 }
 
 #[test]

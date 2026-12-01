@@ -1029,8 +1029,11 @@ fn paved_as(recs: &[Rec], o: usize, arms: u32, water: bool, p: &HeightRules) -> 
     } else if o < n {
         recs[o].z
     } else {
-        // No host and every record ruled out: the nearest one's own surface.
-        (0..n).filter(|&k| kind(k)).min_by(|&a, &c| recs[a].d.total_cmp(&recs[c].d)).map_or(f64::NAN, |k| recs[k].z)
+        // No host and every record ruled out: the nearest arm's own surface, else the nearest record's.
+        let nearest = |of: &dyn Fn(usize) -> bool| {
+            (0..n).filter(|&k| kind(k) && of(k)).min_by(|&a, &c| recs[a].d.total_cmp(&recs[c].d))
+        };
+        nearest(&arm).or_else(|| nearest(&|_| true)).map_or(f64::NAN, |k| recs[k].z)
     }
 }
 
