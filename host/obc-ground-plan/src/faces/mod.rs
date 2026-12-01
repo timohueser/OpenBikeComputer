@@ -1468,7 +1468,12 @@ impl Candidates<'_> {
             self.cands[k].label =
                 on_nearest_leg(decide(&self.cands, &self.lines, at, q), &self.lines, &self.cands[k].rings);
         }
-        let banded = |l: &Label| (l.owner == Owner::Terrain && l.surface != Surface::Terrain) || wet_or_zone(l);
+        // A junction's shoulder band is a band layer too.
+        let banded = |l: &Label| {
+            (l.owner == Owner::Terrain && l.surface != Surface::Terrain)
+                || l.surface == Surface::Shoulder
+                || wet_or_zone(l)
+        };
         (s.patches.iter().zip(&s.labels))
             .map(|(p, l)| if banded(l) { label(&self.cands, &self.cover, &self.lines, p, true) } else { *l })
             .collect()
@@ -2367,8 +2372,8 @@ fn on_nearest_leg(label: Label, lines: &[WayLine], rings: &Rings) -> Label {
     Label { legs: [leg, label.legs[1]], ..label }
 }
 
-/// The label of each band layer (`LAYERS`). A way with legs keeps its layers of the owner rule as its
-/// own, and the nearest leg hosts each of their pieces (`split_legs`).
+/// The label of each band layer (`LAYERS`). Each way keeps its layers of the owner rule as its own; with legs, the
+/// nearest leg hosts each of their pieces (`split_legs`).
 const BAND_LABELS: [(Rank, Surface, HeightRule); LAYERS] = [
     (Rank::ShoulderPaved, Surface::Shoulder, HeightRule::Owner),
     (Rank::Shoulder, Surface::Shoulder, HeightRule::Owner),
@@ -2449,7 +2454,8 @@ fn seams_on_carriageways(cands: &mut [Cand], seams: &[(usize, [P; 2], Vec<usize>
         if on_edge {
             continue;
         }
-        let [a, b] = wide([a, b]);
+        let seam = [a, b];
+        let [a, b] = wide(seam);
         let (fa, fb) = ([f64::from(a[0]), f64::from(a[1])], [f64::from(b[0]), f64::from(b[1])]);
         let r = [fb[0] - fa[0], fb[1] - fa[1]];
         let len = (r[0] * r[0] + r[1] * r[1]).sqrt();
@@ -2494,7 +2500,7 @@ fn seams_on_carriageways(cands: &mut [Cand], seams: &[(usize, [P; 2], Vec<usize>
             start = k;
         }
         let Some(mid) = groups.iter().rposition(|g| xs[g.0].0 <= 0.5).filter(|&g| groups[g].2 > 0) else {
-            out.push([a, b]);
+            out.push(seam);
             continue;
         };
         let mut lo = mid;
@@ -2562,7 +2568,7 @@ fn wide([a, b]: [P; 2]) -> [P; 2] {
 /// seams cut those shoulders through the vertices that they cut the carriageways at (`seams_on_carriageways`), so the
 /// blend band meets each arm's own shoulder on the seam, and a junction's band fades there to that arm's own: a ring
 /// between two arms takes no one arm's heights beside the other's shoulder. Its key wins over every way's own
-/// shoulder.
+/// shoulder but a rail's (class rank 0), with which the global name decides.
 fn blend_bands(
     plan: &PlanRules,
     lines: &[WayLine],
