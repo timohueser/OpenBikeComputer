@@ -1668,6 +1668,23 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "geology-it"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Carta Geologica d’Italia 1:500 000 for the TrailView lithology of Italy"
+licence = "CC-BY-4.0"
+licence_url = "https://geodati.gov.it/geoportale/visualizzazione-metadati/scheda-metadati?metadataid=ispra_rm%3AMeta_Geo_DT000003_RN"
+attribution = "Carta Geologica d’Italia 1:500 000 © ISPRA, Servizio Geologico d’Italia, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and indicate modifications"
+fetch = { kind = "capture", url = "https://sinacloud.isprambiente.it/arcgisgeo/rest/services/geo/SGI_ISPRA_geologia100K/MapServer/15" }
+extent = [6.6, 35.4, 18.6, 47.2]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "geology-es"
 kind = "data"
 group = "Land cover and imagery"
