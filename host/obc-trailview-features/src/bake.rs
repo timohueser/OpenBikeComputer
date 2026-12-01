@@ -19,7 +19,7 @@ use crate::roads::{self, Classes, River, Surroundings};
 use crate::structures::{self, is_bridge, GROUND};
 use crate::tiles::{simplified, Geometry, Tiles, BUFFER_M, EXTENT, FORMAT, MAX_ZOOM, MIN_ZOOM, TOLERANCE};
 use crate::water::{self, Kind, Level};
-use crate::{levels, lifts, metres, parts, rails, sea, summits, world, Part, Tags, Terrain};
+use crate::{levels, lifts, metres, parts, rails, sea, summits, world, world_reach, Part, Tags, Terrain};
 
 const EARTH_RADIUS_KM: f64 = 6371.0088;
 /// The waterways and lakes that the water solver sets, and the falls, weirs and dams that keep the
@@ -598,7 +598,7 @@ fn solve(
 fn near_decks<'a>(decks: &[Part], ways: impl Iterator<Item = (f64, &'a Part)>) -> Vec<(f64, Part)> {
     let reach = |p: &Part| {
         let [x0, y0, x1, y1] = bounds(&p.points);
-        let r = structures::REACH_M / metres(y0);
+        let r = world_reach(structures::REACH_M, y0, y1);
         [x0 - r, y0 - r, x1 + r, y1 + r]
     };
     let boxes = Boxes::new(&decks.iter().map(reach).collect::<Vec<_>>());
