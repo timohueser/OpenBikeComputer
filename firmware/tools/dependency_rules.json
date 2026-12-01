@@ -70,6 +70,7 @@
       "obc-replay",
       "obc-search-bake",
       "obc-sim",
+      "obc-store-client",
       "obc-trailview-features",
       "obc-trailview-parts",
       "obc-trailview-parts-bridge",

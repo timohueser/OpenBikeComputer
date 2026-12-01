@@ -545,7 +545,7 @@ class ShippedPlanTests(unittest.TestCase):
             *[(path, {"ci.ios-app-build", "ci.ios-device-build", "swift.obckit-host"})
               for path in ("firmware/obc-crc/src/lib.rs", "firmware/obc-app/i18n/en.toml")],
             *[(path, {"ci.ios-app-build", "ci.ios-device-build", "swift.obckit-host"})
-              for path in ("sim/phone/host/src/client.rs", "firmware/obc-link/src/flat/client.rs")],
+              for path in ("companion-ios/store-client/src/lib.rs", "firmware/obc-link/src/flat/client.rs")],
             ("planner/search/runtime.mjs", {"ci.ios-app-build"}),
             ("planner/search/query/lexicon/kinds.json", {"ci.ios-app-build"}),
             *[(path, {"ci.ios-app-build", "ci.ios-device-build", "swift.obckit-host"})
