@@ -8,7 +8,8 @@
 //! grade of its class. Ways that share a vertex share its height, and a side road leaves a junction on the surface
 //! of the through road. A
 //! bridge or a tunnel ignores the terrain under it and runs between its ends, a tunnel in a straight
-//! line; a bridge never sags under the straight line between its ends, and rises where it would pass
+//! line, and so does a short path between two decks on a cliff (`Network::between_decks`), from the terrain at
+//! its ends; a bridge never sags under the straight line between its ends, and rises where it would pass
 //! too low over the river, the road, the path or the track that it crosses; a short bridge that lies
 //! on the terrain is a culvert and does not. A tunnel sinks under a road, a path or a track that
 //! crosses over it, which does not move. Of two bridges that cross, the one of the higher layer
@@ -409,7 +410,35 @@ pub fn solve(
         var_mine[net.vertex_var[v]] = mine[v];
     }
     let segment_mine: Vec<bool> = net.segment_start.iter().map(|&v| mine[v]).collect();
-    let free: Vec<bool> = net.segment_way.iter().map(|&w| net.free[w]).collect();
+    // A way between decks on a cliff, terrain that falls across it more steeply than 1:1 under most of it, lies on
+    // a ledge or a structure that the decks continue, not on that terrain: it sees the terrain only at its ends, as
+    // a bridge that stands on it there.
+    let ledge: Vec<bool> = (0..net.way_first.len())
+        .map(|w| {
+            if !net.between_decks[w] {
+                return false;
+            }
+            let mut probes = Vec::new();
+            for s in net.way_first[w] - w..net.way_last[w] - w {
+                let (p, q) = (net.vertex_xy[net.segment_start[s]], net.vertex_xy[net.segment_start[s] + 1]);
+                let d = sub(q, p);
+                let across = [-d[1] / hypot(d).max(1e-300), d[0] / hypot(d).max(1e-300)];
+                let k = (length[s] / SAMPLE_M).ceil().max(1.0) as usize;
+                for j in 0..k {
+                    let t = (j as f64 + 0.5) / k as f64;
+                    let (c, m) = ([p[0] + t * d[0], p[1] + t * d[1]], 1.0 / metres(p[1] + t * d[1]));
+                    probes.extend([
+                        [c[0] + m * across[0], c[1] + m * across[1]],
+                        [c[0] - m * across[0], c[1] - m * across[1]],
+                    ]);
+                }
+            }
+            let h = terrain.heights(&probes);
+            let steep = h.chunks(2).filter(|h| (h[0] - h[1]).abs() / 2.0 > 1.0).count();
+            2 * steep > probes.len() / 2
+        })
+        .collect();
+    let free: Vec<bool> = net.segment_way.iter().map(|&w| net.free[w] || ledge[w]).collect();
 
     // Samples: k per segment from its start, and the last vertex of each way. Ordered by terrain tile,
     // so that each tile decodes about once.
@@ -435,7 +464,12 @@ pub fn solve(
     }
     // A bridge or a tunnel sees no terrain, unless nothing that it meets does. A bridge's end that stands
     // on the terrain (`rows::standing`) sees it: else the smoothness carries any rise of its deck on up.
-    let loose = rows::standing(&net);
+    let mut loose = rows::standing(&net);
+    for w in (0..ledge.len()).filter(|&w| ledge[w]) {
+        for v in [net.way_first[w], net.way_last[w]] {
+            loose[net.vertex_var[v]] = true;
+        }
+    }
     let at_end = |i: usize| if t[i] == 0.0 { a[seg[i]] } else { b[seg[i]] };
     let mut weight: Vec<f64> = (0..seg.len())
         .map(|i| {
@@ -504,10 +538,18 @@ pub fn solve(
     let held_network = supported(&support);
     let known: Vec<bool> = (0..n).map(|v| support[v] > 0.0 || on_free[v] && held_network[component[v]]).collect();
     let all_known = |variables: &[usize]| variables.iter().all(|&v| known[v]);
+    // Per variable, whether a way on the ground lies in a pit there: the rims (`pits::rims`) of the terrain under
+    // its line rise more than GROUND_M over it, past what its band alone lets it reach.
+    let centre: Vec<usize> = (0..seg.len()).filter(|&i| !free[seg[i]] && finite[i]).collect();
+    let rims = pits::rims(&net, classes, &centre.iter().map(|&i| (seg[i], t[i], h[i])).collect::<Vec<_>>());
+    let mut pit = vec![false; n];
+    for (&i, &rim) in centre.iter().zip(&rims).filter(|(&i, _)| t[i] == 0.0 || t[i] == 1.0) {
+        pit[at_end(i)] |= rim > h[i] + GROUND_M;
+    }
     // A follower on a bed has the height of its leader and nothing of its own: no row whose variables all lie
     // on a bed, and no row that pins or bounds a variable on a bed against what it crosses: such a row, on a
     // segment that leaves a bed, would lever its other end.
-    let beds = rows::beds(&net, classes, terrain);
+    let beds = rows::beds(&net, classes, terrain, &pit);
     let on_bed = |variables: &[usize]| variables.iter().all(|&v| beds.held[v]);
     let touches = |variables: &[usize]| variables.iter().any(|&v| beds.held[v]);
     let bedded = |s: usize| beds.held[a[s]] && beds.held[b[s]];
@@ -699,8 +741,7 @@ pub fn solve(
         .collect();
     // The ground: a way on the ground lies within GROUND_M of the terrain across it at each of its samples, and
     // the end of a bridge that meets no way at its own; but not where a bridge runs through an end of
-    // its segment: steps or a ramp that meet a deck there take its height; nor on a segment that holds a vertex of
-    // a bed, where the bound would lever the leader.
+    // its segment: steps or a ramp that meet a deck there take its height.
     let mut decked = vec![0u8; n];
     for s in (0..a.len()).filter(|&s| free[s] && !net.tunnel[net.segment_way[s]]) {
         decked[a[s]] += 1;
@@ -712,7 +753,7 @@ pub fn solve(
         finite[i]
             && known[a[s]]
             && known[b[s]]
-            && !touches(&[a[s], b[s]])
+            && !bedded(s)
             && if free[s] { loose[at_end(i)] && ends } else { decked[a[s]] < 2 && decked[b[s]] < 2 }
     };
     let ground_samples: Vec<usize> = (0..seg.len()).filter(|&i| on_ground(i)).collect();
@@ -727,16 +768,18 @@ pub fn solve(
     let width = across(&ground_samples, &h, edges, terrain);
     let highs: Vec<(usize, f64, f64)> = ground_samples.iter().zip(&width).map(|(&i, w)| (seg[i], t[i], w[1])).collect();
     let tops = pits::rims(&net, classes, &highs);
-    // The top of the band at a vertex is the highest of the ways' there and, at the end of a side's approach, the
-    // through road's at its foot; between two vertices it is at least the line between theirs. So no way's band
-    // holds a vertex lower than the band of a way that it meets lets it lie. The census of the bake reads it.
+    // The top of the band at a vertex is the highest of the ways' there and, at the end of a side's approach or on
+    // a bed, the leading road's at its foot; between two vertices it is at least the line between theirs. So no
+    // way's band holds a vertex lower than the band of a way that it meets or follows lets it lie. The census of
+    // the bake reads it.
     let mut rim = vec![f64::NAN; n];
     for (&i, &top) in ground_samples.iter().zip(&tops).filter(|(&i, _)| t[i] == 0.0 || t[i] == 1.0) {
         rim[at_end(i)] = rim[at_end(i)].max(top);
     }
     // A weight of 0 takes nothing from a variable, also one without a top.
     let part = |f: f64, top: f64| if f == 0.0 { 0.0 } else { f * top };
-    for (v, c) in approach.variables.iter().zip(&approach.coefficients) {
+    let held = approach.variables.iter().zip(&approach.coefficients);
+    for (v, c) in held.chain(beds.pins.variables.iter().zip(&beds.pins.coefficients)) {
         rim[v[0]] = rim[v[0]].max(part(-c[1], rim[v[1]]) + part(-c[2], rim[v[2]]));
     }
     let tops: Vec<f64> = (ground_samples.iter().zip(&tops))

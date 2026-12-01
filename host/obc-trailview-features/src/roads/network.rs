@@ -1,6 +1,6 @@
 //! The ways of a solve as arrays: its variables, vertices and segments.
 
-use super::{Classes, Feature, APPROACH_M, APPROACH_PATH_M, VERTEX_M};
+use super::{Classes, Feature, APPROACH_M, APPROACH_PATH_M, RAMP_M, VERTEX_M};
 use crate::metres;
 
 /// Two ways out run on in the look when they open at least this far: the cosine of their angle.
@@ -20,6 +20,9 @@ pub(crate) struct Network {
     pub way_feature: Vec<(usize, usize)>,
     pub rule: Vec<usize>,
     pub free: Vec<bool>,
+    /// Per way: whether it lies between decks: a way on the ground without a grade, shorter than two ramps, whose
+    /// two ends each meet ends of bridges and nothing else, and that no way meets between them.
+    pub between_decks: Vec<bool>,
     pub tunnel: Vec<bool>,
     pub ford: Vec<bool>,
     pub stones: Vec<bool>,
@@ -161,10 +164,31 @@ impl Network {
             occurrences[v] += 1;
         }
         let junction: Vec<bool> = occurrences.iter().map(|&c| c >= 2).collect();
+        let mut at = vec![Vec::new(); osm_count];
+        for (i, &v) in osm_var.iter().enumerate() {
+            at[v].push(i);
+        }
+        let between_decks = (0..counts.len())
+            .map(|w| {
+                let (first, end) = (osm_first[w], osm_first[w] + counts[w] - 1);
+                let decked = |i: usize| {
+                    let mut others = at[osm_var[i]].iter().filter(|&&j| osm_way[j] != w).peekable();
+                    let deck = |j: usize| (j == osm_first[osm_way[j]] || last[j]) && free[osm_way[j]];
+                    others.peek().is_some() && others.all(|&j| deck(j) && !tunnel[osm_way[j]])
+                };
+                !free[w]
+                    && !classes.rows[rule[w]].grade.is_finite()
+                    && (first..end).map(|i| lengths[segment_of[i]]).sum::<f64>() < 2.0 * RAMP_M
+                    && (first + 1..end).all(|i| occurrences[osm_var[i]] == 1)
+                    && decked(first)
+                    && decked(end)
+            })
+            .collect();
         let mut net = Network {
             way_feature,
             rule,
             free,
+            between_decks,
             tunnel,
             ford,
             stones,
