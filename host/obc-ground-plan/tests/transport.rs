@@ -193,15 +193,15 @@ fn plan_of(w: &FaceWords, cell: CellKey) -> FacePlan {
     ];
     const RULES: [HeightRule; 5] =
         [HeightRule::Terrain, HeightRule::Slope, HeightRule::Owner, HeightRule::Blend, HeightRule::KerbOffset];
-    const KINDS: [EdgeKind; 7] = [
+    const KINDS: [EdgeKind; 6] = [
         EdgeKind::Continuous,
         EdgeKind::Kerb,
         EdgeKind::Wall,
         EdgeKind::Headwall,
-        EdgeKind::Portal,
         EdgeKind::DeckEdge,
         EdgeKind::CellBorder,
     ];
+    let kind = |code: u32| KINDS.into_iter().find(|&k| k as u32 == code).unwrap();
     let faces = (w.faces.chunks(FACE_WORDS))
         .map(|f| Face {
             id: f[0],
@@ -221,11 +221,10 @@ fn plan_of(w: &FaceWords, cell: CellKey) -> FacePlan {
                     w.ring_vertices[r[0] as usize..][..r[1] as usize].to_vec()
                 })
                 .collect(),
-            under: u32::MAX,
         })
         .collect();
     let edges = (w.edges.chunks(EDGE_WORDS))
-        .map(|e| Edge { a: e[0], b: e[1], left: e[2], right: e[3], kind: KINDS[e[4] as usize], flags: e[5] as u8 })
+        .map(|e| Edge { a: e[0], b: e[1], left: e[2], right: e[3], kind: kind(e[4]), flags: e[5] as u8 })
         .collect();
     let corners = (w.corners.chunks(CORNER_WORDS))
         .map(|c| {
@@ -269,7 +268,6 @@ fn the_face_words_keep_every_field_of_the_plan() {
         reach_m: 0.0,
         legs: [0, 0],
         rings,
-        under: u32::MAX,
     };
     let mut way = face(1, Owner::Way(7), Surface::Carriageway, vec![vec![0, 1, 2, 3], vec![4, 5, 6]]);
     (way.material, way.crossing, way.rank, way.inside, way.reach_m, way.level) = (Some(7), Some(9), 0, true, 2.75, 2);

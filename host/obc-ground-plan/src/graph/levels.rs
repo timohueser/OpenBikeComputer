@@ -1,11 +1,11 @@
-//! The levels of bridges and tunnels, after `build`: per crossing the room between its two ways and
-//! its step of the ladder; per station of a tagged way its state; the end lines where a state changes.
-//! The bake runs it on every cell and the tiles carry what it decides (`level_tags`); the device reads that.
+//! The levels of bridges, after `build`: per crossing the room between its two ways and its step of the ladder; per
+//! station of a bridge way, and of a way that ends at a crossing, its state; the end lines where a state changes. The
+//! bake runs it on every cell and the tiles carry what it decides (`level_tags`); the device reads that. A tunnel way
+//! has no state.
 //!
 //! Every decision reads within the row of `Structures::reach`: a crossing's corners along each way up
 //! to `PLACE_M`; a deck's tag end along its way and an A line up to `A_MAX_M`; the bodies and strokes within `GRID_M`
-//! of a station. A tunnel way's states read its whole chain: the cell finds its stretches (`TunnelFound`), and the
-//! bake's merge decides them (`level_tags::merge`).
+//! of a station.
 
 use super::curve::point;
 use super::level_tags::{end_line, kind_between};
@@ -21,12 +21,6 @@ use crate::CellInput;
 pub struct Structures {
     /// The cover over a full bore.
     pub cover_m: f64,
-    /// Free ground over a bore may lack this much of the least room.
-    pub lift_max_m: f64,
-    /// A tunnel way is open only this far along from a tag end: the longest open cut of the crossing design.
-    pub open_max_m: f64,
-    /// A tunnel's body reaches this far behind each portal line; the rest is not drawn.
-    pub body_m: f64,
     /// A deck shorter than this between its end lines is a ground way, unless it keeps a passage (`Passages`).
     pub deck_min_m: f64,
     /// The band past a deck's paved edge.
@@ -42,34 +36,13 @@ pub struct Structures {
 }
 
 impl Structures {
-    pub const FIELDS: [&'static str; 10] = [
-        "cover_m",
-        "lift_max_m",
-        "open_max_m",
-        "body_m",
-        "deck_min_m",
-        "edge_band_m",
-        "door_min_m",
-        "railing_width_m",
-        "post_spacing_m",
-        "pier_depth_m",
-    ];
+    pub const FIELDS: [&'static str; 7] =
+        ["cover_m", "deck_min_m", "edge_band_m", "door_min_m", "railing_width_m", "post_spacing_m", "pier_depth_m"];
 
     pub fn new(
-        [cover_m, lift_max_m, open_max_m, body_m, deck_min_m, edge_band_m, door_min_m, railing_width_m, post_spacing_m, pier_depth_m]: [f64; 10],
+        [cover_m, deck_min_m, edge_band_m, door_min_m, railing_width_m, post_spacing_m, pier_depth_m]: [f64; 7],
     ) -> Structures {
-        Structures {
-            cover_m,
-            lift_max_m,
-            open_max_m,
-            body_m,
-            deck_min_m,
-            edge_band_m,
-            door_min_m,
-            railing_width_m,
-            post_spacing_m,
-            pier_depth_m,
-        }
+        Structures { cover_m, deck_min_m, edge_band_m, door_min_m, railing_width_m, post_spacing_m, pier_depth_m }
     }
 
     /// The row of the reach table: the graph's own longest chain, then a station's read along its way,
@@ -132,7 +105,6 @@ pub struct Ladder {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum State {
     Deck,
-    Bore,
     /// A ground way.
     Open,
     /// Not drawn: storey 0 over it is whole.
@@ -151,7 +123,6 @@ pub struct Run {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EndKind {
     A,
-    Portal,
     Closed,
 }
 
@@ -169,13 +140,11 @@ pub struct EndLine {
 pub struct Levels {
     pub runs: Vec<Run>,
     pub end_lines: Vec<EndLine>,
-    /// The tunnel ways: what the cell finds of each (`TunnelFound`); the merge decides their states.
-    pub tunnels: Vec<TunnelFound>,
 }
 
 /// A body read past the widest half-width: the widest class reach and widening.
 const BODY_M: f64 = 12.0;
-/// The farthest read about a station: a bore's side or a deck stroke, and a body there.
+/// The farthest read about a station: a deck stroke with its band, and a body there.
 const GRID_M: f64 = HALF_MAX_M + BODY_M + 13.0;
 /// An A line lies at most this far into its deck from the tag end; farther, the way is ground.
 const A_MAX_M: f64 = 40.0;
@@ -276,14 +245,8 @@ impl<'a> Ctx<'a> {
         let sets = (g.junctions.iter().map(|j| j.arms.iter().collect::<Vec<_>>()))
             .chain(g.joints.iter().map(|j| j.arms.iter().collect()))
             .chain(g.ends.iter().map(|e| vec![&e.arm]));
-        // A tunnel way's ends are where its arms stand at its first or its last station: a node that it runs through
-        // names no end of it, so the merge finds its tag ends (`TunnelFound`).
-        let interior = |a: &crate::graph::Arm| {
-            let w = &g.ways[a.way as usize];
-            w.level == Level::Tunnel && w.family != Family::Water && a.at != if a.dir > 0 { w.from } else { w.to }
-        };
         for arms in sets {
-            for a in arms.iter().filter(|a| !interior(a)) {
+            for a in &arms {
                 let others = arms.iter().filter(|b| !std::ptr::eq(**b, *a)).map(|b| (b.way, b.dir > 0)).collect();
                 nodes[2 * a.way as usize + usize::from(a.dir > 0)] = Some(others);
             }
@@ -440,35 +403,6 @@ impl<'a> Ctx<'a> {
         self.input.terrain.height(p).unwrap_or(f64::NEG_INFINITY)
     }
 
-    /// Whether way o meets way w at one of w's ends: it goes on from w, it does not lie over it.
-    fn joined(&self, w: u32, o: u32) -> bool {
-        [true, false].iter().any(|&start| self.others(w, start).is_some_and(|x| x.iter().any(|a| a.0 == o)))
-    }
-
-    /// Storey 0 over a tunnel way's floor at q, without way `not`, the ways that go on from its ends and the ways
-    /// `gone` (they end at it on step 3: hidden over it), as the cover holds it by construction: the lowest paved
-    /// stroke of a ground way that covers q (a paved face never moves), else the plain terrain lifted by `lift_max_m`
-    /// (the floor bound's most). And the highest paved stroke that covers q
-    /// less the at-grade band of it and `not` (the lower of their `snap_height_m`, as at a crossing); None where none
-    /// covers q.
-    fn lid(&self, q: [f64; 2], not: u32, gone: &[u32]) -> (f64, Option<f64>) {
-        let mpu = self.mpu(q);
-        let mut paved = None::<(f64, f64)>;
-        for f in self.feet(q, HALF_MAX_M) {
-            let w = &self.g.ways[f.way as usize];
-            if f.way == not || w.level != Level::Ground || self.joined(not, f.way) || gone.contains(&f.way) {
-                continue;
-            }
-            let Rule::Way(s, _) = self.rule(f.way) else { continue };
-            if f.d * mpu <= self.foot_half(&f) {
-                let surface = self.surface(&f, q);
-                let top = surface - s.snap_height_m.min(self.snap_m(not));
-                paved = Some(paved.map_or((surface, top), |(lo, hi)| (lo.min(surface), hi.max(top))));
-            }
-        }
-        (paved.map_or(self.terrain(q) + self.s.lift_max_m, |p| p.0), paved.map(|p| p.1))
-    }
-
     /// Whether q lies over the body of way `g`: its paved stroke and, for a ground way, its bank down
     /// to the terrain.
     fn in_body(&self, g: u32, q: [f64; 2]) -> bool {
@@ -481,30 +415,6 @@ impl<'a> Ctx<'a> {
             }
             _ => false,
         }
-    }
-
-    /// The bore test at a point of a tunnel way: the least over the floor's width of storey 0 there (`lid`) less the
-    /// floor, less the least room. The floor is the way's core, banked across its carriageway and level past it, as
-    /// the floor bound of the heights reads it.
-    fn bore(&self, w: u32, a: &At, gone: &[u32]) -> f64 {
-        let Rule::Way(s, _) = self.rule(w) else { return f64::NEG_INFINITY };
-        let mpu = self.mpu(a.p);
-        let half = s.half_m + a.widen;
-        let core = half + s.shoulder_m + s.verge_m;
-        let n = [-a.tangent[1], a.tangent[0]];
-        let mut c = f64::INFINITY;
-        for x in [-core, -half, 0.0, half, core] {
-            let q = add(a.p, n, x / mpu);
-            let across = -cross(a.tangent, sub(q, a.p)) * mpu;
-            c = c.min(self.lid(q, w, gone).0 - (a.z + a.bank * across.clamp(-half, half)));
-        }
-        c - (s.bore_least_m + s.roof_least_m)
-    }
-
-    /// Whether a way lies on top of tunnel way w at a point: a paved stroke over its floor by more than the at-grade
-    /// band.
-    fn on_top(&self, w: u32, a: &At, gone: &[u32]) -> bool {
-        self.lid(a.p, w, gone).1.is_some_and(|top| top > a.z)
     }
 
     /// Metres from an end of way w on through the ways that `same` accepts to the first end where
@@ -611,13 +521,13 @@ pub fn levels(g: &mut WayGraph, input: &CellInput, sections: &Sections, s: &Stru
     g.levels = levels;
 }
 
-/// The sample segments of every way near a way that gets a state, in buckets: the reads of the
-/// states reach no farther than `GRID_M` from such a way.
+/// The sample segments of every way near a bridge way (`Ctx::deck_tagged`) or a way that ends at a crossing, in
+/// buckets: the reads of the states reach no farther than `GRID_M` from such a way.
 fn grid(ctx: &Ctx, ladders: &[Option<Ladder>]) -> Vec<([i64; 2], u32)> {
     let g = ctx.g;
     let ended = ladders.iter().flatten().filter_map(|l| l.ends);
     let mut boxes: Vec<[f64; 4]> = Vec::new();
-    for w in (0..g.ways.len() as u32).filter(|&w| ctx.tagged(w)).chain(ended) {
+    for w in (0..g.ways.len() as u32).filter(|&w| ctx.deck_tagged(w)).chain(ended) {
         let pts: Vec<[f64; 2]> = ctx.samples(w).iter().map(|s| ctx.global(s)).collect();
         let grow = GRID_M / ctx.mpu(pts[0]);
         let lo = |i: usize| pts.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min) - grow;
@@ -858,72 +768,6 @@ struct Track {
     a: [Option<f64>; 2],
 }
 
-/// The stretches of a way where `ok` holds, from its value at stations `m` (`at`), each end bisected between two
-/// stations; a station ends a stretch only where `ok` changes there.
-fn stretches(m: &[f64], at: &[bool], ok: &dyn Fn(f64) -> bool) -> Vec<(f64, f64)> {
-    let mut out = Vec::new();
-    let mut from = None;
-    for i in 0..m.len() {
-        match (from, at[i]) {
-            (None, true) => from = Some(if i == 0 { m[0] } else { bisect(m[i - 1], m[i], ok) }),
-            (Some(a), false) => {
-                out.push((a, bisect_down(m[i - 1], m[i], ok)));
-                from = None;
-            }
-            _ => {}
-        }
-    }
-    if let (Some(a), Some(&b)) = (from, m.last()) {
-        out.push((a, b));
-    }
-    out
-}
-
-/// What a cell finds of a tunnel way, for the bake's merge (`level_tags::merge`), which decides its states along the
-/// whole chain of tunnel ways: its stations with room (`Ctx::bore`), with a way on top (`Ctx::on_top`) and over the
-/// body of a way that it ends at (step 3); per end, whether it is a tag end, and the tunnel ways that go on there.
-#[derive(Clone, Debug, PartialEq)]
-pub struct TunnelFound {
-    pub way: u32,
-    pub room: Vec<(Station, Station)>,
-    pub top: Vec<(Station, Station)>,
-    pub stay: Vec<(Station, Station)>,
-    /// Per end (start, end): no tunnel way goes on there.
-    pub tag: [bool; 2],
-    /// Per end: the tunnel ways that go on there, each with its station at the node.
-    pub next: [Vec<(u32, Station)>; 2],
-}
-
-/// A tunnel way's stretches and ends (`TunnelFound`): its stations are its samples and the crossings where it is the
-/// lower way (a way on top can give the room between two samples).
-fn tunnel_found(ctx: &Ctx, w: u32, ended: &[(usize, u32)], gone: &[u32]) -> TunnelFound {
-    let g = ctx.g;
-    let from = g.ways[w as usize].from;
-    let mut m: Vec<f64> = ctx.samples(w).iter().map(|s| between(&g.parts, &from, &ctx.station(w, s))).collect();
-    let under = g.crossings.iter().filter(|c| way_of(g, &c.under) == Some(w));
-    m.extend(under.map(|c| between(&g.parts, &from, &c.under)));
-    m.sort_by(f64::total_cmp);
-    m.dedup_by(|a, b| (*a - *b).abs() < PLACE_TO_M);
-    let of = |ok: &dyn Fn(f64) -> bool| {
-        let at: Vec<bool> = m.iter().map(|&x| ok(x)).collect();
-        let st = |x: f64| ctx.at(w, x).st;
-        stretches(&m, &at, ok).into_iter().map(|(a, b)| (st(a), st(b))).collect()
-    };
-    let room = of(&|x| ctx.bore(w, &ctx.at(w, x), gone) >= 0.0);
-    let top = of(&|x| ctx.on_top(w, &ctx.at(w, x), gone));
-    let stay = of(&|x| ended.iter().any(|&(_, stay)| ctx.in_body(stay, ctx.at(w, x).p)));
-    let end = |start: bool| {
-        let others = ctx.others(w, start);
-        let next: Vec<(u32, Station)> = (others.into_iter().flatten())
-            .filter(|(o, _)| ctx.tunnel(*o))
-            .map(|&(o, o_start)| (o, if o_start { g.ways[o as usize].from } else { g.ways[o as usize].to }))
-            .collect();
-        (others.is_some() && next.is_empty(), next)
-    };
-    let ((t0, n0), (t1, n1)) = (end(true), end(false));
-    TunnelFound { way: w, room, top, stay, tag: [t0, t1], next: [n0, n1] }
-}
-
 /// The step-3 crossings by the way that ends, as (crossing, the way that stays), and the ways over a culvert.
 fn step3(g: &WayGraph, ladders: &[Option<Ladder>]) -> (Vec<Vec<(usize, u32)>>, Vec<bool>) {
     let mut ended: Vec<Vec<(usize, u32)>> = vec![Vec::new(); g.ways.len()];
@@ -938,16 +782,13 @@ fn step3(g: &WayGraph, ladders: &[Option<Ladder>]) -> (Vec<Vec<(usize, u32)>>, V
     (ended, culvert)
 }
 
-/// The ways that end at tunnel way w or at a way that goes on from its ends: hidden over them, no part of its lid.
-fn gone(ctx: &Ctx, ended: &[Vec<(usize, u32)>], w: u32) -> Vec<u32> {
-    let on = |x: u32| x == w || ctx.joined(w, x);
-    (0..ctx.g.ways.len() as u32).filter(|&o| ended[o as usize].iter().any(|&(_, stay)| on(stay))).collect()
-}
-
 fn states(ctx: &Ctx, ladders: &[Option<Ladder>]) -> Levels {
     let g = ctx.g;
     let (ended, culvert) = step3(g, ladders);
-    let ways: Vec<u32> = (0..g.ways.len() as u32).filter(|&w| ctx.tagged(w) || !ended[w as usize].is_empty()).collect();
+    // A tunnel way has no state.
+    let ways: Vec<u32> = (0..g.ways.len() as u32)
+        .filter(|&w| !ctx.tunnel(w) && (ctx.deck_tagged(w) || !ended[w as usize].is_empty()))
+        .collect();
     let pass = Passages::new(ctx, ladders);
     // Deck ways that are ground, unless their deck keeps a passage (`Passages::holds`): over a culvert, or with no room
     // for a deck between their A lines. A way with no passage station keeps none. A deck way that turns ground changes
@@ -978,11 +819,6 @@ fn states(ctx: &Ctx, ladders: &[Option<Ladder>]) -> Levels {
     }
     let mut out = Levels::default();
     for &w in &ways {
-        if ctx.tunnel(w) {
-            // The merge decides a tunnel's states along its whole chain.
-            out.tunnels.push(tunnel_found(ctx, w, &ended[w as usize], &gone(ctx, &ended, w)));
-            continue;
-        }
         let from = g.ways[w as usize].from;
         let m: Vec<f64> = ctx.samples(w).iter().map(|s| between(&g.parts, &from, &ctx.station(w, s))).collect();
         let mut t = Track { way: w, state: vec![State::Open; m.len()], a: [None, None], m };
@@ -1143,7 +979,6 @@ fn runs(ctx: &Ctx, t: &Track, ended: &[(usize, u32)], out: &mut Levels) {
     let g = ctx.g;
     let w = t.way;
     let len = ctx.lengths[w as usize];
-    let tunnel = ctx.tunnel(w);
     let stays: Vec<u32> = ended.iter().map(|&(_, s)| s).collect();
     let state_at = |m: f64| -> State {
         let a = ctx.at(w, m);
@@ -1173,13 +1008,7 @@ fn runs(ctx: &Ctx, t: &Track, ended: &[(usize, u32)], out: &mut Levels) {
             let m = match a_at.filter(|&x| x >= m0 && x <= m1) {
                 Some(x) => x,
                 _ => {
-                    let tell = if state == State::Bore || next == State::Bore {
-                        State::Bore
-                    } else if state == State::Deck || next == State::Deck {
-                        State::Deck
-                    } else {
-                        State::Hidden
-                    };
+                    let tell = if state == State::Deck || next == State::Deck { State::Deck } else { State::Hidden };
                     let member = |s: State| if tell == State::Deck { s != State::Hidden } else { s == tell };
                     let side = member(state);
                     bisect(m0, m1, &|m| member(state_at(m)) != side)
@@ -1198,19 +1027,14 @@ fn runs(ctx: &Ctx, t: &Track, ended: &[(usize, u32)], out: &mut Levels) {
     for (start, k) in [(true, 0), (false, t.state.len() - 1)] {
         let state = t.state[k];
         let Some(others) = ctx.others(w, start) else { continue };
-        let same = |o: u32| if tunnel { ctx.tunnel(o) } else { ctx.deck_tagged(o) };
-        if state == State::Open || others.iter().any(|(o, _)| same(*o)) {
+        if state == State::Open || others.iter().any(|(o, _)| ctx.deck_tagged(*o)) {
             continue;
         }
         let end_m = if start { 0.0 } else { len };
         if state == State::Deck && !t.a[usize::from(!start)].is_some_and(|x| (x - end_m).abs() < 1e-9) {
             continue;
         }
-        let kind = match state {
-            State::Deck => EndKind::A,
-            State::Bore => EndKind::Portal,
-            _ => EndKind::Closed,
-        };
+        let kind = if state == State::Deck { EndKind::A } else { EndKind::Closed };
         let st = if start { g.ways[w as usize].from } else { g.ways[w as usize].to };
         out.end_lines.push(line_at(ctx, w, st, kind, state));
     }
@@ -1221,11 +1045,9 @@ fn line_at(ctx: &Ctx, w: u32, st: Station, kind: EndKind, structure: State) -> E
     end_line(ctx.g, ctx.input, ctx.sections, ctx.s.edge_band_m, (w, st, kind, structure))
 }
 
-/// G7: the runs of a bridge way cover it once, in order, with no BORE run. G8: a DECK way that keeps no passage has
-/// `deck_min_m` between its end lines; a tunnel way's stations in the cell's square that its tag (the merge's states)
-/// makes a BORE have their room by the test that the merge read there (`tunnel_found`), and those it leaves OPEN have
-/// none, as an open stretch ends at the first room. G9: an A line off its tag end lies outside the paved stroke of every
-/// ground arm, unless it stops at the edge of a passage, and off every passage.
+/// G7: the runs of a bridge way cover it once, in order. G8: a DECK way that keeps no passage has `deck_min_m` between
+/// its end lines. G9: an A line off its tag end lies outside the paved stroke of every ground arm, unless it stops at
+/// the edge of a passage, and off every passage.
 pub fn check_levels(g: &WayGraph, input: &CellInput, sections: &Sections, s: &Structures) -> Vec<Fault> {
     let ladders: Vec<Option<Ladder>> = g.crossings.iter().map(|x| x.ladder.clone()).collect();
     let ctx = {
@@ -1233,7 +1055,6 @@ pub fn check_levels(g: &WayGraph, input: &CellInput, sections: &Sections, s: &St
         c.grid = grid(&c, &ladders);
         c
     };
-    let (ended, _) = step3(g, &ladders);
     let pass = Passages::new(&ctx, &ladders);
     let mut faults = Vec::new();
     let mut fault = |check: &'static str, what: String| faults.push(Fault { check, what });
@@ -1242,26 +1063,7 @@ pub fn check_levels(g: &WayGraph, input: &CellInput, sections: &Sections, s: &St
     for way in &g.ways {
         let w = way.id;
         let runs: Vec<&Run> = g.levels.runs.iter().filter(|r| r.way == w).collect();
-        if ctx.tunnel(w) {
-            let (gone, from) = (gone(&ctx, &ended, w), way.from);
-            let size = crate::frame::CELL_UNITS as i32;
-            for smp in ctx.samples(w).iter().filter(|x| x.pos.iter().all(|c| (0..size).contains(c))) {
-                let st = ctx.station(w, smp);
-                let Some(state) = super::level_tags::state_at(g, input, w, &st) else { continue };
-                let room = ctx.bore(w, &ctx.at(w, between(&g.parts, &from, &st)), &gone);
-                match state {
-                    State::Bore if room < -tolerance => {
-                        fault("G8", format!("way {w}: a BORE station at {st:?} lacks room"))
-                    }
-                    State::Open if room >= tolerance => {
-                        fault("G8", format!("way {w}: an OPEN station at {st:?} has room"))
-                    }
-                    _ => {}
-                }
-            }
-            continue;
-        }
-        if !ctx.tagged(w) && runs.is_empty() {
+        if !ctx.deck_tagged(w) && runs.is_empty() {
             continue;
         }
         let joined = runs.windows(2).all(|p| p[0].to == p[1].from);
@@ -1272,9 +1074,6 @@ pub fn check_levels(g: &WayGraph, input: &CellInput, sections: &Sections, s: &St
             || !ordered
         {
             fault("G7", format!("way {w}: its runs do not cover it once in order"));
-        }
-        if let Some(r) = runs.iter().find(|r| r.state == State::Bore) {
-            fault("G7", format!("way {w}: a BORE run at {:?}", r.from));
         }
         let deck: f64 = runs.iter().filter(|r| r.state == State::Deck).map(|r| between(&g.parts, &r.from, &r.to)).sum();
         if deck > 0.0 {

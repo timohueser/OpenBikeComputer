@@ -169,7 +169,7 @@ mod tests {
     fn build(input: &CellInput) -> (crate::graph::WayGraph, CellMesh) {
         let rules = Rules::embedded();
         let graph = crate::cell::cell_graph(input.key, input, rules);
-        let (faces, near, _, _) = records::near_under(&graph, input, rules, input.key);
+        let (faces, near, _) = records::near(&graph, input, rules, input.key, 0, true);
         let mesh = mesh_cell(&faces, &near.words, &Reads::of(&faces, &[]), &mut || 0.0).unwrap();
         (graph, mesh)
     }
@@ -217,7 +217,7 @@ mod tests {
         let surface = |input: &CellInput, x: f64, y: f64| {
             let rules = Rules::embedded();
             let graph = crate::cell::cell_graph(input.key, input, rules);
-            let (plan, _, _, _) = records::near_under(&graph, input, rules, input.key);
+            let (plan, _, _) = records::near(&graph, input, rules, input.key, 0, true);
             let (o, q) = (cell().origin(), at([x, y]));
             let q = [(q.x - o.x) as f64, (q.y - o.y) as f64];
             let holds = |r: &Vec<u32>| {
@@ -270,21 +270,18 @@ mod tests {
             (0.0, 0.0, [0.0, -10.0], road, std::slice::from_ref(&north), 0.0, false),
             (0.0, 6.0, [6.0, -10.0], main, std::slice::from_ref(&at_opening), 0.1, false),
         ] {
-            // The case with its records `drop` metres lower.
-            let built = |drop: f64| {
+            let built = {
                 let mut input = input_beside(Some("arch arch"), (beside, vertex), from, way, side);
                 for f in input.features.iter_mut().filter(|f| f.kind.starts_with("tunnel-")) {
                     let east = |p: &GlobalPoint| (p.x - at([0.0, 0.0]).x) as f64 * mpu();
                     let part = &mut f.parts[0];
-                    part.heights =
-                        Some(part.points.iter().map(|p| Some(500.0 - drop + grade * (east(p) - 6.0))).collect());
+                    part.heights = Some(part.points.iter().map(|p| Some(500.0 + grade * (east(p) - 6.0))).collect());
                     if f.kind == "tunnel-end" {
                         f.tags.insert("front".into(), "1".into());
                     }
                 }
                 input
             };
-            let (built, lower) = (built(0.0), built(0.5));
             let rules = Rules::embedded();
             let (graph, mesh) = build(&built);
             assert!(crate::mesh::check::validity(&mesh).is_empty(), "{:?}", crate::mesh::check::validity(&mesh));
@@ -297,9 +294,7 @@ mod tests {
             }
             let floor = graph.mouths[0].floor_m;
             assert!((floor[0] - floor[1] - grade * design.recess_m).abs() < 1e-3, "{floor:?}");
-            let near = records::near_under(&graph, &built, rules, built.key).1;
-            let lowered =
-                records::near_under(&crate::cell::cell_graph(lower.key, &lower, rules), &lower, rules, lower.key);
+            let near = records::near(&graph, &built, rules, built.key, 0, true).1;
             let o = cell().origin();
             let height = |words: &[u32], x: f64, y: f64| {
                 let q = at([x, y]);
@@ -341,21 +336,8 @@ mod tests {
                     samples.map(|k| &graph.samples[k as usize]).map(|s| s.z_m - run_on(s.along_m)).collect();
                 assert!(off.iter().all(|z| z.abs() < 1e-9), "{from:?} {off:?}");
             }
-            // Its records end square on its start: behind it, a point that its outline's cones do not hold keeps its
-            // height when the floor drops.
-            let way = |line: u32| near.words[near.words[6] as usize + records::LINE * line as usize];
-            let mut held = 0;
-            for x in [6.01, 6.5, 7.0, 8.0] {
-                for y in (-16..=16).map(|k| f64::from(k) * 0.5) {
-                    let h = height(&near.words, x, y);
-                    if h.owner == u32::MAX || way(h.owner) != f.way {
-                        assert_eq!(h, height(&lowered.1.words, x, y), "{from:?} {x} {y}");
-                        held += 1;
-                    }
-                }
-            }
-            assert!(held > 0, "{from:?}");
             // Its paint takes its frames from those ways, never from its own line, which its heights follow.
+            let way = |line: u32| near.words[near.words[6] as usize + records::LINE * line as usize];
             let q = at([3.0, 0.0]);
             let id = records::find(&near.words, [(q.x - o.x) as f64, (q.y - o.y) as f64]).expect("a label");
             let label = records::label(&near.words, id);
