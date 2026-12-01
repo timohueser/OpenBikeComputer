@@ -758,6 +758,7 @@ fn take(
         etag: item.etag.as_deref(),
         bytes: item.bytes,
         md5: item.md5.as_deref(),
+        brotli: false,
     };
     // The token of a signed URL stays out of an error, which the manifest keeps.
     let signed = sas.sign(url, item.sas.as_deref())?;

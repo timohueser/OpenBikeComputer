@@ -438,7 +438,7 @@ stac = [{ search = "https://example.org/search", sas = "https://example.org/sas"
 while [ $# -gt 0 ]; do case "$1" in --seasons) seasons=$2; shift 2;; --modis) modis=$2; shift 2;; --canopy|--slots) shift 2;; --out) out=$2; shift 2;; esac; done
 x=${block%-*}; y=${block#*-}
 for season in $(echo "$seasons" | tr , ' '); do mkdir -p "$out/$season/$x" && echo "$season $block" > "$out/$season/$x/$y.pmtiles" && echo "$season $block" > "$out/$block.$season.sha256"; done
-echo "$block $seasons $(wc -l < "$modis")" >> made
+echo "$block $seasons $(awk 'END {print NR}' "$modis")" >> made
 "#;
 
     static ARCHIVE: OnceLock<PathBuf> = OnceLock::new();

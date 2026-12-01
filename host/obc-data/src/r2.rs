@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod brotli;
 pub mod s3;
 pub use s3::Remote;
 
@@ -210,7 +211,7 @@ impl Bucket {
     /// The objects of `keys` that the bucket holds. A key that it does not hold is absent from
     /// the map.
     pub fn stat(&self, keys: &[String]) -> Result<BTreeMap<String, Object>, String> {
-        Ok(self.stat_rows(keys, false)?.into_values().map(|(object, _)| (object.key.clone(), object)).collect())
+        Ok(self.stat_rows(keys, false, false)?.into_values().map(|(object, _)| (object.key.clone(), object)).collect())
     }
 
     /// Download one object into `file`.
@@ -317,7 +318,7 @@ impl Bucket {
     fn compare(&self, file: &Path, key: &str) -> Result<Comparison, String> {
         let rows = self.lsjson(absolute(file)?.display().to_string(), &["--hash", "--hash-type", "MD5"])?;
         let (want, want_md5) = single(rows).ok_or_else(|| format!("{}: not a file", file.display()))?;
-        let Some((have, have_md5)) = self.stat_rows(&[key.to_string()], true)?.remove(key) else {
+        let Some((have, have_md5)) = self.stat_rows(&[key.to_string()], true, false)?.remove(key) else {
             return Ok(Comparison::Absent);
         };
         if have.bytes != want.bytes {
@@ -388,7 +389,15 @@ impl Bucket {
         format!("{}/{key}", self.root)
     }
 
-    fn stat_rows(&self, keys: &[String], hash: bool) -> Result<BTreeMap<String, (Object, Option<String>)>, String> {
+    fn stat_rows(
+        &self,
+        keys: &[String],
+        hash: bool,
+        brotli: bool,
+    ) -> Result<BTreeMap<String, (Object, Option<String>)>, String> {
+        if keys.is_empty() {
+            return Ok(BTreeMap::new());
+        }
         for key in keys {
             check_key(key)?;
         }
@@ -397,13 +406,20 @@ impl Bucket {
         std::fs::write(&list, keys.iter().map(|key| format!("{key}\n")).collect::<String>())
             .map_err(|e| format!("{}: {e}", list.display()))?;
         let mut extra = vec!["--files-from-raw", list.to_str().ok_or("scratch path is not UTF-8")?];
+        if brotli {
+            extra.push("--metadata");
+        }
         if hash {
             extra.extend(["--hash", "--hash-type", "MD5"]);
         }
         let mut found = BTreeMap::new();
         for row in self.lsjson(self.root.clone(), &extra)? {
             let md5 = row.hashes.get("md5").filter(|value| !value.is_empty()).cloned();
-            let object = row.object("")?;
+            let size = brotli.then(|| row.decoded_size()).transpose()?;
+            let mut object = row.object("")?;
+            if let Some(size) = size {
+                object.bytes = size;
+            }
             found.insert(object.key.clone(), (object, md5));
         }
         Ok(found)
@@ -568,6 +584,8 @@ struct Row {
     mod_time: String,
     #[serde(default)]
     hashes: BTreeMap<String, String>,
+    #[serde(default)]
+    metadata: BTreeMap<String, String>,
 }
 
 impl Row {
