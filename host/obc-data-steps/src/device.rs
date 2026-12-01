@@ -1050,7 +1050,6 @@ pub(crate) mod tests {
         assert!(inputs.requests.borrow().contains(&(EXTRACTS.into(), obc_data::store::sorted(&second))));
     }
 
-    /// The operator page reads a leaf from the last part of a step name (builder/web/src/lib/data/leaf.ts).
     #[test]
     fn only_map_and_terrain_cell_payloads_use_brotli() {
         assert!(Device.brotli(DEVICE_MAP.name, "cells/network/1201/1052.obcm"));
@@ -1060,6 +1059,7 @@ pub(crate) mod tests {
         assert!(!Device.brotli("planner/map", "cells/fine/1201/1052.obcm"));
     }
 
+    /// The operator page reads a leaf from the last part of a step name (builder/web/src/lib/data/leaf.ts).
     #[test]
     fn a_leaf_names_its_steps_with_its_indices() {
         assert_eq!(leaf_layer("x", LeafId { i: 37, j: 32 }), "x/0037-0032");

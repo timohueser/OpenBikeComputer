@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use super::{Bucket, Object, Row, Scratch};
 
@@ -23,18 +25,37 @@ impl Bucket {
         // Each quality-11 encoder holds its own window and search tables.
         let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
         std::thread::scope(|scope| {
-            let jobs: Vec<_> = files
-                .chunks(files.len().div_ceil(workers))
-                .map(|chunk| scope.spawn(move || chunk.iter().try_for_each(|(file, key)| self.put_cell(file, key))))
-                .collect();
-            for job in jobs {
-                job.join().map_err(|_| "cell encoder panicked")??;
+            let (send, results) = mpsc::channel();
+            for chunk in files.chunks(files.len().div_ceil(workers)) {
+                let send = send.clone();
+                scope.spawn(move || {
+                    for (file, key) in chunk {
+                        let put = self.put_cell(file, key);
+                        let failed = put.is_err();
+                        if send.send(put).is_err() || failed {
+                            break;
+                        }
+                    }
+                });
+            }
+            drop(send);
+            let mut reported = Instant::now();
+            let total = files.len();
+            eprintln!("obc data: encoding and uploading {total} cell objects");
+            for (index, result) in results.into_iter().enumerate() {
+                result?;
+                let done = index + 1;
+                if done == total || reported.elapsed() >= Duration::from_secs(30) {
+                    eprintln!("obc data: upload: {done} of {total} cell objects");
+                    reported = Instant::now();
+                }
             }
             Ok(())
         })
     }
 
     fn put_cell(&self, file: &Path, key: &str) -> Result<(), String> {
+        check_stop()?;
         super::check_key(key)?;
         let scratch = Scratch::new()?;
         let encoded = scratch.0.join("cell.br");
@@ -57,7 +78,16 @@ impl Bucket {
             args.extend(["--metadata-set".into(), field]);
         }
         args.extend([encoded.display().to_string(), self.path(key)]);
+        check_stop()?;
         self.checked(&args).map(drop)
+    }
+}
+
+fn check_stop() -> Result<(), String> {
+    if crate::engine::runs::signalled() {
+        Err("cell upload stopped".into())
+    } else {
+        Ok(())
     }
 }
 
