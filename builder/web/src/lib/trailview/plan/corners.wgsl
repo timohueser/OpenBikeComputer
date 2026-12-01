@@ -52,7 +52,7 @@ const S_ZONE: u32 = 11u;
 const S_SIDEWALK: u32 = 14u;
 // As MAT.SIDEWALK of roads/section.ts.
 const MAT_SIDEWALK: u32 = 3u;
-// The code of a ground-looking shoulder of storey 0, until its way gives its look.
+// The code of a ground-looking shoulder of storey 0, beside a way that is no road.
 const CODE_ROAD_SURFACE: u32 = 1u;
 // In a corner's look word, the bit of the fine offset (1 << FINE_SHIFT), which pieces do not read:
 // the face lies on the road surface of a wall class (the line's M_WALL, from `leg_wall` of roads.json), so a step
@@ -206,6 +206,17 @@ fn sidewalk_look(q: vec2i, label: u32, line: u32, wall: u32, mpu: f32) -> vec2u 
     return vec2u(look_word(MAT_SIDEWALK, 0u, w) | wall, place_word(max(d, 0.0), line_frame(q, label, mpu).y));
 }
 
+// The edge of a road beside its shoulder: asphalt beside a marked road, gravel beside any other road (main, road,
+// gravel, oneway, paving); ground beside a path, a soil way, a rail and a shoulder with no line.
+fn shoulder_look(finish: u32) -> u32 {
+    let code = finish & 0xffu;
+    let road = code == 1u || code == 2u || code == 3u || code == 7u || code == 8u;
+    if (!road || (finish & (M_PATH | M_RAIL)) != 0u) {
+        return MAT_GROUND;
+    }
+    return select(LOOK_GRAVEL, LOOK_ASPHALT, (finish & M_MARKED) != 0u);
+}
+
 // The look word and the place word of a corner with a label. A paved face takes its way's look and a frame:
 // a way's carriageway and bed and a deck's shoulder their line's, a junction's carriageway its one or two through lines',
 // and soil its line's, in a junction the nearest arm's (from the junction's record). A junction's corner fill and a
@@ -234,10 +245,14 @@ fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
     if (surface_code == S_SIDEWALK && line != M_NONE) {
         return sidewalk_look(q, label, line, wall, mpu);
     }
-    // A shoulder of storey 0 looks like ground; its nearest way decides whether a step beside it is a wall. A deck's
-    // shoulder takes its line's look.
+    // A shoulder of storey 0 takes its road's edge, one look over the face (`shoulder_look`); beside any other way it looks
+    // like ground, and its nearest way decides whether a step beside it is a wall. A deck's shoulder takes its line's look.
     if (shoulder && params.offsets == 0u) {
-        return vec2u(look_word(MAT_GROUND, CODE_ROAD_SURFACE, 0.0), 0u);
+        let edge = shoulder_look(finish);
+        if (edge == MAT_GROUND) {
+            return vec2u(look_word(MAT_GROUND, CODE_ROAD_SURFACE, 0.0), 0u);
+        }
+        return vec2u(look_word(edge, code, FACE_HALF_M) | wall, place_word(FACE_ACROSS_M, 0.0));
     }
     if (line != M_NONE && code == 0u && surface_code != S_RAILBED) {
         return ground;
