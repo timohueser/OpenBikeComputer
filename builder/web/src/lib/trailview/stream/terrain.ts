@@ -165,7 +165,8 @@ export function featureTiles(config: PlannerConfig, stop = new AbortController()
     let source: Promise<Source | undefined> | undefined;
     const open = async () => {
         const opened = await openSource(url);
-        if (opened.metadata.features_format === FORMAT) return opened;
+        // Format 4 is format 5 with no `level`: its words decode alike.
+        if (opened.metadata.features_format === FORMAT || opened.metadata.features_format === 4) return opened;
         // Tiles of another format lie at another scale and zoom: drawn, they would be in the wrong place.
         console.warn(`The TrailView feature archive has features_format ${opened.metadata.features_format}, not ${FORMAT}. TrailView shows no features.`);
         return undefined;
