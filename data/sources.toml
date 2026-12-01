@@ -1686,6 +1686,54 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-at"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Austrian surface geology at 1:500 000 for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://geometadatensuche.inspire.gv.at/metadatensuche/srv/api/records/30aa261e-4d45-4470-92b6-bac9c76bb344"
+attribution = "Geologische Karte 1:500 000 © GeoSphere Austria"
+obligations = "Credit GeoSphere Austria and state modifications"
+fetch = { kind = "http", url = "https://catalog.geosphere.at/download/gemrnz_inspire/insp_ge_gu_sg500_epsg4258.gpkg" }
+extent = [9.5, 46.3, 17.2, 49.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-at-200k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Austrian surface geology at 1:200 000 for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://geometadatensuche.inspire.gv.at/metadatensuche/srv/api/records/fbd0d3da-e025-4728-8fd5-22ad5f530511"
+attribution = "Geologische Karte 1:200 000 © GeoSphere Austria"
+obligations = "Credit GeoSphere Austria and state modifications"
+fetch = { kind = "http", url = "https://catalog.geosphere.at/download/gemrnz_inspire/insp_ge_gu_sg200_epsg4258.gpkg" }
+extent = [9.5, 46.3, 17.2, 49.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-at-50k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Austrian surface geology at 1:50 000 for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://geometadatensuche.inspire.gv.at/metadatensuche/srv/api/records/b894632e-d8dd-438c-88d3-c68fcf8b6a16"
+attribution = "Geologische Karte 1:50 000 © GeoSphere Austria"
+obligations = "Credit GeoSphere Austria and state modifications"
+fetch = { kind = "http", url = "https://catalog.geosphere.at/download/gemrnz_inspire/insp_ge_gu_sg50_epsg4258.gpkg" }
+extent = [9.5, 46.3, 17.2, 49.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "geology-pt"
 kind = "data"
 group = "Land cover and imagery"
