@@ -153,8 +153,14 @@ absent key, or `If-Match: <tag>`. Only HTTP 412 says that the condition fails; a
 that is not 2xx is an error. `release.json`, `planner/next.json` and `lock.json` get
 `Cache-Control: no-store`, a pointer `public, max-age=60, must-revalidate`, and every other key
 `public, max-age=31536000, immutable`. A document is `application/json`. After the upload and
-before the switch, each key of the release must be on the target with its size, else nothing
-switches.
+before the switch, each key of the release must be on the target with its decoded size.
+
+New device map and terrain cell objects on R2 carry `Content-Encoding: br` (Brotli quality 11).
+Their keys, release sizes and catalog hashes describe the decoded bytes. The publisher records
+the decoded and stored lengths in S3 user metadata `obc-decoded-size` and `obc-encoded-size`.
+Publication and rollback check both lengths and the content encoding. An existing identity
+representation stays at its immutable key. Clients fetch the whole encoded cell before using
+its decoded offsets.
 
 The `prod` bucket also holds keys of older publishers, such as `cell-catalog/objects/`,
 `planner/releases/` and `reference/v1/`. An update and a rollback never write or delete them.

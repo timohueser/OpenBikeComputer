@@ -15,6 +15,8 @@ use crate::store::{self, Lock, Store};
 /// What a download must be.
 #[derive(Default)]
 pub struct Expect<'a> {
+    /// Allow a Brotli representation of an object whose digest is over the decoded bytes.
+    pub brotli: bool,
     /// The SHA-256 of the bytes.
     pub sha256: Option<&'a str>,
     /// The latest `Last-Modified` day, `YYYY-MM-DD`. A response without the header counts as
@@ -527,11 +529,15 @@ impl Http {
         let have = fs::metadata(part).map_or(0, |metadata| metadata.len());
         let saved = fs::read_to_string(validator).ok();
         // Without a validator or a digest, nothing would tell a changed file from the rest of the old one.
+        // ureq removes the wire length from a decoded response. Its partial file has
+        // decoded offsets, so the next request must start a fresh representation.
+        const WHOLE: &str = "whole representation";
         let resume = have > 0
+            && saved.as_deref() != Some(WHOLE)
             && (saved.is_some() || expect.sha256.is_some())
             && expect.etag.is_none_or(|want| saved.as_deref() == Some(want));
-        // The bytes as upstream stores them: a decoded body has no ranges and another digest.
-        let mut request = self.authorize("GET", url, self.agent.get(url)).header("accept-encoding", "identity");
+        let encoding = if expect.brotli && !resume { "br" } else { "identity" };
+        let mut request = self.authorize("GET", url, self.agent.get(url)).header("accept-encoding", encoding);
         if let Some(etag) = expect.etag {
             request = request.header("if-match", etag);
         }
@@ -562,6 +568,10 @@ impl Http {
             206 if resume => {
                 let start = range.strip_prefix("bytes ").and_then(|r| r.split_once('-')).map(|(start, _)| start);
                 let changed = matches!((&saved, strong(&response)), (Some(saved), Some(now)) if *saved != now);
+                if expect.brotli && response.body().content_length().is_none() {
+                    store::write_atomic(validator, WHOLE.as_bytes()).map_err(Failure::Final)?;
+                    return Err(Failure::Retry(format!("GET {url}: a partial representation has no wire length")));
+                }
                 if start != Some(have.to_string().as_str()) || changed {
                     let _ = fs::remove_file(part);
                     return Err(Failure::Retry(format!("GET {url}: answered `{range}` to a resume at {have}")));
@@ -596,7 +606,8 @@ impl Http {
         let file = OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(part);
         let mut file = file.map_err(|e| Failure::Final(format!("{}: {e}", part.display())))?;
         if !append {
-            match strong(&response) {
+            let next = if expect.brotli && total.is_none() { Some(WHOLE.into()) } else { strong(&response) };
+            match next {
                 Some(value) => store::write_atomic(validator, value.as_bytes()).map_err(Failure::Final)?,
                 None => drop(fs::remove_file(validator)),
             }
