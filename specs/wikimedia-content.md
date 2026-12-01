@@ -152,8 +152,10 @@ objects with a valid `wikidata` or `wikipedia` link in the selected coverage. It
 | `index.json` | `shards`: `path`, `sha256`, `bytes` and `facts` of each shard; `counts`: the subjects that the run read, those in `common`, those missing a link fact for at least one tag, the unresolved work of each kind, and the distinct subjects whose photo compile failed (`photo_compile_failures`) |
 
 The version manifest records the coverage, the article languages and `publish_text` of its run.
-An extension keeps earlier articles when it prepares fewer languages. A newer revision is never
-replaced by an older one. Regional preparation selects
+An extension keeps earlier articles when it prepares fewer languages. It keeps the newest revision
+of each fact. For Commons photos it selects the newest upload with matching metadata and carries
+its asset. A description edit breaks a tie in upload time, so the credit stays with its witness.
+Regional preparation selects
 subjects from the regional extracts or a bounding box in the planet before it asks Commons.
 For a selected subject's sitelink in an excluded language, acquisition records a `missing` article
 with `reason: "language_not_prepared"`. A retained earlier article takes precedence. Without

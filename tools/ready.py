@@ -52,7 +52,7 @@ DOCS_CHECK = "just check-docs"
 #: Executables that run a check instead of a build. A script can still start a compiler probe,
 #: but it does not build the repository, so it belongs in a pre-flight. Any other executable may
 #: drive a build behind a wrapper, so a command this table does not name is CI's work.
-FREE_EXECUTABLES = {"cd", "mkdir", "python", "python3", "rm"}
+FREE_EXECUTABLES = {"cd", "mkdir", "python", "python3", "rm", "tools/check_height_shaders.mjs"}
 
 #: The words that separate one command from the next inside a suite command.
 SEPARATORS = {"&", "&&", "||", ";", "|"}
