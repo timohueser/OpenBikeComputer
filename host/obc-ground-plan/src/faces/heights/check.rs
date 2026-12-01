@@ -101,12 +101,9 @@ fn audit(words: &[u32], terrain: &Terrain, cell: CellKey, q: [f64; 2]) -> Option
     let items = super::bin_items(&b, q)?;
     let present = super::present(&b, q, &p, [material, u32::MAX], &items);
     let h = super::by_label(&b, q, &present.recs, &items, label, t, &p).0;
-    // A host face misses its host; a blend face has none, and misses every arm of its kind.
+    // A host face misses its host; a blend face has none, and misses every record of its kind.
     let missing = match rule {
-        3 => {
-            let arms = super::arms_of(words, &present.recs, label.unwrap_or(u32::MAX));
-            !present.recs.iter().enumerate().any(|(k, r)| arms >> k & 1 != 0 && r.water == b.water(material))
-        }
+        3 => !present.recs.iter().any(|r| r.water == b.water(material)),
         _ => material != u32::MAX && !present.recs.iter().any(|r| r.line == material),
     };
     let full = present.full || (rule == 3 && super::regions_full(words, q, label.unwrap_or(u32::MAX), &p));
