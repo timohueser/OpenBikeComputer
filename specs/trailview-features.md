@@ -158,6 +158,14 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
    to the pins of the approaches, the fords and the beds, which cost as much. A sample of a segment
    that ends where a bridge runs through has no bound. The end of a bridge that meets no way or a
    tunnel (a portal) stands on the terrain the same way.
+
+   Over a pit the range reaches up to the pit's rims. Each side of a sample sees the highest terrain
+   across the way at the samples within the ramp length of its class (the length that it needs to
+   leave the terrain by 8 m at its grade, at least 10 m) along its stroke (see Alignment), and from an
+   end of the stroke where it meets other ways, along each of them; a sample d metres away
+   counts its height less the grade of the class times d. The top of the range is the lower of the
+   two sides' highest, and at least the highest terrain at the sample. So the range grows only where
+   the way crosses a pit whose sides rise faster than its grade; a way without a grade has none.
 4. Grade: each segment lies within the grade of its class on the line of OSM, with these
    exceptions:
    - The approach of a side road where the through roads give it its heights has no grade: on the
@@ -213,11 +221,11 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
 
    Runs that meet where a way runs on into the next, as the strokes join, make a stretch. A
    stretch of 30 m or more that has a run on the ground is a bed. On a bed the way has the height
-   of its leader at its foot and no forces of its own: no terrain sample, no ground bound, no grade
-   and no smoothness between vertices of the bed, no line of its tunnel chain (a chain stops at
-   each vertex of a bed), no approach, and no ford, cover, deck or pass that holds a vertex of the
-   bed. Where a way leaves a bed, its first 15 m are a ramp (rule 5), also on the ways that it runs
-   on into.
+   of its leader at its foot and no forces of its own: no terrain sample, no grade and no smoothness
+   between vertices of the bed, no ground bound on a segment that holds a vertex of the bed, no line
+   of its tunnel chain (a chain stops at each vertex of a bed), no approach, and no ford, cover, deck
+   or pass that holds a vertex of the bed. Where a way leaves a bed, its first 15 m are a ramp
+   (rule 5), also on the ways that it runs on into.
 9. The solver ignores the terrain under a bridge and in a tunnel. A tunnel keeps to a straight line
    between the two ends of its chain of tunnel ways that meet end to end. The line weighs less than the
    ground: the ground at a portal and the limits along the tunnel bend it. A way on the ground that
@@ -296,9 +304,9 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
 #### Gate
 
 - The bake fails when a vertex of a way on the ground lies more than 10 m past the terrain across
-  its way (the range of the ground bound). Not counted: a bridge, a tunnel, a vertex where a deck
-  runs through it, and a vertex on a bed. The limit is the owner's. The message names the worst
-  places.
+  its way (the range of the ground bound, with the rims of a pit that the solve gives the vertex).
+  Not counted: a bridge, a tunnel, a vertex where a deck runs through it, and a vertex on a bed. The
+  limit is the owner's. The message names the worst places.
 - The metrics hold this census, and the same census of the rivers and streams, which does not fail
   the bake.
 - The bake log and the metrics also count the places (one per position, where several ways share a
