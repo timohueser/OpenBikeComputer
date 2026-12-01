@@ -152,8 +152,9 @@ class CaptureTest(unittest.TestCase):
     def units(self, source, bounds, out):
         entry = sources.entry_of(source, GROUND)
         layer = M if any(entry is e for e in GROUND["material"]["sources"]) else L
-        units = sources.Units({p.name: p for p in out.iterdir()}, entry, bounds, sources.Legend(entry["legend"], layer),
-                              out.parent / "units.gpkg")
+        # The store takes no hidden file of a capture.
+        files = {p.name: p for p in out.iterdir() if not p.name.startswith(".")}
+        units = sources.Units(files, entry, bounds, sources.Legend(entry["legend"], layer), out.parent / "units.gpkg")
         return sorted(units.within((-2e7, -2e7, 2e7, 2e7))[1].tolist())
 
     def served(self, source, bounds, service):
