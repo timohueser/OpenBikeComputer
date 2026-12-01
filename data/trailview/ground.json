@@ -76,6 +76,42 @@
         }
       },
       {
+        "source": "land-cover-ie",
+        "protocol": "archive-features",
+        "layer": "NATIONAL_LAND_COVER_MAP_ITM",
+        "field": "LEVEL_2_VALUE",
+        "combine": "refine",
+        "about": "The archive capture uses this first legend for both passes. Type remaining WorldCover trees before CORINE. The later pass applies the national open-ground classes.",
+        "legend": {
+          "match": "word",
+          "classes": [
+            ["coniferous forest", "needleleaf-forest"],
+            ["mixed forest", "mixed-forest"],
+            ["broadleaved forest and woodland", "broadleaf-forest"],
+            ["exposed rock", "bare-rock"],
+            ["heath", "heath"],
+            ["bog", "bog"],
+            ["peat", "bog"],
+            ["fen", "marsh"],
+            ["swamp", "marsh"],
+            ["bracken", "bracken"],
+            ["wet grassland", "wet-grassland"],
+            ["dry grassland", "rough-grass"],
+            ["improved grassland", "pasture"],
+            ["amenity grassland", "pasture"],
+            ["scrub", "scrub"],
+            ["transitional forest", "scrub"],
+            ["hedgerow", "hedge"],
+            ["treeline", "hedge"],
+            ["sand", "sand"],
+            ["coastal sediments", "beach"],
+            ["mudflat", "sand"],
+            ["saltmarsh", "salt-marsh"],
+            ["bare soil", "bare-soil"]
+          ]
+        }
+      },
+      {
         "source": "corine-land-cover",
         "protocol": "raster",
         "combine": "refine",
