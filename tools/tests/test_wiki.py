@@ -466,6 +466,46 @@ class Wiki(unittest.TestCase):
         self.assertNotIn(fact(kind="entity", key="Q2", **old)[0], written["common.tar.zst"], "this run's fact wins")
         self.assertEqual(texts, [dict(kind="article", key="en:Monaco", status="missing")], "no kept text without publish_text")
 
+    @unittest.skipUnless(shutil.which("zstd"), "zstd is unavailable")
+    def test_extension_keeps_the_newest_commons_file_with_its_metadata_witness_and_asset(self):
+        self.wikidata()
+        published, expected = {}, {}
+
+        def photo(key, day, description):
+            image = day.encode()
+            sha = dumps.hashlib.sha256(image).hexdigest()
+            upload = dict(timestamp=f"2026-01-{day}T00:00:00Z", sha1=dumps.hashlib.sha1(image).hexdigest())
+            meta = dict(kind="commons", key=key, status="present", revision=description, file_revision=upload, imageinfo=upload)
+            proof = commons.witness(meta)
+            file = dict(kind="file", key=key, status="present", revision=upload, revision_before=proof, revision_after=proof,
+                        asset=dict(path=f"assets/{sha}", sha256=sha))
+            return meta, file, image
+
+        for key, old_pin, new_pin, newer_in_shard in [
+            ("File:Upload.jpg", ("01", 8), ("02", 8), True),
+            ("File:Credit.jpg", ("03", 9), ("03", 10), True),
+            ("File:Local.jpg", ("04", 11), ("05", 12), False),
+        ]:
+            old, new = photo(key, *old_pin), photo(key, *new_pin)
+            prior, local = (new, old) if newer_in_shard else (old, new)
+            for value in (*local[:2], *old[:2]):
+                catalog.put(self.db, value)
+            self.assertEqual([catalog.fact(self.db, kind, key) for kind in ("commons", "file")], list(local[:2]))
+            asset = self.work / local[1]["asset"]["path"]
+            asset.parent.mkdir(exist_ok=True)
+            asset.write_bytes(local[2])
+            for record, contents in ((prior, published), (new, expected)):
+                for value in record[:2]:
+                    data = encoded(value)
+                    contents[f"content/{value['kind']}/{dumps.hashlib.sha256(data).hexdigest()}.json"] = data
+                contents[f"content/{record[1]['asset']['path']}"] = record[2]
+
+        earlier = self.root / "before.tar.zst"
+        shards.archive(earlier, published.items())
+        out = self.root / "out"
+        shards.write(self.db, self.work, out, keep=dict(before=[dict(path="common.tar.zst", file=str(earlier))]))
+        self.assertEqual(members(out / "common.tar.zst"), expected)
+
     @unittest.skipUnless(TOOLS, "Osmium and zstd are unavailable")
     def test_a_second_run_keeps_every_shard_and_never_downgrades_an_earlier_fact(self):
         self.subjects(dict(osm="n1", wikidata="Q1", box=[7.1, 47.1, 7.1, 47.1]))

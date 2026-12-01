@@ -35,7 +35,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS imports(id TEXT PRIMARY KEY, sha256 TEXT, complete INTEGER, revision INTEGER NOT NULL DEFAULT 1);
 -- One row per shard cell of a subject; cell '' is the common shard.
 CREATE TABLE IF NOT EXISTS subjects(osm TEXT, cell TEXT, wikidata TEXT, wikipedia TEXT, peak INTEGER, PRIMARY KEY(osm,cell)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS facts(kind TEXT, key TEXT, revision INTEGER, data BLOB, PRIMARY KEY(kind,key)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS facts(kind TEXT, key TEXT, data BLOB, PRIMARY KEY(kind,key)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS failures(kind TEXT, key TEXT, reason TEXT, PRIMARY KEY(kind,key)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS edges(prop INTEGER, qid TEXT, target TEXT, PRIMARY KEY(prop,qid,target)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS pages(pageid INTEGER PRIMARY KEY, qid TEXT);
@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS uses(subject TEXT, kind TEXT, key TEXT, PRIMARY KEY(s
 def connect(work: Path):
     work.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(work / "catalog.sqlite")
+    db.create_function("older_fact", 2, lambda a, b: fact_order(json.loads(a)) < fact_order(json.loads(b)))
     db.execute("PRAGMA cache_size=-262144")
     db.execute("PRAGMA temp_store=FILE")
     db.executescript(SCHEMA)
@@ -61,15 +62,26 @@ def connect(work: Path):
     return db
 
 
+def fact_order(value: dict) -> tuple:
+    """Revision order within one (kind, key). Commons upload timestamps are fixed-width UTC.
+    A description edit can change the thumbnail's credit witness without changing the upload."""
+    revision = value.get("revision")
+    if value["kind"] == "file":
+        upload = revision or {}
+        proof = value.get("revision_after")
+        description = proof["query"]["pages"]["compact"]["imageinfo"][0]["description_revision"] if proof else 0
+        return upload.get("timestamp", ""), description, upload.get("sha1", "")
+    upload = value.get("file_revision", {})
+    return revision or 0, upload.get("timestamp", ""), upload.get("sha1", "")
+
+
 def put(db, value: dict):
     """Keep one compact fact. A record of a newer revision replaces an older one, never the reverse."""
     data = encoded(value)
     if len(data) > MAX_JSON_SOURCE:
         return fail(db, value["kind"], value["key"], "compact-content-exceeds-bound")
-    revision = value.get("revision") if isinstance(value.get("revision"), int) else 0
-    db.execute("""INSERT INTO facts VALUES(?,?,?,?) ON CONFLICT(kind,key) DO UPDATE SET
-        revision=excluded.revision,data=excluded.data WHERE excluded.revision >= facts.revision""",
-               (value["kind"], value["key"], revision, data))
+    db.execute("""INSERT INTO facts(kind,key,data) VALUES(?,?,?) ON CONFLICT(kind,key) DO UPDATE SET
+        data=excluded.data WHERE NOT older_fact(excluded.data, facts.data)""", (value["kind"], value["key"], data))
     db.execute("DELETE FROM failures WHERE kind=? AND key=?", (value["kind"], value["key"]))
 
 
