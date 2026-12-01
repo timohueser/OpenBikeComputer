@@ -11,6 +11,7 @@
 // #include ../terrain/drawn-mesh.wgsl
 // #include ../terrain/view.wgsl
 // #include ../ground/look.wgsl
+// #include ../terrain/portal-box.wgsl
 
 // As house-records.ts writes it.
 struct House {
@@ -24,7 +25,7 @@ struct House {
     // Metres per world unit at the house.
     unit: f32,
     // The kind (4 bits), the roof that OSM names (2), the shape (1) at bit 6, a flat roof (1), the front wall + 1
-    // (3, 0 for none) at bit 8, a seed at bit 16.
+    // (3, 0 for none) at bit 8, over a tunnel part's room at bit 11, a seed at bit 16.
     bits: u32,
 }
 
@@ -67,7 +68,8 @@ struct Drawn {
     wall: f32,
     storey: f32,
     storeys: f32,
-    // The kind (4 bits), the form (4) at bit 4, the timber (2) at bit 8, shutters at bit 10, the front wall (2) at bit 11, the seed at bit 16.
+    // The kind (4 bits), the form (4) at bit 4, the timber (2) at bit 8, shutters at bit 10, the front wall (2) at bit 11, over a
+    // tunnel part at bit 13, the seed at bit 16.
     bits: u32,
     // The windows' size as a share of the kind's.
     windows: f32,
@@ -150,11 +152,20 @@ struct DrawOf {
 @group(0) @binding(6) var<storage, read> lists: array<u32>;
 @group(0) @binding(7) var<uniform> draw_of: DrawOf;
 @group(0) @binding(8) var<storage, read> template_words: array<vec2u>;
+// The boxes of the tunnels' portals and parts near the eye, as `holes` of terrain.wgsl.
+@group(0) @binding(9) var<storage, read> holes: array<vec4f>;
 @group(0) @binding(11) var<uniform> params: Params;
 @group(0) @binding(12) var<storage, read_write> drawn_out: array<Drawn>;
 @group(0) @binding(13) var<storage, read> drawn: array<Drawn>;
 
 const NO_DRAW: u32 = 0xffffffffu;
+// A house over a tunnel part (bit 11 of its record, PARTED of its drawn bits): no pixel of it draws in the space of a
+// portal or a part near the eye; and to an eye under its ground within UNDER_M of its footprint, as inside the part,
+// none more than BURIED_M below its ground. From above the ground its walls stay whole: its ground is a blend of four
+// samples, which can lie metres over the ground at a wall.
+const PARTED: u32 = 1u << 13u;
+const BURIED_M: f32 = 0.5;
+const UNDER_M: f32 = 50.0;
 // The draws: two per template.
 const DRAWS: u32 = 18u;
 // Lanes per house, and houses per workgroup of `refit`, as in houses.ts.
@@ -753,7 +764,7 @@ fn fit(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) loc
     let nearest = min(min(mids.x, mids.y), min(mids.z, mids.w));
     let walked = (h.bits >> 8u) & 7u;
     let front = select(select(select(select(3u, 2u, mids.z == nearest), 1u, mids.y == nearest), 0u, mids.x == nearest), walked - 1u, walked != 0u);
-    d.bits = s.kind | (s.form << 4u) | (s.timber << 8u) | (u32(s.shutters) << 10u) | (front << 11u) | (h.bits & 0xffff0000u);
+    d.bits = s.kind | (s.form << 4u) | (s.timber << 8u) | (u32(s.shutters) << 10u) | (front << 11u) | select(0u, PARTED, ((h.bits >> 11u) & 1u) == 1u) | (h.bits & 0xffff0000u);
     let seed = h.bits >> 16u;
     let wood = pick(out.style, 1u, seed);
     let shutter = select(pick(out.style, 4u, seed), wood, s.timber == 3u);
@@ -793,6 +804,8 @@ struct HouseOut {
     @location(5) along: f32,
     // The share of the sun that the horizons let through.
     @location(6) sun: f32,
+    // The point in LOD space.
+    @location(7) s: vec2f,
 }
 
 // Slot k of a drawn house.
@@ -812,7 +825,25 @@ fn house_vertex(v: u32, s: vec2f, local: vec3f, face: u32, along: f32) -> HouseO
     out.face = face;
     out.along = along;
     out.sun = sun_at(s);
+    out.s = s;
     return out;
+}
+
+// Whether the eye lies under a house's lowest ground and within UNDER_M of its footprint.
+fn eye_under(d: Drawn) -> bool {
+    let g = vec4f(unpack2x16float(d.ground.x), unpack2x16float(d.ground.y));
+    let low = d.floor + min(min(g.x, g.y), min(g.z, g.w));
+    return frame.eye < low - BURIED_M && length(to_render(d.centre)) < length(d.half) + UNDER_M;
+}
+
+// Whether a point `u` units about the anchor at height `h` lies in a box of `holes`.
+fn in_box(u: vec2f, h: f32) -> bool {
+    for (var i = 0u; i < u32(holes[0].x); i++) {
+        if (box_holds(holes[1u + 4u * i], holes[2u + 4u * i], holes[3u + 4u * i], holes[4u + 4u * i], u, h)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // A vertex of a drawn house: the house, its point in LOD space, its metres about the footprint's middle
@@ -1135,6 +1166,9 @@ fn house_fragment(in: HouseOut) -> @location(0) vec4f {
         discard;
     }
     let d = drawn[in.house];
+    if ((d.bits & PARTED) != 0u && ((eye_under(d) && in.local.z < ground_under(d, in.local.xy) - BURIED_M) || in_box(units_of(in.s), in.altitude))) {
+        discard;
+    }
     let material = in.face & 15u;
     let wall = (in.face >> 4u) & 7u;
     var n = normalize(cross(dpdx(in.relative), dpdy(in.relative)));
