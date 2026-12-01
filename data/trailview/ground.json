@@ -529,6 +529,39 @@
         }
       },
       {
+        "source": "land-cover-it-25",
+        "protocol": "arcgis-features",
+        "field": "COD_TOT",
+        "combine": "authority",
+        "about": "Marcite are irrigated meadows. The combined rock and debris class and the wooded grasslands retain the underlying material.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["2111", "arable"],
+            ["21131", "arable"],
+            ["213", "rice"],
+            ["221", "vineyard"],
+            ["222", "orchard"],
+            ["223", "olive-grove"],
+            ["2241", "broadleaf-forest"],
+            ["2311", "pasture"],
+            ["2313", "wet-grassland"],
+            ["311", "broadleaf-forest"],
+            ["312", "needleleaf-forest"],
+            ["313", "mixed-forest"],
+            ["3211", "rough-grass"],
+            ["3221", "scrub"],
+            ["3241", "scrub"],
+            ["3242", "scrub"],
+            ["333", "sparse"],
+            ["335", "glacier"],
+            ["411", "marsh"],
+            ["511", "inland-water"],
+            ["512", "inland-water"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-pt",
         "protocol": "archive-features",
         "layer": "cos2025v1",

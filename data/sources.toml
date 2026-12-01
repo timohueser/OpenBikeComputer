@@ -1651,6 +1651,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-cover-it-25"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "DUSAF 8.0 (2024), 1:10 000 for the TrailView ground material of Lombardy"
+licence = "CC-BY-4.0"
+licence_url = "https://geodati.gov.it/geoportale/visualizzazione-metadati/scheda-metadati?metadataid=r_lombar%3Ab4bf7c32-ebbf-4ea6-a8a4-50c5e77c2e82"
+attribution = "DUSAF 8.0 (2024), 1:10 000 © Regione Lombardia / ERSAF, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and indicate modifications"
+fetch = { kind = "capture", url = "https://www.cartografia.servizirl.it/arcgis1/rest/services/territorio/dusaf8/MapServer/1" }
+extent = [8.45, 44.65, 11.45, 46.66]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "geology-es"
 kind = "data"
 group = "Land cover and imagery"
