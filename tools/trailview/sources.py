@@ -575,12 +575,15 @@ def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
     field = entry["field"]
     crs = pyogrio.read_info(path, layer=layer)["crs"]
     box = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform_bounds(*bounds, densify_pts=21)
-    quality = ["Relblty", "Mixd_Sg"] if entry["source"] == "living-england" else []
+    quality = {"living-england": ["Relblty", "Mixd_Sg"], "priority-habitats-england": ["PrimSource"]}.get(entry["source"], [])
     _, ids, _, (values, *flags) = pyogrio.raw.read(path, layer=layer, columns=[field, *quality], bbox=box,
                                                   read_geometry=False, return_fids=True)
-    if quality:
+    if entry["source"] == "living-england":
         reliable = np.isin(flags[0], ["High", "Very High"]) & (flags[1] == "Unlikely")
         ids, values = ids[reliable], values[reliable]
+    if entry["source"] == "priority-habitats-england":
+        surveyed = np.array([bool(v and v.strip()) for v in flags[0]], bool)
+        ids, values = ids[surveyed], values[surveyed]
     named = Legend(entry["legend"], collections.defaultdict(lambda: 1))
     ids = np.sort(ids[np.array([named(value) > 0 for value in values], bool)])
     to_degrees = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)

@@ -325,6 +325,30 @@
         }
       },
       {
+        "source": "priority-habitats-england",
+        "protocol": "archive-features",
+        "layer": "Priority_Habitats_Inventory__England____Natural_England",
+        "field": "MainHabs",
+        "combine": "authority",
+        "about": "Only a single identified main habitat with a named primary survey overrides Living England. Multi-habitat and additional-habitat records leave the material in place.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Blanket bog", "bog"],
+            ["Coastal saltmarsh", "salt-marsh"],
+            ["Limestone pavement", "bare-rock"],
+            ["Lowland fens", "marsh"],
+            ["Lowland heathland", "heath"],
+            ["Lowland raised bog", "bog"],
+            ["Purple moor grass and rush pastures", "wet-grassland"],
+            ["Reedbeds", "marsh"],
+            ["Traditional orchard", "orchard"],
+            ["Upland flushes fens and swamps", "marsh"],
+            ["Upland heathland", "heath"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-gb-sct",
         "protocol": "archive-features",
         "layer": "HABMOSNVCCLEANED_SCOTLAND",
