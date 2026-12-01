@@ -32,7 +32,8 @@ export function planSummary(trip: Trip, line: RoutingLine): RouteSummary {
 const withCompanionKeys = (trip: Trip) => ({ ...trip, budget: 'days', target: trip.days, limit: 0 });
 
 export function exportPlan(plan: Plan): string {
-    return JSON.stringify({ format: 'openbikecomputer-plan', version: 1, name: (plan.name || planTitle(plan.trip)).slice(0, 120),
+    const name = (plan.name.trim() || planTitle(plan.trip).trim() || 'New route').slice(0, 120);
+    return JSON.stringify({ format: 'openbikecomputer-plan', version: 1, name,
         trip: withCompanionKeys(plan.trip) }, null, 2);
 }
 
