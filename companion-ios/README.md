@@ -14,6 +14,7 @@ sources are in [`sim/phone/app`](../sim/phone/app/README.md) and it links nothin
 | --- | --- |
 | `OBCCompanion/` | The composition root: the only target that chooses a transport and a planner provider. Open `OBCCompanionApp.swift`. |
 | `Packages/OBCKit/` | The Swift package with the screens, the domain, the transport and the planner client. `Package.swift` lists the targets. |
+| `store-client/` | The companion's C interface to the Rust v4 store client, packaged in `OBCHost`. |
 | [`PlannerNative/`](PlannerNative/README.md) | Routing through `planner-service`, and the PMTiles reader. |
 | [`PlannerSearch/`](PlannerSearch/README.md) | The search runtime of `planner/search`, in JavaScriptCore. |
 | [`ReplayAssets/`](ReplayAssets/README.md) | The pinned Cesium runtime. `prepare.mjs` also writes the native map styles from the web planner sources. |

@@ -11,8 +11,7 @@ description = "The iPhone host's device core: the shared firmware over a persist
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-obc-link = { workspace = true, features = ["client"] }
-obc-crc = { workspace = true }
+obc-store-client = { workspace = true }
 obc-route = { workspace = true }
 obc-app = { workspace = true }
 # The pass's clock newtypes and the sensor ports the phone's sensors implement.
@@ -29,5 +28,4 @@ obc-storage = { workspace = true }
 obc-display = { workspace = true }
 
 [dev-dependencies]
-obc-flat-device = { workspace = true }
 obcm-testkit = { workspace = true }

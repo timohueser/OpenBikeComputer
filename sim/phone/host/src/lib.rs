@@ -9,7 +9,8 @@
 //! The card is persistent and this host never creates it: [`import_map`] does, with no host open.
 //! Everything here is target-independent and tested natively; [`ffi`] is the C ABI over it.
 
-pub mod client;
+// OBCHost packages the companion's store client alongside the simulator ABI.
+pub use obc_store_client as client;
 pub mod ffi;
 mod route_codec;
 mod sensors;
