@@ -20,7 +20,7 @@ const MAX_IMAGE = 8 << 20;
 /** How long a copy to GitHub holds its lease: longer than the 30 s that a Worker runs after its answer, so two copies never overlap. */
 const LEASE_MS = 60_000;
 /** The moves of `POST /api/units/KIND/ID/MOVE`. A round and a review have paths of their own, with their checks. */
-const MOVES = ['start', 'open', 'claim', 'requeue', 'block', 'land'];
+const MOVES = ['start', 'model', 'open', 'claim', 'requeue', 'block', 'land'];
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: JSON_TYPE });
 
