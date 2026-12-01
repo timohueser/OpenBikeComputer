@@ -151,14 +151,12 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
 
 Before the solve, the bake gives two ways that meet at grade with no shared vertex one vertex, the same point in
 both. The rule mirrors the ground plan's snap (`graph::snap`). It reads the ways of the OSM file, those past the
-region included, on the ground (no bridge, no tunnel, no way with a `tunnel` tag other than `no` and no indoor way,
-see Levels), of one `layer`:
+region included, on the ground (no bridge, tunnel or indoor way, see Levels), of one `layer`:
 
 1. Two ways that cross at `GRAZE_DEG` of the ground plan or more with no shared vertex both take the crossing
-   point, but two tracks, and but where either way holds a vertex of a way off the ground within 10 m along it of
-   the crossing: there it goes over or under. A crossing within 1 cm of a vertex of either way is that vertex.
-2. An end is the first or last vertex of a part of a road or path (not a track) that no other vertex of any way holds,
-   a bridge's, a tunnel's and an indoor way's included.
+   point. Two tracks take none, and nor does a crossing within 10 m along either way of a vertex that a way off the
+   ground holds: there the way goes over or under. A crossing within 1 cm of a vertex of either way is that vertex.
+2. An end is the first or last vertex of a part of a road or path (not a track) that no other vertex of any way holds.
 3. An end reaches the ways within 20 m (the graph's `SNAP_REACH_M`) along the ways from it, through their shared
    vertices, and the ways that those cross there (rule 1). It joins none of them.
 4. Two ends of other ways within the lesser `snap_m` of their classes of each other, each the other's nearest: the
