@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { dispatcher } from '../dispatch.mjs';
+import { dispatcher, lastStep } from '../dispatch.mjs';
 import { PIXEL, folder, service } from './support.mjs';
 
 const CLI = new URL('../cli.mjs', import.meta.url).pathname;
@@ -75,7 +75,9 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
 
         assert.deepEqual(await round(0), ['region/alps', 'region/taiga'], 'the oldest units first, one per slot');
         assert.deepEqual(dirs, ['region/alps', 'region/taiga']);
-        assert.equal((await hub.owner('GET', '/api/state')).dispatcher.busy, 2);
+        const reported = (await hub.owner('GET', '/api/state')).dispatcher;
+        assert.equal(reported.busy, 2);
+        assert.deepEqual(Object.keys(reported.sessions).sort(), ['region/alps', 'region/taiga'], 'the hub shows each running session');
 
         assert.deepEqual(await round(1), [], 'a session ended early: no session starts for five minutes');
         const taiga = (await units())['region/taiga'];
@@ -95,4 +97,14 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
     } finally {
         await hub.close();
     }
+});
+
+test('the last step of a session is the newest step that its log shows, from Claude or from Codex', () => {
+    const claude = [
+        { type: 'assistant', message: { content: [{ type: 'text', text: 'Baking the box.' }, { type: 'tool_use', name: 'Bash', input: { command: 'obc data update local', description: 'Bake the Pinhão box' } }] } },
+        { type: 'user', message: { content: [{ type: 'tool_result', content: 'done\nmore' }] } },
+    ];
+    assert.equal(lastStep(`{"cut off": \n${claude.map(e => JSON.stringify(e)).join('\n')}\n`), 'Bake the Pinhão box');
+    assert.equal(lastStep(JSON.stringify({ type: 'item.started', item: { type: 'command_execution', command: 'bash -lc "obc ready"' } })), 'bash -lc "obc ready"');
+    assert.equal(lastStep('not json\n'), '');
 });
