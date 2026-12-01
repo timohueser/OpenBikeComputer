@@ -31,7 +31,7 @@
     import Menu from '../lib/ui/Menu.svelte';
     import { kindName } from './explore/SignedCard.svelte';
     import StageStrip from './explore/StageStrip.svelte';
-    import { bikeOf, exploreAt, partLabel, partSection, readAddress, shownDescription, signedHref, stagePart } from './explore/signed-page';
+    import { bikeOf, exploreAt, osmCredit, partLabel, partSection, readAddress, shownDescription, signedHref, stagePart } from './explore/signed-page';
     import { trailHref } from './explore/trail-page';
     import { signedItem } from './routes/filter';
 
@@ -244,7 +244,7 @@
     <p class="credits">
         {#if record?.operator}<span>{record.operator}</span>{/if}
         {#if record?.credit}<span>Route data: {record.credit}</span>{/if}
-        <span>Route from OpenStreetMap</span>
+        {#if record}<span>{osmCredit(record)}</span>{/if}
     </p>
 {/snippet}
 

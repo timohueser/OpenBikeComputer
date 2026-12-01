@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogRecord } from '../../lib/planner/signed-routes';
-import { partLabel, partSection, shownDescription, signedHref, stagePart } from './signed-page';
+import { osmCredit, partLabel, partSection, shownDescription, signedHref, stagePart } from './signed-page';
 
 const record = (fields: Partial<CatalogRecord>): CatalogRecord => ({
     id: 1, kind: 'hiking', rank: 1, loop: false, length_m: 1000, ascent_m: 0, descent_m: 0, cells: ['9-268-180'], ...fields,
@@ -55,6 +55,22 @@ describe('stagePart', () => {
         // An official route stands for the stages 3 to 5 of a trail of six.
         const trail = record({ id: 400, name: 'Six', stage_count: 6, stages: [11, -1000000056100, 12, 16] });
         expect(stagePart(record({ trail: 400, trail_stage: 3 }), id => id === 400 ? trail : undefined).part).toBe('Stage 3 of 6');
+    });
+});
+
+describe('osmCredit', () => {
+    it('credits OSM for relations and cut sections, and for routing on official routes and stages', () => {
+        expect(osmCredit({ id: 56 })).toBe('Route from OpenStreetMap');
+        expect(osmCredit({ id: -345678902 })).toBe('Route from OpenStreetMap');
+        expect(osmCredit({ id: -1e12 })).toBe('Routing data from OpenStreetMap');
+        expect(osmCredit({ id: -1000000056101 })).toBe('Routing data from OpenStreetMap');
+    });
+
+    it('credits the stages of a long trail by the sources of their available lines', () => {
+        const official = { id: -1000000056101, end_m: 1000 }, osm = { id: 302, end_m: 2000 };
+        expect(osmCredit({ id: -1000000056100, parts: [official, osm] })).toBe('Stage data and routing from OpenStreetMap');
+        expect(osmCredit({ id: -1000000056100, parts: [official, { ...osm, missing: true }] })).toBe('Routing data from OpenStreetMap');
+        expect(osmCredit({ id: 300, parts: [official] })).toBe('Trail listing and routing data from OpenStreetMap');
     });
 });
 

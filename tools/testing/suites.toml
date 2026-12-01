@@ -705,6 +705,13 @@ jobs = ["guards"]
 triggers = ["tools/check_data_sources.py", "data/sources.toml"]
 
 [[suite]]
+id = "ci.trailview-height-shaders"
+route = "ordinary"
+command = "tools/check_height_shaders.mjs"
+jobs = ["guards"]
+triggers = ["builder/web/src/lib/trailview/**/*.wgsl", "builder/web/src/lib/trailview/gpu/include.ts", "tools/check_height_shaders.mjs", "builder/web/tests/browser/trailview/phone-compile.js"]
+
+[[suite]]
 id = "ci.memory-x-guard"
 route = "required"
 command = "python3 firmware/tools/check_memory_x.py"

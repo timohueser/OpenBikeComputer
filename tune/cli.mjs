@@ -88,6 +88,7 @@ const commands = {
             lines.push('', 'Answer each note in the notes of the next round: done, or why not.');
         }
         if (unit.phase === 'land') lines.push('', `The owner approved round ${unit.round}. Land it: follow "Landing" in the tune skill, then run \`obc tune land ${key}\`.`);
+        if (unit.phase === 'land' && feedback?.note) lines.push('', 'The owner wrote with the approval:', feedback.note);
         console.log(lines.join('\n'));
     },
 
