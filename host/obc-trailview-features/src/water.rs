@@ -377,6 +377,7 @@ struct Way {
     weight: Vec<f64>,
     channel: Vec<f64>,
     banks: f64,
+    freeboard: f64,
     underground: f64,
     feature: usize,
     part: usize,
@@ -450,6 +451,7 @@ impl Way {
             weight,
             channel,
             banks,
+            freeboard: feature.freeboard,
             underground: feature.underground,
             feature: 0,
             part: 0,
@@ -744,17 +746,18 @@ type Reach<'a> = (&'a Way, (usize, usize), (f64, f64));
 /// stretches. The run goes down in chains. The first starts under the cap. A chain's levels are the highest
 /// that never rise within it and lie under the `reach_bounds` of its samples. Where a level would lie more
 /// than `underground` under the terrain at the line, the chain ends: the samples from there past the `crest`
-/// after them have no level, and a new chain starts at its bound at the first sample past the crest where
-/// the line no longer climbs, so that a line over higher ground does not climb it in steps of flat water. A
-/// sample with no known terrain takes the level before it, or after it at the start.
+/// after them have no level, and a new chain starts at its bound past the crest, where the line no longer
+/// climbs and, if it does within the crest's reach, lies in its own channel, so that a line over higher
+/// ground does not climb it in steps of flat water. A sample with no known terrain takes the level before
+/// it, or after it at the start.
 fn run_levels(run: &[Reach], cap: f64) -> (Vec<Vec<f64>>, usize) {
-    let (mut under, mut lake, mut ground, mut depth) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut under, mut lake, mut ground, mut rules) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for &(way, (a, b), skip) in run {
         let (bound, floor) = reach_bounds(way, (a, b), skip);
         under.extend(bound);
         lake.extend(floor);
         ground.extend_from_slice(&way.ground[a..=b]);
-        depth.resize(ground.len(), way.underground);
+        rules.resize(ground.len(), (way.underground, way.freeboard));
     }
     let (mut z, mut stretches) = (vec![f64::NAN; under.len()], 0);
     if let Some(first) = under.iter().copied().find(|v| v.is_finite()) {
@@ -764,13 +767,19 @@ fn run_levels(run: &[Reach], cap: f64) -> (Vec<Vec<f64>>, usize) {
                 least = least.min(under[i]);
             }
             let level = least.max(lake[i]);
-            if ground[i] - level > depth[i] {
+            let depth = rules[i].0;
+            if ground[i] - level > depth {
                 stretches += 1;
-                let Some(top) = crest(&under[i + 1..], depth[i]) else { break };
-                // At the crest the terrain falls away behind the head of the new chain, and its bank top stands
-                // over it. Where the line no longer climbs, the head lies in a cut, as a spring's does.
+                let Some(top) = crest(&under[i + 1..], depth) else { break };
+                // The head of the new chain: at the crest the terrain falls away behind it and its bank top would
+                // stand over the terrain. Past the crest, before a bound falls `depth` under it, the first sample
+                // where the line no longer climbs and lies in its own channel, the terrain at the line within half
+                // its freeboard of its bound, as a spring's does; else the first where it no longer climbs.
                 let c = i + 1 + top;
-                let head = (c + 1..under.len()).find(|&k| under[k].is_finite() && ground[k] <= ground[k - 1]);
+                let end = (c + 1..under.len()).find(|&k| under[k] < under[c] - depth).unwrap_or(under.len());
+                let falls = |k: &usize| under[*k].is_finite() && ground[*k] <= ground[*k - 1];
+                let channel = |k: &usize| ground[*k] - under[*k] <= rules[*k].1 / 2.0;
+                let head = (c + 1..end).filter(falls).find(channel).or_else(|| (c + 1..under.len()).find(falls));
                 let Some(head) = head else { break };
                 (i, least) = (head, f64::INFINITY);
                 continue;
@@ -1296,6 +1305,23 @@ mod tests {
             assert_eq!(starts.len(), 2, "{starts:?}");
             assert!((starts[1] - 605.0).abs() < 0.01, "{starts:?}");
         }
+    }
+
+    #[test]
+    fn a_restarted_stream_starts_where_its_line_first_lies_in_a_channel_of_its_own_past_the_crest() {
+        // The climb of the test above on terrain level across the line, with a gully of walls of 1:2 from 640 m
+        // east: there the terrain beside the line rises over the stream's freeboard.
+        let height = |e: f64| match e {
+            e if e < 200.0 => 1100.0 - 0.55 * e,
+            e if e < 600.0 => 990.0 + 0.15 * (e - 200.0),
+            e => 1050.0 - 0.15 * (e - 600.0),
+        };
+        let ground = terrain(move |e, s| height(e) + if e >= 640.0 { 0.5 * s.abs() } else { 0.0 });
+        let points = (0..=20).map(|n| at(50.0 * n as f64, 0.0)).collect();
+        let stream = Feature { half: 0.5, bank: 0.6, freeboard: 0.4, ..river(points) };
+        let (east, z) = kept_of(&[stream], &ground).remove(0);
+        let head = (1..z.len()).find(|&i| z[i].is_finite() && z[i - 1].is_nan()).map(|i| east[i]);
+        assert_eq!(head.map(f64::round), Some(640.0));
     }
 
     #[test]

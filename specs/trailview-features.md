@@ -618,11 +618,14 @@ tiles do not hold these areas.
    then the level runs flat into higher ground. The crest of the underground stretch is the first
    sample of the highest bound after the stretch's first sample, before a bound falls
    `underground_m` under that highest one or the run ends. A new chain starts at its bound at the
-   first sample past the crest whose terrain at the line lies no higher than at the sample before:
-   there the head of the water lies in a cut, as a spring's does, where at the crest the terrain
-   falls away behind it. So a line over higher ground is underground from where it lies
-   `underground_m` deep to just past the crest, and after it the water lies in its own channel. A
-   run whose last sample is underground gives its junction no level.
+   first sample past the crest, before that fall, whose terrain at the line lies no higher than at
+   the sample before and at most half the kind's `freeboard_m` over its bound: there the line lies
+   in a channel of the terrain, as a spring does. Where no sample does, it starts at the first
+   sample past the crest whose terrain at the line lies no higher than at the sample before. At
+   the crest itself the terrain falls away behind the head of the water, and its bank top would
+   stand over the terrain. So a line over higher ground is underground from where it lies
+   `underground_m` deep to past the crest. A run whose last sample is underground gives its
+   junction no level.
 6. Waterways that share a vertex are one network: a level never rises through a junction, and the
    waterways at a junction have one level there. In a loop of waterways, the waterways go from the
    highest start down, and one that flows back into a junction before it ends below that junction's
