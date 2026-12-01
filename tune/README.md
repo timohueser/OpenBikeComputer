@@ -39,8 +39,8 @@ here. This page is for changing the system and for running it.
 | `shoot.mjs`, `pictures.mjs` | The spots of a region as pairs of photograph and render |
 | `regress.mjs` | The golden shots again, and the views that moved |
 | `dispatch.mjs`, `agents.json` | The dispatcher, and the session command of each model label |
-| `scope.mjs` | The guard: a branch `tune/region-ID` changes only the files of its region |
-| `spots/REGION.json` | The spots: a place, a view and, for most, a photograph on Wikimedia Commons |
+| `scope.mjs` | The guard: the branch of a region unit changes only the files of its region |
+| `spots/` | The spots of each region: a place, a view and, for most, a photograph on Wikimedia Commons |
 
 A spot holds `id`, `name`, `lat`, `lon`, `heading`, `pitch`, an eye height (`eye` in metres above
 the ground, or `alt` above sea level; else 1.6 m), optional `date`, `time` and `weather`, and
@@ -89,7 +89,7 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 | `OBC_TUNE_HUB` | `tools/obc.local` | Another hub than `https://tune.openbikecomputer.com` |
 | `OBC_TUNE_SHOOT` | `tools/obc.local` | More arguments of `builder/web/tests/browser/trailview/shoot.mjs`: `--gpu`, `--tiles`, `--features` |
 | `OBC_TUNE_GROUND` | `tools/obc.local` | The folder of ground bakes that `shoot.mjs --ground` serves; a unit gets a copy of it with its own `rules.json` |
-| `OBC_TUNE_WORKTREES` | `tools/obc.local` | Where the worktrees of the units go (default `../obc-tune`) |
+| `OBC_TUNE_WORKTREES` | `tools/obc.local` | Where the worktrees of the units go (default: a folder obc-tune beside the checkout) |
 
 `obc tune dispatch` runs in the main checkout, in a terminal that stays open. Each minute it
 claims the units that wait and starts one session per free slot with the command of
