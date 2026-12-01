@@ -2,14 +2,15 @@
 //! a lift at the ends of its way and a pylon at each vertex between, but often maps no pylon. The bake
 //! adds a pylon in a span that is longer than its rig allows, or under whose cable a carrier comes
 //! nearer the terrain than its clearance. The pylon stands where the carrier comes nearest, as a real
-//! pylon stands on a knoll. A way that runs through the end of another lift splits there: that vertex
-//! is a station, not a pylon. The lifts that end at one point share a station, which stands in place
-//! of a building that OSM maps around the end or on its outline.
+//! pylon stands on a knoll, off the roads, paths and water. A way that runs through the end of another
+//! lift splits there: that vertex is a station, not a pylon. The lifts that end at one point share a
+//! station, which stands in place of a building that OSM maps around the end or on its outline.
 
 use std::collections::HashSet;
 
 use crate::geometry::{bounds, contains, key, Boxes};
 use crate::parts::segment_m;
+use crate::structures::KeepOut;
 use crate::{metres, Part, Tags, Terrain};
 
 /// Per rig: the height of the cable over the ground at a pylon and at a station, the longest span,
@@ -55,8 +56,9 @@ pub fn solves(kind: &str, tags: &Tags) -> bool {
     kind == "aerialway" && tags.get("aerialway").is_some_and(|a| rig(a).is_some())
 }
 
-/// The vertices of a lift's way with the added pylons.
-fn pylons(tags: &Tags, points: &[[f64; 2]], terrain: &dyn Terrain) -> Vec<[f64; 2]> {
+/// The vertices of a lift's way with the added pylons. An added pylon on the ground of `keep` slides
+/// along its span to the nearest place off it at least GAP_M from both ends, or the span takes none.
+fn pylons(tags: &Tags, points: &[[f64; 2]], terrain: &dyn Terrain, keep: &KeepOut) -> Vec<[f64; 2]> {
     let rig = rig(&tags["aerialway"]).expect("a lift of a rig");
     let mut out = points.to_vec();
     let ends = |i: usize, n: usize| if i == 0 || i == n - 1 { rig.station } else { rig.pylon };
@@ -87,8 +89,17 @@ fn pylons(tags: &Tags, points: &[[f64; 2]], terrain: &dyn Terrain) -> Vec<[f64; 
         }
         let long = span > rig.span;
         let at = if long { 0.5 } else { t[worst] };
-        if (long || roomy && below[worst] > 0.0) && span * at.min(1.0 - at) >= GAP_M {
-            let p = [ax + (bx - ax) * at, ay + (by - ay) * at];
+        let point = |u: f64| [ax + (bx - ax) * u, ay + (by - ay) * u];
+        // The nearest place along the span off the ground of `keep`, back before ahead at each metre.
+        let wanted = long || roomy && below[worst] > 0.0;
+        let off = || {
+            (0..=span as usize)
+                .flat_map(|k| [at - k as f64 / span, at + k as f64 / span])
+                .filter(|&u| span * u.min(1.0 - u) >= GAP_M)
+                .find(|&u| !keep.holds(point(u)))
+        };
+        if let Some(u) = wanted.then(off).flatten() {
+            let p = point(u);
             out.insert(i + 1, p);
             z.insert(i + 1, terrain.height(p) + rig.pylon);
         } else {
@@ -140,7 +151,7 @@ impl Ends {
 /// The lifts (tags, points) as the tiles keep them: each way split at its vertices where another lift
 /// ends, with the pylons that it lacks on the `terrain`, and the tag `stations` where an end has no
 /// station of its own: a lift before it in the list has its station there.
-pub fn rigged(ways: &[Lift], terrain: &dyn Terrain) -> (Vec<Lift>, Metrics) {
+pub fn rigged(ways: &[Lift], terrain: &dyn Terrain, keep: &KeepOut) -> (Vec<Lift>, Metrics) {
     let ends: HashSet<[u64; 2]> =
         ways.iter().flat_map(|(_, points)| [points[0], points[points.len() - 1]]).map(key).collect();
     let mut split = Vec::new();
@@ -157,7 +168,7 @@ pub fn rigged(ways: &[Lift], terrain: &dyn Terrain) -> (Vec<Lift>, Metrics) {
     for (tags, points) in split {
         let own = [points[0], points[points.len() - 1]].map(|p| held.insert(key(p)));
         metrics.shared_ends += own.iter().filter(|own| !**own).count();
-        let rig = pylons(tags, points, terrain);
+        let rig = pylons(tags, points, terrain, keep);
         metrics.added_pylons += rig.len() - points.len();
         let stations = match own {
             [true, false] => Some("start"),
@@ -202,6 +213,10 @@ mod tests {
         move |x, _| f64::from(height(east([x, 0.0])) as f32)
     }
 
+    fn open() -> KeepOut<'static> {
+        KeepOut::new([], Vec::new())
+    }
+
     fn lift(aerialway: &str) -> Tags {
         Tags::from([("aerialway".into(), aerialway.into())])
     }
@@ -210,13 +225,13 @@ mod tests {
     fn a_cable_over_a_valley_keeps_its_stations_only() {
         let valley = terrain(|e| 1500.0 - 400.0 * (std::f64::consts::PI * e.clamp(0.0, 1000.0) / 1000.0).sin());
         let points = [at(0.0, 0.0), at(1000.0, 0.0)];
-        assert_eq!(pylons(&lift("cable_car"), &points, &valley), points);
+        assert_eq!(pylons(&lift("cable_car"), &points, &valley, &open()), points);
     }
 
     #[test]
     fn a_knoll_under_a_chair_lift_gets_a_pylon_on_it() {
         let knoll = terrain(|e| 1000.0 + 0.3 * e + 25.0 * (-((e - 70.0) / 15.0).powi(2)).exp());
-        let out = pylons(&lift("chair_lift"), &[at(0.0, 0.0), at(160.0, 0.0)], &knoll);
+        let out = pylons(&lift("chair_lift"), &[at(0.0, 0.0), at(160.0, 0.0)], &knoll, &open());
         assert_eq!(out.len(), 3);
         assert!((east(out[1]) - 70.0).abs() <= 12.0);
     }
@@ -224,7 +239,7 @@ mod tests {
     #[test]
     fn a_long_gondola_stands_on_pylons_no_farther_apart_than_its_rig_allows() {
         let slope = terrain(|e| 1000.0 + 0.4 * e);
-        let out = pylons(&lift("gondola"), &[at(0.0, 0.0), at(2000.0, 0.0)], &slope);
+        let out = pylons(&lift("gondola"), &[at(0.0, 0.0), at(2000.0, 0.0)], &slope, &open());
         assert!(out.windows(2).all(|s| east(s[1]) - east(s[0]) <= GONDOLA.span + 1e-6));
         assert_eq!((out[0], out[out.len() - 1]), (at(0.0, 0.0), at(2000.0, 0.0)));
     }
@@ -234,7 +249,7 @@ mod tests {
         // The ground rises 12 m in the first 20 m from the station, then gently: the worst point lies
         // too near the station for a pylon.
         let rise = |e: f64| 1000.0 + if e < 20.0 { 0.6 * e } else { 12.0 + 0.1 * (e - 20.0) };
-        let out = pylons(&lift("chair_lift"), &[at(0.0, 0.0), at(170.0, 0.0)], &terrain(rise));
+        let out = pylons(&lift("chair_lift"), &[at(0.0, 0.0), at(170.0, 0.0)], &terrain(rise), &open());
         assert!(out.len() > 2);
         let rig = &CHAIR_LIFT;
         let stops: Vec<f64> = out.iter().map(|&p| east(p)).collect();
@@ -254,16 +269,36 @@ mod tests {
     }
 
     #[test]
+    fn an_added_pylon_slides_off_a_road_and_a_span_over_a_lake_takes_none() {
+        let flat = terrain(|_| 1000.0);
+        let stops = |keep: &KeepOut| -> Vec<f64> {
+            pylons(&lift("gondola"), &[at(0.0, 0.0), at(400.0, 0.0)], &flat, keep)
+                .iter()
+                .map(|&p| east(p).round())
+                .collect()
+        };
+        assert!(stops(&open()).contains(&200.0));
+        // A road at 200 m, held within 3.5 + 1 m.
+        let road = [at(200.0, -100.0), at(200.0, 100.0)];
+        let keep = KeepOut::new([(3.5, road.as_slice())], Vec::new());
+        let slid = stops(&keep);
+        assert!(slid.contains(&195.0) && slid.iter().all(|e| (e - 200.0).abs() > 4.5), "{slid:?}");
+        let lake = [at(20.0, -100.0), at(380.0, -100.0), at(380.0, 100.0), at(20.0, 100.0)];
+        let keep = KeepOut::new([], vec![vec![lake.as_slice()]]);
+        assert_eq!(pylons(&lift("gondola"), &[at(0.0, 0.0), at(400.0, 0.0)], &flat, &keep).len(), 2);
+    }
+
+    #[test]
     fn unknown_terrain_adds_no_pylon() {
         let points = [at(0.0, 0.0), at(100.0, 0.0)];
-        assert_eq!(pylons(&lift("drag_lift"), &points, &|_: f64, _: f64| f64::NAN), points);
+        assert_eq!(pylons(&lift("drag_lift"), &points, &|_: f64, _: f64| f64::NAN, &open()), points);
     }
 
     #[test]
     fn a_way_through_the_end_of_another_lift_splits_there_and_one_station_stands() {
         let (a, m, b, c) = (at(0.0, 0.0), at(100.0, 0.0), at(200.0, 0.0), at(100.0, 100.0));
         let ways = [(lift("gondola"), vec![a, m, b]), (lift("chair_lift"), vec![m, c])];
-        let (out, metrics) = rigged(&ways, &|_: f64, _: f64| f64::NAN);
+        let (out, metrics) = rigged(&ways, &|_: f64, _: f64| f64::NAN, &open());
         assert_eq!(out.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>(), [vec![a, m], vec![m, b], vec![m, c]]);
         let stations: Vec<Option<&str>> = out.iter().map(|(t, _)| t.get("stations").map(String::as_str)).collect();
         assert_eq!(stations, [None, Some("end"), Some("end")]);

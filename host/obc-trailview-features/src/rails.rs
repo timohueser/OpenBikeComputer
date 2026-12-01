@@ -2,13 +2,15 @@
 //! electrified tracks, and the heights of the platforms. Masts stand evenly along each track, at most
 //! MAST_M apart, on the side away from a neighbouring track, and none within MAST_GAP_M of another; a
 //! track with neighbours on both sides has no masts, as the arms of a mast reach only over its own
-//! track. A platform's top lies PLATFORM_M over the rail of the track nearest to each of its vertices.
+//! track. A mast keeps off the roads, paths and water. A platform's top lies PLATFORM_M over the rail
+//! of the track nearest to each of its vertices.
 
 use std::collections::BTreeSet;
 
 use rstar::primitives::GeomWithData;
 use rstar::RTree;
 
+use crate::structures::KeepOut;
 use crate::{metres, Part, Tags};
 
 /// The most metres between two masts of a track, and how far beside the track's middle a mast
@@ -22,6 +24,8 @@ const DECK_SIDE_M: [f64; 2] = [1.9 + 0.12, 1.5 + 0.12];
 /// A track within NEIGHBOUR_M beside a mast, but farther than NEAR_M from its track, is a neighbour.
 const NEIGHBOUR_M: f64 = 8.0;
 const NEAR_M: f64 = 1.0;
+/// The farthest a mast slides along its track off a road, a path or water.
+const SLIDE_M: f64 = 25.0;
 const SAMPLE_M: f64 = 2.0;
 /// A platform's top over the rail, for a standard and for a narrow gauge; a vertex reads the nearest
 /// track within PLATFORM_REACH_M.
@@ -92,8 +96,9 @@ fn tree(xy: &[[f64; 2]]) -> RTree<GeomWithData<[f64; 2], usize>> {
 
 /// The masts: (point, the height of its track's rail, tags) per mast. `tracks` are the electrified
 /// tracks on the ground and on bridges, with whether each lies on a deck; `beside` every track out of
-/// a tunnel, the neighbours.
-pub fn masts(tracks: &[(Track, bool)], beside: &[Track]) -> Vec<([f64; 2], f64, Tags)> {
+/// a tunnel, the neighbours. A mast on the ground of `keep` stands on the other side of a track with no
+/// neighbour, else slides along its track to the nearest place off it, at most SLIDE_M, or goes.
+pub fn masts(tracks: &[(Track, bool)], beside: &[Track], keep: &KeepOut) -> Vec<([f64; 2], f64, Tags)> {
     let (xy, _, _) = samples(beside);
     let neighbours = tree(&xy);
     let mut out: Vec<([f64; 2], f64, Tags)> = Vec::new();
@@ -113,14 +118,15 @@ pub fn masts(tracks: &[(Track, bool)], beside: &[Track]) -> Vec<([f64; 2], f64, 
         // A centimetre over the spacing takes no extra mast.
         let n = (((total - 0.01) / MAST_M).ceil() as usize).max(1);
         let side_m = (if deck { DECK_SIDE_M } else { MAST_SIDE_M })[usize::from(narrow(tags))];
-        for i in 0..n {
-            let s = (i as f64 + 0.5) * total / n as f64;
+        // The places of a mast at `s` metres along the track: None where it has no height or neighbours on
+        // both sides.
+        let mast = |s: f64| {
             let k = (along.partition_point(|&a| a <= s) - 1).min(lengths.len() - 1);
             let u = (s - along[k]) / lengths[k].max(1e-9);
             let (d, height) = ([p[k + 1][0] - p[k][0], p[k + 1][1] - p[k][1]], h[k] + u * (h[k + 1] - h[k]));
             let at = [p[k][0] + u * d[0], p[k][1] + u * d[1]];
             if !height.is_finite() {
-                continue;
+                return None;
             }
             let norm = d[0].hypot(d[1]).max(1e-300);
             let left = [d[1] / norm, -d[0] / norm];
@@ -134,11 +140,29 @@ pub fn masts(tracks: &[(Track, bool)], beside: &[Track]) -> Vec<([f64; 2], f64, 
                     sides.insert(offset > 0.0);
                 }
             }
-            if sides.len() == 2 {
+            // With no neighbour, the mast may stand on either side, the left first.
+            let signs: &[f64] = match (sides.contains(&true), sides.contains(&false)) {
+                (true, true) => return None,
+                (true, false) => &[-1.0],
+                (false, true) => &[1.0],
+                (false, false) => &[1.0, -1.0],
+            };
+            let side =
+                move |sign: f64| [at[0] + sign * left[0] * side_m / unit, at[1] + sign * left[1] * side_m / unit];
+            Some(signs.iter().map(move |&sign| (side(sign), height)))
+        };
+        for i in 0..n {
+            let s = (i as f64 + 0.5) * total / n as f64;
+            let Some(first) = mast(s) else { continue };
+            // Back before ahead at each step.
+            let slid = (1..=SLIDE_M as usize)
+                .flat_map(|k| [s - k as f64, s + k as f64])
+                .filter(|s| (0.0..=total).contains(s))
+                .filter_map(mast)
+                .flatten();
+            let Some((point, height)) = first.chain(slid).find(|(point, _)| !keep.holds(*point)) else {
                 continue;
-            }
-            let sign = if sides.contains(&true) { -1.0 } else { 1.0 };
-            let point = [at[0] + sign * left[0] * side_m / unit, at[1] + sign * left[1] * side_m / unit];
+            };
             let tags = if deck { Tags::from([("on".into(), "deck".into())]) } else { Tags::new() };
             out.push((point, height, tags));
         }
@@ -242,7 +266,7 @@ mod tests {
         let flat = [500.0, 500.0];
         let tracks: Vec<Track> = [&north, &south, &middle].map(|p| (&tags, p.as_slice(), &flat[..])).into();
         let wired: Vec<(Track, bool)> = tracks.iter().map(|&t| (t, false)).collect();
-        let found = masts(&wired, &tracks);
+        let found = masts(&wired, &tracks, &KeepOut::new([], Vec::new()));
         let (_, y0, unit) = origin();
         let offsets: BTreeSet<i64> = found.iter().map(|(p, _, _)| ((y0 - p[1]) / unit * 10.0).round() as i64).collect();
         // The north track's masts stand north of it, the south track's south; the middle track has none.
@@ -251,7 +275,7 @@ mod tests {
         assert_eq!(found.len(), 2 * 4);
         let (a, b) = (vec![at(0.0, 50.0), at(4.0, 50.0)], vec![at(4.0, 50.0), at(8.0, 50.0)]);
         let switch = [((&tags, a.as_slice(), &flat[..]), false), ((&tags, b.as_slice(), &flat[..]), false)];
-        assert_eq!(masts(&switch, &[]).len(), 1);
+        assert_eq!(masts(&switch, &[], &KeepOut::new([], Vec::new())).len(), 1);
         let platform = vec![Part {
             outer: true,
             points: vec![at(20.0, 7.0), at(180.0, 7.0), at(180.0, 13.0), at(20.0, 13.0)],
@@ -262,5 +286,26 @@ mod tests {
         assert_eq!(solved[0].as_ref().unwrap()[0].z, Some(vec![500.0 + PLATFORM_M[0]; 4]));
         let far = vec![Part { outer: true, points: vec![at(0.0, 500.0); 3], z: None, plan: None }];
         assert_eq!(platforms(&[far], &tracks[..1]), vec![None]);
+    }
+
+    #[test]
+    fn a_mast_takes_the_free_side_or_slides_off_a_road_and_goes_where_water_lies_too_far() {
+        let tags = rail();
+        let track = vec![at(0.0, 0.0), at(200.0, 0.0)];
+        let flat = [500.0, 500.0];
+        let wired = [((&tags, track.as_slice(), &flat[..]), false)];
+        // A road across the track at 75 m, held within 3.5 + 1 m; a lake from 110 m on.
+        let road = [at(75.0, -50.0), at(75.0, 50.0)];
+        let lake = [at(110.0, -50.0), at(300.0, -50.0), at(300.0, 50.0), at(110.0, 50.0)];
+        let keep = KeepOut::new([(3.5, road.as_slice())], vec![vec![lake.as_slice()]]);
+        let (x0, _, unit) = origin();
+        let east: Vec<f64> = masts(&wired, &[], &keep).iter().map(|(p, _, _)| ((p[0] - x0) / unit).round()).collect();
+        assert_eq!(east, [25.0, 70.0, 109.0]);
+        // A road along the north side, a track with no neighbour: the masts stand south.
+        let along = [at(-50.0, 6.0), at(250.0, 6.0)];
+        let found = masts(&wired, &[], &KeepOut::new([(3.0, along.as_slice())], Vec::new()));
+        let (_, y0, _) = origin();
+        assert_eq!(found.len(), 4);
+        assert!(found.iter().all(|(p, _, _)| p[1] > y0), "south of the track");
     }
 }

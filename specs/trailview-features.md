@@ -551,6 +551,10 @@ The bake adds these to the features of the road solver:
   narrow gauge.
 - A mast stands on the side away from another track that lies 1 to 8 m beside it. A track with such
   tracks on both sides has no masts.
+- A mast that stands on a road, a path or water moves along its track to the nearest place off them,
+  in steps of 1 m, back before ahead, at most 25 m; else it goes. Water is as for the piers; a road
+  or a path is any way but a track and a tunnel, bridges included, within 1 m and its outer
+  half-width.
 - The bake leaves out a mast that lies less than 8 m from a mast before it. A track in a tunnel has
   no masts.
 - Each vertex of a `platform` or a `platform-line` has the height of its top: 0.55 m, or 0.35 m for
@@ -578,6 +582,9 @@ The bake adds these to the features of the road solver:
   middle of a long span. Otherwise it takes the point of least clearance among the 15 interior
   samples spaced at sixteenths of the span and at least 25 m from both ends. The rigs are those of
   `host/obc-trailview-features/src/lifts.rs`.
+- An added pylon that stands on a road, a path or water (as for the masts) moves along its span to
+  the nearest place off them, in steps of 1 m, back before ahead, at least 25 m from both ends; else
+  the span takes no pylon.
 - Each end point has one station, of the first way in the OSM data that ends there (tag
   `stations`). A `building` with an outer ring that holds an end or passes within 0.5 m of it is
   not in the tiles.
