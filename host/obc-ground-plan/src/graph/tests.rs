@@ -1002,6 +1002,23 @@ fn a_tunnel_way_has_no_levels_where_it_ends_at_a_way_on_top() {
 }
 
 #[test]
+fn a_reader_ignores_levels_on_a_tunnel_way() {
+    // In the graph of the storeys, a `levels` tag that lays the middle of a road on a deck splits the road; on a tunnel
+    // way, as older tiles carry it, it leaves the way whole.
+    let tag = ("levels", "O 10 A D 30 A O");
+    let ways = |kind: &'static str, extra: &[(&'static str, &'static str)]| {
+        let mut tags = vec![("highway", "residential")];
+        tags.extend_from_slice(extra);
+        let mut input = input_of(cell(), &[line(kind, &tags, &[[0.0, 0.0], [40.0, 0.0]], 0.0)]);
+        input.terrain = crate::faces::tests::plane(cell(), &|_, _| 0.0);
+        let band = crate::faces::Rules::embedded().structures.edge_band_m;
+        format!("{:?}", build_levelled(input.key, &input, Sections::embedded(), band).ways)
+    };
+    assert_ne!(ways("road", &[tag]), ways("road", &[]));
+    assert_eq!(ways("tunnel", &[("tunnel", "yes"), tag]), ways("tunnel", &[("tunnel", "yes")]));
+}
+
+#[test]
 fn a_tunnel_lies_in_a_tunnel_and_a_ground_kind_only_when_its_tunnel_is_shallow() {
     let level = |kind: &'static str, tunnel: &'static str, shallow: bool| {
         let l = line(kind, &[("highway", "residential"), ("tunnel", tunnel)], &[[-20.0, 0.0], [20.0, 0.0]], 500.0);

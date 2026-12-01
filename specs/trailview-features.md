@@ -507,7 +507,7 @@ The bake adds these to the features of the road solver:
    grid. Each cell decides the ways inside its square.
 3. A way has a state where it is a bridge, or where it ends at the body of a way that it crosses.
    The way that ends is the smaller one, the later row of `roads.json`; of one row, the tunnel
-   ends, and then neither way has a state (rule 4).
+   ends, and the crossing then gives no way a state (rule 4). A bridge there keeps its own state.
 4. A tunnel way has no state: a tunnel is a way of the kind `tunnel`, or a way of a ground kind
    tagged `tunnel=yes` (the shallow tunnels of Heights). A reader ignores `levels` on a tunnel way.
 5. The A lines of one deck group that cross or lie within `edge_band_m` of each other move in
