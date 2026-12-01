@@ -4,6 +4,7 @@ import { imagePixels } from '../../planner/layers/terrain';
 import type { Gpu } from '../gpu/device';
 import { stopped } from '../stream/terrain';
 
+const CANOPY_FORMAT = 1;
 /** The canopy layer's zoom and cells a side (specs/trailview-tiles.md#canopy). */
 export const CANOPY_ZOOM = 12, CELLS = 256;
 /** Tiles on the GPU, and tiles along a side of the window about the eye that the map indexes. */
@@ -42,6 +43,10 @@ export class Canopy {
     constructor(config: PlannerConfig, private readonly wake: () => void, private readonly stop: AbortSignal, private readonly maxLoads: number) {
         const url = (config.layers as Partial<Record<string, string>>)['trailview-canopy'];
         if (url) openSource(url).then(source => {
+            if (source.metadata.canopy_format !== CANOPY_FORMAT) {
+                console.warn(`The TrailView canopy archive has canopy_format ${source.metadata.canopy_format}, expected ${CANOPY_FORMAT}. TrailView draws no forest.`);
+                return;
+            }
             this.source = source;
             wake();
         }, error => console.warn(`TrailView draws no forest: ${error instanceof Error ? error.message : error}`));
