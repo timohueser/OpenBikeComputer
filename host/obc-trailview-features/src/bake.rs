@@ -145,8 +145,9 @@ pub fn bake(
     let cut = osm::selected(kinds, pbf, &binary, &placer.tiles, work)?;
     let Solution { waters, drawn, water, roads: solved, kept, cut: cut_features, ways: solved_ways } =
         solve(options, &cut, &binary, &placer.tiles, terrain, memory)?;
-    // The second read places the features in the order of the file. The lifts wait for the other lifts: the
-    // lifts that end at one point share a station. The features of the solvers wait for all of their kind.
+    // The second read places the features in the order of the file. The lifts wait for the other lifts, as the
+    // lifts that end at one point share a station, and for the roads, which their pylons keep off. The features
+    // of the solvers wait for all of their kind.
     let (mut lift_ways, mut lift_entry, mut landuse) = (Vec::new(), None, Vec::new());
     let (mut ways, mut stations, mut river_areas) = (Vec::new(), Vec::new(), Vec::new());
     let (mut crosses, mut peaks) = (Vec::new(), Vec::new());
@@ -610,15 +611,15 @@ fn solve(
     Ok(Solution { waters, drawn, water, roads, kept, cut: cut.len(), ways: ways.len() })
 }
 
-/// The curves of the `ways`, (outer half-width, part), within REACH_M of a line of `lines`. Only these get a
-/// polyline: the ways of a region would take gigabytes of them.
+/// The curves of the `ways`, (outer half-width, part), whose boxes meet a segment of `lines` grown by REACH_M.
+/// Only these get a polyline: the ways of a region would take gigabytes of them.
 fn near<'a>(lines: &[&[[f64; 2]]], ways: impl Iterator<Item = (f64, &'a Part)>) -> Vec<(f64, Part)> {
-    let reach = |points: &[[f64; 2]]| {
-        let [x0, y0, x1, y1] = bounds(points);
+    let reach = |s: &[[f64; 2]]| {
+        let [x0, y0, x1, y1] = bounds(s);
         let r = structures::REACH_M / metres(y0);
         [x0 - r, y0 - r, x1 + r, y1 + r]
     };
-    let boxes = Boxes::new(&lines.iter().map(|p| reach(p)).collect::<Vec<_>>());
+    let boxes = Boxes::new(&lines.iter().flat_map(|p| p.windows(2).map(reach)).collect::<Vec<_>>());
     ways.filter(|(_, p)| !boxes.overlapping(bounds(&p.points)).is_empty())
         .map(|(half, p)| (half, roads::polyline(p)))
         .collect()

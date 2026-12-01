@@ -96,8 +96,8 @@ fn tree(xy: &[[f64; 2]]) -> RTree<GeomWithData<[f64; 2], usize>> {
 
 /// The masts: (point, the height of its track's rail, tags) per mast. `tracks` are the electrified
 /// tracks on the ground and on bridges, with whether each lies on a deck; `beside` every track out of
-/// a tunnel, the neighbours. A mast on the ground of `keep` stands on the other side of a track with no
-/// neighbour, else slides along its track to the nearest place off it, at most SLIDE_M, or goes.
+/// a tunnel, the neighbours. A mast off a deck on the ground of `keep` stands on the other side of a track
+/// with no neighbour, else slides along its track to the nearest place off it, at most SLIDE_M, or goes.
 pub fn masts(tracks: &[(Track, bool)], beside: &[Track], keep: &KeepOut) -> Vec<([f64; 2], f64, Tags)> {
     let (xy, _, _) = samples(beside);
     let neighbours = tree(&xy);
@@ -160,7 +160,7 @@ pub fn masts(tracks: &[(Track, bool)], beside: &[Track], keep: &KeepOut) -> Vec<
                 .filter(|s| (0.0..=total).contains(s))
                 .filter_map(mast)
                 .flatten();
-            let Some((point, height)) = first.chain(slid).find(|(point, _)| !keep.holds(*point)) else {
+            let Some((point, height)) = first.chain(slid).find(|(point, _)| deck || !keep.holds(*point)) else {
                 continue;
             };
             let tags = if deck { Tags::from([("on".into(), "deck".into())]) } else { Tags::new() };
@@ -294,13 +294,16 @@ mod tests {
         let track = vec![at(0.0, 0.0), at(200.0, 0.0)];
         let flat = [500.0, 500.0];
         let wired = [((&tags, track.as_slice(), &flat[..]), false)];
-        // A road across the track at 75 m, held within 3.5 + 1 m; a lake from 110 m on.
+        // A road across the track at 75 m, held within 3.5 + 1 m; a lake from 110.5 m on.
         let road = [at(75.0, -50.0), at(75.0, 50.0)];
-        let lake = [at(110.0, -50.0), at(300.0, -50.0), at(300.0, 50.0), at(110.0, 50.0)];
+        let lake = [at(110.5, -50.0), at(300.0, -50.0), at(300.0, 50.0), at(110.5, 50.0)];
         let keep = KeepOut::new([(3.5, road.as_slice())], vec![vec![lake.as_slice()]]);
         let (x0, _, unit) = origin();
         let east: Vec<f64> = masts(&wired, &[], &keep).iter().map(|(p, _, _)| ((p[0] - x0) / unit).round()).collect();
-        assert_eq!(east, [25.0, 70.0, 109.0]);
+        assert_eq!(east, [25.0, 70.0, 110.0]);
+        // On a deck a mast stands over the lake.
+        let decked = [((&tags, track.as_slice(), &flat[..]), true)];
+        assert_eq!(masts(&decked, &[], &keep).len(), 4);
         // A road along the north side, a track with no neighbour: the masts stand south.
         let along = [at(-50.0, 6.0), at(250.0, 6.0)];
         let found = masts(&wired, &[], &KeepOut::new([(3.0, along.as_slice())], Vec::new()));

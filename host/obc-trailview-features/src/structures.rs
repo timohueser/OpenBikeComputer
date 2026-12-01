@@ -139,20 +139,24 @@ pub struct KeepOut<'a> {
 
 impl<'a> KeepOut<'a> {
     pub fn new(lines: impl IntoIterator<Item = (f64, &'a [[f64; 2]])>, areas: Vec<Vec<&'a [[f64; 2]]>>) -> Self {
-        let lines = lines.into_iter().filter(|(_, p)| p.len() >= 2).collect();
-        KeepOut {
-            lines: Boxed::new(lines, |(_, points)| points.to_vec()),
-            areas: Boxed::new(areas, |rings| rings.concat()),
-        }
+        let items: Vec<(f64, &[[f64; 2]])> = lines.into_iter().filter(|(_, p)| p.len() >= 2).collect();
+        // Each line's box grows by its reach at the end of the box where a metre spans the most world units.
+        let boxes: Vec<[f64; 4]> = items
+            .iter()
+            .map(|&(half, points)| {
+                let [x0, y0, x1, y1] = bounds(points);
+                let r = (half + BANK_M) / metres(y0).min(metres(y1));
+                [x0 - r, y0 - r, x1 + r, y1 + r]
+            })
+            .collect();
+        KeepOut { lines: Boxed { boxes: Boxes::new(&boxes), items }, areas: Boxed::new(areas, |rings| rings.concat()) }
     }
 
     /// Whether `p` lies on this ground.
     pub fn holds(&self, p: [f64; 2]) -> bool {
         let scale = metres(p[1]);
-        let reach = REACH_M / scale;
-        let (lo, hi) = ([p[0] - reach, p[1] - reach], [p[0] + reach, p[1] + reach]);
-        self.lines.near(lo, hi).any(|&(half, line)| gap(p, line) * scale <= half + BANK_M)
-            || self.areas.near(lo, hi).any(|rings| contains(rings, p))
+        self.lines.near(p, p).any(|&(half, line)| gap(p, line) * scale <= half + BANK_M)
+            || self.areas.near(p, p).any(|rings| contains(rings, p))
     }
 }
 
