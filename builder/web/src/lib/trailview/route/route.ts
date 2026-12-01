@@ -58,24 +58,28 @@ export function routePoints(routes: readonly RouteLine[]): Uint32Array<ArrayBuff
         }
         push(x0, y0, first, k + 1);
         repeat(k + 1);
-        // The direction of the last edge with a length.
+        // The direction of the last edge that added a point.
         let heading: number[] | undefined;
         for (let i = 1; i < line.length; i++) {
-            const [x, y] = worldPixel(line[i], UNITS), [lx, ly] = worldPixel(line[i - 1], UNITS), metres = Math.hypot(x - lx, y - ly) * metresPerUnit((y + ly) / 2);
-            const steps = Math.ceil(metres / STEP_M), colour = packed(colours[i - 1]), units = Math.hypot(x - lx, y - ly);
-            if (heading && (x - lx) * heading[0] + (y - ly) * heading[1] < SHARPEST * units) {
-                repeat(k + 1);
-                repeat(0);
-                repeat(0);
-                push(words.at(-4)!, words.at(-3)!, colour, k + 1);
-                repeat(k + 1);
-            }
-            if (units) heading = [(x - lx) / units, (y - ly) / units];
+            const [x, y] = worldPixel(line[i], UNITS), [lx, ly] = worldPixel(line[i - 1], UNITS), units = Math.hypot(x - lx, y - ly);
+            const steps = Math.ceil(units * metresPerUnit((y + ly) / 2) / STEP_M), colour = packed(colours[i - 1]);
+            let pushed = false;
             for (let s = 1; s <= steps; s++) {
                 const px = Math.round(lx + (x - lx) * s / steps), py = Math.round(ly + (y - ly) * s / steps);
                 // A point on the one before it gives the line no direction.
-                if (px !== words.at(-4) || py !== words.at(-3)) push(px, py, colour, k + 1);
+                if (px === words.at(-4) && py === words.at(-3)) continue;
+                // An edge that the strip draws decides whether the bend before it is too sharp for the mitre.
+                if (!pushed && heading && (x - lx) * heading[0] + (y - ly) * heading[1] < SHARPEST * units) {
+                    repeat(k + 1);
+                    repeat(0);
+                    repeat(0);
+                    push(words.at(-4)!, words.at(-3)!, colour, k + 1);
+                    repeat(k + 1);
+                }
+                push(px, py, colour, k + 1);
+                pushed = true;
             }
+            if (pushed) heading = [(x - lx) / units, (y - ly) / units];
         }
         repeat(k + 1);
     });
