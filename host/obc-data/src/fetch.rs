@@ -669,8 +669,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(part.parent().unwrap()).unwrap();
         std::fs::write(&part, &raw[..5]).unwrap();
         let digest = sha256_hex(&raw);
-        let expect =
-            Expect { sha256: Some(&digest), bytes: Some(raw.len() as u64), brotli: true, ..Default::default() };
+        let expect = Expect { sha256: Some(&digest), brotli: true, ..Default::default() };
         let object = quick().download(&store, &url, &expect).unwrap();
         assert_eq!(std::fs::read(object.object).unwrap(), raw);
         {

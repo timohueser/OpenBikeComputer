@@ -601,7 +601,8 @@ impl Http {
         if expect.bytes.is_some_and(|want| total.is_some_and(|total| total != want)) {
             return Err(Failure::Final(format!("{url}: upstream size changed since review")));
         }
-        let needed = total.map_or(0, |total| total.saturating_sub(if append { have } else { 0 }));
+        let decoded_size = expect.bytes.or(total);
+        let needed = decoded_size.unwrap_or(0).saturating_sub(if append { have } else { 0 });
         store::check_free(part, needed).map_err(Failure::Final)?;
         let file = OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(part);
         let mut file = file.map_err(|e| Failure::Final(format!("{}: {e}", part.display())))?;
@@ -636,6 +637,9 @@ impl Http {
                     None => eprintln!("obc data: {}: {done} downloaded", shown(url)),
                 }
                 reported = std::time::Instant::now();
+            }
+            if decoded_size.is_none() {
+                store::check_free(part, read as u64).map_err(Failure::Final)?;
             }
             file.write_all(&buffer[..read]).map_err(|e| Failure::Final(format!("{}: {e}", part.display())))?;
             received += read as u64;
