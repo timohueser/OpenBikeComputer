@@ -177,6 +177,9 @@ fn decode(bytes: &[u8]) -> Result<Vec<u16>, String> {
 /// Whether each point lies in forest, from the canopy archive; None in an unknown cell and in a
 /// tile that the archive lacks. Each tile decodes once.
 pub fn forest(archive: &Archive, points: &[P]) -> Result<Vec<Option<bool>>, String> {
+    if archive.metadata()?["canopy_format"].as_f64() != Some(1.0) {
+        return Err("trailview-canopy requires canopy_format 1".into());
+    }
     let mut tiles: BTreeMap<(u32, u32), Vec<(usize, usize)>> = BTreeMap::new();
     let last = (1u32 << CANOPY_ZOOM) - 1;
     for (i, p) in points.iter().enumerate() {
@@ -322,7 +325,8 @@ pub(crate) mod tests {
             .encode(&rgb, 256, 256, image::ExtendedColorType::Rgb8)
             .unwrap();
         let path = std::env::temp_dir().join(format!("obc-canopy-{}.pmtiles", std::process::id()));
-        std::fs::write(&path, archive(&[(obc_data::pmtiles::tile_id(CANOPY_ZOOM, x, y), tile)], 1, "{}")).unwrap();
+        let tiles = [(obc_data::pmtiles::tile_id(CANOPY_ZOOM, x, y), tile)];
+        std::fs::write(&path, archive(&tiles, 1, r#"{"canopy_format": 1}"#)).unwrap();
         let archive = Archive::open(&path).unwrap();
         let n = f64::from(1u32 << CANOPY_ZOOM);
         let centre = |column: f64, row: f64| {
@@ -337,6 +341,15 @@ pub(crate) mod tests {
         assert_eq!(forest, [None, Some(false), Some(true), Some(false), None]);
         let shares = |known: u32| Shares { samples: 10, canopy: Some((3, known)), ..Shares::default() };
         assert_eq!((shares(9).canopy_pct(), shares(8).canopy_pct()), (Some(33), None));
+    }
+
+    #[test]
+    fn forest_rejects_an_unknown_canopy_format() {
+        let path = std::env::temp_dir().join(format!("obc-canopy-format-{}.pmtiles", std::process::id()));
+        std::fs::write(&path, archive(&[], 1, r#"{"canopy_format": 2}"#)).unwrap();
+        let archive = Archive::open(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert!(forest(&archive, &[]).unwrap_err().contains("canopy_format"));
     }
 
     /// A PMTiles archive of `tiles`, sorted by id, as stored, with `metadata`.
