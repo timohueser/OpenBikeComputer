@@ -20,8 +20,8 @@ mod tests;
 use super::deck::WALL_M;
 use super::records::{
     blend_edge, edge_ends, edge_line, junction, label as label_words, skip_item, BAND, BINS, BIN_UNITS, CAND, CEILING,
-    DECK, DISC, EDGE, FILL, GRADE_STEPS, HEAD, HEADER, JR, JR_ARM, LABEL, LEG_SHIFT, LEVEL, LINE, MARGIN_M, RAIL,
-    SAMPLE, STOREY, TURN_STEPS, WALL, WATER,
+    DECK, DISC, EDGE, FILL, GRADE_STEPS, HEAD, HEADER, JR, JR_ARM, JUNCTION, LABEL, LEG_SHIFT, LEVEL, LINE, MARGIN_M,
+    RAIL, SAMPLE, STOREY, TURN_STEPS, WALL, WATER,
 };
 use super::Surface;
 use crate::frame::{metres_per_unit_at, CELL_UNITS};
@@ -998,15 +998,25 @@ fn paved_as(recs: &[Rec], o: usize, arms: u32, water: bool, p: &HeightRules) -> 
     // so a host's core is exact, and by (1 − β) toward it, so the weight goes to 0 at that core's edge
     // with no step. The host is ruled only as far as they agree and keeps its share (1 − c) there:
     // disagreeing ways meet in a step where the host changes, on a face edge. A lesser record keeps a
-    // greater one off its ground as far as they disagree, but the host is never kept off.
+    // greater one off its ground as far as they disagree, but the host is never kept off. A blend face's
+    // arms are its hosts, and another record weighs as far as it agrees with an arm present: no line that the
+    // face does not relate (another leg of an arm's way, a way beside it at another level) gives it its height, and
+    // where two disagreeing lines' cores overlap the face keeps a height of its own.
     let (mut sw, mut swz) = (0.0, 0.0);
     let kind = |k: usize| recs[k].water == water;
+    let arm = |k: usize| o >= n && arms >> k & 1 != 0;
+    let related = |j: usize| (0..n).filter(|&k| arm(k)).map(|k| beta[k] * agree(k, j)).fold(0.0, f64::max);
     for j in (0..n).filter(|&j| kind(j)) {
-        let mut w = if j == o || o >= n { beta[j] } else { beta[j] * agree(o, j) };
+        let host = j == o || arm(j);
+        let mut w = match (host, o < n) {
+            (false, true) => beta[j] * agree(o, j),
+            (false, false) if arms != 0 => beta[j] * related(j),
+            _ => beta[j],
+        };
         for (i, &bi) in beta[..n].iter().enumerate().filter(|&(i, _)| kind(i)) {
             if i < j {
-                w *= if j == o { 1.0 - bi * agree(i, j) } else { 1.0 - bi };
-            } else if i > j && j != o {
+                w *= if host { 1.0 - bi * agree(i, j) } else { 1.0 - bi };
+            } else if i > j && !host {
                 // The host is never kept off, so its face always has a height of its own.
                 w *= 1.0 - bi * (1.0 - agree(i, j));
             }
@@ -1019,8 +1029,11 @@ fn paved_as(recs: &[Rec], o: usize, arms: u32, water: bool, p: &HeightRules) -> 
     } else if o < n {
         recs[o].z
     } else {
-        // No host and every record ruled out: the nearest one's own surface.
-        (0..n).filter(|&k| kind(k)).min_by(|&a, &c| recs[a].d.total_cmp(&recs[c].d)).map_or(f64::NAN, |k| recs[k].z)
+        // No host and every record ruled out: the nearest arm's own surface, else the nearest record's.
+        let nearest = |of: &dyn Fn(usize) -> bool| {
+            (0..n).filter(|&k| kind(k) && of(k)).min_by(|&a, &c| recs[a].d.total_cmp(&recs[c].d))
+        };
+        nearest(&arm).or_else(|| nearest(&|_| true)).map_or(f64::NAN, |k| recs[k].z)
     }
 }
 
@@ -1887,16 +1900,20 @@ fn step(b: &Block, q: [f64; 2], recs: &[Rec], sides: &[(Height, Cause); 2], p: &
 /// the same, and the fixture check `slots_full` shows that no point has more.
 pub const REGIONS: usize = 3;
 
-/// A fading face at q: a junction's region (a blend face) or a slab (the kerb rule), with its own surface `own` (a
-/// region's painter, which relates its arms; a slab's host's field), and near each of its edges toward another paved
-/// face a fade to that face. A host's face beyond gives its host's painter, which is that face's height; another
-/// fading face gives the painter that relates both faces' arms, the same from both sides. Toward a slope or the terrain the face keeps its own surface: the slope
-/// starts at its outline from it. Per group of edges, D its least distance,
-/// s = smoothstep(D / `region_fade_m`) and ω = σ (1 − s) / s; the height is (own + Σ ω V) / (1 + Σ ω).
-/// So it is V on the edge, with V's slope there, and `own` from `region_fade_m` on. σ is a host's
-/// presence times the face's agreement with it (a line that disagrees with every arm keeps its step
-/// on the edge), else 1. The distances are read up to `region_fade_m` only, where two cells give the
-/// same bits (the records' border check holds it). `water`: the face's kind, its material line's.
+/// A fading face at q: a face of a junction (its region or its shoulder band, a blend face) or a slab (the kerb
+/// rule), with its own surface `own` (a junction's painter, which relates its arms; a slab's host's field), and near
+/// each of its edges toward another paved face a fade to that face. Every face of one junction reads the edges of every
+/// face of that junction (`field`) and skips the edges between two of them, so the junction is one field: its faces
+/// meet with no step on their shared edges and at the seam corners. A host's face beyond gives its host's painter,
+/// which is that face's height. Another fading face gives the painter that relates both faces' arms, the same from both
+/// sides.
+/// Toward a slope or the terrain the face keeps its own surface: the slope starts at its outline from it. Per group of
+/// edges, D its least distance, s = smoothstep(D / `region_fade_m`) and ω = σ (1 − s) / s; the height is
+/// (own + Σ ω V) / (1 + Σ ω). So it is V on the edge, with V's slope there, and `own` from `region_fade_m` on. σ is a
+/// host's presence times the face's agreement with it (a line that disagrees with every arm keeps its step on the
+/// edge), else 1. The distances are read up to `region_fade_m`
+/// only, where two cells give the same bits (the records' border check holds it). `water`: the face's kind, its
+/// material line's.
 fn region(
     b: &Block,
     q: [f64; 2],
@@ -1913,17 +1930,19 @@ fn region(
     // apart, the nearest `REGIONS`.
     let mut dist = [f64::INFINITY; SLOTS];
     let mut beyond = [(u32::MAX, f64::INFINITY); REGIONS];
-    for e in blend.iter().map(|&k| blend_edge(b.w, k)).filter(|e| e.region == label) {
+    for e in blend.iter().map(|&k| blend_edge(b.w, k)).filter(|e| field(b.w, e.region) == field(b.w, label)) {
         let v = |p: [i32; 2]| [f64::from(p[0]), f64::from(p[1])];
         let d = to_segment(q, v(e.a), v(e.b)) * b.mpu;
         if d >= p.region_fade_m {
             continue;
         }
-        let Some(other) = e.other else { continue };
+        let Some(other) = e.other.filter(|&o| field(b.w, o) != field(b.w, label)) else { continue };
         let rule = label_words(b.w, other)[0] >> 24;
         if rule == 3 || rule == 4 {
-            let k = beyond.iter().position(|g| g.0 == other).unwrap_or(REGIONS - 1);
-            if beyond[k].0 != other && beyond[k].0 != u32::MAX {
+            // The faces of one junction beyond are one group.
+            let one = |g: &(u32, f64)| g.0 != u32::MAX && field(b.w, g.0) == field(b.w, other);
+            let k = beyond.iter().position(one).unwrap_or(REGIONS - 1);
+            if !one(&beyond[k]) && beyond[k].0 != u32::MAX {
                 crate::probe::hit(crate::probe::Cap::Regions);
             }
             if d < beyond[k].1 {
@@ -1962,17 +1981,31 @@ fn region(
     own + sv / sw
 }
 
-/// Whether more than `REGIONS` regions lie beyond the edges of region `label` within `region_fade_m`
+/// The field of a fading face: every face of one junction shares its junction's (`JUNCTION` and its record), any other
+/// face is its own (the kind 0 and its label).
+fn field(words: &[u32], id: u32) -> (u32, u32) {
+    let l = label_words(words, id);
+    if (l[0] >> 8) & 0xff == JUNCTION {
+        (JUNCTION, l[1])
+    } else {
+        (0, id)
+    }
+}
+
+/// Whether more than `REGIONS` regions lie beyond the edges of the field of `label` within `region_fade_m`
 /// of q: then the farthest are left out.
 fn regions_full(w: &[u32], q: [f64; 2], label: u32, p: &HeightRules) -> bool {
     let mpu = Block::at(w, q).mpu;
-    let mut seen: Vec<u32> = Vec::new();
-    for e in super::records::blend_edges(w, q).filter(|e| e.region == label) {
+    let mut seen: Vec<(u32, u32)> = Vec::new();
+    for e in super::records::blend_edges(w, q).filter(|e| field(w, e.region) == field(w, label)) {
         let v = |p: [i32; 2]| [f64::from(p[0]), f64::from(p[1])];
-        let other = e.other.unwrap_or(u32::MAX);
+        let other = e.other.filter(|&o| field(w, o) != field(w, label)).unwrap_or(u32::MAX);
         let near = to_segment(q, v(e.a), v(e.b)) * mpu < p.region_fade_m;
-        if near && other != u32::MAX && matches!(label_words(w, other)[0] >> 24, 3 | 4) && !seen.contains(&other) {
-            seen.push(other);
+        if near && other != u32::MAX && matches!(label_words(w, other)[0] >> 24, 3 | 4) {
+            let f = field(w, other);
+            if !seen.contains(&f) {
+                seen.push(f);
+            }
         }
     }
     seen.len() > REGIONS
@@ -2057,9 +2090,9 @@ fn by_label(
     let host = host(recs, lw(2));
     let water = b.water(lw(2));
     if rule == 3 && recs.iter().any(|r| r.water == water) {
-        // A blend face (a junction's region) has no host: every record of its kind present takes part
-        // by the painter's priorities, and the face relates the junction's arms, so they meet in it
-        // whichever lies nearest. With no record of its kind it is a host missing: the plain terrain.
+        // A blend face (a junction's region or shoulder band) has no host: every record of its kind present takes part
+        // by the painter's priorities, and the face relates the junction's arms, so they meet in it whichever lies
+        // nearest. With no record of its kind it is a host missing: the plain terrain.
         let id = label.unwrap_or(u32::MAX);
         let arms = arms_of(words, recs, id);
         let h = region(b, q, recs, (id, arms, paved_as(recs, usize::MAX, arms, water, p)), items.blend, water, p);
