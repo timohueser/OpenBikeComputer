@@ -244,7 +244,7 @@
     <p class="credits">
         {#if record?.operator}<span>{record.operator}</span>{/if}
         {#if record?.credit}<span>Route data: {record.credit}</span>{/if}
-        {#if record}<span>{osmCredit(record.id)}</span>{/if}
+        {#if record}<span>{osmCredit(record)}</span>{/if}
     </p>
 {/snippet}
 
