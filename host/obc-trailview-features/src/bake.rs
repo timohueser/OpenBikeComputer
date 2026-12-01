@@ -28,6 +28,8 @@ const RIVERS: [&str; 2] = ["river", "stream"];
 const LAKES: [&str; 1] = ["lake"];
 const MARKS: [&str; 3] = ["waterfall", "dam", "dam-point"];
 /// The ways that the road solver sets the heights of, but a cable route on rock: it has no bench to stamp.
+/// The bake's log lists the first this many places that the at-grade pass joins.
+const AT_GRADE_LOGGED: usize = 100;
 const ROADS: [&str; 6] = ["main-road", "road", "path", "railway", "tunnel", "gallery"];
 /// The `tunnel` values of a waterway part that can be a culvert.
 const CULVERT_TUNNELS: [&str; 2] = ["culvert", "yes"];
@@ -648,6 +650,10 @@ fn solve(
         at_grade.feet,
         pass.elapsed().as_secs_f64()
     );
+    for (rule, p) in at_grade.places.iter().take(AT_GRADE_LOGGED) {
+        let [lat, lon] = crate::degrees(*p);
+        eprintln!("at grade: {rule} at {lat:.7}, {lon:.7}");
+    }
     let (context, cut) = roads::context(&ways, &beyond, &inside);
     let kept: Vec<usize> = (0..ways.len()).filter(|f| !cut.contains(f)).collect();
     // Of the ways past the region, the solve reads only its context.
@@ -921,6 +927,7 @@ fn road(kind: &str, tags: &Tags, parts: &[Part], options: &Options) -> roads::Fe
         layer,
         layered: tags.contains_key("layer"),
         indoor: !free && layer < 0 && tag("tunnel").is_none_or(|t| t == "no"),
+        tunnelled: !free && tag("tunnel").is_some_and(|t| t != "no"),
         half: widths.half_m,
         outer: widths.outer_m(),
         sidewalks: sidewalks(kind, tags),
