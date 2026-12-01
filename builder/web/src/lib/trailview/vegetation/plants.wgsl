@@ -221,7 +221,7 @@ fn shrubs(@builtin(global_invocation_id) id: vec3u) {
     let height = mix(heights.x, heights.y, plant_hash(cell, 4u)) * size;
     let m = models[model];
     let low = h + height * max(m.crown, 0.0);
-    if (kept_off(s, m.spread * height) || crown_distance(s, low, h + height, m.spread * height) < EYE_CLEAR_M + EYE_CLEAR_SPREAD_M * plant_hash(cell, 8u)) {
+    if (crown_off(s, m.spread * height) || crown_distance(s, low, h + height, m.spread * height) < EYE_CLEAR_M + EYE_CLEAR_SPREAD_M * plant_hash(cell, 8u)) {
         return;
     }
     let yaw = 6.2831853 * plant_hash(cell, 5u);
