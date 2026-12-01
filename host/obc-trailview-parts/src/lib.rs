@@ -64,10 +64,16 @@ pub enum Section {
     Box,
 }
 
-/// Metres per world unit at world row y, on the sphere of the viewer's frame (`metresPerUnit` of `bins.ts`).
+/// The Mercator equator in metres, of the bake, the ground plan and the builder: the builder reads a record's metres as
+/// the bake measured them. The viewer reads a box's metres on the smaller sphere of its frame (`EARTH_RADIUS` of
+/// `frame.ts`), so a box draws 0.112 % longer and wider than built: at its sides and roof within the half `shell_m`
+/// between it and its faces, at its end past the face that closes its shell.
+pub const EQUATOR_M: f64 = 40075016.686;
+
+/// Metres per world unit at world row y: the Mercator scale.
 pub fn metres_per_unit(y: f64) -> f64 {
     const UNITS: f64 = 1073741824.0;
-    2.0 * std::f64::consts::PI * 6_371_000.0 / UNITS / libm::cosh(std::f64::consts::PI * (1.0 - 2.0 * y / UNITS))
+    EQUATOR_M / UNITS / libm::cosh(std::f64::consts::PI * (1.0 - 2.0 * y / UNITS))
 }
 
 /// The tags of a record.
