@@ -146,6 +146,42 @@
         }
       },
       {
+        "source": "land-cover-de",
+        "protocol": "archive-features",
+        "layer": "DE_LBMDE_2024",
+        "field": "LB_AKT",
+        "combine": "authority",
+        "about": "The capture pairs land cover with land use. Salt meadows and meadow orchards need both codes. OSM can still distinguish berries from fruit trees.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["B211", "arable"],
+            ["B221", "vineyard"],
+            ["B222", "orchard"],
+            ["B224", "arable"],
+            ["B231", "pasture"],
+            ["B231/N510", "salt-marsh"],
+            ["B233/N214", "orchard"],
+            ["B311", "broadleaf-forest"],
+            ["B312", "needleleaf-forest"],
+            ["B313", "mixed-forest"],
+            ["B321", "rough-grass"],
+            ["B321/N510", "salt-marsh"],
+            ["B322", "heath"],
+            ["B324", "scrub"],
+            ["B330/N131", "bare-soil"],
+            ["B330/N132", "bare-soil"],
+            ["B330/N133", "bare-soil"],
+            ["B332", "bare-rock"],
+            ["B335", "glacier"],
+            ["B411", "marsh"],
+            ["B412", "bog"],
+            ["B413", "marsh"],
+            ["B414", "bog"]
+          ]
+        }
+      },
+      {
         "source": "osm-planet",
         "protocol": "osm",
         "combine": "refine",
