@@ -130,43 +130,50 @@ impl<T> Boxed<T> {
     }
 }
 
-/// The lines of at least 2 points, boxed.
-fn lines<'a>(items: &[(f64, &'a [[f64; 2]])]) -> Boxed<(f64, &'a [[f64; 2]])> {
-    let items: Vec<(f64, &[[f64; 2]])> = items.iter().copied().filter(|(_, p)| p.len() >= 2).collect();
-    Boxed::new(items, |(_, points)| points.to_vec())
+/// The ground that a thing standing on its own keeps off: a line within its half-width and BANK_M, or an
+/// area. The lines are (half-width, points).
+pub struct KeepOut<'a> {
+    lines: Boxed<(f64, &'a [[f64; 2]])>,
+    areas: Boxed<Vec<&'a [[f64; 2]]>>,
 }
 
-/// The runs of the samples `xy` within a line's half-width or in an area: (first, last) sample
-/// indices.
-fn runs(xy: &[[f64; 2]], lines: &Boxed<(f64, &[[f64; 2]])>, areas: &Boxed<&[&[[f64; 2]]]>) -> Vec<(usize, usize)> {
-    let mut wet = vec![false; xy.len()];
-    let scale: Vec<f64> = xy.iter().map(|p| metres(p[1])).collect();
-    let reach = REACH_M / scale.iter().copied().fold(f64::INFINITY, f64::min);
-    let [x0, y0, x1, y1] = bounds(xy);
-    let (lo, hi) = ([x0 - reach, y0 - reach], [x1 + reach, y1 + reach]);
-    for &(half, line) in lines.near(lo, hi) {
-        for (k, &[px, py]) in xy.iter().enumerate() {
-            let gap = line
-                .windows(2)
-                .map(|s| {
-                    let ([ax, ay], [bx, by]) = (s[0], s[1]);
-                    let (dx, dy) = (bx - ax, by - ay);
-                    let t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy).max(1e-30)).clamp(0.0, 1.0);
-                    (px - ax - t * dx).hypot(py - ay - t * dy)
-                })
-                .fold(f64::INFINITY, f64::min);
-            wet[k] |= gap * scale[k] <= half + BANK_M;
+impl<'a> KeepOut<'a> {
+    pub fn new(lines: impl IntoIterator<Item = (f64, &'a [[f64; 2]])>, areas: Vec<Vec<&'a [[f64; 2]]>>) -> Self {
+        let lines = lines.into_iter().filter(|(_, p)| p.len() >= 2).collect();
+        KeepOut {
+            lines: Boxed::new(lines, |(_, points)| points.to_vec()),
+            areas: Boxed::new(areas, |rings| rings.concat()),
         }
     }
-    for rings in areas.near(lo, hi) {
-        for (k, &p) in xy.iter().enumerate() {
-            wet[k] |= contains(rings, p);
-        }
+
+    /// Whether `p` lies on this ground.
+    pub fn holds(&self, p: [f64; 2]) -> bool {
+        let scale = metres(p[1]);
+        let reach = REACH_M / scale;
+        let (lo, hi) = ([p[0] - reach, p[1] - reach], [p[0] + reach, p[1] + reach]);
+        self.lines.near(lo, hi).any(|&(half, line)| gap(p, line) * scale <= half + BANK_M)
+            || self.areas.near(lo, hi).any(|rings| contains(rings, p))
     }
+}
+
+/// The distance from `p` to a line, in world units.
+fn gap([px, py]: [f64; 2], line: &[[f64; 2]]) -> f64 {
+    line.windows(2)
+        .map(|s| {
+            let ([ax, ay], [bx, by]) = (s[0], s[1]);
+            let (dx, dy) = (bx - ax, by - ay);
+            let t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy).max(1e-30)).clamp(0.0, 1.0);
+            (px - ax - t * dx).hypot(py - ay - t * dy)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The runs of the samples `xy` on the ground of `keep`: (first, last) sample indices.
+fn runs(xy: &[[f64; 2]], keep: &KeepOut) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut first = None;
-    for (k, &w) in wet.iter().chain([&false]).enumerate() {
-        match (w, first) {
+    for (k, held) in xy.iter().map(|&p| keep.holds(p)).chain([false]).enumerate() {
+        match (held, first) {
             (true, None) => first = Some(k),
             (false, Some(f)) => {
                 out.push((f, k - 1));
@@ -223,9 +230,8 @@ pub fn bridges(
     terrain: &dyn Terrain,
     roads: &[(f64, &[[f64; 2]])],
 ) -> (Vec<Option<Tags>>, Vec<Pier>, Metrics) {
-    let (waterways, roads) = (lines(waterways), lines(roads));
-    let areas = Boxed::new(areas.iter().map(Vec::as_slice).collect(), |rings| rings.concat());
-    let dry: Boxed<&[&[[f64; 2]]]> = Boxed::new(Vec::new(), |_| Vec::new());
+    let water = KeepOut::new(waterways.iter().copied(), areas.to_vec());
+    let roads = KeepOut::new(roads.iter().copied(), Vec::new());
     let (mut added, mut piers, mut metrics) = (vec![None; ways.len()], Vec::new(), Metrics::default());
     let points: Vec<&[[f64; 2]]> = ways.iter().map(|w| w.2).collect();
     for chain in chains(&points) {
@@ -263,9 +269,9 @@ pub fn bridges(
         let spans = if structure.is_some() { 1 } else { ((total / span_m).ceil() as usize).max(1) };
         let mut stations: Vec<f64> = (1..spans).map(|k| k as f64 * total / spans as f64).collect();
         if !stations.is_empty() {
-            let wet = runs(&at, &waterways, &areas).into_iter().map(|(f, l)| (samples[f], samples[l]));
+            let wet = runs(&at, &water).into_iter().map(|(f, l)| (samples[f], samples[l]));
             let blocked = wet.filter(|(lo, hi)| hi - lo < CHANNEL_M);
-            let under = runs(&at, &roads, &dry).into_iter().map(|(f, l)| (samples[f], samples[l]));
+            let under = runs(&at, &roads).into_iter().map(|(f, l)| (samples[f], samples[l]));
             for (lo, hi) in blocked.chain(under) {
                 for s in stations.iter_mut() {
                     if lo - PIER_GAP_M < *s && *s < hi + PIER_GAP_M {
