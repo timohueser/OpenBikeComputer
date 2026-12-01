@@ -1,0 +1,4 @@
+name = "GSI Bedrock Geology 1:50 000, Cork survey shapefiles"
+sources = ["geology-ie-50k-cork"]
+coverage = "Cork survey block, Ireland"
+urls = ["https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_Cork.zip"]

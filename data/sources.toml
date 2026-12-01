@@ -1503,6 +1503,70 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-ie-50k-ne"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GSI Bedrock Geology 1:50 000 for TrailView lithology in the North East survey area"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/bedrock-geology-150000-ireland-roi-itm-incomplete"
+attribution = "Contains Irish Public Sector Data (Geological Survey Ireland) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_NE_Block_October_2019.zip" }
+extent = [-8.4, 53.7, -6.5, 54.5]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-ie-50k-midlands"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GSI Bedrock Geology 1:50 000 for TrailView lithology in the North Midlands survey area"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/bedrock-geology-150000-ireland-roi-itm-incomplete"
+attribution = "Contains Irish Public Sector Data (Geological Survey Ireland) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_North_Midlands_Block_October_2019.zip" }
+extent = [-9.6, 53.1, -7.8, 54.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-ie-50k-cork"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GSI Bedrock Geology 1:50 000 for TrailView lithology in the Cork survey area"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/bedrock-geology-150000-ireland-roi-itm-incomplete"
+attribution = "Contains Irish Public Sector Data (Geological Survey Ireland) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_Cork.zip" }
+extent = [-8.8, 51.7, -8.0, 52.0]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-ie-50k-dublin"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GSI Bedrock Geology 1:50 000 for TrailView lithology in the Dublin survey area"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/bedrock-geology-150000-ireland-roi-itm-incomplete"
+attribution = "Contains Irish Public Sector Data (Geological Survey Ireland) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_Dublin_October_2019.zip" }
+extent = [-6.7, 53.2, -5.9, 53.7]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-gb-sct"
 kind = "data"
 group = "Land cover and imagery"
