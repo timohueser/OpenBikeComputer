@@ -2699,9 +2699,9 @@ mod tests {
             |chain| ground_sources(chain, kerry).unwrap().iter().map(|step| step.source.clone()).collect::<Vec<_>>();
         assert_eq!(
             ids(&chains.material.sources),
-            ["esa-worldcover", "colour", "osm-planet", "corine-land-cover", "land-cover-ie"]
+            ["esa-worldcover", "colour", "osm-planet", "corine-land-cover", "land-cover-ie", "geology-ie"]
         );
-        assert_eq!(ids(&chains.lithology.sources), ["igme5000", "egdi-geology"]);
+        assert_eq!(ids(&chains.lithology.sources), ["igme5000", "egdi-geology", "geology-ie"]);
         let unknown: obc_data::ground::Ground =
             serde_json::from_str(r#"{"material": {"sources": [{"source": "nowhere"}]}, "lithology": {"sources": []}}"#)
                 .unwrap();
