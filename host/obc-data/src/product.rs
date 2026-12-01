@@ -61,6 +61,11 @@ pub trait Product: Sync {
         Ok(Vec::new())
     }
 
+    /// Whether R2 should Brotli-encode the content-addressed object of this client file.
+    fn brotli(&self, _layer: &str, _path: &str) -> bool {
+        false
+    }
+
     /// Check the files of `release` in the store before a target serves it. `root` locates the
     /// offline verification tools.
     fn verify(

@@ -2,7 +2,7 @@
 //! target holds is in its release (see [`crate::release`]). A key is a path inside the target,
 //! with `/` between its parts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -181,7 +181,7 @@ impl Target {
     pub fn missing(&self, files: &[(String, u64)]) -> Result<Vec<String>, String> {
         let dir = match self {
             Target::Dir(dir) => dir,
-            Target::R2(remote) => return r2_missing(remote, files),
+            Target::R2(remote) => return r2_missing(remote, files, &BTreeSet::new()),
         };
         let mut missing = Vec::new();
         for (key, size) in files {
@@ -201,6 +201,24 @@ impl Target {
             }
         }
         Ok(missing)
+    }
+
+    pub(crate) fn missing_release(
+        &self,
+        files: &[(String, u64)],
+        brotli: &BTreeSet<String>,
+    ) -> Result<Vec<String>, String> {
+        match self {
+            Target::R2(remote) => r2_missing(remote, files, brotli),
+            Target::Dir(_) => self.missing(files),
+        }
+    }
+
+    pub(crate) fn upload_release(&self, files: &[(PathBuf, String)], brotli: &BTreeSet<String>) -> Result<(), String> {
+        let Target::R2(remote) = self else { return self.upload(files) };
+        let (encoded, plain): (Vec<_>, Vec<_>) = files.iter().cloned().partition(|(_, key)| brotli.contains(key));
+        remote.writer()?.bucket()?.put_brotli(&encoded)?;
+        self.upload(&plain)
     }
 
     /// The bytes at `key` and their tag, or `None` when the target has no such key.
@@ -337,8 +355,15 @@ impl Target {
             Target::R2(remote) => {
                 let url = remote.url(key);
                 let _lock = Http::lock(store, &url)?;
-                return match http().download(store, &url, &http::Expect { sha256: Some(sha256), ..Default::default() })
-                {
+                return match http().download(
+                    store,
+                    &url,
+                    &http::Expect {
+                        sha256: Some(sha256),
+                        brotli: key.strip_prefix("objects/") == Some(sha256),
+                        ..Default::default()
+                    },
+                ) {
                     Ok(downloaded) => Ok(Some(downloaded.object)),
                     Err(e) if http::not_found(&e) => Ok(None),
                     Err(e) => Err(e),
@@ -455,9 +480,19 @@ impl Target {
 }
 
 /// The keys of `files` that the R2 target `remote` lacks; a key with another size is refused.
-fn r2_missing(remote: &r2::Remote, files: &[(String, u64)]) -> Result<Vec<String>, String> {
-    let keys: Vec<String> = files.iter().map(|(key, _)| key.clone()).collect();
-    let held = remote.writer()?.bucket()?.stat(&keys)?;
+fn r2_missing(remote: &r2::Remote, files: &[(String, u64)], brotli: &BTreeSet<String>) -> Result<Vec<String>, String> {
+    missing_in(&remote.writer()?.bucket()?, files, brotli)
+}
+
+pub(crate) fn missing_in(
+    bucket: &r2::Bucket,
+    files: &[(String, u64)],
+    brotli: &BTreeSet<String>,
+) -> Result<Vec<String>, String> {
+    let (encoded, plain): (Vec<_>, Vec<_>) =
+        files.iter().map(|(key, _)| key.clone()).partition(|key| brotli.contains(key));
+    let mut held = bucket.stat(&plain)?;
+    held.extend(bucket.stat_brotli(&encoded)?);
     let mut missing = Vec::new();
     for (key, size) in files {
         match held.get(key) {

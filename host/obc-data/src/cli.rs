@@ -197,7 +197,7 @@ fn run(cli: Cli, products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Opti
     };
     match command {
         Command::Update(args) => update_cli::command(&root()?, (products, prepared), args, json),
-        Command::Rollback(args) => rollback_cli::command(&root()?, args, json),
+        Command::Rollback(args) => rollback_cli::command(&root()?, args, json, products),
         Command::Router { target } => router_cli::command(&root()?, &target, json),
         Command::Unlock { target, from, source, yes } => {
             unlock_cli::command(&root()?, (target.as_deref(), source.as_deref()), &from, yes, json)
