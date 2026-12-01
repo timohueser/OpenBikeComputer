@@ -167,6 +167,7 @@ pub(crate) fn encode(
 
 #[cfg(test)]
 mod tests {
+    use super::super::MARGIN_M;
     use super::MASK_M;
 
     #[test]
@@ -174,5 +175,7 @@ mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../builder/web/src/lib/trailview/terrain/features.wgsl");
         let features = std::fs::read_to_string(path).unwrap();
         assert!(features.contains(&format!("const MASK_M: f32 = {MASK_M};")), "MASK_M of {path}");
+        // Things keep off a way only as far as a bin lists its edges.
+        assert!(features.contains(&format!("const CORE_REACH_M: f32 = {MARGIN_M:?};")), "CORE_REACH_M of {path}");
     }
 }
