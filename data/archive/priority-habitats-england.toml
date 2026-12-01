@@ -1,0 +1,4 @@
+name = "Priority Habitats Inventory (England), Natural England FileGDB"
+sources = ["priority-habitats-england"]
+coverage = "England"
+urls = ["https://naturalengland-defra.opendata.arcgis.com/api/download/v1/items/39403df11c8044d998772db5b54ad86c/filegdb?layers=0"]
