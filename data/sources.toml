@@ -1454,6 +1454,23 @@ redistribute = true
 # The national maps of data/trailview/ground.json. Each box holds its map, in whole degrees.
 
 [[source]]
+id = "land-cover-ch"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Swiss habitats for the TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "The Habitat Map of Switzerland v1.2 © Price et al., WSL (DOI 10.16904/envidat.723), adapted for TrailView"
+obligations = "Credit the authors, link the licence and indicate modifications"
+fetch = { kind = "capture", url = "https://www.envidat.ch/dataset/d6182107-2086-49c0-97dd-f3a77056157c/resource/a90d17bf-221e-4819-a8b1-94b807a33720/download/n2025_habitatmap_ch_v1_2_20251211.gdb.zip" }
+extent = [5.9, 45.8, 10.5, 47.9]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-ie"
 kind = "data"
 group = "Land cover and imagery"
