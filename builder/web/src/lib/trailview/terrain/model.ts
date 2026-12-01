@@ -1,7 +1,8 @@
 // The records of the cells about the eye on the device: built in plan workers from the
 // cells' inputs, kept nearest first within RECORDS_MB, in one texture of MODEL_ROW words per row that
-// the stamp pass reads (model.wgsl). Row 0 holds a table of the cells about the eye; each block takes
-// whole rows after it. One rank orders the rows: the block of a nearer cell is better, by the cell's own
+// the stamp pass reads (model.wgsl). Row 0 holds a table of the cells about the eye; each cell's near
+// block takes whole rows after it, and its far block, which the stroke pages draw (strokes.ts), the rows
+// after that. One rank orders the rows: the blocks of a nearer cell are better, by the cell's own
 // distance to the eye. A cell builds only for rows that are free for it, or for its rim, which the mesh
 // of a neighbour with rows reads. The same build gives a cell's rim and, for the cells that the mesh
 // wants, keeps the input of its mesh in its worker, which meshes it once the rims of its eight neighbours
@@ -15,8 +16,9 @@ import { cellInputs, type CellInputs, type StoredTiles } from '../plan/inputs';
 import { BUDGETS, MiB, type Budget } from '../budget';
 import { feature_tiles, wanted } from '../plan/pkg/obc_ground_plan_bridge.js';
 import type { CellBuilt, Failed, Meshed, Missing, PlanRequest } from '../plan/plan-worker';
-import { distances, key, type Node } from './lod';
+import { distances, FINEST, key, type Node } from './lod';
 import type { FeatureTiles } from './stamps';
+import { strokesOf, type CellStrokes } from './strokes';
 
 /** Words per row of the texture: MODEL_ROW of records.wgsl. */
 export const MODEL_ROW = 4096;
@@ -48,6 +50,15 @@ const DOWN_MS = 60_000;
 
 type Ranked = { node: Node; distance: number };
 
+/**
+ * Where a page takes its ways from: none, a lookup of its cell's near block (model.wgsl), or the strokes of its cell's
+ * far block (strokes.wgsl), whose first word in the texture is `far`.
+ */
+export type Source = { kind: 'none' } | { kind: 'lookup' } | { kind: 'strokes'; far: number; strokes: CellStrokes };
+const NONE: Source = { kind: 'none' }, LOOKUP: Source = { kind: 'lookup' };
+
+const rowsOf = (words: Uint32Array) => Math.ceil(words.length / MODEL_ROW);
+
 type Cell = {
     node: Node;
     distance: number;
@@ -65,17 +76,18 @@ type Cell = {
     mouths?: Set<number>;
     /** The mesh asked for lacks the rim of a failed neighbour: it differs from a built one, so it is not cached. */
     partial?: boolean;
-    /** The crate refused the far block of its last build. */
+    /** The crate refused the far block of its last build: the cell's pages look its near block up. */
     farFailed?: boolean;
     /** The failed fetches of its inputs since it last built, and whether it waits out RETRY_MS before it is asked again. */
     tries?: number;
     waiting?: boolean;
 } & (
-    // `rows` is the block's size once known. An `over` cell's block has no rows: it asks again when the rank gives it rows.
-    // It holds `words`, its block, while a nearer block on its way decides whether it fits.
+    // `rows` is the size of its blocks once known. An `over` cell's blocks have no rows: it asks again when the rank gives
+    // it rows. It holds `words` and `far`, its blocks, while a nearer block on its way decides whether they fit. A built
+    // cell's far block starts `near` rows after its first; `strokes` are its strokes, none for an empty far block.
     | { state: 'asked'; rows?: number }
-    | { state: 'built'; first: number; rows: number }
-    | { state: 'over'; rows: number; words?: Uint32Array }
+    | { state: 'built'; first: number; rows: number; near: number; strokes?: CellStrokes }
+    | { state: 'over'; rows: number; words?: Uint32Array; far?: Uint32Array }
     | { state: 'empty' }
     | { state: 'failed' });
 
@@ -311,14 +323,15 @@ export class Records {
             this.heap = Math.max(this.heap, data.heap);
             slot.heap = data.heap;
             if (cell?.job === data.id) {
+                const far = 'error' in data.far ? new Uint32Array(0) : data.far;
                 cell.farFailed = 'error' in data.far;
                 if ('error' in data.far) console.warn(`Ground plan cell ${name}: far block: ${data.far.error}`);
                 this.times = [...this.times.slice(-31), data.ms];
                 this.builds++;
-                this.keep(cell, 'cell', [data.words, data.rim]);
+                this.keep(cell, 'cell', [data.words, data.rim, far]);
                 if (cell.keep && this.meshWanted.has(name!)) cell.worker = k;
                 else if (cell.keep) worker.postMessage({ type: 'drop', cell: cell.node } satisfies PlanRequest);
-                this.built(cell, data.words, data.rim);
+                this.built(cell, data.words, data.rim, far);
             }
         } else if (cell?.mesh === 'asked' && cell.meshJob === data.id) {
             cell.worker = undefined;
@@ -339,15 +352,15 @@ export class Records {
         this.onChange();
     }
 
-    /** Takes a cell's block and rim, from its worker or the cache. A built cell that built again for its mesh keeps its block. */
-    private built(cell: Cell, words: Uint32Array, rim: Uint32Array): void {
+    /** Takes a cell's blocks and rim, from its worker or the cache. A built cell that built again for its mesh keeps its blocks. */
+    private built(cell: Cell, words: Uint32Array, rim: Uint32Array, far: Uint32Array): void {
         cell.job = undefined;
         cell.tries = undefined;
         cell.rim = rim;
         if (cell.state === 'built') return;
-        const rows = Math.ceil(words.length / MODEL_ROW);
+        const rows = rowsOf(words) + rowsOf(far);
         if (rows > RESERVE_ROWS) this.large++;
-        Object.assign(cell, { state: 'over', rows, words });
+        Object.assign(cell, { state: 'over', rows, words, far });
         this.decide();
     }
 
@@ -394,7 +407,7 @@ export class Records {
         this.open = this.fitting(false);
         for (const [name, cell] of this.cells) {
             if (cell.state !== 'over' || !cell.words) continue;
-            if (this.target.has(name)) this.place(cell, cell.words);
+            if (this.target.has(name)) this.place(cell, cell.words, cell.far!);
             else if (!this.open.has(name)) this.refuse(name, cell);
         }
     }
@@ -402,7 +415,7 @@ export class Records {
     /** Lets the block of an `over` cell go, with the kept input of its mesh. */
     private refuse(name: string, cell: Cell): void {
         if (this.rank.has(name) && !around(cell.node).some(other => this.reads(key(other)))) this.refused++;
-        Object.assign(cell, { words: undefined });
+        Object.assign(cell, { words: undefined, far: undefined });
         this.unmesh(cell);
     }
 
@@ -424,14 +437,17 @@ export class Records {
         void this.cache?.then(cache => cache?.write(`${cell.node.x}/${cell.node.y}/${part}`, parts)).catch(error => console.warn(`The ground plan's device cache did not keep ${key(cell.node)}: ${error}`));
     }
 
-    /** A cell from the device cache: its block and rim, and its mesh when `mesh` and the cache holds it; undefined without the cell's entry. */
-    private async cached(node: Node, mesh: boolean): Promise<{ words: Uint32Array; rim: Uint32Array; mesh?: ArrayBuffer } | undefined> {
+    /**
+     * A cell from the device cache: its blocks and rim, and its mesh when `mesh` and the cache holds it; undefined without
+     * the cell's entry, or with an entry that lacks its far block.
+     */
+    private async cached(node: Node, mesh: boolean): Promise<{ words: Uint32Array; rim: Uint32Array; far: Uint32Array; mesh?: ArrayBuffer } | undefined> {
         const cache = await this.cache;
         if (!cache) return undefined;
         try {
             const [cell, meshed] = await Promise.all([cache.read(`${node.x}/${node.y}/cell`), mesh ? cache.read(`${node.x}/${node.y}/mesh`) : undefined]);
-            if (!cell) return undefined;
-            return { words: cell[0], rim: cell[1], mesh: meshed?.[0].buffer as ArrayBuffer | undefined };
+            if (!cell || cell.length < 3) return undefined;
+            return { words: cell[0], rim: cell[1], far: cell[2], mesh: meshed?.[0].buffer as ArrayBuffer | undefined };
         } catch {
             return undefined;
         }
@@ -450,20 +466,22 @@ export class Records {
     }
 
     /**
-     * Puts the block of a target cell into free rows; the `leaving` cells go, in order, until it fits. The target's
-     * blocks fit by their count of rows; where the free rows make no run of its size, the block goes.
+     * Puts the blocks of a target cell into free rows, the far block after the near block; the `leaving` cells go, in
+     * order, until they fit. The target's blocks fit by their count of rows; where the free rows make no run of their
+     * size, the blocks go.
      */
-    private place(cell: Cell, words: Uint32Array): void {
-        const rows = Math.ceil(words.length / MODEL_ROW), leaving = this.leaving();
+    private place(cell: Cell, words: Uint32Array, far: Uint32Array): void {
+        const near = rowsOf(words), rows = near + rowsOf(far), leaving = this.leaving();
         if (!this.room(rows, leaving)) return this.refuse(key(cell.node), cell);
         let first = this.allocate(rows);
         while (first === undefined) {
             this.evict(leaving.shift()![1]);
             first = this.allocate(rows);
         }
-        Object.assign(cell, { state: 'built', first, rows, words: undefined, mouths: mouthLabels(words) });
+        Object.assign(cell, { state: 'built', first, rows, near, strokes: far.length ? strokesOf(far) : undefined, words: undefined, far: undefined, mouths: mouthLabels(words) });
         const padded = new Uint32Array(rows * MODEL_ROW);
         padded.set(words);
+        padded.set(far, near * MODEL_ROW);
         this.uploads.push({ first, words: padded });
         this.changed.push(cell.node);
         this.tableDirty = true;
@@ -485,7 +503,7 @@ export class Records {
         this.changed.push(cell.node);
         this.tableDirty = true;
         this.unmesh(cell);
-        Object.assign(cell, { state: 'over' });
+        Object.assign(cell, { state: 'over', strokes: undefined });
     }
 
     /** Takes a cell's mesh off, and frees its kept input. */
@@ -583,7 +601,7 @@ export class Records {
                 if (!this.asked.includes(job)) return;
                 if (hit) {
                     this.hits++;
-                    this.built(cell, hit.words, hit.rim);
+                    this.built(cell, hit.words, hit.rim, hit.far);
                     if (hit.mesh) this.mesh(cell, hit.mesh);
                     // A placed block whose mesh the cache lacks builds again for the mesh's input; a block without rows has no mesh.
                     const done = hit.mesh || !keep || cell.state !== 'built';
@@ -727,6 +745,16 @@ export class Records {
     /** The rows of each built cell's block, for the determinism check. */
     blocks(): { name: string; first: number; rows: number }[] {
         return [...this.cells].flatMap(([name, cell]) => (cell.state === 'built' ? [{ name, first: cell.first, rows: cell.rows }] : []));
+    }
+
+    /**
+     * Where the page of a node takes its ways from. A page of the finest level is a lookup page, and so is every page of a
+     * cell whose far block the crate refused; any other page of a built cell is a stroke page.
+     */
+    source(node: Node): Source {
+        const shift = node.level - CELL_LEVEL, cell = shift < 0 ? undefined : this.cells.get(key({ level: CELL_LEVEL, x: node.x >> shift, y: node.y >> shift }));
+        if (cell?.state !== 'built') return NONE;
+        return node.level < FINEST && cell.strokes ? { kind: 'strokes', far: (cell.first + cell.near) * MODEL_ROW, strokes: cell.strokes } : LOOKUP;
     }
 
     /** The first word of a cell's block in the texture, undefined while it has none. */

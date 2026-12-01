@@ -19,6 +19,7 @@ import { Stamps, type BakedNodes, type FeatureTiles } from './stamps';
 import { OPAQUE, Water } from './water';
 import { Plan } from '../plan/plan';
 import { cellOf, MODEL_ROW, nearCells, Records, ROWS, type RecordsStats } from './model';
+import { Strokes, type StrokeJob } from './strokes';
 import { CELLS_BYTES, COARSEST_MESH, meshCells, Pieces, stampNodes, type PiecesStats } from '../plan/pieces';
 import { CLIFF_JOB_BYTES, cliffJobs, packCliffJobs, type CliffJob } from './cliff';
 import { Structures } from '../structures/structures';
@@ -215,6 +216,7 @@ export class Terrain {
     readonly plan: Plan;
     /** The records that shape and paint the ways, and the meshes near the eye. */
     private readonly records: Records;
+    private readonly strokes: Strokes;
     private readonly pieces: Pieces;
     /** The meshes' attach, which `attach` starts: they draw the view about the eye, so they compile beside the first frame. */
     private piecesAttached?: Promise<void>;
@@ -292,7 +294,8 @@ export class Terrain {
         // A near page waits for its cell's records. A page of the level that the meshes draw over also waits for its cell's mesh
         // to hold its heights: until then the coarser page draws, never the far look up close.
         const waits = (node: Node) => records.waits(node) || (node.level === pieces.level && (records.meshComing(cellOf(node)) || pieces.ready(cellOf(node)) === false));
-        const stamps = { get: (node: Node) => (waits(node) ? undefined : this.stamps.get(node)), known: (node: Node) => (waits(node) ? undefined : this.stamps.known(node)) };
+        const stamps = { get: (node: Node) => (waits(node) ? undefined : this.stamps.get(node)), known: (node: Node) => (waits(node) ? undefined : this.stamps.known(node)), ways: (node: Node) => records.source(node) };
+        this.strokes = new Strokes(budget.strokeTiles);
         this.pages = new Pages(source, { stored: Math.round(budget.terrainShare * (pages - SYNTH_PAGES)), synth: Math.round(budget.terrainShare * SYNTH_PAGES) }, this.bounds, changed, stamps, MASKS, budget);
     }
 
@@ -429,6 +432,7 @@ export class Terrain {
         // The records, the paint of each mask in the mask's format, and the move of the heights, four texels of a row in one texel.
         const written = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC;
         const model = gpu.texture('records', { size: [MODEL_ROW, ROWS], format: 'r32uint', usage }, MODEL_ROW * ROWS * 4);
+        const strokes = this.strokes.attach(gpu, model);
         const paint = gpu.texture('features', { size: [mask.width, mask.height, mask.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES);
         const moved = gpu.texture('features', { size: [mask.width / 4, mask.height, mask.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES / 4);
         const cliffShare = gpu.texture('features', { size: [moved.width, moved.height, moved.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES / 4);
@@ -476,6 +480,7 @@ export class Terrain {
                 layout: L.stamp, entries: [
                     ...[{ buffer: r.stampJobs }, { buffer: r.stampData }, { buffer: r.synthOut }, { buffer: r.extent }, { buffer: r.profiles }, view(r.mask)].map((resource, binding) => ({ binding, resource })),
                     { binding: 8, resource: r.model.createView() }, { binding: 9, resource: view(r.paint) }, { binding: 10, resource: view(r.moved) }, { binding: 11, resource: { buffer: r.lookups } },
+                    ...strokes.map((resource, k) => ({ binding: 12 + k, resource })), { binding: 17, resource: { buffer: this.strokes.tiles! } },
                 ],
             }),
             snapGroup: device.createBindGroup({
@@ -633,6 +638,7 @@ export class Terrain {
             pass.end();
         }
         if (work.stamps.length) {
+            this.strokes.encode(encoder, strokeJobs(work.stamps));
             const pass = encoder.beginComputePass({ label: 'stamp', timestampWrites: time('stamp') });
             pass.setPipeline(r.stamp);
             pass.setBindGroup(0, r.stampGroup);
@@ -809,11 +815,11 @@ export class Terrain {
 
     /**
      * At world points, x and y pairs in world units, with the state of the last frame: drawnHeight, or with
-     * `kept` 1 where kept_off of features.wgsl keeps a plant off and 0 where it lets one stand, past the mask
-     * pool's reach too. NaN where no page knows the height. Each call dispatches once and waits for its read
-     * back.
+     * `kept` 1 where kept_off of features.wgsl keeps a thing off at clearance `kept.clear` metres and 0 where it
+     * lets one stand, past the mask pool's reach too, from the mask of level `kept.level`, or of the drawn level
+     * without one. NaN where no page knows the height. Each call dispatches once and waits for its read back.
      */
-    async probeAt(points: Float64Array, kept = false): Promise<Float32Array> {
+    async probeAt(points: Float64Array, kept?: { clear: number; level?: number }): Promise<Float32Array> {
         const r = this.resources, anchor = this.anchor, n = points.length / 2;
         if (!r || !anchor) throw new Error('A probe runs after the first frame.');
         if (!n) return new Float32Array(0);
@@ -824,7 +830,7 @@ export class Terrain {
         const read = device.createBuffer({ size: 4 * n, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
         device.queue.writeBuffer(input, 0, at);
         const encoder = device.createCommandEncoder(), compute = encoder.beginComputePass();
-        compute.setPipeline(kept ? await r.gpu.once(keptPipeline) : r.probe);
+        compute.setPipeline(kept ? await keptPipeline(r.gpu, kept.clear, kept.level ?? 0) : r.probe);
         compute.setBindGroup(0, device.createBindGroup({ layout: L.probe, entries: [{ binding: 0, resource: { buffer: input } }, { binding: 1, resource: { buffer: output } }] }));
         compute.setBindGroup(1, r.surfaceGroup);
         compute.setBindGroup(2, r.emptyGroup);
@@ -1137,6 +1143,10 @@ function terrainLayouts({ device }: Gpu) {
                 ...[5, 9, 10].map(binding => ({ binding, visibility: C, storageTexture: { format: 'rgba8unorm', viewDimension: '2d-array' } as const })),
                 { binding: 8, visibility: C, texture: { sampleType: 'uint' } },
                 { binding: 11, visibility: C, buffer: write },
+                // The stroke atlas (strokes.ts) and the far block of each tile.
+                { binding: 12, visibility: C, texture: { sampleType: 'uint' } },
+                ...[13, 14, 15, 16].map(binding => ({ binding, visibility: C, texture: { sampleType: 'unfilterable-float' } as const })),
+                { binding: 17, visibility: C, buffer: { type: 'uniform' } as const },
             ],
         }),
         cliff: device.createBindGroupLayout({
@@ -1216,10 +1226,17 @@ function checkPipelines(gpu: Gpu): Promise<[GPURenderPipeline, GPUComputePipelin
     ]);
 }
 
-/** The probe of kept_off: only the census reads it. */
-function keptPipeline(gpu: Gpu): Promise<GPUComputePipeline> {
-    const L = gpu.once(terrainLayouts), { surface, features } = gpu.once(layouts);
-    return compute(gpu, 'probe', 'kept_probe', [L.probe, surface, L.empty, features]);
+/** The probes of kept_off at a clearance and a level (0 for the drawn level), one pipeline per pair a device asks for. */
+const keptPipelines = new WeakMap<Gpu, Map<string, Promise<GPUComputePipeline>>>();
+function keptPipeline(gpu: Gpu, clear: number, level: number): Promise<GPUComputePipeline> {
+    const made = keptPipelines.get(gpu) ?? new Map<string, Promise<GPUComputePipeline>>(), name = `${clear}/${level}`;
+    keptPipelines.set(gpu, made);
+    if (!made.has(name)) {
+        const L = gpu.once(terrainLayouts), { surface, features } = gpu.once(layouts);
+        const layout = gpu.device.createPipelineLayout({ bindGroupLayouts: [L.probe, surface, L.empty, features] });
+        made.set(name, gpu.device.createComputePipelineAsync({ label: 'kept_probe', layout, compute: { module: shader(gpu, 'probe'), entryPoint: 'kept_probe', constants: { KEPT_CLEAR: clear, KEPT_LEVEL: level } } }));
+    }
+    return made.get(name)!;
 }
 
 /** The audit's pipelines: SwiftShader takes half a minute for them, and only tests audit. */
@@ -1260,12 +1277,18 @@ function jobs(list: { page: Page; stored: number; slot: number; stamped: boolean
     return data;
 }
 
+/** The stroke jobs of a frame's stamps, each with its tile in the atlas: the stamps' order of the stroke jobs. */
+export function strokeJobs(stamps: Stamp[]): StrokeJob[] {
+    return stamps.flatMap(({ page, ways }) => (ways?.kind === 'strokes' ? [{ node: page.node, far: ways.far, strokes: ways.strokes }] : [])).map((job, tile) => ({ ...job, tile }));
+}
+
 /** Stamp jobs as `StampJob` in stamp.wgsl, with their nodes' data packed after each other; `synthesized` holds the frame's syntheses. */
 export function stampJobs(stamps: Stamp[], synthesized: Set<Page>): { jobs: ArrayBuffer; data: Uint32Array<ArrayBuffer> } {
     const jobs = new ArrayBuffer(Math.max(1, stamps.length) * STAMP_JOB_BYTES), words = new Uint32Array(jobs), ints = new Int32Array(jobs);
     const data = new Uint32Array(stamps.reduce((sum, { data }) => sum + (data?.length ?? 0), 0));
-    let at = 0;
-    stamps.forEach(({ page, out, data: node, mode }, k) => {
+    let at = 0, tile = 0;
+    stamps.forEach(({ page, out, data: node, mode: own, ways }, k) => {
+        const mode = own | (ways?.kind === 'lookup' ? MODE.LOOKUP : ways?.kind === 'strokes' ? MODE.STROKED | (tile++ << MODE.TILE_SHIFT) : 0);
         const w = (STAMP_JOB_BYTES / 4) * k;
         ints.set([page.node.x * PAGE, page.node.y * PAGE], w);
         // A page synthesized in the frame has its heights in `out` until the quantize, also for a mask alone.
