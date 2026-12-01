@@ -41,6 +41,10 @@ test('a session takes a unit from the brief to the review, and a fresh one reads
         const path = /Look at the marked picture: (.+)/.exec(fix)[1];
         assert.deepEqual(new Uint8Array(readFileSync(path)), PIXEL);
         assert.match(await tune(hub, 'three', 'land', unit), /cannot land: the owner has not approved the last round/);
+
+        assert.match(await tune(hub, 'three', 'submit', unit, '--notes', notes, '--images', images), /Round 2 of task\/model-bosnian-pine waits for the owner/);
+        await hub.owner('POST', `/api/units/${unit}/rounds/2/feedback`, { verdict: 'approved', note: 'Land it with the second row.', images: {} });
+        assert.match(await tune(hub, 'three', 'brief', unit), /Phase: land[\s\S]*approved round 2[\s\S]*The owner wrote with the approval:\nLand it with the second row\./);
     } finally {
         await hub.close();
     }
