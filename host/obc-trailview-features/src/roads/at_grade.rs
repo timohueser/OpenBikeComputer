@@ -150,7 +150,7 @@ impl Vertices {
 }
 
 fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>, Joined) {
-    let ground = |f: usize| !all[f].free && !all[f].tunnel && !all[f].indoor && !all[f].tunnelled;
+    let ground = |f: usize| !all[f].free && !all[f].tunnel && !all[f].indoor;
     let rail = |f: usize| classes.rows[all[f].rule].rail;
     let snap = |f: usize| classes.rows[all[f].rule].snap_m;
     let way = |f: usize| ground(f) && !rail(f);
@@ -474,10 +474,13 @@ mod tests {
     }
 
     #[test]
-    fn a_path_that_leaves_a_shallow_tunnel_just_short_of_a_road_takes_no_crossing() {
+    fn a_path_that_leaves_a_tunnel_just_short_of_a_road_takes_no_crossing() {
         // OSM draws the tunnel under the road 4 m short: the path on the ground crosses the road just past its end.
         let place = engelberg();
-        let tube = way("path", place.line(&[(0.0, -10.0), (0.0, -4.0)], None), |f| f.tunnelled = true);
+        let tube = way("path", place.line(&[(0.0, -10.0), (0.0, -4.0)], None), |f| {
+            f.free = true;
+            f.tunnel = true;
+        });
         let mut ways =
             vec![road(&place, &[(-50.0, 0.0), (50.0, 0.0)]), path(&place, &[(0.0, -4.0), (0.0, 30.0)]), tube];
         assert_eq!(counts(join(&mut ways, &mut [], &table().1)), (0, 0, 0));
@@ -503,6 +506,5 @@ mod tests {
         };
         assert_eq!(crossing(plain), ((0, 0, 1), 1));
         assert_eq!(crossing(super::super::tests::bridge), ((0, 0, 0), 0));
-        assert_eq!(crossing(|f| f.tunnelled = true), ((0, 0, 0), 0));
     }
 }
