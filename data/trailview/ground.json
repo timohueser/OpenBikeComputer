@@ -112,6 +112,40 @@
         }
       },
       {
+        "source": "invekos-at",
+        "protocol": "archive-features",
+        "layer": "INSPIRE_SCHLAEGE_2026-1_POLYGON",
+        "field": "SNAR_CODE",
+        "combine": "refine",
+        "about": "The capture retains the declared crops for both passes. Parcel grassland, vines and fruit trees refine WorldCover before CORINE. An alpine pasture can include rock and woodland.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["901", "vineyard"], ["906", "vineyard"], ["907", "vineyard"],
+            ["809", "orchard"], ["812", "orchard"], ["813", "orchard"],
+            ["814", "orchard"], ["817", "orchard"], ["818", "orchard"],
+            ["819", "orchard"], ["820", "orchard"], ["828", "orchard"],
+            ["829", "orchard"], ["830", "orchard"], ["832", "orchard"],
+            ["844", "orchard"], ["854", "orchard"], ["855", "orchard"],
+            ["636", "pasture"], ["642", "pasture"], ["701", "pasture"],
+            ["715", "pasture"], ["716", "pasture"], ["717", "pasture"],
+            ["992", "pasture"], ["704", "rough-grass"], ["707", "rough-grass"],
+            ["708", "rough-grass"], ["723", "rough-grass"], ["1", "arable"],
+            ["2", "arable"], ["30", "arable"], ["31", "arable"],
+            ["5", "arable"], ["62", "arable"], ["631", "arable"],
+            ["633", "arable"], ["634", "arable"], ["635", "arable"],
+            ["637", "arable"], ["638", "arable"], ["65", "arable"],
+            ["661", "arable"], ["663", "arable"], ["664", "arable"],
+            ["665", "arable"], ["67", "arable"], ["68", "arable"],
+            ["69", "arable"], ["75", "arable"], ["763", "arable"],
+            ["764", "arable"], ["765", "arable"], ["766", "arable"],
+            ["768", "arable"], ["769", "arable"], ["774", "arable"],
+            ["775", "arable"], ["776", "arable"], ["821", "arable"],
+            ["831", "arable"]
+          ]
+        }
+      },
+      {
         "source": "corine-land-cover",
         "protocol": "raster",
         "combine": "refine",
@@ -215,6 +249,30 @@
             [{"landuse": "orchard", "produce": "currant"}, "arable"],
             [{"landuse": "orchard", "produce": "gooseberry"}, "arable"],
             [{"landuse": "orchard"}, "orchard"]
+          ]
+        }
+      },
+      {
+        "source": "invekos-at",
+        "protocol": "archive-features",
+        "layer": "INSPIRE_SCHLAEGE_2026-1_POLYGON",
+        "field": "SNAR_CODE",
+        "combine": "authority",
+        "about": "Declared field crops, hops and soft fruit take precedence over coarser farmland classes. Landscape features, fallow, covered cultivation and tree nurseries keep their mapped cover.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["1", "arable"], ["2", "arable"], ["30", "arable"],
+            ["31", "arable"], ["5", "arable"], ["62", "arable"],
+            ["631", "arable"], ["633", "arable"], ["634", "arable"],
+            ["635", "arable"], ["637", "arable"], ["638", "arable"],
+            ["65", "arable"], ["661", "arable"], ["663", "arable"],
+            ["664", "arable"], ["665", "arable"], ["67", "arable"],
+            ["68", "arable"], ["69", "arable"], ["75", "arable"],
+            ["763", "arable"], ["764", "arable"], ["765", "arable"],
+            ["766", "arable"], ["768", "arable"], ["769", "arable"],
+            ["774", "arable"], ["775", "arable"], ["776", "arable"],
+            ["821", "arable"], ["831", "arable"]
           ]
         }
       },
