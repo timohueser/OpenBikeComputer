@@ -14,7 +14,7 @@ GRID = {"format": 3, "zoom": grid.ZOOM}
 # The options of the release, which `release.json` repeats: a check that composes a release again reads them from it.
 RELEASE_OPTIONS = ("region", "name", "bounds", "areas", "attribution", "landcover_attribution")
 PACK_FORMATS = {
-    "trailview-features": 4, "trailview-ground": 3, "trailview-canopy": 1,
+    "trailview-features": 5, "trailview-ground": 3, "trailview-canopy": 1,
     **{f"trailview-colour-q{quarter}": 2 for quarter in range(1, 5)},
     "snow": 1, "snow-levels": 1, "snow-seasons": 1,
 }
