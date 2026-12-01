@@ -734,12 +734,13 @@ pub fn solve(
     for (&i, &top) in ground_samples.iter().zip(&tops).filter(|(&i, _)| t[i] == 0.0 || t[i] == 1.0) {
         rim[at_end(i)] = rim[at_end(i)].max(top);
     }
+    // A weight of 0 takes nothing from a variable, also one without a top.
+    let part = |f: f64, top: f64| if f == 0.0 { 0.0 } else { f * top };
     for (v, c) in approach.variables.iter().zip(&approach.coefficients) {
-        rim[v[0]] = rim[v[0]].max(-c[1] * rim[v[1]] - c[2] * rim[v[2]]);
+        rim[v[0]] = rim[v[0]].max(part(-c[1], rim[v[1]]) + part(-c[2], rim[v[2]]));
     }
-    let share = |v: usize, f: f64| if f == 0.0 { 0.0 } else { f * rim[v] };
     let tops: Vec<f64> = (ground_samples.iter().zip(&tops))
-        .map(|(&i, &top)| top.max(share(a[seg[i]], 1.0 - t[i]) + share(b[seg[i]], t[i])))
+        .map(|(&i, &top)| top.max(part(1.0 - t[i], rim[a[seg[i]]]) + part(t[i], rim[b[seg[i]]])))
         .collect();
     // The limits: rows A·z with a band from lo to hi, each with a cost per square metre past its band, so a
     // limit only pushes, and only where the heights pass it. First the grades of the segments; then the
