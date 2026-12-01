@@ -304,6 +304,19 @@ class Wiki(unittest.TestCase):
             self.assertIn(f"content/assets/{photo['asset']['sha256']}", q1)
             self.assertFalse(any(name.startswith("content/assets/") for name in q2))
 
+    def test_matching_thumbnail_checks_from_a_lagging_replica_cannot_supply_an_older_upload(self):
+        key = "File:Hill.jpg"
+        info = dict(thumburl=commons.THUMBNAIL + "a/ab/Hill.jpg/500px-Hill.jpg", thumbwidth=500)
+        pinned = dict(kind="commons", key=key, status="present", identity="commons:7", revision=8, imageinfo=info,
+                      file_revision=dict(timestamp="2026-01-02T00:00:00Z", sha1="new"))
+        catalog.put(self.db, pinned)
+        stale = dict(pinned, file_revision=dict(timestamp="2026-01-01T00:00:00Z", sha1="old"))
+        with patch.object(commons, "commons_metadata", return_value=[(key, stale)]):
+            commons.photos(self.db, Mock(), self.work, [key])
+        self.assertEqual(catalog.fact(self.db, "commons", key), pinned)
+        self.assertIsNone(catalog.fact(self.db, "file", key))
+        self.assertTrue(catalog.failed(self.db, "file", key))
+
     def test_candidates_are_the_classes_the_subjects_and_the_resolved_links_of_peaks(self):
         self.subjects(dict(osm="n1", wikidata="Q1", peak=True, box=[7.1, 47.1, 7.1, 47.1]),
                       dict(osm="w2", wikidata="Q999", box=[7.2, 47.2, 7.2, 47.2]))
@@ -475,26 +488,33 @@ class Wiki(unittest.TestCase):
             image = day.encode()
             sha = dumps.hashlib.sha256(image).hexdigest()
             upload = dict(timestamp=f"2026-01-{day}T00:00:00Z", sha1=dumps.hashlib.sha1(image).hexdigest())
-            meta = dict(kind="commons", key=key, status="present", revision=description, file_revision=upload, imageinfo=upload)
+            meta = dict(kind="commons", key=key, status="present", identity="commons:42",
+                        revision=description, file_revision=upload, imageinfo=upload)
             proof = commons.witness(meta)
-            file = dict(kind="file", key=key, status="present", revision=upload, revision_before=proof, revision_after=proof,
+            file = dict(kind="file", key=key, status="present", identity=meta["identity"], revision=upload,
+                        revision_before=proof, revision_after=proof,
                         asset=dict(path=f"assets/{sha}", sha256=sha))
             return meta, file, image
 
-        for key, old_pin, new_pin, newer_in_shard in [
-            ("File:Upload.jpg", ("01", 8), ("02", 8), True),
-            ("File:Credit.jpg", ("03", 9), ("03", 10), True),
-            ("File:Local.jpg", ("04", 11), ("05", 12), False),
+        for key, prior_pin, local_pin, local_has_file, wins in [
+            ("File:Upload.jpg", ("02", 8), ("01", 8), True, "prior"),
+            ("File:Credit.jpg", ("03", 10), ("03", 9), True, "prior"),
+            ("File:Local.jpg", ("04", 11), ("05", 12), True, "local"),
+            ("File:Candidate.jpg", ("06", 11), ("07", 12), False, "prior"),
+            ("File:Restored.jpg", ("08", 12), ("09", 11), True, "local"),
         ]:
-            old, new = photo(key, *old_pin), photo(key, *new_pin)
-            prior, local = (new, old) if newer_in_shard else (old, new)
-            for value in (*local[:2], *old[:2]):
-                catalog.put(self.db, value)
-            self.assertEqual([catalog.fact(self.db, kind, key) for kind in ("commons", "file")], list(local[:2]))
-            asset = self.work / local[1]["asset"]["path"]
-            asset.parent.mkdir(exist_ok=True)
-            asset.write_bytes(local[2])
-            for record, contents in ((prior, published), (new, expected)):
+            prior, local = photo(key, *prior_pin), photo(key, *local_pin)
+            catalog.put(self.db, local[0])
+            if local_has_file:
+                catalog.put(self.db, local[1])
+                asset = self.work / local[1]["asset"]["path"]
+                asset.parent.mkdir(exist_ok=True)
+                asset.write_bytes(local[2])
+            if key == "File:Local.jpg":
+                for stale, kept in zip(prior[:2], local[:2]):
+                    catalog.put(self.db, stale)
+                    self.assertEqual(catalog.fact(self.db, stale["kind"], key), kept)
+            for record, contents in ((prior, published), (prior if wins == "prior" else local, expected)):
                 for value in record[:2]:
                     data = encoded(value)
                     contents[f"content/{value['kind']}/{dumps.hashlib.sha256(data).hexdigest()}.json"] = data

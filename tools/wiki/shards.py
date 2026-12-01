@@ -107,11 +107,10 @@ def write(db, work: Path, out: Path, done: dict | None = None, text: bool = True
         raise ValueError("the Wikidata import has not finished; run the import step first")
     targets = catalog.graph(db)
     db.execute("CREATE TEMP TABLE IF NOT EXISTS shard(kind TEXT, key TEXT, PRIMARY KEY(kind,key)) WITHOUT ROWID")
-    db.execute("CREATE TEMP TABLE IF NOT EXISTS earlier(kind TEXT, key TEXT, data BLOB, PRIMARY KEY(kind,key)) WITHOUT ROWID")
+    db.execute("CREATE TEMP TABLE IF NOT EXISTS earlier(kind TEXT, key TEXT, data BLOB, source TEXT, PRIMARY KEY(kind,key)) WITHOUT ROWID")
     db.execute("DELETE FROM earlier")
     before = {entry["path"]: entry for entry in (keep or {}).get("before", [])}
-    for entry in before.values():
-        prefer(db, work, Path(entry["file"]))
+    prefer(db, work, (Path(entry["file"]) for entry in before.values()))
     written = (out, done or {}, text)
     classes = [("entity", qid) for qid in catalog.classes(db, targets)]
     common = db.execute("SELECT wikidata, wikipedia FROM subjects WHERE cell=''")
@@ -137,26 +136,55 @@ def write(db, work: Path, out: Path, done: dict | None = None, text: bool = True
     write_json(out / "index.json", dict(shards=shards, counts=dict(sorted(found.items()))))
 
 
-def prefer(db, work: Path, path: Path):
-    """Record in `earlier` each fact of the earlier shard `path` that the version holds in its
-    earlier form: one that the catalog lacks, one of a newer revision than the catalog holds, and
-    one that the catalog has only as an article of a language that this run did not prepare. The
-    asset of such a `file` fact goes into `work` at its path."""
+def prefer(db, work: Path, paths):
+    """Choose one form of each fact across the version before and the work catalog."""
+    for path in paths:
+        for member, data in unpacked(path, fact_member):
+            if not member.endswith(".json"):
+                continue
+            value = json.loads(data)
+            kind, key = value["kind"], value["key"]
+            if kind not in ("commons", "file"):
+                current = catalog.fact(db, kind, key)
+                if current and current.get("reason") != "language_not_prepared" and catalog.fact_order(value) <= catalog.fact_order(current):
+                    continue
+            db.execute("INSERT OR IGNORE INTO earlier VALUES(?,?,?,?)", (kind, key, data, str(path) if kind == "file" else None))
+
+    # A region can request metadata without the thumbnail. Choose the pair across all shards
+    # before copying assets, so every cell publishes the same metadata and revision witnesses.
+    keys = db.execute("SELECT key FROM earlier WHERE kind='commons' UNION SELECT key FROM earlier WHERE kind='file'")
+    for (key,) in keys:
+        prefer_photo(db, key)
+    files = db.execute("SELECT source, data FROM earlier WHERE kind='file' ORDER BY source")
+    for source, rows in groupby(files, key=lambda row: row[0]):
+        copy_assets(Path(source), work, (json.loads(data)["asset"] for _, data in rows))
+
+
+def prefer_photo(db, key: str):
+    """Keep the newest witnessed upload with matching metadata. The catalog wins exact ties."""
+    prior = {kind: json.loads(data) for kind, data in db.execute(
+        "SELECT kind, data FROM earlier WHERE kind IN ('commons','file') AND key=?", (key,))}
+
+    def candidates(kind):
+        values = (catalog.fact(db, kind, key), prior.get(kind))
+        return sorted((v for v in values if v), key=catalog.fact_order, reverse=True)
+
+    metadata, files = candidates("commons"), candidates("file")
+    winners = next(((meta, file) for file in files for meta in metadata if catalog.matches_photo(meta, file)),
+                   metadata[:1] + files[:1])
+    for value in winners:
+        if prior.get(value["kind"]) is not value:
+            db.execute("DELETE FROM earlier WHERE kind=? AND key=?", (value["kind"], key))
+
+
+def copy_assets(path: Path, work: Path, files):
     assets = {}
-    for member, data in unpacked(path, fact_member):
-        if not member.endswith(".json"):
-            continue
-        value = json.loads(data)
-        current = catalog.fact(db, value["kind"], value["key"])
-        if current and current.get("reason") != "language_not_prepared" and catalog.fact_order(value) <= catalog.fact_order(current):
-            continue
-        db.execute("INSERT OR IGNORE INTO earlier VALUES(?,?,?)", (value["kind"], value["key"], data))
-        if value["kind"] == "file":
-            asset = Path(value["asset"]["path"])
-            if asset.is_absolute() or ".." in asset.parts:
-                raise ValueError(f"{path.name}: the asset path {asset} leaves the work directory")
-            if not (work / asset).is_file():
-                assets[f"content/assets/{value['asset']['sha256']}"] = work / asset
+    for file in files:
+        asset = Path(file["path"])
+        if asset.is_absolute() or ".." in asset.parts:
+            raise ValueError(f"{path.name}: the asset path {asset} leaves the work directory")
+        if not (work / asset).is_file():
+            assets[f"content/assets/{file['sha256']}"] = work / asset
     for member, data in unpacked(path, assets.__contains__) if assets else ():
         if target := assets.get(member):
             target.parent.mkdir(parents=True, exist_ok=True)
