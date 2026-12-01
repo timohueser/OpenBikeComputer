@@ -59,7 +59,7 @@
         <p class="foot">
             {#if record.operator}<span>{record.operator}</span>{/if}
             {#if record.credit}<span>Route data: {record.credit}</span>{/if}
-            <span>{osmCredit(record.id)}</span>
+            <span>{osmCredit(record)}</span>
         </p>
     </Card>
 </div>

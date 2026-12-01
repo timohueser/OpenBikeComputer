@@ -82,8 +82,13 @@ export function stagePart(record: CatalogRecord, recordOf: (id: number) => Catal
 /** The `id` of a record of a second source is −10¹² or lower. */
 const SOURCE_ID = -1e12;
 
-/** Official routes supply their own line. OpenStreetMap still supplies the routing network. */
-export const osmCredit = (id: number) => id > SOURCE_ID ? 'Route from OpenStreetMap' : 'Routing data from OpenStreetMap';
+/** A long trail's geometry comes from its available stages, which can have different origins. */
+export function osmCredit(record: Pick<CatalogRecord, 'id' | 'parts'>): string {
+    const lines = record.parts?.filter(part => !part.missing) ?? [record];
+    const osm = lines.filter(line => line.id > SOURCE_ID).length;
+    if (!osm) return 'Routing data from OpenStreetMap';
+    return osm === lines.length ? 'Route from OpenStreetMap' : 'Some stages from OpenStreetMap';
+}
 
 /** The number of a section in its cut line: a section has it in its id, −(relation × 100 + section), above `SOURCE_ID`. */
 export const partSection = (part: Pick<TrailPart, 'id'>) => part.id < 0 && part.id > SOURCE_ID ? -part.id % 100 : undefined;
