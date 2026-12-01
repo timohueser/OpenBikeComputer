@@ -19,7 +19,7 @@ const MITRE = 3;
 const SHARPEST = 2 / MITRE ** 2 - 1;
 /** A vertex nearer than this to the one before is the jitter of a recorded track, whose bends would fold the line. */
 const JITTER_M = 1;
-/** A leg shorter than this is shorter than the bold line is wide up to about 1 km: a bend of over 90° beside it rounds. */
+/** A leg shorter than this is shorter than the bold body is wide (2 × BOLD × BODY_M of route.wgsl): a bend of over 90° beside it rounds. */
 const SHORT_M = 5;
 /** The side of a badge image in image pixels, as BADGE_PIXELS of route.wgsl: twice its output pixels. */
 export const BADGE_SIZE = 64;
