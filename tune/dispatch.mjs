@@ -1,0 +1,137 @@
+// `obc tune dispatch`: a loop without a model. It claims each unit that waits for an agent and
+// starts a headless session for it, one per free slot, each in a git worktree of its unit.
+
+import { execFileSync, spawn } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ROOT } from './catalog.mjs';
+import { Failure, WAITING, call, post } from './client.mjs';
+
+const TICK_MS = 60_000;
+/** After a session ends early, no session starts for this long, and twice as long after each further early end: a subscription limit ends every session at once. */
+const PAUSE_MS = 5 * 60_000, PAUSE_MAX_MS = 60 * 60_000;
+/** The end of a session's log that goes to the issue of a unit that is blocked. */
+const LOG_TAIL = 2000;
+/** The session name of a dispatcher ends so: a dispatcher that starts finds the units that an earlier one left. */
+const TAG = 'of the dispatcher';
+
+export const promptOf = unit => `Work on tune unit ${unit} with the tune skill.`;
+
+/** The checkout of a unit: a worktree on its branch, made from `origin/develop` the first time. Throws git's message. */
+function worktreeOf(unit) {
+    const name = unit.replace('/', '-'), dir = join(process.env.OBC_TUNE_WORKTREES ?? join(ROOT, '..', 'obc-tune'), name);
+    if (existsSync(dir)) return dir;
+    const git = (...args) => execFileSync('git', args, { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'] });
+    try {
+        git('worktree', 'add', dir, `tune/${name}`);
+    } catch {
+        git('fetch', 'origin', 'develop');
+        git('worktree', 'add', dir, '-b', `tune/${name}`, 'origin/develop');
+    }
+    return dir;
+}
+
+/** Starts the session of a unit. `ended` resolves when the process ends. */
+function start(command, { unit, by, dir }) {
+    const logs = join(process.env.OBC_TUNE_SCRATCH ?? join(ROOT, '.artifacts/tune'), 'logs');
+    mkdirSync(logs, { recursive: true });
+    const log = join(logs, `${unit.replace('/', '-')}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`), out = openSync(log, 'a');
+    // A session runs on the subscription login of its tool, never on API credits.
+    const { ANTHROPIC_API_KEY, OPENAI_API_KEY, ...env } = process.env;
+    const child = spawn(command[0], command.slice(1), { cwd: dir, stdio: ['ignore', out, out], env: { ...env, OBC_TUNE_BY: by, OBC_TUNE_MAIN: ROOT } });
+    closeSync(out);
+    return { log, ended: new Promise(resolve => child.on('close', resolve).on('error', resolve)) };
+}
+
+const tail = log => {
+    try {
+        return readFileSync(log, 'utf8').slice(-LOG_TAIL);
+    } catch {
+        return '';
+    }
+};
+
+/**
+ * A dispatcher over `agents`, the session command of each model label. `tick` does one round:
+ * it ends what finished, reports, and fills the free slots. The clock and the two functions that
+ * touch the machine can be replaced.
+ */
+export function dispatcher({ slots = 4, agents, now = Date.now, worktree = worktreeOf, run = start }) {
+    const running = new Map();
+    let pause = 0, until = 0, first = true;
+    return {
+        running,
+        async tick() {
+            let { units, mirror_error: mirrorError } = await call('GET', '/api/state');
+            // A unit that an earlier dispatcher left as working has no session any more.
+            let requeued = false;
+            const requeue = async (unit, log) => {
+                await post(unit, 'requeue', { log });
+                requeued = true;
+            };
+            if (first) for (const [unit, { status, by }] of Object.entries(units)) if (status === 'working' && by.endsWith(TAG)) await requeue(unit, 'The dispatcher stopped while this session ran.');
+            first = false;
+            let ended = 0, early = 0;
+            for (const [unit, session] of running) {
+                if (!session.done) continue;
+                const { status, by } = units[unit];
+                if (status === 'working' && by === session.by) {
+                    await requeue(unit, tail(session.log));
+                    early++;
+                }
+                // After the requeue: when it fails, the next tick ends this session again.
+                running.delete(unit);
+                ended++;
+            }
+            // One rest for all the sessions that ended early together.
+            if (early) {
+                pause = Math.min(pause ? pause * 2 : PAUSE_MS, PAUSE_MAX_MS);
+                until = now() + pause;
+            } else if (ended) {
+                pause = 0;
+            }
+            if (requeued) ({ units } = await call('GET', '/api/state'));
+            if (mirrorError) await call('POST', '/api/mirror', {});
+            if (now() >= until) {
+                const waiting = Object.entries(units).filter(([unit, { status }]) => status in WAITING && !running.has(unit)).sort((a, b) => a[1].updated.localeCompare(b[1].updated));
+                for (const [unit, { model }] of waiting) {
+                    if (running.size >= slots) break;
+                    const agent = agents[model] ? model : 'claude';
+                    const slot = [...Array(slots).keys()].map(n => n + 1).find(n => ![...running.values()].some(session => session.slot === n));
+                    const by = `${agent} in slot ${slot} ${TAG}`;
+                    try {
+                        await post(unit, 'claim', { by });
+                    } catch (error) {
+                        if (error instanceof Failure) continue;
+                        throw error;
+                    }
+                    let dir;
+                    try {
+                        dir = worktree(unit);
+                    } catch (error) {
+                        await post(unit, 'block', { by, reason: `The dispatcher could not make the worktree of this unit:\n\n${String(error.message).slice(0, 3000)}` });
+                        continue;
+                    }
+                    const session = { slot, by, ...run(agents[agent].map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir }) };
+                    session.ended.then(() => (session.done = true));
+                    running.set(unit, session);
+                }
+            }
+            await call('POST', '/api/dispatcher', { slots, busy: running.size });
+        },
+    };
+}
+
+export async function dispatch({ values }) {
+    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 4), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
+    for (;;) {
+        try {
+            await tick();
+            console.log(`${new Date().toISOString()}  ${running.size} session(s): ${[...running.keys()].join(', ') || 'none'}`);
+        } catch (error) {
+            if (!(error instanceof Failure)) throw error;
+            console.error(`obc tune dispatch: ${error.message}`);
+        }
+        await new Promise(resolve => setTimeout(resolve, TICK_MS));
+    }
+}

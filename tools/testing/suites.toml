@@ -964,6 +964,26 @@ jobs = ["planner-search"]
 platforms = ["linux", "macos"]
 triggers = ["planner/tiles/**"]
 
+# The tune hub: the service on its local twin, the command, the catalog of the real ruleset and the
+# dispatcher with stand-in sessions. Node only: no package to install.
+[[suite]]
+id = "tune.hub"
+route = "ordinary"
+command = "node --test tune/hub/test/*.test.mjs tune/test/*.test.mjs"
+jobs = ["planner-search"]
+platforms = ["linux", "macos"]
+triggers = ["tune/**", "data/trailview/ecoregions.json", "data/trailview/countries.json", "data/trailview/regions/**", "data/trailview/packs/**", "data/regions/europe.toml"]
+
+# One review in a browser, and the picture commands with a stand-in for the TrailView shoot script.
+# Playwright and Chromium are those of the web app's browser tests.
+[[suite]]
+id = "tune.browser"
+route = "ordinary"
+command = "node --test tune/hub/test/browser/*.test.mjs tune/test/browser/*.test.mjs"
+jobs = ["web-browser"]
+platforms = ["linux", "macos"]
+triggers = ["tune/**", "builder/web/tests/browser/package.json", "builder/web/tests/browser/package-lock.json"]
+
 [[suite]]
 id = "planner.query-decoder"
 route = "ordinary"
