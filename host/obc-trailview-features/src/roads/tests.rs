@@ -371,23 +371,28 @@ fn a_ford_lies_under_the_water_and_a_low_short_bridge_is_a_culvert() {
 }
 
 #[test]
-fn a_path_fords_the_water_that_it_shares_a_vertex_with_only_where_that_water_is_not_underground() {
+fn a_path_fords_water_at_a_shared_vertex_or_a_tagged_crossing_only_where_that_water_is_not_underground() {
     let place = engelberg();
     let terrain = place.terrain(|_, _| 1000.0);
     let crossing = place.at(50.0, 0.0);
     let path = way("path", place.line(&[(0.0, 0.0), (50.0, 0.0), (100.0, 0.0)], Some(10.0)), plain);
-    for (depth, fords, height) in [(0.4, 1, 999.6 - FORD_M), (18.0, 0, 1000.0)] {
+    // A path tagged as a ford that crosses the stream between two of its vertices, 10 m along it.
+    let tagged =
+        way("path", place.line(&[(40.0, 30.0), (46.0, 30.0), (54.0, 30.0), (60.0, 30.0)], None), |f| f.ford = true);
+    for (depth, fords, height) in [(0.4, 2, 999.6 - FORD_M), (18.0, 0, 1000.0)] {
         let stream = River {
-            points: vec![place.at(50.0, -10.0), crossing, place.at(50.0, 10.0)],
+            points: vec![place.at(50.0, -10.0), crossing, place.at(50.0, 40.0)],
             levels: vec![1000.0 - depth; 3],
             half: 0.5,
             cover: 1.0,
             lift: 1.5,
             untagged_culvert: true,
         };
-        let solved = run(std::slice::from_ref(&path), &terrain, &[stream]);
+        let solved = run(&[path.clone(), tagged.clone()], &terrain, &[stream]);
         assert_eq!(solved.metrics.fords, fords, "depth {depth}");
         assert!((height_at(&solved.ways[0][0], crossing) - height).abs() < 0.01, "depth {depth}");
+        let (along, z) = place.profile(&solved.ways[1][0]);
+        assert!((interp(10.0, &along, &z) - height).abs() < 0.01, "depth {depth}");
     }
 }
 
