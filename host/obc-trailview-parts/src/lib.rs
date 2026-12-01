@@ -66,7 +66,8 @@ pub enum Section {
 
 /// The Mercator equator in metres, of the bake, the ground plan and the builder: the builder reads a record's metres as
 /// the bake measured them. The viewer reads a box's metres on the smaller sphere of its frame (`EARTH_RADIUS` of
-/// `frame.ts`), so a box draws 0.112 % longer and wider than built, within the half `shell_m` between it and its faces.
+/// `frame.ts`), so a box draws 0.112 % longer and wider than built: at its sides and roof within the half `shell_m`
+/// between it and its faces, at its end past the face that closes its shell.
 pub const EQUATOR_M: f64 = 40075016.686;
 
 /// Metres per world unit at world row y: the Mercator scale.

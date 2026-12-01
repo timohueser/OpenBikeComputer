@@ -1187,7 +1187,7 @@ fn seamed(lanes: &[Before], (half, high): (f64, f64), turn: f64, behind: &[usize
         c.lanes.iter_mut().for_each(|l| l.code = 2);
         chords.push(c);
     }
-    // A head's wall is the least that the spec lets it be over the crown.
+    // A head's wall is the least that the spec gives a head with no deck over it.
     let least = rules.ladder.bake.shell_m + rules.ladder.bake.band_m;
     let head = |p: [f64; 2], z: f64, heading: f64, (half, ways, height): (f64, usize, f64)| {
         let t = tags(&[
