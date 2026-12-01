@@ -256,8 +256,8 @@ class Wiki(unittest.TestCase):
         self.subjects(dict(osm="n1", wikidata="Q1", box=[7.1, 47.1, 7.1, 47.1]),
                       dict(osm="n2", wikidata="Q2", box=[7.2, 47.2, 7.2, 47.2]))
         self.wikidata(self.dump([entity("Q1", {"P18": [claim("Hill.jpg")]}), entity("Q2", {"P18": [claim("Other.jpg")]})]))
-        thumb = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Hill.jpg/500px-Hill.jpg"
-        info = dict(url="https://upload.wikimedia.org/wikipedia/commons/a/ab/Hill.jpg", thumburl=thumb, thumbwidth=500,
+        thumb = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Summit.jpg/500px-Summit.jpg"
+        info = dict(url="https://upload.wikimedia.org/wikipedia/commons/a/ab/Summit.jpg", thumburl=thumb, thumbwidth=500,
                     timestamp="2026-01-01T00:00:00Z", sha1="abc", extmetadata={"Artist": {"value": "A"}})
         asked, description = [], [20]
 
@@ -273,7 +273,8 @@ class Wiki(unittest.TestCase):
                 data = json.dumps({"entities": {"M7": {"id": "M7", "lastrevid": 30, "statements": {}}}}).encode()
             else:
                 self.assertEqual(query["titles"], "File:Hill.jpg")
-                data = json.dumps({"query": {"pages": [dict(pageid=7, title="File:Hill.jpg", revisions=[{"revid": description[0]}], imageinfo=[info])]}}).encode()
+                data = json.dumps({"query": {"redirects": [{"from": "File:Hill.jpg", "to": "File:Summit.jpg"}],
+                                             "pages": [dict(pageid=7, title="File:Summit.jpg", revisions=[{"revid": description[0]}], imageinfo=[info])]}}).encode()
             response = Mock(url=url, status=200, headers={"Content-Length": str(len(data))})
             response.read.side_effect = [data, b""]
             response.__enter__ = Mock(return_value=response)
@@ -295,7 +296,11 @@ class Wiki(unittest.TestCase):
         self.assertEqual(catalog.fact(self.db, "commons", "File:Hill.jpg")["revision"], 21)
         photo = catalog.fact(self.db, "file", "File:Hill.jpg")
         self.assertEqual(photo["asset"]["input"], "thumbnail500")
-        self.assertEqual(photo["revision_after"]["query"]["pages"]["compact"]["imageinfo"][0]["description_revision"], 21)
+        self.assertEqual(photo["filename"], "Summit.jpg")
+        for field in ("revision_before", "revision_after"):
+            witness = photo[field]["query"]["pages"]["compact"]
+            self.assertEqual(witness["title"], "File:Summit.jpg")
+            self.assertEqual(witness["imageinfo"][0]["description_revision"], 21)
         self.assertEqual((self.work / photo["asset"]["path"]).read_bytes(), b"jpeg bytes")
         self.assertEqual(catalog.fact(self.db, "mediainfo", "M7")["revision"], 30)
         if TOOLS:
