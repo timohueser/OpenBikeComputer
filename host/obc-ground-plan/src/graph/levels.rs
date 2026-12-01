@@ -802,7 +802,7 @@ fn states(ctx: &Ctx, ladders: &[Option<Ladder>]) -> Levels {
     let pass = Passages::new(ctx, ladders);
     // Deck ways that are ground, unless their deck keeps a passage (`Passages::holds`): over a culvert, or with no room
     // for a deck between their A lines. A way with no passage station keeps none. A deck way that turns ground changes
-    // the A lines of the deck ways at its ends only.
+    // the A lines only of the ways that meet it at one of their own ends.
     let mut ground: Vec<bool> =
         (0..g.ways.len() as u32).map(|w| !ctx.deck_tagged(w) || (culvert[w as usize] && !pass.keeps(w))).collect();
     let mut deck_of: Vec<Option<DeckEnds>> = vec![None; g.ways.len()];
@@ -819,10 +819,10 @@ fn states(ctx: &Ctx, ladders: &[Option<Ladder>]) -> Levels {
             }
             deck_of[w as usize] = ends;
         }
-        let next = turned.iter().flat_map(|&w| [(w, true), (w, false)]).flat_map(|(w, s)| ctx.others(w, s)).flatten();
-        dirty = next.map(|&(o, _)| o).filter(|&o| !ground[o as usize]).collect();
-        dirty.sort_unstable();
-        dirty.dedup();
+        let reads = |o: u32| {
+            [true, false].into_iter().flat_map(|s| ctx.others(o, s)).flatten().any(|(w, _)| turned.contains(w))
+        };
+        dirty = (0..g.ways.len() as u32).filter(|&o| !ground[o as usize] && reads(o)).collect();
         if dirty.is_empty() {
             break;
         }
