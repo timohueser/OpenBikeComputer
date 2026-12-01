@@ -2095,7 +2095,8 @@ fn candidates<'a>(
     // that the cell knows, so its owner is the same in every cell (`blend_bands`).
     let (mut seams, cuts) = seams_on_carriageways(&mut cands, &seams);
     seams.retain(|&[a, b]| geom::meets(win, a, b));
-    blend_bands(plan, &lines, &points, &rounded, &cuts, &mut cands);
+    let on_top: Vec<usize> = lid_of.iter().map(|x| x.1).collect();
+    blend_bands(plan, &lines, (&points, &rounded), &cuts, &on_top, &mut cands);
     // The seams and rings split at grid lines of `step`, as `grid_points` puts their points.
     let split = |seams: &[[P; 2]], step: i64| -> Vec<[P; 2]> {
         (seams.iter())
@@ -2693,12 +2694,14 @@ fn wide([a, b]: [P; 2]) -> [P; 2] {
 /// blend band meets each arm's own shoulder on the seam, and a junction's band fades there to that arm's own: a ring
 /// between two arms takes no one arm's heights beside the other's shoulder. Its key wins over every way's own
 /// shoulder but a rail's (class rank 0), with which the global name decides.
+/// A way with a stretch on top of a lower way keeps its shoulders: over a floor only a way on top keeps its own face
+/// (`Sliced::joint`).
 fn blend_bands(
     plan: &PlanRules,
     lines: &[WayLine],
-    points: &[Point],
-    rounded: &[Rounded],
+    (points, rounded): (&[Point], &[Rounded]),
     cuts: &[SeamCut],
+    on_top: &[usize],
     cands: &mut Vec<Cand>,
 ) {
     let mut by: BTreeMap<(usize, usize), Rings> = BTreeMap::new();
@@ -2714,7 +2717,7 @@ fn blend_bands(
     let layer = |c: &Cand| (0..BLENDS).find(|&k| c.label.rank == plan.rank(BAND_LABELS[k].0));
     for c in cands.iter_mut().filter(|c| own_shoulder(c)) {
         let (l, Some(k)) = (c.line, layer(c)) else { continue };
-        if on[l].is_empty() {
+        if on[l].is_empty() || on_top.contains(&l) {
             continue;
         }
         let strings: Vec<[P; 2]> =
