@@ -60,10 +60,17 @@ describe('stagePart', () => {
 
 describe('osmCredit', () => {
     it('credits OSM for relations and cut sections, and for routing on official routes and stages', () => {
-        expect(osmCredit(56)).toBe('Route from OpenStreetMap');
-        expect(osmCredit(-345678902)).toBe('Route from OpenStreetMap');
-        expect(osmCredit(-1e12)).toBe('Routing data from OpenStreetMap');
-        expect(osmCredit(-1000000056101)).toBe('Routing data from OpenStreetMap');
+        expect(osmCredit({ id: 56 })).toBe('Route from OpenStreetMap');
+        expect(osmCredit({ id: -345678902 })).toBe('Route from OpenStreetMap');
+        expect(osmCredit({ id: -1e12 })).toBe('Routing data from OpenStreetMap');
+        expect(osmCredit({ id: -1000000056101 })).toBe('Routing data from OpenStreetMap');
+    });
+
+    it('credits the stages of a long trail by the sources of their available lines', () => {
+        const official = { id: -1000000056101, end_m: 1000 }, osm = { id: 302, end_m: 2000 };
+        expect(osmCredit({ id: -1000000056100, parts: [official, osm] })).toBe('Stage data and routing from OpenStreetMap');
+        expect(osmCredit({ id: -1000000056100, parts: [official, { ...osm, missing: true }] })).toBe('Routing data from OpenStreetMap');
+        expect(osmCredit({ id: 300, parts: [official] })).toBe('Trail listing and routing data from OpenStreetMap');
     });
 });
 
