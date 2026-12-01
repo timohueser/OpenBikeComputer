@@ -340,8 +340,20 @@ class Raster:
     """A raster source: its legend's codes, and with `px_m`, its shores rounded. With `values`, a raster
     value is the native class that `values` names for it."""
 
-    def __init__(self, entry, files, legend, vocabulary):
-        self.paths, self.px_m, self.vocabulary = sorted(files.values()), entry.get("px_m"), vocabulary
+    def __init__(self, entry, files, legend, vocabulary, scratch):
+        import shutil
+        import zipfile
+
+        self.paths, self.px_m, self.vocabulary = [], entry.get("px_m"), vocabulary
+        for i, (name, path) in enumerate(sorted(files.items())):
+            if name.lower().endswith(".zip"):
+                # Reproject many tiles from the same TIFF. Seeking inside a deflated member reinflates it.
+                with zipfile.ZipFile(path) as archive:
+                    member, = [m for m in archive.namelist() if m.lower().endswith((".tif", ".tiff"))]
+                    path = scratch / f"{entry['source']}-{i}.tif"
+                    with archive.open(member) as src, path.open("wb") as dst:
+                        shutil.copyfileobj(src, dst, 1 << 20)
+            self.paths.append(path)
         self.table = legend.table(entry.get("values"))
 
     def __call__(self, tile):
@@ -405,7 +417,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if protocol == "osm":
             propose = next(burnt)
         elif protocol == "raster":
-            propose = Raster(entry, found, legend, vocabulary)
+            propose = Raster(entry, found, legend, vocabulary, Path(scratch))
         else:
             propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{len(steps)}.gpkg")
         steps.append(Map(propose, entry["combine"], fine, keep, entry.get("reach_m", 0)))
