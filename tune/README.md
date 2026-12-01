@@ -38,7 +38,7 @@ here. This page is for changing the system and for running it.
 | `catalog.mjs` | The catalog of the hub from the ruleset: regions, countries, packs, outlines |
 | `shoot.mjs`, `pictures.mjs` | The spots of a region as pairs of photograph and render |
 | `regress.mjs` | The golden shots again, and the views that moved |
-| `dispatch.mjs`, `agents.json` | The dispatcher, and the session command of each model label |
+| `dispatch.mjs`, `agents.json` | The dispatcher, and the session command (`run`) and weekly-usage command (`usage`) of each model label |
 | `scope.mjs` | The guard: the branch of a region unit changes only the files of its region |
 | `spots/` | The spots of each region: a place, a view and, for most, a photograph on Wikimedia Commons |
 
@@ -107,6 +107,9 @@ dispatcher, paste the prompt of a unit from the hub into a session.
 - The commands of `agents.json` run a session with no permission prompt, as the owner's user.
   The owner chose this. Check both commands on the machine before the first unit: that they use
   the subscription login, and that the session reaches the hub and the GPU lock.
+- The dispatcher's output has a line per ended session: its minutes and the login's weekly
+  limit before and after. The weekly share moves with every session of that login, so only a
+  session that ran alone measures its own cost; a Claude session's log ends with its tokens.
 - A session that ends with its unit still `working` goes back to the queue, and the dispatcher
   rests five minutes, then ten, up to an hour: a subscription limit ends every session at once.
 - `shoot` refuses when the rules of the checkout number the regions and places in another way
