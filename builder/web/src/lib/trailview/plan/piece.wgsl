@@ -102,24 +102,24 @@ fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec
     let edge = select(abs(in.road.x) - in.road.y, in.road.x, ground);
     let reach = model_reach(level, length(in.relative.xy));
     let g = reach * ground_terms(moved_at(su, u32(ceil(level))), edge, in.road.y);
-    // A way's face gives way to ground at its edge (a soil way, a narrow one, ballast): its verge fades in over the
-    // last 0.3 m inside, so the ground beyond goes on with the same verge. A bank's upright face takes none.
+    // The ground's `along` holds the metres past the nearest asphalt road's edge (nearest_way of plan/corners.wgsl). A
+    // bank's upright face takes no verge.
     var v = vec4f(0.0);
-    if (wall == 0.0 && edge < VERGE_FAR_M) {
-        let flat = smoothstep(0.4, 0.7, n.z) * select(smoothstep(-0.3, 0.0, edge), 1.0, ground);
+    if (ground && wall == 0.0 && in.along < VERGE_FAR_M) {
+        let flat = smoothstep(0.4, 0.7, n.z);
         if (flat > 0.0) {
             let pw = max(length(d[0]), length(d[1])) * look.screen.z;
-            v = verge(edge, look.place.xy + in.relative.xy, cell_at(su, u32(ceil(level))).b, pw);
+            v = verge(in.along, look.place.xy + in.relative.xy, cell_at(su, u32(ceil(level))).b, pw);
             v.a *= flat;
         }
     }
     return ground_colour(su, in.relative, d, in.altitude, u32(ceil(level)), in.clip.xy, Road(v.rgb, reach * v.a, 0.0, max(g.x, wall), g.y, g.z), n);
 }
 
-// The verge beside every way: gravel and dirt that fade from its edge into the ground, light, soft and uneven, so the way
-// lies in the ground rather than on it. It reads only the metres past the nearest way's edge or the paved outline
-// (nearest_way of plan/corners.wgsl), so it runs on through junctions, round their corner fills and round a way that
-// joins, with no line or corner of a face. Its reach wanders along the way between half and 1.35 times VERGE_M, its
+// The verge beside an asphalt road: gravel and dirt that fade from its edge into the ground, light, soft and uneven, so
+// the road lies in the ground rather than on it. It reads only the metres past the nearest asphalt road's edge or its
+// junction's paved outline (nearest_way of plan/corners.wgsl), so it runs on through junctions and round their corner
+// fills, with no line or corner of a face. A track, a path and a gravel, dirt or grass way have none. Its reach wanders along the way between half and 1.35 times VERGE_M, its
 // fade frays by up to VERGE_FRAY_M, and gravel lies nearer the edge, dirt farther out.
 const VERGE_M: f32 = 0.6;
 const VERGE_FRAY_M: f32 = 0.14;
