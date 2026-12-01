@@ -1091,6 +1091,40 @@
           ],
           "qualifier": {"word": "abigarrad", "within": 3, "class": "variegated-marl"}
         }
+      },
+      {
+        "source": "geology-gb",
+        "protocol": "archive-features",
+        "layer": "625k_V5_BEDROCK_Geology",
+        "field": "RCS_D",
+        "combine": "authority",
+        "about": "Bedrock polygons supply the composition of visible rock. Mixed units without a dominant supported lithology, including chalk and sandstone, leave the underlying map in place.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["CHALK", "chalk"],
+            ["DOLOMITISED LIMESTONE AND DOLOMITE", "dolomite"],
+            ["DOLOSTONE", "dolomite"],
+            ["FELSIC LAVA", "felsic-lava"],
+            ["FELSIC TUFF", "tuff"],
+            ["GNEISS", "granite"],
+            ["HORNBLENDE SCHIST", "schist-slate-shale"],
+            ["LIMESTONE", "limestone"],
+            ["LIMESTONE WITH SUBORDINATE SANDSTONE AND ARGILLACEOUS ROCKS", "limestone"],
+            ["MAFIC GNEISS", "granite"],
+            ["MAFIC LAVA", "basalt-lava"],
+            ["MAFIC TUFF", "tuff"],
+            ["METALIMESTONE", "limestone"],
+            ["MICA SCHIST", "schist-slate-shale"],
+            ["QUARTZ-ARENITE", "sandstone"],
+            ["QUARTZITE", "quartzite"],
+            ["SANDSTONE AND SUBORDINATE BRECCIA", "sandstone"],
+            ["SANDSTONE WITH SUBORDINATE ARGILLACEOUS ROCKS AND LIMESTONE", "sandstone"],
+            ["SANDSTONE WITH SUBORDINATE CONGLOMERATE, SILTSTONE AND MUDSTONE", "sandstone"],
+            ["SCHIST", "schist-slate-shale"],
+            ["WACKE", "sandstone"]
+          ]
+        }
       }
     ]
   }
