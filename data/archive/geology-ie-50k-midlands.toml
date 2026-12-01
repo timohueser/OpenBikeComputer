@@ -1,0 +1,4 @@
+name = "GSI Bedrock Geology 1:50 000, North Midlands survey shapefiles"
+sources = ["geology-ie-50k-midlands"]
+coverage = "North Midlands survey block, Ireland"
+urls = ["https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_North_Midlands_Block_October_2019.zip"]
