@@ -141,33 +141,23 @@ pub fn top(canvas: &mut Canvas, cells: &BTreeMap<CellKey, Cell>) {
         fill(canvas, 4, (240, 150, 0));
         fill(canvas, 5, (240, 150, 0));
         fill(canvas, 6, (20, 20, 20));
-        for (part, (r, g, b)) in [(7, (230, 0, 200)), (8, (0, 200, 230))] {
+        let stroke = |canvas: &mut Canvas, part: usize, rgb: (u8, u8, u8), width: f32| {
             for t in &m.triangles[m.part(part)] {
                 let pts: Vec<GlobalPoint> = t.iter().map(|&k| global(key, m.corner(k as usize).0)).collect();
                 if let Some(p) = draw::path(canvas, &pts, true) {
-                    let paint = draw::paint(r, g, b, 255);
                     canvas.pixmap.stroke_path(
                         &p,
-                        &paint,
-                        &draw::stroke(3.0, false),
+                        &draw::paint(rgb.0, rgb.1, rgb.2, 255),
+                        &draw::stroke(width, false),
                         Transform::identity(),
                         mask.as_ref(),
                     );
                 }
             }
-        }
-        for t in &m.triangles[m.part(2)] {
-            let pts: Vec<GlobalPoint> = t.iter().map(|&k| global(key, m.corner(k as usize).0)).collect();
-            if let Some(p) = draw::path(canvas, &pts, true) {
-                canvas.pixmap.stroke_path(
-                    &p,
-                    &draw::paint(20, 40, 160, 255),
-                    &draw::stroke(2.0, false),
-                    Transform::identity(),
-                    mask.as_ref(),
-                );
-            }
-        }
+        };
+        stroke(canvas, 7, (230, 0, 200), 3.0);
+        stroke(canvas, 8, (0, 200, 230), 3.0);
+        stroke(canvas, 2, (20, 40, 160), 2.0);
         for o in &m.open {
             if let Some(p) = draw::path(canvas, &[global(key, o[0]), global(key, o[1])], false) {
                 canvas.pixmap.stroke_path(

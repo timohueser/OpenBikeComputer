@@ -2,17 +2,18 @@
 //! storey mesh (`solids`). Both stand on their way's own shoulder, so each corner takes the label of the face under it
 //! and the drawn road's height, and a post or a delineator starts on paved ground and goes down into the fill.
 //!
-//! A chain is the ground road ways of one kind, railed or not, that joints and a junction's opposite arms link, so no
-//! rail runs onto a track or a service way. Its rings are the graph samples and a point at each `RING_M` of stroke
-//! metres. Per side, a ring of a railed way needs a rail where the plain terrain falls high and steep close to the
-//! paved edge, by a lower bar on the outside of a bend, or where the point `WATER_OUT_M` out lies in area water; a ring
-//! of any way needs one where a mapped guard rail lies near. `shares` gives each ring its share by the stretch rules. A
-//! rail sinks into the ground before a stop: a chain's end at a junction or past the graph, a junction's corner on its
-//! arm's side (at both rings of a chord that meets it), a sidewalk, a town, a fold, or the paved band of another way
-//! but a path under its beam: a rail stands beside a cycle path, and the corner of a junction where a path meets the
-//! road stops it. At a level change (a deck's end, a tunnel's opening) it runs on and ends square. The rules read only
-//! the graph, the plain terrain and the features, no farther past the cell than `reach` states, and alike in either
-//! direction of a chain, so two cells give a ring the same share.
+//! A chain is the ground road ways that joints and a junction's opposite arms link. Its rings are the graph samples and
+//! a point at each `RING_M` of stroke metres. Per side, a ring of a railed way needs a rail where the plain terrain
+//! falls high and steep close to the paved edge, by a lower bar on the outside of a bend, or where the point
+//! `WATER_OUT_M` out lies in area water; a ring of any way needs one where a mapped guard rail lies near. `shares`
+//! gives each ring its share by the stretch rules. A rail sinks into the ground before a stop: a chain's end at a
+//! junction or past the graph, a change between a railed way and another but where a mapped guard rail stands (so no
+//! rail runs onto a track or a service way), a junction's corner on its arm's side (at both rings of a chord that meets
+//! it), a sidewalk, a town, a fold, or the paved band of another way but a path under its beam: a rail stands beside a
+//! cycle path, and the corner of a junction where a path meets the road stops it. At a level change (a deck's end, a
+//! tunnel's opening) it runs on and ends square. The rules read only the graph, the plain terrain and the features, no
+//! farther past the cell than `reach` states, and alike in either direction of a chain, so two cells give a ring the
+//! same share.
 
 use super::shell::{clip, fan, prism, Build, DELINEATOR, P, RAIL};
 use crate::areas::WaterAreas;
@@ -121,9 +122,9 @@ enum End {
 }
 
 /// The row of the reach table: how far past the cell a ring's share reads along its chain (the next ring, a stub, the
-/// lead and ramp, a gap that joins, a level change's need past that gap and that need's bend), then about a ring of
-/// that need (its paved edge's offset, then the town test or the fall's farthest point, which reach farther than a
-/// junction's corner or another way's band).
+/// lead and ramp, a gap that joins, a level change's need past that gap and that need's bend to the first ring `BEND_M`
+/// away), then about a ring of that need (its paved edge's offset, then the town test or the fall's farthest point,
+/// which reach farther than a junction's corner or another way's band).
 pub fn reach(sections: &Sections) -> Reach {
     let edge = (0..).map_while(|rank| sections.class_faces(rank)).map(|c| c.widen_m + c.shoulder_m).fold(0.0, f64::max);
     let terms = [
@@ -132,9 +133,9 @@ pub fn reach(sections: &Sections) -> Reach {
         ("LEAD_M + RAMP_M", LEAD_M + RAMP_M),
         ("JOIN_M", JOIN_M),
         ("a level change's JOIN_M", JOIN_M),
-        ("BEND_M", BEND_M),
+        ("BEND_M + RING_M", BEND_M + RING_M),
         ("HALF_MAX_M + widen_m + shoulder_m", HALF_MAX_M + edge),
-        ("TOWN_M, FALL_AT_M", TOWN_M.max(FALL_AT_M[2])),
+        ("TOWN_M, FALL_AT_M", FALL_AT_M.iter().copied().fold(TOWN_M, f64::max)),
     ];
     let terms = terms.iter().map(|&(what, m)| (what.to_string(), m)).collect();
     Reach { name: "edges shares".into(), owner: "edges", chain: true, terms }
@@ -395,18 +396,17 @@ type Next = Result<(u32, i8), End>;
 /// Ground road ways through joints, each with its direction, and how the chain ends at its first and last way.
 type Chain = (Vec<(u32, i8)>, [End; 2]);
 
-/// The ground road ways in chains through the joints and the junctions' arms in `through`, each with its direction, and
-/// how each chain ends at its first and its last way. A joint between a railed way and another stops both chains. A
-/// closed chain starts at its first way in `way_key` order, so its two ends lie alike in every cell that holds all of
-/// it; one that leaves a cell's graph is longer than 2·(`MARGIN_M` − 2·`RING_M`), as the cell places only rings within
-/// 2·`RING_M` of its square.
-fn chains(g: &WayGraph, railed: impl Fn(u32) -> bool, through: &[((u32, i8), Next)]) -> Vec<Chain> {
+/// The ground road ways in chains through the joints and the junctions' arms in `through`, each with its
+/// direction, and how each chain ends at its first and its last way. A closed chain starts at its first way in
+/// `way_key` order, so its two ends lie alike in every cell that holds all of it; one that leaves a cell's graph
+/// is longer than 2·(`MARGIN_M` − 2·`RING_M`), as the cell places only rings within 2·`RING_M` of its square.
+fn chains(g: &WayGraph, through: &[((u32, i8), Next)]) -> Vec<Chain> {
     let mut next: BTreeMap<(u32, i8), Next> = BTreeMap::new();
     for j in &g.joints {
         for (a, b) in [(&j.arms[0], &j.arms[1]), (&j.arms[1], &j.arms[0])].into_iter().filter(|(a, _)| at_end(g, a)) {
             let other = &g.ways[b.way as usize];
             let on = match (ground(g, b.way), other.family == Family::Road) {
-                (true, _) if railed(a.way) == railed(b.way) => Ok((b.way, b.dir)),
+                (true, _) => Ok((b.way, b.dir)),
                 (false, true) if other.level != Level::Ground => Err(End::Flush),
                 _ => Err(End::Stop),
             };
@@ -553,7 +553,6 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
     // that side leaves the arm's carriageway edge, as the face plan rounds it (`faces::points`) along at most
     // `extent_m`: past the point where the two edges cross, by the round's tangent length. An arm and its most nearly
     // opposite arm, where each is the other's, run on through the junction as through a joint.
-    let railed_way = |w: u32| info[w as usize].is_some_and(|i| i.0);
     let extent = rules.plan.extent_m;
     let mut zones: Vec<Zone> = Vec::new();
     let mut through = Vec::new();
@@ -568,8 +567,7 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
             if opposite(opposite(k)) == k && at_end(g, a) && ground(g, a.way) {
                 let b = &j.arms[opposite(k)];
                 let end = if change(b.way) { End::Flush } else { End::Stop };
-                let on = ground(g, b.way) && at_end(g, b) && railed_way(a.way) == railed_way(b.way);
-                through.push(((a.way, a.dir), on.then_some((b.way, b.dir)).ok_or(end)));
+                through.push(((a.way, a.dir), (ground(g, b.way) && at_end(g, b)).then_some((b.way, b.dir)).ok_or(end)));
             }
             let (ha, ra) = carriage(a);
             for turn in [1.0, -1.0] {
@@ -606,11 +604,11 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
         q[0] > -r && q[1] > -r && q[0] < c + r && q[1] < c + r
     };
     let mapped_any = input.features.iter().any(|f| f.kind == "guard-rail");
+    let railed = |w: u32| info[w as usize].is_some_and(|i| i.0);
     let mut ctx: Option<Context> = None;
     let mut out = Edges::default();
-    for (chain, ends) in chains(g, railed_way, &through) {
-        let railed = railed_way(chain[0].0);
-        if !mapped_any && !railed {
+    for (chain, ends) in chains(g, &through) {
+        if !mapped_any && !chain.iter().any(|&(w, _)| railed(w)) {
             continue;
         }
         let mut pts = Vec::new();
@@ -631,6 +629,7 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
             let n = pts.len();
             let mpu: Vec<f64> = pts.iter().map(|p| mpu_at(p.pos)).collect();
             let edge_m = |i: usize| info[pts[i].way as usize].map_or(0.0, |x| x.1) + pts[i].widen;
+            let railed_at = |i: usize| railed(pts[i].way);
             if n < 2 || !(0..n).any(|i| near_cell(pts[i].pos, mpu[i], edge_m(i))) {
                 continue;
             }
@@ -641,6 +640,23 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
                 let step = dist(pts[i].pos, pts[i - 1].pos) * (mpu[i] + mpu[i - 1]) / 2.0;
                 m[i] = m[i - 1] + libm::round(step * 1024.0) / 1024.0;
             }
+            // Per ring in a bend, the signed turn of the line from the first ring `BEND_M` before it to the first
+            // `BEND_M` past it, or to the end of its run of one kind, railed or not, so that a road's bend is its own:
+            // positive where it turns right, so that the chain's left is the bend's outside. Each ring's step is whole
+            // 1/65536 rad, so the sum is exact and alike in either direction of the chain.
+            let bends: Vec<Option<f64>> = (0..n)
+                .map(|i| {
+                    let same = |k: usize| railed_at(k) == railed_at(i);
+                    let lo = (0..=i).rev().find(|&k| m[i] - m[k] >= BEND_M || k == 0 || !same(k - 1)).unwrap_or(0);
+                    let hi = (i..n).find(|&k| m[k] - m[i] >= BEND_M || k + 1 == n || !same(k + 1)).unwrap_or(n - 1);
+                    let step = |k: usize| {
+                        let (a, b) = (pts[k].t, pts[k + 1].t);
+                        libm::round(libm::atan2(a[0] * b[1] - a[1] * b[0], dot(a, b)) * 65536.0)
+                    };
+                    let turn = (lo..hi).map(step).sum::<f64>() / 65536.0;
+                    (libm::fabs(turn) > BEND_RAD).then_some(turn)
+                })
+                .collect();
             let ctx = &*ctx.get_or_insert_with(|| Context::new(input, g, &info));
             for side in [1.0, -1.0] {
                 // Per ring its point on the shoulder's outer edge, the normal out (the chain's left, as the frame's y
@@ -651,33 +667,25 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
                         (add(pts[i].pos, nrm, edge_m(i) / mpu[i]), nrm, edge_m(i))
                     })
                     .collect();
-                // In a bend, the change of the unit tangent from `BEND_M` before the ring to `BEND_M` past it: it
-                // points to the bend's inside, in either direction of the chain.
-                let bend = |i: usize| {
-                    let lo = (0..=i).rev().find(|&k| m[i] - m[k] >= BEND_M).unwrap_or(0);
-                    let hi = (i..n).find(|&k| m[k] - m[i] >= BEND_M).unwrap_or(n - 1);
-                    let turn = libm::acos(dot(pts[lo].t, pts[hi].t).clamp(-1.0, 1.0));
-                    (turn > BEND_RAD).then(|| sub(pts[hi].t, pts[lo].t))
-                };
                 let mapped = flat(n, |i| ctx.mapped(rings[i].0, mpu[i]));
                 let falls = |i: usize| {
                     // The bank lifts the way's left: this side is its left where it is the chain's left along the way.
                     let z = pts[i].z + pts[i].bank * side * pts[i].dir * rings[i].2;
-                    let bar = if bend(i).is_some_and(|d| dot(d, rings[i].1) < 0.0) { BEND_BAR } else { 1.0 };
+                    let bar = if bends[i].is_some_and(|turn| side * turn > 0.0) { BEND_BAR } else { 1.0 };
                     FALL_AT_M.iter().any(|&d| {
                         let t = ctx.terrain(add(rings[i].0, rings[i].1, d / mpu[i]));
                         t.is_some_and(|t| z - t >= bar * FALL_M.max(STEEP * d))
                     })
                 };
                 let water = |i: usize| ctx.water.holds(add(rings[i].0, rings[i].1, WATER_OUT_M / mpu[i]));
-                let danger = flat(n, |i| railed && (water(i) || falls(i)));
+                let danger = flat(n, |i| railed_at(i) && (water(i) || falls(i)));
                 let may = metres_to(&m, &vec![false; n], &flat(n, |i| mapped[i] || danger[i]));
                 let fold = |j: usize| dot(sub(rings[j + 1].0, rings[j].0), add(pts[j].t, pts[j + 1].t, 1.0)) <= 0.0;
                 // The rings where a delineator may stand: on its step, near the cell and outside towns.
                 let deli = flat(n, |i| {
                     let on = |step: f64| libm::fmod(pts[i].along, step) == 0.0;
-                    railed
-                        && (on(STEP_M) || (on(BEND_STEP_M) && bend(i).is_some()))
+                    railed_at(i)
+                        && (on(STEP_M) || (on(BEND_STEP_M) && bends[i].is_some()))
                         && near_cell(rings[i].0, mpu[i], 0.0)
                         && !ctx.town(rings[i].0, mpu[i])
                 });
@@ -686,15 +694,18 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
                 // ring's step farther, so that a town that reaches `CLEAR_M` has its length.
                 let to_deli = metres_to(&m, &vec![false; n], &deli);
                 let clears = |i: usize, past: f64| may[i] <= JOIN_M || to_deli[i] < CLEAR_M + past;
-                let town = flat(n, |i| railed && clears(i, BREAK_M + RING_M) && ctx.town(rings[i].0, mpu[i]));
+                let town = flat(n, |i| railed_at(i) && clears(i, BREAK_M + RING_M) && ctx.town(rings[i].0, mpu[i]));
                 let mut towns: Vec<f64> = town.iter().map(|&t| f64::from(u8::from(t))).collect();
                 without_stubs(&mut towns, &m, BREAK_M, ends);
                 let need = flat(n, |i| mapped[i] || (danger[i] && towns[i] == 0.0));
                 let stops = flat(n, |i| {
                     let bit = if side * pts[i].dir > 0.0 { 1 } else { 2 };
                     let front = add(rings[i].0, rings[i].1, -BEAM_FRONT_M / mpu[i]);
+                    // Both rings of a chord between a railed way and another, but where a mapped guard rail stands.
+                    let class = [i.wrapping_sub(1), i + 1].iter().any(|&j| j < n && railed_at(j) != railed_at(i));
                     (i == 0 && ends[0] == End::Stop)
                         || (i + 1 == n && ends[1] == End::Stop)
+                        || (class && !mapped[i])
                         || (i > 0 && in_zone(&pts[i], &pts[i - 1], rings[i].1))
                         || (i + 1 < n && in_zone(&pts[i], &pts[i + 1], rings[i].1))
                         || pts[i].walk & bit != 0
@@ -1007,10 +1018,11 @@ mod tests {
             .map(|a| [-40.0 + 40.0 * libm::sin(a), 40.0 - 40.0 * libm::cos(a)]);
         let points: Vec<[f64; 2]> = [[-150.0, 0.0]].into_iter().chain(arc).chain([[0.0, 150.0]]).collect();
         let rails = rails_on(&[main_road(&points)], &|_, _| 498.0);
-        let standing: Vec<[f64; 2]> = rails.iter().filter(|r| r.1.share > 0.0).map(|r| r.0).collect();
-        let outside = |p: &[f64; 2]| libm::hypot(p[0] + 40.0, p[1] - 40.0) > 40.0;
-        assert!(standing.iter().all(|p| outside(p) && p[0] > -80.0 && p[1] < 80.0), "{standing:?}");
-        assert!(rails.iter().any(|r| r.1.share == 1.0));
+        let standing: Vec<&([f64; 2], Ring)> = rails.iter().filter(|r| r.1.share > 0.0).collect();
+        // Each standing ring faces away from the bend's centre, near the bend.
+        let away =
+            |(p, r): &&([f64; 2], Ring)| dot(r.out, [p[0] + 40.0, p[1] - 40.0]) > 0.0 && p[0] > -80.0 && p[1] < 80.0;
+        assert!(!standing.is_empty() && standing.iter().all(away), "{standing:?}");
     }
 
     #[test]
@@ -1021,6 +1033,19 @@ mod tests {
         let rails = rails_on(&ways, &|_, y| 500.0 - 0.8 * (y - 3.0).max(0.0));
         assert!(rails.iter().all(|r| r.1.share == 0.0 || r.0[0] < 0.0));
         assert!(rails.iter().any(|r| r.1.share == 1.0 && r.0[0] < -20.0));
+    }
+
+    #[test]
+    fn a_mapped_rail_runs_on_across_a_change_of_class() {
+        use crate::faces::tests::{line, main_road, road};
+        // The road goes on as a residential road at x = 0 on level ground, and a mapped guard rail runs along its south
+        // edge across the change.
+        let rail = line("guard-rail", &[], &[[-60.0, 3.5], [60.0, 3.5]]);
+        let ways = [main_road(&[[-150.0, 0.0], [0.0, 0.0]]), road(&[[0.0, 0.0], [150.0, 0.0]]), rail];
+        let rails = rails_on(&ways, &|_, _| 500.0);
+        let near: Vec<f64> =
+            rails.iter().filter(|r| r.1.out[1] > 0.0 && r.0[0].abs() < 20.0).map(|r| r.1.share).collect();
+        assert!(!near.is_empty() && near.iter().all(|&s| s == 1.0), "{near:?}");
     }
 
     #[test]
