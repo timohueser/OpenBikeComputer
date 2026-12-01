@@ -1,0 +1,4 @@
+{
+  "claude": ["claude", "-p", "{prompt}", "--dangerously-skip-permissions"],
+  "astra-high": ["codex", "exec", "--dangerously-bypass-approvals-and-sandbox", "-c", "model_reasoning_effort=high", "{prompt}"]
+}

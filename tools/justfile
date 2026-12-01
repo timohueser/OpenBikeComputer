@@ -702,6 +702,18 @@ ready *args:
     _run python3 "$OBC_TOOLS/ready.py" "$@"
 
 # List and view omit bodies and discussion. Body, comments and checks are separate reads.
+# The agent's side of the TrailView tune hub: tune/README.md. A unit is region/ID, country/ID or task/ID.
+#   obc tune brief region/dinaric      obc tune shoot region/dinaric
+#   obc tune submit region/dinaric --notes notes.md
+[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | block UNIT --reason TEXT | scope | land UNIT | regress [--submit] | catalog | dispatch [--slots N]")]
+[group('agent')]
+tune *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    source "{{lib}}"; obc_init
+    cd "$OBC_ROOT"
+    node tune/cli.mjs "$@"
+
 # Pass native `gh` filters or a PR number, URL or branch after the mode; view defaults to this branch.
 # Comments are conversation comments, not inline review threads. Use the GitHub connector for threads.
 #   obc pr list --limit 10          obc pr view N          obc pr body N
