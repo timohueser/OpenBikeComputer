@@ -12,7 +12,7 @@ use super::checks;
 use super::floor::{self, Floor};
 use super::measure::{self, Ask, Site};
 use super::rooms::Rooms;
-use super::{along_dir, built_openings, counts, distance, first_way_m, left_of, open_ends, Input, Opening, Tube};
+use super::{along_dir, built_openings, cm, counts, distance, first_way_m, left_of, open_ends, Input, Opening, Tube};
 
 /// The kind of part at an opening.
 pub use obc_trailview_parts::Part as Kind;
@@ -705,16 +705,17 @@ fn numbers(
     };
     let (left, right) = (wing(hi, 1.0), wing(lo, -1.0));
     let collar_of = |k: usize| cover[k].map(|d| (d - moved[k]).max(0.0));
-    // Each tube of a pair has its own collar, by the kind of its opening.
+    // Each tube of a pair has its own collar, by the kind of its opening, to the centimetre: the builder reads the
+    // record's.
     let own = |k: usize| base[k].unwrap_or(Kind::Arch);
     let collars: Vec<f64> = (members.iter())
         .map(|&k| {
             let half_chain = tubes[openings[k].tube].curve.len / 2.0;
-            match own(k) {
+            cm(match own(k) {
                 Kind::Arch | Kind::Rock => collar_of(k).expect("an arch is covered within its collar"),
                 Kind::Box => collar_of(k).unwrap_or(f64::INFINITY).min(half_chain),
                 Kind::Free | Kind::Seam => collar_of(k).unwrap_or(f64::INFINITY).min(b.free_max_m).min(half_chain),
-            }
+            })
         })
         .collect();
     // The record holds the wall's numbers but on a free end and on a pair of two rims.

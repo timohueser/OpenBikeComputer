@@ -87,7 +87,7 @@ const UNKNOWN_CANOPY: u32 = 0xffffu;
 const WINDOW: i32 = 8;
 // A tree that stands this far into the ground still meets it on a slope.
 const SINK_M: f32 = 0.3;
-// A tree keeps this share of its crown's radius from a road's edge.
+// A tree keeps this share of its crown's radius from a road's edge, at most CORE_REACH_M (features.wgsl).
 const CLEAR: f32 = 0.8;
 // A trunk is a pillar in the view: each keeps EYE_TRUNK_M from the eye, plus the clearing's spread
 // (clearing.wgsl), also under a crown high above the eye.
@@ -312,7 +312,7 @@ fn tree(cell: vec2i, r: u32, ground_near: f32, slope: f32) {
         leaf = select(1u, 2u, unit_float(mix_bits(h + 7u)) < 0.5);
     }
     let model = species_of(region, band, leaf, unit_float(mix_bits(h + 11u)));
-    // A road or a path is a lane through the forest: crowns reach a little over it.
+    // A road or a path is a lane through the forest: a crown reaches over it by its radius less its clearance.
     if (model == 0xffffffffu || crown_off(s, CLEAR * models[model].spread * height)) {
         return;
     }

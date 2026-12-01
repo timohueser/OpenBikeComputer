@@ -1,0 +1,4 @@
+name = "BGS Geology 625K, UK bedrock GeoPackage v5"
+sources = ["geology-gb"]
+coverage = "United Kingdom"
+urls = ["https://www.bgs.ac.uk/download/bgs-geology-625k-bedrock/?wpdmdl=115345"]

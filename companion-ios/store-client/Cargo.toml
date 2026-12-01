@@ -1,0 +1,13 @@
+[package]
+name = "obc-store-client"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "C interface to the v4 object-store client for the Swift companion"
+
+[dependencies]
+obc-crc = { workspace = true }
+obc-link = { workspace = true, features = ["client"] }
+
+[dev-dependencies]
+obc-flat-device = { workspace = true }

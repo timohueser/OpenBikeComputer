@@ -5,7 +5,7 @@ import { Gpu } from './lib/trailview/gpu/device';
 import { hud } from './lib/trailview/hud';
 import { preload } from './lib/trailview/plan/bridge';
 import { scaleOf } from './lib/trailview/resolve/targets';
-import { canRenderStills, credits, still, type StillJob } from './lib/trailview/still';
+import { canRenderStills, still, type StillJob } from './lib/trailview/still';
 import { coverView } from './lib/trailview/still-view';
 import { BUDGETS } from './lib/trailview/budget';
 import { defaultView, finestOf, formatView, parseView, tierOf } from './lib/trailview/view';
@@ -90,9 +90,6 @@ async function main(): Promise<void> {
         engine.view = parseView(text.includes('?') ? text.slice(text.indexOf('?')) : text, engine.view);
         event.preventDefault();
     });
-    const line = document.querySelector<HTMLElement>('#credits')!;
-    line.textContent = credits(release, engine).join(' · ');
-    line.hidden = !line.textContent;
     hud(document.querySelector<HTMLElement>('#hud')!, engine);
     Object.assign(window, { trailView: engine });
 }

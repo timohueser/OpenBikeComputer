@@ -20,7 +20,7 @@ const MAX_IMAGE = 8 << 20;
 /** How long a copy to GitHub holds its lease: longer than the 30 s that a Worker runs after its answer, so two copies never overlap. */
 const LEASE_MS = 60_000;
 /** The moves of `POST /api/units/KIND/ID/MOVE`. A round and a review have paths of their own, with their checks. */
-const MOVES = ['start', 'open', 'claim', 'requeue', 'block', 'land'];
+const MOVES = ['start', 'model', 'open', 'claim', 'requeue', 'block', 'land'];
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: JSON_TYPE });
 
@@ -214,8 +214,13 @@ async function api(request, env, role, url, origin) {
     if (parts[0] === 'mirror' && method === 'POST') return json({ ok: true });
     if (parts[0] === 'dispatcher' && method === 'POST') {
         if (role !== 'agent') throw new Refused(403, 'only the agent may report the dispatcher');
-        const { slots, busy } = await body();
-        await transact(env, state => void (state.dispatcher = { at: new Date().toISOString(), slots: Number(slots), busy: Number(busy) }));
+        const { slots, busy, sessions = {} } = await body();
+        const time = value => (typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? new Date(value).toISOString() : null);
+        // What each running session did last, as the dispatcher reads it from the session's log.
+        const reported = Object.entries(sessions && typeof sessions === 'object' ? sessions : {}).slice(0, 16)
+            .map(([unit, s]) => [unit, { started: time(s?.started), last: time(s?.last), step: String(s?.step ?? '').slice(0, 200) }]);
+        await transact(env, state => void (state.dispatcher = { at: new Date().toISOString(), slots: Number(slots), busy: Number(busy),
+            sessions: Object.fromEntries(reported.filter(([unit]) => Object.hasOwn(state.units, unit))) }));
         return json({ ok: true });
     }
     if ((parts[0] === 'catalog' || parts[0] === 'golden') && parts.length === 1) {

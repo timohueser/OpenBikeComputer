@@ -98,9 +98,57 @@ fn corridor_ground(in: PieceOut, su: vec2f, d: mat2x3f) -> vec3f {
 // (ground_colour); `wall` 1 for a wall that stands as rock (wall_rock), which ground_colour draws all rock.
 fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec3f {
     let level = lod(su);
-    let edge = select(abs(in.road.x) - in.road.y, in.road.x, (in.word & MAT_BITS) == MAT_GROUND);
-    let g = model_reach(level, length(in.relative.xy)) * ground_terms(moved_at(su, u32(ceil(level))), edge, in.road.y);
-    return ground_colour(su, in.relative, d, in.altitude, u32(ceil(level)), in.clip.xy, Road(vec3f(0.0), 0.0, 0.0, max(g.x, wall), g.y, g.z), n);
+    let ground = (in.word & MAT_BITS) == MAT_GROUND;
+    let edge = select(abs(in.road.x) - in.road.y, in.road.x, ground);
+    let reach = model_reach(level, length(in.relative.xy));
+    let g = reach * ground_terms(moved_at(su, u32(ceil(level))), edge, in.road.y);
+    // The ground's `along` holds the metres past the nearest asphalt road's edge (nearest_way of plan/corners.wgsl); a
+    // bank's lies past VERGE_FAR_M (slot_vertex). An asphalt face that gives way to ground inside its edge (a narrow road)
+    // fades the same verge in over its last 0.3 m, so the ground beyond goes on with no line. Only a road's face
+    // (WALL_SIDE) does: an asphalt path or track keeps no verge (asphalt_road of plan/corners.wgsl).
+    let mat = in.word & MAT_BITS;
+    let asphalt = (in.word & WALL_SIDE) != 0u && (mat == LOOK_ASPHALT || mat == LOOK_MAIN || mat == LOOK_MOTORWAY);
+    let far = select(edge, in.along, ground);
+    var v = vec4f(0.0);
+    if ((ground || asphalt) && wall == 0.0 && far < VERGE_FAR_M) {
+        let flat = smoothstep(0.4, 0.7, n.z) * select(smoothstep(-0.3, 0.0, far), 1.0, ground);
+        if (flat > 0.0) {
+            let pw = max(length(d[0]), length(d[1])) * look.screen.z;
+            v = verge(far, look.place.xy + in.relative.xy, cell_at(su, u32(ceil(level))).b, pw);
+            v.a *= flat;
+        }
+    }
+    return ground_colour(su, in.relative, d, in.altitude, u32(ceil(level)), in.clip.xy, Road(v.rgb, reach * v.a, 0.0, max(g.x, wall), g.y, g.z), n);
+}
+
+// The verge beside an asphalt road: gravel and dirt that fade from its edge into the ground, light, soft and uneven, so
+// the road lies in the ground rather than on it. It reads only the metres past the nearest asphalt road's edge or its
+// junction's paved outline (nearest_way of plan/corners.wgsl), so it runs on through junctions and round their corner
+// fills, with no line or corner of a face. A track, a path and a gravel, dirt or grass way have none. Its reach wanders
+// along the way between half and 1.35 times VERGE_M, its fade frays by up to VERGE_FRAY_M, and gravel lies nearer the
+// edge, dirt farther out.
+const VERGE_M: f32 = 0.6;
+const VERGE_FRAY_M: f32 = 0.14;
+// Past this no verge reaches: VERGE_M at its widest and its fray.
+const VERGE_FAR_M: f32 = 1.35 * VERGE_M + VERGE_FRAY_M;
+// The verge's cover at the edge: a light dusting, never a surface of its own.
+const VERGE_COVER: f32 = 0.6;
+fn verge(edge: f32, p: vec2f, region: u32, pw: f32) -> vec4f {
+    let reach = VERGE_M * (0.5 + 0.85 * noise(p / 2.3));
+    var frayed = max(edge, 0.0) + 0.2 * (noise(p / 0.45) - 0.5);
+    let fine = seen(0.12, pw);
+    if (fine > 0.0) {
+        frayed += 0.08 * fine * (noise(p / 0.12 + 7.0) - 0.5);
+    }
+    let fade = 1.0 - smoothstep(0.0, reach, frayed);
+    if (fade <= 0.0) {
+        return vec4f(0.0);
+    }
+    let peb = pebbles(p, 0.035, pw);
+    let gravel = surface_colour(region, CODE_GRAVEL) * (1.0 + 0.4 * peb.x) * mix(0.75, 1.0, peb.y);
+    let dirt = surface_colour(region, CODE_DIRT) * (0.9 + 0.2 * noise(p / 0.3 + 3.0));
+    let colour = mix(dirt, gravel, smoothstep(0.35, 0.65, noise(p / 0.8 + 5.0) + 0.3 - 0.6 * frayed / VERGE_M));
+    return vec4f(colour, VERGE_COVER * fade * (0.55 + 0.45 * noise(p / 0.25 + 9.0)));
 }
 
 // The face beside a piece's wall at a point of the wall, on the side `out` (a unit vector of LOD space from the wall
@@ -511,6 +559,10 @@ fn slot_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) tail:
     let word = mat | (480u << HALF_SHIFT) | select(0u, WALL_FILL, mat == MAT_WALL && fill);
     if (mat == MAT_WALL || mat == MAT_CAP) {
         place = CornerPlace(vec2f(v.h - min(c[0].h, c[3].h), half_of(word)), length(v.s - c[0].s));
+    }
+    // A bank's upright face takes no verge, however low: its `along` lies past the verge's reach (piece_ground).
+    if (mat == MAT_GROUND) {
+        place.along = 2.0 * VERGE_FAR_M;
     }
     var out = piece_out(v, word, place, normal);
     corridor_tail(&out, tail);

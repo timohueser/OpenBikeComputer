@@ -36,15 +36,15 @@
         border: 1px solid var(--line);
         border-radius: 8px;
         background: var(--parchment);
+        container-type: inline-size;
     }
     .card:hover {
         border-color: var(--line-strong);
     }
+    /* A third of its width, within limits. An aspect ratio with a height limit would limit the width too, and leave the card's edge bare. */
     .picture {
         position: relative;
-        aspect-ratio: 3;
-        min-height: 92px;
-        max-height: 112px;
+        height: clamp(92px, calc((100cqi + 20px) / 3), 112px);
         margin: 0 -10px 6px;
         overflow: hidden;
     }

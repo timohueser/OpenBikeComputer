@@ -1,0 +1,4 @@
+name = "GSI Bedrock Geology and Outcrops 1:100 000, ITM shapefiles"
+sources = ["geology-ie"]
+coverage = "Republic of Ireland"
+urls = ["https://gsi.geodata.gov.ie/downloads/Bedrock/Data/IE_GSI_Bedrock_Geology_Datasets_100K_IE26_ITM.zip"]

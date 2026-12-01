@@ -21,6 +21,9 @@ use crate::tiles::{simplified, Geometry, Tiles, BUFFER_M, EXTENT, FORMAT, MAX_ZO
 use crate::water::{self, Kind, Level};
 use crate::{barriers, levels, lifts, metres, parts, rails, sea, summits, world, world_reach, Part, Tags, Terrain};
 
+/// The bake's log lists the first this many places that the at-grade pass joins.
+const AT_GRADE_LOGGED: usize = 100;
+
 const EARTH_RADIUS_KM: f64 = 6371.0088;
 /// The waterways and lakes that the water solver sets, and the falls, weirs and dams that keep the
 /// smoothing of a level from crossing them.
@@ -124,6 +127,7 @@ struct Solution {
     kept: Vec<usize>,
     cut: usize,
     ways: usize,
+    at_grade: roads::Joined,
 }
 
 /// Write the archive of the region to `output` from the OSM `pbf` and the `terrain`; the metrics.
@@ -143,7 +147,7 @@ pub fn bake(
     let mut metrics = Map::new();
     let started = Instant::now();
     let cut = osm::selected(kinds, pbf, &binary, &placer.tiles, work)?;
-    let Solution { waters, drawn, water, roads: solved, kept, cut: cut_features, ways: solved_ways } =
+    let Solution { waters, drawn, water, roads: solved, kept, cut: cut_features, ways: solved_ways, at_grade } =
         solve(options, &cut, &binary, &placer.tiles, terrain, memory)?;
     // The second read places the features in the order of the file. The lifts wait for the other lifts, as the
     // lifts that end at one point share a station, and for the roads, which their pylons keep off. The features
@@ -275,6 +279,10 @@ pub fn bake(
         );
         let mut road_metrics = road_metrics(&solved.metrics);
         road_metrics.insert("cut_features".into(), cut_features.into());
+        road_metrics.insert(
+            "at_grade".into(),
+            json!({"ends": at_grade.ends, "feet": at_grade.feet, "crossings": at_grade.crossings}),
+        );
         let culverts: Vec<usize> = solved.culverts.iter().map(|&i| kept[i]).collect();
         let underpasses: Vec<usize> = solved.underpasses.iter().map(|&i| kept[i]).collect();
         // A vertex on a bed lies at the height of its leader, which the census reads. The census measures each other
@@ -620,7 +628,7 @@ fn solve(
     drop(pool);
     let water = json!({"lakes": water_metrics.lakes, "lakes_spilling": water_metrics.lakes_spilling,
                        "river_parts": water_metrics.river_parts, "turned": water_metrics.turned,
-                       "added_vertices": water_metrics.added});
+                       "added_vertices": water_metrics.added, "underground": water_metrics.underground});
     // A waterway that OSM draws uphill has turned round in `features`.
     for ((_, _, parts), (feature, z)) in waters.iter_mut().zip(features.into_iter().zip(levels)) {
         *parts = feature.parts.into_iter().zip(z).map(|(p, z)| Part { z, ..p }).collect();
@@ -640,6 +648,19 @@ fn solve(
     let [west, south, east, north] = osm::reach(tiles, MAX_ZOOM, LIFT_REACH_M);
     let ([x0, y1], [x1, y0]) = (world(west, south), world(east, north));
     let inside = |[x, y]: [f64; 2]| x > x0 && x < x1 && y > y0 && y < y1;
+    let pass = Instant::now();
+    let at_grade = roads::join(&mut ways, &mut beyond, &options.classes);
+    eprintln!(
+        "at grade: {} crossings, {} ends joined end to end, {} ends joined to a way in {:.1} s",
+        at_grade.crossings,
+        at_grade.ends,
+        at_grade.feet,
+        pass.elapsed().as_secs_f64()
+    );
+    for (rule, p) in at_grade.places.iter().take(AT_GRADE_LOGGED) {
+        let [lat, lon] = crate::degrees(*p);
+        eprintln!("at grade: {rule} at {lat:.7}, {lon:.7}");
+    }
     let (context, cut) = roads::context(&ways, &beyond, &inside);
     let kept: Vec<usize> = (0..ways.len()).filter(|f| !cut.contains(f)).collect();
     // Of the ways past the region, the solve reads only its context.
@@ -654,7 +675,7 @@ fn solve(
         memory,
     );
     eprintln!("roads: {:.1} s", started.elapsed().as_secs_f64());
-    Ok(Solution { waters, drawn, water, roads, kept, cut: cut.len(), ways: ways.len() })
+    Ok(Solution { waters, drawn, water, roads, kept, cut: cut.len(), ways: ways.len(), at_grade })
 }
 
 /// The curves of the `ways`, (outer half-width, part), whose boxes meet a segment of `lines` grown by REACH_M.
@@ -877,12 +898,12 @@ fn water_feature(name: &str, tags: &Tags, parts: Vec<Part>, options: &Options) -
     } else {
         Level::Natural
     };
-    let (half, bank, freeboard, curve) = if kind == Kind::River {
+    let (half, bank, freeboard, underground, curve) = if kind == Kind::River {
         let rules = waterway(name, tags, options);
         let curve = water::Curve { turn_max_deg: rules.curve_turn_max_deg, off_max_m: rules.curve_off_max_m };
-        (half_width(rules, tags), rules.bank_m, rules.freeboard_m, curve)
+        (half_width(rules, tags), rules.bank_m, rules.freeboard_m, rules.underground_m, curve)
     } else {
-        (0.0, 0.0, 0.0, water::Curve::default())
+        (0.0, 0.0, 0.0, f64::INFINITY, water::Curve::default())
     };
     water::Feature {
         kind,
@@ -890,6 +911,7 @@ fn water_feature(name: &str, tags: &Tags, parts: Vec<Part>, options: &Options) -
         half,
         bank,
         freeboard,
+        underground,
         curve,
         ele: tags.get("ele").and_then(|e| leading_number(e)).unwrap_or(f64::NAN),
         parts,

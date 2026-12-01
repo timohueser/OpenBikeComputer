@@ -107,7 +107,9 @@ The feature mask that the stamp pass writes is the one record of the ways for ev
 ground look paints the ways from it ([`roads.wgsl`](src:builder/web/src/lib/trailview/ground/roads.wgsl)).
 The forest, the plants, the rows of the fields and the rocks keep off the ways and the water by it
 (`kept_off` of [`features.wgsl`](src:builder/web/src/lib/trailview/terrain/features.wgsl)). So nothing
-grows on a road or in the water: all of them read the same plan.
+grows on a road or in the water: all of them read the same plan. They keep at most 3 m off the edge of a
+way: the records give the distance to a way exactly only that near it, so a wide crown reaches over the
+road.
 
 ## Placement
 

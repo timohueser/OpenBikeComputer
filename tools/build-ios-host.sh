@@ -12,6 +12,9 @@ mac_target="$(rustc -vV | sed -n 's/^host: //p')"
 case "$mac_target" in *-apple-darwin) ;; *) echo "OBCHost packaging requires macOS" >&2; exit 1 ;; esac
 build_dir="${CARGO_TARGET_DIR:-$root/target}"
 [[ "$build_dir" == /* ]] || build_dir="$root/$build_dir"
+headers="$(mktemp -d)"
+trap 'rm -rf "$headers"' EXIT
+cp sim/phone/host/include/* companion-ios/store-client/include/obc_client.h "$headers/"
 slices=()
 for target in aarch64-apple-ios aarch64-apple-ios-sim "$mac_target"; do
   library="$build_dir/$target/release/libobc_ios_host.a"
@@ -27,7 +30,7 @@ for target in aarch64-apple-ios aarch64-apple-ios-sim "$mac_target"; do
   elif [[ ! -f "$library" ]]; then
     continue
   fi
-  slices+=(-library "$library" -headers sim/phone/host/include)
+  slices+=(-library "$library" -headers "$headers")
 done
 build_dir="$(cd "$build_dir" && pwd -P)"
 framework="$build_dir/OBCHost.xcframework"
