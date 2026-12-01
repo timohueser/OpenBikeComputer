@@ -115,12 +115,15 @@ fn wall_side(finish: u32) -> u32 {
     return select(0u, LOOK_WALL_SIDE | select(0u, LOOK_BRIDGE_SIDE, (finish & M_BRIDGE_GROUND) != 0u), road_wall(finish));
 }
 
-// Whether a line of finish word `finish` is an asphalt road: a road class (a wall at its edge), not a rail or a path, of
-// an asphalt look. Only such a road has a verge (plan/piece.wgsl).
+// Whether a line of finish word `finish` is an asphalt road: a road class (a wall at its edge), not a rail or a path, whose
+// line_look is LOOK_ASPHALT, LOOK_MAIN or LOOK_MOTORWAY, in line_look's own tests. Only such a road has a verge
+// (plan/piece.wgsl).
 fn asphalt_road(finish: u32) -> bool {
-    let look = line_look(finish).x;
-    let asphalt = look == LOOK_ASPHALT || look == LOOK_MAIN || look == LOOK_MOTORWAY;
-    return (finish & (M_WALL | M_RAIL | M_PATH)) == M_WALL && asphalt;
+    let code = finish & 0xffu;
+    let material = (finish >> M_MATERIAL_SHIFT) & 15u;
+    let paved = code < 8u && (material == 0u || material > MATERIAL_STRIPS);
+    let soil = code >= 3u && code <= 6u && (finish & M_MARKED) == 0u;
+    return (finish & (M_WALL | M_RAIL | M_PATH)) == M_WALL && paved && !soil;
 }
 
 // Of the lines whose heights reach q's bin, but water, and on the ground of storey 0's alone: x the metres past the core
@@ -334,25 +337,34 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
         return;
     }
     let o = params.out + 4u * k;
-    if (!makes) {
-        // A terrain vertex: ground, with its nearest way.
-        let way = nearest_way(q, mpu);
-        piece[o] = bitcast<u32>(NONE);
-        piece[o + 1u] = look_word(MAT_GROUND, 0u, way.y);
-        piece[o + 2u] = place_word(way.x, max(way.w, 0.0));
-        piece[o + 3u] = 0u;
-        return;
-    }
-    if (terrain_only) {
+    if (makes && terrain_only) {
         if (label == M_NONE) {
             piece[o] = bitcast<u32>(h);
         }
         return;
     }
-    var look = corner_look(q, label, mpu);
+    var look = vec2u(MAT_GROUND, 0u);
+    if (makes) {
+        look = corner_look(q, label, mpu);
+    }
+    // A terrain vertex, or a corner of a ground face: ground, with its nearest way for the ground terms; a shoulder takes
+    // that way's wall class. One call: nearest_way inlines large (tools/check_height_shaders.mjs).
+    let ground = (look.x & 127u) == MAT_GROUND;
+    if (ground) {
+        let way = nearest_way(q, mpu);
+        let side = select(0u, u32(way.z) << SIDE_SHIFT, ((look.x >> 7u) & 15u) == CODE_ROAD_SURFACE);
+        look = vec2u(look_word(MAT_GROUND, 0u, way.y) | side, place_word(way.x, max(way.w, 0.0)));
+    }
+    if (!makes) {
+        piece[o] = bitcast<u32>(NONE);
+        piece[o + 1u] = look.x;
+        piece[o + 2u] = look.y;
+        piece[o + 3u] = 0u;
+        return;
+    }
     // Ground takes the pages' normal (piece.wgsl); a paved face the function's, over NORMAL_STEP_M each side.
     var n = vec3f(0.0, 0.0, 1.0);
-    if ((look.x & 127u) != MAT_GROUND) {
+    if (!ground) {
         let low = max(q - vec2i(step), vec2i(0));
         let high = min(q + vec2i(step), cell);
         let metres = vec2f(high - low) * mpu;
@@ -361,11 +373,6 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
         if (known(h) && abs(east) < 1e3 && abs(north) < 1e3) {
             n = normalize(vec3f(-east, -north, 1.0));
         }
-    } else {
-        // Ground: its nearest way, for the ground terms; a shoulder takes that way's wall class.
-        let way = nearest_way(q, mpu);
-        let side = select(0u, u32(way.z) << SIDE_SHIFT, ((look.x >> 7u) & 15u) == CODE_ROAD_SURFACE);
-        look = vec2u(look_word(MAT_GROUND, 0u, way.y) | side, place_word(way.x, max(way.w, 0.0)));
     }
     // A storey's corner: its deck's build and planks, from its label's line.
     if (params.offsets != 0u && label != M_NONE) {
