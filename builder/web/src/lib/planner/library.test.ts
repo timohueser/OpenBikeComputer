@@ -13,6 +13,14 @@ describe('plan file', () => {
         expect(imported.trip.pace).toBe('easy');
     });
 
+    it('exports unnamed plans with an importable fallback title', () => {
+        const padded = ' '.repeat(120) + 'a'.repeat(121);
+        for (const [name, expected] of [[' ', 'New route'], [padded, 'a'.repeat(120)]]) {
+            const plan = newPlan({ points: [], routeOrder: [], days: 1, name });
+            expect(importPlan(exportPlan(plan)).name).toBe(expected);
+        }
+    });
+
     it('writes the riding time at the pace of the plan into its summary', () => {
         const trip = testTrip(), line = testLine(trip);
         expect(planSummary(trip, line).seconds).toBe(Math.round(line.seconds));
