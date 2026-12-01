@@ -230,7 +230,7 @@ fn plant(c: u32, cell: vec2i, f: FieldRows, index: vec2i, at: vec2i, thin: f32, 
     }
     model += mix_bits3(at.x, at.y, 2u) % max(word >> 18u, 1u);
     let m = models[model];
-    if (kept_off(s, m.spread * height)) {
+    if (crown_off(s, m.spread * height)) {
         return;
     }
     let stood = stand_ground(s, at);

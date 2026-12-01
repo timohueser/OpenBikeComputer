@@ -32,8 +32,9 @@ const SHARE_STEPS: f32 = 254.0;
 const UNSHAPED: f32 = 1.0;
 
 const CONFLICT: u32 = 2u;
-// In water or in a building.
+// In water or in a building, a deck or a tunnel part; WET with it in water.
 const TAKEN: u32 = 8u;
+const WET: u32 = 4u;
 // The coarsest level with masks, as NEAR of bins.ts.
 const MASK_LEVEL: u32 = 16u;
 // As MASK_RANGE and MASK_KNEE of stamp.wgsl.
@@ -275,4 +276,24 @@ fn kept_off(s: vec2f, clear: f32) -> bool {
     let mask = mask_at(s, u32(ceil(lod(s))), true);
     let edge = select(mask.edge - mask.walk, abs(mask.across) - TREAD_CLEAR_M + TREAD_GRACE_M, mask.trodden);
     return mask.level != 0u && ((mask.kind.y & TAKEN) != 0u || (mask.kind.x != 0u && edge < clear));
+}
+
+// Whether the mask keeps a crown off a point: as `kept_off` with its reach, and where what it takes on dry land (a
+// building, a deck, a tunnel part) lies within the reach to any of four sides. A crown may hang over water.
+fn crown_off(s: vec2f, reach: f32) -> bool {
+    return kept_off(s, reach) || built_at(s + vec2f(reach, 0.0)) || built_at(s - vec2f(reach, 0.0))
+        || built_at(s + vec2f(0.0, reach)) || built_at(s - vec2f(0.0, reach));
+}
+
+// Whether the texel of the finest mask that holds a point is taken on dry land: the texel that `mask_at` reads.
+fn built_at(s: vec2f) -> bool {
+    for (var level = u32(ceil(lod(s))); level >= MASK_LEVEL; level--) {
+        let t = texel_of(s, level);
+        let whole = t.whole + vec2i(round(t.part));
+        let slot = mask_of(level, whole);
+        if (slot != 0u) {
+            return (mask_flags(slot - 1u, whole) & (TAKEN | WET)) == TAKEN;
+        }
+    }
+    return false;
 }
