@@ -1471,6 +1471,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "invekos-at"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Declared agricultural parcels of Austria for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://geometadatensuche.inspire.gv.at/metadatensuche/srv/api/records/ec67236b-f5cd-4017-adc1-76918f2a4f9d"
+attribution = "Datenquelle: AMA"
+obligations = "Credit the source as the attribution says and state modifications"
+fetch = { kind = "capture", url = "https://inspire.lfrz.gv.at/009501/ds/inspire_schlaege_2026-1_polygon.gpkg.zip" }
+extent = [9.5, 46.3, 17.2, 49.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-ie"
 kind = "data"
 group = "Land cover and imagery"
