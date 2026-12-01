@@ -142,11 +142,12 @@ fn basis(road: &Road, way: &Way, profile: &Profile) -> Option<CostBasis> {
         Weighting::Weighted { .. } => suitability::way(road, &way.tags, facts.country(), profile),
     }?;
     let mut cost = suitability.basis;
-    // A signed route discounts only the preference above the physical and traffic floor.
+    // A signed route takes away only the preference above the physical and traffic floor: a share of
+    // it for each level, and all of it at most.
     if mode == BIKE && !cost.ferry && profile.route_bonus != 0.0 && facts.ranks != [0, 0] {
         let preference = (cost.factor - suitability.minimum_factor).max(0.0);
-        cost.factor = suitability.minimum_factor
-            + preference * (1.0 - f64::from(facts.ranks[usize::from(road.reversed)]) * profile.route_bonus);
+        let kept = 1.0 - f64::from(facts.ranks[usize::from(road.reversed)]) * profile.route_bonus;
+        cost.factor = suitability.minimum_factor + preference * kept.max(0.0);
     }
     if facts.doubts[usize::from(road.reversed)] & mode != 0 {
         cost.factor *= UNCERTAIN_ACCESS;
@@ -442,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    fn cycling_networks_favour_touring_by_level_without_discounting_walks_or_pushing() {
+    fn a_signed_cycle_route_takes_the_class_preference_away_only_where_the_rider_cycles() {
         let shape = vec![point(0, 0.0), point(1000, 0.0)];
         let template = Road { access: BIKE | FOOT | PUSH, ..road(shape.clone()) };
         let mut graph = Graph {
@@ -461,13 +462,20 @@ mod tests {
         };
         let ordinary = cost(&graph, "touring");
         let walking = cost(&graph, "hiking");
-        let mut previous = ordinary;
+        // The same road with the class of a cycleway has no class preference.
+        set(&mut graph, Road { class: 0, ..template.clone() });
+        let floor = cost(&graph, "touring");
+        set(&mut graph, template.clone());
+        let mut previous = cost(&graph, "gravel");
         let route = |network| vec![("type", "route"), ("route", "bicycle"), ("network", network)];
         let mut local: Route = (10, route(""), vec![(Id::Way(1), "")]);
         for network in ["", "lcn", "rcn", "ncn", "icn"] {
             local.1 = route(network);
             graph.osm.relations = relations(&[&local]);
-            let preferred = cost(&graph, "touring");
+            // Touring pays no class preference at any level; gravel pays less of it at each level.
+            assert!(floor < ordinary);
+            assert_eq!(cost(&graph, "touring"), floor);
+            let preferred = cost(&graph, "gravel");
             assert!(preferred < previous);
             assert_eq!(cost(&graph, "hiking"), walking);
             previous = preferred;
@@ -477,7 +485,11 @@ mod tests {
         local.1 = route("lcn");
         local.2.push((Id::Relation(20), ""));
         graph.osm.relations = relations(&[&local, &parent]);
-        assert_eq!(cost(&graph, "touring"), previous);
+        assert_eq!(cost(&graph, "gravel"), previous);
+        let gravel = profiles.iter().find(|p| p.name == "gravel").unwrap();
+        let tags = Tags::from_pairs([("highway", "residential")]);
+        let least = suitability::way(&template, &tags, Default::default(), gravel).unwrap().minimum_factor;
+        assert!(f64::from(previous) > least * f64::from(template.length_m));
         local.1.push(("state", "proposed"));
         graph.osm.relations = relations(&[&local, &parent]);
         assert_eq!(cost(&graph, "touring"), ordinary);
@@ -494,11 +506,14 @@ mod tests {
         set(&mut graph, template.clone());
         local.2[0].1 = "";
         graph.osm.relations = relations(&[&local, &parent]);
-        // The discount stops at the traffic floor: a signed main road never undercuts a quiet road.
+        // The traffic floor stays: a signed main road costs more than a signed quiet road, and touring
+        // leaves it for a quiet road with no route that is less than a quarter longer.
         let quiet = cost(&graph, "touring");
         set(&mut graph, Road { class: 2, ..template.clone() });
         graph.osm.ways = way(&[0, 1], &[("highway", "primary"), ("maxspeed", "90")]);
-        assert!(cost(&graph, "touring") > quiet && cost(&graph, "road") > quiet);
+        let main = cost(&graph, "touring");
+        assert!(main > quiet && cost(&graph, "road") > quiet);
+        assert!(main > ordinary * 6 / 5 && main < ordinary * 4 / 3);
         graph.osm.ways = way(&[0, 1], &[("highway", "residential")]);
         set(&mut graph, Road { access: FOOT | PUSH, ..template });
         let pushing = cost(&graph, "touring");

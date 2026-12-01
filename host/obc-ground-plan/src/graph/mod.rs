@@ -1,8 +1,9 @@
 //! The way graph of one cell: every way and waterway as its curve with samples at global parameters,
 //! split at the cell lines; the junctions with their hosts, the joints and the ends; snapped ends and
 //! their links; a level per way piece; and every crossing with its type. `levels` adds the step of the
-//! ladder of each crossing and the states and end lines of the bridge and tunnel ways; the bake runs it, and
-//! with the storeys a cell splits its ways at the end lines that the tiles carry (`level_tags::split`).
+//! ladder of each crossing and the states and end lines of the bridge ways and of the ways that end at a crossing; the
+//! bake runs it, and with the storeys a cell splits its ways at the end lines that the tiles carry
+//! (`level_tags::split`).
 //!
 //! Every decision reads only data within its reach of the element it decides (the rows of
 //! `reach_rows`), so two cells give the same graph where both hold complete data.
@@ -32,9 +33,6 @@ pub use curve::{point, s_at, u_at, water_curves, water_grades, water_level, Span
 pub use forecourt::Forecourt;
 pub use levels::{check_levels, levels, step, EndKind, EndLine, Ladder, Levels, Run, State, Step, Structures};
 pub use open::OpenEnd;
-
-/// Whether the storey under the ground is built (the feature `bores`): its tunnel ways split by their states.
-pub const BORES: bool = cfg!(feature = "bores");
 
 /// The coarsest sample step: the grid of level l is `BASE_STEP_M / 2^l` along a span.
 pub const BASE_STEP_M: f64 = 16.0;
@@ -387,9 +385,6 @@ pub struct WayGraph {
     /// Empty from `build`: `levels` fills it.
     pub levels: Levels,
     pub stats: GraphStats,
-    /// The graph of the storeys (`build_levelled`): its ways are the stretches of the states that the tiles carry, so
-    /// a tunnel way here is a BORE stretch; in the graph of `build` it is a whole tunnel, whose states it does not know.
-    pub levelled: bool,
     /// The openings of the built tunnel ends about the cell, which the ways that end there widen to
     /// (`faces::approach`); empty from `build`, the caller sets them.
     pub mouths: Vec<crate::openings::Mouth>,
@@ -549,30 +544,22 @@ pub fn build_open(
 fn build_with(cell: CellKey, input: &CellInput, rules: &Sections, levelled: Option<f64>, ends: &[OpenEnd]) -> WayGraph {
     let area = work_area(cell);
     let mut stats = GraphStats::default();
-    // The levels read every tunnel; the graph of the storeys reads a shallow one (`parts::tunnel`) with the bores.
-    let (mut parts, mut part_rules) = parts::parts(input, rules, &mut stats, levelled.is_none() || BORES);
+    // The levels read a shallow tunnel (`parts::tunnel`) as a tunnel; the graph of the storeys lays it on the ground.
+    let (mut parts, mut part_rules) = parts::parts(input, rules, &mut stats, levelled.is_none());
     let (mut samples, sampled): (Vec<Vec<Sample>>, Vec<Vec<bool>>) =
         parts.iter().zip(&part_rules).map(|(part, rule)| curve::samples(part, rule, cell, area)).unzip();
     let plan = points::pieces(&parts, &sampled, input, &mut stats);
-    // Levels first: a tunnel's stretches take the level of their state before any stage reads a level, so an OPEN
-    // stretch crosses and joins as the ground way that it is.
-    let plan = if levelled.is_some() && BORES {
-        level_tags::split(cell, &parts, input, &mut samples, plan, true)
-    } else {
-        plan
-    };
     let plan = open::open(cell, &parts, &mut samples, plan, ends);
     let plan = crossings::crossings(cell, area, &parts, &part_rules, &mut samples, plan, &mut stats);
     let plan = snap::snap(cell, area, &mut parts, &mut part_rules, &mut samples, plan, &mut stats);
     let plan = match levelled {
         Some(band_m) => {
-            let plan = level_tags::split(cell, &parts, input, &mut samples, plan, false);
+            let plan = level_tags::split(cell, &parts, input, &mut samples, plan);
             level_tags::ground_junctions(&parts, input, rules, band_m, &samples, plan)
         }
         None => plan,
     };
     let mut g = points::assemble(cell, area, parts, &part_rules, samples, plan, stats);
-    g.levelled = levelled.is_some();
     open_culverts(&mut g, input, rules);
     g
 }

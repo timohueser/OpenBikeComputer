@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { promisify } from 'node:util';
+import { dispatcher, lastStep } from '../dispatch.mjs';
+import { PIXEL, folder, service } from './support.mjs';
+
+const CLI = new URL('../cli.mjs', import.meta.url).pathname;
+
+/** `obc tune ARGS` as a session named `by`; the output, or the message of a refusal. */
+async function tune(hub, by, ...args) {
+    const env = { ...process.env, OBC_TUNE_HUB: hub.origin, OBC_TUNE_TOKEN: 'agent', OBC_TUNE_BY: by, OBC_TUNE_SCRATCH: hub.scratch };
+    try {
+        return (await promisify(execFile)('node', [CLI, ...args], { env })).stdout;
+    } catch (error) {
+        return error.stderr;
+    }
+}
+
+test('a session takes a unit from the brief to the review, and a fresh one reads the owner\'s notes', async () => {
+    const hub = { ...(await service()), scratch: folder() };
+    try {
+        const unit = 'task/model-bosnian-pine', images = folder(), notes = join(images, 'notes.md');
+        assert.match(await tune(hub, 'one', 'brief', unit), /has not started\. The owner starts a unit on the hub/);
+        await hub.owner('POST', `/api/units/${unit}/start`, { title: 'Model: Bosnian pine', brief: 'Build the model and show its sheet.' });
+        assert.equal(await tune(hub, 'one', 'next'), `${unit} tune\n`);
+        const brief = await tune(hub, 'one', 'brief', unit);
+        assert.match(brief, /Phase: tune[\s\S]*Build the model and show its sheet\.[\s\S]*Make round 1/);
+        assert.match(await tune(hub, 'two', 'brief', unit), /is with "one"[\s\S]*--take/);
+
+        writeFileSync(join(images, 'sheet.webp'), PIXEL);
+        writeFileSync(notes, 'The sheet, three tiers.\n');
+        assert.match(await tune(hub, 'one', 'submit', unit, '--notes', notes, '--images', images), /Round 1 of task\/model-bosnian-pine waits for the owner/);
+
+        const marked = `data:image/webp;base64,${Buffer.from(PIXEL).toString('base64')}`;
+        await hub.owner('POST', `/api/units/${unit}/rounds/1/feedback`, { verdict: 'changes', note: 'Too dark.', images: { 'sheet.webp': { pins: [{ x: 0.25, y: 0.5, text: 'Crown too round' }], strokes: [], marked } } });
+        const fix = await tune(hub, 'three', 'brief', unit);
+        assert.match(fix, /Phase: fix[\s\S]*Too dark\.[\s\S]*## sheet[\s\S]*1\. at 25 % from the left, 50 % from the top: Crown too round/);
+        const path = /Look at the marked picture: (.+)/.exec(fix)[1];
+        assert.deepEqual(new Uint8Array(readFileSync(path)), PIXEL);
+        assert.match(await tune(hub, 'three', 'land', unit), /cannot land: the owner has not approved the last round/);
+
+        assert.match(await tune(hub, 'three', 'submit', unit, '--notes', notes, '--images', images), /Round 2 of task\/model-bosnian-pine waits for the owner/);
+        await hub.owner('POST', `/api/units/${unit}/rounds/2/feedback`, { verdict: 'approved', note: 'Land it with the second row.', images: {} });
+        assert.match(await tune(hub, 'three', 'brief', unit), /Phase: land[\s\S]*approved round 2[\s\S]*The owner wrote with the approval:\nLand it with the second row\./);
+    } finally {
+        await hub.close();
+    }
+});
+
+test('the dispatcher fills its slots, and rests after a session that ends without a result', async () => {
+    const hub = await service();
+    process.env.OBC_TUNE_HUB = hub.origin;
+    process.env.OBC_TUNE_TOKEN = 'agent';
+    try {
+        await hub.owner('POST', '/api/units/region/alps/start', {});
+        await hub.owner('POST', '/api/units/region/taiga/start', { model: 'astra-high' });
+        // A session that blocks its unit did its work; one that only ends did not.
+        const works = ['node', '-e', `fetch('${hub.origin}/api/units/{unit}/block', { method: 'POST', headers: { authorization: 'Basic ${btoa('x:agent')}' }, body: JSON.stringify({ by: process.env.OBC_TUNE_BY, reason: '{prompt}' }) })`];
+        let clock = 0;
+        const dirs = [];
+        const { tick, running } = dispatcher({ slots: 2, agents: { claude: { run: ['node', '-e', '0'] }, 'astra-high': { run: works } }, now: () => clock, worktree: unit => (dirs.push(unit), folder()) });
+        /** One round of the dispatcher at `minutes`, then the end of each session that it started. */
+        const round = async minutes => {
+            clock = minutes * 60_000;
+            await tick();
+            const started = [...running.keys()];
+            await Promise.all([...running.values()].map(session => session.ended));
+            await new Promise(resolve => setTimeout(resolve, 0));
+            return started;
+        };
+        const units = async () => (await hub.owner('GET', '/api/state')).units;
+
+        assert.deepEqual(await round(0), ['region/alps', 'region/taiga'], 'the oldest units first, one per slot');
+        assert.deepEqual(dirs, ['region/alps', 'region/taiga']);
+        const reported = (await hub.owner('GET', '/api/state')).dispatcher;
+        assert.equal(reported.busy, 2);
+        assert.deepEqual(Object.keys(reported.sessions).sort(), ['region/alps', 'region/taiga'], 'the hub shows each running session');
+
+        assert.deepEqual(await round(1), [], 'a session ended early: no session starts for five minutes');
+        const taiga = (await units())['region/taiga'];
+        assert.deepEqual([taiga.status, taiga.reason], ['blocked', 'Work on tune unit region/taiga with the tune skill.'], 'the Codex row ran, with the prompt of the unit');
+        assert.match(taiga.by, /^astra-high in slot 2 of the dispatcher$/);
+        assert.equal((await units())['region/alps'].status, 'queued');
+
+        assert.deepEqual(await round(4), []);
+        assert.deepEqual(await round(7), ['region/alps']);
+        assert.deepEqual(await round(8), [], 'the second early end: ten minutes');
+        assert.deepEqual(await round(17), []);
+        assert.deepEqual(await round(19), ['region/alps']);
+        assert.deepEqual(await round(20), []);
+        const alps = (await units())['region/alps'];
+        assert.equal(alps.status, 'blocked', 'three early ends block a unit');
+        assert.match(alps.reason, /ended 3 times without a result/);
+    } finally {
+        await hub.close();
+    }
+});
+
+test('the last step of a session is the newest step that its log shows, from Claude or from Codex', () => {
+    const claude = [
+        { type: 'assistant', message: { content: [{ type: 'text', text: 'Baking the box.' }, { type: 'tool_use', name: 'Bash', input: { command: 'obc data update local', description: 'Bake the Pinhão box' } }] } },
+        { type: 'user', message: { content: [{ type: 'tool_result', content: 'done\nmore' }] } },
+    ];
+    assert.equal(lastStep(`{"cut off": \n${claude.map(e => JSON.stringify(e)).join('\n')}\n`), 'Bake the Pinhão box');
+    assert.equal(lastStep(JSON.stringify({ type: 'item.started', item: { type: 'command_execution', command: 'bash -lc "obc ready"' } })), 'bash -lc "obc ready"');
+    assert.equal(lastStep('not json\n'), '');
+});

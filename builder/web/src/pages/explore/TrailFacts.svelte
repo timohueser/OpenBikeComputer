@@ -8,7 +8,7 @@
     import Card from '../../lib/ui/Card.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import { kindName } from './SignedCard.svelte';
-    import { shownDescription } from './signed-page';
+    import { osmCredit, shownDescription } from './signed-page';
     import { heldStages } from './strip';
     import type { TrailRow } from './trail-page';
 
@@ -59,7 +59,7 @@
         <p class="foot">
             {#if record.operator}<span>{record.operator}</span>{/if}
             {#if record.credit}<span>Route data: {record.credit}</span>{/if}
-            <span>Route from OpenStreetMap</span>
+            <span>{osmCredit(record)}</span>
         </p>
     </Card>
 </div>

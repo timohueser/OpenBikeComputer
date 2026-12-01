@@ -1,0 +1,4 @@
+name = "Carta de Ocupação do Solo da Região Autónoma dos Açores 2018 (COS.A), level 3, GeoJSON of its WFS"
+sources = ["land-cover-pt-20"]
+coverage = "The Azores"
+urls = ["https://visualizador-idea.ambiente.azores.gov.pt/postgresql/idea/public/cosa/cgi-bin/qgis_mapserv.fcgi?SERVICE=WFS&VERSION=1.1.0&REQUEST=GetFeature&TYPENAME=cosa_2018_n3&PROPERTYNAME=codigo,geometry&OUTPUTFORMAT=GeoJSON&SRSNAME=EPSG:4326"]
