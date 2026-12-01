@@ -146,6 +146,32 @@
         }
       },
       {
+        "source": "forest-type-at-west",
+        "protocol": "raster",
+        "combine": "refine",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1", "needleleaf-forest"],
+            ["2", "mixed-forest"],
+            ["3", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
+        "source": "forest-type-at-east",
+        "protocol": "raster",
+        "combine": "refine",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1", "needleleaf-forest"],
+            ["2", "mixed-forest"],
+            ["3", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
         "source": "corine-land-cover",
         "protocol": "raster",
         "combine": "refine",
