@@ -43,6 +43,17 @@ function start(command, { unit, by, dir }) {
     return { log, ended: new Promise(resolve => child.on('close', resolve).on('error', resolve)) };
 }
 
+/** The weekly limits that the `usage` command of an agent prints, as `all models 3 %, Fable 1 %`; empty without one. */
+function weekly(command) {
+    if (!command) return '';
+    try {
+        const text = execFileSync(command[0], command.slice(1), { cwd: ROOT, encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'ignore'] });
+        return [...text.matchAll(/week \(([^)]+)\): (\d+)% used/g)].map(([, name, share]) => `${name} ${share} %`).join(', ') || '?';
+    } catch {
+        return '?';
+    }
+}
+
 const tail = log => {
     try {
         return readFileSync(log, 'utf8').slice(-LOG_TAIL);
@@ -56,7 +67,7 @@ const tail = log => {
  * it ends what finished, reports, and fills the free slots. The clock and the two functions that
  * touch the machine can be replaced.
  */
-export function dispatcher({ slots = 4, agents, now = Date.now, worktree = worktreeOf, run = start }) {
+export function dispatcher({ slots = 4, agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly }) {
     const running = new Map();
     let pause = 0, until = 0, first = true;
     return {
@@ -81,6 +92,8 @@ export function dispatcher({ slots = 4, agents, now = Date.now, worktree = workt
                 }
                 // After the requeue: when it fails, the next tick ends this session again.
                 running.delete(unit);
+                // The weekly share moves with every session of the login, so one alone measures its own.
+                if (session.weekly) console.log(`${unit}: ${session.agent}, ${Math.round((now() - session.started) / 60_000)} min, weekly ${session.weekly} → ${usage(agents[session.agent].usage)}, ${running.size} other session(s) running; the tokens are at the end of ${session.log}`);
                 ended++;
             }
             // One rest for all the sessions that ended early together.
@@ -112,7 +125,7 @@ export function dispatcher({ slots = 4, agents, now = Date.now, worktree = workt
                         await post(unit, 'block', { by, reason: `The dispatcher could not make the worktree of this unit:\n\n${String(error.message).slice(0, 3000)}` });
                         continue;
                     }
-                    const session = { slot, by, ...run(agents[agent].map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir }) };
+                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(agents[agent].run.map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir }) };
                     session.ended.then(() => (session.done = true));
                     running.set(unit, session);
                 }
