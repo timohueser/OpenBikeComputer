@@ -743,10 +743,10 @@ type Reach<'a> = (&'a Way, (usize, usize), (f64, f64));
 /// The levels of a run of reaches that meet one to one, per reach, and the run's number of underground
 /// stretches. The run goes down in chains. The first starts under the cap. A chain's levels are the highest
 /// that never rise within it and lie under the `reach_bounds` of its samples. Where a level would lie more
-/// than `underground` under the terrain at the line, the chain ends: the samples from there to the `crest`
-/// after them have no level, and a new chain starts at the crest at its bound, so that a line over higher
-/// ground does not climb it in steps of flat water. A sample with no known terrain takes the level before
-/// it, or after it at the start.
+/// than `underground` under the terrain at the line, the chain ends: the samples from there past the `crest`
+/// after them have no level, and a new chain starts at its bound at the first sample past the crest where
+/// the line no longer climbs, so that a line over higher ground does not climb it in steps of flat water. A
+/// sample with no known terrain takes the level before it, or after it at the start.
 fn run_levels(run: &[Reach], cap: f64) -> (Vec<Vec<f64>>, usize) {
     let (mut under, mut lake, mut ground, mut depth) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for &(way, (a, b), skip) in run {
@@ -767,7 +767,12 @@ fn run_levels(run: &[Reach], cap: f64) -> (Vec<Vec<f64>>, usize) {
             if ground[i] - level > depth[i] {
                 stretches += 1;
                 let Some(top) = crest(&under[i + 1..], depth[i]) else { break };
-                (i, least) = (i + 1 + top, f64::INFINITY);
+                // At the crest the terrain falls away behind the head of the new chain, and its bank top stands
+                // over it. Where the line no longer climbs, the head lies in a cut, as a spring's does.
+                let c = i + 1 + top;
+                let head = (c + 1..under.len()).find(|&k| under[k].is_finite() && ground[k] <= ground[k - 1]);
+                let Some(head) = head else { break };
+                (i, least) = (head, f64::INFINITY);
                 continue;
             }
             z[i] = level;
@@ -1245,7 +1250,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_over_higher_ground_leaves_the_climb_underground_and_starts_again_at_the_crest() {
+    fn a_stream_over_higher_ground_leaves_the_climb_underground_and_starts_again_where_it_falls_past_the_crest() {
         // The line falls into a valley, climbs 60 m over 400 m and falls again; a tributary from the south
         // joins it 800 m east. Never rising from the valley, the stream would lie more than 10 m under the
         // terrain from 265 m to 935 m east. Its way is whole, or split into two ways 400 m east, on the climb.
@@ -1271,14 +1276,15 @@ mod tests {
             // under the terrain.
             for (n, level) in z.iter().enumerate() {
                 let (e, line) = (50 * n, height(50.0 * n as f64));
-                assert_eq!(level.is_nan(), (300..600).contains(&e), "{e} m: {level}");
+                assert_eq!(level.is_nan(), (300..=600).contains(&e), "{e} m: {level}");
                 assert!(level.is_nan() || (*level <= line - 0.3 && *level >= line - 10.0), "{e} m: {level} at {line}");
             }
-            // The new chain starts at the crest from its own terrain, and nothing rises through the confluence.
-            assert!((z[12] - (height(600.0) - 0.345)).abs() < 0.01, "{}", z[12]);
-            assert!(falls(&z[..6]) && falls(&z[12..]) && falls(&tributary));
+            // The new chain starts from its own terrain, and nothing rises through the confluence.
+            assert!((z[13] - (height(650.0) - 0.345)).abs() < 0.01, "{}", z[13]);
+            assert!(falls(&z[..6]) && falls(&z[13..]) && falls(&tributary));
             assert_eq!(tributary[2], z[16]);
-            // The kept line has two runs with levels, the second from the crest on.
+            // The kept line has two runs with levels. The second starts one sample past the crest, where the
+            // line falls: at the crest the terrain falls away behind the head of the water.
             let kept = kept_of(&features, &ground);
             let (east, kept): (Vec<f64>, Vec<f64>) = main
                 .flat_map(|f| kept[f].0.iter().copied().zip(kept[f].1.iter().copied()).skip(usize::from(f > 0)))
@@ -1288,7 +1294,7 @@ mod tests {
                 .map(|i| east[i])
                 .collect();
             assert_eq!(starts.len(), 2, "{starts:?}");
-            assert!((starts[1] - 600.0).abs() < 0.01, "{starts:?}");
+            assert!((starts[1] - 605.0).abs() < 0.01, "{starts:?}");
         }
     }
 
