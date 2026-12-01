@@ -1,36 +1,8 @@
 //! The records of a cell: its candidates with the data that `decide` reads, listed per bin, so that
 //! a reader gives any point the overlay's label by the overlay's own decision, near and far.
 //!
-//! A block is little-endian words; coordinates are frame units from the cell's origin. A change of
-//! the layout changes `MAGIC`.
-//!
-//! | Words | Holds |
-//! | --- | --- |
-//! | head | `HEAD` words: `MAGIC`; the counts of candidates, labels and lines; the offsets of the candidates, labels, lines, samples, extras and bin headers; the cell's row of zoom 16; the offset of the blend edges; the offset of the junction table and the count of its records; the offset of the outline edges; the offset of the sidewalks' table |
-//! | rules | `heights::RULES` words: the rule values of the heights (`HeightRules::words`) |
-//! | candidates | `CAND` words each: kind, key, glob order, label, line, then offset and count of its discs, beyond cuts and parts in the extras |
-//! | labels | `LABEL` words each: surface, owner kind, rank, height rule; owner id (a junction's: the index of its junction record); material line; rail line of a crossing; 4 host lines (a forecourt's: its lanes'); 4 other lines (none for a junction: its record holds its arms) |
-//! | lines | `LINE` words each, one per leg of a way (`legs`), a way's legs in order, the water after the ways: way, finish code (0 for water) with flags, material and the leg (`LEG_SHIFT`), first sample, sample count, cut, fill, reach (m), the painter's rank (0 for a forecourt, the approach of a clear opening, else the class rank + 1), shoulder, verge (m), return grade, half-width (m), the kind of each end, the steepest fill and cut, the fill's rise and crest (m); then the ceiling lines (`CEILING`), whose cut and fill words hold their flat ends and whose return grade holds their drop |
-//! | samples | `SAMPLE` words each: x, y, half-width (units), metres along, glob order, height, bank, grade, mitre direction x, y, health radius left and right (units) |
-//! | extras | discs (`DISC` words), beyond cuts (a cut and a label), parts (a way and two cuts, each with a flag) |
-//! | junctions | the table, a word per junction record: its offset; then the records (`junction`) |
-//! | sidewalks | the ramps' `end_slope` and `end_round_m`, the count of record lines R; per record line `WALK_LINE` words: its first rule (bits 0-19) and its count of rules, its class's sidewalk width in cm (low half), kerb rise in mm (bits 16-23) and kerb top's width in cm; then the rules, `WALK_RULE` words each: the tip x, y (units), its unit direction (`pack2x16snorm`), the width there in cm (low half), whether its slab lies on the direction's left (bit 16) and how far across it reaches in cm (bits 17-31) (`walk::End`) |
-//! | blend edges | `BLEND` words each: the ends a (x, y) and b (x, y) as i32 bits, the label of the blend face, the label of the face beyond (u32::MAX for terrain) |
-//! | outline edges | `EDGE` words each (`edge_ends`, `edge_line`): the end a (x, y) as i32 bits with the paved face on the left; b − a as two i16 (x low); the host line, low half, and the terrain's grade outward at a in 1/`GRADE_STEPS` (i16, `i16::MIN` unknown), high half; the paved height at a and at b; the plain terrain where the cones from a and from b start to let go (NaN unknown); the grade at b, low half, and the turn at b in 1/`TURN_STEPS` of π (i16, `i16::MIN` none), high half; the turn at a, low half |
-//! | bins | `BINS`² headers of `HEADER` words (the first word of the bin's items; the counts of items and segments; of height segments and height discs; the words of the items and the count of blend edges), then per bin its candidate items, segments, height segments, height discs, blend edges, and in half words (the first low) the count of its outline edges followed by them |
-//!
-//! Floats are f32 bits. A side is right or left of the line's direction in frame axes (y south).
-//! A candidate item is its index with its winding number at the bin's reference point (its middle
-//! plus half a unit) + 128 << 16, its run count, then per run a vertex count and the vertices (x, y)
-//! of a ring's consecutive edges that meet the bin grown by `MARGIN_M`. The vertices are the rings'
-//! own, so two cells hold the same edges. A segment item `line | sample << 16` is the centre line
-//! from that sample to the next. A blend edge is an edge of the overlay's faces between a blend face
-//! (a junction's region or band, a joint's face, a platform) and a face of another label, with the blend face on its left (the side
-//! where cross(b − a, q − a) > 0); a bin lists by index every one within `MARGIN_M` of its square. A
-//! bin lists by index every outline edge within its host's reach of its square, by host line.
-//! Two cells give a point the same distance to the blend edges, bit for bit below
-//! `heights.region_fade_m` and within `check::BLEND_TOL` up to `MARGIN_M`: past that, an edge may end
-//! elsewhere. Snap rounding does not guarantee the bits; the border check holds them.
+//! The layout of a block is section 1 of `specs/trailview-records.md`. A change of the layout changes
+//! `MAGIC`.
 
 pub mod check;
 pub mod far;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CELL_LEVEL, MODEL_ROW, Records } from './model';
+import { CELL_LEVEL, MODEL_ROW, Records, type Source } from './model';
 import { DeviceCache } from './device-cache';
 import { FakeCaches } from '../../../../test-support/fake-caches';
 import { BUDGETS, MiB } from '../budget';
@@ -333,6 +333,30 @@ describe('the records store', () => {
         expect([records.loading, records.stats.failed, records.waits(cells[7].node)]).toEqual([false, 8, false]);
     });
 
+    it('puts a cell\'s far block after its near rows: its pages draw it as strokes, but those of the finest level and of a cell whose far block the crate refused look their ways up', async () => {
+        const { records, posted } = await store();
+        records.update([{ node: A, distance: 0 }, { node: B, distance: 1 }]);
+        await settle();
+        // A far block of one line with two samples, as faces::records::far lays it out: the head, the lines, the samples.
+        const far = new Uint32Array(MODEL_ROW + 5);
+        far.set([0x4f424603, 0, 0, 1, 40, 40, 40, 58, 82]);
+        far.set([0, 0, 0, 2], 40);
+        far.set([0, 0], 58);
+        far.set([64, 0], 70);
+        for (const { worker, build } of posted()) {
+            if (build.cell.x === A.x) worker.answer(build, 2, undefined, undefined, far);
+            else worker.answer(build, 1, undefined, undefined, { error: 'refused' });
+        }
+        await settle();
+        const child = (cell: typeof A, level: number) => ({ level, x: cell.x << (level - CELL_LEVEL), y: cell.y << (level - CELL_LEVEL) });
+        const first = records.blocks().find(({ name }) => name === `${CELL_LEVEL}/${A.x}/${A.y}`)!;
+        expect(first.rows).toBe(4);
+        const kinds = (source: Source) => (source.kind === 'strokes' ? [source.kind, source.far, source.strokes.count] : [source.kind]);
+        expect([16, 17, 18].map(level => kinds(records.source(child(A, level))))).toEqual([['strokes', (first.first + 2) * MODEL_ROW, 1], ['strokes', (first.first + 2) * MODEL_ROW, 1], ['lookup']]);
+        expect([16, 17].map(level => records.source(child(B, level)).kind)).toEqual(['lookup', 'lookup']);
+        expect([records.source(child(at(5), 17)).kind, records.source({ level: 15, x: A.x >> 1, y: A.y >> 1 }).kind]).toEqual(['none', 'none']);
+    });
+
     it('frees the job of a miss whose cell left', async () => {
         FakeWorker.all = [];
         vi.stubGlobal('Worker', FakeWorker);
@@ -403,7 +427,8 @@ describe('the device cache of built cells', () => {
                     const words = Uint32Array.from({ length: (name === '0/0' ? rows : 1) * MODEL_ROW + 7 }, (_, i) => cell.x * 31 + cell.y * 17 + i);
                     // No labels, so no mouths.
                     words[2] = 0;
-                    worker.onmessage?.({ data: { id, ok: true, words, rim: new Uint32Array([cell.x, cell.y]), far: new Uint32Array(0), ms: 1, heap: 2 ** 20 } });
+                    const far = Uint32Array.from({ length: 5 }, (_, i) => cell.x * 7 + cell.y * 3 + i);
+                    worker.onmessage?.({ data: { id, ok: true, words, rim: new Uint32Array([cell.x, cell.y]), far, ms: 1, heap: 2 ** 20 } });
                 }
                 for (const { id, rims } of worker.meshes.splice(0)) worker.onmessage?.({ data: { id, ok: true, mesh: new Uint32Array([...rims, 0x4f424d03]).buffer, ms: 1 } });
             }

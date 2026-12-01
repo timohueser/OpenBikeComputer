@@ -3,38 +3,8 @@
 //! the lines of its candidates, a far-only build (`far_block`) from the same lines without them: one
 //! encoder of one set of lines, so both give the same words.
 //!
-//! Little-endian words; coordinates are frame units from the cell's origin. Words 3, 6, 7 and 10 of
-//! the head, the rules, the lines and the samples sit where the near block's do, so a reader of those
-//! reads both blocks. Words 8 and 9 are not the near block's extras and bins, so a reader of bins or
-//! candidates never reads a far block. A change of the layout changes `MAGIC_FAR`.
-//!
-//! | Words | Holds |
-//! | --- | --- |
-//! | 0 | `MAGIC_FAR` |
-//! | 1, 2 | 0: no candidates, no labels |
-//! | 3 | the count of record lines L |
-//! | 4, 5, 6 | the offset of the lines: `HEAD` + `heights::RULES` |
-//! | 7, 8, 9 | the offsets of the samples, the keys and the sides |
-//! | 10 | the cell's row of zoom 16 |
-//! | 11, 12, 14 | the length of the block: the near block's blend edges, junctions and outline edges are empty; 13 is 0 |
-//! | 15 | 0: no sidewalks' table |
-//! | rules | `heights::RULES` words, as the near block's |
-//! | lines | `LINE` words per record line, as the near block's, but word 2 is its first sample in this block and word 3 its count of samples here |
-//! | samples | `SAMPLE` words each, as the near block's, but word 4 is the rank (0 to n − 1, below 2^20) of the sample's global name among the n names of this block's samples |
-//! | keys | a word per record line: the key of its way's carriageway or rail bed candidate, rank << 16, class << 8, kind; its numeric order is the overlay's order of keys |
-//! | sides | 2 words per sample: the plain terrain (f32 bits) where the cones of its left and of its right side let go; unknown is the NaN 0x7fc0_0000 |
-//!
-//! A line is in the block when one of its segments reaches the cell: the segment's box grown by the
-//! line's `reach` meets the cell square. Then each of its legs is a record line, in the near block's
-//! order. A leg with no segment in reach holds no samples. Else its run ends at its leg's end, or
-//! `PAD` segments before its first segment in reach and `PAD` + 1 samples after its last. The line
-//! words are the whole leg's, so at a run end that is not its leg's end the end kinds (line words 12
-//! and 13) and `h_segment`'s first and last segment are not true: a reader reads there only what the
-//! stroke of a segment in reach reads, the segments within `WINDOW` of it and their neighbours.
-//!
-//! A side's point is the sample moved along the left normal (m.y, −m.x) of its mitre m by ± (its
-//! shoulder's outer offset + the class's slope reach × (1 − `fade_share`)), rounded to whole units:
-//! where the cones of an outline edge let go (`outline_edges`).
+//! The layout of a far block is section 2 of `specs/trailview-records.md`. A change of the layout
+//! changes `MAGIC_FAR`.
 
 use super::{f, f32w, key_word, line_words, outline_units, HEAD, LEG_SHIFT, SAMPLE};
 use crate::faces::geom::P;
