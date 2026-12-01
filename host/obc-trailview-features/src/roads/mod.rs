@@ -22,6 +22,7 @@ mod align;
 #[cfg(test)]
 mod align_tests;
 mod area;
+mod at_grade;
 mod curve;
 mod fit;
 mod network;
@@ -39,6 +40,7 @@ pub use align::polyline;
 #[cfg(test)]
 pub(crate) use align::CHORD_M;
 pub use area::{context, solve_by_area};
+pub use at_grade::{join, Joined};
 use fit::{fit, settle, Block, Graph, Limits, Rows, Term};
 use network::{hypot, sub, Network};
 use rows::union;
@@ -168,6 +170,8 @@ pub struct Class {
     /// sidewalk.
     pub sidewalk_m: f64,
     pub sidewalk_margin_m: f64,
+    /// An end within this of another way's carriageway meets it (`join`), as the ground plan's snap.
+    pub snap_m: f64,
 }
 
 /// The classes from the most important down, as the junctions rank them; a class from `path` on is

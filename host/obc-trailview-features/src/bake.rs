@@ -124,6 +124,7 @@ struct Solution {
     kept: Vec<usize>,
     cut: usize,
     ways: usize,
+    at_grade: roads::Joined,
 }
 
 /// Write the archive of the region to `output` from the OSM `pbf` and the `terrain`; the metrics.
@@ -143,7 +144,7 @@ pub fn bake(
     let mut metrics = Map::new();
     let started = Instant::now();
     let cut = osm::selected(kinds, pbf, &binary, &placer.tiles, work)?;
-    let Solution { waters, drawn, water, roads: solved, kept, cut: cut_features, ways: solved_ways } =
+    let Solution { waters, drawn, water, roads: solved, kept, cut: cut_features, ways: solved_ways, at_grade } =
         solve(options, &cut, &binary, &placer.tiles, terrain, memory)?;
     // The second read places the features in the order of the file. The lifts wait for the other lifts, as the
     // lifts that end at one point share a station, and for the roads, which their pylons keep off. The features
@@ -275,6 +276,10 @@ pub fn bake(
         );
         let mut road_metrics = road_metrics(&solved.metrics);
         road_metrics.insert("cut_features".into(), cut_features.into());
+        road_metrics.insert(
+            "at_grade".into(),
+            json!({"ends": at_grade.ends, "feet": at_grade.feet, "crossings": at_grade.crossings}),
+        );
         let culverts: Vec<usize> = solved.culverts.iter().map(|&i| kept[i]).collect();
         let underpasses: Vec<usize> = solved.underpasses.iter().map(|&i| kept[i]).collect();
         // A vertex on a bed lies at the height of its leader, which the census reads.
@@ -634,6 +639,11 @@ fn solve(
     let [west, south, east, north] = osm::reach(tiles, MAX_ZOOM, LIFT_REACH_M);
     let ([x0, y1], [x1, y0]) = (world(west, south), world(east, north));
     let inside = |[x, y]: [f64; 2]| x > x0 && x < x1 && y > y0 && y < y1;
+    let at_grade = roads::join(&mut ways, &mut beyond, &options.classes);
+    eprintln!(
+        "at grade: {} ends joined end to end, {} ends joined to a way, {} crossings",
+        at_grade.ends, at_grade.feet, at_grade.crossings
+    );
     let (context, cut) = roads::context(&ways, &beyond, &inside);
     let kept: Vec<usize> = (0..ways.len()).filter(|f| !cut.contains(f)).collect();
     // Of the ways past the region, the solve reads only its context.
@@ -648,7 +658,7 @@ fn solve(
         memory,
     );
     eprintln!("roads: {:.1} s", started.elapsed().as_secs_f64());
-    Ok(Solution { waters, drawn, water, roads, kept, cut: cut.len(), ways: ways.len() })
+    Ok(Solution { waters, drawn, water, roads, kept, cut: cut.len(), ways: ways.len(), at_grade })
 }
 
 /// The curves of the `ways`, (outer half-width, part), whose boxes meet a segment of `lines` grown by REACH_M.
