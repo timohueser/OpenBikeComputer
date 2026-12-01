@@ -877,6 +877,133 @@
         }
       },
       {
+        "source": "geology-ie-50k-ne",
+        "protocol": "vector",
+        "layer": "Stratigraphy",
+        "field": "Descript",
+        "combine": "authority",
+        "about": "Unambiguous rock descriptions in the North East 1:50 000 polygons refine the national bedrock map.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Conglomerate", "conglomerate"],
+            ["Mud-matrix supported conglomerate", "conglomerate"],
+            ["Serpentinite", "dolerite"],
+            ["Hornblende-biotite granite", "granite"],
+            ["Porphyritic granodiorite", "granite"],
+            ["Argillaceous bioclastic limestone", "limestone"],
+            ["Bioclastic cherty limestone", "limestone"],
+            ["Coarse crinoidal limestone", "limestone"],
+            ["Coarse-grained crinoidal limestone", "limestone"],
+            ["Dark fine-grained cherty limestone", "limestone"],
+            ["Fossiliferous micritic limestone", "limestone"],
+            ["Limestone", "limestone"],
+            ["Massive unbedded lime-mudstone", "limestone"],
+            ["Mudbank limestone", "limestone"],
+            ["Pale grey calcarenite limestone", "limestone"],
+            ["Pale grey grainstone", "limestone"],
+            ["Pale grey massive fine-grained limestone", "limestone"],
+            ["Pale grey massive limestone", "limestone"],
+            ["Buff coloured sandstone", "sandstone"],
+            ["Calcareous red-mica greywacke", "sandstone"],
+            ["Fine-grained sandstone, minor shale", "sandstone"],
+            ["Greywacke", "sandstone"],
+            ["Medium-grained sandstone", "sandstone"],
+            ["Pale grey sandstone", "sandstone"],
+            ["Pale orthoquartzitic sandstone", "sandstone"],
+            ["Red sandstone", "sandstone"],
+            ["Sandstone", "sandstone"],
+            ["Two metre thick pale grey sandstone", "sandstone"],
+            ["Black pyritic shale", "schist-slate-shale"],
+            ["Black shale", "schist-slate-shale"],
+            ["Black shale & minor rhyolitic tuff", "schist-slate-shale"],
+            ["Calcareous shale with minor calcarenite", "schist-slate-shale"],
+            ["Dark grey silty sideritic shale", "schist-slate-shale"],
+            ["Dark shale, minor fine-grained limestone", "schist-slate-shale"],
+            ["Pyritic black shale formation", "schist-slate-shale"],
+            ["Shale & minor turbiditic sandstone", "schist-slate-shale"],
+            ["Shale,  minor sandstone & lava", "schist-slate-shale"]
+          ]
+        }
+      },
+      {
+        "source": "geology-ie-50k-midlands",
+        "protocol": "vector",
+        "layer": "Stratigraphy",
+        "field": "DESCRIPT",
+        "combine": "authority",
+        "about": "Unambiguous rock descriptions in the North Midlands 1:50 000 polygons refine the national bedrock map.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Felsite", "felsic-lava"],
+            ["Equigranular granodiorite (Group 1)", "granite"],
+            ["Bioclastic cherty limestone", "limestone"],
+            ["Cross-bedded massive oolitic limestone", "limestone"],
+            ["Cross-bedded peloidal limestone", "limestone"],
+            ["Dark fine-grained cherty limestone", "limestone"],
+            ["Massive unbedded lime-mudstone", "limestone"],
+            ["Medium to thick-bedded pure limestone", "limestone"],
+            ["Mudbank limestone", "limestone"],
+            ["Oolitic limestone", "limestone"],
+            ["Pale grey massive limestone", "limestone"],
+            ["Thick-bedded cherty limestone", "limestone"],
+            ["Thick-bedded pale pure limestone", "limestone"],
+            ["Thick-bedded pure limestone", "limestone"],
+            ["pale grey clean skeletal limestone", "limestone"],
+            ["Coarse-grained purple sandstone", "sandstone"],
+            ["Fossiliferous fine-grained sandstone", "sandstone"],
+            ["Grey sandstone", "sandstone"],
+            ["Thick-bedded pale fine sandstone", "sandstone"],
+            ["Black shale", "schist-slate-shale"],
+            ["Red shale", "schist-slate-shale"],
+            ["Semi-pelitic schist", "schist-slate-shale"],
+            ["Tuff & minor chert", "tuff"]
+          ]
+        }
+      },
+      {
+        "source": "geology-ie-50k-cork",
+        "protocol": "vector",
+        "layer": "Bedrock_Geology_50k_Cork_ITM",
+        "field": "DESCRIPT",
+        "combine": "authority",
+        "about": "Unambiguous rock descriptions in the Cork 1:50 000 polygons refine the national bedrock map.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Massive unbedded lime-mudstone", "limestone"],
+            ["Red brecciated calcilutite limestone", "limestone"],
+            ["Sand-lensed mudstone", "marl-clay"],
+            ["Flaser-bedded sandstone & minor mudstone", "sandstone"]
+          ]
+        }
+      },
+      {
+        "source": "geology-ie-50k-dublin",
+        "protocol": "vector",
+        "layer": "Dublin_Stratigraphy",
+        "field": "DESCRIPT",
+        "combine": "authority",
+        "about": "Unambiguous rock descriptions in the Dublin 1:50 000 polygons refine the national bedrock map.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Fine-grained granodiorite to granite", "granite"],
+            ["Muscovite-microcline porphyritic granite", "granite"],
+            ["Pale grey fine to coarse-grained granite", "granite"],
+            ["Crinoidal peloidal grainstone-packstone", "limestone"],
+            ["Massive unbedded lime-mudstone", "limestone"],
+            ["Mudbank limestone", "limestone"],
+            ["Pale grey limestone", "limestone"],
+            ["Thinly bedded bioclastic limestone", "limestone"],
+            ["Variably coloured mudstone", "marl-clay"],
+            ["Quartzite", "quartzite"],
+            ["Greywacke sandstone", "sandstone"]
+          ]
+        }
+      },
+      {
         "source": "geology-pt",
         "protocol": "arcgis-features",
         "field": "INSPIRE_GEOLOGY_200k.SIGLNEGCREATOR.geUnit.representativeLithology_uri",
