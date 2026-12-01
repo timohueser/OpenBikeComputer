@@ -71,7 +71,7 @@ export async function still(gpu: Gpu, config: PlannerConfig, job: StillJob, { si
 }
 
 /** The credits of the release and of the layers that the engine opened. */
-export function credits(config: PlannerConfig, engine: TrailView): string[] {
+function credits(config: PlannerConfig, engine: TrailView): string[] {
     return [config.terrain_attribution, ...engine.attribution].filter(Boolean);
 }
 

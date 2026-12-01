@@ -43,7 +43,7 @@ test('the page draws the fixture with no WebGPU error, and the probe gives the h
 test('the terrain has no crack, and drawnHeight is the drawn mesh: no pixel shows red', { tag: '@gpu' }, async ({ page }) => {
     const errors = errorsOf(page);
     await open(page, DOWN);
-    await page.addStyleTag({ content: '#hud, #credits { display: none; }' });
+    await page.addStyleTag({ content: '#hud { display: none; }' });
     const { drawn, terrain } = await page.evaluate(() => window.trailView.stats());
     expect(drawn).toBeGreaterThan(0);
     expect(terrain.resident.synth).toBeGreaterThan(0);
@@ -93,7 +93,7 @@ test('the stamps hold along the roads of a village, where debug=mask draws them,
 test('two routes leave the gap between them, routeAt finds each, and the bold route draws one time', { tag: '@gpu' }, async ({ page }) => {
     const errors = errorsOf(page);
     await open(page, ROUTES);
-    await page.addStyleTag({ content: '#hud, #credits { display: none; }' });
+    await page.addStyleTag({ content: '#hud { display: none; }' });
     // West and east of the eye, from 40 m to 200 m from it, each with its profile every 30 m from the probe. Route 2 is black: the
     // middle of a line adds no light of its own and lets a twentieth of the ground through, at any width of the line.
     const routes = await page.evaluate(async () => {
