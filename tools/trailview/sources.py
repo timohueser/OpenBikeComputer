@@ -239,7 +239,8 @@ class Polygons(Burn):
 class Units(Burn):
     """The units of a vector source over the bounds that its legend names, kept in the GeoPackage `path`
     in EPSG:3857 with their code and area, and read per tile: a national map never fits in memory. A
-    file is a GeoPackage, a zipped Shapefile or GeoJSON, by its name; a store object has no extension."""
+    file is a GeoPackage or a zipped Shapefile by its name, else GeoJSON, as the answer of a WFS whose
+    name is its query; a store object has no extension."""
 
     def __init__(self, files, entry, bounds, legend, path):
         import pyogrio
@@ -251,10 +252,8 @@ class Units(Burn):
         for name, source in sorted(files.items()):
             if name.endswith(".zip"):
                 source, layer_of = shapefile(source, layer), None
-            elif name.endswith((".gpkg", ".geojson")):
-                source, layer_of = str(source), layer if name.endswith(".gpkg") else None
             else:
-                continue
+                source, layer_of = str(source), layer if name.endswith(".gpkg") else None
             crs = pyogrio.read_info(source, layer=layer_of)["crs"]
             if crs not in transformers:
                 to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)

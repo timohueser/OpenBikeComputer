@@ -1506,6 +1506,91 @@ refresh = "manual"
 keep = "store"
 redistribute = true
 
+[[source]]
+id = "land-cover-pt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Land cover of mainland Portugal at 1 ha, COS2025, for the TrailView material"
+licence = "CC-BY-4.0"
+licence_url = "https://snig.dgterritorio.gov.pt/rndg/srv/api/records/2034ca91-1752-44e6-b1b0-74146640fcfc"
+attribution = "COS2025 © Direção-Geral do Território (DGT)"
+obligations = "Name the source as «Fonte: Direção-Geral do Território (DGT)», with the licence CC BY 4.0; state modifications"
+fetch = { kind = "capture", url = "https://geo2.dgterritorio.gov.pt/cos/S2/COS2025/COS2025v1-S2-gpkg.zip" }
+extent = [-10, 36, -6, 43]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-cover-pt-30"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Land cover of Madeira at 1:5 000, COSRAM 2018, for the TrailView material"
+licence = "LicenseRef-DROTe-no-conditions"
+licence_url = "https://irig-catalogo.madeira.gov.pt/geonetwork/srv/api/records/c3918dd6-7171-4ff2-a1a3-b003e7beac73"
+attribution = "COSRAM 2018 © Direção Regional do Ordenamento do Território (DROTe), Região Autónoma da Madeira"
+obligations = "Credit DROTe and the Região Autónoma da Madeira. The record names no licence and states that no conditions apply to access and use"
+fetch = { kind = "http", url = "https://irig-storage.madeira.gov.pt/irig-catalogo/COSRAM_2018.gpkg" }
+extent = [-18, 32, -16, 34]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-cover-pt-20"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Land cover of the Azores, COS.A 2018, for the TrailView material"
+licence = "CC-BY-4.0"
+licence_url = "https://sma.idea.azores.gov.pt/geonetwork/srv/api/records/24758e5d-a951-4b09-98dc-b037863681f6"
+attribution = "COS.A 2018 © Governo dos Açores, Direção Regional do Ambiente"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://visualizador-idea.ambiente.azores.gov.pt/postgresql/idea/public/cosa/cgi-bin/qgis_mapserv.fcgi?SERVICE=WFS&VERSION=1.1.0&REQUEST=GetFeature&TYPENAME=cosa_2018_n3&PROPERTYNAME=codigo,geometry&OUTPUTFORMAT=GeoJSON&SRSNAME=EPSG:4326" }
+extent = [-32, 36, -24, 40]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-pt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Rock of mainland Portugal at 1:200 000, the harmonised map of LNEG, for the TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://dados.gov.pt/datasets/dados-harmonizados-da-carta-geologica-de-portugal-escala-1-200-000/"
+attribution = "Carta Geológica de Portugal 1:200 000 © LNEG"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "capture", url = "https://inspire.lneg.pt/arcgis/rest/services/CartografiaGeologica/CGP200k/MapServer/4" }
+extent = [-10, 36, -6, 43]
+version = "date"
+refresh = "manual"
+# LNEG gives the files of the map only through a form, so the store keeps the captures.
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-pt-50k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Rock of mainland Portugal at 1:50 000 where its sheets exist, the harmonised map of LNEG, for the TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://dados.gov.pt/datasets/dados-harmonizados-da-carta-geologica-de-portugal-escala-1-50-000/"
+attribution = "Carta Geológica de Portugal 1:50 000 © LNEG"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "capture", url = "https://inspire.lneg.pt/arcgis/rest/services/CartografiaGeologica/CGP50k/MapServer/2" }
+extent = [-10, 36, -6, 43]
+version = "date"
+refresh = "manual"
+# LNEG gives the files of the map only through a form, so the store keeps the captures.
+keep = "store"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"
