@@ -8,7 +8,7 @@ use obc_ground_plan::graph::{water_curves, water_grades, water_level, WaterCurve
 use rayon::prelude::*;
 
 use crate::geometry::{arange, area, bounds, key, percentile, Boxes};
-use crate::{metres, Part, Terrain};
+use crate::{metres, world_reach, Part, Terrain};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -183,7 +183,7 @@ pub fn groups(features: &[Feature]) -> Vec<Vec<usize>> {
             continue;
         }
         let b = bounds(feature.parts.iter().flat_map(|p| &p.points));
-        let margin = 4.0 * RIVER_NEAR_M / metres(b[1]);
+        let margin = world_reach(4.0 * RIVER_NEAR_M, b[1], b[3]);
         for i in boxes.overlapping([b[0] - margin, b[1] - margin, b[2] + margin, b[3] + margin]) {
             let (a, b) = (root(&mut parent, owners[i]), root(&mut parent, index));
             parent[a] = b;
@@ -278,8 +278,8 @@ fn solve_group(features: &[Feature], group: &[usize], terrain: &dyn Terrain) -> 
     }
     let mut spilling = 0;
     for (_, lake) in &lakes {
-        let margin = 2.0 * RIVER_NEAR_M / metres(lake.bounds[1]);
         let b = lake.bounds;
+        let margin = world_reach(2.0 * RIVER_NEAR_M, b[1], b[3]);
         let near: Vec<&Way> = boxes
             .overlapping([b[0] - margin, b[1] - margin, b[2] + margin, b[3] + margin])
             .into_iter()
@@ -466,8 +466,8 @@ fn pin(ways: &mut [Way], lakes: &[(usize, Lake)]) {
         .par_iter()
         .filter(|(_, lake)| lake.level.is_finite())
         .map(|(_, lake)| {
-            let margin = SHORE_M / metres(lake.bounds[1]);
             let b = lake.bounds;
+            let margin = world_reach(SHORE_M, b[1], b[3]);
             ([b[0] - margin, b[1] - margin, b[2] + margin, b[3] + margin], lake.level, Edges::new(&lake.rings))
         })
         .collect();
@@ -1203,6 +1203,20 @@ mod tests {
         assert_eq!(lake, 1000.0);
         assert!(falls(&z) && z.iter().all(|&v| v >= lake - 0.02), "{z:?}");
         assert!((z[3] - lake).abs() < 0.02 && z[1] < 1001.5 - 0.39, "{z:?}");
+    }
+
+    #[test]
+    fn a_stream_just_outside_a_southern_lakes_south_shore_is_pinned() {
+        let [west, north] = crate::world(0.0, -60.0);
+        let [east, south] = crate::world(0.01, -61.0);
+        let shore = [[west, north], [east, north], [east, south], [west, south]];
+        let lake = Lake { bounds: bounds(&shore), rings: vec![&shore], level: 100.0 };
+        let sample = |offset_m: f64| [(west + east) / 2.0, south + offset_m / metres(south)];
+        let points = vec![sample(3.0), sample(1.97)];
+        let stream = river(points.clone());
+        let mut way = Way::new(points, &stream, &|_, _| 90.0);
+        pin(std::slice::from_mut(&mut way), &[(0, lake)]);
+        assert_eq!(way.low, [90.0, 100.0]);
     }
 
     fn square() -> Vec<[f64; 2]> {
