@@ -9,7 +9,7 @@ use faer::sparse::linalg::cholesky::{factorize_symbolic_cholesky, SymmetricOrder
 use faer::sparse::{SparseColMatRef, SymbolicSparseColMatRef};
 use faer::{Conj, MatMut, Par, Side};
 
-use super::{ARMIJO, BISECTIONS, FINAL_ROUNDS, PRECISION_M, REFINE_M, REFINE_STEPS, ROUNDS, SETTLE_M};
+use super::{ARMIJO, BISECTIONS, FINAL_ROUNDS, PRECISION_M, REFINE_M, REFINE_STEPS, ROUNDING_M, ROUNDS, SETTLE_M};
 
 /// Sparse rows: per row, its (variable, coefficient) entries.
 #[derive(Clone)]
@@ -325,20 +325,22 @@ pub(crate) fn settle(
             // The limits that changed side, by more than a tenth of PRECISION_M in or out, and the pieces that
             // stopped short start the next region. A lower bound that follows other heights may change too.
             let lo_now = (limits.lo)(z);
-            let mut changed: Vec<usize> = (0..near.len())
-                .filter(|&j| {
+            let crossed: Vec<(usize, f64)> = (0..near.len())
+                .filter_map(|j| {
                     let (was, is) =
                         (excess(near[j], x[j], &lo), excess(near[j], blocks[last as usize].at(near[j], z), &lo_now));
-                    (was > 0.0) != (is > 0.0) && (is - was).abs() > PRECISION_M / 10.0
+                    ((was > 0.0) != (is > 0.0)).then_some((near[j], (is - was).abs()))
                 })
-                .map(|j| near[j])
                 .collect();
+            let mut changed: Vec<usize> = crossed.iter().filter(|c| c.1 > PRECISION_M / 10.0).map(|c| c.0).collect();
             changed.extend((0..lo.len()).filter(|&i| limits.cost[i] > 0.0 && lo_now[i] != lo[i]).filter(|&i| {
                 let x = blocks[last as usize].at(i, z);
                 (excess(i, x, &lo) > 0.0) != (excess(i, x, &lo_now) > 0.0)
             }));
-            // A limit that the step moved across its bound changes the model, which may then move a weak deck far.
-            if region.len() == moved.len() && step < SETTLE_M && changed.is_empty() {
+            // A stiff limit that the step moved across its bound, by however little, changes the model, which may then
+            // move a weak deck far.
+            let still = changed.is_empty() && crossed.iter().all(|c| c.1 <= ROUNDING_M);
+            if region.len() == moved.len() && step < SETTLE_M && still {
                 region.clear();
                 break;
             }
@@ -833,8 +835,9 @@ mod tests {
         assert!((ends[0][n / 2] - 3.0).abs() < 0.02, "{}", ends[0][n / 2]);
     }
     /// A deck of 201 vertices, stiff in bending and pulled weakly to 4 m, with a clearance of 3 m at its middle. It
-    /// starts just under the clearance: the first round holds the limit at its bound, moves the deck by millimetres
-    /// and takes the limit back inside its band. The minimum, at 4 m, lies a metre away, and the rounds reach it.
+    /// starts just under the clearance: the first round holds the limit at its bound, moves the deck by at most a
+    /// millimetre and takes the limit back inside its band. The minimum, at 4 m, lies a metre away, and the rounds
+    /// reach it, with one scale or two, however little the limit crossed.
     #[test]
     fn settle_does_not_stop_in_the_round_where_a_limit_changes_side() {
         let n = 201;
@@ -853,9 +856,11 @@ mod tests {
         let limits = Limits { rows: &rows, lo: &lows, hi: &[f64::INFINITY], cost: &[1e6] };
         let graph = Graph::new(n, &(0..n - 1).map(|v| (v, v + 1, 1.0)).collect::<Vec<_>>());
         let all: Vec<usize> = (0..n).collect();
-        let mut z = vec![2.999; n];
-        let settled = settle(&terms, &limits, &mut z, &all, (&graph, 300.0), &[1.0]);
-        assert_eq!(settled.capped, [None]);
-        assert!(z.iter().all(|z| (z - 4.0).abs() < SETTLE_M), "{z:?}");
+        for (start, scales) in [(2.999, &[1.0][..]), (3.0 - 1e-7, &[1.0]), (3.0 - 1e-7, &[1e-2, 1.0])] {
+            let mut z = vec![start; n];
+            let settled = settle(&terms, &limits, &mut z, &all, (&graph, 300.0), scales);
+            assert!(settled.capped.iter().all(Option::is_none), "{start} {scales:?}");
+            assert!(z.iter().all(|z| (z - 4.0).abs() < SETTLE_M), "{start} {scales:?}: {}", z[n / 2]);
+        }
     }
 }
