@@ -1,0 +1,4 @@
+name = "GSNI 250K Bedrock Geology Polygons, GeoPackage"
+sources = ["geology-gb-nir"]
+coverage = "Northern Ireland"
+urls = ["https://admin.opendatani.gov.uk/dataset/7c00c1f5-6cd3-405d-b79e-61c19c4990b9/resource/07b32481-a218-4591-b245-bea5543a060f/download/ni_250k_bedrock_geology_polygons.gpkg"]

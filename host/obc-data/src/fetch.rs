@@ -554,9 +554,10 @@ pub(crate) mod tests {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
-                // The request path, as HTTP/2 names it.
-                let path = line.split_whitespace().nth(1).unwrap_or_default().to_string();
-                let mut headers = vec![(":path".to_string(), path)];
+                let mut request_line = line.split_whitespace();
+                let method = request_line.next().unwrap_or_default().to_string();
+                let path = request_line.next().unwrap_or_default().to_string();
+                let mut headers = vec![(":method".to_string(), method), (":path".to_string(), path)];
                 loop {
                     line.clear();
                     reader.read_line(&mut line).unwrap();
@@ -989,6 +990,24 @@ pub(crate) mod tests {
         let params = vec![("tile".to_string(), "N43E007".to_string()), ("tile".to_string(), "N43E008".to_string())];
         let request = Request { refresh: false, source: &glo30, version: Some("2026-10-05".into()), params };
         assert!(http::not_found(&fetch(&tooling_root(), &store, &quick(), &request).unwrap_err()));
+    }
+
+    #[test]
+    fn public_download_metadata_follows_a_redirect_signed_for_get() {
+        let (url, _) = serve(|_, headers| match header(headers, ":path") {
+            Some("/data/file.bin") => {
+                Reply { status: 302, headers: vec![("Location", "/signed".into())], ..not_found() }
+            }
+            Some("/signed") if header(headers, ":method") == Some("GET") => whole(b"map"),
+            Some("/signed") => Reply { status: 403, ..not_found() },
+            _ => not_found(),
+        });
+        let head = quick().head(&url).unwrap();
+        assert_eq!((head.bytes, head.etag.as_deref()), (Some(3), Some("\"v1\"")));
+
+        let (url, log) = serve(|_, _| Reply { status: 403, ..not_found() });
+        assert!(quick().head(&url).unwrap_err().contains("HTTP 403"));
+        assert_eq!(log.lock().unwrap().len(), 1);
     }
 
     /// Only a request that gets no connection is unreachable; an answer, also a 500, is not.
