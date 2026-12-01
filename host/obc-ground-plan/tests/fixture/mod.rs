@@ -226,7 +226,7 @@ pub fn levels_counts(g: &obc_ground_plan::graph::WayGraph, terrain: &Terrain) ->
             let stay = if e == l.upper { l.lower } else { l.upper };
             add(format!("closed {} over {} ends {}", class(l.upper), class(l.lower), class(e)), 1);
             if tunnel(e) && g.ways[e as usize].family == Family::Rail {
-                add(format!("rail tunnel closed: (a) hidden, (b) open and class {} ends", class(stay)), 1);
+                add(format!("rail tunnel ends under class {}", class(stay)), 1);
             }
         }
     }

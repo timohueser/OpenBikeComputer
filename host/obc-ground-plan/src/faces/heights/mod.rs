@@ -1519,9 +1519,10 @@ fn ceiling_segs<'a>(b: &'a Block, segs: &'a [u32]) -> impl Iterator<Item = (Line
 
 /// Per ceiling line segment of q's height segments (`segs`): the metres of q outside the deck's stroke, the deck's
 /// surface at q's foot (banked as the line's surface is across its stroke, level past it) less its drop, which is the
-/// bound inside the stroke, and the drop. The stroke ends flat at each end of the line, on the line through the end sample along its `flat` normal: a segment
-/// whose start lies within its half-width and `ceiling_release_m` of an end, along the line, holds q past that end line
-/// as past its own end. The end segments reach on along their chord to the flat ends.
+/// bound inside the stroke, and the drop. The stroke ends flat at each end of the line, on the line through the end
+/// sample along its `flat` normal: a segment whose start lies within its half-width and `ceiling_release_m` of an end,
+/// along the line, holds q past that end line as past its own end. The end segments reach on along their chord to the
+/// flat ends.
 fn decks<'a>(
     b: &'a Block,
     q: [f64; 2],

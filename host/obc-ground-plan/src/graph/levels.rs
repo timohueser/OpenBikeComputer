@@ -521,13 +521,13 @@ pub fn levels(g: &mut WayGraph, input: &CellInput, sections: &Sections, s: &Stru
     g.levels = levels;
 }
 
-/// The sample segments of every way near a bridge or tunnel way (`Ctx::tagged`) or a way that ends at a crossing, in
+/// The sample segments of every way near a bridge way (`Ctx::deck_tagged`) or a way that ends at a crossing, in
 /// buckets: the reads of the states reach no farther than `GRID_M` from such a way.
 fn grid(ctx: &Ctx, ladders: &[Option<Ladder>]) -> Vec<([i64; 2], u32)> {
     let g = ctx.g;
     let ended = ladders.iter().flatten().filter_map(|l| l.ends);
     let mut boxes: Vec<[f64; 4]> = Vec::new();
-    for w in (0..g.ways.len() as u32).filter(|&w| ctx.tagged(w)).chain(ended) {
+    for w in (0..g.ways.len() as u32).filter(|&w| ctx.deck_tagged(w)).chain(ended) {
         let pts: Vec<[f64; 2]> = ctx.samples(w).iter().map(|s| ctx.global(s)).collect();
         let grow = GRID_M / ctx.mpu(pts[0]);
         let lo = |i: usize| pts.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min) - grow;
