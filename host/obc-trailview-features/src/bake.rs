@@ -269,10 +269,9 @@ pub fn bake(
             .collect();
         let m = &solved.metrics;
         eprintln!(
-            "roads: jobs at the round cap per scale {:?}, largest move of their last round {:?} m, unsettled variables {:?}",
+            "roads: jobs at the round cap per scale {:?}, largest move of the model of their last round {:?} m",
             m.capped,
-            m.capped_step_m.map(|v| round(v, 3)),
-            m.capped_left
+            m.capped_step_m.map(|v| round(v, 3))
         );
         let mut road_metrics = road_metrics(&solved.metrics);
         road_metrics.insert("cut_features".into(), cut_features.into());
@@ -927,7 +926,7 @@ fn road_metrics(m: &roads::Metrics) -> Map<String, Value> {
     let value = json!({
         "ways": m.ways, "variables": m.variables, "known": m.known, "approaches": m.approaches, "fords": m.fords,
         "culverts": m.culverts, "rounds": m.rounds, "rounds_capped": m.capped,
-        "rounds_capped_step_m": m.capped_step_m.map(|v| round(v, 3)), "rounds_capped_unsettled": m.capped_left,
+        "rounds_capped_step_m": m.capped_step_m.map(|v| round(v, 3)),
         "held": m.held, "clearances": m.clearances,
         "clearances_low_cm": m.clearances_low_cm, "passes": m.passes, "passes_near_cm": m.passes_near_cm,
         "grade_excess_m": round(m.grade_excess_m, 4), "grade_excess_at": m.grade_excess_at.map(|v| round(v, 5)),
