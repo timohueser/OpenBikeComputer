@@ -851,11 +851,24 @@ pub fn solve(
     let piped: Vec<rows::UntaggedCrossing> =
         (0..k_least.len()).filter(|&i| holds[i]).filter_map(|i| Some(untagged[k_untagged[i]?])).collect();
     let town = Town::new(&net, (rivers, &near.culverts), (&piped, classes), near.buildings);
-    // A follower more than APART_M off its leader is not level with it.
-    let mut level = beds.level.clone();
-    for (v, c) in beds.pins.variables.iter().zip(&beds.pins.coefficients) {
-        if !all_known(v) || (0..3).map(|j| c[j] * z[v[j]]).sum::<f64>().abs() > APART_M {
-            level[v[0]] = false;
+    // Per vertex of the network (one way's own, not a junction's variable): whether it lies at grade with the way
+    // beside it (`Plan::level`). Two neighbouring vertices of a follower's run whose pins hold within APART_M are
+    // level, and so are their leader's vertices from the one foot to the other, where both lie on one leader way.
+    let on_leader = |i: usize| {
+        let (v, c) = (&beds.pins.variables[i], &beds.pins.coefficients[i]);
+        all_known(v) && (0..3).map(|j| c[j] * z[v[j]]).sum::<f64>().abs() <= APART_M
+    };
+    let mut level = vec![false; net.vertex_xy.len()];
+    for pair in beds.runs.iter().flat_map(|run| run.windows(2)) {
+        let [(v, k, p), (w, l, q)] = [pair[0], pair[1]];
+        if !(on_leader(p) && on_leader(q)) {
+            continue;
+        }
+        (level[v], level[w]) = (true, true);
+        if net.segment_way[k] == net.segment_way[l] {
+            let (lo, hi) =
+                (net.segment_start[k].min(net.segment_start[l]), net.segment_start[k].max(net.segment_start[l]));
+            level[lo..=hi + 1].iter_mut().for_each(|x| *x = true);
         }
     }
     let beds_of = align::Beds { held: &beds.held, level: &level };

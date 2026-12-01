@@ -1,4 +1,4 @@
-//! The reader of the feature tiles of format 4 (`specs/trailview-features.md`): the raw codes of a
+//! The reader of the feature tiles of format 5, and of format 4, which has no `level` (`specs/trailview-features.md`): the raw codes of a
 //! tile, its features in the frame, the owner of each element of a cell's tiles, and a decode cache.
 //!
 //! The tiles hold no OSM id. A segment's key is (kind, tags, its two global end points): the same in
@@ -468,6 +468,7 @@ mod tests {
                     out["widen"] = json!(plan.widen);
                     out["side"] = json!(plan.side);
                     out["walk"] = json!(plan.walk);
+                    out["level"] = json!(plan.level.iter().map(|&l| u8::from(l)).collect::<Vec<_>>());
                 }
                 out
             })

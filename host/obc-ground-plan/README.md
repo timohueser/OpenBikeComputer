@@ -8,7 +8,7 @@ its inputs: integers, `libm` and ordered collections, no I/O and no threads.
 | Module | What it holds |
 | --- | --- |
 | `frame` | `GlobalPoint` (`i64`, 2^-34 of the Mercator square), `CellKey`, the input margin |
-| `tile` | The reader of format 4, the owner of each element of a cell's tiles, `TileCache` |
+| `tile` | The reader of format 5 (and 4), the owner of each element of a cell's tiles, `TileCache` |
 | `terrain` | `StoredPage`, `Terrain::wanted` and `Terrain::height`, the Catmull-Rom of the viewer |
 | `areas` | The water areas (lakes, rivers' areas) and whether a point lies in one: a guard rail stands at one, and line water in one draws only its slope layer |
 | `sections` | `Sections::way` and `Sections::water` from `roads.json`, `finishes.json`, `waterways.json`; `WidthRules`, the width rule that the feature bake shares; the reach table |
