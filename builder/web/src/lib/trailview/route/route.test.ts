@@ -35,6 +35,18 @@ describe('routePoints', () => {
         points.slice(2, -1).forEach((point, i) => expect(point).not.toEqual(points[i + 1]));
     });
 
+    it('ends the line and starts it again at a bend sharper than the mitre holds, with a cap on each side of two break points', () => {
+        // About 44 m north, back south 2 m to the east of it, and east: the first bend turns about 177°, the second 90°.
+        const points = pointsOf(routePoints([{ line: [[8.3, 46.8], [8.3, 46.8004], [8.30003, 46.8], [8.301, 46.8]], colours: ['#ff0000', '#0000ff', '#00ff00'] }]));
+        const routes = points.map(point => point.route), first = routes.indexOf(0);
+        expect(routes.lastIndexOf(0)).toBe(first + 1);
+        // The bend, its end cap, the break points, the start cap and the bend again, the line leaving it in blue (0xff0000).
+        const bend = points.slice(first - 2, first + 4);
+        bend.forEach(point => expect([point.x, point.y]).toEqual([bend[0].x, bend[0].y]));
+        expect(bend.map(point => point.route)).toEqual([1, 1, 0, 0, 1, 1]);
+        expect(bend.map(point => point.colour)).toEqual([0x0000ff, 0x0000ff, 0x0000ff, 0x0000ff, 0xff0000, 0xff0000]);
+    });
+
     it('numbers the points of each route, caps included, and parts two routes with two break points; a route of one point keeps its number', () => {
         const red = { line: [[8.3, 46.8], [8.3, 46.8001]], colours: ['#ff0000'] } satisfies RouteLine;
         const blue = { line: [[8.31, 46.8], [8.31, 46.8001]], colours: ['#0000ff'] } satisfies RouteLine;

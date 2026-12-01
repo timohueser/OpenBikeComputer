@@ -6,6 +6,10 @@
 // One triangle strip holds all routes: a break point between two routes has no width, so no ribbon joins
 // them. The first and the last point of a route are its caps: copies of its ends that move half the
 // width beyond them along the line, so that the fragment stage cuts a round end from the quad between.
+// At a bend, each side moves out to where the edges of the two legs meet, at most MITRE half-widths, so that
+// the line holds its width and has a sharp outer corner. route.ts ends the line and starts it again at a sharper bend,
+// whose round ends make its outer corner. A vertex that passes its neighbour on the inside of a bend folds the strip,
+// but each vertex still lies on an edge of the line, so that `side` stays the distance from its middle.
 // The bold route draws in a second instance of the strip, BOLD times as wide, on top of the others.
 // A pin stands on a stem over a ring on the ground, all of a constant size on the screen: on top, a badge that
 // faces the eye, or a sphere in the sun. It shows faintly through what hides it.
@@ -54,6 +58,8 @@ const BODY_PIXELS: f32 = 1.5;
 const GLOW_PIXELS: f32 = 2.0;
 // The body of the bold route over that of the others, in metres and in pixels.
 const BOLD: f32 = 2.5;
+// As MITRE of route.ts.
+const MITRE: f32 = 3.0;
 // The body's light over the line's colour: LIGHTER more in the middle, DARKER less at the edge.
 const BODY_GAIN: f32 = 1.2;
 const LIGHTER: f32 = 0.6;
@@ -102,6 +108,20 @@ fn direction(d: vec2f, fallback: vec2f) -> vec2f {
     return select(fallback, normalize(d), dot(d, d) > 1e-12);
 }
 
+// Across the direction d as the eye at c sees it, on the side of its left; a direction that runs straight at the eye turns flat.
+fn across_eye(d: vec2f, c: vec3f) -> vec3f {
+    let facing = cross(vec3f(d, 0.0), c) * select(1.0, -1.0, c.z > 0.0);
+    return select(vec3f(-d.y, d.x, 0.0), normalize(facing), dot(facing, facing) > 1e-6 * dot(c, c));
+}
+
+// The side of a bend whose legs have the unit normals a and b: 1 from both legs, 1 / cos of half the turn from the
+// point, at most MITRE. Legs that turn back give the fallback.
+fn mitre(a: vec3f, b: vec3f, fallback: vec3f) -> vec3f {
+    let sum = a + b;
+    let l = length(sum);
+    return select(fallback, sum / max(0.5 * l * l, l / MITRE), l > 1e-3);
+}
+
 // The body of point i in an instance of the strip, over that of a route: the first instance draws every
 // route but the bold one, the second only the bold one. A break point draws in neither.
 fn width(i: u32, instance: u32) -> f32 {
@@ -147,7 +167,8 @@ fn route_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) instance
     let before = select(i, i - back_reach, i >= back_reach && points[i - back_reach].route == route);
     let after = select(i, i + ahead_reach, i + ahead_reach < n && points[i + ahead_reach].route == route);
     let back = direction(s - centre(before), direction(centre(after) - s, vec2f(0.0, 1.0)));
-    let tangent = direction(back + direction(centre(after) - s, back), back);
+    let ahead = direction(centre(after) - s, back);
+    let tangent = direction(back + ahead, back);
     let left = vec3f(-tangent.y, tangent.x, 0.0);
     let h = ground(s);
     let c = eye_space(s, select(frame.eye - LIFT_M - surface.above, h, known(h)));
@@ -162,17 +183,18 @@ fn route_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) instance
     let lying_pixels = BODY_M * length(cross(left, c)) / (distance * metre);
     let lying = 1.0 - smoothstep(1.0, 2.0, BODY_PIXELS / max(lying_pixels, 1e-6));
     let beyond = select(0.0, 1.0, ends) - select(0.0, 1.0, starts);
-    let foot = s + (left.xy * side + tangent * beyond) * half;
+    let lie_side = mitre(vec3f(-back.y, back.x, 0.0), vec3f(-ahead.y, ahead.x, 0.0), left);
+    let foot = s + (lie_side.xy * side + tangent * beyond) * half;
     let foot_h = ground(foot);
     let lie = eye_space(foot, select(h, foot_h, known(foot_h)));
-    // Across the line as the eye sees it, on the side of left; a line that runs straight at the eye turns flat.
-    let facing = cross(vec3f(tangent, 0.0), c) * select(1.0, -1.0, c.z > 0.0);
-    let across = select(left, normalize(facing), dot(facing, facing) > 1e-6 * distance * distance);
+    let across = across_eye(tangent, c);
+    // The bend as the eye sees it, which turns more or less than on the ground.
+    let stand_side = mitre(across_eye(back, c), across_eye(ahead, c), across);
     // Along the line as the eye sees it, so that a standing cap shows its full length.
     let onward_eye = cross(c, across);
     let onward = select(vec3f(tangent, 0.0), normalize(onward_eye) * select(-1.0, 1.0, dot(onward_eye.xy, tangent) >= 0.0),
         dot(onward_eye, onward_eye) > 1e-6 * distance * distance);
-    let p = pulled(mix(c + (across * side + onward * beyond) * half, lie, lying), PULL_M, PULL_PIXELS);
+    let p = pulled(mix(c + (stand_side * side + onward * beyond) * half, lie, lying), PULL_M, PULL_PIXELS);
     var out: RouteOut;
     out.clip = frame.view_proj * vec4f(p, 1.0);
     out.side = side;
