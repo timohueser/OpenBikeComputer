@@ -606,17 +606,20 @@ tiles do not hold these areas.
    across the line and at least `freeboard_m` of the kind under the lower terrain at
    ±(w/2 + `bank_m`). The bound of a sample is the lower of these two limits there. Where the
    terrain is unknown, a sample takes the preceding level, or the first known level at the start of
-   a reach. A reach with no known levels has unknown heights.
+   a run (rule 5). A run with no known levels has unknown heights.
 4. Near a junction, within the bank top's distance of the widest waterway there, the bank tops lie
    in the other waterway's channel and do not count.
-5. A pit on the line lowers the level there and after it, until the terrain falls under it. A chain
-   starts at the start of a reach, under the levels that flow into it (rule 6). Where its level
-   would lie more than `underground_m` of the kind under the terrain at the line, the chain ends and
-   the samples from there are underground: they have no level. The underground stretch runs to its
-   crest: the first sample of the highest bound after the stretch's first sample, before a bound
-   falls `underground_m` under that highest one or the reach ends. A new chain starts at the crest
-   at its bound. So the climb of a line over higher ground is underground, and the water after it
-   lies in its own channel. A reach whose last sample is underground gives its junction no level.
+5. A pit on the line lowers the level there and after it, until the terrain falls under it. The
+   waterways split into reaches at the points that they share. Reaches that meet one to one, at a
+   point where no other water flows in or out, are one run. A chain starts at the start of a run,
+   under the levels that flow into it (rule 6). Where its level would lie more than `underground_m`
+   of the kind under the terrain at the line, the chain ends and the samples from there are
+   underground: they have no level. Until then the level runs flat into higher ground. The
+   underground stretch runs to its crest: the first sample of the highest bound after the stretch's
+   first sample, before a bound falls `underground_m` under that highest one or the run ends. A new
+   chain starts at the crest at its bound. So a line over higher ground is underground from where it
+   lies `underground_m` deep to the crest, and after the crest the water lies in its own channel. A
+   run whose last sample is underground gives its junction no level.
 6. Waterways that share a vertex are one network: a level never rises through a junction, and the
    waterways at a junction have one level there. In a loop of waterways, the waterways go from the
    highest start down, and one that flows back into a junction before it ends below that junction's
@@ -625,9 +628,9 @@ tiles do not hold these areas.
    waterway starts with there. A waterway never goes under a lake that it flows into.
 8. Between two vertices of the OSM way, the bake keeps the samples at each end of an underground
    stretch as vertices, so that no span with two levels crosses one, and adds vertices at samples
-   until both drawn levels between the kept vertices lie within 0.2 m of the level of every sample. In each round, each span
-   between two kept vertices where a drawn level lies more than 0.2 m off a sample keeps its
-   farthest sample. An added vertex lies on the curve of its span that the ground plan draws through
+   until both drawn levels between the kept vertices lie within 0.2 m of the level of every sample.
+   In each round, each span between two kept vertices where a drawn level lies more than 0.2 m off a
+   sample keeps its farthest sample. An added vertex lies on the curve of its span that the ground plan draws through
    the vertices of the map, at the sample's share of the span along the chords of the map, taken as
    a share of the curve's length.
 9. The drawn level is read on the curve that the ground plan draws through the kept vertices. A
