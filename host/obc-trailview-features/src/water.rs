@@ -747,9 +747,8 @@ type Reach<'a> = (&'a Way, (usize, usize), (f64, f64));
 /// that never rise within it and lie under the `reach_bounds` of its samples. Where a level would lie more
 /// than `underground` under the terrain at the line, the chain ends: the samples from there past the `crest`
 /// after them have no level, and a new chain starts at its bound past the crest, where the line no longer
-/// climbs and, if it does within the crest's reach, lies in its own channel, so that a line over higher
-/// ground does not climb it in steps of flat water. A sample with no known terrain takes the level before
-/// it, or after it at the start.
+/// climbs and lies in a channel of the terrain, so that a line over higher ground does not climb it in steps
+/// of flat water. A sample with no known terrain takes the level before it, or after it at the start.
 fn run_levels(run: &[Reach], cap: f64) -> (Vec<Vec<f64>>, usize) {
     let (mut under, mut lake, mut ground, mut rules) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for &(way, (a, b), skip) in run {
@@ -771,15 +770,15 @@ fn run_levels(run: &[Reach], cap: f64) -> (Vec<Vec<f64>>, usize) {
             if ground[i] - level > depth {
                 stretches += 1;
                 let Some(top) = crest(&under[i + 1..], depth) else { break };
-                // The head of the new chain: at the crest the terrain falls away behind it and its bank top would
-                // stand over the terrain. Past the crest, before a bound falls `depth` under it, the first sample
-                // where the line no longer climbs and lies in its own channel, the terrain at the line within half
-                // its freeboard of its bound, as a spring's does; else the first where it no longer climbs.
+                // The head of the new chain lies in a channel of the terrain, as a spring's does: past the crest,
+                // the first sample where the line no longer climbs and the terrain at the line lies within half
+                // the freeboard of its bound, so the terrain beside it rises to its bank tops. At the crest, or on
+                // a nose or a plain slope past it, the terrain falls away beside the bank tops, and the ground plan
+                // builds them as shoulders over it.
                 let c = i + 1 + top;
-                let end = (c + 1..under.len()).find(|&k| under[k] < under[c] - depth).unwrap_or(under.len());
-                let falls = |k: &usize| under[*k].is_finite() && ground[*k] <= ground[*k - 1];
-                let channel = |k: &usize| ground[*k] - under[*k] <= rules[*k].1 / 2.0;
-                let head = (c + 1..end).filter(falls).find(channel).or_else(|| (c + 1..under.len()).find(falls));
+                let head = (c + 1..under.len()).find(|&k| {
+                    under[k].is_finite() && ground[k] <= ground[k - 1] && ground[k] - under[k] <= rules[k].1 / 2.0
+                });
                 let Some(head) = head else { break };
                 (i, least) = (head, f64::INFINITY);
                 continue;
@@ -1260,15 +1259,15 @@ mod tests {
 
     #[test]
     fn a_stream_over_higher_ground_leaves_the_climb_underground_and_starts_again_where_it_falls_past_the_crest() {
-        // The line falls into a valley, climbs 60 m over 400 m and falls again; a tributary from the south
-        // joins it 800 m east. Never rising from the valley, the stream would lie more than 10 m under the
-        // terrain from 265 m to 935 m east. Its way is whole, or split into two ways 400 m east, on the climb.
+        // The line falls down a gully, climbs 60 m over 400 m and falls again; a tributary from the south joins it
+        // 800 m east. Never rising from the valley, the stream would lie more than 10 m under the terrain from
+        // 270 m to 935 m east. Its way is whole, or split into two ways 400 m east, on the climb.
         let height = |e: f64| match e {
             e if e < 200.0 => 1100.0 - 0.55 * e,
             e if e < 600.0 => 990.0 + 0.15 * (e - 200.0),
             e => 1050.0 - 0.15 * (e - 600.0),
         };
-        let ground = terrain(move |e, s| height(e) + 0.05 * s.abs());
+        let ground = terrain(move |e, s| height(e) + 0.5 * s.abs());
         let stream = |points| Feature { half: 0.5, bank: 0.6, freeboard: 0.4, ..river(points) };
         let line: Vec<[f64; 2]> = (0..=1000).step_by(50).map(|e| at(e as f64, 0.0)).collect();
         for ways in [vec![line.clone()], vec![line[..=8].to_vec(), line[8..].to_vec()]] {
@@ -1281,15 +1280,15 @@ mod tests {
                 main.clone().flat_map(|f| levels(&heights, f).into_iter().skip(usize::from(f > 0))).collect();
             let tributary = levels(&heights, main.end);
             assert_eq!(metrics.underground, 1, "{} ways", main.end);
-            // The climb up to the crest at 600 m has no level; the rest lies in its channel, at most 10 m
-            // under the terrain.
+            // The climb up to the crest at 600 m has no level; the rest lies in the gully, at most 10 m under the
+            // terrain.
             for (n, level) in z.iter().enumerate() {
                 let (e, line) = (50 * n, height(50.0 * n as f64));
                 assert_eq!(level.is_nan(), (300..=600).contains(&e), "{e} m: {level}");
-                assert!(level.is_nan() || (*level <= line - 0.3 && *level >= line - 10.0), "{e} m: {level} at {line}");
+                assert!(level.is_nan() || (*level <= line + 0.01 && *level >= line - 10.0), "{e} m: {level} at {line}");
             }
             // The new chain starts from its own terrain, and nothing rises through the confluence.
-            assert!((z[13] - (height(650.0) - 0.345)).abs() < 0.01, "{}", z[13]);
+            assert!((z[13] - height(650.0)).abs() < 0.01, "{}", z[13]);
             assert!(falls(&z[..6]) && falls(&z[13..]) && falls(&tributary));
             assert_eq!(tributary[2], z[16]);
             // The kept line has two runs with levels. The second starts one sample past the crest, where the
