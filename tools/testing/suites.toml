@@ -445,7 +445,7 @@ jobs = ["ios-unit"]
 platforms = ["linux", "macos"]
 triggers = ["builder/web/src/lib/planner/poi-kinds.*", "planner/search/place-kinds.json", "companion-ios/ReplayAssets/**", "companion-ios/Packages/OBCKit/Sources/OBCUI/Resources/Replay/**",
   # The replay-assets prepare step transpiles the web map style.
-  "builder/web/src/lib/planner/map-style.ts", "data/sources.toml"]
+  "builder/web/src/lib/planner/map-style.ts"]
 
 [[suite]]
 id = "swift.obckit-host"
@@ -466,7 +466,6 @@ triggers = [
   "companion-ios/ReplayAssets/prepare.mjs",
   # The replay-assets prepare step transpiles the web map style.
   "builder/web/src/lib/planner/map-style.ts",
-  "data/sources.toml",
   "planner/search/query/contract.json",
   "specs/vectors/**",
 ]
@@ -782,9 +781,9 @@ triggers = [
   "planner/search/web/**",
   "planner/search/query/contract.json",
   "planner/search/query/lexicon/kinds.json",
-  # The project step runs planner/search/native-build.mjs, which loads the notice module.
+  # The project step runs planner/search/native-build.mjs, which loads the notice module. Its one
+  # credit from data/sources.toml, `osm-planet`, is checked on Linux by web.builder-vitest.
   "builder/web/vite/third-party-licenses.ts",
-  "data/sources.toml",
   "rust-toolchain.toml",
 ]
 
@@ -823,9 +822,9 @@ triggers = [
   "planner/search/web/**",
   "planner/search/query/contract.json",
   "planner/search/query/lexicon/kinds.json",
-  # The project step runs planner/search/native-build.mjs, which loads the notice module.
+  # The project step runs planner/search/native-build.mjs, which loads the notice module. Its one
+  # credit from data/sources.toml, `osm-planet`, is checked on Linux by web.builder-vitest.
   "builder/web/vite/third-party-licenses.ts",
-  "data/sources.toml",
   "rust-toolchain.toml",
 ]
 
