@@ -115,8 +115,9 @@ fn wall_side(finish: u32) -> u32 {
     return select(0u, LOOK_WALL_SIDE | select(0u, LOOK_BRIDGE_SIDE, (finish & M_BRIDGE_GROUND) != 0u), road_wall(finish));
 }
 
-// The metres past the core edge of the way whose core lies nearest q, its half-width, and its wall_side bits (from
-// SIDE_SHIFT): of the lines whose heights reach q's bin, but water. M_FAR and FACE_HALF_M where none does. A bin
+// The metres past the core edge of the way whose core lies nearest q, or past the paved outline where that is nearer (a
+// junction's corner fill, on the ground), its half-width, and its wall_side bits (from SIDE_SHIFT): of the lines whose
+// heights reach q's bin, but water, and on the ground of storey 0's alone. M_FAR and FACE_HALF_M where none does. A bin
 // lists every line whose heights reach it, and every class's reach is at least a path's, so within a path's reach
 // (ground_terms) the answer does not depend on the bin.
 fn nearest_way(q: vec2i, mpu: f32) -> vec3f {
@@ -133,6 +134,10 @@ fn nearest_way(q: vec2i, mpu: f32) -> vec3f {
         let item = mw(at + k);
         let line = item & 0xffffu;
         let finish = mw(lines + M_LINE * line + 1u);
+        // The ceiling lines and the storeys' lines come last (h_heights): on the ground, no line of storey 0 follows.
+        if (params.offsets == 0u && (finish & (M_CEILING | M_STOREY)) != 0u) {
+            break;
+        }
         if ((finish & (M_WATER | M_CEILING)) != 0u) {
             continue;
         }
@@ -146,6 +151,9 @@ fn nearest_way(q: vec2i, mpu: f32) -> vec3f {
         if (edge < out.x) {
             out = vec3f(edge, half, f32(wall_side(finish) >> SIDE_SHIFT));
         }
+    }
+    if (params.offsets == 0u) {
+        out.x = min(out.x, m_outline_metres(params.block, q, mpu));
     }
     return out;
 }
