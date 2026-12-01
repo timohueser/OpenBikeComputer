@@ -110,7 +110,7 @@ final class SettingsTests: XCTestCase {
             .completed, "top bar kept the old name: \(device.label)")
     }
 
-    /// Forget confirms with the reassurance copy, then lands on the pairing prompt.
+    /// Forget confirms with the reassurance copy, then offers setup from Welcome.
     @MainActor
     func testForgetDeviceConfirmsThenReturnsToPairing() {
         let app = launch()
@@ -127,8 +127,11 @@ final class SettingsTests: XCTestCase {
         snap(app, "H2-forget-confirm")
         confirm.tap()
 
-        XCTAssertTrue(app.staticTexts["pair.introTitle"].waitForExistence(timeout: 10),
-                      "forget should land on the D1 pairing prompt")
+        XCTAssertTrue(app.staticTexts["onboarding.welcomeTitle"].waitForExistence(timeout: 10),
+                      "forget should return to Welcome")
+        app.buttons["onboarding.getStarted"].tap()
+        XCTAssertTrue(app.staticTexts["onboarding.switchOnTitle"].waitForExistence(timeout: 10),
+                      "the rider must be able to set up an OBC again")
         snap(app, "H2-after-forget-D1")
     }
 

@@ -49,8 +49,7 @@ final class TripTests: XCTestCase {
         app.descendants(matching: .any)["trip.day.\(index)"].firstMatch
     }
 
-    /// The trip card renders in the interleaved list, named and with the summed day line, and
-    /// the joined routes are not route rows.
+    /// The trip card sits among loose routes and opens both days with Edit and Send available.
     @MainActor
     func testTripCardRendersInterleavedWithLooseRoutes() {
         let app = launch()
@@ -62,13 +61,7 @@ final class TripTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Kettle Moraine Loop"].exists, "route missing")
         XCTAssertFalse(app.staticTexts["Devil's Lake Overnighter"].exists, "joined route leaked to top level")
         snap(app, "TR6-trip-card")
-    }
 
-    /// Tapping the trip card opens the trip page with both days, Edit, and the Send action, shown
-    /// because the connected device holds no copy of this trip yet.
-    @MainActor
-    func testDrillIntoTripPage() {
-        let app = launch()
         openTrip(app)
 
         XCTAssertTrue(day(app, 1).exists, "second day row missing")
