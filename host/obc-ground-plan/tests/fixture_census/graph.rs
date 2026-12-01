@@ -220,7 +220,6 @@ fn carried_levels(key: CellKey, input: &CellInput, computed: &WayGraph) -> (usiz
         }
         let want = match state(&middle(&levelled, w)) {
             Some(State::Deck) => Level::Deck,
-            Some(State::Bore) => Level::Tunnel,
             Some(State::Open) => Level::Ground,
             Some(State::Hidden) => {
                 faults.push(format!("{key:?} way {w}: it lies on a HIDDEN stretch"));
@@ -275,7 +274,6 @@ pub fn the_tiles_carry_the_levels_of_each_cell(census: &Census) {
     // A feature by its kind and tags, the same in each tile that holds it; and its level tags.
     let (mut ids, mut carried_tags) = (BTreeMap::<String, u32>::new(), BTreeMap::<u32, Tags>::new());
     let (mut found, mut groups, mut over) = (BTreeMap::<u32, Vec<level_tags::Found>>::new(), Vec::new(), Vec::new());
-    let mut links = Vec::new();
     for c in census.cells.values() {
         let (input, cell) = (&c.input, &c.ways.tags);
         let mut id = |[c, r, index]: [u32; 3]| {
@@ -292,11 +290,10 @@ pub fn the_tiles_carry_the_levels_of_each_cell(census: &Census) {
         }
         groups.extend(cell.groups.iter().map(|g| g.iter().map(|&k| id(k)).collect::<Vec<_>>()));
         over.extend(cell.over.iter().map(|&(l, u)| (id(l), id(u))));
-        links.extend(cell.links.iter().map(|&(a, ma, da, b, mb, db)| (id(a), ma, da, id(b), mb, db)));
         (ways, ends) = (ways + c.ways.ways, ends + c.ways.ends);
         faults.extend(c.ways.carried.iter().cloned());
     }
-    let merged = level_tags::merge(&found, &groups, &over, &links, &Rules::embedded().structures);
+    let merged = level_tags::merge(&found, &groups, &over);
     let mut counts = BTreeMap::<String, usize>::new();
     for (id, carried) in &carried_tags {
         let want = merged.get(id).cloned().unwrap_or_default();
