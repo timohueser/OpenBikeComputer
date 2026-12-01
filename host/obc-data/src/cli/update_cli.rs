@@ -698,7 +698,7 @@ fn apply(
         product.verify(root, serving.as_ref(), &next, store).map_err(failed)?;
     }
     enter((run, held), name, Phase::Upload)?;
-    let id = release::publish(target, store, &next)?;
+    let id = release::publish(target, store, &next, &products)?;
     let wait = matches!(target, Target::R2(_)).then_some(Wait::RUN);
     switch_to((name, target), base.as_ref(), &id, http, wait, (run, held))?;
     // The switch is done: a lock that is lost now stops only the collection.
