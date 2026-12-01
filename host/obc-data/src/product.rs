@@ -19,7 +19,7 @@ pub trait Product: Sync {
 
     /// The parts that the settings of a target can switch on.
     fn optional(&self) -> &'static [&'static str] {
-        &[]
+        self.required()
     }
 
     /// Whether `settings` switch it on, so that it bakes.
@@ -27,9 +27,13 @@ pub trait Product: Sync {
         true
     }
 
-    /// Check the selected parts of an enabled product before update planning discovers any sources.
-    fn check_parts(&self, _settings: &Settings) -> Result<(), String> {
-        Ok(())
+    /// The parts every target needs from this product to publish its catalog.
+    fn required(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn missing_parts(&self, settings: &Settings) -> Vec<&'static str> {
+        self.required().iter().copied().filter(|part| !settings.layers.iter().any(|name| name == part)).collect()
     }
 
     /// Its steps for `inputs`, with tool paths relative to `root`. A step list that reads a
