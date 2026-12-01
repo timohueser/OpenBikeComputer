@@ -250,6 +250,7 @@ class Units(Burn):
         self.path, self.count = str(path), 0
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         for name, source in sorted(files.items()):
+            names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
             if name.endswith(".zip"):
                 source, layer_of = shapefile(source, layer), None
             else:
@@ -260,7 +261,6 @@ class Units(Burn):
                 transformers[crs] = (to_map.transform_bounds(*bounds, densify_pts=21),
                                      Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
             box, to_tiles = transformers[crs]
-            names = {}
             for skip in itertools.count(0, UNITS_CHUNK):
                 _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box,
                                                         skip_features=skip, max_features=UNITS_CHUNK)
@@ -284,6 +284,19 @@ class Units(Burn):
             return [], [], []
         _, _, wkb, (codes, areas) = pyogrio.raw.read(self.path, layer="units", columns=["code", "area"], bbox=box)
         return shapely.from_wkb(wkb), codes, areas
+
+
+def guek250_codes(archive, legend):
+    """Join the polygon's pet_id to the INSPIRE composition in BGR's accompanying workbook."""
+    import pyogrio
+    import zipfile
+
+    with zipfile.ZipFile(archive) as z, tempfile.TemporaryDirectory() as tmp:
+        table = Path(tmp) / "guek250_petrographie_v03.xlsx"
+        table.write_bytes(z.read(f"GUEK250/shape_v03/{table.name}"))
+        _, _, _, (ids, rocks) = pyogrio.raw.read(table, layer="Tabelle1", columns=["pet_id", "inspire_material_gesamt"],
+                                                 read_geometry=False)
+    return {i: legend(rock) for i, rock in zip(ids, rocks)}
 
 
 def shapefile(archive, layer):
