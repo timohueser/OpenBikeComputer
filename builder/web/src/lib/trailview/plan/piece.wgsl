@@ -104,9 +104,10 @@ fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec
     let g = reach * ground_terms(moved_at(su, u32(ceil(level))), edge, in.road.y);
     // The ground's `along` holds the metres past the nearest asphalt road's edge (nearest_way of plan/corners.wgsl); a
     // bank's lies past VERGE_FAR_M (slot_vertex). An asphalt face that gives way to ground inside its edge (a narrow road)
-    // fades the same verge in over its last 0.3 m, so the ground beyond goes on with no line.
+    // fades the same verge in over its last 0.3 m, so the ground beyond goes on with no line. Only a road's face
+    // (WALL_SIDE) does: an asphalt path or track keeps no verge (asphalt_road of plan/corners.wgsl).
     let mat = in.word & MAT_BITS;
-    let asphalt = mat == LOOK_ASPHALT || mat == LOOK_MAIN || mat == LOOK_MOTORWAY;
+    let asphalt = (in.word & WALL_SIDE) != 0u && (mat == LOOK_ASPHALT || mat == LOOK_MAIN || mat == LOOK_MOTORWAY);
     let far = select(edge, in.along, ground);
     var v = vec4f(0.0);
     if ((ground || asphalt) && wall == 0.0 && far < VERGE_FAR_M) {
