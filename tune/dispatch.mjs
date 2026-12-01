@@ -2,7 +2,7 @@
 // starts a headless session for it, one per free slot, each in a git worktree of its unit.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './catalog.mjs';
 import { Failure, WAITING, call, post } from './client.mjs';
@@ -17,11 +17,11 @@ const TAG = 'of the dispatcher';
 
 export const promptOf = unit => `Work on tune unit ${unit} with the tune skill.`;
 
-/** The checkout of a unit: a worktree on its branch, made from `origin/develop` the first time. */
+/** The checkout of a unit: a worktree on its branch, made from `origin/develop` the first time. Throws git's message. */
 function worktreeOf(unit) {
     const name = unit.replace('/', '-'), dir = join(process.env.OBC_TUNE_WORKTREES ?? join(ROOT, '..', 'obc-tune'), name);
     if (existsSync(dir)) return dir;
-    const git = (...args) => execFileSync('git', args, { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
+    const git = (...args) => execFileSync('git', args, { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'] });
     try {
         git('worktree', 'add', dir, `tune/${name}`);
     } catch {
@@ -36,7 +36,10 @@ function start(command, { unit, by, dir }) {
     const logs = join(process.env.OBC_TUNE_SCRATCH ?? join(ROOT, '.artifacts/tune'), 'logs');
     mkdirSync(logs, { recursive: true });
     const log = join(logs, `${unit.replace('/', '-')}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`), out = openSync(log, 'a');
-    const child = spawn(command[0], command.slice(1), { cwd: dir, stdio: ['ignore', out, out], env: { ...process.env, OBC_TUNE_BY: by, OBC_TUNE_MAIN: ROOT } });
+    // A session runs on the subscription login of its tool, never on API credits.
+    const { ANTHROPIC_API_KEY, OPENAI_API_KEY, ...env } = process.env;
+    const child = spawn(command[0], command.slice(1), { cwd: dir, stdio: ['ignore', out, out], env: { ...env, OBC_TUNE_BY: by, OBC_TUNE_MAIN: ROOT } });
+    closeSync(out);
     return { log, ended: new Promise(resolve => child.on('close', resolve).on('error', resolve)) };
 }
 
@@ -71,12 +74,14 @@ export function dispatcher({ slots = 4, agents, now = Date.now, worktree = workt
             let ended = 0, early = 0;
             for (const [unit, session] of running) {
                 if (!session.done) continue;
+                const { status, by } = units[unit];
+                if (status === 'working' && by === session.by) {
+                    await requeue(unit, tail(session.log));
+                    early++;
+                }
+                // After the requeue: when it fails, the next tick ends this session again.
                 running.delete(unit);
                 ended++;
-                const { status, by } = units[unit];
-                if (status !== 'working' || by !== session.by) continue;
-                await requeue(unit, tail(session.log));
-                early++;
             }
             // One rest for all the sessions that ended early together.
             if (early) {
@@ -100,7 +105,14 @@ export function dispatcher({ slots = 4, agents, now = Date.now, worktree = workt
                         if (error instanceof Failure) continue;
                         throw error;
                     }
-                    const session = { slot, by, ...run(agents[agent].map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir: worktree(unit) }) };
+                    let dir;
+                    try {
+                        dir = worktree(unit);
+                    } catch (error) {
+                        await post(unit, 'block', { by, reason: `The dispatcher could not make the worktree of this unit:\n\n${String(error.message).slice(0, 3000)}` });
+                        continue;
+                    }
+                    const session = { slot, by, ...run(agents[agent].map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir }) };
                     session.ended.then(() => (session.done = true));
                     running.set(unit, session);
                 }

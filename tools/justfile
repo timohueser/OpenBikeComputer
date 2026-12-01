@@ -701,7 +701,6 @@ ready *args:
     cd "$OBC_ROOT"
     _run python3 "$OBC_TOOLS/ready.py" "$@"
 
-# List and view omit bodies and discussion. Body, comments and checks are separate reads.
 # The agent's side of the TrailView tune hub: tune/README.md. A unit is region/ID, country/ID or task/ID.
 #   obc tune brief region/dinaric      obc tune shoot region/dinaric
 #   obc tune submit region/dinaric --notes notes.md
@@ -714,6 +713,7 @@ tune *args:
     cd "$OBC_ROOT"
     node tune/cli.mjs "$@"
 
+# List and view omit bodies and discussion. Body, comments and checks are separate reads.
 # Pass native `gh` filters or a PR number, URL or branch after the mode; view defaults to this branch.
 # Comments are conversation comments, not inline review threads. Use the GitHub connector for threads.
 #   obc pr list --limit 10          obc pr view N          obc pr body N

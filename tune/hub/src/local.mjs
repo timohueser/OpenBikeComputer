@@ -44,10 +44,12 @@ export class Folder {
         };
     }
     // No await between the check and the write: of two conditional writes, one loses, as in R2.
+    // `etagDoesNotMatch: '*'` writes only a key that holds nothing.
     async put(key, value, options = {}) {
-        const wanted = options.onlyIf?.etagMatches;
+        const { etagMatches, etagDoesNotMatch } = options.onlyIf ?? {};
         const stored = this.#bytes(key);
-        if (wanted !== undefined && (!stored || etagOf(stored) !== wanted)) return null;
+        if (etagMatches !== undefined && (!stored || etagOf(stored) !== etagMatches)) return null;
+        if (etagDoesNotMatch === '*' && stored) return null;
         const path = this.#path(key);
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, typeof value === 'string' ? value : Buffer.from(value));

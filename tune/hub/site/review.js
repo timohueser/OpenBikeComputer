@@ -94,7 +94,7 @@ export async function review(view, key, n, { api, esc, web, titleOf, image, fail
     function sendBar() {
         const t = totals();
         const summary = t.any ? `${plural(t.notes, 'note')} and ${plural(t.lines, 'line')} on ${plural(t.pictures, 'picture')}. They go to the agent together.` : 'No notes on any picture.';
-        if (!open) return `<div><div class="grow soft">${given ? `Reviewed: ${given.verdict === 'approved' ? 'approved' : 'changes requested'}.` : 'This round is not waiting for a review.'}</div><a class="btn" href="#/${key}">Back</a></div>`;
+        if (!open) return `<div><div class="grow soft">${given ? `Reviewed: ${given.verdict === 'approved' ? 'approved' : 'changes requested'}.` : 'This round is not waiting for a review.'}</div><a class="btn" href="#/${esc(key)}">Back</a></div>`;
         return `<div><div class="grow soft">${summary}</div>
             <button class="btn${t.any ? ' dark' : ''}" data-verdict="changes"${t.any ? '' : ' disabled'}>Request changes</button>
             <button class="btn${t.any ? '' : ' good'}" data-verdict="approved">Approve round ${n}</button></div>`;
@@ -110,10 +110,10 @@ export async function review(view, key, n, { api, esc, web, titleOf, image, fail
         const photo = current.photo && `Photograph: ${current.photo.page ? `<a href="${web(current.photo.page)}">${esc(current.photo.credit)}</a>` : esc(current.photo.credit)}`;
         const render = current.view && `<span>Render: ${esc([where.get('date'), where.get('time'), where.get('weather')].filter(Boolean).join(', '))}. <a href="${esc(base)}/trailview.html${esc(current.view)}">Open in TrailView</a></span>`;
         view.innerHTML = `
-            <div class="small soft"><a href="#/">Home</a> / <a href="#/${key}">${esc(titleOf(key, unit))}</a> / Round ${n}</div>
+            <div class="small soft"><a href="#/">Home</a> / <a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a> / Round ${n}</div>
             <nav class="strip" aria-label="Pictures of this round">${round.images.map((picture, i) => {
                 const count = itemsOf(picture.file).length;
-                return `<button data-at="${i}" aria-label="Picture ${i + 1}: ${esc(picture.name)}"${i === at ? ' aria-current="true"' : ''}><img src="${source(picture.file)}" alt="" loading="lazy"><b>${i + 1}</b>${count ? `<em>${count}</em>` : ''}</button>`;
+                return `<button data-at="${i}" aria-label="Picture ${i + 1}: ${esc(picture.name)}"${i === at ? ' aria-current="true"' : ''}><img src="${esc(source(picture.file))}" alt="" loading="lazy"><b>${i + 1}</b>${count ? `<em>${count}</em>` : ''}</button>`;
             }).join('')}</nav>
             <div class="row"><div class="grow"><h1>${esc(current.name)}</h1>
                 <div class="soft small">Picture ${at + 1} of ${round.images.length}.${open ? ' Click to drop a note, or draw to mark an area.' : ''}</div></div>
@@ -122,7 +122,7 @@ export async function review(view, key, n, { api, esc, web, titleOf, image, fail
                     <button class="btn icon" data-step="-1" aria-label="Previous picture"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
                     <button class="btn icon" data-step="1" aria-label="Next picture"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
                 </div></div>
-            <div><div class="stage${open ? ' marking' : ''}"><img src="${source(current.file)}" alt="${esc(current.name)}">${overlay(items)}</div>
+            <div><div class="stage${open ? ' marking' : ''}"><img src="${esc(source(current.file))}" alt="${esc(current.name)}">${overlay(items)}</div>
                 <div class="captions" style="margin-top: 6px">${photo ? `<span>${photo}</span>` : ''}${render || ''}${current.caption ? `<span>${esc(current.caption)}</span>` : ''}</div></div>
             <div class="row" style="align-items: flex-start; gap: 20px">
                 <section class="grow"><h2>Notes on this picture</h2>
@@ -140,7 +140,7 @@ export async function review(view, key, n, { api, esc, web, titleOf, image, fail
     // A round without pictures, such as the sources of a country: the agent's text and the verdict.
     function paintText() {
         view.innerHTML = `
-            <div class="small soft"><a href="#/">Home</a> / <a href="#/${key}">${esc(titleOf(key, unit))}</a> / Round ${n}</div>
+            <div class="small soft"><a href="#/">Home</a> / <a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a> / Round ${n}</div>
             <h1>${esc(titleOf(key, unit))}</h1>
             <section class="panel pad"><p class="notes">${esc(round.notes)}</p></section>
             <section><h2><label for="round-note">Your answer</label></h2>

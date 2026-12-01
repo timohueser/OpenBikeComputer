@@ -31,7 +31,7 @@ test('the owner marks a picture and asks for changes', async () => {
     await call('owner', 'POST', '/api/units/task/shots/start', { title: 'Golden shots that moved', brief: 'Look at them.' });
     await call('agent', 'POST', '/api/units/task/shots/claim', { by: 'claude' });
     await call('agent', 'PUT', '/api/units/task/shots/rounds/1/one.webp', PIXEL);
-    await call('agent', 'POST', '/api/units/task/shots/rounds', { notes: 'One view moved.', images: [{ file: 'one.webp', name: 'Sedlo pass' }] });
+    await call('agent', 'POST', '/api/units/task/shots/rounds', { by: 'claude', notes: 'One view moved.', images: [{ file: 'one.webp', name: 'Sedlo pass' }] });
 
     const browser = await chromium.launch({ executablePath: process.env.OBC_CHROMIUM || undefined });
     try {

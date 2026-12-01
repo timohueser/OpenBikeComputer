@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { ROOT, build, species, spotsOf } from '../catalog.mjs';
+import { checkCatalog } from '../hub/src/worker.mjs';
 import { frames } from '../pictures.mjs';
 import { viewOf } from '../shoot.mjs';
 
 test('the catalog holds each region of the ruleset with its countries, spots, pack and outline', () => {
     const { regions, countries } = build();
+    assert.doesNotThrow(() => checkCatalog({ regions, countries }), 'the hub takes the catalog');
     const ecoregions = JSON.parse(readFileSync(`${ROOT}/data/trailview/ecoregions.json`, 'utf8')).regions;
     assert.deepEqual(regions.map(r => r.id).sort(), ecoregions.map(e => e.short).sort(), 'each ecoregion of Europe has a country in scope');
     for (const region of regions) {

@@ -94,6 +94,8 @@ sends every picture of a folder. For a model, the pictures are its sheet from
    the rounds, what was tried. The owner's approval on the hub is the approval to merge a pull
    request that passes CI; a region pull request also passes `obc tune scope`.
 3. When the change touched a shared TrailView file, run `obc tune regress --submit` on the merged
-   result: the golden shots of the landed regions that moved go to the owner.
+   result: the golden shots of the landed regions that moved go to the owner. `regress` renders
+   with the built TrailView page of the main checkout (`OBC_TUNE_MAIN`), not of your worktree:
+   run it in the main checkout once that checkout has the merged change and a rebuilt page.
 4. After the merge, `obc tune land UNIT`. The renders of the approved round become the golden
    shots of the region.
