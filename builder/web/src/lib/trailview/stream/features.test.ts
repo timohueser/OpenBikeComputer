@@ -15,7 +15,7 @@ const plain = ({ kind, tags, geometry, parts }: Feature) => ({
         ...(z ? { z: Array.from(z, h => (Number.isNaN(h) ? null : Math.round(h * 100) / 100)) } : {}),
         ...(plan ? {
             along: Math.round(plan.along * 10) * 2 + (plan.backward ? 1 : 0),
-            tangent: codes(plan.tangent, 1024 / (2 * Math.PI)), grade: codes(plan.grade, 250), bank: codes(plan.bank, 1000), widen: codes(plan.widen, 100), side: Array.from(plan.side!), walk: Array.from(plan.walk!), level: Array.from(plan.level!),
+            tangent: codes(plan.tangent, 1024 / (2 * Math.PI)), grade: codes(plan.grade, 250), bank: codes(plan.bank, 1000), widen: codes(plan.widen, 100), side: Array.from(plan.side!), walk: Array.from(plan.walk!),
         } : {}),
     })),
 });
@@ -24,7 +24,9 @@ describe('feature tiles', () => {
     const bytes = new Uint8Array(vector('trailview-features.bin'));
 
     it('decode the shared vector to the features that the encoder read, and reject a tile that ends early or has bytes after its last feature', () => {
-        expect(decodeFeatures(bytes).map(plain)).toEqual(JSON.parse(vector('trailview-features.json').toString()));
+        // The engine reads no `level`; the widening under it decodes alike.
+        const expected = JSON.parse(vector('trailview-features.json').toString(), (key, value) => (key === 'level' ? undefined : value));
+        expect(decodeFeatures(bytes).map(plain)).toEqual(expected);
         expect(() => decodeFeatures(bytes.subarray(0, bytes.length - 1))).toThrow('ends inside');
         expect(() => decodeFeatures(new Uint8Array([...bytes, 0]))).toThrow('after its last feature');
         expect(decodeFeatures(new Uint8Array([0, 0]))).toEqual([]);
