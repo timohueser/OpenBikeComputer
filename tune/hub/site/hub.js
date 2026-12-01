@@ -182,7 +182,7 @@ function tasks() {
             <div class="row">${sessionSelect()}<button class="btn dark">Start the task</button></div></form></section>`;
 }
 
-const sessionSelect = () => `<label class="small soft">Session <select name="model"><option value="">Claude</option><option value="astra-high">Codex Astra</option></select></label>`;
+const sessionSelect = (model = '') => `<label class="small soft">Session <select name="model"><option value="">Claude</option><option value="astra-high"${model === 'astra-high' ? ' selected' : ''}>Codex Astra</option></select></label>`;
 
 async function unitPage(key) {
     const [kind, id] = key.split('/');
@@ -215,6 +215,7 @@ async function unitPage(key) {
             ${unit?.status === 'working' ? `<p class="soft">${esc(now(key, unit))}</p>` : ''}
             ${unit?.status === 'blocked' ? `<p class="notice notes">${esc(unit.reason)}</p>` : ''}
             <div class="row">${inReview ? `<a class="btn primary" href="#/${esc(key)}/round/${unit.round}">Review round ${unit.round}</a>` : ''}
+                ${unit && ['queued', 'changes', 'approved'].includes(unit.status) ? `<span class="row" data-modelbox>${sessionSelect(unit.model)}<button class="btn small" data-model="${esc(key)}">Use this session</button></span>` : ''}
                 ${!unit || unit.status === 'done' || unit.status === 'blocked' ? `<span class="row" data-startbox>${sessionSelect()}<button class="btn dark" data-start="${esc(key)}">${unit ? 'Start again' : r && waitsFor(r).length ? 'Start anyway' : 'Start'}</button></span>` : ''}</div>
         </div>
         <div class="unit"><div>
@@ -271,9 +272,12 @@ async function refresh(force) {
 }
 
 view.addEventListener('click', async event => {
-    const start = event.target.closest('[data-start]'), copy = event.target.closest('[data-copy]');
+    const start = event.target.closest('[data-start]'), copy = event.target.closest('[data-copy]'), model = event.target.closest('[data-model]');
     try {
-        if (start) {
+        if (model) {
+            await api(`units/${model.dataset.model}/model`, { model: model.closest('[data-modelbox]').querySelector('select').value });
+            await refresh(true);
+        } else if (start) {
             const model = start.closest('[data-startbox]')?.querySelector('select')?.value;
             await api(`units/${start.dataset.start}/start`, { model });
             await refresh(true);
