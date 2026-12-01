@@ -158,8 +158,8 @@ struct DrawOf {
 @group(0) @binding(13) var<storage, read> drawn: array<Drawn>;
 
 const NO_DRAW: u32 = 0xffffffffu;
-// A house's footprint reaches this far past the circle of its half sides: an outline's corners.
-const BOX_REACH_M: f32 = 2.0;
+// A house reaches this far past the circle of its half sides: its eaves and balconies.
+const EAVES_M: f32 = 2.0;
 // The draws: two per template.
 const DRAWS: u32 = 18u;
 // Lanes per house, and houses per workgroup of `refit`, as in houses.ts.
@@ -620,7 +620,7 @@ struct Seen {
 
 fn seen_at(h: House, floor: f32) -> Seen {
     let centre = house_space(h, vec2f(0.0));
-    let radius = 0.5 * length(vec2f(h.length, h.width)) + 2.0;
+    let radius = 0.5 * length(vec2f(h.length, h.width)) + EAVES_M;
     // A bound of the height: without OSM's, a kind's walls reach 16 m at most; a church's tower and
     // spire rise at most five tower sides over its roof.
     let height = max(h.wall, 16.0) + ROOF_M + select(0.0, 5.0 * min(0.6 * h.width, h.length / 3.0), kind_of(h) == CHURCH);
@@ -825,14 +825,16 @@ fn house_vertex(v: u32, s: vec2f, local: vec3f, face: u32, along: f32) -> HouseO
     return out;
 }
 
-// Whether a house's footprint, a circle about its middle, meets a box of `holes` in plan.
+// Whether a house's footprint, a circle about its middle, meets a box of `holes` in plan. `box_plan` gives a slanted
+// end's distance times up to the root of 1 plus its slope squared, so the reach grows by as much.
 fn meets_box(d: Drawn) -> bool {
     let u = units_of(d.centre);
-    let reach = length(d.half) + BOX_REACH_M;
+    let reach = length(d.half) + EAVES_M;
     for (var i = 0u; i < u32(holes[0].x); i++) {
         let b = holes[2u + 4u * i];
         let c = holes[3u + 4u * i];
-        if (box_plan(b, c, box_point(holes[1u + 4u * i], b, c, u, 0.0)) < reach) {
+        let slant = sqrt(1.0 + max(c.z * c.z, c.w * c.w));
+        if (box_plan(b, c, box_point(holes[1u + 4u * i], b, c, u, 0.0)) < reach * slant) {
             return true;
         }
     }
@@ -842,10 +844,7 @@ fn meets_box(d: Drawn) -> bool {
 // Whether a point `u` units about the anchor at height `h` lies in a box of `holes`.
 fn in_box(u: vec2f, h: f32) -> bool {
     for (var i = 0u; i < u32(holes[0].x); i++) {
-        let b = holes[2u + 4u * i];
-        let c = holes[3u + 4u * i];
-        let q = box_point(holes[1u + 4u * i], b, c, u, h);
-        if (box_plan(b, c, q) < 0.0 && box_wall(b, c, holes[4u + 4u * i], q) < 0.0 && q.z > b.w) {
+        if (box_holds(holes[1u + 4u * i], holes[2u + 4u * i], holes[3u + 4u * i], holes[4u + 4u * i], u, h)) {
             return true;
         }
     }
