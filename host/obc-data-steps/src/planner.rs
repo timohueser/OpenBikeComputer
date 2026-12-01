@@ -2699,7 +2699,15 @@ mod tests {
             |chain| ground_sources(chain, kerry).unwrap().iter().map(|step| step.source.clone()).collect::<Vec<_>>();
         assert_eq!(
             ids(&chains.material.sources),
-            ["esa-worldcover", "colour", "osm-planet", "land-cover-ie", "corine-land-cover", "geology-ie"]
+            [
+                "esa-worldcover",
+                "colour",
+                "osm-planet",
+                "land-cover-ie",
+                "corine-land-cover",
+                "geology-ie",
+                "habitats-ie-ssco"
+            ]
         );
         assert_eq!(ids(&chains.lithology.sources), ["igme5000", "egdi-geology", "geology-ie"]);
         let unknown: obc_data::ground::Ground =
