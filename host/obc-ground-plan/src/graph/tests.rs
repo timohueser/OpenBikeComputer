@@ -963,9 +963,14 @@ fn a_way_under_a_ground_arm_keeps_its_passage_and_water_there_does_not() {
     let (_, way) =
         deck_of(&bridge_lines("residential", -20.0, 20.0, &[side(), footway(&[[19.0, -40.0], [19.0, 40.0]], 0.0)]));
     assert!(way > 39.5, "footway: deck to {way}");
-    let (_, water) =
-        deck_of(&bridge_lines("residential", -20.0, 20.0, &[side(), stream(&[], &[[19.0, -40.0], [19.0, 40.0]], 0.0)]));
-    assert!((water - 37.5).abs() < 0.05, "stream: deck to {water}");
+    let water = |side: Line| {
+        deck_of(&bridge_lines("residential", -20.0, 20.0, &[side, stream(&[], &[[19.0, -40.0], [19.0, 40.0]], 0.0)])).1
+    };
+    let ends = water(side());
+    assert!((ends - 37.5).abs() < 0.05, "stream: deck to {ends}");
+    // So too where the side road runs through the tag end: it is read there, not at its own ends 80 m off.
+    let through = water(road(&[[20.0, -80.0], [20.0, 0.0], [20.0, 80.0]], 7.0));
+    assert!((through - 37.5).abs() < 0.05, "stream, side road through: deck to {through}");
 }
 
 #[test]
@@ -1031,12 +1036,13 @@ fn a_way_that_runs_through_a_junction_keeps_both_end_nodes() {
     };
     let nodes = levels::end_nodes(&g);
     let a = 2 * way(0) as usize;
-    let mut start = nodes[a + 1].clone().expect("a junction at a's start");
+    let mut start: Vec<(u32, bool)> =
+        nodes[a + 1].as_ref().expect("a junction at a's start").iter().map(|b| (b.way, b.dir > 0)).collect();
     let mut want = vec![(way(1), true), (way(2), true)];
     start.sort_unstable();
     want.sort_unstable();
     assert_eq!(start, want);
-    assert_eq!(nodes[a], Some(Vec::new()));
+    assert_eq!(nodes[a].as_ref().map(Vec::len), Some(0));
 }
 
 #[test]

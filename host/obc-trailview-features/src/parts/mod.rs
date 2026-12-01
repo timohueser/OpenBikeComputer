@@ -377,9 +377,14 @@ fn mm(v: f64) -> String {
     }
 }
 
+/// A number of metres to the centimetre.
+pub(crate) fn cm(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
 /// A number of metres as a tag holds it: at most two decimals.
 pub(crate) fn num(v: f64) -> String {
-    let r = (v * 100.0).round() / 100.0;
+    let r = cm(v);
     if r == 0.0 {
         "0".into()
     } else {

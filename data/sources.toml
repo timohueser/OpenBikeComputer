@@ -1471,6 +1471,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-ie"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "National bedrock units for TrailView lithology and mapped outcrops for bare rock in Ireland"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ie/dataset/bedrock-geology-1100000-ireland-roi-itm"
+attribution = "Contains Irish Public Sector Data (Geological Survey Ireland) licensed under a Creative Commons Attribution 4.0 International (CC BY 4.0) licence"
+obligations = "Credit the source as the attribution says; state modifications"
+fetch = { kind = "http", url = "https://gsi.geodata.gov.ie/downloads/Bedrock/Data/IE_GSI_Bedrock_Geology_Datasets_100K_IE26_ITM.zip" }
+extent = [-11, 51, -5, 56]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-gb-sct"
 kind = "data"
 group = "Land cover and imagery"
