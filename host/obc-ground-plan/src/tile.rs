@@ -83,6 +83,9 @@ pub struct RawPart {
     pub plan: Option<RawPlan>,
 }
 
+/// The bit of `RawPlan::level` in a vertex word, over the widening (`word` of specs/trailview-features.md).
+const LEVEL_BIT: u64 = 1 << 20;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct RawPlan {
     /// `along_code − 1`: 2 × decimetres along the stroke + 1 when it runs against its stroke.
@@ -97,6 +100,8 @@ pub struct RawPlan {
     pub widen: Vec<u64>,
     pub side: Vec<u8>,
     pub walk: Vec<u8>,
+    /// On a bed: the bit 2^20 of the word.
+    pub level: Vec<bool>,
 }
 
 struct Reader<'a> {
@@ -228,9 +233,10 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<RawFeature>, DecodeError> {
             tangent: running(&tangents[n]).iter().map(|turn| turn.rem_euclid(TURN)).collect(),
             grade: running(&grades[n]),
             bank: banks[n].iter().map(|&code| zigzag(code)).collect(),
-            widen: words[n].iter().map(|word| word >> 4).collect(),
+            widen: words[n].iter().map(|word| (word & (LEVEL_BIT - 1)) >> 4).collect(),
             side: words[n].iter().map(|word| (word & 3) as u8).collect(),
             walk: words[n].iter().map(|word| (word >> 2 & 3) as u8).collect(),
+            level: words[n].iter().map(|word| word & LEVEL_BIT != 0).collect(),
         });
     }
     if r.at != bytes.len() {

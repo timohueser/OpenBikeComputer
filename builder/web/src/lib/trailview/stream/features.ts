@@ -15,7 +15,9 @@ export function square(tile: { level: number; x: number; y: number }, part: { le
     return [part.x * size - tile.x * EXTENT, part.y * size - tile.y * EXTENT, size];
 }
 /** The archive format of specs/trailview-features.md that this decoder reads. */
-export const FORMAT = 4;
+export const FORMAT = 5;
+/** The bit of a vertex word that marks a vertex on a bed, over the widening (`word` of specs/trailview-features.md). */
+const LEVEL_BIT = 2 ** 20;
 /** A feature with an alignment counts its coordinates in FINE parts of a tile unit. */
 const FINE = 4;
 /** The codes of a turn of a tangent, and of a rise per metre in a grade and a bank. */
@@ -229,7 +231,7 @@ export function decodeFeatures(bytes: Uint8Array): Feature[] {
     aligned.forEach(({ part, code }, n) => {
         part.plan = {
             along: Math.floor((code - 1) / 2) / 10, backward: (code - 1) % 2 === 1, tangent: tangents[n], grade: grades[n], bank: banks[n],
-            widen: words[n].map(word => Math.floor(word / 16) / 100), side: words[n].map(word => word % 4), walk: words[n].map(word => Math.floor(word / 4) % 4),
+            widen: words[n].map(word => Math.floor((word % LEVEL_BIT) / 16) / 100), side: words[n].map(word => word % 4), walk: words[n].map(word => Math.floor(word / 4) % 4),
         };
     });
     if (at !== bytes.length) throw new Error('The feature tile has bytes after its last feature.');

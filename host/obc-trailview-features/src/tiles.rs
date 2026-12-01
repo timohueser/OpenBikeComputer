@@ -9,7 +9,9 @@ use obc_ground_plan::sections::WATER_KINDS;
 use crate::geometry::bounds;
 use crate::{world, Part, Plan, Tags, EQUATOR_M};
 
-pub const FORMAT: u32 = 4;
+pub const FORMAT: u32 = 5;
+/// The bit of `level` in a vertex word, over the widening's bits: 2^20, as the widening stays under 655 m.
+pub const LEVEL_BIT: u64 = 1 << 20;
 /// A unit of a zoom-13 tile is about 0.2 m in the Alps, a texel of the finest terrain node.
 pub const EXTENT: u32 = 16384;
 pub const MIN_ZOOM: u8 = 8;
@@ -63,6 +65,8 @@ pub struct Aligned {
     pub side: Vec<u64>,
     /// Per vertex: the bits `WALK_LEFT` and `WALK_RIGHT`.
     pub walk: Vec<u64>,
+    /// Per vertex: 1 on a bed (`Plan::level`).
+    pub level: Vec<u64>,
 }
 
 /// A part in integer tile units, or in quarters of them in a feature with an alignment, with a height
@@ -274,9 +278,11 @@ impl Streams {
             last = grade;
         }
         plan.bank.iter().for_each(|&bank| varint(&mut self.bank, zigzag(bank)));
-        // Few vertices have a widening, a sidewalk or a side, so the three share a word.
-        for ((&widen, &walk), &side) in plan.widen.iter().zip(&plan.walk).zip(&plan.side) {
-            varint(&mut self.words, widen * 16 + walk * 4 + side);
+        // Few vertices have a widening, a sidewalk, a side or a bed, so the four share a word; the bed's bit lies over
+        // any widening.
+        for (((&widen, &walk), &side), &level) in plan.widen.iter().zip(&plan.walk).zip(&plan.side).zip(&plan.level) {
+            debug_assert!(widen * 16 < LEVEL_BIT, "a widening of {widen} cm reaches the bit of level");
+            varint(&mut self.words, widen * 16 + walk * 4 + side + level * LEVEL_BIT);
         }
     }
 }
@@ -318,6 +324,7 @@ pub fn decode(data: &[u8]) -> Result<Vec<Feature>, String> {
                     widen: plan.widen,
                     side: plan.side.into_iter().map(u64::from).collect(),
                     walk: plan.walk.into_iter().map(u64::from).collect(),
+                    level: plan.level.into_iter().map(u64::from).collect(),
                 }),
             })
             .collect(),
@@ -622,6 +629,7 @@ fn aligned(plan: &[Plan], indices: &[usize]) -> Aligned {
         widen: indices.iter().map(|&i| code(plan[i].widen, 100.0) as u64).collect(),
         side: indices.iter().map(|&i| u64::from(plan[i].side)).collect(),
         walk: indices.iter().map(|&i| u64::from(plan[i].walk)).collect(),
+        level: indices.iter().map(|&i| u64::from(plan[i].level)).collect(),
     }
 }
 
@@ -1036,6 +1044,7 @@ mod tests {
                     whole: k == 2.0,
                     side: (k as u8) % 4,
                     walk: (k as u8 / 4) % 4,
+                    level: k as u8 % 3 == 1,
                 }
             })
             .collect();
@@ -1061,7 +1070,7 @@ mod tests {
         assert!(shared.len() >= 3, "the buffer of 40 m holds {} vertices of both", shared.len());
         for (i, k) in shared {
             let codes = |plan: &Aligned, v: usize| {
-                (plan.tangent[v], plan.grade[v], plan.bank[v], plan.widen[v], plan.side[v], plan.walk[v])
+                (plan.tangent[v], plan.grade[v], plan.bank[v], plan.widen[v], plan.side[v], plan.walk[v], plan.level[v])
             };
             assert_eq!(codes(west_plan, i), codes(east_plan, k));
             assert_eq!(west.z.as_ref().unwrap()[i], east.z.as_ref().unwrap()[k]);

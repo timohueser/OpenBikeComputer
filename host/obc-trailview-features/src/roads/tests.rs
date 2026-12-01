@@ -596,6 +596,15 @@ fn a_path_beside_a_road_on_a_slope_lies_at_the_road_and_does_not_move_it() {
     assert!(ra.iter().zip(&rz).all(|(&e, &z)| (interp(e, &aa, &az) - z).abs() < 0.01));
     assert!(solved.ways[1][0].as_ref().unwrap().bed.iter().all(|&bed| bed));
     assert!((solved.metrics.bed_m - 100.0).abs() < 0.1 && solved.metrics.beds_apart == 0);
+    // Both are level with each other along the bed (`Plan::level`): the footway, and the road beside it alone.
+    let level = |f: usize| {
+        let way = solved.ways[f][0].as_ref().unwrap();
+        way.points.iter().zip(&way.plan).map(|(&p, plan)| (place.east_north(p).0, plan.level)).collect::<Vec<_>>()
+    };
+    assert!(level(1).iter().all(|&(_, level)| level));
+    let road = level(0);
+    assert!(road.iter().all(|&(e, level)| !level || (-10.0..=110.0).contains(&e)), "{road:?}");
+    assert!(road.iter().any(|&(e, level)| level && e <= 0.0) && road.iter().any(|&(e, level)| level && e >= 99.0));
 }
 
 #[test]
@@ -613,7 +622,7 @@ fn a_path_that_leaves_a_road_climbs_as_a_ramp_to_its_own_terrain() {
     for (&p, &z) in way.points.iter().zip(&way.z) {
         let (e, n) = place.east_north(p);
         if e <= 30.0 {
-            assert!((z - interp(e, &ra, &rz)).abs() < 0.01, "{z} on the bed at {e} m east");
+            assert!((z - interp(e, &ra, &rz)).abs() < APART_M, "{z} on the bed at {e} m east");
         }
         if (e - 40.0) * 2f64.sqrt() >= 30.0 {
             assert!((z - height(e, n)).abs() < 0.3, "{z} past the bed at {e} m east");
@@ -694,7 +703,8 @@ fn ways_at_two_levels_side_by_side_lie_on_no_bed() {
     ];
     let solved = run(&features, &ramp, &[]);
     let [(la, lz), (ra, rz)] = [0, 1].map(|f| along_east(&place, &solved.ways[f][0]));
-    assert!((interp(-300.0, &ra, &rz) - interp(-300.0, &la, &lz)).abs() < 0.01);
+    // The kept curves of the two lie within the bed's tolerance: the ramp's end is a stop of the one alone (`level`).
+    assert!((interp(-300.0, &ra, &rz) - interp(-300.0, &la, &lz)).abs() < APART_M);
     assert!(interp(380.0, &ra, &rz) > 507.5);
 }
 
