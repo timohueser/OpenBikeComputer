@@ -3,14 +3,17 @@
 
 import { createRequire } from 'node:module';
 
-/** Playwright of the web app's browser tests, or one that is installed for every project. */
-export const { chromium } = (() => {
+/**
+ * Chromium of the web app's browser tests' Playwright, or of one that is installed for every project.
+ * Loaded on use: the commands that import this module for its numbers run where Playwright is not.
+ */
+function chromium() {
     try {
-        return createRequire(new URL('../builder/web/tests/browser/package.json', import.meta.url))('@playwright/test');
+        return createRequire(new URL('../builder/web/tests/browser/package.json', import.meta.url))('@playwright/test').chromium;
     } catch {
-        return createRequire(import.meta.url)('playwright');
+        return createRequire(import.meta.url)('playwright').chromium;
     }
-})();
+}
 
 /** The vertical field of view of the TrailView camera, `VFOV` of frame/camera.ts, and the shape of a shot. */
 export const RENDER = { vfov: 60, width: 1920, height: 1200 };
@@ -38,7 +41,7 @@ const bytes = text => new Uint8Array(Buffer.from(text, 'base64'));
 
 /** A page for picture work. Close it when the work is done. */
 export async function studio() {
-    const browser = await chromium.launch({ executablePath: process.env.OBC_CHROMIUM || undefined });
+    const browser = await chromium().launch({ executablePath: process.env.OBC_CHROMIUM || undefined });
     const page = await browser.newPage();
     await page.evaluate(() => {
         window.bitmap = async source => createImageBitmap(await (await fetch(source)).blob());

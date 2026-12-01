@@ -62,7 +62,8 @@ one that writes plain pictures, so they need no engine.
 ## The hub on Cloudflare
 
 The Worker `obc-tune-hub` serves `tune.openbikecomputer.com` from the private bucket `obc-tune`.
-A deploy acts on the owner's Cloudflare account: do it with the owner's go-ahead.
+A deploy acts on the owner's Cloudflare account: do it with the owner's go-ahead. Wrangler needs
+Node 22 or later.
 
 ```sh
 npm ci --prefix tune/hub
