@@ -194,10 +194,10 @@ the bake's log lists the first 100 vertices with their rule and place.
    than they can descend; a way without a grade has none of its own.
 
    The top at a vertex is the highest of the ways' that have a sample there and, at the end of a
-   side road's approach (rule 6) or on a bed (rule 8), the leading road's at the foot. Between two
-   vertices the top is at least the straight line between theirs. So a way whose range is narrower
-   never holds a vertex that it shares with another way, or a leader that it follows, lower than
-   the other's range lets it lie.
+   side road's approach (rule 6) or on a bed (rule 8), the leading road's at the foot, along each
+   chain of such ends. Between two vertices the top is at least the straight line between theirs.
+   So a way whose range is narrower never holds a vertex that it shares with another way, or a
+   leader that it follows, lower than the other's range lets it lie.
 4. Grade: each segment lies within the grade of its class on the line of OSM, with these
    exceptions:
    - The approach of a side road where the through roads give it its heights has no grade: on the
@@ -241,9 +241,9 @@ the bake's log lists the first 100 vertices with their rule and place.
    reach of an opening on the ground runs from it along the stroke while the ground lasts, for the
    ramp length of the leader, whichever of the two has the opening: the length that the class of
    the leader needs to leave the terrain by 8 m at its grade, at least 10 m. It stops at the first
-   vertex where the stroke lies in a pit: the rims (rule 3) of the terrain under its line rise more
-   than 5 m over it there, and they, not a ramp to the opening, hold it. It still reaches 10 m. On a
-   bridge or in a tunnel the reach is 10 m.
+   vertex that lies in a pit of a way on the ground there: the rims (rule 3) of the terrain under
+   that way's line rise more than 5 m over it, and they, not a ramp to the opening, hold the vertex.
+   It still reaches 10 m. On a bridge or in a tunnel the reach is 10 m.
 
    On a run of such vertices along a way, d is the terrain under the way less the terrain under
    the foot, every 2 m on the ground, and d30 is the median of d over the 30 m around a vertex.
@@ -264,9 +264,9 @@ the bake's log lists the first 100 vertices with their rule and place.
    a way on the ground of a class without a grade, shorter than 30 m (two ramps, rule 5), whose two
    ends each meet ends of bridges and no other way, that no way meets between them, and under most
    of whose samples the terrain falls across it more steeply than 1:1. No path lies on such a
-   cliff, but on a ledge or a structure that the decks continue. For the terrain the solver takes it
-   as a bridge whose two ends stand on it (rule 3); every other rule takes it as a way on the ground.
-   A tunnel keeps to a straight line
+   cliff, but on a ledge or a structure that the decks continue. In the solve of the heights it is a
+   bridge whose two ends stand on the terrain (rule 3); the beds, the openings, the clearances, the
+   passes and the sidewalks take it as a way on the ground. A tunnel keeps to a straight line
    between the two ends of its chain of tunnel ways that meet end to end. The line weighs less than the
    ground: the ground at a portal and the limits along the tunnel bend it. A way on the ground that
    meets a tunnel ends its chain there: a portal, on the ground. A tunnel chain with an end that
