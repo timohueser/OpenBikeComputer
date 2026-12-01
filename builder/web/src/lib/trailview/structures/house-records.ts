@@ -240,6 +240,17 @@ function door(angle: number, front?: [number, number]): number {
     return Math.abs(along) >= Math.abs(across) ? (along > 0 ? 2 : 4) : across > 0 ? 3 : 1;
 }
 
+/** A house whose footprint, the circle of its half sides and these metres, comes within a tunnel part's half-width of
+ * its room may reach into the room: its eaves, its balconies and its walls below the ground. */
+const PART_REACH_M = 2;
+
+/** The metres from point (x, y) to the segment from (ax, ay) to (bx, by), all in tile units, at `m` metres per unit. */
+function segmentMetres(x: number, y: number, ax: number, ay: number, bx: number, by: number, m: number): number {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+    return Math.hypot(x - ax - t * dx, y - ay - t * dy) * m;
+}
+
 /** A stable seed from a point. */
 const seedOf = (x: number, y: number) => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 16;
 
@@ -249,6 +260,8 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
     const records: number[] = [], outlines: number[] = [], floats = new Float32Array(1), word = new Uint32Array(floats.buffer);
     const f32 = (v: number) => ((floats[0] = v), word[0]);
     const left = tile.x * EXTENT, top = tile.y * EXTENT, faces = fronts(list, tile);
+    // The chords of the tunnel parts' rooms: their ends in tile units and their half-widths.
+    const rooms = list.filter(f => f.kind === 'tunnel-tube').flatMap(f => f.parts.map(p => [...p.xy.slice(0, 4), parseFloat(f.tags.half) || 0]));
     let building = -1;
     for (const feature of list) {
         if (feature.kind !== 'building') continue;
@@ -277,8 +290,10 @@ export function tileHouses(list: Feature[], tile: Node, owned: Node = tile): Til
         for (const piece of pieces ?? [fit]) {
             const [L, W, angle] = piece.width >= piece.depth ? [piece.width, piece.depth, fit.angle] : [piece.depth, piece.width, fit.angle + Math.PI / 2];
             const x = Math.round((left + x0 + piece.x / m) * scale), y = Math.round((top + y0 - piece.y / m) * scale);
+            const cx = x0 + piece.x / m, cy = y0 - piece.y / m, reach = Math.hypot(L, W) / 2 + PART_REACH_M;
+            const over = rooms.some(([ax, ay, bx, by, half]) => segmentMetres(cx, cy, ax, ay, bx, by, m) <= half + reach);
             records.push(x, y, f32(angle), f32(L), f32(W), f32(outline ? wall || (kind === GREENHOUSE ? GREENHOUSE_WALL_M : OUTLINE_WALL_M) : wall), f32(unit),
-                (kind | (roof << 4) | (+outline << 6) | (+flatRoof << 7) | (door(angle, front) << 8) | (seed << 16)) >>> 0);
+                (kind | (roof << 4) | (+outline << 6) | (+flatRoof << 7) | (door(angle, front) << 8) | (+over << 11) | (seed << 16)) >>> 0);
         }
         if (!outline) continue;
         // The walls, from the bottom to the top, with the metres along the outline; then the roof, whose vertices carry
