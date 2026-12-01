@@ -367,12 +367,6 @@ const GPU_SIDE: usize = 160;
 const GPU_SIZE_M: f64 = 60.0;
 
 fn gpu_check(out: &std::path::Path, places: &[(String, f64, f64)], dir: &std::path::Path) -> Result<(), String> {
-    // A block with the bores holds their floor lines, which the viewer never gets and its heights.wgsl does not read.
-    if cfg!(feature = "bores") {
-        return Err(
-            "--gpu-check: the viewer links the storeys, not the bores: --no-default-features --features storeys".into(),
-        );
-    }
     let mut fix = Fixture::open(dir);
     let rules = Rules::embedded();
     let mut blocks: Vec<u32> = Vec::new();

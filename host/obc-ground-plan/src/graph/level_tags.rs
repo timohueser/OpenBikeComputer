@@ -618,24 +618,16 @@ pub fn end_line(
 }
 
 /// The pieces of a plan split at the end lines that the tiles carry (`LEVELS`), each with the level of its state: a
-/// DECK stretch on its deck, a BORE stretch in its tunnel, an OPEN stretch on the ground (a bridge's or a tunnel's
-/// stub, or any way of the road solver), a HIDDEN stretch not at all. A synthetic deck keeps its level, and without
-/// the bores so does a tunnel way (`parts::tunnel`). `tunnels` splits the tunnel ways alone (before the crossings),
-/// else the other ways. Each cut is a sample of its part, so the stretches meet at a joint.
-pub(crate) fn split(
-    cell: CellKey,
-    parts: &[Part],
-    input: &CellInput,
-    samples: &mut [Vec<Sample>],
-    plan: Plan,
-    tunnels: bool,
-) -> Plan {
+/// DECK stretch on its deck, an OPEN stretch on the ground (a bridge's stub, or any way of the road solver), a HIDDEN
+/// stretch not at all. A synthetic deck and a tunnel way (`parts::tunnel`) keep their level. Each cut is a sample of
+/// its part, so the stretches meet at a joint.
+pub(crate) fn split(cell: CellKey, parts: &[Part], input: &CellInput, samples: &mut [Vec<Sample>], plan: Plan) -> Plan {
     let mut out = Vec::with_capacity(plan.pieces.len());
     for piece in &plan.pieces {
         let part = &parts[piece.part];
         let f = &input.features[part.feature.0 as usize];
         let tag = f.tags.get(LEVELS).filter(|_| f.parts.iter().all(|p| p.plan.is_some()));
-        let levels = tag.and_then(|t| parse(t)).filter(|_| !piece.synthetic && tunnel(f) == tunnels);
+        let levels = tag.and_then(|t| parse(t)).filter(|_| !piece.synthetic && !tunnel(f));
         let Some((first, lines)) = levels else {
             out.push(piece.clone());
             continue;
@@ -698,15 +690,15 @@ pub(super) fn assemble(
     }
 }
 
-/// A junction with arms on the ground and on a structure (a deck, or with the bores a bore) lies on the ground: its
-/// arms meet at one height there, and the ground's junction rounds its corners. Each structure arm's stretch from the
-/// junction up to its mouth, its first sample where its stroke (its outer half-width and `band_m`) has left the strokes
-/// of the junction's ground arms that leave across it, is a ground piece, which meets the rest of the structure at a
-/// joint as a stub meets its deck. A structure arm that never leaves them is a ground piece as a whole. The mouth is a
-/// sample of the structure, so no new sample lies a few centimetres from an old one.
 /// Piece ends this near (frame units) are one node: a station's point is a curve point, not its vertex's exact one.
 const NODE_UNITS: f64 = 4.0;
 
+/// A junction with arms on the ground and on a deck lies on the ground: its arms meet at one height there, and the
+/// ground's junction rounds its corners. Each deck arm's stretch from the junction up to its mouth, its first sample
+/// where its stroke (its outer half-width and `band_m`) has left the strokes of the junction's ground arms that leave
+/// across it, is a ground piece, which meets the rest of the deck at a joint as a stub meets its deck. A deck arm that
+/// never leaves them is a ground piece as a whole. The mouth is a sample of the deck, so no new sample lies a few
+/// centimetres from an old one.
 pub(crate) fn ground_junctions(
     parts: &[Part],
     input: &CellInput,
@@ -745,9 +737,9 @@ fn ground_junctions_once(
         ([v[0] as f64 + sp.d[0], v[1] as f64 + sp.d[1]], sp.tangent)
     };
     let units = |m: f64, y: f64| m / metres_per_unit_at(y);
-    let raised = |p: &Piece| !p.synthetic && (p.level == Level::Deck || (super::BORES && p.level == Level::Tunnel));
-    // The nodes of the pieces on the ground or on a (real) structure: per node, each piece's arm there, an end (0 or
-    // 1) or a vertex that it runs through (2), with its way's direction away from the node.
+    let raised = |p: &Piece| !p.synthetic && p.level == Level::Deck;
+    // The nodes of the pieces on the ground or on a (real) deck: per node, each piece's arm there, an end (0 or 1) or a
+    // vertex that it runs through (2), with its way's direction away from the node.
     let nodes = |plan: &Plan| {
         // The arms, and per arm its node's key (y, then x, in `NODE_UNITS`) and its place in the arms, sorted.
         let mut arms: Vec<NodeArm> = Vec::new();
@@ -784,7 +776,7 @@ fn ground_junctions_once(
             && arms.iter().any(|a| plan.pieces[a.0].level == Level::Ground)
             && arms.iter().any(|a| raised(&plan.pieces[a.0]))
     };
-    // A structure that runs through such a node ends there.
+    // A deck that runs through such a node ends there.
     let mut cuts: Vec<(usize, Station)> = Vec::new();
     for arms in nodes(&plan).iter().filter(|arms| mixed(arms, &plan)) {
         for a in arms.iter().filter(|a| a.1 == 2 && raised(&plan.pieces[a.0])) {

@@ -466,8 +466,6 @@ pub fn bake(
         levels.entry(id).or_default().extend(tags);
     }
     metrics.insert("parts".into(), placed.metrics);
-    // The parts read the ground plan with or without its bores: a release names which.
-    metrics.insert("ground_plan_bores".into(), obc_ground_plan::graph::BORES.into());
     low_zooms(&mut placer);
     let size = write(&placer, &levels, options, output)?;
     eprintln!("tiles: {:.1} s", started.elapsed().as_secs_f64());

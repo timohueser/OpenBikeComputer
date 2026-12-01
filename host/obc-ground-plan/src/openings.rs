@@ -169,7 +169,7 @@ mod tests {
     fn build(input: &CellInput) -> (crate::graph::WayGraph, CellMesh) {
         let rules = Rules::embedded();
         let graph = crate::cell::cell_graph(input.key, input, rules);
-        let (faces, near, _, _) = records::near_under(&graph, input, rules, input.key);
+        let (faces, near, _) = records::near(&graph, input, rules, input.key, 0, true);
         let mesh = mesh_cell(&faces, &near.words, &Reads::of(&faces, &[]), &mut || 0.0).unwrap();
         (graph, mesh)
     }
@@ -217,7 +217,7 @@ mod tests {
         let surface = |input: &CellInput, x: f64, y: f64| {
             let rules = Rules::embedded();
             let graph = crate::cell::cell_graph(input.key, input, rules);
-            let (plan, _, _, _) = records::near_under(&graph, input, rules, input.key);
+            let (plan, _, _) = records::near(&graph, input, rules, input.key, 0, true);
             let (o, q) = (cell().origin(), at([x, y]));
             let q = [(q.x - o.x) as f64, (q.y - o.y) as f64];
             let holds = |r: &Vec<u32>| {
@@ -297,9 +297,9 @@ mod tests {
             }
             let floor = graph.mouths[0].floor_m;
             assert!((floor[0] - floor[1] - grade * design.recess_m).abs() < 1e-3, "{floor:?}");
-            let near = records::near_under(&graph, &built, rules, built.key).1;
+            let near = records::near(&graph, &built, rules, built.key, 0, true).1;
             let lowered =
-                records::near_under(&crate::cell::cell_graph(lower.key, &lower, rules), &lower, rules, lower.key);
+                records::near(&crate::cell::cell_graph(lower.key, &lower, rules), &lower, rules, lower.key, 0, true);
             let o = cell().origin();
             let height = |words: &[u32], x: f64, y: f64| {
                 let q = at([x, y]);

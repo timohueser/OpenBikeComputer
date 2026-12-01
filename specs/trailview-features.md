@@ -695,8 +695,7 @@ The measure:
 
 1. The bake measures each opening on the ground of the ground plan: each cell that holds a point to
    read is built as the viewer builds it, with the tags of the levels and the stretches to the
-   openings on the ground, without the storey under the ground (the step's metric
-   `ground_plan_bores` says which).
+   openings on the ground.
 2. The ladder reads a first measure with the stretches of all openings. The numbers read the
    stretches that the device opens: of each opening of a room that draws. The openings near a
    stretch that the first measure opened otherwise are measured again.
