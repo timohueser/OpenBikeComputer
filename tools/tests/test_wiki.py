@@ -326,15 +326,19 @@ class Wiki(unittest.TestCase):
 
     def test_commons_metadata_follows_category_pages_and_keeps_urls_short(self):
         info = dict(timestamp="2026-01-01T00:00:00Z", sha1="ab", thumburl="t", thumbwidth=500)
+        missing = dict(title="File:Missing.jpg", missing=True)
         first = {"continue": {"clcontinue": "1|B"}, "query": {"pages": [
             dict(pageid=1, title="File:A.jpg", revisions=[{"revid": 3}], imageinfo=[info], categories=[{"title": "Category:A"}]),
-            dict(pageid=2, title="File:B.jpg", revisions=[{"revid": 4}], imageinfo=[info])]}}
+            dict(pageid=2, title="File:B.jpg", revisions=[{"revid": 4}], imageinfo=[info]), missing]}}
         # A continued response repeats no completed property of a page.
         second = {"query": {"pages": [dict(pageid=1, title="File:A.jpg", categories=[{"title": "Category:B"}]),
-                                      dict(pageid=2, title="File:B.jpg")]}}
-        facts = dict(commons_metadata(lambda url: second if "clcontinue" in url else first, ["File:A.jpg", "File:B.jpg"]))
+                                      dict(pageid=2, title="File:B.jpg"), missing.copy()]}}
+        titles = ["File:A.jpg", "File:B.jpg", "File:Missing.jpg"]
+        facts = dict(commons_metadata(lambda url: second if "clcontinue" in url else first, titles))
         self.assertEqual(facts["File:A.jpg"]["categories"], ["Category:A", "Category:B"])
         self.assertEqual(facts["File:B.jpg"]["status"], "present")
+        self.assertEqual(facts["File:Missing.jpg"]["status"], "missing")
+        self.assertEqual(facts["File:Missing.jpg"]["proof"]["page"], {"title": "File:Missing.jpg", "missing": True})
         self.assertEqual([len(chunk) for chunk in title_batches(["File:" + "x" * 2900] * 3 + ["File:A.jpg"] * 60)], [2, 50, 11])
 
     def test_a_file_without_statements_depicts_nothing(self):

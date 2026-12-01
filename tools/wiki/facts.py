@@ -165,11 +165,15 @@ def commons_metadata(fetch, titles: list[str]):
             if not following:
                 raw = None
                 break
-            previous = {page["pageid"]: page for page in raw["query"]["pages"]}
+            pages = raw["query"]["pages"]
+            previous = {page["pageid"]: page for page in pages if "pageid" in page and "missing" not in page}
+            missing = {page["title"] for page in pages if "missing" in page}
             for page in following.get("query", {}).get("pages", []):
+                if "missing" in page and page.get("title") in missing:
+                    continue
                 old = previous.get(page.get("pageid"))
                 # A continued page repeats only what is not complete, such as its categories.
-                if old is None or any(field in page and page[field] != old.get(field) for field in ("revisions", "imageinfo")):
+                if old is None or "missing" in page or any(field in page and page[field] != old.get(field) for field in ("revisions", "imageinfo")):
                     raw = None
                     break
                 old.setdefault("categories", []).extend(page.get("categories", []))
