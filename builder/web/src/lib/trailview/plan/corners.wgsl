@@ -1,8 +1,9 @@
 // The corners of a cell's mesh (pieces.ts), once per cell: each corner's height from the one height function
 // (height_at with the corner's label over the ground that the water and the structures stamp), its normal from
 // the same function, and the look of its label in the pieces' words: material, surface code, half-width,
-// and the metres across and along of its line. A ground corner is ground: it shades as the terrain (piece.wgsl); its words hold its nearest
-// way's half-width and the metres past that way's edge, for the ways' ground terms (ground_terms).
+// and the metres across and along of its line. A ground corner is ground: it shades as the terrain (piece.wgsl); its
+// words hold its nearest way's half-width and the metres past that way's edge, for the ways' ground terms
+// (ground_terms), and in place of along the metres past the nearest asphalt road's edge, for its verge.
 // #include ../terrain/drawn-height.wgsl
 // #include ../terrain/model.wgsl
 // #include ../terrain/stamp-core.wgsl
@@ -128,13 +129,14 @@ fn asphalt_road(finish: u32) -> bool {
 
 // Of the lines whose heights reach q's bin, but water, and on the ground of storey 0's alone: x the metres past the core
 // edge of the way whose core lies nearest q, y its half-width, z its wall_side bits (from SIDE_SHIFT); w the metres past
-// the nearest asphalt road's edge (asphalt_road), or past the paved outline where that is nearer and the nearest way is
-// such a road (its junction's corner fill). M_FAR and FACE_HALF_M where none does. A bin lists every line whose heights
+// the nearest asphalt road's edge (asphalt_road). Within 2 m of the nearest way, w also reads the paved outline (a
+// junction's corner fill) plus how much farther the asphalt road lies than that way: the outline itself where the
+// asphalt road is nearest, fading out past it, so the verge never ends in a line where another way is nearer. M_FAR
+// and FACE_HALF_M where none does. A bin lists every line whose heights
 // reach it, and every class's reach is at least a path's, so within a path's reach (ground_terms) the answer does not
 // depend on the bin.
 fn nearest_way(q: vec2i, mpu: f32) -> vec4f {
     var out = vec4f(M_FAR, FACE_HALF_M, 0.0, M_FAR);
-    var asphalt = false;
     let qf = vec2f(q);
     let head = m_bin_head(params.block, qf);
     if (head == 0u) {
@@ -161,17 +163,15 @@ fn nearest_way(q: vec2i, mpu: f32) -> vec4f {
         let t = clamp(dot(qf - a, u) / max(dot(u, u), 1e-9), 0.0, 1.0);
         let half = mix(mf(wa + 2u), mf(wb + 2u), t) * mpu;
         let edge = length(qf - a - t * u) * mpu - half;
-        let road = asphalt_road(finish);
         if (edge < out.x) {
             out = vec4f(edge, half, f32(wall_side(finish) >> SIDE_SHIFT), out.w);
-            asphalt = road;
         }
-        if (road) {
+        if (asphalt_road(finish)) {
             out.w = min(out.w, edge);
         }
     }
-    if (params.offsets == 0u && asphalt) {
-        out.w = min(out.w, m_outline_metres(params.block, q, mpu));
+    if (params.offsets == 0u && out.w - out.x < 2.0) {
+        out.w = min(out.w, m_outline_metres(params.block, q, mpu) + out.w - out.x);
     }
     return out;
 }

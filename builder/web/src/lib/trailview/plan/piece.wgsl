@@ -103,13 +103,17 @@ fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec
     let reach = model_reach(level, length(in.relative.xy));
     let g = reach * ground_terms(moved_at(su, u32(ceil(level))), edge, in.road.y);
     // The ground's `along` holds the metres past the nearest asphalt road's edge (nearest_way of plan/corners.wgsl); a
-    // bank's lies past VERGE_FAR_M (slot_vertex).
+    // bank's lies past VERGE_FAR_M (slot_vertex). An asphalt face that gives way to ground inside its edge (a narrow road)
+    // fades the same verge in over its last 0.3 m, so the ground beyond goes on with no line.
+    let mat = in.word & MAT_BITS;
+    let asphalt = mat == LOOK_ASPHALT || mat == LOOK_MAIN || mat == LOOK_MOTORWAY;
+    let far = select(edge, in.along, ground);
     var v = vec4f(0.0);
-    if (ground && wall == 0.0 && in.along < VERGE_FAR_M) {
-        let flat = smoothstep(0.4, 0.7, n.z);
+    if ((ground || asphalt) && wall == 0.0 && far < VERGE_FAR_M) {
+        let flat = smoothstep(0.4, 0.7, n.z) * select(smoothstep(-0.3, 0.0, far), 1.0, ground);
         if (flat > 0.0) {
             let pw = max(length(d[0]), length(d[1])) * look.screen.z;
-            v = verge(in.along, look.place.xy + in.relative.xy, cell_at(su, u32(ceil(level))).b, pw);
+            v = verge(far, look.place.xy + in.relative.xy, cell_at(su, u32(ceil(level))).b, pw);
             v.a *= flat;
         }
     }
@@ -119,8 +123,9 @@ fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec
 // The verge beside an asphalt road: gravel and dirt that fade from its edge into the ground, light, soft and uneven, so
 // the road lies in the ground rather than on it. It reads only the metres past the nearest asphalt road's edge or its
 // junction's paved outline (nearest_way of plan/corners.wgsl), so it runs on through junctions and round their corner
-// fills, with no line or corner of a face. A track, a path and a gravel, dirt or grass way have none. Its reach wanders along the way between half and 1.35 times VERGE_M, its
-// fade frays by up to VERGE_FRAY_M, and gravel lies nearer the edge, dirt farther out.
+// fills, with no line or corner of a face. A track, a path and a gravel, dirt or grass way have none. Its reach wanders
+// along the way between half and 1.35 times VERGE_M, its fade frays by up to VERGE_FRAY_M, and gravel lies nearer the
+// edge, dirt farther out.
 const VERGE_M: f32 = 0.6;
 const VERGE_FRAY_M: f32 = 0.14;
 // Past this no verge reaches: VERGE_M at its widest and its fray.
