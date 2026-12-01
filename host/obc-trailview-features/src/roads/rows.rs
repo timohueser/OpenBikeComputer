@@ -444,7 +444,7 @@ fn leaders(net: &Network, classes: &Classes, links: &[[Option<(usize, bool)>; 2]
         }
     }
     let stroke: Vec<usize> = (0..links.len()).map(|w| root(&mut stroke, w)).collect();
-    let reach_of = |w: usize| (HARD_M / classes.rows[net.rule[w]].grade).max(VERTEX_M);
+    let reach_of = |w: usize| classes.rows[net.rule[w]].ramp_m();
     let longest = (0..links.len()).map(reach_of).fold(VERTEX_M, f64::max);
     // The openings, each as its two states with their layers and its place, and per stroke its openings; per
     // vertex, the openings within the longest reach, each with the metres to it.

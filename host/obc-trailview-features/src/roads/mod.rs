@@ -3,8 +3,9 @@
 //!
 //! A way is sampled every SAMPLE_M metres. Its heights minimise Σ wᵢ(zᵢ − hᵢ)² + λ·Σ Δgrade² / s,
 //! with Huber weights wᵢ, so that a spike or a gully of the terrain does not move the road, and
-//! λ = smooth_m⁴ of its class. A way on the ground lies within GROUND_M of the terrain across its width, and
-//! no other segment is steeper than the grade of its class. Ways that share a
+//! λ = smooth_m⁴ of its class. A way on the ground lies within GROUND_M of the terrain across its width, up to the
+//! rims of a pit whose sides rise faster than its grade (`pits::rims`), and no other segment is steeper than the
+//! grade of its class. Ways that share a
 //! vertex share its height, and a side road leaves a junction on the surface of the through road. A
 //! bridge or a tunnel ignores the terrain under it and runs between its ends, a tunnel in a straight
 //! line; a bridge never sags under the straight line between its ends, and rises where it would pass
@@ -25,6 +26,7 @@ mod area;
 mod curve;
 mod fit;
 mod network;
+mod pits;
 mod rows;
 mod sidewalks;
 #[cfg(test)]
@@ -170,6 +172,13 @@ pub struct Class {
     pub sidewalk_margin_m: f64,
 }
 
+impl Class {
+    /// The length in which the class leaves the terrain by HARD_M at its grade, at least VERTEX_M.
+    pub(crate) fn ramp_m(&self) -> f64 {
+        (HARD_M / self.grade).max(VERTEX_M)
+    }
+}
+
 /// The classes from the most important down, as the junctions rank them; a class from `path` on is
 /// a path's.
 #[derive(Clone, Debug)]
@@ -236,8 +245,9 @@ pub struct Near<'a> {
 }
 
 /// A way after the solve: its kept vertices on the fitted curve, their heights (NaN where unknown) and
-/// alignment, the index of the OSM vertex that each follows, which names the job that owns it, and whether
-/// each lies on a bed, where its leader holds it.
+/// alignment, the index of the OSM vertex that each follows, which names the job that owns it, whether
+/// each lies on a bed, where its leader holds it, and the top of the terrain that its ground band reaches to there
+/// (`pits::rims`), None where it has no band.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Way {
     pub points: Vec<[f64; 2]>,
@@ -245,6 +255,7 @@ pub struct Way {
     pub plan: Vec<Plan>,
     pub osm: Vec<usize>,
     pub bed: Vec<bool>,
+    pub rim: Vec<Option<f64>>,
 }
 
 impl Way {
@@ -254,6 +265,7 @@ impl Way {
         self.plan.push(other.plan[i]);
         self.osm.push(other.osm[i]);
         self.bed.push(other.bed[i]);
+        self.rim.push(other.rim[i]);
     }
 }
 
@@ -687,7 +699,8 @@ pub fn solve(
         .collect();
     // The ground: a way on the ground lies within GROUND_M of the terrain across it at each of its samples, and
     // the end of a bridge that meets no way at its own; but not where a bridge runs through an end of
-    // its segment: steps or a ramp that meet a deck there take its height.
+    // its segment: steps or a ramp that meet a deck there take its height; nor on a segment that holds a vertex of
+    // a bed, where the bound would lever the leader.
     let mut decked = vec![0u8; n];
     for s in (0..a.len()).filter(|&s| free[s] && !net.tunnel[net.segment_way[s]]) {
         decked[a[s]] += 1;
@@ -699,18 +712,26 @@ pub fn solve(
         finite[i]
             && known[a[s]]
             && known[b[s]]
-            && !bedded(s)
+            && !touches(&[a[s], b[s]])
             && if free[s] { loose[at_end(i)] && ends } else { decked[a[s]] < 2 && decked[b[s]] < 2 }
     };
     let ground_samples: Vec<usize> = (0..seg.len()).filter(|&i| on_ground(i)).collect();
     // The terrain across the way at each ground sample, at its centre and at ± its half-width square to its
     // segment: on a slope the terrain under the line of OSM is not the bed of the road, and the ground holds
-    // the road near the terrain range of its whole width.
+    // the road near the terrain range of its whole width. Over a pit that its grade cannot follow, the range
+    // reaches up to the pit's rims.
     let edges = |i: usize| {
         let v = net.segment_start[seg[i]];
         abreast(point(i), [net.vertex_xy[v], net.vertex_xy[v + 1]], net.half[net.segment_way[seg[i]]])
     };
     let width = across(&ground_samples, &h, edges, terrain);
+    let highs: Vec<(usize, f64, f64)> = ground_samples.iter().zip(&width).map(|(&i, w)| (seg[i], t[i], w[1])).collect();
+    let tops = pits::rims(&net, classes, &highs);
+    // Per variable, the top of the band at its vertices, for the census of the bake.
+    let mut rim = vec![f64::NAN; n];
+    for (&i, &top) in ground_samples.iter().zip(&tops).filter(|(&i, _)| t[i] == 0.0 || t[i] == 1.0) {
+        rim[at_end(i)] = rim[at_end(i)].max(top);
+    }
     // The limits: rows A·z with a band from lo to hi, each with a cost per square metre past its band, so a
     // limit only pushes, and only where the heights pass it. First the grades of the segments; then the
     // ground of the vertices; then the rows of one side, A·z ≥ lo, that the first solve chooses: the decks
@@ -728,9 +749,9 @@ pub fn solve(
         band.push([centre - bound, centre + bound]);
     }
     for off in [GROUND_M, HARD_M] {
-        for (&i, &[low, high]) in ground_samples.iter().zip(&width) {
+        for ((&i, &[low, _]), &top) in ground_samples.iter().zip(&width).zip(&tops) {
             limits.push([(a[seg[i]], 1.0 - t[i]), (b[seg[i]], t[i])]);
-            band.push([low - off, high + off]);
+            band.push([low - off, top + off]);
         }
     }
     let mut starts = [0; 3];
@@ -848,7 +869,7 @@ pub fn solve(
         (0..k_least.len()).filter(|&i| holds[i]).filter_map(|i| Some(untagged[k_untagged[i]?])).collect();
     let town = Town::new(&net, (rivers, &near.culverts), (&piped, classes), near.buildings);
     let (ways, joins, walks) =
-        align::align(&net, &z, &known, &beds.held, &stay, &water, &ground, classes, &mine, &town);
+        align::align(&net, (&z, &rim), &known, &beds.held, &stay, &water, &ground, classes, &mine, &town);
     for (way, &(f, p)) in ways.into_iter().zip(&net.way_feature) {
         solved.ways[f][p] = Some(way);
     }

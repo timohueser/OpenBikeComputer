@@ -297,6 +297,44 @@ fn a_side_road_meets_the_through_road_flat_and_on_one_height() {
 }
 
 #[test]
+fn a_junction_in_a_short_gully_lies_where_its_roads_cross_it() {
+    // A primary road crosses a gully 15 m deep and about 50 m wide, split at a junction at its bottom, where a
+    // tertiary road leaves and climbs out of it to the north. The gully's sides rise faster than either grade, so
+    // the ground band reaches up to its rims, and the fit of the roads, not the band, sets the junction: 11 m over
+    // the bottom, where a band of the bottom alone held it within GROUND_M.
+    let place = engelberg();
+    let gully = |e: f64, n: f64| 15.0 * (-(e / 18.0).powi(2) - (n / 18.0).powi(2)).exp();
+    let terrain = place.terrain(move |e, n| 500.0 - gully(e, n));
+    let south = way("primary", place.line(&[(-300.0, 0.0), (0.0, 0.0)], Some(10.0)), plain);
+    let north = way("primary", place.line(&[(0.0, 0.0), (300.0, 0.0)], Some(10.0)), plain);
+    let side = way("tertiary", place.line(&[(0.0, 0.0), (0.0, 200.0)], Some(10.0)), plain);
+    let solved = run(&[south, north, side], &terrain, &[]);
+    let junction = height_at(&solved.ways[0][0], place.at(0.0, 0.0));
+    assert!(junction > 485.0 + GROUND_M + 3.0, "{junction}");
+}
+
+#[test]
+fn a_footway_whose_bed_ends_in_a_gully_does_not_pull_the_junction_down() {
+    // The roads of the gully junction above, and a footway beside the tertiary road down to the bottom of the
+    // gully, where its leader ends at the junction and the footway runs on alone. The ground bound of the segment
+    // that leaves the bed held the follower's end within HARD_M of the bottom, and the bed pin held the junction
+    // there: 2.8 m down. Now only the footway's fit pulls on it.
+    let place = engelberg();
+    let gully = |e: f64, n: f64| 15.0 * (-(e / 18.0).powi(2) - (n / 18.0).powi(2)).exp();
+    let terrain = place.terrain(move |e, n| 500.0 - gully(e, n));
+    let line = |corners: &[(f64, f64)]| place.line(corners, Some(10.0));
+    let roads = [
+        way("primary", line(&[(-300.0, 0.0), (0.0, 0.0)]), plain),
+        way("primary", line(&[(0.0, 0.0), (300.0, 0.0)]), plain),
+        way("tertiary", line(&[(0.0, 0.0), (0.0, 200.0)]), plain),
+    ];
+    let footway = way("footway", line(&[(-6.0, 200.0), (-6.0, -60.0)]), plain);
+    let junction = |features: &[Feature]| height_at(&run(features, &terrain, &[]).ways[0][0], place.at(0.0, 0.0));
+    let (alone, with) = (junction(&roads), junction(&[roads.to_vec(), vec![footway]].concat()));
+    assert!((with - alone).abs() < 0.5, "{with} {alone}");
+}
+
+#[test]
 fn a_short_link_of_a_lower_class_does_not_move_its_roads() {
     // Two primary roads on the two levels of a terrace step of 2.4 m, and a residential link between
     // them, steeper than its class: its grade, its smoothness and its two ends give way.
