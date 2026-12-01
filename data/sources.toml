@@ -1608,6 +1608,22 @@ refresh = "manual"
 keep = "archive"
 redistribute = true
 
+[[source]]
+id = "land-cover-gb-sct-hlcm"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Scottish Habitat and Land Cover Map 2024, EUNIS level 2, for the TrailView material"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "Maps and data created by Space Intelligence with input and support from NatureScot, © NatureScot (Scottish Natural Heritage)"
+obligations = "Credit the source as the attribution says"
+fetch = { kind = "http", url = "https://gis-downloads.nature.scot/HLCM-2024-L2_SCOTLAND_TIFF_27700.zip" }
+extent = [-10, 54, 0, 61]
+version = "digest"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"

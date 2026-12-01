@@ -1,0 +1,4 @@
+name = "Habitat and Land Cover Map of Scotland 2024, first-choice EUNIS level 2 GeoTIFF"
+sources = ["land-cover-gb-sct-hlcm"]
+coverage = "Scotland"
+urls = ["https://gis-downloads.nature.scot/HLCM-2024-L2_SCOTLAND_TIFF_27700.zip"]
