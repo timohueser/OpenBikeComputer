@@ -1488,6 +1488,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-ch"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Swiss GeoCover bedrock at 1:25 000 for the TrailView lithology"
+licence = "LicenseRef-swisstopo-open-data"
+licence_url = "https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices"
+attribution = "© swisstopo"
+obligations = "Credit swisstopo"
+fetch = { kind = "capture", url = "https://data.geo.admin.ch/ch.swisstopo.geologie-geocover/geologie-geocover/geologie-geocover_fullcoverage_2056.gpkg.zip" }
+extent = [5.88, 45.77, 10.56, 47.87]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "geology-ie"
 kind = "data"
 group = "Land cover and imagery"
