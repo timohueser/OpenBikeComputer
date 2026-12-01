@@ -7,11 +7,11 @@ draw the ways from their lines alone. The viewer keeps both blocks in its record
 cache.
 
 - Version: word 0 of each block, `MAGIC` 0x4f42_5218 of the near block and `MAGIC_FAR` 0x4f42_4603 of the far
-  block. A change of a layout changes its magic, and a reader refuses a block of another magic.
+  block. A change of a layout changes its magic.
 - Writers: `records::near` and `records::far_block` of `host/obc-ground-plan/src/faces/records/`, through the
   bridge `builder/ground-plan-wasm` in the viewer's plan worker.
 - Readers: `builder/web/src/lib/trailview/terrain/`: `records.wgsl`, `model.wgsl` and `heights.wgsl` (the near
-  block), `strokes.ts` and `strokes.wgsl` (the far block), `model.ts` (both, and the device cache).
+  block), `strokes.ts`, `strokes.wgsl` and `stamp.wgsl` (the far block), `model.ts` (both, and the device cache).
 - Code authority: `faces/records/mod.rs` (`HEAD`, `CAND`, `LABEL`, `LINE`, `SAMPLE` and the other sizes) and
   `faces/records/far.rs` (`MAGIC_FAR`, `WINDOW`, `PAD`).
 

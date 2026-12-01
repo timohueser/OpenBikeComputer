@@ -81,8 +81,9 @@ export interface Stamp {
     target: number;
     data: Uint32Array<ArrayBuffer> | null;
     mode: number;
-    /** Where the job takes its ways from; none where undefined. */
+    /** Where the job takes its ways from, none where undefined; a stroke job's tile in the atlas. */
     ways?: Source;
+    tile?: number;
 }
 
 /** The GPU work of one frame, in order: uploads and syntheses, the stamps, then the LOD map. */
@@ -372,14 +373,14 @@ export class Pages {
         const missing = inputs.filter(({ near, page }) => !page?.ready && this.stored(near) !== 'no');
         for (const { near, page } of missing) if (!page) this.load(near);
         const ways = this.ways(node);
-        if (missing.length || !stamps || this.busy(work, stamps.data?.length, ways)) return;
+        if (missing.length || !stamps || this.busy(work, stamps.data?.length) || this.strokesFull(work, ways)) return;
         const synth = this.allocate(node, 'synth', this.range(ancestor)!, true);
         if (!synth) return;
         synth.drawn = synth.slot;
         synth.ways = ways.kind;
         if (stamps.data) {
             const mode = (stamps.heights ? MODE.HEIGHTS : 0) | (holders.has(key(node)) && this.mask(synth, holders, work) ? MODE.MASK : 0);
-            if (mode) work.stamps.push({ page: synth, out: work.syntheses.length, target: synth.slot, data: stamps.data, mode, ways });
+            if (mode) work.stamps.push({ page: synth, out: work.syntheses.length, target: synth.slot, data: stamps.data, mode, ways, tile: this.tile(work, ways) });
         }
         work.syntheses.push({ page: synth, stored: ancestor.level });
     }
@@ -416,21 +417,28 @@ export class Pages {
         for (const node of holders.values()) {
             const page = this.pages.get(key(node)), data = this.stamps.get(node)?.data;
             if (!page || !data || page.kind !== 'synth' || page.drawn === undefined || page.mask !== undefined || synthesized.has(page)) continue;
+            if (this.busy(work, data.length)) return;
             const ways = this.ways(node);
-            if (this.busy(work, data.length, ways) || !this.mask(page, holders, work)) return;
+            if (this.strokesFull(work, ways) || !this.mask(page, holders, work)) continue;
             page.ways = ways.kind;
-            work.stamps.push({ page, out: 0, target: page.slot, data, mode: MODE.MASK, ways });
+            work.stamps.push({ page, out: 0, target: page.slot, data, mode: MODE.MASK, ways, tile: this.tile(work, ways) });
         }
     }
 
-    /**
-     * Whether the frame has no room for another arrival, synthesis, copy or stamp job, for `words` of stamp data, or for
-     * a job that takes its ways from `ways`: the stroke atlas has a tile for `strokeTiles` jobs.
-     */
-    private busy(work: Work, words = 0, ways = NO_WAYS): boolean {
+    /** Whether the frame has no room for another arrival, synthesis, copy or stamp job, or for `words` of stamp data. */
+    private busy(work: Work, words = 0): boolean {
         const used = work.stamps.reduce((sum, { data }) => sum + (data?.length ?? 0), 0);
-        const strokes = ways.kind === 'strokes' && work.stamps.filter(stamp => stamp.ways?.kind === 'strokes').length >= this.budget.strokeTiles;
-        return work.uploads.length + work.syntheses.length + copies(work).length >= ARRIVALS || work.stamps.length >= ARRIVALS || used + words > STAMP_WORDS || strokes;
+        return work.uploads.length + work.syntheses.length + copies(work).length >= ARRIVALS || work.stamps.length >= ARRIVALS || used + words > STAMP_WORDS;
+    }
+
+    /** Whether a job that takes its ways from `ways` finds no tile in the stroke atlas, which has `strokeTiles`. */
+    private strokesFull(work: Work, ways: Source): boolean {
+        return ways.kind === 'strokes' && this.tile(work, ways)! >= this.budget.strokeTiles;
+    }
+
+    /** The tile of the next stroke job of the frame: one per stroke job, in the order of the stamps. */
+    private tile(work: Work, ways: Source): number | undefined {
+        return ways.kind === 'strokes' ? work.stamps.filter(stamp => stamp.ways?.kind === 'strokes').length : undefined;
     }
 
     private ways(node: Node): Source {

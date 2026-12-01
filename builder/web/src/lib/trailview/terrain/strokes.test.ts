@@ -24,6 +24,7 @@ describe('the strokes of a far block', () => {
             expect((word & 0xffff) + 1).toBeLessThan(line(l, 3));
             expect(Math.max(ra, rb)).toBeLessThan(keys);
             expect((word & 0x10000) !== 0).toBe(leg > 0);
+            expect((word & 0x20000) !== 0).toBe(l + 1 < lines && line(l + 1, 0) === line(l, 0) && line(l + 1, 1) >>> 24 === leg + 1);
             squares += Number((word & 0x30000) !== 0);
             // A line of a lesser key ranks before every sample of a line of a greater key.
             for (let b = 0; b < count; b++) if (key(instances[4 * b]) > key(l)) expect(Math.max(ra, rb)).toBeLessThan(Math.min(instances[4 * b + 2], instances[4 * b + 3]));

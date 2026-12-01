@@ -19,7 +19,7 @@ import { Stamps, type BakedNodes, type FeatureTiles } from './stamps';
 import { OPAQUE, Water } from './water';
 import { Plan } from '../plan/plan';
 import { cellOf, MODEL_ROW, nearCells, Records, ROWS, type RecordsStats } from './model';
-import { Strokes, type StrokeJob } from './strokes';
+import { strokePipelines, Strokes, type StrokeJob } from './strokes';
 import { CELLS_BYTES, COARSEST_MESH, meshCells, Pieces, stampNodes, type PiecesStats } from '../plan/pieces';
 import { CLIFF_JOB_BYTES, cliffJobs, packCliffJobs, type CliffJob } from './cliff';
 import { Structures } from '../structures/structures';
@@ -432,7 +432,6 @@ export class Terrain {
         // The records, the paint of each mask in the mask's format, and the move of the heights, four texels of a row in one texel.
         const written = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC;
         const model = gpu.texture('records', { size: [MODEL_ROW, ROWS], format: 'r32uint', usage }, MODEL_ROW * ROWS * 4);
-        const strokes = this.strokes.attach(gpu, model);
         const paint = gpu.texture('features', { size: [mask.width, mask.height, mask.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES);
         const moved = gpu.texture('features', { size: [mask.width / 4, mask.height, mask.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES / 4);
         const cliffShare = gpu.texture('features', { size: [moved.width, moved.height, moved.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES / 4);
@@ -468,7 +467,7 @@ export class Terrain {
         device.queue.writeBuffer(r.profiles, 0, this.profileTable);
         device.queue.writeBuffer(r.scales, 0, new Float32Array(2 * pages).fill(1));
 
-        const L = gpu.once(terrainLayouts), { surface: surfaceLayout, features: featureLayout } = gpu.once(layouts), pipelines = await gpu.once(terrainPipelines);
+        const L = gpu.once(terrainLayouts), { surface: surfaceLayout, features: featureLayout } = gpu.once(layouts), pipelines = await gpu.once(terrainPipelines), strokes = this.strokes.attach(gpu, model, pipelines.strokes);
         this.masked.clear();
         const group = (layout: GPUBindGroupLayout, resources: GPUBindingResource[]) => device.createBindGroup({ layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
         const view = (texture: GPUTexture) => texture.createView({ dimension: '2d-array' });
@@ -638,7 +637,7 @@ export class Terrain {
             pass.end();
         }
         if (work.stamps.length) {
-            this.strokes.encode(encoder, strokeJobs(work.stamps));
+            this.strokes.encode(encoder, strokeJobs(work.stamps), time);
             const pass = encoder.beginComputePass({ label: 'stamp', timestampWrites: time('stamp') });
             pass.setPipeline(r.stamp);
             pass.setBindGroup(0, r.stampGroup);
@@ -1195,7 +1194,7 @@ export const terrainPipelines = (gpu: Gpu) => pipelines(gpu);
 
 async function pipelines(gpu: Gpu) {
     const L = gpu.once(terrainLayouts), { surface, features } = gpu.once(layouts);
-    const [mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, stampHeights, snap, cliff] = await Promise.all([
+    const [mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, stampHeights, snap, cliff, strokes] = await Promise.all([
         meshPipeline(gpu, true), meshPipeline(gpu, false),
         compute(gpu, 'pages', 'synthesize', [L.job, surface]),
         compute(gpu, 'quantize', 'quantize', [L.quantize]),
@@ -1205,8 +1204,9 @@ async function pipelines(gpu: Gpu) {
         compute(gpu, 'stamp', 'stamp_heights', [L.stamp, surface]),
         compute(gpu, 'stamp', 'snap', [L.snap, surface]),
         compute(gpu, 'cliff', 'cliff', [L.cliff, surface, L.empty, features]),
+        gpu.once(strokePipelines),
     ]);
-    return { mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, stampHeights, snap, cliff };
+    return { mesh, farMesh, synthesize, quantize, probe, clampEye, stamp, stampHeights, snap, cliff, strokes };
 }
 
 /** The draw of the nodes with a tunnel's portal, with its hole. */
@@ -1277,18 +1277,18 @@ function jobs(list: { page: Page; stored: number; slot: number; stamped: boolean
     return data;
 }
 
-/** The stroke jobs of a frame's stamps, each with its tile in the atlas: the stamps' order of the stroke jobs. */
+/** The stroke jobs of a frame's stamps, each in the tile that Pages gave its stamp. */
 export function strokeJobs(stamps: Stamp[]): StrokeJob[] {
-    return stamps.flatMap(({ page, ways }) => (ways?.kind === 'strokes' ? [{ node: page.node, far: ways.far, strokes: ways.strokes }] : [])).map((job, tile) => ({ ...job, tile }));
+    return stamps.flatMap(({ page, ways, tile }) => (ways?.kind === 'strokes' ? [{ node: page.node, far: ways.far, strokes: ways.strokes, tile: tile! }] : []));
 }
 
 /** Stamp jobs as `StampJob` in stamp.wgsl, with their nodes' data packed after each other; `synthesized` holds the frame's syntheses. */
 export function stampJobs(stamps: Stamp[], synthesized: Set<Page>): { jobs: ArrayBuffer; data: Uint32Array<ArrayBuffer> } {
     const jobs = new ArrayBuffer(Math.max(1, stamps.length) * STAMP_JOB_BYTES), words = new Uint32Array(jobs), ints = new Int32Array(jobs);
     const data = new Uint32Array(stamps.reduce((sum, { data }) => sum + (data?.length ?? 0), 0));
-    let at = 0, tile = 0;
-    stamps.forEach(({ page, out, data: node, mode: own, ways }, k) => {
-        const mode = own | (ways?.kind === 'lookup' ? MODE.LOOKUP : ways?.kind === 'strokes' ? MODE.STROKED | (tile++ << MODE.TILE_SHIFT) : 0);
+    let at = 0;
+    stamps.forEach(({ page, out, data: node, mode: own, ways, tile }, k) => {
+        const mode = own | (ways?.kind === 'lookup' ? MODE.LOOKUP : ways?.kind === 'strokes' ? MODE.STROKED | (tile! << MODE.TILE_SHIFT) : 0);
         const w = (STAMP_JOB_BYTES / 4) * k;
         ints.set([page.node.x * PAGE, page.node.y * PAGE], w);
         // A page synthesized in the frame has its heights in `out` until the quantize, also for a mask alone.
