@@ -48,6 +48,18 @@ class LegendTest(unittest.TestCase):
                          [M["bog"], 0, M["heath"]])
 
 
+class SpreadTest(unittest.TestCase):
+    def test_each_step_reaches_one_row_or_column(self):
+        index = np.zeros((5, 5), np.uint8)
+        index[2, 2] = 7
+        row, column = np.indices(index.shape)
+        distance = abs(row - 2) + abs(column - 2)
+        for steps in (1, 2):
+            with self.subTest(steps=steps):
+                actual = sources.spread(index, index == 0, 0, steps=steps)
+                np.testing.assert_array_equal(actual, np.where(distance <= steps, 7, 0))
+
+
 class CombineTest(unittest.TestCase):
     def test_an_authority_takes_what_it_names_but_the_water_and_a_refinement_only_what_it_names_more_precisely(self):
         fine = sources.refinements(GROUND["material"]["refines"], M)
