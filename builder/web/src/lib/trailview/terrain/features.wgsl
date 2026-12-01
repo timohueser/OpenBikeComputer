@@ -45,6 +45,9 @@ const MOVED_RANGE_M: f32 = 0.5;
 // roads/looks.wgsl), which keeps within this reach.
 const TREAD_CLEAR_M: f32 = 0.7;
 const TREAD_GRACE_M: f32 = 0.25;
+// As M_MARGIN of records.wgsl: a bin of the records lists the edges within this of its square, so the mask holds the
+// distance to a way's core exactly only this near the core. Past it the distance depends on the bin and decides nothing.
+const CORE_REACH_M: f32 = 3.0;
 // As RAIL_CODE and SLEEPER_M of bins.ts: the tracks from this surface code on, and the spacing of their
 // sleepers; the code of `paving` in SURFACES of bins.ts.
 const RAIL_CODE: u32 = 9u;
@@ -271,11 +274,11 @@ fn paved_edge(s: vec2f, top: u32) -> f32 {
 }
 
 // Whether the mask keeps a thing off a point: in water or in a building, on a road, its sidewalk, a path or
-// a track, or nearer to their outer edge than `clear` metres.
+// a track, or nearer to their outer edge than `clear` metres where that edge lies within CORE_REACH_M.
 fn kept_off(s: vec2f, clear: f32) -> bool {
     let mask = mask_at(s, u32(ceil(lod(s))), true);
     let edge = select(mask.edge - mask.walk, abs(mask.across) - TREAD_CLEAR_M + TREAD_GRACE_M, mask.trodden);
-    return mask.level != 0u && ((mask.kind.y & TAKEN) != 0u || (mask.kind.x != 0u && edge < clear));
+    return mask.level != 0u && ((mask.kind.y & TAKEN) != 0u || (mask.kind.x != 0u && mask.edge < CORE_REACH_M && edge < clear));
 }
 
 // Whether the mask keeps a crown off a point: as `kept_off` with its reach, and where what it takes on dry land (a
