@@ -801,31 +801,28 @@ fn states(ctx: &Ctx, ladders: &[Option<Ladder>]) -> Levels {
         .collect();
     let pass = Passages::new(ctx, ladders);
     // Deck ways that are ground, unless their deck keeps a passage (`Passages::holds`): over a culvert, or with no room
-    // for a deck between their A lines. A way with no passage station keeps none. A deck way that turns ground changes
-    // the A lines only of the ways that meet it at one of their own ends.
+    // for a deck between their A lines. A way with no passage station keeps none. A deck way that turns ground can change
+    // the A lines of any deck way (`onward` reads on through decks), so every deck way still on a deck is asked again.
     let mut ground: Vec<bool> =
         (0..g.ways.len() as u32).map(|w| !ctx.deck_tagged(w) || (culvert[w as usize] && !pass.keeps(w))).collect();
     let mut deck_of: Vec<Option<DeckEnds>> = vec![None; g.ways.len()];
     let mut dirty: Vec<u32> = ways.iter().copied().filter(|&w| !ground[w as usize]).collect();
     for _ in 0..4 {
-        let mut turned = Vec::new();
+        let mut turned = false;
         for &w in &dirty {
             let ends = deck_ends(ctx, w, &ground, &pass);
             let len = ctx.lengths[w as usize];
             let short = |e: &DeckEnds| e.1 < ctx.s.deck_min_m || culvert[w as usize];
             if ends.is_none_or(|e| short(&e) && !pass.holds(ctx, w, e.0[0].unwrap_or(0.0), e.0[1].unwrap_or(len))) {
                 ground[w as usize] = true;
-                turned.push(w);
+                turned = true;
             }
             deck_of[w as usize] = ends;
         }
-        let reads = |o: u32| {
-            [true, false].into_iter().flat_map(|s| ctx.others(o, s)).flatten().any(|(w, _)| turned.contains(w))
-        };
-        dirty = (0..g.ways.len() as u32).filter(|&o| !ground[o as usize] && reads(o)).collect();
-        if dirty.is_empty() {
+        if !turned {
             break;
         }
+        dirty.retain(|&o| !ground[o as usize]);
     }
     let mut out = Levels::default();
     for &w in &ways {
