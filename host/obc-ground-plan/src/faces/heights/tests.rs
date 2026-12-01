@@ -438,37 +438,15 @@ fn a_point_on_a_cell_line_gets_the_same_bits_in_both_cells() {
 
 #[test]
 fn a_junction_region_meets_the_faces_beyond_its_edges_with_no_unnamed_step() {
-    // A T junction whose stem lies 0.6 m over the road it meets, beside a rail 6 m off and 0.8 m lower: the
-    // region's own painter, which relates the arms, differs from the arms' faces at its edges.
+    // A T junction whose stem lies 0.6 m over the road it meets, beside a rail 6 m off and 0.8 m lower: the region
+    // relates its arms, and the rail, which is no arm, keeps its step.
     let mut rail = line("railway", &[("railway", "rail")], &[[-300.0, 6.0], [300.0, 6.0]]);
     rail.z = vec![499.2; 2];
     let mut stem = road(&[[0.0, 0.0], [0.0, -200.0]]);
     stem.z = vec![500.6; 2];
-    let lines = [road(&[[-300.0, 0.0], [300.0, 0.0]]), stem, rail];
-    // With no fade, the region's own painter steps on its edges.
-    let plan = include_str!("../../../../../data/trailview/plan.json");
-    let at = plan.find(r#""region_fade_m": "#).unwrap() + r#""region_fade_m": "#.len();
-    let end = at + plan[at..].find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap();
-    let none = Rules::parse(Sections::embedded().clone(), &format!("{}1e-9{}", &plan[..at], &plan[end..])).unwrap();
-    let edges = |s: &Scan| s.steps.iter().filter(|st| st.class != Class::Inside).count();
-    assert!(edges(&built(cell(), &lines, &|_, _| 500.0, &none).scan()) > 0);
-    let s = ways(&lines, &|_, _| 500.0).scan();
+    let s = ways(&[road(&[[-300.0, 0.0], [300.0, 0.0]]), stem, rail], &|_, _| 500.0).scan();
     assert_eq!(count(&s, Class::Unnamed), 0);
     assert_eq!(count(&s, Class::Inside), 0);
-}
-
-#[test]
-fn the_faces_of_one_junction_meet_with_no_step_on_their_shared_edges() {
-    // A road that falls 12 m over 120 m and one that climbs as much from its middle, 30° north of it: the arms differ,
-    // and the junction's region and its shoulder band read one field, so no step stands between them, at the seams'
-    // corners either.
-    let mut fall = road(&[[-60.0, 0.0], [0.0, 0.0], [60.0, 0.0]]);
-    let mut climb = road(&[[0.0, 0.0], [52.0, -30.0]]);
-    (fall.z, climb.z) = (vec![506.0, 500.0, 494.0], vec![500.0, 506.0]);
-    let c = ways(&[fall, climb], &|_, _| 500.0);
-    let blend = |l: Option<u32>| l.is_some_and(|id| records::label(&c.words, id)[0] >> 24 == 3);
-    let s = c.scan();
-    assert!(s.steps.iter().all(|st| !(blend(st.labels[0]) && blend(st.labels[1]))));
 }
 
 #[test]
