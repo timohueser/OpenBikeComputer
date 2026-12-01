@@ -1719,6 +1719,38 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "forest-type-at-west"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BFW forest type at 10 m in the west of Austria for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://geometadatensuche.inspire.gv.at/metadatensuche/srv/api/records/8c4c5fac-cdf8-4977-864a-44ad8fbbb780"
+attribution = "Baumartenkarte © BFW, CC BY 4.0"
+obligations = "Credit BFW and state modifications"
+fetch = { kind = "http", url = "https://inspire.lfrz.gv.at/000605/ds/Baumartenkarte_4K_West_BFW.tif" }
+extent = [9.5, 46.6, 12.6, 47.8]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "forest-type-at-east"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BFW forest type at 10 m in the east of Austria for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://geometadatensuche.inspire.gv.at/metadatensuche/srv/api/records/8c4c5fac-cdf8-4977-864a-44ad8fbbb780"
+attribution = "Baumartenkarte © BFW, CC BY 4.0"
+obligations = "Credit BFW and state modifications"
+fetch = { kind = "http", url = "https://inspire.lfrz.gv.at/000605/ds/Baumartenkarte_4K_East_BFW.tif" }
+extent = [12.3, 46.3, 17.3, 49.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "invekos-at"
 kind = "data"
 group = "Land cover and imagery"
