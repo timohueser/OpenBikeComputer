@@ -131,6 +131,8 @@ export interface Alignment {
     side: Float32Array;
     /** The sides of the segment from a vertex on that have a sidewalk: WALK_LEFT and WALK_RIGHT. */
     walk: Float32Array;
+    /** 1 for a vertex on a bed: a segment whose ends both have it lies at grade with the way beside it. */
+    level: Float32Array;
 }
 
 export interface FeaturePart {
@@ -232,6 +234,7 @@ export function decodeFeatures(bytes: Uint8Array): Feature[] {
         part.plan = {
             along: Math.floor((code - 1) / 2) / 10, backward: (code - 1) % 2 === 1, tangent: tangents[n], grade: grades[n], bank: banks[n],
             widen: words[n].map(word => Math.floor((word % LEVEL_BIT) / 16) / 100), side: words[n].map(word => word % 4), walk: words[n].map(word => Math.floor(word / 4) % 4),
+            level: words[n].map(word => Math.floor(word / LEVEL_BIT) % 2),
         };
     });
     if (at !== bytes.length) throw new Error('The feature tile has bytes after its last feature.');

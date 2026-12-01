@@ -888,6 +888,7 @@ mod tests {
                     out["widen"] = json!(plan.widen);
                     out["side"] = json!(plan.side);
                     out["walk"] = json!(plan.walk);
+                    out["level"] = json!(plan.level);
                 }
                 out
             })

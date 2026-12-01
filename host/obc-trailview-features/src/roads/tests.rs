@@ -608,6 +608,23 @@ fn a_path_beside_a_road_on_a_slope_lies_at_the_road_and_does_not_move_it() {
 }
 
 #[test]
+fn a_street_across_a_bed_is_not_level_with_it() {
+    // A side street crosses a road and the footway on a bed beside it, at a vertex of each: the bed's vertices there
+    // are the road's and the footway's own, not the street's.
+    let place = engelberg();
+    let terrain = place.terrain(|e, n| 1000.0 + 0.05 * e + 0.3 * n);
+    let road = way("residential", place.line(&[(-100.0, 0.0), (200.0, 0.0)], Some(10.0)), |f| f.half = 2.5);
+    let footway = way("footway", place.line(&[(0.0, 4.0), (100.0, 4.0)], Some(10.0)), |f| f.half = 1.0);
+    let street = way("residential", place.line(&[(50.0, -40.0), (50.0, 0.0), (50.0, 4.0), (50.0, 40.0)], None), |f| {
+        f.half = 2.5
+    });
+    let solved = run(&[road, footway, street], &terrain, &[]);
+    let way = solved.ways[2][0].as_ref().unwrap();
+    assert!(way.plan.iter().all(|plan| !plan.level), "{:?}", way.plan.iter().map(|p| p.level).collect::<Vec<_>>());
+    assert!(solved.ways[1][0].as_ref().unwrap().plan.iter().any(|plan| plan.level));
+}
+
+#[test]
 fn a_path_that_leaves_a_road_climbs_as_a_ramp_to_its_own_terrain() {
     // The footway runs 4 m beside the road for 40 m, then turns 45° up the slope of 30 %.
     let place = engelberg();
@@ -703,8 +720,7 @@ fn ways_at_two_levels_side_by_side_lie_on_no_bed() {
     ];
     let solved = run(&features, &ramp, &[]);
     let [(la, lz), (ra, rz)] = [0, 1].map(|f| along_east(&place, &solved.ways[f][0]));
-    // The kept curves of the two lie within the bed's tolerance: the ramp's end is a stop of the one alone (`level`).
-    assert!((interp(-300.0, &ra, &rz) - interp(-300.0, &la, &lz)).abs() < APART_M);
+    assert!((interp(-300.0, &ra, &rz) - interp(-300.0, &la, &lz)).abs() < 0.01);
     assert!(interp(380.0, &ra, &rz) > 507.5);
 }
 

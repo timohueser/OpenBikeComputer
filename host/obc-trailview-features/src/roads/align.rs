@@ -401,7 +401,8 @@ fn kept(list: &[usize], stops: &[usize], curve: &Curve, z: &[f64], keep_m: f64, 
     keep
 }
 
-/// Per variable of the solve: whether a bed holds it, and whether it is level with the way beside it (`Plan::level`).
+/// Per variable of the solve, whether a bed holds it; per vertex of the network, whether it is level with the way
+/// beside it (`Plan::level`).
 pub(crate) struct Beds<'a> {
     pub held: &'a [bool],
     pub level: &'a [bool],
@@ -461,6 +462,7 @@ pub(crate) fn align(
                     samples.pin[first] |= pin;
                     samples.calm[first] |= calm;
                     samples.rule[first] = samples.rule[first].min(rule);
+                    samples.level[first] |= !free && bed.level[v];
                     list.push((first, true, side[v]));
                     continue;
                 }
@@ -473,9 +475,8 @@ pub(crate) fn align(
                         let t = i as f64 / steps as f64;
                         list.push((samples.x.len(), false, 0));
                         samples.push([a[0] + d[0] * t, a[1] + d[1] * t], b + (z - b) * t, false, free, false, rule);
-                        let (a, b) = (net.vertex_var[u], net.vertex_var[v]);
-                        samples.bed.push(bed.held[a] && bed.held[b]);
-                        samples.level.push(!free && bed.level[a] && bed.level[b]);
+                        samples.bed.push(bed.held[net.vertex_var[u]] && bed.held[net.vertex_var[v]]);
+                        samples.level.push(!free && bed.level[u] && bed.level[v]);
                         meets.push(false);
                         owned.push(mine[u]);
                         vars.push(None);
@@ -488,7 +489,7 @@ pub(crate) fn align(
                 list.push((samples.x.len(), net.vertex_osm[v], side[v]));
                 samples.push(xy, z, pin, calm, wet, rule);
                 samples.bed.push(bed.held[net.vertex_var[v]]);
-                samples.level.push(!free && bed.level[net.vertex_var[v]]);
+                samples.level.push(!free && bed.level[v]);
             }
             if !forward {
                 list.reverse();
@@ -584,8 +585,7 @@ fn place(net: &Network, classes: &Classes, stroke: &Stroke, ways: &mut [Way]) {
                     || unknown(k - 1) != unknown(k)
                     || unknown(k + 1) != unknown(k)
                     || walk(k - 1) != walk(k)
-                    || samples.level[order[k - 1]] != samples.level[order[k]]
-                    || samples.level[order[k + 1]] != samples.level[order[k]]
+                    || samples.level[order[k]] && (!samples.level[order[k - 1]] || !samples.level[order[k + 1]])
             })
             .collect();
         // A piece against the stroke turns its tangent, its grade and its left side about.
