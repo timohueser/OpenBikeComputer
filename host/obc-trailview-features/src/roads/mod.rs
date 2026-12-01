@@ -194,6 +194,8 @@ pub struct Feature {
     /// Its OSM `layer`, 0 without one, and whether it has one.
     pub layer: i64,
     pub layered: bool,
+    /// A way of a ground kind with a `tunnel` tag other than `no`: a shallow tunnel, under the ways that it crosses.
+    pub tunnelled: bool,
     /// A way on the ground of a negative `layer` without a `tunnel` tag lies under something that the
     /// solver does not model, such as a station hall: no way on the ground passes over or under it.
     pub indoor: bool,
