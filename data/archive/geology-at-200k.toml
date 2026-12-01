@@ -1,0 +1,4 @@
+name = "GeoSphere Austria INSPIRE geologic units 1:200 000"
+sources = ["geology-at-200k"]
+coverage = "Published 1:200 000 sheets in Austria"
+urls = ["https://catalog.geosphere.at/download/gemrnz_inspire/insp_ge_gu_sg200_epsg4258.gpkg"]
