@@ -122,9 +122,10 @@ pub struct DeckWay {
     pub build: Build,
     /// A top of planks.
     pub planks: bool,
-    /// Per sample of its way, in rising metres along its line: those metres, and how far its top stands over the
-    /// terrain past the class's at-grade band (`snap_height_m`). A parapet or a railing stands only where that is more
-    /// than 0 (`stands_clear`): on the ground it would be a stray fence.
+    /// At its way's ends and at each whole metre along its stroke between them, in rising metres: those metres, and
+    /// how far its top stands over the terrain past the class's at-grade band (`snap_height_m`), `f64::MAX` over an
+    /// unknown terrain. A parapet or a railing stands only where that is more than 0 (`stands_clear`): on the ground
+    /// it would be a stray fence. Empty until the deck is one of `Storeys::ways` (`clearance`).
     pub clear: Vec<[f64; 2]>,
 }
 
@@ -190,11 +191,11 @@ impl DeckWay {
             pier_m: [PIER_ALONG_M[usize::from(sec.path)], PIER_SHARE * 2.0 * paved],
             build,
             planks: !beam_road && !rail && !paved_top,
-            clear: clearance(g, input, w, sec.snap_height_m),
+            clear: Vec::new(),
         }
     }
 
-    /// Whether the deck at metres `m` along its line stands clear of the ground (`clear`, between its samples).
+    /// Whether the deck at metres `m` along its line stands clear of the ground (`clear`, between its metres).
     pub fn stands_clear(&self, m: f64) -> bool {
         let c = &self.clear;
         let k = c.partition_point(|x| x[0] < m);
@@ -207,9 +208,10 @@ impl DeckWay {
     }
 }
 
-/// `DeckWay::clear` of way w, at its ends and at each whole metre along its stroke between them: the stroke's
-/// curve and the terrain there, which two cells read alike. An unknown terrain lies under every deck.
-fn clearance(g: &WayGraph, input: &CellInput, w: u32, band_m: f64) -> Vec<[f64; 2]> {
+/// `DeckWay::clear` of way w: on the stroke's curve and the terrain there, which two cells read alike.
+pub(crate) fn clearance(g: &WayGraph, input: &CellInput, rules: &super::Rules, w: u32) -> Vec<[f64; 2]> {
+    let feature = &input.features[g.parts[g.ways[w as usize].part as usize].feature.0 as usize];
+    let band_m = rules.sections.way(&feature.kind, &feature.tags, false).snap_height_m;
     let way = &g.ways[w as usize];
     let part = &g.parts[way.part as usize];
     let sign = if part.backward { -1.0 } else { 1.0 };
@@ -229,9 +231,35 @@ fn clearance(g: &WayGraph, input: &CellInput, w: u32, band_m: f64) -> Vec<[f64; 
                 x: libm::round(v[0] as f64 + sp.d[0]) as i64,
                 y: libm::round(v[1] as f64 + sp.d[1]) as i64,
             };
-            clear.push([along(u), input.terrain.height(at).map_or(f64::INFINITY, |t| sp.z_m - t - band_m)]);
+            clear.push([along(u), input.terrain.height(at).map_or(f64::MAX, |t| sp.z_m - t - band_m)]);
         }
     }
     clear.sort_by(|a, b| a[0].total_cmp(&b[0]));
     clear
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deck_stands_clear_past_the_band_and_over_an_unknown_terrain() {
+        let way = |clear: Vec<[f64; 2]>| DeckWay {
+            storey: 1,
+            depth_m: 1.0,
+            railing: true,
+            pier_m: [1.0, 1.0],
+            build: Build::Timber,
+            planks: false,
+            clear,
+        };
+        // From 0.5 m under the band at 0 m to 0.5 m over it at 10 m: clear past 5 m, and past the ends as at them.
+        let rising = way(vec![[0.0, -0.5], [10.0, 0.5]]);
+        assert!(!rising.stands_clear(-1.0) && !rising.stands_clear(4.9));
+        assert!(rising.stands_clear(5.1) && rising.stands_clear(11.0));
+        // An unknown terrain from 10 m on: clear there, on its metres and between them.
+        let unknown = way(vec![[0.0, -0.5], [10.0, f64::MAX], [11.0, f64::MAX]]);
+        assert!(!unknown.stands_clear(0.0) && unknown.stands_clear(9.9));
+        assert!(unknown.stands_clear(10.0) && unknown.stands_clear(10.5) && unknown.stands_clear(12.0));
+    }
 }
