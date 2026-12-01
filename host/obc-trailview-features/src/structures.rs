@@ -10,7 +10,7 @@ use obc_ground_plan::sections::is_track;
 
 use crate::gate::GATE_M;
 use crate::geometry::{arange, bounds, contains, interp, key, Boxes};
-use crate::{metres, Tags, Terrain};
+use crate::{metres, world_reach, Tags, Terrain};
 
 /// OSM bridge values of a way that lies on the ground.
 pub(crate) const GROUND: [&str; 3] = ["no", "boardwalk", "low_water_crossing"];
@@ -140,12 +140,11 @@ pub struct KeepOut<'a> {
 impl<'a> KeepOut<'a> {
     pub fn new(lines: impl IntoIterator<Item = (f64, &'a [[f64; 2]])>, areas: Vec<Vec<&'a [[f64; 2]]>>) -> Self {
         let items: Vec<(f64, &[[f64; 2]])> = lines.into_iter().filter(|(_, p)| p.len() >= 2).collect();
-        // Each line's box grows by its reach at the end of the box where a metre spans the most world units.
         let boxes: Vec<[f64; 4]> = items
             .iter()
             .map(|&(half, points)| {
                 let [x0, y0, x1, y1] = bounds(points);
-                let r = (half + BANK_M) / metres(y0).min(metres(y1));
+                let r = world_reach(half + BANK_M, y0, y1);
                 [x0 - r, y0 - r, x1 + r, y1 + r]
             })
             .collect();
