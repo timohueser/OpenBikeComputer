@@ -177,7 +177,7 @@ fn decode(bytes: &[u8]) -> Result<Vec<u16>, String> {
 /// Whether each point lies in forest, from the canopy archive; None in an unknown cell and in a
 /// tile that the archive lacks. Each tile decodes once.
 pub fn forest(archive: &Archive, points: &[P]) -> Result<Vec<Option<bool>>, String> {
-    if archive.metadata()?["canopy_format"] != 1 {
+    if archive.metadata()?["canopy_format"].as_f64() != Some(1.0) {
         return Err("trailview-canopy requires canopy_format 1".into());
     }
     let mut tiles: BTreeMap<(u32, u32), Vec<(usize, usize)>> = BTreeMap::new();

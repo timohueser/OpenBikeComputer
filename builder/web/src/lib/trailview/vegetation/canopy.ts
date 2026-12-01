@@ -44,7 +44,7 @@ export class Canopy {
         const url = (config.layers as Partial<Record<string, string>>)['trailview-canopy'];
         if (url) openSource(url).then(source => {
             if (source.metadata.canopy_format !== CANOPY_FORMAT) {
-                console.warn(`The TrailView canopy archive has canopy_format ${source.metadata.canopy_format}, expected ${CANOPY_FORMAT}. TrailView draws no forest.`);
+                console.warn(`TrailView draws no forest. Expected canopy_format ${CANOPY_FORMAT}, received`, source.metadata.canopy_format);
                 return;
             }
             this.source = source;
