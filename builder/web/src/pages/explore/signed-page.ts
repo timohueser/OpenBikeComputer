@@ -82,6 +82,9 @@ export function stagePart(record: CatalogRecord, recordOf: (id: number) => Catal
 /** The `id` of a record of a second source is −10¹² or lower. */
 const SOURCE_ID = -1e12;
 
+/** Official lines use the OSM routing network. Their route data credit comes from the catalog. */
+export const osmCredit = (id: number) => id <= SOURCE_ID ? 'Routing data from OpenStreetMap' : 'Route from OpenStreetMap';
+
 /** The number of a section in its cut line: a section has it in its id, −(relation × 100 + section), above `SOURCE_ID`. */
 export const partSection = (part: Pick<TrailPart, 'id'>) => part.id < 0 && part.id > SOURCE_ID ? -part.id % 100 : undefined;
 
