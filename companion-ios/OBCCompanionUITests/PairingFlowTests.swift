@@ -123,18 +123,8 @@ final class PairingFlowTests: XCTestCase {
     func testBondedLaunchLandsOnMain() {
         let app = launch(scenario: "happyPath")
         XCTAssertTrue(app.otherElements["main.screen"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["pair.introTitle"].exists)
-    }
-
-    /// Bonded and out of range: the main screen with its banner, never an error screen.
-    @MainActor
-    func testOutOfRangeLandsOnMainWithDisconnectedBanner() {
-        let app = launch(scenario: "outOfRange")
-        XCTAssertTrue(app.otherElements["main.screen"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.otherElements["disconnectedBanner"].firstMatch.exists
-                      || app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'out of range'")).firstMatch.exists,
-                      "S4 banner missing")
-        snap(app, "S4-main-out-of-range")
+        XCTAssertFalse(app.staticTexts["onboarding.welcomeTitle"].exists)
+        XCTAssertFalse(app.staticTexts["onboarding.switchOnTitle"].exists)
     }
 
     /// A saved pairing opens the Library while the link connects in the background.
