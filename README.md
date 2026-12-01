@@ -109,7 +109,20 @@ Switzerland for now.
 Look around before you go: the planner draws the land along your route in 3D, for any date,
 time and weather.
 
-<img src="docs/assets/planner/trailview.webp" width="100%" alt="TrailView: the Eiger, Mönch and Jungfrau in evening light, seen from above Männlichen">
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/planner/trailview.webp" alt="TrailView: the Eiger, Mönch and Jungfrau in evening light, seen from above Männlichen">
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/planner/trailview-pass.webp" alt="TrailView: the hairpins of the Grimsel Pass road down to Gletsch, and the valley up to the Furka Pass">
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Eiger, Mönch and Jungfrau from Männlichen.</sub></td>
+    <td align="center"><sub>From the Grimsel Pass down to Gletsch, towards the Furka.</sub></td>
+  </tr>
+</table>
 
 ## Try the simulator
 
