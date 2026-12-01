@@ -1,0 +1,5 @@
+name = "Terrestrial Phase 1 Habitat Survey, Vegetation Voronoi GeoPackage"
+sources = ["land-cover-gb-wls"]
+coverage = "Wales"
+notes = "The WFS selects unimproved and marshy grassland, continuous bracken, heath, mire, swamp, coast and rock. The full survey also includes woodland, fields and buildings."
+urls = ["https://datamap.gov.wales/geoserver/ows?service=WFS&version=1.0.0&request=GetFeature&typename=geonode%3Anrw_phase1_vegetation_voronoi&outputFormat=gpkg&srsName=EPSG%3A27700&propertyName=phase1_code,geom&CQL_FILTER=phase1_code%20IN%20%28%27B.1.1%27%2C%27B.2.1%27%2C%27B.3.1%27%2C%27B.5%27%2C%27B.5.1%27%2C%27B.5.2%27%2C%27C.1.1%27%29%20OR%20phase1_code%20LIKE%20%27D.%25%27%20OR%20phase1_code%20LIKE%20%27E.%25%27%20OR%20phase1_code%20LIKE%20%27F.%25%27%20OR%20phase1_code%20LIKE%20%27H.%25%27%20OR%20phase1_code%20LIKE%20%27I.%25%27"]
