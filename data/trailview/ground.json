@@ -238,6 +238,67 @@
         }
       },
       {
+        "source": "habitats-ie-ssco",
+        "protocol": "vector",
+        "layer": "CO_Sand_Dune_Habitats",
+        "field": "H_EU_Code",
+        "combine": "authority",
+        "about": "Fixed herbaceous dunes and machair carry grass. Embryonic and mobile dunes carry sand.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["2130", "rough-grass"],
+            ["21A0", "rough-grass"],
+            ["2110", "sand"],
+            ["2120", "sand"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-ie-ssco",
+        "protocol": "vector",
+        "layer": "CO_Saltmarsh_Habitats",
+        "field": "H_EU_Code",
+        "combine": "authority",
+        "about": "Confirmed Atlantic and Mediterranean salt meadows, including mosaics of the two.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1330", "salt-marsh"],
+            ["1410", "salt-marsh"],
+            ["1330 / 1410", "salt-marsh"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-ie-ssco",
+        "protocol": "vector",
+        "layer": "CO_7130_Blanket_Bogs",
+        "field": "PC_COVER",
+        "combine": "authority",
+        "about": "Only whole-polygon blanket bog has a known footprint within the survey polygon.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["100.0", "bog"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-ie-ssco",
+        "protocol": "vector",
+        "layer": "CO_8240_Limestone_Pavements",
+        "field": "H_EU_DESC",
+        "combine": "refine",
+        "about": "Potential pavement also has code 8240. Confirmed pavement exposes rock only on sparse ground.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["*Limestone pavements", "bare-rock"]
+          ]
+        }
+      },
+      {
         "source": "living-england",
         "protocol": "archive-features",
         "layer": "main_LE2223_BGZ",
