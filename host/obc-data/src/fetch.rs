@@ -647,6 +647,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_partial_brotli_object_restarts_and_checks_its_decoded_digest() {
+        use std::io::Read;
+        let raw = b"map cell".repeat(8192);
+        let mut wire = Vec::new();
+        brotli::CompressorReader::new(raw.as_slice(), 4096, 11, 22).read_to_end(&mut wire).unwrap();
+        let (url, requests) = serve(move |index, _| {
+            let mut reply = whole(&wire);
+            reply.headers.push(("Content-Encoding", "br".into()));
+            if index == 0 {
+                reply.status = 206;
+                reply.headers.push(("Content-Range", format!("bytes 5-{}/{}", wire.len() - 1, wire.len())));
+                reply.body.drain(..5);
+                reply.length -= 5;
+            }
+            reply
+        });
+        let scratch = Scratch::new("encoded");
+        let store = Store::at(&scratch.0);
+        let part = store.partial(&format!("{}.part", http::key(&url)));
+        std::fs::create_dir_all(part.parent().unwrap()).unwrap();
+        std::fs::write(&part, &raw[..5]).unwrap();
+        let digest = sha256_hex(&raw);
+        let expect = Expect { sha256: Some(&digest), brotli: true, ..Default::default() };
+        let object = quick().download(&store, &url, &expect).unwrap();
+        assert_eq!(std::fs::read(object.object).unwrap(), raw);
+        {
+            let log = requests.lock().unwrap();
+            assert_eq!(log.len(), 2);
+            assert_eq!(header(&log[0], "range"), Some("bytes=5-"));
+            assert_eq!(header(&log[1], "range"), None);
+            assert_eq!(header(&log[1], "accept-encoding"), Some("br"));
+        }
+        let wrong = "0".repeat(64);
+        let err = quick().download(&store, &url, &Expect { sha256: Some(&wrong), ..expect }).unwrap_err();
+        assert!(err.contains("SHA-256"), "{err}");
+        assert!(!store.object(&wrong).exists());
+    }
+
+    #[test]
     fn a_stop_ends_a_retry_wait() {
         let (url, log) =
             serve(|_, _| Reply { status: 503, headers: vec![("Retry-After", "3600".into())], ..not_found() });
