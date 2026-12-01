@@ -69,6 +69,11 @@ test('each role makes only its own moves', async () => {
     assert.equal((await post(env, 'agent', `${unit}/start`)).status, 403);
     assert.equal((await post(env, 'agent', 'region/balkan/open', { by: 'claude', title: 'Balkan' })).status, 403, 'an agent starts no region');
     await post(env, 'owner', `${unit}/start`);
+    const before = (await call(env, 'owner', 'GET', '/api/state')).body.units[unit].updated;
+    assert.equal((await post(env, 'agent', `${unit}/model`, { model: 'astra-high' })).status, 403, 'only the owner picks the session');
+    await post(env, 'owner', `${unit}/model`, { model: 'astra-high' });
+    const queued = (await call(env, 'owner', 'GET', '/api/state')).body.units[unit];
+    assert.deepEqual([queued.model, queued.updated], ['astra-high', before], 'a waiting unit takes another session and keeps its place');
     assert.equal((await post(env, 'owner', `${unit}/claim`, { by: 'me' })).status, 403);
     await post(env, 'agent', `${unit}/claim`, { by: 'claude' });
     await submit(env, unit, 1, 'claude');
