@@ -62,17 +62,30 @@ def connect(work: Path):
     return db
 
 
-def fact_order(value: dict) -> tuple:
-    """Revision order within one (kind, key). Commons upload timestamps are fixed-width UTC.
-    A description edit can change the thumbnail's credit witness without changing the upload."""
-    revision = value.get("revision")
+def photo_revision(value: dict) -> tuple:
+    """The upload (fixed-width UTC), description edit and SHA-1 witnessed by a file or its metadata."""
     if value["kind"] == "file":
-        upload = revision or {}
+        upload = value.get("revision") or {}
         proof = value.get("revision_after")
         description = proof["query"]["pages"]["compact"]["imageinfo"][0]["description_revision"] if proof else 0
-        return upload.get("timestamp", ""), description, upload.get("sha1", "")
-    upload = value.get("file_revision", {})
-    return revision or 0, upload.get("timestamp", ""), upload.get("sha1", "")
+    else:
+        upload = value.get("file_revision") or {}
+        description = value.get("revision") or 0
+    return upload.get("timestamp", ""), description, upload.get("sha1", "")
+
+
+def fact_order(value: dict) -> tuple:
+    if value["kind"] == "file":
+        return photo_revision(value)
+    if value["kind"] == "commons":
+        timestamp, description, sha1 = photo_revision(value)
+        return description, timestamp, sha1
+    return (value.get("revision") or 0,)
+
+
+def matches_photo(metadata: dict, file: dict) -> bool:
+    return (metadata["status"] == "present" and metadata.get("identity") == file.get("identity")
+            and photo_revision(metadata) == photo_revision(file))
 
 
 def put(db, value: dict):
