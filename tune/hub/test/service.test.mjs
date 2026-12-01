@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { environment } from '../src/local.mjs';
-import { handle } from '../src/worker.mjs';
+import { handle, mirror } from '../src/worker.mjs';
 
 const ORIGIN = 'https://tune.test';
 const service = () => environment(mkdtempSync(join(tmpdir(), 'tune-hub-')));
@@ -21,17 +21,17 @@ async function call(env, role, method, path, body, headers = {}) {
 }
 const post = (env, role, path, body = {}) => call(env, role, 'POST', `/api/units/${path}`, body);
 
-/** Uploads one image and submits it as the next round of a working unit. */
-async function submit(env, unit, n, image = {}) {
+/** Uploads one image and submits it as the next round of a unit that `by` works on. */
+async function submit(env, unit, n, by, image = {}) {
     assert.equal((await call(env, 'agent', 'PUT', `/api/units/${unit}/rounds/${n}/sedlo.webp`, PIXEL)).status, 200);
-    return post(env, 'agent', `${unit}/rounds`, { notes: `Round ${n} notes`, images: [{ file: 'sedlo.webp', name: 'Sedlo pass', ...image }] });
+    return post(env, 'agent', `${unit}/rounds`, { by, notes: `Round ${n} notes`, images: [{ file: 'sedlo.webp', name: 'Sedlo pass', ...image }] });
 }
 
 test('a region goes from the start to the golden shot, and its issue follows', async () => {
     const env = service(), unit = 'region/dinaric';
     assert.equal((await post(env, 'owner', `${unit}/start`)).body.unit.status, 'queued');
     assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'claude 1' })).body.unit.phase, 'tune');
-    assert.equal((await submit(env, unit, 1, { golden: 'dinaric/sedlo', view: '?lat=43.1' })).body.unit.status, 'review');
+    assert.equal((await submit(env, unit, 1, 'claude 1', { golden: 'dinaric/sedlo', view: '?lat=43.1' })).body.unit.status, 'review');
 
     const marked = `data:image/webp;base64,${btoa(String.fromCharCode(...PIXEL))}`;
     const feedback = { verdict: 'changes', note: 'Too green overall.', images: { 'sedlo.webp': { pins: [{ x: 0.6, y: 0.4, text: 'Pale rock here' }], strokes: [[[1, 2], [3, 4]]], marked } } };
@@ -43,11 +43,11 @@ test('a region goes from the start to the golden shot, and its issue follows', a
     const image = await call(env, 'agent', 'GET', `/img/units/${unit}/rounds/1/${view.rounds[0].feedback.images['sedlo.webp'].marked}`);
     assert.deepEqual(new Uint8Array(image.body), PIXEL);
 
-    await submit(env, unit, 2, { golden: 'dinaric/sedlo', view: '?lat=43.1' });
-    assert.equal((await post(env, 'agent', `${unit}/land`)).status, 409, 'a round that the owner has not approved does not land');
+    await submit(env, unit, 2, 'claude 2', { golden: 'dinaric/sedlo', view: '?lat=43.1' });
+    assert.equal((await post(env, 'agent', `${unit}/land`, { by: 'claude 2' })).status, 409, 'a round that the owner has not approved does not land');
     await post(env, 'owner', `${unit}/rounds/2/feedback`, { verdict: 'approved' });
     assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'claude 3' })).body.unit.phase, 'land');
-    assert.equal((await post(env, 'agent', `${unit}/land`)).body.unit.status, 'done');
+    assert.equal((await post(env, 'agent', `${unit}/land`, { by: 'claude 3' })).body.unit.status, 'done');
 
     const golden = (await call(env, 'agent', 'GET', '/api/golden')).body;
     assert.equal(golden['dinaric/sedlo'].key, `units/${unit}/rounds/2/sedlo.webp`);
@@ -67,13 +67,35 @@ test('each role makes only its own moves', async () => {
     assert.equal((await call(env, undefined, 'GET', '/api/state')).status, 401);
     assert.equal((await call(env, 'wrong', 'GET', '/index.html')).status, 401, 'the static files need the password too');
     assert.equal((await post(env, 'agent', `${unit}/start`)).status, 403);
+    assert.equal((await post(env, 'agent', 'region/balkan/open', { by: 'claude', title: 'Balkan' })).status, 403, 'an agent starts no region');
     await post(env, 'owner', `${unit}/start`);
     assert.equal((await post(env, 'owner', `${unit}/claim`, { by: 'me' })).status, 403);
     await post(env, 'agent', `${unit}/claim`, { by: 'claude' });
-    await submit(env, unit, 1);
+    await submit(env, unit, 1, 'claude');
     assert.equal((await post(env, 'agent', `${unit}/rounds/1/feedback`, { verdict: 'approved' })).status, 403, 'an agent does not approve its own round');
     const foreign = await call(env, 'owner', 'POST', `/api/units/${unit}/rounds/1/feedback`, { verdict: 'approved' }, { origin: 'https://other.example' });
     assert.equal(foreign.status, 403, 'another site cannot use the password of the browser');
+    assert.equal((await call(env, 'owner', 'GET', '/api/state')).body.units[unit].status, 'review');
+});
+
+test('an agent cannot put markup into the hub page through the catalog', async () => {
+    const env = service(), catalog = region => ({ regions: [region], countries: [{ id: 'ch', name: 'Switzerland', regions: ['alps'] }] });
+    const alps = { id: 'alps', name: 'Alps', countries: ['ch'], km2: 190000, spots: [], outline: [[[7, 46], [8, 46], [8, 47]]], pack: { trees: [], ground: [], herds: [], styles: [] } };
+    assert.equal((await call(env, 'agent', 'PUT', '/api/catalog', catalog(alps))).status, 200);
+    for (const bad of [{ id: 'x" data-start="region/alps' }, { km2: '<img src=x onerror="approve()">' }, { countries: ['<img src=x>'] }, { outline: [[['1"', 2]]] }]) {
+        assert.equal((await call(env, 'agent', 'PUT', '/api/catalog', catalog({ ...alps, ...bad }))).status, 400, JSON.stringify(bad));
+    }
+});
+
+test('a round and a review take their own paths, and only the session that holds a unit moves it', async () => {
+    const env = service(), unit = 'region/pannonian';
+    await post(env, 'owner', `${unit}/start`);
+    await post(env, 'agent', `${unit}/claim`, { by: 'claude' });
+    assert.equal((await post(env, 'agent', `${unit}/submit`, { by: 'claude' })).status, 404, 'no round without its images');
+    assert.equal((await post(env, 'agent', `${unit}/block`, { by: 'a stale session', reason: 'Gone.' })).status, 409);
+    assert.equal((await submit(env, unit, 1, 'a stale session')).status, 409);
+    await submit(env, unit, 1, 'claude');
+    assert.equal((await post(env, 'owner', `${unit}/feedback`, { verdict: 'approved' })).status, 404, 'no verdict without its round');
     assert.equal((await call(env, 'owner', 'GET', '/api/state')).body.units[unit].status, 'review');
 });
 
@@ -102,7 +124,7 @@ test('a round holds only images that were uploaded for it', async () => {
     assert.equal((await post(env, 'agent', `${unit}/open`, { by: 'claude', title: 'Model: Bosnian pine' })).body.unit.status, 'working');
     assert.equal((await call(env, 'agent', 'PUT', `/api/units/${unit}/rounds/2/sheet.webp`, PIXEL)).status, 409, 'only the next round');
     assert.equal((await call(env, 'agent', 'PUT', `/api/units/${unit}/rounds/1/..%2Fstate.json`, PIXEL)).status, 400);
-    const missing = await post(env, 'agent', `${unit}/rounds`, { notes: '', images: [{ file: 'sheet.webp', name: 'Sheet' }] });
+    const missing = await post(env, 'agent', `${unit}/rounds`, { by: 'claude', notes: '', images: [{ file: 'sheet.webp', name: 'Sheet' }] });
     assert.deepEqual([missing.status, missing.body.error], [400, 'image sheet.webp was not uploaded']);
 });
 
@@ -111,13 +133,14 @@ test('work goes on while GitHub fails, and the issue catches up once', async () 
     env.github.fail = 'GitHub answered 401';
     await post(env, 'owner', `${unit}/start`);
     await post(env, 'agent', `${unit}/claim`, { by: 'claude' });
-    await post(env, 'agent', `${unit}/block`, { reason: 'No open land cover map.' });
+    await post(env, 'agent', `${unit}/block`, { by: 'claude', reason: 'No open land cover map.' });
     assert.equal((await call(env, 'owner', 'GET', '/api/state')).body.mirror_error, 'GitHub answered 401');
     env.github.fail = undefined;
-    await call(env, 'owner', 'POST', '/api/mirror', {});
+    // Two copies at once: one holds the lease, the other skips.
+    await Promise.all([mirror(env, ORIGIN), mirror(env, ORIGIN)]);
     await call(env, 'owner', 'POST', '/api/mirror', {});
     const state = (await call(env, 'owner', 'GET', '/api/state')).body;
-    assert.equal(state.mirror_error, undefined);
+    assert.deepEqual([state.mirror_error, state.mirror_lease], [undefined, undefined]);
     assert.equal(state.units[unit].issue, 1);
     assert.deepEqual(env.github.calls.filter(c => c.path.endsWith('/comments')).map(c => c.body.body), ['**Blocked** by claude.\n\nNo open land cover map.']);
     assert.deepEqual(env.github.calls.filter(c => c.method === 'PUT').at(-1).body.labels, ['tune', 'group:trailview', 'tune:blocked']);

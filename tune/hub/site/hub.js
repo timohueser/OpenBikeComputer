@@ -30,7 +30,7 @@ const web = address => (/^https:\/\//.test(address ?? '') ? esc(address) : '#');
 const region = id => catalog.regions.find(r => r.id === id);
 const country = id => catalog.countries.find(c => c.id === id);
 const names = list => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list.join(''));
-const chip = status => `<span class="chip ${status}">${STATUS[status]}</span>`;
+const chip = status => `<span class="chip ${esc(status)}">${STATUS[status]}</span>`;
 const image = (key, n, file) => `/img/units/${key}/rounds/${n}/${encodeURIComponent(file)}`;
 const prompt = key => `Work on tune unit ${key} with the tune skill.`;
 
@@ -52,7 +52,7 @@ function ago(time) {
 const waitsFor = r => r.countries.filter(id => state.units[`country/${id}`]?.status !== 'done').map(id => country(id)?.name ?? id);
 
 function startButton(key, waits = []) {
-    return `<button class="btn small${waits.length ? '' : ' dark'}" data-start="${key}">${waits.length ? 'Start anyway' : 'Start'}</button>`;
+    return `<button class="btn small${waits.length ? '' : ' dark'}" data-start="${esc(key)}">${waits.length ? 'Start anyway' : 'Start'}</button>`;
 }
 
 function now(key, unit) {
@@ -74,7 +74,7 @@ function map() {
     const paths = catalog.regions.map(r => {
         const status = state.units[`region/${r.id}`]?.status;
         const d = (r.outline ?? []).map(ring => `M${ring.map(p => `${x(p[0])} ${y(p[1])}`).join('L')}Z`).join('');
-        return `<a href="#/region/${r.id}" class="${status ?? ''}"><title>${esc(r.name)}: ${status ? STATUS[status] : 'Not started'}</title><path d="${d}"></path></a>`;
+        return `<a href="#/region/${esc(r.id)}" class="${esc(status)}"><title>${esc(r.name)}: ${status ? STATUS[status] : 'Not started'}</title><path d="${d}"></path></a>`;
     });
     return `<div class="map"><svg viewBox="0 0 ${x(east)} ${y(south)}" role="img" aria-label="The regions on a map, coloured by status">${paths.join('')}</svg></div>`;
 }
@@ -92,23 +92,23 @@ function home() {
     const waiting = yours.map(([key, unit]) => {
         const kind = { region: 'Region', country: 'Sources', task: 'Task' }[key.split('/')[0]];
         if (unit.status === 'blocked') {
-            return `<div class="row">${chip('blocked')}<div class="grow"><strong><a href="#/${key}">${esc(titleOf(key, unit))}</a></strong><div class="soft notes">${esc(unit.reason)}</div></div>
-                <button class="btn small" data-start="${key}">Start again</button></div>`;
+            return `<div class="row">${chip('blocked')}<div class="grow"><strong><a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a></strong><div class="soft notes">${esc(unit.reason)}</div></div>
+                <button class="btn small" data-start="${esc(key)}">Start again</button></div>`;
         }
         return `<div class="row lead">
             <div class="grow"><div class="row">${chip('review')}<span class="soft small">${kind}, round ${unit.round}, sent ${ago(unit.updated)} ago by ${esc(unit.by)}</span></div>
-                <h3><a href="#/${key}">${esc(titleOf(key, unit))}</a></h3><p class="soft" data-notes="${key}"></p>
-                <div class="row"><a class="btn primary" href="#/${key}/round/${unit.round}">Review round ${unit.round}</a></div></div>
-            <div class="thumbs" data-thumbs="${key}"></div></div>`;
+                <h3><a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a></h3><p class="soft" data-notes="${esc(key)}"></p>
+                <div class="row"><a class="btn primary" href="#/${esc(key)}/round/${unit.round}">Review round ${unit.round}</a></div></div>
+            <div class="thumbs" data-thumbs="${esc(key)}"></div></div>`;
     });
 
     const rows = catalog.regions.map(r => {
         const key = `region/${r.id}`, unit = state.units[key], waits = waitsFor(r);
         const status = unit ? chip(unit.status) : `<span class="soft">Not started. ${waits.length ? `Waits for ${esc(names(waits))}` : 'Ready'}</span>`;
         const act = !unit ? startButton(key, waits)
-            : unit.status === 'done' ? `<button class="btn small" data-start="${key}">Start again</button>`
-            : unit.status === 'review' ? `<a class="btn small primary" href="#/${key}/round/${unit.round}">Review round ${unit.round}</a>` : '';
-        return `<tr><td class="name"><a href="#/${key}">${esc(r.name)}</a></td><td class="soft">${esc(r.countries.map(id => country(id)?.name ?? id).join(', '))}</td>
+            : unit.status === 'done' ? `<button class="btn small" data-start="${esc(key)}">Start again</button>`
+            : unit.status === 'review' ? `<a class="btn small primary" href="#/${esc(key)}/round/${unit.round}">Review round ${unit.round}</a>` : '';
+        return `<tr><td class="name"><a href="#/${esc(key)}">${esc(r.name)}</a></td><td class="soft">${esc(r.countries.map(id => country(id)?.name ?? id).join(', '))}</td>
             <td class="num">${r.spots.length}</td><td>${status}</td><td class="act">${act}</td></tr>`;
     });
 
@@ -124,7 +124,7 @@ function home() {
             ${yours.length ? `<div class="panel">${waiting.join('')}</div>` : '<p class="soft">Nothing waits for you.</p>'}</section>
         <section><h2>With the agents <span class="count">${theirs.length}</span></h2>
             ${theirs.length ? `<div class="panel scroll"><table><thead><tr><th>Work</th><th>Status</th><th>Now</th><th>Session</th><th class="num">Since</th></tr></thead><tbody>
-                ${theirs.map(([key, unit]) => `<tr><td class="name"><a href="#/${key}">${esc(titleOf(key, unit))}</a></td><td>${chip(unit.status)}</td><td class="soft">${esc(now(key, unit))}</td>
+                ${theirs.map(([key, unit]) => `<tr><td class="name"><a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a></td><td>${chip(unit.status)}</td><td class="soft">${esc(now(key, unit))}</td>
                     <td>${unit.status === 'working' ? esc(unit.by) : '<span class="soft">None yet</span>'}</td><td class="num">${ago(unit.updated)}</td></tr>`).join('')}
                 </tbody></table></div>` : '<p class="soft">No unit is with an agent. Start a region below.</p>'}</section>
         <section><div class="row baseline"><h2>All regions <span class="count">${catalog.regions.length}</span></h2><span class="soft small">A region waits until the sources of its countries are judged.</span></div>
@@ -137,7 +137,7 @@ function home() {
             const round = rounds.at(-1), thumbs = view.querySelector(`[data-thumbs="${key}"]`), notes = view.querySelector(`[data-notes="${key}"]`);
             if (!round || !thumbs) return;
             notes.textContent = round.notes.length > 280 ? `${round.notes.slice(0, 280)}…` : round.notes;
-            thumbs.innerHTML = round.images.slice(0, 4).map(i => `<a href="#/${key}/round/${unit.round}" aria-label="${esc(i.name)}"><img src="${image(key, round.n, i.file)}" alt="" loading="lazy"></a>`).join('');
+            thumbs.innerHTML = round.images.slice(0, 4).map(i => `<a href="#/${esc(key)}/round/${unit.round}" aria-label="${esc(i.name)}"><img src="${esc(image(key, round.n, i.file))}" alt="" loading="lazy"></a>`).join('');
         }).catch(() => {});
     }
 }
@@ -156,7 +156,7 @@ function notice() {
 function countries() {
     const rows = catalog.countries.map(c => {
         const key = `country/${c.id}`, unit = state.units[key];
-        return `<tr><td class="name"><a href="#/${key}">${esc(c.name)}</a></td><td class="soft">${esc(c.regions.map(id => region(id)?.name ?? id).join(', '))}</td>
+        return `<tr><td class="name"><a href="#/${esc(key)}">${esc(c.name)}</a></td><td class="soft">${esc(c.regions.map(id => region(id)?.name ?? id).join(', '))}</td>
             <td>${unit ? chip(unit.status) : '<span class="soft">Not started</span>'}</td><td class="act">${unit ? '' : startButton(key)}</td></tr>`;
     });
     view.innerHTML = `${notice()}<section><h1>National sources by country</h1>
@@ -169,7 +169,7 @@ function tasks() {
     view.innerHTML = `${notice()}<section><h1>Tasks</h1>
         <p class="soft">Anything else that ends in pictures to review: a new model, an engine change, the golden shots that moved.</p>
         ${list.length ? `<div class="panel scroll"><table><thead><tr><th>Task</th><th>Status</th><th class="num">Since</th></tr></thead><tbody>
-            ${list.map(([key, unit]) => `<tr><td class="name"><a href="#/${key}">${esc(titleOf(key, unit))}</a></td><td>${chip(unit.status)}</td><td class="num">${ago(unit.updated)}</td></tr>`).join('')}</tbody></table></div>` : ''}</section>
+            ${list.map(([key, unit]) => `<tr><td class="name"><a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a></td><td>${chip(unit.status)}</td><td class="num">${ago(unit.updated)}</td></tr>`).join('')}</tbody></table></div>` : ''}</section>
         <section><h2>New task</h2><form class="task" data-task>
             <label>Title <input type="text" name="title" required maxlength="200" placeholder="Model: Bosnian pine"></label>
             <label>What the agent should do <textarea name="brief" rows="4" required></textarea></label>
@@ -184,7 +184,7 @@ async function unitPage(key) {
     const { rounds } = unit ? await api(`units/${key}`) : { rounds: [] };
     const r = kind === 'region' ? region(id) : undefined, c = kind === 'country' ? country(id) : undefined;
     const inReview = unit?.status === 'review';
-    const meta = [unit?.round ? `Round ${unit.round}` : '', r ? `${r.spots.length} spots` : '', r?.km2 ? `${r.km2.toLocaleString('en')} km²` : '', unit?.issue ? `<a href="https://github.com/timohueser/OpenBikeComputer/issues/${unit.issue}">Issue ${unit.issue}</a>` : ''].filter(Boolean);
+    const meta = [unit?.round ? `Round ${unit.round}` : '', r ? `${r.spots.length} spots` : '', r?.km2 ? `${esc(r.km2.toLocaleString('en'))} km²` : '', unit?.issue ? `<a href="https://github.com/timohueser/OpenBikeComputer/issues/${esc(unit.issue)}">Issue ${esc(unit.issue)}</a>` : ''].filter(Boolean);
 
     const roundList = rounds.toReversed().map(round => {
         const f = round.feedback;
@@ -192,9 +192,9 @@ async function unitPage(key) {
         const verdict = f ? `<p><strong>${f.verdict === 'approved' ? 'You approved it.' : 'You asked for changes.'}</strong> ${pins ? `${pins} ${pins === 1 ? 'note' : 'notes'} on ${Object.keys(f.images).length} of ${round.images.length} pictures.` : ''} ${f.note ? `<span class="notes">${esc(f.note)}</span>` : ''}</p>` : '';
         return `<article class="panel pad" style="display: flex; flex-direction: column; gap: 14px">
             <div class="row baseline"><h3>Round ${round.n}</h3><span class="soft small">${esc(round.by)}, ${ago(round.at)} ago</span>
-                <a href="#/${key}/round/${round.n}">${f ? 'See the review' : inReview ? 'Review' : 'See the pictures'}</a></div>
+                <a href="#/${esc(key)}/round/${round.n}">${f ? 'See the review' : inReview ? 'Review' : 'See the pictures'}</a></div>
             <p class="notes">${esc(round.notes)}</p>${verdict}
-            <div class="thumbs four">${round.images.slice(0, 8).map(i => `<a href="#/${key}/round/${round.n}" aria-label="${esc(i.name)}"><img src="${image(key, round.n, i.file)}" alt="" loading="lazy"></a>`).join('')}</div></article>`;
+            <div class="thumbs four">${round.images.slice(0, 8).map(i => `<a href="#/${esc(key)}/round/${round.n}" aria-label="${esc(i.name)}"><img src="${esc(image(key, round.n, i.file))}" alt="" loading="lazy"></a>`).join('')}</div></article>`;
     });
 
     const tags = list => `<div class="tags">${list.map(s => `<span${s.shown_as ? ' class="standin"' : ''}>${esc(s.name)}${s.latin ? ` <i>${esc(s.latin)}</i>` : ''}${s.shown_as ? `: shown as ${esc(s.shown_as)}` : ''}</span>`).join('')}</div>`;
@@ -207,8 +207,8 @@ async function unitPage(key) {
             <div class="row"><h1>${esc(titleOf(key, unit))}</h1>${unit ? chip(unit.status) : '<span class="soft">Not started</span>'}</div>
             ${meta.length ? `<div class="soft">${meta.join(' · ')}</div>` : ''}
             ${unit?.status === 'blocked' ? `<p class="notice notes">${esc(unit.reason)}</p>` : ''}
-            <div class="row">${inReview ? `<a class="btn primary" href="#/${key}/round/${unit.round}">Review round ${unit.round}</a>` : ''}
-                ${!unit || unit.status === 'done' || unit.status === 'blocked' ? `<span class="row" data-startbox>${sessionSelect()}<button class="btn dark" data-start="${key}">${unit ? 'Start again' : r && waitsFor(r).length ? 'Start anyway' : 'Start'}</button></span>` : ''}</div>
+            <div class="row">${inReview ? `<a class="btn primary" href="#/${esc(key)}/round/${unit.round}">Review round ${unit.round}</a>` : ''}
+                ${!unit || unit.status === 'done' || unit.status === 'blocked' ? `<span class="row" data-startbox>${sessionSelect()}<button class="btn dark" data-start="${esc(key)}">${unit ? 'Start again' : r && waitsFor(r).length ? 'Start anyway' : 'Start'}</button></span>` : ''}</div>
         </div>
         <div class="unit"><div>
             ${unit?.brief ? `<section><h2>The task</h2><p class="notes">${esc(unit.brief)}</p></section>` : ''}
@@ -221,13 +221,13 @@ async function unitPage(key) {
                     <div><strong>Ground plants</strong> <span class="count">${pack.ground.length}</span>${tags(pack.ground)}</div>
                     <div><strong>Animals</strong> <span class="count">${pack.herds.length}</span>${tags(pack.herds)}</div>
                     <div><strong>Houses</strong>${tags(pack.styles.map(name => ({ name })))}</div></div></section>` : ''}
-            ${c ? `<section><h2>Regions in ${esc(c.name)}</h2><ul class="pairs panel pad">${c.regions.map(rid => `<li><a href="#/region/${rid}">${esc(region(rid)?.name ?? rid)}</a>${state.units[`region/${rid}`] ? chip(state.units[`region/${rid}`].status) : '<span class="soft">Not started</span>'}</li>`).join('')}</ul></section>` : ''}
+            ${c ? `<section><h2>Regions in ${esc(c.name)}</h2><ul class="pairs panel pad">${c.regions.map(rid => `<li><a href="#/region/${esc(rid)}">${esc(region(rid)?.name ?? rid)}</a>${state.units[`region/${rid}`] ? chip(state.units[`region/${rid}`].status) : '<span class="soft">Not started</span>'}</li>`).join('')}</ul></section>` : ''}
         </div><aside>
             <section class="panel pad"><h2>Prompt for a session</h2><p class="soft small">The dispatcher starts sessions by itself. To run one by hand, paste this in Claude Code or Codex on the tune machine.</p>
                 <code class="prompt">${esc(prompt(key))}</code><div><button class="btn dark" data-copy="${esc(prompt(key))}">Copy prompt</button></div></section>
             ${r ? `<section class="panel pad"><h2>National sources by country</h2><ul class="pairs">${r.countries.map(cid => {
                 const u = state.units[`country/${cid}`];
-                return `<li><a href="#/country/${cid}">${esc(country(cid)?.name ?? cid)}</a>${u ? chip(u.status) : '<span class="soft">Not started</span>'}</li>`;
+                return `<li><a href="#/country/${esc(cid)}">${esc(country(cid)?.name ?? cid)}</a>${u ? chip(u.status) : '<span class="soft">Not started</span>'}</li>`;
             }).join('')}</ul></section>
             <section><h2>About this region</h2><p class="soft small">${esc(r.about)}</p></section>` : ''}
         </aside></div>`;
@@ -268,7 +268,7 @@ view.addEventListener('click', async event => {
     try {
         if (start) {
             const model = start.closest('[data-startbox]')?.querySelector('select')?.value;
-            await api(`units/${start.dataset.start}/start`, model ? { model } : {});
+            await api(`units/${start.dataset.start}/start`, { model });
             await refresh(true);
         } else if (copy) {
             await navigator.clipboard.writeText(copy.dataset.copy);
@@ -288,7 +288,7 @@ view.addEventListener('submit', async event => {
     const { title, brief, model } = Object.fromEntries(new FormData(form));
     const id = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
     try {
-        await api(`units/task/${id}/start`, { title, brief, ...(model ? { model } : {}) });
+        await api(`units/task/${id}/start`, { title, brief, model });
         location.hash = `#/task/${id}`;
         await refresh(true);
     } catch (error) {

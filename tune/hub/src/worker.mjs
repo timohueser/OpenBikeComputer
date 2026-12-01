@@ -2,7 +2,10 @@
 // the units. The hub page and `obc tune` are its clients.
 //
 // Bucket: `state.json` (the units), `catalog.json`, `golden.json`, and under
-// `units/KIND/ID/rounds/N/`: `round.json`, the images, `feedback.json` and `marked/`.
+// `units/KIND/ID/rounds/N/`: the images, `round-ATTEMPT.json`, `feedback-ATTEMPT.json` and
+// `marked-ATTEMPT/`. A request writes its files under a name of its own before its state write,
+// and `files` of the unit names, per round, those of the request that won: a request that loses
+// changes nothing that a reader sees.
 // An image of a round is one picture; the tool that makes the round composes a pair into it.
 // `render` names a second file, the render alone, which becomes the golden shot `golden`.
 
@@ -12,6 +15,12 @@ const JSON_TYPE = { 'content-type': 'application/json', 'cache-control': 'no-sto
 const FILE = /^[a-z0-9][a-z0-9._-]{0,99}\.(webp|png|jpg)$/;
 const TYPES = { webp: 'image/webp', png: 'image/png', jpg: 'image/jpeg' };
 const STATE = 'state.json';
+/** The largest image of a round, and of a marked picture of a review. */
+const MAX_IMAGE = 8 << 20;
+/** How long a copy to GitHub holds its lease: longer than the 30 s that a Worker runs after its answer, so two copies never overlap. */
+const LEASE_MS = 60_000;
+/** The moves of `POST /api/units/KIND/ID/MOVE`. A round and a review have paths of their own, with their checks. */
+const MOVES = ['start', 'open', 'claim', 'requeue', 'block', 'land'];
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: JSON_TYPE });
 
@@ -41,23 +50,29 @@ async function roleOf(request, env) {
     return undefined;
 }
 
-async function readState(env) {
-    const object = await env.BUCKET.get(STATE);
-    return { etag: object?.etag, state: object ? await object.json() : { units: {} } };
-}
+const readJson = async (env, key) => (await env.BUCKET.get(key))?.json();
+const readState = async env => (await readJson(env, STATE)) ?? { units: {} };
 
 /**
- * Runs `change` on the state and stores the result, or runs it again on the newer state when
- * another request stored first. So of two requests that claim one unit, the second sees `working`.
+ * Runs `change` on the JSON at `key` and stores the result, or runs it again on the newer value
+ * when another request stored first. So of two requests that claim one unit, the second sees
+ * `working`. The first write needs the key to be free, so of two first writes one loses too.
  */
-async function transact(env, change) {
+async function transact(env, change, key = STATE, empty = { units: {} }) {
     for (let attempt = 0; attempt < 5; attempt++) {
-        const { etag, state } = await readState(env);
-        const result = await change(state);
-        if (await env.BUCKET.put(STATE, JSON.stringify(state), etag ? { onlyIf: { etagMatches: etag } } : undefined)) return result;
+        const object = await env.BUCKET.get(key);
+        const value = object ? await object.json() : structuredClone(empty);
+        const result = await change(value);
+        if (await env.BUCKET.put(key, JSON.stringify(value), { onlyIf: object ? { etagMatches: object.etag } : { etagDoesNotMatch: '*' } })) return result;
     }
-    throw new Refused(503, 'the state changed while this request ran; try again');
+    throw new Refused(503, `${key} changed while this request ran; try again`);
 }
+
+/** A name that no other request gives its files. */
+const unique = () => crypto.randomUUID().slice(0, 8);
+
+/** Queues a comment for the issue of `unit`. Its id removes it once it is sent. */
+const comment = (unit, body) => void (unit.outbox = [...(unit.outbox ?? []), { id: crypto.randomUUID(), body }]);
 
 async function githubCall(env, method, path, body) {
     const response = await fetch(`https://api.github.com/repos/${env.REPO}${path}`, {
@@ -72,60 +87,94 @@ async function githubCall(env, method, path, body) {
 /**
  * Copies each changed unit to its issue: the issue itself, its comments, its status label, open or
  * closed. A failure stays in `mirror_error` and the next request tries again; no request waits for
- * GitHub to be right.
+ * GitHub to be right. One copy runs at a time: it holds a lease in the state, and another copy
+ * skips while the lease is fresh.
  */
 export async function mirror(env, origin) {
     const call = env.github ?? (env.GITHUB_TOKEN && ((...args) => githubCall(env, ...args)));
     if (!call) return;
-    const { state } = await readState(env);
-    for (const [key, unit] of Object.entries(state.units)) {
-        const outbox = unit.outbox ?? [];
-        if (!behind(unit)) continue;
-        let issue = unit.issue, sent = 0, error;
-        try {
-            const labels = ['tune', 'group:trailview', ...(unit.status === 'done' ? [] : [`tune:${unit.status}`]), ...(unit.model ? [`model:${unit.model}`] : [])];
-            if (!issue) {
-                const body = `The tune unit \`${key}\`. Its rounds and its review are on the hub: ${origin}/#/${key}\n\nThe hub writes the labels and the comments of this issue.`;
-                issue = (await call('POST', '/issues', { title: `Tune: ${unit.title ?? key}`, body, labels })).number;
+    const leased = state => Date.parse(state.mirror_lease?.until) > Date.now();
+    const seen = await readState(env);
+    if (leased(seen) || !Object.values(seen.units).some(behind)) return;
+    const lease = unique();
+    const held = await transact(env, state => {
+        if (leased(state)) return false;
+        state.mirror_lease = { id: lease, until: new Date(Date.now() + LEASE_MS).toISOString() };
+        return true;
+    });
+    if (!held) return;
+    try {
+        for (const [key, unit] of Object.entries((await readState(env)).units)) {
+            if (!behind(unit)) continue;
+            let issue = unit.issue, error;
+            const sent = [];
+            try {
+                const labels = ['tune', 'group:trailview', ...(unit.status === 'done' ? [] : [`tune:${unit.status}`]), ...(unit.model ? [`model:${unit.model}`] : [])];
+                if (!issue) {
+                    const body = `The tune unit \`${key}\`. Its rounds and its review are on the hub: ${origin}/#/${key}\n\nThe hub writes the labels and the comments of this issue.`;
+                    issue = (await call('POST', '/issues', { title: `Tune: ${unit.title ?? key}`, body, labels })).number;
+                    // Stored before anything else can fail, so no later copy makes the issue again.
+                    await transact(env, state => void (state.units[key].issue = issue));
+                }
+                for (const { id, body } of unit.outbox ?? []) {
+                    await call('POST', `/issues/${issue}/comments`, { body });
+                    sent.push(id);
+                }
+                await call('PUT', `/issues/${issue}/labels`, { labels });
+                await call('PATCH', `/issues/${issue}`, { state: unit.status === 'done' ? 'closed' : 'open' });
+            } catch (caught) {
+                error = String(caught.message ?? caught);
             }
-            for (const body of outbox) {
-                await call('POST', `/issues/${issue}/comments`, { body });
-                sent++;
-            }
-            await call('PUT', `/issues/${issue}/labels`, { labels });
-            await call('PATCH', `/issues/${issue}`, { state: unit.status === 'done' ? 'closed' : 'open' });
-        } catch (caught) {
-            error = String(caught.message ?? caught);
+            await transact(env, state => {
+                const stored = state.units[key];
+                stored.outbox = (stored.outbox ?? []).filter(entry => !sent.includes(entry.id));
+                if (error) state.mirror_error = error;
+                else {
+                    stored.mirrored = unit.status;
+                    delete state.mirror_error;
+                }
+            });
+            if (error) return;
         }
-        const status = unit.status;
-        await transact(env, now => {
-            const stored = now.units[key];
-            stored.issue = issue;
-            stored.outbox = (stored.outbox ?? []).slice(sent);
-            if (error) now.mirror_error = error;
-            else {
-                stored.mirrored = status;
-                delete now.mirror_error;
-            }
+    } finally {
+        await transact(env, state => {
+            if (state.mirror_lease?.id === lease) delete state.mirror_lease;
         });
-        if (error) return;
     }
 }
 
 const roundPrefix = (key, n) => `units/${key}/rounds/${n}/`;
-const readJson = async (env, key) => (await env.BUCKET.get(key))?.json();
 
 /** Whether an issue is behind its unit. */
 const behind = unit => (unit.outbox?.length ?? 0) > 0 || unit.mirrored !== unit.status;
+
+/** Round `n` of a unit with its feedback, from the files that the state names. */
+async function roundOf(env, key, unit, n) {
+    const files = unit.files?.[n - 1] ?? {};
+    const [round, feedback] = await Promise.all([files.round, files.feedback].map(name => name && readJson(env, roundPrefix(key, n) + name)));
+    return round && { ...round, feedback };
+}
 
 /** A unit with its rounds and the feedback of each. */
 async function unitView(env, key, unit) {
     const rounds = [];
     for (let n = 1; n <= unit.round; n++) {
-        const [round, feedback] = await Promise.all([readJson(env, `${roundPrefix(key, n)}round.json`), readJson(env, `${roundPrefix(key, n)}feedback.json`)]);
-        if (round) rounds.push({ ...round, feedback });
+        const round = await roundOf(env, key, unit, n);
+        if (round) rounds.push(round);
     }
     return { key, unit, rounds };
+}
+
+/** Refuses a catalog whose ids or numbers the hub page could not show as such. */
+export function checkCatalog(catalog) {
+    const id = value => typeof value === 'string' && /^[a-z0-9-]+$/.test(value);
+    const ids = list => Array.isArray(list) && list.every(id);
+    const numbers = list => Array.isArray(list) && list.flat(2).every(Number.isFinite);
+    const fine = Array.isArray(catalog?.regions) && Array.isArray(catalog.countries)
+        && catalog.regions.every(r => id(r?.id) && ids(r.countries) && Number.isFinite(r.km2) && numbers(r.outline) && Array.isArray(r.spots)
+            && ['trees', 'ground', 'herds', 'styles'].every(list => Array.isArray(r.pack?.[list])))
+        && catalog.countries.every(c => id(c?.id) && ids(c.regions));
+    if (!fine) throw new Refused(400, 'not a catalog: an id is lower-case letters, digits and dashes, and a number is a number');
 }
 
 function checkImages(images) {
@@ -161,7 +210,7 @@ async function api(request, env, role, url, origin) {
             throw new Refused(400, 'the body is not JSON');
         }
     };
-    if (parts[0] === 'state' && method === 'GET') return json((await readState(env)).state);
+    if (parts[0] === 'state' && method === 'GET') return json(await readState(env));
     if (parts[0] === 'mirror' && method === 'POST') return json({ ok: true });
     if (parts[0] === 'dispatcher' && method === 'POST') {
         if (role !== 'agent') throw new Refused(403, 'only the agent may report the dispatcher');
@@ -177,7 +226,9 @@ async function api(request, env, role, url, origin) {
         }
         if (method === 'PUT' && parts[0] === 'catalog') {
             if (role !== 'agent') throw new Refused(403, 'only the agent may write the catalog');
-            await env.BUCKET.put(key, JSON.stringify(await body()));
+            const catalog = await body();
+            checkCatalog(catalog);
+            await env.BUCKET.put(key, JSON.stringify(catalog));
             return json({ ok: true });
         }
     }
@@ -188,33 +239,37 @@ async function api(request, env, role, url, origin) {
     const now = new Date().toISOString();
 
     if (section === undefined && method === 'GET') {
-        const unit = (await readState(env)).state.units[key];
+        const unit = (await readState(env)).units[key];
         if (!unit) throw new Refused(404, `${key} has not started`);
         return json(await unitView(env, key, unit));
     }
 
     if (section === 'rounds' && n !== undefined && file !== undefined && method === 'PUT') {
         if (role !== 'agent') throw new Refused(403, 'only the agent may upload');
-        const unit = (await readState(env)).state.units[key];
+        const unit = (await readState(env)).units[key];
         if (unit?.status !== 'working' || Number(n) !== unit.round + 1) throw new Refused(409, `${key} takes images of round ${(unit?.round ?? 0) + 1} only while it is working`);
         if (!FILE.test(file)) throw new Refused(400, `not an image file name: ${file}`);
-        await env.BUCKET.put(roundPrefix(key, n) + file, await request.arrayBuffer(), { httpMetadata: { contentType: TYPES[file.split('.').pop()] } });
+        const bytes = await request.arrayBuffer();
+        if (bytes.byteLength > MAX_IMAGE) throw new Refused(413, `${file} is larger than ${MAX_IMAGE >> 20} MB`);
+        await env.BUCKET.put(roundPrefix(key, n) + file, bytes, { httpMetadata: { contentType: TYPES[file.split('.').pop()] } });
         return json({ ok: true });
     }
 
     if (section === 'rounds' && n === undefined && method === 'POST') {
         const input = await body();
         checkImages(input.images);
+        const file = `round-${unique()}.json`;
         const unit = await transact(env, async state => {
-            const moved = step(state.units[key], 'submit', role, input, now);
+            const moved = step(key, state.units[key], 'submit', role, input, now);
             const round = { n: moved.unit.round, at: now, by: moved.unit.by, notes: String(input.notes ?? ''), commit: input.commit, images: input.images };
             for (const image of round.images) {
                 for (const name of [image.file, image.render]) {
                     if (name && !(await env.BUCKET.get(roundPrefix(key, round.n) + name))) throw new Refused(400, `image ${name} was not uploaded`);
                 }
             }
-            await env.BUCKET.put(`${roundPrefix(key, round.n)}round.json`, JSON.stringify(round));
-            moved.unit.outbox = [...(moved.unit.outbox ?? []), `**Round ${round.n}** by ${round.by}\n\n${round.notes}\n\n${origin}/#/${key}/round/${round.n}`];
+            await env.BUCKET.put(roundPrefix(key, round.n) + file, JSON.stringify(round));
+            moved.unit.files = [...(moved.unit.files ?? []), { round: file }];
+            comment(moved.unit, `**Round ${round.n}** by ${round.by}\n\n${round.notes}\n\n${origin}/#/${key}/round/${round.n}`);
             return (state.units[key] = moved.unit);
         });
         return json({ key, unit });
@@ -223,9 +278,10 @@ async function api(request, env, role, url, origin) {
     if (section === 'rounds' && file === 'feedback' && method === 'POST') {
         if (role !== 'owner') throw new Refused(403, 'only the owner may review');
         const input = await body();
-        const round = await readJson(env, `${roundPrefix(key, n)}round.json`);
+        const stored = (await readState(env)).units[key];
+        const round = stored && (await roundOf(env, key, stored, Number(n)));
         if (!round) throw new Refused(404, `${key} has no round ${n}`);
-        const images = {};
+        const id = unique(), images = {};
         for (const [name, marks] of Object.entries(input.images ?? {})) {
             if (!round.images.some(image => image.file === name)) throw new Refused(400, `round ${n} has no image ${name}`);
             const pins = (marks.pins ?? []).map(pin => ({ x: Number(pin.x), y: Number(pin.y), text: String(pin.text ?? '').slice(0, 2000) }));
@@ -234,31 +290,35 @@ async function api(request, env, role, url, origin) {
             images[name] = { pins, strokes };
             const data = /^data:(image\/(?:webp|png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(marks.marked ?? '');
             if (data) {
-                const marked = `marked/${name.replace(/\.[a-z]+$/, '')}.${{ 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg' }[data[1]]}`;
+                if (data[2].length > (MAX_IMAGE / 3) * 4) throw new Refused(413, `the marked picture of ${name} is larger than ${MAX_IMAGE >> 20} MB`);
+                const marked = `marked-${id}/${name.replace(/\.[a-z]+$/, '')}.${{ 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg' }[data[1]]}`;
                 await env.BUCKET.put(roundPrefix(key, n) + marked, Uint8Array.from(atob(data[2]), c => c.charCodeAt(0)), { httpMetadata: { contentType: data[1] } });
                 images[name].marked = marked;
             }
         }
         const note = String(input.note ?? '').trim().slice(0, 20000);
-        const unit = await transact(env, async state => {
+        const file = `feedback-${id}.json`;
+        await env.BUCKET.put(roundPrefix(key, n) + file, JSON.stringify({ at: now, verdict: input.verdict, note, images }));
+        const unit = await transact(env, state => {
             const current = state.units[key];
-            if (current && Number(n) !== current.round) throw new Refused(409, `round ${n} is not the last round of ${key}`);
-            const moved = step(current, 'feedback', role, input, now);
-            await env.BUCKET.put(`${roundPrefix(key, n)}feedback.json`, JSON.stringify({ at: now, verdict: input.verdict, note, images }));
-            moved.unit.outbox = [...(moved.unit.outbox ?? []), feedbackComment(n, input.verdict, note, images, round, origin, key)];
+            if (Number(n) !== current.round) throw new Refused(409, `round ${n} is not the last round of ${key}`);
+            const moved = step(key, current, 'feedback', role, input, now);
+            moved.unit.files = moved.unit.files.with(n - 1, { ...moved.unit.files[n - 1], feedback: file });
+            comment(moved.unit, feedbackComment(n, input.verdict, note, images, round, origin, key));
             return (state.units[key] = moved.unit);
         });
         return json({ key, unit });
     }
 
-    if (n === undefined && method === 'POST') {
+    if (MOVES.includes(section) && n === undefined && method === 'POST') {
         const input = await body();
-        const unit = await transact(env, async state => {
-            const moved = step(state.units[key], section, role, input, now);
-            if (moved.comment) moved.unit.outbox = [...(moved.unit.outbox ?? []), moved.comment];
-            if (section === 'land') await landGolden(env, key, moved.unit, now);
+        const unit = await transact(env, state => {
+            const moved = step(key, state.units[key], section, role, input, now);
+            if (moved.comment) comment(moved.unit, moved.comment);
             return (state.units[key] = moved.unit);
         });
+        // After the state write: a land that lost changes no golden shot.
+        if (section === 'land') await landGolden(env, key, unit, now);
         return json({ key, unit });
     }
     throw new Refused(404, 'no such path');
@@ -266,12 +326,12 @@ async function api(request, env, role, url, origin) {
 
 /** Each image of the last round that names a golden shot becomes that shot. */
 async function landGolden(env, key, unit, now) {
-    const round = await readJson(env, `${roundPrefix(key, unit.round)}round.json`);
+    const round = await roundOf(env, key, unit, unit.round);
     const shots = (round?.images ?? []).filter(image => image.golden);
     if (!shots.length) return;
-    const golden = (await readJson(env, 'golden.json')) ?? {};
-    for (const image of shots) golden[image.golden] = { key: roundPrefix(key, unit.round) + (image.render ?? image.file), view: image.view, clip: image.clip, at: now };
-    await env.BUCKET.put('golden.json', JSON.stringify(golden));
+    await transact(env, golden => {
+        for (const image of shots) golden[image.golden] = { key: roundPrefix(key, unit.round) + (image.render ?? image.file), view: image.view, clip: image.clip, at: now };
+    }, 'golden.json', {});
 }
 
 export async function handle(request, env, context) {
@@ -283,7 +343,12 @@ export async function handle(request, env, context) {
         const origin = request.headers.get('origin');
         if (request.method !== 'GET' && request.method !== 'HEAD' && origin && origin !== url.origin) throw new Refused(403, 'a request from another site');
         if (url.pathname.startsWith('/img/')) {
-            const key = decodeURIComponent(url.pathname.slice(5));
+            let key;
+            try {
+                key = decodeURIComponent(url.pathname.slice(5));
+            } catch {
+                throw new Refused(400, 'not an image address');
+            }
             const object = /^units\/[a-z0-9./_-]+$/.test(key) && !key.includes('..') ? await env.BUCKET.get(key) : null;
             if (!object) throw new Refused(404, 'no such image');
             return new Response(object.body, { headers: { 'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream', 'cache-control': 'private, max-age=31536000, immutable' } });

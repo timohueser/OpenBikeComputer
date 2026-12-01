@@ -54,7 +54,7 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
         await hub.owner('POST', '/api/units/region/alps/start', {});
         await hub.owner('POST', '/api/units/region/taiga/start', { model: 'astra-high' });
         // A session that blocks its unit did its work; one that only ends did not.
-        const works = ['node', '-e', `fetch('${hub.origin}/api/units/{unit}/block', { method: 'POST', headers: { authorization: 'Basic ${btoa('x:agent')}' }, body: JSON.stringify({ reason: '{prompt}' }) })`];
+        const works = ['node', '-e', `fetch('${hub.origin}/api/units/{unit}/block', { method: 'POST', headers: { authorization: 'Basic ${btoa('x:agent')}' }, body: JSON.stringify({ by: process.env.OBC_TUNE_BY, reason: '{prompt}' }) })`];
         let clock = 0;
         const dirs = [];
         const { tick, running } = dispatcher({ slots: 2, agents: { claude: ['node', '-e', '0'], 'astra-high': works }, now: () => clock, worktree: unit => (dirs.push(unit), folder()) });

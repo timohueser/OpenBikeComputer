@@ -118,7 +118,6 @@ dispatcher, paste the prompt of a unit from the hub into a session.
   calendar.
 - A pair picture holds a copy of its photograph. The hub shows the credit and links the Commons
   page; the bucket is private.
-- The first write of `state.json` has no condition; every later one needs the etag it read
-  (`onlyIf` of R2). After a deploy, two `claim`s of one unit must give one refusal.
+- After a deploy, two `claim`s of one unit must give one refusal (`onlyIf` of R2).
 - The hub owns the labels of a tune issue: it writes the whole set on each change.
 - The page loads its typeface from Google Fonts.

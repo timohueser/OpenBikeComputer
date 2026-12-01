@@ -62,7 +62,10 @@ const commands = {
         });
         if (unit.status in WAITING) ({ unit } = await post(key, 'claim', { by: by() }));
         else if (unit.status !== 'working') throw new Failure(`nothing to do: ${key} is ${unit.status}`);
-        else if (unit.by !== by() && !values.take) throw new Failure(`${key} is with "${unit.by}" since ${unit.updated}. Continue with --take only if that session is gone.`);
+        else if (unit.by !== by()) {
+            if (!values.take) throw new Failure(`${key} is with "${unit.by}" since ${unit.updated}. Continue with --take only if that session is gone.`);
+            ({ unit } = await post(key, 'claim', { by: by(), take: true }));
+        }
 
         const lines = [`# ${key}: ${unit.title ?? key}`, '', `Phase: ${unit.phase}. Hub: ${hub()}/#/${key}`];
         if (unit.brief) lines.push('', 'The task:', unit.brief);
@@ -97,17 +100,17 @@ const commands = {
         for (const picture of images) {
             for (const file of [picture.file, picture.render].filter(Boolean)) await call('PUT', `/api/units/${key}/rounds/${unit.round + 1}/${file}`, new Uint8Array(readFileSync(join(dir, file))));
         }
-        const answer = await post(key, 'rounds', { notes: readFileSync(values.notes, 'utf8').trim(), images });
+        const answer = await post(key, 'rounds', { by: by(), notes: readFileSync(values.notes, 'utf8').trim(), images });
         console.log(`Round ${answer.unit.round} of ${key} waits for the owner: ${hub()}/#/${key}/round/${answer.unit.round}`);
     },
 
     async block({ positionals: [text], values }) {
-        await post(unitOf(text), 'block', { reason: values.reason });
+        await post(unitOf(text), 'block', { by: by(), reason: values.reason });
         console.log(`${text} is blocked and waits for the owner.`);
     },
 
     async land({ positionals: [text] }) {
-        await post(unitOf(text), 'land');
+        await post(unitOf(text), 'land', { by: by() });
         console.log(`${text} is done.`);
     },
 

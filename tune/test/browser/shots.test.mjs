@@ -76,10 +76,10 @@ test('a golden shot that moved becomes a task for the owner, and its approval th
         await hub.owner('POST', `/api/units/${region}/start`, {});
         await hub.agent('POST', `/api/units/${region}/claim`, { by: 'claude' });
         for (const file of [shot.file, shot.render]) await hub.agent('PUT', `/api/units/${region}/rounds/1/${file}`, new Uint8Array(png(240, 150, [200, 30, 30])));
-        await hub.agent('POST', `/api/units/${region}/rounds`, { notes: 'First pass.', images: [shot] });
+        await hub.agent('POST', `/api/units/${region}/rounds`, { by: 'claude', notes: 'First pass.', images: [shot] });
         await hub.owner('POST', `/api/units/${region}/rounds/1/feedback`, { verdict: 'approved' });
         await hub.agent('POST', `/api/units/${region}/claim`, { by: 'claude' });
-        await hub.agent('POST', `/api/units/${region}/land`, {});
+        await hub.agent('POST', `/api/units/${region}/land`, { by: 'claude' });
 
         render([200, 30, 30]);
         assert.match(await tune('regress', '--submit'), /0\.00 %  dinaric\/sedlo\n0 of 1 golden shots moved\./);
@@ -93,7 +93,7 @@ test('a golden shot that moved becomes a task for the owner, and its approval th
 
         await hub.owner('POST', `/api/units/${task}/rounds/1/feedback`, { verdict: 'approved' });
         await hub.agent('POST', `/api/units/${task}/claim`, { by: 'claude' });
-        await hub.agent('POST', `/api/units/${task}/land`, {});
+        await hub.agent('POST', `/api/units/${task}/land`, { by: 'claude' });
         assert.equal((await hub.agent('GET', '/api/golden'))['dinaric/sedlo'].key, `units/${task}/rounds/1/dinaric--sedlo.render.webp`);
         assert.match(await tune('regress'), /0 of 1 golden shots moved\./);
     } finally {

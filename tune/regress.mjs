@@ -52,10 +52,10 @@ export async function regress({ values, extra }) {
         return;
     }
     const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
-    const key = `task/golden-shots-at-${commit}`;
-    await post(key, 'open', { by: process.env.OBC_TUNE_BY ?? 'obc tune regress', title: `Golden shots that moved at ${commit}`,
+    const key = `task/golden-shots-at-${commit}`, by = process.env.OBC_TUNE_BY ?? 'obc tune regress';
+    await post(key, 'open', { by, title: `Golden shots that moved at ${commit}`,
         brief: 'Approve to make the new renders the golden shots. Ask for changes when a view got worse: the change that moved it needs a fix.' });
     for (const image of images) for (const name of [image.file, image.render]) await call('PUT', `/api/units/${key}/rounds/1/${name}`, new Uint8Array(readFileSync(join(out, name))));
-    await post(key, 'rounds', { notes: `${images.length} of ${names.length} golden shots differ at ${commit}.`, images, commit });
+    await post(key, 'rounds', { by, notes: `${images.length} of ${names.length} golden shots differ at ${commit}.`, images, commit });
     console.log(`The owner reviews them: ${hub()}/#/${key}/round/1`);
 }
