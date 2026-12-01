@@ -398,6 +398,11 @@ export class Terrain {
         return this.resources?.featureGroup;
     }
 
+    /** The boxes of the tunnels' portals and parts near the eye, as `holes` of terrain.wgsl reads them. */
+    get holes(): GPUBuffer | undefined {
+        return this.resources?.holes;
+    }
+
     /**
      * Takes the pools and the pipelines of the first frame on a device. A new device gets every page
      * again, from the kept tile bodies. The meshes' pipelines start once `first`, the first frames' pipelines, resolves

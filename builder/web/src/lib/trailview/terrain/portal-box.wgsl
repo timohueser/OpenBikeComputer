@@ -39,3 +39,9 @@ fn box_wall(b: vec4f, c: vec4f, d: vec4f, q: vec4f) -> f32 {
     }
     return max(abs(q.y) - b.y, out);
 }
+
+// Whether a point `u` units about the anchor at height `h` lies in a box: in plan, under its roof and over its floor.
+fn box_holds(a: vec4f, b: vec4f, c: vec4f, d: vec4f, u: vec2f, h: f32) -> bool {
+    let q = box_point(a, b, c, u, h);
+    return box_plan(b, c, q) < 0.0 && box_wall(b, c, d, q) < 0.0 && q.z > b.w;
+}

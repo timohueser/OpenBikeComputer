@@ -529,7 +529,7 @@ export class TrailView {
         // The maps at once: the ground's group binds them.
         const shadow = this.shadow.attach(gpu), frames = [uniform, this.shadow.frame];
         await this.terrain.attach(gpu, uniform, firstFrames(gpu));
-        const surface = this.terrain.surface!, features = this.terrain.features!;
+        const surface = this.terrain.surface!, features = this.terrain.features!, holes = this.terrain.holes!;
         await Promise.all([this.groundLook.attach(gpu, look, surface, this.shadow.entries()), this.sky.attach(gpu), this.resolve.attach(gpu)]);
         const drawn = new Promise<void>(resolve => {
             this.eyeDrawn = resolve;
@@ -545,7 +545,7 @@ export class TrailView {
             });
             // A destroy during these attaches released the scope before they made their buffers, also when one fails.
             try {
-                await Promise.all([shadow, this.terrain.attachParts(frames), this.houses.attach(gpu, frames, surface, features), this.instances.attach(gpu, frames, { surface, features }), this.lightPools.attach(gpu, uniform), this.route.attach(gpu, uniform), this.terrain.plan.draw.attach(gpu, uniform)]);
+                await Promise.all([shadow, this.terrain.attachParts(frames), this.houses.attach(gpu, frames, surface, features, holes), this.instances.attach(gpu, frames, { surface, features }), this.lightPools.attach(gpu, uniform), this.route.attach(gpu, uniform), this.terrain.plan.draw.attach(gpu, uniform)]);
             } finally {
                 if (this.destroyed) gpu.release();
             }
