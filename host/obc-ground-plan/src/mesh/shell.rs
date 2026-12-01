@@ -414,18 +414,19 @@ fn paved_at(plan: &FacePlan, q: [f64; 2]) -> bool {
 }
 
 /// The label of storey 0's paved face or shoulder that meets a deck's end at point p of its end line: of those a probe
-/// `STUB_PROBE_M` to each side of p finds, the one whose line at p lies nearest label l's, within `STUB_STEP_M`.
+/// `STUB_PROBE_M` to each side of p finds, the one whose line at p lies nearest label l's, within `STUB_STEP_M`. A
+/// shoulder only for a corner of the deck's shoulder: the corner takes the stub's look too.
 fn stub_label(words: &[u32], lines: &Lines, l: u32, p: P, mpu: f64) -> Option<u32> {
     let q = [f64::from(p[0]), f64::from(p[1])];
     let (_, dir, z) = lines.foot(l, q)?;
     let r = STUB_PROBE_M / mpu;
     let probes = [[q[0] + dir[0] * r, q[1] + dir[1] * r], [q[0] - dir[0] * r, q[1] - dir[1] * r]];
+    let shoulder = |g: u32| records::label(words, g)[0] & 0xff == Surface::Shoulder as u32;
     (probes.iter().filter_map(|&x| find(words, x)))
         .filter(|&g| {
             let s = records::label(words, g)[0] & 0xff;
-            [Surface::Carriageway, Surface::Shoulder, Surface::RailBed, Surface::Crossing]
-                .iter()
-                .any(|&x| x as u32 == s)
+            [Surface::Carriageway, Surface::RailBed, Surface::Crossing].iter().any(|&x| x as u32 == s)
+                || (shoulder(g) && shoulder(l))
         })
         .filter_map(|g| lines.foot(g, q).map(|x| (g, (x.2 - z).abs())))
         .filter(|&(_, d)| d <= STUB_STEP_M)
