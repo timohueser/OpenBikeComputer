@@ -147,9 +147,8 @@ def prefer(db, work: Path, path: Path):
         if not member.endswith(".json"):
             continue
         value = json.loads(data)
-        row = db.execute("SELECT revision, data FROM facts WHERE kind=? AND key=?", (value["kind"], value["key"])).fetchone()
-        revision = value.get("revision") if isinstance(value.get("revision"), int) else 0
-        if row and revision <= row[0] and json.loads(row[1]).get("reason") != "language_not_prepared":
+        current = catalog.fact(db, value["kind"], value["key"])
+        if current and current.get("reason") != "language_not_prepared" and catalog.fact_order(value) <= catalog.fact_order(current):
             continue
         db.execute("INSERT OR IGNORE INTO earlier VALUES(?,?,?)", (value["kind"], value["key"], data))
         if value["kind"] == "file":
