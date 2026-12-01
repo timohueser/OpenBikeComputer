@@ -6,11 +6,12 @@
 // One triangle strip holds all routes: a break point between two routes has no width, so no ribbon joins
 // them. The first and the last point of a route are its caps: copies of its ends that move half the
 // width beyond them along the line, so that the fragment stage cuts a round end from the quad between.
-// At a bend, each side moves out to where the edges of the two legs meet, at most MITRE half-widths, so that
-// the line holds its width and has a sharp outer corner. route.ts ends the line and starts it again at a sharper bend,
-// whose round ends make its outer corner. A bend that the eye sees sharper than the limit keeps MITRE and narrows.
-// Within the limit each vertex lies on the edges of both legs, so that `side` stays the distance from the middle of
-// each triangle's leg; where an inner vertex passes its neighbour, the strip folds and the later leg draws over the earlier.
+// At a bend, each side moves out to where the edges of the two legs meet, at most MITRE half-widths and no further
+// along a leg than the next point, so that the line holds its width and has a sharp outer corner, and a bend between
+// short legs grows no shard. route.ts ends the line and starts it again at a sharper bend, whose round ends make its
+// outer corner. A bend held at a limit, or that the eye sees sharper than MITRE allows, narrows. Within the limits
+// each vertex lies on the edges of both legs, so that `side` stays the distance from the middle of each triangle's
+// leg; where an inner vertex passes its neighbour, the strip folds and the later leg draws over the earlier.
 // The bold route draws in a second instance of the strip, BOLD times as wide, on top of the others.
 // A pin stands on a stem over a ring on the ground, all of a constant size on the screen: on top, a badge that
 // faces the eye, or a sphere in the sun. It shows faintly through what hides it.
@@ -116,11 +117,11 @@ fn across_eye(d: vec2f, c: vec3f) -> vec3f {
 }
 
 // The side of a bend whose legs have the unit normals a and b: 1 from both legs, 1 / cos of half the turn from the
-// point, at most MITRE. Legs that turn back give the fallback.
-fn mitre(a: vec3f, b: vec3f, fallback: vec3f) -> vec3f {
+// point, at most longest. Legs that turn back give the fallback.
+fn mitre(a: vec3f, b: vec3f, fallback: vec3f, longest: f32) -> vec3f {
     let sum = a + b;
     let l = length(sum);
-    return select(fallback, sum / max(0.5 * l * l, l / MITRE), l > 1e-3);
+    return select(fallback, sum / max(0.5 * l * l, l / longest), l > 1e-3);
 }
 
 // The body of point i in an instance of the strip, over that of a route: the first instance draws every
@@ -184,13 +185,15 @@ fn route_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) instance
     let lying_pixels = BODY_M * length(cross(left, c)) / (distance * metre);
     let lying = 1.0 - smoothstep(1.0, 2.0, BODY_PIXELS / max(lying_pixels, 1e-6));
     let beyond = select(0.0, 1.0, ends) - select(0.0, 1.0, starts);
-    let lie_side = mitre(vec3f(-back.y, back.x, 0.0), vec3f(-ahead.y, ahead.x, 0.0), left);
+    let leg = min(length(s - centre(before)), length(centre(after) - s)) / max(half, 1e-6);
+    let longest = min(MITRE, sqrt(1.0 + leg * leg));
+    let lie_side = mitre(vec3f(-back.y, back.x, 0.0), vec3f(-ahead.y, ahead.x, 0.0), left, longest);
     let foot = s + (lie_side.xy * side + tangent * beyond) * half;
     let foot_h = ground(foot);
     let lie = eye_space(foot, select(h, foot_h, known(foot_h)));
     let across = across_eye(tangent, c);
     // The bend as the eye sees it, which turns more or less than on the ground.
-    let stand_side = mitre(across_eye(back, c), across_eye(ahead, c), across);
+    let stand_side = mitre(across_eye(back, c), across_eye(ahead, c), across, longest);
     // Along the line as the eye sees it, so that a standing cap shows its full length.
     let onward_eye = cross(c, across);
     let onward = select(vec3f(tangent, 0.0), normalize(onward_eye) * select(-1.0, 1.0, dot(onward_eye.xy, tangent) >= 0.0),
