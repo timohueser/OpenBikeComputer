@@ -49,17 +49,16 @@ impl Default for Census {
 }
 
 impl Census {
-    /// Counts the vertices of `parts` with a height and a known terrain, but those that `skip` marks. The offset
-    /// of a vertex is how far it lies past the terrain across its way, at it and at ± `half` square to the way,
-    /// and up to its `rim` over a pit: the band of the road solver.
+    /// Counts the vertices of `parts` with a height, a known terrain and a `top`. The offset of a vertex is how far
+    /// it lies past the terrain across its way, at it and at ± `half` square to the way, and up to its top: the band
+    /// of the road solver.
     pub fn add(
         &mut self,
         kind: &str,
         parts: &[Part],
         half: f64,
         terrain: &dyn Terrain,
-        skip: &dyn Fn([f64; 2]) -> bool,
-        rim: &dyn Fn([f64; 2]) -> f64,
+        top: &dyn Fn([f64; 2]) -> Option<f64>,
     ) {
         for part in parts {
             let Some(z) = &part.z else { continue };
@@ -70,15 +69,13 @@ impl Census {
                 .collect();
             let sides = terrain.heights(&edges);
             for (j, ((&point, &z), ground)) in p.iter().zip(z).zip(terrain.heights(p)).enumerate() {
-                if !(z - ground).is_finite() || skip(point) {
-                    continue;
-                }
+                let Some(top) = top(point).filter(|_| (z - ground).is_finite()) else { continue };
                 let [low, high] = sides
                     .get(2 * j..2 * j + 2)
                     .unwrap_or_default()
                     .iter()
                     .filter(|h| h.is_finite())
-                    .fold([ground, ground.max(rim(point))], |[low, high], &h| [low.min(h), high.max(h)]);
+                    .fold([ground, ground.max(top)], |[low, high], &h| [low.min(h), high.max(h)]);
                 let dz = z - z.clamp(low, high);
                 self.vertices += 1;
                 self.bins[((dz.abs() / BIN_M) as usize).min(BINS)] += 1;
@@ -166,16 +163,16 @@ mod tests {
             plan: None,
         };
         let mut census = Census::default();
-        let skip = |p: [f64; 2]| p[0] > 0.530045;
         let road = || line(vec![500.5, 512.0, 499.0, f64::NAN, 470.0, 520.0]);
-        census.add("road", &[road()], 0.0, &flat, &skip, &|_| f64::NAN);
+        let top = |rim: f64| move |p: [f64; 2]| (p[0] < 0.530045).then_some(rim);
+        census.add("road", &[road()], 0.0, &flat, &top(f64::NEG_INFINITY));
         assert_eq!((census.vertices, census.over(), census.under()), (4, 1, 1));
         assert!(census.places(true).ends_with("road +12.0 m"), "{}", census.places(true));
         assert!(census.places(false).ends_with("road -30.0 m"), "{}", census.places(false));
         assert_eq!(census.metrics()["p50_m"], 1.05);
         // Over a pit, the band reaches up to the rim of the pit.
         let mut pit = Census::default();
-        pit.add("road", &[road()], 0.0, &flat, &skip, &|_| 503.0);
+        pit.add("road", &[road()], 0.0, &flat, &top(503.0));
         assert_eq!((pit.over(), pit.under()), (0, 1));
     }
 }
