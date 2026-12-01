@@ -226,7 +226,7 @@ pub fn levels_counts(g: &obc_ground_plan::graph::WayGraph, terrain: &Terrain) ->
             let stay = if e == l.upper { l.lower } else { l.upper };
             add(format!("closed {} over {} ends {}", class(l.upper), class(l.lower), class(e)), 1);
             if tunnel(e) && g.ways[e as usize].family == Family::Rail {
-                add(format!("rail tunnel closed: (a) hidden, (b) open and class {} ends", class(stay)), 1);
+                add(format!("rail tunnel ends under class {}", class(stay)), 1);
             }
         }
     }
@@ -240,15 +240,8 @@ pub fn levels_counts(g: &obc_ground_plan::graph::WayGraph, terrain: &Terrain) ->
         let inside = |s: &obc_ground_plan::graph::Sample| {
             (s.span, s.u) >= (r.from.span, r.from.u) && (s.span, s.u) <= (r.to.span, r.to.u)
         };
-        let tagged =
-            if tunnel(r.way) || g.parts[way.part as usize].level == Level::Deck { "tagged" } else { "untagged" };
+        let tagged = if g.parts[way.part as usize].level == Level::Deck { "tagged" } else { "untagged" };
         let kept: Vec<_> = samples_of(r.way).iter().filter(|s| inside(s)).collect();
-        if let Some(mid) = kept.get(kept.len() / 2) {
-            if owned(at(mid.pos)) && r.state == State::Hidden && tunnel(r.way) {
-                add("tunnel hidden runs".into(), 1);
-                add("tunnel hidden runs of one sample".into(), u32::from(kept.len() == 1));
-            }
-        }
         for pair in kept.windows(2) {
             let (a, b) = (at(pair[0].pos), at(pair[1].pos));
             let mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -257,9 +250,6 @@ pub fn levels_counts(g: &obc_ground_plan::graph::WayGraph, terrain: &Terrain) ->
             }
             let d = (((b[0] - a[0]) as f64).powi(2) + ((b[1] - a[1]) as f64).powi(2)).sqrt() * metres_per_unit(mid[1]);
             *decimetres.entry(format!("decimetres {tagged} {:?}", r.state)).or_default() += d * 10.0;
-            if r.state == State::Hidden && tunnel(r.way) && way.family == Family::Rail {
-                *decimetres.entry("decimetres rail tunnel hidden".into()).or_default() += d * 10.0;
-            }
         }
     }
     for (k, v) in decimetres {

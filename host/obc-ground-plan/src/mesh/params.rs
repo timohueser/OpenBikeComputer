@@ -31,10 +31,9 @@ pub fn sharp(rule: HeightRule) -> bool {
     !matches!(rule, HeightRule::Terrain | HeightRule::Slope)
 }
 
-/// A face that the mesh draws with corners of its own: a sharp rule, or the cover over a bore, whose step on a portal
-/// line and at its sides is a slot.
+/// A face that the mesh draws with corners of its own: one of a sharp rule.
 pub fn sharp_face(f: &crate::faces::Face) -> bool {
-    sharp(f.rule) || (crate::graph::BORES && f.surface == Surface::Cover)
+    sharp(f.rule)
 }
 
 /// The longest piece of a face edge (m). The grid samples a face's inside; an edge has no grid

@@ -360,11 +360,9 @@ mod tests {
             (MIN_ZOOM..=MAX_ZOOM).collect()
         );
         assert_eq!(find(left, "dam").parts[0].xy.len(), 2, "a closed dam way is an area, not a ring line");
-        // A shallow tunnel with no terrain over it keeps its kind and its tunnel tag. It has no room: its levels open
-        // it from each tag end all along, within `open_max_m`; a viewer without the bores keeps it on the ground.
+        // A shallow tunnel with no terrain over it keeps its kind and its tunnel tag; a tunnel way gets no levels.
         let tunnel = find(left, "main-road");
-        let levels = ("levels", "O");
-        assert_eq!(tunnel.tags, tags(&[("highway", "secondary"), levels, ("tunnel", "yes")]));
+        assert_eq!(tunnel.tags, tags(&[("highway", "secondary"), ("tunnel", "yes")]));
         let road = find(left, "road");
         assert_eq!(road.tags, tags(&[("highway", "track"), ("surface", "gravel")]));
         // A cut keeps the segment whole, so both tiles hold the same one, and its heights follow the terrain.
