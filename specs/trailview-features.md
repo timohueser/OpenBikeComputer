@@ -284,8 +284,10 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
 - The grades, the ground, the decks, the sags, the covers and the passes are limits.
 - The solve seeks the minimum of the fit plus, per limit, a cost times the square of its distance
   past its band.
-- Each scale stops when no vertex alone would move by 1 cm or when it reaches its round limit,
-  40 rounds at the first scale and 80 at the final scale.
+- Each scale stops after a round over the whole network whose quadratic model of the cost moves
+  no vertex by 1 cm and in which no limit changes side, or when it reaches its round limit, 40
+  rounds at the first scale and 150 at the final scale. Where the limits that act in that round
+  are those that act at the minimum, the job lies within about 1 cm of it.
 - Costs: the ground past 5 m costs the least, the other limits 100 times more, and the ground past
   8 m 100 times more again.
 - A first solve without limits gives the weights of the fit, the culverts and the covers that
@@ -589,6 +591,18 @@ The bake adds these to the features of the road solver:
 - Each end point has one station, of the first way in the OSM data that ends there (tag
   `stations`). A `building` with an outer ring that holds an end or passes within 0.5 m of it is
   not in the tiles.
+
+#### Walls and hedges
+
+- A `wall` or `hedge` line is cut where it crosses the middle of a way on the ground (not a bridge,
+  not a tunnel). From the crossing the cut grows in steps of 0.1 m, each way along the line, while
+  the line stays within the way's outer half-width and each step leaves the middle by 1 cm at least.
+  So a line that runs along a way inside its outline stays, as the widths are estimates, and loses
+  only the stretch that crosses.
+- A line is cut where it lies in the ring that a built tunnel part takes from the ground
+  (`footprints` of `obc-trailview-parts`), sampled every 0.1 m.
+- A closed line joins its first and last pieces where its first vertex is not cut. A piece shorter
+  than 1 m goes, and a line with no piece left goes.
 
 #### Buildings
 
