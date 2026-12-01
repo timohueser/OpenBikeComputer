@@ -91,7 +91,7 @@ def thumbnail(value: dict) -> str | None:
 def witness(value: dict) -> dict:
     revision = dict(timestamp=value["file_revision"]["timestamp"], sha1=value["file_revision"]["sha1"],
                     description_revision=value["revision"], extmetadata=value["imageinfo"].get("extmetadata"))
-    return {"query": {"pages": {"compact": {"title": value["key"], "imageinfo": [revision]}}}}
+    return {"query": {"pages": {"compact": {"title": "File:" + value["filename"], "imageinfo": [revision]}}}}
 
 
 def photos(db, capture: Capture, work: Path, titles: list[str]):
