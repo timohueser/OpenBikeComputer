@@ -276,16 +276,8 @@ impl Product for Planner {
         settings.layers.iter().any(|layer| self.optional().contains(&layer.as_str()))
     }
 
-    fn check_parts(&self, settings: &Settings) -> Result<(), String> {
-        let missing: Vec<_> =
-            REQUIRED_PARTS.into_iter().filter(|part| !settings.layers.iter().any(|name| name == part)).collect();
-        if missing.is_empty() {
-            return Ok(());
-        }
-        Err(format!(
-            "a planner release needs the parts map, routing and search. This target lacks {}.",
-            missing.join(", ")
-        ))
+    fn required(&self) -> &'static [&'static str] {
+        &REQUIRED_PARTS
     }
 
     fn steps(&self, root: &Path, inputs: &Inputs, regions: &Regions, store: &Store) -> Result<Steps, Unplanned> {
@@ -305,8 +297,13 @@ impl Planner {
         store: &Store,
         osmium: Result<(), String>,
     ) -> Result<Steps, Unplanned> {
-        self.check_parts(&inputs.settings)
-            .map_err(|reason| invalid(format!("{reason} Use `--add` to switch on the missing parts.")))?;
+        let missing = self.missing_parts(&inputs.settings);
+        if !missing.is_empty() {
+            return Err(invalid(format!(
+                "This target lacks {}. Use `--add` to switch on the missing parts.",
+                missing.join(", ")
+            )));
+        }
         let config = config().map_err(Unplanned::Failed)?;
         let origins = catalog::publication(root).map_err(Unplanned::Failed)?;
         let id = &inputs.settings.region;

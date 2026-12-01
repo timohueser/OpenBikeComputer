@@ -454,16 +454,12 @@ pub(super) fn prepare(
             .error(format!("target `{name}` has no region"))
             .fix(format!("Name one: `obc data update {name} --region ID` or `--box W,S,E,N`.")));
     }
-    if !products.is_empty() && !products.iter().any(|product| product.on(&settings)) {
-        return Err(Code::Usage.error(format!("target `{name}` has nothing on to bake")).fix(format!(
-            "Switch parts on: `obc data update {name} --add PART`, from {}.",
-            optional(products).join(", ")
-        )));
-    }
-    for product in products.iter().filter(|product| product.on(&settings)) {
-        product
-            .check_parts(&settings)
-            .map_err(|reason| Code::Blocked.error(reason).fix("Use `--add` to switch on the missing parts."))?;
+    let missing: Vec<_> = products.iter().flat_map(|product| product.missing_parts(&settings)).collect();
+    if !missing.is_empty() {
+        let flags = missing.iter().map(|part| format!("--add {part}")).collect::<Vec<_>>().join(" ");
+        return Err(Code::Blocked
+            .error(format!("target `{name}` lacks required parts: {}", missing.join(", ")))
+            .fix(format!("Include `{flags}` in the update command.")));
     }
     let rollback_id = base.as_ref().and_then(|(serving, _)| serving.rollback.as_ref()).map(|role| role.id.as_str());
     let rollback = rollback_id.map(|id| read(name, target, id)).transpose()?;
