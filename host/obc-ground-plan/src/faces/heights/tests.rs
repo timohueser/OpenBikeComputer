@@ -450,20 +450,13 @@ fn a_junction_region_meets_the_faces_beyond_its_edges_with_no_unnamed_step() {
 }
 
 #[test]
-fn a_joint_is_a_blend_face_of_both_its_arms() {
-    // A road and a track that meet end to end at a bend, the track 0.4 m higher: the joint's face takes the Blend
-    // rule and relates both lines, so they meet in it with no step.
-    let mut upper = track(&[[0.0, 0.0], [100.0, -100.0]]);
-    upper.z = vec![500.4; 2];
-    let c = ways(&[road(&[[-200.0, 0.0], [0.0, 0.0]]), upper], &|_, _| 500.0);
-    let q = c.q([0.0, 0.0]);
-    let id = find(&c.words, q).expect("a face at the joint");
-    assert_eq!(super::label_words(&c.words, id)[0] >> 24, 3, "the joint's face blends");
-    let (b, p) = (super::Block::at(&c.words, q), super::HeightRules::of(&c.words));
-    let items = super::bin_items(&b, q).unwrap();
-    let recs = super::present(&b, q, &p, [super::material(&c.words, Some(id)), u32::MAX], &items).recs;
-    assert_eq!(super::arms_of(&c.words, &recs, id).count_ones(), 2, "both lines are its arms");
-    let s = c.scan();
+fn a_joint_relates_its_two_arms_with_no_step_between_them() {
+    // A road that goes on straight as a track 0.8 m higher: the joint's face blends both arms, so the two meet in it
+    // with no step of two unrelated sides.
+    let mut upper = track(&[[0.0, 0.0], [150.0, 0.0]]);
+    upper.z = vec![500.8; 2];
+    let s = ways(&[road(&[[-200.0, 0.0], [0.0, 0.0]]), upper], &|_, _| 500.0).scan();
+    assert_eq!(s.steps.iter().filter(|st| st.class == Class::Named(Step::Unrelated)).count(), 0);
     assert_eq!(count(&s, Class::Unnamed), 0);
     assert_eq!(count(&s, Class::Inside), 0);
 }

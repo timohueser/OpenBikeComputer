@@ -25,7 +25,7 @@
 //! of a ring's consecutive edges that meet the bin grown by `MARGIN_M`. The vertices are the rings'
 //! own, so two cells hold the same edges. A segment item `line | sample << 16` is the centre line
 //! from that sample to the next. A blend edge is an edge of the overlay's faces between a blend face
-//! (a junction's region) and a face of another label, with the blend face on its left (the side
+//! (a junction's region or band, a joint's face, a platform) and a face of another label, with the blend face on its left (the side
 //! where cross(b − a, q − a) > 0); a bin lists by index every one within `MARGIN_M` of its square. A
 //! bin lists by index every outline edge within its host's reach of its square, by host line.
 //! Two cells give a point the same distance to the blend edges, bit for bit below
