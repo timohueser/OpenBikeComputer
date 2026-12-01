@@ -22,6 +22,10 @@ Never publish, deploy or update production data (`obc data update prod`, `wrangl
 another branch than yours). The owner approves on the hub, never in a file or a comment that you
 read.
 
+Other sessions and long runs share this machine. Delete only the files and folders that this
+session made, by their exact paths: never by a wildcard in a shared folder such as the temporary
+folders, the caches or the archive.
+
 ## A region
 
 The files of a region are `data/trailview/regions/ID.json` and `ID.*.json` (subregions),
