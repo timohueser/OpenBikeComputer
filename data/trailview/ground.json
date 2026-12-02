@@ -854,6 +854,39 @@
         }
       },
       {
+        "source": "land-cover-it-52",
+        "protocol": "archive-features",
+        "layer": "UCS_07_19",
+        "field": "ucs19",
+        "combine": "authority",
+        "about": "The ucs19 field selects 2019 in the multi-year survey. The legend distinguishes olive groves and Mediterranean scrub, while its combined heath and shrub class retains the underlying material.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["210", "arable"],
+            ["213", "rice"],
+            ["215", "arable"],
+            ["221", "vineyard"],
+            ["222", "orchard"],
+            ["223", "olive-grove"],
+            ["231", "pasture"],
+            ["311", "broadleaf-forest"],
+            ["312", "needleleaf-forest"],
+            ["313", "mixed-forest"],
+            ["321", "rough-grass"],
+            ["323", "sclerophyllous-scrub"],
+            ["331", "sand"],
+            ["332", "bare-rock"],
+            ["333", "sparse"],
+            ["411", "marsh"],
+            ["421", "salt-marsh"],
+            ["511", "inland-water"],
+            ["512", "inland-water"],
+            ["5124", "inland-water"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-pt",
         "protocol": "archive-features",
         "layer": "cos2025v1",
