@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { Sha256 } from '../../lib/core/hash';
-    import { armUpdate, stageFirmware } from '../../lib/device/write';
+    import { stageFirmware } from '../../lib/device/write';
     import { firmwareCheck } from '../../lib/firmware/check.svelte';
     import { updateStatus } from '../../lib/firmware/release';
     import { DeviceError, type FlatStoreClient } from '../../lib/usb/client';
@@ -37,8 +37,8 @@
             const { result } = await stageFirmware(client, bytes, ctx);
             staged = true;
             step = 'Asking the device to install it';
-            await armUpdate(client, result);
-            said = `The device installs version ${target.version} when it restarts. Keep it powered.`;
+            await client.requestInstall(result);
+            said = `Confirm version ${target.version} on the device to install it.`;
         } catch (cause) {
             // The upload itself can also be refused with `rejected`: then the package is not on the card.
             said = staged && cause instanceof DeviceError && cause.code === 'rejected'

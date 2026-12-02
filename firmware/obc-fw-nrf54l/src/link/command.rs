@@ -22,25 +22,6 @@ pub(crate) fn run_command(data: &[u8]) -> CommandOutcome {
     let cmd = data.first().copied().unwrap_or(0);
     let mut forget_bond = false;
     let (status, detail) = match (cmd, data) {
-        (obc_ble::CMD_INSTALL_FW, _) => {
-            // installFw: request the on-glass-confirmed install of the staged update package. Answer
-            // from cheaply-knowable edge state only — `busy`, a ride recording or an install already
-            // pending. Whether a package is staged is the scan's own answer one second later, and a
-            // catalog walk at this edge would be a second truth about it. On `ok` it posts a request
-            // the ride loop drains into `App::open_remote_dfu_check`, and nothing more. It never
-            // posts `DfuAction::Install`, which stays the confirm screen's press: the command never
-            // waits for the human and never arms or reboots on its own. There are no silent
-            // installs.
-            let busy = super::recording() || crate::link_control::dfu_install_pending();
-            let status = obc_ble::install_fw_reply(busy);
-            if matches!(status, CommandStatus::Ok) {
-                crate::link_control::request_dfu_install_ble();
-                info!("link: [cmd] installFw accepted — install request posted (awaits on-glass confirm)");
-            } else {
-                info!("link: [cmd] installFw rejected: {}", status.as_u8());
-            }
-            (status, 0)
-        }
         (obc_ble::CMD_FORGET_BOND, _) => {
             // forgetBond: the app's "Forget device" asks the device to dissolve its side of the bond
             // too, so a one-sided app forget does not wedge the pair — the device would otherwise
