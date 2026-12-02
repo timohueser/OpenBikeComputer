@@ -158,7 +158,7 @@ mod tests {
                 Msg::AssistantAddStop,
                 Msg::AssistantGoHere,
                 Msg::AssistantSaving,
-                Msg::AssistantBackMap,
+                Msg::ExitOk,
                 Msg::AssistantCancelVisit,
                 Msg::AssistantResumeRoute,
                 Msg::AssistantVisitUnavailable,
