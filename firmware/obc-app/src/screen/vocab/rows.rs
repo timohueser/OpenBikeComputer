@@ -382,7 +382,7 @@ impl Guard {
 }
 
 /// The corner radius of every raised control.
-pub(crate) const FACE_R: u32 = 6;
+const FACE_R: u32 = 6;
 /// The column the hold dial takes at the right of a control, and its centre's inset from the
 /// right edge.
 pub(crate) const DIAL_W: i32 = 30;
