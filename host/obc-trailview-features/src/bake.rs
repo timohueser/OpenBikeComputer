@@ -285,12 +285,17 @@ pub fn bake(
         );
         let culverts: Vec<usize> = solved.culverts.iter().map(|&i| kept[i]).collect();
         let underpasses: Vec<usize> = solved.underpasses.iter().map(|&i| kept[i]).collect();
-        // A vertex on a bed lies at the height of its leader, which the census reads.
+        // A vertex on a bed lies at the height of its leader, which the census reads. The census measures each other
+        // vertex against the band of the solve, and leaves out one that the solve bounds with none.
         let mut on_bed: HashSet<[u64; 2]> = HashSet::new();
+        let mut rims: HashMap<[u64; 2], f64> = HashMap::new();
         for (&f, parts) in kept.iter().zip(solved.ways) {
             for (part, way) in ways[f].2.iter_mut().zip(parts) {
                 if let Some(way) = way {
                     on_bed.extend(way.points.iter().zip(&way.bed).filter(|(_, &bed)| bed).map(|(&p, _)| key(p)));
+                    for (&p, &rim) in way.points.iter().zip(&way.rim).filter_map(|(p, rim)| Some((p, rim.as_ref()?))) {
+                        rims.entry(key(p)).and_modify(|r| *r = r.max(rim)).or_insert(rim);
+                    }
                     (part.points, part.z, part.plan) = (way.points, Some(way.z), Some(way.plan));
                 }
             }
@@ -304,7 +309,7 @@ pub fn bake(
                 .map(|(p, k)| k.map_or_else(|| p.clone(), |(points, z)| Part { points, z: Some(z), ..p.clone() }))
                 .collect();
             if is_river(*e) && tags.get("bridge").is_none_or(|b| GROUND.contains(&b.as_str())) {
-                water_census.add(&kinds[*e].kind, &parts, 0.0, terrain, &|_| false);
+                water_census.add(&kinds[*e].kind, &parts, 0.0, terrain, &|_| Some(f64::NEG_INFINITY));
             }
             placer.entry(&kinds[*e], tags.clone(), parts);
         }
@@ -375,7 +380,8 @@ pub fn bake(
                 if entry.kind != "tunnel" && tags.get("bridge").is_none_or(|b| GROUND.contains(&b.as_str())) {
                     let half = options.widths.way(&kinds[*e].kind, tags, false).half_m;
                     let skip = |p: [f64; 2]| on_deck.contains(&key(p)) || on_bed.contains(&key(p));
-                    ground_census.add(&entry.kind, &parts, half, terrain, &skip);
+                    let top = |p: [f64; 2]| rims.get(&key(p)).copied().filter(|_| !skip(p));
+                    ground_census.add(&entry.kind, &parts, half, terrain, &top);
                 }
                 let mut all = tags.clone();
                 all.extend(extra.get(&n).cloned().unwrap_or_default());

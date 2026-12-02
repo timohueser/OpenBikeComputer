@@ -1,0 +1,14 @@
+<GMLFeatureClassList>
+  <GMLFeatureClass>
+    <Name>MappedFeature</Name>
+    <ElementPath>MappedFeature</ElementPath>
+    <GeometryElementPath>shape</GeometryElementPath>
+    <GeometryType>3</GeometryType>
+    <SRSName>http://www.opengis.net/def/crs/EPSG/0/4258</SRSName>
+    <PropertyDefn>
+      <Name>specification</Name>
+      <ElementPath>specification_href</ElementPath>
+      <Type>String</Type>
+    </PropertyDefn>
+  </GMLFeatureClass>
+</GMLFeatureClassList>

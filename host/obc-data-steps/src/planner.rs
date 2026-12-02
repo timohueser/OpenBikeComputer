@@ -77,7 +77,7 @@ pub static PLANNER_SNOW: Layer = whole("planner/snow", 2, &[&WEB_PLANNER]);
 /// holds what the stamp worker makes of the tiles; `stamp_version` of `specs/trailview-tiles.md` says
 /// which stamp code made it.
 pub static PLANNER_TRAILVIEW_FEATURES: Layer =
-    Layer { revision: 49, ..whole("planner/trailview-features", 5, &[&WEB_PLANNER]) };
+    Layer { revision: 50, ..whole("planner/trailview-features", 5, &[&WEB_PLANNER]) };
 /// The TrailView ruleset, `rules.json` of `specs/trailview-tiles.md`. Its format is `format` of
 /// `rules.json`, `FORMAT` of `tools/trailview/rules.py`.
 pub static PLANNER_TRAILVIEW_RULES: Layer =
@@ -1328,7 +1328,10 @@ fn trailview(
                         let digest = ("ground".to_string(), step.capture_digest());
                         snapshot(inputs, store, id, vec![bbox.clone(), digest], wanted)?
                     }
-                    _ => snapshot(inputs, store, id, Vec::new(), wanted)?,
+                    _ => {
+                        let parts = step.parts_in(bounds).map(|part| ("part".into(), part.clone())).collect();
+                        snapshot(inputs, store, id, parts, wanted)?
+                    }
                 });
             }
             Ok::<_, Unplanned>(reads)
@@ -1445,7 +1448,10 @@ fn ground_sources<'a>(
                 step.source
             )));
         };
-        if (source.extent.is_none() || source.meets(bounds)) && !found.iter().any(|seen| seen.source == step.source) {
+        if (source.extent.is_none() || source.meets(bounds))
+            && (step.parts.is_empty() || step.parts_in(bounds).next().is_some())
+            && !found.iter().any(|seen| seen.source == step.source)
+        {
             found.push(step);
         }
     }
@@ -1570,7 +1576,7 @@ mod tests {
     use obc_data::prepared::MANIFEST;
 
     const AREA: &str = "europe/test";
-    const OPTIONAL_SOURCES: [&str; 9] = [
+    const OPTIONAL_SOURCES: [&str; 10] = [
         "climate",
         "snow",
         "esa-worldcover",
@@ -1580,6 +1586,7 @@ mod tests {
         "igme5000",
         "land-cover-de",
         "geology-de",
+        "rpg-fr",
     ];
     const OPTIONAL: [&str; 7] = [
         "climate",
@@ -2672,6 +2679,7 @@ mod tests {
                 r#"planner/osm["osm.pbf"]"#,
                 "corine-land-cover[]",
                 &format!(r#"land-cover-de[("bbox", "7.79,47.99,7.82,48.02"), ("ground", "{}")]"#, lbm.capture_digest()),
+                r#"rpg-fr[("part", "RPG_4-0__GPKG_LAMB93_R44_2025-01-01")]"#,
             ]
         );
         assert_eq!(

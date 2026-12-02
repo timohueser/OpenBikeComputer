@@ -7,11 +7,13 @@ features of a service, or of a file of the archive, over a box.
 """
 
 import collections
+import fnmatch
 import hashlib
 import itertools
 import json
 import math
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -250,13 +252,20 @@ class Units(Burn):
 
         self.path, self.count = str(path), 0
         field, layer, transformers = entry["field"], entry.get("layer"), {}
-        for name, source in sorted(files.items()):
+        for name, source in vector_files(files, entry, path.parent):
             names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
-            if name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
-                source, layer_of = shapefile(source, layer), None
+            options = {}
+            if entry["source"] == "geology-it-100k":
+                from .italy import ispra_units
+
+                source, names = ispra_units(source, legend)
+                layer_of = layer
+                options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
+            elif name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
+                source, layer_of = zipped_vector(source, layer)
             else:
                 source, layer_of = str(source), layer if name.endswith(".gpkg") else None
-            crs = pyogrio.read_info(source, layer=layer_of)["crs"]
+            crs = pyogrio.read_info(source, layer=layer_of, **options)["crs"]
             if crs not in transformers:
                 to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
                 transformers[crs] = (to_map.transform_bounds(*bounds, densify_pts=21),
@@ -264,7 +273,7 @@ class Units(Burn):
             box, to_tiles = transformers[crs]
             for skip in itertools.count(0, UNITS_CHUNK):
                 _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box,
-                                                        skip_features=skip, max_features=UNITS_CHUNK)
+                                                        skip_features=skip, max_features=UNITS_CHUNK, **options)
                 codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
                 geometries = shapely.from_wkb(wkb)
                 keep = (codes > 0) & ~shapely.is_missing(geometries)
@@ -299,12 +308,36 @@ def guek250_codes(archive, legend):
     return {i: legend(rock) for i, rock in zip(ids, rocks)}
 
 
-def shapefile(archive, layer):
-    """The GDAL path of the Shapefile `layer` in a zip archive, read in place. The braces let GDAL open
-    an archive whose name, as a store object's, has no `.zip`."""
+def vector_files(files, entry, scratch):
+    """Keep an unpacked part beside the output only while it is being read."""
+    for name, source in sorted(files.items()):
+        if name.endswith(".7z"):
+            with tempfile.TemporaryDirectory(dir=scratch) as work:
+                # The store names the archive by its digest. Extract only the selected data file.
+                subprocess.run(["7z", "e", "-t7z", "-r", "-aou", f"-o{work}", "--", str(source), entry["member"]],
+                               check=True, stdout=subprocess.DEVNULL)
+                datasets = [p for p in Path(work).iterdir() if p.suffix.lower() in (".gpkg", ".shp")]
+                if len(datasets) != 1:
+                    raise ValueError(f"{name}: expected one vector dataset matching {entry['member']}")
+                yield datasets[0].name, datasets[0]
+        else:
+            yield name, source
+
+
+def zipped_vector(archive, layer):
+    """The named Shapefile or the layer of a sole GeoPackage in a zip. GDAL's braces allow
+    extensionless store objects."""
     with zipfile.ZipFile(archive) as z:
-        member = next(name for name in z.namelist() if name == f"{layer}.shp" or name.endswith(f"/{layer}.shp"))
-    return f"/vsizip/{{{archive}}}/{member}"
+        members = z.namelist()
+    shapes = [name for name in members if layer and fnmatch.fnmatchcase(Path(name).name, f"{layer}.shp")]
+    if len(shapes) > 1:
+        raise ValueError(f"{archive}: multiple Shapefiles match {layer}.shp")
+    if shapes:
+        return f"/vsizip/{{{archive}}}/{shapes[0]}", None
+    packages = [name for name in members if name.endswith(".gpkg")]
+    if len(packages) != 1:
+        raise ValueError(f"{archive}: expected {layer}.shp or one GeoPackage")
+    return f"/vsizip/{{{archive}}}/{packages[0]}", layer
 
 
 def osm_polygons(path, legends):
@@ -562,12 +595,17 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
 
 
 def fetch_archive(archive, work, entry, bounds, out, tolerance):
-    """The features of the layer `layer` of the one GeoPackage or FileGDB in the zip `archive` that meet
+    """The features of the layer `layer` of the indexed vector dataset in the zip `archive` that meet
     the bounds and whose `field` the legend may name, as GeoJSON in EPSG:4326 with that field, simplified
     by `tolerance` degrees: `features-NNNNN.geojson`, ARCHIVE_PAGE each in the order of their ids. The
     file is read from its copy in `work`: a read in a deflated member inflates it from its start."""
     geopackage = {"geology-ch": "GC-V-CH/de/GeoCover_CH.gpkg", "land-cover-de": "lbm-de_2024/LBMDE.gpkg"}.get(entry["source"])
-    path = unpack(archive, work, geopackage)
+    if entry["source"] == "land-cover-it-52":
+        from .italy import tuscany_shape
+
+        path = tuscany_shape(archive, work, entry["layer"])
+    else:
+        path = unpack(archive, work, geopackage)
     for page in out.glob("features-*.geojson"):
         page.unlink()
     layers = [entry["layer"]]

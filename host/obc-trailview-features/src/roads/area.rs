@@ -336,7 +336,7 @@ struct Job {
 impl Job {
     /// The bytes of the vertices that it found.
     fn bytes(&self) -> usize {
-        let vertex = std::mem::size_of::<([f64; 2], f64, Plan, usize)>();
+        let vertex = std::mem::size_of::<([f64; 2], f64, Plan, usize, bool, Option<f64>)>();
         self.found.iter().flat_map(|(_, runs)| runs).map(|(_, way)| way.points.len() * vertex).sum()
     }
 }

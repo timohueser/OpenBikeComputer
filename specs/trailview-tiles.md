@@ -109,7 +109,9 @@ A source of the chain has these keys:
 | --- | --- |
 | `source` | The id of its row in `data/sources.toml`: its licence, credit, fetch and extent |
 | `protocol` | How the step reads its files, see below |
-| `layer` | The layer of a vector file, or of the file of an `archive-features` source |
+| `layer` | The layer of a vector file, or of the file of an `archive-features` source. A zipped Shapefile may use a basename pattern that selects one layer |
+| `member` | File name pattern of the GeoPackage or Shapefile and its sidecars to extract from each 7z vector part with 7-Zip |
+| `parts` | Optional bounds `[west, south, east, north]` keyed by file name component. A vector source reads each intersecting file through the `{part}` placeholder of its HTTP URL. |
 | `field` | The attribute that names the class of a feature |
 | `px_m` | The pixel size of a raster, in metres |
 | `values` | A `raster` source only: the native class of each raster value, such as `"7": "131"`. A value that it does not list has no class |
@@ -120,7 +122,7 @@ A source of the chain has these keys:
 | `protocol` | Files |
 | --- | --- |
 | `raster` | GeoTIFFs of class values. With `px_m`, finer than its pixels, a shore takes the majority of `inland-water` within half a pixel |
-| `vector` | A GeoPackage or a zipped Shapefile by the file name, else GeoJSON, such as the answer of a WFS |
+| `vector` | A GeoPackage, a zip containing the named Shapefile or a single GeoPackage, a 7z with a selected GeoPackage or Shapefile, or GeoJSON, such as the answer of a WFS |
 | `arcgis-features`, `archive-features` | The GeoJSON of its capture over the bounds, see [Fetch](obc-data-store.md#fetch) |
 | `osm` | The areas of `osm.pbf` of `planner/osm` |
 

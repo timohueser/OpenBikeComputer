@@ -3,15 +3,17 @@
 //! and the drawn road's height, and a post or a delineator starts on paved ground and goes down into the fill.
 //!
 //! A chain is the ground road ways that joints and a junction's opposite arms link. Its rings are the graph samples and
-//! a point at each `RING_M` of stroke metres. Per side, a ring needs a rail where the paved edge lies `DROP_M` over the
-//! plain terrain `DROP_OUT_M` out or that point lies in area water, or where a mapped guard rail lies near; `shares`
+//! a point at each `RING_M` of stroke metres. Per side, a ring of a railed way needs a rail where the plain terrain
+//! falls high and steep close to the paved edge, by a lower bar on the outside of a bend, or where the point
+//! `WATER_OUT_M` out lies in area water; a ring of any way needs one where a mapped guard rail lies near. `shares`
 //! gives each ring its share by the stretch rules. A rail sinks into the ground before a stop: a chain's end at a
-//! junction or past the graph, a junction's corner on its arm's side (at both rings of a chord that meets it), a
-//! sidewalk, a town, a fold, or the paved band of another way but a path under its beam: a rail stands beside a cycle
-//! path, and the corner of a junction where a path meets the road stops it. At a level change (a deck's end, a tunnel's
-//! opening) it runs on and ends square. The rules read only the graph, the plain terrain and the features, no farther
-//! past the cell than `reach` states, and alike in either direction of a chain, so two cells give a ring the same
-//! share.
+//! junction or past the graph, a change between a railed way and another but where a mapped guard rail stands (so no
+//! rail runs onto a track or a service way), a junction's corner on its arm's side (at both rings of a chord that meets
+//! it), a sidewalk, a town, a fold, or the paved band of another way but a path under its beam: a rail stands beside a
+//! cycle path, and the corner of a junction where a path meets the road stops it. At a level change (a deck's end, a
+//! tunnel's opening) it runs on and ends square. The rules read only the graph, the plain terrain and the features, no
+//! farther past the cell than `reach` states, and alike in either direction of a chain, so two cells give a ring the
+//! same share.
 
 use super::shell::{clip, fan, prism, Build, DELINEATOR, P, RAIL};
 use crate::areas::WaterAreas;
@@ -28,10 +30,14 @@ use std::f64::consts::{PI, TAU};
 
 /// The classes with guard rails and delineators outside towns, and their links.
 const RAILED: [&str; 5] = ["trunk", "primary", "secondary", "tertiary", "unclassified"];
-/// A rail stands where the edge lies this much over the plain terrain this far out, or where that point lies in area
-/// water: water close to the road counts as a drop.
-const DROP_M: f64 = 1.35;
-const DROP_OUT_M: f64 = 4.0;
+/// A rail stands where the plain terrain at a point `d` of `FALL_AT_M` out of the paved edge lies under the edge by
+/// `FALL_M` and by `STEEP`·`d`: a cliff or steep ground. On the outside of a bend the bar is `BEND_BAR` of that.
+const FALL_M: f64 = 3.0;
+const STEEP: f64 = 0.5;
+const FALL_AT_M: [f64; 3] = [4.0, 8.0, 12.0];
+const BEND_BAR: f64 = 0.6;
+/// A rail stands where the point this far out of the paved edge lies in area water.
+const WATER_OUT_M: f64 = 4.0;
 /// A rail runs on this far past the last ring that needs it, then ramps into the ground over `RAMP_M`, as a terminal
 /// does; it ramps down over `RAMP_M` before a stop too.
 const LEAD_M: f64 = 4.0;
@@ -47,8 +53,8 @@ const MAPPED_M: f64 = 2.5;
 /// A ring every `RING_M` of stroke metres, so a straight beam runs this far between rings, and a post every `POST_M`.
 const RING_M: f64 = 4.0;
 const POST_M: f64 = 2.0;
-/// A delineator every `STEP_M` of stroke metres, and every `BEND_STEP_M` where the line turns `BEND_RAD` within
-/// `BEND_M` each way; none within `CLEAR_M` of a stop.
+/// A delineator every `STEP_M` of stroke metres, and every `BEND_STEP_M` in a bend, where the line turns `BEND_RAD`
+/// within `BEND_M` each way; none within `CLEAR_M` of a stop.
 const STEP_M: f64 = 40.0;
 const BEND_STEP_M: f64 = 20.0;
 const BEND_RAD: f64 = 0.35;
@@ -94,6 +100,19 @@ pub struct Edges {
     pub delineators: Vec<Ring>,
 }
 
+impl Edges {
+    /// The metres of beam that stands in the cell square: each segment of a run with a share at either ring, where its
+    /// middle lies in the square, so a census of cells counts each once.
+    pub fn rail_m(&self) -> f64 {
+        let c = CELL_UNITS as f64;
+        (self.rails.iter().flat_map(|run| run.windows(2)))
+            .filter(|w| w[0].share.max(w[1].share) > 0.0)
+            .filter(|w| add(w[0].edge, w[1].edge, 1.0).iter().all(|&v| (0.0..2.0 * c).contains(&v)))
+            .map(|w| dist(w[0].edge, w[1].edge) * (w[0].mpu + w[1].mpu) / 2.0)
+            .sum()
+    }
+}
+
 /// How a chain ends: at a level change (the rail runs on), where nothing may stand, or past the graph.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum End {
@@ -103,9 +122,9 @@ enum End {
 }
 
 /// The row of the reach table: how far past the cell a ring's share reads along its chain (the next ring, a stub, the
-/// lead and ramp, a gap that joins, and a level change's need past that gap), then about a ring of that need (its
-/// paved edge's offset, then the town test, which reaches farther than a junction's corner, another way's band or the
-/// drop's point out).
+/// lead and ramp, a gap that joins, a level change's need past that gap and that need's bend to the first ring `BEND_M`
+/// away), then about a ring of that need (its paved edge's offset, then the town test or the fall's farthest point,
+/// which reach farther than a junction's corner or another way's band).
 pub fn reach(sections: &Sections) -> Reach {
     let edge = (0..).map_while(|rank| sections.class_faces(rank)).map(|c| c.widen_m + c.shoulder_m).fold(0.0, f64::max);
     let terms = [
@@ -114,8 +133,9 @@ pub fn reach(sections: &Sections) -> Reach {
         ("LEAD_M + RAMP_M", LEAD_M + RAMP_M),
         ("JOIN_M", JOIN_M),
         ("a level change's JOIN_M", JOIN_M),
+        ("BEND_M + RING_M", BEND_M + RING_M),
         ("HALF_MAX_M + widen_m + shoulder_m", HALF_MAX_M + edge),
-        ("TOWN_M", TOWN_M),
+        ("TOWN_M, FALL_AT_M", FALL_AT_M.iter().copied().fold(TOWN_M, f64::max)),
     ];
     let terms = terms.iter().map(|&(what, m)| (what.to_string(), m)).collect();
     Reach { name: "edges shares".into(), owner: "edges", chain: true, terms }
@@ -609,6 +629,7 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
             let n = pts.len();
             let mpu: Vec<f64> = pts.iter().map(|p| mpu_at(p.pos)).collect();
             let edge_m = |i: usize| info[pts[i].way as usize].map_or(0.0, |x| x.1) + pts[i].widen;
+            let railed_at = |i: usize| railed(pts[i].way);
             if n < 2 || !(0..n).any(|i| near_cell(pts[i].pos, mpu[i], edge_m(i))) {
                 continue;
             }
@@ -619,37 +640,52 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
                 let step = dist(pts[i].pos, pts[i - 1].pos) * (mpu[i] + mpu[i - 1]) / 2.0;
                 m[i] = m[i - 1] + libm::round(step * 1024.0) / 1024.0;
             }
+            // Per ring in a bend, the signed turn of the line from the first ring `BEND_M` before it to the first
+            // `BEND_M` past it, or to the end of its run of one kind, railed or not, so that a road's bend is its own:
+            // positive where it turns right, so that the chain's left is the bend's outside. Each ring's step is whole
+            // 1/65536 rad, so the sum is exact and alike in either direction of the chain.
+            let bends: Vec<Option<f64>> = (0..n)
+                .map(|i| {
+                    let same = |k: usize| railed_at(k) == railed_at(i);
+                    let lo = (0..=i).rev().find(|&k| m[i] - m[k] >= BEND_M || k == 0 || !same(k - 1)).unwrap_or(0);
+                    let hi = (i..n).find(|&k| m[k] - m[i] >= BEND_M || k + 1 == n || !same(k + 1)).unwrap_or(n - 1);
+                    let step = |k: usize| {
+                        let (a, b) = (pts[k].t, pts[k + 1].t);
+                        libm::round(libm::atan2(a[0] * b[1] - a[1] * b[0], dot(a, b)) * 65536.0)
+                    };
+                    let turn = (lo..hi).map(step).sum::<f64>() / 65536.0;
+                    (libm::fabs(turn) > BEND_RAD).then_some(turn)
+                })
+                .collect();
             let ctx = &*ctx.get_or_insert_with(|| Context::new(input, g, &info));
             for side in [1.0, -1.0] {
                 // Per ring its point on the shoulder's outer edge, the normal out (the chain's left, as the frame's y
-                // points south, then this side's), whether its way is railed and its paved half-width.
-                let rings: Vec<([f64; 2], [f64; 2], bool, f64)> = (0..n)
+                // points south, then this side's) and its paved half-width.
+                let rings: Vec<([f64; 2], [f64; 2], f64)> = (0..n)
                     .map(|i| {
-                        let (railed, e, ..) = info[pts[i].way as usize].unwrap_or_default();
                         let nrm = [side * pts[i].t[1], -side * pts[i].t[0]];
-                        (add(pts[i].pos, nrm, (e + pts[i].widen) / mpu[i]), nrm, railed, e + pts[i].widen)
+                        (add(pts[i].pos, nrm, edge_m(i) / mpu[i]), nrm, edge_m(i))
                     })
                     .collect();
                 let mapped = flat(n, |i| ctx.mapped(rings[i].0, mpu[i]));
-                let drops = flat(n, |i| {
+                let falls = |i: usize| {
                     // The bank lifts the way's left: this side is its left where it is the chain's left along the way.
-                    let (p, e) = (&pts[i], rings[i].3);
-                    let z = p.z + p.bank * side * p.dir * e;
-                    let out = add(rings[i].0, rings[i].1, DROP_OUT_M / mpu[i]);
-                    rings[i].2 && (ctx.terrain(out).is_some_and(|t| z - t > DROP_M) || ctx.water.holds(out))
-                });
-                let may = metres_to(&m, &vec![false; n], &flat(n, |i| mapped[i] || drops[i]));
-                let fold = |j: usize| dot(sub(rings[j + 1].0, rings[j].0), add(pts[j].t, pts[j + 1].t, 1.0)) <= 0.0;
-                let turn = |i: usize| {
-                    let lo = (0..=i).rev().find(|&k| m[i] - m[k] >= BEND_M).unwrap_or(0);
-                    let hi = (i..n).find(|&k| m[k] - m[i] >= BEND_M).unwrap_or(n - 1);
-                    libm::acos(dot(pts[lo].t, pts[hi].t).clamp(-1.0, 1.0)) > BEND_RAD
+                    let z = pts[i].z + pts[i].bank * side * pts[i].dir * rings[i].2;
+                    let bar = if bends[i].is_some_and(|turn| side * turn > 0.0) { BEND_BAR } else { 1.0 };
+                    FALL_AT_M.iter().any(|&d| {
+                        let t = ctx.terrain(add(rings[i].0, rings[i].1, d / mpu[i]));
+                        t.is_some_and(|t| z - t >= bar * FALL_M.max(STEEP * d))
+                    })
                 };
+                let water = |i: usize| ctx.water.holds(add(rings[i].0, rings[i].1, WATER_OUT_M / mpu[i]));
+                let danger = flat(n, |i| railed_at(i) && (water(i) || falls(i)));
+                let may = metres_to(&m, &vec![false; n], &flat(n, |i| mapped[i] || danger[i]));
+                let fold = |j: usize| dot(sub(rings[j + 1].0, rings[j].0), add(pts[j].t, pts[j + 1].t, 1.0)) <= 0.0;
                 // The rings where a delineator may stand: on its step, near the cell and outside towns.
                 let deli = flat(n, |i| {
                     let on = |step: f64| libm::fmod(pts[i].along, step) == 0.0;
-                    rings[i].2
-                        && (on(STEP_M) || (on(BEND_STEP_M) && turn(i)))
+                    railed_at(i)
+                        && (on(STEP_M) || (on(BEND_STEP_M) && bends[i].is_some()))
                         && near_cell(rings[i].0, mpu[i], 0.0)
                         && !ctx.town(rings[i].0, mpu[i])
                 });
@@ -658,15 +694,18 @@ pub fn place(g: &WayGraph, input: &CellInput, rules: &Rules) -> Edges {
                 // ring's step farther, so that a town that reaches `CLEAR_M` has its length.
                 let to_deli = metres_to(&m, &vec![false; n], &deli);
                 let clears = |i: usize, past: f64| may[i] <= JOIN_M || to_deli[i] < CLEAR_M + past;
-                let town = flat(n, |i| rings[i].2 && clears(i, BREAK_M + RING_M) && ctx.town(rings[i].0, mpu[i]));
+                let town = flat(n, |i| railed_at(i) && clears(i, BREAK_M + RING_M) && ctx.town(rings[i].0, mpu[i]));
                 let mut towns: Vec<f64> = town.iter().map(|&t| f64::from(u8::from(t))).collect();
                 without_stubs(&mut towns, &m, BREAK_M, ends);
-                let need = flat(n, |i| mapped[i] || (drops[i] && towns[i] == 0.0));
+                let need = flat(n, |i| mapped[i] || (danger[i] && towns[i] == 0.0));
                 let stops = flat(n, |i| {
                     let bit = if side * pts[i].dir > 0.0 { 1 } else { 2 };
                     let front = add(rings[i].0, rings[i].1, -BEAM_FRONT_M / mpu[i]);
+                    // Both rings of a chord between a railed way and another, but where a mapped guard rail stands.
+                    let class = [i.wrapping_sub(1), i + 1].iter().any(|&j| j < n && railed_at(j) != railed_at(i));
                     (i == 0 && ends[0] == End::Stop)
                         || (i + 1 == n && ends[1] == End::Stop)
+                        || (class && !mapped[i])
                         || (i > 0 && in_zone(&pts[i], &pts[i - 1], rings[i].1))
                         || (i + 1 < n && in_zone(&pts[i], &pts[i + 1], rings[i].1))
                         || pts[i].walk & bit != 0
@@ -943,6 +982,72 @@ mod tests {
         assert!(!sides.is_empty() && sides.iter().all(|&s| s > 0.0), "a rail on the lake's side only: {sides:?}");
     }
 
+    /// The rails of a cell about `lines` on the terrain `z` (metres east and south of the centre), each ring with
+    /// its edge in metres east and south of the centre.
+    fn rails_on(lines: &[crate::faces::tests::Line], z: &dyn Fn(f64, f64) -> f64) -> Vec<([f64; 2], Ring)> {
+        use crate::faces::tests::{cell, input_of, mpu, plane};
+        let mut input = input_of(cell(), lines);
+        input.terrain = plane(cell(), z);
+        let g = crate::graph::build(cell(), &input, &Rules::embedded().sections);
+        let half = (CELL_UNITS / 2) as f64;
+        let e = place(&g, &input, Rules::embedded());
+        e.rails.into_iter().flatten().map(|r| (r.edge.map(|v| (v - half) * mpu()), r)).collect()
+    }
+
+    #[test]
+    fn a_rail_stands_where_the_ground_falls_high_and_steep() {
+        use crate::faces::tests::main_road;
+        // The road at 500 m runs east. North of it lies a gentle fill: the ground 2 m under it. South of it the ground
+        // falls from 3 m out, at 30 % west of x = 0 and at 80 % east of it.
+        let road = main_road(&[[-150.0, 0.0], [150.0, 0.0]]);
+        let rails = rails_on(&[road], &|x, y| match (y < 0.0, x < 0.0) {
+            (true, _) => 498.0,
+            (false, gentle) => 500.0 - if gentle { 0.3 } else { 0.8 } * (y - 3.0).max(0.0),
+        });
+        let standing: Vec<[f64; 2]> = rails.iter().filter(|r| r.1.share > 0.0).map(|r| r.0).collect();
+        assert!(standing.iter().all(|p| p[1] > 0.0 && p[0] > -20.0), "{standing:?}");
+        assert!(rails.iter().any(|r| r.1.share == 1.0 && (20.0..100.0).contains(&r.0[0])));
+    }
+
+    #[test]
+    fn the_outside_of_a_bend_takes_a_rail_at_a_lower_bar() {
+        use crate::faces::tests::main_road;
+        // East, then a quarter circle of 40 m about (-40, 40) to the south: on a fill of 2 m all along.
+        let arc = (0..=9)
+            .map(|k| f64::from(k) * PI / 18.0)
+            .map(|a| [-40.0 + 40.0 * libm::sin(a), 40.0 - 40.0 * libm::cos(a)]);
+        let points: Vec<[f64; 2]> = [[-150.0, 0.0]].into_iter().chain(arc).chain([[0.0, 150.0]]).collect();
+        let rails = rails_on(&[main_road(&points)], &|_, _| 498.0);
+        let standing: Vec<&([f64; 2], Ring)> = rails.iter().filter(|r| r.1.share > 0.0).collect();
+        // Each standing ring faces away from the bend's centre, near the bend.
+        let away =
+            |(p, r): &&([f64; 2], Ring)| dot(r.out, [p[0] + 40.0, p[1] - 40.0]) > 0.0 && p[0] > -80.0 && p[1] < 80.0;
+        assert!(!standing.is_empty() && standing.iter().all(away), "{standing:?}");
+    }
+
+    #[test]
+    fn no_rail_runs_from_a_road_onto_a_track() {
+        use crate::faces::tests::{main_road, track};
+        // The road meets a track at x = 0, and the ground falls steeply south of both.
+        let ways = [main_road(&[[-150.0, 0.0], [0.0, 0.0]]), track(&[[0.0, 0.0], [150.0, 0.0]])];
+        let rails = rails_on(&ways, &|_, y| 500.0 - 0.8 * (y - 3.0).max(0.0));
+        assert!(rails.iter().all(|r| r.1.share == 0.0 || r.0[0] < 0.0));
+        assert!(rails.iter().any(|r| r.1.share == 1.0 && r.0[0] < -20.0));
+    }
+
+    #[test]
+    fn a_mapped_rail_runs_on_across_a_change_of_class() {
+        use crate::faces::tests::{line, main_road, road};
+        // The road goes on as a residential road at x = 0 on level ground, and a mapped guard rail runs along its south
+        // edge across the change.
+        let rail = line("guard-rail", &[], &[[-60.0, 3.5], [60.0, 3.5]]);
+        let ways = [main_road(&[[-150.0, 0.0], [0.0, 0.0]]), road(&[[0.0, 0.0], [150.0, 0.0]]), rail];
+        let rails = rails_on(&ways, &|_, _| 500.0);
+        let near: Vec<f64> =
+            rails.iter().filter(|r| r.1.out[1] > 0.0 && r.0[0].abs() < 20.0).map(|r| r.1.share).collect();
+        assert!(!near.is_empty() && near.iter().all(|&s| s == 1.0), "{near:?}");
+    }
+
     #[test]
     fn a_path_across_the_road_between_two_rings_stops_the_rail_about_it() {
         use crate::faces::tests::{at, cell, input_of, line, main_road, mpu, plane};
@@ -951,7 +1056,7 @@ mod tests {
         let road = main_road(&[[-150.0, 0.0], [1.3, 0.0], [150.0, 0.0]]);
         let path = line("path", &[("highway", "footway")], &[[8.25, -39.39], [1.3, 0.0], [-5.65, 39.39]]);
         let mut input = input_of(cell(), &[road, path]);
-        input.terrain = plane(cell(), &|_, _| 497.0);
+        input.terrain = plane(cell(), &|_, _| 496.0);
         let g = crate::graph::build(cell(), &input, &Rules::embedded().sections);
         let e = place(&g, &input, Rules::embedded());
         let o = cell().origin();

@@ -297,6 +297,76 @@ fn a_side_road_meets_the_through_road_flat_and_on_one_height() {
 }
 
 #[test]
+fn a_junction_in_a_short_gully_lies_where_its_roads_cross_it_and_no_way_that_meets_or_follows_them_pulls_it_down() {
+    // A primary road crosses a gully 15 m deep and about 50 m wide, split at a junction at its bottom, where a
+    // tertiary road leaves and climbs out of it to the north. The gully's sides rise faster than either grade, so
+    // the ground band reaches up to its rims: the fit of the roads sets the junction, more than GROUND_M over the
+    // bottom.
+    let place = engelberg();
+    let gully = |e: f64, n: f64| 15.0 * (-(e / 18.0).powi(2) - (n / 18.0).powi(2)).exp();
+    let terrain = place.terrain(move |e, n| 500.0 - gully(e, n));
+    let line = |corners: &[(f64, f64)]| place.line(corners, Some(10.0));
+    let roads = [
+        way("primary", line(&[(-300.0, 0.0), (0.0, 0.0)]), plain),
+        way("primary", line(&[(0.0, 0.0), (300.0, 0.0)]), plain),
+        way("tertiary", line(&[(0.0, 0.0), (0.0, 200.0)]), plain),
+    ];
+    let junction = |features: &[Feature]| height_at(&run(features, &terrain, &[]).ways[0][0], place.at(0.0, 0.0));
+    let alone = junction(&roads);
+    assert!(alone > 485.0 + GROUND_M + 3.0, "{alone}");
+    // A footway that crosses the junction, which has no grade and so no rims; a service road that ends there, whose
+    // approach lies on the primary; a footway on a bed beside the tertiary, which runs on alone where its leader
+    // ends at the junction; and a sidewalk on a bed beside the primary, with a footway that leaves it at the
+    // bottom. Each holds a vertex that the roads' band sets, and only its fit pulls on it.
+    let others = [
+        vec![way("footway", line(&[(0.0, -60.0), (0.0, 0.0)]), plain)],
+        vec![way("service", line(&[(0.0, 0.0), (0.0, -100.0)]), plain)],
+        vec![way("footway", line(&[(-6.0, 200.0), (-6.0, -60.0)]), plain)],
+        vec![
+            way("footway", line(&[(-200.0, -6.0), (0.0, -6.0)]), plain),
+            way("footway", line(&[(0.0, -6.0), (200.0, -6.0)]), plain),
+            way("footway", line(&[(0.0, -6.0), (0.0, -80.0)]), plain),
+        ],
+    ];
+    for other in others {
+        let with = junction(&[roads.to_vec(), other].concat());
+        assert!((with - alone).abs() < 1.0, "{with} {alone}");
+    }
+}
+
+#[test]
+fn a_path_beside_a_road_follows_it_over_a_pit_by_its_portal() {
+    // A primary road crosses the gully 40 m before the portal of its tunnel, and a footway beside it, 5.5 m off
+    // its centre line, ends 20 m before the portal. The road lies over the pit on its rims, so the portal's ramp
+    // reaches no farther: the footway lies on the road's bed over the pit, and its band, which reaches the road's
+    // rims there, does not pull the road down where it leaves its bed.
+    let place = engelberg();
+    let gully = |e: f64, n: f64| 15.0 * (-(e / 18.0).powi(2) - (n / 18.0).powi(2)).exp();
+    let terrain = place.terrain(move |e, n| 500.0 - gully(e, n));
+    let line = |corners: &[(f64, f64)]| place.line(corners, Some(10.0));
+    let road = |f: &mut Feature| f.half = 3.0;
+    let roads = [
+        way("primary", line(&[(-300.0, 0.0), (40.0, 0.0)]), road),
+        way("primary", line(&[(40.0, 0.0), (200.0, 0.0)]), |f| (f.free, f.tunnel, f.half) = (true, true, 3.0)),
+        way("primary", line(&[(200.0, 0.0), (400.0, 0.0)]), road),
+    ];
+    let path = way("footway", line(&[(-200.0, -5.5), (20.0, -5.5)]), |f| f.half = 1.0);
+    // Heights at metres east, the road's from its start 300 m west, the footway's from its start 200 m west.
+    let at = |part: &Option<Way>, from: f64, e: f64| {
+        let (along, z) = place.profile(part);
+        interp(e + from, &along, &z)
+    };
+    let alone = at(&run(&roads, &terrain, &[]).ways[0][0], 300.0, 0.0);
+    let solved = run(&[roads.to_vec(), vec![path]].concat(), &terrain, &[]);
+    let with = at(&solved.ways[0][0], 300.0, 0.0);
+    assert!(alone > 485.0 + GROUND_M + 3.0 && (with - alone).abs() < 1.0, "{alone} {with}");
+    // 10 m west of the bottom the terrain under the footway lies at 490 m. The kept curves, not the bed, part the
+    // two by a little.
+    let (beside, road) = (at(&solved.ways[3][0], 200.0, -10.0), at(&solved.ways[0][0], 300.0, -10.0));
+    assert!((beside - road).abs() < 1.0 && beside > 494.0, "{beside} {road}");
+}
+
+#[test]
 fn a_short_link_of_a_lower_class_does_not_move_its_roads() {
     // Two primary roads on the two levels of a terrace step of 2.4 m, and a residential link between
     // them, steeper than its class: its grade, its smoothness and its two ends give way.
@@ -1160,6 +1230,43 @@ fn a_footbridge_over_a_gorge_does_not_sag_under_its_ends() {
     let solved = run(&features, &terrain, &[]);
     let z = &solved.ways[1][0].as_ref().unwrap().z;
     assert!(z.iter().copied().fold(f64::MAX, f64::min) >= z[0].min(z[z.len() - 1]) - 0.05);
+}
+
+#[test]
+fn a_path_between_two_decks_on_a_cliff_lies_on_their_line() {
+    // Two footbridges on terrain that rises 10 % east, and between them a footway on the ground over a rock 10 m
+    // high, on a slope that rises across it. On a cliff, 2.5 m in 1 m, and shorter than two ramps, it sees the
+    // terrain only at its ends and lies on the line between them; on a slope of 20 %, or 40 m long, it keeps its
+    // own ground and climbs the rock.
+    let place = bridges();
+    let off_line = |length: f64, across: f64| {
+        let rock = move |e: f64| {
+            if (0.0..length).contains(&e) {
+                10.0 * (std::f64::consts::PI * e / length).sin()
+            } else {
+                0.0
+            }
+        };
+        let terrain = place.terrain(move |e, n| 500.0 + 0.1 * e + across * n + rock(e));
+        let line = |corners: &[(f64, f64)]| place.line(corners, None);
+        let features = [
+            way("footway", line(&[(-60.0, 0.0), (-50.0, 0.0)]), plain),
+            way("footway", line(&[(-50.0, 0.0), (0.0, 0.0)]), bridge),
+            way("footway", line(&[(0.0, 0.0), (length, 0.0)]), plain),
+            way("footway", line(&[(length, 0.0), (length + 50.0, 0.0)]), bridge),
+            way("footway", line(&[(length + 50.0, 0.0), (length + 60.0, 0.0)]), plain),
+        ];
+        let (along, z) = place.profile(&run(&features, &terrain, &[]).ways[2][0]);
+        along
+            .iter()
+            .zip(&z)
+            .map(|(e, z)| z - (500.0 + 0.1 * e))
+            .fold(0.0, |m: f64, d| if d.abs() > m.abs() { d } else { m })
+    };
+    for (length, across, ledge) in [(16.0, 2.5, true), (16.0, 0.2, false), (40.0, 2.5, false)] {
+        let off = off_line(length, across);
+        assert!(if ledge { off.abs() < 0.3 } else { off > 2.5 }, "{length} {across} {off}");
+    }
 }
 
 /// The networks of a region one zoom-10 tile wide around a corner of four areas.
