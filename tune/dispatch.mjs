@@ -198,7 +198,10 @@ export function dispatcher({ slots = 4, places = [], agents, now = Date.now, wor
             if (requeued) ({ units } = await call('GET', '/api/state'));
             if (mirrorError) await call('POST', '/api/mirror', {});
             if (now() >= until) {
-                const waiting = Object.entries(units).filter(([unit, { status }]) => status in WAITING && !running.has(unit)).sort((a, b) => a[1].updated.localeCompare(b[1].updated));
+                // Regions first: their bakes are the long work, and the owner reviews them. Then the oldest.
+                const region = unit => (unit.startsWith('region/') ? 0 : 1);
+                const waiting = Object.entries(units).filter(([unit, { status }]) => status in WAITING && !running.has(unit))
+                    .sort((a, b) => region(a[0]) - region(b[0]) || a[1].updated.localeCompare(b[1].updated));
                 for (const [unit, { model }] of waiting) {
                     if (running.size >= slots) break;
                     const agent = agents[model] ? model : 'claude';

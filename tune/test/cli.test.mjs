@@ -99,6 +99,21 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
     }
 });
 
+test('the dispatcher starts a waiting region before an older unit of another kind', async () => {
+    const hub = await service();
+    process.env.OBC_TUNE_HUB = hub.origin;
+    process.env.OBC_TUNE_TOKEN = 'agent';
+    try {
+        await hub.owner('POST', '/api/units/task/older/start', { title: 'Older', brief: 'Waits first.' });
+        await hub.owner('POST', '/api/units/region/alps/start', {});
+        const { tick, running } = dispatcher({ slots: 1, agents: { claude: { run: ['node', '-e', '0'] } }, worktree: () => folder() });
+        await tick();
+        assert.deepEqual([...running.keys()], ['region/alps']);
+    } finally {
+        await hub.close();
+    }
+});
+
 test('a dispatcher that starts keeps the sessions of an earlier one that still run, and requeues the units whose session is gone', async () => {
     const hub = await service();
     process.env.OBC_TUNE_HUB = hub.origin;

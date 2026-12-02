@@ -94,8 +94,8 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 | `OBC_TUNE_WORKTREES` | `tools/obc.local` | Where the worktrees of the units go (default: a folder obc-tune beside the checkout) |
 
 `obc tune dispatch` runs in the main checkout, in a terminal that stays open. Each minute it
-claims the units that wait and starts one session per free slot with the command of
-`agents.json`, in a worktree of the unit. It passes `OBC_TUNE_MAIN`, the main checkout: a
+claims the units that wait, regions first and then the oldest, and starts one session per free
+slot with the command of `agents.json`, in a worktree of the unit. It passes `OBC_TUNE_MAIN`, the main checkout: a
 worktree has no built TrailView page, so `shoot` runs the shoot script of the main checkout.
 Build that page as the [TrailView README](../builder/web/src/lib/trailview/README.md) says,
 against `obc data serve`: with `VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json`
