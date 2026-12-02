@@ -14,7 +14,7 @@ use embedded_graphics::{
 };
 
 use crate::canvas::{rect, Canvas};
-use crate::text::{draw_text, draw_text_ccw, text_box, text_width, Font, TextAlign};
+use crate::text::{draw_text, draw_text_ccw, draw_text_halo, text_box, text_width, Font, TextAlign};
 
 /// The bounding box of a point set — for the primitives given as vertices (line, triangle).
 fn points_bbox(pts: &[Point]) -> Rectangle {
@@ -61,6 +61,15 @@ pub trait Surface {
 
     /// Text anchored at `at`, aligned `align`, top baseline. Returns the position past the string.
     fn text(&mut self, s: &str, at: Point, font: Font, align: TextAlign, color: u16) -> Point;
+
+    /// [`text`](Surface::text) in `ink` over a one-pixel `halo`, so it stays readable over any map
+    /// fill: the string four times at one pixel's offset in `halo`, then once in `ink`.
+    fn text_halo(&mut self, s: &str, at: Point, font: Font, align: TextAlign, ink: u16, halo: u16) {
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            self.text(s, Point::new(at.x + dx, at.y + dy), font, align, halo);
+        }
+        self.text(s, at, font, align, ink);
+    }
 
     /// Draw text counter-clockwise from a bottom-left anchor. `divisor = 2` halves both glyph
     /// dimensions while retaining any lit source pixel in each 2×2 block.
@@ -178,6 +187,19 @@ where
         }
         let (target, c) = self.split();
         draw_text(target, s, at, font, align, c(color))
+    }
+
+    fn text_halo(&mut self, s: &str, at: Point, font: Font, align: TextAlign, ink: u16, halo: u16) {
+        let cell = text_box(s, at, font, align);
+        #[cfg(feature = "text-tap")]
+        crate::text_tap::note(cell, font, s);
+        // The halo reaches one pixel past the glyph cells on every side.
+        let area = Rectangle::new(cell.top_left - Point::new(1, 1), cell.size + Size::new(2, 2));
+        if self.rejects(&area) {
+            return;
+        }
+        let (target, c) = self.split();
+        draw_text_halo(target, s, at, font, align, c(ink), c(halo));
     }
 
     fn text_ccw(&mut self, s: &str, bottom_left: Point, font: Font, divisor: u32, color: u16) {
