@@ -6,8 +6,8 @@ Also the host code these shells share, GPX replay, a simulated device for link t
 bench, and a window that sends test input to a real board.
 
 No device code lives here. The firmware is under `firmware/`; the BLE sensor simulator for a
-second development kit is `firmware/obc-sensor-sim`. All crates are members of the root
-workspace.
+second development kit is `firmware/obc-sensor-sim`. All crates but `m33-profile` are members of
+the root workspace.
 
 ## Where to start
 
@@ -22,6 +22,7 @@ workspace.
 | `flat-device/` (`obc-flat-device`) | The real `obc-link` engine over a real flat store on a simulated card. | `src/lib.rs` |
 | `bench/` (`obc-bench`) | Fixed render scenes and route cases, gated against `golden.txt`. | `src/main.rs` |
 | `feeder/` (`obc-usb-host`) | A window that streams GPS, sensors and buttons to a board built with `debug-uart`. | `src/main.rs` |
+| [`m33-profile/`](m33-profile/README.md) (`obc-m33-profile`) | The render path as a bare-metal Cortex-M33 image, with an emulator that counts its instructions per stage and function. A standalone Cargo root. | `run.py` |
 
 ## Run and test
 
