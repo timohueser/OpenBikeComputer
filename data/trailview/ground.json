@@ -112,6 +112,66 @@
         }
       },
       {
+        "source": "invekos-at",
+        "protocol": "archive-features",
+        "layer": "INSPIRE_SCHLAEGE_2026-1_POLYGON",
+        "field": "SNAR_CODE",
+        "combine": "refine",
+        "about": "The capture retains the declared crops for both passes. Parcel grassland, vines and fruit trees refine WorldCover before CORINE. An alpine pasture can include rock and woodland.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["901", "vineyard"], ["906", "vineyard"], ["907", "vineyard"],
+            ["809", "orchard"], ["812", "orchard"], ["813", "orchard"],
+            ["814", "orchard"], ["817", "orchard"], ["818", "orchard"],
+            ["819", "orchard"], ["820", "orchard"], ["828", "orchard"],
+            ["829", "orchard"], ["830", "orchard"], ["832", "orchard"],
+            ["844", "orchard"], ["854", "orchard"], ["855", "orchard"],
+            ["636", "pasture"], ["642", "pasture"], ["701", "pasture"],
+            ["715", "pasture"], ["716", "pasture"], ["717", "pasture"],
+            ["992", "pasture"], ["704", "rough-grass"], ["707", "rough-grass"],
+            ["708", "rough-grass"], ["723", "rough-grass"], ["1", "arable"],
+            ["2", "arable"], ["30", "arable"], ["31", "arable"],
+            ["5", "arable"], ["62", "arable"], ["631", "arable"],
+            ["633", "arable"], ["634", "arable"], ["635", "arable"],
+            ["637", "arable"], ["638", "arable"], ["65", "arable"],
+            ["661", "arable"], ["663", "arable"], ["664", "arable"],
+            ["665", "arable"], ["67", "arable"], ["68", "arable"],
+            ["69", "arable"], ["75", "arable"], ["763", "arable"],
+            ["764", "arable"], ["765", "arable"], ["766", "arable"],
+            ["768", "arable"], ["769", "arable"], ["774", "arable"],
+            ["775", "arable"], ["776", "arable"], ["821", "arable"],
+            ["831", "arable"]
+          ]
+        }
+      },
+      {
+        "source": "forest-type-at-west",
+        "protocol": "raster",
+        "combine": "refine",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1", "needleleaf-forest"],
+            ["2", "mixed-forest"],
+            ["3", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
+        "source": "forest-type-at-east",
+        "protocol": "raster",
+        "combine": "refine",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1", "needleleaf-forest"],
+            ["2", "mixed-forest"],
+            ["3", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
         "source": "corine-land-cover",
         "protocol": "raster",
         "combine": "refine",
@@ -142,6 +202,38 @@
             ["332", "bare-rock"],
             ["412", "bog"],
             ["421", "salt-marsh"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-si",
+        "protocol": "vector",
+        "layer": "RABA_20261130",
+        "field": "RABA_ID",
+        "combine": "refine",
+        "about": "Dry open vegetation includes alpine turf and dwarf pine. Sparsely vegetated land includes cliffs, scree and shingle. Refine grass and sparse cover only, leaving more specific classes in place.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["5000", "rough-grass"], ["6000", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-si",
+        "protocol": "vector",
+        "layer": "RABA_20261130",
+        "field": "RABA_ID",
+        "combine": "authority",
+        "about": "RABA distinguishes orchards, olive groves, meadows and wetlands in the national orthophotos. Its forest and woody cover classes give no leaf type.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1100", "arable"], ["1160", "arable"], ["1180", "arable"],
+            ["1211", "vineyard"], ["1212", "vineyard"],
+            ["1221", "orchard"], ["1222", "orchard"], ["1230", "olive-grove"], ["1240", "orchard"],
+            ["1300", "pasture"], ["1321", "wet-grassland"], ["1410", "scrub"], ["1800", "pasture"],
+            ["4100", "bog"], ["4210", "marsh"], ["4220", "marsh"], ["7000", "inland-water"]
           ]
         }
       },
@@ -215,6 +307,30 @@
             [{"landuse": "orchard", "produce": "currant"}, "arable"],
             [{"landuse": "orchard", "produce": "gooseberry"}, "arable"],
             [{"landuse": "orchard"}, "orchard"]
+          ]
+        }
+      },
+      {
+        "source": "invekos-at",
+        "protocol": "archive-features",
+        "layer": "INSPIRE_SCHLAEGE_2026-1_POLYGON",
+        "field": "SNAR_CODE",
+        "combine": "authority",
+        "about": "Declared field crops, hops and soft fruit take precedence over coarser farmland classes. Landscape features, fallow, covered cultivation and tree nurseries keep their mapped cover.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["1", "arable"], ["2", "arable"], ["30", "arable"],
+            ["31", "arable"], ["5", "arable"], ["62", "arable"],
+            ["631", "arable"], ["633", "arable"], ["634", "arable"],
+            ["635", "arable"], ["637", "arable"], ["638", "arable"],
+            ["65", "arable"], ["661", "arable"], ["663", "arable"],
+            ["664", "arable"], ["665", "arable"], ["67", "arable"],
+            ["68", "arable"], ["69", "arable"], ["75", "arable"],
+            ["763", "arable"], ["764", "arable"], ["765", "arable"],
+            ["766", "arable"], ["768", "arable"], ["769", "arable"],
+            ["774", "arable"], ["775", "arable"], ["776", "arable"],
+            ["821", "arable"], ["831", "arable"]
           ]
         }
       },
@@ -2039,57 +2155,6 @@
             ["tonalite", "granite"],
             ["trachite", "felsic-lava"]
           ]
-        }
-      },
-      {
-        "source": "geology-es",
-        "protocol": "arcgis-features",
-        "field": "DESC_UNIT",
-        "combine": "authority",
-        "about": "A unit's description names its main rock first, and variegated beds right after their rock (\"arcillas abigarradas\").",
-        "legend": {
-          "match": "word",
-          "classes": [
-            ["alternancia", "limestone-marl"],
-            ["flysch", "limestone-marl"],
-            ["margos", "limestone-marl"],
-            ["yeso", "gypsum"],
-            ["calcaren", "limestone"],
-            ["caliza", "limestone"],
-            ["dolom", "dolomite"],
-            ["arenisca", "sandstone"],
-            ["conglomerad", "conglomerate"],
-            ["marga", "marl-clay"],
-            ["arcilla", "marl-clay"],
-            ["limo", "marl-clay"],
-            ["pizarra", "schist-slate-shale"],
-            ["esquisto", "schist-slate-shale"],
-            ["granit", "granite"],
-            ["cuarcita", "quartzite"],
-            ["glacis", "alluvium-colluvium"],
-            ["coluvi", "alluvium-colluvium"],
-            ["aluvi", "alluvium-colluvium"],
-            ["terraza", "alluvium-colluvium"],
-            ["deyecc", "alluvium-colluvium"],
-            ["deslizamiento", "alluvium-colluvium"],
-            ["arroyada", "alluvium-colluvium"],
-            ["colada", "basalt-lava"],
-            ["basalt", "basalt-lava"],
-            ["basált", "basalt-lava"],
-            ["ankaramit", "basalt-lava"],
-            ["fonolit", "felsic-lava"],
-            ["fonolít", "felsic-lava"],
-            ["traqui", "felsic-lava"],
-            ["sálic", "felsic-lava"],
-            ["dique", "dolerite"],
-            ["intrusiv", "dolerite"],
-            ["escoria", "cinder-scoria"],
-            ["piroclast", "cinder-scoria"],
-            ["pumit", "pumice"],
-            ["pómez", "pumice"],
-            ["toba", "tuff"]
-          ],
-          "qualifier": {"word": "abigarrad", "within": 3, "class": "variegated-marl"}
         }
       },
       {
