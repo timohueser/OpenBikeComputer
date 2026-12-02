@@ -1,4 +1,4 @@
-//! Scanline even-odd polygon fill.
+//! Scanline even-odd polygon fill, in exact integer arithmetic.
 
 use heapless::Vec;
 
@@ -6,11 +6,47 @@ use embedded_graphics::{prelude::*, primitives::Rectangle};
 
 use crate::{collect::ScreenPoint, MAX_CROSSINGS, MAX_DECODE_RINGS, MAX_SCREEN_POINTS};
 
-/// One non-horizontal polygon edge in the exact `i`/previous-`j` orientation [`fill_polygon`]
-/// uses. Four packed panel coordinates keep a whole feature's edge table in the same phase-shared
-/// backing as the point buffer, so no arena bytes are added.
+/// Where an edge crosses a row, as a sort key: `2 * floor(x) + (x has a fraction)`. Keys order
+/// the crossings of a row, and a key holds both ends a span can take.
+pub(crate) type Crossing = i32;
+
+/// The crossing of the centre of row `y` with the edge from `(xi, yi)` along `(dx, dy)`, which is
+/// `xi + (2y + 1 - 2yi) * dx / (2 * dy)`. Exact, so the three fills agree by construction.
+#[inline]
+fn crossing(xi: i32, yi: i32, dx: i32, dy: i32, y: i32) -> Crossing {
+    let (dx, den) = if dy < 0 { (-dx, -2 * dy) } else { (dx, 2 * dy) };
+    let n = i64::from(2 * (y - yi) + 1) * i64::from(dx);
+    let Ok(n) = i32::try_from(n) else { return crossing_wide(xi, n, den) };
+    // One hardware divide: the truncated quotient, then the floor fix for a negative rest.
+    let q = n / den;
+    let rest = n - q * den;
+    let (floor, fraction) = if rest < 0 { (q - 1, true) } else { (q, rest != 0) };
+    2 * (xi + floor) + fraction as i32
+}
+
+/// [`crossing`] for an edge that reaches so far outside the panel that the numerator needs 64
+/// bits. Out of line, so the rare software divide is in the image once.
+#[cold]
+#[inline(never)]
+fn crossing_wide(xi: i32, n: i64, den: i32) -> Crossing {
+    let den = i64::from(den);
+    2 * (xi + n.div_euclid(den) as i32) + (n.rem_euclid(den) != 0) as i32
+}
+
+/// The pixel span between two crossings, rounded outward and clamped to the panel's columns.
+/// Outward rounding makes adjacent fills overlap by at most 1 px, so no hairline crack shows where
+/// a feature was cut at a chunk boundary and its two halves were clipped apart.
+#[inline]
+fn span_of(left: Crossing, right: Crossing, w: i32) -> (i32, i32) {
+    ((left >> 1).max(0), ((right + 1) >> 1).min(w - 1))
+}
+
+/// One non-horizontal polygon edge in the `i`/previous-`j` orientation [`fill_polygon`] uses.
+/// Four packed panel coordinates keep a whole feature's edge table in the same phase-shared
+/// backing as the point buffer, so no arena bytes are added. Word-aligned, so the strict-align
+/// target moves an edge as two words.
 #[derive(Clone, Copy)]
-#[repr(C)]
+#[repr(C, align(4))]
 pub(crate) struct PackedEdge {
     xi: i16,
     yi: i16,
@@ -21,8 +57,8 @@ pub(crate) struct PackedEdge {
 const _: () = assert!(core::mem::size_of::<PackedEdge>() == core::mem::size_of::<Point>());
 const _: () = assert!(core::mem::align_of::<PackedEdge>() <= core::mem::align_of::<Point>());
 
-/// Fill retained rings with an active-edge table in the phase-shared point buffer. Crossings keep
-/// the exact f32 expression and half-open row rule; equal adjacent spans share one rectangle.
+/// Fill retained rings with an active-edge table in the phase-shared point buffer. The row rule
+/// is [`fill_polygon`]'s; equal adjacent spans share one rectangle.
 pub(crate) fn fill_polygon_edges<D, L>(
     target: &mut D,
     points: &[ScreenPoint],
@@ -30,7 +66,7 @@ pub(crate) fn fill_polygon_edges<D, L>(
     color: D::Color,
     (w, h): (i32, i32),
     edges: &mut Vec<PackedEdge, MAX_SCREEN_POINTS>,
-    xs: &mut Vec<f32, MAX_CROSSINGS>,
+    xs: &mut Vec<Crossing, MAX_CROSSINGS>,
 ) where
     D: DrawTarget,
     L: Copy + Into<usize>,
@@ -95,7 +131,6 @@ pub(crate) fn fill_polygon_edges<D, L>(
     let mut active = 0;
     let mut run = None;
     for y in ymin..=ymax {
-        let yc = y as f32 + 0.5;
         while pending < edges.len() && i32::from(edges[pending].yi.min(edges[pending].yj)) <= y {
             edges.swap(active, pending);
             active += 1;
@@ -111,9 +146,9 @@ pub(crate) fn fill_polygon_edges<D, L>(
                 edges.swap(i, active);
                 continue;
             }
-            let (xi, yi) = (edge.xi as f32, edge.yi as f32);
-            let (xj, yj) = (edge.xj as f32, edge.yj as f32);
-            if xs.push(xi + (yc - yi) / (yj - yi) * (xj - xi)).is_err() {
+            let (xi, yi) = (i32::from(edge.xi), i32::from(edge.yi));
+            let (xj, yj) = (i32::from(edge.xj), i32::from(edge.yj));
+            if xs.push(crossing(xi, yi, xj - xi, yj - yi, y)).is_err() {
                 saturated = true;
                 break;
             }
@@ -124,11 +159,10 @@ pub(crate) fn fill_polygon_edges<D, L>(
         }
         if xs.len() == 2 {
             let (a, b) = (xs[0], xs[1]);
-            let (left, right) = if a < b { (a, b) } else { (b, a) };
-            extend_span(target, &mut run, left, right, y, w, color);
+            extend_span(target, &mut run, a.min(b), a.max(b), y, w, color);
             continue;
         }
-        xs.sort_unstable_by(crate::sort::crossings);
+        xs.sort_unstable();
         let mut k = 0;
         while k + 1 < xs.len() {
             extend_span(target, &mut run, xs[k], xs[k + 1], y, w, color);
@@ -149,7 +183,7 @@ pub(crate) fn fill_polygon<D, L>(
     color: D::Color,
     w: i32,
     h: i32,
-    xs: &mut Vec<f32, MAX_CROSSINGS>,
+    xs: &mut Vec<Crossing, MAX_CROSSINGS>,
 ) where
     D: DrawTarget,
     L: Copy + Into<usize>,
@@ -186,7 +220,6 @@ pub(crate) fn fill_polygon<D, L>(
         }
     }
     for y in ymin..=ymax {
-        let yc = y as f32 + 0.5;
         xs.clear();
         let mut base = 0usize;
         let mut saturated = false;
@@ -200,20 +233,20 @@ pub(crate) fn fill_polygon<D, L>(
             // Rows outside the ring's y-band cannot cross it; a ring past the `ring_y` capacity
             // falls back to the full edge test.
             if let Some(&(ry_min, ry_max)) = ring_y.get(r) {
-                if yc < ry_min as f32 || yc > ry_max as f32 {
+                if y < ry_min || y >= ry_max {
                     continue;
                 }
             }
             let mut j = len - 1;
             for i in 0..len {
-                let (xi, yi) = (ring[i].x as f32, ring[i].y as f32);
-                let (xj, yj) = (ring[j].x as f32, ring[j].y as f32);
-                if (yi <= yc && yc < yj) || (yj <= yc && yc < yi) {
+                let (pi, pj) = (ring[i], ring[j]);
+                // The row centre lies in the edge's half-open y-range.
+                if pi.y.min(pj.y) <= y && y < pi.y.max(pj.y) {
                     // A row crossing the outline more than MAX_CROSSINGS times cannot be captured
                     // whole, and pairing a truncated list would break even-odd parity and paint
                     // background-coloured gaps. An unfilled 1 px seam on the densest features
                     // beats a mis-filled span, and the buffer cannot grow inside the RAM budget.
-                    if xs.push(xi + (yc - yi) / (yj - yi) * (xj - xi)).is_err() {
+                    if xs.push(crossing(pi.x, pi.y, pj.x - pi.x, pj.y - pi.y, y)).is_err() {
                         saturated = true;
                         break 'rings;
                     }
@@ -224,29 +257,22 @@ pub(crate) fn fill_polygon<D, L>(
         if saturated || xs.len() < 2 {
             continue;
         }
-        xs.sort_unstable_by(crate::sort::crossings);
+        xs.sort_unstable();
         let mut k = 0;
         while k + 1 < xs.len() {
-            // Spans round outward, per [`fill_span`]. A feature clipped across a chunk boundary
-            // becomes two polygons whose shared edge is clipped independently, so their pixel
-            // staircases can disagree by up to 1 px. The overlap is cheap insurance and invisible
-            // for same-coloured fills.
             fill_span(target, xs[k], xs[k + 1], y, w, color);
             k += 2;
         }
     }
 }
 
-/// Emit one outward-rounded solid span for row `y` covering `left..=right` in sub-pixel x, shared
-/// by [`fill_polygon`] and [`fill_convex_quad`]. Rounding outward and clamping to the panel makes
-/// adjacent fills overlap by at most 1 px rather than leave a hairline crack.
+/// Emit the solid span of row `y` between two crossings.
 #[inline]
-fn fill_span<D>(target: &mut D, left: f32, right: f32, y: i32, w: i32, color: D::Color)
+fn fill_span<D>(target: &mut D, left: Crossing, right: Crossing, y: i32, w: i32, color: D::Color)
 where
     D: DrawTarget,
 {
-    let x0 = (libm::floorf(left) as i32).max(0);
-    let x1 = (libm::ceilf(right) as i32).min(w - 1);
+    let (x0, x1) = span_of(left, right, w);
     if x1 >= x0 {
         let _ = target.fill_solid(&Rectangle::new(Point::new(x0, y), Size::new((x1 - x0 + 1) as u32, 1)), color);
     }
@@ -264,14 +290,13 @@ struct SpanRun {
 fn extend_span<D: DrawTarget>(
     target: &mut D,
     run: &mut Option<SpanRun>,
-    left: f32,
-    right: f32,
+    left: Crossing,
+    right: Crossing,
     y: i32,
     w: i32,
     color: D::Color,
 ) {
-    let left = (libm::floorf(left) as i32).max(0);
-    let right = (libm::ceilf(right) as i32).min(w - 1);
+    let (left, right) = span_of(left, right, w);
     if let Some(prior) = run {
         if prior.left == left && prior.right == right && prior.bottom + 1 == y {
             prior.bottom = y;
@@ -298,41 +323,16 @@ fn flush_span<D: DrawTarget>(target: &mut D, run: &mut Option<SpanRun>, color: D
 }
 
 /// Scan-convert a convex four-point quad, a thick stroke segment's swept rectangle, as one solid
-/// span per row. A convex quad crosses any scanline exactly twice, so the generic filler's
-/// crossing buffer, per-row sort and per-ring bookkeeping are all avoidable: keep the minimum and
-/// maximum active x and emit a single rectangle.
-///
-/// Byte-identical to [`fill_polygon`] on the same quad, which is a hard requirement. The per-row
-/// crossing therefore uses the exact same expression rather than a hoisted reciprocal slope, whose
-/// different float rounding drifts spans by a pixel on some quads. The half-open edge rule and the
-/// outward span rounding are likewise the same pixel contract. The saved work is the scratch
-/// buffer, the sort and the ring machinery, not the division.
+/// span per row. A convex quad crosses a row exactly twice, so the crossing buffer, the per-row
+/// sort and the ring bookkeeping of [`fill_polygon`] all go: the span runs from the lesser
+/// crossing to the greater.
 ///
 /// `round_pt` can collapse a short or shallow segment's quad to a triangle or a zero-area sliver,
-/// which still cross any row at most twice. A row that somehow presents more than two crossings
-/// falls through to the same even-odd sort-and-pair [`fill_polygon`] runs, so the output can never
-/// drift from the general filler.
-///
-/// Fixed-size and allocation-free: at most four stack edge records. `#[inline(never)]` keeps these
-/// locals off the already-deep stroker frame.
-#[inline(never)]
+/// which still cross a row at most twice. A row with more crossings takes the even-odd pairing.
 pub(crate) fn fill_convex_quad<D>(target: &mut D, quad: &[Point; 4], color: D::Color, w: i32, h: i32)
 where
     D: DrawTarget,
 {
-    /// One non-horizontal quad side in [`fill_polygon`]'s `i`/`j` roles: `xi`/`yi` are vertex `i`,
-    /// and `dx`/`dy` are `xj - xi` and `yj - yi`. The half-open active test drops horizontal sides
-    /// for free, because they can never satisfy it.
-    struct Edge {
-        y_min: f32,
-        y_max: f32,
-        xi: f32,
-        yi: f32,
-        dx: f32,
-        dy: f32,
-    }
-
-    // Union y-range clamped to the framebuffer, exactly as `fill_polygon`.
     let mut ymin = i32::MAX;
     let mut ymax = i32::MIN;
     for p in quad {
@@ -341,59 +341,26 @@ where
     }
     ymin = ymin.max(0);
     ymax = ymax.min(h - 1);
-    if ymin > ymax {
-        return;
-    }
-
-    // Build the at most four non-horizontal edges once, iterating `i` and `j` as `fill_polygon`
-    // does.
-    let mut edges: Vec<Edge, 4> = Vec::new();
-    let mut prev = quad[3];
-    for &cur in quad {
-        if prev.y != cur.y {
-            let (xi, yi) = (cur.x as f32, cur.y as f32);
-            let (xj, yj) = (prev.x as f32, prev.y as f32);
-            let (y_min, y_max) = if yi < yj { (yi, yj) } else { (yj, yi) };
-            let _ = edges.push(Edge { y_min, y_max, xi, yi, dx: xj - xi, dy: yj - yi });
-        }
-        prev = cur;
-    }
 
     for y in ymin..=ymax {
-        let yc = y as f32 + 0.5;
-        // Keep the min and max active x directly, with a tiny fixed record of every crossing so a
-        // degenerate row with more than two can fall back to exact even-odd.
-        let mut lo = f32::INFINITY;
-        let mut hi = f32::NEG_INFINITY;
-        let mut xs4 = [0.0f32; 4];
+        let mut xs = [0 as Crossing; 4];
         let mut n = 0usize;
-        for e in &edges {
-            if e.y_min <= yc && yc < e.y_max {
-                // Bit-for-bit `fill_polygon`'s crossing: `xi + (yc - yi)/(yj - yi)*(xj - xi)`.
-                let x = e.xi + (yc - e.yi) / e.dy * e.dx;
-                xs4[n] = x;
+        let mut prev = quad[3];
+        for &cur in quad {
+            if cur.y.min(prev.y) <= y && y < cur.y.max(prev.y) {
+                xs[n] = crossing(cur.x, cur.y, prev.x - cur.x, prev.y - cur.y, y);
                 n += 1;
-                if x < lo {
-                    lo = x;
-                }
-                if x > hi {
-                    hi = x;
-                }
             }
-        }
-        if n < 2 {
-            continue; // matches `fill_polygon`'s `xs.len() < 2` row skip
+            prev = cur;
         }
         if n == 2 {
-            fill_span(target, lo, hi, y, w, color); // the fast path: sort of two is just (min, max)
-        } else {
-            // A rounded quad presenting 3 or 4 crossings on this row is non-convex, so mirror
-            // `fill_polygon` exactly and the specialized filler can never diverge from it.
-            let s = &mut xs4[..n];
-            s.sort_unstable_by(crate::sort::crossings);
+            fill_span(target, xs[0].min(xs[1]), xs[0].max(xs[1]), y, w, color);
+        } else if n > 2 {
+            let xs = &mut xs[..n];
+            xs.sort_unstable();
             let mut k = 0;
             while k + 1 < n {
-                fill_span(target, s[k], s[k + 1], y, w, color);
+                fill_span(target, xs[k], xs[k + 1], y, w, color);
                 k += 2;
             }
         }
@@ -435,7 +402,7 @@ mod tests {
             let mut actual = MockDisplay::<BinaryColor>::new();
             expected.set_allow_overdraw(true);
             actual.set_allow_overdraw(true);
-            let mut xs: Vec<f32, MAX_CROSSINGS> = Vec::new();
+            let mut xs: Vec<i32, MAX_CROSSINGS> = Vec::new();
             let mut edges: Vec<PackedEdge, MAX_SCREEN_POINTS> = Vec::new();
             let rings: std::vec::Vec<u16> = if case % 3 == 0 && len >= 6 {
                 std::vec![(len / 2) as u16, (len - len / 2) as u16]
@@ -551,7 +518,7 @@ mod tests {
         poly.push(Point::new(0, HBOTTOM)).unwrap(); // base bottom edge (closing edge → (0,0))
 
         let mut target = RowFill { rows: [0; H as usize] };
-        let mut xs: Vec<f32, MAX_CROSSINGS> = Vec::new();
+        let mut xs: Vec<i32, MAX_CROSSINGS> = Vec::new();
         let len = poly.len();
         fill_polygon(&mut target, &poly, &[len], BinaryColor::On, W, H, &mut xs);
 

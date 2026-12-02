@@ -1,0 +1,24 @@
+[package]
+name = "obc-m33-profile"
+version = "0.1.0"
+edition = "2021"
+publish = false # a measuring tool, never shipped
+description = "The map render path as a bare-metal Cortex-M33 image, for instruction counts under an emulator"
+
+# A standalone root, like the board crate: it builds for thumbv8m.main-none-eabihf with the board's
+# flags, so the root workspace, which builds for the host, must not adopt it.
+[workspace]
+
+[dependencies]
+obc-reader = { path = "../../firmware/obc-reader" }
+obc-render = { path = "../../firmware/obc-render" }
+obc-display = { path = "../../firmware/obc-display" }
+embedded-graphics = "0.8"
+
+# The board image's profile, so the counted code is the code the device runs.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = 2
+panic = "abort"

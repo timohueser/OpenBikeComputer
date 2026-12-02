@@ -20,7 +20,6 @@ mod collect;
 mod fill;
 mod font_data;
 mod overlay;
-mod sort;
 
 mod stroke;
 pub mod surface;
@@ -32,7 +31,7 @@ pub use canvas::{rect, Canvas};
 pub use overlay::{OverlayChunk, RouteOverlaySource};
 
 pub use surface::Surface;
-pub use text::{draw_text, glyph_supported, text_width, Font, TextAlign};
+pub use text::{draw_text, draw_text_halo, glyph_supported, text_width, Font, TextAlign};
 pub use viewport::{mpp_for_zoom, round_coord, zoom_for_mpp, Viewport};
 
 use collect::{FrameScratch, ScreenPoint, Span};
@@ -172,7 +171,7 @@ const _: () = assert!(
 #[derive(Default)]
 pub(crate) struct DrawScratch {
     points: SharedPoints,
-    pub(crate) xs: Vec<f32, MAX_CROSSINGS>,
+    pub(crate) xs: Vec<fill::Crossing, MAX_CROSSINGS>,
 }
 
 /// A monotonic microsecond clock for the stage timings of [`RenderScratch::render_timed`]. This

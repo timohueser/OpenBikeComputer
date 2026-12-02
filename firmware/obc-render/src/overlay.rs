@@ -246,7 +246,7 @@ where
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fill_chevron<D>(
     target: &mut D,
-    xs: &mut Vec<f32, MAX_CROSSINGS>,
+    xs: &mut Vec<crate::fill::Crossing, MAX_CROSSINGS>,
     c: (f32, f32),
     fwd: (f32, f32),
     tip: f32,

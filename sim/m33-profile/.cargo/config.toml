@@ -1,0 +1,5 @@
+[build]
+target = "thumbv8m.main-none-eabihf"
+
+[target.thumbv8m.main-none-eabihf]
+rustflags = ["-C", "target-feature=+strict-align", "-C", "link-arg=-Tlink.x", "-C", "link-arg=--nmagic"]
