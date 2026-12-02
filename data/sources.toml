@@ -1717,6 +1717,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-cover-it-23"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Land Cover RAVA 2022, 10 m for the TrailView ground material of Valle d’Aosta"
+licence = "CC-BY-4.0"
+licence_url = "https://geodati.gov.it/geoportale/visualizzazione-metadati/scheda-metadati?metadataid=r_vda%3A04407-META%3A20240717%3A095000"
+attribution = "Land Cover RAVA 2022, 10 m © Regione Autonoma Valle d’Aosta, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and indicate modifications"
+fetch = { kind = "http", url = "https://geoprodotti.regione.vda.it/download/suolo/carta_copertura_suolo_2022.zip" }
+extent = [6.78, 45.45, 7.96, 46.0]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "geology-es"
 kind = "data"
 group = "Land cover and imagery"
