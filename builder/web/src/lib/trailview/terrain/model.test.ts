@@ -36,6 +36,8 @@ class FakeWorker {
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+/** The tests count rows of a 32 MiB texture: 2,047 rows after the table. */
+const BUDGET = { ...BUDGETS.desktop, recordsMb: 32 };
 // Two cells of the fixture's zoom-13 tile 4286/2888.
 const A = { level: CELL_LEVEL, x: 4286 * 8, y: 2888 * 8 }, B = { level: CELL_LEVEL, x: 4286 * 8 + 1, y: 2888 * 8 };
 
@@ -50,7 +52,7 @@ describe('the records store', () => {
         FakeWorker.all = [];
         vi.stubGlobal('Worker', FakeWorker);
         vi.stubGlobal('fetch', async () => new Response(readFileSync(new URL('../plan/pkg/obc_ground_plan_bridge_bg.wasm', import.meta.url))));
-        const records = new Records(features, async () => undefined, () => {}, new AbortController().signal);
+        const records = new Records(features, async () => undefined, () => {}, new AbortController().signal, undefined, undefined, undefined, BUDGET);
         for (let i = 0; i < 20 && FakeWorker.all.length < 2; i++) await settle();
         await settle();
         /** The builds that the workers hold, taken from them. */
@@ -206,7 +208,7 @@ describe('the records store', () => {
         FakeWorker.all = [];
         vi.stubGlobal('Worker', FakeWorker);
         vi.stubGlobal('fetch', async () => new Response(readFileSync(new URL('../plan/pkg/obc_ground_plan_bridge_bg.wasm', import.meta.url))));
-        const records = new Records(async () => new ArrayBuffer(4), async () => undefined, () => {}, new AbortController().signal);
+        const records = new Records(async () => new ArrayBuffer(4), async () => undefined, () => {}, new AbortController().signal, undefined, undefined, undefined, BUDGET);
         for (let i = 0; i < 20 && FakeWorker.all.length < 2; i++) await settle();
         await settle();
         const mesh = [{ node: B, distance: 0 }], rims = new Map<string, number>();
@@ -232,7 +234,7 @@ describe('the records store', () => {
         FakeWorker.all = [];
         vi.stubGlobal('Worker', FakeWorker);
         vi.stubGlobal('fetch', async () => new Response(readFileSync(new URL('../plan/pkg/obc_ground_plan_bridge_bg.wasm', import.meta.url))));
-        const records = new Records(async () => new ArrayBuffer(4), async () => undefined, () => {}, new AbortController().signal);
+        const records = new Records(async () => new ArrayBuffer(4), async () => undefined, () => {}, new AbortController().signal, undefined, undefined, undefined, BUDGET);
         for (let i = 0; i < 20 && FakeWorker.all.length < 2; i++) await settle();
         await settle();
         const mesh = [{ node: B, distance: 0 }];
@@ -269,7 +271,7 @@ describe('the records store', () => {
         FakeWorker.all = [];
         vi.stubGlobal('Worker', FakeWorker);
         vi.stubGlobal('fetch', async () => new Response(readFileSync(new URL('../plan/pkg/obc_ground_plan_bridge_bg.wasm', import.meta.url))));
-        const records = new Records(async () => new ArrayBuffer(4), async () => undefined, () => {}, new AbortController().signal);
+        const records = new Records(async () => new ArrayBuffer(4), async () => undefined, () => {}, new AbortController().signal, undefined, undefined, undefined, BUDGET);
         for (let i = 0; i < 20 && FakeWorker.all.length < 2; i++) await settle();
         await settle();
         // Cells in the middle of tile 4286/2888 read it alone; cells at its east edge read 4287/2888 too.
@@ -361,7 +363,7 @@ describe('the records store', () => {
         FakeWorker.all = [];
         vi.stubGlobal('Worker', FakeWorker);
         vi.stubGlobal('fetch', async () => new Response(readFileSync(new URL('../plan/pkg/obc_ground_plan_bridge_bg.wasm', import.meta.url))));
-        const records = new Records(async () => new ArrayBuffer(4), async () => undefined, () => {}, new AbortController().signal);
+        const records = new Records(async () => new ArrayBuffer(4), async () => undefined, () => {}, new AbortController().signal, undefined, undefined, undefined, BUDGET);
         for (let i = 0; i < 20 && FakeWorker.all.length < 2; i++) await settle();
         await settle();
         const C = { level: CELL_LEVEL, x: A.x + 3, y: A.y + 3 }, worker = FakeWorker.all[0];
@@ -394,7 +396,7 @@ describe('the device cache of built cells', () => {
         vi.resetModules();
         const { Records } = await import('./model');
         const meshes: ArrayBuffer[] = [];
-        const records = new Records(async () => new ArrayBuffer(4), async () => undefined, () => {}, new AbortController().signal, mesh => meshes.push(mesh.bytes), () => {}, { release, version });
+        const records = new Records(async () => new ArrayBuffer(4), async () => undefined, () => {}, new AbortController().signal, mesh => meshes.push(mesh.bytes), () => {}, { release, version }, BUDGET);
         for (let i = 0; i < 20 && FakeWorker.all.length < 2; i++) await settle();
         await settle();
         const blocks = () => {
