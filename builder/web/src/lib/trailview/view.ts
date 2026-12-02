@@ -75,9 +75,6 @@ export function parseView(search: string, fallback: View): View {
 /** The finest terrain level of the page, `finest=16` to `18`: a debug option that caps it as a lower quality does. Read once. */
 export const finestOf = (search: string) => number(new URLSearchParams(search).get('finest'), 16, FINEST) ?? FINEST;
 
-/** The look of the verge beside asphalt roads, `verge=1` to `4` (VERGE_LOOKS of plan/piece.wgsl), else the approved 0: to compare looks. Read once. */
-export const vergeOf = (search: string) => number(new URLSearchParams(search).get('verge'), 0, 4) ?? 0;
-
 /** The tier of the page, `tier=phone`, else `desktop`. Read once, as the render scale is. */
 export const tierOf = (search: string): Tier => (new URLSearchParams(search).get('tier') === 'phone' ? 'phone' : 'desktop');
 
