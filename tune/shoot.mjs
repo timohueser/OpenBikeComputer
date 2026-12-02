@@ -28,7 +28,7 @@ const main = () => process.env.OBC_TUNE_MAIN ?? ROOT;
  * the release that OBC_TUNE_RELEASE, a planner catalogue, serves. Throws when they number the
  * regions in another way than the release, whose region tiles were baked with its rules.
  */
-export async function rulesOf(unit, catalog) {
+async function rulesOf(unit, catalog) {
     const bundle = execFileSync('uv', ['run', '--locked', '--group', 'trailview', 'python', '-c',
         'import sys\nfrom tools.trailview import rules\nruleset = rules.load()\nproblems = rules.validate(ruleset)\nif problems: sys.exit("\\n".join(problems))\nsys.stdout.buffer.write(rules.encoded(rules.bundle(ruleset)[0]))'],
         { cwd: ROOT, maxBuffer: 1 << 28 });
@@ -39,6 +39,15 @@ export async function rulesOf(unit, catalog) {
         throw new Failure('the rules of this checkout number the regions and places in another way than the served release (a new subregion or a new place in a pack). Bake the boxes again, then shoot.');
     }
     return write(scratch(unit, 'rules.json'), bundle);
+}
+
+/**
+ * The shoot script's arguments that draw the served release of this session's slot, else of
+ * OBC_TUNE_RELEASE, with the rules of this checkout; none without either.
+ */
+export async function servedOf(unit) {
+    const catalog = process.env.OBC_TUNE_SLOT_RELEASE || process.env.OBC_TUNE_RELEASE;
+    return catalog ? ['--catalog', catalog, '--rules', await rulesOf(unit, catalog)] : [];
 }
 
 /** The photograph of a spot, kept on this machine after the first request. */
@@ -70,8 +79,7 @@ export async function shoot({ positionals: [text], values, extra }) {
     if (!spots.length) throw new Failure(`no spot of ${region}${wanted ? ` is named ${values.spot}` : ''}: see tune/spots/${region}.json`);
     const out = scratch(unit, 'shoot'), renders = join(out, 'renders');
     rmSync(out, { recursive: true, force: true });
-    const rules = process.env.OBC_TUNE_RELEASE ? ['--rules', await rulesOf(unit, process.env.OBC_TUNE_RELEASE)] : [];
-    render(spots.map(spot => ({ name: spot.id, view: viewOf(spot) })), renders, [...rules, ...extra]);
+    render(spots.map(spot => ({ name: spot.id, view: viewOf(spot) })), renders, [...await servedOf(unit), ...extra]);
 
     const pictures = await studio(), images = [];
     try {
