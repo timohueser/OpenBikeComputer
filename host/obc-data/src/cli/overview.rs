@@ -299,7 +299,8 @@ fn state(
         at,
         release: None,
         made: None,
-        serve: matches!(target, Target::Dir(_)).then(|| super::serve_cli::listening(root, name, true)),
+        serve: matches!(target, Target::Dir(_))
+            .then(|| super::serve_cli::listening(root, name, true, super::serve_cli::PORT)),
         lock: None,
         lock_error: None,
         region: None,

@@ -70,6 +70,7 @@ pub enum Opcode {
     Format = 0x08,
     ArchiveRide = 0x09,
     StorageInfo = 0x0A,
+    RequestInstall = 0x0B,
 }
 
 impl Opcode {
@@ -86,6 +87,7 @@ impl Opcode {
             0x08 => Opcode::Format,
             0x09 => Opcode::ArchiveRide,
             0x0A => Opcode::StorageInfo,
+            0x0B => Opcode::RequestInstall,
             _ => return None,
         })
     }
@@ -107,6 +109,7 @@ impl Opcode {
             Opcode::Format => FORMAT_BODY_LEN,
             Opcode::ArchiveRide => ARCHIVE_BODY_LEN,
             Opcode::StorageInfo => 0,
+            Opcode::RequestInstall => 32,
         }
     }
 }
@@ -323,6 +326,7 @@ pub enum Request {
     Arm(ArmRequest),
     Format(FormatRequest),
     ArchiveRide(ArchiveSource),
+    RequestInstall(PackageRef),
     StorageInfo,
 }
 
@@ -382,6 +386,13 @@ pub struct CancelRequest {
 pub struct ArmRequest {
     pub package: ObjectId,
     pub expected: Revision,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PackageRef {
+    pub store: StoreId,
+    pub id: ObjectId,
+    pub revision: Revision,
 }
 
 /// The current identity is the destructive confirmation; a client sends zero only when `LIST`
@@ -444,6 +455,18 @@ pub fn decode_request(record: &[u8]) -> Result<(Header, Request), ControlError> 
         Opcode::Format => decode_format(body).map(Request::Format),
         Opcode::ArchiveRide => decode_archive(body).map(Request::ArchiveRide),
         Opcode::StorageInfo => Ok(Request::StorageInfo),
+        Opcode::RequestInstall => {
+            let package = PackageRef {
+                store: StoreId(body[..16].try_into().unwrap()),
+                id: ObjectId(u64_at(body, 16)),
+                revision: Revision(u64_at(body, 24)),
+            };
+            if package.store.0 == [0; 16] || !package.id.is_some() || package.revision == Revision::HEAD {
+                Err(bad_combination())
+            } else {
+                Ok(Request::RequestInstall(package))
+            }
+        }
     };
     match decoded {
         Ok(message) => Ok((Header { opcode, request }, message)),
@@ -563,7 +586,13 @@ fn decode_format(body: &[u8]) -> Result<FormatRequest, Refusal> {
 
 /// Writes the header into `out` and returns the whole record's length, or `None` when the caller's
 /// buffer cannot hold the frame.
-fn write_header(out: &mut [u8], opcode: Opcode, flags: u16, payload: usize, request: RequestId) -> Option<usize> {
+pub(super) fn write_header(
+    out: &mut [u8],
+    opcode: Opcode,
+    flags: u16,
+    payload: usize,
+    request: RequestId,
+) -> Option<usize> {
     let total = HEADER_LEN + payload;
     if out.len() < total || payload > u16::MAX as usize {
         return None;
@@ -691,14 +720,18 @@ pub fn encode_put(
     revision: Revision,
     payload_len: u64,
     crc: u32,
+    store: Option<StoreId>,
 ) -> Option<usize> {
-    let total = write_header(out, Opcode::Put, flags::RESPONSE, 32, request)?;
+    let total = write_header(out, Opcode::Put, flags::RESPONSE, if store.is_some() { 48 } else { 32 }, request)?;
     let body = &mut out[HEADER_LEN..total];
     body.fill(0);
     body[0..8].copy_from_slice(&id.0.to_le_bytes());
     body[8..16].copy_from_slice(&revision.0.to_le_bytes());
     body[16..24].copy_from_slice(&payload_len.to_le_bytes());
     body[24..28].copy_from_slice(&crc.to_le_bytes());
+    if let Some(store) = store {
+        body[32..48].copy_from_slice(&store.0);
+    }
     Some(total)
 }
 

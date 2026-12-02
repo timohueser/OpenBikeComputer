@@ -79,7 +79,7 @@ try {
             // The terrain only: the plants, the shadows and the still view's frames change no probe.
             for (let i = 0; i < 3000 && !(t.terrain.idle && t.terrain.pages.idle); i++) await t.nextFrame();
             await t.nextFrame();
-            const read = await Promise.all(points.map(text => t.terrain.probeAt(decode(text), true)));
+            const read = await Promise.all(points.map(text => t.terrain.probeAt(decode(text), { clear: 0 })));
             return {
                 reach: t.terrain.pages.maskReach,
                 quality: t.terrain.quality,

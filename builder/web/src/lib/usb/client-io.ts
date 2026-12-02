@@ -66,7 +66,9 @@ export function nativeError(error: NativeError, opcode: number, signal?: AbortSi
         case "io": return new DeviceError("device-error", "The transfer could not complete its input or output.");
         case "storeChanged": return new DeviceError("link", "The card changed. Reconnect and refresh the library.");
         case "notCommitted": return new DeviceError("device-error", "The device did not commit the operation.");
-        case "outcomeUnknown": return new DeviceError("link", "The device disconnected before its result was known.");
+        case "outcomeUnknown": return new DeviceError("link", opcode === Opcode.RequestInstall
+            ? "Check the device for an update confirmation before sending again."
+            : "The device did not acknowledge the operation.");
         default: return new DeviceError("protocol", "The device sent an invalid response. Reconnect and try again.");
     }
 }
@@ -406,7 +408,12 @@ export class ClientIO {
         this.reads.abort();
         this.operation?.writes.abort();
         this.operation?.cleanup();
-        this.operation?.reject(new DeviceError("link", "The device link was closed."));
+        if (this.operation) {
+            const { opcode } = this.operation;
+            this.operation.reject(opcode === Opcode.RequestInstall
+                ? nativeError({ kind: "outcomeUnknown" }, opcode)
+                : new DeviceError("link", "The device link was closed."));
+        }
         this.operation?.release();
         this.operation = null;
         this.frames = [];

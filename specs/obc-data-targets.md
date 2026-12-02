@@ -29,8 +29,10 @@ One table per target. The name of the table is the name of the target, in lowerc
 | `bucket` | string | `r2` only: the name of the bucket. `OBC_R2_BUCKET` must name it to write the target |
 | `prefix` | string | `r2` only, optional: the folder under `test/` of the bucket that holds the target, such as `test/run-1`, without `/` at the end. Without it, the root of the bucket. A collection deletes keys of the target, and a folder outside `test/` can hold live keys |
 | `dir` | string | `dir` only, optional: an absolute path, or a path that starts with `~/` for the home directory. Without it, the folder with the name of the target beside the store |
+| `device` | boolean | `dir` only, optional, `true` without it. `false`: the target needs no device part, so a release may hold the planner catalogue alone. An `r2` target always needs both |
 
-The file has `prod`, the public bucket, and `local`, a folder on each machine. The directories of
+The file has `prod`, the public bucket, and `local` and `local-2`, folders on each machine: the
+two slots of the [tune](../tune/README.md#the-tune-machine), with `device = false`. The directories of
 `dir` targets and the store must be disjoint after resolving links.
 
 `obc data` reads an R2 target through the S3 API when it has the credentials, because the public
@@ -80,7 +82,7 @@ list, and the manifest grows with the number of steps, not with the number of fi
 | --- | --- |
 | `settings` | The [settings of the target](obc-data-registry.md#settings-of-a-target) |
 | `outputs` | One output per step, sorted by `step` |
-| `pointers` | `[{key, size, sha256}]`, sorted by `key`: both pointer keys, each with the client file of an output that a client reads there |
+| `pointers` | `[{key, size, sha256}]`, sorted by `key`: both pointer keys, or `planner/catalog.json` alone on a target with `device = false`, each with the client file of an output that a client reads there |
 | `named` | The list of the files under `releases/<folder>/`: `[{key, size, sha256}]`, sorted by `key`. Each is a client file of an output |
 | `sources` | `[{source, version, params, list}]`, sorted by `source`, `params` and `version`: each fetch that an output read, with `params` as sorted `[name, value]` pairs. Its list holds the files that the outputs read: `[{name, url, size, sha256, retrieved}]`, sorted by `name`; `url` is where upstream gives the file, and `retrieved` when a machine retrieved it first. The target holds no copy of these files |
 | `machine` | The machine that made the release |

@@ -234,6 +234,13 @@ impl DfuEffect {
     }
 }
 
+/// The package a delayed scan may read.
+pub enum ScanTarget<P> {
+    Superseded,
+    Card,
+    Package(P),
+}
+
 /// The result of one [`DfuEffect`].
 ///
 /// [`InstallBegan`](DfuOutcome::InstallBegan) is the terminal answer of a successful arm: the board
@@ -297,25 +304,32 @@ impl DfuState {
 
     /// Admit one update request. Most-recent-wins, and superseding invalidates the older token so a
     /// scan answer cannot land on the install that replaced it.
-    pub(crate) fn admit_intent(&mut self, intent: DfuIntent) {
-        self.ops.invalidate();
+    pub(crate) fn admit_intent(&mut self, intent: DfuIntent) -> OperationToken<DfuTag> {
+        let token = self.ops.issue();
         self.request = Some(match intent {
             DfuIntent::ScanRequested => DfuAction::Scan,
             DfuIntent::InstallRequested => DfuAction::Install,
         });
+        token
     }
 
     /// The next bounded update operation, or `None` when nothing is owed.
     pub(crate) fn next_effect(&mut self) -> Option<DfuEffect> {
-        Some(match self.request.take()? {
-            DfuAction::Scan => DfuEffect::Scan { token: self.ops.issue() },
-            DfuAction::Install => DfuEffect::ArmInstall { token: self.ops.issue() },
+        let request = self.request.take()?;
+        let token = self.ops.current().expect("a queued DFU request has a token");
+        Some(match request {
+            DfuAction::Scan => DfuEffect::Scan { token },
+            DfuAction::Install => DfuEffect::ArmInstall { token },
         })
+    }
+
+    pub(crate) fn is_current(&self, token: OperationToken<DfuTag>) -> bool {
+        self.ops.is_current(token)
     }
 
     /// Whether `outcome` still answers the phase the domain is waiting for.
     pub(crate) fn accepts(&self, outcome: &DfuOutcome) -> bool {
-        self.ops.is_current(outcome.token())
+        self.is_current(outcome.token())
     }
 
     /// A terminal answer landed: the phase is over, so a repeat of it is no longer current.

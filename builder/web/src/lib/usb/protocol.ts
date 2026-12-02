@@ -34,6 +34,7 @@ export const Opcode = {
     Format: 0x08,
     ArchiveRide: 0x09,
     StorageInfo: 0x0a,
+    RequestInstall: 0x0b,
 } as const;
 export type Opcode = (typeof Opcode)[keyof typeof Opcode];
 
@@ -48,6 +49,7 @@ const OPCODE_NAMES: Readonly<Record<Opcode, string>> = {
     [Opcode.Format]: "FORMAT",
     [Opcode.ArchiveRide]: "ARCHIVE_RIDE",
     [Opcode.StorageInfo]: "STORAGE_INFO",
+    [Opcode.RequestInstall]: "REQUEST_INSTALL",
 };
 
 /** The spec's own name for an opcode, for a message a person will read. */
@@ -235,8 +237,9 @@ export interface GetResponse {
     readonly payloadCrc32: number;
 }
 
-/** The 32-byte PUT response. `objectId` is the assigned one when the request created an object. */
+/** The PUT response. `objectId` is the assigned one when the request created an object. */
 export interface PutResponse {
+    readonly storeId: string | null;
     readonly objectId: bigint;
     readonly revision: bigint;
     readonly payloadLength: bigint;

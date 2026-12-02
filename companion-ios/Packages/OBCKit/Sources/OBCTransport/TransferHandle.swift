@@ -13,6 +13,7 @@ public struct TransferHandle: Sendable {
 
     private let outcomePromise: AsyncPromise<TransferOutcome>
     private let assignedObjectIDPromise: AsyncPromise<DeviceObjectID?>?
+    private let receipt: AsyncPromise<FirmwareReceipt?>?
     private let onCancel: @Sendable () -> Void
     private let onResume: @Sendable () -> Void
 
@@ -20,12 +21,14 @@ public struct TransferHandle: Sendable {
         progress: AsyncStream<TransferProgress>,
         outcome: AsyncPromise<TransferOutcome>,
         assignedObjectID: AsyncPromise<DeviceObjectID?>? = nil,
+        firmwareReceipt: AsyncPromise<FirmwareReceipt?>? = nil,
         onCancel: @escaping @Sendable () -> Void,
         onResume: @escaping @Sendable () -> Void
     ) {
         self.progress = progress
         self.outcomePromise = outcome
         self.assignedObjectIDPromise = assignedObjectID
+        self.receipt = firmwareReceipt
         self.onCancel = onCancel
         self.onResume = onResume
     }
@@ -43,6 +46,11 @@ public struct TransferHandle: Sendable {
     /// `nil` when this handle carries no id, such as a download. Await it after `outcome`.
     public var assignedObjectID: DeviceObjectID? {
         get async { assignedObjectIDPromise == nil ? nil : await assignedObjectIDPromise!.value }
+    }
+
+    /// The receipt for this firmware PUT, available after it commits.
+    public var firmwareReceipt: FirmwareReceipt? {
+        get async { await receipt?.value }
     }
 
     /// Abort the transfer and tear the channel down cleanly.

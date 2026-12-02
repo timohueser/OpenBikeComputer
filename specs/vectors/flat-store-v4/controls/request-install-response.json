@@ -1,0 +1,20 @@
+{
+  "name": "request-install-response",
+  "suite": "flat-store-v4",
+  "kind": "control",
+  "direction": "response",
+  "opcode": {
+    "name": "REQUEST_INSTALL",
+    "value": 11
+  },
+  "header": {
+    "magic": "OBC4",
+    "major": 4,
+    "flags": 1,
+    "payloadLength": 0,
+    "requestId": 10763
+  },
+  "note": "The device accepted the confirmation request.",
+  "body": {},
+  "frame": "4f424334040b0100000000000b2a0000"
+}

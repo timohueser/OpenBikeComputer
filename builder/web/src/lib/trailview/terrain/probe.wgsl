@@ -12,12 +12,17 @@ fn probe(@builtin(global_invocation_id) id: vec3u) {
     }
 }
 
-// 1 where kept_off keeps a plant off a point, else 0: the census's test of plants in water. A clearance of 0
-// is less strict than a plant's own (plants.wgsl): near a way's edge it counts points where a plant keeps off.
+// 1 where kept_off keeps a thing off a point at clearance KEPT_CLEAR, else 0, from the mask of level KEPT_LEVEL or,
+// for 0, of the drawn level: the census's test of plants in water takes a clearance of 0, which is less strict than
+// a plant's own (plants.wgsl): near a way's edge it counts points where a plant keeps off.
+override KEPT_CLEAR: f32 = 0.0;
+override KEPT_LEVEL: u32 = 0u;
+
 @compute @workgroup_size(64)
 fn kept_probe(@builtin(global_invocation_id) id: vec3u) {
     if (id.x < arrayLength(&points)) {
-        probed[id.x] = select(0.0, 1.0, kept_off(points[id.x], 0.0));
+        let s = points[id.x];
+        probed[id.x] = select(0.0, 1.0, kept_at(s, KEPT_CLEAR, select(u32(ceil(lod(s))), KEPT_LEVEL, KEPT_LEVEL != 0u)));
     }
 }
 

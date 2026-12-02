@@ -48,11 +48,25 @@ struct ArchiveReceiptTests {
 
     @Test func missingReplyTimesOutAndReleasesLaneForRetry() async throws {
         let link = ReceiptLink(steps: [.park, .reply(0)])
-        let client = TransferClient(link: link, archiveResponseTimeout: .milliseconds(20))
+        let client = TransferClient(link: link, confirmationTimeout: .milliseconds(20))
         await #expect(throws: TransferClientError.responseTimedOut) { try await send(client, store: link.store) }
         #expect(await link.controlCancels == 1)
         #expect(try await send(client, store: link.store).timestamp == 0)
         #expect(await link.restores == 0)
+    }
+
+    @Test func missingInstallReplyKeepsTheOutcomeUnknown() async throws {
+        let link = ReceiptLink(steps: [.park])
+        let client = TransferClient(link: link, confirmationTimeout: .milliseconds(50))
+        await #expect(throws: TransferClientError.outcomeUnknown) {
+            try await client.requestInstall(storeID: link.store, objectID: ObjectID(rawValue: 83), revision: Revision(rawValue: 17))
+        }
+        let frames = await link.frames
+        #expect(frames.map(\.opcode) == [.list, .requestInstall])
+        var expected = link.store.bytes
+        expected.appendLE(UInt64(83))
+        expected.appendLE(UInt64(17))
+        #expect(frames.last?.payload == expected)
     }
 
     @Test(arguments: 0..<6)
@@ -133,7 +147,7 @@ private actor ReceiptLink: TransferLink {
             body.appendLE(UInt64(17))
             return responseRecord(.list, requestID: frame.requestID, payload: body)
         }
-        guard frame.opcode == .archiveRide, !steps.isEmpty else { throw TransferClientError.unexpectedResponse }
+        guard [.archiveRide, .requestInstall].contains(frame.opcode), !steps.isEmpty else { throw TransferClientError.unexpectedResponse }
         switch steps.removeFirst() {
         case .reply(let timestamp): return response(frame, timestamp: timestamp)
         case .drop: throw TransferLinkLost()

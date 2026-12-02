@@ -1,11 +1,12 @@
 // The records of the cells about the eye on the device: built in plan workers from the
-// cells' inputs, kept nearest first within RECORDS_MB, in one texture of MODEL_ROW words per row that
-// the stamp pass reads (model.wgsl). Row 0 holds a table of the cells about the eye; each block takes
-// whole rows after it. One rank orders the rows: the block of a nearer cell is better, by the cell's own
-// distance to the eye. A cell builds only for rows that are free for it, or for its rim, which the mesh
-// of a neighbour with rows reads. The same build gives a cell's rim and, for the cells that the mesh
-// wants, keeps the input of its mesh in its worker, which meshes it once the rims of its eight neighbours
-// are here: each cell builds once. With a cache key, built cells and meshes go to the device cache
+// cells' inputs, kept within the budget's `recordsMb`, in one texture of MODEL_ROW words per row that
+// the stamp pass reads (model.wgsl). A cell has two blocks, each in whole rows of its own: its near block,
+// which the lookup pages and its mesh read, and its far block, which the stroke pages draw (strokes.ts).
+// Row 0 holds a table of the near blocks of the cells about the eye. One rank of blocks orders the rows
+// (`fitting`). A cell builds in full where its near block can get rows or the mesh of a neighbour with rows
+// reads its rim; any other cell of the rank builds its far block alone. A full build gives a cell's rim and,
+// for the cells that the mesh wants, keeps the input of its mesh in its worker, which meshes it once the rims
+// of its eight neighbours are here. With a cache key, built cells and meshes go to the device cache
 // (device-cache.ts), which a cell reads before it collects its inputs. A worker's answer asks for the next
 // cells at once, also between frames.
 import { stopped } from '../stream/terrain';
@@ -14,30 +15,27 @@ import { bridge, planWorker } from '../plan/bridge';
 import { cellInputs, type CellInputs, type StoredTiles } from '../plan/inputs';
 import { BUDGETS, MiB, type Budget } from '../budget';
 import { feature_tiles, wanted } from '../plan/pkg/obc_ground_plan_bridge.js';
-import type { CellBuilt, Failed, Meshed, Missing, PlanRequest } from '../plan/plan-worker';
-import { distances, key, type Node } from './lod';
+import type { CellBuilt, Failed, FarBuilt, Meshed, Missing, PlanRequest } from '../plan/plan-worker';
+import { distances, FINEST, key, type Node } from './lod';
 import type { FeatureTiles } from './stamps';
+import { strokesOf, type CellStrokes } from './strokes';
 
 /** Words per row of the texture: MODEL_ROW of records.wgsl. */
 export const MODEL_ROW = 4096;
 /** The level of the nodes that are cells: zoom 16, NEAR of bins.ts. */
 export const CELL_LEVEL = 16;
-/**
- * The records' GPU memory. The nearest cells hold it; a town shrinks how far they reach. It holds
- * every wanted cell of a town view of the fixture.
- */
-export const RECORDS_MB = 32;
-export const ROWS = (RECORDS_MB * 2 ** 20) / (MODEL_ROW * 4);
 /** The table's first word, as M_TABLE of model.wgsl, and its cells per side about the eye. */
 const TABLE_MAGIC = 0x4f42540a;
 const TABLE = 48;
 /** The builds asked for per plan worker: one runs, and one waits with its inputs for the next free worker. */
 const JOBS = 2;
 /**
- * The rows that a build for rows starts with: free for its block, after the blocks of the nearer cells.
- * A larger block (`large`), and the block of a cell that is tried with fewer free rows, can find no rows.
+ * The rows that a near block not built yet counts: free for it, after the blocks before it in the rank.
+ * A larger block (`large`), and a block that is tried with fewer free rows, can find no rows.
  */
 export const RESERVE_ROWS = 384;
+/** The rows that a far block not built yet counts, as RESERVE_ROWS: more than any far block measured. */
+export const FAR_RESERVE_ROWS = 20;
 /** The growing waits before a cell whose inputs failed is asked for again: a short outage passes, then the cell fails. */
 const RETRY_MS = [1000, 3000, 9000];
 /**
@@ -47,47 +45,71 @@ const RETRY_MS = [1000, 3000, 9000];
 const DOWN_MS = 60_000;
 
 type Ranked = { node: Node; distance: number };
+/** A cell's blocks: the near block, which the lookup pages and the mesh read, and the far block, which the stroke pages draw. */
+type Kind = 'near' | 'far';
+const KINDS: Kind[] = ['near', 'far'];
+const RESERVE: Record<Kind, number> = { near: RESERVE_ROWS, far: FAR_RESERVE_ROWS };
+
+/**
+ * Where a page takes its ways from: none, a lookup of its cell's near block (model.wgsl), or the strokes of its cell's
+ * far block (strokes.wgsl), whose first word in the texture is `far`.
+ */
+export type Source = { kind: 'none' } | { kind: 'lookup' } | { kind: 'strokes'; far: number; strokes: CellStrokes };
+const NONE: Source = { kind: 'none' }, LOOKUP: Source = { kind: 'lookup' };
+
+const rowsOf = (words: Uint32Array) => Math.ceil(words.length / MODEL_ROW);
+
+/**
+ * A block of known size: placed at row `first`, or over, without rows. An over block holds its `words` while a block
+ * before it in the rank, on its way, decides whether it fits; without them, it builds again once the rank gives it rows.
+ */
+type Block = { rows: number; first?: number; words?: Uint32Array };
+const placed = (block: Block | undefined): block is Block & { first: number } => block?.first !== undefined;
+/** Whether a block is not here: not built, or over without its words. */
+const missing = (block: Block | undefined) => !block || (block.first === undefined && !block.words);
 
 type Cell = {
     node: Node;
     distance: number;
-    /** The build on its way, and whether it keeps the cell's mesh input. A built cell keeps its block while it builds again. */
+    /** 'asked' until a build answers. A built cell holds the blocks of its builds: a full build gives both, a far build the far block. */
+    state: 'asked' | 'built' | 'empty' | 'failed';
+    near?: Block;
+    far?: Block;
+    /** The build on its way, whether it is full, and whether it keeps the cell's mesh input. A cell keeps its blocks while it builds again. */
     job?: number;
+    full?: boolean;
     keep?: boolean;
     rim?: Uint32Array;
+    /** The strokes of its placed far block, none for an empty one. */
+    strokes?: CellStrokes;
     /** The worker that keeps the cell's mesh input, and the request of the mesh on its way. */
     worker?: number;
     mesh?: 'asked' | 'done';
     meshJob?: number;
     /** A kept input was lost: the mesh still comes, but the cell's pages no longer wait for it. */
     lost?: boolean;
-    /** The labels of its block that are junctions with a stop arm (mouthLabels). */
+    /** The labels of its near block that are junctions with a stop arm (mouthLabels). */
     mouths?: Set<number>;
     /** The mesh asked for lacks the rim of a failed neighbour: it differs from a built one, so it is not cached. */
     partial?: boolean;
-    /** The crate refused the far block of its last build. */
+    /** The crate refused its far block, which is empty: the cell builds in full, and its pages look its near block up. */
     farFailed?: boolean;
+    /** A full build of a cell that holds its far block failed: it keeps the far block and builds in full no more. */
+    fullFailed?: boolean;
     /** The failed fetches of its inputs since it last built, and whether it waits out RETRY_MS before it is asked again. */
     tries?: number;
     waiting?: boolean;
-} & (
-    // `rows` is the block's size once known. An `over` cell's block has no rows: it asks again when the rank gives it rows.
-    // It holds `words`, its block, while a nearer block on its way decides whether it fits.
-    | { state: 'asked'; rows?: number }
-    | { state: 'built'; first: number; rows: number }
-    | { state: 'over'; rows: number; words?: Uint32Array }
-    | { state: 'empty' }
-    | { state: 'failed' });
+};
 
 export interface RecordsStats {
-    /** Cells with a block, and their bytes on the device. */
+    /** Cells with a placed block, and the bytes of their blocks on the device. */
     cells: number;
     bytes: number;
     /** Metres from the eye to the farthest cell with a block, and to the farthest wanted cell. */
     radius: number;
     wanted: number;
     building: number;
-    /** The median build of a cell in a worker, and of a mesh, in ms. */
+    /** The median full build of a cell in a worker, and of a mesh, in ms. */
     build: number;
     mesh: number;
     /** The cells read from the device cache, and the bytes that it holds. */
@@ -99,13 +121,17 @@ export interface RecordsStats {
     /** The cells whose build failed or whose far block the crate refused. */
     failed: number;
     /**
-     * The builds that the workers answered; the blocks of ranked cells that found no rows and whose rim no mesh reads;
-     * each arrival of a block over RESERVE_ROWS, from a worker or the cache and again for each build of the same cell:
-     * a build for such a block can end without rows.
+     * The full builds and the far builds that the workers answered; the near blocks of mesh cells whose rim no mesh reads,
+     * and the far blocks of ranked cells, that found no rows; each arrival of a near block over RESERVE_ROWS and of a far
+     * block over FAR_RESERVE_ROWS, from a worker or the cache and again for each build of the same cell: a build for such
+     * a block can end without rows.
      */
     builds: number;
+    farBuilds: number;
     refused: number;
+    farRefused: number;
     large: number;
+    farLarge: number;
     error?: string;
 }
 
@@ -117,7 +143,7 @@ const merged = (ranges: [number, number][]) => [...ranges].sort((a, b) => a[0] -
     return out;
 }, []);
 
-/** A cell's mesh (`mesh/mod.rs` of obc-ground-plan gives the bytes) and the first word of its block in the texture. */
+/** A cell's mesh (`mesh/mod.rs` of obc-ground-plan gives the bytes) and the first word of its near block in the texture. */
 export interface CellMeshBytes { node: Node; bytes: ArrayBuffer; block: number; mouths: Set<number> }
 
 /** As LABEL, the junction owner, the junction record (JR, JR_ARM) and ARM_STOP of the crate's `faces::records`. */
@@ -149,19 +175,31 @@ interface Slot { worker: Worker; ready: boolean; jobs: Map<number, string>; buil
 
 /** A build asked for: it waits for its inputs, then for a free worker. */
 interface Job { id: number; name: string; cell: Cell; inputs?: CellInputs }
+/** A cell to build, in full or its far block alone. */
+type Ask = Ranked & { full: boolean };
+/** A placed block that can leave for the block of a target entry. */
+type Leaving = { cell: Cell; kind: Kind; first: number; rows: number };
 
 export class Records {
     private cells = new Map<string, Cell>();
-    /** Free row ranges [first, count]; row 0 is the table. */
-    private free: [number, number][] = [[1, ROWS - 1]];
+    /**
+     * The rows of the texture, from the budget's MiB: the nearest cells hold them, and a town shrinks how far they reach.
+     * Free row ranges [first, count]; row 0 is the table.
+     */
+    readonly rows: number;
+    private free: [number, number][];
     private uploads: { first: number; words: Uint32Array<ArrayBuffer> }[] = [];
-    /** The cells whose block arrived or left since the last `takeChanged`. */
+    /** The cells whose blocks arrived or left since the last `takeChanged`. */
     private changed: Node[] = [];
-    /** The cells that want rows, nearest first, with their own metres from the eye. */
+    /**
+     * The cells that want rows, nearest first, with their own metres from the eye. Each has a far entry; a mesh cell also
+     * has a near entry, `guarded` for the mesh cells among the eye's cell and its eight neighbours.
+     */
     private rank = new Map<string, Ranked>();
-    /** The cells of the rank that get rows, and those that can still get rows once the nearer blocks on their way are known. */
-    private target = new Set<string>();
-    private open = new Set<string>();
+    private guarded = new Set<string>();
+    /** The entries that get rows, and those that can still get rows once the blocks before them on their way are known. */
+    private target: Record<Kind, Set<string>> = { near: new Set(), far: new Set() };
+    private open: Record<Kind, Set<string>> = { near: new Set(), far: new Set() };
     private meshWanted = new Set<string>();
     private origin: [number, number] = [-1, -1];
     private tableDirty = true;
@@ -175,8 +213,9 @@ export class Records {
     private meshTimes: number[] = [];
     private restarts = 0;
     private builds = 0;
-    private refused = 0;
-    private large = 0;
+    private farBuilds = 0;
+    private refused: Record<Kind, number> = { near: 0, far: 0 };
+    private large: Record<Kind, number> = { near: 0, far: 0 };
     private error?: string;
     private wantedM = 0;
     private heap = 0;
@@ -197,6 +236,8 @@ export class Records {
     constructor(private readonly features: FeatureTiles | undefined, private readonly stored: StoredTiles, private readonly onChange: () => void, private readonly stop: AbortSignal,
         private readonly meshed: (mesh: CellMeshBytes) => void = () => {}, private readonly unmeshed: (node: Node) => void = () => {}, private readonly cacheKey?: { release: string; version: string },
         private readonly budget: Budget = BUDGETS.desktop) {
+        this.rows = (budget.recordsMb * MiB) / (MODEL_ROW * 4);
+        this.free = [[1, this.rows - 1]];
         stop.addEventListener('abort', () => this.pool.forEach(({ worker }) => worker.terminate()));
         if (!features) {
             this.error = 'the release has no feature tiles';
@@ -228,7 +269,7 @@ export class Records {
         if (this.stop.aborted) return;
         const worker = planWorker();
         this.pool[k] = { worker, ready: false, jobs: new Map(), heap: 0, tiles: new Set(), carried: new Map() };
-        worker.onmessage = ({ data }: MessageEvent<{ type: 'ready'; error?: string } | CellBuilt | Meshed | Missing | Failed>) => this.receive(k, worker, data);
+        worker.onmessage = ({ data }: MessageEvent<{ type: 'ready'; error?: string } | CellBuilt | FarBuilt | Meshed | Missing | Failed>) => this.receive(k, worker, data);
         worker.onerror = event => {
             if (worker !== this.pool[k].worker) return;
             this.error = `a records worker failed: ${event.message}`;
@@ -268,7 +309,7 @@ export class Records {
         if (slot.heap > this.budget.caps.planHeap * MiB && !slot.jobs.size && !this.asked.length && ![...this.cells.values()].some(cell => cell.worker === k)) this.restart(k);
     }
 
-    private receive(k: number, worker: Worker, data: { type: 'ready'; error?: string } | CellBuilt | Meshed | Missing | Failed): void {
+    private receive(k: number, worker: Worker, data: { type: 'ready'; error?: string } | CellBuilt | FarBuilt | Meshed | Missing | Failed): void {
         const slot = this.pool[k];
         if (worker !== slot.worker) return;
         if ('type' in data) {
@@ -292,33 +333,41 @@ export class Records {
             return;
         }
         if (slot.build === data.id) slot.build = undefined;
-        if ('words' in data) carried.forEach(tile => slot.tiles.add(tile));
+        if ('far' in data) carried.forEach(tile => slot.tiles.add(tile));
         const name = slot.jobs.get(data.id);
         slot.jobs.delete(data.id);
         const cell = name === undefined ? undefined : this.cells.get(name);
         if (!data.ok) {
             console.warn(`Ground plan cell ${name}: ${data.error}`);
-            if (cell?.job === data.id) {
-                cell.job = undefined;
-                if (cell.state === 'asked') Object.assign(cell, { state: 'failed' });
-                else cell.mesh = 'done';
-            } else if (cell?.mesh === 'asked' && cell.meshJob === data.id) {
+            if (cell?.job === data.id && !cell.full) {
+                // A far build that fails gives an empty far block: the cell's pages look its near block up, where it has one.
+                cell.farFailed = true;
+                this.built(cell, new Uint32Array(0));
+            } else if (cell?.job === data.id) this.fail(cell);
+            else if (cell?.mesh === 'asked' && cell.meshJob === data.id) {
                 cell.mesh = 'done';
                 cell.worker = undefined;
             }
             if (data.trapped) this.restart(k);
-        } else if ('words' in data) {
+        } else if ('far' in data) {
             this.heap = Math.max(this.heap, data.heap);
             slot.heap = data.heap;
             if (cell?.job === data.id) {
+                const far = 'error' in data.far ? new Uint32Array(0) : data.far;
                 cell.farFailed = 'error' in data.far;
                 if ('error' in data.far) console.warn(`Ground plan cell ${name}: far block: ${data.far.error}`);
-                this.times = [...this.times.slice(-31), data.ms];
-                this.builds++;
-                this.keep(cell, 'cell', [data.words, data.rim]);
-                if (cell.keep && this.meshWanted.has(name!)) cell.worker = k;
-                else if (cell.keep) worker.postMessage({ type: 'drop', cell: cell.node } satisfies PlanRequest);
-                this.built(cell, data.words, data.rim);
+                if ('words' in data) {
+                    this.times = [...this.times.slice(-31), data.ms];
+                    this.builds++;
+                    this.keep(cell, 'cell', [data.words, data.rim, far]);
+                    if (cell.keep && this.meshWanted.has(name!)) cell.worker = k;
+                    else if (cell.keep) worker.postMessage({ type: 'drop', cell: cell.node } satisfies PlanRequest);
+                    this.built(cell, far, { words: data.words, rim: data.rim });
+                } else {
+                    this.farBuilds++;
+                    this.keep(cell, 'far', [far]);
+                    this.built(cell, far);
+                }
             }
         } else if (cell?.mesh === 'asked' && cell.meshJob === data.id) {
             cell.worker = undefined;
@@ -339,153 +388,210 @@ export class Records {
         this.onChange();
     }
 
-    /** Takes a cell's block and rim, from its worker or the cache. A built cell that built again for its mesh keeps its block. */
-    private built(cell: Cell, words: Uint32Array, rim: Uint32Array): void {
+    /**
+     * Takes a cell's blocks, from its worker or the cache: its far block and, from a full build, its near block and rim.
+     * A placed block stays: the cell built again for its mesh, or its far block arrives again.
+     */
+    private built(cell: Cell, far: Uint32Array, near?: { words: Uint32Array; rim: Uint32Array }): void {
         cell.job = undefined;
         cell.tries = undefined;
-        cell.rim = rim;
-        if (cell.state === 'built') return;
-        const rows = Math.ceil(words.length / MODEL_ROW);
-        if (rows > RESERVE_ROWS) this.large++;
-        Object.assign(cell, { state: 'over', rows, words });
+        if (cell.state === 'asked') cell.state = 'built';
+        if (near) {
+            cell.rim = near.rim;
+            this.take(cell, 'near', near.words);
+        }
+        this.take(cell, 'far', far);
         this.decide();
     }
 
+    private take(cell: Cell, kind: Kind, words: Uint32Array): void {
+        if (placed(cell[kind])) return;
+        const rows = rowsOf(words);
+        if (rows > RESERVE[kind]) this.large[kind]++;
+        cell[kind] = { rows, words };
+    }
+
     /**
-     * The cells of the rank whose blocks fit the rows, nearest first, up to the first that does not fit: so no cell is
-     * refused while a farther cell gets rows. A known block takes its rows. A block not built yet needs RESERVE_ROWS,
-     * which it takes from the cells after it if `sure`. Where the reserve does not fit, the rows fill one cell at a
-     * time: a cell is tried while the mean of the nearer blocks fits and, if `sure`, only once each nearer block is
-     * known, with no cell after it. A block larger than the texture takes no part.
+     * The entries whose blocks fit the rows, in three tiers: the guarded near entries, the far entry of each cell of the
+     * rank, then the near entries of the other mesh cells. Each tier walks nearest first up to its first block that does
+     * not fit, so no block is refused while a farther block of its tier gets rows, and the next tier takes the rows left.
+     * A known block takes its rows. A block not built yet needs its kind's reserve, which it takes
+     * from the blocks after it if `sure`. Where the reserve does not fit, the rows fill one block at a time: a block is
+     * tried while the mean of the known blocks of its kind fits and, if `sure`, only once each block before it is known,
+     * with no block after it. A block larger than the texture takes no part.
      */
-    private fitting(sure: boolean): Set<string> {
-        const out = new Set<string>();
-        let left = ROWS - 1, known = 0, count = 0, coming = 0;
-        for (const name of this.rank.keys()) {
+    private fitting(sure: boolean): Record<Kind, Set<string>> {
+        const out = { near: new Set<string>(), far: new Set<string>() }, known = { near: 0, far: 0 }, count = { near: 0, far: 0 };
+        // A cell whose far block the crate refused ranks its near block in the far block's place.
+        const names = [...this.rank.keys()], refused = (name: string) => this.cells.get(name)?.farFailed === true;
+        const tiers: [Kind, string][][] = [
+            names.filter(name => this.guarded.has(name)).map(name => ['near', name]),
+            names.flatMap((name): [Kind, string][] => (!refused(name) ? [['far', name]] : this.guarded.has(name) ? [] : [['near', name]])),
+            names.filter(name => this.meshWanted.has(name) && !this.guarded.has(name) && !refused(name)).map(name => ['near', name]),
+        ];
+        let left = this.rows - 1, coming = 0;
+        for (const tier of tiers) for (const [kind, name] of tier) {
             const cell = this.cells.get(name);
             if (cell?.state === 'empty' || cell?.state === 'failed') continue;
-            const rows = cell && 'rows' in cell ? cell.rows : undefined;
+            const rows = cell?.[kind]?.rows;
+            // With `sure`, a block that misses only for the reserves of the blocks on their way ends the walk: a later
+            // tier must not take rows that those blocks get.
             if (rows !== undefined) {
-                if (rows > ROWS - 1) continue;
-                if (rows > left) break;
+                if (rows > this.rows - 1) continue;
+                if (rows > left) {
+                    if (sure && coming) return out;
+                    break;
+                }
                 left -= rows;
-                known += rows;
-                count++;
-            } else if (RESERVE_ROWS <= left) {
-                if (sure) left -= RESERVE_ROWS;
+                known[kind] += rows;
+                count[kind]++;
+            } else if (RESERVE[kind] <= left) {
+                if (sure) left -= RESERVE[kind];
                 coming++;
-            } else if ((sure && coming) || !count || left < known / count) break;
-            else if (sure) {
-                out.add(name);
+            } else if ((sure && coming) || !count[kind] || left < known[kind] / count[kind]) {
+                if (sure && coming) return out;
                 break;
             }
-            out.add(name);
+            else if (sure) {
+                out[kind].add(name);
+                return out;
+            }
+            out[kind].add(name);
         }
         return out;
     }
 
     /**
-     * Makes the target: the cells that get rows also if each block on its way takes RESERVE_ROWS. A block that arrived
-     * takes its rows when its cell is in the target. It waits while its cell is `open`: in the target if the nearer
-     * blocks on their way are small. Else it goes: its cell keeps the rim and the size.
+     * Makes the target: the entries that get rows also if each block on its way takes its reserve. An over block with its
+     * words takes its rows when its entry is in the target. It waits while its entry is `open`: in the target if the
+     * blocks before it on their way are small. Else its words go: the cell keeps the block's size.
      */
     private decide(): void {
         this.target = this.fitting(true);
         this.open = this.fitting(false);
-        for (const [name, cell] of this.cells) {
-            if (cell.state !== 'over' || !cell.words) continue;
-            if (this.target.has(name)) this.place(cell, cell.words);
-            else if (!this.open.has(name)) this.refuse(name, cell);
+        for (const [name, cell] of this.cells) for (const kind of KINDS) {
+            const words = cell[kind]?.words;
+            if (!words) continue;
+            if (this.target[kind].has(name)) this.place(cell, kind, words);
+            else if (!this.open[kind].has(name)) this.refuse(name, cell, kind);
         }
     }
 
-    /** Lets the block of an `over` cell go, with the kept input of its mesh. */
-    private refuse(name: string, cell: Cell): void {
-        if (this.rank.has(name) && !around(cell.node).some(other => this.reads(key(other)))) this.refused++;
-        Object.assign(cell, { words: undefined });
-        this.unmesh(cell);
+    /** Lets the words of an over block go; those of a near block with the kept input of its mesh. */
+    private refuse(name: string, cell: Cell, kind: Kind): void {
+        const ranked = kind === 'far' ? this.rank.has(name) : this.meshWanted.has(name) && !around(cell.node).some(other => this.reads(key(other)));
+        if (ranked) this.refused[kind]++;
+        cell[kind] = { rows: cell[kind]!.rows };
+        if (kind === 'near') this.unmesh(cell);
     }
 
-    /** Whether a cell's mesh reads the rims of its neighbours: the mesh wants it, and it has rows or its build gets them. */
+    /** Whether a cell's mesh reads the rims of its neighbours: the mesh wants it, and its near block has rows or its build gets them. */
     private reads(name: string): boolean {
-        const state = this.cells.get(name)?.state;
-        return this.meshWanted.has(name) && (state === 'built' || (this.target.has(name) && (state === undefined || state === 'asked')));
+        return this.meshWanted.has(name) && (placed(this.cells.get(name)?.near) || (this.target.near.has(name) && this.coming(name, 'near')));
     }
 
-    /** Draws a cell's mesh while the cell has its block and the mesh wants it. */
+    /** Draws a cell's mesh while the cell has its near block and the mesh wants it. */
     private mesh(cell: Cell, bytes: ArrayBuffer): void {
-        if (cell.state !== 'built' || !this.meshWanted.has(key(cell.node))) return;
+        if (!placed(cell.near) || !this.meshWanted.has(key(cell.node))) return;
         cell.mesh = 'done';
-        this.meshed({ node: cell.node, bytes, block: cell.first * MODEL_ROW, mouths: cell.mouths ?? new Set() });
+        this.meshed({ node: cell.node, bytes, block: cell.near.first * MODEL_ROW, mouths: cell.mouths ?? new Set() });
     }
 
     /** Writes a cell's entry to the device cache, off the critical path. */
-    private keep(cell: Cell, part: 'cell' | 'mesh', parts: Uint32Array[]): void {
+    private keep(cell: Cell, part: 'cell' | 'far' | 'mesh', parts: Uint32Array[]): void {
         void this.cache?.then(cache => cache?.write(`${cell.node.x}/${cell.node.y}/${part}`, parts)).catch(error => console.warn(`The ground plan's device cache did not keep ${key(cell.node)}: ${error}`));
     }
 
-    /** A cell from the device cache: its block and rim, and its mesh when `mesh` and the cache holds it; undefined without the cell's entry. */
-    private async cached(node: Node, mesh: boolean): Promise<{ words: Uint32Array; rim: Uint32Array; mesh?: ArrayBuffer } | undefined> {
+    /**
+     * A cell from the device cache. For a full build its blocks and rim, and its mesh when `mesh` and the cache holds it;
+     * undefined without the cell's entry, or with an entry that lacks its far block. For a far build its far block, from
+     * its own entry or from the cell's.
+     */
+    private async cached(node: Node, full: boolean, mesh: boolean): Promise<{ far: Uint32Array; near?: { words: Uint32Array; rim: Uint32Array }; mesh?: ArrayBuffer } | undefined> {
         const cache = await this.cache;
         if (!cache) return undefined;
+        const read = (part: string) => cache.read(`${node.x}/${node.y}/${part}`);
         try {
-            const [cell, meshed] = await Promise.all([cache.read(`${node.x}/${node.y}/cell`), mesh ? cache.read(`${node.x}/${node.y}/mesh`) : undefined]);
-            if (!cell) return undefined;
-            return { words: cell[0], rim: cell[1], mesh: meshed?.[0].buffer as ArrayBuffer | undefined };
+            if (!full) {
+                const far = (await read('far'))?.[0] ?? (await read('cell'))?.[2];
+                return far && { far };
+            }
+            const [cell, meshed] = await Promise.all([read('cell'), mesh ? read('mesh') : undefined]);
+            if (!cell || cell.length < 3) return undefined;
+            return { far: cell[2], near: { words: cell[0], rim: cell[1] }, mesh: meshed?.[0].buffer as ArrayBuffer | undefined };
         } catch {
             return undefined;
         }
     }
 
-    /** The built cells that leave for the block of a target cell, in order: those past the rank, then those past the target, each farthest first. */
-    private leaving(): [string, Cell][] {
-        return [...this.cells.entries()].filter(([name, c]) => c.state === 'built' && !this.target.has(name))
-            .sort(([a, ca], [b, cb]) => Number(this.rank.has(a)) - Number(this.rank.has(b)) || cb.distance - ca.distance);
+    /**
+     * The placed blocks that leave for the block of a target entry, in order: those past the rank, then those past the
+     * target, each farthest first, and of two as far the near block first. An empty block holds no rows and stays.
+     */
+    private leaving(): Leaving[] {
+        const out: (Leaving & { ranked: boolean })[] = [];
+        for (const [name, cell] of this.cells) for (const kind of KINDS) {
+            const block = cell[kind];
+            if (placed(block) && block.rows && !this.target[kind].has(name)) out.push({ cell, kind, first: block.first, rows: block.rows, ranked: kind === 'far' ? this.rank.has(name) : this.meshWanted.has(name) });
+        }
+        return out.sort((a, b) => Number(a.ranked) - Number(b.ranked) || b.cell.distance - a.cell.distance || Number(a.kind === 'far') - Number(b.kind === 'far'));
     }
 
-    /** Whether a run of `rows` free rows exists once the `leaving` cells go. */
-    private room(rows: number, leaving: [string, Cell][]): boolean {
-        const taken = leaving.flatMap(([, c]): [number, number][] => (c.state === 'built' ? [[c.first, c.rows]] : []));
-        return merged([...this.free, ...taken]).some(([, count]) => count >= rows);
+    /** Whether a run of `rows` free rows exists once the `leaving` blocks go. */
+    private room(rows: number, leaving: Leaving[]): boolean {
+        return merged([...this.free, ...leaving.map(({ first, rows }): [number, number] => [first, rows])]).some(([, count]) => count >= rows);
     }
 
     /**
-     * Puts the block of a target cell into free rows; the `leaving` cells go, in order, until it fits. The target's
-     * blocks fit by their count of rows; where the free rows make no run of its size, the block goes.
+     * Puts the words of an over block of a target entry into free rows; the `leaving` blocks go, in order, until they fit.
+     * The target's blocks fit by their count of rows; where the free rows make no run of its size, the words go.
      */
-    private place(cell: Cell, words: Uint32Array): void {
-        const rows = Math.ceil(words.length / MODEL_ROW), leaving = this.leaving();
-        if (!this.room(rows, leaving)) return this.refuse(key(cell.node), cell);
-        let first = this.allocate(rows);
+    private place(cell: Cell, kind: Kind, words: Uint32Array): void {
+        const rows = rowsOf(words), leaving = rows ? this.leaving() : [];
+        if (rows && !this.room(rows, leaving)) return this.refuse(key(cell.node), cell, kind);
+        let first = rows ? this.allocate(rows, kind) : 0;
         while (first === undefined) {
-            this.evict(leaving.shift()![1]);
-            first = this.allocate(rows);
+            const { cell: other, kind: its } = leaving.shift()!;
+            this.evict(other, its);
+            first = this.allocate(rows, kind);
         }
-        Object.assign(cell, { state: 'built', first, rows, words: undefined, mouths: mouthLabels(words) });
+        cell[kind] = { rows, first };
+        if (kind === 'near') {
+            cell.mouths = mouthLabels(words);
+            this.tableDirty = true;
+        } else cell.strokes = words.length ? strokesOf(words) : undefined;
         const padded = new Uint32Array(rows * MODEL_ROW);
         padded.set(words);
-        this.uploads.push({ first, words: padded });
+        if (rows) this.uploads.push({ first, words: padded });
         this.changed.push(cell.node);
-        this.tableDirty = true;
     }
 
-    private allocate(rows: number): number | undefined {
-        const k = this.free.findIndex(([, count]) => count >= rows);
+    /**
+     * Takes a run of free rows: a near block's from the first rows, a far block's from the last, so that the small far
+     * blocks gather at the end and leave the near blocks' long runs whole.
+     */
+    private allocate(rows: number, kind: Kind): number | undefined {
+        const fits = this.free.flatMap(([, count], k) => (count >= rows ? [k] : []));
+        const k = (kind === 'near' ? fits[0] : fits.at(-1)) ?? -1;
         if (k < 0) return undefined;
         const [first, count] = this.free[k];
         if (count === rows) this.free.splice(k, 1);
-        else this.free[k] = [first + rows, count - rows];
-        return first;
+        else this.free[k] = kind === 'near' ? [first + rows, count - rows] : [first, count - rows];
+        return kind === 'near' ? first : first + count - rows;
     }
 
-    /** Takes a built cell's block off the rows, and its mesh off: the cell keeps its rim and its size. */
-    private evict(cell: Cell): void {
-        if (cell.state !== 'built') return;
-        this.free = merged([...this.free, [cell.first, cell.rows]]);
+    /** Takes a placed block off its rows: the cell keeps the block's size, and a near block takes the cell's mesh with it. */
+    private evict(cell: Cell, kind: Kind): void {
+        const block = cell[kind];
+        if (!placed(block)) return;
+        if (block.rows) this.free = merged([...this.free, [block.first, block.rows]]);
+        cell[kind] = { rows: block.rows };
         this.changed.push(cell.node);
-        this.tableDirty = true;
-        this.unmesh(cell);
-        Object.assign(cell, { state: 'over' });
+        if (kind === 'far') cell.strokes = undefined;
+        else {
+            this.tableDirty = true;
+            this.unmesh(cell);
+        }
     }
 
     /** Takes a cell's mesh off, and frees its kept input. */
@@ -498,20 +604,22 @@ export class Records {
 
     /**
      * Takes the cells under the frame's wanted near pages and the cells of `mesh`, which get their meshes, each with
-     * its metres from the eye; `near` gives those of a neighbour of a mesh cell, which wants rows as they do. The
-     * workers build the next cells of the target and, for each mesh cell that has rows or gets them, its neighbours
-     * for their rims: in one near-first order, each neighbour as near as its mesh cell and, of two as near, the
-     * nearer cell first. So the eye's cell comes first, then its eight neighbours. With `meshLater` (the meshes do
-     * not draw) the neighbours build only after the whole target.
+     * its metres from the eye; `near` gives those of a neighbour of a mesh cell, which wants rows as they do; `eye` is
+     * the cell that holds the eye. The workers build the next blocks of the target and, for each mesh cell that has
+     * rows or gets them, its neighbours for their rims. The full builds come first, in one near-first order, each
+     * neighbour as near as its mesh cell and, of two as near, the nearer cell first: so the eye's cell comes first, then
+     * its eight neighbours. The far builds follow, nearest first. With `meshLater` (the meshes do not draw) the
+     * neighbours build only after the whole target.
      */
-    update(cells: Ranked[], mesh: Ranked[] = [], meshLater = false, near: (node: Node) => number = () => Infinity): void {
-        this.last = [cells, mesh, meshLater, near];
+    update(cells: Ranked[], mesh: Ranked[] = [], meshLater = false, near: (node: Node) => number = () => Infinity, eye?: Node): void {
+        this.last = [cells, mesh, meshLater, near, eye];
         const meshNames = new Set(mesh.map(({ node }) => key(node)));
         for (const name of this.meshWanted) {
             const cell = this.cells.get(name);
             if (cell && !meshNames.has(name)) this.unmesh(cell);
         }
         this.meshWanted = meshNames;
+        this.guarded = new Set(eye ? [eye, ...around(eye)].map(key).filter(name => meshNames.has(name)) : []);
         const ranked = new Map([...cells, ...mesh].map(entry => [key(entry.node), entry]));
         for (const { node } of mesh) for (const other of around(node)) if (!ranked.has(key(other))) ranked.set(key(other), { node: other, distance: near(other) });
         this.rank = new Map([...ranked].sort(([a, ca], [b, cb]) => ca.distance - cb.distance || (a < b ? -1 : 1)));
@@ -524,36 +632,47 @@ export class Records {
         for (const [name, cell] of this.cells) {
             const own = this.rank.get(name);
             if (own) cell.distance = own.distance;
-            // A cell past the rank keeps its block until a target cell takes its rows, and its posted build until it
+            // A cell past the rank keeps its blocks until target entries take their rows, and its posted build until it
             // answers: the answer drops the mesh input that the worker kept for it.
-            else if (cell.state !== 'built' && cell.job === undefined) {
+            else if (!placed(cell.near) && !placed(cell.far) && cell.job === undefined) {
                 this.unmesh(cell);
                 this.cells.delete(name);
             }
         }
         this.wantedM = cells.length ? cells[cells.length - 1].distance : 0;
         this.decide();
-        // A cell is asked for when it has no entry, or when its inputs failed and its wait is over.
-        const askable = (cell: Cell | undefined) => !cell || (cell.state === 'asked' && cell.job === undefined && !cell.waiting);
+        // A cell is asked for while no build of it is on its way or waits out a failure.
+        const idle = (cell: Cell | undefined) => !cell || (cell.state !== 'empty' && cell.state !== 'failed' && cell.job === undefined && !cell.waiting);
+        // A target block is asked for when it is not built, or when it lost its rows and they are free again.
+        const leaving = this.leaving();
+        const lacks = (name: string, kind: Kind) => {
+            const cell = this.cells.get(name), block = cell?.[kind];
+            return this.target[kind].has(name) && idle(cell) && missing(block) && (!block || this.room(block.rows, leaving));
+        };
+        // A cell builds in full where its near block is wanted, not here and has room, or a mesh reads its rim.
+        const full = (node: Node) => {
+            const name = key(node), cell = this.cells.get(name), near = cell?.near;
+            if (cell?.fullFailed) return false;
+            return (this.open.near.has(name) && missing(near) && (!near || this.room(near.rows, leaving))) || (!cell?.rim && around(node).some(other => this.reads(key(other))));
+        };
         // A mesh cell built without its input builds again first.
         const again = mesh.filter(({ node }) => {
             const cell = this.cells.get(key(node));
-            return cell?.state === 'built' && cell.job === undefined && cell.worker === undefined && cell.mesh === undefined && !cell.waiting;
-        });
-        // A target cell that lost its block asks again once its rows are free.
-        const rows = [...this.target].flatMap(name => {
-            const cell = this.cells.get(name);
-            return askable(cell) || (cell?.state === 'over' && cell.job === undefined && !cell.waiting && this.room(cell.rows, this.leaving())) ? [this.rank.get(name)!] : [];
-        });
-        const rims = mesh.filter(({ node }) => this.reads(key(node))).flatMap(({ node, distance }) => around(node).filter(other => askable(this.cells.get(key(other)))).map(other => ({ node: other, distance })));
+            return placed(cell?.near) && cell.job === undefined && cell.worker === undefined && cell.mesh === undefined && !cell.waiting;
+        }).map(entry => ({ ...entry, full: true }));
+        const rows = [...this.rank].flatMap(([name, entry]) => (lacks(name, 'near') || lacks(name, 'far') ? [{ ...entry, full: full(entry.node) }] : []));
+        const rims = mesh.filter(({ node }) => this.reads(key(node))).flatMap(({ node, distance }) => around(node).filter(other => {
+            const cell = this.cells.get(key(other));
+            return idle(cell) && !cell?.rim && !cell?.fullFailed;
+        }).map(other => ({ node: other, distance, full: true })));
         const own = (node: Node) => this.rank.get(key(node))?.distance ?? Infinity;
-        const nearest = (list: Ranked[]) => list.sort((a, b) => a.distance - b.distance || own(a.node) - own(b.node));
-        const order = meshLater ? [...nearest(rows), ...again, ...nearest(rims)] : [...again, ...nearest([...rims, ...rows])];
+        const nearest = (list: Ask[]) => list.sort((a, b) => a.distance - b.distance || own(a.node) - own(b.node));
+        const order = meshLater ? [...nearest(rows), ...again, ...nearest(rims)] : [...again, ...nearest([...rims, ...rows.filter(ask => ask.full)]), ...nearest(rows.filter(ask => !ask.full))];
         const asked = new Set<string>();
-        for (const { node, distance } of order) {
+        for (const { node, distance, full } of order) {
             if (asked.has(key(node))) continue;
             asked.add(key(node));
-            if (!this.ask(node, distance)) break;
+            if (!this.ask(node, distance, full)) break;
         }
         // A mesh goes to its worker before the next build.
         for (const name of meshNames) this.meshIfReady(name);
@@ -562,31 +681,30 @@ export class Records {
     }
 
     /**
-     * Asks for a cell, with its mesh input kept when the mesh wants it; false when the workers have their builds. The
-     * cell comes from the device cache, or its build waits for its inputs and then for a free worker.
+     * Asks for a cell's build, in full with its mesh input kept when the mesh wants it, or its far block alone; false when
+     * the workers have their builds. The cell comes from the device cache, or its build waits for its inputs and then for
+     * a free worker.
      */
-    private ask(node: Node, distance: number): boolean {
+    private ask(node: Node, distance: number, full: boolean): boolean {
         if (!this.module || this.asked.length + this.pool.filter(slot => slot.build !== undefined).length >= this.budget.planWorkers * JOBS) return false;
-        const name = key(node), id = this.next++, keep = this.meshWanted.has(name);
-        const old = this.cells.get(name);
-        // A built cell keeps its block while it builds again for its mesh; an `over` cell keeps its size and its rim; a cell
-        // whose inputs failed keeps its tries.
-        const cell: Cell = old?.state === 'over' ? (Object.assign(old, { state: 'asked' }) as Cell) : old ?? { node, distance: this.rank.get(name)?.distance ?? distance, state: 'asked' };
-        Object.assign(cell, { job: id, keep });
+        const name = key(node), id = this.next++, keep = full && this.meshWanted.has(name);
+        // A built cell keeps its blocks and its rim while it builds again; a cell whose inputs failed keeps its tries.
+        const cell: Cell = this.cells.get(name) ?? { node, distance: this.rank.get(name)?.distance ?? distance, state: 'asked' };
+        Object.assign(cell, { job: id, full, keep });
         this.cells.set(name, cell);
         const job: Job = { id, name, cell };
         this.asked.push(job);
         const leave = () => this.asked.includes(job) && this.asked.splice(this.asked.indexOf(job), 1).length > 0;
         void (async () => {
             try {
-                const hit = await this.cached(node, keep);
+                const hit = await this.cached(node, full, keep);
                 if (!this.asked.includes(job)) return;
                 if (hit) {
                     this.hits++;
-                    this.built(cell, hit.words, hit.rim);
+                    this.built(cell, hit.far, hit.near);
                     if (hit.mesh) this.mesh(cell, hit.mesh);
-                    // A placed block whose mesh the cache lacks builds again for the mesh's input; a block without rows has no mesh.
-                    const done = hit.mesh || !keep || cell.state !== 'built';
+                    // A placed near block whose mesh the cache lacks builds again for the mesh's input; a block without rows has no mesh.
+                    const done = hit.mesh || !keep || !placed(cell.near);
                     if (done) leave();
                     else cell.job = id;
                     this.answered();
@@ -626,7 +744,8 @@ export class Records {
         const tiles = inputs.tiles.map(({ column, row, body }) => (!bodies && slot.tiles.has(`${column}/${row}`) ? { column, row } : { column, row, body }));
         slot.jobs.set(id, key(cell.node));
         slot.build = id;
-        slot.worker.postMessage({ type: 'cell', id, cell: cell.node, ...inputs, tiles, mesh: !!cell.keep } satisfies PlanRequest, tiles.flatMap(({ body }) => (body ? [body] : [])));
+        const request: PlanRequest = cell.full ? { type: 'cell', id, cell: cell.node, ...inputs, tiles, mesh: !!cell.keep } : { type: 'far', id, cell: cell.node, ...inputs, tiles };
+        slot.worker.postMessage(request, tiles.flatMap(({ body }) => (body ? [body] : [])));
         slot.carried.set(id, tiles.flatMap(({ column, row, body }) => (body ? [`${column}/${row}`] : [])));
     }
 
@@ -654,14 +773,22 @@ export class Records {
     /** A cell without a feature tile has no block. */
     private empty(cell: Cell): void {
         cell.job = undefined;
-        if (cell.state === 'asked') Object.assign(cell, { state: 'empty' });
+        if (cell.state === 'asked') cell.state = 'empty';
         this.answered();
+    }
+
+    /** A cell whose build failed for good: a cell with its near block placed gives up its mesh, any other cell fails. */
+    private fail(cell: Cell): void {
+        cell.job = undefined;
+        if (placed(cell.near)) cell.mesh = 'done';
+        else if (placed(cell.far)) cell.fullFailed = true;
+        else cell.state = 'failed';
     }
 
     /**
      * A build whose inputs did not come. Its cell leaves the queue and is asked for again after its wait of RETRY_MS, and
-     * counts as coming meanwhile. After its last try, or while the records are down, it fails: a built cell gives up its
-     * mesh. Nothing is asked for once the engine stopped.
+     * counts as coming meanwhile. After its last try, or while the records are down, it fails (`fail`). Nothing is asked
+     * for once the engine stopped.
      */
     private lose(cell: Cell, error: unknown): void {
         if (stopped(error)) return;
@@ -676,22 +803,21 @@ export class Records {
             }, RETRY_MS[tries]);
         } else {
             this.down = now + DOWN_MS;
-            if (cell.state === 'asked') Object.assign(cell, { state: 'failed' });
-            else cell.mesh = 'done';
+            this.fail(cell);
         }
         this.answered();
     }
 
-    /** Asks for a cell's mesh once it is built with its input kept and each neighbour is built or empty. */
+    /** Asks for a cell's mesh once its near block is placed with its input kept and each neighbour has its rim or is empty. */
     private meshIfReady(name: string): void {
         const cell = this.cells.get(name);
-        if (cell?.state !== 'built' || cell.worker === undefined || cell.mesh !== undefined || !cell.rim) return;
+        if (!placed(cell?.near) || cell.worker === undefined || cell.mesh !== undefined || !cell.rim) return;
         const rims: Uint32Array[] = [cell.rim];
         let waiting = false, partial = false;
         for (const other of around(cell.node)) {
             const neighbour = this.cells.get(key(other));
             if (neighbour?.rim) rims.push(neighbour.rim);
-            else if (neighbour?.state === 'failed') partial = true;
+            else if (neighbour?.state === 'failed' || neighbour?.fullFailed) partial = true;
             // A neighbour on its way, or not asked yet: `update` asks for it, for its rim.
             else if (neighbour?.state !== 'empty') waiting = true;
         }
@@ -705,17 +831,23 @@ export class Records {
     }
 
     /**
-     * Whether a cell's block is to come: the cell can still get rows, and its block is not asked yet, on its way, or waits
-     * for a nearer one. No block comes once the records failed.
+     * Whether a block of a cell is to come: its entry can still get rows, and the block is not built yet, waits with its
+     * words for a block before it, or is asked for again. No block comes once the records failed.
      */
-    private coming(name: string): boolean {
-        const cell = this.cells.get(name);
-        return !this.error && this.open.has(name) && (!cell || cell.state === 'asked' || (cell.state === 'over' && !!cell.words));
+    private coming(name: string, kind: Kind): boolean {
+        const cell = this.cells.get(name), block = cell?.[kind];
+        return !this.error && this.open[kind].has(name) && (!block || !!block.words || (!placed(block) && cell!.job !== undefined && (kind === 'far' || !!cell!.full)));
     }
 
-    /** Whether a page of a near node waits for its cell's block. Nothing waits for a cell that gets no rows. */
+    /**
+     * Whether a page of a near node waits for its cell's block: a page of the finest level for the near block where the
+     * cell's near entry is open, any other page for the far block. Nothing waits for a block that gets no rows.
+     */
     waits(node: Node): boolean {
-        return node.level >= CELL_LEVEL && this.coming(key(cellOf(node)));
+        if (node.level < CELL_LEVEL) return false;
+        const name = key(cellOf(node));
+        const near = node.level >= FINEST && (placed(this.cells.get(name)?.near) || this.coming(name, 'near'));
+        return this.coming(name, near ? 'near' : 'far');
     }
 
     /** Whether the pages of a cell wait for its mesh: the mesh wants the cell, it is not settled, and no kept input of it was lost. */
@@ -724,31 +856,46 @@ export class Records {
         return this.meshWanted.has(name) && !this.cells.get(name)?.lost && !this.settled(node);
     }
 
-    /** The rows of each built cell's block, for the determinism check. */
+    /** The rows of each placed block, for the determinism check. */
     blocks(): { name: string; first: number; rows: number }[] {
-        return [...this.cells].flatMap(([name, cell]) => (cell.state === 'built' ? [{ name, first: cell.first, rows: cell.rows }] : []));
+        return [...this.cells].flatMap(([name, cell]) => KINDS.flatMap(kind => {
+            const block = cell[kind];
+            return placed(block) && block.rows ? [{ name, first: block.first, rows: block.rows }] : [];
+        }));
     }
 
-    /** The first word of a cell's block in the texture, undefined while it has none. */
+    /**
+     * Where the page of a node takes its ways from: a page of the finest level looks up its cell's placed near block; any
+     * other page, or one whose cell's near block has no rows, draws the strokes of its cell's placed far block; else a page
+     * looks up the placed near block, as where the crate refused the far block.
+     */
+    source(node: Node): Source {
+        const shift = node.level - CELL_LEVEL, cell = shift < 0 ? undefined : this.cells.get(key({ level: CELL_LEVEL, x: node.x >> shift, y: node.y >> shift }));
+        const lookup = placed(cell?.near);
+        if (cell?.strokes && placed(cell.far) && !(lookup && node.level >= FINEST)) return { kind: 'strokes', far: cell.far.first * MODEL_ROW, strokes: cell.strokes };
+        return lookup ? LOOKUP : NONE;
+    }
+
+    /** The first word of a cell's near block in the texture, undefined while it has none. */
     block(node: Node): number | undefined {
-        const cell = this.cells.get(key(node));
-        return cell?.state === 'built' ? cell.first * MODEL_ROW : undefined;
+        const near = this.cells.get(key(node))?.near;
+        return placed(near) ? near.first * MODEL_ROW : undefined;
     }
 
-    /** Whether a cell is settled for the mesh: meshed, or with no mesh to come, as a cell that gets no rows or any cell once the records failed. */
+    /** Whether a cell is settled for the mesh: meshed, or with no mesh to come, as a cell whose near block gets no rows or any cell once the records failed. */
     settled(node: Node): boolean {
         const name = key(node), cell = this.cells.get(name);
-        return cell?.state === 'built' && !this.error ? cell.mesh === 'done' : !this.coming(name);
+        return placed(cell?.near) && !this.error ? cell.mesh === 'done' : !this.coming(name, 'near');
     }
 
-    /** The cells whose block arrived or left since the last call: their pages are stamped again. */
+    /** The cells whose blocks arrived or left since the last call: their pages are stamped again. */
     takeChanged(): Node[] {
         const out = this.changed;
         this.changed = [];
         return out;
     }
 
-    /** Uploads the arrived blocks and the table of the cells about `eye` (a world point of level 30). */
+    /** Uploads the arrived blocks and the table of the near blocks of the cells about `eye` (a world point of level 30). */
     write(device: GPUDevice, texture: GPUTexture, eye: [number, number]): void {
         for (const { first, words } of this.uploads) device.queue.writeTexture({ texture, origin: [0, first] }, words, { bytesPerRow: MODEL_ROW * 4 }, [MODEL_ROW, words.length / MODEL_ROW]);
         this.uploads = [];
@@ -760,14 +907,14 @@ export class Records {
         table.set([TABLE_MAGIC, origin[0], origin[1], TABLE, TABLE]);
         for (const cell of this.cells.values()) {
             const i = cell.node.x - origin[0], j = cell.node.y - origin[1];
-            if (cell.state === 'built' && i >= 0 && j >= 0 && i < TABLE && j < TABLE) table[5 + j * TABLE + i] = cell.first * MODEL_ROW;
+            if (placed(cell.near) && i >= 0 && j >= 0 && i < TABLE && j < TABLE) table[5 + j * TABLE + i] = cell.near.first * MODEL_ROW;
         }
         device.queue.writeTexture({ texture }, table, { bytesPerRow: MODEL_ROW * 4 }, [MODEL_ROW, 1]);
     }
 
-    /** A new device holds no block: every cell with rows asks again. */
+    /** A new device holds no block: every placed block asks again. */
     lost(): void {
-        for (const cell of this.cells.values()) this.evict(cell);
+        for (const cell of this.cells.values()) for (const kind of KINDS) this.evict(cell, kind);
         this.changed = [];
         this.uploads = [];
         this.tableDirty = true;
@@ -775,17 +922,18 @@ export class Records {
 
     /** True while a block is to come, or a mesh cell is not settled: never once the records failed, so a wait for an idle view ends. */
     get loading(): boolean {
-        return [...this.open].some(name => this.coming(name)) || [...this.meshWanted].some(name => !this.settled(nodeOf(name)));
+        return KINDS.some(kind => [...this.open[kind]].some(name => this.coming(name, kind))) || [...this.meshWanted].some(name => !this.settled(nodeOf(name)));
     }
 
     get stats(): RecordsStats {
-        const built = [...this.cells.values()].flatMap(c => (c.state === 'built' ? [c] : []));
+        const built = [...this.cells.values()].filter(c => placed(c.near) || placed(c.far));
+        const rows = (c: Cell) => KINDS.reduce((sum, kind) => sum + (placed(c[kind]) ? c[kind]!.rows : 0), 0);
         const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
         return {
-            cells: built.length, bytes: built.reduce((sum, c) => sum + c.rows * MODEL_ROW * 4, 0), radius: Math.max(0, ...built.map(c => c.distance)), wanted: this.wantedM,
+            cells: built.length, bytes: built.reduce((sum, c) => sum + rows(c) * MODEL_ROW * 4, 0), radius: Math.max(0, ...built.map(c => c.distance)), wanted: this.wantedM,
             building: this.asked.length + this.pool.reduce((sum, slot) => sum + (slot?.jobs.size ?? 0), 0), build: median(this.times), mesh: median(this.meshTimes), hits: this.hits, cacheBytes: this.opened?.bytes ?? 0,
             restarts: this.restarts, heap: this.heap, failed: [...this.cells.values()].filter(c => c.state === 'failed' || c.farFailed).length,
-            builds: this.builds, refused: this.refused, large: this.large,
+            builds: this.builds, farBuilds: this.farBuilds, refused: this.refused.near, farRefused: this.refused.far, large: this.large.near, farLarge: this.large.far,
             ...(this.error ? { error: this.error } : {}),
         };
     }

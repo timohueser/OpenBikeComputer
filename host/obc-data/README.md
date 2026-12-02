@@ -12,8 +12,9 @@ the planner layers, and `npm ci --prefix builder/web` for TrailView; `obc data` 
 not install them.
 `obc data setup` shows what this machine can do and the tools and credentials that it has.
 
-`data/targets.toml` names the targets: `local` is a folder beside the store, and `prod` the
-public bucket. An update or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
+`data/targets.toml` names the targets: `local` and `local-2` are folders beside the store, and
+`prod` the public bucket. `local` and `local-2` have `device = false`: a release there may hold the
+planner alone, as a TrailView tune box does. `prod` needs both. An update or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
 settings of a target (region, parts, refresh policies) are in the release that it serves; they
 need no commit.
 
@@ -94,7 +95,8 @@ The [page README](../../builder/web/src/components/data/README.md) covers the pa
 
 ## Serve
 
-`obc data serve` serves `local` on port 8710 of every IPv4 address of the machine. It prints the
+`obc data serve` serves `local` on port 8710 of every IPv4 address of the machine; `--port`
+serves a second target beside it. It prints the
 command that opens each app on `local`: the web planner, the map builder, the simulator and the
 Debug iOS app. It runs the routing, search and downloads services of each
 planner release and the tile server of `planner/tiles`. At start it builds `planner-service` with

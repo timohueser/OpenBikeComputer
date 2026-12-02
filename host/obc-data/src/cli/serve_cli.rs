@@ -25,9 +25,9 @@ use crate::serve::{look, Fetched, Follower, Load, Seen, Served, PLANNER};
 use crate::store::Store;
 use crate::target::Target;
 
-/// The port of `obc data serve`: on every IPv4 address of this machine for a dir target, and on
-/// 127.0.0.1 for an R2 target.
-const PORT: u16 = 8710;
+/// The port of `obc data serve` without `--port`: on every IPv4 address of this machine for a dir
+/// target, and on 127.0.0.1 for an R2 target.
+pub const PORT: u16 = 8710;
 
 /// How long the open requests may take after a signal stops `obc data serve`.
 const GRACE: Duration = Duration::from_secs(10);
@@ -40,6 +40,9 @@ pub struct ServeArgs {
     /// Serve in a run of its own; `obc data runs RUN --stop` stops it.
     #[arg(long)]
     detach: bool,
+    /// Another port than 8710, so that two targets serve at once.
+    #[arg(long, default_value_t = PORT)]
+    port: u16,
 }
 
 /// What `serve` writes when it listens.
@@ -62,9 +65,9 @@ pub struct Link {
 }
 
 /// Where `serve` of the target `name` listens, and how each app opens a dir target.
-pub fn listening(root: &Path, name: &str, dir: bool) -> Listening {
-    let url = format!("http://127.0.0.1:{PORT}");
-    let network = dir.then(network_address).flatten().map(|address| format!("http://{address}:{PORT}"));
+pub fn listening(root: &Path, name: &str, dir: bool, port: u16) -> Listening {
+    let url = format!("http://127.0.0.1:{port}");
+    let network = dir.then(network_address).flatten().map(|address| format!("http://{address}:{port}"));
     let planner = format!("{url}/{PLANNER}");
     let web = root.join("builder/web").display().to_string();
     let link = |app: &str, how: String| Link { app: app.into(), how };
@@ -86,7 +89,7 @@ pub fn command(root: &Path, args: ServeArgs, json: bool) -> Result<(), Error> {
     let store = Store::open()?;
     let target = crate::target::find(root, &args.target, &store).map_err(|e| Code::Usage.error(e))?;
     if args.detach {
-        let run = runs::detach(&store, &["serve".into(), args.target])?;
+        let run = runs::detach(&store, &["serve".into(), args.target, "--port".into(), args.port.to_string()])?;
         if json {
             return print_json(&super::api::Detached { run });
         }
@@ -97,7 +100,7 @@ pub fn command(root: &Path, args: ServeArgs, json: bool) -> Result<(), Error> {
     // error only on a stop.
     let work = |run: &mut runs::Run| {
         run.release_store();
-        match serve(root, &store, &args.target, &target, false) {
+        match serve(root, &store, &args.target, &target, args.port, false) {
             Ok(()) if run.stopping() => Err(super::api::stopped()),
             served => served,
         }
@@ -105,10 +108,10 @@ pub fn command(root: &Path, args: ServeArgs, json: bool) -> Result<(), Error> {
     if let Some(done) = super::api::detached(&store, work, |()| Ok(())) {
         return done;
     }
-    serve(root, &store, &args.target, &target, json)
+    serve(root, &store, &args.target, &target, args.port, json)
 }
 
-fn serve(root: &Path, store: &Store, name: &str, target: &Target, json: bool) -> Result<(), Error> {
+fn serve(root: &Path, store: &Store, name: &str, target: &Target, port: u16, json: bool) -> Result<(), Error> {
     let dir = match target {
         Target::Dir(dir) => Some(dir.clone()),
         Target::R2(_) => None,
@@ -123,16 +126,16 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, json: bool) ->
     };
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     let address = if dir.is_some() { "0.0.0.0" } else { "127.0.0.1" };
-    let listener = runtime.block_on(tokio::net::TcpListener::bind((address, PORT))).map_err(|e| {
+    let listener = runtime.block_on(tokio::net::TcpListener::bind((address, port))).map_err(|e| {
         Code::Usage
-            .error(format!("port {PORT}: {e}"))
+            .error(format!("port {port}: {e}"))
             .fix("Stop the other `obc data serve`, or the program that uses the port, then run again.")
     })?;
-    let listening = listening(root, name, dir.is_some());
+    let listening = listening(root, name, dir.is_some(), port);
     if json {
         print_json(&listening)?;
     } else if dir.is_some() {
-        print_links(&listening);
+        print_links(&listening, port);
     } else {
         println!("obc data serve: the planner API of {} at {}", listening.target, listening.url);
     }
@@ -185,7 +188,7 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, json: bool) ->
             }
         };
         tokio::select! {
-            served = server.into_future() => served.map_err(|e| Code::Failed.error(format!("port {PORT}: {e}"))),
+            served = server.into_future() => served.map_err(|e| Code::Failed.error(format!("port {port}: {e}"))),
             () = async { signalled.notified().await; tokio::time::sleep(GRACE).await } => Ok(()),
             () = follows => Err(Code::Failed.error("the follower of the target stopped").fix("Read the log above, then start `obc data serve` again.")),
         }
@@ -207,12 +210,12 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, json: bool) ->
 }
 
 /// The command that opens each app on the target.
-fn print_links(listening: &Listening) {
+fn print_links(listening: &Listening, port: u16) {
     println!("obc data serve: {} at {}", listening.target, listening.url);
     for Link { app, how } in &listening.links {
         println!("  {app:<12} {how}");
     }
-    println!("Other machines on the local network can reach port {PORT} while it runs. Ctrl-C stops it.");
+    println!("Other machines on the local network can reach port {port} while it runs. Ctrl-C stops it.");
 }
 
 /// Follow `target` until `stop`: each second the follower checks the services, and gives `shared`

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { ROOT } from './catalog.mjs';
 import { call, hub, post, scratch, write } from './client.mjs';
 import { studio } from './pictures.mjs';
-import { render, rulesOf } from './shoot.mjs';
+import { render, servedOf } from './shoot.mjs';
 
 /**
  * A view moved when more than this share of its pixels differ. Measured on the tune machine's GPU:
@@ -24,8 +24,7 @@ export async function regress({ values, extra }) {
     const unit = 'task/regress', out = scratch(unit, 'shoot'), renders = join(out, 'renders');
     rmSync(out, { recursive: true, force: true });
     const file = name => name.replace('/', '--');
-    const rules = process.env.OBC_TUNE_RELEASE ? ['--rules', await rulesOf(unit, process.env.OBC_TUNE_RELEASE)] : [];
-    render(names.map(name => ({ name: file(name), view: golden[name].view })), renders, [...rules, ...extra]);
+    render(names.map(name => ({ name: file(name), view: golden[name].view })), renders, [...await servedOf(unit), ...extra]);
 
     const pictures = await studio(), images = [];
     try {

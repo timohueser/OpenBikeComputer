@@ -1,13 +1,15 @@
 // Draws a list of views of the built TrailView page in headless Chromium and writes one PNG per view.
 //
 //   npm run pretest:trailview --prefix builder/web/tests/browser     # build against the fixture
-//   node builder/web/tests/browser/trailview/shoot.mjs [--views FILE] [--out DIR] [--width PX] [--height PX] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--rules FILE] [--hud] [--gpu] [--audit] [--pages N] [--query Q]
+//   node builder/web/tests/browser/trailview/shoot.mjs [--views FILE] [--out DIR] [--width PX] [--height PX] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--rules FILE] [--catalog URL] [--hud] [--gpu] [--audit] [--pages N] [--query Q]
 //
 // --views is a JSON list of {name, view}, where view is a query string (default: views.json).
 // --width and --height are the size of the page (default 1280 × 800).
 // --tiles serves a `planner-dem` MBTiles instead of the fixture. --ground serves the TrailView bakes
 // of a folder, --colour its colour variant (webp-12), --features a folder of feature tiles `z/x/y.bin`.
 // --rules answers every request for `trailview/rules.json`, the served release's too, with FILE.
+// --catalog answers the page's request for the planner catalogue with the one at URL, such as that of
+// another `obc data serve --port`: the page reads the catalogue that its build names.
 // --audit prints the invariant audit of each view.
 // --gpu draws on the machine's GPU, headless on Linux and in a window on macOS, else SwiftShader
 // draws on the CPU. Prints one JSON line per view: the file, the adapter, the nodes drawn, the
@@ -33,6 +35,7 @@ const { values } = parseArgs({
         colour: { type: 'string' },
         features: { type: 'string' },
         rules: { type: 'string' },
+        catalog: { type: 'string' },
         hud: { type: 'boolean' },
         audit: { type: 'boolean' },
         gpu: { type: 'boolean' },
@@ -59,6 +62,7 @@ async function shoot({ name, view }) {
     const errors = errorsOf(page);
     await routeFixture(page, values.tiles, values.ground, values.colour, values.features);
     // Registered last, so it wins over the fixture's route.
+    if (values.catalog) await page.route(url => url.pathname.endsWith('/planner/catalog.json'), async route => route.fulfill({ response: await route.fetch({ url: values.catalog }) }));
     if (rules) await page.route(url => url.pathname.endsWith('/trailview/rules.json'), route => route.fulfill({ body: rules, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' } }));
     await page.goto(`${origin}/trailview.html${view}${values.query ? `&${values.query}` : ''}`);
     await page.waitForFunction(() => window.trailView, null, { timeout: TIMEOUT_MS });
