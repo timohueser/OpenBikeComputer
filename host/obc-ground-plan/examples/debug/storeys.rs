@@ -1,7 +1,8 @@
-//! `--storeys`: per place the storeys over the ground from above (`<place>-storeys.png`: the sheets' faces, their
-//! free outline, the open lines, the parapets, railings and piers) and seen obliquely (`<place>-oblique.png`: the
-//! cell meshes of storey 0 with every storey's mesh and shell, heights by the crate's height function, flat-shaded,
-//! the storeys' triangles culled from behind), with `--gltf` the same meshes as `<place>-storeys.glb`.
+//! `--storeys`: per place the storeys over the ground from above (`<place>-storeys.png`: the sheets' faces, their free
+//! outline, the open lines, the parapets, railings, piers, guard rails and delineators) and seen obliquely
+//! (`<place>-oblique.png`: the cell meshes of storey 0 with every storey's mesh and shell, heights by the crate's
+//! height function, flat-shaded, the storeys' triangles culled from behind), with `--gltf` the same meshes as
+//! `<place>-storeys.glb`.
 
 use std::collections::BTreeMap;
 
@@ -88,8 +89,9 @@ pub fn stats(cells: &BTreeMap<CellKey, Cell>, square: [f64; 4]) -> Value {
     let by_part = |v: [u32; PARTS.len()]| {
         PARTS.iter().zip(v).map(|(n, k)| (n.to_string(), json!(k))).collect::<serde_json::Map<_, _>>()
     };
+    let rail_m: f64 = cells.values().map(|c| c.build.storeys.edges.rail_m()).sum();
     json!({"triangles": by_part(parts), "in_square": {"triangles": by_part(near), "corners": near_corners.len()},
-        "piers": piers, "piers_left_out": left_out, "storey_mesh_bytes": bytes,
+        "rail_m": rail_m, "piers": piers, "piers_left_out": left_out, "storey_mesh_bytes": bytes,
         "closure_faults": closure_faults, "on_paved": paved})
 }
 
@@ -99,7 +101,7 @@ fn global(key: CellKey, p: [i32; 2]) -> GlobalPoint {
 }
 
 /// The sheets from above: faces by surface, the free outline dark blue, the open lines green, parapets red,
-/// railings orange, piers black.
+/// railings orange, piers black, guard rails magenta and delineators cyan, both drawn 3 px wide.
 pub fn top(canvas: &mut Canvas, cells: &BTreeMap<CellKey, Cell>) {
     for (&key, c) in cells {
         let mask = canvas.mask(cell_square(key));
@@ -139,18 +141,23 @@ pub fn top(canvas: &mut Canvas, cells: &BTreeMap<CellKey, Cell>) {
         fill(canvas, 4, (240, 150, 0));
         fill(canvas, 5, (240, 150, 0));
         fill(canvas, 6, (20, 20, 20));
-        for t in &m.triangles[m.part(2)] {
-            let pts: Vec<GlobalPoint> = t.iter().map(|&k| global(key, m.corner(k as usize).0)).collect();
-            if let Some(p) = draw::path(canvas, &pts, true) {
-                canvas.pixmap.stroke_path(
-                    &p,
-                    &draw::paint(20, 40, 160, 255),
-                    &draw::stroke(2.0, false),
-                    Transform::identity(),
-                    mask.as_ref(),
-                );
+        let stroke = |canvas: &mut Canvas, part: usize, rgb: (u8, u8, u8), width: f32| {
+            for t in &m.triangles[m.part(part)] {
+                let pts: Vec<GlobalPoint> = t.iter().map(|&k| global(key, m.corner(k as usize).0)).collect();
+                if let Some(p) = draw::path(canvas, &pts, true) {
+                    canvas.pixmap.stroke_path(
+                        &p,
+                        &draw::paint(rgb.0, rgb.1, rgb.2, 255),
+                        &draw::stroke(width, false),
+                        Transform::identity(),
+                        mask.as_ref(),
+                    );
+                }
             }
-        }
+        };
+        stroke(canvas, 7, (230, 0, 200), 3.0);
+        stroke(canvas, 8, (0, 200, 230), 3.0);
+        stroke(canvas, 2, (20, 40, 160), 2.0);
         for o in &m.open {
             if let Some(p) = draw::path(canvas, &[global(key, o[0]), global(key, o[1])], false) {
                 canvas.pixmap.stroke_path(
@@ -272,6 +279,8 @@ fn triangles(
             (70, 74, 78),
             (70, 74, 78),
             (170, 166, 156),
+            (190, 195, 200),
+            (245, 245, 240),
         ];
         // The top in its surface's colour: carriageway grey, rail bed brown, shoulder pale, band blue-grey.
         let top = |l: u32| match records::label(words, l)[0] & 0xff {
