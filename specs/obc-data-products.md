@@ -215,9 +215,11 @@ The step writes the packed bytes in `objects/<transport sha256>`, and selects `o
 encoding. `source` names the converted archive bytes, or the raw MBTiles when it has no tiles. `metadata`
 is the TileJSON. Empty terrain has TileJSON and no tile archives.
 
-Every target publishes both catalog pointers. It requires `device` for the device maps and
-`map`, `routing` and `search` for the planner. Before source discovery or review, update planning
-refuses an incomplete selection and names the missing parts to switch on with `--add`.
+Every target publishes the planner catalog pointer and requires `map`, `routing` and `search`.
+It publishes the device catalog pointer too and requires `device`, unless it is a `dir` target with
+[`device = false`](obc-data-targets.md#datatargetstoml). Before source discovery or review, update
+planning refuses an incomplete selection and names the missing parts to switch on with `--add`.
+Without `device`, the planner still lists the landmark and peak content that its search reads.
 On a full target, `--only planner/routing` can still select the routing layer for a re-bake.
 
 `map` makes the basemap, places, assets and terrain grids. `routing` makes the routing, routing

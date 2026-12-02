@@ -399,6 +399,14 @@ pub(super) fn locked_as<T>(
     })
 }
 
+/// The required parts of `products` that `settings` lack. A target that needs no device catalogue
+/// ([`crate::target::needs_device`]) needs no part of the product of that pointer.
+fn missing_parts(root: &Path, name: &str, products: &[&dyn Product], settings: &Settings) -> Vec<&'static str> {
+    let device = crate::target::needs_device(root, name);
+    let needed = products.iter().filter(|product| device || product.pointer().key != release::POINTERS[0]);
+    needed.flat_map(|product| product.missing_parts(settings)).collect()
+}
+
 /// Enter `phase`, after a check that nothing stopped the run and that it still holds the lock.
 pub(super) fn enter(work: (&mut Run, &Held), name: &str, phase: Phase) -> Result<(), Error> {
     enter_as(work, (&format!("target `{name}`"), &format!("obc data update {name}")), phase)
@@ -454,7 +462,7 @@ pub(super) fn prepare(
             .error(format!("target `{name}` has no region"))
             .fix(format!("Name one: `obc data update {name} --region ID` or `--box W,S,E,N`.")));
     }
-    let missing: Vec<_> = products.iter().flat_map(|product| product.missing_parts(&settings)).collect();
+    let missing = missing_parts(root, name, products, &settings);
     if !missing.is_empty() {
         let flags = missing.iter().map(|part| format!("--add {part}")).collect::<Vec<_>>().join(" ");
         return Err(Code::Blocked.error(format!("target `{name}` lacks required parts: {}", missing.join(", "))).fix(
@@ -1227,6 +1235,34 @@ pub(super) mod tests {
 
     fn steps(updated: &Updated) -> Vec<&str> {
         updated.baked.iter().map(|baked| baked.step.as_str()).collect()
+    }
+
+    #[test]
+    fn a_target_with_device_false_needs_only_the_parts_of_the_planner() {
+        /// A product of the pointer `.0` that requires the parts `.1`.
+        struct Parts(&'static str, &'static [&'static str]);
+        impl Product for Parts {
+            fn name(&self) -> &'static str {
+                self.1[0]
+            }
+            fn required(&self) -> &'static [&'static str] {
+                self.1
+            }
+            fn steps(&self, _: &Path, _: &Inputs, _: &Regions, _: &Store) -> Result<Steps, Unplanned> {
+                Ok(Steps::default())
+            }
+            fn pointer(&self) -> Pointer {
+                Pointer { key: self.0, step: "", path: "" }
+            }
+        }
+        let fixture = fixture("update-lean-target");
+        let targets = "[full]\nkind = \"dir\"\n[lean]\nkind = \"dir\"\ndevice = false\n";
+        write(&fixture.root().join("data/targets.toml"), targets);
+        let products: [&dyn Product; 2] = [&Parts(POINTERS[0], &["device"]), &Parts(POINTERS[1], &["map", "search"])];
+        let settings = Settings { layers: vec!["map".into()], ..Settings::default() };
+        let missing = |name| missing_parts(&fixture.root(), name, &products, &settings);
+        assert_eq!(missing("full"), ["device", "search"]);
+        assert_eq!(missing("lean"), ["search"], "the parts of the planner stay required");
     }
 
     #[test]

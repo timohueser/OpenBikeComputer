@@ -14,7 +14,7 @@ The engine that reads these files is `host/obc-data`; the products and steps are
 | --- | --- | --- |
 | `sources.toml` | One row for each external dataset, asset or tool: licence, credit, fetch, version, refresh, `keep`. | [obc-data-registry](../specs/obc-data-registry.md) |
 | `regions/` | Presets; the id is the path without `.toml`. Named regions at the top, Geofabrik paths under `europe/` and `north-america/`, TrailView tune boxes under `trailview/`. | obc-data-registry |
-| `targets.toml` | Where releases go: `prod` (the public bucket) and `local` (a folder). | [obc-data-targets](../specs/obc-data-targets.md) |
+| `targets.toml` | Where releases go: `prod` (the public bucket), `local` and `local-2` (folders; the planner alone is enough there). | [obc-data-targets](../specs/obc-data-targets.md) |
 | `archive/` | The datasets of the archive of whole datasets. | [obc-data-archive](../specs/obc-data-archive.md) |
 | `routes/` | Which layers and fields of a route source make a route. | obc-data-registry |
 | `planner.toml` | Planner options that are the same for each region. | obc-data-registry |

@@ -27,7 +27,8 @@ pub trait Product: Sync {
         true
     }
 
-    /// The parts every target needs from this product to publish its catalog.
+    /// The parts that a target needs from this product to publish its catalog. A target that needs
+    /// no device catalogue ([`crate::target::needs_device`]) needs none of the product of that pointer.
     fn required(&self) -> &'static [&'static str] {
         &[]
     }
