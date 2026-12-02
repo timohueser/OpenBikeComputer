@@ -69,7 +69,7 @@ impl AssistantScreen {
             let y = LIST_TOP + (i - first) as i32 * ROW_PITCH;
             let area = rows::row_rect(y, rx.w, ROW_H);
             let selected = i == self.selected;
-            rows::row_cursor(cv, area, selected, false);
+            rows::row_cursor(cv, area, selected);
             let ink = if matches!(question, Msg::AssistantBlocked | Msg::AssistantBackRoute | Msg::AssistantDetour) {
                 CONTOUR
             } else if selected {

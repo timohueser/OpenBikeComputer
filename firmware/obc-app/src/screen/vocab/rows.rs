@@ -41,11 +41,21 @@ pub(crate) fn row_rect(y: i32, w: i32, h: i32) -> Rectangle {
     rect(ROW_X, y, w - 2 * ROW_X, h)
 }
 
-/// Paint a row's amber focus cursor. A no-op while editing, because the field's `▲▼` box is the
-/// cursor then.
-pub(crate) fn row_cursor(cv: &mut impl Surface, area: Rectangle, selected: bool, editing: bool) {
-    if selected && !editing {
-        cv.round(area, 6, palette::AMBER);
+/// Paint the amber focus cursor of a row that has no face.
+pub(crate) fn row_cursor(cv: &mut impl Surface, area: Rectangle, selected: bool) {
+    if selected {
+        cv.round(area, FACE_R, palette::AMBER);
+    }
+}
+
+/// Draw a row's background and return the ink of its label. A row that can act sits on the
+/// raised face. A row that cannot act now is not a control: it has no face, only the cursor.
+fn row_face(cv: &mut impl Surface, area: Rectangle, selected: bool, live: bool) -> u16 {
+    if live {
+        raised(cv, area, selected, Guard::Press, 0.0)
+    } else {
+        row_cursor(cv, area, selected);
+        palette::CONTOUR
     }
 }
 
@@ -161,11 +171,11 @@ pub(crate) fn nav_row(
     live: bool,
     with_chevron: bool,
 ) {
-    row_cursor(cv, area, selected, false);
+    row_face(cv, area, selected, live);
     nav_text(cv, area, label, line2, selected, live, with_chevron);
 }
 
-/// The label, the line under it and the chevron of a [`nav_row`], over a cursor the caller drew.
+/// The label, the line under it and the chevron of a [`nav_row`], over a face the caller drew.
 pub(crate) fn nav_text(
     cv: &mut impl Surface,
     area: Rectangle,
@@ -198,38 +208,38 @@ pub(crate) fn choice_row<S: Surface>(
     committed: bool,
     glyph: impl FnOnce(&mut S, i32, i32),
 ) {
-    row_cursor(cv, area, selected, false);
+    let ink = row_face(cv, area, selected, true);
     let (x, y, h) = (area.top_left.x + TEXT_DX, area.top_left.y, area.size.height as i32);
     glyph(cv, x + 1, y + (h - super::flags::FLAG_H) / 2);
-    let ink = if selected { palette::ON_ACCENT } else { palette::INK };
     cv.text_vcentered(name, x + 30, (y, h), Font::Body, TextAlign::Left, ink);
     if committed {
-        row_tick(cv, area);
+        row_tick(cv, area, selected);
     }
 }
 
-/// The committed tick of the drawer editor, at row scale, at the right of `area`.
-pub(crate) fn row_tick(cv: &mut impl Surface, area: Rectangle) {
+/// The tick of the saved choice, at row scale, at the right of a raised row, in its label's ink.
+pub(crate) fn row_tick(cv: &mut impl Surface, area: Rectangle, selected: bool) {
+    let ink = if selected { palette::ON_ACCENT } else { palette::INK };
     let tx = area.top_left.x + area.size.width as i32 - 22;
     let cy = area.top_left.y + area.size.height as i32 / 2;
-    for k in 0..2 {
-        super::sheet::committed_tick(cv, tx + k, cy - k, palette::WOOD);
+    for k in 0..3 {
+        super::sheet::committed_tick(cv, tx + k, cy, ink);
     }
 }
 
 /// A door onto a destructive page, lettered in warning red until the cursor lands on it. A press
 /// opens it like any door; the confirm and its hold live on the page.
 pub(crate) fn danger_door_row(cv: &mut impl Surface, area: Rectangle, label: &str, selected: bool) {
-    row_cursor(cv, area, selected, false);
-    let ink = if selected { palette::ON_ACCENT } else { palette::WARNING };
+    let ink = row_face(cv, area, selected, true);
+    let ink = if selected { ink } else { palette::WARNING };
     row_text(cv, area, label, None, CHEVRON_W, ink);
     chevron(cv, area, ink);
 }
 
 /// A row that flips a bool in place: the label and the slider.
 pub(crate) fn switch_row(cv: &mut impl Surface, area: Rectangle, label: &str, on: bool, selected: bool) {
-    row_cursor(cv, area, selected, false);
-    row_text(cv, area, label, None, SWITCH_W, if selected { palette::ON_ACCENT } else { palette::INK });
+    let ink = row_face(cv, area, selected, true);
+    row_text(cv, area, label, None, SWITCH_W, ink);
     toggle_slider(cv, area, on);
 }
 
@@ -248,8 +258,8 @@ pub(crate) fn action_row(
     hold: f32,
 ) {
     if !live {
-        row_cursor(cv, area, selected, false);
-        row_text(cv, area, label, hint.map(Line2::text), 0, palette::CONTOUR);
+        let ink = row_face(cv, area, selected, false);
+        row_text(cv, area, label, hint.map(Line2::text), 0, ink);
         return;
     }
     let rest_ink = if guard == Guard::HoldLoses { palette::WARNING } else { palette::INK };

@@ -83,7 +83,7 @@ impl SensorsScreen {
             let mut sub = heapless::String::<24>::new();
             status_line(&mut sub, present, status, rx.settings.language);
             let selected = slot == self.selected;
-            rows::row_cursor(cv, row, selected, false);
+            rows::raised(cv, row, selected, Guard::Press, 0.0);
             // The hold forgets the focused sensor, so the focused row is what fills.
             if selected && guarded {
                 rows::hold_fill(cv, row, rx.hold_progress, Guard::HoldLoses);
