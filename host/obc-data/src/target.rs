@@ -50,7 +50,7 @@ pub enum Condition {
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 enum Entry {
     R2 { public: String, bucket: String, prefix: Option<String> },
-    Dir { dir: Option<String> },
+    Dir { dir: Option<String>, device: Option<bool> },
 }
 
 /// The file of a dir target that one conditional write at a time holds.
@@ -94,7 +94,7 @@ fn parse(text: &str, beside: Option<&Path>) -> Result<BTreeMap<String, Target>, 
                 }
                 Target::R2(r2::Remote { public, bucket, prefix })
             }
-            Entry::Dir { dir } => {
+            Entry::Dir { dir, .. } => {
                 let dir = match dir {
                     Some(dir) => crate::sources::expand_home(&dir),
                     None => beside.ok_or("the store has no parent folder for a target")?.join(&name),
@@ -135,6 +135,15 @@ pub fn find(root: &Path, name: &str, store: &Store) -> Result<Target, String> {
         }
     }
     Ok(target)
+}
+
+/// Whether every release of the target `name` of the repository at `root` holds the device catalogue:
+/// unless its entry in `data/targets.toml` is a dir target with `device = false`. An R2 target, as
+/// `prod`, always does.
+pub fn needs_device(root: &Path, name: &str) -> bool {
+    let text = fs::read_to_string(root.join("data/targets.toml")).unwrap_or_default();
+    let entries: BTreeMap<String, Entry> = toml::from_str(&text).unwrap_or_default();
+    !matches!(entries.get(name), Some(Entry::Dir { device: Some(false), .. }))
 }
 
 /// `path` with its links resolved, also when its last folders do not exist yet.
@@ -558,6 +567,9 @@ mod tests {
         };
         assert_eq!(targets["prod"], Target::R2(prod));
         assert_eq!(targets["local"], Target::Dir(beside.join("local")), "beside the store");
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let device = ["prod", "local", "local-2"].map(|name| needs_device(&repository, name));
+        assert_eq!(device, [true, false, false], "the tune slots may publish the planner catalogue alone");
         let r2 = "kind = \"r2\"\npublic = \"https://maps.example\"\nbucket = \"maps\"\n";
         let folder = parse(&format!("[t]\n{r2}prefix = \"test/run-1\"\n"), None);
         let test =
@@ -573,6 +585,7 @@ mod tests {
             (format!("[a]\n{r2}prefix = \"test/../x\"\n"), "`prefix`"),
             (format!("[a]\n{r2}prefix = \"planner\"\n"), "`prefix` is a folder under `test/`"),
             ("[a]\nkind = \"dir\"\ndir = \"/x\"\nbucket = \"b\"\n".into(), "unknown field"),
+            (format!("[a]\n{r2}device = false\n"), "unknown field"),
             ("[A]\nkind = \"dir\"\ndir = \"/x\"\n".into(), "kebab-case"),
             ("[a]\nkind = \"dir\"\ndir = \"x\"\n".into(), "absolute"),
             (

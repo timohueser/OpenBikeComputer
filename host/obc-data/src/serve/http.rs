@@ -253,9 +253,11 @@ fn busy(message: &str) -> Response {
 
 async fn pointer(State(shared): State<Shared>, uri: Uri, headers: HeaderMap) -> Response {
     let key = uri.path().trim_start_matches('/');
-    let bytes = shared.read().unwrap().current.as_ref().and_then(|current| current.pointers.get(key).cloned());
-    let Some(bytes) = bytes else {
-        return (StatusCode::SERVICE_UNAVAILABLE, "The target serves no release yet.").into_response();
+    let bytes = shared.read().unwrap().current.as_ref().map(|current| current.pointers.get(key).cloned());
+    let bytes = match bytes {
+        None => return (StatusCode::SERVICE_UNAVAILABLE, "The target serves no release yet.").into_response(),
+        Some(None) => return (StatusCode::NOT_FOUND, "The release has no device catalogue.").into_response(),
+        Some(Some(bytes)) => bytes,
     };
     let bytes = match key {
         PLANNER => {

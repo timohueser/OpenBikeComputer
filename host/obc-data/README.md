@@ -12,8 +12,9 @@ the planner layers, and `npm ci --prefix builder/web` for TrailView; `obc data` 
 not install them.
 `obc data setup` shows what this machine can do and the tools and credentials that it has.
 
-`data/targets.toml` names the targets: `local` is a folder beside the store, and `prod` the
-public bucket. An update or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
+`data/targets.toml` names the targets: `local` and `local-2` are folders beside the store, and
+`prod` the public bucket. `local` and `local-2` have `device = false`: a release there may hold the
+planner alone, as a TrailView tune box does. `prod` needs both. An update or a rollback of `prod` needs the `OBC_R2_*` variables and rclone. The
 settings of a target (region, parts, refresh policies) are in the release that it serves; they
 need no commit.
 
