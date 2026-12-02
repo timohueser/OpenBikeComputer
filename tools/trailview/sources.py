@@ -315,10 +315,10 @@ def vector_files(files, entry, scratch):
                 # The store names the archive by its digest. Extract only the selected data file.
                 subprocess.run(["7z", "e", "-t7z", "-r", "-aou", f"-o{work}", "--", str(source), entry["member"]],
                                check=True, stdout=subprocess.DEVNULL)
-                packages = list(Path(work).glob("*.gpkg"))
-                if len(packages) != 1:
-                    raise ValueError(f"{name}: expected one GeoPackage matching {entry['member']}")
-                yield packages[0].name, packages[0]
+                datasets = [p for p in Path(work).iterdir() if p.suffix.lower() in (".gpkg", ".shp")]
+                if len(datasets) != 1:
+                    raise ValueError(f"{name}: expected one vector dataset matching {entry['member']}")
+                yield datasets[0].name, datasets[0]
         else:
             yield name, source
 
