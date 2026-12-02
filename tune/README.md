@@ -103,7 +103,9 @@ the page reads the served release, and `shoot` needs no data arguments, only `--
 release shows one box, so a region's spots need a box of theirs baked and served. A region unit
 bakes its boxes to one target, so each slot needs a target of its own and its serve:
 `obc data serve local-2 --port 8720 --detach` beside `obc data serve local --detach`, and
-`OBC_TUNE_SLOTS`. Without the dispatcher, paste the prompt of a unit from the hub into a session.
+`OBC_TUNE_SLOTS`. Both targets have `device = false` in `data/targets.toml`: a box bakes the
+planner and the TrailView parts without the device maps, which take most of the time of a box
+bake. Without the dispatcher, paste the prompt of a unit from the hub into a session.
 
 ## Pitfalls
 

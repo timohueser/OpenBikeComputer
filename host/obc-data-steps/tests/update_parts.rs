@@ -1,11 +1,11 @@
 use std::process::Command;
 
+/// `local` needs no device catalogue (`device = false`), but every target needs the full planner.
 #[test]
-fn fresh_targets_require_both_catalogs_before_review() {
+fn fresh_targets_require_the_planner_before_review() {
     for (flags, missing) in [
         ("--add device", "--add map --add routing --add search"),
-        ("--add map --add routing --add search", "--add device"),
-        ("--add device --add map --add routing --add search --remove device", "--add device"),
+        ("--add map --add routing --add search --remove routing", "--add routing"),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_obc-data"))
