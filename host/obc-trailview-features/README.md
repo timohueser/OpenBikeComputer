@@ -42,8 +42,8 @@ systemd-run --user --scope -p MemoryMax=1G -p MemorySwapMax=0 nice -n 19 target/
 
 | Output | Holds |
 | --- | --- |
-| `OUT/census.jsonl` | One line per cell: the state (`ok`, `empty`, `error`, `mesh_error`, `panic`, `timeout`, `memory`, `crash`), the stage times, the heap, the counts, the caps of `obc_ground_plan::probe`, the crate's checks, and the checks with the west and north neighbours |
-| `OUT/summary.json` | The counts per state and per cap, the checks, the border faults, each failed cell with its latitude and longitude, the slowest and largest cells |
+| `OUT/census.jsonl` | One line per cell: the state (`ok`, `empty`, `error`, `mesh_error`, `panic`, `timeout`, `memory`, `crash`), the stage times, the heap, the counts, the metres of guard rail (`rail_m`), the caps of `obc_ground_plan::probe`, the crate's checks, and the checks with the west and north neighbours |
+| `OUT/summary.json` | The counts per state and per cap, the metres of guard rail, the checks, the border faults, each failed cell with its latitude and longitude, the slowest and largest cells |
 | `OUT/workers.log` | The stderr of the workers |
 
 A release is the store folder of a target (`release.json`, `releases/`, `objects/`). Without `--id`,
