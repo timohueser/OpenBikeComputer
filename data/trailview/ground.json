@@ -206,6 +206,38 @@
         }
       },
       {
+        "source": "land-cover-si",
+        "protocol": "vector",
+        "layer": "RABA_20261130",
+        "field": "RABA_ID",
+        "combine": "refine",
+        "about": "Dry open vegetation includes alpine turf and dwarf pine. Sparsely vegetated land includes cliffs, scree and shingle. Refine grass and sparse cover only, leaving more specific classes in place.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["5000", "rough-grass"], ["6000", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-si",
+        "protocol": "vector",
+        "layer": "RABA_20261130",
+        "field": "RABA_ID",
+        "combine": "authority",
+        "about": "RABA distinguishes orchards, olive groves, meadows and wetlands in the national orthophotos. Its forest and woody cover classes give no leaf type.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1100", "arable"], ["1160", "arable"], ["1180", "arable"],
+            ["1211", "vineyard"], ["1212", "vineyard"],
+            ["1221", "orchard"], ["1222", "orchard"], ["1230", "olive-grove"], ["1240", "orchard"],
+            ["1300", "pasture"], ["1321", "wet-grassland"], ["1410", "scrub"], ["1800", "pasture"],
+            ["4100", "bog"], ["4210", "marsh"], ["4220", "marsh"], ["7000", "inland-water"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-de",
         "protocol": "archive-features",
         "layer": "DE_LBMDE_2024",

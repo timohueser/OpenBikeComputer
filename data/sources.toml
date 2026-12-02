@@ -1670,6 +1670,22 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "land-cover-si"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "RABA actual agricultural and forest land use of Slovenia for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://podatki.gov.si/pogoji-uporabe"
+attribution = "Evidenca dejanske rabe kmetijskih in gozdnih zemljišč, Ministrstvo za kmetijstvo, gozdarstvo in prehrano, 30. 11. 2026"
+obligations = "Credit the dataset and ministry, link the licence and state modifications"
+fetch = { kind = "http", url = "https://rkg.gov.si/arhiv/RABA/RABA_2026_11_30.zip" }
+extent = [13.3, 45.4, 16.7, 46.9]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-pt"
 kind = "data"
 group = "Land cover and imagery"
