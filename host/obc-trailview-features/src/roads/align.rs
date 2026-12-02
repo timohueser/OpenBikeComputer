@@ -203,6 +203,8 @@ struct Samples {
     /// Whether a sample lies on a bed, and whether it is level with the way beside it (`Plan::level`).
     bed: Vec<bool>,
     level: Vec<bool>,
+    /// The top of the ground band, linear between the vertices of the solve.
+    rim: Vec<Option<f64>>,
 }
 
 impl Samples {
@@ -409,13 +411,13 @@ pub(crate) struct Beds<'a> {
 }
 
 /// Per way, its kept vertices and alignment, the joins of the strokes at the vertices of `mine`, and
-/// the metres of its sidewalks there. `heights`, `known` and `bed` are per variable of the solve. `stay` holds
-/// the variables whose height a row fixes, and `water` those that a way shares with a river or a
-/// stream. `ground` holds the ways on the ground, a culvert's too.
+/// the metres of its sidewalks there. `heights` with the tops of the ground band, `known` and `bed` are per
+/// variable of the solve. `stay` holds the variables whose height a row fixes, and `water` those that a way
+/// shares with a river or a stream. `ground` holds the ways on the ground, a culvert's too.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn align(
     net: &Network,
-    heights: &[f64],
+    (heights, rims): (&[f64], &[f64]),
     known: &[bool],
     bed: Beds,
     stay: &[bool],
@@ -477,6 +479,8 @@ pub(crate) fn align(
                         samples.push([a[0] + d[0] * t, a[1] + d[1] * t], b + (z - b) * t, false, free, false, rule);
                         samples.bed.push(bed.held[net.vertex_var[u]] && bed.held[net.vertex_var[v]]);
                         samples.level.push(!free && bed.level[u] && bed.level[v]);
+                        let (ru, rv) = (rims[net.vertex_var[u]], rims[net.vertex_var[v]]);
+                        samples.rim.push(Some(ru + (rv - ru) * t).filter(|r| r.is_finite()));
                         meets.push(false);
                         owned.push(mine[u]);
                         vars.push(None);
@@ -490,6 +494,7 @@ pub(crate) fn align(
                 samples.push(xy, z, pin, calm, wet, rule);
                 samples.bed.push(bed.held[net.vertex_var[v]]);
                 samples.level.push(!free && bed.level[v]);
+                samples.rim.push(Some(rims[net.vertex_var[v]]).filter(|r| r.is_finite()));
             }
             if !forward {
                 list.reverse();
@@ -614,6 +619,7 @@ fn place(net: &Network, classes: &Classes, stroke: &Stroke, ways: &mut [Way]) {
                 });
                 way.osm.push(osm);
                 way.bed.push(samples.bed[i]);
+                way.rim.push(samples.rim[i]);
             }
         }
         ways[w] = way;
