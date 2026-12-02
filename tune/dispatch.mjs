@@ -71,7 +71,8 @@ function sessionOf(unit) {
 /** A session that an earlier dispatcher started: its newest log, and `ended`, which resolves when its process ends. */
 function follow(pid, unit) {
     const logs = logsDir(), name = `${unit.replace('/', '-')}-`;
-    const log = existsSync(logs) ? readdirSync(logs).filter(file => file.startsWith(name)).sort().at(-1) : undefined;
+    // The date follows the name at once: `region-alps-2…` is not a log of region/alps-north.
+    const log = existsSync(logs) ? readdirSync(logs).filter(file => file.startsWith(name) && /^\d{4}-/.test(file.slice(name.length))).sort().at(-1) : undefined;
     const ended = new Promise(resolve => {
         const timer = setInterval(() => {
             try {
