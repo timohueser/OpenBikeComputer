@@ -1471,6 +1471,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-no-250k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Main rock of Berggrunn N250 bedrock polygons at 1:250 000 for TrailView lithology"
+licence = "NLOD-1.0"
+licence_url = "https://data.norge.no/nlod/en/1.0"
+attribution = "Berggrunn N250 © Norges geologiske undersøkelse (NGU), adapted for TrailView"
+obligations = "Credit the publisher, link the source and licence, and identify modifications"
+fetch = { kind = "capture", url = "https://nedlasting.ngu.no/api/fileproxy/7c39be66-77b6-4b74-b58d-53b6bee90067/939d734c-150c-4582-a777-54f522e4d63d" }
+extent = [4, 57, 32, 72]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "carhab-fr"
 kind = "data"
 group = "Land cover and imagery"
