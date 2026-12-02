@@ -192,7 +192,7 @@ fn boot(p: embassy_nrf::Peripherals) {
     //   stranding a device that still holds good firmware.
     let install_decision = matches!(decision, BootDecision::Install { .. });
     let mut backoff = BACKOFF_MIN_MS;
-    let mut retries = InstallRetries::from_page(boot_state_page(), ARM_ABANDON_ROUNDS);
+    let mut retries = InstallRetries::from_page(&state, boot_state_page(), ARM_ABANDON_ROUNDS);
 
     // Only decisions that stream extents need the card at all, and the card exists only behind
     // the armer-staged sEMMC blob, validated before the FLPR runs a byte of it. An unvalidatable

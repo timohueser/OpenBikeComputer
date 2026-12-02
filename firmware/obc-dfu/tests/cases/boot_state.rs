@@ -62,6 +62,39 @@ fn roundtrip_all_variants() {
     }
 }
 
+/// A reset on either side of the CRC-frame commit must see the marker for that decision.
+#[test]
+fn publishing_a_record_clears_only_its_own_stale_flash_marker() {
+    use obc_dfu::engine::InstallRetries;
+
+    let update = staged("new", 1);
+    let arm = BootState::Armed { generation: 1, update, rollback: None };
+    let trial = BootState::Trial { generation: 1, installed: update.header, rollback: Some(staged("old", 2)) };
+    let idle = BootState::Idle { installed: None, last_outcome: None };
+
+    for (old, next, marker) in [(&idle, &arm, 4064..4080), (&arm, &trial, 4080..4096)] {
+        let mut page = [0xFF; PAGE_LEN];
+        let frame = old.encode();
+        page[..frame.len()].copy_from_slice(frame.as_bytes());
+        let mut writes = 0;
+        next.write_to(|offset, bytes| {
+            let start = offset as usize;
+            page[start..start + bytes.len()].copy_from_slice(bytes);
+            writes += 1;
+            if writes == 1 {
+                assert_eq!(BootState::decode(&page), *old);
+                assert!(!InstallRetries::from_page(old, &page, 1).can_abandon(old));
+            } else {
+                assert_eq!(BootState::decode(&page), *next);
+                assert_eq!(page[marker.clone()], [0; 16]);
+            }
+            Ok::<(), ()>(())
+        })
+        .unwrap();
+        assert_eq!(writes, 2);
+    }
+}
+
 /// A blank or all-ones page decodes to `Idle`.
 #[test]
 fn blank_page_is_idle() {
@@ -76,8 +109,7 @@ fn blank_page_is_idle() {
 fn torn_blob_is_idle() {
     let state = BootState::Armed { generation: 3, update: staged("u", 5), rollback: Some(staged("r", 4)) };
     let page = state.encode();
-    let blob_len = u32::from_le_bytes(page.as_bytes()[8..12].try_into().unwrap()) as usize;
-    let good = &page.as_bytes()[..blob_len];
+    let good = page.as_bytes().to_vec();
 
     // Truncation at every 16-byte line boundary: a half-completed line write.
     let mut off = 16;
@@ -91,7 +123,7 @@ fn torn_blob_is_idle() {
     }
 
     for off in [0usize, 4, 6, 8, 12, 20, 100, good.len() - 1] {
-        let mut torn = good.to_vec();
+        let mut torn = good.clone();
         torn[off] ^= 0xFF;
         assert_eq!(BootState::decode(&torn), BootState::Idle { installed: None, last_outcome: None }, "flip at {off}");
     }

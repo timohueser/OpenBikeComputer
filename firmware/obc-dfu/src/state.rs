@@ -198,17 +198,6 @@ pub struct LastOutcome {
     pub generation: u32,
 }
 
-/// The zero marker after a decoded CRC frame can be set without rewriting the frame.
-pub(crate) fn untouched_marker_offset(page: &[u8]) -> Option<u32> {
-    let offset = blob_len(page)?;
-    let line = page.get(offset..)?.get(..RRAM_LINE_LEN)?;
-    (line == [0; RRAM_LINE_LEN]).then_some(offset as u32)
-}
-
-fn blob_len(page: &[u8]) -> Option<usize> {
-    Some(u32::from_le_bytes(page.get(OFF_BLOB_LEN..OFF_BLOB_LEN + 4)?.try_into().ok()?) as usize)
-}
-
 /// The handoff state the app writes and the bootloader reads.
 ///
 /// The variants differ in size because [`StagedRef`] inlines its extent array; the bootloader has
@@ -227,16 +216,18 @@ pub enum BootState {
     Trial { generation: u32, installed: ImageHeader, rollback: Option<StagedRef> },
 }
 
-/// Largest state write: the aligned CRC frame of a full `Armed` record and its flash marker.
+/// The largest encoded blob: `Armed` with two full [`StagedRef`]s, padded to the 16-byte RRAM line.
 pub const MAX_ENCODED_LEN: usize = {
     let max_staged = staged_wire_len(MAX_EXTENTS);
     let armed_payload = max_staged + 1 /* has_rollback */ + max_staged;
     let unpadded = HDR_LEN + armed_payload + CRC_LEN;
-    unpadded.div_ceil(16) * 16 + RRAM_LINE_LEN
+    unpadded.div_ceil(16) * 16
 };
 
 const _: () = assert!(MAX_ENCODED_LEN.is_multiple_of(16), "encoded blob must be 16-byte-line aligned for RRAMC");
-const _: () = assert!(MAX_ENCODED_LEN <= PAGE_LEN, "encoded blob must fit the boot-state page");
+const INSTALL_MARKER: usize = PAGE_LEN - 2 * RRAM_LINE_LEN;
+const ROLLBACK_MARKER: usize = PAGE_LEN - RRAM_LINE_LEN;
+const _: () = assert!(MAX_ENCODED_LEN <= INSTALL_MARKER, "the CRC frame must fit before the flash markers");
 
 pub struct EncodedPage {
     buf: [u8; MAX_ENCODED_LEN],
@@ -244,7 +235,7 @@ pub struct EncodedPage {
 }
 
 impl EncodedPage {
-    /// The bytes to write to RRAM; the length is a multiple of 16.
+    /// The CRC frame, padded to whole RRAM lines.
     pub fn as_bytes(&self) -> &[u8] {
         &self.buf[..self.len]
     }
@@ -336,6 +327,23 @@ fn get_opt_staged(body: &[u8], off: usize) -> Option<(Option<StagedRef>, usize)>
 }
 
 impl BootState {
+    pub(crate) fn flash_marker_offset(&self) -> Option<usize> {
+        match self {
+            Self::Armed { .. } => Some(INSTALL_MARKER),
+            Self::Trial { .. } => Some(ROLLBACK_MARKER),
+            Self::Idle { .. } => None,
+        }
+    }
+
+    /// Initialize the next decision's marker before publishing its CRC frame. An interrupted
+    /// transition must preserve the marker of whichever record still decodes.
+    pub fn write_to<E>(&self, mut write: impl FnMut(u32, &[u8]) -> Result<(), E>) -> Result<(), E> {
+        if let Some(offset) = self.flash_marker_offset() {
+            write(offset as u32, &[0; RRAM_LINE_LEN])?;
+        }
+        write(0, self.encode().as_bytes())
+    }
+
     /// The `generation` of an `Armed` or `Trial` page, else `0`. It labels the in-flight arm so a
     /// recorded [`LastOutcome`] can be tied back to it; it is not monotonic and guards nothing.
     pub fn generation(&self) -> u32 {
@@ -386,7 +394,7 @@ impl BootState {
         let crc_off = blob_len - CRC_LEN;
         let crc = crc32(&b[..crc_off]);
         b[crc_off..crc_off + CRC_LEN].copy_from_slice(&crc.to_le_bytes());
-        EncodedPage { buf: b, len: blob_len + RRAM_LINE_LEN }
+        EncodedPage { buf: b, len: blob_len }
     }
 
     /// Anything that is not a clean read of a known format decodes to an empty `Idle`: bad magic,
@@ -407,9 +415,14 @@ impl BootState {
         if version != FORMAT_VERSION {
             return None;
         }
-        let blob_len = blob_len(bytes)?;
+        let blob_len = u32::from_le_bytes([
+            bytes[OFF_BLOB_LEN],
+            bytes[OFF_BLOB_LEN + 1],
+            bytes[OFF_BLOB_LEN + 2],
+            bytes[OFF_BLOB_LEN + 3],
+        ]) as usize;
         // A corrupt length must not read past the buffer or CRC a bogus span.
-        if blob_len < HDR_LEN + CRC_LEN || blob_len > bytes.len() || !blob_len.is_multiple_of(16) {
+        if blob_len < HDR_LEN + CRC_LEN || blob_len > bytes.len().min(MAX_ENCODED_LEN) || !blob_len.is_multiple_of(16) {
             return None;
         }
         let crc_off = blob_len - CRC_LEN;
