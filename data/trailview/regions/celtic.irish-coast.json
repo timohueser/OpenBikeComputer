@@ -15,7 +15,7 @@
    "scree": { "colour": "#7a7553" },
    "heath": { "colour": "#5c5c36", "satellite": 0 },
    "bog": { "colour": "#6c6a40", "satellite": 0 },
-   "bracken": { "colour": { "winter": "#6a563e", "spring": "#695d3f", "summer": "#666c3f", "autumn": "#735a40" }, "satellite": 0.3 },
+   "bracken": { "colour": { "winter": "#6a563e", "spring": "#686840", "summer": "#5e6c3c", "autumn": "#735a40" }, "satellite": 0.3 },
    "rough-grass": { "colour": "#6a7244", "satellite": 0 },
    "wet-grassland": { "colour": "#666e44" },
    "pasture": { "colour": "#5a7c40", "satellite": 0 }
