@@ -429,7 +429,8 @@ describe('the device cache of built cells', () => {
                     const words = Uint32Array.from({ length: (name === '0/0' ? rows : 1) * MODEL_ROW + 7 }, (_, i) => cell.x * 31 + cell.y * 17 + i);
                     // No labels, so no mouths.
                     words[2] = 0;
-                    const far = Uint32Array.from({ length: 5 }, (_, i) => cell.x * 7 + cell.y * 3 + i);
+                    // A far block of the cell's own words and no lines (word 3).
+                    const far = Uint32Array.from({ length: 5 }, (_, i) => (i === 3 ? 0 : cell.x * 7 + cell.y * 3 + i));
                     worker.onmessage?.({ data: { id, ok: true, words, rim: new Uint32Array([cell.x, cell.y]), far, ms: 1, heap: 2 ** 20 } });
                 }
                 for (const { id, rims } of worker.meshes.splice(0)) worker.onmessage?.({ data: { id, ok: true, mesh: new Uint32Array([...rims, 0x4f424d03]).buffer, ms: 1 } });
