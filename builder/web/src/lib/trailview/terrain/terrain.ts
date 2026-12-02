@@ -18,7 +18,7 @@ import { ARRIVALS, copies, MODE, NO_LIMIT, Pages, type Kind, type Page, type Sta
 import { Stamps, type BakedNodes, type FeatureTiles } from './stamps';
 import { OPAQUE, Water } from './water';
 import { Plan } from '../plan/plan';
-import { cellOf, MODEL_ROW, nearCells, Records, type RecordsStats } from './model';
+import { CELL_LEVEL, cellOf, MODEL_ROW, nearCells, Records, type RecordsStats } from './model';
 import { strokePipelines, Strokes, type StrokeJob } from './strokes';
 import { CELLS_BYTES, COARSEST_MESH, meshCells, Pieces, stampNodes, type PiecesStats } from '../plan/pieces';
 import { CLIFF_JOB_BYTES, cliffJobs, packCliffJobs, type CliffJob } from './cliff';
@@ -532,11 +532,11 @@ export class Terrain {
         this.selection = performance.now() - start;
         // Below COARSEST_MESH the meshes rest: their cells stay, but build after the target and wish for no stamp.
         const meshes = meshCells(rule, eye), resting = rule.finest < COARSEST_MESH, ground = { anchor, above: 0 };
-        this.records.update(nearCells(wanted, ground), meshes, resting, node => distances(ground, node)[0]);
+        const ex = anchor.whole[0] + anchor.part[0], ey = anchor.whole[1] + anchor.part[1];
+        this.records.update(nearCells(wanted, ground), meshes, resting, node => distances(ground, node)[0], { level: CELL_LEVEL, x: Math.floor(ex / size(CELL_LEVEL)), y: Math.floor(ey / size(CELL_LEVEL)) });
         for (const cell of this.records.takeChanged()) this.pages.restamp(cell);
         if (!r) return this.sendStamps(resting ? [] : meshes, eye, forward, view);
         this.frameNumber++;
-        const ex = anchor.whole[0] + anchor.part[0], ey = anchor.whole[1] + anchor.part[1];
         const far = (node: Node) => Math.hypot((node.x + 0.5) * size(node.level) - ex, (node.y + 0.5) * size(node.level) - ey) / size(node.level);
         const order = (a: Node, b: Node) => a.level - b.level || far(a) - far(b), keys = new Set(wanted.map(key));
         // The ground takes the selection alone: with its own reads it would want the ground of coarser and coarser pages.

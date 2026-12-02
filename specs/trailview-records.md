@@ -85,6 +85,8 @@ where the cones of an outline edge let go (`outline_edges`).
 
 ## 3. The device cache
 
-`model.ts` stores a built cell under the key `x/y/cell` of its cache as three parts: the near block, the rim
-of the cell's mesh, and the far block, empty where the crate refused it. An entry of fewer parts is a miss.
+`model.ts` stores a cell built in full under the key `x/y/cell` of its cache as three parts: the near block,
+the rim of the cell's mesh, and the far block, empty where the crate refused it. An entry of fewer parts is
+a miss. A cell that builds its far block alone stores it under `x/y/far` as one part; such a build reads
+`x/y/far`, then the far part of `x/y/cell`.
 The cache's name holds the bridge's digest, so a build of another layout reads none of its entries.
