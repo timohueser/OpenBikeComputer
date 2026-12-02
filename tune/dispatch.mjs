@@ -62,9 +62,11 @@ function start(command, { unit, by, dir, env: place }) {
 /** The process of a unit's session that still runs, found by its prompt; undefined without one. */
 function sessionOf(unit) {
     try {
-        return Number(execFileSync('pgrep', ['-o', '-f', promptOf(unit)], { encoding: 'utf8' })) || undefined;
-    } catch {
-        return undefined;
+        return Number(execFileSync('pgrep', ['-o', '-f', promptOf(unit).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')], { encoding: 'utf8' })) || undefined;
+    } catch (error) {
+        // pgrep ends with 1 when nothing matches; any other failure must not start a second session.
+        if (error.status === 1) return undefined;
+        throw error;
     }
 }
 
