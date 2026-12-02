@@ -97,6 +97,25 @@ class HeathTest(unittest.TestCase):
 
 
 class LithologyTest(unittest.TestCase):
+    def test_ispra_only_replaces_the_coarser_map_when_named_constituents_agree(self):
+        from tools.trailview.italy import ispra_units
+
+        groups = {"same": ["granitoid", "granite"], "mixed": ["granite", "basalt"], "unknown": ["granite", "Unknown"]}
+        units = []
+        for name, rocks in groups.items():
+            parts = "".join(f'<ge:composition><ge:CompositionPart><ge:material xlink:href="http://example.org/{rock}"/>'
+                            '</ge:CompositionPart></ge:composition>' for rock in rocks)
+            units.append(f'<gml:featureMember><ge:GeologicUnit gml:id="{name}">{parts}</ge:GeologicUnit></gml:featureMember>')
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "survey"
+            with zipfile.ZipFile(archive, "w") as z:
+                z.writestr("italy.gml", '<gml:FeatureCollection xmlns:gml="http://www.opengis.net/gml/3.2" '
+                           'xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:ge="http://inspire.ec.europa.eu/schemas/ge-core/4.0">'
+                           + "".join(units) + '</gml:FeatureCollection>')
+            row = next(r for r in GROUND["lithology"]["sources"] if r["source"] == "geology-it-100k")
+            _, codes = ispra_units(archive, sources.Legend(row["legend"], L))
+            self.assertEqual(codes, {"#same": L["granite"]})
+
     def test_egdi_names_the_rock_over_igme_5000_and_its_chalk_refines_limestone_within_its_reach(self):
         z, x, y = 10, *map(int, geo.mercator(8.40, 46.82, 10))
         bounds = geo.tile_bounds(z, x, y)
