@@ -25,7 +25,10 @@ function worktreeOf(unit) {
     try {
         git('worktree', 'add', dir, `tune/${name}`);
     } catch {
-        git('fetch', 'origin', 'develop');
+        // A fetch fails when another fetch holds the ref; the branch then starts at the last fetched develop.
+        try {
+            git('fetch', 'origin', 'develop');
+        } catch {}
         git('worktree', 'add', dir, '-b', `tune/${name}`, 'origin/develop');
     }
     return dir;
