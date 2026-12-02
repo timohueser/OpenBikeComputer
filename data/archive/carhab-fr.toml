@@ -1,6 +1,6 @@
 name = "CarHab, departmental habitat maps at 1:25 000"
 sources = ["carhab-fr"]
-coverage = "Metropolitan France, including Corsica and Réunion"
+coverage = "Metropolitan France (including Corsica) and Réunion"
 urls = [
   "https://data.geopf.fr/telechargement/download/CARHAB/CARHAB___GPKG_LAMB93_D001_2025-06-05/CARHAB___GPKG_LAMB93_D001_2025-06-05.7z",
   "https://data.geopf.fr/telechargement/download/CARHAB/CARHAB___GPKG_LAMB93_D002_2025-09-01/CARHAB___GPKG_LAMB93_D002_2025-09-01.7z",
