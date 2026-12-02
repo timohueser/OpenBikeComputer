@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { dispatcher, lastStep } from '../dispatch.mjs';
+import { dispatcher, lastStep, placesOf } from '../dispatch.mjs';
 import { PIXEL, folder, service } from './support.mjs';
 
 const CLI = new URL('../cli.mjs', import.meta.url).pathname;
@@ -58,10 +58,10 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
         await hub.owner('POST', '/api/units/region/alps/start', {});
         await hub.owner('POST', '/api/units/region/taiga/start', { model: 'astra-high' });
         // A session that blocks its unit did its work; one that only ends did not.
-        const works = ['node', '-e', `fetch('${hub.origin}/api/units/{unit}/block', { method: 'POST', headers: { authorization: 'Basic ${btoa('x:agent')}' }, body: JSON.stringify({ by: process.env.OBC_TUNE_BY, reason: '{prompt}' }) })`];
+        const works = ['node', '-e', `fetch('${hub.origin}/api/units/{unit}/block', { method: 'POST', headers: { authorization: 'Basic ${btoa('x:agent')}' }, body: JSON.stringify({ by: process.env.OBC_TUNE_BY, reason: '{prompt} ' + process.env.OBC_TUNE_TARGET }) })`];
         let clock = 0;
         const dirs = [];
-        const { tick, running } = dispatcher({ slots: 2, agents: { claude: { run: ['node', '-e', '0'] }, 'astra-high': { run: works } }, now: () => clock, worktree: unit => (dirs.push(unit), folder()) });
+        const { tick, running } = dispatcher({ slots: 2, places: placesOf('local=http://127.0.0.1:8710/planner/catalog.json tune-2=http://127.0.0.1:8720/planner/catalog.json'), agents: { claude: { run: ['node', '-e', '0'] }, 'astra-high': { run: works } }, now: () => clock, worktree: unit => (dirs.push(unit), folder()) });
         /** One round of the dispatcher at `minutes`, then the end of each session that it started. */
         const round = async minutes => {
             clock = minutes * 60_000;
@@ -81,7 +81,7 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
 
         assert.deepEqual(await round(1), [], 'a session ended early: no session starts for five minutes');
         const taiga = (await units())['region/taiga'];
-        assert.deepEqual([taiga.status, taiga.reason], ['blocked', 'Work on tune unit region/taiga with the tune skill.'], 'the Codex row ran, with the prompt of the unit');
+        assert.deepEqual([taiga.status, taiga.reason], ['blocked', 'Work on tune unit region/taiga with the tune skill. tune-2'], 'the Codex row ran, with the prompt of the unit and the target of its slot');
         assert.match(taiga.by, /^astra-high in slot 2 of the dispatcher$/);
         assert.equal((await units())['region/alps'].status, 'queued');
 
@@ -94,6 +94,46 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
         const alps = (await units())['region/alps'];
         assert.equal(alps.status, 'blocked', 'three early ends block a unit');
         assert.match(alps.reason, /ended 3 times without a result/);
+    } finally {
+        await hub.close();
+    }
+});
+
+test('the dispatcher starts a waiting region before an older unit of another kind', async () => {
+    const hub = await service();
+    process.env.OBC_TUNE_HUB = hub.origin;
+    process.env.OBC_TUNE_TOKEN = 'agent';
+    try {
+        await hub.owner('POST', '/api/units/task/older/start', { title: 'Older', brief: 'Waits first.' });
+        await hub.owner('POST', '/api/units/region/alps/start', {});
+        const { tick, running } = dispatcher({ slots: 1, agents: { claude: { run: ['node', '-e', '0'] } }, worktree: () => folder() });
+        await tick();
+        assert.deepEqual([...running.keys()], ['region/alps']);
+    } finally {
+        await hub.close();
+    }
+});
+
+test('a dispatcher that starts keeps the sessions of an earlier one that still run, and requeues the units whose session is gone', async () => {
+    const hub = await service();
+    process.env.OBC_TUNE_HUB = hub.origin;
+    process.env.OBC_TUNE_TOKEN = 'agent';
+    try {
+        for (const [unit, by] of [['region/alps', 'claude in slot 2 of the dispatcher'], ['region/taiga', 'claude in slot 1 of the dispatcher']]) {
+            await hub.owner('POST', `/api/units/${unit}/start`, {});
+            await hub.agent('POST', `/api/units/${unit}/claim`, { by });
+        }
+        let end;
+        const { tick, running } = dispatcher({ slots: 2, agents: { claude: { run: ['node', '-e', '0'] } }, worktree: () => folder(),
+            alive: unit => (unit === 'region/alps' ? 4242 : undefined), adopt: () => ({ log: '', ended: new Promise(resolve => (end = resolve)) }) });
+        await tick();
+        const units = (await hub.owner('GET', '/api/state')).units;
+        assert.equal(units['region/alps'].status, 'working', 'the running session keeps its unit');
+        assert.equal(running.get('region/alps').slot, 2, 'and its slot');
+        assert.equal(running.get('region/taiga')?.by, 'claude in slot 1 of the dispatcher', 'the unit without a session waits, and the free slot takes it again');
+        end();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.equal(running.get('region/alps').done, true);
     } finally {
         await hub.close();
     }

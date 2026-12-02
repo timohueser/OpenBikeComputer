@@ -2,7 +2,7 @@
 // starts a headless session for it, one per free slot, each in a git worktree of its unit.
 
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './catalog.mjs';
 import { Failure, WAITING, call, post } from './client.mjs';
@@ -16,6 +16,17 @@ const LOG_TAIL = 2000;
 const TAG = 'of the dispatcher';
 
 export const promptOf = unit => `Work on tune unit ${unit} with the tune skill.`;
+
+/**
+ * The target and the served catalogue of each slot, from `OBC_TUNE_SLOTS`: `TARGET=CATALOG` per
+ * slot, apart by spaces. A region unit bakes its boxes to its slot's target, so two slots never
+ * replace each other's release. Not `OBC_TUNE_RELEASE`: `obc` sets that again from `obc.local`.
+ */
+export const placesOf = text => (text ?? '').split(/\s+/).filter(Boolean).map(pair => {
+    const at = pair.indexOf('=');
+    if (at < 1) throw new Error(`OBC_TUNE_SLOTS: \`${pair}\` is not TARGET=CATALOG`);
+    return { OBC_TUNE_TARGET: pair.slice(0, at), OBC_TUNE_SLOT_RELEASE: pair.slice(at + 1) };
+});
 
 /** The checkout of a unit: a worktree on its branch, made from `origin/develop` the first time. Throws git's message. */
 function worktreeOf(unit) {
@@ -34,16 +45,47 @@ function worktreeOf(unit) {
     return dir;
 }
 
+const logsDir = () => join(process.env.OBC_TUNE_SCRATCH ?? join(ROOT, '.artifacts/tune'), 'logs');
+
 /** Starts the session of a unit. `ended` resolves when the process ends. */
-function start(command, { unit, by, dir }) {
-    const logs = join(process.env.OBC_TUNE_SCRATCH ?? join(ROOT, '.artifacts/tune'), 'logs');
+function start(command, { unit, by, dir, env: place }) {
+    const logs = logsDir();
     mkdirSync(logs, { recursive: true });
     const log = join(logs, `${unit.replace('/', '-')}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`), out = openSync(log, 'a');
     // A session runs on the subscription login of its tool, never on API credits.
     const { ANTHROPIC_API_KEY, OPENAI_API_KEY, ...env } = process.env;
-    const child = spawn(command[0], command.slice(1), { cwd: dir, stdio: ['ignore', out, out], env: { ...env, OBC_TUNE_BY: by, OBC_TUNE_MAIN: ROOT } });
+    const child = spawn(command[0], command.slice(1), { cwd: dir, stdio: ['ignore', out, out], env: { ...env, ...place, OBC_TUNE_BY: by, OBC_TUNE_MAIN: ROOT } });
     closeSync(out);
     return { log, ended: new Promise(resolve => child.on('close', resolve).on('error', resolve)) };
+}
+
+/** The process of a unit's session that still runs, found by its prompt; undefined without one. */
+function sessionOf(unit) {
+    try {
+        return Number(execFileSync('pgrep', ['-o', '-f', promptOf(unit).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')], { encoding: 'utf8' })) || undefined;
+    } catch (error) {
+        // pgrep ends with 1 when nothing matches; any other failure must not start a second session.
+        if (error.status === 1) return undefined;
+        throw error;
+    }
+}
+
+/** A session that an earlier dispatcher started: its newest log, and `ended`, which resolves when its process ends. */
+function follow(pid, unit) {
+    const logs = logsDir(), name = `${unit.replace('/', '-')}-`;
+    // Only the time of `start` follows the name: `task-render-2027-cleanup-…` is not a log of task/render.
+    const log = existsSync(logs) ? readdirSync(logs).filter(file => file.startsWith(name) && /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.log$/.test(file.slice(name.length))).sort().at(-1) : undefined;
+    const ended = new Promise(resolve => {
+        const timer = setInterval(() => {
+            try {
+                process.kill(pid, 0);
+            } catch {
+                clearInterval(timer);
+                resolve();
+            }
+        }, 10_000);
+    });
+    return { log: log && join(logs, log), ended };
 }
 
 /** The weekly limits that the `usage` command of an agent prints, as `all models 3 %, Fable 1 %`; empty without one. */
@@ -101,24 +143,36 @@ const tail = log => {
 };
 
 /**
- * A dispatcher over `agents`, the session command of each model label. `tick` does one round:
+ * A dispatcher over `agents`, the session command of each model label, and `places`, the settings
+ * of each slot. `tick` does one round:
  * it ends what finished, reports, and fills the free slots. The clock and the two functions that
  * touch the machine can be replaced.
  */
-export function dispatcher({ slots = 4, agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly }) {
+export function dispatcher({ slots = 4, places = [], agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly, alive = sessionOf, adopt = follow }) {
+    if (places.length && places.length < slots) throw new Error(`OBC_TUNE_SLOTS names ${places.length} slot(s), not ${slots}`);
     const running = new Map();
     let pause = 0, until = 0, first = true;
     return {
         running,
         async tick() {
             let { units, mirror_error: mirrorError } = await call('GET', '/api/state');
-            // A unit that an earlier dispatcher left as working has no session any more.
             let requeued = false;
             const requeue = async (unit, log) => {
                 await post(unit, 'requeue', { log });
                 requeued = true;
             };
-            if (first) for (const [unit, { status, by }] of Object.entries(units)) if (status === 'working' && by.endsWith(TAG)) await requeue(unit, 'The dispatcher stopped while this session ran.');
+            // A session of an earlier dispatcher keeps its slot while its process runs; a unit whose session is gone waits again.
+            if (first) for (const [unit, { status, by }] of Object.entries(units)) {
+                if (status !== 'working' || !by.endsWith(TAG)) continue;
+                const pid = alive(unit), [, agent, slot] = /^(.+) in slot (\d+) /.exec(by) ?? [];
+                if (!pid) {
+                    await requeue(unit, 'The dispatcher stopped while this session ran.');
+                    continue;
+                }
+                const session = { slot: Number(slot), by, agent, started: now(), ...adopt(pid, unit) };
+                session.ended.then(() => (session.done = true));
+                running.set(unit, session);
+            }
             first = false;
             let ended = 0, early = 0;
             for (const [unit, session] of running) {
@@ -144,7 +198,10 @@ export function dispatcher({ slots = 4, agents, now = Date.now, worktree = workt
             if (requeued) ({ units } = await call('GET', '/api/state'));
             if (mirrorError) await call('POST', '/api/mirror', {});
             if (now() >= until) {
-                const waiting = Object.entries(units).filter(([unit, { status }]) => status in WAITING && !running.has(unit)).sort((a, b) => a[1].updated.localeCompare(b[1].updated));
+                // Regions first: their bakes are the long work, and the owner reviews them. Then the oldest.
+                const region = unit => (unit.startsWith('region/') ? 0 : 1);
+                const waiting = Object.entries(units).filter(([unit, { status }]) => status in WAITING && !running.has(unit))
+                    .sort((a, b) => region(a[0]) - region(b[0]) || a[1].updated.localeCompare(b[1].updated));
                 for (const [unit, { model }] of waiting) {
                     if (running.size >= slots) break;
                     const agent = agents[model] ? model : 'claude';
@@ -163,7 +220,7 @@ export function dispatcher({ slots = 4, agents, now = Date.now, worktree = workt
                         await post(unit, 'block', { by, reason: `The dispatcher could not make the worktree of this unit:\n\n${String(error.message).slice(0, 3000)}` });
                         continue;
                     }
-                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(agents[agent].run.map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir }) };
+                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(agents[agent].run.map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir, env: places[slot - 1] }) };
                     session.ended.then(() => (session.done = true));
                     running.set(unit, session);
                 }
@@ -181,7 +238,7 @@ export function dispatcher({ slots = 4, agents, now = Date.now, worktree = workt
 }
 
 export async function dispatch({ values }) {
-    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 4), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
+    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 4), places: placesOf(process.env.OBC_TUNE_SLOTS), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
     for (;;) {
         try {
             await tick();

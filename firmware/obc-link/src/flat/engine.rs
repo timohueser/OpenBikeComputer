@@ -442,6 +442,22 @@ impl<S: Store, const STAGE: usize> Engine<S, STAGE> {
             Request::Arm(arm) => self.on_arm(store, policy, header.request, arm, out),
             Request::Format(format) => self.on_format(store, header.request, format, out),
             Request::ArchiveRide(source) => self.on_archive(store, header.request, source, out),
+            Request::RequestInstall(package) => {
+                let opcode = Opcode::RequestInstall;
+                if let Some(refusal) = self.busy_refusal().or_else(|| write_refusal(store.mode())) {
+                    return self.emit_error(out, opcode, header.request, refusal);
+                }
+                if let Err(refusal) = package.check(store) {
+                    return self.emit_error(out, opcode, header.request, refusal);
+                }
+                if let Err(refusal) = policy.request_install(package) {
+                    return self.emit_error(out, opcode, header.request, refusal);
+                }
+                match super::wire::write_header(out, opcode, super::wire::flags::RESPONSE, 0, header.request) {
+                    Some(len) => Reaction::Send { channel: Channel::Control, len },
+                    None => Reaction::Close(Channel::Control),
+                }
+            }
             Request::StorageInfo => {
                 if let Some(refusal) = read_refusal(store.mode()) {
                     return self.emit_error(out, Opcode::StorageInfo, header.request, refusal);
@@ -1137,7 +1153,8 @@ impl<S: Store, const STAGE: usize> Engine<S, STAGE> {
                 // The commit consumed the allocation, so nothing is live from here.
                 self.live = Live::Idle;
                 self.upload_end = Some((kind, UploadEnd::Committed { id, replaced }));
-                match encode_put(out, request, id, revision, len, crc) {
+                let store_id = (kind == ObjectKind::UpdatePackage).then(|| store.store_id());
+                match encode_put(out, request, id, revision, len, crc, store_id) {
                     Some(len) => Reaction::Send { channel: Channel::Control, len },
                     None => Reaction::Idle,
                 }
@@ -1252,6 +1269,28 @@ struct Found {
 }
 
 /// Resolve one object without treating a failed catalog read as an absent object.
+impl super::wire::PackageRef {
+    /// Resolve only the eligible head named by this upload receipt.
+    pub fn check<S: Store>(self, store: &S) -> Result<(), Refusal> {
+        if store.store_id() != self.store {
+            return Err(bad_combination());
+        }
+        let found = lookup(store, self.id).map_err(|error| media_refusal(error, detail::media_io::READ))?;
+        let head = found.head.ok_or(Refusal::new(ErrorCode::NotFound, detail::not_found::OBJECT))?;
+        if head.revision != self.revision {
+            return Err(Refusal::with_context(
+                ErrorCode::RevisionConflict,
+                detail::revision_conflict::HEAD_DIFFERS,
+                head.revision.0,
+            ));
+        }
+        if head.kind != ObjectKind::UpdatePackage || head.flags != EntryFlags::NONE {
+            return Err(bad_combination());
+        }
+        Ok(())
+    }
+}
+
 fn lookup<S: Store>(store: &S, id: ObjectId) -> Result<Found, StoreError> {
     let mut found = Found { head: None, retained: None };
     for meta in store.entries() {

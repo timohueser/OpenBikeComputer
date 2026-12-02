@@ -36,8 +36,8 @@ fn publish_compensation_results_have_explicit_liveness() {
 #[test]
 fn remote_dfu_check_reaches_the_executor_as_one_scan() {
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-    assert!(app.open_remote_dfu_check());
-    assert!(!app.open_remote_dfu_check(), "the open flow defers a second request");
+    assert!(app.open_remote_dfu_check().is_some());
+    assert!(app.open_remote_dfu_check().is_none(), "the open flow defers a second request");
 
     let mut plan = quiet_pass(&mut app, 10);
     assert!(matches!(plan.effects.dfu.take(), Some(DfuEffect::Scan { .. })), "one typed scan");

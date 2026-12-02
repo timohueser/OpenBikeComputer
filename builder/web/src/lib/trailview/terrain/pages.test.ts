@@ -4,7 +4,8 @@ import { BUDGETS } from '../budget';
 import { anchorAt, UNITS } from '../frame/space';
 import { pageData, PAGE } from '../stream/heights';
 import type { TerrainSource } from '../stream/terrain';
-import { cdlod, distances, EYE_M, key, MAP, select, size, type Node } from './lod';
+import { cdlod, CELL_LEVEL, distances, EYE_M, FINEST, key, MAP, select, size, type Node } from './lod';
+import type { Source } from './model';
 import { ARRIVALS, MODE, Pages, touches, type StampSource, type Work } from './pages';
 
 const { least, morph } = BUDGETS.desktop.lod;
@@ -341,6 +342,31 @@ describe('the stamps', () => {
         expect(works.some(work => work.stamps.some(({ mode }) => mode === MODE.MASK))).toBe(true);
         expect(works.some(work => work.stamps.some(({ page }) => page.kind === 'stored'))).toBe(true);
         expect(Math.max(...works.map(work => work.stamps.length))).toBeLessThanOrEqual(ARRIVALS);
+    });
+
+    it('stamp a page with the ways of its source, no more stroke pages in a frame than the atlas has tiles, and a page again only when its source changes kind', async () => {
+        // The cells take their ways as the test says: lookup pages at the finest level, stroke pages below it.
+        let built = true;
+        const strokes = { instances: new Uint32Array(0), count: 0, keys: 1, base: 0 };
+        const ways = (node: Node): Source => (!built || node.level < CELL_LEVEL ? { kind: 'none' } : node.level === FINEST ? { kind: 'lookup' } : { kind: 'strokes', far: 4096, strokes });
+        const pages = new Pages(source(), { stored: 400, synth: 600 }, BOUNDS, () => {}, { ...stamps(), ways }, 128, { ...BUDGETS.desktop, strokeTiles: 4 });
+        const works = await settle(pages, wanted);
+        const stamped = works.flatMap(work => work.stamps);
+        expect(stamped.filter(({ ways }) => ways?.kind === 'strokes').length).toBeGreaterThan(4);
+        expect(Math.max(...works.map(work => work.stamps.filter(({ ways }) => ways?.kind === 'strokes').length))).toBe(4);
+        // The stroke jobs of a frame take the atlas's tiles in their order.
+        for (const work of works) expect(work.stamps.flatMap(({ ways, tile }) => (ways?.kind === 'strokes' ? [tile] : []))).toEqual(work.stamps.filter(({ ways }) => ways?.kind === 'strokes').map((_, k) => k));
+        for (const { page, ways } of stamped) expect(ways?.kind ?? 'none').toBe(page.node.level < CELL_LEVEL ? 'none' : page.node.level === FINEST ? 'lookup' : 'strokes');
+        const cellOf = ({ level, x, y }: Node) => ({ level: CELL_LEVEL, x: x >> (level - CELL_LEVEL), y: y >> (level - CELL_LEVEL) });
+        const cell = cellOf(wanted.find(node => node.level === FINEST)!), inside = () => [...pages.pages.values()].filter(({ node, drawn }) => node.level >= CELL_LEVEL && drawn !== undefined && cellOf(node).x === cell.x && cellOf(node).y === cell.y);
+        // A block that leaves and comes back at other rows keeps the kind: no page is stamped again.
+        const before = inside();
+        expect(before.length).toBeGreaterThan(0);
+        pages.restamp(cell);
+        expect(inside()).toEqual(before);
+        built = false;
+        pages.restamp(cell);
+        expect(inside()).toEqual([]);
     });
 });
 

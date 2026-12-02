@@ -194,6 +194,10 @@ pub trait Store {
 }
 
 pub trait Policy {
+    fn request_install(&mut self, _package: super::wire::PackageRef) -> Result<(), super::wire::Refusal> {
+        Err(super::wire::Refusal::plain(super::wire::ErrorCode::Rejected))
+    }
+
     fn accept(&mut self, kind: ObjectKind, payload_len: u64) -> Result<(), u16> {
         let _ = (kind, payload_len);
         Ok(())

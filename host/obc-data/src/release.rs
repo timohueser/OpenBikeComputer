@@ -22,8 +22,9 @@ pub const SERVING: &str = "release.json";
 /// The key that names, as a [`Role`], the release whose planner services load before a switch to it.
 pub const NEXT: &str = "planner/next.json";
 
-/// The keys that clients read first, sorted. Every release names both. Clients that an older
-/// publisher served read them too, so nothing deletes them.
+/// The keys that clients read first, sorted. A release names both, or the planner catalogue alone on
+/// a target that needs no device catalogue. Clients that an older publisher served read them too, so
+/// nothing deletes them.
 pub const POINTERS: [&str; 2] = ["cell-catalog/catalog.json", "planner/catalog.json"];
 
 /// The format of [`Release`] and [`Serving`], which a follower says at `/planner-api/version`. A change
@@ -412,8 +413,10 @@ impl Release {
         if self.pointers.windows(2).any(|pair| pair[0].key >= pair[1].key) {
             return Err("the pointers are not sorted by key, or a key is there twice".into());
         }
-        if !self.pointers.iter().map(|pointer| pointer.key.as_str()).eq(POINTERS) {
-            return Err(format!("a release names the pointers {}, and no other", POINTERS.join(" and ")));
+        let keys: Vec<&str> = self.pointers.iter().map(|pointer| pointer.key.as_str()).collect();
+        if keys != POINTERS && keys != POINTERS[1..] {
+            let [device, planner] = POINTERS;
+            return Err(format!("a release names the pointers {device} and {planner}, or {planner} alone"));
         }
         let fetch = |fetched: &FetchedEntry| (fetched.source.clone(), fetched.params.clone(), fetched.version.clone());
         if self.sources.windows(2).any(|pair| fetch(&pair[0]) >= fetch(&pair[1])) {
@@ -625,9 +628,10 @@ pub fn switch(target: &Target, base: Option<&(Serving, Tag)>, id: &str) -> Resul
         }
         Some((now, _)) => {
             let serving = Release::read(target, &now.serving.id)?;
-            for (now, next) in serving.pointers.iter().zip(&release.pointers) {
+            for now in &serving.pointers {
+                let next = release.pointers.iter().find(|next| next.key == now.key).map(|next| &next.sha256);
                 let held = target.get(&now.key)?.map(|bytes| sha256_hex(&bytes));
-                if held.as_ref().is_some_and(|held| *held != now.sha256 && *held != next.sha256) {
+                if held.as_ref().is_some_and(|held| *held != now.sha256 && Some(held) != next) {
                     return Err(format!(
                         "{} is of neither the serving release nor {id}; switch to the serving release again first",
                         now.key
@@ -916,8 +920,9 @@ pub(crate) mod tests {
         };
         assert!(refused(&|_, f| f.outputs.swap(0, 1)).contains("sorted by step"));
         assert!(refused(&|_, f| f.outputs[0].files[0].sha256 = "x".into()).contains("no SHA-256"));
-        assert!(refused(&|p, _| p[0].key = "objects/a".into()).contains("no other"));
-        assert!(refused(&|p, _| drop(p.pop())).contains("no other"), "a release names both pointers");
+        assert!(refused(&|p, _| p[0].key = "objects/a".into()).contains("alone"));
+        assert!(refused(&|p, _| drop(p.pop())).contains("alone"), "a release names the planner pointer");
+        made(pointers[1..].to_vec(), &valid).unwrap();
         assert!(refused(&|p, _| p[0].sha256 = "a".repeat(64)).contains("no client file of an output"));
         let private = |_: &mut Vec<File>, f: &mut Files| f.outputs[1].client = Client::None;
         assert!(refused(&private).contains("no client file of an output"), "a target serves only client files");

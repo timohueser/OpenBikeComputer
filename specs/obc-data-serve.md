@@ -12,7 +12,7 @@
 ## Serve
 
 `obc data serve [TARGET]` follows the releases that a target names, by default `local`, and runs
-the services of their planner releases. It answers on port 8710: for a `dir` target on every IPv4
+the services of their planner releases. It answers on port 8710, or the one of `--port`: for a `dir` target on every IPv4
 address of the machine, and for an R2 target on `127.0.0.1` only, behind a proxy. It reads an R2
 target through its public origin, without credentials. The current release is the serving
 release once its services answer: a `dir` target gives clients its pointers. Every answer allows

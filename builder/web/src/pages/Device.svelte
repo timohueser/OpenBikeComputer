@@ -9,6 +9,7 @@
     import { deviceName, rememberDevice, remembered, rememberedReady } from '../lib/device-sync/remembered.svelte';
     import { deviceSync, type MapStep } from '../lib/device-sync/state.svelte';
     import { formatBytes } from '../lib/format';
+    import { updateStatus } from '../lib/firmware/release';
     import { allOnCard, type NextMap, type RouteRecord } from '../lib/library/records';
     import type { Library } from '../lib/library/store';
     import { planTitle } from '../lib/planner/editor';
@@ -34,6 +35,10 @@
     let released = $state(false);
     /** The software row uses the client; a sync now would fail with `busy`. */
     let updating = $state(false);
+    let softwareNotice = $state<{ serial: string; version: string; text: string } | null>(null);
+    function reportSoftware(serial: string) {
+        return (version: string, text: string | null) => { softwareNotice = text ? { serial, version, text } : null; };
+    }
     /** The question before a map download in a browser that saves data. */
     let asking = $state(false);
     /** The question before a format, with the device and the card that it is about: the format goes to no other. */
@@ -56,6 +61,12 @@
     /** A device on the cable that is not the remembered one; Connect uses it with no chooser. */
     const other = $derived(view !== 'connected' && status === 'ready' && session?.info ? { name: deviceName(session.info.serialNumber), formatted: !!session.store } : null);
     $effect(() => { if (status === 'ready') released = false; });
+    $effect(() => {
+        const info = session?.info;
+        if (!softwareNotice || !info || info.serialNumber !== softwareNotice.serial) return;
+        const installed = updateStatus(info.firmwareRevision, softwareNotice.version);
+        if (installed === 'current' || installed === 'ahead') softwareNotice = null;
+    });
     // The link went: the format ended, and a sentence about it is of a card that the page cannot see any more.
     $effect(() => { if (status !== 'ready') { formatting = false; formatProblem = ''; } });
     const busy = $derived(deviceSync.running || updating || !!deviceSync.map || formatting);
@@ -311,7 +322,7 @@
                         {#if session?.client}
                             <div class="row">
                                 <span class="label">Software</span>
-                                <Software client={session.client} running={session.info?.firmwareRevision ?? null} busy={deviceSync.running || !!deviceSync.map || formatting} bind:working={updating} />
+                                <Software client={session.client} running={session.info?.firmwareRevision ?? null} busy={deviceSync.running || !!deviceSync.map || formatting} bind:working={updating} notice={softwareNotice?.serial === device.serial ? softwareNotice.text : null} report={reportSoftware(device.serial)} />
                             </div>
                         {/if}
                     {:else}
@@ -323,6 +334,9 @@
                             </div>
                         </div>
                         {@render mapRow(false)}
+                        {#if softwareNotice?.serial === device.serial}
+                            <div class="row"><span class="label">Software</span><p class="second" role="status">{softwareNotice.text}</p></div>
+                        {/if}
                         <p class="hint">Routes go to the device when you connect it.</p>
                     {/if}
                 </div>

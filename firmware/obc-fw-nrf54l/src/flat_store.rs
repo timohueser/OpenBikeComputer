@@ -1302,7 +1302,11 @@ fn engine_slot() -> &'static mut BoardEngine {
 
 pub(crate) struct BoardPolicy;
 
-impl Policy for BoardPolicy {}
+impl Policy for BoardPolicy {
+    fn request_install(&mut self, package: obc_link::flat::wire::PackageRef) -> Result<(), obc_link::flat::Refusal> {
+        crate::link_control::request_install(package)
+    }
+}
 
 /// Take the receive end and arm the write half, for the one `spawn` in `main`.
 ///
