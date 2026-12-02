@@ -1471,6 +1471,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "rpg-fr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "RPG agricultural parcels of metropolitan France for TrailView ground material"
+licence = "LicenseRef-Licence-Ouverte"
+licence_url = "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"
+attribution = "Registre parcellaire graphique 2025 © ASP, IGN, ministère de l’Agriculture. Adapted for TrailView."
+obligations = "Credit the producers and identify the edition or last update"
+fetch = { kind = "http", url = "https://data.geopf.fr/telechargement/download/RPG/{part}/{part}.7z" }
+extent = [-5.15, 41.33, 9.57, 51.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-ch"
 kind = "data"
 group = "Land cover and imagery"
