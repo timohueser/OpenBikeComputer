@@ -83,16 +83,23 @@ impl SensorsScreen {
             let mut sub = heapless::String::<24>::new();
             status_line(&mut sub, present, status, rx.settings.language);
             let selected = slot == self.selected;
-            rows::row_cursor(cv, row, selected, false);
+            rows::raised(cv, row, selected, Guard::Press, 0.0);
             // The hold forgets the focused sensor, so the focused row is what fills.
             if selected && guarded {
                 rows::hold_fill(cv, row, rx.hold_progress, Guard::HoldLoses);
+                rows::focus_edge(cv, row);
             }
             rows::nav_text(cv, row, rx.t(kind_msg(slot)), Some(Line2::text(&sub)), selected, true, true);
         }
 
         if guarded {
-            foot(cv, w, h, &[Part::Text(rx.t(Msg::SensorsHold)), Part::Ok, Part::Text(rx.t(Msg::SensorsToForget))]);
+            foot(
+                cv,
+                w,
+                h,
+                rx.settings.language,
+                &[Part::Text(rx.t(Msg::SensorsHold)), Part::Ok, Part::Text(rx.t(Msg::SensorsToForget))],
+            );
         }
     }
 }
@@ -182,7 +189,7 @@ impl SensorScanScreen {
         title_frame(cv, w, h, rx.t(kind_msg(self.slot as usize)), "");
         self.draw_list(cv, rx, h - 6);
         if self.searching(rx.sensor_scan_hits) {
-            foot(cv, w, h, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
+            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
         }
     }
 

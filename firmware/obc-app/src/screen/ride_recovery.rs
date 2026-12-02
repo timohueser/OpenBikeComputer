@@ -336,7 +336,7 @@ mod tests {
 
         let mut failed = RideRecoveryScreen::new(RecoveryMode::RepairFailed);
         handle(&mut failed, &mut activity, &mut rec, &mut nav, Gesture::Step(1));
-        assert!(!failed.selection_is_guarded(), "Back is a plain press");
+        assert!(!failed.selection_is_guarded(), "Cancel is a plain press");
         assert!(matches!(handle(&mut failed, &mut activity, &mut rec, &mut nav, Gesture::Press), Transition::Home));
         assert_eq!(rec.test_take_intent(), None, "leaving the card orders nothing");
 

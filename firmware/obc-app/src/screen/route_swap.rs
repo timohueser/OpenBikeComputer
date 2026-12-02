@@ -25,7 +25,7 @@ use super::vocab::chrome::{title_frame, TITLE_BAR_H};
 use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, MapScreen, Render, Screen, ScreenTick, Transition};
 
-/// Per-row guard flags. Only Finish & new is destructive.
+/// Per-row guards. Finish & new needs a hold, and nothing is lost.
 const GUARDS: [Guard; 3] = [Guard::Press, Guard::Hold, Guard::Press];
 
 const SWAP: usize = 0;
