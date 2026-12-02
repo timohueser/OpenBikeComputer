@@ -1701,6 +1701,38 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-cover-it-34"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Carta della Copertura del Suolo 2023, 1:10 000 for the TrailView ground material of Veneto"
+licence = "LicenseRef-IODL-2.0"
+licence_url = "https://geodati.gov.it/geoportale/visualizzazione-metadati/scheda-metadati?metadataid=r_veneto%3Ac0506191_CCS2023"
+attribution = "Carta della Copertura del Suolo 2023, 1:10 000 © Regione del Veneto, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and indicate modifications"
+fetch = { kind = "http", url = "https://idt2-geoserver.regione.veneto.it/geoserver/wfs?service=WFS&version=1.0.0&request=GetFeature&typeName=rv:c0506191_ccs2023&outputFormat=SHAPE-ZIP&propertyName=clc_lv_all,geom" }
+extent = [10.62, 44.79, 13.11, 46.69]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-cover-it-23"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Land Cover RAVA 2022, 10 m for the TrailView ground material of Valle d’Aosta"
+licence = "CC-BY-4.0"
+licence_url = "https://geodati.gov.it/geoportale/visualizzazione-metadati/scheda-metadati?metadataid=r_vda%3A04407-META%3A20240717%3A095000"
+attribution = "Land Cover RAVA 2022, 10 m © Regione Autonoma Valle d’Aosta, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and indicate modifications"
+fetch = { kind = "http", url = "https://geoprodotti.regione.vda.it/download/suolo/carta_copertura_suolo_2022.zip" }
+extent = [6.78, 45.45, 7.96, 46.0]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-si"
 kind = "data"
 group = "Land cover and imagery"

@@ -1,0 +1,4 @@
+name = "Land Cover RAVA 2022, 10 m"
+sources = ["land-cover-it-23"]
+coverage = "Valle d’Aosta"
+urls = ["https://geoprodotti.regione.vda.it/download/suolo/carta_copertura_suolo_2022.zip"]
