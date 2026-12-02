@@ -71,7 +71,7 @@ test('Save, browse a ride, reset for route upload, Save again, and reload', asyn
       .not.toBe(homeCanvas);
     expect((await renderedCanvas()).colors).toBeGreaterThan(1);
 
-    await page.getByRole('tab', { name: /Load route/ }).click();
+    await page.getByRole('tab', { name: /Send route/ }).click();
     await screen('Home');
     await screen('RouteReceived');
     await saveRide();
