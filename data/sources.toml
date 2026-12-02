@@ -1767,6 +1767,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-cover-it-52"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Uso e Copertura del Suolo 2019, 1:10 000 for the TrailView ground material of Tuscany"
+licence = "CC-BY-4.0"
+licence_url = "https://geodati.gov.it/geoportale/visualizzazione-metadati/scheda-metadati?metadataid=r_toscan%3A0d4d6640-9a1c-47a4-9a5d-a85cdb36927c"
+attribution = "Uso e Copertura del Suolo 2019, 1:10 000 © Regione Toscana, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and indicate modifications"
+fetch = { kind = "capture", url = "https://www502.regione.toscana.it/geoscopio/download/tematici/ucs_rt/USO_E_COPERTURA_DEL_SUOLO_REGIONE_TOSCANA.zip" }
+extent = [9.67, 42.23, 12.38, 44.5]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-si"
 kind = "data"
 group = "Land cover and imagery"
