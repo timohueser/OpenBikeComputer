@@ -8,8 +8,7 @@
 //! header ‖ raw image` (`obcu-update.md`). Both passes skip the first [`HEADER_LEN`] bytes: the
 //! verify CRC covers the raw image only, and the flash pass writes the raw image to the app slot.
 //!
-//! Nothing writes the state page before the readback passes, so a torn install re-enters as
-//! `Armed` and reruns.
+//! The flash-start marker lives outside the CRC frame, so setting it preserves the pending record.
 
 use crate::crc32::Crc32;
 use crate::image::{ImageHeader, HEADER_LEN, MAX_IMAGE_LEN};
@@ -64,30 +63,35 @@ pub trait InstallIo {
     /// [`write_lines`](Self::write_lines) wrote.
     fn read_flash(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), IoError>;
 
+    /// Persist the flash-start line at this offset in the boot-state page before any slot write.
+    fn mark_flash_started(&mut self, offset: u32) -> Result<(), IoError>;
+
     fn write_state(&mut self, state: &BootState) -> Result<(), IoError>;
 
     /// Called at the start of each pass and after every chunk.
     fn progress(&mut self, _phase: Phase, _done: u32, _total: u32) {}
 }
 
-/// Card failure budget shared by every attempt in one boot. Starting a flash pass removes
-/// the budget because the slot may no longer hold a bootable image.
+/// The abandonment budget exists only while the current record's flash marker is clear.
 pub struct InstallRetries {
-    pre_flash_budget: Option<u32>,
+    untouched_marker: Option<u32>,
+    remaining: u32,
 }
 
 impl InstallRetries {
-    pub fn new(pre_flash_budget: u32) -> Self {
-        Self { pre_flash_budget: Some(pre_flash_budget) }
+    /// Resume from the same boot-state page used to decode the decision.
+    pub fn from_page(page: &[u8], pre_flash_budget: u32) -> Self {
+        Self { untouched_marker: crate::state::untouched_marker_offset(page), remaining: pre_flash_budget }
+    }
+
+    pub fn can_abandon(&self, state: &BootState) -> bool {
+        self.untouched_marker.is_some() && matches!(state, BootState::Armed { .. })
     }
 
     /// Applies equally to a failed card initialization and a failed card read.
     pub fn should_abandon_after_card_error(&mut self, state: &BootState) -> bool {
-        if let (BootState::Armed { .. }, Some(left)) = (state, &mut self.pre_flash_budget) {
-            *left = left.saturating_sub(1);
-            return *left == 0;
-        }
-        false
+        self.remaining = self.remaining.saturating_sub(1);
+        self.remaining == 0 && self.can_abandon(state)
     }
 }
 
@@ -327,14 +331,19 @@ fn install_pipeline(
     match verify(io, source, slot, buf) {
         // Bad stage, old app never touched: clear the arm and boot the old app. If even the clear
         // fails, still jump; the next boot repeats this same safe path.
-        Err(VerifyError::Mismatch) if retries.pre_flash_budget.is_some() => {
+        Err(VerifyError::Mismatch) if retries.untouched_marker.is_some() => {
             let _ = io.write_state(mismatch_state);
             return Outcome::StageRejected;
         }
         Err(_) => return Outcome::SdError,
         Ok(()) => {}
     }
-    retries.pre_flash_budget = None;
+    if let Some(offset) = retries.untouched_marker {
+        if io.mark_flash_started(offset).is_err() {
+            return Outcome::FlashError;
+        }
+        retries.untouched_marker = None;
+    }
     match flash_verified(io, source, slot, buf) {
         Err(PassError::Sd) => Outcome::SdError,
         Err(PassError::Flash) => Outcome::FlashError,

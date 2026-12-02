@@ -9,6 +9,7 @@
 //! [`verdict`]). Nothing compares generations to reject a page.
 
 use crate::crc32::crc32;
+use crate::engine::RRAM_LINE_LEN;
 use crate::image::{ImageHeader, HEADER_LEN};
 
 /// A reader can pass the whole page to [`BootState::decode`].
@@ -197,6 +198,17 @@ pub struct LastOutcome {
     pub generation: u32,
 }
 
+/// The zero marker after a decoded CRC frame can be set without rewriting the frame.
+pub(crate) fn untouched_marker_offset(page: &[u8]) -> Option<u32> {
+    let offset = blob_len(page)?;
+    let line = page.get(offset..)?.get(..RRAM_LINE_LEN)?;
+    (line == [0; RRAM_LINE_LEN]).then_some(offset as u32)
+}
+
+fn blob_len(page: &[u8]) -> Option<usize> {
+    Some(u32::from_le_bytes(page.get(OFF_BLOB_LEN..OFF_BLOB_LEN + 4)?.try_into().ok()?) as usize)
+}
+
 /// The handoff state the app writes and the bootloader reads.
 ///
 /// The variants differ in size because [`StagedRef`] inlines its extent array; the bootloader has
@@ -215,12 +227,12 @@ pub enum BootState {
     Trial { generation: u32, installed: ImageHeader, rollback: Option<StagedRef> },
 }
 
-/// The largest encoded blob: `Armed` with two full [`StagedRef`]s, padded to the 16-byte RRAM line.
+/// Largest state write: the aligned CRC frame of a full `Armed` record and its flash marker.
 pub const MAX_ENCODED_LEN: usize = {
     let max_staged = staged_wire_len(MAX_EXTENTS);
     let armed_payload = max_staged + 1 /* has_rollback */ + max_staged;
     let unpadded = HDR_LEN + armed_payload + CRC_LEN;
-    unpadded.div_ceil(16) * 16
+    unpadded.div_ceil(16) * 16 + RRAM_LINE_LEN
 };
 
 const _: () = assert!(MAX_ENCODED_LEN.is_multiple_of(16), "encoded blob must be 16-byte-line aligned for RRAMC");
@@ -374,7 +386,7 @@ impl BootState {
         let crc_off = blob_len - CRC_LEN;
         let crc = crc32(&b[..crc_off]);
         b[crc_off..crc_off + CRC_LEN].copy_from_slice(&crc.to_le_bytes());
-        EncodedPage { buf: b, len: blob_len }
+        EncodedPage { buf: b, len: blob_len + RRAM_LINE_LEN }
     }
 
     /// Anything that is not a clean read of a known format decodes to an empty `Idle`: bad magic,
@@ -395,12 +407,7 @@ impl BootState {
         if version != FORMAT_VERSION {
             return None;
         }
-        let blob_len = u32::from_le_bytes([
-            bytes[OFF_BLOB_LEN],
-            bytes[OFF_BLOB_LEN + 1],
-            bytes[OFF_BLOB_LEN + 2],
-            bytes[OFF_BLOB_LEN + 3],
-        ]) as usize;
+        let blob_len = blob_len(bytes)?;
         // A corrupt length must not read past the buffer or CRC a bogus span.
         if blob_len < HDR_LEN + CRC_LEN || blob_len > bytes.len() || !blob_len.is_multiple_of(16) {
             return None;

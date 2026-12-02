@@ -4,7 +4,7 @@
 
 use embassy_nrf::rramc::{Rramc, Unbuffered};
 use embedded_storage::nor_flash::{NorFlash, ReadNorFlash};
-use obc_dfu::engine::{InstallIo, IoError, Phase};
+use obc_dfu::engine::{InstallIo, IoError, Phase, RRAM_LINE_LEN};
 use obc_dfu::BootState;
 
 use crate::com::Com;
@@ -72,9 +72,22 @@ impl InstallIo for BootIo<'_> {
         self.rram.read(addr, buf).map_err(|_| IoError)
     }
 
+    fn mark_flash_started(&mut self, offset: u32) -> Result<(), IoError> {
+        let addr = self.state_addr + offset;
+        let marker = [0xFF; RRAM_LINE_LEN];
+        self.rram.write(addr, &marker).map_err(|_| IoError)?;
+        let mut readback = [0; RRAM_LINE_LEN];
+        self.rram.read(addr, &mut readback).map_err(|_| IoError)?;
+        if readback == marker {
+            Ok(())
+        } else {
+            Err(IoError)
+        }
+    }
+
     /// Persist a boot state into the BOOT_STATE page. `EncodedPage` is a whole number of RRAM
     /// lines by construction, so this is one aligned multi-line write. Stale bytes of a longer
-    /// previous blob past the new `blob_len` are outside the CRC frame and decode ignores them.
+    /// previous blob beyond the new flash marker are ignored.
     fn write_state(&mut self, state: &BootState) -> Result<(), IoError> {
         let page = state.encode();
         self.rram.write(self.state_addr, page.as_bytes()).map_err(|_| IoError)
