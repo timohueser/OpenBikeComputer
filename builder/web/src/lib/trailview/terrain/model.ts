@@ -1,5 +1,5 @@
 // The records of the cells about the eye on the device: built in plan workers from the
-// cells' inputs, kept nearest first within RECORDS_MB, in one texture of MODEL_ROW words per row that
+// cells' inputs, kept nearest first within the budget's `recordsMb`, in one texture of MODEL_ROW words per row that
 // the stamp pass reads (model.wgsl). Row 0 holds a table of the cells about the eye; each cell's near
 // block takes whole rows after it, and its far block, which the stroke pages draw (strokes.ts), the rows
 // after that. One rank orders the rows: the blocks of a nearer cell are better, by the cell's own
@@ -24,12 +24,6 @@ import { strokesOf, type CellStrokes } from './strokes';
 export const MODEL_ROW = 4096;
 /** The level of the nodes that are cells: zoom 16, NEAR of bins.ts. */
 export const CELL_LEVEL = 16;
-/**
- * The records' GPU memory. The nearest cells hold it; a town shrinks how far they reach. It holds
- * every wanted cell of a town view of the fixture.
- */
-export const RECORDS_MB = 32;
-export const ROWS = (RECORDS_MB * 2 ** 20) / (MODEL_ROW * 4);
 /** The table's first word, as M_TABLE of model.wgsl, and its cells per side about the eye. */
 const TABLE_MAGIC = 0x4f42540a;
 const TABLE = 48;
@@ -164,8 +158,12 @@ interface Job { id: number; name: string; cell: Cell; inputs?: CellInputs }
 
 export class Records {
     private cells = new Map<string, Cell>();
-    /** Free row ranges [first, count]; row 0 is the table. */
-    private free: [number, number][] = [[1, ROWS - 1]];
+    /**
+     * The rows of the texture, from the budget's MiB: the nearest cells hold them, and a town shrinks how far they reach.
+     * Free row ranges [first, count]; row 0 is the table.
+     */
+    readonly rows: number;
+    private free: [number, number][];
     private uploads: { first: number; words: Uint32Array<ArrayBuffer> }[] = [];
     /** The cells whose block arrived or left since the last `takeChanged`. */
     private changed: Node[] = [];
@@ -209,6 +207,8 @@ export class Records {
     constructor(private readonly features: FeatureTiles | undefined, private readonly stored: StoredTiles, private readonly onChange: () => void, private readonly stop: AbortSignal,
         private readonly meshed: (mesh: CellMeshBytes) => void = () => {}, private readonly unmeshed: (node: Node) => void = () => {}, private readonly cacheKey?: { release: string; version: string },
         private readonly budget: Budget = BUDGETS.desktop) {
+        this.rows = (budget.recordsMb * MiB) / (MODEL_ROW * 4);
+        this.free = [[1, this.rows - 1]];
         stop.addEventListener('abort', () => this.pool.forEach(({ worker }) => worker.terminate()));
         if (!features) {
             this.error = 'the release has no feature tiles';
@@ -373,13 +373,13 @@ export class Records {
      */
     private fitting(sure: boolean): Set<string> {
         const out = new Set<string>();
-        let left = ROWS - 1, known = 0, count = 0, coming = 0;
+        let left = this.rows - 1, known = 0, count = 0, coming = 0;
         for (const name of this.rank.keys()) {
             const cell = this.cells.get(name);
             if (cell?.state === 'empty' || cell?.state === 'failed') continue;
             const rows = cell && 'rows' in cell ? cell.rows : undefined;
             if (rows !== undefined) {
-                if (rows > ROWS - 1) continue;
+                if (rows > this.rows - 1) continue;
                 if (rows > left) break;
                 left -= rows;
                 known += rows;

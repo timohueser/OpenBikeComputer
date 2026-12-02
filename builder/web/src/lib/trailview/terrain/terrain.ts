@@ -18,7 +18,7 @@ import { ARRIVALS, copies, MODE, NO_LIMIT, Pages, type Kind, type Page, type Sta
 import { Stamps, type BakedNodes, type FeatureTiles } from './stamps';
 import { OPAQUE, Water } from './water';
 import { Plan } from '../plan/plan';
-import { cellOf, MODEL_ROW, nearCells, Records, ROWS, type RecordsStats } from './model';
+import { cellOf, MODEL_ROW, nearCells, Records, type RecordsStats } from './model';
 import { strokePipelines, Strokes, type StrokeJob } from './strokes';
 import { CELLS_BYTES, COARSEST_MESH, meshCells, Pieces, stampNodes, type PiecesStats } from '../plan/pieces';
 import { CLIFF_JOB_BYTES, cliffJobs, packCliffJobs, type CliffJob } from './cliff';
@@ -431,7 +431,7 @@ export class Terrain {
         }, MASKS * SNAP_BYTES);
         // The records, the paint of each mask in the mask's format, and the move of the heights, four texels of a row in one texel.
         const written = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC;
-        const model = gpu.texture('records', { size: [MODEL_ROW, ROWS], format: 'r32uint', usage }, MODEL_ROW * ROWS * 4);
+        const model = gpu.texture('records', { size: [MODEL_ROW, this.records.rows], format: 'r32uint', usage }, MODEL_ROW * this.records.rows * 4);
         const paint = gpu.texture('features', { size: [mask.width, mask.height, mask.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES);
         const moved = gpu.texture('features', { size: [mask.width / 4, mask.height, mask.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES / 4);
         const cliffShare = gpu.texture('features', { size: [moved.width, moved.height, moved.depthOrArrayLayers], format: 'rgba8unorm', usage: written }, MASK_BYTES / 4);
