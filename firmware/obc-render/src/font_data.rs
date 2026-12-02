@@ -46,20 +46,27 @@ const fn mono(
     }
 }
 
+/// The converted strips: 1 bit per pixel, most significant bit first, sixteen glyph cells to a row.
+pub(crate) const STRIP_U20B: &[u8] = include_bytes!("../fonts/terminus/ter_u20b.raw");
+pub(crate) const STRIP_U24B: &[u8] = include_bytes!("../fonts/terminus/ter_u24b.raw");
+pub(crate) const STRIP_U28B: &[u8] = include_bytes!("../fonts/terminus/ter_u28b.raw");
+pub(crate) const STRIP_U32B: &[u8] = include_bytes!("../fonts/terminus/ter_u32b.raw");
+pub(crate) const STRIP_U64B: &[u8] = include_bytes!("../fonts/terminus/ter_u64b.raw");
+
 /// Terminus 10×20 bold, the `Caption` tier. A native Terminus cut rather than a reduction of a
 /// larger one, so the strokes are hinted for this cell.
-pub static TER_U20B: MonoFont = mono(include_bytes!("../fonts/terminus/ter_u20b.raw"), (10, 20), 16, &LATIN);
+pub static TER_U20B: MonoFont = mono(STRIP_U20B, (10, 20), 16, &LATIN);
 
 /// Terminus 12×24 bold — cap 15 px (≈ 2.0 mm). The `Label` tier.
-pub static TER_U24B: MonoFont = mono(include_bytes!("../fonts/terminus/ter_u24b.raw"), (12, 24), 19, &LATIN);
+pub static TER_U24B: MonoFont = mono(STRIP_U24B, (12, 24), 19, &LATIN);
 
 /// Terminus 14×28 bold — cap 18 px (≈ 2.44 mm). The `Body` tier.
-pub static TER_U28B: MonoFont = mono(include_bytes!("../fonts/terminus/ter_u28b.raw"), (14, 28), 22, &LATIN);
+pub static TER_U28B: MonoFont = mono(STRIP_U28B, (14, 28), 22, &LATIN);
 
 /// Terminus 16×32 bold, the `Display` tier and the largest native Terminus cut.
-pub static TER_U32B: MonoFont = mono(include_bytes!("../fonts/terminus/ter_u32b.raw"), (16, 32), 26, &LATIN);
+pub static TER_U32B: MonoFont = mono(STRIP_U32B, (16, 32), 26, &LATIN);
 
 /// Terminus 16×32 bold integer-doubled to 32×64, the `Huge` tier for the Home-screen clock. 2× is
 /// past Terminus' largest native cut, so this strip is pixel-doubled rather than rendered from the
 /// BDF, and the chunky doubled edges read as deliberate at clock size. Digits and colon only.
-pub static TER_U64B: MonoFont = mono(include_bytes!("../fonts/terminus/ter_u64b.raw"), (32, 64), 52, &ASCII);
+pub static TER_U64B: MonoFont = mono(STRIP_U64B, (32, 64), 52, &ASCII);
