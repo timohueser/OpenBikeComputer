@@ -1767,6 +1767,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-it-100k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Carta Geologica d’Italia 1:100 000, INSPIRE GE for the TrailView lithology of Italy"
+licence = "CC-BY-4.0"
+licence_url = "https://sgi3.isprambiente.it/download/GE.atom.en.xml"
+attribution = "Carta Geologica d’Italia 1:100 000, INSPIRE GE © ISPRA, Servizio Geologico d’Italia, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and indicate modifications"
+fetch = { kind = "http", url = "https://sgi3.isprambiente.it/download/gml_zip/Carta_geologica_100k_INSPIRE-GE_{part}.zip" }
+extent = [6.54, 35.49, 18.53, 47.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-si"
 kind = "data"
 group = "Land cover and imagery"
