@@ -339,6 +339,23 @@ pub trait MapScene {
         visit: impl FnMut(Candidate<'_>),
     ) -> CandidateReport;
 
+    /// [`visit_candidates`](Self::visit_candidates), skipping every source group whose box
+    /// `group_visible` rejects before its features are fetched or decoded. `view` is the
+    /// axis-aligned envelope of a rotated panel, so its corners hold groups no pixel can show.
+    #[allow(clippy::too_many_arguments)]
+    fn visit_visible_candidates<const P: usize, const R: usize>(
+        &self,
+        lod: usize,
+        view: &BBox,
+        points: &mut Vec<(i32, i32), P>,
+        ring_lens: &mut Vec<usize, R>,
+        _group_visible: impl Fn(&BBox) -> bool,
+        should_decode: impl Fn(u8) -> bool,
+        visit: impl FnMut(Candidate<'_>),
+    ) -> CandidateReport {
+        self.visit_candidates(lod, view, points, ring_lens, should_decode, visit)
+    }
+
     /// Re-decode the selected candidates into the same caller-owned scratch and publish complete
     /// features through `selected`.
     fn decode_selected<const P: usize, const R: usize>(

@@ -139,16 +139,22 @@ impl<P: Pack> DrawTarget for RawFb<'_, P> {
     /// slice at a time, so the inner loop carries no per-pixel bounds check and the compiler can
     /// coalesce the stores. The polygon scanline fill is the renderer's dominant draw cost.
     fn fill_solid(&mut self, area: &Rectangle, color: Self::Color) -> Result<(), Self::Error> {
-        let clipped = area.intersection(&self.clip_rect());
-        if let Some(br) = clipped.bottom_right() {
-            let raw = P::pack(color);
-            let w = self.width as usize;
-            // Clipped to `clip_rect`, so the row slice is always in bounds.
-            let (x0, x1) = (clipped.top_left.x as usize, br.x as usize);
-            for y in clipped.top_left.y..=br.y {
-                let row = y as usize * w;
-                self.buf[row + x0..=row + x1].fill(raw);
-            }
+        // Clipped by hand: the renderer calls this once per scanline span, and the generic
+        // `Rectangle::intersection` costs more than the pixels of a short span.
+        let x0 = area.top_left.x.max(self.cx0);
+        let y0 = area.top_left.y.max(self.cy0);
+        let x1 = area.top_left.x.saturating_add(area.size.width.min(i32::MAX as u32) as i32).min(self.cx1);
+        let y1 = area.top_left.y.saturating_add(area.size.height.min(i32::MAX as u32) as i32).min(self.cy1);
+        if x0 >= x1 || y0 >= y1 {
+            return Ok(());
+        }
+        let raw = P::pack(color);
+        let w = self.width as usize;
+        // The clip lies inside the frame, so every row slice is in bounds.
+        let (x0, x1) = (x0 as usize, x1 as usize);
+        for y in y0 as usize..y1 as usize {
+            let row = y * w;
+            self.buf[row + x0..row + x1].fill(raw);
         }
         Ok(())
     }
