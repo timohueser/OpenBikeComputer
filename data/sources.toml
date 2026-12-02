@@ -1488,6 +1488,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "bd-foret-fr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BD Forêt v2 forest stand types of metropolitan France for TrailView ground material"
+licence = "LicenseRef-Licence-Ouverte"
+licence_url = "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"
+attribution = "BD Forêt® v2 © IGN. Departmental editions 2007–2018, adapted for TrailView."
+obligations = "Credit the producers and identify the edition or last update"
+fetch = { kind = "http", url = "https://data.geopf.fr/telechargement/download/BDFORET/{part}/{part}.7z" }
+extent = [-5.15, 41.33, 9.57, 51.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-ch"
 kind = "data"
 group = "Land cover and imagery"
