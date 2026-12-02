@@ -11,7 +11,6 @@ import { ANCHORED_VERTEX } from '../structures/anchored';
 import type { NodeMeshes } from '../structures/node';
 import type { NodeFeatures } from './stamps';
 import type { Request } from './stamp-worker';
-import { BUDGETS, MiB } from '../budget';
 
 const worker = self as unknown as { onmessage: (event: { data: unknown }) => void; postMessage: (message: { result?: unknown; error?: string }) => void };
 
@@ -23,11 +22,15 @@ function nodesOf(tile: Node): Node[] {
     return Array.from({ length: side * side }, (_, i) => ({ level, x: tile.x * side + (i % side), y: tile.y * side + Math.floor(i / side) }));
 }
 
-/** What the stamp worker posts for a job of `node`. */
+/**
+ * What the stamp worker posts for a job of `node`. The bake reads one tile at a time, so the worker keeps only the
+ * newest: what bins.ts and the structures derive from a tile hangs on its features, outside the bytes that the
+ * budget counts, and on a dense coast it outgrew the capped heap of a stamp process.
+ */
 function posted<T>(what: Request, tile: Node, node: Node, body: ArrayBuffer): Promise<T> {
     return new Promise((resolve, reject) => {
         worker.postMessage = ({ result, error }) => (error === undefined ? resolve(result as T) : reject(new Error(error)));
-        worker.onmessage({ data: { id: 0, tile, node, body, what, bytes: BUDGETS.desktop.caps.stamp * MiB } });
+        worker.onmessage({ data: { id: 0, tile, node, body, what, bytes: 0 } });
     });
 }
 
