@@ -8,8 +8,7 @@
 //! header ‖ raw image` (`obcu-update.md`). Both passes skip the first [`HEADER_LEN`] bytes: the
 //! verify CRC covers the raw image only, and the flash pass writes the raw image to the app slot.
 //!
-//! Nothing writes the state page before the readback passes, so a torn install re-enters as
-//! `Armed` and reruns.
+//! The flash-start marker lives outside the CRC frame, so setting it preserves the pending record.
 
 use crate::crc32::Crc32;
 use crate::image::{ImageHeader, HEADER_LEN, MAX_IMAGE_LEN};
@@ -64,13 +63,42 @@ pub trait InstallIo {
     /// [`write_lines`](Self::write_lines) wrote.
     fn read_flash(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), IoError>;
 
+    /// Persist the flash-start line at this offset in the boot-state page before any slot write.
+    fn mark_flash_started(&mut self, offset: u32) -> Result<(), IoError>;
+
     fn write_state(&mut self, state: &BootState) -> Result<(), IoError>;
 
     /// Called at the start of each pass and after every chunk.
     fn progress(&mut self, _phase: Phase, _done: u32, _total: u32) {}
 }
 
-/// What the bootloader must do after [`run`] returns; every variant is terminal for this boot.
+/// The abandonment budget exists only while the current record's flash marker is clear.
+pub struct InstallRetries {
+    untouched_marker: Option<u32>,
+    remaining: u32,
+}
+
+impl InstallRetries {
+    /// Resume from the same boot-state page used to decode the decision.
+    pub fn from_page(state: &BootState, page: &[u8], pre_flash_budget: u32) -> Self {
+        let untouched_marker = state
+            .flash_marker_offset()
+            .filter(|&offset| page.get(offset..offset + RRAM_LINE_LEN) == Some(&[0; RRAM_LINE_LEN]));
+        Self { untouched_marker: untouched_marker.map(|offset| offset as u32), remaining: pre_flash_budget }
+    }
+
+    pub fn can_abandon(&self, state: &BootState) -> bool {
+        self.untouched_marker.is_some() && matches!(state, BootState::Armed { .. })
+    }
+
+    /// Applies equally to a failed card initialization and a failed card read.
+    pub fn should_abandon_after_card_error(&mut self, state: &BootState) -> bool {
+        self.remaining = self.remaining.saturating_sub(1);
+        self.remaining == 0 && self.can_abandon(state)
+    }
+}
+
+/// What the bootloader must do after an install attempt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     /// Boot the app in the slot: nothing was pending, or an unconfirmed first-install trial was
@@ -87,14 +115,8 @@ pub enum Outcome {
     /// jump straight to the app slot, never reset: a reset would re-enter the bootloader with the
     /// just-written `Trial` and roll it back before the trial image ever ran.
     Installed,
-    /// An SD read failed mid-pass. The state page was not touched, because a transient card error
-    /// must never clear a valid arm. The caller backs off, brings the card up again, and re-runs.
-    ///
-    /// `pre_erase` is true only when the failure was in an `Install`'s verify pass, before any slot
-    /// byte could have been written. Only then may the caller give up and call [`abandon_arm`].
-    /// When it is false the slot may be half-written, or the run was a `Rollback` whose trial image
-    /// is the only bootable thing, and abandoning would brick the device.
-    SdError { pre_erase: bool },
+    /// Back off, bring the card up again and retry with the same [`InstallRetries`].
+    SdError,
     /// The readback never matched, an RRAM write failed after all the retries, or the follow-up
     /// state write failed. The state page still holds the `Armed`/`Trial` record, so the next power
     /// cycle retries from the start. The caller halts.
@@ -170,14 +192,14 @@ impl<'a> ExtentStream<'a> {
 }
 
 enum VerifyError {
-    /// A bad stage: reject it and clear the arm; the old app was never touched.
+    /// The staged image does not match the record in the boot-state page.
     Mismatch,
     /// An SD read failed. It can be transient, so the arm must not be cleared.
     Io,
 }
 
 /// Streams the whole chain, checks the embedded header against the staged record, and CRCs the raw
-/// image, all before anything is erased. A zero or oversized image, or one whose padded length
+/// image before this attempt writes to the slot. A zero or oversized image, or one whose padded length
 /// exceeds the slot, is a mismatch here rather than a partial flash later.
 fn verify(io: &mut impl InstallIo, staged: &StagedRef, slot: &Slot, buf: &mut [u8]) -> Result<(), VerifyError> {
     let len = staged.len;
@@ -299,43 +321,51 @@ fn padded_len(len: u32) -> u32 {
 const _: () = assert!(crate::layout::APP_SLOT_LEN.is_multiple_of(RRAM_LINE_LEN as u32));
 
 /// The shared pipeline behind an `Install` and a `Rollback`, so the two safety paths cannot
-/// diverge. `mismatch_state` is written when `verify` rejects the stage, `success_state` after a
-/// verified flash, and `verify_io_pre_erase` says whether a verify-pass SD error leaves the arm
-/// abandonable: true only for an `Install`, whose old app is still intact.
+/// diverge. Only an untouched slot can boot after a mismatch.
 fn install_pipeline(
     io: &mut impl InstallIo,
     source: &StagedRef,
     slot: &Slot,
     buf: &mut [u8],
-    verify_io_pre_erase: bool,
+    retries: &mut InstallRetries,
     mismatch_state: &BootState,
     success_state: &BootState,
 ) -> Outcome {
     match verify(io, source, slot, buf) {
         // Bad stage, old app never touched: clear the arm and boot the old app. If even the clear
         // fails, still jump; the next boot repeats this same safe path.
-        Err(VerifyError::Mismatch) => {
+        Err(VerifyError::Mismatch) if retries.untouched_marker.is_some() => {
             let _ = io.write_state(mismatch_state);
-            Outcome::StageRejected
+            return Outcome::StageRejected;
         }
-        Err(VerifyError::Io) => Outcome::SdError { pre_erase: verify_io_pre_erase },
-        Ok(()) => match flash_verified(io, source, slot, buf) {
-            // The flash pass has begun, so the slot may be half-written: never abandonable.
-            Err(PassError::Sd) => Outcome::SdError { pre_erase: false },
-            Err(PassError::Flash) => Outcome::FlashError,
-            // The slot now holds the image. A failed state write leaves the Armed or Trial record,
-            // so the next power cycle retries from the start.
-            Ok(()) => match io.write_state(success_state) {
-                Ok(()) => Outcome::Installed,
-                Err(_) => Outcome::FlashError,
-            },
+        Err(_) => return Outcome::SdError,
+        Ok(()) => {}
+    }
+    if let Some(offset) = retries.untouched_marker {
+        if io.mark_flash_started(offset).is_err() {
+            return Outcome::FlashError;
+        }
+        retries.untouched_marker = None;
+    }
+    match flash_verified(io, source, slot, buf) {
+        Err(PassError::Sd) => Outcome::SdError,
+        Err(PassError::Flash) => Outcome::FlashError,
+        Ok(()) => match io.write_state(success_state) {
+            Ok(()) => Outcome::Installed,
+            Err(_) => Outcome::FlashError,
         },
     }
 }
 
 /// Decides from the [`BootState`], then runs that decision over `io`. `buf` is the staging buffer
 /// and must be a non-zero multiple of [`SD_BLOCK_LEN`]. It never panics on any state content.
-pub fn run(state: &BootState, slot: &Slot, io: &mut impl InstallIo, buf: &mut [u8]) -> Outcome {
+pub fn run(
+    state: &BootState,
+    slot: &Slot,
+    io: &mut impl InstallIo,
+    buf: &mut [u8],
+    retries: &mut InstallRetries,
+) -> Outcome {
     debug_assert!(!buf.is_empty() && buf.len().is_multiple_of(SD_BLOCK_LEN), "buffer must be whole SD blocks");
     // Clamp to whole blocks; an unusable buffer halts instead of corrupting the arithmetic below.
     let whole = buf.len() - buf.len() % SD_BLOCK_LEN;
@@ -363,8 +393,7 @@ pub fn run(state: &BootState, slot: &Slot, io: &mut impl InstallIo, buf: &mut [u
             };
             // The snapshot rides into the Trial record: an unconfirmed Trial rolls back next boot.
             let success = BootState::Trial { generation, installed: update.header, rollback };
-            // A verify-pass SD error is abandonable here: the old app is still intact.
-            install_pipeline(io, &update, slot, buf, true, &mismatch, &success)
+            install_pipeline(io, &update, slot, buf, retries, &mismatch, &success)
         }
 
         BootDecision::Rollback { snapshot, installed, generation } => {
@@ -379,9 +408,7 @@ pub fn run(state: &BootState, slot: &Slot, io: &mut impl InstallIo, buf: &mut [u
                 installed: Some(snapshot.header),
                 last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, generation }),
             };
-            // A Rollback is never abandonable: the trial image in the slot is the only bootable
-            // thing, so even a verify-pass card error must keep retrying.
-            install_pipeline(io, &snapshot, slot, buf, false, &mismatch, &success)
+            install_pipeline(io, &snapshot, slot, buf, retries, &mismatch, &success)
         }
     }
 }
@@ -389,10 +416,7 @@ pub fn run(state: &BootState, slot: &Slot, io: &mut impl InstallIo, buf: &mut [u
 /// Abandons an `Armed` arm the bootloader could not bring the card up for: clears the state to
 /// `Idle` and records [`OutcomeKind::ArmAbandoned`] against the arm's `generation`.
 ///
-/// The caller must call this only after a [`run`] that returned [`Outcome::SdError`] with
-/// `pre_erase: true`. Once the flash pass has begun the slot may be half-written, and clearing the
-/// arm then would strand a bricked slot. The driver owns the retry count that decides when to give
-/// up. A non-`Armed` state writes nothing and returns [`Outcome::Jump`].
+/// Only safe before any flash pass has started. A non-`Armed` state writes nothing and returns [`Outcome::Jump`].
 pub fn abandon_arm(state: &BootState, io: &mut impl InstallIo) -> Outcome {
     match state {
         BootState::Armed { generation, rollback, .. } => {

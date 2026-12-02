@@ -9,6 +9,7 @@
 //! [`verdict`]). Nothing compares generations to reject a page.
 
 use crate::crc32::crc32;
+use crate::engine::RRAM_LINE_LEN;
 use crate::image::{ImageHeader, HEADER_LEN};
 
 /// A reader can pass the whole page to [`BootState::decode`].
@@ -224,7 +225,9 @@ pub const MAX_ENCODED_LEN: usize = {
 };
 
 const _: () = assert!(MAX_ENCODED_LEN.is_multiple_of(16), "encoded blob must be 16-byte-line aligned for RRAMC");
-const _: () = assert!(MAX_ENCODED_LEN <= PAGE_LEN, "encoded blob must fit the boot-state page");
+const INSTALL_MARKER: usize = PAGE_LEN - 2 * RRAM_LINE_LEN;
+const ROLLBACK_MARKER: usize = PAGE_LEN - RRAM_LINE_LEN;
+const _: () = assert!(MAX_ENCODED_LEN <= INSTALL_MARKER, "the CRC frame must fit before the flash markers");
 
 pub struct EncodedPage {
     buf: [u8; MAX_ENCODED_LEN],
@@ -232,7 +235,7 @@ pub struct EncodedPage {
 }
 
 impl EncodedPage {
-    /// The bytes to write to RRAM; the length is a multiple of 16.
+    /// The CRC frame, padded to whole RRAM lines.
     pub fn as_bytes(&self) -> &[u8] {
         &self.buf[..self.len]
     }
@@ -324,6 +327,23 @@ fn get_opt_staged(body: &[u8], off: usize) -> Option<(Option<StagedRef>, usize)>
 }
 
 impl BootState {
+    pub(crate) fn flash_marker_offset(&self) -> Option<usize> {
+        match self {
+            Self::Armed { .. } => Some(INSTALL_MARKER),
+            Self::Trial { .. } => Some(ROLLBACK_MARKER),
+            Self::Idle { .. } => None,
+        }
+    }
+
+    /// Initialize the next decision's marker before publishing its CRC frame. An interrupted
+    /// transition must preserve the marker of whichever record still decodes.
+    pub fn write_to<E>(&self, mut write: impl FnMut(u32, &[u8]) -> Result<(), E>) -> Result<(), E> {
+        if let Some(offset) = self.flash_marker_offset() {
+            write(offset as u32, &[0; RRAM_LINE_LEN])?;
+        }
+        write(0, self.encode().as_bytes())
+    }
+
     /// The `generation` of an `Armed` or `Trial` page, else `0`. It labels the in-flight arm so a
     /// recorded [`LastOutcome`] can be tied back to it; it is not monotonic and guards nothing.
     pub fn generation(&self) -> u32 {
@@ -402,7 +422,7 @@ impl BootState {
             bytes[OFF_BLOB_LEN + 3],
         ]) as usize;
         // A corrupt length must not read past the buffer or CRC a bogus span.
-        if blob_len < HDR_LEN + CRC_LEN || blob_len > bytes.len() || !blob_len.is_multiple_of(16) {
+        if blob_len < HDR_LEN + CRC_LEN || blob_len > bytes.len().min(MAX_ENCODED_LEN) || !blob_len.is_multiple_of(16) {
             return None;
         }
         let crc_off = blob_len - CRC_LEN;

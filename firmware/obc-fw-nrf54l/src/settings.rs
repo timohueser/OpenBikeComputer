@@ -165,10 +165,9 @@ impl RramSettingsStore {
     /// proceed to the reset: an unwritten arm must never reboot the device into the bootloader.
     pub fn write_boot_state(&mut self, state: &obc_dfu::BootState) -> bool {
         let off = boot_state_base();
-        let page = state.encode();
-        match self.rram.write(off, page.as_bytes()) {
+        match state.write_to(|offset, data| self.rram.write(off + offset, data)) {
             Ok(()) => {
-                defmt::info!("dfu: wrote boot state ({=usize} B) to RRAM @ {=u32:#010x}", page.len(), off);
+                defmt::info!("dfu: wrote boot state to RRAM @ {=u32:#010x}", off);
                 true
             }
             Err(e) => {
