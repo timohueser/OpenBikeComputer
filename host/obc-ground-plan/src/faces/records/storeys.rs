@@ -6,7 +6,7 @@
 
 use super::{encode, BEYOND, BLEND, CAND, DISC, HEADER, JR, JR_ARM, LABEL, LEG_SHIFT, LINE, SAMPLE, STOREY};
 use super::{BINS, JUNCTION};
-use crate::faces::deck::{DeckWay, Decks, Storeys, PIER_NEAR_M};
+use crate::faces::deck::{clearance, DeckWay, Decks, Storeys, PIER_NEAR_M};
 use crate::faces::{candidates, window, Rules, Sliced, LAYERS};
 use crate::frame::CellKey;
 use crate::graph::WayGraph;
@@ -34,7 +34,8 @@ pub fn storeys(graph: &WayGraph, input: &CellInput, rules: &Rules, cell: CellKey
         *near = merge(near, &sub.words, k, &|w| DeckWay::of(graph, input, rules, w, &decks).finish_bits());
         for w in faces.faces.iter().filter_map(|f| f.material) {
             if let Err(k) = out.ways.binary_search_by_key(&w, |x| x.0) {
-                out.ways.insert(k, (w, DeckWay::of(graph, input, rules, w, &decks)));
+                let clear = clearance(graph, input, rules, w);
+                out.ways.insert(k, (w, DeckWay { clear, ..DeckWay::of(graph, input, rules, w, &decks) }));
             }
         }
         out.plans.push(faces);

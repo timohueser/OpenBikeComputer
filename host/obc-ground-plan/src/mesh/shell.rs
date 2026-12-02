@@ -733,8 +733,14 @@ pub fn mesh_storeys(
                     lines.along(ls[i], [f64::from(pts[i][0]), f64::from(pts[i][1])]).map(|(_, d)| d)
                 });
                 // The box stands on the band: where its inner side would stand in a paved face (another way's that
-                // meets the band), it ends.
-                let ok: Vec<bool> = inner.iter().map(|q| !paved_at(plan, [f64::from(q[0]), f64::from(q[1])])).collect();
+                // meets the band), or where the deck lies on the ground (`DeckWay::stands_clear`), it ends.
+                let clear = |i: usize| {
+                    let p = [f64::from(pts[i][0]), f64::from(pts[i][1])];
+                    way(ls[i]).zip(lines.along(ls[i], p)).is_none_or(|(w, (m, _))| w.stands_clear(m))
+                };
+                let ok: Vec<bool> = (inner.iter().enumerate())
+                    .map(|(i, q)| !paved_at(plan, [f64::from(q[0]), f64::from(q[1])]) && clear(i))
+                    .collect();
                 let mut k = 0;
                 while k + 1 < pts.len() {
                     if !(ok[k] && ok[k + 1]) {
