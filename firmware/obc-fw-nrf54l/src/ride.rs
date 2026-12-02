@@ -2537,6 +2537,18 @@ pub(crate) async fn run_app(
                     dirty.region = None;
                 }
             }
+            // The Map's icon query steps here, not in the render, so a parked map is drawn once when
+            // the query closes rather than once per step.
+            if app.map_icons_pending() && crate::flpr_mux::storage_admitted() {
+                let reader = Reader::new(flat_map, map_tables, map_cache);
+                let started = Instant::now();
+                while app.map_icons_pending() && started.elapsed().as_millis() < 10 {
+                    if app.prepare_map_icons(Some(&reader)) {
+                        dirty.map = true;
+                        dirty.region = None;
+                    }
+                }
+            }
             let review_pending = app.assistant_route_pending();
             if (find_loading_painted || review_pending) && find_can_prepare && crate::flpr_mux::storage_admitted() {
                 let reader = Reader::new(flat_map, map_tables, map_cache);
