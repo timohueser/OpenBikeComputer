@@ -3425,6 +3425,47 @@
             ["412", "schist-slate-shale"], ["424", "schist-slate-shale"], ["450", "schist-slate-shale"]
           ]
         }
+      },
+      {
+        "source": "geology-no-50k",
+        "protocol": "archive-features",
+        "layer": "BergartFlate_N50",
+        "field": "hovedbergart",
+        "combine": "authority",
+        "about": "Surveyed polygons override N250. Mapped main-rock codes are three digits. When a survey includes a null, GDAL can read its integer codes with a decimal suffix.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["101", "granite"], ["102", "granite"], ["103", "granite"],
+            ["104", "granite"], ["105", "granite"], ["106", "granite"],
+            ["107", "granite"], ["108", "granite"], ["109", "granite"],
+            ["110", "granite"], ["111", "granite"], ["112", "granite"],
+            ["115", "granite"], ["426", "granite"], ["428", "granite"],
+            ["429", "granite"], ["430", "granite"], ["431", "granite"],
+            ["432", "granite"], ["433", "granite"], ["434", "granite"],
+            ["435", "granite"], ["437", "granite"], ["440", "granite"],
+            ["441", "granite"], ["442", "granite"],
+            ["113", "dolerite"], ["114", "dolerite"], ["150", "dolerite"],
+            ["454", "dolerite"],
+            ["201", "felsic-lava"], ["202", "felsic-lava"], ["203", "felsic-lava"],
+            ["204", "felsic-lava"], ["211", "felsic-lava"],
+            ["221", "basalt-lava"], ["222", "basalt-lava"],
+            ["242", "tuff"], ["243", "tuff"],
+            ["301", "marl-clay"], ["302", "marl-clay"], ["303", "marl-clay"],
+            ["320", "marl-clay"],
+            ["304", "sandstone"], ["305", "sandstone"], ["306", "sandstone"],
+            ["308", "sandstone"], ["420", "sandstone"], ["421", "sandstone"],
+            ["422", "sandstone"],
+            ["307", "conglomerate"], ["310", "conglomerate"],
+            ["321", "limestone"], ["415", "limestone"],
+            ["322", "dolomite"], ["416", "dolomite"],
+            ["330", "quartzite"], ["423", "quartzite"], ["425", "quartzite"],
+            ["401", "schist-slate-shale"], ["402", "schist-slate-shale"], ["403", "schist-slate-shale"],
+            ["404", "schist-slate-shale"], ["405", "schist-slate-shale"], ["406", "schist-slate-shale"],
+            ["408", "schist-slate-shale"], ["410", "schist-slate-shale"], ["411", "schist-slate-shale"],
+            ["412", "schist-slate-shale"], ["424", "schist-slate-shale"], ["450", "schist-slate-shale"]
+          ]
+        }
       }
     ]
   }
