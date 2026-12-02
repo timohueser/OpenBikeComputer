@@ -201,6 +201,15 @@ platforms = ["linux"]
 
 # ── Suites no Cargo package owns ────────────────────────────────────────────
 
+# A measuring tool, not a product: a standalone Cargo root that no CI job builds. A change to
+# it is checked by building it by hand, from its own directory, where Cargo finds the target.
+[[suite]]
+id = "tools.m33-profile"
+route = "manual"
+command = "bash -c 'cd sim/m33-profile && cargo build --release --locked'"
+platforms = ["linux", "macos"]
+triggers = ["sim/m33-profile/**"]
+
 [[suite]]
 id = "web.demo-browser"
 route = "ordinary"
