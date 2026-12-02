@@ -28,11 +28,38 @@ describe('routePoints', () => {
         expect(points[bend + 1].x).toBeGreaterThan(points[0].x);
     });
 
-    it('leaves out a point that rounds onto the point before it, so that the start cap takes the direction of the line', () => {
-        // The second vertex lies about 8 mm east of the first, less than one unit of the buffer.
-        const points = pointsOf(routePoints([{ line: [[8.3, 46.8], [8.3000001, 46.8], [8.301, 46.8]], colours: ['#ff0000', '#ff0000'] }]));
-        expect(points[2].x).toBeGreaterThan(points[1].x);
-        points.slice(2, -1).forEach((point, i) => expect(point).not.toEqual(points[i + 1]));
+    it('leaves out a point that rounds onto the point before it, so that the end cap takes the direction of the line', () => {
+        // The last vertex, which stays however near, lies about 8 mm east of the one before: less than one unit of the buffer.
+        const points = pointsOf(routePoints([{ line: [[8.3, 46.8], [8.301, 46.8], [8.3010001, 46.8]], colours: ['#ff0000', '#ff0000'] }]));
+        expect(points.at(-1)).toEqual(points.at(-2));
+        points.slice(1, -2).forEach((point, i) => expect(point).not.toEqual(points[i + 2]));
+    });
+
+    it('ends the line and starts it again at a bend sharper than the mitre holds, with a cap on each side of two break points', () => {
+        // 50 m north, then 50 m on, turned right by the angle at the bend.
+        const frame = frameAt(8.3, 46.8), degrees = Math.PI / 180;
+        const bend = (turn: number) => pointsOf(routePoints([{
+            line: [frame.lonLat(0, 0), frame.lonLat(0, 50), frame.lonLat(50 * Math.sin(turn * degrees), 50 + 50 * Math.cos(turn * degrees))],
+            colours: ['#ff0000', '#0000ff'],
+        }]));
+        // The mitre holds a bend whose half has the cosine 1 / MITRE: about 141°.
+        expect(bend(135).some(point => point.route === 0)).toBe(false);
+        // A bend of 100° rounds beside an edge of 3 m, a jitter vertex 0.5 m on gives no edge of its own.
+        const short = (metres: number) => pointsOf(routePoints([{
+            line: [frame.lonLat(0, 0), frame.lonLat(0, 50), frame.lonLat(0.5, 50), frame.lonLat(metres * Math.sin(100 * degrees), 50 + metres * Math.cos(100 * degrees))],
+            colours: ['#ff0000', '#ff0000', '#ff0000'],
+        }])).filter(point => point.route === 0).length;
+        expect([short(3), short(50)]).toEqual([2, 0]);
+        // The bend after an edge of 3 m rounds too.
+        expect(pointsOf(routePoints([{ line: [frame.lonLat(0, 0), frame.lonLat(0, 3), frame.lonLat(50 * Math.sin(100 * degrees), 3 + 50 * Math.cos(100 * degrees))], colours: ['#ff0000', '#ff0000'] }]))
+            .filter(point => point.route === 0).length).toBe(2);
+        const points = bend(147), first = points.findIndex(point => point.route === 0);
+        // The bend, its end cap, the break points, the start cap and the bend again, the line leaving it in blue (0xff0000).
+        const at = points.slice(first - 2, first + 4);
+        at.forEach(point => expect([point.x, point.y]).toEqual([at[0].x, at[0].y]));
+        expect(at.map(point => point.route)).toEqual([1, 1, 0, 0, 1, 1]);
+        expect(at.map(point => point.colour)).toEqual([0x0000ff, 0x0000ff, 0x0000ff, 0x0000ff, 0xff0000, 0xff0000]);
+        expect(points.filter(point => point.route === 0).length).toBe(2);
     });
 
     it('numbers the points of each route, caps included, and parts two routes with two break points; a route of one point keeps its number', () => {

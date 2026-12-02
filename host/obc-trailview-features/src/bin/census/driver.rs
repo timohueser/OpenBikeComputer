@@ -486,6 +486,7 @@ fn summary(everything: &BTreeMap<CellKey, Value>, all: &BTreeSet<CellKey>, run: 
         "peak_worker_rss_mb": peak_rss_kb / 1024.0,
         "caps": caps,
         "counters": counters.into_iter().map(|(k, (t, c))| (k, json!({"total": t, "cells": c}))).collect::<Map<_, _>>(),
+        "rail_m": tally(&lines, |v| num(&v["rail_m"])),
         "checks": checks,
         "borders": {"pairs": pairs, "mesh_checked": mesh_pairs, "differ_by_check": by_check, "differ": differ},
         "failed": failed,
