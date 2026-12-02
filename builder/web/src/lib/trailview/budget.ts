@@ -30,7 +30,10 @@ export interface Budget {
     stampWorkers: number;
     /** The pages per frame that draw their ways as strokes (terrain/strokes.ts): the tiles of the stroke atlas, a square number. */
     strokeTiles: number;
-    /** The MiB of the records texture (terrain/model.ts): the nearest cells' blocks, a whole number of rows of 16 KiB. */
+    /**
+     * The MiB of the records texture (terrain/model.ts): the nearest cells' blocks, a whole number of rows of 16 KiB. The
+     * phone's holds the cells that its 32 MiB held before each cell's far block took rows too.
+     */
     recordsMb: number;
     /**
      * The terrain's CDLOD range in node sizes, and its morph band in levels of log2 distance (`cdlod` of lod.ts). Below the
@@ -57,7 +60,7 @@ export const BUDGETS: Record<Tier, Budget> = {
     phone: {
         frameRate: 30, terrainShare: 0.5, groundPages: 64, loads: { terrain: 3, ground: 2, houses: 3, stamps: 4, canopy: 5, models: 3 },
         caps: { groundDecode: 16, stamp: 24, house: 16, planHeap: 40, nodes: 24, debugRecords: 16, terrainBodies: 16, featureBodies: 8, groundBodies: 2 },
-        planWorkers: 1, stampWorkers: 1, strokeTiles: 4, recordsMb: 32,
+        planWorkers: 1, stampWorkers: 1, strokeTiles: 4, recordsMb: 34,
         lod: { least: 3.7, most: 3.7, morph: 0.15 },
     },
 };
