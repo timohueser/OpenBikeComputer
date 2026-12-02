@@ -1328,7 +1328,10 @@ fn trailview(
                         let digest = ("ground".to_string(), step.capture_digest());
                         snapshot(inputs, store, id, vec![bbox.clone(), digest], wanted)?
                     }
-                    _ => snapshot(inputs, store, id, Vec::new(), wanted)?,
+                    _ => {
+                        let parts = step.parts_in(bounds).map(|part| ("part".into(), part.clone())).collect();
+                        snapshot(inputs, store, id, parts, wanted)?
+                    }
                 });
             }
             Ok::<_, Unplanned>(reads)
@@ -1445,7 +1448,10 @@ fn ground_sources<'a>(
                 step.source
             )));
         };
-        if (source.extent.is_none() || source.meets(bounds)) && !found.iter().any(|seen| seen.source == step.source) {
+        if (source.extent.is_none() || source.meets(bounds))
+            && (step.parts.is_empty() || step.parts_in(bounds).next().is_some())
+            && !found.iter().any(|seen| seen.source == step.source)
+        {
             found.push(step);
         }
     }
