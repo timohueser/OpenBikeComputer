@@ -1505,6 +1505,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-fr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "French geological formations at 1:50 000 for TrailView lithology"
+licence = "LicenseRef-BRGM-no-conditions"
+licence_url = "https://www.geocatalogue.fr/geonetwork/srv/api/records/94636790-8615-11dc-9e02-0050568151b7/formatters/xml"
+attribution = "BD Charm-50 © BRGM, harmonised geological maps at 1:50 000. Lithology adapted for TrailView."
+obligations = "The BRGM metadata states “No conditions apply to access and use”"
+fetch = { kind = "http", url = "https://infoterre.brgm.fr/telechargements/BDCharm50/{part}" }
+extent = [-5.18, 41.32, 9.66, 51.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-ch"
 kind = "data"
 group = "Land cover and imagery"

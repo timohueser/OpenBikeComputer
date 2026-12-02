@@ -7,6 +7,7 @@ features of a service, or of a file of the archive, over a box.
 """
 
 import collections
+import fnmatch
 import hashlib
 import itertools
 import json
@@ -328,9 +329,11 @@ def zipped_vector(archive, layer):
     extensionless store objects."""
     with zipfile.ZipFile(archive) as z:
         members = z.namelist()
-    shape = next((name for name in members if Path(name).name == f"{layer}.shp"), None)
-    if shape:
-        return f"/vsizip/{{{archive}}}/{shape}", None
+    shapes = [name for name in members if layer and fnmatch.fnmatchcase(Path(name).name, f"{layer}.shp")]
+    if len(shapes) > 1:
+        raise ValueError(f"{archive}: multiple Shapefiles match {layer}.shp")
+    if shapes:
+        return f"/vsizip/{{{archive}}}/{shapes[0]}", None
     packages = [name for name in members if name.endswith(".gpkg")]
     if len(packages) != 1:
         raise ValueError(f"{archive}: expected {layer}.shp or one GeoPackage")
