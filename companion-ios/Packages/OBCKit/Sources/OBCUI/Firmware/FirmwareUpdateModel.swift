@@ -452,7 +452,7 @@ public final class FirmwareUpdateModel {
             case .accepted:
                 sawDropSinceInstall = false
                 phase = .awaitingConfirm
-            case .busy, .noStaged, .rejected, .unsupported:
+            case .busy, .noStaged, .rejected, .unsupported, .unacknowledged:
                 failureMessage = Self.message(for: result, deviceName: deviceName)
                 phase = .failed
             }
@@ -527,6 +527,8 @@ public final class FirmwareUpdateModel {
             return nil
         case .busy:
             return "Finish or discard the current ride on \(deviceName) first, then send it again."
+        case .unacknowledged:
+            return "Check \(deviceName) for an update confirmation before sending again."
         case .noStaged:
             return "\(deviceName) doesn't see the update — send it again."
         case .rejected:

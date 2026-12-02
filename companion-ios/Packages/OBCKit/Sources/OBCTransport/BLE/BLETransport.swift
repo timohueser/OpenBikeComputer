@@ -476,7 +476,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         if let error = error as? TransferClientError {
             switch error {
             case .checksumMismatch: return .crcMismatch
-            case .storeChanged, .outcomeNotCommitted: return .transferDropped
+            case .storeChanged, .outcomeNotCommitted, .outcomeUnknown: return .transferDropped
             default: return .transferRejected
             }
         }
@@ -557,6 +557,8 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
             try await transferClient.requestInstall(storeID: StoreID(bytes: receipt.storeID),
                 objectID: ObjectID(rawValue: receipt.objectID.raw), revision: Revision(rawValue: receipt.revision))
             return .accepted
+        } catch TransferClientError.outcomeUnknown {
+            return .unacknowledged
         } catch WireError.remote(let refusal) {
             switch refusal.code {
             case .busy: return .busy
@@ -564,7 +566,14 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
             case .notFound: return .noStaged
             default: return .rejected
             }
-        } catch { throw deviceError(for: error) }
+        } catch TransferClientError.storeChanged {
+            return .noStaged
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // A physical receive or restore can fail before the Rust client gets a terminal reply.
+            return .unacknowledged
+        }
     }
 
     fileprivate func performUpload(

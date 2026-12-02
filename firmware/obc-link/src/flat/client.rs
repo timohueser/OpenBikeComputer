@@ -754,6 +754,13 @@ impl Client {
     }
 
     fn finish(&mut self, result: Result<Outcome, Error>) {
+        // Once issued, only a matching device reply establishes whether the prompt opened.
+        let awaiting_install =
+            self.operation.as_ref().is_some_and(|op| op.started && matches!(op.request, Request::RequestInstall(_)));
+        let install_refused = matches!(result, Err(Error::Remote(_)))
+            && self.pending.is_some_and(|p| matches!(p.request, Request::RequestInstall(_)));
+        let result =
+            if awaiting_install && result.is_err() && !install_refused { Err(Error::OutcomeUnknown) } else { result };
         if let Err(error) = result {
             self.fail_queries(error);
             self.actions.clear();

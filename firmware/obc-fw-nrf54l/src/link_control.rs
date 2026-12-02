@@ -36,12 +36,14 @@ pub(crate) fn request_install(package: PackageRef) -> Result<(), obc_link::flat:
     Ok(())
 }
 
-pub(crate) fn open_install_request(app: &mut obc_app::App) -> Option<PackageRef> {
-    if INSTALL_REQUEST.signaled() && app.open_remote_dfu_check() {
-        INSTALL_REQUEST.try_take()
-    } else {
-        None
+pub(crate) fn open_install_request(
+    app: &mut obc_app::App,
+) -> Option<(obc_app::device_core::OperationToken<obc_app::device_core::DfuTag>, PackageRef)> {
+    if !INSTALL_REQUEST.signaled() {
+        return None;
     }
+    let scan = app.open_remote_dfu_check()?;
+    Some((scan, INSTALL_REQUEST.try_take()?))
 }
 
 // Settings are the one thing both thread-mode planes edit: the ride loop, through the on-device

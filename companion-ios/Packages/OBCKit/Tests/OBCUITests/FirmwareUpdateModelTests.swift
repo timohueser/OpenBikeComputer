@@ -161,6 +161,7 @@ struct FirmwareUpdateModelTests {
 
     @Test(arguments: [
         (FirmwareInstallResult.busy, "ride"),
+        (.unacknowledged, "confirmation"),
         (.noStaged, "send it again"),
         (.rejected, "rejected"),
         (.unsupported, "Bluetooth"),
