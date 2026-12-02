@@ -87,6 +87,7 @@ impl SensorsScreen {
             // The hold forgets the focused sensor, so the focused row is what fills.
             if selected && guarded {
                 rows::hold_fill(cv, row, rx.hold_progress, Guard::HoldLoses);
+                rows::focus_edge(cv, row);
             }
             rows::nav_text(cv, row, rx.t(kind_msg(slot)), Some(Line2::text(&sub)), selected, true, true);
         }

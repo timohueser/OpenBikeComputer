@@ -409,6 +409,11 @@ pub(crate) fn raised(cv: &mut impl Surface, area: Rectangle, selected: bool, gua
     ink
 }
 
+/// The wood edge of a focused control, for a screen that draws a hold fill over the face itself.
+pub(crate) fn focus_edge(cv: &mut impl Surface, area: Rectangle) {
+    cv.round_outline(area, FACE_R, palette::WOOD);
+}
+
 /// The hold's fill over a focused control: from the left edge to `hold` of the width, rounded at
 /// the left and cut straight at the right.
 pub(crate) fn hold_fill(cv: &mut impl Surface, area: Rectangle, hold: f32, guard: Guard) {

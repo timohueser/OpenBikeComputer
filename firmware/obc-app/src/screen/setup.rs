@@ -6,7 +6,7 @@
 //! `SetupStep::ORDER`, its screen, and its arm in [`screen`].
 //!
 //! The first step is Hello: a greeting in the four UI languages, because the language is not chosen
-//! yet. Every step after it is a titled page: [`title_bar`] at its head and the [`hint`] at its
+//! yet. Every step after it is a titled page: [`title_bar`] at its head and the [`foot`] at its
 //! foot. The last step, All set, sums up the setup, and its Select opens Home.
 
 use core::fmt::Write;
@@ -733,7 +733,7 @@ fn continue_row(cv: &mut impl Surface, rx: &Render, y: i32, chosen: bool, select
 /// The sample ride the preview shows: a speed in km/h and a distance in km.
 const SAMPLE: (f32, f32) = (24.5, 86.4);
 
-/// Two ride tiles over the [`hint`], so a step shows what it changes on the ride screens.
+/// Two ride tiles over the [`foot`], so a step shows what it changes on the ride screens.
 fn ride_preview(cv: &mut impl Surface, rx: &Render, units: Units) {
     use palette::*;
     let (mut speed, mut dist) = (heapless::String::<8>::new(), heapless::String::<8>::new());
@@ -745,7 +745,7 @@ fn ride_preview(cv: &mut impl Surface, rx: &Render, units: Units) {
     }
 }
 
-/// The left (`i` 0) or right preview tile over the [`hint`]. The tiles sit at one place on every
+/// The left (`i` 0) or right preview tile over the [`foot`]. The tiles sit at one place on every
 /// step, so a step changes them in place.
 fn preview_tile(rx: &Render, i: usize) -> Rectangle {
     let (gap, tile_h) = (6, 54);
