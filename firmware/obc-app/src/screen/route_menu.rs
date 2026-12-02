@@ -16,7 +16,7 @@ use crate::settings::Language;
 use crate::trip::{TripProgress, TripSummary};
 use crate::{t as tr, Msg};
 
-use super::vocab::chrome::{empty_state, row_check, title_frame, ROW_CHECK_HALF};
+use super::vocab::chrome::{empty_state, name_frame, row_check, title_frame, ROW_CHECK_HALF};
 use super::vocab::list;
 use super::vocab::marquee::{fit, MarqueeFrame};
 use super::vocab::two_line::{self, line2_right, LINE2, LINE2_FONT};
@@ -255,16 +255,15 @@ impl RouteMenuScreen {
         };
         let pos = if total == 0 { 0 } else { self.selected.min(total - 1) + 1 };
         let counter = list::counter(pos, total, geo.visible);
-        let title = match trip {
+        match trip {
             Some(t) => {
                 // The title and the counter both keep 14 px from the bar's ends, and 8 px apart.
                 let counter_w = if counter.is_empty() { 0 } else { text_width(&counter, Font::Label) as i32 + 8 };
                 title_buf = fit(&t.name, w - 28 - counter_w, Font::Body);
-                &title_buf
+                name_frame(cv, w, h, &title_buf, &counter);
             }
-            None => rx.t(Msg::RouteMenuTitle),
-        };
-        title_frame(cv, w, h, title, &counter);
+            None => title_frame(cv, w, h, rx.t(Msg::RouteMenuTitle), &counter),
+        }
 
         if total == 0 {
             let sub = match self.scope {

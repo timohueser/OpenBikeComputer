@@ -20,7 +20,7 @@ use crate::Msg;
 use super::vocab::band::TopStroke;
 use super::vocab::card::{ActionRows, CardEvent};
 use super::vocab::chrome::{card_check, copy_w, title_frame, wrapped, TITLE_BAR_H};
-use super::vocab::rows::{GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem};
 use super::{
     palette, Ctx, Render, RouteMenuScreen, RouteOverviewScreen, Screen, ScreenTick, Transition, UPLOAD_POPUP_TIMEOUT_MS,
 };
@@ -51,7 +51,7 @@ pub(crate) fn route_stats(route: &crate::route::RouteSummary) -> heapless::Strin
 
 /// The two option rows (View route / Dismiss); neither is guarded. The primary row opens the Route
 /// overview, from where START RIDE is one press away.
-const ACTION_GUARDS: [bool; 2] = [false; 2];
+const ACTION_GUARDS: [Guard; 2] = [Guard::Press; 2];
 
 const VIEW: usize = 0;
 
@@ -142,9 +142,9 @@ impl RouteReceivedScreen {
         let geo = GuardedRowsGeometry::card(w, rows_top);
         let items = [
             MenuItem { label: rx.t(Msg::RouteReceivedViewRoute), guard: ACTION_GUARDS[0] },
-            MenuItem { label: rx.t(Msg::RouteReceivedDismiss), guard: ACTION_GUARDS[1] },
+            MenuItem { label: rx.t(Msg::ExitClose), guard: ACTION_GUARDS[1] },
         ];
-        self.actions.draw(cv, &items, rx.hold_progress, AMBER, geo);
+        self.actions.draw(cv, &items, rx.hold_progress, geo);
     }
 }
 
@@ -248,9 +248,9 @@ impl TripReceivedScreen {
         let geo = GuardedRowsGeometry::card(w, TITLE_BAR_H + 96);
         let items = [
             MenuItem { label: rx.t(Msg::TripReceivedViewTrip), guard: ACTION_GUARDS[0] },
-            MenuItem { label: rx.t(Msg::TripReceivedDismiss), guard: ACTION_GUARDS[1] },
+            MenuItem { label: rx.t(Msg::ExitClose), guard: ACTION_GUARDS[1] },
         ];
-        self.actions.draw(cv, &items, rx.hold_progress, AMBER, geo);
+        self.actions.draw(cv, &items, rx.hold_progress, geo);
     }
 }
 
