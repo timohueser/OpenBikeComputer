@@ -39,7 +39,8 @@ pack does.
    (join spots that are near), sized as the boxes of the other regions are. Bake a box to the
    `local` target as [data/README.md](../../../data/README.md) says. This is the slow step: bake
    once, and again only after a change that the tiles hold (a new subregion, a new place in a
-   pack, a region's `leaf`).
+   pack, a region's `leaf`). Snow is not needed for a tune: when the prepared
+   `snow` does not cover a box, bake it with `--remove snow`; once it does, with `--add snow`.
 2. **Spots.** Set `date`, `time` and `weather` of each spot to the season and the light of its
    photograph. The time is the wall clock of the Alps, whatever the place.
 3. **Shoot.** `obc tune shoot UNIT` renders every spot and writes one picture per spot: the
