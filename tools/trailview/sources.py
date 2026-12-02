@@ -12,6 +12,7 @@ import itertools
 import json
 import math
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -249,13 +250,9 @@ class Units(Burn):
         from pyproj import Transformer
 
         self.path, self.count = str(path), 0
-        field, layer, transformers = entry["field"], entry.get("layer"), {}
-        for name, source in sorted(files.items()):
-            names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
-            if name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
-                source, layer_of = zipped_vector(source, layer)
-            else:
-                source, layer_of = str(source), layer if name.endswith(".gpkg") else None
+        field, transformers = entry["field"], {}
+        for original, source, layer_of in vector_files(files, entry, path.parent):
+            names = guek250_codes(original, legend) if entry["source"] == "geology-de" else {}
             crs = pyogrio.read_info(source, layer=layer_of)["crs"]
             if crs not in transformers:
                 to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
@@ -297,6 +294,25 @@ def guek250_codes(archive, legend):
         _, _, _, (ids, rocks) = pyogrio.raw.read(table, layer="Tabelle1", columns=["pet_id", "inspire_material_gesamt"],
                                                  read_geometry=False)
     return {i: legend(rock) for i, rock in zip(ids, rocks)}
+
+
+def vector_files(files, entry, scratch):
+    """Keep an unpacked part beside the output only while it is being read."""
+    layer = entry.get("layer")
+    for name, source in sorted(files.items()):
+        if name.endswith(".7z"):
+            with tempfile.TemporaryDirectory(dir=scratch) as work:
+                # The store names the archive by its digest. Extract only the selected data file.
+                subprocess.run(["7z", "e", "-t7z", "-r", "-aou", f"-o{work}", "--", str(source), entry["member"]],
+                               check=True, stdout=subprocess.DEVNULL)
+                packages = list(Path(work).glob("*.gpkg"))
+                if len(packages) != 1:
+                    raise ValueError(f"{name}: expected one GeoPackage matching {entry['member']}")
+                yield source, str(packages[0]), layer
+        elif name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
+            yield source, *zipped_vector(source, layer)
+        else:
+            yield source, str(source), layer if name.endswith(".gpkg") else None
 
 
 def zipped_vector(archive, layer):
