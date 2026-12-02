@@ -318,7 +318,7 @@ impl SetupUnitsScreen {
             let name = units.name(rx.settings.language);
             nav_row(cv, area, name, Some(Line2::text(symbols)), units == self.0, true, false);
             if units == rx.settings.units {
-                row_tick(cv, area);
+                row_tick(cv, area, units == self.0);
             }
         }
         ride_preview(cv, rx, self.0);
