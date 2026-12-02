@@ -1750,25 +1750,6 @@ keep = "archive"
 redistribute = true
 
 [[source]]
-id = "geology-es"
-kind = "data"
-group = "Land cover and imagery"
-used_by = ["trailview"]
-use = "Rock of Spain at 1:50 000, the GEODE map, for the TrailView lithology"
-licence = "LicenseRef-IGME-GEODE"
-licence_url = "https://mapas.igme.es/gis/rest/services/Cartografia_Geologica/IGME_Geode_50/MapServer/info/itemInfo?f=json"
-attribution = "GEODE 1:50 000 © IGME"
-obligations = "Contact IGME before a paid value-added service uses the map"
-fetch = { kind = "capture", url = "https://mapas.igme.es/gis/rest/services/Cartografia_Geologica/IGME_Geode_50/MapServer/8" }
-# Peninsular Spain and the Balearic Islands, without the Canary Islands, so the box stays near Spain.
-extent = [-10, 35, 5, 44]
-version = "date"
-refresh = "manual"
-# IGME gives the whole GEODE map only on request and against a fee, so the store keeps the captures.
-keep = "store"
-redistribute = true
-
-[[source]]
 id = "land-cover-si"
 kind = "data"
 group = "Land cover and imagery"
