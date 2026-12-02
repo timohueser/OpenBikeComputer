@@ -32,7 +32,7 @@ use {defmt_rtt as _, panic_probe as _};
 use embassy_nrf::gpio::{Level, Output, OutputDrive};
 use embassy_nrf::rramc::Rramc;
 use led::Led;
-use obc_dfu::engine::{self, Outcome, Slot};
+use obc_dfu::engine::{self, InstallRetries, Outcome, Slot};
 use obc_dfu::{decide, BootDecision, BootState, PAGE_LEN};
 
 /// The engine's SD↔RRAM staging buffer: 8 whole SD blocks between card reads and line writes.
@@ -190,9 +190,9 @@ fn boot(p: embassy_nrf::Peripherals) {
     //   `ARM_ABANDON_ROUNDS` failures the arm is cleared to `Idle` (the engine records
     //   `ArmAbandoned`, so the app can show the abandon card) and the old app boots, instead of
     //   stranding a device that still holds good firmware.
-    let abandonable = matches!(decision, BootDecision::Install { .. });
+    let install_decision = matches!(decision, BootDecision::Install { .. });
     let mut backoff = BACKOFF_MIN_MS;
-    let mut pre_erase_rounds = 0u32;
+    let mut retries = InstallRetries::new(ARM_ABANDON_ROUNDS);
 
     // Only decisions that stream extents need the card at all, and the card exists only behind
     // the armer-staged sEMMC blob, validated before the FLPR runs a byte of it. An unvalidatable
@@ -205,11 +205,11 @@ fn boot(p: embassy_nrf::Peripherals) {
                 None => {
                     #[cfg(feature = "rtt")]
                     defmt::warn!("obc-boot: no valid staged sEMMC blob — storage is unreachable");
-                    if abandonable {
+                    if install_decision {
                         let mut io =
                             install::BootIo::new(None, &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
                         let outcome = engine::abandon_arm(&state, &mut io);
-                        finish(outcome, abandonable, &mut led, &mut com, &mut dog);
+                        finish(outcome, install_decision, &mut led, &mut com, &mut dog);
                         return;
                     }
                     led.sos_forever(&mut com, || dog.pet())
@@ -220,62 +220,26 @@ fn boot(p: embassy_nrf::Peripherals) {
     };
 
     let outcome = loop {
-        // Bring the card up (or back up after a wobble) before the engine touches it. A
-        // bring-up failure is inherently pre-erase, so an `Armed` arm here is abandonable. A lap
-        // is at most about 9 s, far inside the 24 s dog window.
-        if let Some(blocks) = card.as_mut() {
-            if !blocks.try_init() {
-                dog.pet();
-                #[cfg(feature = "rtt")]
-                defmt::warn!("obc-boot: SD init failed — retrying in {=u32} ms", backoff);
-                led.blink_code(3, &mut com);
-                com.delay_ms(backoff);
-                backoff = (backoff * 2).min(BACKOFF_MAX_MS);
-                if abandonable {
-                    pre_erase_rounds += 1;
-                    if pre_erase_rounds >= ARM_ABANDON_ROUNDS {
-                        #[cfg(feature = "rtt")]
-                        defmt::warn!(
-                            "obc-boot: card unreadable after {=u32} rounds — abandoning the arm, booting the old app",
-                            pre_erase_rounds
-                        );
-                        let mut io =
-                            install::BootIo::new(None, &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
-                        break engine::abandon_arm(&state, &mut io);
-                    }
-                }
-                continue;
+        let card_ready = card.as_mut().is_none_or(|blocks| blocks.try_init());
+        if card_ready {
+            let mut io =
+                install::BootIo::new(card.as_mut(), &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
+            let outcome = engine::run(&state, &slot, &mut io, &mut buf.0, &mut retries);
+            if outcome != Outcome::SdError {
+                break outcome;
             }
         }
 
-        let mut io = install::BootIo::new(card.as_mut(), &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
-        match engine::run(&state, &slot, &mut io, &mut buf.0) {
-            Outcome::SdError { pre_erase } => {
-                // The next loop iteration re-inits the card at the top.
-                dog.pet();
-                #[cfg(feature = "rtt")]
-                defmt::warn!("obc-boot: SD read failed mid-install — retrying in {=u32} ms", backoff);
-                led.blink_code(3, &mut com);
-                com.delay_ms(backoff);
-                backoff = (backoff * 2).min(BACKOFF_MAX_MS);
-                // Only a pre-erase failure of an abandonable arm counts toward the budget. Once
-                // the flash pass has begun we retry forever, because abandoning a half-written
-                // slot would brick the device.
-                if abandonable && pre_erase {
-                    pre_erase_rounds += 1;
-                    if pre_erase_rounds >= ARM_ABANDON_ROUNDS {
-                        #[cfg(feature = "rtt")]
-                        defmt::warn!(
-                            "obc-boot: card unreadable after {=u32} rounds — abandoning the arm, booting the old app",
-                            pre_erase_rounds
-                        );
-                        let mut io =
-                            install::BootIo::new(None, &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
-                        break engine::abandon_arm(&state, &mut io);
-                    }
-                }
-            }
-            outcome => break outcome,
+        dog.pet();
+        #[cfg(feature = "rtt")]
+        defmt::warn!("obc-boot: card unavailable — backing off for {=u32} ms", backoff);
+        led.blink_code(3, &mut com);
+        com.delay_ms(backoff);
+        backoff = (backoff * 2).min(BACKOFF_MAX_MS);
+
+        if retries.should_abandon_after_card_error(&state) {
+            let mut io = install::BootIo::new(None, &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
+            break engine::abandon_arm(&state, &mut io);
         }
     };
     // Hand the FLPR back before the jump: hart parked, card pads reset, so the app's own
@@ -283,7 +247,7 @@ fn boot(p: embassy_nrf::Peripherals) {
     if let Some(card) = card.as_mut() {
         card.shutdown();
     }
-    finish(outcome, abandonable, &mut led, &mut com, &mut dog);
+    finish(outcome, install_decision, &mut led, &mut com, &mut dog);
 }
 
 /// Map the engine's outcome onto the LED and the jump-or-park endgame. `install_decision` marks
@@ -332,7 +296,7 @@ fn finish(outcome: Outcome, install_decision: bool, led: &mut Led, com: &mut com
             led.sos_forever(com, || dog.pet());
         }
         // The retry loop never breaks with SdError, so this arm only keeps the match total.
-        Outcome::SdError { .. } => led.sos_forever(com, || dog.pet()),
+        Outcome::SdError => led.sos_forever(com, || dog.pet()),
     }
 }
 
