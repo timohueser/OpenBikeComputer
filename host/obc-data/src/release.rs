@@ -285,6 +285,18 @@ impl Files {
         self.outputs.iter().flat_map(Output::client_files).map(|file| (file.sha256.as_str(), file.size)).collect()
     }
 
+    pub(crate) fn brotli_keys(&self, products: &[&dyn crate::product::Product]) -> BTreeSet<String> {
+        self.outputs
+            .iter()
+            .flat_map(|output| {
+                output
+                    .client_files()
+                    .filter(|file| products.iter().any(|product| product.brotli(&output.layer, &file.path)))
+                    .map(|file| format!("objects/{}", file.sha256))
+            })
+            .collect()
+    }
+
     /// The keys of the release but its manifest: its lists, the objects of the client files, then
     /// the named files.
     pub fn files(&self) -> Vec<File> {
@@ -551,19 +563,25 @@ pub(crate) fn is_sha256(text: &str) -> bool {
 /// Give `target` each key of `release` that it lacks, from the store, and give the id. The store
 /// gets the lists that the release holds, and gives only those keys: each must have its SHA-256
 /// before the target changes. The manifest goes last.
-pub fn publish(target: &Target, store: &Store, release: &Release) -> Result<String, String> {
+pub fn publish(
+    target: &Target,
+    store: &Store,
+    release: &Release,
+    products: &[&dyn crate::product::Product],
+) -> Result<String, String> {
     release.check()?;
     for bytes in release.held.values() {
         store.put_object(bytes)?;
     }
     let files = release.load(in_store(store))?;
+    let brotli = files.brotli_keys(products);
     let bytes = release.canonical();
     let id = sha256_hex(&bytes);
     let files: BTreeMap<String, File> =
         release.lists().into_iter().chain(files.files()).map(|file| (file.key.clone(), file)).collect();
     let mut sizes: Vec<(String, u64)> = files.values().map(|file| (file.key.clone(), file.size)).collect();
     sizes.push((manifest_key(&id), bytes.len() as u64));
-    let missing: BTreeSet<String> = target.missing(&sizes)?.into_iter().collect();
+    let missing: BTreeSet<String> = target.missing_release(&sizes, &brotli)?.into_iter().collect();
     let mut upload = Vec::new();
     for file in files.into_values().filter(|file| missing.contains(&file.key)) {
         let path = store.object(&file.sha256);
@@ -572,13 +590,13 @@ pub fn publish(target: &Target, store: &Store, release: &Release) -> Result<Stri
         }
         upload.push((path, file.key));
     }
-    target.upload(&upload)?;
+    target.upload_release(&upload, &brotli)?;
     if missing.contains(&manifest_key(&id)) {
         // Another writer of the same manifest writes the same bytes.
         target.put(&manifest_key(&id), &bytes, &Condition::Absent)?;
     }
     // The switch names only a release whose keys the target holds, each with its size.
-    if let Some(key) = target.missing(&sizes)?.first() {
+    if let Some(key) = target.missing_release(&sizes, &brotli)?.first() {
         return Err(format!("{key} is not on the target after the upload; nothing switched"));
     }
     Ok(id)
@@ -790,7 +808,7 @@ pub(crate) mod tests {
         let fixture = fixture("release-switch");
         let target = Target::Dir(fixture.scratch.0.join("target"));
         let first = release(&fixture);
-        let id = publish(&target, &fixture.store, &first).unwrap();
+        let id = publish(&target, &fixture.store, &first, &[]).unwrap();
         let read = Release::read(&target, &id).unwrap();
         assert_eq!(read.canonical(), first.canonical());
         let reader = Store::at(fixture.scratch.0.join("reader")).reading(&target);
@@ -816,7 +834,7 @@ pub(crate) mod tests {
         let mut pointers = first.pointers.clone();
         pointers[1] = File { key: POINTERS[1].into(), size: count.size, sha256: count.sha256.clone() };
         let second = Release::new(Settings::default(), pointers, &files, "vps".into(), read.time.clone());
-        let next = publish(&target, &fixture.store, &second).unwrap();
+        let next = publish(&target, &fixture.store, &second, &[]).unwrap();
         assert!(!switch(&target, None, &next).unwrap(), "release.json is no longer absent");
         let old = (base.0.clone(), Tag("0".repeat(64)));
         assert!(!switch(&target, Some(&old), &next).unwrap(), "release.json has another tag");
@@ -867,7 +885,7 @@ pub(crate) mod tests {
         let manifest: Value = serde_json::from_slice(&release.canonical()).unwrap();
         assert!(manifest["outputs"][0].get("files").is_none() && manifest["outputs"][0]["list"]["sha256"].is_string());
         assert_eq!(release.lists().len(), 4, "one list of each output, and one of the named files");
-        let id = publish(&target, &fixture.store, &release).unwrap();
+        let id = publish(&target, &fixture.store, &release, &[]).unwrap();
         let read = Release::read(&target, &id).unwrap();
         let reader = |name: &str| Store::at(fixture.scratch.0.join(name)).reading(&target);
         assert_eq!(read.named_files(in_store(&reader("named"))).unwrap(), files.named);

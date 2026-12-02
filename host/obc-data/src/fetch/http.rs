@@ -15,6 +15,8 @@ use crate::store::{self, Lock, Store};
 /// What a download must be.
 #[derive(Default)]
 pub struct Expect<'a> {
+    /// Allow a Brotli representation of an object whose digest is over the decoded bytes.
+    pub brotli: bool,
     /// The SHA-256 of the bytes.
     pub sha256: Option<&'a str>,
     /// The latest `Last-Modified` day, `YYYY-MM-DD`. A response without the header counts as
@@ -285,15 +287,28 @@ impl Http {
     /// What a `HEAD` request of `url` tells, after redirects. A 404 is an error that [`not_found`]
     /// knows. A server that does not answer `HEAD` (405) tells nothing: a [`Head::bare`] head.
     pub fn head(&self, url: &str) -> Result<Head, String> {
-        // The size of the bytes as upstream stores them, as a download asks for them.
-        let request = self.authorize("HEAD", url, self.agent.head(url)).header("accept-encoding", "identity");
-        let response =
-            request.config().timeout_global(Some(SMALL)).build().call().map_err(|e| no_answer("HEAD", url, e))?;
+        use ureq::ResponseExt;
+        let headers = |method, request| {
+            self.authorize(method, url, request)
+                .header("accept-encoding", "identity")
+                .config()
+                .timeout_global(Some(SMALL))
+                .build()
+                .call()
+                .map_err(|e| no_answer(method, url, e))
+        };
+        let response = headers("HEAD", self.agent.head(url))?;
         if response.status().as_u16() == 405 {
             return Ok(Head::default());
         }
+        // A public download can redirect to a URL signed for GET. Read only the headers on that path.
+        let (method, response) = if response.status().as_u16() == 403 && response.get_uri() != url {
+            ("GET", headers("GET", self.agent.get(url))?)
+        } else {
+            ("HEAD", response)
+        };
         if !response.status().is_success() {
-            return Err(format!("HEAD {url}: HTTP {}", response.status().as_u16()));
+            return Err(format!("{method} {}: HTTP {}", shown(url), response.status().as_u16()));
         }
         Ok(Head {
             bytes: header(&response, "content-length").and_then(|value| value.parse().ok()),
@@ -514,11 +529,15 @@ impl Http {
         let have = fs::metadata(part).map_or(0, |metadata| metadata.len());
         let saved = fs::read_to_string(validator).ok();
         // Without a validator or a digest, nothing would tell a changed file from the rest of the old one.
+        // ureq removes the wire length from a decoded response. Its partial file has
+        // decoded offsets, so the next request must start a fresh representation.
+        const WHOLE: &str = "whole representation";
         let resume = have > 0
+            && saved.as_deref() != Some(WHOLE)
             && (saved.is_some() || expect.sha256.is_some())
             && expect.etag.is_none_or(|want| saved.as_deref() == Some(want));
-        // The bytes as upstream stores them: a decoded body has no ranges and another digest.
-        let mut request = self.authorize("GET", url, self.agent.get(url)).header("accept-encoding", "identity");
+        let encoding = if expect.brotli && !resume { "br" } else { "identity" };
+        let mut request = self.authorize("GET", url, self.agent.get(url)).header("accept-encoding", encoding);
         if let Some(etag) = expect.etag {
             request = request.header("if-match", etag);
         }
@@ -549,6 +568,10 @@ impl Http {
             206 if resume => {
                 let start = range.strip_prefix("bytes ").and_then(|r| r.split_once('-')).map(|(start, _)| start);
                 let changed = matches!((&saved, strong(&response)), (Some(saved), Some(now)) if *saved != now);
+                if expect.brotli && response.body().content_length().is_none() {
+                    store::write_atomic(validator, WHOLE.as_bytes()).map_err(Failure::Final)?;
+                    return Err(Failure::Retry(format!("GET {url}: a partial representation has no wire length")));
+                }
                 if start != Some(have.to_string().as_str()) || changed {
                     let _ = fs::remove_file(part);
                     return Err(Failure::Retry(format!("GET {url}: answered `{range}` to a resume at {have}")));
@@ -578,12 +601,14 @@ impl Http {
         if expect.bytes.is_some_and(|want| total.is_some_and(|total| total != want)) {
             return Err(Failure::Final(format!("{url}: upstream size changed since review")));
         }
-        let needed = total.map_or(0, |total| total.saturating_sub(if append { have } else { 0 }));
+        let decoded_size = expect.bytes.or(total);
+        let needed = decoded_size.unwrap_or(0).saturating_sub(if append { have } else { 0 });
         store::check_free(part, needed).map_err(Failure::Final)?;
         let file = OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(part);
         let mut file = file.map_err(|e| Failure::Final(format!("{}: {e}", part.display())))?;
         if !append {
-            match strong(&response) {
+            let next = if expect.brotli && total.is_none() { Some(WHOLE.into()) } else { strong(&response) };
+            match next {
                 Some(value) => store::write_atomic(validator, value.as_bytes()).map_err(Failure::Final)?,
                 None => drop(fs::remove_file(validator)),
             }
@@ -612,6 +637,9 @@ impl Http {
                     None => eprintln!("obc data: {}: {done} downloaded", shown(url)),
                 }
                 reported = std::time::Instant::now();
+            }
+            if decoded_size.is_none() {
+                store::check_free(part, read as u64).map_err(Failure::Final)?;
             }
             file.write_all(&buffer[..read]).map_err(|e| Failure::Final(format!("{}: {e}", part.display())))?;
             received += read as u64;

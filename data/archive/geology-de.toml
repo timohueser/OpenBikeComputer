@@ -1,0 +1,4 @@
+name = "GÜK250 v3, geological map of Germany at 1:250 000"
+sources = ["geology-de"]
+coverage = "Germany"
+urls = ["https://download.bgr.de/bgr/Geologie/GUEK250/shp/guek250.zip"]

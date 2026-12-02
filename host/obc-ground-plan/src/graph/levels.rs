@@ -11,7 +11,7 @@ use super::curve::point;
 use super::level_tags::{end_line, kind_between};
 use super::parts::{classify, Rule};
 use super::points::{advance, between, exact, key, Piece};
-use super::{CrossingKind, Family, Fault, Level, Sample, Station, Way, WayGraph, MIN_STEP_M, PLACE_M};
+use super::{Arm, CrossingKind, Family, Fault, Level, Sample, Station, Way, WayGraph, MIN_STEP_M, PLACE_M};
 use crate::frame::{metres_per_unit_at, GlobalPoint};
 use crate::sections::{Reach, Sections, HALF_MAX_M};
 use crate::CellInput;
@@ -215,6 +215,27 @@ fn segs_dist(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> f64 {
     f(a, c, d).min(f(b, c, d)).min(f(c, a, b)).min(f(d, a, b))
 }
 
+/// The other arms at each end of each way (`Ctx::nodes`), at `2 * way + start`. A point that a way runs through is no end
+/// of it: only the arm that leaves the way's own end writes that end's entry. The other arms of that entry may run
+/// through the point: each is read from its own station and in its own direction.
+pub(super) fn end_nodes(g: &WayGraph) -> Vec<Option<Vec<&Arm>>> {
+    let mut nodes = vec![None; 2 * g.ways.len()];
+    let sets = (g.junctions.iter().map(|j| j.arms.iter().collect::<Vec<_>>()))
+        .chain(g.joints.iter().map(|j| j.arms.iter().collect()))
+        .chain(g.ends.iter().map(|e| vec![&e.arm]));
+    for arms in sets {
+        for a in &arms {
+            let w = &g.ways[a.way as usize];
+            if a.at != if a.dir > 0 { w.from } else { w.to } {
+                continue;
+            }
+            let others = arms.iter().copied().filter(|b| !std::ptr::eq(*b, *a)).collect();
+            nodes[2 * a.way as usize + usize::from(a.dir > 0)] = Some(others);
+        }
+    }
+    nodes
+}
+
 struct Ctx<'a> {
     g: &'a WayGraph,
     input: &'a CellInput,
@@ -227,8 +248,8 @@ struct Ctx<'a> {
     /// The way of each sample.
     way_of: Vec<u32>,
     size: f64,
-    /// The other arms at each end of a way: (way, at its start); None where the graph holds no point.
-    nodes: Vec<Option<Vec<(u32, bool)>>>,
+    /// The other arms at each end of a way; None where the graph holds no point.
+    nodes: Vec<Option<Vec<&'a Arm>>>,
     lengths: Vec<f64>,
 }
 
@@ -241,16 +262,6 @@ impl<'a> Ctx<'a> {
                 classify(&input.features[p.feature.0 as usize], sections, true).expect("a part of a line feature").3
             })
             .collect();
-        let mut nodes: Vec<Option<Vec<(u32, bool)>>> = vec![None; 2 * g.ways.len()];
-        let sets = (g.junctions.iter().map(|j| j.arms.iter().collect::<Vec<_>>()))
-            .chain(g.joints.iter().map(|j| j.arms.iter().collect()))
-            .chain(g.ends.iter().map(|e| vec![&e.arm]));
-        for arms in sets {
-            for a in &arms {
-                let others = arms.iter().filter(|b| !std::ptr::eq(**b, *a)).map(|b| (b.way, b.dir > 0)).collect();
-                nodes[2 * a.way as usize + usize::from(a.dir > 0)] = Some(others);
-            }
-        }
         let mut way_of = vec![0; g.samples.len()];
         for w in &g.ways {
             way_of[w.samples.start as usize..w.samples.end as usize].fill(w.id);
@@ -265,13 +276,40 @@ impl<'a> Ctx<'a> {
             grid: Vec::new(),
             way_of,
             size: super::BUCKET_M / metres_per_unit_at(origin[1]),
-            nodes,
+            nodes: end_nodes(g),
             lengths: g.ways.iter().map(|w| between(&g.parts, &w.from, &w.to)).collect(),
         }
     }
 
-    fn others(&self, w: u32, start: bool) -> Option<&[(u32, bool)]> {
+    fn others(&self, w: u32, start: bool) -> Option<&[&'a Arm]> {
         self.nodes[2 * w as usize + usize::from(start)].as_deref()
+    }
+
+    /// The metres of an arm's way from the arm's point on in its direction.
+    fn onward_m(&self, a: &Arm) -> f64 {
+        let m = between(&self.g.parts, &self.g.ways[a.way as usize].from, &a.at);
+        if a.dir > 0 {
+            self.lengths[a.way as usize] - m
+        } else {
+            m
+        }
+    }
+
+    /// The sample segments of an arm's way from the arm's point on in its direction, at most `n`, as the index of each
+    /// segment's first sample; and the sample at the point, or the last one before it in the arm's direction, and the next
+    /// one into the arm.
+    fn arm_segments(&self, a: &Arm, n: usize) -> (Vec<usize>, [usize; 2]) {
+        let r = &self.g.ways[a.way as usize].samples;
+        let (lo, hi) = (r.start as usize, r.end as usize - 1);
+        let samples = &self.g.samples[lo..=hi];
+        let at = key(&a.at);
+        if a.dir > 0 {
+            let i = (lo + samples.partition_point(|s| (s.span, s.u) <= at)).saturating_sub(1).clamp(lo, hi - 1);
+            ((i..hi).take(n).collect(), [i, i + 1])
+        } else {
+            let i = (lo + samples.partition_point(|s| (s.span, s.u) < at)).clamp(lo + 1, hi);
+            ((lo..i).rev().take(n).collect(), [i, i - 1])
+        }
     }
 
     fn rule(&self, w: u32) -> &Rule<'a> {
@@ -423,13 +461,13 @@ impl<'a> Ctx<'a> {
         let Some(others) = self.others(w, start) else { return f64::INFINITY };
         let mut best = f64::INFINITY;
         let mut any = false;
-        for &(o, o_start) in others.iter().filter(|(o, _)| same(*o)) {
+        for a in others.iter().filter(|a| same(a.way)) {
             any = true;
-            let len = self.lengths[o as usize];
+            let len = self.onward_m(a);
             let rest = if len >= limit || depth >= 8 {
                 f64::INFINITY
             } else {
-                self.onward(o, !o_start, limit - len, same, depth + 1)
+                self.onward(a.way, a.dir < 0, limit - len, same, depth + 1)
             };
             best = best.min(len + rest);
         }
@@ -446,17 +484,12 @@ impl<'a> Ctx<'a> {
     /// under the ground road, and the arm's A line holds as for a bridge with no passage; a way below a ground stub is
     /// a walled-up passage, so a way always keeps its passage.
     fn kept(&self, w: u32, start: bool, passages: &[u32]) -> Vec<u32> {
-        let arms: Vec<(u32, bool)> =
-            self.others(w, start).into_iter().flatten().copied().filter(|&(o, _)| !self.water(o)).collect();
+        let arms: Vec<&Arm> =
+            self.others(w, start).into_iter().flatten().copied().filter(|a| !self.water(a.way)).collect();
         let under = |p: u32| {
-            arms.iter().any(|&(o, o_start)| {
-                let r = &self.g.ways[o as usize].samples;
-                let ks: Vec<usize> = if o_start {
-                    (r.start as usize..r.end as usize - 1).take(8).collect()
-                } else {
-                    (r.start as usize..r.end as usize - 1).rev().take(8).collect()
-                };
-                let (i, j) = if o_start { (ks[0], ks[0] + 1) } else { (ks[0] + 1, ks[0]) };
+            arms.iter().any(|arm| {
+                let o = arm.way;
+                let (ks, [i, j]) = self.arm_segments(arm, 8);
                 let node = self.global(&self.g.samples[i]);
                 let Some(into) = unit(sub(self.global(&self.g.samples[j]), node)) else { return false };
                 let mpu = self.mpu(node);
@@ -685,10 +718,10 @@ fn deck_ends(ctx: &Ctx, w: u32, ground: &[bool], pass: &Passages) -> Option<Deck
     let mut a = [None, None];
     for (i, start) in [(0, true), (1, false)] {
         let Some(others) = ctx.others(w, start) else { continue };
-        if others.iter().any(|(o, _)| deck(*o)) {
+        if others.iter().any(|a| deck(a.way)) {
             continue;
         }
-        let arms: Vec<u32> = others.iter().map(|(o, _)| *o).filter(|&o| !ctx.water(o)).collect();
+        let arms: Vec<u32> = others.iter().map(|a| a.way).filter(|&o| !ctx.water(o)).collect();
         a[i] = Some(place_a(ctx, w, start, &arms, &ctx.kept(w, start, &pass.under[w as usize]), &probes)?);
     }
     let mut between_m = a[1].unwrap_or(len) - a[0].unwrap_or(0.0);
@@ -791,31 +824,28 @@ fn states(ctx: &Ctx, ladders: &[Option<Ladder>]) -> Levels {
         .collect();
     let pass = Passages::new(ctx, ladders);
     // Deck ways that are ground, unless their deck keeps a passage (`Passages::holds`): over a culvert, or with no room
-    // for a deck between their A lines. A way with no passage station keeps none. A deck way that turns ground changes
-    // the A lines of the deck ways at its ends only.
+    // for a deck between their A lines. A way with no passage station keeps none. A deck way that turns ground can change
+    // the A lines of any deck way (`onward` reads on through decks), so every deck way still on a deck is asked again.
     let mut ground: Vec<bool> =
         (0..g.ways.len() as u32).map(|w| !ctx.deck_tagged(w) || (culvert[w as usize] && !pass.keeps(w))).collect();
     let mut deck_of: Vec<Option<DeckEnds>> = vec![None; g.ways.len()];
     let mut dirty: Vec<u32> = ways.iter().copied().filter(|&w| !ground[w as usize]).collect();
     for _ in 0..4 {
-        let mut turned = Vec::new();
+        let mut turned = false;
         for &w in &dirty {
             let ends = deck_ends(ctx, w, &ground, &pass);
             let len = ctx.lengths[w as usize];
             let short = |e: &DeckEnds| e.1 < ctx.s.deck_min_m || culvert[w as usize];
             if ends.is_none_or(|e| short(&e) && !pass.holds(ctx, w, e.0[0].unwrap_or(0.0), e.0[1].unwrap_or(len))) {
                 ground[w as usize] = true;
-                turned.push(w);
+                turned = true;
             }
             deck_of[w as usize] = ends;
         }
-        let next = turned.iter().flat_map(|&w| [(w, true), (w, false)]).flat_map(|(w, s)| ctx.others(w, s)).flatten();
-        dirty = next.map(|&(o, _)| o).filter(|&o| !ground[o as usize]).collect();
-        dirty.sort_unstable();
-        dirty.dedup();
-        if dirty.is_empty() {
+        if !turned {
             break;
         }
+        dirty.retain(|&o| !ground[o as usize]);
     }
     let mut out = Levels::default();
     for &w in &ways {
@@ -1027,7 +1057,7 @@ fn runs(ctx: &Ctx, t: &Track, ended: &[(usize, u32)], out: &mut Levels) {
     for (start, k) in [(true, 0), (false, t.state.len() - 1)] {
         let state = t.state[k];
         let Some(others) = ctx.others(w, start) else { continue };
-        if state == State::Open || others.iter().any(|(o, _)| ctx.deck_tagged(*o)) {
+        if state == State::Open || others.iter().any(|a| ctx.deck_tagged(a.way)) {
             continue;
         }
         let end_m = if start { 0.0 } else { len };
@@ -1101,7 +1131,7 @@ pub fn check_levels(g: &WayGraph, input: &CellInput, sections: &Sections, s: &St
         let (m, len) = (between(&g.parts, &g.ways[w as usize].from, &line.at), ctx.lengths[w as usize]);
         let start = m <= len / 2.0;
         let arms: Vec<u32> = (ctx.others(w, start).into_iter().flatten())
-            .map(|(o, _)| *o)
+            .map(|a| a.way)
             .filter(|&o| !ctx.water(o) && !ctx.deck_tagged(o))
             .collect();
         let kept = ctx.kept(w, start, &pass.under[w as usize]);

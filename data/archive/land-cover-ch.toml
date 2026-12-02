@@ -1,0 +1,4 @@
+name = "The Habitat Map of Switzerland v1.2, ground cover FileGDB"
+sources = ["land-cover-ch"]
+coverage = "Switzerland"
+urls = ["https://www.envidat.ch/dataset/d6182107-2086-49c0-97dd-f3a77056157c/resource/a90d17bf-221e-4819-a8b1-94b807a33720/download/n2025_habitatmap_ch_v1_2_20251211.gdb.zip"]

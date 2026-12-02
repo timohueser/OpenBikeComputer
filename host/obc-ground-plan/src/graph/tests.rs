@@ -963,9 +963,14 @@ fn a_way_under_a_ground_arm_keeps_its_passage_and_water_there_does_not() {
     let (_, way) =
         deck_of(&bridge_lines("residential", -20.0, 20.0, &[side(), footway(&[[19.0, -40.0], [19.0, 40.0]], 0.0)]));
     assert!(way > 39.5, "footway: deck to {way}");
-    let (_, water) =
-        deck_of(&bridge_lines("residential", -20.0, 20.0, &[side(), stream(&[], &[[19.0, -40.0], [19.0, 40.0]], 0.0)]));
-    assert!((water - 37.5).abs() < 0.05, "stream: deck to {water}");
+    let water = |side: Line| {
+        deck_of(&bridge_lines("residential", -20.0, 20.0, &[side, stream(&[], &[[19.0, -40.0], [19.0, 40.0]], 0.0)])).1
+    };
+    let ends = water(side());
+    assert!((ends - 37.5).abs() < 0.05, "stream: deck to {ends}");
+    // So too where the side road runs through the tag end: it is read there, not at its own ends 80 m off.
+    let through = water(road(&[[20.0, -80.0], [20.0, 0.0], [20.0, 80.0]], 7.0));
+    assert!((through - 37.5).abs() < 0.05, "stream, side road through: deck to {through}");
 }
 
 #[test]
@@ -1016,6 +1021,28 @@ fn a_reader_ignores_levels_on_a_tunnel_way() {
     };
     assert_ne!(ways("road", &[tag]), ways("road", &[]));
     assert_eq!(ways("tunnel", &[("tunnel", "yes"), tag]), ways("tunnel", &[("tunnel", "yes")]));
+}
+
+#[test]
+fn a_way_that_runs_through_a_junction_keeps_both_end_nodes() {
+    // Road a starts at a junction with b and c, runs through the later junction where d ends, and ends free.
+    let a = road(&[[0.0, 0.0], [50.0, 0.0], [100.0, 0.0]], 0.0);
+    let (b, c) = (road(&[[0.0, 0.0], [0.0, 40.0]], 0.0), road(&[[0.0, 0.0], [0.0, -40.0]], 0.0));
+    let g = graph(&[a, b, c, road(&[[50.0, 0.0], [50.0, 40.0]], 0.0)]);
+    let way = |f: u32| {
+        let of: Vec<u32> = (g.ways.iter()).filter(|w| g.parts[w.part as usize].feature.0 == f).map(|w| w.id).collect();
+        assert_eq!(of.len(), 1);
+        of[0]
+    };
+    let nodes = levels::end_nodes(&g);
+    let a = 2 * way(0) as usize;
+    let mut start: Vec<(u32, bool)> =
+        nodes[a + 1].as_ref().expect("a junction at a's start").iter().map(|b| (b.way, b.dir > 0)).collect();
+    let mut want = vec![(way(1), true), (way(2), true)];
+    start.sort_unstable();
+    want.sort_unstable();
+    assert_eq!(start, want);
+    assert_eq!(nodes[a].as_ref().map(Vec::len), Some(0));
 }
 
 #[test]

@@ -1,0 +1,4 @@
+name = "GeoSphere Austria INSPIRE geologic units 1:500 000"
+sources = ["geology-at"]
+coverage = "Austria"
+urls = ["https://catalog.geosphere.at/download/gemrnz_inspire/insp_ge_gu_sg500_epsg4258.gpkg"]

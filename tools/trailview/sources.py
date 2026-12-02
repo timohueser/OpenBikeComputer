@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
@@ -250,7 +251,8 @@ class Units(Burn):
         self.path, self.count = str(path), 0
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         for name, source in sorted(files.items()):
-            if name.endswith(".zip"):
+            names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
+            if name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
                 source, layer_of = shapefile(source, layer), None
             else:
                 source, layer_of = str(source), layer if name.endswith(".gpkg") else None
@@ -260,7 +262,6 @@ class Units(Burn):
                 transformers[crs] = (to_map.transform_bounds(*bounds, densify_pts=21),
                                      Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
             box, to_tiles = transformers[crs]
-            names = {}
             for skip in itertools.count(0, UNITS_CHUNK):
                 _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box,
                                                         skip_features=skip, max_features=UNITS_CHUNK)
@@ -286,11 +287,21 @@ class Units(Burn):
         return shapely.from_wkb(wkb), codes, areas
 
 
+def guek250_codes(archive, legend):
+    """Join the polygon's pet_id to the INSPIRE composition in BGR's accompanying workbook."""
+    import pyogrio
+
+    with zipfile.ZipFile(archive) as z, tempfile.TemporaryDirectory() as tmp:
+        table = Path(tmp) / "guek250_petrographie_v03.xlsx"
+        table.write_bytes(z.read(f"GUEK250/shape_v03/{table.name}"))
+        _, _, _, (ids, rocks) = pyogrio.raw.read(table, layer="Tabelle1", columns=["pet_id", "inspire_material_gesamt"],
+                                                 read_geometry=False)
+    return {i: legend(rock) for i, rock in zip(ids, rocks)}
+
+
 def shapefile(archive, layer):
     """The GDAL path of the Shapefile `layer` in a zip archive, read in place. The braces let GDAL open
     an archive whose name, as a store object's, has no `.zip`."""
-    import zipfile
-
     with zipfile.ZipFile(archive) as z:
         member = next(name for name in z.namelist() if name == f"{layer}.shp" or name.endswith(f"/{layer}.shp"))
     return f"/vsizip/{{{archive}}}/{member}"
@@ -340,8 +351,19 @@ class Raster:
     """A raster source: its legend's codes, and with `px_m`, its shores rounded. With `values`, a raster
     value is the native class that `values` names for it."""
 
-    def __init__(self, entry, files, legend, vocabulary):
-        self.paths, self.px_m, self.vocabulary = sorted(files.values()), entry.get("px_m"), vocabulary
+    def __init__(self, entry, files, legend, vocabulary, scratch):
+        import shutil
+
+        self.paths, self.px_m, self.vocabulary = [], entry.get("px_m"), vocabulary
+        for i, (name, path) in enumerate(sorted(files.items())):
+            if name.lower().endswith(".zip"):
+                # Reproject many tiles from the same TIFF. Seeking inside a deflated member reinflates it.
+                with zipfile.ZipFile(path) as archive:
+                    member, = [m for m in archive.namelist() if m.lower().endswith((".tif", ".tiff"))]
+                    path = scratch / f"{entry['source']}-{i}.tif"
+                    with archive.open(member) as src, path.open("wb") as dst:
+                        shutil.copyfileobj(src, dst, 1 << 20)
+            self.paths.append(path)
         self.table = legend.table(entry.get("values"))
 
     def __call__(self, tile):
@@ -405,7 +427,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if protocol == "osm":
             propose = next(burnt)
         elif protocol == "raster":
-            propose = Raster(entry, found, legend, vocabulary)
+            propose = Raster(entry, found, legend, vocabulary, Path(scratch))
         else:
             propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{len(steps)}.gpkg")
         steps.append(Map(propose, entry["combine"], fine, keep, entry.get("reach_m", 0)))
@@ -544,53 +566,83 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
     the bounds and whose `field` the legend may name, as GeoJSON in EPSG:4326 with that field, simplified
     by `tolerance` degrees: `features-NNNNN.geojson`, ARCHIVE_PAGE each in the order of their ids. The
     file is read from its copy in `work`: a read in a deflated member inflates it from its start."""
+    geopackage = {"geology-ch": "GC-V-CH/de/GeoCover_CH.gpkg", "land-cover-de": "lbm-de_2024/LBMDE.gpkg"}.get(entry["source"])
+    path = unpack(archive, work, geopackage)
+    for page in out.glob("features-*.geojson"):
+        page.unlink()
+    layers = [entry["layer"]]
+    if entry["source"] == "living-england":
+        layers = [f"{entry['layer']}{zone:02}" for zone in range(1, 14)]
+    page_numbers = itertools.count()
+    for layer in layers:
+        archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers)
+
+
+def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
     import pyogrio
     import shapely
     from pyproj import Transformer
 
-    path, layer, field = unpack(archive, work), entry["layer"], entry["field"]
+    field = entry["field"]
     crs = pyogrio.read_info(path, layer=layer)["crs"]
     box = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform_bounds(*bounds, densify_pts=21)
-    _, ids, _, (values,) = pyogrio.raw.read(path, layer=layer, columns=[field], bbox=box, read_geometry=False, return_fids=True)
+    paired = entry["source"] == "land-cover-de"
+    columns = [field, "LN_AKT"] if paired else [field]
+
+    def native(values, extra):
+        return np.array([f"{cover}/{use}" for cover, use in zip(values, extra[0])]) if paired else values
+
+    quality = {"living-england": ["Relblty", "Mixd_Sg"], "priority-habitats-england": ["PrimSource"]}.get(entry["source"], [])
+    _, ids, _, (values, *flags) = pyogrio.raw.read(path, layer=layer, columns=[*columns, *quality], bbox=box,
+                                                  read_geometry=False, return_fids=True)
+    values = native(values, flags)
+    if entry["source"] == "living-england":
+        reliable = np.isin(flags[0], ["High", "Very High"]) & (flags[1] == "Unlikely")
+        ids, values = ids[reliable], values[reliable]
+    if entry["source"] == "priority-habitats-england":
+        surveyed = np.array([bool(v and v.strip()) for v in flags[0]], bool)
+        ids, values = ids[surveyed], values[surveyed]
     named = Legend(entry["legend"], collections.defaultdict(lambda: 1))
     ids = np.sort(ids[np.array([named(value) > 0 for value in values], bool)])
     to_degrees = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
-    for page in out.glob("features-*.geojson"):
-        page.unlink()
-    for page, start in enumerate(range(0, len(ids), ARCHIVE_PAGE)):
-        _, _, wkb, (values,) = pyogrio.raw.read(path, layer=layer, columns=[field], fids=ids[start:start + ARCHIVE_PAGE])
+    for start in range(0, len(ids), ARCHIVE_PAGE):
+        _, _, wkb, (values, *extra) = pyogrio.raw.read(path, layer=layer, columns=columns, fids=ids[start:start + ARCHIVE_PAGE])
+        values = native(values, extra)
         degrees = shapely.transform(shapely.from_wkb(wkb), lambda xy: np.stack(to_degrees.transform(xy[:, 0], xy[:, 1]), axis=-1))
         geometries = shapely.transform(shapely.simplify(degrees, tolerance), lambda xy: np.round(xy, 6))
-        write(out / f"features-{page:05}.geojson", json.dumps({"type": "FeatureCollection", "features": [
+        write(out / f"features-{next(page_numbers):05}.geojson", json.dumps({"type": "FeatureCollection", "features": [
             {"type": "Feature", "geometry": json.loads(geometry), "properties": {field: value}}
             for geometry, value in zip(shapely.to_geojson(geometries).tolist(), values.tolist())]}).encode())
 
 
-def unpack(archive, work):
-    """The path of the one GeoPackage or FileGDB folder in the zip `archive`, unpacked into `work` once:
+def unpack(archive, work, geopackage=None):
+    """The path of the selected GeoPackage or the sole GeoPackage/FileGDB, unpacked into `work` once:
     `.complete` marks a whole copy, which every later capture reads without the zip. A file already
     there with its size stays, so a stopped unpack resumes."""
     import shutil
-    import zipfile
 
     if (work / ".complete").is_file():
         (top,) = [path for path in work.iterdir() if path.name.endswith((".gpkg", ".gdb"))]
         return str(top)
     with zipfile.ZipFile(archive) as z:
-        members = [m for m in z.infolist() if not m.is_dir() and m.filename.split("/")[0].endswith((".gpkg", ".gdb"))]
-        tops = {member.filename.split("/")[0] for member in members}
-        if len(tops) != 1 or any(".." in member.filename.split("/") for member in members):
+        if geopackage:
+            # GeoCover distributes the same layers in German and French, with Windows path separators.
+            members = [(Path(geopackage).name, m) for m in z.infolist() if m.filename.replace("\\", "/") == geopackage]
+        else:
+            members = [(m.filename, m) for m in z.infolist()
+                       if not m.is_dir() and m.filename.split("/")[0].endswith((".gpkg", ".gdb"))]
+        tops = {name.split("/")[0] for name, _ in members}
+        if len(tops) != 1 or any(".." in name.split("/") for name, _ in members):
             raise ValueError(f"{archive}: the zip holds not one GeoPackage or FileGDB but {sorted(tops)}")
-        in_place = lambda member: (work / member.filename).is_file() and (work / member.filename).stat().st_size == member.file_size
-        missing = [member for member in members if not in_place(member)]
-        needed = sum(member.file_size for member in missing)
+        missing = [(work / name, m) for name, m in members
+                   if not (work / name).is_file() or (work / name).stat().st_size != m.file_size]
+        needed = sum(member.file_size for _, member in missing)
         disk = next(path for path in [work, *work.parents] if path.exists())
         if missing and (free := shutil.disk_usage(disk).free) < needed + RESERVE:
             raise RuntimeError(f"{disk} has {free / 2**30:.1f} GiB free; the copy of {Path(archive).name} needs "
                                f"{needed / 2**30:.1f} GiB more and keeps {RESERVE / 2**30:.0f} GiB free. Free space on "
                                f"that disk, or set OBC_DATA_STORE to a store on a disk with more space")
-        for member in missing:
-            target = work / member.filename
+        for target, member in missing:
             target.parent.mkdir(parents=True, exist_ok=True)
             part = target.with_name(target.name + ".part")
             with z.open(member) as source, open(part, "wb") as stream:
