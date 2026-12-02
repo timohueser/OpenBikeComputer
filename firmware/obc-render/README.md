@@ -60,10 +60,10 @@ Now the rider holds a button. The hold feedback, the bulge, lives on the input p
 | `obc-render` [`lib.rs`](src/lib.rs) | The render entry points, the buffer capacities, the shared scratch, the width ramp and the draw passes. |
 | [`collect.rs`](src/collect.rs) | Selects the frame's features: the direct walk, then the stub fallback. |
 | [`viewport.rs`](src/viewport.rs) | Projects microdegrees to screen pixels and tests whether geometry can be visible. |
-| [`stroke.rs`](src/stroke.rs), [`fill.rs`](src/fill.rs), [`sort.rs`](src/sort.rs) | Rasterize lines and polygons. |
+| [`stroke.rs`](src/stroke.rs), [`fill.rs`](src/fill.rs) | Rasterize lines and polygons. |
 | [`overlay.rs`](src/overlay.rs) | Draws the rider marker, the route with its chevrons, and the breadcrumb. |
 | [`canvas.rs`](src/canvas.rs), [`surface.rs`](src/surface.rs) | The drawing vocabulary of the screens. |
-| [`text.rs`](src/text.rs), [`font_data.rs`](src/font_data.rs), [`text_tap.rs`](src/text_tap.rs) | The font tiers, their bitmaps, and a host-only record of drawn text for the copy-fit test. |
+| [`text.rs`](src/text.rs), [`font_data.rs`](src/font_data.rs), [`text_tap.rs`](src/text_tap.rs) | The font tiers, their bitmaps, the glyph blitter, and a host-only record of drawn text for the copy-fit test. |
 | `obc-display` [`framebuffer.rs`](../obc-display/src/framebuffer.rs) | The draw targets `FbDevice64` and `Framebuffer565`, with the colour conversions. |
 | [`display_contracts/`](../obc-display/src/display_contracts/mod.rs) | `Device64Frame`, `Presenter`, `OverlayPresenter` and the conformance suite. |
 | [`ls021/`](../obc-display/src/ls021/mod.rs) | The panel's geometry, `RowDiff`, the wire pack and the overlay engine. |
@@ -77,6 +77,7 @@ Now the rider holds a button. The hold feedback, the bulge, lives on the input p
 | A scene is outside the trust boundary. Bad priorities, rings or coordinates never reach the painter or take a later winner's room. | [`static_scene.rs`](tests/cases/static_scene.rs); `a_projection_outside_i16_is_rejected_instead_of_wrapping` in [`collect.rs`](src/collect.rs) |
 | The renderer needs no OBCM bytes and no reader. | `renders_static_scene_without_reader_or_map_bytes` in [`static_scene.rs`](tests/cases/static_scene.rs); `obc-reader` is only a dev-dependency |
 | Each specialized fill gives the pixels of `fill_polygon`. | `packed_edge_scan_is_pixel_identical_on_pseudo_random_polygons` in [`fill.rs`](src/fill.rs), `convex_quad_fill_matches_even_odd_on_pseudo_random_quads` in [`stroke.rs`](src/stroke.rs) |
+| Text has the pixels of embedded-graphics' text, and a halo the pixels of five offset passes. | `the_run_blitter_draws_the_pixels_of_the_embedded_graphics_text` in [`text.rs`](src/text.rs) |
 | A row with too many crossings stays empty. It never fills with the wrong parity. | `fill_polygon_skips_rows_that_overflow_the_crossing_buffer` in [`fill.rs`](src/fill.rs) |
 | Dashes stay at one place on the map while the camera moves. | `a_pan_does_not_slide_the_pattern_along_the_line` in [`stroke.rs`](src/stroke.rs) |
 | A frame's pixels and read counts change only on purpose. | `obc shot --check` against `firmware/ui-snapshots.sha256`; `obc-bench --check` against [`golden.txt`](../../sim/bench/golden.txt) |
@@ -97,10 +98,11 @@ Now the rider holds a button. The hold feedback, the bulge, lives on the input p
 - **Fixed buffers, cleared each frame.** A dense city costs no more memory than open country. We rejected a heap, because a dense view could then run the device out of memory.
 - **Direct walk first, stubs on overflow.** Most frames fit, and one walk is enough for them. We rejected two passes on every frame, because each walk costs decode work and can read the card. We rejected the direct walk alone, because it drops by arrival order, not by priority.
 - **Stubs share the span slots.** The heap uses the buffer that later holds the spans, so selection costs no extra frame memory. We rejected a second candidate buffer. For the same reason, `seq` has three jobs, one at a time. During pass A it holds a stub's arrival. After select it holds the paint order. During the direct walk it holds the priority, until the walk ends and the paint order replaces it. A separate field would grow every slot.
-- **Three polygon fills.** `fill_polygon` takes any points and serves the overlays. `fill_polygon_edges` keeps active edges for the map. `fill_convex_quad` serves thick strokes with no scratch. The two fast fills use the same crossing expression as `fill_polygon`. We rejected a precomputed slope, because it moves spans by a pixel near integer boundaries.
+- **Three polygon fills, one crossing.** `fill_polygon` takes any points and serves the overlays. `fill_polygon_edges` keeps active edges for the map. `fill_convex_quad` serves thick strokes with no scratch. All three ask one function where an edge crosses a row, and it answers in exact integer arithmetic, so they agree by construction. We rejected a float crossing, because its division and rounding cost more on the device than the pixels of a short span, and a precomputed slope, because it moves spans by a pixel near integer boundaries.
 - **Immediate-mode screens, with a row hash at the end.** Every redraw draws the whole frame, and the presenter finds what changed. We rejected dirty tracking on writes, because an immediate-mode screen writes everything.
 - **One resident frame, read directly by the coprocessor.** We rejected a staging copy, because a second frame doubles the frame's RAM and the scan can read the first one.
 - **The overlay goes through the frame and comes back out.** The coprocessor reads only the frame, so the composite must be there during the scan. We rejected rendering the overlay into the map, because a clear would then need a map render.
+- **Text goes to the target as runs.** A glyph row becomes a few `fill_solid` runs, and a halo is the ink grown by one pixel, drawn in one pass under it. We rejected embedded-graphics' text, because it sends every lit pixel through `draw_iter`, and a haloed string would draw five times.
 - **Region repaint rejects whole primitives.** `Canvas` skips a primitive that misses the clip, and the clipped framebuffer discards the rest. We rejected a pixel clip alone, because the rasterizer would still run for a primitive that lands outside.
 - **Concrete presenter contracts.** The traits take the device-64 frame, the excluded rows and a `RowWindow`, which are the calls the board makes. The conformance suite runs on a host double and on the desktop presenter. The board's own presenter runs on hardware only. We rejected generic frame and damage types, because no second panel exists.
 
