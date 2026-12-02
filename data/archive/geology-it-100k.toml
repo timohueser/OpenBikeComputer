@@ -1,0 +1,8 @@
+name = "Carta Geologica d’Italia 1:100 000, INSPIRE GE"
+sources = ["geology-it-100k"]
+coverage = "Italy"
+urls = [
+  "https://sgi3.isprambiente.it/download/gml_zip/Carta_geologica_100k_INSPIRE-GE_nord.zip",
+  "https://sgi3.isprambiente.it/download/gml_zip/Carta_geologica_100k_INSPIRE-GE_centro.zip",
+  "https://sgi3.isprambiente.it/download/gml_zip/Carta_geologica_100k_INSPIRE-GE_sud-isole.zip",
+]

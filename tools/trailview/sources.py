@@ -252,11 +252,18 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         for name, source in sorted(files.items()):
             names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
-            if name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
+            options = {}
+            if entry["source"] == "geology-it-100k":
+                from .italy import ispra_units
+
+                source, names = ispra_units(source, legend)
+                layer_of = layer
+                options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
+            elif name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
                 source, layer_of = zipped_vector(source, layer)
             else:
                 source, layer_of = str(source), layer if name.endswith(".gpkg") else None
-            crs = pyogrio.read_info(source, layer=layer_of)["crs"]
+            crs = pyogrio.read_info(source, layer=layer_of, **options)["crs"]
             if crs not in transformers:
                 to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
                 transformers[crs] = (to_map.transform_bounds(*bounds, densify_pts=21),
@@ -264,7 +271,7 @@ class Units(Burn):
             box, to_tiles = transformers[crs]
             for skip in itertools.count(0, UNITS_CHUNK):
                 _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box,
-                                                        skip_features=skip, max_features=UNITS_CHUNK)
+                                                        skip_features=skip, max_features=UNITS_CHUNK, **options)
                 codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
                 geometries = shapely.from_wkb(wkb)
                 keep = (codes > 0) & ~shapely.is_missing(geometries)
