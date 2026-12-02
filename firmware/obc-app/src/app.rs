@@ -2526,6 +2526,8 @@ impl App {
 
     /// Apply a host's theme without resetting the clock or the settings save handshake.
     pub fn set_theme(&mut self, theme: crate::settings::Theme) {
+        // A host seam between passes: the pass's render-key comparison cannot see this change.
+        self.ui.map_dirty |= self.settings.theme != theme;
         self.settings.theme = theme;
     }
 
