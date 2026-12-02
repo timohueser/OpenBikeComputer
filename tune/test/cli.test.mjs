@@ -99,6 +99,31 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
     }
 });
 
+test('a dispatcher that starts keeps the sessions of an earlier one that still run, and requeues the units whose session is gone', async () => {
+    const hub = await service();
+    process.env.OBC_TUNE_HUB = hub.origin;
+    process.env.OBC_TUNE_TOKEN = 'agent';
+    try {
+        for (const [unit, by] of [['region/alps', 'claude in slot 2 of the dispatcher'], ['region/taiga', 'claude in slot 1 of the dispatcher']]) {
+            await hub.owner('POST', `/api/units/${unit}/start`, {});
+            await hub.agent('POST', `/api/units/${unit}/claim`, { by });
+        }
+        let end;
+        const { tick, running } = dispatcher({ slots: 2, agents: { claude: { run: ['node', '-e', '0'] } }, worktree: () => folder(),
+            alive: unit => (unit === 'region/alps' ? 4242 : undefined), adopt: () => ({ log: '', ended: new Promise(resolve => (end = resolve)) }) });
+        await tick();
+        const units = (await hub.owner('GET', '/api/state')).units;
+        assert.equal(units['region/alps'].status, 'working', 'the running session keeps its unit');
+        assert.equal(running.get('region/alps').slot, 2, 'and its slot');
+        assert.equal(running.get('region/taiga')?.by, 'claude in slot 1 of the dispatcher', 'the unit without a session waits, and the free slot takes it again');
+        end();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.equal(running.get('region/alps').done, true);
+    } finally {
+        await hub.close();
+    }
+});
+
 test('the last step of a session is the newest step that its log shows, from Claude or from Codex', () => {
     const claude = [
         { type: 'assistant', message: { content: [{ type: 'text', text: 'Baking the box.' }, { type: 'tool_use', name: 'Bash', input: { command: 'obc data update local', description: 'Bake the Pinhão box' } }] } },
