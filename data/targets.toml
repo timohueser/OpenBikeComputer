@@ -11,3 +11,8 @@ bucket = "obc-maps"
 # shares the disk of the store. Each machine has its own.
 [local]
 kind = "dir"
+
+# A second folder beside the store, for the second slot of `obc tune dispatch`: each slot bakes to
+# and serves a release of its own.
+[local-2]
+kind = "dir"

@@ -70,8 +70,9 @@ export async function shoot({ positionals: [text], values, extra }) {
     if (!spots.length) throw new Failure(`no spot of ${region}${wanted ? ` is named ${values.spot}` : ''}: see tune/spots/${region}.json`);
     const out = scratch(unit, 'shoot'), renders = join(out, 'renders');
     rmSync(out, { recursive: true, force: true });
-    const rules = process.env.OBC_TUNE_RELEASE ? ['--rules', await rulesOf(unit, process.env.OBC_TUNE_RELEASE)] : [];
-    render(spots.map(spot => ({ name: spot.id, view: viewOf(spot) })), renders, [...rules, ...extra]);
+    const release = process.env.OBC_TUNE_RELEASE;
+    const served = release ? ['--catalog', release, '--rules', await rulesOf(unit, release)] : [];
+    render(spots.map(spot => ({ name: spot.id, view: viewOf(spot) })), renders, [...served, ...extra]);
 
     const pictures = await studio(), images = [];
     try {
