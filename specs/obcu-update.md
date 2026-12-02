@@ -157,11 +157,14 @@ The blob is a fixed 16-byte header, a tag-specific payload, zero padding, and a 
 CRC-32. `blob_len` (offset 8) is the total encoded length including the CRC; the CRC covers bytes
 `0 .. blob_len − 4` (the padding included).
 
-The next 16-byte RRAM line, at offset `blob_len`, records flash progress outside the CRC frame.
-Writers zero this line with each new state. Before starting the first flash pass, the bootloader
-writes the line to all ones. It may start flashing only after readback confirms that write. Any nonzero
-byte, including a torn marker, means the slot may have been touched. This applies to both an
-install and a rollback and survives a reset.
+The final two 16-byte RRAM lines record flash progress outside the CRC frame. Offset 4064
+belongs to `Armed` installs and offset 4080 to `Trial` rollbacks. Before publishing either
+record, the writer zeros its corresponding line. The other line keeps its value, so a reset
+before the new record commits preserves the previous decision's progress. `Idle` ignores both.
+
+Before starting a flash pass with a clear marker, the bootloader writes its line to all ones
+and verifies the write by readback. Any nonzero byte, including a torn marker, means the slot
+may have been touched. This indication survives a reset.
 
 ### 2.1 Blob header (16 bytes)
 
