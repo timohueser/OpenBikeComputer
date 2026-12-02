@@ -52,6 +52,8 @@ NOT_SOURCES = {
     "astral.sh": "install hint",
     "json-schema.org": "schema identifier",
     "www.w3.org": "XML namespace",
+    "www.opengis.net": "GML namespace",
+    "inspire.ec.europa.eu": "INSPIRE geology namespace",
     "cdn.jsdelivr.net": "search lexicon setup instructions",
     "writewithharper.com": "prose checker documentation",
     "github.com": "repository links, user agents and the RISC-V toolchain; no bake reads it",
