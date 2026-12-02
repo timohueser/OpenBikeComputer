@@ -648,6 +648,29 @@
         }
       },
       {
+        "source": "land-cover-it-23",
+        "protocol": "vector",
+        "layer": "carta_copertura_suolo_2022",
+        "field": "gridcode",
+        "combine": "authority",
+        "about": "The 10 m satellite classification distinguishes outcrops, sparse alpine vegetation, permanent snow and ice. Mixed forest and heath share one native class and retain the underlying material.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["231", "pasture"],
+            ["311", "broadleaf-forest"],
+            ["312", "needleleaf-forest"],
+            ["321", "rough-grass"],
+            ["332", "bare-rock"],
+            ["333", "sparse"],
+            ["335", "glacier"],
+            ["410", "marsh"],
+            ["511", "inland-water"],
+            ["512", "inland-water"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-pt",
         "protocol": "archive-features",
         "layer": "cos2025v1",
