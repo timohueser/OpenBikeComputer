@@ -2,7 +2,11 @@
 
 use super::{
     palette::*,
-    vocab::{chrome::title_frame, marquee::fit},
+    vocab::{
+        chrome::title_frame,
+        marquee::fit,
+        rows::{self, Guard},
+    },
     Ctx, Prepare, Render, Transition,
 };
 use crate::{Gesture, Msg};
@@ -89,39 +93,36 @@ impl HelpScreen {
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         title_frame(cv, rx.w, rx.h, rx.t(Msg::HelpTitle), "");
-        // The number block reserves two rows for 112 and a regional emergency number.
-        let numbers = [("112", Msg::HelpEmergency)];
-        for (row, (number, label)) in numbers.iter().enumerate() {
-            let y = 44 + row as i32 * 32;
-            cv.text(number, Point::new(14, y), Font::Display, TextAlign::Left, INK);
-            cv.text(rx.t(*label), Point::new(76, y + 4), Font::Label, TextAlign::Left, INK);
-        }
-        if numbers.len() == 1 {
-            cv.text(rx.t(Msg::HelpPhone), Point::new(14, 80), Font::Caption, TextAlign::Left, SUBTEXT);
-        }
-        cv.line(Point::new(14, 108), Point::new(rx.w - 14, 108), RULE);
-        cv.text("WGS84 / DD", Point::new(14, 114), Font::Caption, TextAlign::Left, SUBTEXT);
+        // The Display digits carry one pixel more right bearing than the Caption text, so their
+        // right edge sits one pixel further out to align the ink.
+        let (right, value_right) = (rx.w - 16, rx.w - 15);
         if let Some((lon, lat)) = self.position {
-            let degrees = decimal_pair(lat, lon);
-            let font =
-                if text_width(&degrees, Font::Label) <= (rx.w - 28) as u32 { Font::Label } else { Font::Caption };
-            cv.text(&degrees, Point::new(14, 136), font, TextAlign::Left, INK);
-            cv.text("DMS", Point::new(14, 164), Font::Caption, TextAlign::Left, SUBTEXT);
-            cv.text(&dms(lat, 'N', 'S'), Point::new(54, 164), Font::Caption, TextAlign::Left, INK);
-            cv.text(&dms(lon, 'E', 'W'), Point::new(54, 184), Font::Caption, TextAlign::Left, INK);
+            cv.text("WGS84 DD/DMS", Point::new(right, 10), Font::Caption, TextAlign::Right, BAR_TEXT);
             let status = if self.live { Msg::HelpCurrent } else { Msg::HelpLastKnown };
-            let mut age = String::<48>::new();
-            let _ = write!(age, "{}", rx.t(status));
+            let mut line = String::<48>::new();
+            let _ = write!(line, "{}", rx.t(status));
             if let Some(seconds) = self.age_s {
+                let _ = write!(line, " · ");
                 if seconds < 60 {
-                    let _ = write!(age, " {}s", seconds);
+                    let _ = write!(line, "{} s", seconds);
                 } else if seconds < 3_600 {
-                    let _ = write!(age, " {}m", seconds / 60);
+                    let _ = write!(line, "{} min", seconds / 60);
                 } else {
-                    let _ = write!(age, " {}h", seconds / 3_600);
+                    let _ = write!(line, "{} h", seconds / 3_600);
                 }
             }
-            cv.text(&age, Point::new(14, 210), Font::Caption, TextAlign::Left, INK);
+            cv.text(&line, Point::new(14, 42), Font::Caption, TextAlign::Left, INK);
+            for (top, label, value, dms) in [
+                (62, Msg::HelpLat, decimal(lat), dms(lat, 'N', 'S')),
+                (117, Msg::HelpLon, decimal(lon), dms(lon, 'E', 'W')),
+            ] {
+                let label = rx.t(label);
+                cv.text(label, Point::new(14, top + 7), Font::Caption, TextAlign::Left, SUBTEXT);
+                let room = right - 14 - text_width(label, Font::Caption) as i32 - 8;
+                let font = if text_width(&value, Font::Display) as i32 <= room { Font::Display } else { Font::Body };
+                cv.text(&value, Point::new(value_right, top), font, TextAlign::Right, INK);
+                cv.text(&dms, Point::new(right, top + 28), Font::Caption, TextAlign::Right, INK);
+            }
             if let Some(place) = &self.nearest {
                 let (east, north) = delta_m((place.lon, place.lat), (lon, lat), cos_lat(lat));
                 let distance = libm::sqrtf(east * east + north * north);
@@ -131,50 +132,87 @@ impl HelpScreen {
                 let _ = write!(line, "{:.1}km {} {}", distance / 1_000.0, direction, place.name);
                 cv.text(
                     &fit(&line, rx.w - 28, Font::Caption),
-                    Point::new(14, 234),
+                    Point::new(14, 173),
                     Font::Caption,
                     TextAlign::Left,
                     INK,
                 );
             }
             if !self.live {
-                cv.text(rx.t(Msg::HelpAcquiring), Point::new(14, 256), Font::Caption, TextAlign::Left, SUBTEXT);
-            }
-            if let Some(metres) = self.elevation.filter(|_| self.live) {
+                cv.text(rx.t(Msg::HelpAcquiring), Point::new(14, 194), Font::Caption, TextAlign::Left, SUBTEXT);
+            } else if let Some(metres) = self.elevation {
                 let mut height = String::<20>::new();
                 let _ = write!(height, "{} m", metres);
-                cv.text(&height, Point::new(14, 256), Font::Caption, TextAlign::Left, INK);
+                cv.text(&height, Point::new(14, 194), Font::Caption, TextAlign::Left, INK);
             }
         } else {
-            cv.text(rx.t(Msg::HelpAcquiring), Point::new(14, 140), Font::Label, TextAlign::Left, INK);
-            cv.text(rx.t(Msg::HelpNoPosition), Point::new(14, 176), Font::Caption, TextAlign::Left, SUBTEXT);
+            let text = rx.t(Msg::HelpNoPosition);
+            let font = if text_width(text, Font::Label) as i32 <= rx.w - 28 { Font::Label } else { Font::Caption };
+            cv.text(text, Point::new(14, 78), font, TextAlign::Left, INK);
+            cv.text(rx.t(Msg::HelpAcquiring), Point::new(14, 110), Font::Caption, TextAlign::Left, SUBTEXT);
         }
-        let label = if !rx.state.sound_available {
-            Msg::HelpNoSound
-        } else if self.signal {
-            Msg::HelpStop
-        } else {
-            Msg::HelpSignal
-        };
-        let area = rect(10, rx.h - 40, rx.w - 20, 32);
-        cv.round(area, 6, if self.signal { WARNING } else { AMBER });
-        let font = if text_width(rx.t(label), Font::Label) <= (rx.w - 28) as u32 { Font::Label } else { Font::Caption };
-        cv.text(rx.t(label), Point::new(rx.w / 2, rx.h - 37), font, TextAlign::Center, ON_ACCENT);
+
+        cv.hline(14, 216, rx.w - 28, RULE);
+        cv.text("112", Point::new(14, 218), Font::Display, TextAlign::Left, INK);
+        cv.text(rx.t(Msg::HelpEmergency), Point::new(76, 223), Font::Label, TextAlign::Left, INK);
+        cv.text(rx.t(Msg::HelpPhone), Point::new(14, 248), Font::Caption, TextAlign::Left, SUBTEXT);
+
+        let area = rows::row_rect(275, rx.w, 35);
+        if !rx.state.sound_available {
+            cv.hline(14, 275, rx.w - 28, RULE);
+            let text = rx.t(Msg::HelpNoSound);
+            let font = if text_width(text, Font::Label) as i32 <= rx.w - 28 { Font::Label } else { Font::Caption };
+            cv.text_vcentered(text, rx.w / 2, (276, 34), font, TextAlign::Center, SUBTEXT);
+            return;
+        }
+        let ink = rows::raised(cv, area, true, Guard::Press, 0.0);
+        if self.signal {
+            cv.round(area, rows::FACE_R, WARNING);
+            cv.round_outline(area, rows::FACE_R, WOOD);
+        }
+        let label = rx.t(if self.signal { Msg::HelpStop } else { Msg::HelpSignal });
+        let room = area.size.width as i32 - 12 - SPEAKER_W - SPEAKER_GAP;
+        let font = if text_width(label, Font::Label) as i32 <= room { Font::Label } else { Font::Caption };
+        let left = rx.w / 2 - (SPEAKER_W + SPEAKER_GAP + text_width(label, font) as i32) / 2;
+        let cy = area.center().y;
+        speaker(cv, Point::new(left, cy - 7), ink);
+        cv.text_vcentered(
+            label,
+            left + SPEAKER_W + SPEAKER_GAP,
+            (area.top_left.y, area.size.height as i32),
+            font,
+            TextAlign::Left,
+            ink,
+        );
     }
 }
 
-fn decimal_pair(lat: i32, lon: i32) -> String<32> {
-    let mut out = String::new();
-    for (index, coordinate) in [lat, lon].into_iter().enumerate() {
-        if index != 0 {
-            let _ = out.push_str(", ");
+const SPEAKER_W: i32 = 19;
+const SPEAKER_GAP: i32 = 8;
+
+/// A loudspeaker with two sound waves, 19 × 16 px from its top-left corner.
+fn speaker(cv: &mut impl Surface, at: Point, ink: u16) {
+    let p = |x: i32, y: i32| at + Point::new(x, y);
+    cv.fill(rect(at.x, at.y + 5, 11, 6), ink);
+    cv.triangle(p(5, 5), p(10, 0), p(10, 5), ink);
+    cv.triangle(p(5, 10), p(10, 15), p(10, 10), ink);
+    for wave in [
+        &[(13, 4), (14, 5), (14, 6), (15, 7), (15, 8), (14, 9), (14, 10), (13, 11)][..],
+        &[(16, 1), (17, 2), (17, 3), (18, 4), (18, 11), (17, 12), (17, 13), (16, 14)][..],
+    ] {
+        for pair in wave.windows(2) {
+            cv.line(p(pair[0].0, pair[0].1), p(pair[1].0, pair[1].1), ink);
         }
-        if coordinate < 0 {
-            let _ = out.push('-');
-        }
-        let rounded = (coordinate.unsigned_abs() + 5) / 10;
-        let _ = write!(out, "{}.{:05}", rounded / 100_000, rounded % 100_000);
     }
+}
+
+fn decimal(coordinate: i32) -> String<16> {
+    let mut out = String::new();
+    if coordinate < 0 {
+        let _ = out.push('-');
+    }
+    let rounded = (coordinate.unsigned_abs() + 5) / 10;
+    let _ = write!(out, "{}.{:05}", rounded / 100_000, rounded % 100_000);
     out
 }
 
@@ -215,8 +253,9 @@ mod tests {
 
     #[test]
     fn readout_preserves_hemispheres_and_carries_rounded_seconds() {
-        assert_eq!(decimal_pair(-1, -179_999_999).as_str(), "-0.00000, -180.00000");
-        assert_eq!(decimal_pair(46_590_800, 8_327_300).as_str(), "46.59080, 8.32730");
+        assert_eq!(decimal(-1).as_str(), "-0.00000");
+        assert_eq!(decimal(-179_999_999).as_str(), "-180.00000");
+        assert_eq!(decimal(8_327_300).as_str(), "8.32730");
         assert_eq!(dms(8_999_999, 'E', 'W').as_str(), "9°00'00\"E");
         assert_eq!(dms(-1, 'N', 'S').as_str(), "0°00'00\"S");
         assert_eq!(dms(-180_000_000, 'E', 'W').as_str(), "180°00'00\"W");

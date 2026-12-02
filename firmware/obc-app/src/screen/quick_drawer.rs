@@ -15,7 +15,7 @@ use core::fmt::Write as _;
 use embedded_graphics::prelude::Point;
 use obc_render::{
     rect,
-    text::{Font, TextAlign},
+    text::{text_width, Font, TextAlign},
     Surface,
 };
 
@@ -23,6 +23,7 @@ use crate::input::Gesture;
 use crate::Msg;
 
 use super::vocab::chrome::stroke2;
+use super::vocab::rows::{self, Guard};
 use super::vocab::sheet::{self, Edge, SheetMotion, SheetTiming};
 use super::{palette, Ctx, Render, Screen, ScreenTick, SettingsPage, Transition};
 
@@ -39,9 +40,9 @@ pub(crate) const MOTION: SheetTiming = SheetTiming { open_ms: OPEN_MS, slide_ms:
 
 /// Sheet height per page, in device pixels. Adaptive: the sheet uses only what its page needs.
 const ROOT_H: i32 = 104;
-const BRIGHTNESS_H: i32 = 136;
-const POWER_H: i32 = 150;
-const POWERING_OFF_H: i32 = 132;
+const BRIGHTNESS_H: i32 = 111;
+const POWER_H: i32 = 84;
+const POWERING_OFF_H: i32 = 84;
 
 /// One device-wide control on the sheet's root row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,7 +142,7 @@ impl QuickDrawerScreen {
         (self.page == Page::Brightness).then_some(self.staged)
     }
 
-    /// Whether the guarded power confirmation is up, which is the page that draws the hold bar.
+    /// Whether the guarded power confirmation is up, which is the page that draws the hold dial.
     pub(crate) fn selection_is_guarded(&self) -> bool {
         self.page == Page::PowerConfirm
     }
@@ -297,33 +298,31 @@ impl QuickDrawerScreen {
         }
     }
 
-    /// The unlabelled icons, plus one line naming the selected one.
+    /// The unlabelled keys, plus one line naming the selected one. The Bluetooth key carries a
+    /// lamp: filled while Bluetooth is on, a ring while it is off.
     fn draw_root(&self, cv: &mut impl Surface, rx: &Render, top: i32, x: i32) {
-        const STEP: i32 = 57;
+        const KEY: i32 = 42;
+        const STEP: i32 = 54;
         let row = controls(rx.backlight, rx.settings.in_setup());
-        let first = x + (rx.w - STEP * (row.len() as i32 - 1)) / 2;
+        let first = x + (rx.w - STEP * (row.len() as i32 - 1) - KEY) / 2;
         for (i, control) in row.iter().enumerate() {
-            let c = Point::new(first + i as i32 * STEP, top + 32);
+            let key = rect(first + i as i32 * STEP, top + 17, KEY, KEY);
             let selected = i as u8 == self.selected;
-            // "On" is the amber disc and "off" is the recessive grey one. Only the two stateful
-            // controls have an off state; settings and power are always available.
-            let on = match control {
-                Control::Brightness => true,
-                Control::Ble => rx.settings.ble_enabled,
-                Control::Settings | Control::Power => false,
-            };
-            let (fill, ink) =
-                if on { (palette::AMBER, palette::ON_ACCENT) } else { (palette::CONTOUR, palette::BAR_TEXT) };
-            if selected {
-                cv.disc(c, 24, palette::INK);
-                cv.disc(c, 22, palette::PARCHMENT);
-            }
-            cv.disc(c, if selected { 19 } else { 20 }, fill);
+            rows::raised(cv, key, selected, Guard::Press, 0.0);
+            let (ink, face) =
+                if selected { (palette::ON_ACCENT, palette::AMBER) } else { (palette::SUBTEXT, palette::PARCHMENT) };
+            let c = Point::new(key.top_left.x + KEY / 2, key.top_left.y + KEY / 2);
             match control {
-                Control::Brightness => draw_bulb(cv, c, ink, fill),
-                Control::Ble => draw_ble_rune(cv, c, ink),
-                Control::Settings => draw_gear(cv, c, ink, fill),
-                Control::Power => draw_power(cv, c, ink, fill),
+                Control::Brightness => draw_bulb(cv, c, ink, face),
+                Control::Ble => {
+                    draw_ble_rune(cv, c, ink);
+                    let lamp = rect(key.top_left.x + KEY - 10, key.top_left.y + 6, 5, 5);
+                    let lamp_ink = if selected { palette::ON_ACCENT } else { palette::INK };
+                    cv.round(lamp, 2, if rx.settings.ble_enabled { lamp_ink } else { palette::PARCHMENT });
+                    cv.round_outline(lamp, 2, lamp_ink);
+                }
+                Control::Settings => draw_gear(cv, c, ink, face),
+                Control::Power => draw_power(cv, c, ink),
             }
         }
 
@@ -336,76 +335,69 @@ impl QuickDrawerScreen {
             Some(Control::Power) => rx.t(Msg::QuickPower),
             None => "",
         };
-        cv.text(caption, Point::new(x + rx.w / 2, top + 67), Font::Label, TextAlign::Center, palette::WOOD);
+        let font = [Font::Body, Font::Label]
+            .into_iter()
+            .find(|f| text_width(caption, *f) as i32 <= rx.w - 24)
+            .unwrap_or(Font::Caption);
+        cv.text(caption, Point::new(x + rx.w / 2, top + 65), font, TextAlign::Center, palette::INK);
     }
 
-    /// The nested value editor: the staged percentage as a title, and a five-notch slider whose
+    /// The nested value editor: the name and the staged percentage, and a five-notch slider whose
     /// tick marks the level already committed.
     fn draw_brightness(&self, cv: &mut impl Surface, rx: &Render, top: i32, x: i32) {
-        let mut title: heapless::String<24> = heapless::String::new();
-        let _ = write!(title, "{} {}%", rx.t(Msg::QuickBrightness), brightness_percent(self.staged));
-        cv.text(&title, Point::new(x + 14, top + 18), Font::Label, TextAlign::Left, palette::WOOD);
-        cv.hline(x + 12, top + 47, rx.w - 24, palette::RULE);
-        draw_bulb(cv, Point::new(x + 26, top + 82), palette::WOOD, palette::PARCHMENT);
+        let mut percent: heapless::String<8> = heapless::String::new();
+        let _ = write!(percent, "{}%", brightness_percent(self.staged));
+        cv.text(rx.t(Msg::QuickBrightness), Point::new(x + 22, top + 17), Font::Label, TextAlign::Left, palette::INK);
+        cv.text(&percent, Point::new(x + rx.w - 24, top + 14), Font::Body, TextAlign::Right, palette::INK);
+        draw_bulb(cv, Point::new(x + 36, top + 69), palette::WOOD, palette::PARCHMENT);
 
-        let (x0, x1, y) = (x + 52, x + rx.w - 24, top + 82);
+        let (x0, x1, y) = (x + 61, x + rx.w - 35, top + 66);
         cv.round(rect(x0, y - 2, x1 - x0, 5), 2, palette::PARCHMENT_SHADE);
         for level in 0..BRIGHTNESS_LEVELS {
             let px = sheet::notch_x(x0, x1, level, BRIGHTNESS_LEVELS);
             cv.vline(px, y - 6, 13, 1, palette::SUBTEXT);
             if level == rx.settings.brightness.min(BRIGHTNESS_MAX) {
-                sheet::committed_tick(cv, px, y + 22, palette::WOOD);
+                for dy in 0..2 {
+                    sheet::committed_tick(cv, px, y + 19 + dy, palette::WOOD);
+                }
             }
         }
-        let knob = sheet::notch_x(x0, x1, self.staged, BRIGHTNESS_LEVELS);
-        cv.disc(Point::new(knob, y), 8, palette::AMBER);
-        cv.disc(Point::new(knob, y), 3, palette::ON_ACCENT);
+        let knob = Point::new(sheet::notch_x(x0, x1, self.staged, BRIGHTNESS_LEVELS), y);
+        cv.disc(knob, 8, palette::ON_ACCENT);
+        cv.disc(knob, 7, palette::AMBER);
+        cv.disc(knob, 2, palette::ON_ACCENT);
     }
 }
 
-/// The guarded confirmation: a warning-red power glyph, the question, and the established
-/// segmented hold bar filling from the live Select progress.
+/// The guarded confirmation: one raised key with the power symbol, its name and the hold dial.
+/// Holding Select fills it amber, because powering off loses nothing.
 fn draw_power_confirm(cv: &mut impl Surface, rx: &Render, top: i32, x: i32) {
-    let icon = Point::new(x + rx.w / 2, top + 32);
-    cv.disc(icon, 21, palette::WARNING);
-    draw_power(cv, icon, palette::PARCHMENT, palette::WARNING);
-    cv.text(
-        rx.t(Msg::QuickPowerConfirm),
-        Point::new(x + rx.w / 2, top + 59),
-        Font::Label,
-        TextAlign::Center,
-        palette::INK,
-    );
-    cv.text(
-        rx.t(Msg::QuickPowerHold),
-        Point::new(x + rx.w / 2, top + 83),
-        Font::Label,
-        TextAlign::Center,
-        palette::WOOD,
-    );
-
-    const SEGMENTS: i32 = 5;
-    const SEG_W: i32 = 32;
-    const GAP: i32 = 5;
-    let x0 = x + (rx.w - (SEGMENTS * SEG_W + (SEGMENTS - 1) * GAP)) / 2;
-    let filled = rx.hold_progress.clamp(0.0, 1.0) * SEGMENTS as f32;
-    for i in 0..SEGMENTS {
-        let area = rect(x0 + i * (SEG_W + GAP), top + 111, SEG_W, 10);
-        cv.round(area, 3, if filled > i as f32 { palette::WARNING } else { palette::PARCHMENT_SHADE });
-        cv.round_outline(area, 3, palette::WARNING);
-    }
+    let key = rect(x + rows::ROW_X, top + 20, rx.w - 2 * rows::ROW_X, 44);
+    let ink = rows::raised(cv, key, true, Guard::Hold, rx.hold_progress);
+    let cy = key.center().y;
+    // The symbol mirrors the dial, so the label centres on the key.
+    draw_power(cv, Point::new(key.top_left.x + rows::DIAL_DX, cy), ink);
+    rows::hold_dial(cv, Point::new(key.top_left.x + key.size.width as i32 - rows::DIAL_DX, cy), rx.hold_progress, ink);
+    let label = rx.t(Msg::QuickPower);
+    let room = key.size.width as i32 - 2 * rows::DIAL_W - 16;
+    let font =
+        [Font::Body, Font::Label].into_iter().find(|f| text_width(label, *f) as i32 <= room).unwrap_or(Font::Caption);
+    cv.text_vcentered(label, x + rx.w / 2, (key.top_left.y, key.size.height as i32), font, TextAlign::Center, ink);
 }
 
-/// The last frame the panel holds while the host calls the power-off port.
+/// The last frame the panel holds while the host calls the power-off port: the symbol and the
+/// words on one line.
 fn draw_powering_off(cv: &mut impl Surface, rx: &Render, top: i32, x: i32) {
-    draw_power(cv, Point::new(x + rx.w / 2, top + 43), palette::WARNING, palette::PARCHMENT);
-    cv.text(
-        rx.t(Msg::QuickPoweringOff),
-        Point::new(x + rx.w / 2, top + 75),
-        Font::Body,
-        TextAlign::Center,
-        palette::INK,
-    );
+    const ICON_W: i32 = 21;
+    const GAP: i32 = 12;
+    let text = rx.t(Msg::QuickPoweringOff);
+    let font = [Font::Body, Font::Label]
+        .into_iter()
+        .find(|f| text_width(text, *f) as i32 + ICON_W + GAP <= rx.w - 24)
+        .unwrap_or(Font::Caption);
+    let left = x + (rx.w - (text_width(text, font) as i32 + ICON_W + GAP)) / 2;
+    draw_power(cv, Point::new(left + ICON_W / 2, top + 44), palette::WARNING);
+    cv.text_vcentered(text, left + ICON_W + GAP, (top + 31, 26), font, TextAlign::Left, palette::INK);
 }
 
 /// A compact outline bulb with a filament and a screw base, at the sheet's 22 px icon scale.
@@ -452,11 +444,17 @@ fn draw_gear(cv: &mut impl Surface, c: Point, color: u16, bg: u16) {
     cv.disc(c, 4, bg);
 }
 
-/// The universal power symbol: a ring with its top arc broken, and a heavy stem through the gap.
-fn draw_power(cv: &mut impl Surface, c: Point, color: u16, bg: u16) {
-    cv.disc(c, 10, color);
-    cv.disc(c, 7, bg);
-    cv.fill(rect(c.x - 3, c.y - 12, 7, 8), bg);
+/// The universal power symbol: a ring broken at the top, and a heavy stem through the gap. It is
+/// plotted without punching a background, so it sits on any face, a hold fill included.
+fn draw_power(cv: &mut impl Surface, c: Point, color: u16) {
+    let inside = |r: i32, dx: i32, dy: i32| dx * dx + dy * dy <= r * r + r;
+    for dy in -10..=10 {
+        for dx in -10..=10 {
+            if inside(10, dx, dy) && !inside(7, dx, dy) && !(dx.abs() <= 3 && dy <= -5) {
+                cv.fill(rect(c.x + dx, c.y + dy, 1, 1), color);
+            }
+        }
+    }
     cv.vline(c.x - 1, c.y - 14, 11, 3, color);
 }
 
@@ -574,7 +572,7 @@ mod tests {
         let mut d = settled(w.now_ms);
         w.press(&mut d, Gesture::Step(3)); // the power control
         w.press(&mut d, Gesture::Press);
-        assert!(d.selection_is_guarded(), "the confirmation is up and draws its hold bar");
+        assert!(d.selection_is_guarded(), "the confirmation is up and draws its hold dial");
         assert!(!d.powering_off());
 
         w.press(&mut d, Gesture::Press);
