@@ -12,6 +12,8 @@ use obc_render::{
 
 use super::rows::ROW_X;
 use crate::screen::palette;
+use crate::settings::Language;
+use crate::{t, Msg};
 
 /// The height of the foot band, above the 8 px bottom margin.
 pub(crate) const FOOT_H: i32 = 40;
@@ -22,7 +24,7 @@ pub(crate) enum Part<'a> {
     /// The Up and Down glyphs, for a screen where they choose.
     UpDown,
     Text(&'a str),
-    /// Select, as the amber `OK` key.
+    /// Select, as the amber key that the catalog names.
     Ok,
     /// Back, outlined and named as the button is.
     Back,
@@ -35,9 +37,10 @@ const ARROW_K: i32 = 5;
 
 /// Draw the foot: a rule, then the `parts` centred in one line. An empty text is left out, so a
 /// translation can put the key first. The text takes the Label font, or the Caption font when a
-/// translation is too long for it.
-pub(crate) fn foot(cv: &mut impl Surface, w: i32, h: i32, parts: &[Part]) {
+/// translation is too long for it. `lang` names the Select key.
+pub(crate) fn foot(cv: &mut impl Surface, w: i32, h: i32, lang: Language, parts: &[Part]) {
     use palette::*;
+    let ok = t(Msg::SetupOk, lang);
     let parts = || parts.iter().filter(|part| !matches!(part, Part::Text("")));
     let top = h - 8 - FOOT_H;
     cv.hline(ROW_X, top, w - 2 * ROW_X, RULE);
@@ -48,7 +51,7 @@ pub(crate) fn foot(cv: &mut impl Surface, w: i32, h: i32, parts: &[Part]) {
         let one = |part: &Part| match part {
             Part::UpDown => 4 * ARROW_K + 3,
             Part::Text(text) => text_width(text, font) as i32,
-            Part::Ok => key_w("OK", font),
+            Part::Ok => key_w(ok, font),
             Part::Back => key_w("BACK", font),
         };
         parts().map(one).sum::<i32>() + GAP * (parts().count() as i32 - 1).max(0)
@@ -75,7 +78,7 @@ pub(crate) fn foot(cv: &mut impl Surface, w: i32, h: i32, parts: &[Part]) {
                 x += text_width(text, font) as i32;
             }
             Part::Ok | Part::Back => {
-                let (label, ok) = if matches!(part, Part::Ok) { ("OK", true) } else { ("BACK", false) };
+                let (label, ok) = if matches!(part, Part::Ok) { (ok, true) } else { ("BACK", false) };
                 let pill = rect(x, cy - 12, key_w(label, font), 24);
                 if ok {
                     cv.round(pill, 6, AMBER);

@@ -49,7 +49,7 @@ pub(crate) fn route_stats(route: &crate::route::RouteSummary) -> heapless::Strin
     s
 }
 
-/// The two option rows (View route / Dismiss); neither is guarded. The primary row opens the Route
+/// The two option rows (View route / Close); neither is guarded. The primary row opens the Route
 /// overview, from where START RIDE is one press away.
 const ACTION_GUARDS: [Guard; 2] = [Guard::Press; 2];
 
