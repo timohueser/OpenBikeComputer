@@ -1,0 +1,4 @@
+name = "NIBIO AR50, national FileGDB, ETRS89 / UTM zone 33N"
+sources = ["ar50-no"]
+coverage = "Mainland Norway and its coastal islands"
+urls = ["https://kart8.nibio.no/uttak_Download/ar50/0000_25833_ar50_gdb.zip"]
