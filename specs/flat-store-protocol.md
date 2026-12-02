@@ -301,6 +301,7 @@ carry the same value (§3.8). There is no session identifier.
 | `0x08` | `FORMAT` | replaces the entire card with an empty store, then reboots |
 | `0x09` | `ARCHIVE_RIDE` | persists exact client archive possession for the synced indicator |
 | `0x0A` | `STORAGE_INFO` | none |
+| `0x0B` | `REQUEST_INSTALL` | request rider confirmation |
 
 An unknown opcode is `unsupported` with detail `opcode 1`. Its error response carries opcode `LIST`
 (`0x01`), because the unknown value names no operation to echo. There is no generic forwarding path.
@@ -379,7 +380,7 @@ compare-and-swap.
 
 A **create** cannot be reconciled this way: the client sent `ObjectId` zero, the device assigned
 the id, and that assignment was in the response that was lost. There is nothing to ask `STATUS`
-about. The client reconciles a lost create with `LIST`, matching heads on
+about. Except for firmware (§3.14), the client reconciles a lost create with `LIST`, matching heads on
 `(kind, payload length, payload CRC, display name)`. The client reports success with the greatest matching
 `ObjectId`, or retries the create if none matches. Duplicate cleanup, when enabled, removes the
 other matching heads.
@@ -436,7 +437,8 @@ the first stream frame, and if it refuses it answers the request and discards fr
 
 On the last byte the device checks the declared length, applies the kind policy and commits.
 It verifies the whole-payload CRC for every upload except a USB map shard, for which it records the
-host CRC and relies on USB packet integrity. The response, 32 bytes:
+host CRC and relies on USB packet integrity. The response is 48 bytes for an update package and
+32 bytes for all other kinds.
 
 | Offset | Size | Field |
 | --: | --: | :-- |
@@ -445,6 +447,7 @@ host CRC and relies on USB packet integrity. The response, 32 bytes:
 | 16 | 8 | committed payload length |
 | 24 | 4 | committed payload CRC-32 |
 | 28 | 4 | zero |
+| 32 | 16 | committing `StoreId`, present only for update packages |
 
 The expected `Revision` is checked at admission and again immediately before the commit. `0` in
 `ObjectId` means create and both fields must be zero; a nonzero `ObjectId` means replace and the
@@ -730,6 +733,19 @@ The engine serves this query from the mounted store without media I/O. An unread
 the corresponding `readOnly` detail. Clients that combine the reply with a `LIST` snapshot must
 match both the store ID and the commit sequence. A matching `LIST` reply with `unsupported / opcode`
 and zero context indicates that the peer does not implement this query (§3.2).
+
+### 3.14 `REQUEST_INSTALL`
+
+The 32-byte request contains the 16-byte `StoreId`, followed by the update package's
+`ObjectId u64` and `Revision u64`. Each field must be nonzero. A successful response has an
+empty body. It acknowledges a request for the device to check this exact package and ask the
+rider to confirm. A recording or queued request returns `busy`. A stale receipt cannot arm an
+install. The device checks the mounted store, update kind, head revision and eligibility when
+scanning and again before committing the boot handoff. A different package is never substituted.
+
+Clients use the receipt from the acknowledged update-package PUT (§3.6) for the install request.
+After a lost firmware PUT acknowledgement a client must upload again to obtain a receipt.
+After a lost install acknowledgement the outcome is unknown and the client must not replay it.
 
 ## 4. Firmware update
 

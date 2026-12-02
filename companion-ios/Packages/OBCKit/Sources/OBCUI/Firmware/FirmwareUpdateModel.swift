@@ -426,7 +426,13 @@ public final class FirmwareUpdateModel {
             guard let self, !Task.isCancelled else { return }
             switch outcome {
             case .completed:
-                await requestInstall()
+                guard let receipt = await handle.firmwareReceipt else {
+                    failureMessage = Self.message(for: .noStaged, deviceName: deviceName)
+                    phase = .failed
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                await requestInstall(receipt)
             case .canceled:
                 // Back to the staged file, still validated and ready to re-send.
                 if phase != .done { phase = .staged }
@@ -439,9 +445,9 @@ public final class FirmwareUpdateModel {
 
     /// The device committed the image: ask it to install. Only `accepted` opens the on-glass
     /// confirm flow; every other reply is a `.failed` phase with a plain sentence.
-    private func requestInstall() async {
+    private func requestInstall(_ receipt: FirmwareReceipt) async {
         do {
-            let result = try await transport.installFirmware()
+            let result = try await transport.installFirmware(receipt)
             switch result {
             case .accepted:
                 sawDropSinceInstall = false

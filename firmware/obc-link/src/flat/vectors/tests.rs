@@ -156,8 +156,21 @@ fn the_codec_encodes_every_response_vector_byte_for_byte() {
     encoded("get-response", &out[..written]);
 
     let written =
-        encode_put(&mut out, RequestId(UPLOAD_REQUEST), ObjectId(ROUTE_ID), Revision(1), ROUTE_LEN, ROUTE_CRC).unwrap();
+        encode_put(&mut out, RequestId(UPLOAD_REQUEST), ObjectId(ROUTE_ID), Revision(1), ROUTE_LEN, ROUTE_CRC, None)
+            .unwrap();
     encoded("put-response", &out[..written]);
+
+    let written = encode_put(
+        &mut out,
+        RequestId(UPLOAD_REQUEST),
+        ObjectId(5),
+        Revision(2),
+        ROUTE_LEN,
+        ROUTE_CRC,
+        Some(StoreId(STORE)),
+    )
+    .unwrap();
+    encoded("put-update-response", &out[..written]);
 
     let written = encode_remove(&mut out, RequestId(0x0000_2A05), SEQUENCE + 1).unwrap();
     encoded("remove-response", &out[..written]);

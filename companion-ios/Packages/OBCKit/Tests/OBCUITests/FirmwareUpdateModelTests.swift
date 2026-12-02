@@ -347,19 +347,24 @@ private final class StubTransport: DeviceLink, DeviceUpdates, @unchecked Sendabl
         DeviceInfo(name: "Trailhead", firmwareVersion: fwVersion)
     }
 
+    let uploadedReceipt = FirmwareReceipt(storeID: Data(repeating: 0x37, count: 16), objectID: DeviceObjectID(98), revision: 7)
+
     func uploadFirmware(_ container: Data) -> TransferHandle {
         let (stream, cont) = AsyncStream<TransferProgress>.makeStream()
         uploadProgress = cont
         uploadOutcome = AsyncPromise<TransferOutcome>()
+        let receipt = AsyncPromise<FirmwareReceipt?>()
+        receipt.fulfill(uploadedReceipt)
         return TransferHandle(
             progress: stream,
-            outcome: uploadOutcome,
+            outcome: uploadOutcome, firmwareReceipt: receipt,
             onCancel: { [uploadOutcome] in uploadOutcome.fulfill(.canceled) },
             onResume: {}
         )
     }
 
-    func installFirmware() async throws -> FirmwareInstallResult {
+    func installFirmware(_ receipt: FirmwareReceipt) async throws -> FirmwareInstallResult {
+        #expect(receipt == uploadedReceipt)
         if let installError { throw installError }
         return installResult
     }

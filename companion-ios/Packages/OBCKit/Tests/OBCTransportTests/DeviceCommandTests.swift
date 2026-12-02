@@ -27,21 +27,6 @@ struct DeviceCommandTests {
         #expect(encoded == Data([5, 0x04, 0x03, 0x02, 0x01, 0xD4, 0xFE]))
     }
 
-    #if canImport(CoreBluetooth)
-    @Test func firmwareInstallRequestsOnDeviceConfirmation() async throws {
-        try await confirmation("installFw command sent") { sent in
-            let transport = BLETransport(discoveryStore: UserDefaultsBLEDiscoveryStore()) { payload, command in
-                #expect(payload == Data([3]))
-                #expect(command == 3)
-                sent()
-                return CommandResult(command: command, status: .ok)
-            }
-            let result = try await transport.installFirmware()
-            #expect(result == .accepted)
-        }
-    }
-    #endif
-
     @Test func forgetBondIsTheCommandByteOnly() {
         #expect(ForgetBondCommand.encode() == Data([4]))
     }

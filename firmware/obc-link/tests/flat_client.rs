@@ -46,7 +46,11 @@ impl<'a> Session<'a> {
                 if self.lose_commit
                     && matches!(
                         decode_response(&bytes).unwrap().1,
-                        Response::Put(_) | Response::Remove(_) | Response::ArchiveRide(_) | Response::Arm { .. }
+                        Response::Put(_)
+                            | Response::Remove(_)
+                            | Response::ArchiveRide(_)
+                            | Response::Arm { .. }
+                            | Response::InstallRequested
                     )
                 {
                     self.lose_commit = false;
@@ -283,6 +287,7 @@ fn all_request_types_round_trip_through_the_shared_codec() {
         Request::Arm(ArmRequest { package: id, expected: revision }),
         Request::Format(FormatRequest { expected: store, replacement: StoreId([8; 16]) }),
         Request::ArchiveRide(ArchiveSource { store, id, revision, payload_len: 2, payload_crc: 5 }),
+        Request::RequestInstall(PackageRef { store, id, revision }),
     ];
     for request in requests {
         let mut bytes = [0; MAX_REQUEST_LEN];
@@ -292,6 +297,24 @@ fn all_request_types_round_trip_through_the_shared_codec() {
             assert!(decode_request(&bytes[..short]).is_err());
         }
     }
+}
+
+#[test]
+fn firmware_install_requires_the_put_receipt_and_never_replays_a_lost_acknowledgement() {
+    let disk = formatted_card(TOTAL_BLOCKS, 7);
+    let mut s = Session::new(&disk);
+    s.allow_arm = true;
+    s.source = vec![1, 2, 3];
+    let Request::Put(mut upload) = put(ObjectId::NONE, Revision::HEAD, &s.source) else { unreachable!() };
+    upload.kind = ObjectKind::UpdatePackage;
+    let Outcome::Put(ack) = s.run(Request::Put(upload)).unwrap() else { panic!("missing PUT receipt") };
+    let receipt = PackageRef { store: ack.store.unwrap(), id: ack.id, revision: ack.revision };
+    s.device.seed(ObjectKind::UpdatePackage as u16, &[4, 5], "competing update");
+    assert_eq!(s.run(Request::RequestInstall(receipt)), Ok(Outcome::InstallRequested));
+    s.lose_commit = true;
+    assert_eq!(s.run(Request::RequestInstall(receipt)), Err(Error::OutcomeUnknown));
+    s.lose_commit = true;
+    assert_eq!(s.run(Request::Put(upload)), Err(Error::OutcomeUnknown));
 }
 
 #[test]
@@ -555,7 +578,7 @@ fn cancel_that_loses_the_commit_race_waits_for_the_authoritative_result() {
         assert!(client.is_busy());
         assert!(client.next_action().is_none());
         if answer_arrives {
-            let len = encode_put(&mut response, put_id, ObjectId(2), Revision(2), 1, crc32(&bytes)).unwrap();
+            let len = encode_put(&mut response, put_id, ObjectId(2), Revision(2), 1, crc32(&bytes), None).unwrap();
             client.event(Event::Control(&response[..len]), 8);
             assert!(matches!(client.next_action(), Some(Action::Complete(Ok(Outcome::Put(_))))));
         } else {

@@ -544,8 +544,8 @@ pub fn all() -> Vec<(&'static str, Vec<u8>)> {
         ("place-train-v15.bin", place_record()),
         ("landmark-section-v16.bin", landmarks::section()),
         ("peak-section-v17.bin", peaks::section()),
-        // The answer to an accepted installFw: ok, no detail. Pins the four-byte layout.
-        ("status-command-result.bin", status_command_result(3, 0, 0)),
+        // The answer to an accepted forgetBond: ok, no detail. Pins the four-byte layout.
+        ("status-command-result.bin", status_command_result(4, 0, 0)),
         // The phone's clock stamp (cmd 5): 2026-07-09T12:00:00Z (unix 1783598400),
         // +02:00 (offset 120 min). 7 bytes.
         ("command-set-clock.bin", command_set_clock(1_783_598_400, 120)),

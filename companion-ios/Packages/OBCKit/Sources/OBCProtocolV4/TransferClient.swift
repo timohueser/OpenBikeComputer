@@ -115,7 +115,7 @@ public actor TransferClient {
         input.length = UInt64(payload.count)
         input.crc = RustStoreClient.checksum(payload)
         let value = try await execute(input, name: displayName, source: payload, progress: progress)
-        return PutResult(objectID: value.objectID, revision: value.revision,
+        return PutResult(storeID: kind == .update ? value.store : nil, objectID: value.objectID, revision: value.revision,
                          payloadLength: value.length, payloadCRC32: value.crc)
     }
 
@@ -124,6 +124,12 @@ public actor TransferClient {
         defer { release() }
         let value = try await execute(request(5, id: objectID, revision: expectedRevision))
         return RemoveResult(commitSequence: value.flag ? value.sequence : nil)
+    }
+
+    public func requestInstall(storeID: StoreID, objectID: ObjectID, revision: Revision) async throws {
+        try await acquire()
+        defer { release() }
+        _ = try await execute(request(11, id: objectID, revision: revision, store: storeID))
     }
 
     public func arm(packageObjectID: ObjectID, expectedRevision: Revision) async throws -> ArmResult {

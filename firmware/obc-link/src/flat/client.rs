@@ -4,7 +4,9 @@
 use alloc::{collections::VecDeque, vec, vec::Vec};
 use obc_crc::Crc32;
 
-use super::{wire::*, ArchiveResult, Ceilings, Channel, EntryFlags, EntryMeta, ObjectId, StorageInfo, StoreId};
+use super::{
+    wire::*, ArchiveResult, Ceilings, Channel, EntryFlags, EntryMeta, ObjectId, ObjectKind, StorageInfo, StoreId,
+};
 
 mod control;
 mod query;
@@ -83,6 +85,7 @@ pub enum Outcome {
     ArchiveRide(ArchiveResult),
     /// `None` when the peer reports that it does not implement the query.
     StorageInfo(Option<StorageInfo>),
+    InstallRequested,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

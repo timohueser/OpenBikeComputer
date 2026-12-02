@@ -55,8 +55,6 @@ impl CommandResult {
     }
 }
 
-/// `installFw`: the `cmd` byte only. Asks the device to install the staged update package.
-pub const CMD_INSTALL_FW: u8 = 3;
 /// `forgetBond`: the `cmd` byte only. The device answers `commandResult(ok)`, then clears its side
 /// of the bond, drops the link, and advertises for open pairing again. The gated `command`
 /// characteristic needs the encrypted link, so only the bonded phone can send it.
@@ -66,17 +64,6 @@ pub const SET_CLOCK_MIN_UTC: u32 = 1_577_836_800;
 /// The magnitude bound on a `setClock` UTC offset: 14 h, the real-world offset span. A write
 /// outside it is rejected.
 pub const SET_CLOCK_MAX_OFFSET_MIN: i16 = 14 * 60;
-
-/// Map the device state at the BLE edge to the `installFw` `commandResult.status`. The command
-/// never installs on its own: a physical confirm on the device is always necessary, and whether a
-/// package is staged is that flow's own answer rather than a second one given here.
-pub const fn install_fw_reply(busy: bool) -> CommandStatus {
-    if busy {
-        CommandStatus::Busy
-    } else {
-        CommandStatus::Ok
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SetClock {

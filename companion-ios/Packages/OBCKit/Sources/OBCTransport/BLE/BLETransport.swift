@@ -27,8 +27,6 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         centralStorage = manager
         return manager
     }
-    typealias CommandExchange = @Sendable (Data, UInt8) async throws -> CommandResult
-    private let commandExchange: CommandExchange?
     private let discoveryStore: any BLEDiscoveryStore
     private var discoveryPolicy = BLEDiscoveryIntentPolicy()
     private var pairingScan: AsyncPromise<Result<[PairingDevice], Error>>?
@@ -113,8 +111,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         self.init(discoveryStore: UserDefaultsBLEDiscoveryStore())
     }
 
-    init(discoveryStore: any BLEDiscoveryStore, commandExchange: CommandExchange? = nil) {
-        self.commandExchange = commandExchange
+    init(discoveryStore: any BLEDiscoveryStore) {
         self.discoveryStore = discoveryStore
         super.init()
     }
@@ -511,15 +508,16 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
             let (stream, continuation) = AsyncStream<TransferProgress>.makeStream()
             let outcome = AsyncPromise<TransferOutcome>()
             let assignedID = AsyncPromise<DeviceObjectID?>()
+            let receipt = kind == .update ? AsyncPromise<FirmwareReceipt?>() : nil
             let runner = V4UploadRunner(
                 transport: transport, payload: payload, kind: kind, objectID: objectID,
                 displayName: displayName,
-                progress: continuation, outcome: outcome, assignedID: assignedID
+                progress: continuation, outcome: outcome, assignedID: assignedID, receipt: receipt
             )
             Task { await runner.start() }
             return TransferHandle(
                 progress: stream, outcome: outcome,
-                assignedObjectID: reportsAssignedID ? assignedID : nil,
+                assignedObjectID: reportsAssignedID ? assignedID : nil, firmwareReceipt: receipt,
                 onCancel: { Task { await runner.cancel() } },
                 onResume: {}
             )
@@ -554,22 +552,26 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         )
     }
 
-    public func installFirmware() async throws -> FirmwareInstallResult {
-        let installFw: UInt8 = 3
-        switch try await exchangeCommand(Data([installFw]), command: installFw).status {
-        case .ok: return .accepted
-        case .busy: return .busy
-        case .unknownCommand: return .unsupported
-        case .notFound: return .noStaged
-        case .error: return .rejected
-        }
+    public func installFirmware(_ receipt: FirmwareReceipt) async throws -> FirmwareInstallResult {
+        do {
+            try await transferClient.requestInstall(storeID: StoreID(bytes: receipt.storeID),
+                objectID: ObjectID(rawValue: receipt.objectID.raw), revision: Revision(rawValue: receipt.revision))
+            return .accepted
+        } catch WireError.remote(let refusal) {
+            switch refusal.code {
+            case .busy: return .busy
+            case .unsupported: return .unsupported
+            case .notFound: return .noStaged
+            default: return .rejected
+            }
+        } catch { throw deviceError(for: error) }
     }
 
     fileprivate func performUpload(
         payload: Data, kind: ObjectKind, objectID: DeviceObjectID?, displayName: String,
         progress: @escaping @Sendable (TransferProgress) -> Void
-    ) async throws -> DeviceObjectID {
-        var target = objectID
+    ) async throws -> PutResult {
+        let target = objectID
 
         let expected: Revision?
         if let target {
@@ -585,7 +587,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
             ) { done, total in
                 progress(TransferProgress(bytesDone: done, total: total))
             }
-            return DeviceObjectID(result.objectID.rawValue)
+            return result
         } catch { throw deviceError(for: error) }
     }
 
@@ -966,7 +968,6 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
     /// operation gate; this much smaller lane covers only the command and status pair.
     private func exchangeCommand(_ payload: Data, command: UInt8) async throws -> CommandResult {
         precondition(payload.first == command)
-        if let commandExchange { return try await commandExchange(payload, command) }
         let slot = await acquireCommandSlot()
         defer { releaseCommandSlot(slot) }
         try Task.checkCancellation()
@@ -1131,6 +1132,7 @@ private actor V4UploadRunner {
     private let displayName: String
     private let progress: AsyncStream<TransferProgress>.Continuation
     private let outcome: AsyncPromise<TransferOutcome>
+    private let receipt: AsyncPromise<FirmwareReceipt?>?
     private let assignedID: AsyncPromise<DeviceObjectID?>
     private var attempt: Task<Void, Never>?
     private var started = false
@@ -1139,7 +1141,7 @@ private actor V4UploadRunner {
         transport: BLETransport, payload: Data, kind: ObjectKind,
         objectID: DeviceObjectID?, displayName: String,
         progress: AsyncStream<TransferProgress>.Continuation,
-        outcome: AsyncPromise<TransferOutcome>, assignedID: AsyncPromise<DeviceObjectID?>
+        outcome: AsyncPromise<TransferOutcome>, assignedID: AsyncPromise<DeviceObjectID?>, receipt: AsyncPromise<FirmwareReceipt?>?
     ) {
         self.transport = transport
         self.payload = payload
@@ -1149,6 +1151,7 @@ private actor V4UploadRunner {
         self.progress = progress
         self.outcome = outcome
         self.assignedID = assignedID
+        self.receipt = receipt
     }
 
     func start() {
@@ -1168,10 +1171,12 @@ private actor V4UploadRunner {
     private func runAttempt() async {
         do {
             let ticks = progress
-            let id = try await transport.performUpload(
+            let result = try await transport.performUpload(
                 payload: payload, kind: kind, objectID: objectID, displayName: displayName
             ) { ticks.yield($0) }
+            let id = DeviceObjectID(result.objectID.rawValue)
             assignedID.fulfill(id)
+            receipt?.fulfill(result.storeID.map { FirmwareReceipt(storeID: $0.bytes, objectID: id, revision: result.revision.rawValue) })
             finish(.completed)
         } catch is CancellationError {
             finish(.canceled)
@@ -1186,7 +1191,7 @@ private actor V4UploadRunner {
         guard outcome.current == nil else { return }
         progress.finish()
         outcome.fulfill(terminal)
-        if terminal != .completed { assignedID.fulfill(nil) }
+        if terminal != .completed { assignedID.fulfill(nil); receipt?.fulfill(nil) }
     }
 }
 

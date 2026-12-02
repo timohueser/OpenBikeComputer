@@ -1,0 +1,26 @@
+{
+  "name": "put-update-response",
+  "suite": "flat-store-v4",
+  "kind": "control",
+  "direction": "response",
+  "opcode": {
+    "name": "PUT",
+    "value": 4
+  },
+  "header": {
+    "magic": "OBC4",
+    "major": 4,
+    "flags": 1,
+    "payloadLength": 48,
+    "requestId": 10753
+  },
+  "note": "The committed update package and its store.",
+  "body": {
+    "storeId": "8f2c41d96b074ea3b1559c207de83466",
+    "objectId": "5",
+    "revision": "2",
+    "payloadLength": "42137",
+    "payloadCrc32": 2622127649
+  },
+  "frame": "4f4243340404010030000000012a00000500000000000000020000000000000099a4000000000000217e4a9c000000008f2c41d96b074ea3b1559c207de83466"
+}

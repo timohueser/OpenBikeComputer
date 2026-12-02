@@ -23,37 +23,25 @@ pub(crate) async fn wait_control_event() {
     CONTROL_WAKE.wait().await
 }
 
-// The BLE-to-ride-loop half of the DFU seam. The `installFw` command handler posts an install
-// request here, and the ride loop drains it into the on-glass flow: push the "Checking card..."
-// wait and post `DfuAction::Scan`, which is the System menu's press arriving over the air, and never
-// `DfuAction::Install` — the phone can request, only the rider installs. The drain is a deferral,
-// not a take-and-hope: the flag is consumed only once the flow actually opened, so a request landing
-// while the passkey card is up stays pending, which also keeps [`dfu_install_pending`]'s `busy`
-// answer accurate while it waits. Posting records intent only.
-//
-// `Relaxed` is enough: both sides are cooperative futures on the one executor.
+use obc_link::flat::wire::PackageRef;
 
-/// A BLE `installFw` request, posted but not yet drained by the ride loop.
-static DFU_INSTALL_REQ: AtomicBool = AtomicBool::new(false);
+static INSTALL_REQUEST: Signal<CriticalSectionRawMutex, PackageRef> = Signal::new();
 
-/// Post a BLE-initiated install request. It wakes a parked ride loop through [`CONTROL_WAKE`], so the
-/// check and confirm flow appears without waiting for an unrelated event.
-pub(crate) fn request_dfu_install_ble() {
-    DFU_INSTALL_REQ.store(true, Ordering::Relaxed);
+pub(crate) fn request_install(package: PackageRef) -> Result<(), obc_link::flat::Refusal> {
+    if crate::link::recording() || INSTALL_REQUEST.signaled() {
+        return Err(obc_link::flat::Refusal::plain(obc_link::flat::ErrorCode::Busy));
+    }
+    INSTALL_REQUEST.signal(package);
     CONTROL_WAKE.signal(());
+    Ok(())
 }
 
-/// Whether a BLE install request is posted but undrained: the `installFw` busy gate's "an install
-/// request is already pending" input. It stays `true` through a deferral, so a second `installFw`
-/// while the first waits is answered busy rather than double-queued.
-pub(crate) fn dfu_install_pending() -> bool {
-    DFU_INSTALL_REQ.load(Ordering::Relaxed)
-}
-
-/// Consume the pending BLE install request. The ride loop calls it after the on-glass flow opened;
-/// on a deferral the flag is left set and the drain retries next pass.
-pub(crate) fn take_dfu_install_ble() -> bool {
-    DFU_INSTALL_REQ.swap(false, Ordering::Relaxed)
+pub(crate) fn open_install_request(app: &mut obc_app::App) -> Option<PackageRef> {
+    if INSTALL_REQUEST.signaled() && app.open_remote_dfu_check() {
+        INSTALL_REQUEST.try_take()
+    } else {
+        None
+    }
 }
 
 // Settings are the one thing both thread-mode planes edit: the ride loop, through the on-device

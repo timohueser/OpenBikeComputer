@@ -1,0 +1,24 @@
+{
+  "name": "request-install",
+  "suite": "flat-store-v4",
+  "kind": "control",
+  "direction": "request",
+  "opcode": {
+    "name": "REQUEST_INSTALL",
+    "value": 11
+  },
+  "header": {
+    "magic": "OBC4",
+    "major": 4,
+    "flags": 0,
+    "payloadLength": 32,
+    "requestId": 10763
+  },
+  "note": "Ask the rider to confirm the package named by the PUT receipt.",
+  "body": {
+    "storeId": "8f2c41d96b074ea3b1559c207de83466",
+    "objectId": "5",
+    "revision": "2"
+  },
+  "frame": "4f424334040b0000200000000b2a00008f2c41d96b074ea3b1559c207de8346605000000000000000200000000000000"
+}
