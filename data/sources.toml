@@ -1505,6 +1505,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "habitats-no"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Field-surveyed terrestrial habitat localities at 1:5 000 for TrailView ground material"
+licence = "NLOD-2.0"
+licence_url = "https://data.norge.no/nlod/en/2.0"
+attribution = "Naturtyper på land © Miljødirektoratet, adapted for TrailView"
+obligations = "Credit the publisher, link the source and licence, and identify modifications"
+fetch = { kind = "capture", url = "https://kart.miljodirektoratet.no/arcgis/rest/services/naturtyper_nin/MapServer/0" }
+extent = [4, 57, 32, 72]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "carhab-fr"
 kind = "data"
 group = "Land cover and imagery"

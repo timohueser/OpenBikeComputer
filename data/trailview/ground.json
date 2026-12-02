@@ -259,6 +259,32 @@
         }
       },
       {
+        "source": "habitats-no",
+        "protocol": "arcgis-features",
+        "field": "Naturtype",
+        "combine": "refine",
+        "about": "The NiN locality layer names a habitat inside its surveyed polygon. Equivalent names from earlier survey instructions share a class.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Kystlynghei", "heath"],
+            ["Strandeng", "salt-marsh"],
+            ["Semi-naturlig strandeng", "salt-marsh"],
+            ["Sørlig strandeng", "salt-marsh"],
+            ["Atlantisk høymyr", "bog"],
+            ["Eksentrisk høymyr", "bog"],
+            ["Konsentrisk høymyr", "bog"],
+            ["Platåhøymyr", "bog"],
+            ["Kanthøymyr", "bog"],
+            ["Sentrisk høgmyr", "bog"],
+            ["Terrengdekkende myr", "bog"],
+            ["Semi-naturlig eng", "rough-grass"],
+            ["Slåttemark", "rough-grass"],
+            ["Semi-naturlig våteng", "wet-grassland"]
+          ]
+        }
+      },
+      {
         "source": "corine-land-cover",
         "protocol": "raster",
         "combine": "refine",
