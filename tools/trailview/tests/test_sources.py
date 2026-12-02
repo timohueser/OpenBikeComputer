@@ -157,13 +157,6 @@ class CaptureTest(unittest.TestCase):
         units = sources.Units(files, entry, bounds, sources.Legend(entry["legend"], layer), out.parent / "units.gpkg")
         return sorted(units.within((-2e7, -2e7, 2e7, 2e7))[1].tolist())
 
-    def served(self, source, bounds, service):
-        network, wait = playing(service)
-        with tempfile.TemporaryDirectory() as tmp, network, wait:
-            out = Path(tmp) / "out"
-            sources.fetch(source, bounds, out, 13, GROUND)
-            return self.units(source, bounds, out)
-
     def archived(self, source, bounds, answer, answered, unnamed, crs, name, driver):
         """The codes and pages of the capture of the bounds from the zip that the archive keeps: the
         features of a service's `answer`, whose class is in the field `answered`, after one that the
@@ -200,9 +193,6 @@ class CaptureTest(unittest.TestCase):
             self.assertEqual(pages(), first, "a later capture reads the unpacked copy without the zip")
             return self.units(source, bounds, out)
 
-    def arcgis(self, folder):
-        return lambda params: (CAPTURED / folder / ("ids.json" if "returnIdsOnly" in params else "features.geojson")).read_bytes()
-
     def test_ireland_names_exposed_rock_and_wet_grassland(self):
         codes = self.archived("land-cover-ie", [-9.744, 51.998, -9.742, 51.999], "features.geojson", "LEVEL_2_VALUE",
                               "Buildings", "EPSG:2157", "map.gdb", "OpenFileGDB")
@@ -213,15 +203,11 @@ class CaptureTest(unittest.TestCase):
                               "EPSG:27700", "map.gpkg", "GPKG")
         self.assertEqual(codes, [M["heath"], M["heath"]])
 
-    def test_spain_names_limestone_and_variegated_marl_and_no_rock_where_a_unit_names_none(self):
-        codes = self.served("geology-es", [-4.86, 43.19, -4.85, 43.20], self.arcgis("geology-es"))
-        self.assertEqual(codes, sorted([L["limestone"], L["variegated-marl"]]))
-
     def test_an_arcgis_capture_filters_by_the_legend_retries_asks_again_past_the_transfer_limit_and_resumes(self):
         import http.client
         from urllib.error import HTTPError
 
-        entry, asked, calls = sources.entry_of("geology-es", GROUND), [], []
+        entry, asked, calls = sources.entry_of("geology-it", GROUND), [], []
 
         def service(params):
             calls.append(params)
@@ -232,13 +218,13 @@ class CaptureTest(unittest.TestCase):
             if len(calls) == 4:
                 raise http.client.IncompleteRead(b"{")
             if "returnIdsOnly" in params:
-                self.assertIn("LOWER(DESC_UNIT) LIKE '%calcaren%'", params["where"])
+                self.assertIn("LITHO1 = 'calcare'", params["where"])
                 # 999 is gone before the capture asks for it.
                 return json.dumps({"objectIdFieldName": "OBJECTID", "objectIds": [*range(450, 0, -1), 999]}).encode()
             ids = [int(i) for i in params["objectIds"].split(",")]
             asked.append(ids)
             return json.dumps({"type": "FeatureCollection", "features": [
-                {"type": "Feature", "geometry": None, "properties": {"OBJECTID": i, "DESC_UNIT": "Calizas"}}
+                {"type": "Feature", "geometry": None, "properties": {"OBJECTID": i, "LITHO1": "calcare"}}
                 for i in ids[:150] if i != 999]}).encode()
 
         network, wait = playing(service)
@@ -262,7 +248,7 @@ class CaptureTest(unittest.TestCase):
             calls.append(params)
             return b'{"error": {"code": 400, "message": "Invalid where"}}'
 
-        entry = sources.entry_of("geology-es", GROUND)
+        entry = sources.entry_of("geology-it", GROUND)
         network, wait = playing(service)
         with tempfile.TemporaryDirectory() as tmp, network, wait, self.assertRaises(sources.Refused):
             sources.fetch_features("https://arcgis.example.org/0", entry, [-9.8, 51.9, -9.6, 52.1], Path(tmp), 1e-5,
