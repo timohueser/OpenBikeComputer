@@ -92,8 +92,10 @@ type Cell = {
     mouths?: Set<number>;
     /** The mesh asked for lacks the rim of a failed neighbour: it differs from a built one, so it is not cached. */
     partial?: boolean;
-    /** The crate refused its far block, which is empty: the cell's pages look its near block up. */
+    /** The crate refused its far block, which is empty: the cell builds in full, and its pages look its near block up. */
     farFailed?: boolean;
+    /** A full build of a cell that holds its far block failed: it keeps the far block and builds in full no more. */
+    fullFailed?: boolean;
     /** The failed fetches of its inputs since it last built, and whether it waits out RETRY_MS before it is asked again. */
     tries?: number;
     waiting?: boolean;
@@ -420,23 +422,36 @@ export class Records {
      */
     private fitting(sure: boolean): Record<Kind, Set<string>> {
         const out = { near: new Set<string>(), far: new Set<string>() }, known = { near: 0, far: 0 }, count = { near: 0, far: 0 };
-        const names = [...this.rank.keys()];
-        const tiers: [Kind, string[]][] = [['near', names.filter(name => this.guarded.has(name))], ['far', names], ['near', names.filter(name => this.meshWanted.has(name) && !this.guarded.has(name))]];
+        // A cell whose far block the crate refused ranks its near block in the far block's place.
+        const names = [...this.rank.keys()], refused = (name: string) => this.cells.get(name)?.farFailed === true;
+        const tiers: [Kind, string][][] = [
+            names.filter(name => this.guarded.has(name)).map(name => ['near', name]),
+            names.flatMap((name): [Kind, string][] => (!refused(name) ? [['far', name]] : this.guarded.has(name) ? [] : [['near', name]])),
+            names.filter(name => this.meshWanted.has(name) && !this.guarded.has(name) && !refused(name)).map(name => ['near', name]),
+        ];
         let left = this.rows - 1, coming = 0;
-        for (const [kind, tier] of tiers) for (const name of tier) {
+        for (const tier of tiers) for (const [kind, name] of tier) {
             const cell = this.cells.get(name);
             if (cell?.state === 'empty' || cell?.state === 'failed') continue;
             const rows = cell?.[kind]?.rows;
+            // With `sure`, a block that misses only for the reserves of the blocks on their way ends the walk: a later
+            // tier must not take rows that those blocks get.
             if (rows !== undefined) {
                 if (rows > this.rows - 1) continue;
-                if (rows > left) break;
+                if (rows > left) {
+                    if (sure && coming) return out;
+                    break;
+                }
                 left -= rows;
                 known[kind] += rows;
                 count[kind]++;
             } else if (RESERVE[kind] <= left) {
                 if (sure) left -= RESERVE[kind];
                 coming++;
-            } else if ((sure && coming) || !count[kind] || left < known[kind] / count[kind]) break;
+            } else if ((sure && coming) || !count[kind] || left < known[kind] / count[kind]) {
+                if (sure && coming) return out;
+                break;
+            }
             else if (sure) {
                 out[kind].add(name);
                 return out;
@@ -532,9 +547,9 @@ export class Records {
      * The target's blocks fit by their count of rows; where the free rows make no run of its size, the words go.
      */
     private place(cell: Cell, kind: Kind, words: Uint32Array): void {
-        const rows = rowsOf(words), leaving = this.leaving();
-        if (!this.room(rows, leaving)) return this.refuse(key(cell.node), cell, kind);
-        let first = this.allocate(rows, kind);
+        const rows = rowsOf(words), leaving = rows ? this.leaving() : [];
+        if (rows && !this.room(rows, leaving)) return this.refuse(key(cell.node), cell, kind);
+        let first = rows ? this.allocate(rows, kind) : 0;
         while (first === undefined) {
             const { cell: other, kind: its } = leaving.shift()!;
             this.evict(other, its);
@@ -634,10 +649,11 @@ export class Records {
             const cell = this.cells.get(name), block = cell?.[kind];
             return this.target[kind].has(name) && idle(cell) && missing(block) && (!block || this.room(block.rows, leaving));
         };
-        // A cell builds in full where its near block is wanted and not here, or a mesh reads its rim.
+        // A cell builds in full where its near block is wanted, not here and has room, or a mesh reads its rim.
         const full = (node: Node) => {
-            const name = key(node), cell = this.cells.get(name);
-            return (this.open.near.has(name) && missing(cell?.near)) || (!cell?.rim && around(node).some(other => this.reads(key(other))));
+            const name = key(node), cell = this.cells.get(name), near = cell?.near;
+            if (cell?.fullFailed) return false;
+            return (this.open.near.has(name) && missing(near) && (!near || this.room(near.rows, leaving))) || (!cell?.rim && around(node).some(other => this.reads(key(other))));
         };
         // A mesh cell built without its input builds again first.
         const again = mesh.filter(({ node }) => {
@@ -647,7 +663,7 @@ export class Records {
         const rows = [...this.rank].flatMap(([name, entry]) => (lacks(name, 'near') || lacks(name, 'far') ? [{ ...entry, full: full(entry.node) }] : []));
         const rims = mesh.filter(({ node }) => this.reads(key(node))).flatMap(({ node, distance }) => around(node).filter(other => {
             const cell = this.cells.get(key(other));
-            return idle(cell) && !cell?.rim;
+            return idle(cell) && !cell?.rim && !cell?.fullFailed;
         }).map(other => ({ node: other, distance, full: true })));
         const own = (node: Node) => this.rank.get(key(node))?.distance ?? Infinity;
         const nearest = (list: Ask[]) => list.sort((a, b) => a.distance - b.distance || own(a.node) - own(b.node));
@@ -765,6 +781,7 @@ export class Records {
     private fail(cell: Cell): void {
         cell.job = undefined;
         if (placed(cell.near)) cell.mesh = 'done';
+        else if (placed(cell.far)) cell.fullFailed = true;
         else cell.state = 'failed';
     }
 
@@ -800,7 +817,7 @@ export class Records {
         for (const other of around(cell.node)) {
             const neighbour = this.cells.get(key(other));
             if (neighbour?.rim) rims.push(neighbour.rim);
-            else if (neighbour?.state === 'failed') partial = true;
+            else if (neighbour?.state === 'failed' || neighbour?.fullFailed) partial = true;
             // A neighbour on its way, or not asked yet: `update` asks for it, for its rim.
             else if (neighbour?.state !== 'empty') waiting = true;
         }
@@ -829,7 +846,8 @@ export class Records {
     waits(node: Node): boolean {
         if (node.level < CELL_LEVEL) return false;
         const name = key(cellOf(node));
-        return this.coming(name, node.level >= FINEST && this.open.near.has(name) ? 'near' : 'far');
+        const near = node.level >= FINEST && (placed(this.cells.get(name)?.near) || this.coming(name, 'near'));
+        return this.coming(name, near ? 'near' : 'far');
     }
 
     /** Whether the pages of a cell wait for its mesh: the mesh wants the cell, it is not settled, and no kept input of it was lost. */

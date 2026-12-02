@@ -102,7 +102,7 @@ describe('the records store', () => {
 
     it('starts a build only with the reserve free after the nearer blocks, and holds a block that arrives before them', async () => {
         const { records, posted } = await store();
-        // Seven cells in a row, 100 m apart, behind a cell whose far block of 1946 rows leaves 100: the far reserve of 20
+        // Seven cells in a row, 100 m apart, behind a cell whose far block of 1946 rows leaves 101: the far reserve of 20
         // rows fits five times.
         const cells = [0, 1, 2, 3, 4, 5, 6, 7].map(i => ({ node: at(4 * i), distance: 100 * i }));
         records.update(cells.slice(0, 1));
@@ -129,7 +129,7 @@ describe('the records store', () => {
         answer(4, 45);
         expect([records.stats.cells, records.waits(at(16)), records.waits(at(20)), records.loading]).toEqual([3, true, false, true]);
         answer(2, 2);
-        // 2043 rows are known: the fourth has its rows without a second build, and 3 rows are no reserve for the fifth.
+        // 2043 rows are known: the fourth has its rows without a second build, and 4 rows are no reserve for the fifth.
         expect(await frame()).toEqual([]);
         expect([records.stats.cells, records.stats.farBuilds, records.stats.farRefused, records.loading]).toEqual([5, 5, 0, false]);
         expect(cells.map(({ node }) => records.source(node).kind)).toEqual(['strokes', 'strokes', 'strokes', 'strokes', 'strokes', 'none', 'none', 'none']);
@@ -164,8 +164,8 @@ describe('the records store', () => {
             }
             return { built, records };
         };
-        // E's blocks and its neighbours' leave 100 rows. Six far blocks of 14 rows leave 16: no reserve, but the mean far
-        // block fits, so the seventh is tried. Its 12 rows leave 4: the mean of 6.6 does not fit, so the eighth is not tried.
+        // E's blocks and its neighbours' leave 101 rows. Six far blocks of 14 rows leave 17: no reserve, but the mean far
+        // block fits, so the seventh is tried. Its 12 rows leave 5: the mean of 6.6 does not fit, so the eighth is not tried.
         const fits = await load(12);
         expect(fits.built).toEqual([1, 2, 3, 4, 5, 6, 7]);
         expect([fits.records.stats.cells, fits.records.stats.farRefused, fits.records.loading]).toEqual([16, 0, false]);
@@ -323,13 +323,14 @@ describe('the records store', () => {
         await settle();
         const [again] = worker.builds.splice(0);
         expect([again.id, bodies(again)]).toEqual([g.build.id, [true, true]]);
-        // A trap ends the worker and fails its cell: the worker after it gets the body with its first job.
+        // A trap ends the worker and fails G's far block, so G builds in full: the worker after it gets every body with
+        // its first job.
         worker.onmessage?.({ data: { id: again.id, ok: false, error: 'unreachable', trapped: true } });
         for (let i = 0; i < 5; i++) await settle();
         records.update([C, D, F, G, E].map(node => ({ node, distance: 0 })));
         await settle();
         const [fresh] = FakeWorker.all[2].builds;
-        expect([worker.dead, bodies(fresh)]).toEqual([true, [true]]);
+        expect([worker.dead, is(fresh, G), fresh.type, bodies(fresh)]).toEqual([true, true, 'cell', [true, true]]);
     });
 
     it('asks again for a cell whose inputs failed while its pages wait, and ends a lasting outage after one series of tries', async () => {
@@ -383,10 +384,10 @@ describe('the records store', () => {
         const kinds = (source: Source) => (source.kind === 'strokes' ? [source.kind, source.far, source.strokes.count] : [source.kind]);
         expect([16, 17, 18].map(level => kinds(records.source(child(A, level))))).toEqual([['strokes', blocks[1].first * MODEL_ROW, 1], ['strokes', blocks[1].first * MODEL_ROW, 1], ['lookup']]);
         expect([16, 17].map(level => records.source(child(B, level)).kind)).toEqual(['lookup', 'lookup']);
-        // C's far build failed: it has no block to draw, and its pages do not wait for one.
-        expect([records.source(child(C, 17)).kind, records.waits(child(C, 17)), records.source({ level: 15, x: A.x >> 1, y: A.y >> 1 }).kind]).toEqual(['none', false, 'none']);
-        // A, B and their ten neighbours build in full; B's refused far block and C's failed far build count.
-        expect([records.stats.builds, records.stats.farBuilds, records.stats.failed]).toEqual([12, 0, 2]);
+        // C's far build failed, so C built in full: its near block takes its far block's place, and its pages look it up.
+        expect([records.source(child(C, 17)).kind, records.waits(child(C, 17)), records.source({ level: 15, x: A.x >> 1, y: A.y >> 1 }).kind]).toEqual(['lookup', false, 'none']);
+        // A, B, their ten neighbours and C build in full; the refused far blocks of B and C count.
+        expect([records.stats.builds, records.stats.farBuilds, records.stats.failed]).toEqual([13, 0, 2]);
     });
 
     it('ranks the near blocks of the mesh cells about the eye first, then every far block, then the other near blocks', async () => {
@@ -428,15 +429,32 @@ describe('the records store', () => {
 
     it('holds the pages of levels 16 and 17 for the far block alone, and those of the finest level for the near block where it can get rows', async () => {
         const { records, posted } = await store();
-        // A holds the eye, and B, its neighbour, is a mesh cell too.
-        records.update([{ node: A, distance: 0 }, { node: B, distance: 100 }], [{ node: A, distance: 0 }, { node: B, distance: 100 }], false, () => 200, A);
+        // A holds the eye, and B, its neighbour, is a mesh cell too; C, which no mesh wants, builds its far block alone.
+        const C = at(6), mesh = [{ node: A, distance: 0 }, { node: B, distance: 100 }];
+        records.update([...mesh, { node: C, distance: 300 }], mesh, false, () => 200, A);
         await settle();
-        expect([17, 18].map(level => records.waits(child(B, level)))).toEqual([true, true]);
-        // B's near block of 1800 rows fits only if A's, on its way, is small: it waits for it. Its far block has its rows.
-        const b = posted().find(({ build }) => is(build, B))!;
-        b.worker.answer(b.build, 1800, undefined, undefined, new Uint32Array(MODEL_ROW));
-        expect([17, 18].map(level => records.waits(child(B, level)))).toEqual([false, true]);
-        expect(records.source(child(B, 17)).kind).toBe('strokes');
+        expect([B, C].flatMap(cell => [17, 18].map(level => records.waits(child(cell, level))))).toEqual([true, true, true, true]);
+        // B's near block of 1800 rows fits only if A's, on its way, is small. Until A's is known no later block takes rows
+        // that it may need: B's far block and C's wait too.
+        let a: ReturnType<typeof posted>[number] | undefined;
+        const frames = async (hold: boolean) => {
+            for (let frame = 0; frame < 6; frame++) {
+                records.update([...mesh, { node: C, distance: 300 }], mesh, false, () => 200, A);
+                await settle();
+                for (const job of posted()) {
+                    if (hold && is(job.build, A)) a = job;
+                    else job.worker.answer(job.build, is(job.build, B) ? 1800 : 1, undefined, undefined, new Uint32Array(MODEL_ROW));
+                }
+            }
+        };
+        await frames(true);
+        expect([B, C].flatMap(cell => [17, 18].map(level => records.waits(child(cell, level))))).toEqual([true, true, true, true]);
+        // A's block is small: B's near block and the far blocks take rows, and C's finest page waits for its far block alone.
+        a!.worker.answer(a!.build, 100, undefined, undefined, new Uint32Array(MODEL_ROW));
+        await frames(false);
+        expect([B, C].flatMap(cell => [17, 18].map(level => records.waits(child(cell, level))))).toEqual([false, false, false, false]);
+        expect([17, 18].map(level => records.source(child(B, level)).kind)).toEqual(['strokes', 'lookup']);
+        expect([17, 18].map(level => records.source(child(C, level)).kind)).toEqual(['strokes', 'strokes']);
     });
 
     it('keeps the near rows of a cell that leaves the mesh until a target block needs them', async () => {
