@@ -12,6 +12,7 @@ import itertools
 import json
 import math
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -250,7 +251,7 @@ class Units(Burn):
 
         self.path, self.count = str(path), 0
         field, layer, transformers = entry["field"], entry.get("layer"), {}
-        for name, source in sorted(files.items()):
+        for name, source in vector_files(files, entry, path.parent):
             names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
             options = {}
             if entry["source"] == "geology-it-100k":
@@ -304,6 +305,22 @@ def guek250_codes(archive, legend):
         _, _, _, (ids, rocks) = pyogrio.raw.read(table, layer="Tabelle1", columns=["pet_id", "inspire_material_gesamt"],
                                                  read_geometry=False)
     return {i: legend(rock) for i, rock in zip(ids, rocks)}
+
+
+def vector_files(files, entry, scratch):
+    """Keep an unpacked part beside the output only while it is being read."""
+    for name, source in sorted(files.items()):
+        if name.endswith(".7z"):
+            with tempfile.TemporaryDirectory(dir=scratch) as work:
+                # The store names the archive by its digest. Extract only the selected data file.
+                subprocess.run(["7z", "e", "-t7z", "-r", "-aou", f"-o{work}", "--", str(source), entry["member"]],
+                               check=True, stdout=subprocess.DEVNULL)
+                packages = list(Path(work).glob("*.gpkg"))
+                if len(packages) != 1:
+                    raise ValueError(f"{name}: expected one GeoPackage matching {entry['member']}")
+                yield packages[0].name, packages[0]
+        else:
+            yield name, source
 
 
 def zipped_vector(archive, layer):
