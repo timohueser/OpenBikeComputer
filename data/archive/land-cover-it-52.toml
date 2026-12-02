@@ -1,0 +1,5 @@
+name = "Uso e Copertura del Suolo 2019, 1:10 000"
+sources = ["land-cover-it-52"]
+coverage = "Tuscany"
+notes = "Regional multi-year Shapefile inside a 7z. The capture uses the 7z executable to extract the indexed layer once."
+urls = ["https://www502.regione.toscana.it/geoscopio/download/tematici/ucs_rt/USO_E_COPERTURA_DEL_SUOLO_REGIONE_TOSCANA.zip"]
