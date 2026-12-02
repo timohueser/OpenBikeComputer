@@ -23,14 +23,14 @@ function nodesOf(tile: Node): Node[] {
 }
 
 /**
- * What the stamp worker posts for a job of `node`. The bake reads one tile at a time, so the worker keeps only the
- * newest: what bins.ts and the structures derive from a tile hangs on its features, outside the bytes that the
- * budget counts, and on a dense coast it outgrew the capped heap of a stamp process.
+ * What the stamp worker posts for a job of `node`. The bake reads one tile at a time, so the worker keeps only that
+ * tile, wanted through all its jobs: what bins.ts and the structures derive from a tile hangs on its features,
+ * outside the bytes that the budget counts, and on a dense coast it outgrew the capped heap of a stamp process.
  */
 function posted<T>(what: Request, tile: Node, node: Node, body: ArrayBuffer): Promise<T> {
     return new Promise((resolve, reject) => {
         worker.postMessage = ({ result, error }) => (error === undefined ? resolve(result as T) : reject(new Error(error)));
-        worker.onmessage({ data: { id: 0, tile, node, body, what, bytes: 0 } });
+        worker.onmessage({ data: { id: 0, tile, node, body, what, bytes: 0, wanted: [`${tile.level}/${tile.x}/${tile.y}`] } });
     });
 }
 
