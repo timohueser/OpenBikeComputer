@@ -111,7 +111,7 @@ impl HelpScreen {
                     let _ = write!(line, "{} h", seconds / 3_600);
                 }
             }
-            cv.text(&line, Point::new(14, 42), Font::Caption, TextAlign::Left, INK);
+            cv.text(&fit(&line, rx.w - 28, Font::Caption), Point::new(14, 42), Font::Caption, TextAlign::Left, INK);
             for (top, label, value, dms) in [
                 (62, Msg::HelpLat, decimal(lat), dms(lat, 'N', 'S')),
                 (117, Msg::HelpLon, decimal(lon), dms(lon, 'E', 'W')),
@@ -167,8 +167,8 @@ impl HelpScreen {
         }
         let ink = rows::raised(cv, area, true, Guard::Press, 0.0);
         if self.signal {
-            cv.round(area, rows::FACE_R, WARNING);
-            cv.round_outline(area, rows::FACE_R, WOOD);
+            rows::hold_fill(cv, area, 1.0, Guard::HoldLoses);
+            rows::focus_edge(cv, area);
         }
         let label = rx.t(if self.signal { Msg::HelpStop } else { Msg::HelpSignal });
         let room = area.size.width as i32 - 12 - SPEAKER_W - SPEAKER_GAP;
