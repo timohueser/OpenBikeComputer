@@ -1454,6 +1454,23 @@ redistribute = true
 # The national maps of data/trailview/ground.json. Each box holds its map, in whole degrees.
 
 [[source]]
+id = "ar50-no"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mainland Norwegian land resources at 1:50 000 from AR50 for TrailView ground material"
+licence = "NLOD-1.0"
+licence_url = "https://data.norge.no/nlod/en/1.0"
+attribution = "Kilde: NIBIO (AR50), adapted for TrailView"
+obligations = "Credit the publisher, link the source and licence, and identify modifications"
+fetch = { kind = "capture", url = "https://kart8.nibio.no/uttak_Download/ar50/0000_25833_ar50_gdb.zip" }
+extent = [4, 57, 32, 72]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "carhab-fr"
 kind = "data"
 group = "Land cover and imagery"
