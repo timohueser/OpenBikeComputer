@@ -31,7 +31,8 @@ impl Client {
                     (self.operation.as_ref().unwrap().request, response)
                 {
                     let op = self.operation.as_ref().unwrap();
-                    if result.id.0 == 0
+                    if !valid_put_store(put, result)
+                        || result.id.0 == 0
                         || result.revision.0 == 0
                         || result.payload_len != put.payload_len
                         || result.payload_crc != put.payload_crc
@@ -119,7 +120,8 @@ impl Client {
                         return self.finish_transfer();
                     }
                     (Request::Put(put), Response::Put(r)) => {
-                        if r.id.0 == 0
+                        if !valid_put_store(put, r)
+                            || r.id.0 == 0
                             || r.revision.0 == 0
                             || put.id.0 != 0 && (r.id != put.id || Some(r.revision) != put.expected.next())
                             || r.payload_len != put.payload_len
@@ -138,6 +140,7 @@ impl Client {
                         Outcome::Format(store)
                     }
                     (Request::ArchiveRide(_), Response::ArchiveRide(result)) => Outcome::ArchiveRide(result),
+                    (Request::RequestInstall(_), Response::InstallRequested) => Outcome::InstallRequested,
                     (Request::StorageInfo, Response::StorageInfo(info)) => {
                         self.observe_store(info.store)?;
                         Outcome::StorageInfo(Some(info))
@@ -195,6 +198,7 @@ impl Client {
                 return self.run(now);
             };
             op.recovered = Some(TransferResponse {
+                store: None,
                 id: newest.id,
                 revision: newest.revision,
                 payload_len: newest.payload_len,
@@ -273,6 +277,9 @@ impl Client {
             return self.run(now);
         }
         let request = match op.request {
+            Request::RequestInstall(_) | Request::Put(PutRequest { kind: ObjectKind::UpdatePackage, .. }) => {
+                return Err(Error::OutcomeUnknown)
+            }
             Request::Put(put) if put.id.0 != 0 => {
                 Request::Status(StatusRequest { id: put.id, revision: put.expected.next().ok_or(Error::NotCommitted)? })
             }
@@ -308,6 +315,7 @@ impl Client {
                     return Err(Error::NotCommitted);
                 }
                 self.finish(Ok(Outcome::Put(TransferResponse {
+                    store: None,
                     id: put.id,
                     revision: status.revision,
                     payload_len: status.payload_len,
@@ -409,6 +417,13 @@ impl Client {
     }
 }
 
+fn valid_put_store(put: PutRequest, result: TransferResponse) -> bool {
+    match result.store {
+        Some(store) => put.kind == ObjectKind::UpdatePackage && store.0 != [0; 16],
+        None => put.kind != ObjectKind::UpdatePackage,
+    }
+}
+
 pub(super) fn opcode(request: Request) -> Opcode {
     match request {
         Request::List(_) => Opcode::List,
@@ -421,5 +436,6 @@ pub(super) fn opcode(request: Request) -> Opcode {
         Request::Format(_) => Opcode::Format,
         Request::ArchiveRide(_) => Opcode::ArchiveRide,
         Request::StorageInfo => Opcode::StorageInfo,
+        Request::RequestInstall(_) => Opcode::RequestInstall,
     }
 }

@@ -85,6 +85,21 @@
       "sha256": "f02ae886902a26659b5193a38762bfc6b8a22abb0ffc2f50f69b9b55994ecc13"
     },
     {
+      "name": "put-update-response",
+      "file": "controls/put-update-response.json",
+      "sha256": "6573ac587f69e4c1a1c288cb2ace9e7ae9b4dee9f94cb2167e583d46a406ec56"
+    },
+    {
+      "name": "request-install",
+      "file": "controls/request-install.json",
+      "sha256": "5d95025d153e27188fa7c8c7b60d0bec4bfbacbc4b0d70c07ea9412105fe7a10"
+    },
+    {
+      "name": "request-install-response",
+      "file": "controls/request-install-response.json",
+      "sha256": "faf448dd1bde1bc197305cbfd5594ad8f1acb249d7fc2015255dc342acca8d3c"
+    },
+    {
       "name": "remove-request",
       "file": "controls/remove-request.json",
       "sha256": "26526e6cf71797c2aea3e278d66f34403e668821d5f543b75cd6a5fc786adaa8"

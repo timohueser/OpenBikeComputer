@@ -270,7 +270,7 @@
     "status-command-result.bin": {
       "format": "status msg 3 (spec 4.3)",
       "msg": 3,
-      "cmd": 3,
+      "cmd": 4,
       "status": "ok (0)",
       "detail": 0
     },

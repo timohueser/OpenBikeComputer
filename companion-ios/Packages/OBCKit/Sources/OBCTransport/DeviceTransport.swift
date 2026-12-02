@@ -115,6 +115,18 @@ public protocol DeviceObjects: Sendable {
     func confirmRideArchive(_ receipt: RideArchiveReceipt) async throws -> RideArchiveConfirmation
 }
 
+public struct FirmwareReceipt: Hashable, Sendable {
+    public let storeID: Data
+    public let objectID: DeviceObjectID
+    public let revision: UInt64
+
+    public init(storeID: Data, objectID: DeviceObjectID, revision: UInt64) {
+        self.storeID = storeID
+        self.objectID = objectID
+        self.revision = revision
+    }
+}
+
 public protocol DeviceUpdates: Sendable {
     // MARK: Firmware update
 
@@ -125,7 +137,7 @@ public protocol DeviceUpdates: Sendable {
     /// Ask the device to install the staged update. The command only requests: the device runs its
     /// own check and confirm flow and installs only on a physical press. Returns the mapped
     /// outcome, and throws only on a link failure, never on a device reply.
-    func installFirmware() async throws -> FirmwareInstallResult
+    func installFirmware(_ receipt: FirmwareReceipt) async throws -> FirmwareInstallResult
 }
 
 public protocol DeviceTransport: DeviceLink, DevicePairing, DeviceBattery, DeviceConfiguration,
@@ -159,7 +171,7 @@ extension DeviceUpdates {
     }
 
     /// Default: the device cannot be updated over Bluetooth.
-    public func installFirmware() async throws -> FirmwareInstallResult { .unsupported }
+    public func installFirmware(_ receipt: FirmwareReceipt) async throws -> FirmwareInstallResult { .unsupported }
 }
 
 extension DeviceBonding {

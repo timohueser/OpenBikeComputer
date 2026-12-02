@@ -148,14 +148,13 @@ async function sendMapSource(
 /** A verified update, and what the device will report once it is running. */
 export interface StagedFirmware {
     readonly image: UpdateImage;
-    readonly result: PutResponse;
+    readonly result: PutResponse & { storeId: string };
 }
 
 /**
  * Verify an `UPDATE.BIN` and write it to the card as an update-package object.
  *
- * **Staging only.** Uploading never installs; `ARM` is the separate, explicit step
- * ({@link armUpdate}), and the two are different decisions precisely so delivery cannot arm anything.
+ * **Staging only.** Uploading never installs; the rider confirms the separate install request on the device.
  *
  * It **replaces** an update package the card already holds rather than adding a second one, which is
  * client-side policy rather than a wire rule: without it every staging attempt would leave another
@@ -192,23 +191,6 @@ export async function stageFirmware(
             onProgress: (done, total) => ctx.progress(done, total),
         },
     );
-    return { image, result };
-}
-
-/**
- * Ask the device to make a staged package the next boot.
- *
- * **The device's current policy refuses this**, answering `rejected` — a stated gap, not a failure of
- * this call. It is wired because the shape is settled and a refusal a rider can read is better than
- * an affordance that quietly does nothing.
- *
- * On success the device commits a rollback reserve, writes the boot handoff, answers, and reboots, so
- * the answer is the last thing this link will hear from it.
- */
-export function armUpdate(
-    client: FlatStoreClient,
-    staged: { objectId: bigint; revision: bigint },
-    signal?: AbortSignal,
-): Promise<{ rollbackObjectId: bigint; commitSequence: bigint }> {
-    return client.arm({ objectId: staged.objectId, expectedRevision: staged.revision }, signal);
+    if (!result.storeId) throw new Error("The device did not acknowledge the firmware package.");
+    return { image, result: { ...result, storeId: result.storeId } };
 }

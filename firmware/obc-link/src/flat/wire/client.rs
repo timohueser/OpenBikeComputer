@@ -13,6 +13,7 @@ pub enum ResponseError {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TransferResponse {
+    pub store: Option<StoreId>,
     pub id: ObjectId,
     pub revision: Revision,
     pub payload_len: u64,
@@ -46,6 +47,7 @@ pub enum Response<'a> {
     Format(StoreId),
     ArchiveRide(ArchiveResult),
     StorageInfo(StorageInfo),
+    InstallRequested,
     Error(Refusal),
 }
 
@@ -64,6 +66,7 @@ pub fn encode_request(out: &mut [u8], id: RequestId, request: Request) -> Option
         Request::Format(_) => Opcode::Format,
         Request::ArchiveRide(_) => Opcode::ArchiveRide,
         Request::StorageInfo => Opcode::StorageInfo,
+        Request::RequestInstall(_) => Opcode::RequestInstall,
     };
     let total = write_header(out, opcode, 0, opcode.request_body_len(), id)?;
     let body = &mut out[HEADER_LEN..total];
@@ -100,6 +103,10 @@ pub fn encode_request(out: &mut [u8], id: RequestId, request: Request) -> Option
             pair(&mut body[16..], r.id, r.revision);
             body[32..40].copy_from_slice(&r.payload_len.to_le_bytes());
             body[40..44].copy_from_slice(&r.payload_crc.to_le_bytes());
+        }
+        Request::RequestInstall(r) => {
+            body[..16].copy_from_slice(&r.store.0);
+            pair(&mut body[16..], r.id, r.revision);
         }
         Request::StorageInfo => {}
     }
@@ -174,12 +181,15 @@ pub fn decode_response(record: &[u8]) -> Result<(Header, Response<'_>), Response
             Response::Status(value)
         }
         Opcode::Get if body.len() == 24 && is_zero(&body[20..]) => Response::Get(TransferResponse {
+            store: None,
             id: ObjectId::NONE,
             revision: Revision(u64_at(body, 0)),
             payload_len: u64_at(body, 8),
             payload_crc: u32_at(body, 16),
         }),
-        Opcode::Put if body.len() == 32 && is_zero(&body[28..]) => Response::Put(TransferResponse {
+        Opcode::RequestInstall if body.is_empty() => Response::InstallRequested,
+        Opcode::Put if matches!(body.len(), 32 | 48) && is_zero(&body[28..32]) => Response::Put(TransferResponse {
+            store: body.get(32..48).map(|s| StoreId(s.try_into().unwrap())),
             id: ObjectId(u64_at(body, 0)),
             revision: Revision(u64_at(body, 8)),
             payload_len: u64_at(body, 16),

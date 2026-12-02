@@ -47,7 +47,11 @@ pack does.
      --add trailview-colour --add trailview-canopy
    ```
 
-   [data/README.md](../../../data/README.md) says how an update runs. This is the slow step: bake
+   The step `planner/trailview-stamps` runs the TrailView code of your worktree: run
+   `npm ci --prefix builder/web` and `npm run build:wasm --prefix builder/web` there once before
+   the first bake. [data/README.md](../../../data/README.md) says how an update runs.
+
+   This is the slow step: bake
    once, and again only after a change that the tiles hold (a new subregion, a new place in a
    pack, a region's `leaf`). Snow is not needed for a tune: when the prepared
    `snow` does not cover a box, bake it with `--remove snow`; once it does, with `--add snow`.

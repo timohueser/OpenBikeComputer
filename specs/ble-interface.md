@@ -105,7 +105,6 @@ support it".
 
 | `cmd` | Command | Args | Effect |
 |---|---|---|---|
-| `3` | `installFw` | none | ask the device to install the staged update package — runs the on-device check and on-glass confirm |
 | `4` | `forgetBond` | none | ask the device to dissolve **its** side of the bond |
 | `5` | `setClock` | `utc u32 · offset_min i16` | stamp the device's UTC clock and local offset |
 
@@ -114,22 +113,9 @@ Commands `1` (`deleteObject`) and `2` (`ackRides`) are retired: object removal i
 ([`flat-store-protocol.md`](flat-store-protocol.md) §3.7, §3.12). The device answers them
 `unknown command`. **Next free command: `6`.**
 
-**`installFw`.** The command only *requests*; it never waits for the rider and never installs on its
-own. The device answers from cheaply-knowable edge state, then opens its on-device flow: validate
-the staged image, show a confirm card, and install only on a physical **Select press**.
-
-| Outcome | `commandResult.status` | Meaning |
-|---|---|---|
-| accepted | `ok` (0) | the device opens its on-glass check and confirm flow |
-| busy | `busy` (3) | a ride is recording, or an install request is already pending |
-
-Precedence: **`busy` > `ok`**. The two answers are the whole set. Whether a package is staged and
-valid is the answer of the on-device scan: the multi-second image scan MUST NOT run inside the
-command handler, and the confirm card reports what the scan found.
-
-**Physical confirmation.** Staging over BLE requires the authenticated, encrypted link (§8).
-`installFw` opens the on-device confirmation flow. Before arming an install, the armer verifies
-the container's Ed25519 signature ([`obcu-update.md`](obcu-update.md) §1.3, §1.4).
+Command `3` is retired and returns `unknown command`. Firmware installation uses the
+authenticated object control channel's `REQUEST_INSTALL` request
+([`flat-store-protocol.md`](flat-store-protocol.md) §3.14).
 
 **`forgetBond`.** The bonded phone asks the device to clear its side of the bond, so an app-side
 "Forget device" does not leave the pair wedged under the reject-when-bonded posture (§8). The device

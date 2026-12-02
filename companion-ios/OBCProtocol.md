@@ -28,7 +28,7 @@ announce/stream/result lifetime, and `BLETransport` keeps only live-link records
 One `objectControl` Write Request announces an operation. `PUT` and `GET` stream framed records on
 the live CoC under that request id, then receive exactly one indicated result. **Transfers never
 resume.** After a broken link the client opens a fresh link, repeats `LIST`, and reconciles named
-mutations with `STATUS`; a lost create uses its catalog fingerprint. The Rust store client
+mutations with `STATUS`; a lost create uses its catalog fingerprint except for firmware, which requires a fresh PUT acknowledgement. The Rust store client
 (`obc_client_*` through `OBCHost`) builds and decodes the v4 frames, and `firmware/obc-link` pins
 them to the checked-in `specs/vectors/flat-store-v4/` bytes. Swift checks only the framing of each
 request and stream record at the link.
@@ -42,7 +42,8 @@ request and stream record at the link.
   marks an accepted Assistant route; the decoder accepts it and rejects undefined flag bits.
 - Trips reference route objects (`ble-interface.md` §7.7). Upload the stages first and the trip
   last. Deleting a trip does not implicitly delete its routes.
-- Firmware images are signed OBCU containers carried as update objects.
+- Firmware images are signed OBCU containers carried as update objects. A completed upload carries
+  its store, object and revision into `REQUEST_INSTALL`. The rider confirms on the device.
 
 The wire codecs are under `OBCTransport/Codecs/`; interchange-file parsing is in `OBCFormats`.
 
