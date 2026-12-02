@@ -187,6 +187,7 @@ unsafe fn request(input: &ObcClientRequest) -> Result<Request, Error> {
         6 => Request::Cancel(CancelRequest {
             transfer: RequestId(u32::try_from(input.object_id).map_err(|_| Error::InvalidInput)?),
         }),
+        11 => Request::RequestInstall(PackageRef { store: StoreId(input.store), id, revision }),
         7 => Request::Arm(ArmRequest { package: id, expected: revision }),
         8 => Request::Format(FormatRequest { expected: StoreId(input.store), replacement: StoreId(input.replacement) }),
         9 => Request::ArchiveRide(ArchiveSource {
@@ -258,6 +259,7 @@ impl ObcClient {
                 result.sequence = archive.sequence;
                 result.timestamp = archive.timestamp;
             }
+            Ok(Outcome::InstallRequested) => result.opcode = 11,
             Ok(Outcome::StorageInfo(_)) => return failure(Error::Protocol),
         }
         result
@@ -273,6 +275,9 @@ fn status_result(result: &mut ObcClientResult, status: StatusResponse) {
 }
 fn transfer_result(result: &mut ObcClientResult, opcode: u32, transfer: TransferResponse) {
     result.opcode = opcode;
+    if let Some(store) = transfer.store {
+        result.store = store.0;
+    }
     result.object_id = transfer.id.0;
     result.revision = transfer.revision.0;
     result.length = transfer.payload_len;

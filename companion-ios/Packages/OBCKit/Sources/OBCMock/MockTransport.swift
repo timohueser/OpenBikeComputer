@@ -164,9 +164,9 @@ public struct MockTransport: DeviceTransport {
         control.beginFirmwareUpload(container)
     }
 
-    public func installFirmware() async throws -> FirmwareInstallResult {
+    public func installFirmware(_ receipt: FirmwareReceipt) async throws -> FirmwareInstallResult {
         try await preludeThrowing()
-        return control.installFirmware()
+        return control.installFirmware(receipt)
     }
 
     public func forgetBond() async throws {

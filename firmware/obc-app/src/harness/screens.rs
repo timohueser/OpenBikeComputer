@@ -1602,7 +1602,7 @@ fn nothing_cancels_a_shutdown_already_in_progress() {
     // The remote DFU card arrives from neither the card scheduler nor a screen transition, so it
     // refuses this on its own.
     let mut app = powering_off();
-    assert!(!app.open_remote_dfu_check(), "a phone's install request must not open over a shutdown");
+    assert!(app.open_remote_dfu_check().is_none(), "a phone's install request must not open over a shutdown");
     assert!(app.power_off_requested(), "…and must not cancel it");
     assert!(matches!(app.top_screen(), Screen::QuickDrawer(_)), "the panel keeps the powering-off frame");
 }
@@ -1612,7 +1612,7 @@ fn the_remote_dfu_card_takes_an_open_sheet_with_it() {
     for chord in [crate::input::Chord::Quick, crate::input::Chord::Context] {
         let mut app = App::new(AppState::new(0, 0, 1.0)); // [Home, Map]
         assert!(app.apply_chord(chord));
-        assert!(app.open_remote_dfu_check(), "the phone's request opens the scan wait");
+        assert!(app.open_remote_dfu_check().is_some(), "the phone's request opens the scan wait");
         assert!(matches!(app.top_screen(), Screen::DfuCheck(_)));
         assert!(!app.debug_stack_has_overlay(), "{chord:?}: the sheet went with it");
     }

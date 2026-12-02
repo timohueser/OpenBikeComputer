@@ -34,6 +34,7 @@ use embassy_nrf::wdt;
 use obc_dfu::armer::{self, ArmError, Rollback, ScanError, StageIo};
 use obc_dfu::{BootState, Extent, ImageHeader, StagedRef, HEADER_LEN, MAX_EXTENTS};
 use obc_formats::io::ByteSource;
+use obc_link::flat::{self as wire, wire::PackageRef};
 use obc_storage::flat::source::StoreSource;
 use obc_storage::flat::{
     BlockRun, DisplayName, EntryFlags, EntryMeta, FlatStore, Mutation, ObjectId, ObjectKind, PutSource, Revision,
@@ -226,16 +227,43 @@ impl StageIo for FlatStage<'_> {
 ///
 /// `#[inline(never)]`: the staging buffer and the returned `StagedRef` belong in a frame that pops.
 #[inline(never)]
-fn scan_package(store: &Flat) -> Result<StagedRef, ScanError> {
-    let meta = staged_package(store)?;
-    let scanned = store.with_source(meta.id, Some(meta.revision), |source| {
-        let mut stage = FlatStage { store, source, id: meta.id, revision: meta.revision };
+fn scan_package(store: &Flat, requested: Option<PackageRef>) -> Result<ScannedPackage, ScanError> {
+    let package = match requested {
+        Some(package) => {
+            check_package(store, package)?;
+            package
+        }
+        None => {
+            let meta = staged_package(store)?;
+            PackageRef {
+                store: wire::StoreId(store.store_id().0),
+                id: wire::ObjectId(meta.id.0),
+                revision: wire::Revision(meta.revision.0),
+            }
+        }
+    };
+    let id = ObjectId(package.id.0);
+    let revision = Revision(package.revision.0);
+    let scanned = store.with_source(id, Some(revision), |source| {
+        let mut stage = FlatStage { store, source, id, revision };
         // The CRC and signature staging buffer is a stack chunk: no new resident statics, and the
         // frame pops with the scan, verifier state included.
         let mut chunk = [0u8; 512];
         armer::scan(&mut stage, &mut chunk, &obc_dfu::RELEASE_PUBKEY)
     });
-    scanned.map_err(|_| ScanError::Io)?
+    Ok(ScannedPackage { package, image: scanned.map_err(|_| ScanError::Io)?? })
+}
+
+pub(crate) struct ScannedPackage {
+    package: PackageRef,
+    image: StagedRef,
+}
+
+fn check_package(store: &Flat, package: PackageRef) -> Result<(), ScanError> {
+    package.check(store).map_err(|error| match error.code {
+        wire::ErrorCode::MediaIo => ScanError::Io,
+        _ => ScanError::Missing,
+    })
 }
 
 /// Write the running image into a fresh rollback reserve and resolve the reserve's extents.
@@ -387,15 +415,14 @@ macro_rules! statusf {
 ///
 /// `cached` is the [`StagedRef`] the confirm's preceding scan already validated, so the arm drops
 /// straight to the rollback with no second full read and CRC of the package. It is absent only for
-/// an install that arrives with no preceding scan. A stale carried ref is safe: the bootloader
-/// re-reads and re-CRCs the raw extents before it erases, so a mismatch costs at worst a
-/// `StageRejected` next boot. This is not a re-validation point.
+/// an install that arrives with no preceding scan. The confirmed head must still match after the
+/// asynchronous rollback write, immediately before committing the boot state.
 pub(crate) async fn run_install(
     store: &'static Flat,
     writer: &Writer,
     settings: &mut RramSettingsStore,
     wdt: &mut Option<wdt::WatchdogHandle>,
-    cached: Option<StagedRef>,
+    cached: Option<ScannedPackage>,
 ) -> Option<obc_app::DfuInstallError> {
     // The record shows which path armed: the normal confirm carries the scan's ref, and the
     // fallback re-reads here.
@@ -408,7 +435,7 @@ pub(crate) async fn run_install(
         // The confirm's scan already read and CRC'd the whole image; carry that verdict.
         Some(staged) => staged,
         // Fallback: an install with no preceding scan. Read and CRC the package now.
-        None => match scan_package(store) {
+        None => match scan_package(store, None) {
             Ok(staged) => {
                 // The CRC pass over a 900 KB package takes seconds; pet before the reserve.
                 pet(wdt);
@@ -438,7 +465,11 @@ pub(crate) async fn run_install(
         None => None,
     };
 
-    match commit_arm(settings, &current, staged, rollback) {
+    if let Err(e) = check_package(store, staged.package) {
+        report_scan_error("confirmed package", e);
+        return Some(obc_app::DfuInstallError::Scan(map_scan_error(e)));
+    }
+    match commit_arm(settings, &current, staged.image, rollback) {
         Ok(report) => {
             statusf!("scan ok: {} ({} B, {} extent(s))", report.staged_version, report.staged_len, report.extent_count);
             match report.rollback {
@@ -486,10 +517,11 @@ fn pet(wdt: &mut Option<wdt::WatchdogHandle>) {
 /// [`run_install`]; the confirm then arms with no second full read and CRC pass over the package.
 pub(crate) fn run_scan(
     store: &Flat,
+    requested: Option<PackageRef>,
     settings: &mut RramSettingsStore,
     wdt: &mut Option<wdt::WatchdogHandle>,
-) -> Result<(obc_app::DfuScanReport, StagedRef), obc_app::DfuScanError> {
-    let staged = scan_package(store).map_err(map_scan_error)?;
+) -> Result<(obc_app::DfuScanReport, ScannedPackage), obc_app::DfuScanError> {
+    let staged = scan_package(store, requested).map_err(map_scan_error)?;
     // The full CRC pass over a 900 KB package takes seconds; feed the dog before returning.
     pet(wdt);
     // The no-rollback fact is knowable before the arm from the boot-state page: `Idle` with no
@@ -498,7 +530,7 @@ pub(crate) fn run_scan(
     // rolled back.
     let installed = verified_running_image(settings);
     let mut staged_version: heapless::String<32> = heapless::String::new();
-    let _ = staged_version.push_str(staged.header.fw_version_str());
+    let _ = staged_version.push_str(staged.image.header.fw_version_str());
     // The installed side of the confirm screen, and its same-version equality check, must speak
     // the same dialect as the staged side: the OBCU version string, with the build's git hash as
     // the dev-device fallback. That is the rule `link::identity` publishes over DIS and USB, so the

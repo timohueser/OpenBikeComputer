@@ -181,6 +181,11 @@ export class FlatStoreClient {
             length: source.payloadLength.toString(), crc: source.payloadCrc32 >>> 0 }, Opcode.ArchiveRide, { signal }));
     }
 
+    async requestInstall(receipt: { storeId: string; objectId: bigint; revision: bigint }, signal?: AbortSignal): Promise<void> {
+        await this.io.run({ op: "requestInstall", store: receipt.storeId, id: receipt.objectId.toString(),
+            revision: receipt.revision.toString() }, Opcode.RequestInstall, { signal });
+    }
+
     async arm(ref: { objectId: bigint; expectedRevision: bigint }, signal?: AbortSignal): Promise<ArmResponse> {
         return body(await this.io.run({ op: "arm", id: ref.objectId.toString(), revision: ref.expectedRevision.toString() }, Opcode.Arm, { signal }));
     }

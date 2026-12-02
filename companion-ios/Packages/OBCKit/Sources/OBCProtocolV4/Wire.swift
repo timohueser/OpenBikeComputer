@@ -63,6 +63,7 @@ public enum Opcode: UInt8, CaseIterable, Hashable, Sendable {
     case arm = 7
     case format = 8
     case archiveRide = 9
+    case requestInstall = 11
 }
 
 public struct CatalogFlags: OptionSet, Hashable, Sendable {
@@ -105,6 +106,7 @@ public struct GetResult: Hashable, Sendable {
 }
 
 public struct PutResult: Hashable, Sendable {
+    public let storeID: StoreID?
     public let objectID: ObjectID
     public let revision: Revision
     public let payloadLength: UInt64
@@ -198,7 +200,7 @@ public struct ControlFrame: Hashable, Sendable {
 
     private static func validate(_ payload: Data, opcode: Opcode) throws {
         let length = switch opcode {
-        case .list, .format: 32
+        case .list, .format, .requestInstall: 32
         case .status, .get, .remove, .arm: 16
         case .archiveRide: 44
         case .put: 84
@@ -250,6 +252,10 @@ public struct ControlFrame: Hashable, Sendable {
             guard try c.u64() != 0, try c.u64() != 0 else { throw WireError.invalidCombination }
         case .cancel:
             guard try c.u32() != 0 else { throw WireError.invalidCombination }
+        case .requestInstall:
+            guard try c.read(count: 16).contains(where: { $0 != 0 }), try c.u64() != 0, try c.u64() != 0 else {
+                throw WireError.invalidCombination
+            }
         case .archiveRide:
             guard try c.read(count: 16).contains(where: { $0 != 0 }),
                   try c.u64() != 0, try c.u64() != 0, try c.u64() != 0 else {

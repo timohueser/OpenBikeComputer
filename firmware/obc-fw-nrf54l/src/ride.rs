@@ -715,11 +715,8 @@ pub(crate) async fn run_app(
     // first successful present below. A boot that cannot reach a presented frame never confirms, and
     // the rollback fires next boot.
     let mut trial_confirm_pending = true;
-    // The scan's validated `StagedRef`, parked between the scan that produced it and the confirm's
-    // install, so the arm reuses that read and CRC pass. A failed re-scan clears it, and a stale ref
-    // is safe because the bootloader re-verifies after the reboot. `None` makes `run_install` fall
-    // back to a fresh scan.
-    let mut cached_staged: Option<obc_dfu::StagedRef> = None;
+    let mut requested_package = None;
+    let mut cached_staged = None;
 
     // The saved-sensor addresses last pushed to the central manager, so the reconcile below drives a
     // save or forget only on an actual change and a steady state never interrupts a live link. It
@@ -871,13 +868,9 @@ pub(crate) async fn run_app(
             // steady state dirties nothing.
             exec.facts.note_link(crate::ble::app_ble_status());
 
-            // Mirror the ride-recording state to the BLE plane's install busy-gate, and drain a
-            // BLE-initiated install request into the on-glass flow. The phone can request an install;
-            // only the rider installs. The atomic is consumed only when the flow actually opened: a
-            // `false` is a deferral, so the request stays pending and retries next pass.
             crate::link::set_recording(app.recording());
-            if crate::link_control::dfu_install_pending() && app.open_remote_dfu_check() {
-                let _ = crate::link_control::take_dfu_install_ble();
+            if let Some(package) = crate::link_control::open_install_request(app) {
+                requested_package = Some(package);
             }
             if let Some((utc, offset_min)) = crate::link_control::take_ble_clock() {
                 app.stamp_clock_ble(utc, offset_min);
@@ -1023,13 +1016,19 @@ pub(crate) async fn run_app(
                         }
                     }
                 }
-                DfuEffect::Scan { token } => {
+                DfuEffect::Scan { token } => 'scan: {
                     // The read-only "Checking card..." step: validate the staged package and answer
                     // the app. The scan touches nothing, so it needs no ride-state guard.
+                    use obc_app::dfu::ScanTarget;
+                    let package = match app.dfu_scan_target(token, &mut requested_package) {
+                        ScanTarget::Superseded => break 'scan,
+                        ScanTarget::Card => None,
+                        ScanTarget::Package(package) => Some(package),
+                    };
                     let result = {
                         let mut store_guard = shared.lock().await;
                         let SharedSettings { settings: settings_store, .. } = &mut *store_guard;
-                        crate::dfu::run_scan(flat, settings_store, &mut wdt)
+                        crate::dfu::run_scan(flat, package, settings_store, &mut wdt)
                     };
                     // Park the validated ref for the confirm's install and answer the app with just
                     // the report. A failed scan clears any prior ref, because the catalog may have

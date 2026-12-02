@@ -1386,17 +1386,24 @@ impl App {
         self.catalogs.begin_day_profile_fill()
     }
 
-    /// Open the on-glass DFU check flow from a remote BLE `installFw` request: push the checking
+    /// Open the on-glass DFU check flow from a remote request: push the checking
     /// card and post [`DfuAction::Scan`](crate::activity::DfuAction). It never installs; only the
     /// rider's Select press on the confirm screen arms an install.
     ///
-    /// Returns `true` when the flow opened. `false` defers: the board keeps the request pending
+    /// Returns the scan token when the flow opened. `None` defers: the board keeps the request pending
     /// and retries next pass, so an inconvenient moment delays the card rather than dropping it.
     /// The one deferral that never retries is a confirmed shutdown, where there is no next pass
     /// and a card would take [`power_off_requested`](App::power_off_requested) back to `false`.
-    pub fn open_remote_dfu_check(&mut self) -> bool {
+    pub fn open_remote_dfu_check(&mut self) -> Option<crate::device_core::OperationToken<crate::device_core::DfuTag>> {
         let dfu_screen_up = self.ui.stack.iter().any(|s| {
-            matches!(s, Screen::DfuCheck(_) | Screen::DfuConfirm(_) | Screen::DfuProgress(_) | Screen::DfuError(_))
+            matches!(
+                s,
+                Screen::DfuCheck(_)
+                    | Screen::DfuConfirm(_)
+                    | Screen::DfuProgress(_)
+                    | Screen::DfuInstalling(_)
+                    | Screen::DfuError(_)
+            )
         });
         if self.passkey_card_up()
             || self.ui.hold_charging()
@@ -1405,9 +1412,9 @@ impl App {
             || self.recorder.recording()
             || self.power_off_requested()
         {
-            return false;
+            return None;
         }
-        self.dfu.admit_intent(crate::dfu::DfuIntent::ScanRequested);
+        let token = self.dfu.admit_intent(crate::dfu::DfuIntent::ScanRequested);
         // Through `apply`, not `stack.push`: pushing raw would step around the rule every other
         // arrival obeys, that nothing lands on top of a drawer.
         screen::apply(
@@ -1415,7 +1422,23 @@ impl App {
             screen::Transition::Push(Screen::DfuCheck(crate::screen::DfuCheckScreen::new())),
         );
         self.ui.map_dirty = true;
-        true
+        Some(token)
+    }
+
+    /// Only the current scan can consume a receipt, and a local scan owns no remote receipt.
+    pub fn dfu_scan_target<P>(
+        &self,
+        token: crate::device_core::OperationToken<crate::device_core::DfuTag>,
+        requested: &mut Option<(crate::device_core::OperationToken<crate::device_core::DfuTag>, P)>,
+    ) -> crate::dfu::ScanTarget<P> {
+        use crate::dfu::ScanTarget;
+        if !self.dfu.is_current(token) {
+            return ScanTarget::Superseded;
+        }
+        match requested.take() {
+            Some((scan, package)) if token == scan => ScanTarget::Package(package),
+            _ => ScanTarget::Card,
+        }
     }
 
     /// Debug bench: start a route plan from `from` to `to` (both `(lon, lat)` µdeg) exactly as
@@ -6125,7 +6148,7 @@ mod tests {
     fn remote_dfu_check_opens_scan_flow_once() {
         use crate::activity::DfuAction;
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        assert!(app.open_remote_dfu_check(), "an idle app opens the flow");
+        assert!(app.open_remote_dfu_check().is_some(), "an idle app opens the flow");
         let checks = app.ui.stack.iter().filter(|s| matches!(s, Screen::DfuCheck(_))).count();
         assert_eq!(checks, 1, "exactly one wait screen pushed");
         assert_eq!(drain_dfu(&mut app), Some(DfuAction::Scan), "a Scan is posted — NEVER Install");
@@ -6133,16 +6156,34 @@ mod tests {
     }
 
     #[test]
+    fn backing_out_of_an_issued_scan_keeps_the_next_remote_package_with_its_own_effect() {
+        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+        let a = app.open_remote_dfu_check().unwrap();
+        app.apply_gesture(Gesture::Back);
+        let first = app.dfu.next_effect().unwrap();
+        let b = app.open_remote_dfu_check().unwrap();
+        assert_eq!(first.token(), a);
+        let mut package = Some((b, "second upload"));
+        assert!(matches!(app.dfu_scan_target(first.token(), &mut package), crate::dfu::ScanTarget::Superseded));
+        let second = app.dfu.next_effect().unwrap();
+        assert_eq!(second.token(), b);
+        assert!(matches!(
+            app.dfu_scan_target(second.token(), &mut package),
+            crate::dfu::ScanTarget::Package("second upload")
+        ));
+    }
+
+    #[test]
     fn remote_dfu_check_defers_behind_the_passkey_card() {
         use crate::activity::DfuAction;
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
         let _ = app.ui.stack.push(Screen::Passkey(crate::screen::PasskeyScreen::new(PERMIT, 123_456)));
-        assert!(!app.open_remote_dfu_check(), "deferred while the pairing code shows");
+        assert!(app.open_remote_dfu_check().is_none(), "deferred while the pairing code shows");
         assert!(!app.ui.stack.iter().any(|s| matches!(s, Screen::DfuCheck(_))), "nothing pushed");
         assert_eq!(drain_dfu(&mut app), None, "nothing posted");
         // The card clears (pairing completed/failed) → the retried drain opens the flow.
         app.ui.stack.pop();
-        assert!(app.open_remote_dfu_check(), "opens once the card cleared");
+        assert!(app.open_remote_dfu_check().is_some(), "opens once the card cleared");
         assert!(matches!(app.top_screen(), Screen::DfuCheck(_)));
         assert_eq!(drain_dfu(&mut app), Some(DfuAction::Scan));
     }
@@ -6152,10 +6193,10 @@ mod tests {
         use crate::activity::DfuAction;
         // A remote-opened flow blocks a second remote open — even after its Scan drained.
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        assert!(app.open_remote_dfu_check());
-        assert!(!app.open_remote_dfu_check(), "undrained Scan + wait screen ⇒ deferred");
+        assert!(app.open_remote_dfu_check().is_some());
+        assert!(app.open_remote_dfu_check().is_none(), "undrained Scan + wait screen ⇒ deferred");
         assert_eq!(drain_dfu(&mut app), Some(DfuAction::Scan), "the one Scan");
-        assert!(!app.open_remote_dfu_check(), "wait screen still up ⇒ still deferred");
+        assert!(app.open_remote_dfu_check().is_none(), "wait screen still up ⇒ still deferred");
         assert_eq!(app.ui.stack.iter().filter(|s| matches!(s, Screen::DfuCheck(_))).count(), 1);
 
         // The rider's own confirm screen (menu-opened flow) blocks a remote open the same way.
@@ -6167,13 +6208,13 @@ mod tests {
         };
         let report = crate::dfu::DfuScanReport { installed: mk("v1"), staged: mk("v2"), first_install: false };
         let _ = app.ui.stack.push(Screen::DfuConfirm(crate::screen::DfuConfirmScreen::new(PERMIT, report)));
-        assert!(!app.open_remote_dfu_check(), "a confirm on the stack ⇒ deferred, never yanked");
+        assert!(app.open_remote_dfu_check().is_none(), "a confirm on the stack ⇒ deferred, never yanked");
         assert_eq!(drain_dfu(&mut app), None);
 
         // Recording defers (the arm ends in a reboot — a live ride would be lost).
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
         app.test_start_ride();
-        assert!(!app.open_remote_dfu_check(), "deferred while recording");
+        assert!(app.open_remote_dfu_check().is_none(), "deferred while recording");
         assert_eq!(drain_dfu(&mut app), None);
     }
 

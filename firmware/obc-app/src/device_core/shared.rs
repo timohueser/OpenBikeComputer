@@ -97,6 +97,10 @@ impl<Tag> TokenSource<Tag> {
         OperationToken { generation: self.generation, tag: PhantomData }
     }
 
+    pub(crate) fn current(&self) -> Option<OperationToken<Tag>> {
+        (self.generation != 0).then_some(OperationToken { generation: self.generation, tag: PhantomData })
+    }
+
     /// Cancel, replace, or close out a finished operation without starting new work: outstanding
     /// tokens stop being current, so their outcomes are rejected when they land. A domain owner
     /// calls this on cancellation, on replacement, and when it accepts a terminal outcome.
