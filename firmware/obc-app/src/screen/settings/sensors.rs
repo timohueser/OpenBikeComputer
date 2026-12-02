@@ -139,7 +139,7 @@ impl SensorScanScreen {
         SensorScanScreen { slot, selected: 0 }
     }
 
-    fn hits<'a>(
+    pub(crate) fn hits<'a>(
         &self,
         all: &'a [crate::sensors::SensorScanHit],
     ) -> impl Iterator<Item = &'a crate::sensors::SensorScanHit> {
@@ -149,6 +149,11 @@ impl SensorScanScreen {
 
     fn count(&self, all: &[crate::sensors::SensorScanHit]) -> usize {
         self.hits(all).count()
+    }
+
+    /// The hit under the cursor among `len` hits.
+    pub(crate) fn cursor(&self, len: usize) -> usize {
+        self.selected.min(len.saturating_sub(1))
     }
 
     /// True while the scan has found nothing, so nothing can be selected and Back cancels it.
@@ -202,7 +207,7 @@ impl SensorScanScreen {
             return;
         }
 
-        let selected = self.selected.min(len - 1);
+        let selected = self.cursor(len);
         let visible = ((bottom - LIST_TOP + ROW_GAP) / (ROW_TWO + ROW_GAP)).max(1) as usize;
         let first = window_start(selected, visible, len);
         for (i, hit) in self.hits(rx.sensor_scan_hits).enumerate().skip(first).take(visible) {

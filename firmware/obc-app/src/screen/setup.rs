@@ -6,8 +6,14 @@
 //! `SetupStep::ORDER`, its screen, and its arm in [`screen`].
 //!
 //! The first step is Hello: a greeting in the four UI languages, because the language is not chosen
-//! yet. Every step after it is a titled page: [`title_bar`] at its head and the [`hint`] at its
-//! foot. The last step, All set, sums up the setup, and its Select opens Home.
+//! yet. Every step after it is a titled page with [`title_bar`] at its head. Each counted step has
+//! the foot under it. The last step, All set, sums up the setup and ends in its one button, which
+//! opens Home. The pairing step is in [`pairing`], the sensors step in [`sensors`], and the
+//! drawings of the steps in [`art`].
+
+mod art;
+mod pairing;
+mod sensors;
 
 use core::fmt::Write;
 
@@ -21,23 +27,22 @@ use obc_render::{
 use crate::effort::Metric;
 use crate::i18n::t;
 use crate::input::Gesture;
-use crate::settings::{Language, Settings, SetupStep, Theme, Units, SENSOR_SLOTS};
+use crate::settings::{Language, Settings, SetupStep, Theme, Units};
 use crate::{AppState, Msg};
+
+pub use pairing::{SetupNoAppScreen, SetupPairedScreen, SetupQrScreen};
+pub use sensors::{SetupSensorScanScreen, SetupSensorsScreen};
 
 use super::context_drawer::{ContextDrawerScreen, ContextValue};
 use super::home::contours;
-use super::pair_code::code_page;
-use super::settings::{kind_msg, status_line, wake_msg, LanguageScreen, SensorScanScreen};
-use super::vocab::chrome::{
-    card_check, copy_w, row_check, title_frame, wrapped, wrapped_line_pitch, LIST_TOP, ROW_CHECK_HALF, TITLE_BAR_H,
-};
+use super::settings::LanguageScreen;
+use super::vocab::chrome::{copy_w, row_check, title_frame, LIST_TOP, TITLE_BAR_H};
 use super::vocab::flags::{FLAG_H, FLAG_W};
 use super::vocab::foot::{foot, Part, FOOT_H};
 use super::vocab::list::on_step;
 use super::vocab::rows::{
-    action_row, choice_row, nav_row, row_rect, row_tick, Guard, Line2, ROW_GAP, ROW_ONE, ROW_TWO, ROW_X,
+    action_row, choice_row, nav_row, raised, row_rect, row_tick, Guard, Line2, ROW_GAP, ROW_ONE, ROW_TWO, ROW_X,
 };
-use super::vocab::tiles::{tile, zone_tile};
 use super::{palette, Ctx, Render, Screen, Transition};
 
 /// The screen of the current setup step, or `None` once setup is done.
@@ -201,15 +206,22 @@ impl SetupLanguageScreen {
 /// bottom, then the right. They are English in every language, so they are not catalog strings.
 const BUTTON_NAMES: [&str; 4] = ["UP", "DOWN", "SELECT", "BACK"];
 
-/// The button lesson: a signpost board beside each button, pointing at it, and the one gesture
-/// worth knowing before the first ride. A press fills its board. Until all four are filled every
-/// press only fills, Back included, so the lesson cannot be left by a press it asks for. Then the
-/// page acts as every setup page: Select continues and Back returns to the language step.
+/// The button lesson: a drawing of the device that counts the buttons tried, each lit on its flank
+/// once pressed. Until all four are pressed every press only lights its button, Back included, so
+/// the lesson cannot be left by a press it asks for. Then the page names the one gesture worth
+/// knowing for later and acts as every setup page: Select continues and Back returns to the
+/// language step.
 #[derive(Debug, Default)]
 pub struct SetupButtonsScreen {
     /// Up, Down, Select and Back.
     pressed: [bool; 4],
 }
+
+/// The top of the device drawing: under the title, and lower once the lesson names the Back hold
+/// over it.
+const DEVICE_TOP: [i32; 2] = [TITLE_BAR_H + 56, TITLE_BAR_H + 82];
+/// The capital tops of the two lines of the Back hold.
+const HOLD_LINES: [i32; 2] = [TITLE_BAR_H + 23, TITLE_BAR_H + 47];
 
 impl SetupButtonsScreen {
     fn learnt(&self) -> bool {
@@ -239,12 +251,19 @@ impl SetupButtonsScreen {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
         title_bar(cv, w, h, SetupStep::Buttons, rx.t(Msg::SetupButtonsTitle));
-        for (i, name) in BUTTON_NAMES.into_iter().enumerate() {
-            board(cv, w, BOARD_ROWS[i % 2], i >= 2, name, self.pressed[i]);
+        let learnt = self.learnt();
+        if learnt {
+            let after = rx.t(Msg::SetupAfterSetup);
+            cv.text(after, cap_at(w / 2, HOLD_LINES[0], Font::Caption), Font::Caption, TextAlign::Center, SUBTEXT);
+            let hold = rx.t(Msg::SetupHoldBackMenu);
+            let font = fit_font(hold, copy_w(w), &[Font::Label, Font::Caption]);
+            cv.text(hold, cap_at(w / 2, HOLD_LINES[1], font), font, TextAlign::Center, INK);
         }
-        let y = wrapped(cv, rx.t(Msg::SetupHoldBack), w / 2, TIP_TOP, copy_w(w), Font::Label, INK);
-        wrapped(cv, rx.t(Msg::SetupMenuAnywhere), w / 2, y, copy_w(w), Font::Label, SUBTEXT);
-        if self.learnt() {
+        let mut count = heapless::String::<8>::new();
+        let _ = write!(count, "{}/4", self.pressed.iter().filter(|&&p| p).count());
+        let at = (w / 2 - 41, DEVICE_TOP[learnt as usize]);
+        art::lesson_device(cv, at, BUTTON_NAMES, self.pressed, &count, rx.t(Msg::SetupTried));
+        if learnt {
             foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupContinue)), Part::Ok]);
         } else {
             foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupPressEach))]);
@@ -252,44 +271,8 @@ impl SetupButtonsScreen {
     }
 }
 
-/// The tops of the upper and the lower row of boards. Each row stands near the height of its
-/// buttons, which sit on the flanks below the panel's middle.
-const BOARD_ROWS: [i32; 2] = [130, 194];
-const BOARD_H: i32 = 40;
-const TIP_TOP: i32 = 64;
-
-/// One lesson board, Hello's signpost board laid flat: its tip points at the flank the button is
-/// on, left or `right`. A pressed board is filled amber like the brand signpost's.
-fn board(cv: &mut impl Surface, w: i32, top: i32, right: bool, name: &str, pressed: bool) {
-    use palette::*;
-    // The board as `(tip, base, end)` x values, mirrored for the right flank, and its half-height.
-    let (tip, base, end) = if right { (w - 10, w - 22, w / 2 + 3) } else { (10, 22, w / 2 - 3) };
-    let (cy, r) = (top + BOARD_H / 2, BOARD_H / 2);
-    if pressed {
-        arrow(cv, (tip, base, end), cy, r, AMBER);
-    } else {
-        // A 2 px wood outline: the inner board's edges run parallel to the outer ones.
-        let s = if right { -1 } else { 1 };
-        arrow(cv, (tip, base, end), cy, r, WOOD);
-        arrow(cv, (tip + 3 * s, base + s, end - 2 * s), cy, r - 2, PARCHMENT);
-    }
-    let color = if pressed { ON_ACCENT } else { INK };
-    cv.text_vcentered(name, (base + end) / 2, (top, BOARD_H), Font::Label, TextAlign::Center, color);
-}
-
-/// Fill an arrow board centred on `cy`, `r` its half-height: the tip at x `tip`, the body from
-/// `base` to `end`. It is three triangles, as the signpost's boards are.
-fn arrow(cv: &mut impl Surface, (tip, base, end): (i32, i32, i32), cy: i32, r: i32, color: u16) {
-    let t = Point::new(tip, cy);
-    let (a, b) = (Point::new(base, cy - r), Point::new(end, cy - r));
-    let (c, d) = (Point::new(end, cy + r), Point::new(base, cy + r));
-    cv.triangle(t, a, d, color);
-    cv.triangle(a, b, c, color);
-    cv.triangle(a, c, d, color);
-}
-
-/// The units step: Metric or Imperial, each with the symbols it reads in, over the ride tiles in
-/// the units under the cursor.
+/// The units step: Metric and Imperial as two cards, each with the symbols it reads in and the
+/// sample ride in its own units, so the rider compares 86.4 km with 53.7 mi before choosing.
 #[derive(Debug)]
 pub struct SetupUnitsScreen(pub(crate) Units);
 
@@ -310,18 +293,31 @@ impl SetupUnitsScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
+        use palette::*;
         let (w, h) = (rx.w, rx.h);
         title_bar(cv, w, h, SetupStep::Units, rx.t(Msg::SetupUnits));
-        for (i, units) in Units::ALL.into_iter().enumerate() {
-            let area = row_rect(LIST_TOP + i as i32 * (ROW_TWO + ROW_GAP), w, ROW_TWO);
+        let lang = rx.settings.language;
+        // The symbols start in one column, past the longer name.
+        let names = Units::ALL.map(|u| u.name(lang));
+        let symbols_dx = 10 + names.iter().map(|n| text_width(n, Font::Label) as i32).max().unwrap_or(0) + 10;
+        for ((units, name), card) in Units::ALL.into_iter().zip(names).zip(two_cards(w, h)) {
+            let selected = units == self.0;
+            let ink = raised(cv, card, selected, Guard::Press, 0.0);
+            let sub = if selected { SUBTEXT_ON_ACCENT } else { SUBTEXT };
+            let (x, y, cw) = (card.top_left.x, card.top_left.y, card.size.width as i32);
+            cv.text(name, cap_at(x + 10, y + 8, Font::Label), Font::Label, TextAlign::Left, ink);
             let symbols = if units.is_imperial() { "mi \u{b7} ft" } else { "km \u{b7} m" };
-            let name = units.name(rx.settings.language);
-            nav_row(cv, area, name, Some(Line2::text(symbols)), units == self.0, true, false);
+            cv.text(symbols, cap_at(x + symbols_dx, y + 10, Font::Caption), Font::Caption, TextAlign::Left, sub);
             if units == rx.settings.units {
-                row_tick(cv, area, units == self.0);
+                row_tick(cv, rect(x, y + 2, cw, 27), selected);
+            }
+            cv.hline(x + 11, y + 33, cw - 22, if selected { WOOD } else { RULE });
+            for (i, (value, caption)) in sample_ride(units).into_iter().enumerate() {
+                let cx = x + cw / 4 + i as i32 * cw / 2;
+                cv.text(&value, cap_at(cx, y + 43, Font::Display), Font::Display, TextAlign::Center, ink);
+                cv.text(caption, cap_at(cx, y + 73, Font::Label), Font::Label, TextAlign::Center, sub);
             }
         }
-        ride_preview(cv, rx, self.0);
         foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
@@ -356,221 +352,11 @@ impl SetupThemeScreen {
             let committed = theme == rx.settings.theme;
             choice_row(cv, area, name, theme == self.0, committed, |cv, x, y| swatch(cv, x, y, theme));
         }
-        ride_preview(cv, rx, rx.settings.units);
-        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
-    }
-}
-
-/// The sensors step: the three slots of Settings' Sensors page over Skip, which reads Continue
-/// once a sensor is saved. Select on a slot opens the scan list for its kind, where a pick saves
-/// the sensor and returns here. An empty slot says how to wake its sensor, and a saved one shows
-/// its live status.
-#[derive(Debug, Default)]
-pub struct SetupSensorsScreen {
-    /// A slot, or [`SKIP`].
-    selected: usize,
-}
-
-/// The Skip row's index, after the slots.
-const SKIP: usize = SENSOR_SLOTS;
-
-fn sensors_saved(s: &Settings) -> usize {
-    s.saved_sensors.iter().filter(|s| s.present).count()
-}
-
-fn any_sensor_saved(s: &Settings) -> bool {
-    sensors_saved(s) > 0
-}
-
-fn any_limit_set(s: &Settings) -> bool {
-    s.max_hr != 0 || s.ftp_w != 0
-}
-
-impl SetupSensorsScreen {
-    /// The cursor opens on Continue when a sensor is already saved, and on the first slot if not.
-    pub fn new(s: &Settings) -> Self {
-        SetupSensorsScreen { selected: if any_sensor_saved(s) { SKIP } else { 0 } }
-    }
-
-    pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
-        match g {
-            Gesture::Step(n) => on_step(&mut self.selected, n, SKIP + 1),
-            Gesture::Press if self.selected == SKIP => finish(SetupStep::Sensors, cx),
-            Gesture::Press => {
-                Transition::Push(Screen::SetupSensorScan(SetupSensorScanScreen::new(self.selected as u8)))
-            }
-            Gesture::Back => back(SetupStep::Sensors, cx),
-            Gesture::Hold | Gesture::BackHold => Transition::None,
-        }
-    }
-
-    pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        let (w, h) = (rx.w, rx.h);
-        title_bar(cv, w, h, SetupStep::Sensors, rx.t(Msg::SensorsTitle));
-        let saved = rx.settings.saved_sensors;
-        for (slot, sensor) in saved.iter().enumerate() {
-            let area = row_rect(LIST_TOP + slot as i32 * (ROW_TWO + ROW_GAP), w, ROW_TWO);
-            let mut line = heapless::String::<24>::new();
-            if sensor.present {
-                let status = rx.sensor_status.get(slot).copied().unwrap_or_default();
-                status_line(&mut line, true, status, rx.settings.language);
-            } else {
-                let _ = line.push_str(rx.t(wake_msg(slot)));
-            }
-            nav_row(cv, area, rx.t(kind_msg(slot)), Some(Line2::text(&line)), slot == self.selected, true, false);
-        }
-        let y = h - 8 - FOOT_H - 12 - ROW_ONE;
-        continue_row(cv, rx, y, any_sensor_saved(rx.settings), self.selected == SKIP);
-        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
-    }
-}
-
-/// The sensors step's scan list: the Settings scan list for one slot, under the step's title bar
-/// and over its hint.
-#[derive(Debug)]
-pub struct SetupSensorScanScreen(SensorScanScreen);
-
-/// A scan list's title: its sensor kind, short and in capitals as every setup title is, so it fits
-/// beside the step count.
-pub(crate) fn scan_title(slot: usize) -> Msg {
-    match slot {
-        0 => Msg::SetupHeartRate,
-        1 => Msg::SetupPower,
-        _ => Msg::SetupCadence,
-    }
-}
-
-impl SetupSensorScanScreen {
-    pub fn new(slot: u8) -> Self {
-        SetupSensorScanScreen(SensorScanScreen::new(slot))
-    }
-
-    pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
-        self.0.handle(g, cx)
-    }
-
-    pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        let (w, h) = (rx.w, rx.h);
-        title_bar(cv, w, h, SetupStep::Sensors, rx.t(scan_title(self.0.slot as usize)));
-        self.0.draw_list(cv, rx, h - 8 - FOOT_H - 12);
-        if self.0.searching(rx.sensor_scan_hits) {
-            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
-        } else {
-            foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
-        }
-    }
-}
-
-/// The pairing step: the code that opens the app on this OBC (BLE spec §9). The OBC advertises and
-/// accepts pairing while the step shows, and a bond ends the step (see
-/// [`App::set_ble_status`](crate::App::set_ble_status)). Back asks whether to ride without the app.
-#[derive(Debug)]
-pub struct SetupQrScreen;
-
-impl SetupQrScreen {
-    pub fn handle(&mut self, g: Gesture, _cx: &mut Ctx) -> Transition {
-        match g {
-            Gesture::Back => Transition::Push(Screen::SetupNoApp(SetupNoAppScreen::default())),
-            _ => Transition::None,
-        }
-    }
-
-    pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        let (w, h) = (rx.w, rx.h);
-        title_bar(cv, w, h, SetupStep::Qr, rx.t(Msg::SetupQr));
-        code_page(cv, rx);
-        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupNoApp)), Part::Back]);
-    }
-}
-
-/// The pairing step's way out: what works without the app and what needs it, over a row back to
-/// the code and Skip, which ends the step. Back walks on to the step before the pairing step, so
-/// that step stays one press away, as on every setup page.
-#[derive(Debug, Default)]
-pub struct SetupNoAppScreen {
-    /// 0 returns to the code, 1 is Skip.
-    selected: usize,
-}
-
-/// What works without the app, then what needs it: a heading and its two items each.
-const NO_APP: [(Msg, [Msg; 2]); 2] = [
-    (Msg::SetupOffline, [Msg::MenuMap, Msg::SetupRecording]),
-    (Msg::SetupNeedsApp, [Msg::MenuRoutes, Msg::SetupRideSync]),
-];
-
-impl SetupNoAppScreen {
-    pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
-        match g {
-            Gesture::Step(n) => on_step(&mut self.selected, n, 2),
-            Gesture::Press if self.selected == 0 => Transition::Pop,
-            Gesture::Press => finish(SetupStep::Qr, cx),
-            Gesture::Back => back(SetupStep::Qr, cx),
-            Gesture::Hold | Gesture::BackHold => Transition::None,
-        }
-    }
-
-    pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        use palette::*;
-        let (w, h) = (rx.w, rx.h);
-        title_bar(cv, w, h, SetupStep::Qr, rx.t(Msg::SetupNoAppTitle));
-        let mut y = LIST_TOP + 4;
-        for (i, (heading, items)) in NO_APP.into_iter().enumerate() {
-            cv.text(rx.t(heading), Point::new(ROW_X, y), Font::Caption, TextAlign::Left, SUBTEXT);
-            y += wrapped_line_pitch(Font::Caption);
-            for item in items {
-                let cy = y + Font::Label.cap_mid() as i32;
-                if i == 0 {
-                    row_check(cv, Point::new(ROW_X + 8, cy), INK);
-                } else {
-                    phone(cv, ROW_X + 8, cy);
-                }
-                cv.text(rx.t(item), Point::new(ROW_X + 24, y), Font::Label, TextAlign::Left, INK);
-                y += wrapped_line_pitch(Font::Label);
-            }
-            y += 10;
-        }
-        let top = h - 8 - FOOT_H - 12 - 2 * ROW_ONE - ROW_GAP;
-        for (i, label) in [Msg::SetupShowCode, Msg::SetupSkip].into_iter().enumerate() {
-            let area = row_rect(top + i as i32 * (ROW_ONE + ROW_GAP), w, ROW_ONE);
-            action_row(cv, area, rx.t(label), None, i == self.selected, true, Guard::Press, 0.0);
+        for (i, (value, caption)) in sample_ride(rx.settings.units).into_iter().enumerate() {
+            example_tile(cv, example_area(w, h, i, 62), (&value, ""), caption, None);
         }
         foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
-}
-
-/// The page a bond opens over the pairing step: a check over "Phone paired", centred between the
-/// title bar and the hint. The bond has already saved the next step, so a power loss resumes there.
-/// Select goes on, and Back walks to the step before the pairing step, as on the skip-app page.
-#[derive(Debug)]
-pub struct SetupPairedScreen;
-
-impl SetupPairedScreen {
-    pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
-        match g {
-            Gesture::Press => go_to(cx.settings),
-            Gesture::Back => back(SetupStep::Qr, cx),
-            _ => Transition::None,
-        }
-    }
-
-    pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        use palette::*;
-        let (w, h) = (rx.w, rx.h);
-        title_bar(cv, w, h, SetupStep::Qr, rx.t(Msg::SetupPairedTitle));
-        let mid = (TITLE_BAR_H + h - 8 - FOOT_H) / 2;
-        card_check(cv, Point::new(w / 2, mid - 24), 24);
-        cv.text(rx.t(Msg::SetupPhonePaired), Point::new(w / 2, mid + 14), Font::Body, TextAlign::Center, INK);
-        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupContinue)), Part::Ok]);
-    }
-}
-
-/// A phone centred on `(cx, cy)`, the height of a Label capital: the app. The outline
-/// is doubled for a 2 px stroke, as the passkey card's phone is.
-fn phone(cv: &mut impl Surface, cx: i32, cy: i32) {
-    use palette::*;
-    cv.round_outline(rect(cx - 5, cy - 8, 10, 17), 3, INK);
-    cv.round_outline(rect(cx - 4, cy - 7, 8, 15), 2, INK);
-    cv.hline(cx - 1, cy + 4, 2, INK);
 }
 
 /// A theme's page in the flag slot: its paper, its ink round the edge, and two lines of text. The
@@ -590,8 +376,8 @@ fn swatch(cv: &mut impl Surface, x: i32, y: i32, theme: Theme) {
 /// The effort step: the two limits the effort zones are cut from, and a row that continues. A
 /// value row opens the drawer editor as a sheet over the page, as on the Ride settings page, and
 /// the editor's Select commits and saves the value. The last row reads Skip while neither limit
-/// is set, and opens the All set page. The ride tiles below show the zones a limit gives, and a
-/// plain tile without one.
+/// is set, and opens the All set page. Under Ride examples, a sample heart rate and power take the
+/// colour and the number of their zone once their own limit is set.
 #[derive(Debug, Default)]
 pub struct SetupEffortScreen {
     selected: usize,
@@ -600,8 +386,8 @@ pub struct SetupEffortScreen {
 /// The value rows, then the continue row at `LIMITS.len()`.
 const LIMITS: [(Msg, ContextValue); 2] = [(Msg::RideMaxHr, ContextValue::MaxHr), (Msg::RideFtp, ContextValue::Ftp)];
 
-/// The sample efforts the preview shows, in bpm and watts.
-const SAMPLE_EFFORT: [(Metric, u32); 2] = [(Metric::Hr, 152), (Metric::Power, 210)];
+/// The sample efforts the examples show, with their units.
+const SAMPLE_EFFORT: [(Metric, u32, &str); 2] = [(Metric::Hr, 152, "bpm"), (Metric::Power, 210, "W")];
 
 impl SetupEffortScreen {
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
@@ -634,31 +420,30 @@ impl SetupEffortScreen {
         }
         continue_row(cv, rx, y, any_limit_set(rx.settings), self.selected == LIMITS.len());
 
+        let heading = y + ROW_ONE + 3;
+        let examples = rx.t(Msg::SetupRideExamples);
+        cv.text(examples, cap_at(ROW_X + 2, heading, Font::Caption), Font::Caption, TextAlign::Left, SUBTEXT);
+        let tile_h = body_bottom(h) - (heading + 17);
         let limits = rx.settings.effort_limits();
-        for (i, (metric, value)) in SAMPLE_EFFORT.into_iter().enumerate() {
+        for (i, (metric, value, unit)) in SAMPLE_EFFORT.into_iter().enumerate() {
             let caption = rx.t(if metric == Metric::Hr { Msg::TileHr } else { Msg::TilePwr });
             let mut text = heapless::String::<8>::new();
             let _ = write!(text, "{value}");
-            let area = preview_tile(rx, i);
-            match metric.limit(limits) {
-                Some(limit) => zone_tile(cv, area, caption, &text, metric.zone_of(value, limit)),
-                None => {
-                    tile(cv, area, &rx.marquee, caption, &text, false, TextAlign::Left, PARCHMENT_SHADE, SUBTEXT, INK)
-                }
-            }
+            let zone = metric.limit(limits).map(|limit| metric.zone_of(value, limit));
+            example_tile(cv, example_area(w, h, i, tile_h), (&text, unit), caption, zone);
         }
         foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
-/// The last step: a check over one line each for the phone, the sensors and the zones, so the rider
-/// sees what setup holds and what it skipped. A skipped part adds a line that points to Settings.
-/// Select ends setup and opens Home, and Back returns to the effort step.
+/// The last step: what setup saved, then what it skipped under Add later in Settings, so the rider
+/// sees both. The parked bike stands beside Open Home, the page's one button: Select ends setup
+/// and opens Home, and Back returns to the effort step.
 #[derive(Debug)]
 pub struct SetupAllSetScreen;
 
-/// The top of the first summary line and the pitch of the lines.
-const SUMMARY: (i32, i32) = (TITLE_BAR_H + 96, 32);
+/// The rule over the bike and the button.
+const ALL_SET_RULE: i32 = 242;
 
 impl SetupAllSetScreen {
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
@@ -673,84 +458,152 @@ impl SetupAllSetScreen {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
         title_frame(cv, w, h, rx.t(Msg::SetupAllSet), "");
-        card_check(cv, Point::new(w / 2, TITLE_BAR_H + 56), 24);
         let lines = summary(rx.settings, rx.state.device.ble_paired);
-        // The lines are one block centred on the panel, their marks in a column at its left.
-        let font = Font::Label;
-        let widest = lines.iter().map(|(_, text)| text_width(text, font) as i32).max().unwrap_or(0);
-        let left = (w - MARK_W - widest) / 2;
-        for (i, (done, text)) in lines.iter().enumerate() {
-            let y = SUMMARY.0 + i as i32 * SUMMARY.1;
-            let mark = Point::new(left + ROW_CHECK_HALF, y + font.cap_mid() as i32);
-            let ink = if *done {
-                row_check(cv, mark, INK);
-                INK
-            } else {
-                cv.fill(rect(mark.x - ROW_CHECK_HALF, mark.y - 1, 2 * ROW_CHECK_HALF, 2), SUBTEXT);
-                SUBTEXT
-            };
-            cv.text(text, Point::new(left + MARK_W, y), font, TextAlign::Left, ink);
+        let saved = lines.iter().filter(|l| l.done).count() as i32;
+        let later = lines.len() as i32 - saved;
+        // A section is its heading, then its lines. One section spreads its lines; two sit closer.
+        let two = saved > 0 && later > 0;
+        let pitch = if two { 28 } else { 35 };
+        let section = |n: i32| if n == 0 { 0 } else { 25 + (n - 1) * pitch };
+        let block = section(saved) + section(later) + if two { pitch + 8 } else { 0 };
+        let mut y = (TITLE_BAR_H + ALL_SET_RULE) / 2 - 7 - (block + Font::Label.cap_height() as i32) / 2;
+        for (heading, done) in [(Msg::SetupSaved, true), (Msg::SetupAddLater, false)] {
+            if !lines.iter().any(|l| l.done == done) {
+                continue;
+            }
+            let heading = rx.t(heading);
+            cv.text(heading, cap_at(ROW_X + 2, y, Font::Caption), Font::Caption, TextAlign::Left, SUBTEXT);
+            y += 25;
+            for line in lines.iter().filter(|l| l.done == done) {
+                let mid = Point::new(ROW_X + 13, y + Font::Label.cap_height() as i32 / 2);
+                if done {
+                    row_check(cv, mid, INK);
+                } else {
+                    cv.fill(rect(mid.x - 6, mid.y - 1, 12, 2), SUBTEXT);
+                }
+                let font = fit_font(&line.text, w - ROW_X - 40, &[Font::Label, Font::Caption]);
+                cv.text(&line.text, cap_at(40, y, font), font, TextAlign::Left, INK);
+                y += pitch;
+            }
+            y += 8;
         }
-        if skipped(&lines) {
-            let y = SUMMARY.0 + 3 * SUMMARY.1 + 10;
-            cv.text(rx.t(Msg::SetupAddLater), Point::new(w / 2, y), Font::Caption, TextAlign::Center, SUBTEXT);
-        }
-        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupLetsRide)), Part::Ok]);
+        cv.hline(ROW_X, ALL_SET_RULE, w - 2 * ROW_X, RULE);
+        art::parked_bike(cv, ROW_X + 2, h - 24, rx.settings.bike_type);
+        let button = rect(w - ROW_X - 127, h - 60, 127, 43);
+        action_row(cv, button, rx.t(Msg::SetupOpenHome), None, true, true, Guard::Press, 0.0);
     }
 }
 
-/// The width of a summary line's mark and the gap after it.
-const MARK_W: i32 = 2 * ROW_CHECK_HALF + 12;
+/// One part of setup on the All set page: whether the rider set it up, and its line.
+struct SummaryLine {
+    done: bool,
+    text: heapless::String<24>,
+}
 
-/// The All set page's lines, each with whether the rider set that part up: the phone, the saved
-/// sensors and the effort limits.
-fn summary(s: &Settings, paired: bool) -> [(bool, heapless::String<24>); 3] {
+/// The All set page's parts: the phone, the saved sensors and the effort limits. A part that is
+/// set reads what it holds, and a skipped one is named for Settings.
+fn summary(s: &Settings, paired: bool) -> [SummaryLine; 3] {
     let line = |msg| heapless::String::try_from(t(msg, s.language)).unwrap_or_default();
-    let sensors = sensors_saved(s);
+    let sensors = sensors::saved(s);
     let mut counted = heapless::String::new();
     let _ =
         write!(counted, "{sensors} {}", t(if sensors == 1 { Msg::SetupSensor } else { Msg::SetupSensors }, s.language));
     let zones = any_limit_set(s);
     [
-        (paired, line(if paired { Msg::SetupPhonePaired } else { Msg::SetupNoPhone })),
-        (sensors > 0, if sensors > 0 { counted } else { line(Msg::SetupNoSensors) }),
-        (zones, line(if zones { Msg::SetupZonesSet } else { Msg::SetupNoZones })),
+        SummaryLine { done: paired, text: line(if paired { Msg::SetupPhonePaired } else { Msg::ConnectionsPhone }) },
+        SummaryLine { done: sensors > 0, text: if sensors > 0 { counted } else { line(Msg::ConnectionsSensors) } },
+        SummaryLine { done: zones, text: line(if zones { Msg::SetupZonesSet } else { Msg::SetupEffortZones }) },
     ]
 }
 
-/// Whether the rider skipped a part of setup, so the All set page points to Settings.
-fn skipped(lines: &[(bool, heapless::String<24>)]) -> bool {
-    lines.iter().any(|(done, _)| !done)
+fn any_limit_set(s: &Settings) -> bool {
+    s.max_hr != 0 || s.ftp_w != 0
 }
 
 /// A step's last row at `y`: Skip, or Continue once the step holds a `chosen` value. It acts, so it
-/// has no chevron.
+/// is a button.
 fn continue_row(cv: &mut impl Surface, rx: &Render, y: i32, chosen: bool, selected: bool) {
     let label = rx.t(if chosen { Msg::SetupContinue } else { Msg::SetupSkip });
     action_row(cv, row_rect(y, rx.w, ROW_ONE), label, None, selected, true, Guard::Press, 0.0);
 }
 
-/// The sample ride the preview shows: a speed in km/h and a distance in km.
-const SAMPLE: (f32, f32) = (24.5, 86.4);
-
-/// Two ride tiles over the [`hint`], so a step shows what it changes on the ride screens.
-fn ride_preview(cv: &mut impl Surface, rx: &Render, units: Units) {
-    use palette::*;
-    let (mut speed, mut dist) = (heapless::String::<8>::new(), heapless::String::<8>::new());
-    let _ = write!(speed, "{:.1}", units.speed(SAMPLE.0));
-    let _ = write!(dist, "{:.1}", units.dist(SAMPLE.1));
-    for (i, (caption, value)) in [(units.speed_label(), speed), (units.dist_label(), dist)].into_iter().enumerate() {
-        let area = preview_tile(rx, i);
-        tile(cv, area, &rx.marquee, caption, &value, false, TextAlign::Left, PARCHMENT_SHADE, SUBTEXT, INK);
-    }
+/// The bottom of a titled page's body, 12 px over the foot.
+fn body_bottom(h: i32) -> i32 {
+    h - 8 - FOOT_H - 12
 }
 
-/// The left (`i` 0) or right preview tile over the [`hint`]. The tiles sit at one place on every
-/// step, so a step changes them in place.
-fn preview_tile(rx: &Render, i: usize) -> Rectangle {
-    let (gap, tile_h) = (6, 54);
-    let tile_w = (rx.w - 2 * ROW_X - gap) / 2;
-    rect(ROW_X + i as i32 * (tile_w + gap), rx.h - 8 - FOOT_H - 12 - tile_h, tile_w, tile_h)
+/// The two tall choice cards of a step that compares two choices, between the title bar and the
+/// body's bottom.
+fn two_cards(w: i32, h: i32) -> [Rectangle; 2] {
+    const GAP: i32 = 8;
+    let top = LIST_TOP + 2;
+    let card_h = (body_bottom(h) - top - GAP) / 2;
+    [row_rect(top, w, card_h), row_rect(top + card_h + GAP, w, card_h)]
+}
+
+/// The top-left of `font` text anchored at `x` whose capitals start at `y`.
+fn cap_at(x: i32, y: i32, font: Font) -> Point {
+    Point::new(x, y - font.cap_top() as i32)
+}
+
+/// The first of `fonts` that fits `text` in `room` pixels, or the last.
+fn fit_font(text: &str, room: i32, fonts: &[Font]) -> Font {
+    let last = fonts.last().copied().unwrap_or(Font::Caption);
+    fonts.iter().copied().find(|&f| text_width(text, f) as i32 <= room).unwrap_or(last)
+}
+
+/// The sample ride the steps show, in `units`: a speed and a distance, each with its caption.
+fn sample_ride(units: Units) -> [(heapless::String<8>, &'static str); 2] {
+    const SAMPLE: (f32, f32) = (24.5, 86.4);
+    let (mut speed, mut dist) = (heapless::String::new(), heapless::String::new());
+    let _ = write!(speed, "{:.1}", units.speed(SAMPLE.0));
+    let _ = write!(dist, "{:.1}", units.dist(SAMPLE.1));
+    [(speed, units.speed_label()), (dist, units.dist_label())]
+}
+
+/// The left (`i` 0) or right example tile, `tile_h` tall, on the body's bottom.
+fn example_area(w: i32, h: i32, i: usize, tile_h: i32) -> Rectangle {
+    let gap = 6;
+    let tile_w = (w - 2 * ROW_X - gap) / 2;
+    rect(ROW_X + i as i32 * (tile_w + gap), body_bottom(h) - tile_h, tile_w, tile_h)
+}
+
+/// An example of a ride figure: the value with its small unit, centred over its caption. A value in
+/// an effort `zone` takes the zone's colour and number. The zone colours stay in either theme, so
+/// their ink does too.
+fn example_tile(cv: &mut impl Surface, area: Rectangle, (value, unit): (&str, &str), caption: &str, zone: Option<u8>) {
+    use palette::*;
+    let (bg, ink) = match zone {
+        Some(z) => (ZONE[z as usize], ON_ACCENT),
+        None => (PARCHMENT_SHADE, INK),
+    };
+    cv.round(area, 5, bg);
+    // The value's capitals, a gap, then the caption's capitals, centred in the tile.
+    let (value_cap, caption_cap) = (Font::Display.cap_height() as i32, Font::Caption.cap_height() as i32);
+    let top = area.top_left.y + (area.size.height as i32 - (value_cap + 8 + caption_cap)) / 2;
+    let cx = area.center().x;
+    let unit_w = if unit.is_empty() { 0 } else { text_width(unit, Font::Caption) as i32 + 2 };
+    let left = cx - (text_width(value, Font::Display) as i32 + unit_w) / 2;
+    let end = cv.text(value, cap_at(left, top, Font::Display), Font::Display, TextAlign::Left, ink);
+    // The unit sits on the value's baseline.
+    let unit_cap = top + value_cap - Font::Caption.cap_height() as i32;
+    cv.text(unit, cap_at(end.x + 2, unit_cap, Font::Caption), Font::Caption, TextAlign::Left, ink);
+    let mut line = heapless::String::<16>::new();
+    let _ = line.push_str(caption);
+    if let Some(z) = zone {
+        let _ = write!(line, " Z{}", z + 1);
+    }
+    cv.text(&line, cap_at(cx, top + value_cap + 8, Font::Caption), Font::Caption, TextAlign::Center, ink);
+}
+
+/// A scan list's title: its sensor kind, short and in capitals as every setup title is, so it fits
+/// beside the step count.
+pub(crate) fn scan_title(slot: usize) -> Msg {
+    match slot {
+        0 => Msg::SetupHeartRate,
+        1 => Msg::SetupPower,
+        _ => Msg::SetupCadence,
+    }
 }
 
 /// The rider's place among the counted steps, as `(n, of)`. The count leaves out the first step,
@@ -793,35 +646,22 @@ mod tests {
         assert_eq!(cx.settings.setup, SetupStep::Language);
     }
 
-    /// The cursor opens on the first slot, and on Continue once a sensor is saved.
-    #[test]
-    fn the_sensors_step_opens_on_continue_once_a_sensor_is_saved() {
-        let mut s = Settings::default();
-        assert_eq!(SetupSensorsScreen::new(&s).selected, 0);
-        s.saved_sensors[1] = crate::settings::SavedSensor::saved(1, [1, 2, 3, 4, 5, 6]);
-        assert_eq!(SetupSensorsScreen::new(&s).selected, SKIP);
-    }
-
-    /// The summary reads the bond, the saved sensors and either effort limit, and a skipped part
-    /// points to Settings.
+    /// The summary reads the bond, the saved sensors and either effort limit, and names each
+    /// skipped part for Settings.
     #[test]
     fn the_all_set_summary_reads_what_setup_holds() {
         use crate::settings::SavedSensor;
+        let read = |parts: [SummaryLine; 3]| parts.map(|p| (p.done, p.text));
         let mut s = Settings::default();
-        let lines = summary(&s, false);
-        let none = [(false, "No phone"), (false, "No sensors"), (false, "No zones")];
-        assert_eq!(lines.each_ref().map(|(done, text)| (*done, text.as_str())), none);
-        assert!(skipped(&lines));
+        let none = [(false, "Phone"), (false, "Sensors"), (false, "Effort zones")];
+        assert_eq!(read(summary(&s, false)).each_ref().map(|(d, t)| (*d, t.as_str())), none);
 
         s.saved_sensors[2] = SavedSensor::saved(0, [1, 2, 3, 4, 5, 6]);
         s.ftp_w = 250;
-        let lines = summary(&s, true);
         let set = [(true, "Phone paired"), (true, "1 sensor"), (true, "Zones set")];
-        assert_eq!(lines.each_ref().map(|(done, text)| (*done, text.as_str())), set);
-        assert!(!skipped(&lines), "nothing to add later");
-        assert!(skipped(&summary(&s, false)), "the phone alone is skipped");
+        assert_eq!(read(summary(&s, true)).each_ref().map(|(d, t)| (*d, t.as_str())), set);
         s.saved_sensors[0] = SavedSensor::saved(1, [6, 5, 4, 3, 2, 1]);
-        assert_eq!(summary(&s, true)[1].1, "2 sensors");
+        assert_eq!(summary(&s, true)[1].text, "2 sensors");
     }
 
     /// The count starts at the first titled step and ends at the last counted step, before All set.
