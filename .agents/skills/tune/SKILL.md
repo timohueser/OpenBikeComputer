@@ -37,8 +37,17 @@ pack does.
 
 1. **Boxes.** Each spot needs baked data around it. A region without boxes gets one box per spot
    (join spots that are near), sized as the boxes of the other regions are. Bake a box to the
-   target that `OBC_TUNE_TARGET` names (`local` without it) as
-   [data/README.md](../../../data/README.md) says. This is the slow step: bake
+   target that `OBC_TUNE_TARGET` names (`local` without it), with what TrailView draws and
+   without the device maps:
+
+   ```sh
+   obc data update TARGET --region trailview/ID/BOX --remove device --remove climate \
+     --remove route-facts --remove route-sources --add map --add routing --add search \
+     --add trailview-rules --add trailview-ground --add trailview-features \
+     --add trailview-colour --add trailview-canopy
+   ```
+
+   [data/README.md](../../../data/README.md) says how an update runs. This is the slow step: bake
    once, and again only after a change that the tiles hold (a new subregion, a new place in a
    pack, a region's `leaf`). Snow is not needed for a tune: when the prepared
    `snow` does not cover a box, bake it with `--remove snow`; once it does, with `--add snow`.
