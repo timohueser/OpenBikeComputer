@@ -17,20 +17,20 @@ fn decoded_command_result(bytes: &[u8]) -> CommandResult {
 
 #[test]
 fn command_result_vector() {
-    use obc_ble::{CommandStatus, CMD_INSTALL_FW};
+    use obc_ble::{CommandStatus, CMD_FORGET_BOND};
 
     let result_bytes = fixture("status-command-result.bin");
     let result = decoded_command_result(&result_bytes);
-    assert_eq!((result.command, result.status, result.detail), (CMD_INSTALL_FW, CommandStatus::Ok, 0));
-    let (buf, len) = StatusMessage::CommandResult(CommandResult::new(CMD_INSTALL_FW, CommandStatus::Ok)).encode();
+    assert_eq!((result.command, result.status, result.detail), (CMD_FORGET_BOND, CommandStatus::Ok, 0));
+    let (buf, len) = StatusMessage::CommandResult(CommandResult::new(CMD_FORGET_BOND, CommandStatus::Ok)).encode();
     assert_eq!(&buf[..len], &result_bytes[..]);
 }
 
 #[test]
 fn command_bytes_match_spec_section_4_4() {
-    use obc_ble::{CMD_FORGET_BOND, CMD_INSTALL_FW, CMD_SET_CLOCK};
+    use obc_ble::{CMD_FORGET_BOND, CMD_SET_CLOCK};
 
-    assert_eq!((CMD_INSTALL_FW, CMD_FORGET_BOND, CMD_SET_CLOCK), (3, 4, 5));
+    assert_eq!((CMD_FORGET_BOND, CMD_SET_CLOCK), (4, 5));
 }
 
 #[test]

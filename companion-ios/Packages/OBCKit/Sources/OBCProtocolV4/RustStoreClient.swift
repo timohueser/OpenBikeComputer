@@ -107,7 +107,8 @@ final class RustStoreClient {
         case 9: throw TransferLinkLost()
         case 10: throw TransferClientError.storeChanged(previous: try store(result.previous), current: try store(result.store))
         case 11: throw TransferClientError.catalogChanged
-        case 12, 13: throw TransferClientError.outcomeNotCommitted
+        case 12: throw TransferClientError.outcomeNotCommitted
+        case 13: throw TransferClientError.outcomeUnknown
         case 14: throw TransferClientError.requestIDExhausted
         default: throw TransferClientError.unexpectedResponse
         }

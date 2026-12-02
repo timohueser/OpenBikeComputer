@@ -623,6 +623,47 @@ pub fn fixtures() -> Vec<Fixture> {
             .num("payloadCrc32", i64::from(ROUTE_CRC)),
     ));
 
+    let mut receipt = header(0x04, 1, 48, UPLOAD_REQUEST);
+    u64_at(&mut receipt, HEADER_LEN, 5);
+    u64_at(&mut receipt, HEADER_LEN + 8, 2);
+    u64_at(&mut receipt, HEADER_LEN + 16, ROUTE_LEN);
+    u32_at(&mut receipt, HEADER_LEN + 24, ROUTE_CRC);
+    bytes_at(&mut receipt, HEADER_LEN + 32, &STORE);
+    all.push(control(
+        "put-update-response",
+        "The committed update package and its store.",
+        "response",
+        ("PUT", 0x04),
+        receipt,
+        Json::new()
+            .str("storeId", &hex(&STORE))
+            .big("objectId", 5)
+            .big("revision", 2)
+            .big("payloadLength", ROUTE_LEN)
+            .num("payloadCrc32", i64::from(ROUTE_CRC)),
+    ));
+
+    let mut install = header(0x0B, 0, 32, 0x2A0B);
+    bytes_at(&mut install, HEADER_LEN, &STORE);
+    u64_at(&mut install, HEADER_LEN + 16, 5);
+    u64_at(&mut install, HEADER_LEN + 24, 2);
+    all.push(control(
+        "request-install",
+        "Ask the rider to confirm the package named by the PUT receipt.",
+        "request",
+        ("REQUEST_INSTALL", 0x0B),
+        install,
+        Json::new().str("storeId", &hex(&STORE)).big("objectId", 5).big("revision", 2),
+    ));
+    all.push(control(
+        "request-install-response",
+        "The device accepted the confirmation request.",
+        "response",
+        ("REQUEST_INSTALL", 0x0B),
+        header(0x0B, 1, 0, 0x2A0B),
+        Json::new(),
+    ));
+
     let mut remove_request = header(0x05, 0, 16, 0x0000_2A05);
     u64_at(&mut remove_request, HEADER_LEN, ROUTE_ID);
     u64_at(&mut remove_request, HEADER_LEN + 8, ROUTE_REVISION);

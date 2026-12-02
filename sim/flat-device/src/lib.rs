@@ -136,6 +136,10 @@ pub struct AllowArm {
 }
 
 impl Policy for AllowArm {
+    fn request_install(&mut self, _: obc_link::flat::wire::PackageRef) -> Result<(), obc_link::flat::Refusal> {
+        Ok(())
+    }
+
     fn validate_package(&mut self, _package: WireObjectId, _revision: WireRevision) -> Result<u64, u16> {
         Ok(self.reserve)
     }

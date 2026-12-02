@@ -72,7 +72,7 @@ public final class MockControl: @unchecked Sendable {
     /// coalesce behind a live read instead of cancelling it halfway.
     private var _cancelledRouteCatalogReadCount = 0
     /// The firmware version the phone staged this session, which a modelled reboot reconnects on.
-    private var _firmwareStagedVersion: String?
+    private var stagedFirmware: [FirmwareReceipt: String] = [:]
     private var _supportsClockSync: Bool
     /// Every `setClock` sample the transport sent, in order.
     private var _setClockSamples: [WallClockSample] = []
@@ -600,26 +600,32 @@ public final class MockControl: @unchecked Sendable {
         let version = (try? StagedFirmware.validate(container))?.version
         // Pace off the container, but never so briefly that the progress bar cannot be seen.
         let pacingBytes = max(container.count, 850_000)
-        let handle = startTransfer(total: pacingBytes, segments: [], rides: nil)
+        let result = AsyncPromise<FirmwareReceipt?>()
+        let handle = startTransfer(total: pacingBytes, segments: [], rides: nil, firmwareReceipt: result)
         Task { [weak self] in
-            guard await handle.outcome == .completed else { return }
-            self?.lock.withLocked { self?._firmwareStagedVersion = version }
+            guard await handle.outcome == .completed, let self, let version else {
+                result.fulfill(nil)
+                return
+            }
+            let receipt = lock.withLocked {
+                let receipt = FirmwareReceipt(storeID: Data(repeating: 1, count: 16),
+                    objectID: DeviceObjectID(_nextObjectID), revision: 1)
+                _nextObjectID += 1
+                stagedFirmware[receipt] = version
+                return receipt
+            }
+            result.fulfill(receipt)
         }
         return handle
     }
 
-    /// Accept an `installFw` request and model the device's reboot: after a beat the link drops
-    /// and comes back on the staged version.
-    func installFirmware() -> FirmwareInstallResult {
-        scheduleFirmwareReboot()
+    func installFirmware(_ receipt: FirmwareReceipt) -> FirmwareInstallResult {
+        guard let version = lock.withLocked({ stagedFirmware[receipt] }) else { return .noStaged }
+        scheduleFirmwareReboot(version)
         return .accepted
     }
 
-    /// Model the post-confirm reboot: drop the link, then reconnect reporting the staged firmware
-    /// version. A no-op if nothing was staged this session.
-    private func scheduleFirmwareReboot() {
-        let version = lock.withLocked { _firmwareStagedVersion }
-        guard let version else { return }
+    private func scheduleFirmwareReboot(_ version: String) {
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(2.5))
             guard let self else { return }
@@ -688,7 +694,8 @@ public final class MockControl: @unchecked Sendable {
         total: Int,
         segments: [MockTransfer.Segment],
         rides: AsyncThrowingStream<DownloadedRide, Error>.Continuation?,
-        assignedObjectID: AsyncPromise<DeviceObjectID?>? = nil
+        assignedObjectID: AsyncPromise<DeviceObjectID?>? = nil,
+        firmwareReceipt: AsyncPromise<FirmwareReceipt?>? = nil
     ) -> TransferHandle {
         let (dropFraction, throughput) = lock.withLocked { () -> (Double?, Int) in
             let armedFailure = _pendingFailures.isEmpty ? false : { _pendingFailures.removeFirst(); return true }()
@@ -710,7 +717,7 @@ public final class MockControl: @unchecked Sendable {
         return TransferHandle(
             progress: stream,
             outcome: outcome,
-            assignedObjectID: assignedObjectID,
+            assignedObjectID: assignedObjectID, firmwareReceipt: firmwareReceipt,
             onCancel: { Task { await transfer.cancel() } },
             onResume: { Task { await transfer.resume() } }
         )
