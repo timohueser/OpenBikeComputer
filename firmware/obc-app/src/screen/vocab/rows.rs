@@ -430,7 +430,7 @@ pub(crate) fn hold_fill(cv: &mut impl Surface, area: Rectangle, hold: f32, guard
 
 /// The hold dial centred at `c`: a ring, and in it a wedge that shows the hold. At rest the wedge
 /// is a quarter, so the dial reads as a dial before the rider holds.
-pub(crate) fn hold_dial(cv: &mut impl Surface, c: Point, hold: f32, ink: u16) {
+fn hold_dial(cv: &mut impl Surface, c: Point, hold: f32, ink: u16) {
     use core::f32::consts::TAU;
     cv.round_outline(rect(c.x - 7, c.y - 7, 15, 15), 7, ink);
     cv.round_outline(rect(c.x - 6, c.y - 6, 13, 13), 6, ink);
@@ -472,15 +472,7 @@ fn button_label(cv: &mut impl Surface, area: Rectangle, label: &str, dial: bool,
 
 /// One button: the raised face, the centred label, and the hold dial when it is guarded.
 /// `rest_ink` letters the label while the cursor is elsewhere.
-pub(crate) fn button(
-    cv: &mut impl Surface,
-    area: Rectangle,
-    label: &str,
-    selected: bool,
-    guard: Guard,
-    hold: f32,
-    rest_ink: u16,
-) {
+fn button(cv: &mut impl Surface, area: Rectangle, label: &str, selected: bool, guard: Guard, hold: f32, rest_ink: u16) {
     let ink = raised(cv, area, selected, guard, hold);
     let ink = if selected { ink } else { rest_ink };
     button_label(cv, area, label, guard.needs_hold(), ink);
