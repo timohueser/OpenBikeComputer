@@ -330,7 +330,7 @@ def ground_problems(ground, ids):
         entry = needs(("source", "protocol", "combine", "legend"), obj({
             "source": source, "protocol": one_of(*sources.PROTOCOLS), "layer": text, "field": text, "member": text,
             "px_m": positive, "values": entries(text), "parts": part_bounds,
-            "combine": one_of(*sources.COMBINES), "reach_m": positive, "about": text, "legend": legend(name)}))
+            "combine": one_of(*sources.COMBINES), "reach_m": positive, "survey": text, "about": text, "legend": legend(name)}))
         spec = ground.get(layer, {})
         out += obj({"about": text, "refines": each(ids[names], listed(name)),
                     "sources": lambda v, p: []})(spec, layer)

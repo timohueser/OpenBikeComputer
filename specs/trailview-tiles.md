@@ -118,6 +118,7 @@ A source of the chain has these keys:
 | `legend` | `match` and `classes`: `[native class, name]` pairs, where a name is an id of `materials.json` |
 | `combine` | `authority` or `refine`, see below |
 | `reach_m` | A vector source only: where it names no class, its nearest class within this reach also refines the texel |
+| `survey` | A name that the sources of one survey at several scales share, coarsest first. They make one step with the `combine` and `reach_m` of the first: at each texel the finest source that names a class decides, so a finer survey's other classes hide a coarser one's |
 
 | `protocol` | Files |
 | --- | --- |

@@ -453,6 +453,20 @@ class Heath:
         return out
 
 
+class Survey:
+    """The sources of one `survey`, coarsest first: at each texel the finest that names a class proposes."""
+
+    def __init__(self, propose):
+        self.sources = [propose]
+
+    def __call__(self, tile):
+        result = self.sources[0](tile)
+        for propose in self.sources[1:]:
+            proposed = propose(tile)
+            result = np.where(proposed != 0, proposed, result)
+        return result
+
+
 def chain(layer, ground, vocabulary, files, bounds, osm=None):
     """The steps of `layer` (`material` or `lithology`) for the sources that the step reads.
     `files(source)` gives the files of a source, None for one it does not read; `osm` is the OSM file.
@@ -464,7 +478,8 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
     on_osm = [Legend(entry["legend"], codes) for entry in entries if entry.get("protocol") == "osm"]
     burnt = iter(osm_polygons(osm, on_osm) if on_osm else [])
     steps, scratch = [], tempfile.mkdtemp(prefix="ground-")
-    for entry in entries:
+    surveys = {}
+    for index, entry in enumerate(entries):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
             continue
@@ -474,7 +489,12 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         elif protocol == "raster":
             propose = Raster(entry, found, legend, vocabulary, Path(scratch))
         else:
-            propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{len(steps)}.gpkg")
+            propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg")
+        if (name := entry.get("survey")) in surveys:
+            surveys[name].sources.append(propose)
+            continue
+        if name:
+            propose = surveys[name] = Survey(propose)
         steps.append(Map(propose, entry["combine"], fine, keep, entry.get("reach_m", 0)))
     return steps
 
