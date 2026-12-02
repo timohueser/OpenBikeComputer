@@ -1471,6 +1471,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "sigpac-es"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Spanish SIGPAC agricultural parcel land use at 1:5 000 for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://www.fega.gob.es/orig/pdfs/Terminos_de_uso_de_informacion_de_alto_valor_del_SIGC.pdf"
+attribution = "Fuente de los datos: FONDO ESPAÑOL DE GARANTÍA AGRARIA O.A. SIGPAC 2026 (annual campaign), adapted for TrailView under CC BY 4.0."
+obligations = "Show the FEGA credit on derivatives, identify the latest update or update frequency, link CC BY 4.0 and indicate modifications"
+fetch = { kind = "http", url = "https://sigpac-hubcloud.es/geopackages/2026/recintos/{part}" }
+extent = [-18.3, 27.5, 4.4, 43.9]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-de"
 kind = "data"
 group = "Land cover and imagery"
