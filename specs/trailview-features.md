@@ -183,6 +183,21 @@ the bake's log lists the first 100 vertices with their rule and place.
    to the pins of the approaches, the fords and the beds, which cost as much. A sample of a segment
    that ends where a bridge runs through has no bound. The end of a bridge that meets no way or a
    tunnel (a portal) stands on the terrain the same way.
+
+   Over a pit the range reaches up to the pit's rims. Each side of a sample sees the samples along
+   its stroke (see Alignment) within a descent of 8 m: a sample counts the highest terrain across its
+   way less the descent along the ways to it, each at the grade of its class. Where the stroke ends
+   at other ways, the side sees the lowest of what each way whose stroke runs through that point lets
+   it see, or each way that leaves there where none runs through; a way without a grade is not
+   passed. The top of the range is the lower of the two sides' highest, and at least the highest
+   terrain at the sample. So the range grows only where the ways cross a pit whose sides rise faster
+   than they can descend; a way without a grade has none of its own.
+
+   The top at a vertex is the highest of the ways' that have a sample there and, at the end of a
+   side road's approach (rule 6) or on a bed (rule 8), the leading road's at the foot, along each
+   chain of such ends. Between two vertices the top is at least the straight line between theirs.
+   So a way whose range is narrower never holds a vertex that it shares with another way, or a
+   leader that it follows, lower than the other's range lets it lie.
 4. Grade: each segment lies within the grade of its class on the line of OSM, with these
    exceptions:
    - The approach of a side road where the through roads give it its heights has no grade: on the
@@ -225,8 +240,10 @@ the bake's log lists the first 100 vertices with their rule and place.
    on: a portal or the end of a bridge, not a tunnel or a bridge that leaves a way to the side. The
    reach of an opening on the ground runs from it along the stroke while the ground lasts, for the
    ramp length of the leader, whichever of the two has the opening: the length that the class of
-   the leader needs to leave the terrain by 8 m at its grade, at least 10 m. On a bridge or in a
-   tunnel the reach is 10 m.
+   the leader needs to leave the terrain by 8 m at its grade, at least 10 m. It stops at the first
+   vertex that lies in a pit of a way on the ground there: the rims (rule 3) of the terrain under
+   that way's line rise more than 5 m over it, and they, not a ramp to the opening, hold the vertex.
+   It still reaches 10 m. On a bridge or in a tunnel the reach is 10 m.
 
    On a run of such vertices along a way, d is the terrain under the way less the terrain under
    the foot, every 2 m on the ground, and d30 is the median of d over the 30 m around a vertex.
@@ -243,7 +260,13 @@ the bake's log lists the first 100 vertices with their rule and place.
    each vertex of a bed), no approach, and no ford, cover, deck or pass that holds a vertex of the
    bed. Where a way leaves a bed, its first 15 m are a ramp (rule 5), also on the ways that it runs
    on into.
-9. The solver ignores the terrain under a bridge and in a tunnel. A tunnel keeps to a straight line
+9. The solver ignores the terrain under a bridge and in a tunnel, and under a ledge between decks:
+   a way on the ground of a class without a grade, shorter than 30 m (two ramps, rule 5), whose two
+   ends each meet ends of bridges and no other way, that no way meets between them, and under most
+   of whose samples the terrain falls across it more steeply than 1:1. No path lies on such a
+   cliff, but on a ledge or a structure that the decks continue. In the solve of the heights it is a
+   bridge whose two ends stand on the terrain (rule 3); the beds, the openings, the clearances, the
+   passes and the sidewalks take it as a way on the ground. A tunnel keeps to a straight line
    between the two ends of its chain of tunnel ways that meet end to end. The line weighs less than the
    ground: the ground at a portal and the limits along the tunnel bend it. A way on the ground that
    meets a tunnel ends its chain there: a portal, on the ground. A tunnel chain with an end that
@@ -321,9 +344,10 @@ the bake's log lists the first 100 vertices with their rule and place.
 #### Gate
 
 - The bake fails when a vertex of a way on the ground lies more than 10 m past the terrain across
-  its way (the range of the ground bound). Not counted: a bridge, a tunnel, a vertex where a deck
-  runs through it, and a vertex on a bed. The limit is the owner's. The message names the worst
-  places.
+  its way, up to the top of the range of the ground bound that the solve gives it (rule 3; linear
+  between the vertices of the solve). Not counted: a bridge, a tunnel, a vertex where a deck runs
+  through it, a vertex on a bed, and a vertex that the solve gives no ground bound. The limit is the
+  owner's. The message names the worst places.
 - The metrics hold this census, and the same census of the rivers and streams, which does not fail
   the bake.
 - The bake log and the metrics also count the places (one per position, where several ways share a
