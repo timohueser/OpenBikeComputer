@@ -12,8 +12,9 @@ use obc_render::Surface;
 use crate::input::Gesture;
 use crate::screen::vocab::chrome::{empty_state, title_frame, LIST_TOP};
 use crate::screen::vocab::fmt::write_ble_address;
+use crate::screen::vocab::foot::{foot, Part};
 use crate::screen::vocab::list::{scrollbar, window_start};
-use crate::screen::vocab::rows::{self, row_rect, Line2, ROW_GAP, ROW_TWO};
+use crate::screen::vocab::rows::{self, row_rect, Guard, Line2, ROW_GAP, ROW_TWO};
 use crate::screen::{Ctx, Render, Screen, Transition};
 use crate::sensors::{SensorPhase, SensorStatus};
 use crate::settings::{Language, SavedSensor, SENSOR_SLOTS};
@@ -47,7 +48,7 @@ impl SensorsScreen {
         SensorsScreen { selected: 0 }
     }
 
-    /// True while a hold would charge the Forget footer, that is, the selected row has a sensor.
+    /// True while a hold would forget the focused sensor, that is, the selected row has one.
     pub(crate) fn selection_is_guarded(&self, settings: &crate::Settings) -> bool {
         settings.saved_sensors.get(self.selected).is_some_and(|s| s.present)
     }
@@ -73,6 +74,7 @@ impl SensorsScreen {
         let (w, h) = (rx.w, rx.h);
         title_frame(cv, w, h, rx.t(Msg::SensorsTitle), "");
 
+        let guarded = self.selection_is_guarded(rx.settings);
         for slot in 0..SENSOR_SLOTS {
             let y = LIST_TOP + slot as i32 * (ROW_TWO + ROW_GAP);
             let row = row_rect(y, w, ROW_TWO);
@@ -80,17 +82,23 @@ impl SensorsScreen {
             let status = rx.sensor_status.get(slot).copied().unwrap_or_default();
             let mut sub = heapless::String::<24>::new();
             status_line(&mut sub, present, status, rx.settings.language);
-            rows::nav_row(cv, row, rx.t(kind_msg(slot)), Some(Line2::text(&sub)), slot == self.selected, true, true);
+            let selected = slot == self.selected;
+            rows::row_cursor(cv, row, selected, false);
+            // The hold forgets the focused sensor, so the focused row is what fills.
+            if selected && guarded {
+                rows::hold_fill(cv, row, rx.hold_progress, Guard::HoldLoses);
+            }
+            rows::nav_text(cv, row, rx.t(kind_msg(slot)), Some(Line2::text(&sub)), selected, true, true);
         }
 
-        if self.selection_is_guarded(rx.settings) {
-            super::forget_footer(cv, w, h, rx.t(Msg::SensorsForget), rx.hold_progress);
+        if guarded {
+            foot(cv, w, h, &[Part::Text(rx.t(Msg::SensorsHold)), Part::Ok, Part::Text(rx.t(Msg::SensorsToForget))]);
         }
     }
 }
 
 /// Compose one row's status line into `buf`. A saved slot whose status snapshot is not yet current
-/// reads `Searching`, so the line does not contradict the armed Forget footer.
+/// reads `Searching`, so the line does not contradict the foot that offers to forget it.
 pub(crate) fn status_line(buf: &mut heapless::String<24>, present: bool, status: SensorStatus, lang: Language) {
     if !present {
         let _ = buf.push_str(crate::t(Msg::SensorsNotSet, lang));
@@ -137,6 +145,11 @@ impl SensorScanScreen {
         self.hits(all).count()
     }
 
+    /// True while the scan has found nothing, so nothing can be selected and Back cancels it.
+    pub(crate) fn searching(&self, all: &[crate::sensors::SensorScanHit]) -> bool {
+        self.count(all) == 0
+    }
+
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         // The list refreshes under the cursor, so a shorter one moves it onto its last row, where
         // the draw puts it.
@@ -168,6 +181,9 @@ impl SensorScanScreen {
         let (w, h) = (rx.w, rx.h);
         title_frame(cv, w, h, rx.t(kind_msg(self.slot as usize)), "");
         self.draw_list(cv, rx, h - 6);
+        if self.searching(rx.sensor_scan_hits) {
+            foot(cv, w, h, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
+        }
     }
 
     /// The hits under the title bar down to `bottom`, or the scanning state while there is none.
