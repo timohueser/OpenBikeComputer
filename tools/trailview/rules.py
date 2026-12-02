@@ -137,6 +137,17 @@ def area(v, p):
     return wrong(p, f"{said(v)} is not a box [west, south, east, north] or a ring of 3 or more [lon, lat]")
 
 
+def part_bounds(parts, path):
+    if not isinstance(parts, dict) or not parts:
+        return wrong(path, "expected named part bounds")
+    problems = []
+    for name, box in parts.items():
+        if not (isinstance(box, list) and len(box) == 4 and all(map(is_number, box))
+                and -180 <= box[0] < box[2] <= 180 and -90 <= box[1] < box[3] <= 90):
+            problems += wrong(f"{path}.{name}", "expected [west, south, east, north] in degrees")
+    return problems
+
+
 def ground_names(materials):
     """A list of ground: each entry a cover, a material or "#tag" of `materials`."""
     known = set(COVER_ORDER) | set(materials["materials"]) | {f"#{tag}" for tag in materials["tags"]}
@@ -318,7 +329,7 @@ def ground_problems(ground, ids):
     for layer, name, names in (("material", material, "materials"), ("lithology", lithology, "lithologies")):
         entry = needs(("source", "protocol", "combine", "legend"), obj({
             "source": source, "protocol": one_of(*sources.PROTOCOLS), "layer": text, "field": text,
-            "px_m": positive, "values": entries(text),
+            "px_m": positive, "values": entries(text), "parts": part_bounds,
             "combine": one_of(*sources.COMBINES), "reach_m": positive, "about": text, "legend": legend(name)}))
         spec = ground.get(layer, {})
         out += obj({"about": text, "refines": each(ids[names], listed(name)),
@@ -330,6 +341,8 @@ def ground_problems(ground, ids):
             for key in NEEDS.get(protocol, ()):
                 if key not in found:
                     out.append(f"{at}: has no {key}, which the protocol {protocol} needs")
+            if "parts" in found and (protocol != "vector" or "{part}" not in fetch.get("url", "")):
+                out.append(f"{at}.parts: expected a vector source with a {{part}} URL template")
             if "reach_m" in found and protocol not in sources.VECTOR:
                 out.append(f"{at}.reach_m: only a vector source reaches")
             if "values" in found and protocol != "raster":
