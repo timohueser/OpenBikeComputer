@@ -362,6 +362,28 @@ map = "{grimsel}"
 script = "B d d w"
 expect = "Menu"
 
+# The other compass stations: each sits on the raised lip, the selected one in amber.
+[[frame]]
+name = "menu-rides"
+map = "{grimsel}"
+script = "B d w"
+expect = "Menu"
+args = ["--battery", "45"]
+
+[[frame]]
+name = "menu-peaks"
+map = "{grimsel}"
+script = "B d d d w"
+expect = "Menu"
+args = ["--battery", "45"]
+
+[[frame]]
+name = "menu-settings"
+map = "{grimsel}"
+script = "B u w"
+expect = "Menu"
+args = ["--battery", "45"]
+
 # POIs browser: the category list, then a populated nearest-16 list. The list's bearing
 # arrows are live, so pin a deterministic fix (grimsel map centre) + heading so they reproduce.
 [[frame]]
@@ -2175,6 +2197,15 @@ script = "{start_unguided} Q p w"
 expect = "QuickDrawer"
 args = ["--clock", "2025-06-29T14:40", "--gpx", "{gpx}", "--at", "30"]
 
+# The brightness editor previewing 60% while 100% stays saved: the knob and the tick part.
+[[frame]]
+name = "quick-brightness-preview"
+map = "{grimsel}"
+env = "routes"
+script = "{start_unguided} Q p w u u w"
+expect = "QuickDrawer"
+args = ["--clock", "2025-06-29T14:40", "--gpx", "{gpx}", "--at", "30"]
+
 [[frame]]
 name = "quick-power-confirm"
 map = "{grimsel}"
@@ -2874,6 +2905,13 @@ expect = "Assistant"
 name = "assistant-help"
 map = "{grimsel}"
 script = "A u w"
+expect = "Assistant"
+
+# A question that fails keeps its name above the reason, and Retry asks it again.
+[[frame]]
+name = "assistant-error"
+map = "{grimsel}"
+script = "A d d p w"
 expect = "Assistant"
 
 [[frame]]
