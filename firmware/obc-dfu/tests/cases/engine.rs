@@ -2,7 +2,9 @@
 //! that models the card, the RRAM app slot and the boot-state page, and logs every operation. The
 //! assertions pin the ordering, the retry counts, the byte math, and every failure edge.
 
-use obc_dfu::engine::{abandon_arm, run, InstallIo, IoError, Outcome, Phase, Slot, FLASH_RETRIES, PAD_BYTE};
+use obc_dfu::engine::{
+    abandon_arm, run, InstallIo, InstallRetries, IoError, Outcome, Phase, Slot, FLASH_RETRIES, PAD_BYTE, RRAM_LINE_LEN,
+};
 use obc_dfu::{
     BootState, Extent, ImageHeader, LastOutcome, OutcomeKind, StagedRef, APP_SLOT_BASE, MAX_EXTENTS, MAX_IMAGE_LEN,
     PAGE_LEN,
@@ -114,7 +116,7 @@ impl InstallIo for MockIo {
         if self.fail_read_at == Some(self.reads_done) {
             return Err(IoError);
         }
-        if self.fail_read_after_write && self.writes_done > 0 {
+        if self.fail_read_after_write && self.count_write_lines() > 0 {
             return Err(IoError);
         }
         let blocks = (buf.len() / BLOCK) as u32;
@@ -160,28 +162,40 @@ impl InstallIo for MockIo {
         Ok(())
     }
 
+    fn mark_flash_started(&mut self, offset: u32) -> Result<(), IoError> {
+        self.writes_done += 1;
+        let line = &mut self.state_page[offset as usize..][..RRAM_LINE_LEN];
+        if self.kill_at_write == Some(self.writes_done) {
+            line[0] = 0xFF;
+            self.dead = true;
+            return Err(IoError);
+        }
+        line.fill(0xFF);
+        Ok(())
+    }
+
     fn write_state(&mut self, state: &BootState) -> Result<(), IoError> {
         if self.dead {
             return Err(IoError);
         }
-        let page = state.encode();
-        self.writes_done += 1;
-        if self.kill_at_write == Some(self.writes_done) {
-            // A prefix of the new blob over the old page, like the RRAMC writes lines, so the
-            // CRC frame must decode it to Idle.
-            let torn = page.len() / 2 / 16 * 16;
-            self.state_page[..torn].copy_from_slice(&page.as_bytes()[..torn]);
-            self.dead = true;
-            return Err(IoError);
-        }
+        state.write_to(|offset, bytes| {
+            self.writes_done += 1;
+            let start = offset as usize;
+            if self.kill_at_write == Some(self.writes_done) {
+                let torn = bytes.len() / 2 / 16 * 16;
+                self.state_page[start..start + torn].copy_from_slice(&bytes[..torn]);
+                self.dead = true;
+                return Err(IoError);
+            }
+            self.state_page[start..start + bytes.len()].copy_from_slice(bytes);
+            Ok(())
+        })?;
         let tag = match state {
             BootState::Idle { .. } => "idle",
             BootState::Armed { .. } => "armed",
             BootState::Trial { .. } => "trial",
         };
         self.ops.push(Op::WriteState(tag));
-        self.state_page.fill(0);
-        self.state_page[..page.len()].copy_from_slice(page.as_bytes());
         Ok(())
     }
 
@@ -261,7 +275,8 @@ fn run_engine(io: &mut MockIo, state: &BootState) -> Outcome {
 
 fn run_engine_in(io: &mut MockIo, state: &BootState, slot: &Slot) -> Outcome {
     let mut buf = [0u8; BUF_LEN];
-    run(state, slot, io, &mut buf)
+    let mut retries = InstallRetries::from_page(state, &io.state_page, 1);
+    run(state, slot, io, &mut buf, &mut retries)
 }
 
 fn assert_flash_is(io: &MockIo, img: &[u8]) {
@@ -402,23 +417,48 @@ fn sd_error_leaves_arm_intact() {
     for fail_at in [1, 3, 7] {
         let (mut io, state, _img, _update) = armed(9001, true);
         io.fail_read_at = Some(fail_at);
-        assert_eq!(run_engine(&mut io, &state), Outcome::SdError { pre_erase: true }, "read #{fail_at}");
+        assert_eq!(run_engine(&mut io, &state), Outcome::SdError, "read #{fail_at}");
         assert!(!io.ops.iter().any(|o| matches!(o, Op::WriteState(_))), "state must stay Armed");
         assert_eq!(io.state(), state, "arm untouched after a transient SD error");
     }
 }
 
-/// An SD error after the flash pass began is not abandonable: the slot may be half-written, so
-/// the state stays `Armed`.
 #[test]
-fn sd_error_mid_flash_is_not_abandonable() {
-    let (mut io, state, _img, _update) = armed(9001, true);
+fn card_errors_after_a_partial_flash_keep_retrying_until_install_succeeds() {
+    let (mut io, state, img, update) = armed(9001, true);
+    let mut retries = InstallRetries::from_page(&state, &io.state_page, 2);
+    let mut buf = [0; BUF_LEN];
+    // One card initialization failed before the flash pass.
+    assert!(!retries.should_abandon_after_card_error(&state));
     io.fail_read_after_write = true;
+    assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::SdError);
+    assert!(io.count_write_lines() > 0);
+    assert!(!retries.should_abandon_after_card_error(&state));
 
-    assert_eq!(run_engine(&mut io, &state), Outcome::SdError { pre_erase: false });
-    assert!(io.count_write_lines() > 0, "the flash pass must have started (a slot write happened)");
-    assert!(!io.ops.iter().any(|o| matches!(o, Op::WriteState(_))), "a touched slot must keep the arm");
-    assert_eq!(io.state(), state, "arm untouched — a mid-flash card death is never abandoned");
+    // Reinitialization fails, then the next attempt fails its first verify read.
+    assert!(!retries.should_abandon_after_card_error(&state));
+    assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::SdError);
+    assert!(!retries.should_abandon_after_card_error(&state));
+
+    io.power_cycle();
+    let mut retries = InstallRetries::from_page(&state, &io.state_page, 1);
+    assert!(!retries.can_abandon(&io.state()));
+    assert!(!retries.should_abandon_after_card_error(&io.state()));
+    io.fail_read_at = Some(io.reads_done + 1);
+    assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::SdError);
+    assert!(!retries.should_abandon_after_card_error(&state));
+
+    io.fail_read_after_write = false;
+    let first_block = io.disk.get_mut(&update.extents()[0].start_block).unwrap();
+    first_block[0] ^= 1;
+    assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::SdError);
+    assert_eq!(io.state(), state);
+    assert!(!io.ops.iter().any(|op| matches!(op, Op::WriteState(_))));
+
+    io.disk.get_mut(&update.extents()[0].start_block).unwrap()[0] ^= 1;
+    assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::Installed);
+    assert_flash_is(&io, &img);
+    assert!(matches!(io.state(), BootState::Trial { .. }));
 }
 
 /// After the driver's retry budget is exhausted it abandons the arm: cleared to `Idle`, the
@@ -428,8 +468,11 @@ fn abandon_arm_clears_to_idle_and_boots_old_app() {
     for with_rollback in [true, false] {
         let (mut io, state, _img, _update) = armed(9001, with_rollback);
 
+        let mut retries = InstallRetries::from_page(&state, &io.state_page, 2);
+        assert!(!retries.should_abandon_after_card_error(&state));
         io.fail_read_at = Some(1);
-        assert_eq!(run_engine(&mut io, &state), Outcome::SdError { pre_erase: true });
+        assert_eq!(run(&state, &SLOT, &mut io, &mut [0; BUF_LEN], &mut retries), Outcome::SdError);
+        assert!(retries.should_abandon_after_card_error(&state));
         assert_eq!(io.count_write_lines(), 0, "nothing may be erased before the abandon");
 
         assert_eq!(abandon_arm(&state, &mut io), Outcome::ArmAbandoned);
@@ -476,6 +519,11 @@ fn power_loss_converges() {
         io.kill_at_write = Some(kill);
         let first = run_engine(&mut io, &state);
         assert_ne!(first, Outcome::Installed, "kill at write {kill} cannot complete");
+        if kill == 1 {
+            assert_eq!(io.count_write_lines(), 0, "marker failure must precede all slot writes");
+            assert_eq!(io.state(), state, "a torn marker preserves the pending record");
+            assert!(!InstallRetries::from_page(&state, &io.state_page, 1).can_abandon(&state));
+        }
 
         io.power_cycle();
         let next_state = io.state();
@@ -519,7 +567,9 @@ fn rollback_path() {
     let mut io = MockIo::new(&state, SLOT.len);
     io.load_file(&rb_file, &rb_extents);
 
-    assert_eq!(run_engine(&mut io, &state), Outcome::Installed);
+    let mut retries = InstallRetries::from_page(&state, &io.state_page, 1);
+    assert!(!retries.should_abandon_after_card_error(&state));
+    assert_eq!(run(&state, &SLOT, &mut io, &mut [0; BUF_LEN], &mut retries), Outcome::Installed);
     assert_flash_is(&io, &rb_img);
     assert_eq!(io.ops.last(), Some(&Op::WriteState("idle")));
     match io.state() {
