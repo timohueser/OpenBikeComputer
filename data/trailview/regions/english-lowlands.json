@@ -29,6 +29,13 @@
      "#7f8648",
      "#6a7e40"
     ]
+   },
+   "crop": {
+    "spring": [
+     "#9c8a6a",
+     "#8a8e58",
+     "#6c8a44"
+    ]
    }
   },
   "materials": {
@@ -53,7 +60,7 @@
    "rough-grass": {
     "colour": {
      "winter": "#72764a",
-     "spring": "#7a8248",
+     "spring": "#8e8a52",
      "summer": "#8a8450",
      "autumn": "#867c4c"
     },
@@ -62,7 +69,7 @@
    "grassland": {
     "colour": {
      "winter": "#6a7646",
-     "spring": "#728244",
+     "spring": "#808446",
      "summer": "#80804c",
      "autumn": "#7c7a48"
     },
