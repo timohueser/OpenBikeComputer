@@ -27,6 +27,8 @@ pub struct Layer {
 #[derive(Debug, Deserialize)]
 pub struct GroundSource {
     pub source: String,
+    #[serde(default)]
+    pub parts: BTreeMap<String, [f64; 4]>,
     #[serde(flatten)]
     pub keys: BTreeMap<String, Value>,
 }
@@ -46,6 +48,11 @@ impl Ground {
 }
 
 impl GroundSource {
+    /// Named files whose bounds overlap the requested box, in snapshot parameter order.
+    pub fn parts_in(&self, [w, s, e, n]: [f64; 4]) -> impl Iterator<Item = &String> {
+        self.parts.iter().filter(move |(_, b)| w < b[2] && b[0] < e && s < b[3] && b[1] < n).map(|(part, _)| part)
+    }
+
     /// Whether a capture fetches the source over each box: its protocol is `arcgis-features` or
     /// `archive-features`.
     pub fn per_box(&self) -> bool {
@@ -89,6 +96,17 @@ impl GroundSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn named_parts_include_both_sides_of_a_boundary_and_leave_gaps_empty() {
+        let source: GroundSource = serde_json::from_value(json!({
+            "source": "survey", "parts": {"west": [0,0,1,1], "east": [1,0,2,1], "island": [3,0,4,1]}
+        }))
+        .unwrap();
+        let parts = |bounds| source.parts_in(bounds).map(String::as_str).collect::<Vec<_>>();
+        assert_eq!(parts([0.9, 0.0, 1.1, 1.0]), ["east", "west"]);
+        assert!(parts([2.0, 0.0, 3.0, 1.0]).is_empty());
+    }
 
     #[test]
     fn the_capture_digest_follows_what_the_capture_fetches_and_not_how_the_layer_combines() {
