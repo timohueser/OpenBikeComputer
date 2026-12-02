@@ -90,7 +90,7 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 | `OBC_TUNE_HUB` | `tools/obc.local` | Another hub than `https://tune.openbikecomputer.com` |
 | `OBC_TUNE_SHOOT` | `tools/obc.local` | More arguments of `builder/web/tests/browser/trailview/shoot.mjs`, such as `--gpu` |
 | `OBC_TUNE_RELEASE` | `tools/obc.local` | The planner catalogue of `obc data serve`: `shoot` draws its release with the rules of the unit's checkout in place of the release's (`shoot.mjs --catalog --rules`) |
-| `OBC_TUNE_SLOTS` | `tools/obc.local` | The target and the catalogue of each slot of the dispatcher, `TARGET=CATALOG` apart by spaces, such as `local=http://127.0.0.1:8710/planner/catalog.json local-2=http://127.0.0.1:8720/planner/catalog.json`. A session gets them as `OBC_TUNE_TARGET` and `OBC_TUNE_RELEASE` |
+| `OBC_TUNE_SLOTS` | `tools/obc.local` | The target and the catalogue of each slot of the dispatcher, `TARGET=CATALOG` apart by spaces, such as `local=http://127.0.0.1:8710/planner/catalog.json local-2=http://127.0.0.1:8720/planner/catalog.json`. A session gets them as `OBC_TUNE_TARGET` and `OBC_TUNE_SLOT_RELEASE`, which `shoot` reads before `OBC_TUNE_RELEASE`. Name as many slots as `--slots` |
 | `OBC_TUNE_WORKTREES` | `tools/obc.local` | Where the worktrees of the units go (default: a folder obc-tune beside the checkout) |
 
 `obc tune dispatch` runs in the main checkout, in a terminal that stays open. Each minute it

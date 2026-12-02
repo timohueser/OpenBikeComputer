@@ -20,12 +20,12 @@ export const promptOf = unit => `Work on tune unit ${unit} with the tune skill.`
 /**
  * The target and the served catalogue of each slot, from `OBC_TUNE_SLOTS`: `TARGET=CATALOG` per
  * slot, apart by spaces. A region unit bakes its boxes to its slot's target, so two slots never
- * replace each other's release.
+ * replace each other's release. Not `OBC_TUNE_RELEASE`: `obc` sets that again from `obc.local`.
  */
 export const placesOf = text => (text ?? '').split(/\s+/).filter(Boolean).map(pair => {
     const at = pair.indexOf('=');
     if (at < 1) throw new Error(`OBC_TUNE_SLOTS: \`${pair}\` is not TARGET=CATALOG`);
-    return { OBC_TUNE_TARGET: pair.slice(0, at), OBC_TUNE_RELEASE: pair.slice(at + 1) };
+    return { OBC_TUNE_TARGET: pair.slice(0, at), OBC_TUNE_SLOT_RELEASE: pair.slice(at + 1) };
 });
 
 /** The checkout of a unit: a worktree on its branch, made from `origin/develop` the first time. Throws git's message. */
