@@ -1454,6 +1454,23 @@ redistribute = true
 # The national maps of data/trailview/ground.json. Each box holds its map, in whole degrees.
 
 [[source]]
+id = "carhab-fr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "CarHab habitat physiognomies at 1:25 000 for TrailView ground material"
+licence = "LicenseRef-Licence-Ouverte"
+licence_url = "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"
+attribution = "CarHab © PatriNat (MNHN-OFB-CNRS-IRD), IGN, UMR 5600 EVS, CBN, DGALN. Departmental editions 2025–2026, adapted for TrailView."
+obligations = "Credit the producers and identify the edition or last update"
+fetch = { kind = "http", url = "https://data.geopf.fr/telechargement/download/CARHAB/{part}/{part}.7z" }
+extent = [-5.15, -21.4, 55.84, 51.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-ch"
 kind = "data"
 group = "Land cover and imagery"

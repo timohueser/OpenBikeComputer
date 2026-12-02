@@ -328,7 +328,7 @@ def ground_problems(ground, ids):
     out += obj({"about": text, "material": lambda v, p: [], "lithology": lambda v, p: []})(ground, "")
     for layer, name, names in (("material", material, "materials"), ("lithology", lithology, "lithologies")):
         entry = needs(("source", "protocol", "combine", "legend"), obj({
-            "source": source, "protocol": one_of(*sources.PROTOCOLS), "layer": text, "field": text,
+            "source": source, "protocol": one_of(*sources.PROTOCOLS), "layer": text, "field": text, "member": text,
             "px_m": positive, "values": entries(text), "parts": part_bounds,
             "combine": one_of(*sources.COMBINES), "reach_m": positive, "about": text, "legend": legend(name)}))
         spec = ground.get(layer, {})
