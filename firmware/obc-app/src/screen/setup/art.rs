@@ -14,14 +14,11 @@ use crate::screen::settings::bike_icons;
 use crate::screen::vocab::chrome::{card_check, stroke2};
 use crate::settings::BikeType;
 
+use super::cap_at;
+
 /// The light metal of the sensors. It is the grey that the theme mapping swaps with
 /// [`palette::CONTOUR`], so the two greys stay apart in Dark.
 const STEEL: u16 = rgb565(170, 170, 170);
-
-/// The top-left of `text` in `font` whose capitals start at `y`.
-fn cap_at(font: Font, y: i32) -> i32 {
-    y - font.cap_top() as i32
-}
 
 /// The bike computer of the button lesson, its body's top-left at `(x, y)`: the four buttons on
 /// its flanks, each named beside it and filled amber once pressed, and on its screen `count` over
@@ -47,11 +44,11 @@ pub(super) fn lesson_device(
         cv.round(rect(bx, by, 10, 21), 3, SUBTEXT);
         cv.round(rect(bx + 1, by + 1, 8, 19), 2, if on { AMBER } else { PARCHMENT });
         let (tx, align) = if right { (x + 85, TextAlign::Left) } else { (x - 13, TextAlign::Right) };
-        cv.text(name, Point::new(tx, cap_at(Font::Caption, by + 1)), Font::Caption, align, INK);
+        cv.text(name, cap_at(tx, by + 1, Font::Caption), Font::Caption, align, INK);
     }
     let cx = x + 38;
-    cv.text(count, Point::new(cx, cap_at(Font::Display, y + 41)), Font::Display, TextAlign::Center, INK);
-    cv.text(tried, Point::new(cx, cap_at(Font::Caption, y + 72)), Font::Caption, TextAlign::Center, SUBTEXT);
+    cv.text(count, cap_at(cx, y + 41, Font::Display), Font::Display, TextAlign::Center, INK);
+    cv.text(tried, cap_at(cx, y + 72, Font::Caption), Font::Caption, TextAlign::Center, SUBTEXT);
 }
 
 /// The width and the height of [`bike_computer`].
