@@ -121,52 +121,34 @@ fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> vec
     return ground_colour(su, in.relative, d, in.altitude, u32(ceil(level)), in.clip.xy, Road(v.rgb, reach * v.a, 0.0, max(g.x, wall), g.y, g.z), n);
 }
 
-// The verge beside an asphalt road: gravel and dirt that fade from its edge into the ground, light, soft and uneven, so
-// the road lies in the ground rather than on it. It reads only the metres past the nearest asphalt road's edge or its
-// junction's paved outline (nearest_way of plan/corners.wgsl), so it runs on through junctions and round their corner
-// fills, with no line or corner of a face. A track, a path and a gravel, dirt or grass way have none. Its reach wanders
-// along the way between half and 1.35 times its width, its fade frays, and gravel lies nearer the edge, dirt farther out.
-const VERGE_M: f32 = 0.6;
-const VERGE_FRAY_M: f32 = 0.14;
-// Past this no verge reaches: the widest look's VERGE_M at its widest and its fray.
+// The verge beside an asphalt road: a narrow dusting of fine gravel and dirt that fades from its edge into the ground,
+// light, soft and uneven, so the road lies in the ground rather than on it. It reads only the metres past the nearest
+// asphalt road's edge or its junction's paved outline (nearest_way of plan/corners.wgsl), so it runs on through
+// junctions and round their corner fills, with no line or corner of a face. A track, a path and a gravel, dirt or grass
+// way have none. Its reach wanders along the way between half and 1.35 times VERGE_M, its fade frays by up to
+// VERGE_FRAY_M, and gravel lies nearer the edge, dirt farther out.
+const VERGE_M: f32 = 0.35;
+const VERGE_FRAY_M: f32 = 0.1;
+// Past this no verge reaches: VERGE_M at its widest and its fray.
 const VERGE_FAR_M: f32 = 1.35 * VERGE_M + VERGE_FRAY_M;
-
-// A look of the verge, to compare on the GPU (the address's `verge`, plan/pieces.ts): its mean width (at most VERGE_M),
-// its fray, its cover at the edge, the scale of its patches, its share of gravel against dirt, its tint towards grass,
-// its brightness, and the power of its fade (above 1 it falls off nearer the edge).
-struct VergeLook { width: f32, fray: f32, cover: f32, scale: f32, gravel: f32, grass: f32, bright: f32, fall: f32 }
-const VERGE_LOOKS = array(
-    // 0: gravel and dirt, as approved.
-    VergeLook(0.6, 0.2, 0.6, 1.0, 1.0, 0.0, 1.0, 1.0),
-    // 1: a narrow dusting of fine gravel.
-    VergeLook(0.35, 0.12, 0.4, 0.6, 1.0, 0.0, 1.0, 1.0),
-    // 2: bare earth in broad patches, no gravel.
-    VergeLook(0.5, 0.15, 0.4, 1.6, 0.0, 0.0, 1.0, 1.5),
-    // 3: worn grass: earth tinted by the grass, a little gravel by the edge.
-    VergeLook(0.6, 0.2, 0.45, 1.0, 0.3, 0.5, 0.9, 1.5),
-    // 4: little more than a soft darkening and roughness at the edge.
-    VergeLook(0.45, 0.1, 0.25, 1.0, 0.0, 0.3, 0.6, 2.0),
-);
-override VERGE: u32 = 0u;
-
+// The verge's cover at the edge: a light dusting, never a surface of its own.
+const VERGE_COVER: f32 = 0.4;
 fn verge(edge: f32, p: vec2f, region: u32, pw: f32) -> vec4f {
-    let l = VERGE_LOOKS[min(VERGE, 4u)];
-    let reach = l.width * (0.5 + 0.85 * noise(p / (2.3 * l.scale)));
-    var frayed = max(edge, 0.0) + l.fray * (noise(p / (0.45 * l.scale)) - 0.5);
+    let reach = VERGE_M * (0.5 + 0.85 * noise(p / 1.38));
+    var frayed = max(edge, 0.0) + 0.12 * (noise(p / 0.27) - 0.5);
     let fine = seen(0.12, pw);
     if (fine > 0.0) {
         frayed += 0.08 * fine * (noise(p / 0.12 + 7.0) - 0.5);
     }
-    let fade = pow(1.0 - smoothstep(0.0, reach, frayed), l.fall);
+    let fade = 1.0 - smoothstep(0.0, reach, frayed);
     if (fade <= 0.0) {
         return vec4f(0.0);
     }
     let peb = pebbles(p, 0.035, pw);
     let gravel = surface_colour(region, CODE_GRAVEL) * (1.0 + 0.4 * peb.x) * mix(0.75, 1.0, peb.y);
-    let dirt = surface_colour(region, CODE_DIRT) * (0.9 + 0.2 * noise(p / (0.3 * l.scale) + 3.0));
-    let stones = l.gravel * smoothstep(0.35, 0.65, noise(p / (0.8 * l.scale) + 5.0) + 0.3 - 0.6 * frayed / l.width);
-    let colour = mix(mix(dirt, gravel, stones), surface_colour(region, CODE_GRASS), l.grass) * l.bright;
-    return vec4f(colour, l.cover * fade * (0.55 + 0.45 * noise(p / (0.25 * l.scale) + 9.0)));
+    let dirt = surface_colour(region, CODE_DIRT) * (0.9 + 0.2 * noise(p / 0.18 + 3.0));
+    let colour = mix(dirt, gravel, smoothstep(0.35, 0.65, noise(p / 0.48 + 5.0) + 0.3 - 0.6 * frayed / VERGE_M));
+    return vec4f(colour, VERGE_COVER * fade * (0.55 + 0.45 * noise(p / 0.15 + 9.0)));
 }
 
 // The face beside a piece's wall at a point of the wall, on the side `out` (a unit vector of LOD space from the wall
