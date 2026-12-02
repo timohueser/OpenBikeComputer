@@ -1685,6 +1685,22 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "land-cover-it-45"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Uso del suolo di dettaglio 2023, edizione 2025, 1:10 000 for the TrailView ground material of Emilia-Romagna"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportale.regione.emilia-romagna.it/catalogo/dati-cartografici/pianificazione-e-catasto/uso-del-suolo/layer-uso2023"
+attribution = "Uso del suolo di dettaglio 2023, edizione 2025, 1:10 000 © Regione Emilia-Romagna, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and indicate modifications"
+fetch = { kind = "http", url = "https://servizimoka.regione.emilia-romagna.it/download/api/packs?p=3181" }
+extent = [9.16, 43.69, 12.86, 45.18]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-si"
 kind = "data"
 group = "Land cover and imagery"

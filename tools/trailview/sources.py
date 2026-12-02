@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
@@ -251,7 +252,7 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         for name, source in sorted(files.items()):
             names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
-            if name.endswith(".zip"):
+            if name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
                 source, layer_of = shapefile(source, layer), None
             else:
                 source, layer_of = str(source), layer if name.endswith(".gpkg") else None
@@ -289,7 +290,6 @@ class Units(Burn):
 def guek250_codes(archive, legend):
     """Join the polygon's pet_id to the INSPIRE composition in BGR's accompanying workbook."""
     import pyogrio
-    import zipfile
 
     with zipfile.ZipFile(archive) as z, tempfile.TemporaryDirectory() as tmp:
         table = Path(tmp) / "guek250_petrographie_v03.xlsx"
@@ -302,8 +302,6 @@ def guek250_codes(archive, legend):
 def shapefile(archive, layer):
     """The GDAL path of the Shapefile `layer` in a zip archive, read in place. The braces let GDAL open
     an archive whose name, as a store object's, has no `.zip`."""
-    import zipfile
-
     with zipfile.ZipFile(archive) as z:
         member = next(name for name in z.namelist() if name == f"{layer}.shp" or name.endswith(f"/{layer}.shp"))
     return f"/vsizip/{{{archive}}}/{member}"
@@ -355,7 +353,6 @@ class Raster:
 
     def __init__(self, entry, files, legend, vocabulary, scratch):
         import shutil
-        import zipfile
 
         self.paths, self.px_m, self.vocabulary = [], entry.get("px_m"), vocabulary
         for i, (name, path) in enumerate(sorted(files.items())):
@@ -623,7 +620,6 @@ def unpack(archive, work, geopackage=None):
     `.complete` marks a whole copy, which every later capture reads without the zip. A file already
     there with its size stays, so a stopped unpack resumes."""
     import shutil
-    import zipfile
 
     if (work / ".complete").is_file():
         (top,) = [path for path in work.iterdir() if path.name.endswith((".gpkg", ".gdb"))]
