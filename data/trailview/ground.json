@@ -1764,6 +1764,43 @@
         }
       },
       {
+        "source": "geology-it",
+        "protocol": "arcgis-features",
+        "field": "LITHO1",
+        "combine": "authority",
+        "about": "The primary lithology names the exposed rock. Undifferentiated sediment, unspecified evaporites and unknown units retain the preceding map.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["arenaria", "sandstone"],
+            ["argilla", "marl-clay"],
+            ["argillite", "marl-clay"],
+            ["basalto", "basalt-lava"],
+            ["calcare", "limestone"],
+            ["conglomerato", "conglomerate"],
+            ["dacite", "felsic-lava"],
+            ["diorite", "granite"],
+            ["dolomia", "dolomite"],
+            ["eclogite", "dolerite"],
+            ["fillade", "schist-slate-shale"],
+            ["fonolite", "felsic-lava"],
+            ["gabbro", "dolerite"],
+            ["gneiss", "granite"],
+            ["granito", "granite"],
+            ["marna", "marl-clay"],
+            ["migmatite", "granite"],
+            ["peridotite", "dolerite"],
+            ["riolite", "felsic-lava"],
+            ["sabbia", "alluvium-colluvium"],
+            ["scisto", "schist-slate-shale"],
+            ["serpentinite", "dolerite"],
+            ["sienite", "granite"],
+            ["tonalite", "granite"],
+            ["trachite", "felsic-lava"]
+          ]
+        }
+      },
+      {
         "source": "geology-es",
         "protocol": "arcgis-features",
         "field": "DESC_UNIT",
