@@ -37,7 +37,8 @@ pack does.
 
 1. **Boxes.** Each spot needs baked data around it. A region without boxes gets one box per spot
    (join spots that are near), sized as the boxes of the other regions are. Bake a box to the
-   `local` target as [data/README.md](../../../data/README.md) says. This is the slow step: bake
+   target that `OBC_TUNE_TARGET` names (`local` without it) as
+   [data/README.md](../../../data/README.md) says. This is the slow step: bake
    once, and again only after a change that the tiles hold (a new subregion, a new place in a
    pack, a region's `leaf`). Snow is not needed for a tune: when the prepared
    `snow` does not cover a box, bake it with `--remove snow`; once it does, with `--add snow`.

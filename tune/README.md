@@ -89,7 +89,8 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 | `OBC_TUNE_TOKEN` | `~/.config/openbikecomputer/credentials.env` | The agent token |
 | `OBC_TUNE_HUB` | `tools/obc.local` | Another hub than `https://tune.openbikecomputer.com` |
 | `OBC_TUNE_SHOOT` | `tools/obc.local` | More arguments of `builder/web/tests/browser/trailview/shoot.mjs`, such as `--gpu` |
-| `OBC_TUNE_RELEASE` | `tools/obc.local` | The planner catalogue of `obc data serve`: `shoot` draws its release with the rules of the unit's checkout in place of the release's (`shoot.mjs --rules`) |
+| `OBC_TUNE_RELEASE` | `tools/obc.local` | The planner catalogue of `obc data serve`: `shoot` draws its release with the rules of the unit's checkout in place of the release's (`shoot.mjs --catalog --rules`) |
+| `OBC_TUNE_SLOTS` | `tools/obc.local` | The target and the catalogue of each slot of the dispatcher, `TARGET=CATALOG` apart by spaces, such as `local=http://127.0.0.1:8710/planner/catalog.json local-2=http://127.0.0.1:8720/planner/catalog.json`. A session gets them as `OBC_TUNE_TARGET` and `OBC_TUNE_RELEASE` |
 | `OBC_TUNE_WORKTREES` | `tools/obc.local` | Where the worktrees of the units go (default: a folder obc-tune beside the checkout) |
 
 `obc tune dispatch` runs in the main checkout, in a terminal that stays open. Each minute it
@@ -99,8 +100,10 @@ worktree has no built TrailView page, so `shoot` runs the shoot script of the ma
 Build that page as the [TrailView README](../builder/web/src/lib/trailview/README.md) says,
 against `obc data serve`: with `VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json`
 the page reads the served release, and `shoot` needs no data arguments, only `--gpu`. The
-release shows one box, so a region's spots need a box of theirs baked and served. Without the
-dispatcher, paste the prompt of a unit from the hub into a session.
+release shows one box, so a region's spots need a box of theirs baked and served. A region unit
+bakes its boxes to one target, so each slot needs a target of its own and its serve:
+`obc data serve local-2 --port 8720 --detach` beside `obc data serve local --detach`, and
+`OBC_TUNE_SLOTS`. Without the dispatcher, paste the prompt of a unit from the hub into a session.
 
 ## Pitfalls
 

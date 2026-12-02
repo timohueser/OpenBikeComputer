@@ -17,6 +17,17 @@ const TAG = 'of the dispatcher';
 
 export const promptOf = unit => `Work on tune unit ${unit} with the tune skill.`;
 
+/**
+ * The target and the served catalogue of each slot, from `OBC_TUNE_SLOTS`: `TARGET=CATALOG` per
+ * slot, apart by spaces. A region unit bakes its boxes to its slot's target, so two slots never
+ * replace each other's release.
+ */
+export const placesOf = text => (text ?? '').split(/\s+/).filter(Boolean).map(pair => {
+    const at = pair.indexOf('=');
+    if (at < 1) throw new Error(`OBC_TUNE_SLOTS: \`${pair}\` is not TARGET=CATALOG`);
+    return { OBC_TUNE_TARGET: pair.slice(0, at), OBC_TUNE_RELEASE: pair.slice(at + 1) };
+});
+
 /** The checkout of a unit: a worktree on its branch, made from `origin/develop` the first time. Throws git's message. */
 function worktreeOf(unit) {
     const name = unit.replace('/', '-'), dir = join(process.env.OBC_TUNE_WORKTREES ?? join(ROOT, '..', 'obc-tune'), name);
@@ -35,13 +46,13 @@ function worktreeOf(unit) {
 }
 
 /** Starts the session of a unit. `ended` resolves when the process ends. */
-function start(command, { unit, by, dir }) {
+function start(command, { unit, by, dir, env: place }) {
     const logs = join(process.env.OBC_TUNE_SCRATCH ?? join(ROOT, '.artifacts/tune'), 'logs');
     mkdirSync(logs, { recursive: true });
     const log = join(logs, `${unit.replace('/', '-')}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`), out = openSync(log, 'a');
     // A session runs on the subscription login of its tool, never on API credits.
     const { ANTHROPIC_API_KEY, OPENAI_API_KEY, ...env } = process.env;
-    const child = spawn(command[0], command.slice(1), { cwd: dir, stdio: ['ignore', out, out], env: { ...env, OBC_TUNE_BY: by, OBC_TUNE_MAIN: ROOT } });
+    const child = spawn(command[0], command.slice(1), { cwd: dir, stdio: ['ignore', out, out], env: { ...env, ...place, OBC_TUNE_BY: by, OBC_TUNE_MAIN: ROOT } });
     closeSync(out);
     return { log, ended: new Promise(resolve => child.on('close', resolve).on('error', resolve)) };
 }
@@ -101,11 +112,13 @@ const tail = log => {
 };
 
 /**
- * A dispatcher over `agents`, the session command of each model label. `tick` does one round:
+ * A dispatcher over `agents`, the session command of each model label, and `places`, the settings
+ * of each slot. `tick` does one round:
  * it ends what finished, reports, and fills the free slots. The clock and the two functions that
  * touch the machine can be replaced.
  */
-export function dispatcher({ slots = 4, agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly }) {
+export function dispatcher({ slots = 4, places = [], agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly }) {
+    if (places.length && places.length < slots) throw new Error(`OBC_TUNE_SLOTS names ${places.length} slot(s), not ${slots}`);
     const running = new Map();
     let pause = 0, until = 0, first = true;
     return {
@@ -163,7 +176,7 @@ export function dispatcher({ slots = 4, agents, now = Date.now, worktree = workt
                         await post(unit, 'block', { by, reason: `The dispatcher could not make the worktree of this unit:\n\n${String(error.message).slice(0, 3000)}` });
                         continue;
                     }
-                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(agents[agent].run.map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir }) };
+                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(agents[agent].run.map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir, env: places[slot - 1] }) };
                     session.ended.then(() => (session.done = true));
                     running.set(unit, session);
                 }
@@ -181,7 +194,7 @@ export function dispatcher({ slots = 4, agents, now = Date.now, worktree = workt
 }
 
 export async function dispatch({ values }) {
-    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 4), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
+    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 4), places: placesOf(process.env.OBC_TUNE_SLOTS), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
     for (;;) {
         try {
             await tick();
