@@ -113,6 +113,8 @@ bakes its boxes to one target, so each slot needs a target of its own and its se
 - The dispatcher's output has a line per ended session: its minutes and the login's weekly
   limit before and after. The weekly share moves with every session of that login, so only a
   session that ran alone measures its own cost; a Claude session's log ends with its tokens.
+- A dispatcher that starts keeps each session of an earlier one whose process still runs (found
+  by its prompt), so a restart neither stops nor doubles a session.
 - A session that ends with its unit still `working` goes back to the queue, and the dispatcher
   rests five minutes, then ten, up to an hour: a subscription limit ends every session at once.
 - `shoot` refuses when the rules of the checkout number the regions and places in another way
