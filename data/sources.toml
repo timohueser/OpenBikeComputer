@@ -1733,6 +1733,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-cover-it-21"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Land Cover Piemonte 2023, 1:10 000 for the TrailView ground material of Piedmont"
+licence = "CC-BY-4.0"
+licence_url = "https://geodati.gov.it/geoportale/visualizzazione-metadati/scheda-metadati?metadataid=r_piemon%3A35df8a16-5d89-461f-a0f2-abc2180713d2"
+attribution = "Land Cover Piemonte 2023, 1:10 000 © Regione Piemonte, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and indicate modifications"
+fetch = { kind = "http", url = "https://www.datigeo-piem-download.it/static/regp01/LCP2023_vector/LCP_2023-GRUPPI_COMUNI-{part}-EPSG32632-GPKG.zip" }
+extent = [6.62, 44.06, 9.22, 46.47]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "geology-es"
 kind = "data"
 group = "Land cover and imagery"

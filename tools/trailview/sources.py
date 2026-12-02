@@ -253,7 +253,7 @@ class Units(Burn):
         for name, source in sorted(files.items()):
             names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
             if name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
-                source, layer_of = shapefile(source, layer), None
+                source, layer_of = zipped_vector(source, layer)
             else:
                 source, layer_of = str(source), layer if name.endswith(".gpkg") else None
             crs = pyogrio.read_info(source, layer=layer_of)["crs"]
@@ -299,12 +299,18 @@ def guek250_codes(archive, legend):
     return {i: legend(rock) for i, rock in zip(ids, rocks)}
 
 
-def shapefile(archive, layer):
-    """The GDAL path of the Shapefile `layer` in a zip archive, read in place. The braces let GDAL open
-    an archive whose name, as a store object's, has no `.zip`."""
+def zipped_vector(archive, layer):
+    """The named Shapefile or the layer of a sole GeoPackage in a zip. GDAL's braces allow
+    extensionless store objects."""
     with zipfile.ZipFile(archive) as z:
-        member = next(name for name in z.namelist() if name == f"{layer}.shp" or name.endswith(f"/{layer}.shp"))
-    return f"/vsizip/{{{archive}}}/{member}"
+        members = z.namelist()
+    shape = next((name for name in members if Path(name).name == f"{layer}.shp"), None)
+    if shape:
+        return f"/vsizip/{{{archive}}}/{shape}", None
+    packages = [name for name in members if name.endswith(".gpkg")]
+    if len(packages) != 1:
+        raise ValueError(f"{archive}: expected {layer}.shp or one GeoPackage")
+    return f"/vsizip/{{{archive}}}/{packages[0]}", layer
 
 
 def osm_polygons(path, legends):
