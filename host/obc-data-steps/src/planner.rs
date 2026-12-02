@@ -1576,7 +1576,7 @@ mod tests {
     use obc_data::prepared::MANIFEST;
 
     const AREA: &str = "europe/test";
-    const OPTIONAL_SOURCES: [&str; 9] = [
+    const OPTIONAL_SOURCES: [&str; 10] = [
         "climate",
         "snow",
         "esa-worldcover",
@@ -1586,6 +1586,7 @@ mod tests {
         "igme5000",
         "land-cover-de",
         "geology-de",
+        "rpg-fr",
     ];
     const OPTIONAL: [&str; 7] = [
         "climate",
@@ -2678,6 +2679,7 @@ mod tests {
                 r#"planner/osm["osm.pbf"]"#,
                 "corine-land-cover[]",
                 &format!(r#"land-cover-de[("bbox", "7.79,47.99,7.82,48.02"), ("ground", "{}")]"#, lbm.capture_digest()),
+                r#"rpg-fr[("part", "RPG_4-0__GPKG_LAMB93_R44_2025-01-01")]"#,
             ]
         );
         assert_eq!(
