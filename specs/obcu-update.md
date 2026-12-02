@@ -157,6 +157,12 @@ The blob is a fixed 16-byte header, a tag-specific payload, zero padding, and a 
 CRC-32. `blob_len` (offset 8) is the total encoded length including the CRC; the CRC covers bytes
 `0 .. blob_len − 4` (the padding included).
 
+The next 16-byte RRAM line, at offset `blob_len`, records flash progress outside the CRC frame.
+Writers zero this line with each new state. Before starting the first flash pass, the bootloader
+writes the line to all ones. It may start flashing only after readback confirms that write. Any nonzero
+byte, including a torn marker, means the slot may have been touched. This applies to both an
+install and a rollback and survives a reset.
+
 ### 2.1 Blob header (16 bytes)
 
 | Offset | Field | Size | Type | Description |
@@ -304,7 +310,8 @@ is still intact, so after a bounded budget of pre-erase failures (~a minute) the
 **abandons** the arm: it writes `Idle` — carrying the outgoing image's header forward exactly as a
 rejected stage does — with an `ArmAbandoned` Last Outcome, and boots the intact old app. **Once the
 flash pass has begun** (the slot may be half-written) and for a `Rollback` (whose trial image is the
-only bootable thing), an SD error instead retries **forever** — a touched slot is never abandoned.
+only bootable thing), an SD error instead retries **forever** — a touched slot is never abandoned, including after a power cycle. A stage mismatch after
+flash has started also waits for the correct card.
 The retry *count* is a bootloader policy; "abandon writes `Idle` and `ArmAbandoned`, pre-erase only"
 is the rule.
 
@@ -373,8 +380,8 @@ consistency checks, and that the declared image fits the execution carve. The *p
 id word is **not** pinned, so a future blob revision for a newer platform of the same peripheral
 stays usable. The VRI offset is taken from the validated metadata, never hard-coded.
 
-An `Armed` decision whose carve fails validation is **abandoned** like an unreadable card past its
-retry budget (§2.4; the slot is untouched). A `Rollback` decision whose carve fails validation parks
+An untouched `Armed` decision whose carve fails validation is **abandoned** like an unreadable card past its
+retry budget (§2.4). A touched install or a `Rollback` whose carve fails validation parks
 (SOS) rather than guessing, and a power cycle retries.
 
 ---
