@@ -30,6 +30,7 @@ public enum TransferClientError: Error, Equatable, Sendable {
     case responseTimedOut
     case catalogChanged
     case storeChanged(previous: StoreID, current: StoreID)
+    case outcomeUnknown
     case outcomeNotCommitted
 }
 
@@ -37,7 +38,7 @@ public enum TransferClientError: Error, Equatable, Sendable {
 /// the FIFO, payload storage and the two physical receive tasks.
 public actor TransferClient {
     private let link: any TransferLink
-    private let archiveResponseTimeout: Duration
+    private let confirmationTimeout: Duration
     private var core: RustStoreClient?
     private var busy = false
     private var operationWaiters: [CheckedContinuation<Void, Never>] = []
@@ -58,9 +59,9 @@ public actor TransferClient {
     private var receiveFailure: Error?
     private var deferredAction: RustStoreClient.Action?
 
-    public init(link: any TransferLink, archiveResponseTimeout: Duration = .seconds(10)) {
+    public init(link: any TransferLink, confirmationTimeout: Duration = .seconds(10)) {
         self.link = link
-        self.archiveResponseTimeout = archiveResponseTimeout
+        self.confirmationTimeout = confirmationTimeout
     }
 
     public func list(kind: ObjectKind? = nil) async throws -> [CatalogEntry] {
@@ -129,7 +130,7 @@ public actor TransferClient {
     public func requestInstall(storeID: StoreID, objectID: ObjectID, revision: Revision) async throws {
         try await acquire()
         defer { release() }
-        _ = try await execute(request(11, id: objectID, revision: revision, store: storeID))
+        _ = try await execute(request(11, id: objectID, revision: revision, store: storeID), timeout: confirmationTimeoutMS)
     }
 
     public func arm(packageObjectID: ObjectID, expectedRevision: Revision) async throws -> ArmResult {
@@ -147,13 +148,17 @@ public actor TransferClient {
         var input = request(9, id: objectID, revision: revision, store: storeID)
         input.length = payloadLength
         input.crc = payloadCRC32
-        let components = archiveResponseTimeout.components
+        let value = try await execute(input, timeout: confirmationTimeoutMS)
+        return ArchiveRideResult(commitSequence: value.sequence, timestamp: value.timestamp)
+    }
+
+    private var confirmationTimeoutMS: UInt64 {
+        let components = confirmationTimeout.components
         let seconds = UInt64(clamping: components.seconds)
         let fractional = UInt64(clamping: components.attoseconds) / 1_000_000_000_000_000
         let (whole, overflow) = seconds.multipliedReportingOverflow(by: 1_000)
         let (milliseconds, sumOverflow) = whole.addingReportingOverflow(fractional)
-        let value = try await execute(input, timeout: overflow || sumOverflow ? UInt64.max : milliseconds)
-        return ArchiveRideResult(commitSequence: value.sequence, timestamp: value.timestamp)
+        return overflow || sumOverflow ? UInt64.max : milliseconds
     }
 
     private func identifyStore(expected: StoreID? = nil) async throws -> StoreID {

@@ -1016,13 +1016,19 @@ pub(crate) async fn run_app(
                         }
                     }
                 }
-                DfuEffect::Scan { token } => {
+                DfuEffect::Scan { token } => 'scan: {
                     // The read-only "Checking card..." step: validate the staged package and answer
                     // the app. The scan touches nothing, so it needs no ride-state guard.
+                    use obc_app::dfu::ScanTarget;
+                    let package = match app.dfu_scan_target(token, &mut requested_package) {
+                        ScanTarget::Superseded => break 'scan,
+                        ScanTarget::Card => None,
+                        ScanTarget::Package(package) => Some(package),
+                    };
                     let result = {
                         let mut store_guard = shared.lock().await;
                         let SharedSettings { settings: settings_store, .. } = &mut *store_guard;
-                        crate::dfu::run_scan(flat, requested_package.take(), settings_store, &mut wdt)
+                        crate::dfu::run_scan(flat, package, settings_store, &mut wdt)
                     };
                     // Park the validated ref for the confirm's install and answer the app with just
                     // the report. A failed scan clears any prior ref, because the catalog may have

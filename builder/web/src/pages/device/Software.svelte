@@ -8,7 +8,10 @@
 
     /** The value and the action of the row Software. Transfers do not queue: `busy` says that a sync uses the client, and
      * `working` that this row does. */
-    let { client, running, busy, working = $bindable(false) }: { client: FlatStoreClient; running: string | null; busy: boolean; working?: boolean } = $props();
+    let { client, running, busy, working = $bindable(false), notice, report }: {
+        client: FlatStoreClient; running: string | null; busy: boolean; working?: boolean;
+        notice: string | null; report: (version: string, text: string | null) => void;
+    } = $props();
 
     // The check asks the update host only while a device is connected; this row shows only then.
     onMount(() => void firmwareCheck.ensure());
@@ -16,15 +19,16 @@
     const release = $derived(firmwareCheck.release);
     const status = $derived(updateStatus(running, release?.version ?? null));
     let step = $state<string | null>(null);
-    $effect(() => { working = !!step; });
-    let said = $state<string | null>(null);
 
     /** The two steps of the update: the package goes to the card, then the device is asked to install it. Only the
      * answer of the device says that it installs. */
     async function update() {
         const target = release;
         if (!target || step) return;
-        said = null;
+        const link = client;
+        const publish = report;
+        working = true;
+        publish(target.version, null);
         const controller = new AbortController();
         const ctx = { signal: controller.signal, cancel: (reason?: unknown) => controller.abort(reason), phase: () => {}, progress: () => {} };
         let staged = false;
@@ -34,18 +38,19 @@
             if (!response.ok) throw new Error(`The update could not be downloaded (HTTP ${response.status}).`);
             const bytes = new Uint8Array(await response.arrayBuffer());
             if (bytes.length !== target.bytes || Sha256.hex(bytes) !== target.sha256) throw new Error('The downloaded update failed its check. Nothing went to the device.');
-            const { result } = await stageFirmware(client, bytes, ctx);
+            const { result } = await stageFirmware(link, bytes, ctx);
             staged = true;
             step = 'Asking the device to install it';
-            await client.requestInstall(result);
-            said = `Confirm version ${target.version} on the device to install it.`;
+            await link.requestInstall(result);
+            publish(target.version, `Confirm version ${target.version} on the device to install it.`);
         } catch (cause) {
             // The upload itself can also be refused with `rejected`: then the package is not on the card.
-            said = staged && cause instanceof DeviceError && cause.code === 'rejected'
+            publish(target.version, staged && cause instanceof DeviceError && cause.code === 'rejected'
                 ? `The device refused to install version ${target.version}. The update is on its memory card, and the device runs version ${running} as before.`
-                : cause instanceof Error ? cause.message : String(cause);
+                : cause instanceof Error ? cause.message : String(cause));
         } finally {
             step = null;
+            working = false;
         }
     }
 </script>
@@ -67,7 +72,7 @@
         {:else if firmwareCheck.failed}<p class="second">The check for a new version did not answer.</p>{/if}
     {/if}
     {#if step}<p class="second">{step}</p>{/if}
-    {#if said}<p class="second" role="status">{said}</p>{/if}
+    {#if notice}<p class="second" role="status">{notice}</p>{/if}
 </div>
 <div>
     {#if status === 'available' && release}

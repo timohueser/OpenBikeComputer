@@ -25,7 +25,7 @@ import { Crc32 } from "../usb/crc32";
 import { FlatDevice, flatDevice } from "../usb/flat-device";
 import { loopbackLink } from "../usb/loopback";
 import type { BytePipe, DeviceLink } from "../usb/pipe";
-import { ObjectKind } from "../usb/protocol";
+import { ObjectKind, Opcode } from "../usb/protocol";
 import { expectBytes } from "../../../test-support/bytes";
 import { loadFlatDevice } from "../../../test-support/flat-device/load";
 import { sendMapBlob, sendMapBytes, stageFirmware } from "./write";
@@ -337,6 +337,20 @@ describe("firmware update", () => {
             const { result } = await stageFirmware(client, container, context());
             await expect(client.requestInstall(result)).rejects
                 .toMatchObject({ code: "rejected" });
+        });
+    });
+
+    it("tells the rider to check the device when unplugged after sending the install", async () => {
+        await withDevice({}, async ({ client, device }) => {
+            const { result } = await stageFirmware(client, vector("update-container.bin"), context());
+            device.stopAnswering();
+            const install = client.requestInstall(result);
+            await vi.waitFor(() => expect(device.requestLog.at(-1)?.opcode).toBe(Opcode.RequestInstall));
+            const failure = expect(install).rejects.toMatchObject({
+                code: "link", message: "Check the device for an update confirmation before sending again.",
+            });
+            await client.close();
+            await failure;
         });
     });
 

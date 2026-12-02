@@ -303,6 +303,7 @@ fn all_request_types_round_trip_through_the_shared_codec() {
 fn firmware_install_requires_the_put_receipt_and_never_replays_a_lost_acknowledgement() {
     let disk = formatted_card(TOTAL_BLOCKS, 7);
     let mut s = Session::new(&disk);
+    s.client = Client::new(s.device.ceilings(), Options { reconnect_attempts: 0, ..Options::default() });
     s.allow_arm = true;
     s.source = vec![1, 2, 3];
     let Request::Put(mut upload) = put(ObjectId::NONE, Revision::HEAD, &s.source) else { unreachable!() };
@@ -313,8 +314,17 @@ fn firmware_install_requires_the_put_receipt_and_never_replays_a_lost_acknowledg
     assert_eq!(s.run(Request::RequestInstall(receipt)), Ok(Outcome::InstallRequested));
     s.lose_commit = true;
     assert_eq!(s.run(Request::RequestInstall(receipt)), Err(Error::OutcomeUnknown));
+    s.device.link_up(Link::Ble, s.device.ceilings());
+    s.client = Client::new(s.device.ceilings(), Options::default());
     s.lose_commit = true;
     assert_eq!(s.run(Request::Put(upload)), Err(Error::OutcomeUnknown));
+    s.client.set_timeout_ms(Some(10)).unwrap();
+    s.client.start(Request::RequestInstall(receipt), s.now).unwrap();
+    let (token, _) = take_control(&mut s.client);
+    s.client.event(Event::Written(token), s.now);
+    s.client.event(Event::Tick, s.now + 11);
+    assert_eq!(s.client.next_action(), Some(Action::ResetChannels));
+    assert_eq!(s.client.next_action(), Some(Action::Complete(Err(Error::OutcomeUnknown))));
 }
 
 #[test]
@@ -510,6 +520,26 @@ fn download_waits_for_independent_channel_delivery_and_checks_crc() {
             }
         }
     }
+}
+
+#[test]
+fn refusal_during_reconnect_does_not_determine_whether_the_install_prompt_opened() {
+    let mut client = introduced();
+    let receipt = PackageRef { store: StoreId([1; 16]), id: ObjectId(2), revision: Revision(1) };
+    client.start(Request::RequestInstall(receipt), 3).unwrap();
+    let (token, _) = take_control(&mut client);
+    client.event(Event::Written(token), 4);
+    client.event(Event::LinkLost, 5);
+    assert_eq!(client.next_action(), Some(Action::ResetChannels));
+    assert_eq!(client.next_action(), Some(Action::Restore));
+    client.event(Event::Restored(Ceilings::new(256, 128).unwrap()), 6);
+    let (_, request) = take_control(&mut client);
+    let id = decode_request(&request).unwrap().0.request;
+    let mut bytes = [0; 64];
+    let len = encode_error(&mut bytes, Opcode::List, id, &Refusal::plain(ErrorCode::Busy)).unwrap();
+    client.event(Event::Control(&bytes[..len]), 7);
+    assert_eq!(client.next_action(), Some(Action::ResetChannels));
+    assert_eq!(client.next_action(), Some(Action::Complete(Err(Error::OutcomeUnknown))));
 }
 
 #[test]
