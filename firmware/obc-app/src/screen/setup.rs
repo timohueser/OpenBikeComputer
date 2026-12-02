@@ -193,7 +193,7 @@ impl SetupLanguageScreen {
         let lang = self.0.cursor();
         title_bar(cv, rx.w, rx.h, SetupStep::Language, t(Msg::LanguageTitle, lang));
         self.0.draw_list(cv, rx);
-        foot(cv, rx.w, rx.h, &[Part::UpDown, Part::Text(t(Msg::SetupChoose, lang)), Part::Ok]);
+        foot(cv, rx.w, rx.h, lang, &[Part::UpDown, Part::Text(t(Msg::SetupChoose, lang)), Part::Ok]);
     }
 }
 
@@ -245,9 +245,9 @@ impl SetupButtonsScreen {
         let y = wrapped(cv, rx.t(Msg::SetupHoldBack), w / 2, TIP_TOP, copy_w(w), Font::Label, INK);
         wrapped(cv, rx.t(Msg::SetupMenuAnywhere), w / 2, y, copy_w(w), Font::Label, SUBTEXT);
         if self.learnt() {
-            foot(cv, w, h, &[Part::Text(rx.t(Msg::SetupContinue)), Part::Ok]);
+            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupContinue)), Part::Ok]);
         } else {
-            foot(cv, w, h, &[Part::Text(rx.t(Msg::SetupPressEach))]);
+            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupPressEach))]);
         }
     }
 }
@@ -322,7 +322,7 @@ impl SetupUnitsScreen {
             }
         }
         ride_preview(cv, rx, self.0);
-        foot(cv, w, h, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
+        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
@@ -357,7 +357,7 @@ impl SetupThemeScreen {
             choice_row(cv, area, name, theme == self.0, committed, |cv, x, y| swatch(cv, x, y, theme));
         }
         ride_preview(cv, rx, rx.settings.units);
-        foot(cv, w, h, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
+        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
@@ -421,7 +421,7 @@ impl SetupSensorsScreen {
         }
         let y = h - 8 - FOOT_H - 12 - ROW_ONE;
         continue_row(cv, rx, y, any_sensor_saved(rx.settings), self.selected == SKIP);
-        foot(cv, w, h, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
+        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
@@ -454,9 +454,9 @@ impl SetupSensorScanScreen {
         title_bar(cv, w, h, SetupStep::Sensors, rx.t(scan_title(self.0.slot as usize)));
         self.0.draw_list(cv, rx, h - 8 - FOOT_H - 12);
         if self.0.searching(rx.sensor_scan_hits) {
-            foot(cv, w, h, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
+            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
         } else {
-            foot(cv, w, h, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
+            foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
         }
     }
 }
@@ -479,7 +479,7 @@ impl SetupQrScreen {
         let (w, h) = (rx.w, rx.h);
         title_bar(cv, w, h, SetupStep::Qr, rx.t(Msg::SetupQr));
         code_page(cv, rx);
-        foot(cv, w, h, &[Part::Text(rx.t(Msg::SetupNoApp)), Part::Back]);
+        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupNoApp)), Part::Back]);
     }
 }
 
@@ -534,7 +534,7 @@ impl SetupNoAppScreen {
             let area = row_rect(top + i as i32 * (ROW_ONE + ROW_GAP), w, ROW_ONE);
             action_row(cv, area, rx.t(label), None, i == self.selected, true, Guard::Press, 0.0);
         }
-        foot(cv, w, h, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
+        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
@@ -560,7 +560,7 @@ impl SetupPairedScreen {
         let mid = (TITLE_BAR_H + h - 8 - FOOT_H) / 2;
         card_check(cv, Point::new(w / 2, mid - 24), 24);
         cv.text(rx.t(Msg::SetupPhonePaired), Point::new(w / 2, mid + 14), Font::Body, TextAlign::Center, INK);
-        foot(cv, w, h, &[Part::Text(rx.t(Msg::SetupContinue)), Part::Ok]);
+        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupContinue)), Part::Ok]);
     }
 }
 
@@ -647,7 +647,7 @@ impl SetupEffortScreen {
                 }
             }
         }
-        foot(cv, w, h, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
+        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
@@ -695,7 +695,7 @@ impl SetupAllSetScreen {
             let y = SUMMARY.0 + 3 * SUMMARY.1 + 10;
             cv.text(rx.t(Msg::SetupAddLater), Point::new(w / 2, y), Font::Caption, TextAlign::Center, SUBTEXT);
         }
-        foot(cv, w, h, &[Part::Text(rx.t(Msg::SetupLetsRide)), Part::Ok]);
+        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupLetsRide)), Part::Ok]);
     }
 }
 

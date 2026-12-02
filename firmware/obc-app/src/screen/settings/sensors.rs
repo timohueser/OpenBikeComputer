@@ -92,7 +92,13 @@ impl SensorsScreen {
         }
 
         if guarded {
-            foot(cv, w, h, &[Part::Text(rx.t(Msg::SensorsHold)), Part::Ok, Part::Text(rx.t(Msg::SensorsToForget))]);
+            foot(
+                cv,
+                w,
+                h,
+                rx.settings.language,
+                &[Part::Text(rx.t(Msg::SensorsHold)), Part::Ok, Part::Text(rx.t(Msg::SensorsToForget))],
+            );
         }
     }
 }
@@ -182,7 +188,7 @@ impl SensorScanScreen {
         title_frame(cv, w, h, rx.t(kind_msg(self.slot as usize)), "");
         self.draw_list(cv, rx, h - 6);
         if self.searching(rx.sensor_scan_hits) {
-            foot(cv, w, h, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
+            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
         }
     }
 

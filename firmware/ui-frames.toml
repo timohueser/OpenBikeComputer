@@ -2034,7 +2034,7 @@ langs = ["de", "fr", "es"]
 # event after the script, exactly as the control panel's inject buttons do. specs/vectors holds
 # two routes: id 0 = route-plain, id 1 = route-waypoints (filename order).
 # Idle: "ROUTE RECEIVED" — a stats line, a mini elevation sparkline (route 0 has elevation), and
-# View route / Dismiss.
+# View route / Close.
 [[frame]]
 name = "route-received"
 map = "{grimsel}"
@@ -2318,7 +2318,7 @@ script = "p p h"
 expect = "TripDelete"
 langs = ["de", "fr", "es"]
 
-# The received-route card family: the idle card's View route / Dismiss rows, and the
+# The received-route card family: the idle card's View route / Close rows, and the
 # mid-ride swap + ROUTE ACTIVE cards' Swap / Finish & new / Cancel rows — eyeball each for a
 # clipped option row now that the copy is per-language.
 [[frame]]

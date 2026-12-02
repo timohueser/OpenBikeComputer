@@ -1023,7 +1023,7 @@ screens! {
     /// everything over the riding page.
     Arrival(ArrivalScreen) => Caps::modal(),
     RouteSwap(RouteSwapScreen) => Caps::nav().exempt(),
-    /// The idle route-upload prompt: Start navigation or Dismiss. Host-pushed, and auto-closes
+    /// The idle route-upload prompt: View route or Close. Host-pushed, and auto-closes
     /// after [`UPLOAD_POPUP_TIMEOUT_MS`]. Advisory: the route is already committed.
     RouteReceived(RouteReceivedScreen) => Caps::modal(),
     /// The active-route-replaced info card. Adoption already happened when it opens, so this only
