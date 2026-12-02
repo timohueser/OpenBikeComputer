@@ -13,7 +13,7 @@ describe('the feature mask', () => {
         const scope = globalThis as Record<string, unknown>, helpers = { ceil: Math.ceil, lod: () => 18, mask_at: () => mask };
         Object.assign(scope, helpers);
         try {
-            const { kept_off: keptOff } = shaderFunctions<{ kept_off: (s: null, clear: number) => boolean }>(features, ['kept_off']);
+            const { kept_off: keptOff } = shaderFunctions<{ kept_off: (s: null, clear: number) => boolean }>(features, ['kept_off', 'kept_at']);
             // A way of half-width `half` whose core lies `edge` metres from the point; TAKEN (8) in the flags.
             const kept = (edge: number, clear: number, trodden = false, half = 0.5, flags = 0) => {
                 mask = { edge, walk: 0, across: edge + half, trodden, level: 18, kind: { x: 1, y: flags } };

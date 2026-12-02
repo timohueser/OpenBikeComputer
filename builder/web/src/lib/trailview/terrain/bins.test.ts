@@ -127,7 +127,7 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         };
         Object.assign(scope, helpers);
         try {
-            const { paint_texel: paint } = shaderFunctions<{ paint_texel: (mp: object) => number[] }>(source, ['paint_texel', 'distance_code', 'walk_byte']);
+            const { paint_texel: paint } = shaderFunctions<{ paint_texel: (mp: object) => number[] }>(source, ['paint_texel', 'paint_of', 'distance_code', 'walk_byte']);
             const MARKED = 512, NONE = 0xffffffff;
             for (const code of Object.values(SURFACES).map((_, i) => i + 1)) for (const flags of [0, MARKED]) for (const material of [1, 2, 3, 4]) {
                 const way = (m: number, painted = 0) => ({ block: 1, painted, d_paved: -1.2, across: 2.5, along: 7.3, finish: code | flags | (m << 16) });

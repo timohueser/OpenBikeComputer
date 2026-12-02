@@ -276,7 +276,12 @@ fn paved_edge(s: vec2f, top: u32) -> f32 {
 // Whether the mask keeps a thing off a point: in water or in a building, on a road, its sidewalk, a path or
 // a track, or nearer to their outer edge than `clear` metres where that edge lies within CORE_REACH_M.
 fn kept_off(s: vec2f, clear: f32) -> bool {
-    let mask = mask_at(s, u32(ceil(lod(s))), true);
+    return kept_at(s, clear, u32(ceil(lod(s))));
+}
+
+// As kept_off, from the mask of the finest page at or above level `top`.
+fn kept_at(s: vec2f, clear: f32, top: u32) -> bool {
+    let mask = mask_at(s, top, true);
     let edge = select(mask.edge - mask.walk, abs(mask.across) - TREAD_CLEAR_M + TREAD_GRACE_M, mask.trodden);
     return mask.level != 0u && ((mask.kind.y & TAKEN) != 0u || (mask.kind.x != 0u && mask.edge < CORE_REACH_M && edge < clear));
 }
