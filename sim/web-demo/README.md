@@ -36,7 +36,7 @@ gh run download RUN_ID --name web-demo-browser-ATTEMPT --dir test-results
 ## What the journey covers
 
 Through the device controls, the `web.demo-browser` suite selects Ride log, follows the real Save
-to Home, opens Rides and Ride detail, switches to Load route, waits for reset completion and Route
+to Home, opens Rides and Ride detail, switches to Send route, waits for reset completion and Route
 received, saves another ride, then reloads and completes a fresh demo. It checks readiness, screen and reset-status exports, nonblank canvas
 output, and a changed frame after navigation. Errors, panics, failed resets and stalled
 transitions fail the suite. One worker, bounded state waits, no retries.
