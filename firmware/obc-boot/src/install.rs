@@ -85,12 +85,8 @@ impl InstallIo for BootIo<'_> {
         }
     }
 
-    /// Persist a boot state into the BOOT_STATE page. `EncodedPage` is a whole number of RRAM
-    /// lines by construction, so this is one aligned multi-line write. Stale bytes of a longer
-    /// previous blob beyond the new flash marker are ignored.
     fn write_state(&mut self, state: &BootState) -> Result<(), IoError> {
-        let page = state.encode();
-        self.rram.write(self.state_addr, page.as_bytes()).map_err(|_| IoError)
+        state.write_to(|offset, data| self.rram.write(self.state_addr + offset, data).map_err(|_| IoError))
     }
 
     fn progress(&mut self, phase: Phase, done: u32, total: u32) {

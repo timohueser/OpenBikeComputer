@@ -80,8 +80,11 @@ pub struct InstallRetries {
 
 impl InstallRetries {
     /// Resume from the same boot-state page used to decode the decision.
-    pub fn from_page(page: &[u8], pre_flash_budget: u32) -> Self {
-        Self { untouched_marker: crate::state::untouched_marker_offset(page), remaining: pre_flash_budget }
+    pub fn from_page(state: &BootState, page: &[u8], pre_flash_budget: u32) -> Self {
+        let untouched_marker = state
+            .flash_marker_offset()
+            .filter(|&offset| page.get(offset..offset + RRAM_LINE_LEN) == Some(&[0; RRAM_LINE_LEN]));
+        Self { untouched_marker: untouched_marker.map(|offset| offset as u32), remaining: pre_flash_budget }
     }
 
     pub fn can_abandon(&self, state: &BootState) -> bool {

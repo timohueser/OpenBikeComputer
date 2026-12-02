@@ -265,9 +265,10 @@ mod mock_engine {
             Ok(())
         }
         fn write_state(&mut self, state: &BootState) -> Result<(), IoError> {
-            let page = state.encode();
-            self.state_page[..page.len()].copy_from_slice(page.as_bytes());
-            Ok(())
+            state.write_to(|offset, data| {
+                self.state_page[offset as usize..][..data.len()].copy_from_slice(data);
+                Ok(())
+            })
         }
     }
 
@@ -280,7 +281,7 @@ mod mock_engine {
 
         let state = BootState::Armed { generation: 1, update: *staged, rollback: None };
         io.write_state(&state).unwrap();
-        let mut retries = InstallRetries::from_page(&io.state_page, 1);
+        let mut retries = InstallRetries::from_page(&state, &io.state_page, 1);
         let mut buf = [0u8; 4096];
         assert_eq!(
             run(&state, &SLOT, &mut io, &mut buf, &mut retries),
