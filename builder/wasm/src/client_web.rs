@@ -21,6 +21,7 @@ enum BrowserRequest {
     Arm { id: String, revision: String },
     Format { expected: String, replacement: String },
     ArchiveRide { store: String, id: String, revision: String, length: String, crc: u32 },
+    RequestInstall { store: String, id: String, revision: String },
     StorageInfo,
 }
 
@@ -113,6 +114,11 @@ impl BrowserRequest {
                 payload_len: number(&length)?,
                 payload_crc: crc,
             }),
+            Self::RequestInstall { store: card, id, revision } => Request::RequestInstall(PackageRef {
+                store: store(&card)?,
+                id: ObjectId(number(&id)?),
+                revision: Revision(number(&revision)?),
+            }),
             Self::StorageInfo => Request::StorageInfo,
         })
     }
@@ -169,7 +175,9 @@ fn outcome(outcome: Outcome) -> Value {
             "kind": "get", "revisionServed": result.revision.0.to_string(),
             "payloadLength": result.payload_len.to_string(), "payloadCrc32": result.payload_crc,
         }),
+        Outcome::InstallRequested => json!({"kind":"installRequested"}),
         Outcome::Put(result) => json!({
+            "storeId": result.store.map(store_text),
             "kind": "put", "objectId": result.id.0.to_string(), "revision": result.revision.0.to_string(),
             "payloadLength": result.payload_len.to_string(), "payloadCrc32": result.payload_crc,
         }),

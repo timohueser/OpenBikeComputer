@@ -6,7 +6,7 @@
 //! transports share the semantics instead of each growing its own copy, so this module owns what
 //! would otherwise be duplicated:
 //!
-//! - [`command::run_command`] — the imperatives (`installFw`, `forgetBond`, `setClock`). It takes
+//! - [`command::run_command`] — the imperatives (`forgetBond`, `setClock`). It takes
 //!   the store and returns a typed outcome.
 //! - [`identity`] — the FICR-derived serial and name, the DIS strings, and the Config blob codec,
 //!   in plain bytes. BLE's GATT table wraps them into its
@@ -62,7 +62,7 @@ pub(crate) struct LinkState {
 }
 
 /// Whether a ride is recording, mirrored across the plane boundary: the ride loop pushes
-/// `app.recording()` here each pass, and the `installFw` command handler reads it as the `busy`
+/// `app.recording()` here each pass, and the remote install command handler reads it as the `busy`
 /// gate, because that arm ends in a reboot. Defaults false; the ride loop seeds the real value on
 /// its first pass. `Relaxed` is enough: every plane is a cooperative future on the one executor, and
 /// a stale read is at worst one pass late.
@@ -73,7 +73,7 @@ pub fn set_recording(recording: bool) {
     RECORDING.store(recording, Ordering::Relaxed);
 }
 
-/// Whether a ride is recording (the `installFw` `busy` gate).
+/// Whether a ride is recording (the remote install `busy` gate).
 pub(crate) fn recording() -> bool {
     RECORDING.load(Ordering::Relaxed)
 }

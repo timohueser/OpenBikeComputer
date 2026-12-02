@@ -8,6 +8,8 @@ public enum FirmwareInstallResult: Equatable, Sendable {
     case accepted
     /// The device holds no staged update package, so there is nothing to install.
     case noStaged
+    /// The request may have reached the device before its reply was lost.
+    case unacknowledged
     /// A ride is recording, or an install request is already pending.
     case busy
     /// The device refused this package.

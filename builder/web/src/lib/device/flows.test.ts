@@ -25,10 +25,10 @@ import { Crc32 } from "../usb/crc32";
 import { FlatDevice, flatDevice } from "../usb/flat-device";
 import { loopbackLink } from "../usb/loopback";
 import type { BytePipe, DeviceLink } from "../usb/pipe";
-import { ObjectKind } from "../usb/protocol";
+import { ObjectKind, Opcode } from "../usb/protocol";
 import { expectBytes } from "../../../test-support/bytes";
 import { loadFlatDevice } from "../../../test-support/flat-device/load";
-import { armUpdate, sendMapBlob, sendMapBytes, stageFirmware } from "./write";
+import { sendMapBlob, sendMapBytes, stageFirmware } from "./write";
 import type { JobContext, JobPhase } from "./progress";
 
 function repoRoot(): string {
@@ -332,24 +332,38 @@ describe("firmware update", () => {
     });
 
     it("surfaces the device's refusal to arm rather than reporting an install", async () => {
-        // A stated dev-window gap: the device's current policy answers `ARM` with `rejected`. Staging
-        // is not installing and never was, so the honest report is the refusal itself — a page that
-        // said "installing…" here would be claiming a reboot that never comes.
         await withDevice({}, async ({ client }) => {
             const container = vector("update-container.bin");
             const { result } = await stageFirmware(client, container, context());
-            await expect(armUpdate(client, { objectId: result.objectId, revision: result.revision })).rejects
+            await expect(client.requestInstall(result)).rejects
                 .toMatchObject({ code: "rejected" });
         });
     });
 
-    it("arms the staged package where the device's policy allows it", async () => {
+    it("tells the rider to check the device when unplugged after sending the install", async () => {
+        await withDevice({}, async ({ client, device }) => {
+            const { result } = await stageFirmware(client, vector("update-container.bin"), context());
+            device.stopAnswering();
+            const install = client.requestInstall(result);
+            await vi.waitFor(() => expect(device.requestLog.at(-1)?.opcode).toBe(Opcode.RequestInstall));
+            const failure = expect(install).rejects.toMatchObject({
+                code: "link", message: "Check the device for an update confirmation before sending again.",
+            });
+            await client.close();
+            await failure;
+        });
+    });
+
+    it("requests confirmation for the acknowledged package and refuses stale receipts", async () => {
         await withDevice({ armPolicy: "allow" }, async ({ client, device }) => {
             const { result } = await stageFirmware(client, vector("update-container.bin"), context());
-            const armed = await armUpdate(client, { objectId: result.objectId, revision: result.revision });
-            expect(armed.rollbackObjectId).toBeGreaterThan(0n);
-            expect(armed.commitSequence).toBe(device.sequence);
-            expect(device.entries.some((entry) => entry.kind === ObjectKind.RollbackReserve)).toBe(true);
+            await client.put({ kind: ObjectKind.UpdatePackage, displayName: "Other" }, vector("update-container.bin"));
+            await client.requestInstall(result);
+            expect(device.entries.some((entry) => entry.kind === ObjectKind.RollbackReserve)).toBe(false);
+            await expect(client.requestInstall({ ...result, storeId: "ee".repeat(16) })).rejects.toMatchObject({ code: "invalid-request" });
+            await client.put({ kind: ObjectKind.UpdatePackage, displayName: "Replacement",
+                objectId: result.objectId, expectedRevision: result.revision }, vector("update-container.bin"));
+            await expect(client.requestInstall(result)).rejects.toMatchObject({ code: "revision-conflict" });
         });
     });
 });

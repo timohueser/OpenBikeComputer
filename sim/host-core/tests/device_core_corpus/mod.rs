@@ -596,17 +596,17 @@ impl CorpusState {
                 self.pending_settings_result = Some(PendingSettingsResult::PersistLatest);
             }
             Action::ScanDfuSuccess => {
-                assert!(self.app.open_remote_dfu_check());
+                assert!(self.app.open_remote_dfu_check().is_some());
                 self.pending_dfu_scan = Some(Ok(DfuScanReport::new("v1", "v2", false)));
             }
             Action::ScanDfuFailure => {
                 // Finish the preceding flow, then open a fresh real scan wait.
                 self.app.apply_gesture(Gesture::Back);
-                assert!(self.app.open_remote_dfu_check());
+                assert!(self.app.open_remote_dfu_check().is_some());
                 self.pending_dfu_scan = Some(Err(DfuScanError::Damaged));
             }
             Action::StartDfuInstall => {
-                assert!(self.app.open_remote_dfu_check());
+                assert!(self.app.open_remote_dfu_check().is_some());
                 self.pending_dfu_scan = Some(Ok(DfuScanReport::new("v1", "v2", false)));
             }
             Action::AdmitDfuInstall => {

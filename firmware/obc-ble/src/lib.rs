@@ -8,8 +8,8 @@ pub mod radio_policy;
 pub mod sensors;
 
 pub use descriptor::{
-    install_fw_reply, CommandResult, CommandStatus, Config, DescriptorError, SetClock, StatusMessage, CMD_FORGET_BOND,
-    CMD_INSTALL_FW, CMD_SET_CLOCK, SET_CLOCK_MAX_OFFSET_MIN, SET_CLOCK_MIN_UTC,
+    CommandResult, CommandStatus, Config, DescriptorError, SetClock, StatusMessage, CMD_FORGET_BOND, CMD_SET_CLOCK,
+    SET_CLOCK_MAX_OFFSET_MIN, SET_CLOCK_MIN_UTC,
 };
 pub use sensors::{
     classify_advertisement, parse_battery_level, parse_csc_measurement, parse_hr_measurement, parse_power_measurement,
