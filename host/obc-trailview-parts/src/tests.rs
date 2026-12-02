@@ -929,14 +929,14 @@ fn a_tube_of_one_lane_draws_its_known_mesh() {
     let (ends, mut rock) = bent(30.0, 20.0);
     rock.iter_mut().for_each(|c| c.lanes[0].class = "footway".into());
     for (name, (ends, chords), want) in [
-        ("tube", tube(), (1688, 2760, 0xebd718d64727151d)),
-        ("bent", bent(30.0, 20.0), (1792, 2922, 0xb0f10b8c2f2687f5)),
-        ("rock", (ends, rock), (1592, 2604, 0x84ad2ef78d123c9f)),
-        ("underpass", underpass(tube(), "primary"), (804, 1308, 0x605ceef7d1cd5375)),
-        ("path underpass", underpass(bent(30.0, 20.0), "footway"), (676, 1116, 0x8b983f3aff05a770)),
-        ("one chord", one_chord(), (532, 876, 0xe9940653d7761b90)),
-        ("short", short(), (1326, 2136, 0xdc35cfb127bf2d81)),
-        ("graded", graded(60.0, 0.15), (1552, 2538, 0x7d578a04ddf76557)),
+        ("tube", tube(), (1688, 2760, 0x4e613b3ba2006b40)),
+        ("bent", bent(30.0, 20.0), (1792, 2922, 0x4dd6d1aa89475a68)),
+        ("rock", (ends, rock), (1592, 2604, 0x4e5fc589249744a5)),
+        ("underpass", underpass(tube(), "primary"), (804, 1308, 0xb0c1396df049eb69)),
+        ("path underpass", underpass(bent(30.0, 20.0), "footway"), (676, 1116, 0xcbd69382506ab4e4)),
+        ("one chord", one_chord(), (536, 882, 0xb7b653e39dd865ee)),
+        ("short", short(), (1326, 2136, 0x6d37e74eb0dcd493)),
+        ("graded", graded(60.0, 0.15), (1552, 2538, 0x19a5ce17f7a82b30)),
     ] {
         let m = meshes([0.0, 0.0, 1.07e9, 1.07e9], &ends, &chords, rules);
         let mut h: u64 = 0xcbf29ce484222325;
@@ -1187,6 +1187,8 @@ fn seamed(lanes: &[Before], (half, high): (f64, f64), turn: f64, behind: &[usize
         c.lanes.iter_mut().for_each(|l| l.code = 2);
         chords.push(c);
     }
+    // A head's wall is the least that the spec gives a head with no deck over it.
+    let least = rules.ladder.bake.shell_m + rules.ladder.bake.band_m;
     let head = |p: [f64; 2], z: f64, heading: f64, (half, ways, height): (f64, usize, f64)| {
         let t = tags(&[
             ("part", "arch".into()),
@@ -1196,7 +1198,7 @@ fn seamed(lanes: &[Before], (half, high): (f64, f64), turn: f64, behind: &[usize
             ("height", num(height)),
             ("look", "concrete".into()),
             ("collar", "6".into()),
-            ("face", "8.1".into()),
+            ("face", num(height + least)),
             ("left", "6 4 2".into()),
             ("right", "3".into()),
             ("foot", "-2".into()),

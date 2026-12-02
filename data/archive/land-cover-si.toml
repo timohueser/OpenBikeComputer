@@ -1,0 +1,4 @@
+name = "RABA actual agricultural and forest land use polygons"
+sources = ["land-cover-si"]
+coverage = "Slovenia"
+urls = ["https://rkg.gov.si/arhiv/RABA/RABA_2026_11_30.zip"]

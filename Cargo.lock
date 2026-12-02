@@ -3704,6 +3704,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "boon",
+ "brotli",
  "clap",
  "flate2",
  "hyper",
@@ -3926,16 +3927,14 @@ name = "obc-ios-host"
 version = "0.1.0"
 dependencies = [
  "obc-app",
- "obc-crc",
  "obc-display",
- "obc-flat-device",
  "obc-formats",
  "obc-host-core",
- "obc-link",
  "obc-platform",
  "obc-ports",
  "obc-route",
  "obc-storage",
+ "obc-store-client",
  "obcm-testkit",
 ]
 
@@ -4204,6 +4203,15 @@ dependencies = [
  "obc-reader",
  "obc-route",
  "obcm-testkit",
+]
+
+[[package]]
+name = "obc-store-client"
+version = "0.1.0"
+dependencies = [
+ "obc-crc",
+ "obc-flat-device",
+ "obc-link",
 ]
 
 [[package]]
@@ -6598,6 +6606,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cde93ff05758a36a851a398a772b0b79a82fbe3c186a46f2696baaeaf84c966b"
 dependencies = [
  "base64 0.23.1",
+ "brotli-decompressor",
  "flate2",
  "log",
  "percent-encoding",

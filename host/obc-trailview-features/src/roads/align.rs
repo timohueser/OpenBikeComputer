@@ -200,8 +200,9 @@ struct Samples {
     rule: Vec<usize>,
     /// The samples of the vertices of the solve.
     vertex: Vec<usize>,
-    /// Whether a sample lies on a bed.
+    /// Whether a sample lies on a bed, and whether it is level with the way beside it (`Plan::level`).
     bed: Vec<bool>,
+    level: Vec<bool>,
 }
 
 impl Samples {
@@ -400,6 +401,13 @@ fn kept(list: &[usize], stops: &[usize], curve: &Curve, z: &[f64], keep_m: f64, 
     keep
 }
 
+/// Per variable of the solve, whether a bed holds it; per vertex of the network, whether it is level with the way
+/// beside it (`Plan::level`).
+pub(crate) struct Beds<'a> {
+    pub held: &'a [bool],
+    pub level: &'a [bool],
+}
+
 /// Per way, its kept vertices and alignment, the joins of the strokes at the vertices of `mine`, and
 /// the metres of its sidewalks there. `heights`, `known` and `bed` are per variable of the solve. `stay` holds
 /// the variables whose height a row fixes, and `water` those that a way shares with a river or a
@@ -409,7 +417,7 @@ pub(crate) fn align(
     net: &Network,
     heights: &[f64],
     known: &[bool],
-    bed: &[bool],
+    bed: Beds,
     stay: &[bool],
     water: &[bool],
     ground: &[bool],
@@ -454,6 +462,7 @@ pub(crate) fn align(
                     samples.pin[first] |= pin;
                     samples.calm[first] |= calm;
                     samples.rule[first] = samples.rule[first].min(rule);
+                    samples.level[first] |= !free && bed.level[v];
                     list.push((first, true, side[v]));
                     continue;
                 }
@@ -466,7 +475,8 @@ pub(crate) fn align(
                         let t = i as f64 / steps as f64;
                         list.push((samples.x.len(), false, 0));
                         samples.push([a[0] + d[0] * t, a[1] + d[1] * t], b + (z - b) * t, false, free, false, rule);
-                        samples.bed.push(bed[net.vertex_var[u]] && bed[net.vertex_var[v]]);
+                        samples.bed.push(bed.held[net.vertex_var[u]] && bed.held[net.vertex_var[v]]);
+                        samples.level.push(!free && bed.level[u] && bed.level[v]);
                         meets.push(false);
                         owned.push(mine[u]);
                         vars.push(None);
@@ -478,7 +488,8 @@ pub(crate) fn align(
                 samples.vertex.push(samples.x.len());
                 list.push((samples.x.len(), net.vertex_osm[v], side[v]));
                 samples.push(xy, z, pin, calm, wet, rule);
-                samples.bed.push(bed[net.vertex_var[v]]);
+                samples.bed.push(bed.held[net.vertex_var[v]]);
+                samples.level.push(!free && bed.level[v]);
             }
             if !forward {
                 list.reverse();
@@ -574,6 +585,7 @@ fn place(net: &Network, classes: &Classes, stroke: &Stroke, ways: &mut [Way]) {
                     || unknown(k - 1) != unknown(k)
                     || unknown(k + 1) != unknown(k)
                     || walk(k - 1) != walk(k)
+                    || samples.level[order[k]] && (!samples.level[order[k - 1]] || !samples.level[order[k + 1]])
             })
             .collect();
         // A piece against the stroke turns its tangent, its grade and its left side about.
@@ -598,6 +610,7 @@ fn place(net: &Network, classes: &Classes, stroke: &Stroke, ways: &mut [Way]) {
                     whole: samples.water[i],
                     side,
                     walk: walk(k),
+                    level: samples.level[i],
                 });
                 way.osm.push(osm);
                 way.bed.push(samples.bed[i]);

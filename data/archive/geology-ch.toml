@@ -1,0 +1,4 @@
+name = "swissGEOCOVER2D, national GeoPackage"
+sources = ["geology-ch"]
+coverage = "Switzerland"
+urls = ["https://data.geo.admin.ch/ch.swisstopo.geologie-geocover/geologie-geocover/geologie-geocover_fullcoverage_2056.gpkg.zip"]

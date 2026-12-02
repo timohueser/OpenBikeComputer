@@ -1,0 +1,4 @@
+name = "Uso del suolo di dettaglio 2023, edizione 2025, 1:10 000"
+sources = ["land-cover-it-45"]
+coverage = "Emilia-Romagna"
+urls = ["https://servizimoka.regione.emilia-romagna.it/download/api/packs?p=3181"]

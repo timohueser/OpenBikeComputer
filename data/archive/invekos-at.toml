@@ -1,0 +1,4 @@
+name = "AMA INVEKOS Schläge 2026-1, agricultural parcel polygons"
+sources = ["invekos-at"]
+coverage = "Austria"
+urls = ["https://inspire.lfrz.gv.at/009501/ds/inspire_schlaege_2026-1_polygon.gpkg.zip"]

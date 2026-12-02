@@ -97,6 +97,11 @@ impl Product for Device {
         reads.map(str::to_string).into()
     }
 
+    fn brotli(&self, layer: &str, path: &str) -> bool {
+        (layer == DEVICE_MAP.name && path.starts_with("cells/") && path.ends_with(".obcm"))
+            || (layer == DEVICE_TERRAIN.name && path.starts_with("terrain/") && path.ends_with(".obcd"))
+    }
+
     fn named(&self, outputs: &[Output]) -> Result<Vec<(String, LayerFile)>, String> {
         catalog::named(outputs)
     }
@@ -1043,6 +1048,15 @@ pub(crate) mod tests {
         );
         assert!(catalog.options["picks"].as_array().unwrap().iter().any(|pick| pick["id"] == inputs.settings.region));
         assert!(inputs.requests.borrow().contains(&(EXTRACTS.into(), obc_data::store::sorted(&second))));
+    }
+
+    #[test]
+    fn only_map_and_terrain_cell_payloads_use_brotli() {
+        assert!(Device.brotli(DEVICE_MAP.name, "cells/network/1201/1052.obcm"));
+        assert!(Device.brotli(DEVICE_TERRAIN.name, "terrain/0600/0526.obcd"));
+        assert!(!Device.brotli(DEVICE_MAP.name, "cells/fine/empty.json"));
+        assert!(!Device.brotli(DEVICE_TERRAIN.name, "metadata/credits.json"));
+        assert!(!Device.brotli("planner/map", "cells/fine/1201/1052.obcm"));
     }
 
     /// The operator page reads a leaf from the last part of a step name (builder/web/src/lib/data/leaf.ts).

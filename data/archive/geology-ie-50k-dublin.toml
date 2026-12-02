@@ -1,0 +1,4 @@
+name = "GSI Bedrock Geology 1:50 000, Dublin survey shapefiles"
+sources = ["geology-ie-50k-dublin"]
+coverage = "Dublin survey block, Ireland"
+urls = ["https://gsi.geodata.gov.ie/downloads/Bedrock/Data/GSI_Bedrock_50k_Dublin_October_2019.zip"]

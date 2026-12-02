@@ -15,7 +15,7 @@ const FIELDS: [&str; 7] = ["kind", "geometry", "match", "keep", "height", "min_z
 const HEIGHTS: [&str; 4] = ["surface", "pad", "profile", "none"];
 /// The fields of a road class that the road solver and the width rule read. The other fields of the
 /// table are the stamp profile of the engine, which `builder/web` checks.
-const CLASS_FIELDS: [&str; 11] = [
+const CLASS_FIELDS: [&str; 12] = [
     "half_m",
     "shoulder_m",
     "grade",
@@ -27,6 +27,7 @@ const CLASS_FIELDS: [&str; 11] = [
     "keep_m",
     "sidewalk_m",
     "sidewalk_margin_m",
+    "snap_m",
 ];
 /// The widest sidewalk: the walk byte of the engine's mask holds no more (`mask-walk.wgsl`).
 pub const SIDEWALK_MAX_M: f64 = 2.0;
@@ -35,9 +36,10 @@ const FINISH_FIELDS: [&str; 2] = ["half_m", "shoulder_m"];
 /// The fields of a waterway kind that the bake reads: its width without a `width` tag, the cover of a road
 /// or a track over a culvert of it, the most that the cover may lift that way, the longest culvert, the
 /// widest water that an untagged way crosses on a culvert, the bank top that the level keeps under:
-/// `freeboard_m` under the terrain `bank_m` past the waterline, and the reader's curve of the water's
-/// spans (`curve_turn_max_deg`, `curve_off_max_m`), on which the vertices that the levels add lie.
-const WATERWAY_FIELDS: [&str; 9] = [
+/// `freeboard_m` under the terrain `bank_m` past the waterline, the reader's curve of the water's
+/// spans (`curve_turn_max_deg`, `curve_off_max_m`), on which the vertices that the levels add lie, and
+/// the depth under the terrain past which the water is underground (`underground_m`).
+const WATERWAY_FIELDS: [&str; 10] = [
     "width_m",
     "cover_m",
     "cover_lift_max_m",
@@ -47,6 +49,7 @@ const WATERWAY_FIELDS: [&str; 9] = [
     "bank_m",
     "curve_turn_max_deg",
     "curve_off_max_m",
+    "underground_m",
 ];
 /// The classes of the tracks.
 const RAILS: [&str; 5] = ["rail", "light_rail", "narrow_gauge", "rack", "funicular"];
@@ -188,6 +191,8 @@ pub struct Waterway {
     pub curve_turn_max_deg: f64,
     /// A span whose curve leaves its chord by more than this is its chord.
     pub curve_off_max_m: f64,
+    /// Water more than this under the terrain at its line is underground.
+    pub underground_m: f64,
 }
 
 /// Each row of an object table with only the fields of `fields`, in the table's order.
@@ -260,17 +265,18 @@ pub fn waterways(rows: &Value) -> Result<BTreeMap<String, Waterway>, String> {
         .map(|(name, row)| {
             let field = |key: &str| row[key].as_f64().filter(|v| *v >= 0.0);
             let fields = row.as_object().is_some_and(|r| r.len() == WATERWAY_FIELDS.len());
-            let [width_m, cover_m, cover_lift_max_m, culvert_max_m, culvert_width_m, freeboard_m, bank_m, turn, off] =
+            let [width_m, cover_m, cover_lift_max_m, culvert_max_m, culvert_width_m, freeboard_m, bank_m, turn, off, deep] =
                 WATERWAY_FIELDS.map(field);
             let widths = (width_m.filter(|w| *w > 0.0), culvert_width_m.filter(|w| *w > 0.0));
             let lengths = (cover_m, cover_lift_max_m, culvert_max_m, freeboard_m, bank_m);
             let curve = (turn.filter(|t| *t <= 180.0), off);
-            match (fields, widths, lengths, curve) {
+            match (fields, widths, lengths, curve, deep) {
                 (
                     true,
                     (Some(width_m), Some(culvert_width_m)),
                     (Some(cover_m), Some(cover_lift_max_m), Some(culvert_max_m), Some(freeboard_m), Some(bank_m)),
                     (Some(curve_turn_max_deg), Some(curve_off_max_m)),
+                    Some(underground_m),
                 ) => Ok((
                     name.clone(),
                     Waterway {
@@ -283,6 +289,7 @@ pub fn waterways(rows: &Value) -> Result<BTreeMap<String, Waterway>, String> {
                         bank_m,
                         curve_turn_max_deg,
                         curve_off_max_m,
+                        underground_m,
                     },
                 )),
                 _ => Err(format!(
@@ -345,6 +352,7 @@ pub fn classes(table: &Value) -> Result<(Vec<String>, Classes), String> {
             keep_m: field("keep_m"),
             sidewalk_m: field("sidewalk_m"),
             sidewalk_margin_m: field("sidewalk_margin_m"),
+            snap_m: field("snap_m"),
         });
     }
     let path = names.iter().position(|n| n == "path").unwrap();
@@ -394,7 +402,8 @@ mod tests {
                 freeboard_m: 0.4,
                 bank_m: 0.6,
                 curve_turn_max_deg: 60.0,
-                curve_off_max_m: 2.0
+                curve_off_max_m: 2.0,
+                underground_m: 10.0
             }
         );
         table["river"]["cut"] = 0.3.into();
