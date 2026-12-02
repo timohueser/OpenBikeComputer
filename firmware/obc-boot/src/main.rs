@@ -192,12 +192,12 @@ fn boot(p: embassy_nrf::Peripherals) {
     //   stranding a device that still holds good firmware.
     let install_decision = matches!(decision, BootDecision::Install { .. });
     let mut backoff = BACKOFF_MIN_MS;
-    let mut retries = InstallRetries::new(ARM_ABANDON_ROUNDS);
+    let mut retries = InstallRetries::from_page(boot_state_page(), ARM_ABANDON_ROUNDS);
 
     // Only decisions that stream extents need the card at all, and the card exists only behind
     // the armer-staged sEMMC blob, validated before the FLPR runs a byte of it. An unvalidatable
     // carve is not a retryable card wobble, so it skips the backoff loop: an untouched `Armed`
-    // arm is abandoned, and a `Rollback` parks on SOS for a power cycle to retry.
+    // arm is abandoned, and a touched slot or a `Rollback` parks on SOS.
     let mut card = match decision {
         BootDecision::Install { .. } | BootDecision::Rollback { .. } => {
             match semmc::staged_blob().filter(|_| cyccnt_ok) {
@@ -205,7 +205,7 @@ fn boot(p: embassy_nrf::Peripherals) {
                 None => {
                     #[cfg(feature = "rtt")]
                     defmt::warn!("obc-boot: no valid staged sEMMC blob — storage is unreachable");
-                    if install_decision {
+                    if retries.can_abandon(&state) {
                         let mut io =
                             install::BootIo::new(None, &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
                         let outcome = engine::abandon_arm(&state, &mut io);

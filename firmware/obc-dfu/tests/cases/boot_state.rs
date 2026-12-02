@@ -76,7 +76,8 @@ fn blank_page_is_idle() {
 fn torn_blob_is_idle() {
     let state = BootState::Armed { generation: 3, update: staged("u", 5), rollback: Some(staged("r", 4)) };
     let page = state.encode();
-    let good = page.as_bytes().to_vec();
+    let blob_len = u32::from_le_bytes(page.as_bytes()[8..12].try_into().unwrap()) as usize;
+    let good = &page.as_bytes()[..blob_len];
 
     // Truncation at every 16-byte line boundary: a half-completed line write.
     let mut off = 16;
@@ -90,7 +91,7 @@ fn torn_blob_is_idle() {
     }
 
     for off in [0usize, 4, 6, 8, 12, 20, 100, good.len() - 1] {
-        let mut torn = good.clone();
+        let mut torn = good.to_vec();
         torn[off] ^= 0xFF;
         assert_eq!(BootState::decode(&torn), BootState::Idle { installed: None, last_outcome: None }, "flip at {off}");
     }

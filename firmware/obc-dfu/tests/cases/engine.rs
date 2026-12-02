@@ -3,7 +3,7 @@
 //! assertions pin the ordering, the retry counts, the byte math, and every failure edge.
 
 use obc_dfu::engine::{
-    abandon_arm, run, InstallIo, InstallRetries, IoError, Outcome, Phase, Slot, FLASH_RETRIES, PAD_BYTE,
+    abandon_arm, run, InstallIo, InstallRetries, IoError, Outcome, Phase, Slot, FLASH_RETRIES, PAD_BYTE, RRAM_LINE_LEN,
 };
 use obc_dfu::{
     BootState, Extent, ImageHeader, LastOutcome, OutcomeKind, StagedRef, APP_SLOT_BASE, MAX_EXTENTS, MAX_IMAGE_LEN,
@@ -116,7 +116,7 @@ impl InstallIo for MockIo {
         if self.fail_read_at == Some(self.reads_done) {
             return Err(IoError);
         }
-        if self.fail_read_after_write && self.writes_done > 0 {
+        if self.fail_read_after_write && self.count_write_lines() > 0 {
             return Err(IoError);
         }
         let blocks = (buf.len() / BLOCK) as u32;
@@ -162,6 +162,18 @@ impl InstallIo for MockIo {
         Ok(())
     }
 
+    fn mark_flash_started(&mut self, offset: u32) -> Result<(), IoError> {
+        self.writes_done += 1;
+        let line = &mut self.state_page[offset as usize..][..RRAM_LINE_LEN];
+        if self.kill_at_write == Some(self.writes_done) {
+            line[0] = 0xFF;
+            self.dead = true;
+            return Err(IoError);
+        }
+        line.fill(0xFF);
+        Ok(())
+    }
+
     fn write_state(&mut self, state: &BootState) -> Result<(), IoError> {
         if self.dead {
             return Err(IoError);
@@ -182,7 +194,6 @@ impl InstallIo for MockIo {
             BootState::Trial { .. } => "trial",
         };
         self.ops.push(Op::WriteState(tag));
-        self.state_page.fill(0);
         self.state_page[..page.len()].copy_from_slice(page.as_bytes());
         Ok(())
     }
@@ -263,7 +274,8 @@ fn run_engine(io: &mut MockIo, state: &BootState) -> Outcome {
 
 fn run_engine_in(io: &mut MockIo, state: &BootState, slot: &Slot) -> Outcome {
     let mut buf = [0u8; BUF_LEN];
-    run(state, slot, io, &mut buf, &mut InstallRetries::new(1))
+    let mut retries = InstallRetries::from_page(&io.state_page, 1);
+    run(state, slot, io, &mut buf, &mut retries)
 }
 
 fn assert_flash_is(io: &MockIo, img: &[u8]) {
@@ -413,7 +425,7 @@ fn sd_error_leaves_arm_intact() {
 #[test]
 fn card_errors_after_a_partial_flash_keep_retrying_until_install_succeeds() {
     let (mut io, state, img, update) = armed(9001, true);
-    let mut retries = InstallRetries::new(2);
+    let mut retries = InstallRetries::from_page(&io.state_page, 2);
     let mut buf = [0; BUF_LEN];
     // One card initialization failed before the flash pass.
     assert!(!retries.should_abandon_after_card_error(&state));
@@ -424,6 +436,14 @@ fn card_errors_after_a_partial_flash_keep_retrying_until_install_succeeds() {
 
     // Reinitialization fails, then the next attempt fails its first verify read.
     assert!(!retries.should_abandon_after_card_error(&state));
+    assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::SdError);
+    assert!(!retries.should_abandon_after_card_error(&state));
+
+    io.power_cycle();
+    let mut retries = InstallRetries::from_page(&io.state_page, 1);
+    assert!(!retries.can_abandon(&io.state()));
+    assert!(!retries.should_abandon_after_card_error(&io.state()));
+    io.fail_read_at = Some(io.reads_done + 1);
     assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::SdError);
     assert!(!retries.should_abandon_after_card_error(&state));
 
@@ -447,7 +467,7 @@ fn abandon_arm_clears_to_idle_and_boots_old_app() {
     for with_rollback in [true, false] {
         let (mut io, state, _img, _update) = armed(9001, with_rollback);
 
-        let mut retries = InstallRetries::new(2);
+        let mut retries = InstallRetries::from_page(&io.state_page, 2);
         assert!(!retries.should_abandon_after_card_error(&state));
         io.fail_read_at = Some(1);
         assert_eq!(run(&state, &SLOT, &mut io, &mut [0; BUF_LEN], &mut retries), Outcome::SdError);
@@ -498,6 +518,11 @@ fn power_loss_converges() {
         io.kill_at_write = Some(kill);
         let first = run_engine(&mut io, &state);
         assert_ne!(first, Outcome::Installed, "kill at write {kill} cannot complete");
+        if kill == 1 {
+            assert_eq!(io.count_write_lines(), 0, "marker failure must precede all slot writes");
+            assert_eq!(io.state(), state, "a torn marker preserves the pending record");
+            assert!(!InstallRetries::from_page(&io.state_page, 1).can_abandon(&state));
+        }
 
         io.power_cycle();
         let next_state = io.state();
@@ -541,7 +566,7 @@ fn rollback_path() {
     let mut io = MockIo::new(&state, SLOT.len);
     io.load_file(&rb_file, &rb_extents);
 
-    let mut retries = InstallRetries::new(1);
+    let mut retries = InstallRetries::from_page(&io.state_page, 1);
     assert!(!retries.should_abandon_after_card_error(&state));
     assert_eq!(run(&state, &SLOT, &mut io, &mut [0; BUF_LEN], &mut retries), Outcome::Installed);
     assert_flash_is(&io, &rb_img);
