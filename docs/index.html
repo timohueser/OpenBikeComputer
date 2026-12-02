@@ -15,9 +15,15 @@
     import { setupSiteNavigation } from './site-navigation.js';
     setupSiteNavigation(document.querySelector('.site-head'));
   </script>
-  <title>OpenBikeComputer — a from-scratch bikepacking GPS computer</title>
+  <title>OpenBikeComputer — an open-source GPS bike computer</title>
   <meta name="description"
-    content="OpenBikeComputer is an open-source bikepacking GPS computer based on the nRF54LM20, with offline maps, route navigation, and ride recording." />
+    content="OpenBikeComputer is an open-source GPS bike computer for bikepacking and touring, with offline maps, route navigation and ride recording. Try it in your browser." />
+  <!-- The canonical address, and the site name search engines show beside a result.
+       Both must be absolute. -->
+  <link rel="canonical" href="https://openbikecomputer.com/" />
+  <script type="application/ld+json">
+    { "@context": "https://schema.org", "@type": "WebSite", "name": "OpenBikeComputer", "url": "https://openbikecomputer.com/" }
+  </script>
 
   <link rel="icon" type="image/png" sizes="180x180" href="brand/apple-touch-icon.png" />
   <link rel="apple-touch-icon" href="brand/apple-touch-icon.png" />
@@ -27,17 +33,17 @@
        resolve relative URLs. -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://openbikecomputer.com/" />
-  <meta property="og:title" content="OpenBikeComputer — own your adventure" />
+  <meta property="og:title" content="OpenBikeComputer — an open-source GPS bike computer" />
   <meta property="og:description"
-    content="OpenBikeComputer is an open-source bikepacking GPS computer based on the nRF54LM20, with offline maps, route navigation, and ride recording." />
+    content="OpenBikeComputer is an open-source GPS bike computer for bikepacking and touring, with offline maps, route navigation and ride recording. Try it in your browser." />
   <meta property="og:image" content="https://openbikecomputer.com/og-card.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="The OpenBikeComputer device showing an offline map of the Grimsel Pass, beside the words: Own your adventure." />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="OpenBikeComputer — own your adventure" />
+  <meta name="twitter:title" content="OpenBikeComputer — an open-source GPS bike computer" />
   <meta name="twitter:description"
-    content="OpenBikeComputer is an open-source bikepacking GPS computer based on the nRF54LM20, with offline maps, route navigation, and ride recording." />
+    content="OpenBikeComputer is an open-source GPS bike computer for bikepacking and touring, with offline maps, route navigation and ride recording. Try it in your browser." />
   <meta name="twitter:image" content="https://openbikecomputer.com/og-card.png" />
 
   <!-- Trunk builds the obc-web-demo crate (in apps/) to wasm — the live device demo:
@@ -657,7 +663,7 @@
     <section class="hero" id="demo">
       <div class="wrap hero-grid">
         <div class="hero-head">
-          <p class="eyebrow">Open-source bikepacking GPS computer</p>
+          <p class="eyebrow">Open-source GPS bike computer</p>
           <h1>Own your <em>adventure.</em></h1>
           <p class="lede">
             A prototype with open hardware, open firmware, <strong>your data on your device</strong>.
