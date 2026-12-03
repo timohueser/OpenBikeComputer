@@ -136,6 +136,29 @@ env = "trips"
 script = "p p h"
 expect = "TripDelete"
 
+# Delete all under the cursor, at rest and partway through its red hold.
+[[frame]]
+name = "trip-delete-confirm-delete"
+map = "{grimsel}"
+env = "trips"
+script = "p p h u"
+expect = "TripDelete"
+
+[[frame]]
+name = "trip-delete-confirm-hold"
+map = "{grimsel}"
+env = "trips"
+script = "p p h u H"
+expect = "TripDelete"
+
+# A seven-stage trip: the folder lists two routes and counts the rest.
+[[frame]]
+name = "trip-delete-confirm-week"
+map = "{grimsel}"
+env = "trip-week"
+script = "p p h"
+expect = "TripDelete"
+
 [[frame]]
 name = "menu"
 map = "{grimsel}"
@@ -362,6 +385,28 @@ map = "{grimsel}"
 script = "B d d w"
 expect = "Menu"
 
+# The other compass stations: each sits on the raised lip, the selected one in amber.
+[[frame]]
+name = "menu-rides"
+map = "{grimsel}"
+script = "B d w"
+expect = "Menu"
+args = ["--battery", "45"]
+
+[[frame]]
+name = "menu-peaks"
+map = "{grimsel}"
+script = "B d d d w"
+expect = "Menu"
+args = ["--battery", "45"]
+
+[[frame]]
+name = "menu-settings"
+map = "{grimsel}"
+script = "B u w"
+expect = "Menu"
+args = ["--battery", "45"]
+
 # POIs browser: the category list, then a populated nearest-16 list. The list's bearing
 # arrows are live, so pin a deterministic fix (grimsel map centre) + heading so they reproduce.
 [[frame]]
@@ -408,6 +453,15 @@ map = "{monaco}"
 script = "{place_detail}"
 expect = "PoiDetail"
 args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T12:00", "--clock-after-script", "2025-01-06T23:00"]
+
+# The widest sign and time in Spanish: the board and the time step down in font to share the line.
+[[frame]]
+name = "poi-detail"
+map = "{monaco}"
+script = "{place_detail}"
+expect = "PoiDetail"
+args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T12:00"]
+langs = ["es"]
 
 # The layout worst case: a two-line wrapping name
 # ("Pharmacie du Jardin Exot..") + the format's two-intervals-per-day maximum (split lunch hours,
@@ -479,12 +533,67 @@ script = "{landmarks} p p f p f p f"
 expect = "Map"
 args = ["--heading", "0", "--center", "-9825560,51485575"]
 
+
+
+[[frame]]
+name = "landmarks-refresh"
+map = "{cork}"
+script = "{landmarks} d f"
+expect = "Landmarks"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "landmarks-reading"
+map = "{cork}"
+script = "{landmarks} p f"
+expect = "Landmarks"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "landmarks-reading-second"
+map = "{cork}"
+script = "{landmarks} p f d f"
+expect = "Landmarks"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
 [[frame]]
 name = "journey-resume"
 env = "journey"
 script = "f p f"
 expect = "Journey"
 args = ["--heading", "0", "--center", "-9825560,51485575"]
+
+# The ride recovery card on the journey card's next boot: the recording it left open, with its
+# totals, Continue ride selected. Then Discard selected, and Discard held part way.
+[[frame]]
+name = "ride-recovery"
+env = "journey"
+script = "f"
+expect = "RideRecovery"
+args = ["--heading", "0", "--center", "-9825560,51485575"]
+
+[[frame]]
+name = "ride-recovery-discard"
+env = "journey"
+script = "f d"
+expect = "RideRecovery"
+args = ["--heading", "0", "--center", "-9825560,51485575"]
+
+[[frame]]
+name = "ride-recovery-hold"
+env = "journey"
+script = "f d H"
+expect = "RideRecovery"
+args = ["--heading", "0", "--center", "-9825560,51485575"]
+
+# The saved route's sheet in German and French: the longest resume words.
+[[frame]]
+name = "journey-resume"
+env = "journey"
+script = "f p f"
+expect = "Journey"
+args = ["--heading", "0", "--center", "-9825560,51485575"]
+langs = ["de", "fr"]
 
 [[frame]]
 name = "find-place"
@@ -520,6 +629,56 @@ expect = "FindPlace"
 args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T23:00"]
 
 [[frame]]
+name = "find-categories"
+map = "{cork}"
+script = "A p f"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "find-categories-fuel"
+map = "{cork}"
+script = "A p d*9 f"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "find-water"
+map = "{cork}"
+script = "A p p f*64"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+# Imperial figures on the card, which step down in font before they reach the chevron.
+[[frame]]
+name = "find-water-imperial"
+map = "{cork}"
+script = "B u p d*5 p p w d p w b b b w A p p f*64"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "find-pharmacy-empty"
+map = "{cork}"
+script = "A p d*4 p f*64"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "find-six-next"
+map = "{monaco}"
+script = "A p C w p d p w d p w b d d d p f*64 d f"
+expect = "FindPlace"
+args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T23:00"]
+
+[[frame]]
+name = "find-six-more"
+map = "{monaco}"
+script = "A p C w p d p w d p w b d d d p f*64 d*6 f"
+expect = "FindPlace"
+args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T23:00"]
+
+[[frame]]
 name = "map-context-live"
 map = "{monaco}"
 env = "monaco-route"
@@ -532,6 +691,15 @@ name = "detour-chooser"
 map = "{monaco}"
 env = "monaco-route"
 script = "{detour_pre} C d p w"
+expect = "Detour"
+args = ["--gpx", "{upgpx}", "--at", "25"]
+
+# One step past the shortest rejoin: both step marks are solid.
+[[frame]]
+name = "detour-chooser-700"
+map = "{monaco}"
+env = "monaco-route"
+script = "{detour_pre} C d p d w"
 expect = "Detour"
 args = ["--gpx", "{upgpx}", "--at", "25"]
 
@@ -578,6 +746,26 @@ name = "settings"
 map = "{grimsel}"
 script = "B u p w"
 expect = "Settings"
+
+# The hub with the cursor on Connections and on System, and on a platform without a sounder.
+[[frame]]
+name = "settings-connections"
+map = "{grimsel}"
+script = "B u p d d d w"
+expect = "Settings"
+
+[[frame]]
+name = "settings-system"
+map = "{grimsel}"
+script = "B u p u w"
+expect = "Settings"
+
+[[frame]]
+name = "settings-no-sound"
+map = "{grimsel}"
+script = "B u p d d w"
+expect = "Settings"
+args = ["--no-sound"]
 
 # Ride settings: the Data fields door and three value rows (Auto-flip, Climb panel, Waypoints),
 # each stating its value under the label.
@@ -697,6 +885,19 @@ map = "{grimsel}"
 script = "B u p d d p"
 expect = "Sound"
 
+# Key tones switched on under the cursor, then the level editor with Quiet staged over saved Loud.
+[[frame]]
+name = "sound-tones"
+map = "{grimsel}"
+script = "B u p d d p d p"
+expect = "Sound"
+
+[[frame]]
+name = "sound-level-editor"
+map = "{grimsel}"
+script = "B u p d d p p u w"
+expect = "ContextDrawer"
+
 # Connections (group 3): the Bluetooth switch, the Sensors door, the phone's status line (read-only,
 # the cursor skips it), then the pairing code's door while no phone is paired, or the guarded Forget
 # row while there is a bond to drop. Paired: two steps select the Forget row (the shaded guarded
@@ -774,6 +975,19 @@ map = "{grimsel}"
 script = "B u p d d d p d p p"
 expect = "SensorScan"
 
+# The scan pages of the power and the cadence slots before a hit.
+[[frame]]
+name = "sensors-scanning-power"
+map = "{grimsel}"
+script = "B u p d d d p d p d p"
+expect = "SensorScan"
+
+[[frame]]
+name = "sensors-scanning-cadence"
+map = "{grimsel}"
+script = "B u p d d d p d p d d p"
+expect = "SensorScan"
+
 # Power (group 4): the GPS fix-interval value row + the power-saver switch, then the interval's
 # editor: the 17-rung ladder, a rung per second up to ten and the long rests beyond.
 [[frame]]
@@ -788,9 +1002,23 @@ map = "{grimsel}"
 script = "B u p d*4 p p w"
 expect = "ContextDrawer"
 
+# Power save switched on under the cursor, then the interval editor with 15 s staged over saved 1 s.
+[[frame]]
+name = "power-saving"
+map = "{grimsel}"
+script = "B u p d*4 p d p"
+expect = "Power"
+
+[[frame]]
+name = "power-preview"
+map = "{grimsel}"
+script = "B u p d*4 p p d*10 w"
+expect = "ContextDrawer"
+
 # System (group 5) — the device page: the Units value row, then the Date & Time, Language,
-# Firmware, About and Factory reset doors. Six rows, five on the panel, so the page scrolls. The
-# page itself first, then the Units editor (a two-choice ring), then each door's page.
+# Firmware, About and Factory reset doors, each with its icon. The six shorter rows all fit the
+# panel. The page itself first, then the Units editor (two rows with a check), then each door's
+# page.
 [[frame]]
 name = "system"
 map = "{grimsel}"
@@ -803,15 +1031,15 @@ map = "{grimsel}"
 script = "B u p d*5 p p w"
 expect = "ContextDrawer"
 
-# The page scrolled to its last row: the Factory reset door, a door in warning red, on the cursor.
+# The cursor on the last row: the Factory reset door.
 [[frame]]
 name = "system-reset-row"
 map = "{grimsel}"
 script = "B u p d*5 p d*5"
 expect = "System"
 
-# Date & Time: two read-only rows and the UTC offset value row, then the offset's editor — the one
-# dense axis, 105 quarter hours, so the track shows only its ends.
+# Date & Time: the local clock, the GPS status and the UTC offset row, then the offset's editor —
+# the one dense axis, 105 quarter hours, so the track shows only its ends.
 [[frame]]
 name = "datetime"
 map = "{grimsel}"
@@ -823,6 +1051,20 @@ name = "datetime-offset-editor"
 map = "{grimsel}"
 script = "B u p d*5 p d p p w"
 expect = "ContextDrawer"
+
+# The offset editor with +01:00 staged over the saved +00:00, and the clock with a GPS fix.
+[[frame]]
+name = "datetime-preview"
+map = "{grimsel}"
+script = "B u p d*5 p d p p d*4 w"
+expect = "ContextDrawer"
+
+[[frame]]
+name = "datetime-fix"
+map = "{grimsel}"
+script = "B u p d*5 p d p"
+expect = "DateTime"
+args = ["--clock", "2025-06-29T22:40", "--gpx", "{gpx}", "--at", "30", "--utc-offset-min", "345"]
 
 # The Language pick list: the four languages by flag and endonym, the tick on the
 # committed one. The cursor opens on it; two steps down park it on Français — pinning the ç glyph
@@ -839,12 +1081,47 @@ map = "{grimsel}"
 script = "B u p d*5 p d d p d d"
 expect = "Language"
 
+# Français saved: the cursor opens on it, then two steps up find English again.
+[[frame]]
+name = "language-saved"
+map = "{grimsel}"
+script = "B u p d*5 p d d p"
+expect = "Language"
+args = ["--lang", "fr"]
+
+[[frame]]
+name = "language-return"
+map = "{grimsel}"
+script = "B u p d*5 p d d p u u"
+expect = "Language"
+args = ["--lang", "fr"]
+
 # The About page — System row 4, above Reset: the read-only credits page.
 [[frame]]
 name = "about"
 map = "{grimsel}"
 script = "B u p d*5 p d*4 p"
 expect = "About"
+
+# The second and the third credit page, and the first in French in the Dark theme.
+[[frame]]
+name = "about-elevation"
+map = "{grimsel}"
+script = "B u p d*5 p d*4 p d"
+expect = "About"
+
+[[frame]]
+name = "about-firmware"
+map = "{grimsel}"
+script = "B u p d*5 p d*4 p d d"
+expect = "About"
+
+[[frame]]
+name = "about-french-dark"
+map = "{grimsel}"
+script = "{theme_dark} B u p d*5 p d*4 p"
+expect = "About"
+args = ["--lang", "fr"]
 
 # Factory Reset is the group's last row: five steps in, press to open, arm (press), then a
 # partial-hold to fill the bar. (Four steps stopped on About until this recipe was corrected.)
@@ -853,6 +1130,26 @@ name = "reset-hold"
 map = "{grimsel}"
 script = "B u p d*5 p d*5 p p H"
 expect = "Reset"
+
+# Factory reset before and after the arming press, and the first-use setup that a completed
+# reset on an unpaired device opens.
+[[frame]]
+name = "reset-confirm"
+map = "{grimsel}"
+script = "B u p d*5 p d*5 p"
+expect = "Reset"
+
+[[frame]]
+name = "reset"
+map = "{grimsel}"
+script = "B u p d*5 p d*5 p p"
+expect = "Reset"
+
+[[frame]]
+name = "reset-welcome"
+map = "{grimsel}"
+script = "B u p d*5 p d*5 p p h"
+expect = "Hello"
 
 # The Firmware page — System row 3, the SD-sideload action ("Install update")
 # over the read-only device-info rows.
@@ -874,9 +1171,9 @@ expect = "Firmware"
 args = ["--gpx", "{gpx}", "--at", "30"]
 
 # The SD-sideload update flow. The scan/arm runs board-side; the script leaves
-# the "Checking card..." wait on top (Firmware -> Install), and --dfu scan/error answer it
+# the "Checking update" wait on top (Firmware -> Install update), and --dfu scan/error answer it
 # through the real notify_dfu_scan_result seam (the sim stages a synthetic package and runs the
-# real obc-dfu scan). --dfu progress then presses Install so the "Preparing update..." spinner shows.
+# real obc-dfu scan). --dfu progress then presses Install so the "Preparing update" spinner shows.
 [[frame]]
 name = "dfu-check"
 map = "{grimsel}"
@@ -901,6 +1198,28 @@ args = ["--dfu", "scan=same"]
 name = "dfu-confirm-first"
 map = "{grimsel}"
 script = "{dfu_pre}"
+expect = "DfuConfirm"
+args = ["--dfu", "scan=first"]
+
+# The confirm with the cursor stepped down onto Cancel, in each of its three shapes.
+[[frame]]
+name = "dfu-confirm-cancel"
+map = "{grimsel}"
+script = "{dfu_pre} f d"
+expect = "DfuConfirm"
+args = ["--dfu", "scan=normal"]
+
+[[frame]]
+name = "dfu-confirm-same-cancel"
+map = "{grimsel}"
+script = "{dfu_pre} f d"
+expect = "DfuConfirm"
+args = ["--dfu", "scan=same"]
+
+[[frame]]
+name = "dfu-confirm-first-cancel"
+map = "{grimsel}"
+script = "{dfu_pre} f d"
 expect = "DfuConfirm"
 args = ["--dfu", "scan=first"]
 
@@ -969,8 +1288,7 @@ args = ["--dfu", "confirmed=v1.0.0-14-g0a1b2c3-dirty"]
 # found the armed update is not what is running. Both verdicts — the bootloader consumed the arm and
 # rolled back (with the staged version named), and an arm the bootloader never consumed (no version
 # to name, so the card is the sentence alone). The reverted frame reuses the long git-describe tag
-# from the toast above: this card centres the version on ONE line, so the tag runs off both edges —
-# the toast's wrap has no counterpart here. Recorded, not fixed, by the verification baseline.
+# from the toast above, so the package version wraps to a second line as it does there.
 [[frame]]
 name = "dfu-failed-reverted"
 map = "{grimsel}"
@@ -1251,8 +1569,8 @@ expect = "Statistics"
 args = ["--gpx", "{gpx}", "--at", "330", "--sensors", "demo", "--stat-fields", "hr-graph,power-graph,kj,cadence"]
 langs = ["de", "fr", "es"]
 
-# The EL9 time tiles: TIME TO GO (`h TO GO`) and ETA on the Statistics grid, beside the
-# DIST TO GO / TO CLIMB pair they are derived from, at a pinned 14:40 wall clock. The A/B is the
+# The time tiles: Time left and ETA on the Statistics grid, beside the
+# To go / To climb pair they are derived from, at a pinned 14:40 wall clock. The A/B is the
 # point — the two frames ride the *same* replay over the *same* 19 km of geometry, and differ only
 # in whether the loaded route carries elevation:
 # * `-grimsel`: the real climb route — 18.6 km and 1083 m still to go → 1:19, arriving 16:00;
@@ -1275,6 +1593,22 @@ env = "eta-flat"
 script = "p*4 b"
 expect = "Statistics"
 args = ["--clock", "2025-06-29T14:40", "--stat-fields", "time-to-go,eta,dist-to-go,to-climb,speed,ride-time", "--gpx", "{gpx}", "--at", "30"]
+
+# Speed alone on the grid: one half-width card.
+[[frame]]
+name = "statistics-speed"
+map = "{grimsel}"
+env = "eta-route"
+script = "p*4 b"
+expect = "Statistics"
+args = ["--clock", "2025-06-29T14:40", "--stat-fields", "speed", "--gpx", "{gpx}", "--at", "30"]
+
+# A data field grabbed for moving: the arrows stand where the grip and the bin were.
+[[frame]]
+name = "fields-grabbed"
+map = "{grimsel}"
+script = "B u p p p p"
+expect = "StatFields"
 
 # The opt-in Trip to go field on Day 2 of a three-day trip: the rest of Day 2 and all of Day 3.
 [[frame]]
@@ -1359,10 +1693,36 @@ expect = "Easier"
 args = ["--gpx", "{gpx}", "--script-at", "30", "--at", "30"]
 
 [[frame]]
+name = "easier-route-review"
+env = ["elevation", "eta-route"]
+script = "p*4 b T A d d p f p f"
+expect = "Easier"
+args = ["--gpx", "{gpx}", "--script-at", "30", "--at", "30"]
+
+
+
+[[frame]]
 name = "ridecontrol"
 map = "{grimsel}"
 env = "routes"
 script = "{start_unguided} p"
+expect = "RideControl"
+args = ["--gpx", "{gpx}", "--at", "30"]
+
+# Finish, then Discard, under the cursor: each shows its hold dial on the tan face.
+[[frame]]
+name = "ridecontrol-finish"
+map = "{grimsel}"
+env = "routes"
+script = "{start_unguided} p d"
+expect = "RideControl"
+args = ["--gpx", "{gpx}", "--at", "30"]
+
+[[frame]]
+name = "ridecontrol-discard"
+map = "{grimsel}"
+env = "routes"
+script = "{start_unguided} p d d"
 expect = "RideControl"
 args = ["--gpx", "{gpx}", "--at", "30"]
 
@@ -1669,6 +2029,14 @@ env = "routes"
 script = "p*4 C d d p d p"
 expect = "RouteSwap"
 
+# The same card with Start new ride partway through its amber hold.
+[[frame]]
+name = "routeswap-hold"
+map = "{grimsel}"
+env = "routes"
+script = "p*4 C d d p d p d H"
+expect = "RouteSwap"
+
 # Inspect mode: a thin rounded amber/ink frame follows the panel corners across Route, Free, and
 # Zoom; only the active action's edge cues and the bottom-left scale bar join it. The clock and
 # redundant labels stay out. A final `w` lets the entry hold's edge bulge retract before capture.
@@ -1907,6 +2275,14 @@ expect = "SetupNoApp"
 args = ["--fresh"]
 langs = ["de", "fr", "es"]
 
+# The cursor on Continue offline.
+[[frame]]
+name = "setup-no-app-offline"
+map = "{grimsel}"
+script = "p p u d b p p p p b d"
+expect = "SetupNoApp"
+args = ["--fresh"]
+
 # A phone bonds on the pairing step: the page that confirms it, before the sensors step.
 [[frame]]
 name = "setup-paired"
@@ -1964,6 +2340,29 @@ expect = "SetupSensorScan"
 args = ["--fresh"]
 langs = ["de", "fr", "es"]
 
+# The scan pages of the heart rate and the cadence slots, before a hit.
+[[frame]]
+name = "setup-sensors-scanning-heart"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p p"
+expect = "SetupSensorScan"
+args = ["--fresh"]
+
+[[frame]]
+name = "setup-sensors-scanning-cadence"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p d d p"
+expect = "SetupSensorScan"
+args = ["--fresh"]
+
+# The heart rate scan with the fake manager's hits, the cursor on the first.
+[[frame]]
+name = "setup-sensors-scan-hits"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p u u u p"
+expect = "SetupSensorScan"
+args = ["--fresh", "--sensors", "screen"]
+
 # Setup's effort step after the sensors step: max heart rate and FTP unset, the last row Skip, and
 # the plain ride tiles.
 [[frame]]
@@ -1997,6 +2396,29 @@ script = "p p u d b p p p p b d p u p p d*5 p d p d*10 p d w"
 expect = "SetupEffort"
 args = ["--fresh"]
 
+# Max heart rate set to 185 bpm and the cursor on FTP; then the FTP editor over it on 200 W; and
+# FTP alone set to 200 W, the cursor back on Max heart rate.
+[[frame]]
+name = "setup-effort-hr"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p u p p d*5 p d w"
+expect = "SetupEffort"
+args = ["--fresh"]
+
+[[frame]]
+name = "setup-effort-ftp-editor"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p u p p d*5 p d p w"
+expect = "ContextDrawer"
+args = ["--fresh"]
+
+[[frame]]
+name = "setup-effort-ftp"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p u p d p p u w"
+expect = "SetupEffort"
+args = ["--fresh"]
+
 # Setup's last page after the effort step skips: no phone, no sensors and no zones.
 [[frame]]
 name = "setup-all-set"
@@ -2012,6 +2434,14 @@ script = "p p u d b p p p p b d p u p u p"
 expect = "SetupAllSet"
 args = ["--fresh"]
 langs = ["de", "fr", "es"]
+
+# Only the zones set: one line under Saved, two under Add later in Settings.
+[[frame]]
+name = "setup-all-set-zones"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p u p p d*5 p d d p"
+expect = "SetupAllSet"
+args = ["--fresh"]
 
 # A paired phone passes the pairing step by, two sensors are saved, and both limits are set: every
 # line is checked.
@@ -2082,6 +2512,12 @@ expect = "MapTransfer"
 args = ["--inject", "map-transfer=receiving:120000/400000"]
 
 [[frame]]
+name = "map-transfer-received"
+map = "{grimsel}"
+expect = "MapTransfer"
+args = ["--inject", "map-transfer=receiving:400000/400000"]
+
+[[frame]]
 name = "map-transfer-installed"
 map = "{grimsel}"
 expect = "MapTransfer"
@@ -2115,9 +2551,7 @@ expect = "MapTransfer"
 args = ["--inject", "map-transfer=failed:refused"]
 
 # Storage/sensor warnings. The dismissable warning card is raised through the real
-# notify_warning seam: one missing sensor, and
-# the coalesced worst case (all three sensors absent + a storage error) — the widest layout
-# for the glyph-slot triangle + per-sensor leading glyphs, pinning that nothing collides.
+# notify_warning seam: one missing sensor, and all three sensors absent with a storage error.
 [[frame]]
 name = "warning-gps"
 map = "{grimsel}"
@@ -2129,6 +2563,26 @@ name = "warning-all"
 map = "{grimsel}"
 expect = "Warning"
 args = ["--inject", "warning=gps,altimeter,compass,storage"]
+
+# One notice alone sits higher on the card; several stack from the top, with hairlines while
+# they fit and without them when they do not.
+[[frame]]
+name = "warning-storage"
+map = "{grimsel}"
+expect = "Warning"
+args = ["--inject", "warning=storage"]
+
+[[frame]]
+name = "warning-rec"
+map = "{grimsel}"
+expect = "Warning"
+args = ["--inject", "warning=rec"]
+
+[[frame]]
+name = "warning-full"
+map = "{grimsel}"
+expect = "Warning"
+args = ["--inject", "warning=gps,altimeter,compass,storage,rec,settings"]
 
 # The idle timeout works end-to-end: sit in the Settings list, elapse (`I`), land back on Home. (The
 # picker that configures it is shot with the rest of the Display page, up in the Settings block.)
@@ -2172,6 +2626,15 @@ name = "quick-brightness"
 map = "{grimsel}"
 env = "routes"
 script = "{start_unguided} Q p w"
+expect = "QuickDrawer"
+args = ["--clock", "2025-06-29T14:40", "--gpx", "{gpx}", "--at", "30"]
+
+# The brightness editor previewing 60% while 100% stays saved: the knob and the tick part.
+[[frame]]
+name = "quick-brightness-preview"
+map = "{grimsel}"
+env = "routes"
+script = "{start_unguided} Q p w u u w"
 expect = "QuickDrawer"
 args = ["--clock", "2025-06-29T14:40", "--gpx", "{gpx}", "--at", "30"]
 
@@ -2405,8 +2868,8 @@ script = "B u p d*5 p d d d p"
 expect = "Firmware"
 langs = ["de", "fr", "es"]
 
-# Factory Reset before the arming press, per-language: the two warning lines and the Confirm
-# button stack on each other, so this is where a longer translation shows.
+# Factory Reset before the arming press, per-language: the Erase and Keep lists and the Prepare
+# button, where a longer translation shows.
 [[frame]]
 name = "reset-confirm"
 map = "{grimsel}"
@@ -2414,8 +2877,8 @@ script = "B u p d*5 p d*5 p"
 expect = "Reset"
 langs = ["de", "fr", "es"]
 
-# Armed but not yet charging, per-language: the only state that draws `Hold to erase`, which is
-# Body copy centred on the whole panel.
+# Armed but not yet charging, per-language: the only state whose guarded button reads
+# `Hold to erase`, the label that must fit beside the dial.
 [[frame]]
 name = "reset"
 map = "{grimsel}"
@@ -2601,6 +3064,42 @@ name = "route-cleanup"
 map = "{grimsel}"
 expect = "RouteCleanup"
 args = ["--route-cleanup", "--clock", "2025-07-10T09:41"]
+
+# The Age row turned once to 8 weeks; Delete routes under the cursor, then partway through its
+# red hold; a completed hold that matches no route; and the picker with no known date.
+[[frame]]
+name = "route-cleanup-cutoff"
+map = "{grimsel}"
+script = "d p"
+expect = "RouteCleanup"
+args = ["--route-cleanup", "--clock", "2025-07-10T09:41"]
+
+[[frame]]
+name = "route-cleanup-delete"
+map = "{grimsel}"
+script = "u"
+expect = "RouteCleanup"
+args = ["--route-cleanup", "--clock", "2025-07-10T09:41"]
+
+[[frame]]
+name = "route-cleanup-hold"
+map = "{grimsel}"
+script = "u H"
+expect = "RouteCleanup"
+args = ["--route-cleanup", "--clock", "2025-07-10T09:41"]
+
+[[frame]]
+name = "route-cleanup-no-matches"
+map = "{grimsel}"
+script = "u h"
+expect = "RouteCleanup"
+args = ["--route-cleanup", "--clock", "2025-07-10T09:41"]
+
+[[frame]]
+name = "route-cleanup-clock"
+map = "{grimsel}"
+expect = "RouteCleanup"
+args = ["--route-cleanup"]
 
 [[frame]]
 name = "route-cleanup"
@@ -2833,6 +3332,13 @@ expect = "MapTransfer"
 args = ["--inject", "map-transfer=failed:damaged"]
 
 [[frame]]
+name = "dark-map-transfer-receiving"
+map = "{grimsel}"
+script = "{theme_dark}"
+expect = "MapTransfer"
+args = ["--inject", "map-transfer=receiving:300000/400000"]
+
+[[frame]]
 name = "dark-home-quick"
 map = "{grimsel}"
 script = "{theme_dark} Q"
@@ -2874,6 +3380,13 @@ expect = "Assistant"
 name = "assistant-help"
 map = "{grimsel}"
 script = "A u w"
+expect = "Assistant"
+
+# A question that fails keeps its name above the reason, and Retry asks it again.
+[[frame]]
+name = "assistant-error"
+map = "{grimsel}"
+script = "A d d p w"
 expect = "Assistant"
 
 [[frame]]

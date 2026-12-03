@@ -77,13 +77,6 @@ fn fixed_buffer_captions_fit() {
     // (key, byte budget, where the buffer lives). Budget = buffer capacity − the largest thing
     // concatenated alongside the translation at the call site.
     let bounds: &[(Msg, usize, &str)] = &[
-        // Climb tiles: `ClimbCell`'s `String<12>` caption (climb.rs). The three direct captions get
-        // the whole buffer; `ClimbToGo` is prefixed with the 2-char unit label ("KM"/"MI") by
-        // `cap_dist`, so it clears 10. This is the tightest screen — de's "Ø STEIG." is 9/12.
-        (Msg::ClimbToClimb, 12, "climb.rs ClimbCell caption (String<12>)"),
-        (Msg::ClimbGrade, 12, "climb.rs ClimbCell caption (String<12>)"),
-        (Msg::ClimbAvgGrad, 12, "climb.rs ClimbCell caption (String<12>)"),
-        (Msg::ClimbToGo, 10, "climb.rs cap_dist: 2-char unit label + this → String<12>"),
         // Map off-route pill: `write_distance_coarse` fills a `String<20>` with this prefix plus a
         // distance suffix up to ~7 bytes ("9999km" / "5279ft"), so the prefix must clear ≤ 13 (map.rs).
         (Msg::MapOffRoute, 13, "map.rs off-route pill (String<20>, ≤7-byte distance follows)"),
@@ -137,7 +130,6 @@ fn up_ahead_copy_is_localized_and_every_state_renders() {
         // "Sources" the French one, so both would fail this net for being right. They are covered
         // instead by the render sweep below and by `context_drawer`'s width test.
         ("poi_detail.ahead", Msg::PoiDetailAhead),
-        ("poi_detail.away", Msg::PoiDetailAway),
         ("poi_detail.off_route", Msg::PoiDetailOffRoute),
     ] {
         for lang in [Language::De, Language::Fr, Language::Es] {

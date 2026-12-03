@@ -1,13 +1,13 @@
 //! The "route already active" prompt, shown when a new route is picked mid-ride. Loading a route
-//! while tracking is ambiguous: keep recording and re-navigate, or save and begin fresh. Swap
-//! route keeps the session and changes only the navigated route, Finish & new saves the current
-//! track and starts a new session, and Cancel returns.
+//! while tracking is ambiguous: keep recording and re-navigate, or save and begin fresh. Keep
+//! recording keeps the session and changes only the navigated route, Start new ride saves the
+//! current track and starts a new session, and Cancel returns. The two answers are rows that say
+//! what each does under its name.
 //!
 //! The same screen serves the route that arrives over BLE mid-ride: the `received` constructor
 //! retitles it and arms the auto-close of the popups. The two roles have identical semantics, so
 //! the screen is parameterized instead of forked.
 
-use embedded_graphics::prelude::Point;
 use obc_render::{
     rect,
     text::{Font, TextAlign},
@@ -21,11 +21,13 @@ use crate::Msg;
 
 use super::route_received::{popup_expired, popup_tick};
 use super::vocab::card::{ActionRows, CardEvent};
-use super::vocab::chrome::{title_frame, TITLE_BAR_H};
-use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem};
+use super::vocab::chrome::{at_cap, cap_cell, fit_font, title_frame, TITLE_BAR_H};
+use super::vocab::rows::{
+    draw_guarded_rows, option_font, option_row, Guard, GuardedRowsGeometry, MenuItem, ROW_X, TEXT_DX,
+};
 use super::{palette, Ctx, MapScreen, Render, Screen, ScreenTick, Transition};
 
-/// Per-row guards. Finish & new needs a hold, and nothing is lost.
+/// Per-row guards. Start new ride needs a hold, and nothing is lost.
 const GUARDS: [Guard; 3] = [Guard::Press, Guard::Hold, Guard::Press];
 
 const SWAP: usize = 0;
@@ -113,39 +115,49 @@ impl RouteSwapScreen {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
 
-        // The received prompt puts the name of the arriving route in the subtitle, because the
-        // rider did not pick it. The manual prompt explains the state instead.
+        // The received prompt leads with the name of the arriving route, because the rider did
+        // not pick it. The manual prompt states the ride instead.
         let title =
             if self.is_received() { rx.t(Msg::RouteSwapReceivedTitle) } else { rx.t(Msg::RouteSwapActiveTitle) };
         title_frame(cv, w, h, title, "");
-        let mut sub: heapless::String<64> = heapless::String::new();
-        if self.is_received() {
-            match rx.route(self.pending) {
-                Some(route) => {
-                    let name_row = rect(12, TITLE_BAR_H + 16, w - 24, Font::Label.line_height() as i32);
-                    sub = rx.marquee.fit(&route.name, w - 24, Font::Label, Some(name_row));
-                }
-                None => {
-                    let _ = sub.push_str(rx.t(Msg::RouteSwapRouteRemoved));
-                }
-            }
-        } else {
-            let _ = sub.push_str(rx.t(Msg::RouteSwapRecording));
-        }
-        cv.text(&sub, Point::new(w / 2, TITLE_BAR_H + 16), Font::Label, TextAlign::Center, SUBTEXT);
-
-        if let Some(route) = rx.route(self.pending) {
+        let route = rx.route(self.pending);
+        let room = w - 24;
+        let lead = match (self.is_received(), route) {
+            (false, _) => rx.t(Msg::RouteSwapRecording),
+            (true, Some(route)) => route.name.as_str(),
+            (true, None) => rx.t(Msg::RouteSwapRouteRemoved),
+        };
+        let font = fit_font(lead, room, &[Font::Body, Font::Label]);
+        let row = cap_cell(12, LEAD_CAP, room, font);
+        let lead = rx.marquee.fit(lead, room, font, Some(row));
+        at_cap(cv, &lead, w / 2, LEAD_CAP, font, TextAlign::Center, INK);
+        if let Some(route) = route {
             let stats = super::route_received::route_stats(route);
-            cv.text(&stats, Point::new(w / 2, TITLE_BAR_H + 38), Font::Label, TextAlign::Center, SUBTEXT);
+            at_cap(cv, &stats, w / 2, STATS_CAP, Font::Label, TextAlign::Center, SUBTEXT);
         }
 
-        // The guarded row fills amber, not warning red: it confirms a save, not a deletion.
-        let geo = GuardedRowsGeometry::card(w, TITLE_BAR_H + 64);
-        let items = [
-            MenuItem { label: rx.t(Msg::RouteSwapSwap), guard: GUARDS[0] },
-            MenuItem { label: rx.t(Msg::RouteSwapFinishNew), guard: GUARDS[1] },
-            MenuItem { label: rx.t(Msg::ExitCancel), guard: GUARDS[2] },
+        let row_w = w - 2 * ROW_X;
+        let answers = [
+            (rx.t(Msg::RouteSwapSwap), rx.t(Msg::RouteSwapSwapHint)),
+            (rx.t(Msg::RouteSwapFinishNew), rx.t(Msg::RouteSwapFinishHint)),
         ];
-        self.actions.draw(cv, &items, rx.hold_progress, geo);
+        let font = option_font(row_w, &[(answers[0].0, TEXT_DX), (answers[1].0, TEXT_DX)]);
+        let selected = self.actions.selected();
+        for (i, (label, hint)) in answers.into_iter().enumerate() {
+            let area = rect(ROW_X, ANSWERS_TOP + i as i32 * ANSWER_PITCH, row_w, ANSWER_H);
+            option_row(cv, area, (label, font), Some(hint), TEXT_DX, i == selected, GUARDS[i], rx.hold_progress);
+        }
+        let geo = GuardedRowsGeometry::panel(w, CANCEL_TOP, CANCEL_H, 0);
+        let items = [MenuItem { label: rx.t(Msg::ExitCancel), guard: GUARDS[CANCEL] }];
+        draw_guarded_rows(cv, &items, selected.wrapping_sub(CANCEL), rx.hold_progress, geo);
     }
 }
+
+/// The card's layout, top down: the lead line, the stats, the two answers, and Cancel.
+const LEAD_CAP: i32 = TITLE_BAR_H + 13;
+const STATS_CAP: i32 = TITLE_BAR_H + 43;
+const ANSWERS_TOP: i32 = TITLE_BAR_H + 74;
+const ANSWER_H: i32 = 62;
+const ANSWER_PITCH: i32 = 71;
+const CANCEL_TOP: i32 = TITLE_BAR_H + 227;
+const CANCEL_H: i32 = 37;

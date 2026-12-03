@@ -17,10 +17,10 @@ use crate::input::Gesture;
 use crate::Msg;
 
 use super::poi_display::{draw_side_arrow, ARROW_W};
-use super::poi_list::draw_bearing_arrow;
-use super::vocab::chrome::{title_frame, LIST_TOP};
+use super::poi_list::{draw_bearing_arrow, ARROW_R};
+use super::vocab::chrome::{at_cap, first_line_and_rest, title_frame};
 use super::vocab::fmt::write_distance_split;
-use super::vocab::rows::{ledger_row, ledger_value_left};
+use super::vocab::rows;
 use super::{palette, Ctx, Render, Transition};
 
 /// The selected place; its schedule lives in App scratch to keep the screen union small.
@@ -124,15 +124,57 @@ impl PoiDetailScreen {
 
         // The category icon at the left inset, the name beside it. The name is never ellipsized: it
         // wraps to a second line, which runs under the icon's column.
-        let x = 16;
-        let name_top = LIST_TOP + 4;
-        let mut name_x = x;
+        let name_top = NAME_CAP - Font::Body.cap_top() as i32;
+        let mut name_x = X;
         if let Some(cat) = category {
-            let icon_c = Point::new(x + 11, name_top + Font::Body.cap_mid() as i32);
+            let icon_c = Point::new(X + 11, NAME_CAP + Font::Body.cap_height() as i32 / 2);
             super::poi_menu::draw_category_icon(cv, cat, icon_c, INK, PARCHMENT);
-            name_x = x + 22 + 8;
+            name_x = X + 22 + 8;
         }
-        let name_bot = draw_wrapped(cv, name, name_x, name_top, w - name_x - 16, INK);
+        let room = w - name_x - X;
+        let wrapped = text_width(name, Font::Body) as i32 > room;
+        if wrapped {
+            let (first, rest) = first_line_and_rest(name, room, Font::Body);
+            cv.text(&first, Point::new(name_x, name_top), Font::Body, TextAlign::Left, INK);
+            let rest = super::vocab::marquee::fit(rest, room, Font::Body);
+            cv.text(&rest, Point::new(name_x, name_top + NAME_PITCH), Font::Body, TextAlign::Left, INK);
+        } else {
+            cv.text(name, Point::new(name_x, name_top), Font::Body, TextAlign::Left, INK);
+        }
+        // A two-line name, or a place on the route, leaves less room for the sign above the hours.
+        let tight = wrapped || self.off_route_m.is_some();
+
+        // The facts line: the subtitle on the left and the way to the place on the right. From the
+        // Up-ahead timeline the distance runs along the route and the offset has its own line.
+        let units = rx.settings.units;
+        let mut cap = NAME_CAP + if wrapped { NAME_PITCH + 27 } else { 34 };
+        let right = w - X;
+        match self.off_route_m {
+            Some(off) => {
+                fact_line(cv, rx.t(Msg::PoiDetailAhead), right, cap, self.poi.distance_m, units, 0);
+                cap += FACT_PITCH;
+                let side = MARK_GAP + ARROW_W;
+                let off_m = off.unsigned_abs() as u32;
+                let left = fact_line(cv, rx.t(Msg::PoiDetailOffRoute), right, cap, off_m, units, side);
+                let mid = cap + Font::Label.cap_height() as i32 / 2;
+                draw_side_arrow(cv, Point::new(left - MARK_GAP - ARROW_W, mid), off > 0, INK);
+            }
+            None => {
+                let subtitle = if named && !wrapped { label } else { "" };
+                let left = fact_line(cv, subtitle, right, cap, self.poi.distance_m, units, MARK_GAP + 2 * ARROW_R);
+                if let (Some(fix), Some(heading)) = (rx.state.user_fix, rx.state.effective_heading_deg()) {
+                    draw_bearing_arrow(
+                        cv,
+                        Point::new(left - MARK_GAP - ARROW_R, cap + Font::Label.cap_height() as i32 / 2),
+                        ARROW_R,
+                        (fix.lon, fix.lat),
+                        (self.poi.lon, self.poi.lat),
+                        heading,
+                        WOOD,
+                    );
+                }
+            }
+        }
 
         let schedule = rx.poi_scratch.detail_schedule.filter(|s| {
             self.visit_error != Some(crate::navigator::VisitUnavailable::SourceChanged)
@@ -140,96 +182,67 @@ impl PoiDetailScreen {
                 && s.flags() == 0
         });
         let (heading, intervals) = hours_view(schedule.as_ref(), rx.place_local);
-        // The OPEN / CLOSED badge, only when the POI has a schedule. The pill is sized from the
-        // measured text, so accents in a translated label stay inside it.
-        let badge = schedule.filter(|s| s.status(rx.place_local) != OpeningStatus::Unknown).map(|sched| {
-            let open = sched.status(rx.place_local) == OpeningStatus::Open;
-            let (text, bg) = if open { (rx.t(Msg::PoiDetailOpen), ON) } else { (rx.t(Msg::PoiDetailClosed), WARNING) };
-            let ink = obc_render::text::text_ink_bounds(text, Font::Body).unwrap_or(0..0);
-            let badge_h = ink.end - ink.start + 2 * BADGE_PAD_Y;
-            (text, bg, ink, badge_h)
-        });
+        let status = schedule.map_or(OpeningStatus::Unknown, |s| s.status(rx.place_local));
 
-        // A page that would reach the footer bar drops the subtitle, because the title already names
-        // the category, and draws its hours in the compact rows.
-        let subtitle_h = 6 + Font::Label.cap_bottom() as i32;
-        let rows_h = ROW_PITCH * (1 + i32::from(self.off_route_m.is_some()));
-        let full_top = if named { name_bot + subtitle_h } else { name_bot };
-        let full_bottom =
-            hours_bottom(full_top + 8 + rows_h, intervals.len(), intervals.len() > 2, badge.as_ref().map(|b| b.3));
-        let tight = full_bottom + 6 > super::route_overview::start_button_top(h);
-
-        // The subtitle is skipped when the name line is already the label, so it never repeats.
-        let mut sub_bot = name_bot;
-        if named && !tight {
-            let sub_y = name_bot + 6;
-            cv.text(label, Point::new(x, sub_y), Font::Label, TextAlign::Left, SUBTEXT);
-            sub_bot = name_bot + subtitle_h;
-        }
-
-        // From the Up-ahead timeline the distance runs along the route and the offset has its own
-        // row. Elsewhere it is the straight-line distance, with the 8-way arrow of the list rows
-        // left of the value when there is a heading reference.
-        let units = rx.settings.units;
-        let mut y = sub_bot + 8;
-        let caption = rx.t(if self.off_route_m.is_some() { Msg::PoiDetailAhead } else { Msg::PoiDetailAway });
-        let value_left = distance_row(cv, w, y, caption, self.poi.distance_m, units);
-        let bearing = (self.off_route_m, rx.state.user_fix, rx.state.effective_heading_deg());
-        if let (None, Some(fix), Some(heading)) = bearing {
-            draw_bearing_arrow(
-                cv,
-                Point::new(value_left - MARK_GAP - BEARING_R, y + VALUE_MID),
-                BEARING_R,
-                (fix.lon, fix.lat),
-                (self.poi.lon, self.poi.lat),
-                heading,
-                WOOD,
-            );
-        }
-        y += ROW_PITCH;
-        if let Some(off) = self.off_route_m {
-            let caption = rx.t(Msg::PoiDetailOffRoute);
-            let value_left = distance_row(cv, w, y, caption, off.unsigned_abs() as u32, units);
-            draw_side_arrow(cv, Point::new(value_left - MARK_GAP - ARROW_W, y + VALUE_MID), off > 0, INK);
-            y += ROW_PITCH;
-        }
-
-        // Today's hours: a heading row, then each open interval on its own row. An overnight
-        // spillover can add a third range, which the compact rows still fit in the same area.
-        let (head_y, mut row_y) = hours_top(y);
-        // Drinking water has no opening hours, so "not listed" there would read as missing data.
-        if !(matches!(heading, Msg::PoiDetailHoursNotListed) && category == Some(PoiCategory::Water)) {
-            cv.text(rx.t(heading), Point::new(x, head_y), Font::Label, TextAlign::Left, SUBTEXT);
-        }
-
-        let (range_font, range_step) = range_face(intervals.len() > 2 || tight);
-        for iv in &intervals {
-            let mut range: heapless::String<16> = heapless::String::new();
-            write_interval(&mut range, iv);
-            cv.text(&range, Point::new(x, row_y), range_font, TextAlign::Left, INK);
-            row_y += range_step;
-        }
-
-        // With interval rows on the page the badge rides the "Today" caption line, right-aligned,
-        // so even a two-line name with two intervals clears the footer bar. The pill is taller than
-        // the caption, so [`BADGE_RAISE`] lifts it clear of the first hours row. With no interval
-        // rows the badge keeps its own spot under the caption, where a longer closed-today caption
-        // would collide with a right-aligned pill.
-        if let Some((text, bg, ink, badge_h)) = badge {
-            let font = Font::Body;
-            let badge_w = text_width(text, font) as i32 + 2 * BADGE_PAD_X;
-            let (bx, badge_y) = if intervals.is_empty() {
-                (x, row_y + BADGE_GAP)
-            } else {
-                (w - x - badge_w, head_y + Font::Label.cap_mid() as i32 - badge_h / 2 - BADGE_RAISE)
+        // The sign hangs above the hours, only when the place has a schedule.
+        let mut head_cap = cap + 36;
+        if status != OpeningStatus::Unknown {
+            let open = status == OpeningStatus::Open;
+            // The nail sits clear of the facts line; on a tight page the strings get shorter.
+            let mut above = if tight { 15 } else { 32 };
+            let mut string_h = 17;
+            let mut compact = intervals.len() > 2;
+            let bottom = |drop: i32, compact: bool| {
+                let head = cap + drop + SIGN_H + 15;
+                let (font, step) = range_face(compact);
+                head + HOURS_GAP + intervals.len().saturating_sub(1) as i32 * step + font.cap_height() as i32
             };
-            cv.round(rect(bx, badge_y, badge_w, badge_h), 6, bg);
-            let ty = badge_y + BADGE_PAD_Y - ink.start;
-            cv.text(text, Point::new(bx + badge_w / 2, ty), font, TextAlign::Center, PARCHMENT);
+            if bottom(above + string_h, compact) > BUTTON_TOP - 6 {
+                compact = true;
+            }
+            if bottom(above + string_h, compact) > BUTTON_TOP - 6 {
+                // No room for the strings: the board sits under the facts line.
+                (above, string_h) = (8, 0);
+            }
+            let sign_top = cap + above + string_h;
+            let text = rx.t(if open { Msg::PoiDetailOpen } else { Msg::PoiDetailClosed });
+            let (time_msg, time) = if open {
+                (Msg::PoiDetailClosesAt, schedule.and_then(|s| closing_time(&s, rx.place_local)))
+            } else {
+                (Msg::PoiDetailOpensAt, schedule.and_then(|s| opening_time(&s, rx.place_local)))
+            };
+            let caption = rx.t(time_msg);
+            let mut clock: heapless::String<8> = heapless::String::new();
+            if let Some(q) = time {
+                write_quarter(&mut clock, q);
+            }
+            // The board and the time beside it step down in font together until both fit the line.
+            let fits = |(sign_font, time_font): (Font, Font)| {
+                let room = right - X - sign_width(text, sign_font) - TIME_GAP;
+                clock.is_empty()
+                    || (text_width(caption, Font::Caption) as i32 <= room
+                        && text_width(&clock, time_font) as i32 <= room)
+            };
+            let (sign_font, time_font) = [(Font::Display, Font::Display), (Font::Body, Font::Display)]
+                .into_iter()
+                .find(|&fonts| fits(fonts))
+                .unwrap_or((Font::Body, Font::Body));
+            let sign_right = sign(cv, X, sign_top, string_h, text, sign_font, if open { ON } else { WARNING });
+            if !clock.is_empty() {
+                let x = sign_right + TIME_GAP;
+                let font =
+                    if text_width(caption, Font::Label) as i32 <= right - x { Font::Label } else { Font::Caption };
+                let caption = super::vocab::marquee::fit(caption, right - x, font);
+                at_cap(cv, &caption, x, sign_top - 2, font, TextAlign::Left, SUBTEXT);
+                at_cap(cv, &clock, x, sign_top + 20, time_font, TextAlign::Left, INK);
+            }
+            head_cap = sign_top + SIGN_H + 15;
+            draw_hours(cv, rx, heading, &intervals, head_cap, compact, category);
+        } else {
+            draw_hours(cv, rx, heading, &intervals, head_cap, intervals.len() > 2, category);
         }
 
-        // The footer action row uses the same drawer as the Route overview's START RIDE bar, so the
-        // two cannot drift. A press anywhere already opens the create-route confirm.
+        // A press anywhere already opens the create-route confirm.
         let label = if self.visit_error == Some(crate::navigator::VisitUnavailable::SourceChanged) {
             rx.t(Msg::AssistantMapChanged)
         } else if self.hours_pending(rx.poi_scratch) || !rx.poi_scratch.detail_valid {
@@ -256,67 +269,125 @@ impl PoiDetailScreen {
                 None => rx.t(Msg::AssistantReviewVisit),
             }
         };
-        super::route_overview::draw_start_button(cv, w, h, label);
+        let button = rows::row_rect(BUTTON_TOP, w, h - 11 - BUTTON_TOP);
+        rows::action_row(cv, button, label, None, true, true, rows::Guard::Press, 0.0);
     }
 }
 
-/// The distance rows' pitch; each row's rule sits just above the next row.
-const ROW_PITCH: i32 = 40;
-/// The cap centre of a ledger row's value, below the row top: the caps bottom out at `y + 32`.
-const VALUE_MID: i32 = 32 - Font::Display.cap_height() as i32 / 2;
-/// The gap between a row's value and the mark left of it.
+/// The left inset of the page's text.
+const X: i32 = 16;
+/// The cap top of the name's first line, and the pitch of its two lines.
+const NAME_CAP: i32 = 49;
+const NAME_PITCH: i32 = 28;
+/// The pitch of two facts lines.
+const FACT_PITCH: i32 = 22;
+/// The sign's height.
+const SIGN_H: i32 = 42;
+/// The gap from the hours caption's cap top to the first range's cap top.
+const HOURS_GAP: i32 = 27;
+/// The gap between the sign and the time beside it.
+const TIME_GAP: i32 = 12;
+/// The top of the route button.
+const BUTTON_TOP: i32 = 275;
+/// The gap between a figure and the mark left of it.
 const MARK_GAP: i32 = 6;
-/// The bearing arrow's radius, at Body-line size like the list rows' arrow.
-const BEARING_R: i32 = Font::Body.cap_height() as i32 / 2;
 
-/// One distance ledger row with its rule under it. Returns the value's left edge, for the mark
-/// drawn beside it.
-fn distance_row(cv: &mut impl Surface, w: i32, y: i32, caption: &str, d_m: u32, units: crate::settings::Units) -> i32 {
+/// One facts line: `caption` on the left, the distance right-aligned at `right`, and `mark_w` px
+/// left of it for the mark the caller draws there. Returns the distance's left edge.
+fn fact_line(
+    cv: &mut impl Surface,
+    caption: &str,
+    right: i32,
+    cap: i32,
+    d_m: u32,
+    units: crate::settings::Units,
+    mark_w: i32,
+) -> i32 {
     let mut value = heapless::String::<8>::new();
     let unit = write_distance_split(&mut value, d_m, units);
-    ledger_row(cv, w, y, caption, &value, unit, None);
-    cv.hline(16, y + ROW_PITCH - 2, w - 32, palette::RULE);
-    ledger_value_left(w, &value, unit)
+    let mut figure = heapless::String::<12>::new();
+    let _ = write!(figure, "{value} {unit}");
+    let left = right - text_width(&figure, Font::Label) as i32;
+    let room = left - mark_w - 8 - X;
+    let font = if text_width(caption, Font::Label) as i32 <= room { Font::Label } else { Font::Caption };
+    let caption = super::vocab::marquee::fit(caption, room, font);
+    at_cap(cv, &caption, X, cap, font, TextAlign::Left, palette::SUBTEXT);
+    at_cap(cv, &figure, right, cap, Font::Label, TextAlign::Right, palette::SUBTEXT);
+    left
 }
 
-/// The gap between the "Today" caption and a badge that has no interval rows beside it.
-const BADGE_GAP: i32 = 8;
+/// The hanging sign that says whether the place is open: a nail, two strings and the board.
+/// Returns the board's right edge.
+fn sign(cv: &mut impl Surface, x: i32, top: i32, string_h: i32, text: &str, font: Font, color: u16) -> i32 {
+    use palette::*;
+    let w = sign_width(text, font);
+    if string_h > 6 {
+        let nail = Point::new(x + w / 2, top - string_h);
+        super::vocab::chrome::stroke2(cv, nail, Point::new(x + 10, top), WOOD);
+        super::vocab::chrome::stroke2(cv, nail, Point::new(x + w - 10, top), WOOD);
+        cv.disc(nail, 3, WOOD);
+    }
+    let board = rect(x, top, w, SIGN_H);
+    cv.round(board, 6, color);
+    cv.round_outline(rect(x + 3, top + 3, w - 6, SIGN_H - 6), 4, PARCHMENT);
+    cv.text_vcentered(text, x + w / 2, (top, SIGN_H), font, TextAlign::Center, PARCHMENT);
+    x + w
+}
 
-/// The "Today" caption's y and the first interval row's y, under distance rows ending at `rows_end`.
-fn hours_top(rows_end: i32) -> (i32, i32) {
-    let head_y = rows_end + 16;
-    (head_y, head_y + Font::Label.cap_bottom() as i32 + 8)
+/// The width of the sign's board around `text` in `font`.
+fn sign_width(text: &str, font: Font) -> i32 {
+    (text_width(text, font) as i32 + 24).max(90)
+}
+
+/// Today's hours: the caption, then each open interval on its own row. An overnight spillover can
+/// add a third range, which the compact rows fit.
+fn draw_hours(
+    cv: &mut impl Surface,
+    rx: &Render,
+    heading: Msg,
+    intervals: &[Interval],
+    head_cap: i32,
+    compact: bool,
+    category: Option<PoiCategory>,
+) {
+    // Drinking water has no opening hours, so "not listed" there would read as missing data.
+    if !(matches!(heading, Msg::PoiDetailHoursNotListed) && category == Some(PoiCategory::Water)) {
+        at_cap(cv, rx.t(heading), X, head_cap, Font::Label, TextAlign::Left, palette::SUBTEXT);
+    }
+    let (font, step) = range_face(compact);
+    let mut cap = head_cap + HOURS_GAP;
+    for iv in intervals {
+        let mut range: heapless::String<16> = heapless::String::new();
+        write_interval(&mut range, iv);
+        at_cap(cv, &range, X, cap, font, TextAlign::Left, palette::INK);
+        cap += step;
+    }
 }
 
 /// The interval rows' face and pitch: Body rows, or the compact Label rows.
 fn range_face(compact: bool) -> (Font, i32) {
     if compact {
-        (Font::Label, Font::Label.cap_height() as i32 + 2)
+        (Font::Label, Font::Label.cap_height() as i32 + 5)
     } else {
-        (Font::Body, Font::Body.line_height() as i32)
+        (Font::Body, Font::Body.cap_height() as i32 + 6)
     }
 }
 
-/// The bottom of the hours block under distance rows ending at `rows_end`: the last interval row,
-/// else the badge of height `badge_h`, else the caption.
-fn hours_bottom(rows_end: i32, intervals: usize, compact: bool, badge_h: Option<i32>) -> i32 {
-    let (head_y, row_y) = hours_top(rows_end);
-    let (font, step) = range_face(compact);
-    match (intervals, badge_h) {
-        (0, Some(badge_h)) => row_y + BADGE_GAP + badge_h,
-        (0, None) => head_y + Font::Label.cap_bottom() as i32,
-        (n, _) => row_y + (n as i32 - 1) * step + font.cap_bottom() as i32,
-    }
+/// The quarter-hour at which the open interval that holds `local` closes.
+fn closing_time(schedule: &WeeklySchedule, local: Option<(u8, u16)>) -> Option<u8> {
+    let (day, minute) = local?;
+    let intervals = schedule.intervals_on_day(day);
+    let open =
+        intervals.iter().find(|iv| u16::from(iv.open_q) * 15 <= minute && minute < u16::from(iv.close_q) * 15)?;
+    Some(open.close_q)
 }
 
-/// How far the Today-line badge lifts above the cap-centre of the caption. Centred, the pill
-/// crowds the first hours row below it.
-const BADGE_RAISE: i32 = 5;
+/// The quarter-hour of the next opening later today.
+fn opening_time(schedule: &WeeklySchedule, local: Option<(u8, u16)>) -> Option<u8> {
+    let (day, minute) = local?;
+    schedule.intervals_on_day(day).iter().map(|iv| iv.open_q).find(|q| u16::from(*q) * 15 > minute)
+}
 
-/// The badge's horizontal padding, from the pill edge to the measured text width.
-const BADGE_PAD_X: i32 = 8;
-/// The badge's vertical padding, from the pill edge to the measured text extents.
-const BADGE_PAD_Y: i32 = 8;
 /// Format quarter-hours from midnight (`0..=96`, `96` = 24:00) as `HH:MM` into `s`.
 fn write_quarter<const N: usize>(s: &mut heapless::String<N>, q: u8) {
     let minutes = q as u16 * 15;
@@ -329,49 +400,6 @@ fn write_interval<const N: usize>(s: &mut heapless::String<N>, iv: &Interval) {
     write_quarter(s, iv.open_q);
     let _ = s.push('-');
     write_quarter(s, iv.close_q);
-}
-
-/// Draw `text` in [`Font::Body`], wrapped to at most two lines at `max_w` px, and return the y
-/// below the last line. A POI name is at most 24 bytes, so it never needs a third line.
-fn draw_wrapped(cv: &mut impl Surface, text: &str, x: i32, top: i32, max_w: i32, color: u16) -> i32 {
-    let cw = Font::Body.char_width() as i32;
-    let max_chars = (max_w / cw).max(1) as usize;
-    let line_h = Font::Body.line_height() as i32;
-    if text.chars().count() <= max_chars {
-        cv.text(text, Point::new(x, top), Font::Body, TextAlign::Left, color);
-        return top + Font::Body.cap_bottom() as i32;
-    }
-    let split = split_at(text, max_chars);
-    let (first, rest) = text.split_at(split);
-    cv.text(first.trim_end(), Point::new(x, top), Font::Body, TextAlign::Left, color);
-    let second = fit_chars(rest.trim_start(), max_chars);
-    let y2 = top + line_h;
-    cv.text(&second, Point::new(x, y2), Font::Body, TextAlign::Left, color);
-    y2 + Font::Body.cap_bottom() as i32
-}
-
-/// Byte index to split `text` for a first line of at most `max_chars` chars: the last space at or
-/// before `max_chars`, else a hard cut at a char boundary.
-fn split_at(text: &str, max_chars: usize) -> usize {
-    let mut last_space: Option<usize> = None;
-    for (n, (byte_idx, ch)) in text.char_indices().enumerate() {
-        if n >= max_chars {
-            return last_space.map(|i| i + 1).unwrap_or(byte_idx);
-        }
-        if ch == ' ' {
-            last_space = Some(byte_idx);
-        }
-    }
-    text.len()
-}
-
-/// Copy at most `max` chars of `s` into a bounded string.
-fn fit_chars(s: &str, max: usize) -> heapless::String<24> {
-    let mut out = heapless::String::new();
-    for ch in s.chars().take(max) {
-        let _ = out.push(ch);
-    }
-    out
 }
 
 fn hours_view(schedule: Option<&WeeklySchedule>, local: Option<(u8, u16)>) -> (Msg, heapless::Vec<Interval, 3>) {
@@ -538,21 +566,17 @@ mod tests {
         assert!(!s.is_open(sun_wd, sun_noon.hour as u16 * 60 + sun_noon.minute as u16), "closed on Sunday");
     }
 
-    /// Each row caption clears the widest value its row can show, and the mark left of that value.
+    /// Each facts caption clears the widest figure its line can show, and the mark left of it.
     #[test]
-    fn row_captions_clear_the_value_and_its_mark_in_every_language() {
+    fn fact_captions_clear_the_figure_and_its_mark_in_every_language() {
         // "5279 ft" is as wide as any figure the 10 km Ahead range or the 50 km nearby radius can
         // reach. An off-route place is inside the 300 m corridor, so its widest figure is "984 ft".
-        let rows = [
-            (Msg::PoiDetailAhead, "5279", "ft", 0),
-            (Msg::PoiDetailAway, "5279", "ft", MARK_GAP + 2 * BEARING_R),
-            (Msg::PoiDetailOffRoute, "984", "ft", MARK_GAP + ARROW_W),
-        ];
+        let lines = [(Msg::PoiDetailAhead, "5279 ft", 0), (Msg::PoiDetailOffRoute, "984 ft", MARK_GAP + ARROW_W)];
         for language in crate::settings::Language::ALL {
-            for (msg, value, unit, mark_w) in rows {
+            for (msg, figure, mark_w) in lines {
                 let caption = crate::i18n::t(msg, language);
-                let caption_right = 16 + text_width(caption, Font::Label) as i32;
-                let mark_left = ledger_value_left(240, value, unit) - mark_w;
+                let caption_right = X + text_width(caption, Font::Label) as i32;
+                let mark_left = 240 - X - text_width(figure, Font::Label) as i32 - mark_w;
                 assert!(caption_right + MARK_GAP <= mark_left, "{language:?}: {caption}");
             }
         }

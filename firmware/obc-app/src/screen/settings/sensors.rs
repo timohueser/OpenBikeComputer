@@ -1,5 +1,5 @@
 //! Pair, view and forget the heart rate, power and cadence sensors. [`SensorsScreen`] lists the
-//! three kinds, and [`SensorScanScreen`] is the scan list for one kind.
+//! three kinds, and [`SensorScanScreen`] is the scan page for one kind, which setup shares.
 //!
 //! A save or a forget is a plain [`Settings`](crate::Settings) edit. The host reconcile carries the
 //! change to the radio and persists it, so there is one durable path. A scan runs while a scan list
@@ -7,14 +7,22 @@
 
 use core::fmt::Write;
 
-use obc_render::Surface;
+use embedded_graphics::primitives::Rectangle;
+use obc_render::{
+    rect,
+    text::{text_width, Font, TextAlign},
+    Surface,
+};
 
 use crate::input::Gesture;
-use crate::screen::vocab::chrome::{empty_state, title_frame, LIST_TOP};
+use crate::screen::palette;
+use crate::screen::vocab::art;
+use crate::screen::vocab::chrome::{cap_at, copy_w, fit_font, title_frame, wrapped, LIST_TOP, TITLE_BAR_H};
 use crate::screen::vocab::fmt::write_ble_address;
 use crate::screen::vocab::foot::{foot, Part};
 use crate::screen::vocab::list::{scrollbar, window_start};
-use crate::screen::vocab::rows::{self, row_rect, Guard, Line2, ROW_GAP, ROW_TWO};
+use crate::screen::vocab::marquee::fit;
+use crate::screen::vocab::rows::{self, row_rect, Guard, ROW_GAP, ROW_ONE, ROW_X};
 use crate::screen::{Ctx, Render, Screen, Transition};
 use crate::sensors::{SensorPhase, SensorStatus};
 use crate::settings::{Language, SavedSensor, SENSOR_SLOTS};
@@ -71,25 +79,60 @@ impl SensorsScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
+        use palette::*;
         let (w, h) = (rx.w, rx.h);
         title_frame(cv, w, h, rx.t(Msg::SensorsTitle), "");
 
         let guarded = self.selection_is_guarded(rx.settings);
         for slot in 0..SENSOR_SLOTS {
-            let y = LIST_TOP + slot as i32 * (ROW_TWO + ROW_GAP);
-            let row = row_rect(y, w, ROW_TWO);
+            let row = row_rect(LIST_TOP + slot as i32 * (SENSOR_ROW + SENSOR_GAP), w, SENSOR_ROW);
             let present = rx.settings.saved_sensors[slot].present;
             let status = rx.sensor_status.get(slot).copied().unwrap_or_default();
-            let mut sub = heapless::String::<24>::new();
-            status_line(&mut sub, present, status, rx.settings.language);
             let selected = slot == self.selected;
-            rows::raised(cv, row, selected, Guard::Press, 0.0);
+            let ink = rows::raised(cv, row, selected, Guard::Press, 0.0);
             // The hold forgets the focused sensor, so the focused row is what fills.
             if selected && guarded {
                 rows::hold_fill(cv, row, rx.hold_progress, Guard::HoldLoses);
                 rows::focus_edge(cv, row);
             }
-            rows::nav_text(cv, row, rx.t(kind_msg(slot)), Some(Line2::text(&sub)), selected, true, true);
+            let (x, y) = (row.top_left.x + 10, row.top_left.y);
+            let right = row.top_left.x + row.size.width as i32 - 7;
+            // Select opens the scan for the focused kind, so the focused row says so at its right
+            // edge: the Scan tag, or a door's arrow when the label leaves no room for the tag. The
+            // label keeps its font as the cursor moves.
+            let (name, scan) = (rx.t(kind_msg(slot)), rx.t(Msg::SensorsScan));
+            let beside = right - text_width(scan, Font::Caption) as i32 - 4 - x;
+            let fonts = [Font::Body, Font::Label, Font::Caption];
+            let (font, tag) = match fonts.into_iter().find(|&f| text_width(name, f) as i32 <= beside) {
+                Some(font) => (font, true),
+                None => (fit_font(name, right - ARROW_W - x, &fonts), false),
+            };
+            let base = y + 7 + Font::Body.cap_height() as i32;
+            let label = fit(name, right - if tag { 0 } else { ARROW_W } - x, font);
+            cv.text(&label, cap_at(x, base - font.cap_height() as i32, font), font, TextAlign::Left, ink);
+            if selected && tag {
+                cv.text(scan, cap_at(right, y + 11, Font::Caption), Font::Caption, TextAlign::Right, ink);
+            } else if selected {
+                // The arrow centres on the label's line, clear of the status under it.
+                rows::chevron(
+                    cv,
+                    rect(row.top_left.x, y, row.size.width as i32, 2 * (base - y) - Font::Body.cap_height() as i32),
+                    ink,
+                );
+            }
+            let sub = if selected { SUBTEXT_ON_ACCENT } else { SUBTEXT };
+            let word = rx.t(status_word(present, status));
+            let line_y = y + 39;
+            cv.text(word, cap_at(x, line_y, Font::Label), Font::Label, TextAlign::Left, sub);
+            if let Some(pct) = charge(present, status) {
+                // The charge takes the cells of a space, the glyph and its gap, then the percent.
+                let cell = Font::Label.char_width() as i32;
+                let gx = x + text_width(word, Font::Label) as i32 + cell;
+                battery(cv, gx, line_y + 2, pct, sub);
+                let mut text = heapless::String::<8>::new();
+                let _ = write!(text, "{pct}%");
+                cv.text(&text, cap_at(gx + 2 * cell, line_y, Font::Label), Font::Label, TextAlign::Left, sub);
+            }
         }
 
         if guarded {
@@ -104,27 +147,46 @@ impl SensorsScreen {
     }
 }
 
-/// Compose one row's status line into `buf`. A saved slot whose status snapshot is not yet current
-/// reads `Searching`, so the line does not contradict the foot that offers to forget it.
-pub(crate) fn status_line(buf: &mut heapless::String<24>, present: bool, status: SensorStatus, lang: Language) {
-    if !present {
-        let _ = buf.push_str(crate::t(Msg::SensorsNotSet, lang));
-        return;
+/// The room a door's arrow takes at the right of a sensor row's label.
+const ARROW_W: i32 = 21;
+
+/// A sensor row's height and the gap under it: three rows of one size fill the page over the foot.
+const SENSOR_ROW: i32 = 64;
+const SENSOR_GAP: i32 = 8;
+
+/// A battery, its top-left at `(x, y)`, filled to `pct`: an 18 x 11 body with its cap at the right.
+fn battery(cv: &mut impl Surface, x: i32, y: i32, pct: u8, ink: u16) {
+    cv.round_outline(rect(x, y, 18, 11), 0, ink);
+    cv.fill(rect(x + 18, y + 3, 2, 5), ink);
+    let fill = (14 * i32::from(pct.min(100)) + 50) / 100;
+    if fill > 0 {
+        cv.fill(rect(x + 2, y + 2, fill, 7), ink);
     }
+}
+
+/// The word for a slot's state. A saved slot whose status snapshot is not yet current reads
+/// `Searching`, so the line does not contradict the foot that offers to forget it.
+fn status_word(present: bool, status: SensorStatus) -> Msg {
     match status.phase {
-        SensorPhase::Connecting => {
-            let _ = buf.push_str(crate::t(Msg::SensorsConnecting, lang));
-        }
-        SensorPhase::Connected => {
-            let _ = buf.push_str(crate::t(Msg::SensorsConnected, lang));
-            if let Some(pct) = status.battery {
-                let _ = write!(buf, " {pct}%");
-            }
-        }
+        _ if !present => Msg::SensorsNotSet,
+        SensorPhase::Connecting => Msg::SensorsConnecting,
+        SensorPhase::Connected => Msg::SensorsConnected,
         // A stale snapshot (`NotSet`) reads the same as `Searching`.
-        _ => {
-            let _ = buf.push_str(crate::t(Msg::SensorsSearching, lang));
-        }
+        _ => Msg::SensorsSearching,
+    }
+}
+
+/// The charge of a saved, connected sensor that reports one.
+fn charge(present: bool, status: SensorStatus) -> Option<u8> {
+    status.battery.filter(|_| present && status.phase == SensorPhase::Connected)
+}
+
+/// Compose one row's status line into `buf`: the state's word, and the charge of a connected
+/// sensor that reports one.
+pub(crate) fn status_line(buf: &mut heapless::String<24>, present: bool, status: SensorStatus, lang: Language) {
+    let _ = buf.push_str(crate::t(status_word(present, status), lang));
+    if let Some(pct) = charge(present, status) {
+        let _ = write!(buf, " {pct}%");
     }
 }
 
@@ -140,7 +202,7 @@ impl SensorScanScreen {
         SensorScanScreen { slot, selected: 0 }
     }
 
-    fn hits<'a>(
+    pub(crate) fn hits<'a>(
         &self,
         all: &'a [crate::sensors::SensorScanHit],
     ) -> impl Iterator<Item = &'a crate::sensors::SensorScanHit> {
@@ -150,6 +212,11 @@ impl SensorScanScreen {
 
     fn count(&self, all: &[crate::sensors::SensorScanHit]) -> usize {
         self.hits(all).count()
+    }
+
+    /// The hit under the cursor among `len` hits.
+    pub(crate) fn cursor(&self, len: usize) -> usize {
+        self.selected.min(len.saturating_sub(1))
     }
 
     /// True while the scan has found nothing, so nothing can be selected and Back cancels it.
@@ -185,41 +252,77 @@ impl SensorScanScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        let (w, h) = (rx.w, rx.h);
-        title_frame(cv, w, h, rx.t(kind_msg(self.slot as usize)), "");
-        self.draw_list(cv, rx, h - 6);
-        if self.searching(rx.sensor_scan_hits) {
-            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
-        }
+        title_frame(cv, rx.w, rx.h, rx.t(kind_msg(self.slot as usize)), "");
+        self.draw_body(cv, rx, rx.h - 6);
     }
 
-    /// The hits under the title bar down to `bottom`, or the scanning state while there is none.
-    /// More hits than fit scroll the window with the cursor.
-    pub(crate) fn draw_list(&self, cv: &mut impl Surface, rx: &Render, bottom: i32) {
+    /// The page under the title, which setup shares. While the scan has found nothing, it says how
+    /// to wake the sensor over a large drawing of it, and the foot says that Back cancels. Then a
+    /// small drawing heads the hits, each with its signal before its name, down to `bottom`. More
+    /// hits than fit scroll the window with the cursor.
+    pub(crate) fn draw_body(&self, cv: &mut impl Surface, rx: &Render, bottom: i32) {
+        use palette::*;
         let (w, h) = (rx.w, rx.h);
+        let slot = self.slot as usize;
+        let searching = rx.t(Msg::SensorsScanning);
         let len = self.count(rx.sensor_scan_hits);
         if len == 0 {
-            empty_state(cv, w, h, rx.t(Msg::SensorsScanning), rx.t(wake_msg(self.slot as usize)));
+            let wake = rx.t(wake_msg(slot));
+            wrapped(cv, wake, w / 2, cap_at(0, TITLE_BAR_H + 29, Font::Body).y, copy_w(w), Font::Body, INK);
+            let k = 3.0;
+            let (aw, ah) = (art::SENSOR_UNITS.0 * k, art::SENSOR_UNITS.1 * k);
+            art::sensor(cv, slot, w / 2 - aw as i32 / 2, TITLE_BAR_H + 107 - ah as i32 / 2, k, PARCHMENT);
+            cv.text(searching, cap_at(w / 2, TITLE_BAR_H + 166, Font::Label), Font::Label, TextAlign::Center, SUBTEXT);
+            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
             return;
         }
 
-        let selected = self.selected.min(len - 1);
-        let visible = ((bottom - LIST_TOP + ROW_GAP) / (ROW_TWO + ROW_GAP)).max(1) as usize;
+        let k = 1.6;
+        let art_x = ROW_X + 11;
+        art::sensor(cv, slot, art_x, TITLE_BAR_H + 16, k, PARCHMENT);
+        let text_x = art_x + (art::SENSOR_UNITS.0 * k) as i32 + 8;
+        cv.text(searching, cap_at(text_x, TITLE_BAR_H + 27, Font::Caption), Font::Caption, TextAlign::Left, SUBTEXT);
+        cv.hline(ROW_X, HITS_TOP - 14, w - 2 * ROW_X, RULE);
+
+        let selected = self.cursor(len);
+        let visible = ((bottom - HITS_TOP + ROW_GAP) / (ROW_ONE + ROW_GAP)).max(1) as usize;
         let first = window_start(selected, visible, len);
         for (i, hit) in self.hits(rx.sensor_scan_hits).enumerate().skip(first).take(visible) {
-            let y = LIST_TOP + (i - first) as i32 * (ROW_TWO + ROW_GAP);
-            let row = row_rect(y, w, ROW_TWO);
+            let row = row_rect(HITS_TOP + (i - first) as i32 * (ROW_ONE + ROW_GAP), w, ROW_ONE);
             let mut addr = heapless::String::<24>::new();
             if hit.name.is_empty() {
                 write_ble_address(&mut addr, &hit.addr);
             }
             let name = if hit.name.is_empty() { addr.as_str() } else { hit.name.as_str() };
-            let mut rssi = heapless::String::<12>::new();
-            let _ = write!(rssi, "{} dBm", hit.rssi);
-            rows::nav_row(cv, row, name, Some(Line2::text(&rssi)), i == selected, true, false);
+            hit_row(cv, row, hit.rssi, name, i == selected);
         }
-        scrollbar(cv, w - 8, LIST_TOP, bottom - LIST_TOP, len, first, visible);
+        scrollbar(cv, w - 8, HITS_TOP, bottom - HITS_TOP, len, first, visible);
     }
+}
+
+/// The top of the first hit, under the head and its rule.
+const HITS_TOP: i32 = TITLE_BAR_H + 78;
+/// The signal column's divider, from a hit's left edge.
+const DIVIDER_DX: i32 = 80;
+
+/// One hit: its signal in dBm, a divider, then its name.
+fn hit_row(cv: &mut impl Surface, row: Rectangle, rssi: i8, name: &str, selected: bool) {
+    use palette::*;
+    let ink = rows::raised(cv, row, selected, Guard::Press, 0.0);
+    let (x, span) = (row.top_left.x, (row.top_left.y, row.size.height as i32));
+    let divider = x + DIVIDER_DX;
+    let unit_x = divider - 34;
+    let mut value = heapless::String::<8>::new();
+    let _ = write!(value, "{rssi}");
+    let font = fit_font(&value, unit_x - x - 6, &[Font::Label, Font::Caption]);
+    cv.text_vcentered(&value, unit_x - 2, span, font, TextAlign::Right, ink);
+    let sub = if selected { SUBTEXT_ON_ACCENT } else { SUBTEXT };
+    cv.text_vcentered("dBm", unit_x, span, Font::Caption, TextAlign::Left, sub);
+    cv.fill(rect(divider, span.0 + 7, 1, span.1 - 14), if selected { WOOD } else { RULE });
+    let name_x = divider + 6;
+    let room = x + row.size.width as i32 - 4 - name_x;
+    let font = if text_width(name, Font::Label) as i32 <= room { Font::Label } else { Font::Caption };
+    cv.text_vcentered(&fit(name, room, font), name_x, span, font, TextAlign::Left, ink);
 }
 
 #[cfg(test)]
@@ -368,7 +471,7 @@ mod tests {
     }
 
     /// More hits than fit scroll with the cursor, and no row reaches past the list's bottom: the
-    /// outline in Settings, the hint band in setup.
+    /// outline in Settings, the foot in setup.
     #[test]
     fn the_scan_list_scrolls_with_the_cursor_and_stays_above_its_bottom() {
         use crate::harness::support::{build_min_obcm, Buf};
