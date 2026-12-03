@@ -1,9 +1,9 @@
 (function () {
-  var system = matchMedia('(prefers-color-scheme: dark)');
+  // Light unless the visitor chose dark; the system preference is not consulted.
   var preference;
   try { preference = localStorage.getItem('obc-theme'); } catch (_) {}
   function apply() {
-    var dark = preference === 'dark' || (preference !== 'light' && system.matches);
+    var dark = preference === 'dark';
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.querySelector('meta[name="theme-color"]').content = dark ? '#93461A' : '#A4501E';
     var button = document.getElementById('theme_toggle');
@@ -15,7 +15,6 @@
     dispatchEvent(new Event('obc-theme-change'));
   }
   apply(); // Resolve before first paint, including a saved override.
-  system.addEventListener('change', apply);
   addEventListener('storage', function (event) {
     if (event.key !== 'obc-theme' && event.key !== null) return;
     try { preference = localStorage.getItem('obc-theme'); } catch (_) {}

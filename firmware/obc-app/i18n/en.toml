@@ -18,6 +18,12 @@
 # language endonyms (English/Deutsch/…) are deliberately NOT catalogued — they are
 # language-independent (see the epic's locked decisions).
 
+# --- The exits: OK closes a notice, Cancel leaves a decision, Close leaves an offer ---
+[exit]
+ok = "OK"
+cancel = "Cancel"
+close = "Close"
+
 # --- The Menu overlay ---
 [menu]
 title = "MENU"
@@ -317,7 +323,9 @@ searching = "Searching"
 connecting = "Connecting"
 connected = "Connected"
 scanning = "Searching..."
-forget = "Forget sensor"
+# The foot under the list: the words before and after the OK key. Either may be empty.
+hold = "Hold"
+to_forget = "to forget"
 # How to wake a sensor so a scan finds it. A row cuts it at 16 characters.
 wake_strap = "Wear the strap"
 wake_cranks = "Spin the cranks"
@@ -436,7 +444,6 @@ no_days = "No days"
 title = "DELETE TRIP"
 warn = "Deletes the trip and all its routes"
 confirm = "Delete all"
-cancel = "Cancel"
 
 # --- Route overview screen ---
 [route_overview]
@@ -455,7 +462,6 @@ new_route = "NEW ROUTE"
 [route_received]
 title = "ROUTE RECEIVED"
 view_route = "View route"
-dismiss = "Dismiss"
 route_removed = "Route removed"
 updated_title = "ROUTE UPDATED"
 active_route = "Active route"
@@ -466,7 +472,6 @@ new_version = "the new version"
 [trip_received]
 title = "TRIP RECEIVED"
 view_trip = "View trip"
-dismiss = "Dismiss"
 route_one = "route"
 routes = "routes"
 trip_removed = "Trip removed"
@@ -477,7 +482,6 @@ received_title = "ROUTE RECEIVED"
 active_title = "ROUTE ACTIVE"
 swap = "Swap route"
 finish_new = "Finish & new"
-cancel = "Cancel"
 route_removed = "Route removed"
 recording = "Recording a ride"
 
@@ -510,7 +514,6 @@ ride_to_start = "Ride to start"
 then_route = ", then route"
 join_nearest = "Join nearest"
 away_at = " away, at "
-cancel = "Cancel"
 
 # --- Arrival at the end of the route ---
 [arrival]
@@ -545,7 +548,6 @@ trip_done = "TRIP DONE"
 tomorrow = "TOMORROW"
 # After the time estimate: "~3:30 h est."
 est = "est."
-ok = "OK"
 
 # --- First-use setup ---
 [setup]
@@ -603,13 +605,11 @@ repair_failed = "Repair failed"
 discard_failed = "Discard failed"
 unrepairable = "Card needs service"
 retry = "Retry"
-leave = "Back"
 
 # --- Route-less ride start card ---
 [ride_start]
 title = "RIDE"
 start_ride = "Start ride"
-back = "Back"
 # Pre-ride checklist rows (label + value): GPS fix / battery.
 gps = "GPS"
 fix = "fix"
@@ -655,7 +655,6 @@ confirm_title = "INSTALL UPDATE"
 same_version = "This version is already installed."
 no_undo = "There is no automatic undo."
 install = "Install"
-cancel = "Cancel"
 preparing = "Preparing update..."
 installing = "Installing update"
 installing_body = "The LED blinks while the update installs. The device restarts when it is done."
@@ -782,7 +781,6 @@ planning_route = "Planning route"
 add_stop = "Add detour"
 go_here = "Route here"
 saving = "Saving"
-back_map = "Back to map"
 visit_unavailable = "Cannot visit"
 more_landmarks = "More landmarks"
 within = "Within"

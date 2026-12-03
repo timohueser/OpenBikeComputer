@@ -23,11 +23,11 @@ use obc_render::{
 };
 
 use super::vocab::band::draw_profile;
-use super::vocab::chrome::{empty_state, stroke2, title_chrome, title_frame, LIST_TOP, TITLE_BAR_H};
+use super::vocab::chrome::{empty_state, name_chrome, name_frame, stroke2, title_frame, LIST_TOP, TITLE_BAR_H};
 use super::vocab::fmt::{duration_hms, write_distance_split};
 use super::vocab::marquee::{fit, Fitted};
 use super::vocab::pager::ContentPager;
-use super::vocab::rows::{detail_totals, draw_guarded_rows, ledger_row, GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{detail_totals, draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
 use super::vocab::track_map::{draw_track_map, Track};
 use crate::input::Gesture;
 use crate::navigator::RouteState;
@@ -209,13 +209,13 @@ impl RouteOverviewScreen {
         let units = rx.settings.units;
         let climb = elevation_value(units, summary.climb_m);
         if self.pager.on_second_page() {
-            title_frame(cv, w, h, &route_title(rx, summary), "");
+            name_frame(cv, w, h, &route_title(rx, summary), "");
             draw_profile_page(cv, rx, &climb);
         } else {
             let track = Track { points: rx.nav_preview, color: ROUTE, end_dot: true };
             let band = rect(MAP_X, MAP_TOP, w - 2 * MAP_X, MAP_BOT - MAP_TOP);
             draw_track_map(cv, rx, band, track, Some(route_bike_type(rx)));
-            title_chrome(cv, w, h, &route_title(rx, summary), "");
+            name_chrome(cv, w, h, &route_title(rx, summary), "");
             cv.hline(MAP_X, MAP_BOT, w - 2 * MAP_X, RULE);
 
             let mut dist: heapless::String<8> = heapless::String::new();
@@ -235,11 +235,11 @@ impl RouteOverviewScreen {
         // nothing jumps on a flip or when the Delete row re-arms.
         let geo = action_rows(w, h);
         let items = [
-            MenuItem { label: rx.t(Msg::RouteOverviewStartRide), guard: false },
-            MenuItem { label: rx.t(Msg::RouteOverviewDelete), guard: true },
+            MenuItem { label: rx.t(Msg::RouteOverviewStartRide), guard: Guard::Press },
+            MenuItem { label: rx.t(Msg::RouteOverviewDelete), guard: Guard::HoldLoses },
         ];
         let n = if self.delete_enabled(rx.navigation, rx.recording, rx.route_ids) { 2 } else { 1 };
-        draw_guarded_rows(cv, &items[..n], self.selected.min(n - 1), rx.hold_progress, WARNING, geo);
+        draw_guarded_rows(cv, &items[..n], self.selected.min(n - 1), rx.hold_progress, geo);
     }
 }
 

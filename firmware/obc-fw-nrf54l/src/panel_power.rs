@@ -88,6 +88,11 @@ pub(crate) struct SystemOff;
 impl PowerOff for SystemOff {
     fn power_off(&mut self) -> ! {
         defmt::info!("power: entering system OFF");
+        // nRF54LM20A anomaly 37: system OFF entered soon after a pin reset or a power cycle draws
+        // more current than it should, unless this register is set at least 40 CPU cycles before.
+        // SAFETY: a fixed register of this part, written with the value Nordic's workaround gives.
+        unsafe { (0x5005_340C as *mut u32).write_volatile(1) };
+        cortex_m::asm::delay(40);
         pac::REGULATORS_S.systemoff().write(|w| w.set_systemoff(true));
         loop {
             cortex_m::asm::wfi();

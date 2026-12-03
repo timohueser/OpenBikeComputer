@@ -278,11 +278,13 @@ impl FrameScratch {
         let FrameScratch { dec_ring_lens, frame_points, frame_ring_lens, slots, .. } = self;
         let mut failed = false;
         let mut level_counts = [0u16; 4];
-        let report = scene.visit_candidates(
+        let report = scene.visit_visible_candidates(
             lod,
             &view,
             dec_points,
             dec_ring_lens,
+            // The widest margin any feature gets, so a group is skipped only if none could pass.
+            |group| viewport.bbox_might_be_visible(group, MAX_LINE_PX as i32),
             |sid| vis_mask[(sid >> 5) as usize] & (1 << (sid & 31)) != 0,
             |Candidate { feature: f, .. }| {
                 if failed {
@@ -406,11 +408,13 @@ impl FrameScratch {
         let FrameScratch { dec_ring_lens, frame_points, frame_ring_lens, slots, .. } = self;
         let mut candidates = 0usize;
         let mut arrival = 0u16;
-        let report = scene.visit_candidates(
+        let report = scene.visit_visible_candidates(
             lod,
             &view,
             dec_points,
             dec_ring_lens,
+            // The widest margin any feature gets, so a group is skipped only if none could pass.
+            |group| viewport.bbox_might_be_visible(group, MAX_LINE_PX as i32),
             |sid| vis_mask[(sid >> 5) as usize] & (1 << (sid & 31)) != 0,
             |Candidate { token, feature: f }| {
                 let pts = f.points();
@@ -934,7 +938,10 @@ const _: () = assert!(core::mem::size_of::<Slot>() == core::mem::size_of::<Span>
 /// One visible feature's draw metadata plus the ranges locating its geometry in the frame buffers.
 /// Offsets are `u16` and the draw path resolves the colour from `style_id`, which keeps the struct
 /// to 12 bytes, because thousands are buffered at coarse zoom.
+// Word-aligned, so the painter sort moves a span as three words: with `u16` alignment the
+// strict-align target copies it through a byte-wise `memcpy` call.
 #[derive(Clone, Copy)]
+#[repr(C, align(4))]
 pub(crate) struct Span {
     pub(crate) kind: Kind,
     pub(crate) z: i8,
@@ -966,7 +973,7 @@ mod viewport_compaction_tests {
         points: &[(i32, i32)],
         ring_lens: &[usize],
         screen: &mut Vec<Point, MAX_SCREEN_POINTS>,
-        xs: &mut Vec<f32, MAX_CROSSINGS>,
+        xs: &mut Vec<i32, MAX_CROSSINGS>,
     ) {
         screen.clear();
         for &(lon, lat) in points {
@@ -985,7 +992,7 @@ mod viewport_compaction_tests {
         points: &[ScreenPoint],
         ring_lens: &[u16],
         screen: &mut Vec<Point, MAX_SCREEN_POINTS>,
-        xs: &mut Vec<f32, MAX_CROSSINGS>,
+        xs: &mut Vec<i32, MAX_CROSSINGS>,
     ) {
         screen.clear();
         for p in points {
@@ -1028,7 +1035,7 @@ mod viewport_compaction_tests {
         let mut before = MockDisplay::<BinaryColor>::new();
         let mut after = MockDisplay::<BinaryColor>::new();
         let mut screen: Vec<Point, MAX_SCREEN_POINTS> = Vec::new();
-        let mut xs: Vec<f32, MAX_CROSSINGS> = Vec::new();
+        let mut xs: Vec<i32, MAX_CROSSINGS> = Vec::new();
         fill_uncompacted(&mut before, &viewport, &points, &ring_lens, &mut screen, &mut xs);
         draw_compacted(&mut after, &viewport, &compact_points, &compact_rings, &mut screen, &mut xs);
         assert_eq!(before, after, "viewport compaction must be framebuffer-identical");
@@ -1047,7 +1054,7 @@ mod viewport_compaction_tests {
         let mut before = MockDisplay::<BinaryColor>::new();
         let mut after = MockDisplay::<BinaryColor>::new();
         let mut screen: Vec<Point, MAX_SCREEN_POINTS> = Vec::new();
-        let mut xs: Vec<f32, MAX_CROSSINGS> = Vec::new();
+        let mut xs: Vec<i32, MAX_CROSSINGS> = Vec::new();
         fill_uncompacted(&mut before, &viewport, &points, &ring_lens, &mut screen, &mut xs);
         draw_compacted(&mut after, &viewport, &compact_points, &compact_rings, &mut screen, &mut xs);
         assert_eq!(before, after, "screen-collinear compaction must be framebuffer-identical");

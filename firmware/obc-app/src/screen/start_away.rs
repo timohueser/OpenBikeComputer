@@ -6,9 +6,9 @@ use core::fmt::Write;
 
 use obc_route::RouteMatch;
 
-use super::vocab::chrome::{title_frame, TITLE_BAR_H};
+use super::vocab::chrome::{name_frame, TITLE_BAR_H};
 use super::vocab::fmt::write_distance_split;
-use super::vocab::rows::{draw_prompt, PromptOption};
+use super::vocab::rows::{draw_prompt, Guard, PromptOption};
 use super::{Ctx, NavPlanningScreen, Prepare, Render, Screen, Transition};
 use crate::input::Gesture;
 use crate::navigator::NavigatorIntent;
@@ -180,7 +180,7 @@ impl StartAwayScreen {
         let (w, h) = (rx.w, rx.h);
         let name = rx.route(self.route).map_or("", |r| r.name.as_str());
         let title = rx.marquee.fit(name, w - 28, Font::Body, Some(rect(0, 0, w, TITLE_BAR_H)));
-        title_frame(cv, w, h, &title, "");
+        name_frame(cv, w, h, &title, "");
 
         let units = rx.settings.units;
         let mut question: heapless::String<64> = heapless::String::new();
@@ -210,13 +210,15 @@ impl StartAwayScreen {
         for row in &rows {
             let option = match row {
                 Row::RideToStart => {
-                    PromptOption { label: rx.t(Msg::StartAwayRideToStart), hint: Some(&to_start), guard: false }
+                    PromptOption { label: rx.t(Msg::StartAwayRideToStart), hint: Some(&to_start), guard: Guard::Press }
                 }
                 Row::JoinNearest => {
-                    PromptOption { label: rx.t(Msg::StartAwayJoinNearest), hint: join_hint, guard: false }
+                    PromptOption { label: rx.t(Msg::StartAwayJoinNearest), hint: join_hint, guard: Guard::Press }
                 }
-                Row::StartWithout => PromptOption { label: rx.t(Msg::StartAwayStartWithout), hint: None, guard: false },
-                Row::Cancel => PromptOption { label: rx.t(Msg::StartAwayCancel), hint: None, guard: false },
+                Row::StartWithout => {
+                    PromptOption { label: rx.t(Msg::StartAwayStartWithout), hint: None, guard: Guard::Press }
+                }
+                Row::Cancel => PromptOption { label: rx.t(Msg::ExitCancel), hint: None, guard: Guard::Press },
             };
             let _ = options.push(option);
         }

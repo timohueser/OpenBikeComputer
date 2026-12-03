@@ -95,6 +95,18 @@ bind_interrupts!(pub(crate) struct BleIrqs {
     GRTC_3 => nrf_sdc::mpsl::HighPrioInterruptHandler;
 });
 
+/// Reset the device. Every soft reset of this firmware goes through here.
+///
+/// A soft reset that falls on the instant a power domain goes from run to idle can leave part of
+/// the device not reset (nRF54LM20A anomaly 63), and the bootloader that runs next cannot be
+/// updated to cope. Nordic's workaround is to take constant-latency mode before the reset request.
+/// Interrupts are masked first, so the radio cannot hand the mode back in between.
+pub(crate) fn reset() -> ! {
+    cortex_m::interrupt::disable();
+    embassy_nrf::pac::POWER_S.tasks_constlat().write_value(1);
+    cortex_m::peripheral::SCB::sys_reset()
+}
+
 /// Run the M33 at 128 MHz: embassy's CK64 default materially regresses the CPU-bound map render.
 /// MPSL radio timing requires the external HF crystal. LFCLK deliberately remains on the calibrated
 /// internal RC because the unprogrammed LFXO load caps put its crystal off-frequency and cause HCI

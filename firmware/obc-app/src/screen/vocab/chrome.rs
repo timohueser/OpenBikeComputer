@@ -15,10 +15,18 @@ pub(crate) const TITLE_BAR_H: i32 = 34;
 pub(crate) const LIST_TOP: i32 = TITLE_BAR_H + 8;
 
 /// Draw the shared screen chrome: a background, a thin rounded outline, and a wood title bar with
-/// `title` on the left and `right` (a counter, a grade readout) on the right. The caller fills the
-/// body below [`LIST_TOP`]. For the BLE indicator in the right slot, call [`title_frame_ble`].
+/// `title` on the left and `right` (a counter, a grade readout) on the right. The title is a device
+/// screen's, so it is drawn in capitals; a name the rider owns goes through [`name_frame`]. The
+/// caller fills the body below [`LIST_TOP`]. For the BLE indicator in the right slot, call
+/// [`title_frame_ble`].
 pub(crate) fn title_frame(cv: &mut impl Surface, w: i32, h: i32, title: &str, right: &str) {
     title_frame_ble(cv, w, h, title, right, false)
+}
+
+/// [`title_frame`] for a name the rider owns, a route, a trip or a ride: drawn as it is written.
+pub(crate) fn name_frame(cv: &mut impl Surface, w: i32, h: i32, name: &str, right: &str) {
+    cv.clear(palette::PARCHMENT);
+    chrome(cv, w, h, Title::Name(name), right, w - 14);
 }
 
 /// [`title_frame`] plus the BLE connected indicator: a small Bluetooth rune in the title bar's
@@ -29,26 +37,43 @@ pub(crate) fn title_frame_ble(cv: &mut impl Surface, w: i32, h: i32, title: &str
     use palette::*;
     cv.clear(PARCHMENT);
     let right_x = if ble_connected { w - 14 - BLE_GLYPH_W - TITLE_GAP } else { w - 14 };
-    chrome(cv, w, h, title, right, right_x);
+    chrome(cv, w, h, Title::Screen(title), right, right_x);
     if ble_connected {
         ble_glyph(cv, w - 14 - BLE_GLYPH_W, TITLE_BAR_H / 2 + 4, BAR_TEXT);
     }
 }
 
-/// The outline and the titled wood bar of [`title_frame`], without its clear: for a page whose
-/// map band has already painted the background.
-pub(crate) fn title_chrome(cv: &mut impl Surface, w: i32, h: i32, title: &str, right: &str) {
-    chrome(cv, w, h, title, right, w - 14);
+/// The outline and the titled wood bar of [`name_frame`], without its clear: for a page whose map
+/// band has already painted the background.
+pub(crate) fn name_chrome(cv: &mut impl Surface, w: i32, h: i32, name: &str, right: &str) {
+    chrome(cv, w, h, Title::Name(name), right, w - 14);
 }
 
 /// The gap between the title and the right readout, and between the readout and the BLE rune.
 const TITLE_GAP: i32 = 8;
 
-fn chrome(cv: &mut impl Surface, w: i32, h: i32, title: &str, right: &str, right_x: i32) {
+/// What the title bar names: a device screen, in capitals, or a name the rider owns, as written.
+#[derive(Clone, Copy)]
+enum Title<'a> {
+    Screen(&'a str),
+    Name(&'a str),
+}
+
+fn chrome(cv: &mut impl Surface, w: i32, h: i32, title: Title, right: &str, right_x: i32) {
     use palette::*;
     let right_w = if right.is_empty() { 0 } else { text_width(right, Font::Label) as i32 + TITLE_GAP };
     cv.round_outline(rect(4, 4, w - 8, h - 8), 8, WOOD_LIGHT);
     cv.round(rect(4, 4, w - 8, TITLE_BAR_H), 6, WOOD);
+    let mut caps = heapless::String::<64>::new();
+    let title = match title {
+        Title::Screen(title) => {
+            for c in title.chars().flat_map(char::to_uppercase) {
+                let _ = caps.push(c);
+            }
+            caps.as_str()
+        }
+        Title::Name(name) => name,
+    };
     let title = super::marquee::fit(title, right_x - right_w - 14, Font::Body);
     cv.text(&title, Point::new(14, 8), Font::Body, TextAlign::Left, BAR_TEXT);
     // The two y values differ because the Body and Label glyphs have different baselines.
