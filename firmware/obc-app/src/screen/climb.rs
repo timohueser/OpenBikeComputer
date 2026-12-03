@@ -1,5 +1,5 @@
 //! The Climb screen: the current climb's elevation profile, drawn with one grade-coloured stripe
-//! per chart column, a "you are here" cursor, a progress bar, and four climb-scoped tiles. All the
+//! per chart column, a "you are here" cursor, a progress bar, and four climb-scoped cards; the two grades carry a gauge of the grade bands. All the
 //! drawn data comes from the frame's [`ActiveClimb`], so the screen holds no state of its own.
 
 use core::fmt::Write;
@@ -7,13 +7,13 @@ use core::fmt::Write;
 use embedded_graphics::prelude::Point;
 use obc_render::{
     rect,
-    text::{text_width, Font, TextAlign},
+    text::{text_width, Font},
     Surface,
 };
 
 use super::vocab::chrome::{empty_state, title_frame};
 use super::vocab::fmt::{distance_figure, integer, percent};
-use super::vocab::tiles::tile;
+use super::vocab::tiles::{card, card_with_mark};
 use crate::input::Gesture;
 use crate::screen::ActiveClimb;
 use crate::settings::{Language, Units};
@@ -38,18 +38,25 @@ const TITLE_TEXT_CY: i32 = 22;
 /// Gap (px) between the summit glyph and the elevation number it prefixes.
 const SUMMIT_FLAG_GAP: i32 = 4;
 
-/// Map a local grade % to its stripe colour: green `< 3 %`, yellow `3–6 %`, amber `6–9 %`, orange
-/// `9–12 %`, red `> 12 %`. A negative grade falls in the green band.
-pub(super) fn grade_color(grade_pct: i32) -> u16 {
-    use palette::*;
-    match grade_pct {
-        i32::MIN..3 => ON,
-        3..6 => YELLOW,
-        6..9 => AMBER,
-        9..12 => WARNING,
-        _ => RED,
-    }
+/// The five grade bands' colours: green `< 3 %`, yellow `3–6 %`, amber `6–9 %`, orange `9–12 %`,
+/// red `> 12 %`.
+const BANDS: [u16; 5] = [palette::ON, palette::YELLOW, palette::AMBER, palette::WARNING, palette::RED];
+
+/// The band a local grade % falls in. A negative grade falls in the green band.
+fn grade_band(grade_pct: i32) -> usize {
+    (grade_pct.clamp(0, 12) / 3).min(4) as usize
 }
+
+/// Map a local grade % to its stripe colour.
+pub(super) fn grade_color(grade_pct: i32) -> u16 {
+    BANDS[grade_band(grade_pct)]
+}
+
+/// The gauge beside a grade: a cell per band, and over it the pointer, so a reading shows its band
+/// even where two neighbouring colours look alike.
+const GAUGE_CELL: i32 = 7;
+const GAUGE_W: i32 = 5 * GAUGE_CELL;
+const POINTER_H: i32 = 5;
 
 #[derive(Debug, Default)]
 pub struct ClimbScreen;
@@ -147,57 +154,67 @@ impl ClimbScreen {
             let (r, c) = (i / 2, i % 2);
             let x = chart_x + c as i32 * (col_w + gap);
             let y = grid_top + r as i32 * (row_h + gap);
-            tile(
-                cv,
-                rect(x, y, col_w, row_h),
-                &rx.marquee,
-                &cell.caption,
-                &cell.value,
-                cell.arrow,
-                TextAlign::Left,
-                CLIMB_TILE,
-                SUBTEXT,
-                INK,
-            );
+            let area = rect(x, y, col_w, row_h);
+            cv.round(area, 5, CLIMB_TILE);
+            match cell.gauge {
+                Some(grade) => {
+                    let at = card_with_mark(cv, area, &cell.value, GAUGE_W, cell.caption, INK);
+                    gauge(cv, at, grade);
+                }
+                None => card(cv, area, &cell.value, cell.unit, cell.caption, false, INK, INK),
+            }
         }
     }
 }
 
-/// One climb tile: caption, number-only value, and the up-arrow flag the ascent tiles carry.
+/// One climb tile: the value and its unit over the caption, and the grade a gauge shows.
 struct ClimbCell {
-    caption: heapless::String<12>,
+    caption: &'static str,
     value: heapless::String<8>,
-    arrow: bool,
+    unit: &'static str,
+    gauge: Option<i32>,
 }
 
-impl ClimbCell {
-    fn new(caption: &str, value: heapless::String<8>, arrow: bool) -> Self {
-        let mut cap = heapless::String::new();
-        let _ = cap.push_str(caption);
-        ClimbCell { caption: cap, value, arrow }
-    }
-}
-
-/// Build the four climb tiles in 2×2 grid order, row-major: To climb, To top / Grade, Avg → top.
+/// Build the four climb tiles in 2×2 grid order, row-major: To climb, To summit / Grade now, Avg
+/// ahead.
 fn climb_tiles(climb: &ActiveClimb, progress_m: u32, units: Units, lang: Language) -> [ClimbCell; 4] {
     let ActiveClimb { seg, profile } = climb;
-    let cursor = profile.cursor_frac(progress_m);
+    let grade = profile.grade_at(profile.cursor_frac(progress_m));
+    // Average grade over the remainder of the climb.
+    let avg = avg_to_top_pct(climb, progress_m);
     [
-        ClimbCell::new(
-            t(Msg::ClimbToClimb, lang),
-            integer(units.elev(to_climb_m(climb, progress_m) as f32) as u32),
-            true,
-        ),
-        ClimbCell::new(
-            &cap_dist(units, t(Msg::ClimbToGo, lang)),
-            distance_figure(units.dist(to_top_m(seg, progress_m) as f32 / 1000.0)),
-            false,
-        ),
-        ClimbCell::new(t(Msg::ClimbGrade, lang), percent(profile.grade_at(cursor)), false),
-        // Average grade over the remainder of the climb. The caption is 8 characters, the most that
-        // fits the half-width tile.
-        ClimbCell::new(t(Msg::ClimbAvgGrad, lang), percent(avg_to_top_pct(climb, progress_m)), false),
+        ClimbCell {
+            caption: t(Msg::ClimbToClimb, lang),
+            value: integer(units.elev(to_climb_m(climb, progress_m) as f32) as u32),
+            unit: units.elev_label(),
+            gauge: None,
+        },
+        ClimbCell {
+            caption: t(Msg::ClimbToSummit, lang),
+            value: distance_figure(units.dist(to_top_m(seg, progress_m) as f32 / 1000.0)),
+            unit: if units.is_imperial() { "mi" } else { "km" },
+            gauge: None,
+        },
+        ClimbCell { caption: t(Msg::ClimbGrade, lang), value: percent(grade), unit: "", gauge: Some(grade) },
+        ClimbCell { caption: t(Msg::ClimbAvgGrad, lang), value: percent(avg), unit: "", gauge: Some(avg) },
     ]
+}
+
+/// The grade gauge with its left edge and its foot at `at`: the five band cells, and the pointer
+/// over the band that `grade` falls in.
+fn gauge(cv: &mut impl Surface, at: Point, grade: i32) {
+    let top = at.y - GAUGE_CELL;
+    for (i, &color) in BANDS.iter().enumerate() {
+        cv.fill(rect(at.x + i as i32 * GAUGE_CELL, top, GAUGE_CELL, GAUGE_CELL), color);
+    }
+    let cx = at.x + grade_band(grade) as i32 * GAUGE_CELL + GAUGE_CELL / 2;
+    let tip = top - 2;
+    cv.triangle(
+        Point::new(cx - 3, tip - POINTER_H),
+        Point::new(cx + 3, tip - POINTER_H),
+        Point::new(cx, tip),
+        palette::INK,
+    );
 }
 
 /// Remaining ascent: the summit minus the elevation at the live cursor, clamped to 0 past the top.
@@ -223,15 +240,6 @@ fn avg_to_top_pct(climb: &ActiveClimb, progress_m: u32) -> i32 {
 
 /// Below this remaining distance (m) to the summit, [`avg_to_top_pct`] reads 0.
 const AVG_MIN_RUN_M: u32 = 20;
-
-/// The unit-prefixed "TO GO" caption (`KM TO GO` / `MI TO GO`): the unit lives in the caption, so
-/// the big digits fit the half-width tile.
-fn cap_dist(units: Units, tail: &str) -> heapless::String<12> {
-    let mut s = heapless::String::new();
-    let _ = s.push_str(units.dist_label());
-    let _ = s.push_str(tail);
-    s
-}
 
 /// Draw the summit-flag glyph in `color`, with its right edge at `right_x` and centred on `cy`.
 fn summit_glyph(cv: &mut impl Surface, right_x: i32, cy: i32, color: u16) {
@@ -314,13 +322,12 @@ mod tests {
         let (seg, profile) = synthetic();
         let climb = ActiveClimb { seg: &seg, profile: &profile };
         let cells = climb_tiles(&climb, 7_000, Units::Metric, Language::En);
-        assert_eq!(cells[0].caption.as_str(), "TO CLIMB");
-        assert!(cells[0].arrow, "To climb is an ascent figure → up-arrow");
-        assert_eq!(cells[1].caption.as_str(), "KM TO GO", "the distance tile prefixes the unit");
-        assert!(!cells[1].arrow);
-        assert_eq!(cells[2].caption.as_str(), "GRADE");
-        assert!(cells[3].caption.as_str().starts_with("AVG"));
+        assert_eq!((cells[0].caption, cells[0].unit), ("To climb", "m"));
+        assert_eq!((cells[1].caption, cells[1].unit), ("To summit", "km"));
         assert_eq!(cells[1].value.as_str(), "2.0", "remaining distance formats km like Statistics");
+        assert!(cells[0].gauge.is_none() && cells[1].gauge.is_none(), "only the grades have a gauge");
+        assert_eq!((cells[2].caption, cells[3].caption), ("Grade now", "Avg ahead"));
+        assert!(cells[2].gauge.is_some() && cells[3].gauge.is_some());
     }
 
     #[test]
@@ -328,8 +335,7 @@ mod tests {
         let (seg, profile) = synthetic();
         let climb = ActiveClimb { seg: &seg, profile: &profile };
         let cells = climb_tiles(&climb, 5_000, Units::Imperial, Language::En);
-        assert_eq!(cells[1].caption.as_str(), "MI TO GO");
-        assert_eq!(cells[1].value.as_str(), "2.5", "4 km reads 2.5 mi");
+        assert_eq!((cells[1].value.as_str(), cells[1].unit), ("2.5", "mi"), "4 km reads 2.5 mi");
         let ft: i32 = cells[0].value.as_str().parse().unwrap();
         assert!((ft - 1312).abs() <= 20, "remaining ascent converts to feet, got {ft}");
     }

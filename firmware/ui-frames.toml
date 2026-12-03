@@ -540,6 +540,29 @@ script = "f p f"
 expect = "Journey"
 args = ["--heading", "0", "--center", "-9825560,51485575"]
 
+# The ride recovery card on the journey card's next boot: the recording it left open, with its
+# totals, Continue ride selected. Then Discard selected, and Discard held part way.
+[[frame]]
+name = "ride-recovery"
+env = "journey"
+script = "f"
+expect = "RideRecovery"
+args = ["--heading", "0", "--center", "-9825560,51485575"]
+
+[[frame]]
+name = "ride-recovery-discard"
+env = "journey"
+script = "f d"
+expect = "RideRecovery"
+args = ["--heading", "0", "--center", "-9825560,51485575"]
+
+[[frame]]
+name = "ride-recovery-hold"
+env = "journey"
+script = "f d H"
+expect = "RideRecovery"
+args = ["--heading", "0", "--center", "-9825560,51485575"]
+
 # The saved route's sheet in German and French: the longest resume words.
 [[frame]]
 name = "journey-resume"
@@ -1663,6 +1686,23 @@ script = "{start_unguided} p"
 expect = "RideControl"
 args = ["--gpx", "{gpx}", "--at", "30"]
 
+# Finish, then Discard, under the cursor: each shows its hold dial on the tan face.
+[[frame]]
+name = "ridecontrol-finish"
+map = "{grimsel}"
+env = "routes"
+script = "{start_unguided} p d"
+expect = "RideControl"
+args = ["--gpx", "{gpx}", "--at", "30"]
+
+[[frame]]
+name = "ridecontrol-discard"
+map = "{grimsel}"
+env = "routes"
+script = "{start_unguided} p d d"
+expect = "RideControl"
+args = ["--gpx", "{gpx}", "--at", "30"]
+
 # The **map context**: a Down+Back squeeze (`C`) on the riding Map
 # raises the bottom sheet carrying the ride's secondary actions — Up ahead / Detour / POIs / Routes
 # — plus the fifth row only the Map declares, Map display. It replaced the compass RIDE menu, whose
@@ -2474,9 +2514,7 @@ expect = "MapTransfer"
 args = ["--inject", "map-transfer=failed:refused"]
 
 # Storage/sensor warnings. The dismissable warning card is raised through the real
-# notify_warning seam: one missing sensor, and
-# the coalesced worst case (all three sensors absent + a storage error) — the widest layout
-# for the glyph-slot triangle + per-sensor leading glyphs, pinning that nothing collides.
+# notify_warning seam: one missing sensor, and all three sensors absent with a storage error.
 [[frame]]
 name = "warning-gps"
 map = "{grimsel}"
@@ -2488,6 +2526,26 @@ name = "warning-all"
 map = "{grimsel}"
 expect = "Warning"
 args = ["--inject", "warning=gps,altimeter,compass,storage"]
+
+# One notice alone sits higher on the card; several stack from the top, with hairlines while
+# they fit and without them when they do not.
+[[frame]]
+name = "warning-storage"
+map = "{grimsel}"
+expect = "Warning"
+args = ["--inject", "warning=storage"]
+
+[[frame]]
+name = "warning-rec"
+map = "{grimsel}"
+expect = "Warning"
+args = ["--inject", "warning=rec"]
+
+[[frame]]
+name = "warning-full"
+map = "{grimsel}"
+expect = "Warning"
+args = ["--inject", "warning=gps,altimeter,compass,storage,rec"]
 
 # The idle timeout works end-to-end: sit in the Settings list, elapse (`I`), land back on Home. (The
 # picker that configures it is shot with the rest of the Display page, up in the Settings block.)

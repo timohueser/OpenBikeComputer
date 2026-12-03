@@ -170,7 +170,6 @@ power_graph = "Watt-Grafik"
 
 # --- Statistics-grid tile captions ---
 [tile]
-avg = "Ø "
 average = "Schnitt"
 done = "Gefahren"
 to_go = "Restweg"
@@ -185,8 +184,6 @@ hr = "HF"
 pwr = "LEIST"
 # The power graph block leaves three glyphs beside the zone.
 pwr_short = "W"
-kj = "KJ"
-rpm = "TF"
 cadence = "Kadenz"
 
 # --- The Climb (ClimbPro) riding screen ---
@@ -194,10 +191,10 @@ cadence = "Kadenz"
 title = "ANSTIEG"
 no_climb = "Kein Anstieg"
 not_on_climb = "Nicht im Anstieg"
-to_climb = "HM REST"
-to_go = " REST"
-grade = "STEIGUNG"
-avg_grad = "Ø STEIG."
+to_climb = "Noch hoch"
+to_summit = "Bis Gipfel"
+grade = "Steigung"
+avg_grad = "Ø voraus"
 
 # --- The riding Map ---
 [map]
@@ -411,10 +408,17 @@ no_rides_sub = "Fahrt aufzeichnen"
 of = "von"
 days = "Tagen"
 trip = "Reise"
+trip_total = "Reise gesamt"
 
 # --- Ride detail screen ---
 [ride_detail]
 delete_ride = "Fahrt löschen"
+avg = "Ø"
+avg_hr = "Ø Puls"
+avg_power = "Ø Watt"
+avg_rpm = "Ø U/min"
+descended = "Abfahrt"
+high_point = "Höchster Punkt"
 
 # --- Route menu screen ---
 [route_menu]
@@ -534,7 +538,7 @@ unmatched_hint = "Auf der gespeicherten Route erneut versuchen."
 
 # --- Ride-control (pause) page ---
 [ride_control]
-title = "PAUSE"
+title = "PAUSIERT"
 resume = "Weiter"
 finish = "Beenden"
 discard = "Verwerfen"
@@ -595,15 +599,19 @@ open_home = "Startseite"
 
 # --- Wiederhergestellte Fahrt beim Start ---
 [ride_recovery]
+trouble = "AUFZEICHNUNG"
 title = "FAHRT GERETTET"
-body = "Fahrt gerettet"
 damaged = "Fahrt beschädigt"
 continue_ride = "Fortsetzen"
 discard = "Verwerfen"
 repair_failed = "Nicht repariert"
 discard_failed = "Nicht verworfen"
 unrepairable = "Karte defekt"
-retry = "Wiederholen"
+retry = "Neu verwerfen"
+distance = "Distanz"
+moving_time = "Fahrzeit"
+climb = "Anstieg"
+no_totals = "Summen fehlen"
 
 # --- Route-less ride start card ---
 [ride_start]
@@ -613,7 +621,6 @@ gps = "GPS"
 fix = "Fix"
 searching = "suche.."
 battery = "Akku"
-show_route = "Route zeigen"
 loading_day = "Lade Tag..."
 
 # --- System settings screen ---
