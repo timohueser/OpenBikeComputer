@@ -750,6 +750,25 @@
         }
       },
       {
+        "source": "geology-dk",
+        "protocol": "vector",
+        "member": "Jordart_25000_v7_1.*",
+        "field": "tsym",
+        "combine": "refine",
+        "about": "Peat names a bog, blown sand a dune and marsh deposits a salt marsh, where the cover sees only the coarser class.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["EK", "sand"],
+            ["ES", "sand"],
+            ["FT", "bog"],
+            ["HT", "bog"],
+            ["HV", "salt-marsh"],
+            ["IT", "bog"]
+          ]
+        }
+      },
+      {
         "source": "deposits-se",
         "protocol": "archive-features",
         "layer": "grundlager",
@@ -2179,6 +2198,69 @@
             ["Trakytoid-ryolit", "felsic-lava"],
             ["Vacka", "sandstone"],
             ["Ögongnejs", "granite"]
+          ]
+        }
+      },
+      {
+        "source": "geology-dk",
+        "protocol": "vector",
+        "member": "Jordart_25000_v7_1.*",
+        "field": "tsym",
+        "combine": "authority",
+        "about": "tsym names the deposit about 1 m deep. Chalk and the Danian limestone are the rock of the cliffs; clays, silts and clayey tills read as clay, sands and gravels as loose deposits. Sandy and gravelly tills, peat, gyttja, alternating beds and unmapped ground keep the coarser lithology.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["BK", "limestone"],
+            ["DG", "alluvium-colluvium"],
+            ["DI", "marl-clay"],
+            ["DL", "marl-clay"],
+            ["DS", "alluvium-colluvium"],
+            ["ED", "marl-clay"],
+            ["EK", "alluvium-colluvium"],
+            ["ES", "alluvium-colluvium"],
+            ["FG", "alluvium-colluvium"],
+            ["FHG", "alluvium-colluvium"],
+            ["FHL", "marl-clay"],
+            ["FHS", "alluvium-colluvium"],
+            ["FI", "marl-clay"],
+            ["FL", "marl-clay"],
+            ["FS", "alluvium-colluvium"],
+            ["G", "alluvium-colluvium"],
+            ["GL", "marl-clay"],
+            ["GS", "alluvium-colluvium"],
+            ["HG", "alluvium-colluvium"],
+            ["HI", "marl-clay"],
+            ["HL", "marl-clay"],
+            ["HS", "alluvium-colluvium"],
+            ["HSG", "alluvium-colluvium"],
+            ["K", "chalk"],
+            ["KML", "marl-clay"],
+            ["KS", "alluvium-colluvium"],
+            ["LL", "marl-clay"],
+            ["LSL", "alluvium-colluvium"],
+            ["MI", "marl-clay"],
+            ["ML", "marl-clay"],
+            ["OL", "marl-clay"],
+            ["PL", "marl-clay"],
+            ["QG", "alluvium-colluvium"],
+            ["QL", "marl-clay"],
+            ["QS", "alluvium-colluvium"],
+            ["RL", "marl-clay"],
+            ["S", "alluvium-colluvium"],
+            ["SK", "chalk"],
+            ["SL", "marl-clay"],
+            ["TG", "alluvium-colluvium"],
+            ["TI", "marl-clay"],
+            ["TL", "marl-clay"],
+            ["TS", "alluvium-colluvium"],
+            ["YG", "alluvium-colluvium"],
+            ["YL", "marl-clay"],
+            ["YS", "alluvium-colluvium"],
+            ["ZG", "alluvium-colluvium"],
+            ["ZK", "chalk"],
+            ["ZL", "marl-clay"],
+            ["ZS", "alluvium-colluvium"]
           ]
         }
       },
