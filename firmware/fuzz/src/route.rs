@@ -5,6 +5,7 @@
 
 use obc_app::device_core::{fill_day_profile, DayProfileKey, RestStretch, Revision, StoreIdentity};
 use obc_app::navigator::{ReviewContext, ReviewPurpose, ReviewedRoute, REVIEW_FACTS_POLICY};
+use obc_app::NAV_PREVIEW_MAX;
 use obc_formats::bike::BikeType;
 use obc_formats::io::{put_i16, put_i32, put_u16, put_u32, ByteSink, Error};
 use obc_formats::navigator::PayloadFingerprint;
@@ -16,10 +17,11 @@ use obc_formats::obcr::{
 use obc_route::easier::Costs;
 use obc_route::nav::Objective;
 use obc_route::visit::{visit_anchor, VisitBuilder, VisitCosts, VisitTarget};
+use obc_route::window::{AheadRange, RouteWindow};
 use obc_route::{
-    for_each_waypoint, nearest_along, route_end, splice_detour, ElevationSource, Leg, Profile, RouteCache, RouteIndex,
-    RouteObjectInfo, RouteReader, RouteSummary, SpliceStep, Splicer, WaypointCursor, MAX_POINTS_PER_CHUNK,
-    MAX_ROUTE_CHUNKS, MAX_WAYPOINTS,
+    for_each_waypoint, nearest_along, route_end, splice_detour, ClimbProfile, ElevationSource, Leg, Profile,
+    RouteCache, RouteIndex, RouteMatch, RouteObjectInfo, RouteReader, RouteSummary, SpliceStep, Splicer, TrimStep,
+    Trimmer, WaypointCursor, MAX_POINTS_PER_CHUNK, MAX_ROUTE_CHUNKS, MAX_WAYPOINTS,
 };
 
 use crate::{Input, Source};
@@ -47,7 +49,7 @@ pub fn run(data: &[u8]) {
     let mode = input.u8();
     // Bit `i` hands parameter `i` of the mode to the code as the input has it, in range or not.
     let raw = input.u8();
-    match mode % 8 {
+    match mode % 9 {
         0 => chunks(&mut input, fail_at, raw),
         1 => spans(&mut input, fail_at, raw),
         2 => profiles(&mut input, fail_at),
@@ -55,6 +57,7 @@ pub fn run(data: &[u8]) {
         4 => candidate(&mut input, fail_at, raw),
         5 => day(&mut input, fail_at, raw),
         6 => splice(&mut input, fail_at, raw),
+        8 => follow(&mut input, fail_at, raw),
         _ => {
             visit(&mut input, fail_at, raw);
         }
@@ -247,6 +250,44 @@ fn spans(input: &mut Input<'_>, fail_at: u16, raw: u8) {
     route.on(|reader| Costs::remaining(reader, a, MAP, &mut Terrain));
 }
 
+/// A ride along the route as the navigator follows it: the matcher on a position beside the
+/// route, the window ahead, each climb's profile, and the line the map screen previews.
+fn follow(input: &mut Input<'_>, fail_at: u16, raw: u8) {
+    let values = [input.u32(), input.u32(), input.u32()];
+    let offset = (input.i32(), input.i32());
+    let Some(route) = Stored::open(input.rest(), fail_at) else { return };
+    let total = route.idx.total_distance_m;
+    let [a, b] = span([values[0], values[1]], total, raw & 1 != 0);
+    let ceiling_m = metres(values[2], total, raw & 2 != 0);
+    let on_route = RouteReader::new(&route.idx, &steady(route.file)).position_at(a);
+    let (lon, lat) = near(offset, on_route.map_or((0, 0), |at| (at.lon, at.lat)), raw & 4 != 0);
+
+    route.on(|reader| RouteMatch::nearest(lon, lat, reader, 8.0));
+    route.on(|reader| {
+        let mut matcher = RouteMatch::new();
+        let _ = matcher.set_progress_floor(reader, a);
+        let _ = matcher.update(lon, lat, reader);
+        let _ = matcher.update_to(lon, lat, reader, ceiling_m);
+        matcher.relock_wide();
+        let _ = matcher.recover(lon, lat, reader, a, b);
+        let _ = matcher.occurrence_at(reader, b);
+    });
+    route.on(|reader| {
+        let window = RouteWindow::new(reader, a, AheadRange::FiveKm);
+        (window.matches(reader), window.facts(reader), window.next_waypoint(reader))
+    });
+    route.on(|reader| {
+        let climbs = reader.elevation_profile_and_climbs_into(&mut profile());
+        let mut climb = ClimbProfile::new();
+        for seg in climbs.as_slice() {
+            climb.fill(reader, seg);
+            let _ = (climb.at(0.5), climb.grade_at(0.5), climb.cursor_frac(a));
+        }
+    });
+    route.on(|reader| reader.preview_polyline::<{ NAV_PREVIEW_MAX }>());
+    route.on(|reader| reader.assistant_preview_polyline::<{ NAV_PREVIEW_MAX }>());
+}
+
 fn profiles(input: &mut Input<'_>, fail_at: u16) {
     let Some(route) = Stored::open(input.rest(), fail_at) else { return };
     let mut out = profile();
@@ -352,8 +393,8 @@ fn day(input: &mut Input<'_>, fail_at: u16, raw: u8) {
     });
 }
 
-/// A detour, an approach or the rest of a trip day, spliced as `obc-fw-nrf54l/src/detour.rs`
-/// splices it. The original and the leg are the two routes of the input.
+/// A detour, an approach or the rest of a trip day, trimmed and spliced as
+/// `obc-fw-nrf54l/src/detour.rs` does it. The original and the leg are the two routes of the input.
 fn splice(input: &mut Input<'_>, fail_at: u16, raw: u8) {
     let kind = input.u8();
     let values = [input.u32(), input.u32(), input.u32(), input.u32()];
@@ -372,6 +413,15 @@ fn splice(input: &mut Input<'_>, fail_at: u16, raw: u8) {
     let mut out = Output::default();
     if kind & 0x80 != 0 {
         let _ = splice_detour(kind_of_leg, &route, &detour, split_m, rejoin_m, &mut out);
+        return;
+    }
+    if kind & 0x40 != 0 {
+        let mut trimmer = Box::new(Trimmer::new(kind_of_leg, rejoin_m, kind & 0x20 != 0));
+        let _ = drive(|| match trimmer.step(&route, &detour, &mut out) {
+            TrimStep::Running => Ok(None),
+            TrimStep::Done(outcome) => Ok(Some(outcome)),
+            TrimStep::Failed(error) => Err(error),
+        });
         return;
     }
     let mut slot = Box::<Splicer>::new_uninit();
@@ -554,9 +604,12 @@ pub fn seeds() -> Vec<Vec<u8>> {
         seeds.push(seed(2, 0, &[], &[file]));
         seeds.push(seed(4, 0, &[&[0x13], &m(0), &m(900), &m(300), &m(1500), &[0; 8]], &[file]));
     }
+    for file in [waypoints, grimsel, &largest] {
+        seeds.push(seed(8, 0, &[&m(300), &m(1900), &m(18_000), &[0; 8]], &[file]));
+    }
     seeds.push(seed(5, 0, &[&[1], &m(2000), &m(500), &m(2000), &cut(grimsel)], &[grimsel, plain]));
     seeds.push(seed(5, 0, &[&[0], &m(0), &m(0), &m(0), &cut(&largest)], &[&largest]));
-    for kind in [0u8, 1, 2, 0x80] {
+    for kind in [0u8, 1, 2, 0x80, 0x40, 0x60] {
         let spans = [m(4000), m(9000), m(200), m(2000)].concat();
         seeds.push(seed(6, 0, &[&[kind], &spans, &cut(grimsel)], &[grimsel, plain]));
     }
