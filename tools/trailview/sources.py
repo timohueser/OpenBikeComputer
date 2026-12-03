@@ -382,8 +382,8 @@ def raster(paths, transform, size=tiles.TILE, dtype=np.uint8):
 
 class Raster:
     """A raster source: its legend's codes, and with `px_m`, its shores rounded. With `values`, a raster
-    value is the native class that `values` names for it. A 16-bit raster is read as 16 bits, as its classes
-    run past 255."""
+    value is the native class that `values` names for it. With `member`, a zip's GeoTIFF is the one whose
+    name it matches. A 16-bit raster is read as 16 bits, as its classes run past 255."""
 
     def __init__(self, entry, files, legend, vocabulary, scratch):
         import shutil
@@ -395,7 +395,8 @@ class Raster:
             if name.lower().endswith(".zip"):
                 # Reproject many tiles from the same TIFF. Seeking inside a deflated member reinflates it.
                 with zipfile.ZipFile(path) as archive:
-                    member, = [m for m in archive.namelist() if m.lower().endswith((".tif", ".tiff"))]
+                    member, = [m for m in archive.namelist() if m.lower().endswith((".tif", ".tiff"))
+                               and fnmatch.fnmatchcase(Path(m).name, entry.get("member", "*"))]
                     path = scratch / f"{entry['source']}-{i}.tif"
                     with archive.open(member) as src, path.open("wb") as dst:
                         shutil.copyfileobj(src, dst, 1 << 20)
