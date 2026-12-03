@@ -1,0 +1,4 @@
+name = "Basemap05, public GeoTIFF layers"
+sources = ["land-cover-dk"]
+coverage = "Denmark"
+urls = ["https://zenodo.org/records/22197260/files/basemap_05_public_geotif.zip"]
