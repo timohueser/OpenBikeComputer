@@ -97,7 +97,7 @@ pub(crate) fn chevron(cv: &mut impl Surface, area: Rectangle, color: u16) {
 
 /// The font a label fits in: Body, or the Label cut when Body would run into the right-hand
 /// column. The drawers' rule, so a long translation shrinks rather than collides.
-fn label_font(label: &str, room: i32) -> Font {
+pub(crate) fn label_font(label: &str, room: i32) -> Font {
     if text_width(label, Font::Body) as i32 > room {
         Font::Label
     } else {

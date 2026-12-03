@@ -431,6 +431,15 @@ script = "{place_detail}"
 expect = "PoiDetail"
 args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T12:00", "--clock-after-script", "2025-01-06T23:00"]
 
+# The widest sign and time in Spanish: the board and the time step down in font to share the line.
+[[frame]]
+name = "poi-detail"
+map = "{monaco}"
+script = "{place_detail}"
+expect = "PoiDetail"
+args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T12:00"]
+langs = ["es"]
+
 # The layout worst case: a two-line wrapping name
 # ("Pharmacie du Jardin Exot..") + the format's two-intervals-per-day maximum (split lunch hours,
 # Mon 08:30-12:30 / 15:00-19:00) — the stack that used to push the badge under the Route-here
@@ -501,6 +510,29 @@ script = "{landmarks} p p f p f p f"
 expect = "Map"
 args = ["--heading", "0", "--center", "-9825560,51485575"]
 
+
+
+[[frame]]
+name = "landmarks-refresh"
+map = "{cork}"
+script = "{landmarks} d f"
+expect = "Landmarks"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "landmarks-reading"
+map = "{cork}"
+script = "{landmarks} p f"
+expect = "Landmarks"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "landmarks-reading-second"
+map = "{cork}"
+script = "{landmarks} p f d f"
+expect = "Landmarks"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
 [[frame]]
 name = "journey-resume"
 env = "journey"
@@ -538,6 +570,56 @@ expect = "ContextDrawer"
 name = "find-six-closed"
 map = "{monaco}"
 script = "A p C w p d p w d p w b d d d p f*64"
+expect = "FindPlace"
+args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T23:00"]
+
+[[frame]]
+name = "find-categories"
+map = "{cork}"
+script = "A p f"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "find-categories-fuel"
+map = "{cork}"
+script = "A p d*9 f"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "find-water"
+map = "{cork}"
+script = "A p p f*64"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+# Imperial figures on the card, which step down in font before they reach the chevron.
+[[frame]]
+name = "find-water-imperial"
+map = "{cork}"
+script = "B u p d*5 p p w d p w b b b w A p p f*64"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "find-pharmacy-empty"
+map = "{cork}"
+script = "A p d*4 p f*64"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+[[frame]]
+name = "find-six-next"
+map = "{monaco}"
+script = "A p C w p d p w d p w b d d d p f*64 d f"
+expect = "FindPlace"
+args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T23:00"]
+
+[[frame]]
+name = "find-six-more"
+map = "{monaco}"
+script = "A p C w p d p w d p w b d d d p f*64 d*6 f"
 expect = "FindPlace"
 args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T23:00"]
 
@@ -1401,6 +1483,15 @@ env = ["elevation", "eta-route"]
 script = "p*4 b T A d d p f"
 expect = "Easier"
 args = ["--gpx", "{gpx}", "--script-at", "30", "--at", "30"]
+
+[[frame]]
+name = "easier-route-review"
+env = ["elevation", "eta-route"]
+script = "p*4 b T A d d p f p f"
+expect = "Easier"
+args = ["--gpx", "{gpx}", "--script-at", "30", "--at", "30"]
+
+
 
 [[frame]]
 name = "ridecontrol"

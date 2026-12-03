@@ -137,7 +137,6 @@ fn up_ahead_copy_is_localized_and_every_state_renders() {
         // "Sources" the French one, so both would fail this net for being right. They are covered
         // instead by the render sweep below and by `context_drawer`'s width test.
         ("poi_detail.ahead", Msg::PoiDetailAhead),
-        ("poi_detail.away", Msg::PoiDetailAway),
         ("poi_detail.off_route", Msg::PoiDetailOffRoute),
     ] {
         for lang in [Language::De, Language::Fr, Language::Es] {
