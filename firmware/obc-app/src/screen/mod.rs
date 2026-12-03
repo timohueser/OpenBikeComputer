@@ -118,8 +118,8 @@ pub use route_overview::RouteOverviewScreen;
 pub use route_received::{RouteReceivedScreen, RouteUpdatedScreen, TripReceivedScreen};
 pub use route_swap::RouteSwapScreen;
 pub use settings::{
-    AboutScreen, AddFieldScreen, LanguageScreen, ResetScreen, SensorScanScreen, SensorsScreen, SettingsPage,
-    StatFieldsScreen,
+    AboutScreen, AddFieldScreen, FirmwareScreen, LanguageScreen, ResetScreen, SensorScanScreen, SensorsScreen,
+    SettingsPage, StatFieldsScreen,
 };
 pub use setup::{
     HelloScreen, SetupAllSetScreen, SetupButtonsScreen, SetupEffortScreen, SetupLanguageScreen, SetupNoAppScreen,
@@ -1016,7 +1016,7 @@ screens! {
     /// The route on the device map over its stats, then the full-height profile. A map base
     /// for the map band, but a static page: it is no ride view and redraws on no fix.
     RouteOverview(RouteOverviewScreen) => Caps { base: BaseContent::Map, reader: ReaderNeed::Always, recess: false, ..Caps::nav() },
-    /// START RIDE away from the route start: Ride to start, Join nearest, or Cancel.
+    /// START RIDE away from the route start: Ride to start, Join at, or Cancel.
     StartAway(StartAwayScreen) => Caps::nav(),
     /// The end of the loaded route during a ride: Finish ride, Ride on to the next trip day, or
     /// Keep riding. Only the card scheduler opens it, and it waits until the rider has closed
@@ -1057,7 +1057,9 @@ screens! {
     Power(SettingsPage) => Caps::settings(),
     System(SettingsPage) => Caps::settings(),
     DateTime(SettingsPage) => Caps::settings(),
-    Firmware(SettingsPage) => Caps::settings(),
+    /// The installed version, the loaded map, the free space, and the button that looks for an
+    /// update on the card.
+    Firmware(FirmwareScreen) => Caps::settings(),
     StatFields(StatFieldsScreen) => Caps::settings(),
     AddField(AddFieldScreen) => Caps::settings(),
     /// The BLE-sensor pages: their rows draw the per-slot status, so they key on it.
@@ -1068,13 +1070,13 @@ screens! {
     About(AboutScreen) => Caps::settings(),
     /// The guarded reset and its bond-removal result. A successful reset saves immediately.
     Reset(ResetScreen) => Caps::modal().blocks_escape(),
-    /// The "Checking update..." wait while the board validates the staged package. The answer
+    /// The "Checking update" wait while the board validates the staged package. The answer
     /// replaces it with the confirm screen or an error card.
     DfuCheck(DfuCheckScreen) => Caps::modal(),
     /// The install confirm: installed and update versions, the no-undo and same-version warnings,
     /// and the Install / Cancel rows.
     DfuConfirm(DfuConfirmScreen) => Caps::modal(),
-    /// The "Preparing update..." spinner while the install one-shot waits for the board's drain.
+    /// The "Preparing update" spinner while the install one-shot waits for the board's drain.
     DfuProgress(DfuProgressScreen) => Caps::modal(),
     /// The terminal "Installing update" card, pushed right before the warm reset. It is the last
     /// painted frame, which the MIP panel holds through the whole install.

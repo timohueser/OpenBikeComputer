@@ -444,10 +444,14 @@ no_route_sub = "Zurück zur Liste"
 distance = "DISTANZ"
 est_time = "DAUER"
 bike_type = "FAHRRADTYP"
-start_ride = "LOSFAHREN"
 loading_profile = "Lade Profil"
 delete = "Route löschen"
 new_route = "NEUE ROUTE"
+# The labels over the two totals under the map and the profile.
+total_distance = "Distanz"
+total_time = "Dauer"
+total_ascent = "Anstieg"
+total_descent = "Abstieg"
 
 # --- Route-received / route-updated popups ---
 [route_received]
@@ -501,29 +505,32 @@ too_far_hint = "Ein näheres Ziel wählen."
 not_found = "Keine Route gefunden."
 not_found_hint = "Kein Weg in der Nähe - an einer Straße starten."
 
-# --- Start away from the route start: Ride to start or Join nearest ---
+# --- Start away from the route start: Ride to start or Join at ---
 [start_away]
 title = "ROUTE ERREICHEN"
-you_are = "Du bist "
-from_start = " vom Start entfernt."
+where = "Wo einsteigen?"
 no_route = "Keine Verbindung von hier."
 start_without = "Trotzdem starten"
 ride_to_start = "Zum Start fahren"
-then_route = ", dann Route"
-join_nearest = "Nächster Einstieg"
-away_at = " weg, bei "
+join_at = "Einstieg "
+away = " weg"
 
 # --- Arrival at the end of the route ---
 [arrival]
 title = "ANGEKOMMEN"
-end_of = "Ende: "
-end_of_day = ", Ende von "
 finish = "Fahrt beenden"
 finish_hint = "Heute speichern"
 ride_on = "Weiter: "
 to = " bis "
 keep_riding = "Weiterfahren"
-keep_riding_hint = "Ansicht schließen"
+keep_riding_hint = "Route bleibt aktiv"
+
+# --- The journey card: why the saved route did not resume, and when to try again ---
+[journey]
+no_fix = "Kein GPS-Signal"
+no_fix_hint = "Erneut versuchen, sobald GPS die Position hat."
+unmatched = "Route passt nicht"
+unmatched_hint = "Auf der gespeicherten Route erneut versuchen."
 
 # --- Ride-control (pause) page ---
 [ride_control]
@@ -542,10 +549,12 @@ day = "TAG"
 done = "FERTIG"
 # The title after the last day of a trip.
 trip_done = "TOUR FERTIG"
-# The caption over tomorrow's day, and the title of page 2.
-tomorrow = "MORGEN"
-# After the time estimate: "~3:30 h est."
-est = "gesch."
+# The caption over today's ledger.
+today = "Heute"
+# The caption over tomorrow's day, and the title of page 2, in capitals there.
+tomorrow = "Morgen"
+# Before the time estimate: "Est. 3:30 h".
+est = "Ca."
 
 # --- Ersteinrichtung ---
 [setup]
@@ -635,14 +644,14 @@ card_free = "Karte frei"
 
 # --- Firmware update (sideload) flow: check / confirm / progress / error / toast ---
 [dfu]
-checking = "Update prüfen..."
+checking = "Update prüfen"
 installed = "Installiert"
 staged = "Update"
 confirm_title = "INSTALLIEREN"
 same_version = "Diese Version ist bereits installiert."
 no_undo = "Kein automatisches Zurücksetzen."
 install = "Installieren"
-preparing = "Vorbereiten..."
+preparing = "Vorbereiten"
 installing = "Update wird installiert"
 installing_body = "Die LED blinkt während der Installation. Danach startet das Gerät neu."
 installing_power = "Nicht ausschalten."
@@ -651,6 +660,7 @@ updated = "Aktualisiert auf"
 failed_title = "UPDATE-FEHLER"
 failed_not_started = "Das Update wurde nicht gestartet."
 failed_reverted = "Die vorherige Firmware ist weiterhin installiert."
+package = "Update-Paket"
 title = "UPDATE"
 not_found = "Es wurde noch kein Update gesendet."
 unreadable = "Update-Datei nicht lesbar."
