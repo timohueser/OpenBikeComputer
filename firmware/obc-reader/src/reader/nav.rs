@@ -22,7 +22,7 @@ pub const NAV_MAX_CHUNK_BYTES: usize = NAV_CHUNK_SIZE;
 /// Every byte [`Reader::nav_edge`] may put on the stack: one edge chunk.
 ///
 /// A budget rather than an alias, so a regression has to argue with a name. `nav_edge` is the one
-/// edge-resolve site with no caller-owned [`NavTileCache`], and a `NavTileCache` is 24,852 B
+/// edge-resolve site with no caller-owned [`NavTileCache`], and a `NavTileCache` is about 29 KB
 /// against a device stack of roughly 36 KB. The board's measured `residual_stack` guards the body.
 pub const NAV_EDGE_STACK_BUDGET: usize = NAV_CHUNK_SIZE;
 const _: () = assert!(NAV_EDGE_STACK_BUDGET == NAV_CHUNK_SIZE, "nav_edge holds exactly one §8.4 chunk");
@@ -374,8 +374,8 @@ impl<'a> Reader<'a> {
     }
 
     /// [`Reader::nav_edge_record`] with the chunk read into a caller-owned 512-byte buffer instead
-    /// of through a [`NavTileCache`], which is 24,852 bytes and would put two thirds of the
-    /// device's stack into one frame for a single read.
+    /// of through a [`NavTileCache`], which is about 29 KB and would put most of the device's
+    /// stack into one frame for a single read.
     fn nav_edge_record_uncached<'b>(
         &self,
         buf: &'b mut [u8; NAV_CHUNK_SIZE],
@@ -745,7 +745,7 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// Route-private node walk. Node words are served from [`NavTileCache`]'s sixteen windows, so
+    /// Route-private node walk. Node words are served from [`NavTileCache`]'s own windows, so
     /// thousands of point descents do not churn the seven render-index windows. The callback gets
     /// the mutable cache only after the node-word borrow has ended.
     #[allow(clippy::too_many_arguments)]

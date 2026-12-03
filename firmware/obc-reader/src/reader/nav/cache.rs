@@ -13,11 +13,12 @@ use obc_map_scene::BBox;
 /// card command and leave no conflict misses.
 const NAV_TILE_SLOTS: usize = 32;
 
-/// Route-private aligned quadtree-index windows. Real nav indexes are about 8 KiB, and the render
-/// cache's seven windows thrashed, because every settled node re-descends the tree. Sixteen
+/// Route-private aligned quadtree-index windows. A settle in a leaf the cache does not remember
+/// descends the tree, and the render cache's seven windows thrashed under those descents. These
 /// scan-resistant windows keep that working set inside the route arena and leave the renderer's
-/// budgeted cache untouched.
-const NAV_INDEX_BLOCKS: usize = 16;
+/// budgeted cache untouched. Twenty-two is what the nav arm has room for: the board's arena
+/// asserts the bound, and each window fewer costs a search more reads.
+const NAV_INDEX_BLOCKS: usize = 22;
 
 /// Node-tree leaves the cache remembers by their box. A search settles thousands of nodes out of
 /// a few dozen leaves, and a remembered leaf answers a settle without descending the quadtree.
@@ -57,7 +58,7 @@ impl NavCacheStats {
 /// eviction: the measured hit rate matches LRU's within noise, because the frontier's live-leaf set
 /// has no strong recency skew.
 ///
-/// About 26 KB, owned by the caller, and `new()` is `const` so an arena initialization stays
+/// About 29 KB, owned by the caller, and `new()` is `const` so an arena initialization stays
 /// deterministic. The tags mean something only against one source, and the router resets it per
 /// plan, so a map switch cannot cross-serve stale bytes.
 pub struct NavTileCache {
@@ -68,7 +69,7 @@ pub struct NavTileCache {
     next: u8,
     hits: u32,
     misses: u32,
-    /// The shared index-block driver, sixteen windows wide; its counters are this cache's index
+    /// The shared index-block driver; its counters are this cache's index
     /// hit and miss counts.
     index: IndexBlockCache<NAV_INDEX_BLOCKS>,
     /// Boxes and node chunk ids of recently found non-empty leaves of the node tree.
@@ -82,7 +83,7 @@ pub struct NavTileCache {
 // arena's route arm rather than in a `.bss` slot the boot task fills, so no placement of it sits
 // on a poll frame.
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<NavTileCache>() == 26_264);
+const _: () = assert!(core::mem::size_of::<NavTileCache>() == 29_384);
 
 impl NavTileCache {
     pub const fn new() -> Self {
