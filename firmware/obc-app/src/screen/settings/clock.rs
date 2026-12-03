@@ -52,7 +52,7 @@ pub(super) fn offset_row(cv: &mut impl Surface, area: Rectangle, value: &str, la
     cv.text_vcentered(value, vx, (y, h), Font::Label, TextAlign::Left, ink);
     let dx = vx + text_width(value, Font::Label) as i32 + 6;
     cv.vline(dx, y + 10, h - 20, 1, if selected { palette::WOOD } else { palette::RULE });
-    let room = x + w - dx - 14;
-    let font = fit_font(label, room, &[Font::Label, Font::Caption]);
-    cv.text_vcentered(label, dx + 10, (y, h), font, TextAlign::Left, ink);
+    let lx = dx + 10;
+    let font = fit_font(label, x + w - lx - 6, &[Font::Label, Font::Caption]);
+    cv.text_vcentered(label, lx, (y, h), font, TextAlign::Left, ink);
 }

@@ -6,7 +6,7 @@
 
 use embedded_graphics::prelude::Point;
 use obc_render::{
-    text::{Font, TextAlign},
+    text::{text_width, Font, TextAlign},
     Surface,
 };
 
@@ -152,7 +152,9 @@ impl ResetScreen {
             };
             cv.text(rx.t(about), Point::new(X, 58), Font::Label, TextAlign::Left, SUBTEXT);
             cv.hline(X - 2, 89, w - 2 * X + 4, RULE);
-            let y = wrapped_aligned(cv, rx.t(message), X, 104, w - 2 * X, Font::Display, TextAlign::Left, INK);
+            let message = rx.t(message);
+            let font = whole_words(message, w - 2 * X);
+            let y = wrapped_aligned(cv, message, X, 104, w - 2 * X, font, TextAlign::Left, INK);
             if let Some(note) = note {
                 wrapped_aligned(cv, rx.t(note), X, y + 27, w - 2 * X, Font::Label, TextAlign::Left, INK);
             }
@@ -184,7 +186,15 @@ impl ResetScreen {
 }
 
 /// The left edge of the page text.
-const X: i32 = 20;
+const X: i32 = 18;
+
+/// The largest font in which each word of `text` fits `width`, so that the wrap breaks no word.
+fn whole_words(text: &str, width: i32) -> Font {
+    [Font::Display, Font::Body]
+        .into_iter()
+        .find(|&f| text.split(' ').all(|word| text_width(word, f) as i32 <= width))
+        .unwrap_or(Font::Label)
+}
 
 #[cfg(test)]
 mod tests {
@@ -222,6 +232,33 @@ mod tests {
         assert_eq!(s, before, "settings wait for confirmed deletion");
         assert!(scr.data_clear_requested());
         assert!(!st.ble_forget_requested, "there is no phone to forget");
+    }
+
+    /// The step messages are large, and the notes under them Label: no word of either breaks.
+    #[test]
+    fn no_step_message_breaks_a_word_in_any_language() {
+        use crate::i18n::t;
+        use crate::settings::Language;
+        let width = 240 - 2 * X;
+        for lang in Language::ALL {
+            for msg in [
+                Msg::ResetIncomplete,
+                Msg::ResetErasing,
+                Msg::ResetPhoneFailed,
+                Msg::BluetoothRestart,
+                Msg::BluetoothRemoving,
+            ] {
+                let text = t(msg, lang);
+                assert_ne!(whole_words(text, width), Font::Label, "{lang:?}: a word of {text:?} breaks even in Body");
+            }
+            for msg in [Msg::ResetCheckCard, Msg::ResetPowerCycle] {
+                let text = t(msg, lang);
+                assert!(
+                    text.split(' ').all(|word| text_width(word, Font::Label) as i32 <= width),
+                    "{lang:?}: {text:?}"
+                );
+            }
+        }
     }
 
     #[test]

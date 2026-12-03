@@ -961,8 +961,9 @@ script = "B u p d*4 p p d*10 w"
 expect = "ContextDrawer"
 
 # System (group 5) — the device page: the Units value row, then the Date & Time, Language,
-# Firmware, About and Factory reset doors. Six rows, five on the panel, so the page scrolls. The
-# page itself first, then the Units editor (a two-choice ring), then each door's page.
+# Firmware, About and Factory reset doors, each with its icon. The six shorter rows all fit the
+# panel. The page itself first, then the Units editor (two rows with a check), then each door's
+# page.
 [[frame]]
 name = "system"
 map = "{grimsel}"
@@ -975,15 +976,15 @@ map = "{grimsel}"
 script = "B u p d*5 p p w"
 expect = "ContextDrawer"
 
-# The page scrolled to its last row: the Factory reset door, a door in warning red, on the cursor.
+# The cursor on the last row: the Factory reset door.
 [[frame]]
 name = "system-reset-row"
 map = "{grimsel}"
 script = "B u p d*5 p d*5"
 expect = "System"
 
-# Date & Time: two read-only rows and the UTC offset value row, then the offset's editor — the one
-# dense axis, 105 quarter hours, so the track shows only its ends.
+# Date & Time: the local clock, the GPS status and the UTC offset row, then the offset's editor —
+# the one dense axis, 105 quarter hours, so the track shows only its ends.
 [[frame]]
 name = "datetime"
 map = "{grimsel}"
@@ -2726,8 +2727,8 @@ script = "B u p d*5 p d d d p"
 expect = "Firmware"
 langs = ["de", "fr", "es"]
 
-# Factory Reset before the arming press, per-language: the two warning lines and the Confirm
-# button stack on each other, so this is where a longer translation shows.
+# Factory Reset before the arming press, per-language: the Erase and Keep lists and the Prepare
+# button, where a longer translation shows.
 [[frame]]
 name = "reset-confirm"
 map = "{grimsel}"
@@ -2735,8 +2736,8 @@ script = "B u p d*5 p d*5 p"
 expect = "Reset"
 langs = ["de", "fr", "es"]
 
-# Armed but not yet charging, per-language: the only state that draws `Hold to erase`, which is
-# Body copy centred on the whole panel.
+# Armed but not yet charging, per-language: the only state whose guarded button reads
+# `Hold to erase`, the label that must fit beside the dial.
 [[frame]]
 name = "reset"
 map = "{grimsel}"

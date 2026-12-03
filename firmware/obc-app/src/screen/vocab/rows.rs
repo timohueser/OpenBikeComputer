@@ -128,8 +128,7 @@ fn row_text(cv: &mut impl Surface, area: Rectangle, label: &str, line2: Option<L
     let font = label_font(label, room);
     match line2 {
         Some(line) => {
-            // The two lines sit centred in the row, whatever its height.
-            let y = area.top_left.y + (area.size.height as i32 - ROW_TWO) / 2;
+            let y = area.top_left.y;
             cv.text(label, Point::new(x, y + LINE1_DY), font, TextAlign::Left, ink);
             let sub_ink = sub_ink(ink);
             let mut tx = x;

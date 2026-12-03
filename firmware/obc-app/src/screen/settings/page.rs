@@ -768,9 +768,11 @@ mod tests {
                     assert!(lw <= room, "{lang:?}: page label {label:?} ({lw} px) overruns {room} px even in Label");
                 }
             }
-            // The UTC offset row's name, right of the offset and its divider.
+            // The UTC offset row's name, right of the six-cell offset and its divider: the row less
+            // the 8 px inset, the offset, 16 px around the divider and the 6 px right inset.
             let lw = text_width(t(Msg::DatetimeOffset, lang), Font::Caption) as i32;
-            assert!(lw <= 112, "{lang:?}: the UTC offset row's name ({lw} px) overruns it");
+            let room = area_w - 8 - 6 * 12 - 16 - 6;
+            assert!(lw <= room, "{lang:?}: the UTC offset row's name ({lw} px) overruns {room} px");
             // The phone's label once paired and its waiting status, on the phone's wider row.
             for msg in [Msg::ConnectionsPairedPhone, Msg::BluetoothWaiting] {
                 let lw = text_width(t(msg, lang), Font::Label) as i32;
