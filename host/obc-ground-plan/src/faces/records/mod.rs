@@ -1281,8 +1281,11 @@ fn encode(
     let others: Vec<[u32; 4]> = (labels.iter().zip(&hosts))
         .map(|(l, h)| match (l[0] >> 8) & 0xff {
             WAY_OWNER => {
-                let partners = h.iter().copied().filter(|&x| x != l[2]);
-                four(partners.chain(crosses(l).then_some(l[3])).collect())
+                // A forecourt's four frames and a rail can make five lines: the rail is an arm of the heights, the
+                // frames only steer paint, so the last frame yields.
+                let rail = crosses(l).then_some(l[3]);
+                let partners = h.iter().copied().filter(|&x| x != l[2] && Some(x) != rail);
+                four(rail.into_iter().chain(partners).take(4).collect())
             }
             _ => four(Vec::new()),
         })
