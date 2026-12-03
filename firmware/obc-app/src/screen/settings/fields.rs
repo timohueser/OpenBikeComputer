@@ -139,21 +139,25 @@ impl StatFieldsScreen {
                     rows::hold_fill(cv, area, rx.hold_progress, Guard::HoldLoses);
                     rows::focus_edge(cv, area);
                 }
-                let (face, caption_color) = if is_sel { (AMBER, SUBTEXT_ON_ACCENT) } else { (PARCHMENT, SUBTEXT) };
+                let (mut face, caption_color) = if is_sel { (AMBER, SUBTEXT_ON_ACCENT) } else { (PARCHMENT, SUBTEXT) };
+                // Once the hold's fill passes a category icon, the icon cuts its shape from the fill.
+                if is_sel && (area.size.width as f32 * rx.hold_progress) as i32 > ICON_FILLED {
+                    face = WARNING;
+                }
                 if f.rows() > 1 {
                     waypoint_panel_ghost(cv, area, rdt.language, caption_color);
                 } else {
                     let mut cell = f.cell(&rdt);
                     ghost_value(*f, &mut cell, rdt.language);
-                    // The text keeps clear of the bin: a name and distance stop short of its column,
-                    // and a card sits a little high.
+                    // The text keeps clear of the bin and the grip: a name and distance stop short of
+                    // their column, and a card sits between them.
                     let (x, y, tw, th) =
                         (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
                     if f.category().is_some() || cell.value_align == TextAlign::Right {
                         let text = rect(x, y, tw - 16, th);
                         category_tile(cv, text, f.category(), &cell.caption, &cell.value, face, caption_color, ink);
                     } else {
-                        let text = rect(x, y, tw, th - 8);
+                        let text = rect(x, y, tw, th - 12);
                         card(cv, text, &cell.value, cell.unit, &cell.caption, cell.arrow, ink, caption_color);
                     }
                 }
@@ -202,6 +206,8 @@ impl StatFieldsScreen {
 /// The bin's centre, inset from the right and the bottom edge of the selected tile.
 const BIN_DX: i32 = 14;
 const BIN_DY: i32 = 9;
+/// The hold fill's width that covers a category tile's icon.
+const ICON_FILLED: i32 = 24;
 
 /// The grip at the top right and the bin at the bottom right of the selected tile: Select moves
 /// the field, a hold removes it.
@@ -209,7 +215,7 @@ fn grip_and_bin(cv: &mut impl Surface, area: Rectangle, ink: u16) {
     let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
     for row in 0..2 {
         for col in 0..3 {
-            cv.fill(rect(x + w - 20 + col * 4, y + 6 + row * 4, 2, 2), ink);
+            cv.fill(rect(x + w - 20 + col * 4, y + 4 + row * 4, 2, 2), ink);
         }
     }
     draw_trash(cv, x + w - BIN_DX, y + h - BIN_DY, ink);
@@ -296,12 +302,14 @@ fn ghost_value(
     let _ = cell.value.push_str(sample);
 }
 
-/// Draw the arrows that show a grabbed tile can be moved.
+/// Draw the arrows that show a grabbed tile can be moved: up where the grip is, down where the bin
+/// is, so they stay clear of the text.
 fn move_arrows(cv: &mut impl Surface, area: Rectangle, ink: u16) {
-    let x = area.top_left.x + area.size.width as i32 - 16;
-    let midy = area.top_left.y + area.size.height as i32 / 2;
-    cv.triangle(Point::new(x - 7, midy - 3), Point::new(x + 7, midy - 3), Point::new(x, midy - 12), ink);
-    cv.triangle(Point::new(x - 7, midy + 3), Point::new(x + 7, midy + 3), Point::new(x, midy + 12), ink);
+    let (y, h) = (area.top_left.y, area.size.height as i32);
+    let x = area.top_left.x + area.size.width as i32 - BIN_DX;
+    cv.triangle(Point::new(x - 6, y + 11), Point::new(x + 6, y + 11), Point::new(x, y + 4), ink);
+    let bottom = y + h - 4;
+    cv.triangle(Point::new(x - 6, bottom - 7), Point::new(x + 6, bottom - 7), Point::new(x, bottom), ink);
 }
 
 #[cfg(test)]

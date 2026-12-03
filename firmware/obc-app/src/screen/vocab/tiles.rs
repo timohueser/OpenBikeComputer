@@ -97,8 +97,11 @@ pub(crate) fn card(
     let top = y + (h - CARD_BLOCK) / 2;
     let arrow_w = if arrow { ARROW_W } else { 0 };
     let value_w = text_width(value, Font::Display) as i32;
-    let unit_w = text_width(unit, Font::Caption) as i32 + UNIT_GAP;
-    let unit_w = if unit.is_empty() || arrow_w + value_w + unit_w > w - 6 { 0 } else { unit_w };
+    // A tight line closes the unit gap to 1 px before it gives up the unit.
+    let room = w - 2;
+    let unit_w = text_width(unit, Font::Caption) as i32;
+    let gap = if arrow_w + value_w + UNIT_GAP + unit_w <= room { UNIT_GAP } else { 1 };
+    let unit_w = if unit.is_empty() || arrow_w + value_w + gap + unit_w > room { 0 } else { unit_w + gap };
     let mut vx = x + (w - arrow_w - value_w - unit_w) / 2;
     let vy = top - Font::Display.cap_top() as i32;
     if arrow {
@@ -109,7 +112,7 @@ pub(crate) fn card(
     if unit_w > 0 {
         // One pixel above the shared baseline, which the Caption cut's ink reads as level.
         let uy = vy + Font::Display.cap_bottom() as i32 - Font::Caption.cap_bottom() as i32 - 1;
-        cv.text(unit, Point::new(vx + value_w + UNIT_GAP, uy), Font::Caption, TextAlign::Left, ink);
+        cv.text(unit, Point::new(vx + value_w + gap, uy), Font::Caption, TextAlign::Left, ink);
     }
     let caption = fit(caption, w - 4, Font::Caption);
     let cy = top + CARD_CAPTION_DY - Font::Caption.cap_top() as i32;
