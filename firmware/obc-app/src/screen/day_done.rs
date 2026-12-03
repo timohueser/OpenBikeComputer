@@ -1,6 +1,6 @@
 //! The card after Finish on a trip day. DAY N DONE shows today's ledger and tomorrow's day, and
-//! flips to TOMORROW: tomorrow's profile over its distance and time estimate. TRIP DONE shows
-//! today's ledger and the trip's totals, and has no page 2. OK returns Home.
+//! flips to TOMORROW: tomorrow's profile over its distance and time estimate. TRIP DONE shows the
+//! trip's totals beside the parked bike, then today's ledger, and has no page 2. OK returns Home.
 //!
 //! [`App::land_day_done`](crate::App) opens it when the store confirms the save of a ride on a trip
 //! day, so every Finish that names [`Save`](crate::RecorderIntent::Save) leads here. Tomorrow's
@@ -17,8 +17,10 @@ use obc_render::{
 };
 
 use super::route_menu::climb_group;
+use super::route_overview::{climb_arrow, ARROW_W};
+use super::vocab::art::parked_bike;
 use super::vocab::band::ElevationBand;
-use super::vocab::chrome::{title_frame, LIST_TOP};
+use super::vocab::chrome::{at_cap, title_frame, LIST_TOP};
 use super::vocab::fmt::{distance_figure, duration_hms};
 use super::vocab::marquee::fit;
 use super::vocab::pager::ContentPager;
@@ -30,17 +32,15 @@ use crate::settings::Units;
 use crate::trip::{DayLoad, TripSummary};
 use crate::{CatalogObjectId, Msg};
 
-/// Today's ledger: three rows under the title bar, each over a rule.
-const ROWS_TOP: i32 = 38;
+/// Today's ledger: three rows, each over a rule, under its caption on DAY N DONE and under the
+/// trip on TRIP DONE.
+const DAY_LEDGER_TOP: i32 = 53;
+const TRIP_LEDGER_TOP: i32 = 149;
 const ROW_PITCH: i32 = 36;
 const ROW_RULE: i32 = 40;
 
-/// The block under the ledger: an olive caption, a name, and one or two olive lines.
+/// The left edge of the text.
 const TEXT_X: i32 = 16;
-const BLOCK_TOP: i32 = 160;
-const NAME_DY: i32 = 22;
-const LINE_DY: i32 = 48;
-const LINE2_DY: i32 = 70;
 
 /// Page 2: the name, the profile band, and the two ledger rows under it.
 const NAME_TOP: i32 = LIST_TOP + 2;
@@ -127,6 +127,25 @@ impl DayDoneScreen {
         }
         title_frame(cv, w, h, &title, "");
 
+        // DAY N DONE leads with today and ends with tomorrow. TRIP DONE leads with the whole trip
+        // and ends with today.
+        let ledger_top = match (self.next, trip) {
+            (Some(_), _) => {
+                at_cap(cv, rx.t(Msg::DayDoneToday), TEXT_X, 43, Font::Caption, TextAlign::Left, SUBTEXT);
+                if let Some(t) = tomorrow {
+                    draw_tomorrow_block(cv, rx, t);
+                }
+                DAY_LEDGER_TOP
+            }
+            (None, Some(trip)) => {
+                self.draw_trip_block(cv, rx, trip);
+                cv.hline(TEXT_X, 128, w - 2 * TEXT_X, RULE);
+                at_cap(cv, rx.t(Msg::DayDoneToday), TEXT_X, 137, Font::Label, TextAlign::Left, INK);
+                TRIP_LEDGER_TOP
+            }
+            (None, None) => TRIP_LEDGER_TOP,
+        };
+
         let dist = distance_figure(units.dist(self.today.distance_m as f32 / 1000.0));
         let time = duration_hms(self.today.moving_s as f32);
         let climb = whole(units.elev(self.today.climb_m as f32));
@@ -136,43 +155,27 @@ impl DayDoneScreen {
             (rx.t(Msg::TileClimbed), &climb, units.elev_label(), Some(true)),
         ];
         for (i, (caption, value, unit, arrow)) in rows.into_iter().enumerate() {
-            let y = ROWS_TOP + i as i32 * ROW_PITCH;
+            let y = ledger_top + i as i32 * ROW_PITCH;
             ledger_row(cv, w, y, caption, value, unit, arrow);
             cv.hline(16, y + ROW_RULE, w - 32, RULE);
         }
+    }
 
-        let at = |dy: i32| Point::new(TEXT_X, BLOCK_TOP + dy);
-        match (self.next, trip) {
-            (Some(_), _) => {
-                let Some(t) = tomorrow else { return };
-                cv.text(rx.t(Msg::DayDoneTomorrow), at(0), Font::Caption, TextAlign::Left, SUBTEXT);
-                let region = rect(TEXT_X, BLOCK_TOP + NAME_DY, w - 2 * TEXT_X, Font::Label.line_height() as i32);
-                let name = rx.marquee.fit(&t.route.name, w - 2 * TEXT_X, Font::Label, Some(region));
-                cv.text(&name, at(NAME_DY), Font::Label, TextAlign::Left, INK);
-                stats_line(cv, at(LINE_DY), units, t.distance_m, t.climb_m);
-                if let Some(time) = t.est(rx) {
-                    let mut est: heapless::String<24> = heapless::String::new();
-                    let _ = write!(est, "~{time} h {}", rx.t(Msg::DayDoneEst));
-                    cv.text(&est, at(LINE2_DY), Font::Caption, TextAlign::Left, SUBTEXT);
-                }
-            }
-            (None, Some(trip)) => {
-                let mut name: heapless::String<{ 2 * obc_formats::obcr::NAME_CAP }> = heapless::String::new();
-                for c in trip.name.chars().flat_map(char::to_uppercase) {
-                    let _ = name.push(c);
-                }
-                let caption = fit(&name, w - 2 * TEXT_X, Font::Caption);
-                cv.text(&caption, at(0), Font::Caption, TextAlign::Left, SUBTEXT);
-                let days = trip.stage_ids.len();
-                let mut count: heapless::String<16> = heapless::String::new();
-                let word = if days == 1 { Msg::RouteMenuDayOne } else { Msg::RouteMenuDays };
-                let _ = write!(count, "{days} {}", rx.t(word));
-                cv.text(&count, at(NAME_DY), Font::Label, TextAlign::Left, INK);
-                let (distance_m, climb_m) = self.trip_totals(rx);
-                stats_line(cv, at(LINE_DY), units, distance_m, Some(climb_m));
-            }
-            (None, None) => {}
-        }
+    /// The whole trip, beside the parked bike: its name, its days and its totals.
+    fn draw_trip_block(&self, cv: &mut impl Surface, rx: &Render, trip: &TripSummary) {
+        use palette::*;
+        let w = rx.w;
+        let name = fit(&trip.name, w - 2 * TEXT_X, Font::Body);
+        at_cap(cv, &name, TEXT_X, 45, Font::Body, TextAlign::Left, INK);
+        let days = trip.stage_ids.len();
+        let mut count: heapless::String<16> = heapless::String::new();
+        let word = if days == 1 { Msg::RouteMenuDayOne } else { Msg::RouteMenuDays };
+        let _ = write!(count, "{days} {}", rx.t(word));
+        at_cap(cv, &count, TEXT_X, 77, Font::Label, TextAlign::Left, INK);
+        let (distance_m, climb_m) = self.trip_totals(rx);
+        let at = Point::new(TEXT_X, 102 - Font::Caption.cap_top() as i32);
+        stats_line(cv, at, rx.settings.units, distance_m, Some(climb_m));
+        parked_bike(cv, w - 92, 111, rx.settings.bike_type);
     }
 
     fn draw_tomorrow(&self, cv: &mut impl Surface, rx: &Render, t: &Tomorrow) {
@@ -216,6 +219,34 @@ impl DayDoneScreen {
             .fold((self.today.distance_m, self.today.climb_m), |(d, c), r| {
                 (d.saturating_add(r.summary.distance_m), c.saturating_add(u32::from(r.summary.climb_m)))
             })
+    }
+}
+
+/// Tomorrow under today's ledger: its name, its distance and climb, and the time estimate.
+fn draw_tomorrow_block(cv: &mut impl Surface, rx: &Render, t: &Tomorrow) {
+    use palette::*;
+    let w = rx.w;
+    let units = rx.settings.units;
+    at_cap(cv, rx.t(Msg::DayDoneTomorrow), TEXT_X, 174, Font::Caption, TextAlign::Left, SUBTEXT);
+    let top = 195 - Font::Body.cap_top() as i32;
+    let region = rect(TEXT_X, top, w - 2 * TEXT_X, Font::Body.line_height() as i32);
+    let name = rx.marquee.fit(&t.route.name, w - 2 * TEXT_X, Font::Body, Some(region));
+    cv.text(&name, Point::new(TEXT_X, top), Font::Body, TextAlign::Left, INK);
+    let y = 225 - Font::Label.cap_top() as i32;
+    let mut dist: heapless::String<16> = heapless::String::new();
+    let _ = write!(dist, "{} {}", whole(units.dist(t.distance_m as f32 / 1000.0)), dist_unit(units));
+    cv.text(&dist, Point::new(TEXT_X, y), Font::Label, TextAlign::Left, INK);
+    if let Some(climb_m) = t.climb_m {
+        let x = w * 45 / 100;
+        let mut climb: heapless::String<16> = heapless::String::new();
+        let _ = write!(climb, "{} {}", whole(units.elev(climb_m as f32)), units.elev_label());
+        climb_arrow(cv, x, y, true, SUBTEXT);
+        cv.text(&climb, Point::new(x + ARROW_W + 4, y), Font::Label, TextAlign::Left, INK);
+    }
+    if let Some(time) = t.est(rx) {
+        let mut est: heapless::String<24> = heapless::String::new();
+        let _ = write!(est, "{} {time} h", rx.t(Msg::DayDoneEst));
+        at_cap(cv, &est, TEXT_X, 248, Font::Caption, TextAlign::Left, SUBTEXT);
     }
 }
 

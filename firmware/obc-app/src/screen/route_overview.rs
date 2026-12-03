@@ -1,12 +1,12 @@
 //! The Route overview: the look-before-you-ride page between picking a route and tracking it.
 //!
 //! It shows the route's name and two pages that flip on a dwell. Page 1 is the route on the device
-//! map, with the route's bike type in the map's corner, over one distance and estimated-time line.
-//! Page 2 is the full-height elevation profile over one climb and descent line. Neither band is
-//! interactive. Below the pages is a START RIDE row and, when the route is deletable, the guarded
-//! Delete-route row under it. Entry selects START RIDE; up and down toggle the two rows; press
-//! starts the session only from the START row; hold charges the delete only from the Delete row;
-//! back cancels and returns to the Route menu.
+//! map, with the route's bike type in the map's corner, over its distance and estimated time.
+//! Page 2 is the full-height elevation profile over its ascent and descent. Neither band is
+//! interactive. Below the pages is a Start ride button and, when the route is deletable, the
+//! guarded Delete route button under it. Entry selects Start ride; up and down toggle the two
+//! buttons; press starts the session only from Start ride; hold charges the delete only from
+//! Delete route; back cancels and returns to the Route menu.
 //!
 //! Entering the overview sets Navigator's active route, because hosts key geometry loading on it,
 //! so the route streams open and the profile builds while the rider is still looking at the page.
@@ -18,16 +18,16 @@ use core::fmt::Write;
 use embedded_graphics::{draw_target::DrawTarget, prelude::Point, primitives::Rectangle};
 use obc_render::{
     rect,
-    text::{text_width, Font, TextAlign},
+    text::{Font, TextAlign},
     Canvas, Surface,
 };
 
 use super::vocab::band::draw_profile;
-use super::vocab::chrome::{empty_state, name_chrome, name_frame, stroke2, title_frame, LIST_TOP, TITLE_BAR_H};
+use super::vocab::chrome::{at_cap, empty_state, name_chrome, name_frame, stroke2, title_frame, LIST_TOP, TITLE_BAR_H};
 use super::vocab::fmt::{duration_hms, write_distance_split};
 use super::vocab::marquee::{fit, Fitted};
 use super::vocab::pager::ContentPager;
-use super::vocab::rows::{detail_totals, draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
 use super::vocab::track_map::{draw_track_map, Track};
 use crate::input::Gesture;
 use crate::navigator::RouteState;
@@ -44,17 +44,17 @@ const MAP_X: i32 = 5;
 const MAP_TOP: i32 = 4 + TITLE_BAR_H;
 const MAP_BOT: i32 = PROFILE_BOT;
 
-/// Page 2's profile band, with the headroom above it for the peak label, and the climb and descent
-/// line under it.
+/// Page 2's profile band, with the headroom above it for the peak label, and the cap top of the
+/// totals' labels under either page.
 const PROFILE_TOP: i32 = 62;
 const PROFILE_BOT: i32 = 190;
-const TOTALS_Y: i32 = 196;
+const TOTALS_CAP: i32 = 195;
 
 /// The two action rows, in the Pause-menu row family's geometry: START RIDE over the guarded
 /// Delete-route row, because the destructive row ranks under the primary action. START keeps its
 /// two-row position even with Delete hidden, so nothing jumps when the row re-arms.
-const OPTION_ROW_H: i32 = 38;
-const OPTION_GAP: i32 = 8;
+const OPTION_ROW_H: i32 = 34;
+const OPTION_GAP: i32 = 6;
 
 /// The START RIDE button bar of the computed, length-only page: the screen-bottom anchor shared
 /// with the POI detail's `Route here` footer.
@@ -218,14 +218,16 @@ impl RouteOverviewScreen {
             name_chrome(cv, w, h, &route_title(rx, summary), "");
             cv.hline(MAP_X, MAP_BOT, w - 2 * MAP_X, RULE);
 
-            let mut dist: heapless::String<8> = heapless::String::new();
-            let _ = write!(dist, "{}", (units.dist(summary.distance_km as f32) + 0.5) as u32);
+            let mut dist: heapless::String<12> = heapless::String::new();
             let dist_unit = if units.is_imperial() { "mi" } else { "km" };
+            let _ = write!(dist, "{} {dist_unit}", (units.dist(summary.distance_km as f32) + 0.5) as u32);
             // The gradient-aware estimate for the whole route, keyed to the route's own bike type.
             // Totals come from the opened route once it has streamed in, and from the catalog
             // summary before that, so the row never has to show a placeholder.
             let est = est_time_value(route_total_m(rx, summary), route_ascent_m(rx, summary), route_bike_type(rx));
-            detail_totals(cv, w, TOTALS_Y, &dist, dist_unit, &est);
+            let mut time: heapless::String<12> = heapless::String::new();
+            let _ = write!(time, "{est} h");
+            totals(cv, w, [(rx.t(Msg::RouteOverviewTotalDistance), &dist), (rx.t(Msg::RouteOverviewTotalTime), &time)]);
         }
 
         // The Pause-menu row family: plain labels, the selected row in the amber fill, and the
@@ -235,7 +237,7 @@ impl RouteOverviewScreen {
         // nothing jumps on a flip or when the Delete row re-arms.
         let geo = action_rows(w, h);
         let items = [
-            MenuItem { label: rx.t(Msg::RouteOverviewStartRide), guard: Guard::Press },
+            MenuItem { label: rx.t(Msg::RideStartStartRide), guard: Guard::Press },
             MenuItem { label: rx.t(Msg::RouteOverviewDelete), guard: Guard::HoldLoses },
         ];
         let n = if self.delete_enabled(rx.navigation, rx.recording, rx.route_ids) { 2 } else { 1 };
@@ -257,9 +259,8 @@ fn elevation_value(units: crate::settings::Units, m: u32) -> heapless::String<8>
 }
 
 /// Page 2: the whole route's elevation profile at full height, the peak elevation over its apex,
-/// and one line under it with the climb on the left and the descent on the right.
+/// and the ascent and the descent under it, in the slots of page 1's totals.
 fn draw_profile_page(cv: &mut impl Surface, rx: &Render, climb: &str) {
-    use palette::*;
     let w = rx.w;
     let area = rect(SIDE_MARGIN, PROFILE_TOP, w - 2 * SIDE_MARGIN, PROFILE_BOT - PROFILE_TOP + 1);
     draw_profile(cv, rx.profile, area, rx.settings.units, rx.t(Msg::RouteOverviewLoadingProfile));
@@ -269,13 +270,20 @@ fn draw_profile_page(cv: &mut impl Surface, rx: &Render, climb: &str) {
         Some(r) => elevation_value(units, r.total_descent_m),
         None => heapless::String::try_from("--").unwrap_or_default(),
     };
-    let mut right: heapless::String<12> = heapless::String::new();
-    let _ = write!(right, "{desc} {}", units.elev_label());
-    let x = 16;
-    climb_arrow(cv, x, TOTALS_Y, true, INK);
-    cv.text(climb, Point::new(x + ARROW_W + 4, TOTALS_Y), Font::Label, TextAlign::Left, INK);
-    cv.text(&right, Point::new(w - x, TOTALS_Y), Font::Label, TextAlign::Right, INK);
-    climb_arrow(cv, w - x - text_width(&right, Font::Label) as i32 - ARROW_W - 4, TOTALS_Y, false, INK);
+    let (mut up, mut down) = (heapless::String::<12>::new(), heapless::String::<12>::new());
+    let _ = write!(up, "{climb} {}", units.elev_label());
+    let _ = write!(down, "{desc} {}", units.elev_label());
+    totals(cv, w, [(rx.t(Msg::RouteOverviewTotalAscent), &up), (rx.t(Msg::RouteOverviewTotalDescent), &down)]);
+}
+
+/// Two totals under the map or the profile, each a value under its label: one at the left, one
+/// from the middle.
+fn totals(cv: &mut impl Surface, w: i32, pair: [(&str, &str); 2]) {
+    use palette::*;
+    for ((label, value), x) in pair.into_iter().zip([16, w / 2 + 10]) {
+        at_cap(cv, label, x, TOTALS_CAP, Font::Caption, TextAlign::Left, SUBTEXT);
+        at_cap(cv, value, x, TOTALS_CAP + 18, Font::Body, TextAlign::Left, INK);
+    }
 }
 
 /// The climb and descent triangles' width, the size of one Label glyph's cap height.
@@ -316,7 +324,7 @@ fn draw_computed(cv: &mut impl Surface, rx: &Render, summary: &RouteSummary) {
     draw_profile_label(cv, w, rx, rows_top + 2 * COMPUTED_PITCH);
     // The shape preview fills the middle between the ledger and the START bar.
     draw_route_preview(cv, w, rows_top + 3 * COMPUTED_PITCH, start_button_top(h), rx.nav_preview);
-    draw_start_button(cv, w, h, rx.t(Msg::RouteOverviewStartRide));
+    draw_start_button(cv, w, h, rx.t(Msg::RideStartStartRide));
 }
 
 /// The two-row action block. Fixed at the two-row position whether or not Delete is drawn.

@@ -6,12 +6,19 @@
 
 use core::fmt::Write;
 
-use obc_render::Surface;
+use embedded_graphics::prelude::Point;
+use obc_render::{
+    rect,
+    text::{Font, TextAlign},
+    Surface,
+};
 
+use super::route_menu::day_place;
 use super::vocab::card::{ActionRows, CardEvent};
-use super::vocab::chrome::title_frame;
-use super::vocab::rows::{draw_prompt, Guard, PromptOption};
-use super::{Ctx, Render, Transition};
+use super::vocab::chrome::{at_cap, fit_font, title_frame};
+use super::vocab::marquee::fit;
+use super::vocab::rows::{option_row, row_rect, Guard, ROW_X};
+use super::{palette, Ctx, Render, Transition};
 use crate::card_scheduler::CardPermit;
 use crate::input::Gesture;
 use crate::{Msg, RecorderIntent};
@@ -96,17 +103,19 @@ impl ArrivalScreen {
         let name = |i| rx.route(i).map_or("", |r| obc_route::original_name(&r.name));
         let day_word = rx.t(Msg::RouteMenuDay);
 
+        // A trip day shows its leaf and the day's place; any other route shows its name.
         let here = name(self.view.route);
-        let mut question: heapless::String<96> = heapless::String::new();
-        match self.view.day.and_then(|day| Some((day + 1, day_place(here, day + 1)?))) {
-            // A no-break space keeps "Day 2" on one line.
-            Some((number, place)) => {
-                let _ = write!(question, "{place}{}{day_word}\u{a0}{number}.", rx.t(Msg::ArrivalEndOfDay));
-            }
-            None => {
-                let _ = write!(question, "{}{here}.", rx.t(Msg::ArrivalEndOf));
-            }
+        let mut name_x = ROW_X + 2;
+        let mut place = here;
+        if let Some(day) = self.view.day {
+            let number = day + 1;
+            day_leaf(cv, ROW_X, HEAD_TOP, day_word, number);
+            name_x = ROW_X + LEAF_W + 15;
+            place = day_place(here, number).unwrap_or(here);
         }
+        let room = w - ROW_X - name_x;
+        let font = fit_font(place, room, &[Font::Display, Font::Body, Font::Label]);
+        at_cap(cv, &fit(place, room, font), name_x, HEAD_TOP + 21, font, TextAlign::Left, palette::INK);
 
         let mut ride_on: heapless::String<32> = heapless::String::new();
         let mut ride_on_hint: heapless::String<80> = heapless::String::new();
@@ -121,45 +130,57 @@ impl ArrivalScreen {
         }
 
         let rows = self.rows(rx.route_ids);
-        let mut options: heapless::Vec<PromptOption, 3> = heapless::Vec::new();
-        for row in &rows {
-            let option = match row {
-                Row::Finish => PromptOption {
-                    label: rx.t(Msg::ArrivalFinish),
-                    hint: Some(rx.t(Msg::ArrivalFinishHint)),
-                    guard: Guard::Hold,
-                },
-                Row::RideOn => PromptOption { label: &ride_on, hint: Some(&ride_on_hint), guard: Guard::Press },
-                Row::KeepRiding => PromptOption {
-                    label: rx.t(Msg::ArrivalKeepRiding),
-                    hint: Some(rx.t(Msg::ArrivalKeepRidingHint)),
-                    guard: Guard::Press,
-                },
+        for (i, row) in rows.iter().enumerate() {
+            let (label, hint, guard) = match row {
+                Row::Finish => (rx.t(Msg::ArrivalFinish), rx.t(Msg::ArrivalFinishHint), Guard::Hold),
+                Row::RideOn => (ride_on.as_str(), ride_on_hint.as_str(), Guard::Press),
+                Row::KeepRiding => (rx.t(Msg::ArrivalKeepRiding), rx.t(Msg::ArrivalKeepRidingHint), Guard::Press),
             };
-            let _ = options.push(option);
+            let area = row_rect(ROWS_TOP + i as i32 * ROW_PITCH, w, ROW_H);
+            option_row(cv, area, label, Some(hint), 10, i == self.rows.selected(), guard, rx.hold_progress);
         }
-        draw_prompt(cv, w, &question, &options, self.rows.selected(), rx.hold_progress);
     }
 }
 
-/// The place in a day route's name: "Brig" in "Day 3 Brig", in any language, when the number is
-/// `number`. The phone names day routes this way; any other name has no place.
-fn day_place(name: &str, number: u16) -> Option<&str> {
-    let mut words = name.splitn(3, ' ');
-    let (_, n, place) = (words.next()?, words.next()?, words.next()?.trim());
-    (n.parse::<u16>().ok()? == number && !place.is_empty()).then_some(place)
-}
+/// The header: the day's leaf at its top-left and the place beside it.
+const HEAD_TOP: i32 = 43;
+/// The answers under the header.
+const ROWS_TOP: i32 = 112;
+const ROW_H: i32 = 57;
+const ROW_PITCH: i32 = 67;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The calendar leaf: its width, and the height of its wood head.
+const LEAF_W: i32 = 54;
+const LEAF_HEAD: i32 = 21;
 
-    #[test]
-    fn a_day_route_name_gives_its_place() {
-        assert_eq!(day_place("Day 3 Brig", 3), Some("Brig"));
-        assert_eq!(day_place("Tag 2 Ulrichen ob Brig", 2), Some("Ulrichen ob Brig"));
-        assert_eq!(day_place("Day 3 Brig", 2), None, "another day's number");
-        assert_eq!(day_place("Grimsel climb", 1), None);
-        assert_eq!(day_place("Day 3", 3), None);
+/// A calendar leaf for day `number`, its rings' top-left at `(x, y)`: the day word on the wood
+/// head, the number on the page, and the page's corner turned up.
+fn day_leaf(cv: &mut impl Surface, x: i32, y: i32, day_word: &str, number: u16) {
+    use palette::*;
+    let top = y + 6;
+    cv.round(rect(x, top, LEAF_W, 55), 6, WOOD);
+    cv.fill(rect(x + 1, top + LEAF_HEAD, LEAF_W - 2, 33), PARCHMENT);
+    let (fx, fy, k) = (x + 41, top + 43, 11);
+    cv.triangle(
+        Point::new(fx, fy + k + 1),
+        Point::new(x + LEAF_W, fy + k + 1),
+        Point::new(x + LEAF_W, fy - 1),
+        PARCHMENT,
+    );
+    cv.triangle(Point::new(fx, fy), Point::new(fx + k, fy), Point::new(fx, fy + k), PARCHMENT_SHADE);
+    cv.vline(fx, fy, k + 1, 1, WOOD);
+    cv.hline(fx, fy, k + 1, WOOD);
+    cv.line(Point::new(fx + k, fy), Point::new(fx, fy + k), WOOD);
+    for ring in [x + 7, x + 44] {
+        cv.round(rect(ring, y, 5, 13), 2, SUBTEXT);
     }
+    let mut word: heapless::String<16> = heapless::String::new();
+    for c in day_word.chars().flat_map(char::to_uppercase) {
+        let _ = word.push(c);
+    }
+    let cx = x + LEAF_W / 2;
+    at_cap(cv, &word, cx, y + 10, Font::Caption, TextAlign::Center, BAR_TEXT);
+    let mut figure: heapless::String<6> = heapless::String::new();
+    let _ = write!(figure, "{number}");
+    at_cap(cv, &figure, cx, y + 34, Font::Display, TextAlign::Center, INK);
 }

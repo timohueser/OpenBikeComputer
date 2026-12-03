@@ -1,6 +1,6 @@
 //! The shared row vocabulary: the settings grammar's rows (a door, a value, a switch, an action,
-//! an info line), the stat-ledger row, the raised buttons with their hold dial, and the prompt
-//! options.
+//! an info line), the stat-ledger row, the raised buttons with their hold dial, and the answers
+//! to a prompt.
 //!
 //! One grammar for the settings pages and both drawers. A row is one line, or a label with a line
 //! under it. Every text starts at the same x, and every chevron is one size in one column, so a
@@ -106,7 +106,7 @@ pub(crate) fn label_font(label: &str, room: i32) -> Font {
 }
 
 /// The muted ink of a second line under a label lettered in `ink`.
-fn sub_ink(ink: u16) -> u16 {
+pub(crate) fn sub_ink(ink: u16) -> u16 {
     match ink {
         palette::CONTOUR => palette::CONTOUR,
         palette::ON_ACCENT => palette::SUBTEXT_ON_ACCENT,
@@ -535,60 +535,45 @@ pub(crate) fn draw_guarded_rows(
     }
 }
 
-/// One answer to a prompt: a label and, under it, the olive hint that says what it does.
-pub(crate) struct PromptOption<'a> {
-    pub label: &'a str,
-    pub hint: Option<&'a str>,
-    pub guard: Guard,
-}
+/// The two lines of a [`option_row`]: the hint's cap top under the label's, and the block they
+/// take with the hint's descenders.
+const OPTION_HINT_DY: i32 = 27;
+const OPTION_BLOCK: i32 = 44;
 
-/// The question's left edge, first line and line pitch.
-const PROMPT_X: i32 = 10;
-const PROMPT_TOP: i32 = 40;
-const PROMPT_PITCH: i32 = 22;
-/// The option slots' tops, one per option in order.
-const OPTION_TOPS: [i32; 3] = [92, 148, 208];
-const OPTION_H: i32 = 50;
-/// The option's label and hint cell tops, relative to its top.
-const OPTION_LINE1_DY: i32 = 3;
-const OPTION_LINE2_DY: i32 = 27;
-
-/// Draw a prompt below the title: the question in olive, then up to three options with the cursor
-/// on `selected`. A question the rider must answer reads the same on every screen that asks one.
-/// The options are rows, so their labels start at the left; a guarded one has its dial beside the
-/// hint.
-pub(crate) fn draw_prompt(
+/// One answer to a prompt: a raised row with the label and, under it, the hint that says what the
+/// answer does. Answers are rows, so their labels start at the left, `dx` in from the row's edge,
+/// clear of a glyph the caller draws. A guarded answer has its dial beside the hint. Returns the
+/// ink of the label.
+#[allow(clippy::too_many_arguments)] // the row's whole state, spelled out
+pub(crate) fn option_row(
     cv: &mut impl Surface,
-    w: i32,
-    question: &str,
-    options: &[PromptOption],
-    selected: usize,
-    hold_progress: f32,
-) {
-    let mut y = PROMPT_TOP;
-    let mut lines = super::chrome::WrappedLines::new(question, w - 2 * PROMPT_X, Font::Caption);
-    while let Some(line) = lines.next() {
-        cv.text(line, Point::new(PROMPT_X, y), Font::Caption, TextAlign::Left, palette::SUBTEXT);
-        y += PROMPT_PITCH;
+    area: Rectangle,
+    label: &str,
+    hint: Option<&str>,
+    dx: i32,
+    selected: bool,
+    guard: Guard,
+    hold: f32,
+) -> u16 {
+    let ink = raised(cv, area, selected, guard, hold);
+    let (x, top, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
+    let tx = x + dx;
+    let room = x + w - 8 - tx;
+    let font = super::chrome::fit_font(label, room, &[Font::Body, Font::Label, Font::Caption]);
+    let label = super::marquee::fit(label, room, font);
+    let Some(hint) = hint else {
+        cv.text_vcentered(&label, tx, (top, h), font, TextAlign::Left, ink);
+        return ink;
+    };
+    let cap = top + (h - OPTION_BLOCK) / 2;
+    super::chrome::at_cap(cv, &label, tx, cap, font, TextAlign::Left, ink);
+    let dial = if guard.needs_hold() { DIAL_W } else { 0 };
+    let hint = super::marquee::fit(hint, room - dial, Font::Caption);
+    let hint_cap = cap + OPTION_HINT_DY;
+    super::chrome::at_cap(cv, &hint, tx, hint_cap, Font::Caption, TextAlign::Left, sub_ink(ink));
+    if guard.needs_hold() {
+        let c = Point::new(x + w - DIAL_DX, hint_cap + Font::Caption.cap_height() as i32 / 2);
+        hold_dial(cv, c, if selected { hold } else { 0.0 }, ink);
     }
-    for (i, (option, top)) in options.iter().zip(OPTION_TOPS).enumerate() {
-        let row = row_rect(top, w, OPTION_H);
-        let ink = raised(cv, row, i == selected, option.guard, hold_progress);
-        let x = ROW_X + TEXT_DX;
-        let room = w - ROW_X - x - if option.guard.needs_hold() { DIAL_W } else { 0 };
-        let label = super::marquee::fit(option.label, room, Font::Label);
-        cv.text(&label, Point::new(x, top + OPTION_LINE1_DY), Font::Label, TextAlign::Left, ink);
-        if let Some(hint) = option.hint {
-            let hint = super::marquee::fit(hint, room, Font::Caption);
-            cv.text(&hint, Point::new(x, top + OPTION_LINE2_DY), Font::Caption, TextAlign::Left, sub_ink(ink));
-        }
-        if option.guard.needs_hold() {
-            let cy = match option.hint {
-                Some(_) => top + OPTION_LINE2_DY + Font::Caption.cap_mid() as i32,
-                None => row.center().y,
-            };
-            let hold = if i == selected { hold_progress } else { 0.0 };
-            hold_dial(cv, Point::new(w - ROW_X - DIAL_DX, cy), hold, ink);
-        }
-    }
+    ink
 }
