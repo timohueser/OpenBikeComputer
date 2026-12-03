@@ -323,34 +323,46 @@ impl SettingsPage {
         }
     }
 
+    /// The rows on the panel, each as its table index, top and height; the cursor's place among
+    /// the shown rows, their count, and the place of the first row on the panel. The phone's status and its buttons sit at the foot
+    /// of the page, the buttons stacked up from the bottom, so a lone button keeps its place
+    /// whether it pairs or forgets.
+    #[allow(clippy::type_complexity)] // one layout pass, read by the draw and a test
+    fn placed(&self, f: &ContextFacts, h: i32) -> (heapless::Vec<(usize, i32, i32), 8>, usize, usize, usize) {
+        let rows = self.menu.rows;
+        let shown: heapless::Vec<usize, 8> = (0..rows.len()).filter(|&i| rows[i].item.shown(f)).collect();
+        let heights: heapless::Vec<i32, 8> = shown.iter().map(|&i| rows[i].item.height()).collect();
+        let sel_pos = shown.iter().position(|&i| i == self.resolved(f)).unwrap_or(0);
+        let (first, end) = rows::window_by_height(&heights, sel_pos, h - LIST_TOP - 6);
+        let phone_button = |i: usize| matches!(rows[i].item, Item::Door(Door::PairPhone) | Item::Act(Act::ForgetPhone));
+        let buttons = shown[first..end].iter().filter(|&&i| phone_button(i)).count() as i32;
+        let top_button = h - 20 - ROW_ONE - (buttons - 1).max(0) * (ROW_ONE + ROW_GAP);
+        let mut y = LIST_TOP;
+        let mut placed = heapless::Vec::new();
+        for k in first..end {
+            let i = shown[k];
+            if rows[i].item == Item::Info(Info::PhoneStatus) {
+                y = (top_button - 66).max(y + 14);
+            } else if phone_button(i) {
+                y = y.max(top_button);
+            }
+            let _ = placed.push((i, y, heights[k]));
+            y += heights[k] + ROW_GAP;
+        }
+        (placed, sel_pos, shown.len(), first)
+    }
+
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         let (w, h) = (rx.w, rx.h);
         let facts = rx.context_facts();
         let selected = self.resolved(&facts);
-        let shown: heapless::Vec<usize, 8> =
-            (0..self.menu.rows.len()).filter(|&i| self.menu.rows[i].item.shown(&facts)).collect();
-        let heights: heapless::Vec<i32, 8> = shown.iter().map(|&i| self.menu.rows[i].item.height()).collect();
-        let avail = h - LIST_TOP - 6;
-        let sel_pos = shown.iter().position(|&i| i == selected).unwrap_or(0);
-        let (first, end) = rows::window_by_height(&heights, sel_pos, avail);
-        list_frame(cv, w, h, rx.t(self.menu.title), sel_pos + 1, shown.len(), end - first);
+        let (placed, sel_pos, count, first) = self.placed(&facts, h);
+        list_frame(cv, w, h, rx.t(self.menu.title), sel_pos + 1, count, placed.len());
 
-        let mut y = LIST_TOP;
-        for k in first..end {
-            let row = &self.menu.rows[shown[k]];
-            // The phone's status and its button sit at the foot of the page under a rule, so the
-            // button keeps its place whether it pairs or forgets.
-            let phone_button = h - 20 - ROW_ONE;
-            match row.item {
-                Item::Info(Info::PhoneStatus) => {
-                    y = phone_button - 66;
-                    cv.hline(ROW_X + 2, y - 10, w - 2 * ROW_X - 4, palette::RULE);
-                }
-                Item::Door(Door::PairPhone) | Item::Act(Act::ForgetPhone) => y = phone_button,
-                _ => {}
-            }
-            let area = rows::row_rect(y, w, heights[k]);
-            let is_selected = shown[k] == selected;
+        for &(i, y, height) in &placed {
+            let row = &self.menu.rows[i];
+            let area = rows::row_rect(y, w, height);
+            let is_selected = i == selected;
             let live = row.item.live(&facts);
             let label = rx.t(row.label);
             let mut buf = heapless::String::<24>::new();
@@ -373,16 +385,16 @@ impl SettingsPage {
                     rows::action_row(cv, area, label, hint, is_selected, live, guard, rx.hold_progress);
                 }
                 Item::Info(Info::PhoneStatus) => {
+                    cv.hline(ROW_X + 2, y - 10, w - 2 * ROW_X - 4, palette::RULE);
                     let label = if facts.state.device.ble_paired { rx.t(Msg::ConnectionsPairedPhone) } else { label };
                     // The status has no face, so its line may run on to the frame.
-                    let area = rect(ROW_X, y, w - ROW_X - 8, heights[k]);
+                    let area = rect(ROW_X, y, w - ROW_X - 8, height);
                     rows::info_row(cv, area, label, Line2::text(Info::PhoneStatus.text(rx, &mut buf)));
                 }
                 Item::Info(i) => rows::info_row(cv, area, label, Line2::text(i.text(rx, &mut buf))),
             }
-            y += heights[k] + ROW_GAP;
         }
-        scrollbar(cv, w - 8, LIST_TOP, avail, shown.len(), first, end - first);
+        scrollbar(cv, w - 8, LIST_TOP, h - LIST_TOP - 6, count, first, placed.len());
     }
 }
 
@@ -629,6 +641,21 @@ mod tests {
         assert!(matches!(run(&mut system, &mut st, &mut s, Gesture::Press), Transition::Push(Screen::Language(_))));
     }
 
+    /// A forget that fails leaves no bond but a Forget row to retry with: both phone buttons show,
+    /// and each has its own place.
+    #[test]
+    fn the_two_phone_buttons_stack_when_both_show() {
+        let (mut st, s) = world();
+        st.bond_status = BondStatus::Failed(crate::ble::BondError::HostKeysRemoveFailed);
+        let conn = SettingsPage::new(&CONNECTIONS);
+        let (placed, ..) = conn.placed(&facts(&st, &s), 320);
+        let top = |item| placed.iter().find(|&&(i, ..)| CONNECTIONS.rows[i].item == item).map(|&(_, y, _)| y);
+        let pair = top(Item::Door(Door::PairPhone)).expect("Pair phone shows");
+        let forget = top(Item::Act(Act::ForgetPhone)).expect("Forget phone shows");
+        assert!((pair - forget).abs() >= ROW_ONE, "the buttons overlap: {pair} and {forget}");
+        assert!(placed.iter().all(|&(_, y, h)| y + h <= 320 - 6), "a row runs past the frame");
+    }
+
     #[test]
     fn the_cursor_skips_info_rows_and_the_phone_rows_come_and_go() {
         let (mut st, mut s) = world();
@@ -696,9 +723,14 @@ mod tests {
                     assert!(lw <= room, "{lang:?}: page label {label:?} ({lw} px) overruns {room} px even in Label");
                 }
             }
+            // The phone's label once paired and its waiting status, on the phone's wider row.
+            for msg in [Msg::ConnectionsPairedPhone, Msg::BluetoothWaiting] {
+                let lw = text_width(t(msg, lang), Font::Label) as i32;
+                assert!(lw <= area_w - 10 + 6, "{lang:?}: {:?} overruns the phone's row", t(msg, lang));
+            }
             // The fixed second lines that are copy rather than data: the fix status on an info
             // row, and the empty sensors hint under a door.
-            for (msg, room) in [(Msg::DatetimeSearching, area_w - 10), (Msg::SensorsNotSet, area_w - 10 - 28)] {
+            for (msg, room) in [(Msg::DatetimeSearching, area_w - 10), (Msg::ConnectionsNoneSaved, area_w - 10 - 28)] {
                 let lw = text_width(t(msg, lang), Font::Label) as i32;
                 assert!(lw <= room, "{lang:?}: {:?} overruns its row", t(msg, lang));
             }
