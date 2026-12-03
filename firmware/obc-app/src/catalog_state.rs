@@ -139,7 +139,7 @@ impl CatalogState {
             trips: Trips::new(),
             rides: RideCatalog::new(),
             ride_trips: RideTrips::new(),
-            ride_profile: Profile::EMPTY,
+            ride_profile: Profile::EMPTY => Profile::init_in_place,
             ride_facts: RideTrackFacts::EMPTY,
             ride_profile_present: false,
             ride_profile_for: None,
