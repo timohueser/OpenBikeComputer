@@ -1,4 +1,4 @@
-//! The settings pages: one screen type over nine row tables. A page is a list of rows in the
+//! The settings pages: one screen type over eight row tables. A page is a list of rows in the
 //! shared row grammar. A door opens a page, a value opens the drawer editor as a sheet over the
 //! page, a switch flips in place, an act does something (a destructive one on a hold), and an info
 //! row is read-only.
@@ -42,22 +42,17 @@ pub(crate) enum Door {
     PairPhone,
 }
 
-/// Something a row does when pressed, or, for a destructive act, when held.
+/// Something a row does when held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Act {
     /// Drop the phone bond. Guarded, and shown only while there is one to drop.
     ForgetPhone,
-    /// Scan the card for an update. Inert while a ride records, because the install reboots.
-    InstallUpdate,
 }
 
 /// A read-only line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Info {
     PhoneStatus,
-    FwVersion,
-    Map,
-    CardFree,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,17 +184,6 @@ pub(crate) static DATETIME = Menu {
     rows: &[value(Msg::DatetimeOffset, ContextValue::UtcOffset)],
 };
 
-pub(crate) static FIRMWARE = Menu {
-    title: Msg::FirmwareTitle,
-    layout: Layout::Rows,
-    rows: &[
-        act(Msg::FirmwareInstallUpdate, Act::InstallUpdate),
-        info(Msg::FirmwareVersion, Info::FwVersion),
-        info(Msg::FirmwareMap, Info::Map),
-        info(Msg::FirmwareCardFree, Info::CardFree),
-    ],
-};
-
 }
 
 impl Item {
@@ -225,19 +209,10 @@ impl Item {
         !matches!(self, Item::Info(_))
     }
 
-    /// Whether the row acts right now. An inert row draws recessed.
-    fn live(self, f: &ContextFacts) -> bool {
-        match self {
-            Item::Act(Act::InstallUpdate) => !f.recording,
-            _ => true,
-        }
-    }
-
     fn two_lines(self) -> bool {
         match self {
             Item::Door(d) => matches!(d, Door::Sensors | Door::DateTime | Door::Language | Door::Firmware),
             Item::Value(_) | Item::Info(_) => true,
-            Item::Act(Act::InstallUpdate) => true,
             Item::Toggle(t) => t.stated(),
             Item::Act(Act::ForgetPhone) => false,
         }
@@ -338,7 +313,6 @@ impl SettingsPage {
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         let facts = cx.context_facts();
         let row = &self.menu.rows[self.resolved(&facts)];
-        let live = row.item.live(&facts);
         match g {
             Gesture::Step(n) => {
                 self.step(n, &facts);
@@ -354,10 +328,6 @@ impl SettingsPage {
                 Item::Toggle(t) => {
                     t.flip(cx);
                     Transition::None
-                }
-                Item::Act(Act::InstallUpdate) if live => {
-                    cx.dfu.admit_intent(crate::dfu::DfuIntent::ScanRequested);
-                    Transition::Push(Screen::DfuCheck(super::super::DfuCheckScreen::new()))
                 }
                 Item::Act(_) | Item::Info(_) => Transition::None,
             },
@@ -415,7 +385,6 @@ impl SettingsPage {
             let row = &self.menu.rows[i];
             let area = rows::row_rect(y, w, height);
             let is_selected = i == selected;
-            let live = row.item.live(&facts);
             let label = rx.t(row.label);
             let mut buf = heapless::String::<24>::new();
             if let Some(icon) = row.item.icon(rx.settings.language) {
@@ -437,30 +406,27 @@ impl SettingsPage {
                 Item::Door(Door::PairPhone) => {
                     rows::action_row(cv, area, label, None, is_selected, true, Guard::Press, 0.0)
                 }
-                Item::Door(d) => rows::nav_row(cv, area, label, d.hint(rx, &mut buf), is_selected, live, true),
+                Item::Door(d) => rows::nav_row(cv, area, label, d.hint(rx, &mut buf), is_selected, true, true),
                 Item::Value(v) => {
                     let text = v.choice_label(v.committed(&facts), rx, &mut buf);
-                    rows::nav_row(cv, area, label, Some(Line2::text(text)), is_selected, live, true);
+                    rows::nav_row(cv, area, label, Some(Line2::text(text)), is_selected, true, true);
                 }
                 Item::Toggle(tg) => {
                     let on = tg.read(&facts);
                     let state = tg.stated().then(|| rx.t(if on { Msg::SwitchOn } else { Msg::SwitchOff }));
                     rows::switch_row(cv, area, label, state, on, is_selected)
                 }
-                Item::Act(a) => {
-                    let hint = (a == Act::InstallUpdate && !live).then(|| rx.t(Msg::FirmwareRecording));
-                    // Forgetting the phone drops its bond, so the hold fills red.
-                    let guard = if a == Act::ForgetPhone { Guard::HoldLoses } else { Guard::Press };
-                    rows::action_row(cv, area, label, hint, is_selected, live, guard, rx.hold_progress);
+                // Forgetting the phone drops its bond, so the hold fills red.
+                Item::Act(Act::ForgetPhone) => {
+                    rows::action_row(cv, area, label, None, is_selected, true, Guard::HoldLoses, rx.hold_progress)
                 }
                 Item::Info(Info::PhoneStatus) => {
                     cv.hline(ROW_X + 2, y - 10, w - 2 * ROW_X - 4, palette::RULE);
                     let label = if facts.state.device.ble_paired { rx.t(Msg::ConnectionsPairedPhone) } else { label };
                     // The status has no face, so its line may run on to the frame.
                     let area = rect(ROW_X, y, w - ROW_X - 8, height);
-                    rows::info_row(cv, area, label, Line2::text(Info::PhoneStatus.text(rx, &mut buf)));
+                    rows::info_row(cv, area, label, Line2::text(Info::PhoneStatus.text(rx)));
                 }
-                Item::Info(i) => rows::info_row(cv, area, label, Line2::text(i.text(rx, &mut buf))),
             }
         }
         scrollbar(cv, w - 8, LIST_TOP, h - LIST_TOP - 6, count, first, placed.len());
@@ -483,7 +449,7 @@ impl Door {
             Door::Firmware => {
                 // The Firmware page shows the free space, so start the card scan on entry.
                 cx.storage.admit_intent(crate::device_core::storage_info::StorageInfoIntent::RefreshRequested);
-                Screen::Firmware(SettingsPage::new(&FIRMWARE))
+                Screen::Firmware(super::FirmwareScreen)
             }
             Door::About => Screen::About(super::AboutScreen::new()),
             Door::Reset => Screen::Reset(super::ResetScreen::new()),
@@ -525,7 +491,7 @@ impl Door {
 }
 
 impl Info {
-    fn text<'a>(self, rx: &'a Render, buf: &'a mut heapless::String<24>) -> &'a str {
+    fn text<'a>(self, rx: &'a Render) -> &'a str {
         let s = rx.settings;
         match self {
             Info::PhoneStatus => {
@@ -542,30 +508,6 @@ impl Info {
                     _ => rx.t(Msg::BluetoothWaiting),
                 }
             }
-            Info::FwVersion => {
-                if rx.fw_version.is_empty() {
-                    "--"
-                } else {
-                    rx.fw_version
-                }
-            }
-            Info::Map => {
-                if rx.map_name.is_empty() {
-                    "--"
-                } else {
-                    let _ = write!(buf, "{} \u{00b7} v{}", rx.map_name, rx.map_obcm_version);
-                    buf.as_str()
-                }
-            }
-            Info::CardFree => match rx.card_free_bytes {
-                Some(bytes) => {
-                    let mut short = heapless::String::<16>::new();
-                    super::super::vocab::fmt::write_bytes_short(&mut short, bytes);
-                    let _ = buf.push_str(&short);
-                    buf.as_str()
-                }
-                None => "--",
-            },
         }
     }
 }
@@ -573,7 +515,7 @@ impl Info {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::activity::{Activity, DfuAction};
+    use crate::activity::Activity;
     use crate::screen::test_ctx;
     use crate::settings::{ClimbMode, Language, Units};
     use crate::{AppState, Mode, Settings};
@@ -785,36 +727,6 @@ mod tests {
                 assert!(lw <= room, "{lang:?}: {:?} overruns its row", t(msg, lang));
             }
         }
-    }
-
-    fn drained_dfu(dfu: &mut crate::dfu::DfuState) -> Option<DfuAction> {
-        dfu.next_effect().map(|effect| match effect {
-            crate::dfu::DfuEffect::Scan { .. } => DfuAction::Scan,
-            crate::dfu::DfuEffect::ArmInstall { .. } => DfuAction::Install,
-        })
-    }
-
-    #[test]
-    fn install_update_posts_a_scan_unless_a_ride_records() {
-        let (mut st, mut s) = world();
-        let mut act = Activity::new(Mode::Idle);
-        let mut rec = crate::RecorderMachine::new();
-        let mut dfu = crate::dfu::DfuState::new();
-        let mut fw = SettingsPage::new(&FIRMWARE);
-        let t = {
-            let mut cx = Ctx { dfu: &mut dfu, recorder: &mut rec, ..test_ctx(&mut st, &mut act, &mut s) };
-            fw.handle(Gesture::Press, &mut cx)
-        };
-        assert!(matches!(t, Transition::Push(Screen::DfuCheck(_))), "opens the scan wait");
-        assert_eq!(drained_dfu(&mut dfu), Some(DfuAction::Scan), "and posts a Scan request");
-
-        rec.test_open();
-        let t = {
-            let mut cx = Ctx { dfu: &mut dfu, recorder: &mut rec, ..test_ctx(&mut st, &mut act, &mut s) };
-            fw.handle(Gesture::Press, &mut cx)
-        };
-        assert!(matches!(t, Transition::None), "disabled while recording");
-        assert_eq!(drained_dfu(&mut dfu), None, "and nothing is posted");
     }
 
     #[test]

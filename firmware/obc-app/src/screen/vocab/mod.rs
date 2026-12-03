@@ -9,6 +9,7 @@ pub(crate) mod chrome;
 pub(crate) mod flags;
 pub(crate) mod fmt;
 pub(crate) mod foot;
+pub(crate) mod library;
 pub(crate) mod list;
 pub(crate) mod marquee;
 pub(crate) mod pager;

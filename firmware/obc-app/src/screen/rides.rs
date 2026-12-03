@@ -330,10 +330,10 @@ fn draw_header(cv: &mut impl Surface, w: i32, trip: &Folder, units: Units) {
     let x = 14;
     cv.text(&dist, Point::new(x, HEADER_Y), Font::Label, TextAlign::Left, SUBTEXT);
     let arrow_x = x + text_width(&dist, Font::Label) as i32 + 8;
-    super::route_overview::climb_arrow(cv, arrow_x, HEADER_Y, true, SUBTEXT);
+    super::vocab::library::climb_arrow(cv, arrow_x, HEADER_Y, true, SUBTEXT);
     let mut climb: heapless::String<12> = heapless::String::new();
     let _ = write!(climb, "{} {}", (units.elev(trip.climb_m as f32) + 0.5) as u32, units.elev_label());
-    let climb_x = arrow_x + super::route_overview::ARROW_W + 2;
+    let climb_x = arrow_x + super::vocab::library::ARROW_W + 2;
     cv.text(&climb, Point::new(climb_x, HEADER_Y), Font::Label, TextAlign::Left, SUBTEXT);
     cv.hline(5, HEADER_RULE, w - 10, RULE);
 }

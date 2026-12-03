@@ -488,7 +488,7 @@ impl SetupAllSetScreen {
             y += 8;
         }
         cv.hline(ROW_X, ALL_SET_RULE, w - 2 * ROW_X, RULE);
-        art::parked_bike(cv, ROW_X + 2, h - 24, rx.settings.bike_type);
+        super::vocab::art::parked_bike(cv, ROW_X + 2, h - 24, rx.settings.bike_type);
         let button = rect(w - ROW_X - 127, h - 60, 127, 43);
         action_row(cv, button, rx.t(Msg::SetupOpenHome), None, true, true, Guard::Press, 0.0);
     }

@@ -1,6 +1,5 @@
-//! The drawings that only first-use setup shows: the device of the button lesson, the paired
-//! phone and the parked bike. Each is plotted from primitives, so a drawing costs code and no
-//! bitmap.
+//! The drawings that only first-use setup shows: the device of the button lesson and the paired
+//! phone. Each is plotted from primitives, so a drawing costs code and no bitmap.
 
 use embedded_graphics::prelude::Point;
 use obc_render::{
@@ -10,10 +9,8 @@ use obc_render::{
 };
 
 use crate::screen::palette;
-use crate::screen::settings::bike_icons;
 use crate::screen::vocab::art::bike_computer;
-use crate::screen::vocab::chrome::{card_check, stroke2};
-use crate::settings::BikeType;
+use crate::screen::vocab::chrome::card_check;
 
 use super::cap_at;
 
@@ -60,24 +57,4 @@ pub(super) fn paired_phone(cv: &mut impl Surface, x: i32, y: i32) {
     cv.fill(rect(x + 31, y + 94, 11, 1), ART_WHITE);
     card_check(cv, Point::new(x + 37, y + 46), 25);
     bike_computer(cv, x - 21, y + 69);
-}
-
-/// The rider's bike parked by a flag on a patch of grass, the patch's top-left at `(x, y)`: the
-/// end of setup. The bike is the rider's own sprite from the ride-start card.
-pub(super) fn parked_bike(cv: &mut impl Surface, x: i32, y: i32, bike: BikeType) {
-    use palette::*;
-    cv.round(rect(x, y, 77, 7), 3, PARCHMENT_SHADE);
-    bike_icons::draw(cv, bike_icons::sprite(bike), x + 28, y - 25, 1, bike_icons::color(bike));
-    for tx in [x - 1, x + 66] {
-        for (a, b) in [((0, 6), (-2, 1)), ((1, 6), (1, 0)), ((2, 6), (4, 2))] {
-            cv.line(Point::new(tx + a.0, y + a.1 - 5), Point::new(tx + b.0, y + b.1 - 5), SUBTEXT);
-        }
-    }
-    let (px, py) = (x + 53, y - 40);
-    cv.fill(rect(px, py, 4, 43), WOOD);
-    cv.fill(rect(px, py, 3, 2), SUBTEXT);
-    let p = |u: i32, v: i32| Point::new(px + 4 + u, py + v);
-    cv.fill(rect(px + 4, py + 2, 11, 6), AMBER);
-    cv.triangle(p(10, 2), p(20, 4), p(10, 8), AMBER);
-    stroke2(cv, p(0, 1), p(10, 1), WOOD);
 }
