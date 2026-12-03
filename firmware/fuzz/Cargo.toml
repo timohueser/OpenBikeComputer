@@ -22,6 +22,8 @@ obc-display = { path = "../obc-display" }
 obc-elevation = { path = "../obc-elevation" }
 obc-formats = { path = "../obc-formats" }
 obc-link = { path = "../obc-link", features = ["std", "client"] }
+obc-map-scene = { path = "../obc-map-scene" }
+obc-ports = { path = "../obc-ports" }
 obc-reader = { path = "../obc-reader", features = ["alloc"] }
 obc-render = { path = "../obc-render" }
 obc-route = { path = "../obc-route", features = ["alloc"] }
@@ -29,6 +31,7 @@ obc-sensors = { path = "../obc-sensors" }
 obc-storage = { path = "../obc-storage", features = ["std"] }
 obc-flat-device = { path = "../../sim/flat-device" }
 obcm-testkit = { path = "../../host/obcm-testkit" }
+obc-dem = { path = "../../host/obc-dem", default-features = false }
 embedded-graphics = "0.8"
 heapless = "0.9"
 
