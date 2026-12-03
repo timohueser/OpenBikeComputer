@@ -1527,6 +1527,13 @@ script = "p*4 b"
 expect = "Statistics"
 args = ["--clock", "2025-06-29T14:40", "--stat-fields", "speed", "--gpx", "{gpx}", "--at", "30"]
 
+# A data field grabbed for moving: the arrows stand where the grip and the bin were.
+[[frame]]
+name = "fields-grabbed"
+map = "{grimsel}"
+script = "B u p p p p"
+expect = "StatFields"
+
 # The opt-in Trip to go field on Day 2 of a three-day trip: the rest of Day 2 and all of Day 3.
 [[frame]]
 name = "statistics-trip"

@@ -59,9 +59,9 @@ pub(crate) const MOTION: SheetTiming = SheetTiming { open_ms: OPEN_MS, slide_ms:
 /// The padding above the first row / below the last.
 const SHEET_PAD: i32 = 12;
 
-/// The nested value editor's sheet height: one title line, the staged choice, and the notch strip
-/// whose tick marks the committed one. Fixed, because every binding draws the same three things,
-/// and tall enough that the tick sits inside the sheet rather than on its bottom lip.
+/// The least height of the nested value editor's sheet: one title line, the staged choice, and the
+/// notch strip whose tick marks the committed one, tall enough that the tick sits inside the sheet
+/// rather than on its bottom lip. Two choice rows fit it too; three make the sheet taller.
 const EDITOR_H: i32 = 148;
 /// Where an editor's first choice row starts, below its title line.
 const EDITOR_ROWS_TOP: i32 = 51;
@@ -958,8 +958,8 @@ impl ContextDrawerScreen {
         }
     }
 
-    /// A page's sheet height. The root grows with its table; every editor is the same three
-    /// lines, and an editor alone has no root to differ from.
+    /// A page's sheet height. The root grows with its table; an editor has the height of its
+    /// binding, and an editor alone has no root to differ from.
     fn page_height(&self, page: Page) -> i32 {
         match (page, self.sheet) {
             (Page::Root, Sheet::Menu(menu)) => menu.root_height(self.selected, self.lang),
