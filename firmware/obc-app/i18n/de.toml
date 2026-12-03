@@ -168,20 +168,18 @@ kj = "Energie"
 hr_graph = "HF-Grafik"
 power_graph = "Watt-Grafik"
 
-# --- Statistics-grid tile captions (word fragments; the unit symbol stays glued) ---
+# --- Statistics-grid tile captions ---
 [tile]
 avg = "Ø "
-done = " GEF"
-to_go = " REST"
+average = "Schnitt"
+done = "Gefahren"
+to_go = "Restweg"
 climbed = "HM AUF"
-to_climb = "HM REST"
-grade = "STEIGUNG"
-elev = "HÖHE "
-ride = "FAHRZEIT"
-eta = "ANKUNFT"
-trip = "REISE "
-time = "UHRZEIT"
-next_wpt = "NÄ. WP"
+to_climb = "Hm übrig"
+ride = "Fahrzeit"
+time_left = "Restzeit"
+eta = "Ankunft"
+trip = "Reise-Rest"
 waypoints = "WEGPUNKTE"
 hr = "HF"
 pwr = "LEIST"
@@ -189,6 +187,7 @@ pwr = "LEIST"
 pwr_short = "W"
 kj = "KJ"
 rpm = "TF"
+cadence = "Kadenz"
 
 # --- The Climb (ClimbPro) riding screen ---
 [climb]
@@ -328,6 +327,7 @@ title = "SPRACHE"
 [fields]
 title = "FELDER"
 add = "NEU"
+samples = "Beispielwerte"
 
 # --- Add-field picker screen ---
 [add_field]

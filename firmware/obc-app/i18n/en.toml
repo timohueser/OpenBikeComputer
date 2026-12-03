@@ -183,23 +183,19 @@ kj = "Energy"
 hr_graph = "HR graph"
 power_graph = "Power graph"
 
-# --- Statistics-grid tile captions (word fragments; the unit symbol stays glued) ---
+# --- Statistics-grid tile captions. The mixed-case words sit under a half tile's value, which fits
+# 10 Caption glyphs. The capital ones are fragments the ride detail and the day summary share. ---
 [tile]
 avg = "AVG "
-done = " DONE"
-to_go = " TO GO"
+average = "Average"
+done = "Ridden"
+to_go = "To go"
 climbed = "CLIMBED"
-to_climb = "TO CLIMB"
-grade = "GRADE"
-elev = "ELEV "
-ride = "RIDE"
-# The ETA tile's caption. `TIME TO GO` reuses the shared `to_go` fragment with an "h" unit prefix
-# (`h TO GO`), the same caption idiom `dist_to_go` uses (`km TO GO`) — a single tile fits 8 Label
-# glyphs, so a spelled-out caption would be ellipsised.
+to_climb = "To climb"
+ride = "Moving"
+time_left = "Time left"
 eta = "ETA"
-trip = "TRIP "
-time = "TIME"
-next_wpt = "NEXT WPT"
+trip = "Trip to go"
 waypoints = "WAYPOINTS"
 hr = "HR"
 pwr = "PWR"
@@ -207,6 +203,7 @@ pwr = "PWR"
 pwr_short = "PWR"
 kj = "KJ"
 rpm = "RPM"
+cadence = "Cadence"
 
 # --- The Climb (ClimbPro) riding screen ---
 [climb]
@@ -347,6 +344,7 @@ title = "LANGUAGE"
 [fields]
 title = "FIELDS"
 add = "ADD"
+samples = "Sample values"
 
 # --- Add-field picker screen ---
 [add_field]
