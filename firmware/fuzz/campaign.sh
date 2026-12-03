@@ -16,6 +16,7 @@ read -r -a build <<<"${FUZZ_BUILD:-}"
 # but a run is not spent on megabytes.
 declare -A max_len=(
     [link]=4096 [codecs]=1024 [boot]=4096 [dfu_armer]=4096 [store_mount]=1024 [store_metadata]=8192
+    [ride_trip]=8192
 )
 
 cargo run --quiet --example seeds
