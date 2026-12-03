@@ -140,7 +140,7 @@ impl SensorScanScreen {
         SensorScanScreen { slot, selected: 0 }
     }
 
-    fn hits<'a>(
+    pub(crate) fn hits<'a>(
         &self,
         all: &'a [crate::sensors::SensorScanHit],
     ) -> impl Iterator<Item = &'a crate::sensors::SensorScanHit> {
@@ -152,8 +152,13 @@ impl SensorScanScreen {
         self.hits(all).count()
     }
 
+    /// The hit under the cursor among `len` hits.
+    pub(crate) fn cursor(&self, len: usize) -> usize {
+        self.selected.min(len.saturating_sub(1))
+    }
+
     /// True while the scan has found nothing, so nothing can be selected and Back cancels it.
-    pub(crate) fn searching(&self, all: &[crate::sensors::SensorScanHit]) -> bool {
+    fn searching(&self, all: &[crate::sensors::SensorScanHit]) -> bool {
         self.count(all) == 0
     }
 
@@ -187,23 +192,24 @@ impl SensorScanScreen {
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         let (w, h) = (rx.w, rx.h);
         title_frame(cv, w, h, rx.t(kind_msg(self.slot as usize)), "");
-        self.draw_list(cv, rx, h - 6);
+        self.draw_list(cv, rx);
         if self.searching(rx.sensor_scan_hits) {
             foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
         }
     }
 
-    /// The hits under the title bar down to `bottom`, or the scanning state while there is none.
-    /// More hits than fit scroll the window with the cursor.
-    pub(crate) fn draw_list(&self, cv: &mut impl Surface, rx: &Render, bottom: i32) {
+    /// The hits under the title bar, inside the outline, or the scanning state while there is
+    /// none. More hits than fit scroll the window with the cursor.
+    fn draw_list(&self, cv: &mut impl Surface, rx: &Render) {
         let (w, h) = (rx.w, rx.h);
+        let bottom = h - 6;
         let len = self.count(rx.sensor_scan_hits);
         if len == 0 {
             empty_state(cv, w, h, rx.t(Msg::SensorsScanning), rx.t(wake_msg(self.slot as usize)));
             return;
         }
 
-        let selected = self.selected.min(len - 1);
+        let selected = self.cursor(len);
         let visible = ((bottom - LIST_TOP + ROW_GAP) / (ROW_TWO + ROW_GAP)).max(1) as usize;
         let first = window_start(selected, visible, len);
         for (i, hit) in self.hits(rx.sensor_scan_hits).enumerate().skip(first).take(visible) {
@@ -368,7 +374,7 @@ mod tests {
     }
 
     /// More hits than fit scroll with the cursor, and no row reaches past the list's bottom: the
-    /// outline in Settings, the hint band in setup.
+    /// outline in Settings, the foot in setup.
     #[test]
     fn the_scan_list_scrolls_with_the_cursor_and_stays_above_its_bottom() {
         use crate::harness::support::{build_min_obcm, Buf};

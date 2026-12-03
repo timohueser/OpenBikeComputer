@@ -1938,6 +1938,14 @@ expect = "SetupNoApp"
 args = ["--fresh"]
 langs = ["de", "fr", "es"]
 
+# The cursor on Continue offline.
+[[frame]]
+name = "setup-no-app-offline"
+map = "{grimsel}"
+script = "p p u d b p p p p b d"
+expect = "SetupNoApp"
+args = ["--fresh"]
+
 # A phone bonds on the pairing step: the page that confirms it, before the sensors step.
 [[frame]]
 name = "setup-paired"
@@ -1995,6 +2003,29 @@ expect = "SetupSensorScan"
 args = ["--fresh"]
 langs = ["de", "fr", "es"]
 
+# The scan pages of the heart rate and the cadence slots, before a hit.
+[[frame]]
+name = "setup-sensors-scanning-heart"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p p"
+expect = "SetupSensorScan"
+args = ["--fresh"]
+
+[[frame]]
+name = "setup-sensors-scanning-cadence"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p d d p"
+expect = "SetupSensorScan"
+args = ["--fresh"]
+
+# The heart rate scan with the fake manager's hits, the cursor on the first.
+[[frame]]
+name = "setup-sensors-scan-hits"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p u u u p"
+expect = "SetupSensorScan"
+args = ["--fresh", "--sensors", "screen"]
+
 # Setup's effort step after the sensors step: max heart rate and FTP unset, the last row Skip, and
 # the plain ride tiles.
 [[frame]]
@@ -2028,6 +2059,29 @@ script = "p p u d b p p p p b d p u p p d*5 p d p d*10 p d w"
 expect = "SetupEffort"
 args = ["--fresh"]
 
+# Max heart rate set to 185 bpm and the cursor on FTP; then the FTP editor over it on 200 W; and
+# FTP alone set to 200 W, the cursor back on Max heart rate.
+[[frame]]
+name = "setup-effort-hr"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p u p p d*5 p d w"
+expect = "SetupEffort"
+args = ["--fresh"]
+
+[[frame]]
+name = "setup-effort-ftp-editor"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p u p p d*5 p d p w"
+expect = "ContextDrawer"
+args = ["--fresh"]
+
+[[frame]]
+name = "setup-effort-ftp"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p u p d p p u w"
+expect = "SetupEffort"
+args = ["--fresh"]
+
 # Setup's last page after the effort step skips: no phone, no sensors and no zones.
 [[frame]]
 name = "setup-all-set"
@@ -2043,6 +2097,14 @@ script = "p p u d b p p p p b d p u p u p"
 expect = "SetupAllSet"
 args = ["--fresh"]
 langs = ["de", "fr", "es"]
+
+# Only the zones set: one line under Saved, two under Add later in Settings.
+[[frame]]
+name = "setup-all-set-zones"
+map = "{grimsel}"
+script = "p p u d b p p p p b d p u p p d*5 p d d p"
+expect = "SetupAllSet"
+args = ["--fresh"]
 
 # A paired phone passes the pairing step by, two sensors are saved, and both limits are set: every
 # line is checked.
