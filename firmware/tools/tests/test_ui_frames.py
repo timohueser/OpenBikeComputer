@@ -175,12 +175,10 @@ class CommittedTableTests(unittest.TestCase):
     """The committed table and manifest are parseable and line up one-for-one — the two claims a
     sweep cannot make about itself, because it only ever sees the frames it just rendered."""
 
-    #: The one screen with no frame, and why. Its only entry is
-    #: `App::offer_recovered_ride(RideContinuation)` — a host call carrying thirteen reconstructed
-    #: accumulator fields that no gesture stands in for, and which the simulator has no seed for.
-    #: Adding that seed is how this set empties; widening it is how the net quietly stops meaning
-    #: anything, so a new name here needs the same argument.
-    UNCOVERED_SCREENS = {"RideRecovery"}
+    #: The screens with no frame, and why. A new name here needs the reason that no gesture or
+    #: seed reaches the screen, because widening the set is how the net quietly stops meaning
+    #: anything.
+    UNCOVERED_SCREENS: set[str] = set()
 
     def frames(self):
         return table_tool.load(TABLE)

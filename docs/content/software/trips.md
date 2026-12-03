@@ -199,7 +199,7 @@ tomorrow's profile. After an early stop, tomorrow is the rest of Day 2 and Day 3
 card loads it. After the last day, **TRIP DONE** shows today's ledger, the trip name, the day count
 and the totals of the trip's rides.
 
-The opt-in data field **Trip to go** (tile caption TRIP KM, in the data-field editor) shows the rest
+The opt-in data field **Trip to go** (in the data-field editor) shows the rest
 of the loaded day plus the routes of the later days, without transfers.
 
 Each ride records its trip key, its day, the trip name and the bike type in its footer. So the
