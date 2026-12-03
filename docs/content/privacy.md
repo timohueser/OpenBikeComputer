@@ -78,8 +78,8 @@ The legal basis in each case is Art. 6(1)(f) GDPR.
 The area page of the route planner loads tiles from `tiles.openbikecomputer.com`. This is
 the Cloudflare Worker of section 7.1. Cloudflare receives
 your IP address and the requested tile. From this, Cloudflare can see the map area. The route data itself is not transmitted.
-The map's fonts and symbols come from `maps.openbikecomputer.com` (section 6.3). Builds
-without fixed planner settings also read the active release from the catalog on that host.
+The map's fonts and symbols come from the same host. The route planner reads the active
+release from the catalog on `maps.openbikecomputer.com` (section 6.3).
 The tiles load when you open a map. The legitimate interest is to show the map needed to
 select a region and view routes or recorded rides.
 
@@ -98,16 +98,21 @@ that matter for security.
 
 ### 6.3 Map data through Cloudflare R2
 
-The catalog, previews, cell directories and map cells are also delivered through Cloudflare
-R2 from `maps.openbikecomputer.com`. The catalog loads when you open the area page, and when the
-Device page shows or sends a map that waits. The route planner requests further files according
-to your selection. From the requested cells,
+The catalogs, previews, cell directories and map cells are also delivered through Cloudflare
+R2 from `maps.openbikecomputer.com`. The planner catalog names the active release. It loads when
+you open a page of the route planner that shows a map or the device. The device catalog loads
+when you open the area page, and when the Device page shows or sends a map that waits. The route
+planner requests further files according to your selection. From the requested cells,
 Cloudflare can see the approximate map area that you selected.
+
+The same host delivers the picture of the Home page of the route planner, and the cover pictures
+of signed routes on the Explore page and on the page of a signed route. The picture of the Home
+page loads when you open the Home page. A cover picture loads for a route that a list or a page
+shows. From the cover pictures, Cloudflare can see the approximate area of these routes.
 
 The R2 bucket in use has **no EU jurisdiction restriction**. Cloudflare is therefore not
 required to limit storage or processing to the EU. Section 4 applies to transfers to the
-USA. The fonts, symbols and device catalog of the route planner also come from
-`maps.openbikecomputer.com`.
+USA.
 
 The controller has **not enabled Logpush** for R2. The controller therefore does not export
 or analyze R2 access logs. In R2 the controller uses only summarized operating metrics, such
@@ -123,17 +128,26 @@ large to include in the website.
 
 The route planner at `/plan/` is a separate application. For route planning it connects to
 five servers: `tiles.openbikecomputer.com` and `releases.openbikecomputer.com` (section 7.1),
-`maps.openbikecomputer.com` for fonts, symbols and the device catalog (section 6.3), and
+`maps.openbikecomputer.com` for the catalogs and the pictures (section 6.3), and
 `commons.wikimedia.org` and `upload.wikimedia.org` (section 7.3). The legal basis is Art. 6(1)(f) GDPR. The legitimate interest is to provide the planner that you
 requested. Section 7.2 applies to your location.
 
 ### 7.1 Tiles, search and route calculation
 
-**Map tiles.** Map and terrain tiles come from `tiles.openbikecomputer.com`. This is a
-Cloudflare Worker of Cloudflare, Inc. (section 4). It reads the tiles from Cloudflare R2.
-Cloudflare receives your IP address and the requested tile. From this, Cloudflare can see
-the map area. The Worker writes no access data. The controller does not analyze Cloudflare
-access logs.
+**Map tiles.** Map and terrain tiles, the map's fonts and symbols, the map layers, the files of
+the 3-D view TrailView and the files of the signed routes come from
+`tiles.openbikecomputer.com`. This is a Cloudflare Worker of Cloudflare, Inc. (section 4). It
+reads the files from Cloudflare R2. Cloudflare receives your IP address and the requested file.
+From this, Cloudflare can see the map area.
+
+To find faults, the Worker has the logs of Cloudflare switched on (*Workers Logs* and traces)
+for one request in ten. For such a request, Cloudflare stores the requested address and the
+request data of the browser, which can include the IP address, for up to seven days. When the
+Worker cannot read a file, it also writes the requested address and the error. The controller
+reads these logs only to find a fault, and does not combine them with other data. The
+legitimate interest is a service that works. To limit misuse, Cloudflare counts the requests of
+each IP address to `tiles.openbikecomputer.com` and `maps.openbikecomputer.com` for up to 60
+seconds.
 
 **Search and route calculation.** Search and route calculation run on a server of the
 controller at `releases.openbikecomputer.com`. The server is hosted by **Contabo GmbH**,
@@ -142,25 +156,46 @@ to a third country takes place. The server calls no external search or routing s
 
 The server receives:
 
-- for a search: the text you enter, the visible map area, the start date and the planned
-  route with waypoints, daily stages and labels. If you ask for it, your location under
-  section 7.2 is added.
-- for a route calculation: the waypoints, the profile and the visible map area for the map
-  layers.
+- for a search: the text you enter, a map area, the start date and the planned route with
+  waypoints, daily stages and labels. The map area is the visible map; on the Home page it is
+  the area of your newest route. The search fields of the Home page, the Routes page and the
+  Explore page send the text while you type. If you ask for it, your location under section
+  7.2 is added.
+- without a search field: the route planner asks the search for the name of a point that you
+  set, for the name of the town at the start of a ride and at the top of a climb of a route or
+  ride that you open, for the details of a place whose card you open, and for places to sleep
+  along a planned route of several days. Each request contains the position of that point or
+  place, or the planned route.
+- for a route calculation: the waypoints and the profile. When you import a GPX file and
+  choose "Plan it on roads", the positions of the line of the file (section 9).
 - with every request: your IP address.
 
-The application writes no requests to a log and stores nothing. The web server Caddy keeps
-no access log. If a service behind Caddy does not respond, for example during an update,
-Caddy writes only the time and the error message to the system log. It writes no IP address
-and no requested address. The system log deletes its entries after seven days.
+The application keeps no log of requests. To give each client a fair share of the server, it
+orders the waiting requests by IP address in memory, for as long as they wait. The web server
+Caddy keeps no access log. Three cases write to the system log, each without the IP address.
+If a service behind Caddy does not respond, for example during an update, Caddy writes the
+time and the error message, and no requested address. When a service fails on a request, it
+writes the error. When the search reads a sentence as a request that it does not support, it
+writes the parts that it read from the sentence, such as the name of a place. The system log
+deletes its entries after seven days.
 
 ### 7.2 Location
 
-The location function of your browser runs only when you press the location button and the
-browser asks you. This is your consent under Art. 6(1)(a) GDPR and § 25(1) TDDDG. The
-location is then sent with every search to the server in section 7.1, to sort results near
-you. It is not stored. You can withdraw your consent at any time with effect for the future
-in the location permission settings of your browser.
+The location function of your browser runs only when you ask for your position, and the
+browser asks you first. In the planner, this is a search that needs your position, such as
+"Near me", or a route to a place while the plan has no start. On the Explore page, this is
+"My location" as the start. This is your consent under Art. 6(1)(a) GDPR and § 25(1) TDDDG.
+You can withdraw your consent at any time with effect for the future in the location
+permission settings of your browser.
+
+In the planner, the location is sent with each search of the next five minutes to the server
+in section 7.1, to sort results near you or to route from your position. It is not stored.
+
+On the Explore page, the location becomes the start point of the search. It is not sent to the
+server in section 7.1. The route files around the start point load from
+`tiles.openbikecomputer.com` (section 7.1), so Cloudflare can see the approximate area. The
+start point stays in this browser with the last searches (section 8) and in the address of the
+page, until you remove it.
 
 ### 7.3 Photos of places
 
@@ -194,21 +229,30 @@ the device that you use, except where the table below says that it leaves the br
 | Skins you save yourself, with names and colors | Only after you press "Save" in the colour editor of the area page. Kept until you delete them with the delete function or delete the website data. |
 | Data of the 3-D view TrailView (Cache Storage `trailview-*`): terrain cells, house records and stamps that TrailView calculates from the map tiles, and the files of the trees, plants, animals and small objects that it downloads with the website | Saved when TrailView draws a region, also for the cover image of a route or a ride, so that TrailView does not calculate or download them again at a later visit. Each kind has a size limit, together 280 MiB; past it, the entries that were used least recently are deleted. The data of another map release or of another version of TrailView is deleted when TrailView opens its store; the files of the models stay until the size limit deletes them. Kept until then or until you delete the website data. |
 | Map cells and working files in OPFS | Needed for large maps during download and assembly. The cells and the assembled map are deleted after the run. Sort files are removed at the end of the run. Files that a stopped run leaves are removed at the start of the next run at the latest. |
-| Library of the route planner (IndexedDB `obc-library`): routes, the changes of a route that you did not save, rides with their files and their photos, and cover images | The planner saves a route when you press "Save", and a ride when you add it, so that your library stays in this browser. It keeps the changes of a route that you did not save as a draft in this browser until you save the route, choose "Discard changes", dismiss its reminder with "×" or delete the route; a save of the same route in another tab also deletes the draft. A backup file does not hold drafts. In `sessionStorage` under `obc-draft`, a tab keeps the id of the route whose draft it writes, so that a reload continues the changes; the browser deletes it with the tab. For a photo that you add to a ride, it saves a smaller copy with the time of the photo, or with the GPS place of the photo when the time gives no place on the ride; it does not save the original file. A backup file that you save holds these copies. Kept until you delete it, use "Delete all" on the Settings page, or delete the website data. For each route and ride that came from a device or went to it, the library also keeps the id of the memory card of the device. It leaves the browser only in a backup file that you save, as a search request under section 7.1, and with the device sync: the route planner sends routes over USB to the device that you connected (section 9), and before it sends a route, it sends its waypoints to the route calculation under section 7.1. |
-| Remembered device (`obc-device`): the serial number of the device, the id of its memory card, the time of the last sync, the name, the object id and the area of the map on the card, the ids and the versions of the colours (map styles) of a map that this browser sent, the number of routes and the bytes on the card, the number of rides that came from it on the current day, and the ids of the rides on it that the library does not take | Only after you press "Connect" on the Device page, so that the sync works with this device at a later visit. Each sync updates it. Kept until you press "Connect" with another device, or a sync finds another memory card, which replaces it, or until you delete the website data. "Delete all" on the Settings page does not delete it. |
+| Library of the route planner (IndexedDB `obc-library`): routes, the changes of a route that you did not save, rides with their files and their photos, and cover images | The planner saves a route when you press "Save", and a ride when you add it, so that your library stays in this browser. It keeps the changes of a route that you did not save as a draft in this browser until you save the route, choose "Discard changes", dismiss its reminder with "×" or delete the route; a save of the same route in another tab also deletes the draft. A backup file does not hold drafts. In `sessionStorage` under `obc-draft`, a tab keeps the id of the route whose draft it writes, so that a reload continues the changes; the browser deletes it with the tab. For a photo that you add to a ride, it saves a smaller copy with the time of the photo, or with the GPS place of the photo when the time gives no place on the ride; it does not save the original file. A backup file that you save holds these copies. Kept until you delete it, use "Delete all" on the Settings page, or delete the website data. For each route and ride that came from a device or went to it, the library also keeps the id of the memory card of the device. It also keeps which route is open, the map area that you chose for the device, and what the sync still has to send or delete. It leaves the browser only in a backup file that you save, as a request under sections 7.1 and 9, and with the device sync: the route planner sends routes over USB to the device that you connected (section 9), and before it sends a route, it sends its waypoints to the route calculation under section 7.1. |
+| Remembered device (`obc-device`): the serial number of the device, the id of its memory card, the time of the last sync, the name, the object id and the area of the map on the card, the ids and the versions of the colours (map styles) of a map that this browser sent, the number of routes and the bytes on the card, the size and the free space of the card, the number of rides that came from it on the current day, and the ids of the rides on it that the library does not take | Only after you press "Connect" on the Device page, so that the sync works with this device at a later visit. Each sync updates it. Kept until you press "Connect" with another device, or a sync finds another memory card, which replaces it, or until you delete the website data. "Delete all" on the Settings page does not delete it. |
 | Settings of the route planner (`obc-settings`): units, maximum heart rate and threshold power | So that the settings you chose are kept at a later visit. The device sync also writes the maximum heart rate and the threshold power that a ride from the device gives, when no value is set or the set value is older than the ride. Kept until the next change or until you delete the website data. The values go into a backup file that you save. |
 | Places of the planner map (`obc-planner-places`): the kinds of places that the map shows, and the highlighted kind | Only after you change a kind or the highlight in the control for the kinds of places on the planner map, so that the map shows the same places at a later visit. Kept until the next change or until you delete the website data. It is not in a backup file. |
+| Searches of the Explore page (`explore-day-query`, `explore-searches`): the last search, and the last three searches that you ran, each with its day, its start point, the ways to get there, the length, the climb, the shape, the grade and the wishes. The start point can be your location (section 7.2) | The last search is saved when you open the Explore page and at each change, so that the page opens with it at a later visit. A search that you run is saved so that the search field offers it again. Kept until a newer search replaces it or until you delete the website data. "Delete all" on the Settings page does not delete it. It is not sent to a server and is not in a backup file. |
 
 Saving and reading the working data for a short time, saving the library of the route
-planner, the remembered device, the TrailView data and chosen settings, and saving a skin that
-you explicitly saved are necessary for the function that you requested (§ 25(2) no. 2 TDDDG).
-These processes need no consent.
+planner, the remembered device, the TrailView data, the searches of the Explore page and chosen
+settings, and saving a skin that you explicitly saved are necessary for the function that you
+requested (§ 25(2) no. 2 TDDDG). These processes need no consent.
 
 ## 9. Local processing of files and device data
 
 The device demo, the conversion of selected route files and the assembly of the map run
-locally in the browser. Files that you select or drag into the window are not transmitted to
-a server. This applies in particular to route files, which can contain position data.
+locally in the browser. Files that you select or drag into the window are not uploaded. This
+applies in particular to route files and rides, which contain position data. Only these
+positions from them go to the server in section 7.1:
+
+- When you import a GPX file and choose "Plan it on roads", the positions of its line go to
+  the route calculation. They hold no times.
+- When you open a route or a ride, the route planner asks the search for the name of the town
+  at the top of each climb, and for a ride also at its start. Each request contains the
+  position of that point.
+- A route that you plan or change is calculated on the server.
 
 A WebUSB connection exists only after you confirm a device in the browser's selection
 dialog. The data flows directly between the browser and the device.
@@ -266,4 +310,4 @@ change.
 
 ---
 
-*Version: 29 November 2026*
+*Version: 3 December 2026*
