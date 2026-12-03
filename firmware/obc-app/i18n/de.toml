@@ -599,7 +599,7 @@ open_home = "Startseite"
 
 # --- Wiederhergestellte Fahrt beim Start ---
 [ride_recovery]
-trouble = "AUFZEICHNUNG"
+trouble = "FAHRTRETTUNG"
 title = "FAHRT GERETTET"
 damaged = "Fahrt beschädigt"
 continue_ride = "Fortsetzen"
@@ -607,7 +607,7 @@ discard = "Verwerfen"
 repair_failed = "Nicht repariert"
 discard_failed = "Nicht verworfen"
 unrepairable = "Karte defekt"
-retry = "Neu verwerfen"
+retry = "Erneut verwerfen"
 distance = "Distanz"
 moving_time = "Fahrzeit"
 climb = "Anstieg"

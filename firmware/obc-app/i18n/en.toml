@@ -184,7 +184,7 @@ hr_graph = "HR graph"
 power_graph = "Power graph"
 
 # --- Statistics-grid tile captions. The mixed-case words sit under a half tile's value, which fits
-# 10 Caption glyphs. The capital ones are fragments the ride detail and the day summary share. ---
+# 10 Caption glyphs. The capital ones are fragments the stat fields and the day summary share. ---
 [tile]
 average = "Average"
 done = "Ridden"

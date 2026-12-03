@@ -1,6 +1,7 @@
 //! The Climb screen: the current climb's elevation profile, drawn with one grade-coloured stripe
-//! per chart column, a "you are here" cursor, a progress bar, and four climb-scoped cards; the two grades carry a gauge of the grade bands. All the
-//! drawn data comes from the frame's [`ActiveClimb`], so the screen holds no state of its own.
+//! per chart column, a "you are here" cursor, a progress bar, and four climb-scoped cards; the two
+//! grades carry a gauge of the grade bands. All the drawn data comes from the frame's
+//! [`ActiveClimb`], so the screen holds no state of its own.
 
 use core::fmt::Write;
 

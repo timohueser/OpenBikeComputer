@@ -409,13 +409,17 @@ fn draw_header(cv: &mut impl Surface, w: i32, caption: &str, trip: &Folder, unit
     use palette::*;
     at_cap(cv, caption, ROW_X, HEADER_CAP, Font::Caption, TextAlign::Left, SUBTEXT);
     let dist = whole_distance(trip.distance_m, units);
-    at_cap(cv, &dist, ROW_X, TOTALS_CAP, Font::Body, TextAlign::Left, INK);
-    let arrow_x = ROW_X + text_width(&dist, Font::Body) as i32 + 14;
-    // The arrow is drawn on a Label line; the Body cap sits 2 px higher.
-    climb_arrow(cv, arrow_x, TOTALS_CAP - Font::Label.cap_top() as i32 + 1, true, INK);
     let mut climb: heapless::String<12> = heapless::String::new();
     let _ = write!(climb, "{} {}", (units.elev(trip.climb_m as f32) + 0.5) as u32, units.elev_label());
-    at_cap(cv, &climb, arrow_x + ARROW_W + 3, TOTALS_CAP, Font::Body, TextAlign::Left, INK);
+    // One font for the whole line, so a long trip stays inside the frame.
+    let line_w = |font| text_width(&dist, font) as i32 + 14 + ARROW_W + 3 + text_width(&climb, font) as i32;
+    let font = if line_w(Font::Body) <= w - 2 * ROW_X { Font::Body } else { Font::Label };
+    let cap = TOTALS_CAP + (Font::Body.cap_height() - font.cap_height()) as i32;
+    at_cap(cv, &dist, ROW_X, cap, font, TextAlign::Left, INK);
+    let arrow_x = ROW_X + text_width(&dist, font) as i32 + 14;
+    // The arrow is drawn on a Label line.
+    climb_arrow(cv, arrow_x, cap - Font::Label.cap_top() as i32 + 1, true, INK);
+    at_cap(cv, &climb, arrow_x + ARROW_W + 3, cap, font, TextAlign::Left, INK);
     cv.hline(5, HEADER_RULE, w - 10, RULE);
 }
 

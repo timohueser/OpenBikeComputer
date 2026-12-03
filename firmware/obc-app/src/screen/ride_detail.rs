@@ -217,7 +217,9 @@ where
     let d = DateTime::from_unix(ride.start_time);
     write_date_weekday(&mut when, &d, rx.settings.language);
     let _ = write!(when, " · {:02}:{:02}", d.hour, d.minute);
-    at_cap(cv, &when, 14, DATE_CAP, Font::Label, TextAlign::Left, SUBTEXT);
+    // The date may run to 5 px from the frame's outline.
+    let font = fit_font(&when, w - 24, &[Font::Label, Font::Caption]);
+    at_cap(cv, &when, 14, DATE_CAP, font, TextAlign::Left, SUBTEXT);
 
     let (dist_unit, speed_unit) = if units.is_imperial() { ("mi", "mph") } else { ("km", "km/h") };
     let mut dist = heapless::String::<16>::new();
@@ -236,9 +238,13 @@ where
     // A long word for the average drops, and the speed stays.
     let avg = if text_width(&avg, Font::Caption) as i32 <= left_room { avg.as_str() } else { speed.as_str() };
     reading(cv, (TEXT_X, TextAlign::Left), &dist, avg, left_room);
+    // The time may run to 2 px from the rule; ten hours and more drop the unit to stay clear of it.
+    let right_room = w - TEXT_X - TOTALS_RULE_X - 2;
     let mut time = duration_hms(ride.moving_time_s as f32);
-    let _ = time.push_str(" h");
-    reading(cv, (w - TEXT_X, TextAlign::Right), &time, rx.t(Msg::TileRide), w - TEXT_X - TOTALS_RULE_X - 6);
+    if text_width(&time, Font::Label) as i32 + 2 * Font::Label.char_width() as i32 <= right_room {
+        let _ = time.push_str(" h");
+    }
+    reading(cv, (w - TEXT_X, TextAlign::Right), &time, rx.t(Msg::TileRide), right_room);
     cv.vline(TOTALS_RULE_X, RULE_TOP, RULE_H, 1, RULE);
 }
 
@@ -256,26 +262,36 @@ fn elevation_page(cv: &mut impl Surface, rx: &RenderFrame<'_, '_>, ride: &RideSu
     let band = ElevationBand::whole_route(profile, map_band(w));
     band.fill(cv, PARCHMENT_SHADE);
     band.stroke(cv, AMBER);
-    let elevation = |m: Option<u16>| {
+    let elevation = |m: Option<u16>, space: &str| {
         let mut s = heapless::String::<12>::new();
         let _ = match m {
-            Some(m) => write!(s, "{} {}", (units.elev(m as f32) + 0.5) as u32, units.elev_label()),
-            None => write!(s, "-- {}", units.elev_label()),
+            Some(m) => write!(s, "{}{space}{}", (units.elev(m as f32) + 0.5) as u32, units.elev_label()),
+            None => write!(s, "--{space}{}", units.elev_label()),
         };
         s
     };
     let mut high = heapless::String::<32>::new();
-    let _ = write!(high, "{} {}", rx.t(Msg::RideDetailHighPoint), elevation(u16::try_from(profile.peak_ele_m()).ok()));
+    let _ =
+        write!(high, "{} {}", rx.t(Msg::RideDetailHighPoint), elevation(u16::try_from(profile.peak_ele_m()).ok(), " "));
     let font = fit_font(&high, w - 28, &[Font::Label, Font::Caption]);
     at_cap(cv, &high, 14, DATE_CAP, font, TextAlign::Left, SUBTEXT);
-    let up = elevation(Some(ride.climb_m));
-    let down = elevation(rx.ride_facts.map(|f| f.descent_m));
+    let room = ELEVATION_RULE_X - 6 - TEXT_X - ARROW_W - 4;
+    // A five-digit figure closes up to its unit to stay in its column.
+    let column = |m: Option<u16>| {
+        let spaced = elevation(m, " ");
+        if text_width(&spaced, Font::Label) as i32 <= room {
+            spaced
+        } else {
+            elevation(m, "")
+        }
+    };
+    let up = column(Some(ride.climb_m));
+    let down = column(rx.ride_facts.map(|f| f.descent_m));
     for (x, up, value, caption) in [
         (TEXT_X - 1, true, &up, rx.t(Msg::StatfieldClimbed)),
         (ELEVATION_RULE_X + 13, false, &down, rx.t(Msg::RideDetailDescended)),
     ] {
-        let room = ELEVATION_RULE_X - 6 - TEXT_X - ARROW_W - 4;
-        let font = fit_font(value, room, &[Font::Body, Font::Label]);
+        let font = fit_font(value, room, &[Font::Body, Font::Label, Font::Caption]);
         let cap = FIGURE_CAP + (Font::Body.cap_height() - font.cap_height()) as i32;
         climb_arrow(cv, x, cap - Font::Label.cap_top() as i32 + 1, up, INK);
         at_cap(cv, value, x + ARROW_W + 4, cap, font, TextAlign::Left, INK);
@@ -292,11 +308,11 @@ fn elevation_page(cv: &mut impl Surface, rx: &RenderFrame<'_, '_>, ride: &RideSu
     cv.vline(ELEVATION_RULE_X, RULE_TOP, RULE_H, 1, RULE);
 }
 
-/// One reading under the band: the figure in Body, or in Label when only that fits `room`, over
-/// its caption, both aligned at `x`.
+/// One reading under the band: the figure in the largest font that fits `room`, over its caption,
+/// both aligned at `x`.
 fn reading(cv: &mut impl Surface, (x, align): (i32, TextAlign), figure: &str, caption: &str, room: i32) {
     use palette::*;
-    let font = fit_font(figure, room, &[Font::Body, Font::Label]);
+    let font = fit_font(figure, room, &[Font::Body, Font::Label, Font::Caption]);
     let cap = FIGURE_CAP + (Font::Body.cap_height() - font.cap_height()) as i32;
     at_cap(cv, figure, x, cap, font, align, INK);
     at_cap(cv, &fit(caption, room, Font::Caption), x, CAPTION_CAP, Font::Caption, align, SUBTEXT);
