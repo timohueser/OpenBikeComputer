@@ -1,9 +1,10 @@
-//! The screens of the firmware-update flow, reached from Settings → System. Each is a
-//! static card through the normal screen stack: the two waits, the install confirm, the terminal
-//! "Installing update" card, the error card, and the two one-time boot-outcome cards.
+//! The screens of the firmware-update flow, reached from the Firmware page. Each is a static card
+//! through the normal screen stack: the two waits, the install confirm, the terminal "Installing
+//! update" card, the error card, and the two one-time boot-outcome cards.
 
 use embedded_graphics::prelude::Point;
 use obc_render::{
+    rect,
     text::{Font, TextAlign},
     Surface,
 };
@@ -13,28 +14,32 @@ use crate::dfu::{DfuFailure, DfuInstallError, DfuScanError, DfuScanReport, Versi
 use crate::input::Gesture;
 use crate::Msg;
 
+use super::vocab::art;
 use super::vocab::card::{ActionRows, CardEvent};
-use super::vocab::chrome::{self, card_check, card_triangle, title_frame, TITLE_BAR_H};
-use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem};
+use super::vocab::chrome::{self, at_cap, card_check, card_triangle, title_frame, WrappedLines, TITLE_BAR_H};
+use super::vocab::foot::{foot, Part};
+use super::vocab::rows::{draw_guarded_rows, Guard, GuardedRowsGeometry, MenuItem, ROW_X};
 use super::vocab::spinner::Spinner;
 use super::{palette, Ctx, Render, Screen, ScreenTick, Transition};
 
-/// Draw a DFU wait screen: the title bar, the spinner needle, and the caption that names what the
-/// board is doing.
-fn wait_card(cv: &mut impl Surface, rx: &Render, spin: &Spinner, title: &str, caption: &str) {
+/// The pitch of the Label lines on the cards.
+const LINE: i32 = 22;
+/// The gap under the lowest button.
+const BOTTOM: i32 = 15;
+/// The side inset of the centred copy.
+const INSET: i32 = 12;
+
+/// Draw a DFU wait screen: the title bar, the caption that names what the board is doing, and the
+/// spinner needle on its dial.
+fn wait_card(cv: &mut impl Surface, rx: &Render, spin: &Spinner, caption: &str) {
     let (w, h) = (rx.w, rx.h);
-    title_frame(cv, w, h, title, "");
+    title_frame(cv, w, h, rx.t(Msg::DfuTitle), "");
+    cv.text(caption, Point::new(w / 2, TITLE_BAR_H + 32), Font::Label, TextAlign::Center, palette::INK);
+    art::compass_dial(cv, Point::new(w / 2, h / 2));
     spin.draw_needle(cv, w, h);
-    wrapped(cv, caption, w / 2, h * 72 / 100, chrome::copy_w(w), palette::INK);
 }
 
-/// Centred body copy at `Font::Label`. Each catalog string is authored on one line and wrapped
-/// here, at draw time.
-fn wrapped(cv: &mut impl Surface, text: &str, cx: i32, top_y: i32, width_px: i32, color: u16) -> i32 {
-    chrome::wrapped(cv, text, cx, top_y, width_px, Font::Label, color)
-}
-
-/// The scan wait: the spinner over "Checking update..." until the board answers. Back cancels; a
+/// The scan wait: the spinner under "Checking update" until the board answers. Back cancels; a
 /// later answer is then dropped.
 #[derive(Debug, Default)]
 pub struct DfuCheckScreen {
@@ -58,18 +63,21 @@ impl DfuCheckScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        wait_card(cv, rx, &self.spin, rx.t(Msg::DfuTitle), rx.t(Msg::DfuChecking));
+        wait_card(cv, rx, &self.spin, rx.t(Msg::DfuChecking));
+        foot(cv, rx.w, rx.h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
     }
 }
 
-/// The two confirm rows (Install / Cancel); neither is guarded.
+/// The two confirm buttons (Install / Cancel); neither is guarded.
 const CONFIRM_GUARDS: [Guard; 2] = [Guard::Press; 2];
 const INSTALL: usize = 0;
+/// The left edge of the version table.
+const TABLE_X: i32 = ROW_X + 3;
+/// The height of a confirm button and the gap between the two.
+const CONFIRM_H: i32 = 42;
+const CONFIRM_GAP: i32 = 6;
 
-/// Side inset (px) the cards keep from the panel edges.
-const INSET: i32 = 12;
-
-/// The install confirm: the version table and the Install / Cancel rows.
+/// The install confirm: the version table, the notes, and the Install / Cancel buttons.
 #[derive(Debug)]
 pub struct DfuConfirmScreen {
     report: DfuScanReport,
@@ -97,22 +105,35 @@ impl DfuConfirmScreen {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
         title_frame(cv, w, h, rx.t(Msg::DfuConfirmTitle), "");
+        let cap = version_entry(cv, w, TITLE_BAR_H + 13, rx.t(Msg::DfuInstalled), &self.report.installed);
+        let cap = version_entry(cv, w, cap, rx.t(Msg::DfuStaged), &self.report.staged);
 
-        let mut y = TITLE_BAR_H + 12;
-        y = version_row(cv, w, y, rx.t(Msg::DfuInstalled), &self.report.installed);
-        y = version_row(cv, w, y + 4, rx.t(Msg::DfuStaged), &self.report.staged);
-
-        let note_y = y + chrome::wrapped_line_pitch(Font::Label) + 1;
+        let buttons_top = h - BOTTOM - 2 * CONFIRM_H - CONFIRM_GAP;
+        let mut notes: heapless::Vec<&str, 2> = heapless::Vec::new();
         if self.report.same_version() {
-            let after = wrapped(cv, rx.t(Msg::DfuSameVersion), w / 2, note_y, w - 2 * INSET, WARNING);
-            if self.report.first_install {
-                wrapped(cv, rx.t(Msg::DfuNoUndo), w / 2, after, w - 2 * INSET, WARNING);
+            let _ = notes.push(rx.t(Msg::DfuSameVersion));
+        }
+        if self.report.first_install {
+            let _ = notes.push(rx.t(Msg::DfuNoUndo));
+        }
+        if !notes.is_empty() {
+            // A note: a warning bar beside the dark lines, above the buttons and below the table.
+            const PITCH: i32 = 18;
+            let (x, room) = (ROW_X + 10, w - 2 * ROW_X - 10);
+            let count: i32 = notes.iter().map(|note| line_count(note, room, Font::Caption)).sum();
+            let bar_h = (count - 1) * PITCH + 15;
+            let mut y = (buttons_top - 21 - bar_h).max(cap - 2);
+            cv.fill(rect(ROW_X + 1, y, 3, bar_h), WARNING);
+            for note in notes {
+                let mut lines = WrappedLines::new(note, room, Font::Caption);
+                while let Some(line) = lines.next() {
+                    at_cap(cv, line, x, y, Font::Caption, TextAlign::Left, INK);
+                    y += PITCH;
+                }
             }
-        } else if self.report.first_install {
-            wrapped(cv, rx.t(Msg::DfuNoUndo), w / 2, note_y, w - 2 * INSET, WARNING);
         }
 
-        let geo = GuardedRowsGeometry::panel(w, h - 2 * 42 - 6 - 12, 42, 6);
+        let geo = GuardedRowsGeometry::panel(w, buttons_top, CONFIRM_H, CONFIRM_GAP);
         let items = [
             MenuItem { label: rx.t(Msg::DfuInstall), guard: CONFIRM_GUARDS[0] },
             MenuItem { label: rx.t(Msg::ExitCancel), guard: CONFIRM_GUARDS[1] },
@@ -121,56 +142,50 @@ impl DfuConfirmScreen {
     }
 }
 
-/// Draw one version-table row: the caption at the left inset, the version right-aligned. A version
-/// too wide to share the baseline wraps onto its own lines below. Returns the `y` past the row.
-fn version_row(cv: &mut impl Surface, w: i32, top_y: i32, caption: &str, version: &Version) -> i32 {
-    use palette::*;
-    let lh = chrome::wrapped_line_pitch(Font::Label) + 1;
-    let char_w = Font::Label.char_width() as i32;
-    let cap_w = caption.chars().count() as i32 * char_w;
-    let ver_w = version.chars().count() as i32 * char_w;
-    cv.text(caption, Point::new(INSET, top_y), Font::Label, TextAlign::Left, SUBTEXT);
-    if ver_w <= w - 2 * INSET - cap_w - 10 {
-        cv.text(version, Point::new(w - INSET, top_y), Font::Label, TextAlign::Right, INK);
-        top_y + lh
-    } else {
-        version_lines(cv, version, w - INSET, top_y + lh, w - 2 * INSET, Font::Label, TextAlign::Right, INK)
+/// Draw one entry of the version table, its caption's capitals at `cap`: the olive caption over
+/// the version, which wraps when it is too wide. Returns the capitals' top of the next caption.
+fn version_entry(cv: &mut impl Surface, w: i32, cap: i32, caption: &str, version: &Version) -> i32 {
+    at_cap(cv, caption, TABLE_X, cap, Font::Caption, TextAlign::Left, palette::SUBTEXT);
+    let mut cap = cap + 19;
+    for line in version_lines(version, (w - 2 * TABLE_X) / Font::Label.char_width() as i32) {
+        at_cap(cv, line, TABLE_X, cap, Font::Label, TextAlign::Left, palette::INK);
+        cap += LINE;
     }
+    cap + 8
 }
 
-/// Draw a version string char-wrapped to `width_px`, from `top_y`. A git-describe tag has no
-/// spaces, so the word-wrapping [`wrapped`] cannot break it. Returns the `y` past the last line.
-#[allow(clippy::too_many_arguments)]
-fn version_lines(
-    cv: &mut impl Surface,
-    version: &str,
-    x: i32,
-    top_y: i32,
-    width_px: i32,
-    font: Font,
-    align: TextAlign,
-    color: u16,
-) -> i32 {
-    let budget = (width_px / font.char_width() as i32).max(1) as usize;
-    let lh = chrome::wrapped_line_pitch(font) + 1;
-    let mut y = top_y;
-    let mut line: heapless::String<48> = heapless::String::new();
-    for ch in version.chars() {
-        if line.chars().count() >= budget {
-            cv.text(&line, Point::new(x, y), font, align, color);
-            y += lh;
-            line.clear();
+/// A version cut into lines of at most `budget` chars. A git-describe tag has no spaces, so a line
+/// breaks before its last hyphen that keeps it in the budget, else at the budget.
+pub(crate) fn version_lines(version: &str, budget: i32) -> impl Iterator<Item = &str> {
+    let budget = budget.max(1) as usize;
+    let mut rest = version;
+    core::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
         }
-        let _ = line.push(ch);
-    }
-    if !line.is_empty() {
-        cv.text(&line, Point::new(x, y), font, align, color);
-        y += lh;
-    }
-    y
+        let mut cut = rest.char_indices().nth(budget).map_or(rest.len(), |(at, _)| at);
+        if cut < rest.len() {
+            if let Some((at, _)) = rest.char_indices().skip(1).take(budget).filter(|&(_, c)| c == '-').last() {
+                cut = at;
+            }
+        }
+        let (line, tail) = rest.split_at(cut);
+        rest = tail;
+        Some(line)
+    })
 }
 
-/// The arming wait: the spinner over "Preparing update..." while the board drains the install
+/// The number of lines `text` wraps to in `room` px.
+fn line_count(text: &str, room: i32, font: Font) -> i32 {
+    let mut lines = WrappedLines::new(text, room, font);
+    let mut n = 0;
+    while lines.next().is_some() {
+        n += 1;
+    }
+    n
+}
+
+/// The arming wait: the spinner under "Preparing update" while the board drains the install
 /// one-shot. It ignores all input, because an arm cannot be cancelled.
 #[derive(Debug, Default)]
 pub struct DfuProgressScreen {
@@ -191,7 +206,7 @@ impl DfuProgressScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        wait_card(cv, rx, &self.spin, rx.t(Msg::DfuTitle), rx.t(Msg::DfuPreparing));
+        wait_card(cv, rx, &self.spin, rx.t(Msg::DfuPreparing));
     }
 }
 
@@ -215,12 +230,64 @@ impl DfuInstallingScreen {
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
+        let width = w - 2 * INSET;
         title_frame(cv, w, h, rx.t(Msg::DfuTitle), "");
-        let after_head =
-            chrome::wrapped(cv, rx.t(Msg::DfuInstalling), w / 2, TITLE_BAR_H + 40, w - 2 * INSET, Font::Body, INK);
-        let after_body = wrapped(cv, rx.t(Msg::DfuInstallingBody), w / 2, after_head + 16, w - 2 * INSET, INK);
-        wrapped(cv, rx.t(Msg::DfuInstallingPower), w / 2, after_body + 12, w - 2 * INSET, WARNING);
+        let after_head = chrome::wrapped(cv, rx.t(Msg::DfuInstalling), w / 2, TITLE_BAR_H + 40, width, Font::Body, INK);
+        let after_body =
+            chrome::wrapped(cv, rx.t(Msg::DfuInstallingBody), w / 2, after_head + 16, width, Font::Label, INK);
+        chrome::wrapped(cv, rx.t(Msg::DfuInstallingPower), w / 2, after_body + 12, width, Font::Label, WARNING);
     }
+}
+
+/// The height of the OK button of a notice.
+const OK_H: i32 = 45;
+/// From the top of a notice's glyph to the top of the first line under it.
+const GLYPH_H: i32 = 58;
+
+/// Draw a notice: the title, the warning triangle (or the check when `done`) over a body of
+/// `body_h` px, the two centred together between the title bar and the OK button, and the OK
+/// button. Returns the top of the body, which the caller draws.
+fn notice(cv: &mut impl Surface, rx: &Render, title: Msg, done: bool, body_h: i32) -> i32 {
+    let (w, h) = (rx.w, rx.h);
+    title_frame(cv, w, h, rx.t(title), "");
+    let ok_top = h - BOTTOM - OK_H;
+    let top = (TITLE_BAR_H + ok_top - GLYPH_H - body_h) / 2;
+    let c = Point::new(w / 2, top + 22);
+    if done {
+        card_check(cv, c, 24);
+    } else {
+        card_triangle(cv, c, 22);
+    }
+    let ok = [MenuItem { label: rx.t(Msg::ExitOk), guard: Guard::Press }];
+    draw_guarded_rows(cv, &ok, 0, 0.0, GuardedRowsGeometry::panel(w, ok_top, OK_H, 0));
+    top + GLYPH_H
+}
+
+/// Draw `text` in centred Label lines across the panel from `top`. Returns the top past them.
+fn sentence(cv: &mut impl Surface, w: i32, text: &str, top: i32) -> i32 {
+    let mut y = top;
+    let mut lines = WrappedLines::new(text, w - 2 * INSET, Font::Label);
+    while let Some(line) = lines.next() {
+        cv.text(line, Point::new(w / 2, y), Font::Label, TextAlign::Center, palette::INK);
+        y += LINE;
+    }
+    y
+}
+
+/// Draw `version` in centred Label lines from `top`.
+fn centred_version(cv: &mut impl Surface, w: i32, version: &str, top: i32) {
+    for (i, line) in version_lines(version, version_budget(w)).enumerate() {
+        cv.text(line, Point::new(w / 2, top + i as i32 * LINE), Font::Label, TextAlign::Center, palette::INK);
+    }
+}
+
+fn version_budget(w: i32) -> i32 {
+    (w - 2 * INSET) / Font::Label.char_width() as i32
+}
+
+/// The height of `version` in centred Label lines.
+fn version_h(w: i32, version: &str) -> i32 {
+    version_lines(version, version_budget(w)).count() as i32 * LINE
 }
 
 /// Which half of the flow the error card reports.
@@ -232,7 +299,7 @@ pub enum DfuErrorReason {
     Install(DfuInstallError),
 }
 
-/// The error card: a [`DfuErrorReason`] as plain copy. Any Back dismisses it.
+/// The error card: a [`DfuErrorReason`] as plain copy, and OK. Select or Back dismisses it.
 #[derive(Debug)]
 pub struct DfuErrorScreen {
     reason: DfuErrorReason,
@@ -266,10 +333,6 @@ impl DfuErrorScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        use palette::*;
-        let (w, h) = (rx.w, rx.h);
-        title_frame(cv, w, h, rx.t(Msg::DfuTitle), "");
-        card_triangle(cv, Point::new(w / 2, TITLE_BAR_H + 46), 22);
         let scan_msg = |e: DfuScanError| match e {
             DfuScanError::NotFound => Msg::DfuNotFound,
             DfuScanError::Unreadable => Msg::DfuUnreadable,
@@ -285,12 +348,15 @@ impl DfuErrorScreen {
             DfuErrorReason::Install(DfuInstallError::SnapshotFailed) => Msg::DfuInstallSnapshotFailed,
             DfuErrorReason::Install(DfuInstallError::StateWriteFailed) => Msg::DfuInstallStateWrite,
         };
-        wrapped(cv, rx.t(key), w / 2, TITLE_BAR_H + 84, w - 32, INK);
+        let text = rx.t(key);
+        let w = rx.w;
+        let top = notice(cv, rx, Msg::DfuTitle, false, line_count(text, w - 2 * INSET, Font::Label) * LINE);
+        sentence(cv, w, text, top);
     }
 }
 
-/// The one-time "Updated to vX" toast the first healthy boot after an update shows. Any press or
-/// Back dismisses it.
+/// The one-time "Updated to vX" card the first healthy boot after an update shows. Select or Back
+/// dismisses it.
 #[derive(Debug)]
 pub struct DfuUpdatedScreen {
     version: Version,
@@ -298,13 +364,7 @@ pub struct DfuUpdatedScreen {
 
 impl DfuUpdatedScreen {
     pub(crate) fn new(_permit: CardPermit, version: &str) -> Self {
-        let mut v = Version::new();
-        for ch in version.chars() {
-            if v.push(ch).is_err() {
-                break;
-            }
-        }
-        DfuUpdatedScreen { version: v }
+        DfuUpdatedScreen { version: crate::dfu::clamp(version) }
     }
 
     pub fn handle(&mut self, g: Gesture, _cx: &mut Ctx) -> Transition {
@@ -315,18 +375,19 @@ impl DfuUpdatedScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        use palette::*;
-        let (w, h) = (rx.w, rx.h);
-        title_frame(cv, w, h, rx.t(Msg::DfuUpdatedTitle), "");
-        card_check(cv, Point::new(w / 2, TITLE_BAR_H + 56), 24);
-        chrome::wrapped(cv, rx.t(Msg::DfuUpdated), w / 2, TITLE_BAR_H + 104, chrome::copy_w(w), Font::Body, INK);
-        version_lines(cv, &self.version, w / 2, TITLE_BAR_H + 134, w - 2 * INSET, Font::Body, TextAlign::Center, AMBER);
+        /// From the top of the Body line to the top of the version.
+        const HEAD: i32 = 39;
+        let w = rx.w;
+        let top = notice(cv, rx, Msg::DfuUpdatedTitle, true, HEAD + version_h(w, &self.version));
+        let at = Point::new(w / 2, top);
+        cv.text(rx.t(Msg::DfuUpdated), at, Font::Body, TextAlign::Center, palette::INK);
+        centred_version(cv, w, &self.version, top + HEAD);
     }
 }
 
 /// The one-time "UPDATE FAILED" card the first boot after a failed update shows. It carries the
-/// [`DfuFailure`] verdict and, when the arm marker survived, the staged version. Any press or Back
-/// dismisses it.
+/// [`DfuFailure`] verdict and, when the arm marker survived, the version of the update package.
+/// Select or Back dismisses it.
 #[derive(Debug)]
 pub struct DfuFailedScreen {
     why: DfuFailure,
@@ -350,17 +411,22 @@ impl DfuFailedScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        use palette::*;
-        let (w, h) = (rx.w, rx.h);
-        title_frame(cv, w, h, rx.t(Msg::DfuFailedTitle), "");
-        card_triangle(cv, Point::new(w / 2, TITLE_BAR_H + 46), 22);
-        let msg = match self.why {
-            DfuFailure::NotStarted => rx.t(Msg::DfuFailedNotStarted),
-            DfuFailure::Reverted => rx.t(Msg::DfuFailedReverted),
-        };
-        let bottom = wrapped(cv, msg, w / 2, TITLE_BAR_H + 84, w - 32, INK);
+        /// From the end of the sentence to the top of the caption, and from there to the version.
+        const GAP: i32 = 9;
+        const CAPTION: i32 = 20;
+        let w = rx.w;
+        let msg = rx.t(match self.why {
+            DfuFailure::NotStarted => Msg::DfuFailedNotStarted,
+            DfuFailure::Reverted => Msg::DfuFailedReverted,
+        });
+        let package_h = self.staged.as_ref().map_or(0, |v| GAP + CAPTION + version_h(w, v));
+        let body_h = line_count(msg, w - 2 * INSET, Font::Label) * LINE + package_h;
+        let top = notice(cv, rx, Msg::DfuFailedTitle, false, body_h);
+        let end = sentence(cv, w, msg, top);
         if let Some(v) = &self.staged {
-            version_lines(cv, v, w / 2, bottom + 22, w - 2 * INSET, Font::Body, TextAlign::Center, AMBER);
+            let at = Point::new(w / 2, end + GAP);
+            cv.text(rx.t(Msg::DfuPackage), at, Font::Caption, TextAlign::Center, palette::SUBTEXT);
+            centred_version(cv, w, v, end + GAP + CAPTION);
         }
     }
 }
@@ -397,6 +463,15 @@ mod tests {
             crate::dfu::DfuEffect::Scan { .. } => DfuAction::Scan,
             crate::dfu::DfuEffect::ArmInstall { .. } => DfuAction::Install,
         })
+    }
+
+    #[test]
+    fn a_version_breaks_before_its_last_hyphen_that_fits() {
+        let lines = |v: &'static str, budget| version_lines(v, budget).collect::<std::vec::Vec<_>>();
+        assert_eq!(lines("v1.0.0-14-g0a1b2c3-dirty", 18), ["v1.0.0-14-g0a1b2c3", "-dirty"]);
+        assert_eq!(lines("v1.0.0-14-g0a1b2c3-dirty", 16), ["v1.0.0-14", "-g0a1b2c3-dirty"]);
+        assert_eq!(lines("0.1.0", 12), ["0.1.0"]);
+        assert_eq!(lines("abcdefgh", 3), ["abc", "def", "gh"], "no hyphen: a cut at the budget");
     }
 
     #[test]

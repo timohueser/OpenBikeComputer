@@ -164,7 +164,7 @@ fn seeds(language: Language) -> Vec<Seed> {
         Screen::Power(SettingsPage::new(&page::POWER)),
         Screen::System(SettingsPage::new(&page::SYSTEM)),
         Screen::DateTime(SettingsPage::new(&page::DATETIME)),
-        Screen::Firmware(SettingsPage::new(&page::FIRMWARE)),
+        Screen::Firmware(crate::screen::FirmwareScreen),
         Screen::StatFields(StatFieldsScreen::new()),
         Screen::AddField(AddFieldScreen::new()),
         Screen::Sensors(SensorsScreen::new()),
