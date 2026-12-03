@@ -210,9 +210,9 @@ command = "bash -c 'cd sim/m33-profile && cargo build --release --locked'"
 platforms = ["linux", "macos"]
 triggers = ["sim/m33-profile/**"]
 
-# The fuzz targets: a standalone Cargo root on a nightly toolchain that no CI job builds. A
-# change to it is checked by formatting it and building every target; firmware/fuzz/README.md
-# has how to run one.
+# The fuzz targets: a standalone Cargo root on a nightly toolchain. No pull request check builds
+# it: a change to it is checked by formatting it and building every target, and `test-weekly.yml`
+# runs every target each Monday. firmware/fuzz/README.md has how to run one.
 [[suite]]
 id = "firmware.fuzz"
 route = "manual"

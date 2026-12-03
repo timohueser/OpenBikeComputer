@@ -5,8 +5,9 @@ file on it, the link, a sensor, the update. A failure is a panic, an access the 
 or an input that takes far longer than a valid one of its size. The device must answer each of
 these with an error.
 
-This is a standalone Cargo root that no CI job builds. The fuzzer needs a nightly toolchain; the
-product stays on stable.
+This is a standalone Cargo root. No pull request check builds it; `test-weekly.yml` runs
+`campaign.sh 300` each Monday from the corpus of the week before, and its artifact holds the logs
+and the input of a finding. The fuzzer needs a nightly toolchain; the product stays on stable.
 
 ```sh
 rustup toolchain install nightly --component llvm-tools rust-src    # once
