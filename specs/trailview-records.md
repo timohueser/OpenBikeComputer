@@ -6,7 +6,7 @@ The far block holds the record lines that reach the cell, each with a run of its
 draw the ways from their lines alone. The viewer keeps both blocks in its records texture and in its device
 cache.
 
-- Version: word 0 of each block, `MAGIC` 0x4f42_5218 of the near block and `MAGIC_FAR` 0x4f42_4603 of the far
+- Version: word 0 of each block, `MAGIC` 0x4f42_5219 of the near block and `MAGIC_FAR` 0x4f42_4603 of the far
   block. A change of a layout changes its magic.
 - Writers: `records::near` and `records::far_block` of `host/obc-ground-plan/src/faces/records/`, through the
   bridge `builder/ground-plan-wasm` in the viewer's plan worker.
@@ -33,7 +33,7 @@ the layout changes `MAGIC`.
 | sidewalks | the ramps' `end_slope` and `end_round_m`, the count of record lines R; per record line `WALK_LINE` words: its first rule (bits 0-19) and its count of rules, its class's sidewalk width in cm (low half), kerb rise in mm (bits 16-23) and kerb top's width in cm; then the rules, `WALK_RULE` words each: the tip x, y (units), its unit direction (`pack2x16snorm`), the width there in cm (low half), whether its slab lies on the direction's left (bit 16) and how far across it reaches in cm (bits 17-31) (`walk::End`) |
 | blend edges | `BLEND` words each: the ends a (x, y) and b (x, y) as i32 bits, the label of the blend face, the label of the face beyond (u32::MAX for terrain) |
 | outline edges | `EDGE` words each (`edge_ends`, `edge_line`): the end a (x, y) as i32 bits with the paved face on the left; b − a as two i16 (x low); the host line, low half, and the terrain's grade outward at a in 1/`GRADE_STEPS` (i16, `i16::MIN` unknown), high half; the paved height at a and at b; the plain terrain where the cones from a and from b start to let go (NaN unknown); the grade at b, low half, and the turn at b in 1/`TURN_STEPS` of π (i16, `i16::MIN` none), high half; the turn at a, low half |
-| bins | `BINS`² headers of `HEADER` words (the first word of the bin's items; the counts of items and segments; of height segments and height discs; the words of the items and the count of blend edges), then per bin its candidate items, segments, height segments, height discs, blend edges, and in half words (the first low) the count of its outline edges followed by them |
+| bins | `BINS`² headers of `HEADER` words (the first word of the bin's items; the counts of items and segments; the count of height segments; the words of the items and the count of blend edges), then per bin its candidate items, segments, height segments, blend edges, and in half words (the first low) the count of its outline edges followed by them |
 
 Floats are f32 bits. A side is right or left of the line's direction in frame axes (y south).
 A candidate item is its index with its winding number at the bin's reference point (its middle
