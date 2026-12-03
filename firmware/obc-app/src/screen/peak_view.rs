@@ -6,14 +6,19 @@
 use core::fmt::Write as _;
 
 use embedded_graphics::prelude::Point;
-use obc_render::{rect, text::Font, text::TextAlign, Surface};
+use obc_render::{rect, text::text_width, text::Font, text::TextAlign, Surface};
 
 use crate::input::Gesture;
 use crate::peak_view::{runtime::Status, PeakViewProfile};
 use crate::Msg;
 
 use super::vocab::spinner::Spinner;
-use super::{palette, vocab::fmt::distance_short, vocab::marquee::fit, Ctx, Render, Transition};
+use super::{
+    palette,
+    vocab::fmt::{distance_short, spaced_unit},
+    vocab::marquee::fit,
+    Ctx, Render, Transition,
+};
 
 const FULL_Q4: i32 = 360 * 4;
 const HALF_Q4: i32 = FULL_Q4 / 2;
@@ -381,24 +386,33 @@ fn draw_ledger(cv: &mut impl Surface, rx: &Render, profile: &PeakViewProfile, se
     };
 
     let info = rx.landmarks.peak_source == Some(peak.source) && rx.landmarks.has_content();
-    // The info disc takes two cells off the name.
-    let name_budget = ledger_budget - if info { 2 * Font::Label.char_width() as i32 } else { 0 };
+    // Select reads the summit's article: the key beside the name says so.
+    let mut name_budget = ledger_budget;
     if info {
-        cv.disc(Point::new(rx.w - 16, top + 17), 9, palette::WOOD);
-        cv.text("i", Point::new(rx.w - 16, top + 5), Font::Label, TextAlign::Center, palette::BAR_TEXT);
+        let key = rect(rx.w - super::vocab::rows::ROW_X - READ_KEY_W, top + 3, READ_KEY_W, 29);
+        let ink = super::vocab::rows::raised(cv, key, true, super::vocab::rows::Guard::Press, 0.0);
+        let c = Point::new(key.top_left.x + 15, key.center().y);
+        cv.disc(c, 9, palette::WOOD);
+        cv.text_vcentered("i", c.x, (c.y - 9, 19), Font::Label, TextAlign::Center, palette::BAR_TEXT);
+        cv.text_vcentered(rx.t(Msg::AssistantRead), c.x + 15, (key.top_left.y, 29), Font::Label, TextAlign::Left, ink);
+        name_budget = key.top_left.x - 8 - 10;
     }
-    let name_row = rect(10, top + 5, rx.w - if info { 44 } else { 20 }, Font::Label.line_height() as i32);
-    let name = rx.marquee.fit(peak.name.as_str(), name_budget, Font::Label, Some(name_row));
-    cv.text(&name, Point::new(10, top + 5), Font::Label, TextAlign::Left, palette::INK);
+    let font = if text_width(peak.name.as_str(), Font::Body) as i32 <= name_budget { Font::Body } else { Font::Label };
+    let name_row = rect(10, top + 5, name_budget, font.line_height() as i32);
+    let name = rx.marquee.fit(peak.name.as_str(), name_budget, font, Some(name_row));
+    cv.text_vcentered(&name, 10, (top + 3, 29), font, TextAlign::Left, palette::INK);
     let mut details: heapless::String<40> = heapless::String::new();
     if let Some(meters) = peak.elevation_m {
         let elevation = libm::roundf(rx.settings.units.elev(meters as f32)) as i32;
-        let _ = write!(details, "{}{}  ", elevation, rx.settings.units.elev_label());
+        let _ = write!(details, "{} {}   ", elevation, rx.settings.units.elev_label());
     }
-    let distance = distance_short(peak.distance_m, rx.settings.units);
+    let distance: heapless::String<12> = spaced_unit(&distance_short(peak.distance_m, rx.settings.units));
     let _ = write!(details, "{}  {}", distance, cardinal(peak.azimuth_q4));
     cv.text(&details, Point::new(10, top + 34), Font::Label, TextAlign::Left, palette::SUBTEXT);
 }
+
+/// The width of the Read key beside a summit that has an article.
+const READ_KEY_W: i32 = 84;
 
 fn cardinal(azimuth_q4: u16) -> &'static str {
     const CARDINALS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];

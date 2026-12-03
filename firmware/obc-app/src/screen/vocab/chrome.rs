@@ -49,6 +49,16 @@ pub(crate) fn name_chrome(cv: &mut impl Surface, w: i32, h: i32, name: &str, rig
     chrome(cv, w, h, Title::Name(name), right, w - 14);
 }
 
+/// The titled wood bar of [`title_frame`] alone: for a page that draws its own background.
+pub(crate) fn title_bar(cv: &mut impl Surface, w: i32, title: &str, right: &str) {
+    bar(cv, w, Title::Screen(title), right, w - 14);
+}
+
+/// The frame's thin rounded outline.
+pub(crate) fn frame_outline(cv: &mut impl Surface, w: i32, h: i32) {
+    cv.round_outline(rect(4, 4, w - 8, h - 8), 8, palette::WOOD_LIGHT);
+}
+
 /// The gap between the title and the right readout, and between the readout and the BLE rune.
 const TITLE_GAP: i32 = 8;
 
@@ -60,9 +70,13 @@ enum Title<'a> {
 }
 
 fn chrome(cv: &mut impl Surface, w: i32, h: i32, title: Title, right: &str, right_x: i32) {
+    frame_outline(cv, w, h);
+    bar(cv, w, title, right, right_x);
+}
+
+fn bar(cv: &mut impl Surface, w: i32, title: Title, right: &str, right_x: i32) {
     use palette::*;
     let right_w = if right.is_empty() { 0 } else { text_width(right, Font::Label) as i32 + TITLE_GAP };
-    cv.round_outline(rect(4, 4, w - 8, h - 8), 8, WOOD_LIGHT);
     cv.round(rect(4, 4, w - 8, TITLE_BAR_H), 6, WOOD);
     let mut caps = heapless::String::<64>::new();
     let title = match title {

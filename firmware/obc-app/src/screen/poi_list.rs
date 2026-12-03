@@ -226,7 +226,7 @@ impl PoiListScreen {
             .collect();
         let total = visible.len();
 
-        let geo = ListGeometry::filling_below_title(w, h, ROW_H, 6, 14, Separators::All);
+        let geo = ListGeometry::filling_below_title(w, h, ROW_H, 6, super::vocab::rows::ROW_X, Separators::None);
         let pos = visible.iter().position(|i| *i == self.selected).map_or(0, |i| i + 1);
         let title = rx.t(super::poi_menu::category_msg(self.category));
         list::list_frame(cv, w, h, title, pos, total, geo.visible);
@@ -362,6 +362,7 @@ fn draw_poi_row(
     closed: &str,
 ) {
     use palette::*;
+    super::vocab::rows::raised(cv, row.area, row.selected, super::vocab::rows::Guard::Press, 0.0);
     let x = row.area.top_left.x + 8;
     let top = row.area.top_left.y;
 
@@ -378,6 +379,7 @@ fn draw_poi_row(
     }
     let mut dist: heapless::String<12> = heapless::String::new();
     write_distance_coarse(&mut dist, "", poi.distance_m, units);
+    let dist: heapless::String<12> = super::vocab::fmt::spaced_unit(&dist);
     let mut text_x = x;
     if let (Some(fix), Some(heading)) = (fix, heading) {
         let arrow_mid = line2_top + Font::Label.cap_mid() as i32;
