@@ -563,45 +563,49 @@ est = "est."
 ok = "OK"
 # The controls hint beside the Up and Down glyphs.
 choose = "Choose"
-# The button lesson. It names the buttons in English in every language, so `hold_back` keeps "BACK".
+# The button lesson. It names the buttons in English in every language, so `hold_back_menu` keeps
+# "BACK". `tried` goes under the count of buttons pressed, inside the drawn device: five Label
+# characters fit, six Caption ones.
 buttons_title = "BUTTONS"
 press_each = "Press each button"
-hold_back = "Hold BACK"
-menu_anywhere = "Menu from anywhere"
+tried = "tried"
+after_setup = "After setup"
+hold_back_menu = "Hold BACK for menu"
 continue = "Continue"
 skip = "Skip"
-# The titles of the units, theme and effort steps.
+# The titles of the units, theme and effort steps, and the heading over the effort step's examples.
 units = "UNITS"
 theme = "THEME"
 effort = "ZONES"
+ride_examples = "Ride examples"
 # The sensors step's scan list titles, one per kind. Each fits beside the step count.
 heart_rate = "HEART RATE"
 power = "POWER"
 cadence = "CADENCE"
-# The pairing step: its title, its Back hint, and the page that asks to ride without the app.
+# The pairing step: its title, its Back hint, and the page that asks how to go on without the app:
+# show the code, with what the app adds, or continue offline, with what works without it.
 qr = "GET THE APP"
 no_app = "No app?"
 no_app_title = "WITHOUT APP"
-offline = "Works offline"
-needs_app = "Needs the app"
+with_app = "With the app"
 recording = "Ride recording"
 ride_sync = "Ride sync"
 show_code = "Show the code"
+continue_offline = "Continue offline"
 # The page a bond opens on the pairing step.
 paired_title = "PAIRED"
 phone_paired = "Phone paired"
-# The closing page: its title, then a line each for the phone (`phone_paired` or `no_phone`), the
-# sensors and the zones. The count of saved sensors goes before `sensor` (one) or `sensors`.
-# `add_later` shows under the lines when one is skipped, and `lets_ride` is the hint beside OK.
+# The closing page: its title, then what setup saved under `saved` (`phone_paired`, the count of
+# saved sensors before `sensor` (one) or `sensors`, and `zones_set`), and what it skipped under
+# `add_later`, where `effort_zones` names the zones. `open_home` is its one button.
 all_set = "ALL SET"
-no_phone = "No phone"
+saved = "Saved"
 sensor = "sensor"
 sensors = "sensors"
-no_sensors = "No sensors"
 zones_set = "Zones set"
-no_zones = "No zones"
+effort_zones = "Effort zones"
 add_later = "Add later in Settings"
-lets_ride = "Let's ride"
+open_home = "Open Home"
 
 # --- Boot-time recovered ride ---
 [ride_recovery]
