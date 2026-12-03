@@ -330,7 +330,7 @@ def ground_problems(ground, ids):
         entry = needs(("source", "protocol", "combine", "legend"), obj({
             "source": source, "protocol": one_of(*sources.PROTOCOLS), "layer": text, "field": text, "member": text,
             "px_m": positive, "values": entries(text), "parts": part_bounds,
-            "combine": one_of(*sources.COMBINES), "reach_m": positive, "about": text, "legend": legend(name)}))
+            "combine": one_of(*sources.COMBINES), "reach_m": positive, "survey": text, "about": text, "legend": legend(name)}))
         spec = ground.get(layer, {})
         out += obj({"about": text, "refines": each(ids[names], listed(name)),
                     "sources": lambda v, p: []})(spec, layer)
@@ -348,8 +348,8 @@ def ground_problems(ground, ids):
             if "values" in found and protocol != "raster":
                 out.append(f"{at}.values: only a raster source has values")
             if isinstance(found.get("values"), dict):
-                out += [f"{at}.values: {said(key)} is not a byte value" for key in found["values"]
-                        if not (re.fullmatch(r"0|[1-9][0-9]{0,2}", key) and int(key) < 256)]
+                out += [f"{at}.values: {said(key)} is not a 16-bit value" for key in found["values"]
+                        if not (re.fullmatch(r"0|[1-9][0-9]{0,4}", key) and int(key) < 1 << 16)]
             if protocol in sources.CAPTURED and fetch.get("kind") != "capture":
                 out.append(f"{at}.protocol: {protocol} is captured, and {found['source']} is not a capture source")
     return [f"ground.json: {problem}" for problem in out]
