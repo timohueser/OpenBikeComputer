@@ -198,7 +198,7 @@ avg_grad = "Ø STEIG."
 # --- The riding Map ---
 [map]
 no_gps_fix = "Kein GPS-Fix"
-off_route = "abseits "
+off_route = "Abseits "
 press_to_start = "Drücken zum Starten"
 
 # --- The Statistics riding screen ---
@@ -463,12 +463,21 @@ route_removed = "Route entfernt"
 recording = "Fahrt läuft"
 
 # --- Create-route (nav) confirm / planning / fail cards ---
-# --- The Detour flow: planning copy, preview title, failure hints ---
+# --- The Detour flow: planning copy, the chooser and preview sheets, failure hints ---
 [detour]
 title = "UMLEITUNG"
 planning = "Wird geplant..."
 commit_failed = "Umleitung fehlgeschlagen."
 rejoin_hint = "Späteren Wiedereinstieg wählen."
+rejoin_point = "Wiedereinstieg"
+ahead = "voraus"
+preview = "Vorschau"
+route = "Route"
+detour = "Umweg"
+longer = "länger"
+shorter = "kürzer"
+climb_change = "Höhenmeter"
+use = "Übernehmen"
 
 [nav_route]
 title = "ROUTE ERSTELLEN"

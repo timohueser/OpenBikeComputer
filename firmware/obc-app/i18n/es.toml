@@ -198,7 +198,7 @@ avg_grad = "P. MEDIA"
 # --- The riding Map ---
 [map]
 no_gps_fix = "Sin GPS"
-off_route = "fuera ruta "
+off_route = "Fuera ruta "
 press_to_start = "Pulsa para empezar"
 
 # --- The Statistics riding screen ---
@@ -462,12 +462,21 @@ route_removed = "Ruta eliminada"
 recording = "Grabando salida"
 
 # --- Create-route (nav) confirm / planning / fail cards ---
-# --- The Detour flow: planning copy, preview title, failure hints ---
+# --- The Detour flow: planning copy, the chooser and preview sheets, failure hints ---
 [detour]
 title = "DESVÍO"
 planning = "Planeando desvío..."
 commit_failed = "Fallo al aplicar desvío."
 rejoin_hint = "Prueba un reenganche más lejano."
+rejoin_point = "Reenganche"
+ahead = "adelante"
+preview = "Ver desvío"
+route = "Ruta"
+detour = "Desvío"
+longer = "más"
+shorter = "menos"
+climb_change = "Desnivel"
+use = "Usar desvío"
 
 [nav_route]
 title = "CREAR RUTA"

@@ -557,6 +557,15 @@ script = "{detour_pre} C d p w"
 expect = "Detour"
 args = ["--gpx", "{upgpx}", "--at", "25"]
 
+# One step past the shortest rejoin: both step marks are solid.
+[[frame]]
+name = "detour-chooser-700"
+map = "{monaco}"
+env = "monaco-route"
+script = "{detour_pre} C d p d w"
+expect = "Detour"
+args = ["--gpx", "{upgpx}", "--at", "25"]
+
 [[frame]]
 name = "detour-planning"
 map = "{monaco}"
