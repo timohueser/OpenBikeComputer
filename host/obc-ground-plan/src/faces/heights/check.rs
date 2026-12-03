@@ -101,12 +101,13 @@ fn audit(words: &[u32], terrain: &Terrain, cell: CellKey, q: [f64; 2]) -> Option
     let items = super::bin_items(&b, q)?;
     let present = super::present(&b, q, &p, [material, u32::MAX], &items);
     let h = super::by_label(&b, q, &present.recs, &items, label, t, &p).0;
-    // A host face misses its host; a blend face has none, and misses every record of its kind, except a platform
-    // (`apart`), which takes the terrain where no record reaches it.
-    let missing = match rule {
-        3 => !apart(words, label) && !present.recs.iter().any(|r| r.water == b.water(material)),
-        _ => material != u32::MAX && !present.recs.iter().any(|r| r.line == material),
-    };
+    // A host face misses its host; a blend face has none, and misses every record of its kind. A platform (`apart`)
+    // takes the terrain where its track's record does not reach it.
+    let missing = !apart(words, label)
+        && match rule {
+            3 => !present.recs.iter().any(|r| r.water == b.water(material)),
+            _ => material != u32::MAX && !present.recs.iter().any(|r| r.line == material),
+        };
     let full = present.full || (rule == 3 && super::regions_full(words, q, label.unwrap_or(u32::MAX), &p));
     let water = label.is_some_and(|id| self::label(words, id)[0] & 0xff == Surface::Water as u32) && rule == 2;
     let host = present.recs.iter().find(|r| r.line == material);

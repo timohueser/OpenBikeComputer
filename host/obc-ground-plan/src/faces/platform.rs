@@ -1,9 +1,10 @@
 //! The platforms' candidates: an area's rings, or a line's stroke of half-width `width / 2`, else
-//! `platform_half_m`. A platform beats the rail bed, so the heights can stand a wall at their edge.
+//! `platform_half_m`. A platform beats the rail bed, so the heights can stand a wall at their edge. It lies on one
+//! track's surface: the rail line nearest the platform as a whole, as tracks part at a station's throat.
 
-use super::geom::area2;
+use super::geom::{area2, nearest_on, P};
 use super::stroke::{pieces_along, union};
-use super::{Cand, Ctx, Label, Rank};
+use super::{Cand, Ctx, Label, Rank, WayLine};
 use crate::faces::{FaceStats, HeightRule, Owner, Surface};
 use crate::sections::leading_number;
 use crate::tile::Geometry;
@@ -11,7 +12,13 @@ use crate::CellInput;
 
 /// The candidates of the input's platforms that reach the window `bx`. A platform without vertex
 /// heights is skipped: the heights have no level for it.
-pub(super) fn candidates(ctx: &Ctx, input: &CellInput, bx: [i32; 4], stats: &mut FaceStats) -> Vec<Cand> {
+pub(super) fn candidates(
+    ctx: &Ctx,
+    input: &CellInput,
+    lines: &[WayLine],
+    bx: [i32; 4],
+    stats: &mut FaceStats,
+) -> Vec<Cand> {
     let plan = &ctx.rules.plan;
     let mut out = Vec::new();
     for (index, f) in input.features.iter().enumerate() {
@@ -51,9 +58,8 @@ pub(super) fn candidates(ctx: &Ctx, input: &CellInput, bx: [i32; 4], stats: &mut
         let label = Label {
             owner: Owner::Platform(index as u32),
             surface: Surface::Platform,
-            // A blend face over the records present: no host, which would change inside the face.
-            rule: HeightRule::Blend,
-            material: None,
+            rule: HeightRule::Owner,
+            material: track(lines, &rings),
             crossing: None,
             rank: plan.rank(Rank::Platform),
             reach_m: plan.platform_reach_m as f32,
@@ -73,6 +79,13 @@ pub(super) fn candidates(ctx: &Ctx, input: &CellInput, bx: [i32; 4], stats: &mut
         });
     }
     out
+}
+
+/// The rail line with the least sum of squared distances to the rings' vertices, the least way of an equal sum.
+fn track(lines: &[WayLine], rings: &[Vec<P>]) -> Option<u32> {
+    let d = |l: &WayLine, q: &P| l.p.windows(2).map(|s| u128::from(nearest_on(s[0], s[1], q.map(i64::from)).0)).min();
+    let sum = |l: &WayLine| rings.iter().flatten().map(|q| d(l, q)).sum::<Option<u128>>();
+    (lines.iter().filter(|l| l.rail && !l.sec.water)).filter_map(|l| Some((sum(l)?, l.way))).min().map(|(_, w)| w)
 }
 
 /// A vertex of the rings that every cell finds alike: the least.
