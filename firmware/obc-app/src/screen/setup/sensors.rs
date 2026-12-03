@@ -1,12 +1,8 @@
 //! Setup's sensors step: the three sensor slots, each with a drawing of its sensor, and the scan
 //! list for one slot, which shows how to wake the sensor while it searches.
 
-use core::fmt::Write;
-
-use embedded_graphics::primitives::Rectangle;
 use obc_render::{
-    rect,
-    text::{text_width, Font, TextAlign},
+    text::{Font, TextAlign},
     Surface,
 };
 
@@ -15,14 +11,13 @@ use crate::screen::settings::{kind_msg, status_line, wake_msg, SensorScanScreen}
 use crate::settings::{Settings, SetupStep, SENSOR_SLOTS};
 use crate::Msg;
 
-use super::super::vocab::chrome::{copy_w, wrapped, TITLE_BAR_H};
-use super::super::vocab::fmt::write_ble_address;
+use super::super::vocab::art;
 use super::super::vocab::foot::{foot, Part};
-use super::super::vocab::list::{on_step, scrollbar, window_start};
+use super::super::vocab::list::on_step;
 use super::super::vocab::marquee::fit;
-use super::super::vocab::rows::{raised, row_rect, Guard, ROW_GAP, ROW_ONE, ROW_TWO, ROW_X};
+use super::super::vocab::rows::{raised, row_rect, Guard, ROW_GAP, ROW_ONE, ROW_TWO};
 use super::super::{palette, Ctx, Render, Screen, Transition};
-use super::{art, back, body_bottom, cap_at, continue_row, finish, fit_font, scan_title, title_bar, LIST_TOP};
+use super::{back, body_bottom, cap_at, continue_row, finish, fit_font, scan_title, title_bar, LIST_TOP};
 
 /// The sensors step: the three slots of Settings' Sensors page over Skip, which reads Continue
 /// once a sensor is saved. Select on a slot opens the scan list for its kind, where a pick saves
@@ -97,16 +92,10 @@ impl SetupSensorsScreen {
     }
 }
 
-/// The sensors step's scan list for one slot. While it has found nothing, the page says how to
-/// wake the sensor over a large drawing of it. Then a small drawing heads the hits, each with its
-/// signal before its name.
+/// The sensors step's scan list for one slot: the scan page of Settings in the setup chrome, with
+/// the foot that names the keys over the hits too.
 #[derive(Debug)]
 pub struct SetupSensorScanScreen(SensorScanScreen);
-
-/// The top of the first hit, under the head and its rule.
-const HITS_TOP: i32 = TITLE_BAR_H + 78;
-/// The signal column's divider, from a hit's left edge.
-const DIVIDER_DX: i32 = 80;
 
 impl SetupSensorScanScreen {
     pub fn new(slot: u8) -> Self {
@@ -118,65 +107,13 @@ impl SetupSensorScanScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        use palette::*;
         let (w, h) = (rx.w, rx.h);
-        let slot = self.0.slot as usize;
-        title_bar(cv, w, h, SetupStep::Sensors, rx.t(scan_title(slot)));
-        let searching = rx.t(Msg::SensorsScanning);
-        let len = self.0.hits(rx.sensor_scan_hits).count();
-        if len == 0 {
-            let wake = rx.t(wake_msg(slot));
-            wrapped(cv, wake, w / 2, cap_at(0, TITLE_BAR_H + 29, Font::Body).y, copy_w(w), Font::Body, INK);
-            let k = 3.0;
-            let (aw, ah) = (art::SENSOR_UNITS.0 * k, art::SENSOR_UNITS.1 * k);
-            art::sensor(cv, slot, w / 2 - aw as i32 / 2, TITLE_BAR_H + 107 - ah as i32 / 2, k, PARCHMENT);
-            cv.text(searching, cap_at(w / 2, TITLE_BAR_H + 166, Font::Label), Font::Label, TextAlign::Center, SUBTEXT);
-            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
-            return;
+        title_bar(cv, w, h, SetupStep::Sensors, rx.t(scan_title(self.0.slot as usize)));
+        self.0.draw_body(cv, rx, body_bottom(h));
+        if !self.0.searching(rx.sensor_scan_hits) {
+            foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
         }
-
-        let k = 1.6;
-        let art_x = ROW_X + 11;
-        art::sensor(cv, slot, art_x, TITLE_BAR_H + 16, k, PARCHMENT);
-        let text_x = art_x + (art::SENSOR_UNITS.0 * k) as i32 + 8;
-        cv.text(searching, cap_at(text_x, TITLE_BAR_H + 27, Font::Caption), Font::Caption, TextAlign::Left, SUBTEXT);
-        cv.hline(ROW_X, HITS_TOP - 14, w - 2 * ROW_X, RULE);
-
-        let selected = self.0.cursor(len);
-        let visible = ((body_bottom(h) - HITS_TOP + ROW_GAP) / (ROW_ONE + ROW_GAP)).max(1) as usize;
-        let first = window_start(selected, visible, len);
-        for (i, hit) in self.0.hits(rx.sensor_scan_hits).enumerate().skip(first).take(visible) {
-            let row = row_rect(HITS_TOP + (i - first) as i32 * (ROW_ONE + ROW_GAP), w, ROW_ONE);
-            let mut addr = heapless::String::<24>::new();
-            if hit.name.is_empty() {
-                write_ble_address(&mut addr, &hit.addr);
-            }
-            let name = if hit.name.is_empty() { addr.as_str() } else { hit.name.as_str() };
-            hit_row(cv, row, hit.rssi, name, i == selected);
-        }
-        scrollbar(cv, w - 8, HITS_TOP, body_bottom(h) - HITS_TOP, len, first, visible);
-        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
-}
-
-/// One hit: its signal in dBm, a divider, then its name.
-fn hit_row(cv: &mut impl Surface, row: Rectangle, rssi: i8, name: &str, selected: bool) {
-    use palette::*;
-    let ink = raised(cv, row, selected, Guard::Press, 0.0);
-    let (x, span) = (row.top_left.x, (row.top_left.y, row.size.height as i32));
-    let divider = x + DIVIDER_DX;
-    let unit_x = divider - 34;
-    let mut value = heapless::String::<8>::new();
-    let _ = write!(value, "{rssi}");
-    let font = fit_font(&value, unit_x - x - 6, &[Font::Label, Font::Caption]);
-    cv.text_vcentered(&value, unit_x - 2, span, font, TextAlign::Right, ink);
-    let sub = if selected { SUBTEXT_ON_ACCENT } else { SUBTEXT };
-    cv.text_vcentered("dBm", unit_x, span, Font::Caption, TextAlign::Left, sub);
-    cv.fill(rect(divider, span.0 + 7, 1, span.1 - 14), if selected { WOOD } else { RULE });
-    let name_x = divider + 6;
-    let room = x + row.size.width as i32 - 4 - name_x;
-    let font = if text_width(name, Font::Label) as i32 <= room { Font::Label } else { Font::Caption };
-    cv.text_vcentered(&fit(name, room, font), name_x, span, font, TextAlign::Left, ink);
 }
 
 #[cfg(test)]

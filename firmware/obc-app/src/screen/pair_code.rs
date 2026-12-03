@@ -3,17 +3,17 @@
 //! so the name under it tells the rider which one to pick. Setup's pairing step draws it, and so
 //! does the page that Connections opens.
 
-use embedded_graphics::prelude::Point;
 use obc_render::{
     rect,
-    text::{Font, TextAlign},
+    text::{text_width, Font, TextAlign},
     Surface,
 };
 
 use crate::input::Gesture;
 use crate::{BleLink, Msg};
 
-use super::vocab::chrome::{copy_w, title_frame, TITLE_BAR_H};
+use super::vocab::art::{bike_computer, OBC_ICON};
+use super::vocab::chrome::{cap_at, copy_w, fit_font, title_frame, LIST_TOP};
 use super::vocab::marquee::fit;
 use super::{palette, Ctx, Render, Transition};
 
@@ -84,17 +84,27 @@ pub(crate) fn draw_code(cv: &mut impl Surface, x: i32, y: i32) {
     }
 }
 
-/// The code under the title bar, the name the OBC advertises under it, and the line that says
-/// to scan it.
-pub(crate) fn code_page(cv: &mut impl Surface, rx: &Render) {
-    let top = TITLE_BAR_H + 4;
-    draw_code(cv, (rx.w - CODE_PX) / 2, top);
+/// The code under the title bar, this bike computer beside the name it advertises under the code,
+/// and under them the line that says to scan it.
+fn code_page(cv: &mut impl Surface, rx: &Render) {
+    let w = rx.w;
+    draw_code(cv, (w - CODE_PX) / 2, LIST_TOP);
     let (name, line) = pairing_words(rx);
-    let name_at = Point::new(rx.w / 2, top + CODE_PX + 2);
-    cv.text(&fit(name, copy_w(rx.w), Font::Label), name_at, Font::Label, TextAlign::Center, palette::INK);
-    let caption = name_at + Point::new(0, Font::Label.line_height() as i32);
-    cv.text(rx.t(line), caption, Font::Caption, TextAlign::Center, palette::INK);
+    let name_room = copy_w(w) - OBC_ICON.0 - NAME_DX;
+    let name = fit(name, name_room, Font::Body);
+    let icon_x = (w - OBC_ICON.0 - NAME_DX - text_width(&name, Font::Body) as i32) / 2;
+    let icon_y = LIST_TOP + CODE_PX + 2;
+    bike_computer(cv, icon_x, icon_y);
+    let name_at = cap_at(icon_x + OBC_ICON.0 + NAME_DX, icon_y + 9, Font::Body);
+    cv.text(&name, name_at, Font::Body, TextAlign::Left, palette::INK);
+    let line = rx.t(line);
+    let font = fit_font(line, copy_w(w), &[Font::Label, Font::Caption]);
+    let line_at = cap_at(w / 2, icon_y + OBC_ICON.1 + 12, font);
+    cv.text(line, line_at, font, TextAlign::Center, palette::SUBTEXT);
 }
+
+/// The gap between the bike computer and its name.
+const NAME_DX: i32 = 15;
 
 /// The name the OBC advertises (BLE spec §9.3), and the line that says to scan the code. With the
 /// rider's switch on, the radio is off only under the board's USB interlock, so that line then says

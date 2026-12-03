@@ -774,6 +774,19 @@ map = "{grimsel}"
 script = "B u p d d d p d p p"
 expect = "SensorScan"
 
+# The scan pages of the power and the cadence slots before a hit.
+[[frame]]
+name = "sensors-scanning-power"
+map = "{grimsel}"
+script = "B u p d d d p d p d p"
+expect = "SensorScan"
+
+[[frame]]
+name = "sensors-scanning-cadence"
+map = "{grimsel}"
+script = "B u p d d d p d p d d p"
+expect = "SensorScan"
+
 # Power (group 4): the GPS fix-interval value row + the power-saver switch, then the interval's
 # editor: the 17-rung ladder, a rung per second up to ten and the long rests beyond.
 [[frame]]
