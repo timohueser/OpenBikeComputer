@@ -428,7 +428,7 @@ impl<'a> Reader<'a> {
             return Ok(());
         }
         let mut read_error = None;
-        self.walk_nav_leaves(&dir, 0, self.bbox, view, 0, tiles, &mut |tiles, cid, _node| {
+        let mut visit_chunk = |tiles: &mut NavTileCache, cid: u32| {
             if read_error.is_some() {
                 return;
             }
@@ -444,8 +444,21 @@ impl<'a> Reader<'a> {
                 Some(chunk) => decode_nav_chunk(chunk, &mut |node| visit(node)),
                 None => read_error = Some(IoError::Io),
             }
-        })
-        .map_err(Error::from)?;
+        };
+        // A settle asks for one point, and the cache remembers the leaves earlier settles found.
+        let point = (view.min_lon == view.max_lon && view.min_lat == view.max_lat)
+            .then_some((view.min_lon, view.min_lat));
+        match point.and_then(|p| tiles.leaf_at(p)) {
+            Some(cid) => visit_chunk(tiles, cid),
+            None => self
+                .walk_nav_leaves(&dir, 0, self.bbox, view, 0, tiles, &mut |tiles, cid, leaf| {
+                    if let Some(p) = point {
+                        tiles.note_leaf(leaf, cid, p);
+                    }
+                    visit_chunk(tiles, cid);
+                })
+                .map_err(Error::from)?,
+        }
         if let Some(error) = read_error {
             return Err(Error::Source(error));
         }
