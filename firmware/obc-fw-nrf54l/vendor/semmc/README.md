@@ -15,7 +15,7 @@ Two versions are vendored, because the two drivers speak different register inte
 The app runs v1.0.0 because of the chip's event router. VPR00 tasks 16 to 19 are wired to DPPIC00
 channels 0 to 3, and the Bluetooth controller publishes on channels 1 and 3. v0.1.1 has its stop
 task on 19 and subscribes it, so the controller aborts card commands. v1.0.0 subscribes nothing by
-default and keeps its barriers on tasks with no DPPI path (upstream
+default and keeps its config and action barriers on tasks with no DPPI path (upstream
 `softperipheral/doc/dppi_integration.rst`). `obc-boot` runs no Bluetooth stack, and a bootloader in
 the field cannot be updated, so the image staged for it stays v0.1.1.
 
@@ -24,9 +24,9 @@ the field cannot be updated, so the image staged for it stays v0.1.1.
 | | |
 |---|---|
 | Upstream | [nrfconnect/sdk-nrfxlib](https://github.com/nrfconnect/sdk-nrfxlib) |
-| Path | `softperipheral/sEMMC/include/nrf54l/semmc_firmware_v<version>.h` (branch `main`) |
-| v1.0.0 | **14,432 B**, SHA-256 `2fb0c009bacc7c0d333f87647ed688760e92ec362a29c315a02fcceae0a94c38` |
-| v0.1.1 | **13,636 B**, SHA-256 `17d2a6c100a4ada0dfbfb870a7693fcadfd15fe6b74d2865d6f0a46f3398f8fe` |
+| Path | `softperipheral/sEMMC/include/nrf54l/semmc_firmware_v<version>.h` |
+| v1.0.0 | commit `277a4a33d9c8a443720e898d092cf534abb95eed`, **14,432 B**, SHA-256 `2fb0c009bacc7c0d333f87647ed688760e92ec362a29c315a02fcceae0a94c38` |
+| v0.1.1 | tag `v3.2.0`, **13,636 B**, SHA-256 `17d2a6c100a4ada0dfbfb870a7693fcadfd15fe6b74d2865d6f0a46f3398f8fe` |
 | Code region | both boot into 15,360 B; the tail is zero-init |
 | License | **`LicenseRef-Nordic-5-Clause`** — full text in [`LICENSE.txt`](LICENSE.txt), copied verbatim from the nrfxlib repo root `LICENSE` |
 | Copyright | © 2025 Nordic Semiconductor ASA |
@@ -47,10 +47,11 @@ run only on the nRF54L this crate targets, and this repo neither disassembles no
 
 ## Regenerating (byte-for-byte)
 
-From this directory, with `V` set to `1.0.0` or `0.1.1`:
+From this directory, with `V` and `REF` set to a version and its ref from the table above
+(upstream keeps only the newest header on `main`):
 
 ```sh
-curl -sfL https://raw.githubusercontent.com/nrfconnect/sdk-nrfxlib/main/softperipheral/sEMMC/include/nrf54l/semmc_firmware_v$V.h \
+curl -sfL https://raw.githubusercontent.com/nrfconnect/sdk-nrfxlib/$REF/softperipheral/sEMMC/include/nrf54l/semmc_firmware_v$V.h \
  | python3 -c "import sys,re;open('semmc_firmware_v$V.bin','wb').write(bytes(int(x,16)&0xff for x in re.findall(r'0x[0-9a-fA-F]+',sys.stdin.read().split('semmc_firmware_bin[] = {',1)[1].split('};',1)[0])))"
 shasum -a 256 semmc_firmware_v$V.bin   # must match the table above
 ```
