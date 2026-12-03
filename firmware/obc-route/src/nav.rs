@@ -371,6 +371,13 @@ impl<const N: usize> NavScratch<N> {
         Err(NavError::Exhausted)
     }
 
+    /// Whether the table tracks node `id`.
+    fn tracks(&self, id: u32) -> bool {
+        let home = id as usize % N;
+        let reach = self.reach[home % REACH_GROUPS] as usize;
+        (home..home + N).take(reach + 1).any(|i| self.entries[i % N].occupied() && self.entries[i % N].node_id == id)
+    }
+
     #[inline]
     fn heap_swap(&mut self, a: usize, b: usize) {
         self.heap.swap(a, b);
@@ -840,7 +847,10 @@ impl NavPlanner {
                 let read_start = tiles.stats().source_reads();
                 let mut settled_this_step: u32 = 0;
                 loop {
-                    let Some(idx) = scratch.heap_pop() else {
+                    // No node enters a full table, so a goal it does not track cannot pop on this
+                    // rung, and the frontier that is left is not worth settling.
+                    let lost = self.table_full && !scratch.tracks(self.goal_id);
+                    let Some(idx) = scratch.heap_pop().filter(|_| !lost) else {
                         // A table that filled ran out of room short of the goal; one that never
                         // filled means the goal is disconnected.
                         if self.table_full && self.rung + 1 < NAV_EPSILON_LADDER.len() {
@@ -1460,6 +1470,7 @@ mod tests {
         }
         for id in 0..2_000 {
             let slot = tracked.iter().position(|&t| t == id).map(|i| slots[i]);
+            assert_eq!(table.tracks(id), slot.is_some(), "tracks({id})");
             assert_eq!(table.entry(id, 0, 0).ok(), slot.map(|slot| (slot, false)), "entry({id})");
         }
     }
