@@ -443,10 +443,14 @@ no_route_sub = "Retour à la liste"
 distance = "DISTANCE"
 est_time = "DURÉE"
 bike_type = "TYPE VÉLO"
-start_ride = "DÉMARRER"
 loading_profile = "Chargement"
 delete = "Supprimer"
 new_route = "NOUV. PARCOURS"
+# The labels over the two totals under the map and the profile.
+total_distance = "Distance"
+total_time = "Durée"
+total_ascent = "Montée"
+total_descent = "Descente"
 
 # --- Route-received / route-updated popups ---
 [route_received]
@@ -500,29 +504,32 @@ too_far_hint = "Essayez une destination plus proche."
 not_found = "Aucun parcours trouvé."
 not_found_hint = "Aucune voie proche - partez d'une route."
 
-# --- Start away from the route start: Ride to start or Join nearest ---
+# --- Start away from the route start: Ride to start or Join at ---
 [start_away]
 title = "REJOINDRE LE TRACÉ"
-you_are = "Vous êtes à "
-from_start = " du départ."
+where = "Où rejoindre ?"
 no_route = "Pas de liaison depuis ici."
 start_without = "Partir quand même"
 ride_to_start = "Aller au départ"
-then_route = ", puis parcours"
-join_nearest = "Rejoindre le tracé"
-away_at = " de là, au "
+join_at = "Rejoindre "
+away = " de là"
 
 # --- Arrival at the end of the route ---
 [arrival]
 title = "ARRIVÉE"
-end_of = "Fin de "
-end_of_day = ", fin du "
 finish = "Finir la sortie"
 finish_hint = "Enregistrer"
 ride_on = "Continuer : "
 to = " jusqu'à "
 keep_riding = "Rouler encore"
-keep_riding_hint = "Fermer cette vue"
+keep_riding_hint = "Garder le parcours"
+
+# --- The journey card: why the saved route did not resume, and when to try again ---
+[journey]
+no_fix = "Pas de position GPS"
+no_fix_hint = "Réessayez quand le GPS a votre position."
+unmatched = "Hors du parcours"
+unmatched_hint = "Réessayez depuis le parcours enregistré."
 
 # --- Ride-control (pause) page ---
 [ride_control]
@@ -541,10 +548,12 @@ day = "JOUR"
 done = "TERMINÉ"
 # The title after the last day of a trip.
 trip_done = "VOYAGE TERMINÉ"
-# The caption over tomorrow's day, and the title of page 2.
-tomorrow = "DEMAIN"
-# After the time estimate: "~3:30 h est."
-est = "est."
+# The caption over today's ledger.
+today = "Aujourd'hui"
+# The caption over tomorrow's day, and the title of page 2, in capitals there.
+tomorrow = "Demain"
+# Before the time estimate: "Est. 3:30 h".
+est = "Env."
 
 # --- Première configuration ---
 [setup]
