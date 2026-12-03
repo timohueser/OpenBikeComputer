@@ -6,7 +6,7 @@
 //!
 //! The four text tiers ship the `latin` charset, ASCII plus Latin-1 Supplement plus Latin
 //! Extended-A, so European route, ride and POI names render their accents instead of `?`. `Huge`
-//! draws the clock and the pairing code only, so its strip is the sixteen cells `0` to `?`.
+//! draws the clock and the pairing code only, so the image links just the cells `0` to `?` of it.
 //!
 //! Sizes target physical cap heights on the 240 px panel: `Caption` 1.76 mm, `Label` 2.03 mm,
 //! `Body` 2.44 mm and `Display` 2.71 mm.
@@ -54,7 +54,18 @@ pub(crate) const STRIP_U20B: &[u8] = include_bytes!("../fonts/terminus/ter_u20b.
 pub(crate) const STRIP_U24B: &[u8] = include_bytes!("../fonts/terminus/ter_u24b.raw");
 pub(crate) const STRIP_U28B: &[u8] = include_bytes!("../fonts/terminus/ter_u28b.raw");
 pub(crate) const STRIP_U32B: &[u8] = include_bytes!("../fonts/terminus/ter_u32b.raw");
-pub(crate) const STRIP_U64B: &[u8] = include_bytes!("../fonts/terminus/ter_u64b.raw");
+
+/// The row `0` to `?` of the 32×64 file, the sixteen chars the device draws at this size, copied
+/// out at compile time so that the image holds this row alone. The file keeps all of ASCII: the
+/// phone app ships a copy of it and draws a `-`.
+pub(crate) const STRIP_U64B: &[u8] = {
+    const ROW: usize = 64 * (16 * 32 / 8);
+    const DIGITS_ROW: [u8; ROW] = {
+        let ascii: &[u8] = include_bytes!("../fonts/terminus/ter_u64b.raw");
+        *ascii.split_at(ROW).1.first_chunk().unwrap()
+    };
+    &DIGITS_ROW
+};
 
 /// Terminus 10×20 bold, the `Caption` tier. A native Terminus cut rather than a reduction of a
 /// larger one, so the strokes are hinted for this cell.
