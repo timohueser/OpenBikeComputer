@@ -55,6 +55,7 @@ consumer cannot disagree about a byte.
 | [trailview-tiles.md](trailview-tiles.md) | The TrailView ground, colour, snow-day and canopy rasters |
 | [trailview-features.md](trailview-features.md) | The TrailView feature tiles |
 | [trailview-models.md](trailview-models.md) | The TrailView model files and packs |
+| [trailview-records.md](trailview-records.md) | The near and far blocks of the TrailView ground plan, and their device cache entry |
 | **Data files** | |
 | [content-languages.json](content-languages.json) | The content languages and their Wikidata IDs |
 | [photo-pools.json](photo-pools.json) | The photo source properties and fallback bounds |

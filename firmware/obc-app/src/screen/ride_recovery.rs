@@ -27,7 +27,7 @@ use crate::RecorderIntent;
 
 use super::vocab::chrome::{title_frame, TITLE_BAR_H};
 use super::vocab::list;
-use super::vocab::rows::{draw_guarded_rows, ledger_row, GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, MapScreen, Render, Screen, Transition};
 
 const LEDGER_TOP: i32 = 70;
@@ -58,13 +58,20 @@ enum Row {
     Continue,
     Discard,
     Retry,
+    /// Leave the decision for later: Cancel.
     Leave,
+    /// Leave a card that has nothing to decide: OK.
+    Ok,
 }
 
 impl Row {
     /// Whether choosing this row needs a completed Select hold. Everything that removes bytes does.
-    fn guard(self) -> bool {
-        matches!(self, Row::Discard | Row::Retry)
+    fn guard(self) -> Guard {
+        if matches!(self, Row::Discard | Row::Retry) {
+            Guard::HoldLoses
+        } else {
+            Guard::Press
+        }
     }
 
     fn label(self) -> Msg {
@@ -72,7 +79,8 @@ impl Row {
             Row::Continue => Msg::RideRecoveryContinueRide,
             Row::Discard => Msg::RideRecoveryDiscard,
             Row::Retry => Msg::RideRecoveryRetry,
-            Row::Leave => Msg::RideRecoveryLeave,
+            Row::Leave => Msg::ExitCancel,
+            Row::Ok => Msg::ExitOk,
         }
     }
 }
@@ -96,7 +104,7 @@ impl RecoveryMode {
             RecoveryMode::Resumable => &[Row::Continue, Row::Discard],
             RecoveryMode::Damaged => &[Row::Discard],
             RecoveryMode::RepairFailed | RecoveryMode::DiscardFailed => &[Row::Retry, Row::Leave],
-            RecoveryMode::Unrepairable => &[Row::Leave],
+            RecoveryMode::Unrepairable => &[Row::Ok],
         }
     }
 
@@ -134,7 +142,7 @@ impl RideRecoveryScreen {
     }
 
     pub fn selection_is_guarded(&self) -> bool {
-        self.row().guard()
+        self.row().guard().needs_hold()
     }
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
@@ -152,7 +160,7 @@ impl RideRecoveryScreen {
                 answered(Transition::Root(Screen::Map(MapScreen::new())), cx.settings)
             }
             // The only way out of a terminal mode. The decision waits for the rider.
-            (Gesture::Press, Row::Leave) => answered(Transition::Home, cx.settings),
+            (Gesture::Press, Row::Leave | Row::Ok) => answered(Transition::Home, cx.settings),
             (Gesture::Hold, Row::Discard | Row::Retry) => {
                 cx.recorder.request(RecorderIntent::Discard);
                 cx.activity.mode = crate::activity::Mode::Idle;
@@ -201,7 +209,6 @@ impl RideRecoveryScreen {
             &items,
             self.selected.min(items.len().saturating_sub(1)),
             rx.hold_progress,
-            palette::WARNING,
             GuardedRowsGeometry::panel(w, OPTIONS_TOP, 42, 8),
         );
     }
@@ -310,9 +317,15 @@ mod tests {
             crate::i18n::t(RecoveryMode::RepairFailed.body(), crate::settings::Language::En),
             "a failed discard of a whole ride does not claim a repair was attempted"
         );
-        assert_eq!(RecoveryMode::Unrepairable.rows(), &[Row::Leave]);
-        assert!(Row::Discard.guard() && Row::Retry.guard(), "everything that removes bytes is held");
-        assert!(!Row::Continue.guard() && !Row::Leave.guard(), "and nothing that does not is");
+        assert_eq!(RecoveryMode::Unrepairable.rows(), &[Row::Ok]);
+        assert!(
+            Row::Discard.guard() == Guard::HoldLoses && Row::Retry.guard() == Guard::HoldLoses,
+            "everything that removes bytes is held"
+        );
+        assert!(
+            [Row::Continue, Row::Leave, Row::Ok].iter().all(|row| !row.guard().needs_hold()),
+            "and nothing that does not is"
+        );
 
         let mut failed = RideRecoveryScreen::new(RecoveryMode::RepairFailed);
         assert!(failed.selection_is_guarded(), "Retry is entered on, and it is guarded");
@@ -323,7 +336,7 @@ mod tests {
 
         let mut failed = RideRecoveryScreen::new(RecoveryMode::RepairFailed);
         handle(&mut failed, &mut activity, &mut rec, &mut nav, Gesture::Step(1));
-        assert!(!failed.selection_is_guarded(), "Back is a plain press");
+        assert!(!failed.selection_is_guarded(), "Cancel is a plain press");
         assert!(matches!(handle(&mut failed, &mut activity, &mut rec, &mut nav, Gesture::Press), Transition::Home));
         assert_eq!(rec.test_take_intent(), None, "leaving the card orders nothing");
 

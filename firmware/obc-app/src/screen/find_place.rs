@@ -394,7 +394,7 @@ impl VisitReviewScreen {
             }
         }
         if self.accepted && rx.find.review == ReviewStatus::Accepted && self.error.is_none() {
-            for (index, label) in [Msg::AssistantBackMap, Msg::AssistantCancelVisit].iter().enumerate() {
+            for (index, label) in [Msg::ExitOk, Msg::AssistantCancelVisit].iter().enumerate() {
                 let y = 240 + index as i32 * 38;
                 cv.round(rect(12, y, 216, 32), 6, if self.cancel_selected == (index == 1) { AMBER } else { PARCHMENT });
                 cv.text(
@@ -419,7 +419,7 @@ impl VisitReviewScreen {
                 ReviewStatus::Preview => rx.t(Msg::AssistantGoHere),
                 ReviewStatus::Saving => rx.t(Msg::AssistantSaving),
                 ReviewStatus::Unresolved => rx.t(Msg::AssistantSaveUnknown),
-                ReviewStatus::Accepted => rx.t(Msg::AssistantBackMap),
+                ReviewStatus::Accepted => rx.t(Msg::ExitOk),
                 _ => rx.t(Msg::AssistantVisitUnavailable),
             }
         };

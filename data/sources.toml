@@ -2182,6 +2182,120 @@ refresh = "manual"
 keep = "archive"
 redistribute = true
 
+[[source]]
+id = "land-cover-se-2018"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Swedish national land cover NMD2018 at 10 m for the TrailView material where NMD2023 is not mapped yet"
+licence = "CC0-1.0"
+licence_url = "https://geodata.naturvardsverket.se/nedladdning/marktacke/NMD2023/Basskikt_v2_x/NMD2023_Produktbeskrivning_Basskikt_NMD2023_v2_1.pdf"
+attribution = "Nationella marktäckedata 2018 © Naturvårdsverket"
+obligations = "none"
+fetch = { kind = "http", url = "https://geodata.naturvardsverket.se/nedladdning/marktacke/NMD2018/NMD2018_basskikt_ogeneraliserad_Sverige_v1_1.zip" }
+extent = [10.9, 55.3, 24.2, 69.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-cover-se"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Swedish national land cover NMD2023 at 10 m for the TrailView material"
+licence = "CC0-1.0"
+licence_url = "https://geodata.naturvardsverket.se/nedladdning/marktacke/NMD2023/Basskikt_v2_x/NMD2023_Produktbeskrivning_Basskikt_NMD2023_v2_1.pdf"
+attribution = "Nationella marktäckedata 2023 © Naturvårdsverket"
+obligations = "none"
+fetch = { kind = "http", url = "https://geodata.naturvardsverket.se/nedladdning/marktacke/NMD2023/Basskikt_v2_x/NMD2023_basskikt_v2_1.zip" }
+extent = [10.9, 55.3, 24.2, 69.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-se"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Swedish bedrock at 1:50 000 to 1:250 000 for the TrailView lithology"
+licence = "CC0-1.0"
+licence_url = "https://www.sgu.se/en/products/geological-data/about-sgus-geological-data/license-terms-for-sgus-geological-data/"
+attribution = "Berggrund 1:50 000–1:250 000 © SGU (Sveriges geologiska undersökning)"
+obligations = "none"
+fetch = { kind = "capture", url = "https://resource.sgu.se/data/oppnadata/berggrund50k-250k/berggrund50k-250k.zip" }
+extent = [10.9, 55.3, 24.2, 69.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "deposits-se"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Swedish surface deposits at 1:25 000 to 1:100 000 for the TrailView material"
+licence = "CC0-1.0"
+licence_url = "https://www.sgu.se/en/products/geological-data/about-sgus-geological-data/license-terms-for-sgus-geological-data/"
+attribution = "Jordarter 1:25 000–1:100 000 © SGU (Sveriges geologiska undersökning)"
+obligations = "none"
+fetch = { kind = "capture", url = "https://resource.sgu.se/data/oppnadata/jordarter25k-100k/jordarter25k-100k.zip" }
+extent = [10.9, 55.3, 24.2, 68.5]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-cover-dk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Danish national land cover Basemap05 at 10 m for the TrailView material"
+licence = "CC-BY-4.0"
+licence_url = "https://zenodo.org/records/22197260"
+attribution = "Basemap05 © Aarhus University, DCE. Levin, G. 2025. Basemap05. DCE Technical Report No. 363"
+obligations = "Credit the source and its report, DCE Technical Report No. 363; name the licence"
+fetch = { kind = "http", url = "https://zenodo.org/records/22197260/files/basemap_05_public_geotif.zip" }
+extent = [8.0, 54.5, 15.2, 57.8]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-dk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Danish surface geology at 1:25 000 for the TrailView lithology and material"
+licence = "CC-BY-4.0"
+licence_url = "https://doi.org/10.22008/FK2/SQI9ZB"
+attribution = "Danmarks Digitale Jordartskort 1:25 000, version 7.1 © GEUS"
+obligations = "Credit the source; name the licence"
+fetch = { kind = "http", url = "https://dataverse.geus.dk/api/access/datafile/100413" }
+extent = [8.0, 54.5, 15.2, 57.8]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-dk-bornholm"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "The bedrock of Bornholm at about 1:100 000 for the TrailView lithology"
+licence = "CC0-1.0"
+licence_url = "https://doi.org/10.22008/FK2/DNZAXO"
+attribution = "Prækvartærkort over Bornholm © GEUS, after H. Gry 1977"
+obligations = "none"
+fetch = { kind = "http", url = "https://dataverse.geus.dk/api/access/datafile/43308" }
+extent = [14.6, 54.9, 15.2, 55.35]
+version = "digest"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"

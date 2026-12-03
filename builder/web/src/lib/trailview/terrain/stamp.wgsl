@@ -5,7 +5,7 @@
 // paint the ways; the stamps of stamp-core.wgsl hold the water and the structures. The pass is two
 // pipelines over the same jobs: `stamp` looks up the records (model_at) and writes the mask and the
 // paint, `stamp_heights` writes the heights (height_at). The iPhone refuses a compute pipeline whose
-// entry point reaches both.
+// entry point reaches both. A stroke page reads its tile of the stroke atlas (strokes.wgsl) in both.
 // #include drawn-height.wgsl
 // #include stamp-core.wgsl
 // #include mask-walk.wgsl
@@ -45,14 +45,26 @@ struct StampJob {
 // Two words per texel of each job, by its index in stamp_jobs: the label and the first word of the
 // height lists of the point, from `stamp` for `stamp_heights`.
 @group(0) @binding(11) var<storage, read_write> lookups: array<u32>;
+// The stroke atlas, a page-sized tile per stroke job (strokes.wgsl): the owner line with its part, its surface and
+// frame, the least distances, the fills, the cuts; and the far block of each tile, its first word in model_words.
+@group(0) @binding(12) var stroke_owner: texture_2d<u32>;
+@group(0) @binding(13) var stroke_frame: texture_2d<f32>;
+@group(0) @binding(14) var stroke_dist: texture_2d<f32>;
+@group(0) @binding(15) var stroke_lower: texture_2d<f32>;
+@group(0) @binding(16) var stroke_upper: texture_2d<f32>;
+@group(0) @binding(17) var<uniform> stroke_tiles: array<vec4u, 4>;
 var<workgroup> moved_share: array<f32, 64>;
 
 const SYNTHESIZED: u32 = 0xffffffffu;
 // The float32 bits of an unknown height in `out`, as in pages.wgsl.
 const UNKNOWN32: u32 = 0xffffffffu;
-// Modes: stamp the heights, write the mask.
+// Modes: stamp the heights, look up the records, write the mask, read the strokes of the tile in the bits from
+// TILE_SHIFT on (MODE of pages.ts).
 const HEIGHTS: u32 = 1u;
+const LOOKUP: u32 = 2u;
 const MASK: u32 = 4u;
+const STROKED: u32 = 8u;
+const TILE_SHIFT: u32 = 8u;
 // The mask holds the distance to a road's edge within ±MASK_RANGE metres on an asinh scale with its knee
 // at MASK_KNEE: its steps of 1.5 cm at the edge, where a kerb is 18 cm wide, grow to 0.4 m at MASK_RANGE.
 // It holds the metres from a road's middle in 0.1 m steps, and a track's within ±TRACK_RANGE in 2.5 cm
@@ -98,16 +110,28 @@ fn stamp(@builtin(global_invocation_id) id: vec3u) {
     let t = job.first + vec2i(id.xy);
     let p = texel_point(job.level, t);
     let s = stamp_at(job.level, job.first, job.data, p);
+    let reach = PAINT_TEXELS * unit_metres(p.y) * f32(1 << (22u - job.level));
     var mp = ModelPoint(0u, vec2i(0), M_NONE, M_NONE, M_FAR, M_FAR, M_FAR, 0.0, 0.0, 0u, M_NONE);
-    if (job.level >= M_CELL_LEVEL) {
-        mp = model_at(p, PAINT_TEXELS * unit_metres(p.y) * f32(1 << (22u - job.level)));
+    if ((job.mode & LOOKUP) != 0u) {
+        mp = model_at(p, reach);
     }
     let w = lookup_at(id);
     lookups[w] = mp.label;
     lookups[w + 1u] = mp.heights;
     if ((job.mode & MASK) != 0u) {
-        textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u, model_mask(mp, s));
-        textureStore(paint_out, in_layer(job.mask, t), job.mask >> 6u, paint_texel(mp));
+        var mask: vec4f;
+        var paint: vec4f;
+        if ((job.mode & STROKED) != 0u) {
+            let sp = stroke_point(job, id, reach);
+            let finish = m_line_finish(sp.block, sp.painted);
+            mask = mask_texel(true, false, sp.core, sp.across, sp.half, finish, s);
+            paint = paint_of(sp.painted != M_NONE, finish, sp.d_paved, sp.across, sp.along);
+        } else {
+            mask = model_mask(mp, s);
+            paint = paint_texel(mp);
+        }
+        textureStore(mask_out, in_layer(job.mask, t), job.mask >> 6u, mask);
+        textureStore(paint_out, in_layer(job.mask, t), job.mask >> 6u, paint);
     }
 }
 
@@ -124,13 +148,17 @@ fn stamp_heights(@builtin(global_invocation_id) id: vec3u, @builtin(local_invoca
     var ground = NONE;
     if ((job.mode & HEIGHTS) != 0u) {
         ground = heights_ground(job, id, t, s);
-        // As model_at: a coarser job holds no block.
-        var block = 0u;
-        if (job.level >= M_CELL_LEVEL) {
-            block = model_block(p);
+        if ((job.mode & STROKED) != 0u) {
+            h = stroke_height(stroke_point(job, id, 0.0), ground, s);
+        } else {
+            // As model_at: a job that looks up nothing holds no block.
+            var block = 0u;
+            if ((job.mode & LOOKUP) != 0u) {
+                block = model_block(p);
+            }
+            let w = lookup_at(id);
+            h = model_height(block, (p & vec2i(16383)) * 16, lookups[w], lookups[w + 1u], ground, s);
         }
-        let w = lookup_at(id);
-        h = model_height(block, (p & vec2i(16383)) * 16, lookups[w], lookups[w + 1u], ground, s);
         store_height(job, id, h);
     } else if ((job.mode & MASK) != 0u) {
         h = page_height(job, t);
@@ -200,15 +228,22 @@ fn painted_finish(mp: ModelPoint) -> u32 {
 // distance is its half-width; a way of the records counts as surface code 1. The water and the
 // structures keep their flags, and the records' water face takes the texel, so no plant stands in it.
 fn model_mask(mp: ModelPoint, s: Stamp) -> vec4f {
-    let road = mp.block != 0u && mp.core < MASK_RANGE;
     let water = mp.block != 0u && mp.label != M_NONE && m_surface(mp.block, mp.label) == M_SURFACE_WATER;
+    return mask_texel(mp.block != 0u, water, mp.core, mp.across, mp.half, painted_finish(mp), s);
+}
+
+// The feature mask of a texel of a way's core `core` metres away (with `ways`), `across_m` metres across from the
+// middle of the way of half-width `half_m` and finish `finish` (M_FAR across for none), in water of the records with
+// `water`.
+fn mask_texel(ways: bool, water: bool, core: f32, across_m: f32, half_m: f32, finish: u32, s: Stamp) -> vec4f {
+    let road = ways && core < MASK_RANGE;
     let wet = water || s.water > -1e30;
     let flags = select(0u, CONFLICT_FLAG, s.conflict) | select(0u, TAKEN_FLAG, s.taken || wet) | select(0u, WET_FLAG, wet);
-    let side = select(1.0, sign(mp.across), mp.across != M_FAR && mp.across != 0.0);
-    let half = select(mp.half, 0.0, mp.across == M_FAR);
-    let across = clamp(side * min(max(mp.core, 0.0) + half, MASK_RANGE) / (2.0 * MASK_RANGE) + 0.5, 0.0, 1.0);
-    let walk = f32(walk_byte(0.0, false, (painted_finish(mp) & 0xffu) == 6u, false)) / 255.0;
-    return vec4f(distance_code(mp.core), walk, across, f32(select(0u, 1u, road) | (flags << 4u)) / 255.0);
+    let side = select(1.0, sign(across_m), across_m != M_FAR && across_m != 0.0);
+    let half = select(half_m, 0.0, across_m == M_FAR);
+    let across = clamp(side * min(max(core, 0.0) + half, MASK_RANGE) / (2.0 * MASK_RANGE) + 0.5, 0.0, 1.0);
+    let walk = f32(walk_byte(0.0, false, (finish & 0xffu) == 6u, false)) / 255.0;
+    return vec4f(distance_code(core), walk, across, f32(select(0u, 1u, road) | (flags << 4u)) / 255.0);
 }
 
 // The paint of a texel in the mask's format, read by mask_in of features.wgsl: the distance to the paved
@@ -216,19 +251,78 @@ fn model_mask(mp: ModelPoint, s: Stamp) -> vec4f {
 // distance's asinh scale), and the finish code of the painted label (0 none) in the low 4 bits of a byte with
 // its top's material (sections::Material, at most 15) above them. A road of a lesser class paints in the main road's asphalt.
 fn paint_texel(mp: ModelPoint) -> vec4f {
-    let finish = painted_finish(mp);
+    return paint_of(mp.block != 0u && mp.painted != M_NONE, painted_finish(mp), mp.d_paved, mp.across, mp.along);
+}
+
+// The paint of a texel of a painted way (with `painted`) of finish `finish`, `d_paved` metres from the paved outline,
+// `across_m` metres across from its host's middle (M_FAR for none) and `along` metres along it.
+fn paint_of(painted: bool, finish: u32, d_paved: f32, across_m: f32, along: f32) -> vec4f {
     var code = select(finish & 0xffu, 1u, (finish & 0xffu) == 2u);
-    if (mp.block == 0u || mp.painted == M_NONE || mp.d_paved >= MASK_RANGE) {
+    if (!painted || d_paved >= MASK_RANGE) {
         code = 0u;
     }
     let track = code >= TRACK_CODE;
-    let metres = select(mp.across, MASK_RANGE, mp.across == M_FAR);
+    let metres = select(across_m, MASK_RANGE, across_m == M_FAR);
     let across = select(distance_code(metres), clamp(metres / (2.0 * TRACK_RANGE) + 0.5, 0.0, 1.0), track);
     // Lines on the asphalt of a way that wears them (the records' flag); a soil path is trodden.
     let marked = (finish & M_MARKED) != 0u;
     let walk = f32(walk_byte(0.0, false, code == 6u, marked)) / 255.0;
     let material = select(0u, (finish >> M_MATERIAL_SHIFT) & 15u, code != 0u);
-    return vec4f(distance_code(mp.d_paved), select(walk, fract(mp.along / SLEEPER_M), track), across, f32(code | (material << 4u)) / 255.0);
+    return vec4f(distance_code(d_paved), select(walk, fract(along / SLEEPER_M), track), across, f32(code | (material << 4u)) / 255.0);
+}
+
+// A texel of a stroke job's tile: the far block, the owner line where the paint reaches the texel (M_NONE for
+// none), the owner's surface where its carriageway or shoulder holds the texel (else NONE), the distances, the frame
+// of the owner, and the greatest fill and least cut.
+struct StrokePoint {
+    block: u32,
+    painted: u32,
+    paved: f32,
+    d_paved: f32,
+    core: f32,
+    // Metres inside the slope band's outer edge, 0 outside every band.
+    band: f32,
+    across: f32,
+    along: f32,
+    half: f32,
+    lower: f32,
+    upper: f32,
+}
+
+fn stroke_point(job: StampJob, id: vec3u, reach: f32) -> StrokePoint {
+    let tile = job.mode >> TILE_SHIFT;
+    let side = textureDimensions(stroke_owner).x / 256u;
+    let at = vec2i(id.xy) + 256 * vec2i(vec2u(tile % side, tile / side));
+    var sp: StrokePoint;
+    sp.block = stroke_tiles[tile / 4u][tile % 4u];
+    let owner = textureLoad(stroke_owner, at, 0).x;
+    let frame = textureLoad(stroke_frame, at, 0);
+    let dist = textureLoad(stroke_dist, at, 0);
+    let some = owner != M_NONE;
+    sp.d_paved = dist.x;
+    sp.core = min(dist.y, dist.x);
+    sp.band = max(-dist.z, 0.0);
+    sp.painted = select(M_NONE, owner & 0xffffu, some && dist.x < reach);
+    sp.paved = select(NONE, frame.x, some && (owner >> 16u) < 2u);
+    sp.across = select(M_FAR, frame.y, some);
+    sp.along = frame.z;
+    sp.half = frame.w;
+    sp.lower = textureLoad(stroke_lower, at, 0).x;
+    sp.upper = textureLoad(stroke_upper, at, 0).x;
+    return sp;
+}
+
+// The height of the strokes at a texel: the owner's surface on its carriageway and shoulder, else the ground between
+// the greatest fill and the least cut, faded to the ground at the slope band's outer edge (band_fade of the rules).
+fn stroke_height(sp: StrokePoint, ground: f32, s: Stamp) -> f32 {
+    if (!known(ground)) {
+        return ground;
+    }
+    if (known(sp.paved)) {
+        return stamp_bounded(sp.paved, true, s);
+    }
+    let slope = min(sp.upper, max(ground, sp.lower));
+    return stamp_bounded(ground + h_smooth(sp.band / mf(sp.block + H_RULES_AT + 14u)) * (slope - ground), false, s);
 }
 
 // The rise per metre of a value at the four texels about a vertex's corner.

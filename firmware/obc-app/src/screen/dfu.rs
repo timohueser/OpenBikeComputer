@@ -15,7 +15,7 @@ use crate::Msg;
 
 use super::vocab::card::{ActionRows, CardEvent};
 use super::vocab::chrome::{self, card_check, card_triangle, title_frame, TITLE_BAR_H};
-use super::vocab::rows::{GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem};
 use super::vocab::spinner::Spinner;
 use super::{palette, Ctx, Render, Screen, ScreenTick, Transition};
 
@@ -63,7 +63,7 @@ impl DfuCheckScreen {
 }
 
 /// The two confirm rows (Install / Cancel); neither is guarded.
-const CONFIRM_GUARDS: [bool; 2] = [false; 2];
+const CONFIRM_GUARDS: [Guard; 2] = [Guard::Press; 2];
 const INSTALL: usize = 0;
 
 /// Side inset (px) the cards keep from the panel edges.
@@ -112,20 +112,12 @@ impl DfuConfirmScreen {
             wrapped(cv, rx.t(Msg::DfuNoUndo), w / 2, note_y, w - 2 * INSET, WARNING);
         }
 
-        let geo = GuardedRowsGeometry {
-            x: 12,
-            w: w - 24,
-            top: h - 2 * 42 - 6 - 12,
-            row_h: 42,
-            gap: 6,
-            label_dx: 16,
-            label_dy: 9,
-        };
+        let geo = GuardedRowsGeometry::panel(w, h - 2 * 42 - 6 - 12, 42, 6);
         let items = [
             MenuItem { label: rx.t(Msg::DfuInstall), guard: CONFIRM_GUARDS[0] },
-            MenuItem { label: rx.t(Msg::DfuCancel), guard: CONFIRM_GUARDS[1] },
+            MenuItem { label: rx.t(Msg::ExitCancel), guard: CONFIRM_GUARDS[1] },
         ];
-        self.actions.draw(cv, &items, rx.hold_progress, AMBER, geo);
+        self.actions.draw(cv, &items, rx.hold_progress, geo);
     }
 }
 
