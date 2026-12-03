@@ -110,7 +110,7 @@ A source of the chain has these keys:
 | `source` | The id of its row in `data/sources.toml`: its licence, credit, fetch and extent |
 | `protocol` | How the step reads its files, see below |
 | `layer` | The layer of a vector file, or of the file of an `archive-features` source. A zipped Shapefile may use a basename pattern that selects one layer |
-| `member` | File name pattern of the GeoPackage or Shapefile and its sidecars to extract from each 7z vector part with 7-Zip |
+| `member` | File name pattern of the GeoPackage or Shapefile and its sidecars to extract from each 7z vector part with 7-Zip; of a `raster` source, of the GeoTIFF to read from a zip that holds several |
 | `parts` | Optional bounds `[west, south, east, north]` keyed by file name component. A vector source reads each intersecting file through the `{part}` placeholder of its HTTP URL. |
 | `field` | The attribute that names the class of a feature |
 | `px_m` | The pixel size of a raster, in metres |
