@@ -41,7 +41,6 @@ pub(crate) fn window_start(selected: usize, visible: usize, total: usize) -> usi
 #[derive(Clone, Copy)]
 pub(crate) enum Separators {
     None,
-    All,
     /// A rule under every row except the highlighted one.
     Unselected,
 }
@@ -131,7 +130,6 @@ pub(crate) fn draw_rows<S: Surface>(
 
         let rule = match geo.separators {
             Separators::None => false,
-            Separators::All => true,
             Separators::Unselected => !is_selected,
         };
         if rule && slot + 1 < geo.visible && idx + 1 < total {

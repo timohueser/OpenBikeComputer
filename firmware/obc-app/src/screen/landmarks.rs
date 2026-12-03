@@ -1,5 +1,10 @@
 //! Source-derived nearby cards and pre-paginated reading, with shared Visit detail.
-use super::{palette::*, vocab::list, Ctx, RenderFrame, Screen, Transition};
+use super::{
+    find_place,
+    palette::*,
+    vocab::{chrome::title_bar, fmt::spaced_unit, list, rows},
+    Ctx, RenderFrame, Screen, Transition,
+};
 use crate::{landmarks::Status, Gesture, Msg};
 use core::fmt::Write;
 use embedded_graphics::{draw_target::DrawTarget, prelude::Point, primitives::Rectangle};
@@ -105,62 +110,73 @@ impl LandmarksScreen {
         }
         let (x, y) = vp.to_screen(rx.landmarks.origin.0, rx.landmarks.origin.1);
         cv.disc(Point::new(x, y), 5, INK);
-        header(cv, rx.t(Msg::AssistantLandmarks), None, None);
+        map_title(cv, rx.w, rx.t(Msg::AssistantLandmarks), "");
         cv.fill(super::find_place::panel(rx.w, rx.h, PANEL_TOP), PARCHMENT);
-        cv.round(rect(6, 210, 228, 104), 6, AMBER);
         let state = rx.landmarks;
+        let mut radius = heapless::String::<16>::new();
+        super::vocab::fmt::write_distance_coarse(&mut radius, "", 10_000, rx.settings.units);
+        let mut range = heapless::String::<32>::new();
+        let _ = write!(range, "{} {}", rx.t(Msg::AssistantWithin), spaced_unit::<16>(&radius));
         if state.selected >= state.rows.len() && state.status == Status::Ready {
-            cv.text(
-                if state.more && state.selected == state.rows.len() {
-                    rx.t(Msg::AssistantMoreLandmarks)
-                } else {
-                    rx.t(Msg::AssistantRefresh)
-                },
-                Point::new(12, 238),
-                Font::Body,
-                TextAlign::Left,
-                ON_ACCENT,
-            );
-            let mut range = heapless::String::<32>::new();
-            let _ = write!(range, "{} ", rx.t(Msg::AssistantWithin));
-            super::vocab::fmt::write_distance_coarse(&mut range, "", 10_000, rx.settings.units);
-            cv.text(&range, Point::new(12, 272), Font::Label, TextAlign::Left, SUBTEXT_ON_ACCENT);
+            let more = state.more && state.selected == state.rows.len();
+            let title = rx.t(if more { Msg::AssistantMoreLandmarks } else { Msg::AssistantRefresh });
+            find_place::door_card(cv, rx.w, title, &range);
             return;
         }
-        if let Some(record) = state.record.filter(|_| state.ready()) {
-            let mut label = heapless::String::<40>::new();
-            let _ = write!(label, "{}  {}", letter(state.selected), rx.t(kind(record.category)));
-            cv.text(&label, Point::new(12, 212), Font::Label, TextAlign::Left, SUBTEXT_ON_ACCENT);
-            let name_row = rect(12, 238, 18 * Font::Label.char_width() as i32, Font::Label.line_height() as i32);
-            let name = rx.marquee.fit(&state.name, name_row.size.width as i32, Font::Label, Some(name_row));
-            cv.text(&name, Point::new(12, 238), Font::Label, TextAlign::Left, ON_ACCENT);
-            label.clear();
-            super::vocab::fmt::write_distance_coarse(
-                &mut label,
-                "",
-                state.selected().unwrap().key.distance_m,
-                rx.settings.units,
+        let Some(record) = state.record.filter(|_| state.ready()) else {
+            find_place::panel_status(
+                cv,
+                rx.t(status(state.status)),
+                (state.status == Status::Empty).then_some(&*range),
             );
-            let _ = write!(label, " {}", rx.t(Msg::AssistantStraight));
-            cv.text(&label, Point::new(12, 262), Font::Label, TextAlign::Left, ON_ACCENT);
-            cv.text(
-                if state.status == Status::Partial {
-                    rx.t(Msg::AssistantPartialData)
-                } else {
-                    rx.t(Msg::AssistantSelectRead)
-                },
-                Point::new(120, 288),
-                Font::Label,
-                TextAlign::Center,
-                SUBTEXT_ON_ACCENT,
-            );
-        } else {
-            cv.text(rx.t(status(state.status)), Point::new(12, 238), Font::Label, TextAlign::Left, INK);
             if state.status != Status::Loading {
-                cv.text(rx.t(Msg::AssistantSelectRefresh), Point::new(12, 288), Font::Label, TextAlign::Left, SUBTEXT);
+                let area = rows::row_rect(find_place::PANEL_ROW_TOP, rx.w, rows::ROW_ONE);
+                rows::action_row(cv, area, rx.t(Msg::AssistantRefresh), None, true, true, rows::Guard::Press, 0.0);
             }
+            return;
+        };
+        let area = find_place::card(cv, rx.w);
+        let caption = if state.status == Status::Partial { Msg::AssistantPartialData } else { kind(record.category) };
+        find_place::card_badge(cv, area, letter(state.selected), rx.t(caption));
+        let room = area.size.width as i32 - 2 * (find_place::CARD_X - area.top_left.x);
+        card_name(cv, &state.name, room, rx);
+        let mut away = heapless::String::<16>::new();
+        super::vocab::fmt::write_distance_coarse(
+            &mut away,
+            "",
+            state.selected().unwrap().key.distance_m,
+            rx.settings.units,
+        );
+        let mut label = heapless::String::<40>::new();
+        let _ = write!(label, "{} {}", spaced_unit::<16>(&away), rx.t(Msg::AssistantStraight));
+        find_place::at_cap(cv, &label, find_place::CARD_X, LINE_CAP, Font::Label, TextAlign::Left, ON_ACCENT);
+        let line = rect(area.top_left.x, LINE_CAP - 8, area.size.width as i32, 30);
+        let read_right = area.top_left.x + area.size.width as i32 - 26;
+        let read = rx.t(Msg::AssistantRead);
+        find_place::at_cap(cv, read, read_right, LINE_CAP, Font::Label, TextAlign::Right, ON_ACCENT);
+        rows::chevron(cv, line, ON_ACCENT);
+    }
+}
+
+/// The cap top of the card's last line.
+const LINE_CAP: i32 = 289;
+
+/// The landmark's name on its card: one Body line, else one Label line, else two Label lines.
+fn card_name(cv: &mut impl Surface, name: &str, room: i32, rx: &RenderFrame<'_, '_>) {
+    let x = find_place::CARD_X;
+    for font in [Font::Body, Font::Label] {
+        if text_width(name, font) as i32 <= room {
+            find_place::at_cap(cv, name, x, find_place::NAME_CAP, font, TextAlign::Left, ON_ACCENT);
+            return;
         }
     }
+    let mut lines = super::vocab::chrome::WrappedLines::new(name, room, Font::Label);
+    let first = lines.next().map(heapless::String::<64>::try_from).and_then(Result::ok).unwrap_or_default();
+    find_place::at_cap(cv, &first, x, 245, Font::Label, TextAlign::Left, ON_ACCENT);
+    let rest = name.get(first.len()..).unwrap_or("").trim_start();
+    let row = rect(x, 266 - Font::Label.cap_top() as i32, room, Font::Label.line_height() as i32);
+    let rest = rx.marquee.fit(rest, room, Font::Label, Some(row));
+    find_place::at_cap(cv, &rest, x, 266, Font::Label, TextAlign::Left, ON_ACCENT);
 }
 impl LandmarkSourcesScreen {
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
@@ -211,6 +227,7 @@ where
     F: Fn(u16) -> D::Color,
 {
     cv.clear(PARCHMENT);
+    super::vocab::chrome::frame_outline(cv, rx.w, rx.h);
     let state = rx.landmarks;
     // Sources stand on their own: a record with a photo and no text still credits that photo.
     let content = state.ready() && (sources || state.article.is_some());
@@ -221,12 +238,15 @@ where
             (state.page + 1, state.article.map_or(0, |a| a.text_pages as u16) + u16::from(state.photo_available))
         }
     });
-    header(
-        cv,
-        if sources { rx.t(Msg::RideContextSources) } else { &state.name },
-        page,
-        (!sources).then_some(&rx.marquee),
-    );
+    if sources {
+        let mut count = heapless::String::<12>::new();
+        if let Some((current, total)) = page {
+            let _ = write!(count, "{current}/{total}");
+        }
+        title_bar(cv, rx.w, rx.t(Msg::RideContextSources), &count);
+    } else {
+        name_header(cv, &state.name, page, Some(&rx.marquee));
+    }
     if !content {
         cv.text(rx.t(status(state.status)), Point::new(12, 100), Font::Label, TextAlign::Left, INK);
         return;
@@ -246,23 +266,37 @@ where
         });
     } else {
         for (i, line) in state.text.lines().enumerate() {
-            cv.text(
-                line,
-                Point::new(12, 40 + i as i32 * Font::Label.line_height() as i32),
-                Font::Label,
-                TextAlign::Left,
-                INK,
-            );
+            cv.text(line, Point::new(12, 40 + i as i32 * TEXT_PITCH), Font::Label, TextAlign::Left, INK);
         }
     }
-    let label = if sources || state.peak.is_some() {
-        rx.t(Msg::AssistantBack)
+    if sources || state.peak.is_some() {
+        page_foot(cv, rx, page.map_or(0, |(_, total)| total));
     } else {
-        rx.t(visit_action(state, rx.poi_scratch, rx.settings.bike_type))
-    };
-    cv.round(rect(4, 282, 232, 34), 6, AMBER);
-    cv.text(label, Point::new(120, 286), Font::Label, TextAlign::Center, ON_ACCENT);
+        visit_button(cv, rx);
+    }
 }
+
+/// The pitch of an article's lines. A full page's last line clears the foot's rule.
+const TEXT_PITCH: i32 = 23;
+
+/// The foot of a page that only pages: Up and Down turn it, when there is another page.
+pub(super) fn page_foot(cv: &mut impl Surface, rx: &RenderFrame<'_, '_>, pages: u16) {
+    use super::vocab::foot::{foot, Part};
+    if pages > 1 {
+        foot(cv, rx.w, rx.h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::AssistantPage))]);
+    }
+}
+
+/// The landmark's Visit button: Select opens the place's details, which say whether a route
+/// can reach it.
+pub(super) fn visit_button(cv: &mut impl Surface, rx: &RenderFrame<'_, '_>) {
+    let label = rx.t(visit_action(rx.landmarks, rx.poi_scratch, rx.settings.bike_type));
+    let area = rows::row_rect(VISIT_TOP, rx.w, rx.h - 10 - VISIT_TOP);
+    rows::action_row(cv, area, label, None, true, true, rows::Guard::Press, 0.0);
+}
+/// The top of the Visit button, under a full page of text and under the photo.
+const VISIT_TOP: i32 = 280;
+
 /// One drawn line of a Sources screen.
 pub(crate) enum SourceLine<'a> {
     Caption(Msg),
@@ -271,27 +305,38 @@ pub(crate) enum SourceLine<'a> {
 }
 
 /// Lay out one credited work as caption and value rows, from its four credit fields one per line.
-/// A row that does not fit below the last one starts the work's next screen; only a row taller
-/// than a whole screen splits. Returns the work's screen count.
+/// An article leads with its title and authors, then names its text revision. A row that does not
+/// fit below the last one starts the work's next screen; only a row taller than a whole screen
+/// splits. Returns the work's screen count.
 pub(crate) fn source_layout(photo: bool, fields: &str, mut emit: impl FnMut(u16, i32, SourceLine<'_>)) -> u16 {
     const TOP: i32 = 42;
-    /// The lowest line top whose glyphs clear the Back bar.
-    const LAST: i32 = 258;
+    /// The lowest line top whose glyphs clear the foot's rule.
+    const LAST: i32 = 250;
     const GAP: i32 = 4;
     let pitch = super::vocab::chrome::wrapped_line_pitch(Font::Label);
-    let captions = if photo {
-        [Msg::AssistantSourcePhoto, Msg::AssistantSourceFile, Msg::AssistantSourceAuthor, Msg::AssistantSourceLicense]
+    let mut values = ["", "", "", ""];
+    for (slot, value) in values.iter_mut().zip(fields.split('\n')) {
+        *slot = value;
+    }
+    let order = if photo {
+        [
+            (Msg::AssistantSourcePhoto, values[0]),
+            (Msg::AssistantSourceFile, values[1]),
+            (Msg::AssistantSourceAuthor, values[2]),
+            (Msg::AssistantSourceLicense, values[3]),
+        ]
     } else {
         [
-            Msg::AssistantSourceText,
-            Msg::AssistantSourceArticle,
-            Msg::AssistantSourceAuthors,
-            Msg::AssistantSourceLicense,
+            (Msg::AssistantSourceArticle, values[1]),
+            (Msg::AssistantSourceAuthors, values[2]),
+            (Msg::AssistantSourceText, values[0]),
+            (Msg::AssistantSourceLicense, values[3]),
         ]
     };
     // The article is an excerpt; the photo is resized and dithered to the panel palette.
     let changes = if photo { Msg::AssistantSourceResized } else { Msg::AssistantSourceExcerpt };
-    let rows = captions.into_iter().zip(fields.split('\n').map(Some)).chain([(Msg::AssistantSourceChanges, None)]);
+    let rows =
+        order.into_iter().map(|(caption, value)| (caption, Some(value))).chain([(Msg::AssistantSourceChanges, None)]);
     let (mut screen, mut y) = (0, TOP);
     for (caption, value) in rows.filter(|(_, value)| *value != Some("")) {
         let mut lines = 1;
@@ -356,25 +401,33 @@ pub(super) fn header_box(w: i32) -> Rectangle {
     rect(0, 0, w, 40)
 }
 
-pub(super) fn header(
+/// The title bar of a map screen, on the parchment band of [`header_box`].
+pub(super) fn map_title(cv: &mut impl Surface, w: i32, title: &str, right: &str) {
+    cv.fill(header_box(w), PARCHMENT);
+    title_bar(cv, w, title, right);
+}
+
+/// The bar of a page that a place names: the name as it is written, in the Label font, or the
+/// Caption font when the Label font cannot show it whole beside the page count.
+pub(super) fn name_header(
     cv: &mut impl Surface,
-    title: &str,
+    name: &str,
     page: Option<(u16, u16)>,
     marquee: Option<&super::vocab::marquee::MarqueeFrame>,
 ) {
-    cv.fill(header_box(240), PARCHMENT);
     cv.round(rect(4, 4, 232, 34), 6, WOOD);
     let mut count = heapless::String::<12>::new();
     if let Some((current, total)) = page {
         let _ = write!(count, "{current}/{total}");
     }
-    let reserved = if count.is_empty() { 0 } else { text_width(&count, Font::Label) as usize + 12 };
-    let title_budget = 216 - reserved as i32;
-    let title = match marquee {
-        Some(marquee) => marquee.fit(title, title_budget, Font::Label, Some(rect(4, 4, 232, 34))),
-        None => super::vocab::marquee::fit(title, title_budget, Font::Label),
+    let reserved = if count.is_empty() { 0 } else { text_width(&count, Font::Label) as i32 + 12 };
+    let budget = 216 - reserved;
+    let font = if text_width(name, Font::Label) as i32 <= budget { Font::Label } else { Font::Caption };
+    let name = match marquee {
+        Some(marquee) => marquee.fit(name, budget, font, Some(rect(4, 4, 232, 34))),
+        None => super::vocab::marquee::fit(name, budget, font),
     };
-    cv.text(&title, Point::new(12, 9), Font::Label, TextAlign::Left, BAR_TEXT);
+    cv.text_vcentered(&name, 12, (4, 34), font, TextAlign::Left, BAR_TEXT);
     cv.text(&count, Point::new(228, 9), Font::Label, TextAlign::Right, BAR_TEXT);
 }
 fn letter(i: usize) -> &'static str {
@@ -467,14 +520,14 @@ mod tests {
         assert_eq!(
             drawn,
             [
-                (0, "Text"),
-                (0, "en.wikipedia.org/"),
-                (0, "?oldid=1322295338"),
                 (0, "Article"),
                 (0, "Dunlough Castle"),
                 (0, "Authors"),
                 (0, "Wikipedia"),
                 (0, "contributors"),
+                (0, "Text"),
+                (0, "en.wikipedia.org/"),
+                (0, "?oldid=1322295338"),
                 (1, "License"),
                 (1, "CC BY-SA 4.0"),
                 (1, "creativecommons."),
