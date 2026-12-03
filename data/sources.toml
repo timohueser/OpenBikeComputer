@@ -1522,6 +1522,57 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "losmasser-no-regional"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Exposed bedrock and rockfall talus in NGU's regional superficial-deposit surveys, typically 1:100 000–500 000, for TrailView ground material"
+licence = "NLOD-1.0"
+licence_url = "https://data.norge.no/nlod/en/1.0"
+attribution = "Løsmasser regionalt © Norges geologiske undersøkelse (NGU), adapted for TrailView"
+obligations = "Credit the publisher, link the source and licence, and identify modifications"
+fetch = { kind = "capture", url = "https://nedlasting.ngu.no/api/fileproxy/e5847c27-0c30-44b6-9198-a797c177fa20/233b328c-ae69-4c58-b316-9b9d83d31359" }
+extent = [4, 57, 32, 72]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "losmasser-no-local"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Exposed bedrock and rockfall talus in NGU's local superficial-deposit surveys, typically 1:30 000–50 000, for TrailView ground material"
+licence = "NLOD-1.0"
+licence_url = "https://data.norge.no/nlod/en/1.0"
+attribution = "Løsmasser lokalt © Norges geologiske undersøkelse (NGU), adapted for TrailView"
+obligations = "Credit the publisher, link the source and licence, and identify modifications"
+fetch = { kind = "capture", url = "https://nedlasting.ngu.no/api/fileproxy/4d50a95c-e220-44c5-8bed-393c38fff6d4/294da160-2e2b-4470-8d14-46c329c35317" }
+extent = [4, 57, 32, 72]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "losmasser-no-detailed"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Exposed bedrock and rockfall talus in NGU's detailed superficial-deposit surveys, typically 1:5 000–20 000, for TrailView ground material"
+licence = "NLOD-1.0"
+licence_url = "https://data.norge.no/nlod/en/1.0"
+attribution = "Løsmasser detaljert © Norges geologiske undersøkelse (NGU), adapted for TrailView"
+obligations = "Credit the publisher, link the source and licence, and identify modifications"
+fetch = { kind = "capture", url = "https://nedlasting.ngu.no/api/fileproxy/b8cf02c7-b01b-498f-8e90-1fc9bc46056b/59601862-8ff9-412d-afae-38b9c8a66e99" }
+extent = [4, 57, 32, 72]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "carhab-fr"
 kind = "data"
 group = "Land cover and imagery"

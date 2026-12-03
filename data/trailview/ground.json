@@ -285,6 +285,77 @@
         }
       },
       {
+        "source": "losmasser-no-regional",
+        "survey": "losmasser-no",
+        "protocol": "archive-features",
+        "layer": "LøsmasseFlate",
+        "field": "løsmassetype",
+        "combine": "refine",
+        "about": "Only exposed bedrock and the two rockfall-deposit classes refine open ground.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["130", "bare-rock"],
+            ["307", "scree"],
+            ["308", "scree"]
+          ]
+        }
+      },
+      {
+        "source": "losmasser-no-local",
+        "survey": "losmasser-no",
+        "protocol": "archive-features",
+        "layer": "LøsmasseFlate",
+        "field": "løsmassetype",
+        "combine": "refine",
+        "about": "Other surveyed deposits mask the coarser survey. Their sparse proposal leaves the existing material in place.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["130", "bare-rock"],
+            ["307", "scree"],
+            ["308", "scree"],
+            ["0", "sparse"],
+            ["1", "sparse"],
+            ["2", "sparse"],
+            ["3", "sparse"],
+            ["4", "sparse"],
+            ["5", "sparse"],
+            ["6", "sparse"],
+            ["7", "sparse"],
+            ["8", "sparse"],
+            ["9", "sparse"]
+          ]
+        }
+      },
+      {
+        "source": "losmasser-no-detailed",
+        "survey": "losmasser-no",
+        "protocol": "archive-features",
+        "layer": "LøsmasseFlate",
+        "field": "løsmassetype",
+        "combine": "refine",
+        "about": "Other surveyed deposits mask the coarser survey. Their sparse proposal leaves the existing material in place.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["130", "bare-rock"],
+            ["307", "scree"],
+            ["308", "scree"],
+            ["0", "sparse"],
+            ["1", "sparse"],
+            ["2", "sparse"],
+            ["3", "sparse"],
+            ["4", "sparse"],
+            ["5", "sparse"],
+            ["6", "sparse"],
+            ["7", "sparse"],
+            ["8", "sparse"],
+            ["9", "sparse"]
+          ]
+        }
+      },
+      {
         "source": "corine-land-cover",
         "protocol": "raster",
         "combine": "refine",
