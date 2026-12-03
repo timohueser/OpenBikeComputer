@@ -6,15 +6,15 @@ use core::fmt::Write;
 
 use obc_route::RouteMatch;
 
+use super::vocab::art::{self, Sign};
 use super::vocab::chrome::{at_cap, name_frame, wrapped_aligned, TITLE_BAR_H};
 use super::vocab::fmt::write_distance_split;
-use super::vocab::rows::{action_row, option_row, row_rect, sub_ink, Guard};
+use super::vocab::rows::{action_row, option_font, option_row, row_rect, sub_ink, Guard, TEXT_DX};
 use super::{Ctx, NavPlanningScreen, Prepare, Render, Screen, Transition};
 use crate::input::Gesture;
 use crate::navigator::NavigatorIntent;
 use crate::settings::Units;
 use crate::{DetourRequest, Msg};
-use embedded_graphics::prelude::Point;
 use obc_render::{
     rect,
     text::{Font, TextAlign},
@@ -215,6 +215,15 @@ impl StartAwayScreen {
 
         let rows = self.rows();
         let cursor = self.cursor(&rows);
+        let answer = |row: &Row| match row {
+            Row::RideToStart => (rx.t(Msg::StartAwayRideToStart), Some(to_start.as_str()), ICON_DX),
+            Row::JoinNearest => (join_label.as_str(), Some(to_join.as_str()), ICON_DX),
+            _ => (rx.t(Msg::StartAwayStartWithout), None, TEXT_DX),
+        };
+        let labels: heapless::Vec<(&str, i32), 3> =
+            rows.iter().filter(|&&row| row != Row::Cancel).map(|row| (answer(row).0, answer(row).2)).collect();
+        let row_w = row_rect(0, w, 0).size.width as i32;
+        let font = option_font(row_w, &labels);
         for (i, row) in rows.iter().enumerate() {
             let selected = i == cursor;
             if *row == Row::Cancel {
@@ -223,16 +232,13 @@ impl StartAwayScreen {
                 continue;
             }
             let area = row_rect(ROWS_TOP + i as i32 * ROW_PITCH, w, ROW_H);
-            let (label, hint, dx) = match row {
-                Row::RideToStart => (rx.t(Msg::StartAwayRideToStart), Some(to_start.as_str()), ICON_DX),
-                Row::JoinNearest => (join_label.as_str(), Some(to_join.as_str()), ICON_DX),
-                _ => (rx.t(Msg::StartAwayStartWithout), None, 10),
-            };
-            let ink = option_row(cv, area, label, hint, dx, selected, Guard::Press, 0.0);
+            let (label, hint, dx) = answer(row);
+            let ink = option_row(cv, area, (label, font), hint, dx, selected, Guard::Press, 0.0);
             let (x, y) = (area.top_left.x, area.top_left.y);
+            let given = [ink, sub_ink(ink)];
             match row {
-                Row::RideToStart => start_flag(cv, x, y, ink),
-                Row::JoinNearest => merge_sign(cv, x, y, ink),
+                Row::RideToStart => art::sign(cv, Sign::StartFlag, x, y, &given),
+                Row::JoinNearest => art::sign(cv, Sign::Merge, x, y, &given),
                 _ => {}
             }
         }
@@ -247,25 +253,6 @@ const CANCEL_TOP: i32 = 251;
 const CANCEL_H: i32 = 43;
 /// Where an answer's text starts, clear of its sign.
 const ICON_DX: i32 = 40;
-
-/// The start flag of Ride to start, in the sign slot of the row whose top-left is `(x, y)`.
-fn start_flag(cv: &mut impl Surface, x: i32, y: i32, ink: u16) {
-    let cloth = sub_ink(ink);
-    cv.fill(rect(x + 10, y + 9, 3, 25), ink);
-    cv.fill(rect(x + 13, y + 10, 8, 2), cloth);
-    cv.fill(rect(x + 13, y + 12, 17, 8), cloth);
-    cv.fill(rect(x + 20, y + 20, 9, 2), cloth);
-}
-
-/// The merge sign of Join at: a lane joining the route's arrow from the left.
-fn merge_sign(cv: &mut impl Surface, x: i32, y: i32, ink: u16) {
-    let lane = sub_ink(ink);
-    for dx in 0..3 {
-        cv.line(Point::new(x + 10 + dx, y + 32), Point::new(x + 20 + dx, y + 18), lane);
-    }
-    cv.triangle(Point::new(x + 23, y + 9), Point::new(x + 17, y + 16), Point::new(x + 29, y + 16), ink);
-    cv.fill(rect(x + 22, y + 16, 3, 17), ink);
-}
 
 /// `3.2 km` or `400 m`: whole metres below a kilometre, one decimal above.
 fn push_distance<const N: usize>(s: &mut heapless::String<N>, m: u32, units: Units) {

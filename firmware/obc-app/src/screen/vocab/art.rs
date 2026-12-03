@@ -1,5 +1,6 @@
-//! The drawings that more than one screen shows: this bike computer, the parked bike, and the
-//! three sensors at any scale. Each is plotted from primitives, so a drawing costs code and no bitmap.
+//! The small drawings of the screens: this bike computer, the parked bike, the three sensors at
+//! any scale, and the signs of the route cards. Each is plotted from primitives, so a drawing costs
+//! code and no bitmap; most are shape data for one plotter.
 
 use embedded_graphics::prelude::Point;
 use obc_render::{rect, Surface};
@@ -37,12 +38,17 @@ pub(crate) fn bike_computer(cv: &mut impl Surface, x: i32, y: i32) {
     cv.triangle(p(10, 15), p(7, 21), p(13, 20), ON_ACCENT);
 }
 
+/// Where the bike of [`parked_bike`] starts, right of the patch's left edge. Left of it, only grass
+/// stands above the patch.
+pub(crate) const PARKED_BIKE_DX: i32 = 28;
+
 /// The rider's bike parked by a flag on a patch of grass, the patch's top-left at `(x, y)`: the
 /// end of setup. The bike is the rider's own sprite from the ride-start card.
 pub(crate) fn parked_bike(cv: &mut impl Surface, x: i32, y: i32, bike: BikeType) {
     use palette::*;
     cv.round(rect(x, y, 77, 7), 3, PARCHMENT_SHADE);
-    bike_icons::draw(cv, bike_icons::sprite(bike), x + 28, y - 25, 1, bike_icons::color(bike));
+    let sprite = bike_icons::sprite(bike);
+    bike_icons::draw(cv, sprite, x + PARKED_BIKE_DX, y - 25, 1, bike_icons::color(bike));
     for tx in [x - 1, x + 66] {
         for (a, b) in [((0, 6), (-2, 1)), ((1, 6), (1, 0)), ((2, 6), (4, 2))] {
             cv.line(Point::new(tx + a.0, y + a.1 - 5), Point::new(tx + b.0, y + b.1 - 5), SUBTEXT);
@@ -65,16 +71,58 @@ pub(crate) const SENSOR_UNITS: (f32, f32) = (45.0, 22.0);
 /// shows through its gaps. The drawings are data for one small plotter, which costs far less flash
 /// than code that calls the primitives one by one.
 pub(crate) fn sensor(cv: &mut impl Surface, slot: usize, x: i32, y: i32, k: f32, bg: u16) {
-    let pen = Pen { x, y, k };
-    let drawing = [STRAP, PEDAL, CRANK][slot.min(2)];
+    plot(cv, [STRAP, PEDAL, CRANK][slot.min(2)], Pen { x, y, k }, &[bg]);
+}
+
+/// A sign of the route cards, at 1:1.
+#[derive(Clone, Copy)]
+pub(crate) enum Sign {
+    /// The start flag of Ride to start, in the sign slot of a row whose top-left is the origin.
+    /// Its pole takes the first given colour, its cloth the second.
+    StartFlag,
+    /// The merge sign of Join at, in the same slot: a lane, the second colour, joining the route's
+    /// arrow, the first.
+    Merge,
+    /// The stop marker of an arrival, centred on the origin: a pin with its point at the foot.
+    VisitPin,
+    /// A day's marker on a trip's itinerary line, centred on the origin: a ring filled with the
+    /// given colour, and a stub to its row.
+    DayMarker,
+    /// A calendar leaf, its rings' top-left at the origin: a wood head and a page with its corner
+    /// turned up. The caller writes the day word on the head and the number on the page.
+    DayLeaf,
+}
+
+/// The calendar leaf's width, and the cap tops of its day word and its number.
+pub(crate) const LEAF_W: i32 = 54;
+pub(crate) const LEAF_WORD_CAP: i32 = 10;
+pub(crate) const LEAF_NUMBER_CAP: i32 = 34;
+
+/// Draw `sign` with its origin at `(x, y)`, in the `given` colours it names.
+pub(crate) fn sign(cv: &mut impl Surface, sign: Sign, x: i32, y: i32, given: &[u16]) {
+    let drawing = match sign {
+        Sign::StartFlag => START_FLAG,
+        Sign::Merge => MERGE_SIGN,
+        Sign::VisitPin => VISIT_PIN,
+        Sign::DayMarker => DAY_MARKER,
+        Sign::DayLeaf => DAY_LEAF,
+    };
+    // Ten units of tenths make one pixel, so the signs' data is in pixels.
+    plot(cv, drawing, Pen { x, y, k: 10.0 }, given);
+}
+
+fn plot(cv: &mut impl Surface, drawing: &[(Shape, Paint)], pen: Pen, given: &[u16]) {
     for &(shape, paint) in drawing {
         let color = match paint {
             Paint::Steel => STEEL,
             Paint::Contour => palette::CONTOUR,
-            Paint::Bg => bg,
+            Paint::Given(i) => given.get(usize::from(i)).copied().unwrap_or(palette::INK),
             Paint::White => palette::ART_WHITE,
             Paint::Wood => palette::WOOD,
             Paint::Subtext => palette::SUBTEXT,
+            Paint::Ink => palette::INK,
+            Paint::Paper => palette::PARCHMENT,
+            Paint::Shade => palette::PARCHMENT_SHADE,
         };
         pen.shape(cv, shape, color);
     }
@@ -85,6 +133,8 @@ pub(crate) fn sensor(cv: &mut impl Surface, slot: usize, x: i32, y: i32, k: f32,
 enum Shape {
     /// A rounded box with its edge: x, y, width, height, then the radius.
     Boxed([i16; 4], i16),
+    /// A rounded box without an edge.
+    Round([i16; 4], i16),
     /// A disc with its edge: the centre, then the radius.
     Ring([i16; 2], i16),
     /// A disc without an edge.
@@ -104,12 +154,18 @@ enum Shape {
 enum Paint {
     Steel,
     Contour,
-    /// The colour behind the drawing.
-    Bg,
+    /// A colour the caller gives, by its index.
+    Given(u8),
     White,
     Wood,
     Subtext,
+    Ink,
+    Paper,
+    Shade,
 }
+
+/// The colour behind a sensor drawing, which shows through its gaps.
+const BG: Paint = Paint::Given(0);
 
 use Paint::*;
 use Shape::*;
@@ -117,7 +173,7 @@ use Shape::*;
 /// A chest strap, seen from the front: the band round the chest and the pod with its heart.
 const STRAP: &[(Shape, Paint)] = &[
     (Boxed([0, 30, 450, 150], 75), Contour),
-    (Boxed([30, 60, 390, 80], 40), Bg),
+    (Boxed([30, 60, 390, 80], 40), BG),
     (Outline([50, 110, 30, 40]), Subtext),
     (Boxed([140, 100, 180, 90], 40), Contour),
     (Dot([220, 140], 10), White),
@@ -135,8 +191,8 @@ const PEDAL: &[(Shape, Paint)] = &[
     (Fine([95, 91, 105, 119]), Contour),
     (Boxed([130, 45, 320, 160], 30), Contour),
     (Boxed([120, 15, 320, 160], 30), Steel),
-    (Boxed([160, 40, 240, 40], 17), Bg),
-    (Boxed([160, 115, 240, 40], 17), Bg),
+    (Boxed([160, 40, 240, 40], 17), BG),
+    (Boxed([160, 115, 240, 40], 17), BG),
     (Bar([90, 100, 410, 100], 13), Contour),
     (Fill([180, 188, 220, 6]), Wood),
 ];
@@ -169,17 +225,56 @@ const CRANK: &[(Shape, Paint)] = &[
     (Dot([100, 4], 13), Steel),
     (Dot([148, 17], 13), Steel),
     (Dot([183, 52], 13), Steel),
-    (Dot([100, 100], 65), Bg),
+    (Dot([100, 100], 65), BG),
     (Line([100, 100, 167, 121]), Contour),
     (Line([100, 100, 101, 170]), Contour),
     (Line([100, 100, 34, 123]), Contour),
     (Line([100, 100, 58, 44]), Contour),
     (Line([100, 100, 140, 43]), Contour),
     (Bar([100, 100, 400, 175], 26), Steel),
-    (Ring([400, 175], 12), Bg),
+    (Ring([400, 175], 12), BG),
     (Ring([100, 100], 24), Contour),
     (Bar([210, 125, 300, 146], 28), Contour),
     (Line([260, 132, 280, 136]), White),
+];
+
+const START_FLAG: &[(Shape, Paint)] = &[
+    (Fill([10, 9, 3, 25]), Given(0)),
+    (Fill([13, 10, 8, 2]), Given(1)),
+    (Fill([13, 12, 17, 8]), Given(1)),
+    (Fill([20, 20, 9, 2]), Given(1)),
+];
+
+const MERGE_SIGN: &[(Shape, Paint)] = &[
+    (Line([10, 32, 20, 18]), Given(1)),
+    (Line([11, 32, 21, 18]), Given(1)),
+    (Line([12, 32, 22, 18]), Given(1)),
+    (Triangle([23, 9, 17, 16, 29, 16]), Given(0)),
+    (Fill([22, 16, 3, 17]), Given(0)),
+];
+
+const VISIT_PIN: &[(Shape, Paint)] = &[
+    (Triangle([-9, 6, 9, 6, 0, 22]), Ink),
+    (Dot([0, 0], 13), Ink),
+    (Dot([0, 0], 10), Shade),
+    (Dot([0, 0], 5), Ink),
+    (Dot([0, 0], 3), Paper),
+];
+
+const DAY_MARKER: &[(Shape, Paint)] =
+    &[(Fill([8, 0, 6, 1]), Subtext), (Dot([0, 0], 8), Subtext), (Dot([0, 0], 6), Given(0))];
+
+/// The page's turned-up corner is 11 px, its fold at (41, 49).
+const DAY_LEAF: &[(Shape, Paint)] = &[
+    (Round([0, 6, 54, 55], 6), Wood),
+    (Fill([1, 27, 52, 33]), Paper),
+    (Triangle([41, 61, 54, 61, 54, 48]), Paper),
+    (Triangle([41, 49, 52, 49, 41, 60]), Shade),
+    (Fill([41, 49, 1, 12]), Wood),
+    (Fill([41, 49, 12, 1]), Wood),
+    (Line([52, 49, 41, 60]), Wood),
+    (Round([7, 0, 5, 13], 2), Subtext),
+    (Round([44, 0, 5, 13], 2), Subtext),
 ];
 
 /// Plots a drawing in units of `k` pixels from `(x, y)`.
@@ -211,6 +306,11 @@ impl Pen {
                 let (w, h) = (area.size.width as i32 - 2, area.size.height as i32 - 2);
                 let inner = rect(area.top_left.x + 1, area.top_left.y + 1, w, h);
                 cv.round(inner, r.saturating_sub(1), color);
+            }
+            Round([u, v, w, h], radius) => {
+                let (x0, y0) = (self.len(u), self.len(v));
+                let area = rect(self.x + x0, self.y + y0, self.len(u + w) - x0, self.len(v + h) - y0);
+                cv.round(area, self.len(radius) as u32, color);
             }
             Ring([u, v], radius) => {
                 let r = self.len(radius).max(1) as u32;

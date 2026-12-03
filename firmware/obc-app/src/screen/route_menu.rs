@@ -12,28 +12,24 @@ use obc_render::{
 };
 
 use crate::input::Gesture;
-use crate::route::RouteSummary;
 use crate::settings::Language;
 use crate::trip::{TripProgress, TripSummary};
 use crate::{t as tr, Msg};
 
+use super::vocab::art::{self, Sign};
 use super::vocab::chrome::{at_cap, empty_state, fit_font, name_frame, row_check, title_frame};
 use super::vocab::library::{
-    self, FOLDER_H, FOLDER_LINE3_CAP, FOLDER_NAME_CAP, TAB_LINE1_CAP, TAB_LINE2_CAP, TAB_ROW_H,
+    self, climb_group, FOLDER_H, FOLDER_LINE3_CAP, FOLDER_NAME_CAP, TAB_LINE1_CAP, TAB_LINE2_CAP, TAB_ROW_H,
 };
 use super::vocab::list;
 use super::vocab::marquee::{fit, Fitted, MarqueeFrame};
-use super::vocab::rows::{raised, sub_ink, window_by_height, Guard, ROW_GAP, ROW_X};
+use super::vocab::rows::{raised, sub_ink, window_by_height, Guard, ROW_GAP, ROW_X, TEXT_DX};
 use super::{
     palette, Ctx, MapScreen, Render, RouteOverviewScreen, RouteSwapScreen, Screen, Transition, TripDeleteScreen,
 };
 
 /// The second line's font in every row.
 const LINE2_FONT: Font = Font::Caption;
-
-/// The climb triangle's side, and the triangle plus its gap to the climb figure.
-const CLIMB_TRI: i32 = 10;
-const CLIMB_GLYPH_W: i32 = 14;
 
 /// The upper bound on rows: every trip folder plus every route, when nothing is filed.
 const ROW_CAP: usize = crate::trip::MAX_TRIPS + crate::route::MAX_ROUTES;
@@ -277,33 +273,32 @@ impl RouteMenuScreen {
             cv.vline(MARK_X, top, bottom - top, 2, palette::SUBTEXT);
         }
         let lang = rx.settings.language;
+        // A route's last line: its stats, or the word that it is not accepted yet.
+        let stats = |ri: usize, km: Option<u32>| match rx.unaccepted_routes & (1 << ri) != 0 {
+            true => Last::Text(heapless::String::try_from(rx.t(Msg::RouteMenuUnaccepted)).unwrap_or_default()),
+            false => Last::Stats { km, climb_m: routes[ri].climb_m },
+        };
         let mut y = TOP;
         for i in first..end {
             let selected = i == sel;
-            let unaccepted =
-                |ri: usize| (rx.unaccepted_routes & (1 << ri) != 0).then(|| rx.t(Msg::RouteMenuUnaccepted));
-            match rows[i] {
+            // Each kind draws its face and its lead; the name and the last line are common.
+            let (area, ink, x, name, caps, last) = match rows[i] {
                 Row::Folder(ti) => {
                     let t = &trips[ti];
                     let area = rect(ROW_X, y, w - 2 * ROW_X, FOLDER_H);
                     let ink = library::folder(cv, area, rx.t(Msg::RidesTrip), selected);
-                    let x = ROW_X + library::TEXT_DX;
-                    let (name, font) = row_name(&rx.marquee, &t.name, w - ROW_X - 1 - x, selected.then_some(area));
-                    at_cap(cv, &name, x, y + FOLDER_NAME_CAP, font, TextAlign::Left, ink);
+                    let x = ROW_X + TEXT_DX;
                     // The line may run to the face's edge, so the day count fits in every language.
-                    let meta = trip_meta(t, t.progress_in(rx.trip_progress), lang, w - ROW_X - 2 - x);
-                    at_cap(cv, &meta, x, y + FOLDER_LINE3_CAP, Font::Caption, TextAlign::Left, sub_ink(ink));
+                    let meta = trip_meta(t, t.progress_in(rx.trip_progress), lang, line_room(w, x));
+                    (area, ink, x, t.name.as_str(), (FOLDER_NAME_CAP, FOLDER_LINE3_CAP), Last::Text(meta))
                 }
                 Row::Route(ri) => {
                     let r = &routes[ri];
                     let area = rect(ROW_X, y, w - 2 * ROW_X, TAB_ROW_H);
                     let mut figure: heapless::String<8> = heapless::String::new();
                     let _ = write!(figure, "{}", r.distance_km);
-                    let ink = library::tab_row(cv, area, &figure, "km", TAB_W, selected);
-                    let x = library::tab_row_text_x(area, TAB_W);
-                    let (name, font) = row_name(&rx.marquee, &r.name, w - ROW_X - 1 - x, selected.then_some(area));
-                    at_cap(cv, &name, x, y + TAB_LINE1_CAP, font, TextAlign::Left, ink);
-                    route_stats(cv, x, y + TAB_LINE2_CAP, r, None, unaccepted(ri), sub_ink(ink));
+                    let (ink, x) = library::tab_row(cv, area, &figure, "km", TAB_W, selected);
+                    (area, ink, x, r.name.as_str(), (TAB_LINE1_CAP, TAB_LINE2_CAP), stats(ri, None))
                 }
                 Row::Day { day, route } => {
                     let Some(t) = trip else { return };
@@ -312,24 +307,42 @@ impl RouteMenuScreen {
                     let area = rect(DAY_X, y, w - ROW_X - DAY_X, DAY_H);
                     let ink = raised(cv, area, selected, Guard::Press, 0.0);
                     day_marker(cv, y + DAY_H / 2, selected, t.is_ticked(day, progress));
-                    let x = DAY_X + library::TEXT_DX;
+                    let x = DAY_X + TEXT_DX;
                     let mut head: heapless::String<24> = heapless::String::new();
                     let _ = write!(head, "{} {}", tr(Msg::RouteMenuDay, lang), day + 1);
                     if let Some(date) = t.day_date(day, progress) {
                         let _ = write!(head, " · {}", tr(weekday(date), lang));
                     }
-                    at_cap(cv, &head, x, y + 5, Font::Caption, TextAlign::Left, sub_ink(ink));
+                    at_cap(cv, &head, x, y + 5, LINE2_FONT, TextAlign::Left, sub_ink(ink));
                     let place = day_place(&r.name, day + 1).unwrap_or(&r.name);
-                    let (name, font) = row_name(&rx.marquee, place, w - ROW_X - 1 - x, selected.then_some(area));
-                    at_cap(cv, &name, x, y + 20, font, TextAlign::Left, ink);
-                    let km = Some(r.distance_km);
-                    route_stats(cv, x, y + 45, r, km, unaccepted(route), sub_ink(ink));
+                    (area, ink, x, place, (20, 45), stats(route, Some(r.distance_km)))
                 }
+            };
+            let room = line_room(w, x);
+            let (name, font) = row_name(&rx.marquee, name, room, selected.then_some(area));
+            at_cap(cv, &name, x, y + caps.0, font, TextAlign::Left, ink);
+            let sub = sub_ink(ink);
+            match last {
+                Last::Text(text) => {
+                    at_cap(cv, &fit(&text, room, LINE2_FONT), x, y + caps.1, LINE2_FONT, TextAlign::Left, sub)
+                }
+                Last::Stats { km, climb_m } => route_stats(cv, x, y + caps.1, km, climb_m, sub),
             }
             y += rows[i].height() + GAP;
         }
         list::scrollbar(cv, w - 8, TOP, avail, total, first, end - first);
     }
+}
+
+/// The last line of a row: a sentence, or a route's stats.
+enum Last {
+    Text(heapless::String<48>),
+    Stats { km: Option<u32>, climb_m: u32 },
+}
+
+/// The room of a row's lines from `x`: to the face's right edge.
+fn line_room(w: i32, x: i32) -> i32 {
+    w - ROW_X - 1 - x
 }
 
 /// A row's name, in Body or in Label when only that fits up to the face's edge, `room` wide.
@@ -364,30 +377,16 @@ const MARK_X: i32 = 17;
 fn day_marker(cv: &mut impl Surface, cy: i32, selected: bool, ridden: bool) {
     use palette::*;
     let c = Point::new(MARK_X + 1, cy);
-    cv.hline(c.x + 8, cy, DAY_X - c.x - 8, SUBTEXT);
-    cv.disc(c, 8, SUBTEXT);
-    cv.disc(c, 6, if selected { AMBER } else { PARCHMENT });
+    art::sign(cv, Sign::DayMarker, c.x, cy, &[if selected { AMBER } else { PARCHMENT }]);
     if ridden {
         row_check(cv, c, if selected { ON_ACCENT } else { INK });
     }
 }
 
 /// The stats line of a route at the cap top `cap`: the climb, after the distance when `km` names
-/// it. A route the rider has not accepted says so instead.
-fn route_stats(
-    cv: &mut impl Surface,
-    x: i32,
-    cap: i32,
-    r: &RouteSummary,
-    km: Option<u32>,
-    unaccepted: Option<&str>,
-    ink: u16,
-) {
+/// it.
+fn route_stats(cv: &mut impl Surface, x: i32, cap: i32, km: Option<u32>, climb_m: u32, ink: u16) {
     let sy = cap - LINE2_FONT.cap_top() as i32;
-    if let Some(label) = unaccepted {
-        cv.text(label, Point::new(x, sy), LINE2_FONT, TextAlign::Left, ink);
-        return;
-    }
     let mut x = x;
     if let Some(km) = km {
         let mut dist: heapless::String<12> = heapless::String::new();
@@ -395,27 +394,13 @@ fn route_stats(
         cv.text(&dist, Point::new(x, sy), LINE2_FONT, TextAlign::Left, ink);
         x += text_width(&dist, LINE2_FONT) as i32 + 8;
     }
-    climb_group(cv, x, sy, &climb_label(r.climb_m), ink);
+    climb_group(cv, x, sy, &climb_label(climb_m), ink);
 }
 
 fn climb_label(climb_m: u32) -> heapless::String<12> {
     let mut climb = heapless::String::new();
     let _ = write!(climb, "{climb_m} m");
     climb
-}
-
-/// Draw the climb group at `x`: the triangle, then `climb`. The triangle is drawn, because the
-/// panel font has no `↑` glyph.
-pub(super) fn climb_group(cv: &mut impl Surface, x: i32, sy: i32, climb: &str, color: u16) {
-    // The base sits on the baseline, so the triangle reads as a capital.
-    let base = sy + LINE2_FONT.cap_bottom() as i32 - 1;
-    cv.triangle(
-        Point::new(x, base),
-        Point::new(x + CLIMB_TRI, base),
-        Point::new(x + CLIMB_TRI / 2, base - CLIMB_TRI),
-        color,
-    );
-    cv.text(climb, Point::new(x + CLIMB_GLYPH_W, sy), LINE2_FONT, TextAlign::Left, color);
 }
 
 /// The place in a day route's name: "Brig" in "Day 3 Brig", in any language, when the number is
@@ -462,6 +447,7 @@ fn trip_meta(t: &TripSummary, progress: Option<&TripProgress>, lang: Language, b
 mod tests {
     use super::*;
     use crate::activity::{Activity, Mode};
+    use crate::route::RouteSummary;
     use crate::screen::test_ctx;
     use crate::settings::Language;
     use crate::trip::TripInput;
@@ -656,7 +642,7 @@ mod tests {
 
     #[test]
     fn every_language_keeps_the_day_count_on_a_panel_wide_row() {
-        let budget = 240 - 2 * ROW_X - library::TEXT_DX - 2;
+        let budget = line_room(240, ROW_X + TEXT_DX);
         let t = three_days(&[]);
         for lang in Language::ALL {
             for p in [None, Some(&finished(2))] {

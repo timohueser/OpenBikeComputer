@@ -1,23 +1,22 @@
 //! The paper of the route library, which the route and ride lists and the cards about a route
-//! share: the trip folder with its tab, the row that leads with its distance tab, and the folded
-//! route sheet.
+//! share: the trip folder with its tab, the row that leads with its distance tab, the folded route
+//! sheet, and the climb marks.
 
 use embedded_graphics::{prelude::Point, primitives::Rectangle};
 use obc_render::{
     rect,
-    text::{Font, TextAlign},
+    text::{text_width, Font, TextAlign},
     Surface,
 };
 
 use super::chrome::{at_cap, fit_font, stroke2};
-use super::rows::{raised, sub_ink, Guard};
+use super::rows::{raised, sub_ink, Guard, TEXT_DX};
 use crate::screen::palette;
 
-/// Where the text of a folder or a tab row starts, from the face's left edge.
-pub(crate) const TEXT_DX: i32 = 10;
-
-/// A folder, its tab included. The tab stands [`TAB_H`] above the face's top-left corner.
+/// A folder, its tab included. The tab stands [`TAB_H`] above the face's top-left corner. Its
+/// text starts [`TEXT_DX`] in, as a row's does.
 pub(crate) const FOLDER_H: i32 = 72;
+/// The narrowest tab. A longer kicker widens it.
 const TAB_W: i32 = 48;
 const TAB_H: i32 = 9;
 /// The cap tops of a folder's lines, from the top of its tab: the kicker on the tab, the name, and
@@ -39,20 +38,21 @@ pub(crate) fn folder(cv: &mut impl Surface, area: Rectangle, kicker: &str, selec
     use palette::*;
     let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
     let (face, edge) = if selected { (AMBER, WOOD) } else { (PARCHMENT, RULE) };
+    // A Caption cell ends in blank columns, so the kicker's ink stays inside the tab's edge.
+    let tab_w = (TEXT_DX + text_width(kicker, Font::Caption) as i32).max(TAB_W);
     // The tab reaches deep into the face, so its lower corners hide under the face. The strip
     // under the tab then clears the face's top edge and its round corner, which joins the two.
-    let tab = rect(x, y, TAB_W, 3 * TAB_H);
-    cv.round(tab, 6, edge);
-    cv.round(rect(x + 1, y + 1, TAB_W - 2, 3 * TAB_H - 2), 5, face);
+    cv.round(rect(x, y, tab_w, 3 * TAB_H), 6, edge);
+    cv.round(rect(x + 1, y + 1, tab_w - 2, 3 * TAB_H - 2), 5, face);
     let ink = raised(cv, rect(x, y + TAB_H, w, h - TAB_H), selected, Guard::Press, 0.0);
-    cv.fill(rect(x + 1, y + TAB_H, TAB_W - 2, 7), face);
+    cv.fill(rect(x + 1, y + TAB_H, tab_w - 2, 7), face);
     at_cap(cv, kicker, x + TEXT_DX, y + FOLDER_KICKER_CAP, Font::Caption, TextAlign::Left, ink);
     ink
 }
 
 /// A row in `area` that leads with a figure over its unit, in a tab `tab_w` wide that a rule
-/// closes. The caller writes from [`tab_row_text_x`], at [`TAB_LINE1_CAP`] and [`TAB_LINE2_CAP`].
-/// Returns the ink of the text.
+/// closes. A figure too long for the tab in Caption widens it. The caller writes from the returned
+/// x, at [`TAB_LINE1_CAP`] and [`TAB_LINE2_CAP`]. Returns the ink of the text and that x.
 pub(crate) fn tab_row(
     cv: &mut impl Surface,
     area: Rectangle,
@@ -60,20 +60,16 @@ pub(crate) fn tab_row(
     unit: &str,
     tab_w: i32,
     selected: bool,
-) -> u16 {
+) -> (u16, i32) {
     let ink = raised(cv, area, selected, Guard::Press, 0.0);
     let (x, y) = (area.top_left.x, area.top_left.y);
     let font = fit_font(figure, tab_w - TEXT_DX - 4, &[Font::Body, Font::Label, Font::Caption]);
+    let tab_w = tab_w.max(TEXT_DX + text_width(figure, font) as i32 + 4);
     at_cap(cv, figure, x + TEXT_DX, y + TAB_LINE1_CAP, font, TextAlign::Left, ink);
     at_cap(cv, unit, x + TEXT_DX, y + TAB_LINE2_CAP, Font::Caption, TextAlign::Left, sub_ink(ink));
     let rule = if selected { palette::WOOD } else { palette::RULE };
     cv.vline(x + tab_w, y + 9, 26, 1, rule);
-    ink
-}
-
-/// Where the text right of a [`tab_row`]'s tab starts.
-pub(crate) fn tab_row_text_x(area: Rectangle, tab_w: i32) -> i32 {
-    area.top_left.x + tab_w + 7
+    (ink, x + tab_w + 7)
 }
 
 /// The folded corner of a [`folded_sheet`], and the strip along its foot.
@@ -109,4 +105,36 @@ pub(crate) fn folded_sheet(cv: &mut impl Surface, area: Rectangle, action: &str,
 /// The top of a [`folded_sheet`]'s strip.
 pub(crate) fn sheet_strip_top(area: Rectangle) -> i32 {
     area.top_left.y + area.size.height as i32 - 1 - STRIP_H
+}
+
+/// The climb and descent triangles' width, the size of one Label glyph's cap height.
+pub(crate) const ARROW_W: i32 = 12;
+
+/// A filled climb (`up`) or descent triangle at `x`, centred on the Label text line at `y`.
+pub(crate) fn climb_arrow(cv: &mut impl Surface, x: i32, y: i32, up: bool, color: u16) {
+    let (flat, tip) = if up { (y + 18, y + 6) } else { (y + 6, y + 18) };
+    cv.triangle(Point::new(x, flat), Point::new(x + ARROW_W, flat), Point::new(x + ARROW_W / 2, tip), color);
+}
+
+/// The climb triangle's side in Caption, and the triangle plus its gap to the climb figure.
+const CLIMB_TRI: i32 = 10;
+const CLIMB_GLYPH_W: i32 = 14;
+
+/// The climb in Caption at `x`, the text's top at `sy`: the triangle, then `climb`. The triangle is
+/// drawn, because the panel font has no `↑` glyph.
+pub(crate) fn climb_group(cv: &mut impl Surface, x: i32, sy: i32, climb: &str, color: u16) {
+    // The base sits on the baseline, so the triangle reads as a capital.
+    let base = sy + Font::Caption.cap_bottom() as i32 - 1;
+    cv.triangle(
+        Point::new(x, base),
+        Point::new(x + CLIMB_TRI, base),
+        Point::new(x + CLIMB_TRI / 2, base - CLIMB_TRI),
+        color,
+    );
+    cv.text(climb, Point::new(x + CLIMB_GLYPH_W, sy), Font::Caption, TextAlign::Left, color);
+}
+
+/// The width of a [`climb_group`] for `climb`.
+pub(crate) fn climb_group_w(climb: &str) -> i32 {
+    CLIMB_GLYPH_W + text_width(climb, Font::Caption) as i32
 }
