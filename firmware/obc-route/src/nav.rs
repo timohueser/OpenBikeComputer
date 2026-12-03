@@ -10,10 +10,11 @@
 //!
 //! The scratch is a fixed [`NAV_MAX_NODES`] table, the same size on every target, so the sim's
 //! plannable range is the device's. A full table does not abort the search: it stops new inserts
-//! and keeps relaxing tracked nodes, then reports [`NavError::Exhausted`] when the frontier
-//! drains. The search is bounded-suboptimal, not exact: the priority is `f = g + eps*h` and the
-//! [`NAV_EPSILON_LADDER`] climbs to a greedier rung after an exhaustion. There is no distance cap;
-//! the fixed table is the range limit.
+//! and keeps relaxing tracked nodes while the goal is one of them. A full table without the goal
+//! ends the attempt, and the last attempt reports [`NavError::Exhausted`]. The search is
+//! bounded-suboptimal, not exact: the priority is `f = g + eps*h` and the [`NAV_EPSILON_LADDER`]
+//! climbs to a greedier rung after an exhaustion. There is no distance cap; the fixed table is the
+//! range limit.
 //!
 //! An edge costs the profile-weighted ground length plus its own ascent charged at the profile
 //! climb weight. Costs are only added, never subtracted, so `h` (great-circle distance in the same
@@ -103,7 +104,8 @@ pub enum NavError {
     /// failed. Every non-range failure lands here. A rider cancel is not an error: the host stops
     /// stepping.
     NoPath,
-    /// The table filled and the frontier then drained without the goal popping.
+    /// The table filled before the goal popped: without the goal in it, or with a frontier that
+    /// then drained.
     Exhausted,
 }
 
@@ -560,8 +562,8 @@ pub struct NavPlanner {
     /// The current [`NAV_EPSILON_LADDER`] rung. It never advances past the last one.
     rung: usize,
     /// Latched once an insert has failed. While set, the search relaxes only tracked nodes. It
-    /// tells the two frontier-drain outcomes apart: set is [`NavError::Exhausted`], clear is
-    /// [`NavError::NoPath`].
+    /// tells the two ends of an attempt without the goal apart: set is [`NavError::Exhausted`],
+    /// clear is [`NavError::NoPath`].
     table_full: bool,
     /// Emit cursors: the staged chain length, the next hop (counting down to 1), and the seam
     /// vertex shared across hops.
@@ -1457,7 +1459,8 @@ mod tests {
     /// was pushed from its home slot.
     #[test]
     fn a_full_table_finds_exactly_the_nodes_it_tracks() {
-        const N: usize = 48;
+        // More home slots than probe-bound groups, so each bound is shared.
+        const N: usize = 3 * super::REACH_GROUPS;
         let mut table = NavScratch::<N>::new();
         // Ids that share home slots, so the late ones land far from home.
         let tracked: [u32; N] = core::array::from_fn(|i| (i as u32 % 7) * N as u32 * 3 + (i as u32 / 3));
@@ -1468,7 +1471,7 @@ mod tests {
                 Err(_) => panic!("the table has room for {id}"),
             };
         }
-        for id in 0..2_000 {
+        for id in 0..8 * N as u32 * 3 {
             let slot = tracked.iter().position(|&t| t == id).map(|i| slots[i]);
             assert_eq!(table.tracks(id), slot.is_some(), "tracks({id})");
             assert_eq!(table.entry(id, 0, 0).ok(), slot.map(|slot| (slot, false)), "entry({id})");
