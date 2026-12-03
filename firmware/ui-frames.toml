@@ -136,6 +136,29 @@ env = "trips"
 script = "p p h"
 expect = "TripDelete"
 
+# Delete all under the cursor, at rest and partway through its red hold.
+[[frame]]
+name = "trip-delete-confirm-delete"
+map = "{grimsel}"
+env = "trips"
+script = "p p h u"
+expect = "TripDelete"
+
+[[frame]]
+name = "trip-delete-confirm-hold"
+map = "{grimsel}"
+env = "trips"
+script = "p p h u H"
+expect = "TripDelete"
+
+# A seven-stage trip: the folder lists two routes and counts the rest.
+[[frame]]
+name = "trip-delete-confirm-week"
+map = "{grimsel}"
+env = "trip-week"
+script = "p p h"
+expect = "TripDelete"
+
 [[frame]]
 name = "menu"
 map = "{grimsel}"
@@ -1950,6 +1973,14 @@ env = "routes"
 script = "p*4 C d d p d p"
 expect = "RouteSwap"
 
+# The same card with Start new ride partway through its amber hold.
+[[frame]]
+name = "routeswap-hold"
+map = "{grimsel}"
+env = "routes"
+script = "p*4 C d d p d p d H"
+expect = "RouteSwap"
+
 # Inspect mode: a thin rounded amber/ink frame follows the panel corners across Route, Free, and
 # Zoom; only the active action's edge cues and the bottom-left scale bar join it. The clock and
 # redundant labels stay out. A final `w` lets the entry hold's edge bulge retract before capture.
@@ -2423,6 +2454,12 @@ name = "map-transfer-receiving"
 map = "{grimsel}"
 expect = "MapTransfer"
 args = ["--inject", "map-transfer=receiving:120000/400000"]
+
+[[frame]]
+name = "map-transfer-received"
+map = "{grimsel}"
+expect = "MapTransfer"
+args = ["--inject", "map-transfer=receiving:400000/400000"]
 
 [[frame]]
 name = "map-transfer-installed"
@@ -2954,6 +2991,42 @@ map = "{grimsel}"
 expect = "RouteCleanup"
 args = ["--route-cleanup", "--clock", "2025-07-10T09:41"]
 
+# The Age row turned once to 8 weeks; Delete routes under the cursor, then partway through its
+# red hold; a completed hold that matches no route; and the picker with no known date.
+[[frame]]
+name = "route-cleanup-cutoff"
+map = "{grimsel}"
+script = "d p"
+expect = "RouteCleanup"
+args = ["--route-cleanup", "--clock", "2025-07-10T09:41"]
+
+[[frame]]
+name = "route-cleanup-delete"
+map = "{grimsel}"
+script = "u"
+expect = "RouteCleanup"
+args = ["--route-cleanup", "--clock", "2025-07-10T09:41"]
+
+[[frame]]
+name = "route-cleanup-hold"
+map = "{grimsel}"
+script = "u H"
+expect = "RouteCleanup"
+args = ["--route-cleanup", "--clock", "2025-07-10T09:41"]
+
+[[frame]]
+name = "route-cleanup-no-matches"
+map = "{grimsel}"
+script = "u h"
+expect = "RouteCleanup"
+args = ["--route-cleanup", "--clock", "2025-07-10T09:41"]
+
+[[frame]]
+name = "route-cleanup-clock"
+map = "{grimsel}"
+expect = "RouteCleanup"
+args = ["--route-cleanup"]
+
 [[frame]]
 name = "route-cleanup"
 map = "{grimsel}"
@@ -3183,6 +3256,13 @@ map = "{grimsel}"
 script = "{theme_dark}"
 expect = "MapTransfer"
 args = ["--inject", "map-transfer=failed:damaged"]
+
+[[frame]]
+name = "dark-map-transfer-receiving"
+map = "{grimsel}"
+script = "{theme_dark}"
+expect = "MapTransfer"
+args = ["--inject", "map-transfer=receiving:300000/400000"]
 
 [[frame]]
 name = "dark-home-quick"

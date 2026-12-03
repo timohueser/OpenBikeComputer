@@ -1,28 +1,32 @@
 //! The popup cards for a route or a trip that arrives over BLE: the idle "ROUTE RECEIVED" prompt,
-//! the "TRIP RECEIVED" twin, and the info-only card for a replaced active route. All are advisory —
+//! the "TRIP RECEIVED" twin, and the notice on the map for a replaced active route. All are advisory —
 //! the object is committed before the prompt — and all auto-close after
 //! [`UPLOAD_POPUP_TIMEOUT_MS`](super::UPLOAD_POPUP_TIMEOUT_MS). An object that a rescan removed
 //! turns its action row into a self-dismiss, so a card never opens a stranger.
 
 use core::fmt::Write as _;
 
-use embedded_graphics::prelude::Point;
+use embedded_graphics::{draw_target::DrawTarget, prelude::Point};
 use obc_render::{
     rect,
     text::{Font, TextAlign},
-    Surface,
+    Canvas, Surface,
 };
 
 use crate::card_scheduler::CardPermit;
 use crate::input::Gesture;
 use crate::Msg;
 
+use super::vocab::art::{self, Sign, ROUTE_DOC_SIZE};
 use super::vocab::band::TopStroke;
 use super::vocab::card::{ActionRows, CardEvent};
-use super::vocab::chrome::{card_check, copy_w, title_frame, wrapped, TITLE_BAR_H};
-use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem};
+use super::vocab::chrome::{at_cap, card_check, fit_font, lines_at_caps, title_frame, TITLE_BAR_H};
+use super::vocab::library::{folded_sheet, folder_sheet, SHEET_TAB_H};
+use super::vocab::marquee;
+use super::vocab::rows::{draw_guarded_rows, Guard, GuardedRowsGeometry, MenuItem, TEXT_DX};
 use super::{
-    palette, Ctx, Render, RouteMenuScreen, RouteOverviewScreen, Screen, ScreenTick, Transition, UPLOAD_POPUP_TIMEOUT_MS,
+    palette, Ctx, MapScreen, Render, RenderFrame, RouteMenuScreen, RouteOverviewScreen, Screen, ScreenTick, Transition,
+    UPLOAD_POPUP_TIMEOUT_MS,
 };
 
 /// Whether a popup opened at `opened_ms` has outlived its auto-close window. Wrap-safe.
@@ -55,11 +59,39 @@ const ACTION_GUARDS: [Guard; 2] = [Guard::Press; 2];
 
 const VIEW: usize = 0;
 
-/// The footprint of the mini elevation band, centred below the stats line. [`SPARK_TOP`] is its
-/// top offset from the bottom of the title bar.
+/// The sheet of a received route or trip: its left edge and its top. A route's sheet with its
+/// elevation band is [`ROUTE_SHEET_H`] tall, and the band's footprint sits under the stats line.
+const SHEET_X: i32 = 13;
+const SHEET_TOP: i32 = TITLE_BAR_H + 14;
+const ROUTE_SHEET_H: i32 = 167;
+const SPARK_DX: i32 = 16;
+const SPARK_TOP: i32 = 64;
 const SPARK_W: i32 = 180;
 const SPARK_H: i32 = 52;
-const SPARK_TOP: i32 = 62;
+/// A route without a band, and a trip.
+const SHORT_SHEET_H: i32 = 112;
+const TRIP_SHEET_H: i32 = 154;
+/// The cap tops of the lines on a sheet, from the paper's top.
+const NAME_CAP: i32 = 10;
+const STATS_CAP: i32 = 41;
+const TRIP_NAME_CAP: i32 = 21;
+/// The room a route sheet's folded corner takes from the text.
+const FOLD_ROOM: i32 = 26;
+/// The Close button under a sheet: the gap above it and its height.
+const CLOSE_GAP: i32 = 12;
+const CLOSE_H: i32 = 44;
+
+/// The cell of a Body line whose capitals start at `cap`: the region its marquee repaints.
+fn text_row(x: i32, cap: i32, room: i32) -> embedded_graphics::primitives::Rectangle {
+    rect(x, cap - Font::Body.cap_top() as i32, room, Font::Body.line_height() as i32)
+}
+
+/// Close under a sheet whose paper ends at `bottom`, focused when the rider's cursor is on row 1.
+fn draw_close(cv: &mut impl Surface, rx: &Render, bottom: i32, selected: usize) {
+    let geo = GuardedRowsGeometry::panel(rx.w, bottom + CLOSE_GAP, CLOSE_H, 0);
+    let items = [MenuItem { label: rx.t(Msg::ExitClose), guard: ACTION_GUARDS[1] }];
+    draw_guarded_rows(cv, &items, selected.wrapping_sub(1), rx.hold_progress, geo);
+}
 
 /// The idle "ROUTE RECEIVED" prompt. The route identity survives catalog changes.
 #[derive(Debug)]
@@ -110,41 +142,30 @@ impl RouteReceivedScreen {
         let (w, h) = (rx.w, rx.h);
 
         title_frame(cv, w, h, rx.t(Msg::RouteReceivedTitle), "");
-        let mut drew_spark = false;
-        match rx.route(self.route) {
+        let route = rx.route(self.route);
+        let band = route.and(self.elevation.as_ref());
+        let sheet_h = if band.is_some() { ROUTE_SHEET_H } else { SHORT_SHEET_H };
+        let sheet = rect(SHEET_X, SHEET_TOP, w - 2 * SHEET_X, sheet_h);
+        let selected = self.actions.selected();
+        folded_sheet(cv, sheet, rx.t(Msg::RouteReceivedViewRoute), selected == VIEW);
+        let (x, room) = (SHEET_X + TEXT_DX, w - 2 * SHEET_X - TEXT_DX - FOLD_ROOM);
+        match route {
             Some(route) => {
-                let name_row = rect(12, TITLE_BAR_H + 14, w - 24, Font::Body.line_height() as i32);
-                let name = rx.marquee.fit(&route.name, w - 24, Font::Body, Some(name_row));
-                cv.text(&name, Point::new(w / 2, TITLE_BAR_H + 14), Font::Body, TextAlign::Center, INK);
+                let row = text_row(x, SHEET_TOP + NAME_CAP, room);
+                let name = rx.marquee.fit(&route.name, room, Font::Body, Some(row));
+                at_cap(cv, &name, x, SHEET_TOP + NAME_CAP, Font::Body, TextAlign::Left, INK);
                 let stats = route_stats(route);
-                cv.text(&stats, Point::new(w / 2, TITLE_BAR_H + 44), Font::Label, TextAlign::Center, SUBTEXT);
-                if let Some(elev) = &self.elevation {
-                    let band_x = (w - SPARK_W) / 2;
-                    draw_sparkline(cv, band_x, TITLE_BAR_H + SPARK_TOP, SPARK_W, SPARK_H, elev);
-                    drew_spark = true;
+                at_cap(cv, &stats, x, SHEET_TOP + STATS_CAP, Font::Label, TextAlign::Left, SUBTEXT);
+                if let Some(elev) = band {
+                    draw_sparkline(cv, SHEET_X + SPARK_DX, SHEET_TOP + SPARK_TOP, SPARK_W, SPARK_H, elev);
                 }
             }
             None => {
-                wrapped(
-                    cv,
-                    rx.t(Msg::RouteReceivedRouteRemoved),
-                    w / 2,
-                    TITLE_BAR_H + 24,
-                    copy_w(w),
-                    Font::Label,
-                    SUBTEXT,
-                );
+                let text = rx.t(Msg::RouteReceivedRouteRemoved);
+                lines_at_caps(cv, text, x, &[SHEET_TOP + NAME_CAP, SHEET_TOP + STATS_CAP], room, Font::Label, SUBTEXT);
             }
         }
-
-        // Without the band the options move up into its slot.
-        let rows_top = TITLE_BAR_H + if drew_spark { SPARK_TOP + SPARK_H + 10 } else { 78 };
-        let geo = GuardedRowsGeometry::card(w, rows_top);
-        let items = [
-            MenuItem { label: rx.t(Msg::RouteReceivedViewRoute), guard: ACTION_GUARDS[0] },
-            MenuItem { label: rx.t(Msg::ExitClose), guard: ACTION_GUARDS[1] },
-        ];
-        self.actions.draw(cv, &items, rx.hold_progress, geo);
+        draw_close(cv, rx, SHEET_TOP + sheet_h, selected);
     }
 }
 
@@ -218,43 +239,37 @@ impl TripReceivedScreen {
         let (w, h) = (rx.w, rx.h);
 
         title_frame(cv, w, h, rx.t(Msg::TripReceivedTitle), "");
+        let top = SHEET_TOP + SHEET_TAB_H;
+        let sheet = rect(SHEET_X, top, w - 2 * SHEET_X, TRIP_SHEET_H);
+        let selected = self.actions.selected();
+        folder_sheet(cv, sheet, rx.t(Msg::TripReceivedViewTrip), selected == VIEW);
+        let (x, room) = (SHEET_X + TEXT_DX, w - 2 * SHEET_X - TEXT_DX - 2);
+        let caps = [top + TRIP_NAME_CAP, top + TRIP_NAME_CAP + 33, top + TRIP_NAME_CAP + 66];
         match rx.trips.iter().find(|t| t.id == self.trip_id) {
             Some(trip) => {
-                let name_row = rect(12, TITLE_BAR_H + 14, w - 24, Font::Body.line_height() as i32);
-                let name = rx.marquee.fit(&trip.name, w - 24, Font::Body, Some(name_row));
-                cv.text(&name, Point::new(w / 2, TITLE_BAR_H + 14), Font::Body, TextAlign::Center, INK);
+                let row = text_row(x, caps[0], room);
+                let name = rx.marquee.fit(&trip.name, room, Font::Body, Some(row));
+                at_cap(cv, &name, x, caps[0], Font::Body, TextAlign::Left, INK);
                 let mut stats: heapless::String<24> = heapless::String::new();
                 let _ = write!(stats, "{} km, +{} m", trip.distance_km, trip.climb_m);
-                cv.text(&stats, Point::new(w / 2, TITLE_BAR_H + 44), Font::Label, TextAlign::Center, SUBTEXT);
+                let font = fit_font(&stats, room, &[Font::Label, Font::Caption]);
+                at_cap(cv, &stats, x, caps[1], font, TextAlign::Left, SUBTEXT);
                 let n = trip.stage_indices.len();
                 let word = if n == 1 { rx.t(Msg::TripReceivedRouteOne) } else { rx.t(Msg::TripReceivedRoutes) };
                 let mut count: heapless::String<24> = heapless::String::new();
                 let _ = write!(count, "{n} {word}");
-                cv.text(&count, Point::new(w / 2, TITLE_BAR_H + 68), Font::Label, TextAlign::Center, SUBTEXT);
+                at_cap(cv, &count, x, caps[2], Font::Label, TextAlign::Left, INK);
             }
             None => {
-                wrapped(
-                    cv,
-                    rx.t(Msg::TripReceivedTripRemoved),
-                    w / 2,
-                    TITLE_BAR_H + 24,
-                    copy_w(w),
-                    Font::Label,
-                    SUBTEXT,
-                );
+                lines_at_caps(cv, rx.t(Msg::TripReceivedTripRemoved), x, &caps[..2], room, Font::Label, SUBTEXT);
             }
         }
-
-        let geo = GuardedRowsGeometry::card(w, TITLE_BAR_H + 96);
-        let items = [
-            MenuItem { label: rx.t(Msg::TripReceivedViewTrip), guard: ACTION_GUARDS[0] },
-            MenuItem { label: rx.t(Msg::ExitClose), guard: ACTION_GUARDS[1] },
-        ];
-        self.actions.draw(cv, &items, rx.hold_progress, geo);
+        draw_close(cv, rx, top + TRIP_SHEET_H, selected);
     }
 }
 
-/// The active-route-replaced info card. It has no options: the new version is already adopted.
+/// The active-route-replaced notice on the map. It has no options: the new version is already
+/// adopted.
 #[derive(Debug)]
 pub struct RouteUpdatedScreen {
     route: crate::CatalogObjectId,
@@ -284,26 +299,33 @@ impl RouteUpdatedScreen {
         }
     }
 
-    pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
+    /// The riding map, and over its foot the notice: the route sheet with the check, the notice,
+    /// and the route's name.
+    pub fn draw<D, F>(&self, cv: &mut Canvas<D, F>, rx: &mut RenderFrame<'_, '_>)
+    where
+        D: DrawTarget,
+        F: Fn(u16) -> D::Color,
+    {
         use palette::*;
-        let (w, h) = (rx.w, rx.h);
-
-        title_frame(cv, w, h, rx.t(Msg::RouteReceivedUpdatedTitle), "");
-        card_check(cv, Point::new(w / 2, TITLE_BAR_H + 40), 24);
-        let name_top = h * 35 / 100;
-        match rx.route(self.route) {
-            Some(route) => {
-                let name_row = rect(12, name_top, w - 24, Font::Body.line_height() as i32);
-                let name = rx.marquee.fit(&route.name, w - 24, Font::Body, Some(name_row));
-                cv.text(&name, Point::new(w / 2, name_top), Font::Body, TextAlign::Center, INK);
-            }
-            None => {
-                wrapped(cv, rx.t(Msg::RouteReceivedActiveRoute), w / 2, name_top, copy_w(w), Font::Body, INK);
-            }
-        }
-        let line = Font::Label.line_height() as i32;
-        let cap_top = name_top + Font::Body.line_height() as i32 + 14;
-        wrapped(cv, rx.t(Msg::RouteReceivedNavFollows), w / 2, cap_top, copy_w(w), Font::Label, SUBTEXT);
-        wrapped(cv, rx.t(Msg::RouteReceivedNewVersion), w / 2, cap_top + line, copy_w(w), Font::Label, SUBTEXT);
+        let card = MapScreen::new().draw_with_notice(cv, rx, NOTICE_H);
+        let (x, y, w) = (card.top_left.x, card.top_left.y, card.size.width as i32);
+        cv.round(card, 6, PARCHMENT);
+        cv.round_outline(card, 6, INK);
+        art::sign(cv, Sign::RouteDoc, x + 10, y + 14, &[]);
+        let (dw, dh) = ROUTE_DOC_SIZE;
+        card_check(cv, Point::new(x + 10 + dw / 2, y + 14 + dh * 3 / 5), 9);
+        let (tx, room) = (x + NOTICE_TEXT_DX, w - NOTICE_TEXT_DX - 8);
+        at_cap(cv, rx.t(Msg::RouteReceivedUpdatedTitle), tx, y + 12, Font::Caption, TextAlign::Left, SUBTEXT);
+        let name = match rx.route(self.route) {
+            Some(route) => route.name.as_str(),
+            None => rx.t(Msg::RouteReceivedActiveRoute),
+        };
+        let font = fit_font(name, room, &[Font::Body, Font::Label]);
+        let name = marquee::fit(name, room, font);
+        at_cap(cv, &name, tx, y + 33, font, TextAlign::Left, INK);
     }
 }
+
+/// The route-updated notice's height, and where its text starts right of the sheet.
+const NOTICE_H: i32 = 65;
+const NOTICE_TEXT_DX: i32 = 50;

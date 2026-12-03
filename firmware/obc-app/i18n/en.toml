@@ -457,8 +457,10 @@ no_days = "No days"
 # --- Trip cascade-delete confirm ---
 [trip_delete]
 title = "DELETE TRIP"
-warn = "Deletes the trip and all its routes"
 confirm = "Delete all"
+routes_one = "local route"
+routes = "local routes"
+more = "more"
 
 # --- Route overview screen ---
 [route_overview]
@@ -482,10 +484,8 @@ total_descent = "Descent"
 title = "ROUTE RECEIVED"
 view_route = "View route"
 route_removed = "Route removed"
-updated_title = "ROUTE UPDATED"
+updated_title = "Route updated"
 active_route = "Active route"
-nav_follows = "Navigation follows"
-new_version = "the new version"
 
 # --- Trip-received popup (the trip twin of the route-received card) ---
 [trip_received]
@@ -499,10 +499,12 @@ trip_removed = "Trip removed"
 [route_swap]
 received_title = "ROUTE RECEIVED"
 active_title = "ROUTE ACTIVE"
-swap = "Swap route"
-finish_new = "Finish & new"
+swap = "Keep recording"
+finish_new = "Start new ride"
 route_removed = "Route removed"
 recording = "Recording a ride"
+swap_hint = "Use new route"
+finish_hint = "Save this ride"
 
 # --- Create-route (nav) confirm / planning / fail cards ---
 # --- The Detour flow: planning copy, the chooser and preview sheets, failure hints ---
@@ -720,10 +722,10 @@ receiving = "Receiving map"
 keep_cable = "Keep the cable connected."
 installed = "Map installed"
 restart = "Restart the device to use it."
-failed = "Map not stored"
-failed_storage = "The card could not store the map."
+failed = "Transfer failed"
+failed_storage = "Could not save or check the map on the card."
 failed_damaged = "The map arrived damaged. Send it again."
-failed_format = "That file is not a map this device reads."
+failed_format = "This device cannot read that map file."
 failed_refused = "The map arrived incomplete. Send it again."
 
 # --- Boot-fault cards (fault.rs; drawn pre-app, so the device renders the English
@@ -768,8 +770,7 @@ elevation = "Elev."
 
 [route_cleanup]
 title = "STORAGE FULL"
-body = "Delete routes stored on this device for longer than:"
-unknown_clock = "The date is unknown. Delete routes from the Routes menu, then retry the upload."
+unknown_clock = "Use the Routes menu to delete routes, then retry the upload."
 delete = "Delete routes"
 age_1 = "1 week"
 age_2 = "2 weeks"
@@ -777,10 +778,19 @@ age_4 = "4 weeks"
 age_8 = "8 weeks"
 age_12 = "12 weeks"
 age_26 = "26 weeks"
-working = "Deleting old routes..."
-failed = "Cleanup stopped. Some routes may have been deleted. Check storage and try again."
-no_matches = "No routes matched this age. Try a shorter age or delete routes from the Routes menu."
-done = "Old routes deleted. Retry the upload. Press to close."
+working = "Deleting old routes"
+failed = "Check storage before trying again."
+no_matches = "Choose a shorter age or use the Routes menu."
+done = "Retry the upload."
+cutoff = "Routes added before"
+age = "Age"
+rides_stay = "Saved rides stay."
+clock_title = "Date unknown"
+kicker = "Route cleanup"
+deleted_one = "route deleted"
+deleted = "routes deleted"
+stopped = "Cleanup stopped"
+review = "Review options"
 
 [assistant]
 title = "Assistant"

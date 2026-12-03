@@ -432,8 +432,10 @@ no_days = "Aucun jour"
 # --- Trip cascade-delete confirm ---
 [trip_delete]
 title = "SUPPRIMER VOYAGE"
-warn = "Supprime le voyage et ses parcours"
 confirm = "Tout supprimer"
+routes_one = "parcours stocké"
+routes = "parcours stockés"
+more = "de plus"
 
 # --- Route overview screen ---
 [route_overview]
@@ -457,10 +459,8 @@ total_descent = "Descente"
 title = "PARCOURS REÇU"
 view_route = "Voir parcours"
 route_removed = "Parcours retiré"
-updated_title = "PARCOURS MAJ"
+updated_title = "Parcours modifié"
 active_route = "Parcours actif"
-nav_follows = "Le guidage suit"
-new_version = "la nouvelle version"
 
 # --- Trip-received popup (the trip twin of the route-received card) ---
 [trip_received]
@@ -474,10 +474,12 @@ trip_removed = "Voyage retiré"
 [route_swap]
 received_title = "PARCOURS REÇU"
 active_title = "PARCOURS ACTIF"
-swap = "Remplacer"
-finish_new = "Finir & nouv."
+swap = "Continuer"
+finish_new = "Nouvelle sortie"
 route_removed = "Parcours retiré"
 recording = "Sortie en cours"
+swap_hint = "Nouveau parcours"
+finish_hint = "Sauver la sortie"
 
 # --- Create-route (nav) confirm / planning / fail cards ---
 # --- The Detour flow: planning copy, the chooser and preview sheets, failure hints ---
@@ -677,10 +679,10 @@ receiving = "Réception de la carte"
 keep_cable = "Gardez le câble branché."
 installed = "Carte enregistrée"
 restart = "Redémarrez l'appareil pour l'utiliser."
-failed = "Carte non enregistrée"
-failed_storage = "La carte SD n'a pas pu enregistrer la carte."
+failed = "Échec du transfert"
+failed_storage = "Impossible d'enregistrer ou de vérifier la carte sur la carte SD."
 failed_damaged = "La carte est arrivée endommagée. Renvoyez-la."
-failed_format = "Ce fichier n'est pas une carte lisible par cet appareil."
+failed_format = "Cet appareil ne peut pas lire ce fichier de carte."
 failed_refused = "La carte est arrivée incomplète. Renvoyez-la."
 
 # --- Boot-fault cards (pre-app; the device renders the English column) ---
@@ -724,8 +726,7 @@ elevation = "Alt."
 
 [route_cleanup]
 title = "STOCKAGE PLEIN"
-body = "Supprimer les parcours sur cet appareil depuis plus de :"
-unknown_clock = "Date inconnue. Supprimez des parcours dans le menu Parcours, puis réessayez."
+unknown_clock = "Supprimez des parcours dans le menu Parcours, puis réessayez."
 delete = "Supprimer"
 age_1 = "1 semaine"
 age_2 = "2 semaines"
@@ -733,10 +734,19 @@ age_4 = "4 semaines"
 age_8 = "8 semaines"
 age_12 = "12 semaines"
 age_26 = "26 semaines"
-working = "Suppression en cours..."
-failed = "Suppression arrêtée. Des parcours ont pu être supprimés. Vérifiez le stockage et réessayez."
-no_matches = "Aucun parcours trouvé. Choisissez un âge plus court ou utilisez le menu Parcours."
-done = "Anciens parcours supprimés. Renvoyez le parcours. Appuyez pour fermer."
+working = "Suppression en cours"
+failed = "Vérifiez le stockage avant de réessayer."
+no_matches = "Choisissez un âge plus court ou le menu Parcours."
+done = "Renvoyez le parcours."
+cutoff = "Parcours d'avant le"
+age = "Âge"
+rides_stay = "Sorties conservées."
+clock_title = "Date inconnue"
+kicker = "Nettoyage"
+deleted_one = "parcours supprimé"
+deleted = "parcours supprimés"
+stopped = "Nettoyage arrêté"
+review = "Revoir les options"
 
 [assistant]
 title = "Assistant"

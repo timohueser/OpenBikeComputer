@@ -81,10 +81,8 @@ const STRIP_H: i32 = 38;
 /// caller writes on the paper above [`sheet_strip_top`].
 pub(crate) fn folded_sheet(cv: &mut impl Surface, area: Rectangle, action: &str, focused: bool) {
     use palette::*;
-    let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
-    // The paper's line is 1 px, and 2 px along the foot, where the sheet rests.
-    cv.round(rect(x, y, w, h + 1), 4, SUBTEXT);
-    cv.round(rect(x + 1, y + 1, w - 2, h - 2), 3, PARCHMENT);
+    let (x, y, w) = (area.top_left.x, area.top_left.y, area.size.width as i32);
+    paper(cv, area);
     let (fx, r) = (x + w - FOLD, x + w - 1);
     cv.triangle(Point::new(fx, y), Point::new(r + 1, y), Point::new(r + 1, y + FOLD), PARCHMENT);
     cv.triangle(Point::new(fx, y), Point::new(fx, y + FOLD), Point::new(r, y + FOLD), PARCHMENT_SHADE);
@@ -92,7 +90,13 @@ pub(crate) fn folded_sheet(cv: &mut impl Surface, area: Rectangle, action: &str,
     cv.hline(fx, y + FOLD, FOLD, SUBTEXT);
     stroke2(cv, Point::new(fx, y), Point::new(r - 1, y + FOLD - 1), SUBTEXT);
     cv.vline(r, y + FOLD, 6, 1, SUBTEXT);
+    sheet_strip(cv, area, action, focused);
+}
 
+/// The strip along the foot of a sheet's paper in `area`: what Select does, amber while `focused`.
+fn sheet_strip(cv: &mut impl Surface, area: Rectangle, action: &str, focused: bool) {
+    use palette::*;
+    let (x, w) = (area.top_left.x, area.size.width as i32);
     let sy = sheet_strip_top(area);
     let (fill, line, ink) = if focused { (AMBER, WOOD, ON_ACCENT) } else { (PARCHMENT, RULE, INK) };
     cv.round(rect(x + 1, sy, w - 2, STRIP_H), 3, fill);
@@ -137,4 +141,31 @@ pub(crate) fn climb_group(cv: &mut impl Surface, x: i32, sy: i32, climb: &str, c
 /// The width of a [`climb_group`] for `climb`.
 pub(crate) fn climb_group_w(climb: &str) -> i32 {
     CLIMB_GLYPH_W + text_width(climb, Font::Caption) as i32
+}
+
+/// The paper of a sheet in `area`: a 1 px olive line, and 2 px along the foot, where it rests.
+fn paper(cv: &mut impl Surface, area: Rectangle) {
+    let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
+    cv.round(rect(x, y, w, h + 1), 4, palette::SUBTEXT);
+    cv.round(rect(x + 1, y + 1, w - 2, h - 2), 3, palette::PARCHMENT);
+}
+
+/// The height and the top width of a [`folder_sheet`]'s tab, which widens by 1 px a row each side.
+pub(crate) const SHEET_TAB_H: i32 = 5;
+const SHEET_TAB_W: i32 = 62;
+
+/// A trip as a sheet in `area`: the paper of a [`folded_sheet`] with its strip, and a folder's tab
+/// standing [`SHEET_TAB_H`] above its top-left in place of the folded corner.
+pub(crate) fn folder_sheet(cv: &mut impl Surface, area: Rectangle, action: &str, focused: bool) {
+    use palette::*;
+    let (x, y) = (area.top_left.x, area.top_left.y);
+    for k in 0..SHEET_TAB_H {
+        let (l, r) = (x + SHEET_TAB_H - 1 - k, x + SHEET_TAB_H + SHEET_TAB_W + k);
+        let ty = y - SHEET_TAB_H + k;
+        cv.hline(l, ty, r - l + 1, if k == 0 { SUBTEXT } else { PARCHMENT });
+        cv.fill(rect(l, ty, 1, 1), SUBTEXT);
+        cv.fill(rect(r, ty, 1, 1), SUBTEXT);
+    }
+    paper(cv, area);
+    sheet_strip(cv, area, action, focused);
 }

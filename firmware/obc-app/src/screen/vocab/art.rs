@@ -105,6 +105,13 @@ pub(crate) enum Sign {
     /// A calendar leaf, its rings' top-left at the origin: a wood head and a page with its corner
     /// turned up. The caller writes the day word on the head and the number on the page.
     DayLeaf,
+    /// A route sheet with its corner folded, its top-left at the origin, [`ROUTE_DOC`] in size.
+    RouteDoc,
+    /// A folder seen from the front, its top-left at the origin, 19 × 14 px, in the given colour.
+    Folder,
+    /// The mark of a row whose value turns to the next on Select, centred on the origin: an arrow
+    /// round a circle, in the second given colour over the first.
+    Turn,
 }
 
 /// The calendar leaf's width, and the cap tops of its day word and its number.
@@ -120,6 +127,9 @@ pub(crate) fn sign(cv: &mut impl Surface, sign: Sign, x: i32, y: i32, given: &[u
         Sign::VisitPin => VISIT_PIN,
         Sign::DayMarker => DAY_MARKER,
         Sign::DayLeaf => DAY_LEAF,
+        Sign::RouteDoc => ROUTE_DOC,
+        Sign::Folder => FOLDER,
+        Sign::Turn => TURN,
     };
     // Ten units of tenths make one pixel, so the signs' data is in pixels.
     plot(cv, drawing, Pen { x, y, k: 10.0 }, given);
@@ -564,3 +574,37 @@ impl Pen {
         cv.disc(b, half as u32, color);
     }
 }
+
+/// The route sheet's width and height.
+pub(crate) const ROUTE_DOC_SIZE: (i32, i32) = (29, 37);
+
+/// The sheet's fold is 11 px, and two lines of text stand at its top-left.
+const ROUTE_DOC: &[(Shape, Paint)] = &[
+    (Outline([0, 0, 29, 37]), Subtext),
+    (Triangle([18, 0, 29, 0, 29, 11]), Paper),
+    (Triangle([18, 0, 18, 11, 29, 11]), Rule),
+    (Line([18, 0, 28, 10]), Subtext),
+    (Line([18, 0, 18, 10]), Subtext),
+    (Line([18, 10, 28, 10]), Subtext),
+    (Fill([5, 6, 8, 1]), Rule),
+    (Fill([5, 10, 8, 1]), Rule),
+];
+
+/// A folder seen from the front: its tab at the top-left, and the back's edge across it.
+const FOLDER: &[(Shape, Paint)] = &[
+    (Fill([0, 0, 7, 1]), Given(0)),
+    (Line([7, 1, 8, 2]), Given(0)),
+    (Fill([9, 3, 10, 1]), Given(0)),
+    (Fill([0, 5, 19, 1]), Given(0)),
+    (Fill([0, 0, 1, 14]), Given(0)),
+    (Fill([18, 3, 1, 11]), Given(0)),
+    (Fill([0, 13, 19, 1]), Given(0)),
+];
+
+/// The circle opens at its right, where the arrow's head stands on its upper end.
+const TURN: &[(Shape, Paint)] = &[
+    (Circle([0, 0], 7), Given(1)),
+    (Circle([0, 0], 6), Given(1)),
+    (Fill([2, -3, 6, 4]), Given(0)),
+    (Triangle([3, -9, 2, -4, 8, -4]), Given(1)),
+];
