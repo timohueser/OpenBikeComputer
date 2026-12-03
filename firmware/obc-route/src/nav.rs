@@ -112,6 +112,9 @@ pub enum NavError {
 /// value on every target, so the sim's plannable range is the device's.
 pub const NAV_MAX_NODES: usize = 1536;
 
+/// Groups of home slots that share one probe bound in [`NavScratch`].
+const REACH_GROUPS: usize = 64;
+
 const META_OCCUPIED: u16 = 1 << 15;
 /// The node is settled. It can re-open on a shorter `g`.
 const META_CLOSED: u16 = 1 << 14;
@@ -283,6 +286,8 @@ pub struct NavScratch<const N: usize = NAV_MAX_NODES> {
     /// Occupied table slots, also the bound for the emitted predecessor chain.
     used: u16,
     heap_len: u16,
+    /// Per group of home slots, the farthest a tracked node of that group sits from its home.
+    reach: [u16; REACH_GROUPS],
     /// The current search's [`NAV_EPSILON_LADDER`] rung, set by [`NavPlanner::reseed`] before any
     /// heap operation runs.
     eps_num: u16,
@@ -298,7 +303,15 @@ const _: () = assert!(core::mem::size_of::<NavEntry>() == 24, "the slimmed 24-by
 impl<const N: usize> NavScratch<N> {
     pub const fn new() -> Self {
         assert!(N > 0 && N < HEAP_NONE as usize);
-        NavScratch { entries: [NavEntry::EMPTY; N], heap: [0; N], used: 0, heap_len: 0, eps_num: 0, eps_den: 0 }
+        NavScratch {
+            entries: [NavEntry::EMPTY; N],
+            heap: [0; N],
+            used: 0,
+            heap_len: 0,
+            reach: [0; REACH_GROUPS],
+            eps_num: 0,
+            eps_den: 0,
+        }
     }
 
     /// Allocate a zeroed `NavScratch` directly on the heap, never on the stack. The table is tens
@@ -317,15 +330,26 @@ impl<const N: usize> NavScratch<N> {
         }
         self.used = 0;
         self.heap_len = 0;
+        self.reach = [0; REACH_GROUPS];
     }
 
     /// Find an existing entry, or insert at the first free slot. The boolean is true only for a
     /// new entry. A full table still finds every tracked node, so exhaustion does not stop
     /// decrease-key or re-open.
+    ///
+    /// A full table has no free slot to end a miss, and the search keeps asking it for nodes it
+    /// does not track. `reach` ends such a lookup: past it, no slot can hold a node of this group.
     fn entry(&mut self, id: u32, lon: i32, lat: i32) -> Result<(usize, bool), NavError> {
-        let mut i = id as usize % N;
-        for _ in 0..N {
+        let home = id as usize % N;
+        let group = home % REACH_GROUPS;
+        let full = self.used as usize == N;
+        let mut i = home;
+        for probe in 0..N {
+            if full && probe > self.reach[group] as usize {
+                break;
+            }
             if !self.entries[i].occupied() {
+                self.reach[group] = self.reach[group].max(probe as u16);
                 self.entries[i] = NavEntry {
                     node_id: id,
                     lon,
@@ -1417,7 +1441,28 @@ fn snap_candidate_beats(new: &NavEdgeCandidate, old: &NavEdgeCandidate) -> bool 
 
 #[cfg(test)]
 mod tests {
-    use super::{sat16, ProfileMult};
+    use super::{sat16, NavScratch, ProfileMult};
+
+    /// A full table answers every lookup as a scan of all its slots would, however far a node
+    /// was pushed from its home slot.
+    #[test]
+    fn a_full_table_finds_exactly_the_nodes_it_tracks() {
+        const N: usize = 48;
+        let mut table = NavScratch::<N>::new();
+        // Ids that share home slots, so the late ones land far from home.
+        let tracked: [u32; N] = core::array::from_fn(|i| (i as u32 % 7) * N as u32 * 3 + (i as u32 / 3));
+        let mut slots = [0usize; N];
+        for (slot, &id) in slots.iter_mut().zip(&tracked) {
+            *slot = match table.entry(id, 0, 0) {
+                Ok((slot, _)) => slot,
+                Err(_) => panic!("the table has room for {id}"),
+            };
+        }
+        for id in 0..2_000 {
+            let slot = tracked.iter().position(|&t| t == id).map(|i| slots[i]);
+            assert_eq!(table.entry(id, 0, 0).ok(), slot.map(|slot| (slot, false)), "entry({id})");
+        }
+    }
 
     #[test]
     fn objectives_keep_bans_suitability_and_distance_lower_bound() {
