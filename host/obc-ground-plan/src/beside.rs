@@ -1,7 +1,8 @@
 //! Ways beside each other at grade (specs/trailview-features.md, Beside): two segments are a pair where each lies on a
-//! bed (both its vertices have the bit), their carriageways overlap, their ways are on one `layer`, and the two lines do not connect
-//! within `REACH_M` along them through shared vertices, where a junction's or a joint's face joins them. The bake
-//! clears the bits of a pair that it did not level, and the faces blend every pair: both read this one test.
+//! bed (both its vertices have the bit), their carriageways overlap, their ways are on one `layer`, and the two lines
+//! do not connect within `REACH_M` along them through shared vertices, where a junction's or a joint's face joins
+//! them. The bake clears the bits of a pair that it did not level, and the faces blend every pair: both read this one
+//! test.
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
