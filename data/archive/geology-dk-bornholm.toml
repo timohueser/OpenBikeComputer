@@ -1,0 +1,4 @@
+name = "Prækvartærkort over Bornholm, Shapefile"
+sources = ["geology-dk-bornholm"]
+coverage = "Bornholm"
+urls = ["https://dataverse.geus.dk/api/access/datafile/43308"]
