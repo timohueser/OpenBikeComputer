@@ -15,7 +15,7 @@ use crate::input::Gesture;
 use crate::screen::context_drawer::{ContextDrawerScreen, ContextFacts, ContextToggle, ContextValue};
 use crate::screen::vocab::chrome::LIST_TOP;
 use crate::screen::vocab::list::{list_frame, scrollbar};
-use crate::screen::vocab::rows::{self, Line2, RowIcon, ROW_GAP};
+use crate::screen::vocab::rows::{self, Guard, Line2, RowIcon, ROW_GAP};
 use crate::screen::{Ctx, Render, Screen, Transition};
 use crate::sensors::SensorPhase;
 use crate::{t, Msg};
@@ -353,8 +353,9 @@ impl SettingsPage {
                 Item::Toggle(tg) => rows::switch_row(cv, area, label, tg.read(&facts), is_selected),
                 Item::Act(a) => {
                     let hint = (a == Act::InstallUpdate && !live).then(|| rx.t(Msg::FirmwareRecording));
-                    let danger = a == Act::ForgetPhone;
-                    rows::action_row(cv, area, label, hint, is_selected, live, danger, rx.hold_progress);
+                    // Forgetting the phone drops its bond, so the hold fills red.
+                    let guard = if a == Act::ForgetPhone { Guard::HoldLoses } else { Guard::Press };
+                    rows::action_row(cv, area, label, hint, is_selected, live, guard, rx.hold_progress);
                 }
                 Item::Info(i) => rows::info_row(cv, area, label, Line2::text(i.text(rx, &mut buf))),
             }

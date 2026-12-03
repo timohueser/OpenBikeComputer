@@ -14,6 +14,7 @@ use obc_render::{
 use crate::ble::BondStatus;
 use crate::input::Gesture;
 use crate::screen::vocab::chrome::{card_triangle, copy_w, title_frame, wrapped, TITLE_BAR_H};
+use crate::screen::vocab::rows::Guard;
 use crate::screen::{palette, Ctx, QuickDrawerScreen, Render, Screen, Transition};
 use crate::Msg;
 
@@ -153,7 +154,7 @@ impl ResetScreen {
             }
             if let Some(action) = action {
                 let area = super::super::vocab::rows::row_rect(h - 58, w, 42);
-                super::super::vocab::rows::action_row(cv, area, rx.t(action), None, true, true, false, 0.0);
+                super::super::vocab::rows::action_row(cv, area, rx.t(action), None, true, true, Guard::Press, 0.0);
             }
             return;
         }

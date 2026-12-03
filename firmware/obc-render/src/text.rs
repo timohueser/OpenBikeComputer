@@ -5,12 +5,7 @@
 //! panel exactly like the map does and stays true-colour in the simulator.
 
 use embedded_graphics::{
-    image::GetPixel,
-    mono_font::{MonoFont, MonoTextStyle},
-    pixelcolor::BinaryColor,
-    prelude::*,
-    primitives::Rectangle,
-    text::{Alignment, Baseline, Text, TextStyleBuilder},
+    image::GetPixel, mono_font::MonoFont, pixelcolor::BinaryColor, prelude::*, primitives::Rectangle,
 };
 
 use crate::font_data;
@@ -42,6 +37,18 @@ impl Font {
             Font::Body => &font_data::TER_U28B,
             Font::Display => &font_data::TER_U32B,
             Font::Huge => &font_data::TER_U64B,
+        }
+    }
+
+    /// The font's glyph strip, as [`font_data`] lays it out.
+    #[inline]
+    fn strip(self) -> &'static [u8] {
+        match self {
+            Font::Caption => font_data::STRIP_U20B,
+            Font::Label => font_data::STRIP_U24B,
+            Font::Body => font_data::STRIP_U28B,
+            Font::Display => font_data::STRIP_U32B,
+            Font::Huge => font_data::STRIP_U64B,
         }
     }
 
@@ -99,17 +106,6 @@ pub enum TextAlign {
     Right,
 }
 
-impl TextAlign {
-    #[inline]
-    fn to_eg(self) -> Alignment {
-        match self {
-            TextAlign::Left => Alignment::Left,
-            TextAlign::Center => Alignment::Center,
-            TextAlign::Right => Alignment::Right,
-        }
-    }
-}
-
 /// Pixel width `s` occupies in `font`. Exact for the monospace face.
 #[inline]
 pub fn text_width(s: &str, font: Font) -> u32 {
@@ -152,16 +148,111 @@ pub fn glyph_supported(c: char) -> bool {
     c == '?' || mapping.index(c) != mapping.index('?')
 }
 
-/// Draw `s` anchored at `anchor`, aligned about `anchor.x`, in the already-resolved `color`. The
-/// glyph cell top sits at `anchor.y`. Returns the position just past the string for chaining runs;
-/// a draw error falls back to `anchor`.
+/// The ink of one glyph row as bits, the leftmost pixel in bit `w - 1`.
+fn glyph_row(strip: &[u8], w: u32, glyph: u32, row: u32, h: u32) -> u32 {
+    // Sixteen cells to a strip row, so a strip row is `2 * w` bytes.
+    let stride = 2 * w as usize;
+    let x0 = (glyph % 16 * w) as usize;
+    let base = (glyph / 16 * h + row) as usize * stride + x0 / 8;
+    let mut bits = 0u64;
+    for i in 0..5 {
+        bits = bits << 8 | u64::from(strip.get(base + i).copied().unwrap_or(0));
+    }
+    ((bits >> (40 - (x0 % 8) as u32 - w)) & ((1u64 << w) - 1)) as u32
+}
+
+/// Fill the set bits of `bits` as horizontal runs on row `y`. Bit `n - 1` is the pixel at `x`.
+/// Out of line: the two text passes share one copy per draw target.
+#[inline(never)]
+fn fill_runs<D: DrawTarget>(target: &mut D, bits: u64, n: u32, x: i32, y: i32, color: D::Color) {
+    let mut rest = bits << (64 - n);
+    let mut at = x;
+    while rest != 0 {
+        let gap = rest.leading_zeros();
+        rest <<= gap;
+        let len = (!rest).leading_zeros();
+        let _ = target.fill_solid(&Rectangle::new(Point::new(at + gap as i32, y), Size::new(len, 1)), color);
+        at += (gap + len) as i32;
+        rest = if len == 64 { 0 } else { rest << len };
+    }
+}
+
+/// Walk the glyphs of `s` in the layout of embedded-graphics' `Text` with a top baseline: one
+/// line per `\n`, each aligned on `anchor.x`. Returns the position after the last glyph.
+fn for_each_glyph(s: &str, anchor: Point, font: Font, align: TextAlign, mut visit: impl FnMut(u32, Point)) -> Point {
+    let mono = font.mono();
+    let (w, h) = (mono.character_size.width as i32, mono.character_size.height as i32);
+    let mut next = anchor;
+    for (i, line) in s.split('\n').enumerate() {
+        // The alignment measures the line with its carriage return, as embedded-graphics does.
+        let width = w * line.chars().count() as i32;
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let x = match align {
+            TextAlign::Left => anchor.x,
+            TextAlign::Center => anchor.x - (width - 1) / 2,
+            TextAlign::Right => anchor.x - (width - 1),
+        };
+        next = Point::new(x, anchor.y + i as i32 * h);
+        for c in line.chars() {
+            visit(mono.glyph_mapping.index(c) as u32, next);
+            next.x += w;
+        }
+    }
+    next
+}
+
+/// Draw `s` with its top-left, top-centre or top-right at `anchor`, per `align`. Returns the
+/// position after the last glyph.
+///
+/// A glyph row goes to the target as runs of `fill_solid`, not as pixels, which is what keeps a
+/// screen of text cheap on the device.
 pub fn draw_text<D>(target: &mut D, s: &str, anchor: Point, font: Font, align: TextAlign, color: D::Color) -> Point
 where
     D: DrawTarget,
 {
-    let character_style = MonoTextStyle::new(font.mono(), color);
-    let text_style = TextStyleBuilder::new().alignment(align.to_eg()).baseline(Baseline::Top).build();
-    Text::with_text_style(s, anchor, character_style, text_style).draw(target).unwrap_or(anchor)
+    let (w, h) = (font.char_width(), font.line_height());
+    let strip = font.strip();
+    for_each_glyph(s, anchor, font, align, |glyph, at| {
+        for row in 0..h {
+            let bits = glyph_row(strip, w, glyph, row, h);
+            fill_runs(target, u64::from(bits), w, at.x, at.y + row as i32, color);
+        }
+    })
+}
+
+/// [`draw_text`] in `ink` over a one-pixel `halo`: every pixel that touches the ink from the
+/// left, right, top or bottom. The same pixels as the string drawn four times at one pixel's
+/// offset in `halo` and then once in `ink`, in two passes over the glyph rows.
+pub fn draw_text_halo<D>(
+    target: &mut D,
+    s: &str,
+    anchor: Point,
+    font: Font,
+    align: TextAlign,
+    ink: D::Color,
+    halo: D::Color,
+) where
+    D: DrawTarget,
+{
+    let (w, h) = (font.char_width(), font.line_height());
+    let strip = font.strip();
+    // The halo of the whole string first, so no glyph's halo covers its neighbour's ink.
+    for_each_glyph(s, anchor, font, align, |glyph, at| {
+        // Rows shifted one bit left, so the halo's left column has a bit to land in.
+        let row = |r: i32| {
+            if (0..h as i32).contains(&r) {
+                u64::from(glyph_row(strip, w, glyph, r as u32, h)) << 1
+            } else {
+                0
+            }
+        };
+        for r in -1..=h as i32 {
+            let here = row(r);
+            let around = here << 1 | here >> 1 | row(r - 1) | row(r + 1);
+            fill_runs(target, around, w + 3, at.x - 2, at.y + r, halo);
+        }
+    });
+    draw_text(target, s, anchor, font, align, ink);
 }
 
 /// Draw a text run counter-clockwise from `bottom_left`, optionally downsampling the source bitmap
@@ -225,4 +316,94 @@ pub fn text_box(s: &str, anchor: Point, font: Font, align: TextAlign) -> Rectang
         return crate::canvas::rect(anchor.x, anchor.y, 0, 0);
     }
     crate::canvas::rect(x0, anchor.y, x1 - x0, rows * font.line_height() as i32)
+}
+
+#[cfg(test)]
+mod blit_tests {
+    use super::{draw_text, draw_text_halo, Font, TextAlign};
+    use embedded_graphics::{
+        mono_font::MonoTextStyle,
+        pixelcolor::Rgb565,
+        prelude::*,
+        primitives::Rectangle,
+        text::{Alignment, Baseline, Text, TextStyleBuilder},
+    };
+
+    const W: i32 = 420;
+    const H: i32 = 150;
+
+    struct Grid(std::vec::Vec<u16>);
+    impl Grid {
+        fn new() -> Self {
+            Grid(std::vec![0; (W * H) as usize])
+        }
+    }
+    impl OriginDimensions for Grid {
+        fn size(&self) -> Size {
+            Size::new(W as u32, H as u32)
+        }
+    }
+    impl DrawTarget for Grid {
+        type Color = Rgb565;
+        type Error = core::convert::Infallible;
+        fn draw_iter<I: IntoIterator<Item = Pixel<Rgb565>>>(&mut self, pixels: I) -> Result<(), Self::Error> {
+            for Pixel(p, c) in pixels {
+                if (0..W).contains(&p.x) && (0..H).contains(&p.y) {
+                    self.0[(p.y * W + p.x) as usize] = c.into_storage();
+                }
+            }
+            Ok(())
+        }
+        fn fill_solid(&mut self, area: &Rectangle, color: Rgb565) -> Result<(), Self::Error> {
+            self.draw_iter(area.points().map(|p| Pixel(p, color)))
+        }
+    }
+
+    /// The embedded-graphics text path the blitter replaces.
+    fn reference(target: &mut Grid, s: &str, anchor: Point, font: Font, align: TextAlign, color: Rgb565) -> Point {
+        let character_style = MonoTextStyle::new(font.mono(), color);
+        let alignment = match align {
+            TextAlign::Left => Alignment::Left,
+            TextAlign::Center => Alignment::Center,
+            TextAlign::Right => Alignment::Right,
+        };
+        let text_style = TextStyleBuilder::new().alignment(alignment).baseline(Baseline::Top).build();
+        Text::with_text_style(s, anchor, character_style, text_style).draw(target).unwrap()
+    }
+
+    #[test]
+    fn the_run_blitter_draws_the_pixels_of_the_embedded_graphics_text() {
+        let strings = [
+            "",
+            "12:34",
+            "Emmendingen",
+            "Zürich Höngg ÀÉÎõü ßÿ Łódź",
+            "two\nlines here",
+            "crlf\r\nline",
+            "?~{}|_^`@#$%&*()[]",
+            "\u{4e2d} unmapped",
+        ];
+        let (ink, halo) = (Rgb565::new(31, 0, 0), Rgb565::new(0, 63, 0));
+        for font in [Font::Caption, Font::Label, Font::Body, Font::Display, Font::Huge] {
+            for align in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+                for s in strings {
+                    for anchor in [Point::new(200, 20), Point::new(3, -5), Point::new(415, 140), Point::new(-40, 60)] {
+                        let (mut want, mut got) = (Grid::new(), Grid::new());
+                        let end_want = reference(&mut want, s, anchor, font, align, ink);
+                        let end_got = draw_text(&mut got, s, anchor, font, align, ink);
+                        assert!(want.0 == got.0, "ink differs: {font:?} {align:?} {s:?} at {anchor:?}");
+                        assert_eq!(end_want, end_got, "end position: {font:?} {align:?} {s:?}");
+
+                        let (mut want, mut got) = (Grid::new(), Grid::new());
+                        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                            reference(&mut want, s, anchor + Point::new(dx, dy), font, align, halo);
+                        }
+                        reference(&mut want, s, anchor, font, align, ink);
+                        draw_text_halo(&mut got, s, anchor, font, align, ink, halo);
+                        assert!(want.0 == got.0, "halo differs: {font:?} {align:?} {s:?} at {anchor:?}");
+                    }
+                }
+            }
+        }
+    }
 }

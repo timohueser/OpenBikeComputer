@@ -19,11 +19,11 @@ use crate::Msg;
 
 use super::vocab::card::{ActionRows, CardEvent};
 use super::vocab::chrome::{title_frame, wrapped, TITLE_BAR_H};
-use super::vocab::rows::{GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, Render, Transition};
 
 /// Per-row guard flags: only *Delete trip & routes* is destructive.
-const GUARDS: [bool; 2] = [true, false];
+const GUARDS: [Guard; 2] = [Guard::HoldLoses, Guard::Press];
 
 const DELETE: usize = 0;
 const CANCEL: usize = 1;
@@ -84,9 +84,9 @@ impl TripDeleteScreen {
         let geo = GuardedRowsGeometry::card(w, warn_end + 8);
         let items = [
             MenuItem { label: rx.t(Msg::TripDeleteConfirm), guard: GUARDS[0] },
-            MenuItem { label: rx.t(Msg::TripDeleteCancel), guard: GUARDS[1] },
+            MenuItem { label: rx.t(Msg::ExitCancel), guard: GUARDS[1] },
         ];
-        self.actions.draw(cv, &items, rx.hold_progress, WARNING, geo);
+        self.actions.draw(cv, &items, rx.hold_progress, geo);
     }
 }
 
