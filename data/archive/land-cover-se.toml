@@ -1,0 +1,4 @@
+name = "Nationella marktäckedata 2023 v2.1, base layer GeoTIFF"
+sources = ["land-cover-se"]
+coverage = "Sweden, where NMD2023 v2 is mapped"
+urls = ["https://geodata.naturvardsverket.se/nedladdning/marktacke/NMD2023/Basskikt_v2_x/NMD2023_basskikt_v2_1.zip"]
