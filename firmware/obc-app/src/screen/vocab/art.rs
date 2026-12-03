@@ -1,11 +1,13 @@
-//! The drawings that more than one screen shows: this bike computer, and the three sensors at any
-//! scale. Each is plotted from primitives, so a drawing costs code and no bitmap.
+//! The drawings that more than one screen shows: this bike computer, the parked bike, and the
+//! three sensors at any scale. Each is plotted from primitives, so a drawing costs code and no bitmap.
 
 use embedded_graphics::prelude::Point;
 use obc_render::{rect, Surface};
 
 use super::chrome::stroke2;
 use crate::screen::palette::{self, rgb565};
+use crate::screen::settings::bike_icons;
+use crate::settings::BikeType;
 
 /// The light metal of the sensors. It is the grey that the theme mapping swaps with
 /// [`palette::CONTOUR`], so the two greys stay apart in Dark.
@@ -33,6 +35,26 @@ pub(crate) fn bike_computer(cv: &mut impl Surface, x: i32, y: i32) {
     stroke2(cv, p(12, 15), p(15, 13), SUBTEXT);
     stroke2(cv, p(15, 13), p(19, 13), SUBTEXT);
     cv.triangle(p(10, 15), p(7, 21), p(13, 20), ON_ACCENT);
+}
+
+/// The rider's bike parked by a flag on a patch of grass, the patch's top-left at `(x, y)`: the
+/// end of setup. The bike is the rider's own sprite from the ride-start card.
+pub(crate) fn parked_bike(cv: &mut impl Surface, x: i32, y: i32, bike: BikeType) {
+    use palette::*;
+    cv.round(rect(x, y, 77, 7), 3, PARCHMENT_SHADE);
+    bike_icons::draw(cv, bike_icons::sprite(bike), x + 28, y - 25, 1, bike_icons::color(bike));
+    for tx in [x - 1, x + 66] {
+        for (a, b) in [((0, 6), (-2, 1)), ((1, 6), (1, 0)), ((2, 6), (4, 2))] {
+            cv.line(Point::new(tx + a.0, y + a.1 - 5), Point::new(tx + b.0, y + b.1 - 5), SUBTEXT);
+        }
+    }
+    let (px, py) = (x + 53, y - 40);
+    cv.fill(rect(px, py, 4, 43), WOOD);
+    cv.fill(rect(px, py, 3, 2), SUBTEXT);
+    let p = |u: i32, v: i32| Point::new(px + 4 + u, py + v);
+    cv.fill(rect(px + 4, py + 2, 11, 6), AMBER);
+    cv.triangle(p(10, 2), p(20, 4), p(10, 8), AMBER);
+    stroke2(cv, p(0, 1), p(10, 1), WOOD);
 }
 
 /// A sensor drawing's box in units: [`sensor`] scales it by `k`.

@@ -4,8 +4,9 @@
 
 use core::fmt::Write;
 
-use embedded_graphics::prelude::Point;
+use embedded_graphics::{prelude::Point, primitives::Rectangle};
 use obc_render::{
+    rect,
     text::{text_width, Font, TextAlign},
     Surface,
 };
@@ -16,27 +17,23 @@ use crate::settings::Language;
 use crate::trip::{TripProgress, TripSummary};
 use crate::{t as tr, Msg};
 
-use super::vocab::chrome::{empty_state, name_frame, row_check, title_frame, ROW_CHECK_HALF};
+use super::vocab::chrome::{at_cap, empty_state, fit_font, name_frame, row_check, title_frame};
+use super::vocab::library::{
+    self, FOLDER_H, FOLDER_LINE3_CAP, FOLDER_NAME_CAP, TAB_LINE1_CAP, TAB_LINE2_CAP, TAB_ROW_H,
+};
 use super::vocab::list;
-use super::vocab::marquee::{fit, MarqueeFrame};
-use super::vocab::two_line::{self, line2_right, LINE2, LINE2_FONT};
+use super::vocab::marquee::{fit, Fitted, MarqueeFrame};
+use super::vocab::rows::{raised, sub_ink, window_by_height, Guard, ROW_GAP, ROW_X};
 use super::{
     palette, Ctx, MapScreen, Render, RouteOverviewScreen, RouteSwapScreen, Screen, Transition, TripDeleteScreen,
 };
 
-/// The stats line's second column, the climb group, as a fraction of the row's inner width, so the
-/// climb figures align across every row whatever the width of the distance.
-const CLIMB_COL_PCT: i32 = 55;
+/// The second line's font in every row.
+const LINE2_FONT: Font = Font::Caption;
 
 /// The climb triangle's side, and the triangle plus its gap to the climb figure.
 const CLIMB_TRI: i32 = 10;
 const CLIMB_GLYPH_W: i32 = 14;
-
-/// The indent a ridden day's tick takes. Only a ticked row moves its text right by it.
-const TICK_W: i32 = 16;
-
-/// The dim olive of a ridden day's text.
-const RIDDEN: u16 = palette::PARCHMENT_SHADE;
 
 /// The upper bound on rows: every trip folder plus every route, when nothing is filed.
 const ROW_CAP: usize = crate::trip::MAX_TRIPS + crate::route::MAX_ROUTES;
@@ -235,7 +232,6 @@ impl RouteMenuScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        use palette::*;
         let (w, h) = (rx.w, rx.h);
         let routes = rx.routes;
         let trips = rx.trips;
@@ -243,24 +239,23 @@ impl RouteMenuScreen {
         let mut rows: heapless::Vec<Row, ROW_CAP> = heapless::Vec::new();
         self.build_rows(trips, routes.len(), rx.internal_routes, &mut rows);
         let total = rows.len();
+        // The window helper spaces rows by the kit's gap; these rows stand further apart.
+        let heights: heapless::Vec<i32, ROW_CAP> = rows.iter().map(|row| row.height() + GAP - ROW_GAP).collect();
+        let sel = self.selected.min(total.saturating_sub(1));
+        let avail = h - TOP - 8;
+        let (first, end) = window_by_height(&heights, sel, avail);
 
-        let geo = two_line::geometry(w, h);
-
-        // The title is "ROUTES" at the top level and the trip's name in a day list. `title_buf`
-        // is filled only on the trip-name path, so it is declared uninitialized and borrowed there.
-        let title_buf: heapless::String<64>;
+        // The title is "ROUTES" at the top level and the trip's name in a day list.
         let trip = match self.scope {
             RouteMenuScope::TopLevel => None,
             RouteMenuScope::Trip { trip_id } => trips.iter().find(|t| t.id == trip_id),
         };
-        let pos = if total == 0 { 0 } else { self.selected.min(total - 1) + 1 };
-        let counter = list::counter(pos, total, geo.visible);
+        let counter = list::counter(if total == 0 { 0 } else { sel + 1 }, total, end - first);
         match trip {
             Some(t) => {
                 // The title and the counter both keep 14 px from the bar's ends, and 8 px apart.
                 let counter_w = if counter.is_empty() { 0 } else { text_width(&counter, Font::Label) as i32 + 8 };
-                title_buf = fit(&t.name, w - 28 - counter_w, Font::Body);
-                name_frame(cv, w, h, &title_buf, &counter);
+                name_frame(cv, w, h, &fit(&t.name, w - 28 - counter_w, Font::Body), &counter);
             }
             None => title_frame(cv, w, h, rx.t(Msg::RouteMenuTitle), &counter),
         }
@@ -274,114 +269,133 @@ impl RouteMenuScreen {
             return;
         }
 
+        if trip.is_some() && end > first {
+            // The itinerary line joins the visible days' markers.
+            let top = TOP + DAY_H / 2;
+            let bottom =
+                TOP + heights[first..end].iter().sum::<i32>() + (end - first) as i32 * ROW_GAP - GAP - DAY_H / 2;
+            cv.vline(MARK_X, top, bottom - top, 2, palette::SUBTEXT);
+        }
         let lang = rx.settings.language;
-        let sel = self.selected.min(total - 1);
-        let first = list::window_start(sel, geo.visible, total) as i32;
-        list::draw_rows(cv, geo, total, sel, first, |cv, row| {
+        let mut y = TOP;
+        for i in first..end {
+            let selected = i == sel;
             let unaccepted =
                 |ri: usize| (rx.unaccepted_routes & (1 << ri) != 0).then(|| rx.t(Msg::RouteMenuUnaccepted));
-            match rows[row.index] {
+            match rows[i] {
                 Row::Folder(ti) => {
                     let t = &trips[ti];
-                    let x = name_line(cv, &row, &rx.marquee, &t.name, None, INK);
-                    let meta = trip_meta(t, t.progress_in(rx.trip_progress), lang, line2_right(&row) - x);
-                    cv.text(
-                        &meta,
-                        Point::new(x, two_line::line2_y(&row)),
-                        LINE2_FONT,
-                        TextAlign::Left,
-                        two_line::row_color(&row, LINE2),
-                    );
+                    let area = rect(ROW_X, y, w - 2 * ROW_X, FOLDER_H);
+                    let ink = library::folder(cv, area, rx.t(Msg::RidesTrip), selected);
+                    let x = ROW_X + library::TEXT_DX;
+                    let (name, font) = row_name(&rx.marquee, &t.name, w - ROW_X - 1 - x, selected.then_some(area));
+                    at_cap(cv, &name, x, y + FOLDER_NAME_CAP, font, TextAlign::Left, ink);
+                    // The line may run to the face's edge, so the day count fits in every language.
+                    let meta = trip_meta(t, t.progress_in(rx.trip_progress), lang, w - ROW_X - 2 - x);
+                    at_cap(cv, &meta, x, y + FOLDER_LINE3_CAP, Font::Caption, TextAlign::Left, sub_ink(ink));
                 }
-                Row::Route(ri) => draw_route_row(cv, &row, &rx.marquee, &routes[ri], unaccepted(ri)),
+                Row::Route(ri) => {
+                    let r = &routes[ri];
+                    let area = rect(ROW_X, y, w - 2 * ROW_X, TAB_ROW_H);
+                    let mut figure: heapless::String<8> = heapless::String::new();
+                    let _ = write!(figure, "{}", r.distance_km);
+                    let ink = library::tab_row(cv, area, &figure, "km", TAB_W, selected);
+                    let x = library::tab_row_text_x(area, TAB_W);
+                    let (name, font) = row_name(&rx.marquee, &r.name, w - ROW_X - 1 - x, selected.then_some(area));
+                    at_cap(cv, &name, x, y + TAB_LINE1_CAP, font, TextAlign::Left, ink);
+                    route_stats(cv, x, y + TAB_LINE2_CAP, r, None, unaccepted(ri), sub_ink(ink));
+                }
                 Row::Day { day, route } => {
                     let Some(t) = trip else { return };
                     let progress = t.progress_in(rx.trip_progress);
-                    // A ridden day is dim, except under the cursor, where dim olive on amber is
-                    // unreadable.
-                    let (ink, line2, tick) = match (t.is_ticked(day, progress), row.selected) {
-                        (false, _) => (INK, LINE2, None),
-                        (true, false) => (RIDDEN, RIDDEN, Some(LINE2)),
-                        (true, true) => (INK, LINE2, Some(LINE2)),
-                    };
                     let r = &routes[route];
-                    let x = name_line(cv, &row, &rx.marquee, &r.name, tick, ink);
-                    let sy = two_line::line2_y(&row);
-                    if let Some(label) = unaccepted(route) {
-                        cv.text(
-                            label,
-                            Point::new(x, sy),
-                            LINE2_FONT,
-                            TextAlign::Left,
-                            two_line::row_color(&row, LINE2),
-                        );
-                        return;
-                    }
-                    let mut dist: heapless::String<24> = heapless::String::new();
+                    let area = rect(DAY_X, y, w - ROW_X - DAY_X, DAY_H);
+                    let ink = raised(cv, area, selected, Guard::Press, 0.0);
+                    day_marker(cv, y + DAY_H / 2, selected, t.is_ticked(day, progress));
+                    let x = DAY_X + library::TEXT_DX;
+                    let mut head: heapless::String<24> = heapless::String::new();
+                    let _ = write!(head, "{} {}", tr(Msg::RouteMenuDay, lang), day + 1);
                     if let Some(date) = t.day_date(day, progress) {
-                        let _ = write!(dist, "{} · ", tr(weekday(date), lang));
+                        let _ = write!(head, " · {}", tr(weekday(date), lang));
                     }
-                    let _ = write!(dist, "{} km", r.distance_km);
-                    cv.text(&dist, Point::new(x, sy), LINE2_FONT, TextAlign::Left, two_line::row_color(&row, line2));
-                    // The climb follows the distance, because the weekday leaves no room for a
-                    // column. It drops whole when the row is too narrow.
-                    let climb_x = x + text_width(&dist, LINE2_FONT) as i32 + 8;
-                    let climb = climb_label(r.climb_m);
-                    if climb_x + CLIMB_GLYPH_W + text_width(&climb, LINE2_FONT) as i32 <= line2_right(&row) {
-                        climb_group(cv, climb_x, sy, &climb, two_line::row_color(&row, line2));
-                    }
+                    at_cap(cv, &head, x, y + 5, Font::Caption, TextAlign::Left, sub_ink(ink));
+                    let place = day_place(&r.name, day + 1).unwrap_or(&r.name);
+                    let (name, font) = row_name(&rx.marquee, place, w - ROW_X - 1 - x, selected.then_some(area));
+                    at_cap(cv, &name, x, y + 20, font, TextAlign::Left, ink);
+                    let km = Some(r.distance_km);
+                    route_stats(cv, x, y + 45, r, km, unaccepted(route), sub_ink(ink));
                 }
             }
-        });
+            y += rows[i].height() + GAP;
+        }
+        list::scrollbar(cv, w - 8, TOP, avail, total, first, end - first);
     }
 }
 
-/// The x of the climb column.
-fn climb_col_x(row: &list::RowCtx) -> i32 {
-    row.area.top_left.x + row.area.size.width as i32 * CLIMB_COL_PCT / 100
+/// A row's name, in Body or in Label when only that fits up to the face's edge, `room` wide.
+/// A longer name scrolls inside `scroll`, or is cut.
+fn row_name(marquee: &MarqueeFrame, name: &str, room: i32, scroll: Option<Rectangle>) -> (Fitted, Font) {
+    let font = fit_font(name, room, &[Font::Body, Font::Label]);
+    (marquee.fit(name, room, font, scroll), font)
 }
 
-/// Line 1 of a route-menu row: the name, cut or scrolled to the row. `tick` draws the ridden tick in
-/// that colour in the text column's indent and moves the text right by [`TICK_W`]. Returns the x
-/// where line 2 starts.
-fn name_line(
-    cv: &mut impl Surface,
-    row: &list::RowCtx,
-    marquee: &MarqueeFrame,
-    name: &str,
-    tick: Option<u16>,
-    color: u16,
-) -> i32 {
-    let mut x = two_line::text_x(row);
-    if let Some(tick_color) = tick {
-        row_check(cv, two_line::mark_at(row, x + ROW_CHECK_HALF), two_line::row_color(row, tick_color));
-        x += TICK_W;
+impl Row {
+    fn height(self) -> i32 {
+        match self {
+            Row::Folder(_) => FOLDER_H,
+            Row::Route(_) => TAB_ROW_H,
+            Row::Day { .. } => DAY_H,
+        }
     }
-    two_line::name_line(cv, row, marquee, name, (x, two_line::name_right(row)), color);
-    x
 }
 
-/// A standard route row: the name on line 1, the distance under it, and the climb group at the
-/// fixed second column.
-fn draw_route_row(
-    cv: &mut impl Surface,
-    row: &list::RowCtx,
-    marquee: &MarqueeFrame,
-    route: &RouteSummary,
-    unavailable: Option<&str>,
-) {
+/// The list's top, and the gap between rows.
+const TOP: i32 = 44;
+const GAP: i32 = 6;
+/// The distance tab of a route row.
+const TAB_W: i32 = 47;
+/// A day row, right of the itinerary line, and the line's x.
+const DAY_X: i32 = 32;
+const DAY_H: i32 = 62;
+const MARK_X: i32 = 17;
+
+/// A day's marker on the itinerary line, centred at `cy`: a ring, amber under the cursor, with a
+/// check once the day is ridden, and a stub to its row.
+fn day_marker(cv: &mut impl Surface, cy: i32, selected: bool, ridden: bool) {
     use palette::*;
-    let name_x = name_line(cv, row, marquee, &route.name, None, INK);
-    let sy = two_line::line2_y(row);
-    if let Some(label) = unavailable {
-        cv.text(label, Point::new(name_x, sy), LINE2_FONT, TextAlign::Left, two_line::row_color(row, LINE2));
+    let c = Point::new(MARK_X + 1, cy);
+    cv.hline(c.x + 8, cy, DAY_X - c.x - 8, SUBTEXT);
+    cv.disc(c, 8, SUBTEXT);
+    cv.disc(c, 6, if selected { AMBER } else { PARCHMENT });
+    if ridden {
+        row_check(cv, c, if selected { ON_ACCENT } else { INK });
+    }
+}
+
+/// The stats line of a route at the cap top `cap`: the climb, after the distance when `km` names
+/// it. A route the rider has not accepted says so instead.
+fn route_stats(
+    cv: &mut impl Surface,
+    x: i32,
+    cap: i32,
+    r: &RouteSummary,
+    km: Option<u32>,
+    unaccepted: Option<&str>,
+    ink: u16,
+) {
+    let sy = cap - LINE2_FONT.cap_top() as i32;
+    if let Some(label) = unaccepted {
+        cv.text(label, Point::new(x, sy), LINE2_FONT, TextAlign::Left, ink);
         return;
     }
-    let mut dist: heapless::String<12> = heapless::String::new();
-    let _ = write!(dist, "{} km", route.distance_km);
-    cv.text(&dist, Point::new(name_x, sy), LINE2_FONT, TextAlign::Left, two_line::row_color(row, LINE2));
-
-    climb_group(cv, climb_col_x(row), sy, &climb_label(route.climb_m), two_line::row_color(row, LINE2));
+    let mut x = x;
+    if let Some(km) = km {
+        let mut dist: heapless::String<12> = heapless::String::new();
+        let _ = write!(dist, "{km} km");
+        cv.text(&dist, Point::new(x, sy), LINE2_FONT, TextAlign::Left, ink);
+        x += text_width(&dist, LINE2_FONT) as i32 + 8;
+    }
+    climb_group(cv, x, sy, &climb_label(r.climb_m), ink);
 }
 
 fn climb_label(climb_m: u32) -> heapless::String<12> {
@@ -402,6 +416,14 @@ pub(super) fn climb_group(cv: &mut impl Surface, x: i32, sy: i32, climb: &str, c
         color,
     );
     cv.text(climb, Point::new(x + CLIMB_GLYPH_W, sy), LINE2_FONT, TextAlign::Left, color);
+}
+
+/// The place in a day route's name: "Brig" in "Day 3 Brig", in any language, when the number is
+/// `number`. The phone names day routes this way; any other name has no place.
+pub(super) fn day_place(name: &str, number: u16) -> Option<&str> {
+    let mut words = name.splitn(3, ' ');
+    let (_, n, place) = (words.next()?, words.next()?, words.next()?.trim());
+    (n.parse::<u16>().ok()? == number && !place.is_empty()).then_some(place)
 }
 
 /// The weekday of `date`, in days since 1970-01-01, which was a Thursday.
@@ -634,7 +656,7 @@ mod tests {
 
     #[test]
     fn every_language_keeps_the_day_count_on_a_panel_wide_row() {
-        let budget = 240 - 2 * two_line::SIDE_INSET - 4 - two_line::NAME_INSET;
+        let budget = 240 - 2 * ROW_X - library::TEXT_DX - 2;
         let t = three_days(&[]);
         for lang in Language::ALL {
             for p in [None, Some(&finished(2))] {
@@ -665,6 +687,15 @@ mod tests {
         assert_eq!(RouteMenuScreen::trip(&t, None).selected, 0);
         assert_eq!(RouteMenuScreen::trip(&t, Some(&finished(1))).selected, 2);
         assert_eq!(RouteMenuScreen::trip(&t, Some(&finished(2))).selected, 0, "a done trip opens on Day 1");
+    }
+
+    #[test]
+    fn a_day_route_name_gives_its_place() {
+        assert_eq!(day_place("Day 3 Brig", 3), Some("Brig"));
+        assert_eq!(day_place("Tag 2 Ulrichen ob Brig", 2), Some("Ulrichen ob Brig"));
+        assert_eq!(day_place("Day 3 Brig", 2), None, "another day's number");
+        assert_eq!(day_place("Grimsel climb", 1), None);
+        assert_eq!(day_place("Day 3", 3), None);
     }
 
     #[test]

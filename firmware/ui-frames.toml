@@ -540,6 +540,15 @@ script = "f p f"
 expect = "Journey"
 args = ["--heading", "0", "--center", "-9825560,51485575"]
 
+# The saved route's sheet in German: the longest resume words.
+[[frame]]
+name = "journey-resume"
+env = "journey"
+script = "f p f"
+expect = "Journey"
+args = ["--heading", "0", "--center", "-9825560,51485575"]
+langs = ["de"]
+
 [[frame]]
 name = "find-place"
 map = "{cork}"
