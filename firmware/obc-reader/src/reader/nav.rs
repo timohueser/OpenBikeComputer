@@ -235,13 +235,15 @@ pub struct NavEdgeSnap {
     pub ascent_ba: u16,
 }
 
+/// The differences wrap, as in [`obc_formats::geo::delta_m`]: an edge record may state a vertex
+/// anywhere in `i32`.
 #[inline]
 fn project_to_nav_segment(a: (i32, i32), b: (i32, i32), p: (i32, i32), cl: f32) -> (f32, f32) {
     let scale = M_PER_DEG as f32 / 1_000_000.0;
-    let bx = (b.0 - a.0) as f32 * scale * cl;
-    let by = (b.1 - a.1) as f32 * scale;
-    let px = (p.0 - a.0) as f32 * scale * cl;
-    let py = (p.1 - a.1) as f32 * scale;
+    let bx = b.0.wrapping_sub(a.0) as f32 * scale * cl;
+    let by = b.1.wrapping_sub(a.1) as f32 * scale;
+    let px = p.0.wrapping_sub(a.0) as f32 * scale * cl;
+    let py = p.1.wrapping_sub(a.1) as f32 * scale;
     let len2 = bx * bx + by * by;
     if len2 <= 1e-9 {
         return (0.0, libm::sqrtf(px * px + py * py));
@@ -704,8 +706,8 @@ impl<'a> Reader<'a> {
             if distance < best_distance {
                 best_distance = distance;
                 best_along = along + t * segment_m;
-                let lon = a.0.saturating_add(libm::roundf((b.0 - a.0) as f32 * t) as i32);
-                let lat = a.1.saturating_add(libm::roundf((b.1 - a.1) as f32 * t) as i32);
+                let lon = a.0.saturating_add(libm::roundf(b.0.wrapping_sub(a.0) as f32 * t) as i32);
+                let lat = a.1.saturating_add(libm::roundf(b.1.wrapping_sub(a.1) as f32 * t) as i32);
                 best_position = NavEdgePosition {
                     segment: i as u16,
                     fraction: libm::roundf(t * u16::MAX as f32) as u16,
