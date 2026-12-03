@@ -20,10 +20,10 @@ use obc_render::{
 };
 use obc_route::RideTrackFacts;
 
-use super::route_overview::{climb_arrow, ARROW_W};
 use super::vocab::band::draw_profile;
 use super::vocab::chrome::{empty_state, name_chrome, name_frame, title_frame};
 use super::vocab::fmt::{duration_hms, write_date_weekday};
+use super::vocab::library::{climb_arrow, ARROW_W};
 use super::vocab::rows::{detail_totals, draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
 use super::vocab::tiles::{graph_field, GraphBlock};
 use super::vocab::track_map::{draw_track_map, Track};
