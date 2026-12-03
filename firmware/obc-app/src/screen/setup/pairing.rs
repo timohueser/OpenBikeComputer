@@ -13,6 +13,7 @@ use crate::settings::SetupStep;
 use crate::Msg;
 
 use super::super::pair_code::{draw_code, pairing_words, CODE_PX};
+use super::super::vocab::art::{bike_computer, OBC_ICON};
 use super::super::vocab::chrome::{copy_w, row_check, TITLE_BAR_H};
 use super::super::vocab::foot::{foot, Part, FOOT_H};
 use super::super::vocab::list::on_step;
@@ -49,8 +50,8 @@ impl SetupQrScreen {
         cv.text(line, cap_at(w / 2, TITLE_BAR_H + 6, Font::Caption), Font::Caption, TextAlign::Center, INK);
         draw_code(cv, w - ROW_X - CODE_PX, CODE_TOP);
         let icon = (ROW_X - 2, CODE_TOP + CODE_PX - 11);
-        art::bike_computer(cv, icon.0, icon.1);
-        let name_x = icon.0 + art::OBC_ICON.0 + 10;
+        bike_computer(cv, icon.0, icon.1);
+        let name_x = icon.0 + OBC_ICON.0 + 10;
         let name = fit(name, w - ROW_X - name_x, Font::Body);
         cv.text(&name, cap_at(name_x, icon.1 + 14, Font::Body), Font::Body, TextAlign::Left, INK);
         foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupNoApp)), Part::Back]);
