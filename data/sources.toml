@@ -2197,6 +2197,23 @@ version = "digest"
 keep = "archive"
 redistribute = true
 
+[[source]]
+id = "geology-se"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Swedish bedrock at 1:50 000 to 1:250 000 for the TrailView lithology"
+licence = "CC0-1.0"
+licence_url = "https://www.sgu.se/en/products/geological-data/about-sgus-geological-data/license-terms-for-sgus-geological-data/"
+attribution = "Berggrund 1:50 000–1:250 000 © SGU (Sveriges geologiska undersökning)"
+obligations = "none"
+fetch = { kind = "capture", url = "https://resource.sgu.se/data/oppnadata/berggrund50k-250k/berggrund50k-250k.zip" }
+extent = [10.9, 55.3, 24.2, 69.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"
