@@ -280,13 +280,13 @@ impl MapScreen {
             draw_clock(cv, rx.w, rx.now);
         }
 
-        // "No GPS Fix" takes priority over off-route: with no fix the match is stale, so the
+        // "No GPS fix" takes priority over off-route: with no fix the match is stale, so the
         // cross-track distance is meaningless.
         if warning_up {
             if rx.no_fix {
-                draw_status_chip(cv, rx.w, h, rx.t(Msg::MapNoGpsFix));
+                draw_notice_pill(cv, rx.w, h, rx.t(Msg::MapNoGpsFix));
             } else if rx.navigation.dist_to_route_m == u32::MAX {
-                draw_status_chip(cv, rx.w, h, rx.t(Msg::MapOffRoute).trim_end());
+                draw_notice_pill(cv, rx.w, h, rx.t(Msg::MapOffRoute).trim_end());
             } else {
                 let mut s: heapless::String<20> = heapless::String::new();
                 super::vocab::fmt::write_distance_coarse(
@@ -295,7 +295,7 @@ impl MapScreen {
                     rx.navigation.dist_to_route_m,
                     rx.settings.units,
                 );
-                draw_status_chip(cv, rx.w, h, &s);
+                draw_notice_pill(cv, rx.w, h, &s);
             }
         }
 
@@ -588,18 +588,38 @@ pub(super) fn handle_pan(g: Gesture, cx: &mut Ctx) -> Transition {
     Transition::None
 }
 
-/// A compact bottom-centre status chip, the one warning slot on the map. The caller owns the
-/// priority rule of what to say. Warning-orange, so it reads as an alert.
-fn draw_status_chip(cv: &mut impl Surface, w: i32, h: i32, s: &str) {
+/// The pill's room left of its text: the pad, the warning triangle and the gap after it.
+const NOTICE_LEAD: i32 = 39;
+/// The pill's pad right of its text.
+const NOTICE_TRAIL: i32 = 13;
+/// The half-width of the pill's warning triangle on each of its rows, apex first.
+const NOTICE_TRIANGLE: [i32; 19] = [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10];
+
+/// The map's one notice pill, bottom centre: a warning triangle and the notice in dark letters.
+/// The caller owns the priority rule of what to say. The text takes the largest font that fits.
+fn draw_notice_pill(cv: &mut impl Surface, w: i32, h: i32, s: &str) {
     use super::palette::*;
-    let font = Font::Body;
-    let tw = text_width(s, font) as i32;
-    let (pw, ph) = (tw + 28, CHIP_H);
-    let px = (w - pw) / 2;
-    let py = h - CHIP_H - CHIP_MARGIN;
-    cv.round(rect(px, py, pw, ph), 9, PARCHMENT);
-    cv.round_outline(rect(px, py, pw, ph), 9, WARNING);
-    cv.text(s, Point::new(w / 2, py + 5), font, TextAlign::Center, WARNING);
+    let room = w - 2 * PILL_INSET_X - NOTICE_LEAD - NOTICE_TRAIL;
+    let font =
+        [Font::Body, Font::Label].into_iter().find(|f| text_width(s, *f) as i32 <= room).unwrap_or(Font::Caption);
+    let pw = NOTICE_LEAD + text_width(s, font) as i32 + NOTICE_TRAIL;
+    let (px, py) = ((w - pw) / 2, h - CHIP_H - CHIP_MARGIN);
+    let pill = rect(px, py, pw, CHIP_H);
+    cv.round(pill, 9, PARCHMENT);
+    cv.round_outline(pill, 9, SUBTEXT);
+    // The triangle is an ink outline one pixel wide around an amber face, with an ink exclamation
+    // mark. It is drawn row by row, because a rasterised outline doubles on the steep edges.
+    let (cx, top) = (px + 20, py + 8);
+    for (k, half) in NOTICE_TRIANGLE.into_iter().enumerate() {
+        let y = top + k as i32;
+        cv.fill(rect(cx - half, y, 2 * half + 1, 1), INK);
+        if k + 1 < NOTICE_TRIANGLE.len() && half > 0 {
+            cv.fill(rect(cx - half + 1, y, 2 * half - 1, 1), AMBER);
+        }
+    }
+    cv.fill(rect(cx - 1, top + 5, 3, 7), INK);
+    cv.fill(rect(cx - 1, top + 14, 3, 2), INK);
+    cv.text_vcentered(s, px + NOTICE_LEAD, (py, CHIP_H), font, TextAlign::Left, INK);
 }
 
 /// The per-line pitch inside the multi-line hint pill ([`Font::Label`] lines).
@@ -669,7 +689,7 @@ fn wrap2(s: &str) -> (&str, &str) {
     }
 }
 
-/// The status chip's band height and its inset from the bottom edge.
+/// The notice pill's band height and its inset from the bottom edge.
 pub(crate) const CHIP_H: i32 = 36;
 const CHIP_MARGIN: i32 = 10;
 
@@ -784,9 +804,9 @@ pub(crate) const WAYPOINT_APPROACH_M: u32 = 500;
 
 /// Half-diagonal (px) of the chip's ink diamond glyph.
 const WPT_CHIP_DIAMOND_R: i32 = 4;
-/// Horizontal inset (px) the pill may reach from each screen edge. Tight, so the name gets the full
-/// remaining width and a long-but-common label reads whole beside its distance at 240 px.
-const WPT_CHIP_INSET_X: i32 = 2;
+/// Horizontal inset (px) a bottom pill may reach from each screen edge. Tight, so a long-but-common
+/// waypoint name or notice reads whole at 240 px.
+const PILL_INSET_X: i32 = 2;
 /// Horizontal pad inside the pill (each side).
 const WPT_CHIP_PAD_X: i32 = 4;
 /// Gap between the diamond glyph and the name.
@@ -833,7 +853,7 @@ fn draw_waypoint_chip(cv: &mut impl Surface, w: i32, h: i32, name: &str, dist: &
     let dist_w = text_width(dist, font) as i32;
     // Everything but the name is fixed; the name gets whatever remains inside the max pill width.
     let fixed_w = 2 * WPT_CHIP_PAD_X + diamond_w + WPT_CHIP_GAP_D + WPT_CHIP_GAP_N + dist_w;
-    let name_budget = (w - 2 * WPT_CHIP_INSET_X) - fixed_w;
+    let name_budget = (w - 2 * PILL_INSET_X) - fixed_w;
     let name = fit(name, name_budget, font);
     let name_w = text_width(&name, font) as i32;
 
@@ -851,7 +871,7 @@ fn draw_waypoint_chip(cv: &mut impl Surface, w: i32, h: i32, name: &str, dist: &
     cv.triangle(Point::new(dcx, dcy - r), left, right, INK);
     cv.triangle(Point::new(dcx, dcy + r), left, right, INK);
 
-    // A text top at `py + 5` centres Body in the band, matching `draw_status_chip`.
+    // A text top at `py + 5` centres Body in the band.
     let ty = py + 5;
     let name_x = px + WPT_CHIP_PAD_X + diamond_w + WPT_CHIP_GAP_D;
     cv.text(&name, Point::new(name_x, ty), font, TextAlign::Left, INK);
@@ -1448,7 +1468,7 @@ mod tests {
                         );
                         8..28
                     } else {
-                        draw_status_chip(
+                        draw_notice_pill(
                             &mut canvas,
                             240,
                             320,
@@ -1956,7 +1976,7 @@ mod tests {
         let diamond_w = 2 * WPT_CHIP_DIAMOND_R + 1;
         let dist_w = text_width("299m", font) as i32;
         let fixed_w = 2 * WPT_CHIP_PAD_X + diamond_w + WPT_CHIP_GAP_D + WPT_CHIP_GAP_N + dist_w;
-        let name_budget = (w - 2 * WPT_CHIP_INSET_X) - fixed_w;
+        let name_budget = (w - 2 * PILL_INSET_X) - fixed_w;
         assert_eq!(fit("Pass Summit", name_budget, font).as_str(), "Pass Summit", "the full name fits, no ellipsis");
     }
 
