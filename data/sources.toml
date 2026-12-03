@@ -1488,6 +1488,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-no-50k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Main rock of Berggrunn N50 bedrock polygons at 1:50 000 for TrailView lithology"
+licence = "NLOD-1.0"
+licence_url = "https://data.norge.no/nlod/en/1.0"
+attribution = "Berggrunn N50 © Norges geologiske undersøkelse (NGU), adapted for TrailView"
+obligations = "Credit the publisher, link the source and licence, and identify modifications"
+fetch = { kind = "capture", url = "https://nedlasting.ngu.no/api/fileproxy/a5c76d05-33bd-4a1d-b28b-81575092e468/915c90b7-030f-402f-bf66-43322ea10e68" }
+extent = [4, 57, 32, 72]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "carhab-fr"
 kind = "data"
 group = "Land cover and imagery"
