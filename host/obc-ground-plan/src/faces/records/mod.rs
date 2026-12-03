@@ -1256,7 +1256,8 @@ fn encode(
         [v[0], v[1], v[2], v[3]]
     };
     // The lines whose frame the paint of a way's label follows: its leg and the ways it meets at a
-    // joint; and its other lines: those partners. Each arm names the leg it leaves along. A junction's
+    // joint; and its other lines: those partners, and the way beside it of a beside face (its crossing line). Each arm
+    // names the leg it leaves along. A junction's
     // record holds its arms. A forecourt's are the legs of its frames (`Forecourt::frames`) nearest its front: its
     // paint follows them (`m_paint_frames` of the viewer's terrain/records.wgsl), its heights its material line.
     let joints_of = |w: u32| graph.joints.iter().filter(move |j| j.arms.iter().any(|a| a.way == w));
@@ -1275,9 +1276,13 @@ fn encode(
             _ => four(Vec::new()),
         })
         .collect();
+    let beside = |l: &[u32; 4]| l[0] & 0xff == Surface::Carriageway as u32 && l[0] >> 24 == HeightRule::Blend as u32;
     let others: Vec<[u32; 4]> = (labels.iter().zip(&hosts))
         .map(|(l, h)| match (l[0] >> 8) & 0xff {
-            WAY_OWNER => four(h.iter().copied().filter(|&x| x != l[2]).collect()),
+            WAY_OWNER => {
+                let partners = h.iter().copied().filter(|&x| x != l[2]);
+                four(partners.chain(beside(l).then_some(l[3])).collect())
+            }
             _ => four(Vec::new()),
         })
         .collect();

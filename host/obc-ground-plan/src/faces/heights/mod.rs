@@ -1777,13 +1777,15 @@ fn region(
 }
 
 /// The field of a fading face: the blend faces of one owner and material line share theirs (a junction's region and
-/// bands, a joint's face on one leg, a platform), a slab is its own (no kind and its label).
-fn field(words: &[u32], id: u32) -> (u32, u32, u32) {
+/// bands, a joint's face on one leg, a platform), and a beside face's is that of its two lines; a slab is its own (no
+/// kind and its label).
+fn field(words: &[u32], id: u32) -> [u32; 4] {
     let l = label_words(words, id);
+    let beside = l[0] & 0xff == Surface::Carriageway as u32;
     if l[0] >> 24 == 3 {
-        ((l[0] >> 8) & 0xff, l[1], l[2])
+        [(l[0] >> 8) & 0xff, l[1], l[2], if beside { l[3] } else { u32::MAX }]
     } else {
-        (u32::MAX, id, u32::MAX)
+        [u32::MAX, id, u32::MAX, u32::MAX]
     }
 }
 
@@ -1791,7 +1793,7 @@ fn field(words: &[u32], id: u32) -> (u32, u32, u32) {
 /// of q: then the farthest are left out.
 fn regions_full(w: &[u32], q: [f64; 2], label: u32, p: &HeightRules) -> bool {
     let mpu = Block::at(w, q).mpu;
-    let mut seen: Vec<(u32, u32, u32)> = Vec::new();
+    let mut seen: Vec<[u32; 4]> = Vec::new();
     for e in super::records::blend_edges(w, q).filter(|e| field(w, e.region) == field(w, label)) {
         let v = |p: [i32; 2]| [f64::from(p[0]), f64::from(p[1])];
         let other = e.other.filter(|&o| field(w, o) != field(w, label)).unwrap_or(u32::MAX);

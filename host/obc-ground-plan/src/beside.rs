@@ -1,5 +1,5 @@
-//! Ways beside each other at grade (specs/trailview-features.md, Beside): two segments are a pair where both vertices
-//! of each lie on a bed, their carriageways overlap, their ways are on one `layer`, and the two lines do not connect
+//! Ways beside each other at grade (specs/trailview-features.md, Beside): two segments are a pair where each lies on a
+//! bed (both its vertices have the bit), their carriageways overlap, their ways are on one `layer`, and the two lines do not connect
 //! within `REACH_M` along them through shared vertices, where a junction's or a joint's face joins them. The bake
 //! clears the bits of a pair that it did not level, and the faces blend every pair: both read this one test.
 
@@ -13,7 +13,7 @@ pub const REACH_M: f64 = crate::graph::SNAP_REACH_M;
 pub struct Line<'a> {
     /// Metres in one plane.
     pub points: &'a [[f64; 2]],
-    /// Per vertex: on a bed.
+    /// Per vertex: the segment from it on lies on a bed.
     pub level: &'a [bool],
     /// The carriageway's half-width.
     pub half_m: f64,
@@ -27,7 +27,7 @@ pub type Pair = [(usize, usize); 2];
 pub fn pairs(lines: &[Line]) -> Vec<Pair> {
     let mut segs: Vec<(f64, f64, usize, usize)> = Vec::new();
     for (l, line) in lines.iter().enumerate() {
-        for i in (0..line.points.len().saturating_sub(1)).filter(|&i| line.level[i] && line.level[i + 1]) {
+        for i in (0..line.points.len().saturating_sub(1)).filter(|&i| line.level[i]) {
             let (a, b) = (line.points[i], line.points[i + 1]);
             segs.push((a[0].min(b[0]) - line.half_m, a[0].max(b[0]) + line.half_m, l, i));
         }
@@ -128,7 +128,7 @@ mod tests {
         let road = [[0.0, 0.0], [50.0, 0.0], [100.0, 0.0]];
         // A footway 3 m beside the road from x = 0 to 100; on a bed over its first segment only.
         let path = [[0.0, 3.0], [50.0, 3.0], [100.0, 3.0]];
-        let (all, first) = ([true; 3], [true, true, false]);
+        let (all, first) = ([true; 3], [true, false, false]);
         let pairs_of = |a: Line, b: Line| pairs(&[a, b]);
         // The road's second segment meets the footway's first at x = 50 too.
         assert_eq!(pairs_of(line(&road, &all, 0), line(&path, &first, 0)), vec![[(0, 0), (1, 0)], [(0, 1), (1, 0)]]);
