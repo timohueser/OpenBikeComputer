@@ -6,7 +6,7 @@
 //!
 //! The four text tiers ship the `latin` charset, ASCII plus Latin-1 Supplement plus Latin
 //! Extended-A, so European route, ride and POI names render their accents instead of `?`. `Huge`
-//! is the clock only, so it stays ASCII.
+//! draws the clock and the pairing code only, so its strip is the sixteen cells `0` to `?`.
 //!
 //! Sizes target physical cap heights on the 240 px panel: `Caption` 1.76 mm, `Label` 2.03 mm,
 //! `Body` 2.44 mm and `Display` 2.71 mm.
@@ -15,7 +15,7 @@ use embedded_graphics::{
     geometry::Size,
     image::ImageRaw,
     mono_font::{
-        mapping::{GlyphMapping, StrGlyphMapping, ASCII},
+        mapping::{GlyphMapping, StrGlyphMapping},
         DecorationDimensions, MonoFont,
     },
     pixelcolor::BinaryColor,
@@ -25,6 +25,9 @@ use embedded_graphics::{
 /// so a slot is a mapping index. Unmapped chars fall back to `?` at its ASCII index.
 static LATIN: StrGlyphMapping =
     StrGlyphMapping::new("\0\u{20}\u{7f}\0\u{a0}\u{ff}\0\u{100}\u{17f}", '?' as usize - ' ' as usize);
+
+/// Glyph mapping of the `Huge` strip: the digits, the colon, and `?` for every other char.
+static DIGITS: StrGlyphMapping = StrGlyphMapping::new("\0\u{30}\u{3f}", '?' as usize - '0' as usize);
 
 /// Build a `MonoFont` from a converted strip. `cell` is the glyph cell, `ascent` the BDF ascent
 /// and `mapping` the glyph order the strip was laid out in; the strip is `16 * w` px wide.
@@ -69,4 +72,4 @@ pub static TER_U32B: MonoFont = mono(STRIP_U32B, (16, 32), 26, &LATIN);
 /// Terminus 16×32 bold integer-doubled to 32×64, the `Huge` tier for the Home-screen clock. 2× is
 /// past Terminus' largest native cut, so this strip is pixel-doubled rather than rendered from the
 /// BDF, and the chunky doubled edges read as deliberate at clock size. Digits and colon only.
-pub static TER_U64B: MonoFont = mono(STRIP_U64B, (32, 64), 52, &ASCII);
+pub static TER_U64B: MonoFont = mono(STRIP_U64B, (32, 64), 52, &DIGITS);
