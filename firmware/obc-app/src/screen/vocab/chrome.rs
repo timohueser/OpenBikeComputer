@@ -59,6 +59,20 @@ pub(crate) fn frame_outline(cv: &mut impl Surface, w: i32, h: i32) {
     cv.round_outline(rect(4, 4, w - 8, h - 8), 8, palette::WOOD_LIGHT);
 }
 
+/// Draw `text` with its capitals' top at `cap`.
+pub(crate) fn at_cap(cv: &mut impl Surface, text: &str, x: i32, cap: i32, font: Font, align: TextAlign, ink: u16) {
+    cv.text(text, Point::new(x, cap - font.cap_top() as i32), font, align, ink);
+}
+
+/// Break `text` at a word into a first line that fits `width_px` and the rest, for a name set in
+/// two lines whose second line the caller cuts or scrolls.
+pub(crate) fn first_line_and_rest(text: &str, width_px: i32, font: Font) -> (heapless::String<64>, &str) {
+    let mut lines = WrappedLines::new(text, width_px, font);
+    let first = lines.next().and_then(|line| heapless::String::try_from(line).ok()).unwrap_or_default();
+    let rest = text.get(first.len()..).unwrap_or("").trim_start();
+    (first, rest)
+}
+
 /// The gap between the title and the right readout, and between the readout and the BLE rune.
 const TITLE_GAP: i32 = 8;
 

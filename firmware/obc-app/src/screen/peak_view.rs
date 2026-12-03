@@ -389,12 +389,15 @@ fn draw_ledger(cv: &mut impl Surface, rx: &Render, profile: &PeakViewProfile, se
     // Select reads the summit's article: the key beside the name says so.
     let mut name_budget = ledger_budget;
     if info {
-        let key = rect(rx.w - super::vocab::rows::ROW_X - READ_KEY_W, top + 3, READ_KEY_W, 29);
+        let read = rx.t(Msg::AssistantRead);
+        // The key holds the "i" disc and the word, measured in the rider's language.
+        let key_w = 30 + text_width(read, Font::Label) as i32 + 8;
+        let key = rect(rx.w - super::vocab::rows::ROW_X - key_w, top + 3, key_w, 29);
         let ink = super::vocab::rows::raised(cv, key, true, super::vocab::rows::Guard::Press, 0.0);
         let c = Point::new(key.top_left.x + 15, key.center().y);
         cv.disc(c, 9, palette::WOOD);
         cv.text_vcentered("i", c.x, (c.y - 9, 19), Font::Label, TextAlign::Center, palette::BAR_TEXT);
-        cv.text_vcentered(rx.t(Msg::AssistantRead), c.x + 15, (key.top_left.y, 29), Font::Label, TextAlign::Left, ink);
+        cv.text_vcentered(read, c.x + 15, (key.top_left.y, 29), Font::Label, TextAlign::Left, ink);
         name_budget = key.top_left.x - 8 - 10;
     }
     let font = if text_width(peak.name.as_str(), Font::Body) as i32 <= name_budget { Font::Body } else { Font::Label };
@@ -404,15 +407,20 @@ fn draw_ledger(cv: &mut impl Surface, rx: &Render, profile: &PeakViewProfile, se
     let mut details: heapless::String<40> = heapless::String::new();
     if let Some(meters) = peak.elevation_m {
         let elevation = libm::roundf(rx.settings.units.elev(meters as f32)) as i32;
-        let _ = write!(details, "{} {}   ", elevation, rx.settings.units.elev_label());
+        let _ = write!(details, "{} {}  ", elevation, rx.settings.units.elev_label());
     }
     let distance: heapless::String<12> = spaced_unit(&distance_short(peak.distance_m, rx.settings.units));
     let _ = write!(details, "{}  {}", distance, cardinal(peak.azimuth_q4));
-    cv.text(&details, Point::new(10, top + 34), Font::Label, TextAlign::Left, palette::SUBTEXT);
+    let font = if text_width(&details, Font::Label) as i32 <= ledger_budget { Font::Label } else { Font::Caption };
+    cv.text_vcentered(
+        &details,
+        10,
+        (top + 34, Font::Label.line_height() as i32),
+        font,
+        TextAlign::Left,
+        palette::SUBTEXT,
+    );
 }
-
-/// The width of the Read key beside a summit that has an article.
-const READ_KEY_W: i32 = 84;
 
 fn cardinal(azimuth_q4: u16) -> &'static str {
     const CARDINALS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];

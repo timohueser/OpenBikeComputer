@@ -1,9 +1,8 @@
 //! Map-first comparison of a frozen, measured candidate. App owns the sequential planner work.
 use super::{
-    find_place::at_cap,
     palette::*,
     vocab::{
-        chrome::{frame_outline, title_bar, wrapped_aligned},
+        chrome::{at_cap, frame_outline, title_bar, wrapped_aligned},
         foot::{foot, Part},
         rows,
     },
@@ -199,13 +198,19 @@ impl EasierScreen {
             } else {
                 Msg::AssistantComparedSome
             };
-            status(cv, rx.w, rx.t(Msg::AssistantNoEasier), None);
+            super::find_place::panel_status(cv, COLUMNS[0], STATUS_CAP, rx.t(Msg::AssistantNoEasier), None);
             cv.hline(COLUMNS[0], 239, rx.w - 2 * COLUMNS[0], RULE);
             at_cap(cv, rx.t(Msg::AssistantCompared), COLUMNS[0], 253, Font::Caption, TextAlign::Left, SUBTEXT);
             let top = 278 - Font::Label.cap_top() as i32;
             wrapped_aligned(cv, rx.t(goals), COLUMNS[0], top, rx.w - 2 * COLUMNS[0], Font::Label, TextAlign::Left, INK);
         } else if self.phase == Phase::Stale {
-            status(cv, rx.w, rx.t(Msg::AssistantPositionChanged), Some(rx.t(Msg::AssistantComparisonExpired)));
+            super::find_place::panel_status(
+                cv,
+                COLUMNS[0],
+                STATUS_CAP,
+                rx.t(Msg::AssistantPositionChanged),
+                Some(rx.t(Msg::AssistantComparisonExpired)),
+            );
             button(cv, rx.w, rx.t(Msg::AssistantCompareAgain));
         } else if let Some(title) = match (self.phase, self.failure) {
             (Phase::Failed, Some(obc_route::NavError::Exhausted)) => Some(Msg::AssistantSearchLimit),
@@ -214,10 +219,10 @@ impl EasierScreen {
             (Phase::NoBetter, _) => Some(Msg::AssistantNoComparison),
             _ => None,
         } {
-            status(cv, rx.w, rx.t(title), None);
+            super::find_place::panel_status(cv, COLUMNS[0], STATUS_CAP, rx.t(title), None);
         } else {
             // The comparison runs: nothing here takes Select, and Back cancels it.
-            status(cv, rx.w, rx.t(Msg::AssistantComparing), None);
+            super::find_place::panel_status(cv, COLUMNS[0], STATUS_CAP, rx.t(Msg::AssistantComparing), None);
             legend(cv, 240, &[(ROUTE, rx.t(Msg::AssistantCurrentRoute))]);
             foot(cv, rx.w, rx.h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
         }
@@ -226,15 +231,8 @@ impl EasierScreen {
 
 /// The left edges of the Current and the New columns.
 const COLUMNS: [i32; 2] = [20, 136];
-
-/// What the panel says when it has no comparison to show, and an olive line under it.
-fn status(cv: &mut impl Surface, w: i32, title: &str, hint: Option<&str>) {
-    let font = if text_width(title, Font::Body) as i32 <= w - 2 * COLUMNS[0] { Font::Body } else { Font::Label };
-    at_cap(cv, title, COLUMNS[0], 205, font, TextAlign::Left, INK);
-    if let Some(hint) = hint {
-        at_cap(cv, hint, COLUMNS[0], 236, Font::Caption, TextAlign::Left, SUBTEXT);
-    }
-}
+/// The cap top of a status in the panel.
+const STATUS_CAP: i32 = 205;
 
 /// The key of the route lines: a short stroke in each line's colour and its name.
 fn legend(cv: &mut impl Surface, cap: i32, keys: &[(u16, &str)]) {
@@ -261,8 +259,9 @@ fn headline(cv: &mut impl Surface, current: Costs, next: Costs, goal: usize, cap
     } else {
         [Msg::AssistantLessClimbBy, Msg::AssistantLessRoughBy, Msg::AssistantShorterBy][goal]
     };
-    let mut line = distance(Goal::ALL[goal].saving(current, next), goal == 0, rx.settings.units);
-    let _ = write!(line, " {}", rx.t(word));
+    let mut line = heapless::String::<48>::new();
+    let saving = distance(Goal::ALL[goal].saving(current, next), goal == 0, rx.settings.units);
+    let _ = write!(line, "{saving} {}", rx.t(word));
     let font = [Font::Body, Font::Label].into_iter().find(|f| text_width(&line, *f) as i32 <= rx.w - 24);
     at_cap(cv, &line, rx.w / 2, cap, font.unwrap_or(Font::Caption), TextAlign::Center, INK);
 }
@@ -285,7 +284,7 @@ fn fit(b: BBox, w: i32, h: i32) -> Viewport {
         zoom,
     )
 }
-fn distance(value: u32, ascent: bool, units: crate::settings::Units) -> heapless::String<48> {
+fn distance(value: u32, ascent: bool, units: crate::settings::Units) -> heapless::String<16> {
     let mut text = heapless::String::<16>::new();
     if ascent {
         let _ = text.push_str(&super::vocab::fmt::elevation_short(Some(value), units));
@@ -299,8 +298,7 @@ fn distance(value: u32, ascent: bool, units: crate::settings::Units) -> heapless
 // table retains the ordinary precision when large totals need a coarser unit here.
 fn table_distance(value: u32, ascent: bool, units: crate::settings::Units) -> heapless::String<16> {
     use core::fmt::Write;
-    let mut text = heapless::String::<16>::new();
-    let _ = text.push_str(&distance(value, ascent, units));
+    let mut text = distance(value, ascent, units);
     if text.len() > 6 {
         text.clear();
         let (quantity, unit) = if ascent && units.is_imperial() {

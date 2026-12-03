@@ -2,7 +2,7 @@
 use super::{
     palette::*,
     vocab::{
-        chrome::{title_frame, LIST_TOP},
+        chrome::{at_cap, title_frame, LIST_TOP},
         fmt::spaced_unit,
         list, rows,
     },
@@ -101,14 +101,11 @@ impl FindPlaceScreen {
                 let cy = area.center().y;
                 super::poi_menu::draw_category_icon(cv, *cat, Point::new(area.top_left.x + 16, cy), ink, face);
                 let label = rx.t(super::poi_menu::category_msg(*cat));
-                cv.text_vcentered(
-                    label,
-                    area.top_left.x + 36,
-                    (area.top_left.y, rows::ROW_ONE),
-                    Font::Body,
-                    TextAlign::Left,
-                    ink,
-                );
+                let x = area.top_left.x + 36;
+                // The label ends clear of the chevron, 18 px in from the row's right edge.
+                let room = area.top_left.x + area.size.width as i32 - 18 - 6 - x;
+                let font = rows::label_font(label, room);
+                cv.text_vcentered(label, x, (area.top_left.y, rows::ROW_ONE), font, TextAlign::Left, ink);
                 rows::chevron(cv, area, ink);
             }
             return;
@@ -159,7 +156,7 @@ impl FindPlaceScreen {
             };
             let hint = matches!(rx.find.state, State::Empty | State::Ready).then(|| rx.t(Msg::AssistantPartial));
             if let Some(title) = title {
-                panel_status(cv, rx.t(title), hint);
+                panel_status(cv, CARD_X, STATUS_CAP, rx.t(title), hint);
             }
             let more = rows::row_rect(PANEL_ROW_TOP, rx.w, rows::ROW_ONE);
             rows::nav_row(cv, more, rx.t(Msg::AssistantMorePlaces), None, self.selected >= count.max(1), true, true);
@@ -210,11 +207,6 @@ pub(super) const NAME_CAP: i32 = 248;
 /// The top of the one row under a status in the panel.
 pub(super) const PANEL_ROW_TOP: i32 = 270;
 
-/// Draw `text` with its capitals' top at `cap_y`.
-pub(super) fn at_cap(cv: &mut impl Surface, text: &str, x: i32, cap_y: i32, font: Font, align: TextAlign, ink: u16) {
-    cv.text(text, Point::new(x, cap_y - font.cap_top() as i32), font, align, ink);
-}
-
 /// The focused card of a map panel. Returns its area.
 pub(super) fn card(cv: &mut impl Surface, w: i32) -> Rectangle {
     let area = rows::row_rect(CARD_TOP, w, CARD_H);
@@ -238,16 +230,20 @@ pub(super) fn door_card(cv: &mut impl Surface, w: i32, title: &str, line2: &str)
     rows::chevron(cv, rect(area.top_left.x, 266, area.size.width as i32, 24), ON_ACCENT);
 }
 
-/// A panel with nothing to show: what happened, and an olive hint under it.
-pub(super) fn panel_status(cv: &mut impl Surface, title: &str, hint: Option<&str>) {
-    let room = 240 - 2 * CARD_X;
+/// A panel with nothing to show: what happened, with its capitals' top at `cap`, and an olive
+/// hint under it.
+pub(super) fn panel_status(cv: &mut impl Surface, x: i32, cap: i32, title: &str, hint: Option<&str>) {
+    let room = 240 - 2 * x;
     let font =
         [Font::Body, Font::Label].into_iter().find(|&f| text_width(title, f) as i32 <= room).unwrap_or(Font::Caption);
-    at_cap(cv, title, CARD_X, 219, font, TextAlign::Left, INK);
+    at_cap(cv, title, x, cap, font, TextAlign::Left, INK);
     if let Some(hint) = hint {
-        at_cap(cv, hint, CARD_X, 246, Font::Caption, TextAlign::Left, SUBTEXT);
+        at_cap(cv, hint, x, cap + 27, Font::Caption, TextAlign::Left, SUBTEXT);
     }
 }
+
+/// The cap top of a status in a map panel.
+pub(super) const STATUS_CAP: i32 = 219;
 
 #[derive(Debug)]
 pub struct VisitReviewScreen {
@@ -408,37 +404,48 @@ impl VisitReviewScreen {
             let title = rx.t(title);
             let font = if text_width(title, Font::Body) as i32 <= rx.w - 2 * x { Font::Body } else { Font::Label };
             at_cap(cv, title, x, 171, font, TextAlign::Left, INK);
-            // A detour states what it adds; a destination states the way there.
-            let (prefix, distance, climb) = match added_m {
-                Some(m) => ("+", m, added_ascent_m),
-                None => ("", arrival_m, arrival_ascent_m),
+            // The way there in Body; a detour adds what it costs on an olive line under it.
+            let units = rx.settings.units;
+            let figure = |prefix: &str, m: u32, climb: bool| -> heapless::String<20> {
+                let mut text = heapless::String::<20>::new();
+                if climb {
+                    let _ = write!(text, "{prefix}{}", super::vocab::fmt::elevation_short(Some(m), units));
+                } else {
+                    super::vocab::fmt::write_distance_coarse(&mut text, prefix, m, units);
+                }
+                spaced_unit(&text)
             };
-            let mut value = heapless::String::<20>::new();
-            super::vocab::fmt::write_distance_coarse(&mut value, prefix, distance, rx.settings.units);
-            let mut columns: [(Msg, heapless::String<20>); 2] =
-                [(Msg::AssistantRide, spaced_unit(&value)), (Msg::AssistantClimb, heapless::String::new())];
-            if let Some(climb) = climb {
-                let mut up = heapless::String::<20>::new();
-                let _ = write!(up, "{prefix}{}", super::vocab::fmt::elevation_short(Some(climb), rx.settings.units));
-                columns[1].1 = spaced_unit(&up);
-            }
-            for ((caption, value), cx) in columns.iter().zip([x, VALUE_X2]) {
-                if !value.is_empty() {
-                    at_cap(cv, rx.t(*caption), cx, 197, Font::Caption, TextAlign::Left, SUBTEXT);
-                    at_cap(cv, value, cx, 215, Font::Body, TextAlign::Left, INK);
+            let columns = [
+                (Msg::AssistantRide, Some(arrival_m), added_m, false, x, VALUE_X2 - 8),
+                (Msg::AssistantClimb, arrival_ascent_m, added_m.and(added_ascent_m), true, VALUE_X2, rx.w - 14),
+            ];
+            for (caption, value, extra, climb, left, right) in columns {
+                let Some(value) = value else { continue };
+                at_cap(cv, rx.t(caption), left, 193, Font::Caption, TextAlign::Left, SUBTEXT);
+                let value = figure("", value, climb);
+                let font = [Font::Body, Font::Label]
+                    .into_iter()
+                    .find(|&f| text_width(&value, f) as i32 <= right - left)
+                    .unwrap_or(Font::Caption);
+                // Every font sits on the Body line's baseline.
+                let cap = 209 + (Font::Body.cap_height() - font.cap_height()) as i32;
+                at_cap(cv, &value, left, cap, font, TextAlign::Left, INK);
+                if let Some(extra) = extra {
+                    at_cap(cv, &figure("+", extra, climb), left, 232, Font::Caption, TextAlign::Left, SUBTEXT);
                 }
             }
         }
-        if let Some(label) = hours_label {
+        let rows_shown = self.accepted && rx.find.review == ReviewStatus::Accepted && self.error.is_none();
+        if let Some(label) = hours_label.filter(|_| !rows_shown) {
             clock(cv, Point::new(x + 6, 255));
             at_cap(cv, label, x + 20, 249, Font::Caption, TextAlign::Left, SUBTEXT);
         }
-        if self.accepted && rx.find.review == ReviewStatus::Accepted && self.error.is_none() {
+        if rows_shown {
             let items = [
                 rows::MenuItem { label: rx.t(Msg::ExitOk), guard: rows::Guard::Press },
                 rows::MenuItem { label: rx.t(Msg::AssistantCancelVisit), guard: rows::Guard::Press },
             ];
-            let geo = rows::GuardedRowsGeometry::panel(rx.w, 238, 32, 6);
+            let geo = rows::GuardedRowsGeometry::panel(rx.w, 246, 30, 4);
             rows::draw_guarded_rows(cv, &items, usize::from(self.cancel_selected), 0.0, geo);
             return;
         }
@@ -539,15 +546,26 @@ pub(super) fn fit(min: (i32, i32), max: (i32, i32), w: i32, h: i32, bottom: i32)
     )
 }
 /// The way to a place on its card: the distance, then the climb.
+/// The card's way there: the distance, then the climb figure, in Label, or in Caption when they
+/// would reach the chevron.
 fn figures(cv: &mut impl Surface, distance: u32, climb: Option<u32>, cap: i32, units: crate::settings::Units) {
     let mut d = heapless::String::<20>::new();
     super::vocab::fmt::write_distance_coarse(&mut d, "", distance, units);
     let d: heapless::String<20> = spaced_unit(&d);
-    at_cap(cv, &d, CARD_X, cap, Font::Label, TextAlign::Left, ON_ACCENT);
+    let up: heapless::String<16> = spaced_unit(&super::vocab::fmt::elevation_short(climb, units));
+    let width = |font: Font| {
+        let climb_w =
+            if climb.is_some() { 12 + super::poi_display::CLIMB_TEXT_DX + text_width(&up, font) as i32 } else { 0 };
+        text_width(&d, font) as i32 + climb_w
+    };
+    let room = 240 - rows::ROW_X - 18 - 6 - CARD_X;
+    let font = if width(Font::Label) <= room { Font::Label } else { Font::Caption };
+    // Both fonts sit on the Label line's baseline.
+    let font_cap = cap + (Font::Label.cap_height() - font.cap_height()) as i32;
+    at_cap(cv, &d, CARD_X, font_cap, font, TextAlign::Left, ON_ACCENT);
     if climb.is_some() {
-        let x = CARD_X + text_width(&d, Font::Label) as i32 + 12;
-        let up: heapless::String<16> = spaced_unit(&super::vocab::fmt::elevation_short(climb, units));
-        super::poi_display::draw_climb_figure(cv, x, cap - Font::Label.cap_top() as i32, &up, ON_ACCENT);
+        let x = CARD_X + text_width(&d, font) as i32 + 12;
+        super::poi_display::draw_climb_figure(cv, x, cap - Font::Label.cap_top() as i32, &up, font, ON_ACCENT);
     }
 }
 

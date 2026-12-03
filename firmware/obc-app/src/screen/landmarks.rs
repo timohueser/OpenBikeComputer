@@ -2,7 +2,11 @@
 use super::{
     find_place,
     palette::*,
-    vocab::{chrome::title_bar, fmt::spaced_unit, list, rows},
+    vocab::{
+        chrome::{at_cap, first_line_and_rest, title_bar},
+        fmt::spaced_unit,
+        list, rows,
+    },
     Ctx, RenderFrame, Screen, Transition,
 };
 use crate::{landmarks::Status, Gesture, Msg};
@@ -126,6 +130,8 @@ impl LandmarksScreen {
         let Some(record) = state.record.filter(|_| state.ready()) else {
             find_place::panel_status(
                 cv,
+                find_place::CARD_X,
+                find_place::STATUS_CAP,
                 rx.t(status(state.status)),
                 (state.status == Status::Empty).then_some(&*range),
             );
@@ -147,13 +153,21 @@ impl LandmarksScreen {
             state.selected().unwrap().key.distance_m,
             rx.settings.units,
         );
-        let mut label = heapless::String::<40>::new();
-        let _ = write!(label, "{} {}", spaced_unit::<16>(&away), rx.t(Msg::AssistantStraight));
-        find_place::at_cap(cv, &label, find_place::CARD_X, LINE_CAP, Font::Label, TextAlign::Left, ON_ACCENT);
         let line = rect(area.top_left.x, LINE_CAP - 8, area.size.width as i32, 30);
         let read_right = area.top_left.x + area.size.width as i32 - 26;
         let read = rx.t(Msg::AssistantRead);
-        find_place::at_cap(cv, read, read_right, LINE_CAP, Font::Label, TextAlign::Right, ON_ACCENT);
+        at_cap(cv, read, read_right, LINE_CAP, Font::Label, TextAlign::Right, ON_ACCENT);
+        // The way there drops its word before it runs into Read, then steps down in font.
+        let room = read_right - text_width(read, Font::Label) as i32 - 8 - find_place::CARD_X;
+        let away: heapless::String<16> = spaced_unit(&away);
+        let mut label = heapless::String::<40>::new();
+        let _ = write!(label, "{away} {}", rx.t(Msg::AssistantStraight));
+        if text_width(&label, Font::Label) as i32 > room {
+            label.clear();
+            let _ = label.push_str(&away);
+        }
+        let font = if text_width(&label, Font::Label) as i32 <= room { Font::Label } else { Font::Caption };
+        at_cap(cv, &label, find_place::CARD_X, LINE_CAP, font, TextAlign::Left, ON_ACCENT);
         rows::chevron(cv, line, ON_ACCENT);
     }
 }
@@ -166,17 +180,15 @@ fn card_name(cv: &mut impl Surface, name: &str, room: i32, rx: &RenderFrame<'_, 
     let x = find_place::CARD_X;
     for font in [Font::Body, Font::Label] {
         if text_width(name, font) as i32 <= room {
-            find_place::at_cap(cv, name, x, find_place::NAME_CAP, font, TextAlign::Left, ON_ACCENT);
+            at_cap(cv, name, x, find_place::NAME_CAP, font, TextAlign::Left, ON_ACCENT);
             return;
         }
     }
-    let mut lines = super::vocab::chrome::WrappedLines::new(name, room, Font::Label);
-    let first = lines.next().map(heapless::String::<64>::try_from).and_then(Result::ok).unwrap_or_default();
-    find_place::at_cap(cv, &first, x, 245, Font::Label, TextAlign::Left, ON_ACCENT);
-    let rest = name.get(first.len()..).unwrap_or("").trim_start();
+    let (first, rest) = first_line_and_rest(name, room, Font::Label);
+    at_cap(cv, &first, x, 245, Font::Label, TextAlign::Left, ON_ACCENT);
     let row = rect(x, 266 - Font::Label.cap_top() as i32, room, Font::Label.line_height() as i32);
     let rest = rx.marquee.fit(rest, room, Font::Label, Some(row));
-    find_place::at_cap(cv, &rest, x, 266, Font::Label, TextAlign::Left, ON_ACCENT);
+    at_cap(cv, &rest, x, 266, Font::Label, TextAlign::Left, ON_ACCENT);
 }
 impl LandmarkSourcesScreen {
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {

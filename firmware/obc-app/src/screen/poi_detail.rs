@@ -18,7 +18,7 @@ use crate::Msg;
 
 use super::poi_display::{draw_side_arrow, ARROW_W};
 use super::poi_list::{draw_bearing_arrow, ARROW_R};
-use super::vocab::chrome::title_frame;
+use super::vocab::chrome::{at_cap, first_line_and_rest, title_frame};
 use super::vocab::fmt::write_distance_split;
 use super::vocab::rows;
 use super::{palette, Ctx, Render, Transition};
@@ -131,7 +131,16 @@ impl PoiDetailScreen {
             super::poi_menu::draw_category_icon(cv, cat, icon_c, INK, PARCHMENT);
             name_x = X + 22 + 8;
         }
-        let wrapped = draw_wrapped(cv, name, name_x, name_top, w - name_x - X, INK);
+        let room = w - name_x - X;
+        let wrapped = text_width(name, Font::Body) as i32 > room;
+        if wrapped {
+            let (first, rest) = first_line_and_rest(name, room, Font::Body);
+            cv.text(&first, Point::new(name_x, name_top), Font::Body, TextAlign::Left, INK);
+            let rest = super::vocab::marquee::fit(rest, room, Font::Body);
+            cv.text(&rest, Point::new(name_x, name_top + NAME_PITCH), Font::Body, TextAlign::Left, INK);
+        } else {
+            cv.text(name, Point::new(name_x, name_top), Font::Body, TextAlign::Left, INK);
+        }
         // A two-line name, or a place on the route, leaves less room for the sign above the hours.
         let tight = wrapped || self.off_route_m.is_some();
 
@@ -142,15 +151,17 @@ impl PoiDetailScreen {
         let right = w - X;
         match self.off_route_m {
             Some(off) => {
-                fact_line(cv, rx.t(Msg::PoiDetailAhead), right, cap, self.poi.distance_m, units);
+                fact_line(cv, rx.t(Msg::PoiDetailAhead), right, cap, self.poi.distance_m, units, 0);
                 cap += FACT_PITCH;
-                let left = fact_line(cv, rx.t(Msg::PoiDetailOffRoute), right, cap, off.unsigned_abs() as u32, units);
+                let side = MARK_GAP + ARROW_W;
+                let off_m = off.unsigned_abs() as u32;
+                let left = fact_line(cv, rx.t(Msg::PoiDetailOffRoute), right, cap, off_m, units, side);
                 let mid = cap + Font::Label.cap_height() as i32 / 2;
                 draw_side_arrow(cv, Point::new(left - MARK_GAP - ARROW_W, mid), off > 0, INK);
             }
             None => {
                 let subtitle = if named && !wrapped { label } else { "" };
-                let left = fact_line(cv, subtitle, right, cap, self.poi.distance_m, units);
+                let left = fact_line(cv, subtitle, right, cap, self.poi.distance_m, units, MARK_GAP + 2 * ARROW_R);
                 if let (Some(fix), Some(heading)) = (rx.state.user_fix, rx.state.effective_heading_deg()) {
                     draw_bearing_arrow(
                         cv,
@@ -195,21 +206,35 @@ impl PoiDetailScreen {
             }
             let sign_top = cap + above + string_h;
             let text = rx.t(if open { Msg::PoiDetailOpen } else { Msg::PoiDetailClosed });
-            let sign_right = sign(cv, X, sign_top, string_h, text, if open { ON } else { WARNING });
             let (time_msg, time) = if open {
                 (Msg::PoiDetailClosesAt, schedule.and_then(|s| closing_time(&s, rx.place_local)))
             } else {
                 (Msg::PoiDetailOpensAt, schedule.and_then(|s| opening_time(&s, rx.place_local)))
             };
+            let caption = rx.t(time_msg);
+            let mut clock: heapless::String<8> = heapless::String::new();
             if let Some(q) = time {
-                let x = sign_right + 16;
-                let caption = rx.t(time_msg);
+                write_quarter(&mut clock, q);
+            }
+            // The board and the time beside it step down in font together until both fit the line.
+            let fits = |(sign_font, time_font): (Font, Font)| {
+                let room = right - X - sign_width(text, sign_font) - TIME_GAP;
+                clock.is_empty()
+                    || (text_width(caption, Font::Caption) as i32 <= room
+                        && text_width(&clock, time_font) as i32 <= room)
+            };
+            let (sign_font, time_font) = [(Font::Display, Font::Display), (Font::Body, Font::Display)]
+                .into_iter()
+                .find(|&fonts| fits(fonts))
+                .unwrap_or((Font::Body, Font::Body));
+            let sign_right = sign(cv, X, sign_top, string_h, text, sign_font, if open { ON } else { WARNING });
+            if !clock.is_empty() {
+                let x = sign_right + TIME_GAP;
                 let font =
                     if text_width(caption, Font::Label) as i32 <= right - x { Font::Label } else { Font::Caption };
-                at_cap(cv, caption, x, sign_top - 2, font, SUBTEXT);
-                let mut clock: heapless::String<8> = heapless::String::new();
-                write_quarter(&mut clock, q);
-                at_cap(cv, &clock, x, sign_top + 20, Font::Display, INK);
+                let caption = super::vocab::marquee::fit(caption, right - x, font);
+                at_cap(cv, &caption, x, sign_top - 2, font, TextAlign::Left, SUBTEXT);
+                at_cap(cv, &clock, x, sign_top + 20, time_font, TextAlign::Left, INK);
             }
             head_cap = sign_top + SIGN_H + 15;
             draw_hours(cv, rx, heading, &intervals, head_cap, compact, category);
@@ -260,18 +285,15 @@ const FACT_PITCH: i32 = 22;
 const SIGN_H: i32 = 42;
 /// The gap from the hours caption's cap top to the first range's cap top.
 const HOURS_GAP: i32 = 27;
+/// The gap between the sign and the time beside it.
+const TIME_GAP: i32 = 12;
 /// The top of the route button.
 const BUTTON_TOP: i32 = 275;
 /// The gap between a figure and the mark left of it.
 const MARK_GAP: i32 = 6;
 
-/// Draw `text` with its capitals' top at `cap`.
-fn at_cap(cv: &mut impl Surface, text: &str, x: i32, cap: i32, font: Font, ink: u16) {
-    cv.text(text, Point::new(x, cap - font.cap_top() as i32), font, TextAlign::Left, ink);
-}
-
-/// One facts line: `caption` on the left, the distance right-aligned at `right`. Returns the
-/// distance's left edge, for the mark drawn beside it.
+/// One facts line: `caption` on the left, the distance right-aligned at `right`, and `mark_w` px
+/// left of it for the mark the caller draws there. Returns the distance's left edge.
 fn fact_line(
     cv: &mut impl Surface,
     caption: &str,
@@ -279,22 +301,26 @@ fn fact_line(
     cap: i32,
     d_m: u32,
     units: crate::settings::Units,
+    mark_w: i32,
 ) -> i32 {
     let mut value = heapless::String::<8>::new();
     let unit = write_distance_split(&mut value, d_m, units);
     let mut figure = heapless::String::<12>::new();
     let _ = write!(figure, "{value} {unit}");
-    at_cap(cv, caption, X, cap, Font::Label, palette::SUBTEXT);
-    let y = cap - Font::Label.cap_top() as i32;
-    cv.text(&figure, Point::new(right, y), Font::Label, TextAlign::Right, palette::SUBTEXT);
-    right - text_width(&figure, Font::Label) as i32
+    let left = right - text_width(&figure, Font::Label) as i32;
+    let room = left - mark_w - 8 - X;
+    let font = if text_width(caption, Font::Label) as i32 <= room { Font::Label } else { Font::Caption };
+    let caption = super::vocab::marquee::fit(caption, room, font);
+    at_cap(cv, &caption, X, cap, font, TextAlign::Left, palette::SUBTEXT);
+    at_cap(cv, &figure, right, cap, Font::Label, TextAlign::Right, palette::SUBTEXT);
+    left
 }
 
 /// The hanging sign that says whether the place is open: a nail, two strings and the board.
 /// Returns the board's right edge.
-fn sign(cv: &mut impl Surface, x: i32, top: i32, string_h: i32, text: &str, color: u16) -> i32 {
+fn sign(cv: &mut impl Surface, x: i32, top: i32, string_h: i32, text: &str, font: Font, color: u16) -> i32 {
     use palette::*;
-    let w = (text_width(text, Font::Display) as i32 + 24).max(90);
+    let w = sign_width(text, font);
     if string_h > 6 {
         let nail = Point::new(x + w / 2, top - string_h);
         super::vocab::chrome::stroke2(cv, nail, Point::new(x + 10, top), WOOD);
@@ -304,8 +330,13 @@ fn sign(cv: &mut impl Surface, x: i32, top: i32, string_h: i32, text: &str, colo
     let board = rect(x, top, w, SIGN_H);
     cv.round(board, 6, color);
     cv.round_outline(rect(x + 3, top + 3, w - 6, SIGN_H - 6), 4, PARCHMENT);
-    cv.text_vcentered(text, x + w / 2, (top, SIGN_H), Font::Display, TextAlign::Center, PARCHMENT);
+    cv.text_vcentered(text, x + w / 2, (top, SIGN_H), font, TextAlign::Center, PARCHMENT);
     x + w
+}
+
+/// The width of the sign's board around `text` in `font`.
+fn sign_width(text: &str, font: Font) -> i32 {
+    (text_width(text, font) as i32 + 24).max(90)
 }
 
 /// Today's hours: the caption, then each open interval on its own row. An overnight spillover can
@@ -321,14 +352,14 @@ fn draw_hours(
 ) {
     // Drinking water has no opening hours, so "not listed" there would read as missing data.
     if !(matches!(heading, Msg::PoiDetailHoursNotListed) && category == Some(PoiCategory::Water)) {
-        at_cap(cv, rx.t(heading), X, head_cap, Font::Label, palette::SUBTEXT);
+        at_cap(cv, rx.t(heading), X, head_cap, Font::Label, TextAlign::Left, palette::SUBTEXT);
     }
     let (font, step) = range_face(compact);
     let mut cap = head_cap + HOURS_GAP;
     for iv in intervals {
         let mut range: heapless::String<16> = heapless::String::new();
         write_interval(&mut range, iv);
-        at_cap(cv, &range, X, cap, font, palette::INK);
+        at_cap(cv, &range, X, cap, font, TextAlign::Left, palette::INK);
         cap += step;
     }
 }
@@ -369,50 +400,6 @@ fn write_interval<const N: usize>(s: &mut heapless::String<N>, iv: &Interval) {
     write_quarter(s, iv.open_q);
     let _ = s.push('-');
     write_quarter(s, iv.close_q);
-}
-
-/// Draw `text` in [`Font::Body`], wrapped to at most two lines at `max_w` px. Returns whether it
-/// took two lines. A POI name is at most 24 bytes, so it never needs a third line.
-fn draw_wrapped(cv: &mut impl Surface, text: &str, x: i32, top: i32, max_w: i32, color: u16) -> bool {
-    let cw = Font::Body.char_width() as i32;
-    let max_chars = (max_w / cw).max(1) as usize;
-    if text.chars().count() <= max_chars {
-        cv.text(text, Point::new(x, top), Font::Body, TextAlign::Left, color);
-        return false;
-    }
-    let split = split_at(text, max_chars);
-    let (first, rest) = text.split_at(split);
-    cv.text(first.trim_end(), Point::new(x, top), Font::Body, TextAlign::Left, color);
-    let second = fit_chars(rest.trim_start(), max_chars);
-    cv.text(&second, Point::new(x, top + NAME_PITCH), Font::Body, TextAlign::Left, color);
-    true
-}
-
-/// Byte index to split `text` for a first line of at most `max_chars` chars: the last space at or
-/// before `max_chars`, else a hard cut at a char boundary.
-fn split_at(text: &str, max_chars: usize) -> usize {
-    let mut last_space: Option<usize> = None;
-    for (n, (byte_idx, ch)) in text.char_indices().enumerate() {
-        if n >= max_chars {
-            if ch == ' ' {
-                return byte_idx;
-            }
-            return last_space.map(|i| i + 1).unwrap_or(byte_idx);
-        }
-        if ch == ' ' {
-            last_space = Some(byte_idx);
-        }
-    }
-    text.len()
-}
-
-/// Copy at most `max` chars of `s` into a bounded string.
-fn fit_chars(s: &str, max: usize) -> heapless::String<24> {
-    let mut out = heapless::String::new();
-    for ch in s.chars().take(max) {
-        let _ = out.push(ch);
-    }
-    out
 }
 
 fn hours_view(schedule: Option<&WeeklySchedule>, local: Option<(u8, u16)>) -> (Msg, heapless::Vec<Interval, 3>) {

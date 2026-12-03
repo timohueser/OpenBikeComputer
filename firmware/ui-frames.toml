@@ -409,6 +409,15 @@ script = "{place_detail}"
 expect = "PoiDetail"
 args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T12:00", "--clock-after-script", "2025-01-06T23:00"]
 
+# The widest sign and time in Spanish: the board and the time step down in font to share the line.
+[[frame]]
+name = "poi-detail"
+map = "{monaco}"
+script = "{place_detail}"
+expect = "PoiDetail"
+args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T12:00"]
+langs = ["es"]
+
 # The layout worst case: a two-line wrapping name
 # ("Pharmacie du Jardin Exot..") + the format's two-intervals-per-day maximum (split lunch hours,
 # Mon 08:30-12:30 / 15:00-19:00) — the stack that used to push the badge under the Route-here
@@ -560,6 +569,14 @@ args = ["--heading", "0", "--center", "-9829419,51482665"]
 name = "find-water"
 map = "{cork}"
 script = "A p p f*64"
+expect = "FindPlace"
+args = ["--heading", "0", "--center", "-9829419,51482665"]
+
+# Imperial figures on the card, which step down in font before they reach the chevron.
+[[frame]]
+name = "find-water-imperial"
+map = "{cork}"
+script = "B u p d*5 p p w d p w b b b w A p p f*64"
 expect = "FindPlace"
 args = ["--heading", "0", "--center", "-9829419,51482665"]
 

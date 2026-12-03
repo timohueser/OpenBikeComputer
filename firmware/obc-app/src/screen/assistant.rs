@@ -143,13 +143,7 @@ mod tests {
             }
             let text = crate::i18n::t(Msg::AssistantBrowsePlaces, language);
             assert!(obc_render::text::text_width(text, Font::Label) <= 204, "{language:?}: {text}");
-            for message in [
-                Msg::AssistantPhotoVisit,
-                Msg::AssistantPhotoNoAccess,
-                Msg::AssistantPhotoUnavailableHint,
-                Msg::AssistantPhotoMissing,
-                Msg::AssistantPhotoUnavailable,
-            ] {
+            for message in [Msg::AssistantPhotoMissing, Msg::AssistantPhotoUnavailable] {
                 let text = crate::i18n::t(message, language);
                 assert!(obc_render::text::text_width(text, Font::Label) <= 228, "{language:?}: {text}");
             }
@@ -163,7 +157,6 @@ mod tests {
                 Msg::AssistantResumeRoute,
                 Msg::AssistantVisitUnavailable,
                 Msg::AssistantUseRoute,
-                Msg::AssistantPreviewRoute,
             ] {
                 let text = crate::i18n::t(message, language);
                 assert!(obc_render::text::text_width(text, Font::Body) <= 216, "{language:?}: {text}");
