@@ -930,7 +930,8 @@ impl<D: BlockDevice> FlatStore<D> {
         let live = [retained, head].into_iter().flatten().find(|entry| entry.meta.revision == hold.revision);
         let mut free = self.free.borrow_mut();
         for (first, count) in hold.ranges.iter() {
-            for extent in first..first + count {
+            // A range may end at extent 65,535, so its end does not fit the index type.
+            for extent in (0..count).map(|offset| first + offset) {
                 if !live.is_some_and(|entry| entry.ranges.names(extent)) {
                     free.release_one(u32::from(extent));
                 }
