@@ -29,11 +29,11 @@
     "satellite": 0.3
    },
    "rough-grass": {
-    "colour": { "winter": "#72764a", "spring": "#8e8a52", "summer": "#8a8450", "autumn": "#867c4c" },
+    "colour": { "winter": "#72764a", "spring": "#848a4c", "summer": "#8a8450", "autumn": "#867c4c" },
     "satellite": 0.3
    },
    "grassland": {
-    "colour": { "winter": "#6a7646", "spring": "#808446", "summer": "#80804c", "autumn": "#7c7a48" },
+    "colour": { "winter": "#6a7646", "spring": "#748444", "summer": "#80804c", "autumn": "#7c7a48" },
     "satellite": 0.3
    },
    "arable": {
