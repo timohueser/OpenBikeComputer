@@ -433,8 +433,10 @@ no_days = "Keine Tage"
 # --- Trip cascade-delete confirm ---
 [trip_delete]
 title = "TOUR LÖSCHEN"
-warn = "Löscht die Tour und alle Routen"
 confirm = "Alles löschen"
+routes_one = "lokale Route"
+routes = "lokale Routen"
+more = "weitere"
 
 # --- Route overview screen ---
 [route_overview]
@@ -458,10 +460,8 @@ total_descent = "Abstieg"
 title = "ROUTE ERHALTEN"
 view_route = "Route ansehen"
 route_removed = "Route entfernt"
-updated_title = "ROUTE AKTUAL."
+updated_title = "Route erneuert"
 active_route = "Aktive Route"
-nav_follows = "Navigation folgt"
-new_version = "der neuen Version"
 
 # --- Trip-received popup (the trip twin of the route-received card) ---
 [trip_received]
@@ -475,10 +475,12 @@ trip_removed = "Tour entfernt"
 [route_swap]
 received_title = "ROUTE ERHALTEN"
 active_title = "ROUTE AKTIV"
-swap = "Route tauschen"
-finish_new = "Beenden & neu"
+swap = "Weiter aufnehmen"
+finish_new = "Neue Fahrt"
 route_removed = "Route entfernt"
 recording = "Fahrt läuft"
+swap_hint = "Neue Route nutzen"
+finish_hint = "Fahrt speichern"
 
 # --- Create-route (nav) confirm / planning / fail cards ---
 # --- The Detour flow: planning copy, the chooser and preview sheets, failure hints ---
@@ -678,10 +680,10 @@ receiving = "Karte wird empfangen"
 keep_cable = "Kabel angesteckt lassen."
 installed = "Karte gespeichert"
 restart = "Zum Nutzen Gerät neu starten."
-failed = "Karte nicht gespeichert"
-failed_storage = "Die Karte konnte nicht gespeichert werden."
+failed = "Übertragung fehlgeschlagen"
+failed_storage = "Die Karte konnte auf der Speicherkarte nicht gespeichert oder geprüft werden."
 failed_damaged = "Die Karte kam beschädigt an. Bitte erneut senden."
-failed_format = "Diese Datei ist keine Karte für dieses Gerät."
+failed_format = "Dieses Gerät kann die Kartendatei nicht lesen."
 failed_refused = "Die Karte kam unvollständig an. Bitte erneut senden."
 
 # --- Boot-fault cards (pre-app; the device renders the English column) ---
@@ -725,8 +727,7 @@ elevation = "Höhe"
 
 [route_cleanup]
 title = "SPEICHER VOLL"
-body = "Routen löschen, die länger auf dem Gerät sind als:"
-unknown_clock = "Das Datum ist unbekannt. Routen im Routenmenü löschen, dann erneut senden."
+unknown_clock = "Routen im Routenmenü löschen, dann erneut senden."
 delete = "Routen löschen"
 age_1 = "1 Woche"
 age_2 = "2 Wochen"
@@ -734,10 +735,19 @@ age_4 = "4 Wochen"
 age_8 = "8 Wochen"
 age_12 = "12 Wochen"
 age_26 = "26 Wochen"
-working = "Alte Routen werden gelöscht..."
-failed = "Bereinigung gestoppt. Einige Routen wurden eventuell gelöscht. Speicher prüfen und erneut versuchen."
-no_matches = "Keine passenden Routen. Kürzeres Alter wählen oder Routen im Routenmenü löschen."
-done = "Alte Routen gelöscht. Upload erneut versuchen. Zum Schließen drücken."
+working = "Alte Routen werden gelöscht"
+failed = "Speicher prüfen, dann erneut versuchen."
+no_matches = "Kürzeres Alter wählen oder das Routenmenü nutzen."
+done = "Upload erneut versuchen."
+cutoff = "Routen älter als"
+age = "Alter"
+rides_stay = "Fahrten bleiben."
+clock_title = "Datum unbekannt"
+kicker = "Routen aufräumen"
+deleted_one = "Route gelöscht"
+deleted = "Routen gelöscht"
+stopped = "Abgebrochen"
+review = "Optionen prüfen"
 
 [assistant]
 title = "Assistent"

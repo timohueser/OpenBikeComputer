@@ -1,11 +1,12 @@
 //! The confirm dialog for a trip delete, reached by a long press on a trip folder row. The delete
-//! cascades: it removes the trip and every route in it.
+//! cascades: it removes the trip and every route in it, so the dialog lists those routes.
 //!
 //! The screen holds only the durable object id of the trip, so a catalog rescan that races the
 //! confirm cannot retarget it. A completed hold on the Delete row records the request, the host
 //! deletes the trip file and its member routes, and the menu regroups on the next scan.
 
-use embedded_graphics::prelude::Point;
+use core::fmt::Write as _;
+
 use obc_render::{
     rect,
     text::{Font, TextAlign},
@@ -17,9 +18,11 @@ use obc_formats::obcr::NAME_CAP;
 use crate::input::Gesture;
 use crate::Msg;
 
+use super::vocab::art::{self, Sign};
 use super::vocab::card::{ActionRows, CardEvent};
-use super::vocab::chrome::{title_frame, wrapped, TITLE_BAR_H};
-use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem};
+use super::vocab::chrome::{at_cap, first_line_and_rest, title_frame, TITLE_BAR_H};
+use super::vocab::marquee;
+use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem, ROW_X};
 use super::{palette, Ctx, Render, Transition};
 
 /// Per-row guard flags: only *Delete trip & routes* is destructive.
@@ -72,16 +75,49 @@ impl TripDeleteScreen {
         let (w, h) = (rx.w, rx.h);
 
         title_frame(cv, w, h, rx.t(Msg::TripDeleteTitle), "");
+        art::sign(cv, Sign::Folder, ROW_X + 1, HEAD_CAP + 7, &[INK]);
+        let room = w - ROW_X - NAME_X;
+        let (first, rest) = first_line_and_rest(&self.name, room, Font::Label);
+        at_cap(cv, &first, NAME_X, HEAD_CAP, Font::Label, TextAlign::Left, INK);
+        let mut cap = HEAD_CAP;
+        if !rest.is_empty() {
+            cap += NAME_PITCH;
+            let row = rect(NAME_X, cap - Font::Label.cap_top() as i32, room, Font::Label.line_height() as i32);
+            let rest = rx.marquee.fit(rest, room, Font::Label, Some(row));
+            at_cap(cv, &rest, NAME_X, cap, Font::Label, TextAlign::Left, INK);
+        }
 
-        let name_row = rect(12, TITLE_BAR_H + 12, w - 24, Font::Body.line_height() as i32);
-        let name = rx.marquee.fit(&self.name, w - 24, Font::Body, Some(name_row));
-        cv.text(&name, Point::new(w / 2, TITLE_BAR_H + 12), Font::Body, TextAlign::Center, INK);
+        // The routes the delete removes: each local route of the trip once, though stages share one.
+        let stages = rx.trips.iter().find(|t| t.id == self.trip_id).map_or(&[][..], |t| &t.stage_indices[..]);
+        let mut routes = stages.iter().enumerate().filter(|&(k, i)| !stages[..k].contains(i)).map(|(_, &i)| i);
+        let n = routes.clone().count();
+        let mut s: heapless::String<40> = heapless::String::new();
+        let word = if n == 1 { rx.t(Msg::TripDeleteRoutesOne) } else { rx.t(Msg::TripDeleteRoutes) };
+        let _ = write!(s, "{n} {word}");
+        cap += COUNT_DY;
+        at_cap(cv, &s, ROW_X + 4, cap, Font::Caption, TextAlign::Left, SUBTEXT);
+        let tree_top = cap + 19;
+        let mut last = cap;
+        for _ in 0..LISTED {
+            let Some(name) = routes.next().and_then(|i| rx.routes.get(usize::from(i))) else { break };
+            last = if last == cap { cap + LIST_DY } else { last + LIST_PITCH };
+            cv.hline(TREE_X + 1, last + 7, 7, RULE);
+            let name = marquee::fit(&name.name, w - ROW_X - LIST_X, Font::Label);
+            at_cap(cv, &name, LIST_X, last, Font::Label, TextAlign::Left, INK);
+        }
+        let more = n.saturating_sub(LISTED);
+        if more > 0 {
+            last += LIST_PITCH - 1;
+            s.clear();
+            let _ = write!(s, "+ {more} {}", rx.t(Msg::TripDeleteMore));
+            cv.hline(TREE_X + 1, last + 6, 7, RULE);
+            at_cap(cv, &s, LIST_X, last, Font::Caption, TextAlign::Left, SUBTEXT);
+        }
+        if last > cap {
+            cv.vline(TREE_X, tree_top, last + 8 - tree_top, 1, RULE);
+        }
 
-        // The warning line wraps, so the longer translations do not clip. It returns the y below
-        // the last line.
-        let warn_end = wrapped(cv, rx.t(Msg::TripDeleteWarn), w / 2, TITLE_BAR_H + 40, w - 24, Font::Label, SUBTEXT);
-
-        let geo = GuardedRowsGeometry::card(w, warn_end + 8);
+        let geo = GuardedRowsGeometry::card(w, h - BUTTONS_UP);
         let items = [
             MenuItem { label: rx.t(Msg::TripDeleteConfirm), guard: GUARDS[0] },
             MenuItem { label: rx.t(Msg::ExitCancel), guard: GUARDS[1] },
@@ -89,6 +125,20 @@ impl TripDeleteScreen {
         self.actions.draw(cv, &items, rx.hold_progress, geo);
     }
 }
+
+/// The folder's name right of its sign, in up to two lines.
+const NAME_X: i32 = 45;
+const HEAD_CAP: i32 = TITLE_BAR_H + 14;
+const NAME_PITCH: i32 = 22;
+/// The count of local routes under the name, then the first routes on a tree under the count.
+const COUNT_DY: i32 = 30;
+const LISTED: usize = 2;
+const LIST_DY: i32 = 27;
+const LIST_PITCH: i32 = 24;
+const LIST_X: i32 = 38;
+const TREE_X: i32 = 20;
+/// The two buttons sit at the foot, this far up from the panel's bottom.
+const BUTTONS_UP: i32 = 116;
 
 /// The longest prefix of `s` that fits [`NAME_CAP`] bytes and splits no multi-byte character.
 fn fit_to_cap(s: &str) -> &str {

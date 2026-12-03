@@ -432,8 +432,10 @@ no_days = "Sin días"
 # --- Trip cascade-delete confirm ---
 [trip_delete]
 title = "ELIMINAR VIAJE"
-warn = "Elimina el viaje y todas sus rutas"
 confirm = "Eliminar todo"
+routes_one = "ruta local"
+routes = "rutas locales"
+more = "más"
 
 # --- Route overview screen ---
 [route_overview]
@@ -457,10 +459,8 @@ total_descent = "Bajada"
 title = "RUTA RECIBIDA"
 view_route = "Ver ruta"
 route_removed = "Ruta eliminada"
-updated_title = "RUTA ACTUALIZ."
+updated_title = "Ruta actualizada"
 active_route = "Ruta activa"
-nav_follows = "El guiado sigue"
-new_version = "la nueva versión"
 
 # --- Trip-received popup (the trip twin of the route-received card) ---
 [trip_received]
@@ -474,10 +474,12 @@ trip_removed = "Viaje eliminado"
 [route_swap]
 received_title = "RUTA RECIBIDA"
 active_title = "RUTA ACTIVA"
-swap = "Cambiar ruta"
-finish_new = "Acabar y nueva"
+swap = "Seguir grabando"
+finish_new = "Nueva salida"
 route_removed = "Ruta eliminada"
 recording = "Grabando salida"
+swap_hint = "Usar la nueva ruta"
+finish_hint = "Guardar salida"
 
 # --- Create-route (nav) confirm / planning / fail cards ---
 # --- The Detour flow: planning copy, the chooser and preview sheets, failure hints ---
@@ -677,10 +679,10 @@ receiving = "Recibiendo mapa"
 keep_cable = "Mantén el cable conectado."
 installed = "Mapa guardado"
 restart = "Reinicia el dispositivo para usarlo."
-failed = "Mapa no guardado"
-failed_storage = "La tarjeta no pudo guardar el mapa."
+failed = "Transferencia fallida"
+failed_storage = "No se pudo guardar ni comprobar el mapa en la tarjeta."
 failed_damaged = "El mapa llegó dañado. Envíalo de nuevo."
-failed_format = "Ese archivo no es un mapa que lea este dispositivo."
+failed_format = "Este dispositivo no puede leer ese archivo de mapa."
 failed_refused = "El mapa llegó incompleto. Envíalo de nuevo."
 
 # --- Boot-fault cards (pre-app; the device renders the English column) ---
@@ -724,8 +726,7 @@ elevation = "Alt."
 
 [route_cleanup]
 title = "MEMORIA LLENA"
-body = "Borrar rutas guardadas en este dispositivo durante más de:"
-unknown_clock = "Fecha desconocida. Borra rutas desde el menú Rutas y vuelve a intentarlo."
+unknown_clock = "Borra rutas desde el menú Rutas y vuelve a intentarlo."
 delete = "Borrar rutas"
 age_1 = "1 semana"
 age_2 = "2 semanas"
@@ -733,10 +734,19 @@ age_4 = "4 semanas"
 age_8 = "8 semanas"
 age_12 = "12 semanas"
 age_26 = "26 semanas"
-working = "Borrando rutas antiguas..."
-failed = "Limpieza detenida. Puede que se hayan borrado rutas. Revisa la memoria e inténtalo de nuevo."
-no_matches = "Ninguna ruta coincide. Elige un plazo más corto o borra desde el menú Rutas."
-done = "Rutas antiguas borradas. Reintenta el envío. Pulsa para cerrar."
+working = "Borrando rutas antiguas"
+failed = "Revisa la memoria antes de reintentar."
+no_matches = "Elige un plazo más corto o usa el menú Rutas."
+done = "Reintenta el envío."
+cutoff = "Rutas anteriores al"
+age = "Edad"
+rides_stay = "Salidas a salvo."
+clock_title = "Fecha desconocida"
+kicker = "Limpieza de rutas"
+deleted_one = "ruta borrada"
+deleted = "rutas borradas"
+stopped = "Limpieza detenida"
+review = "Revisar opciones"
 
 [assistant]
 title = "Asistente"

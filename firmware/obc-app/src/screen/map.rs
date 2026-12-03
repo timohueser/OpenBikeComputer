@@ -221,6 +221,22 @@ impl MapScreen {
         D: DrawTarget,
         F: Fn(u16) -> D::Color,
     {
+        self.draw_with_notice(cv, rx, 0);
+    }
+
+    /// Draw the map with room for a notice card `notice_h` px tall over its foot, above the scale
+    /// bar and the notice pill, and return the card's box. Under a card the pan HUD and the browse
+    /// hint stay down.
+    pub(crate) fn draw_with_notice<D, F>(
+        &self,
+        cv: &mut Canvas<D, F>,
+        rx: &mut RenderFrame<'_, '_>,
+        notice_h: i32,
+    ) -> Rectangle
+    where
+        D: DrawTarget,
+        F: Fn(u16) -> D::Color,
+    {
         let vp = rx.state.viewport(rx.w as f32, rx.h as f32);
         let panning = rx.state.pan.is_some();
         // The effort band takes the bottom rows, so the bottom chrome stands on top of it.
@@ -240,7 +256,8 @@ impl MapScreen {
             rx.waypoints.as_slice(),
             rx.navigation.progress_m,
         );
-        let hint_up = !rx.recording && !panning && !warning_up && wpt_chip.is_none() && self.hint.chip_up();
+        let hint_up =
+            notice_h == 0 && !rx.recording && !panning && !warning_up && wpt_chip.is_none() && self.hint.chip_up();
         let chip_band = if warning_up || wpt_chip.is_some() {
             CHIP_H
         } else if hint_up {
@@ -253,6 +270,11 @@ impl MapScreen {
         } else {
             None
         };
+        let notice_bottom = match &scale_bar {
+            Some(bar) => bar.ink().top_left.y + 3,
+            None => h - chip_band - CHIP_MARGIN - 4,
+        };
+        let notice = rect(10, notice_bottom - notice_h, rx.w - 20, notice_h);
 
         // What this frame inks over the map after the names. Each piece is gated here by the same
         // condition that draws it below, so the box that is reserved and the pixels that are drawn
@@ -267,7 +289,7 @@ impl MapScreen {
             if let Some(g) = gauge {
                 draw_gauge(cv, rx.w, rx.h, g);
             }
-            return;
+            return notice;
         };
 
         // The remaining chrome draws in the palette vocabulary, back through the canvas. The
@@ -324,9 +346,10 @@ impl MapScreen {
         }
 
         // Drawn last, so the HUD sits over the map and the marker.
-        if let Some(pan) = rx.state.pan {
+        if let Some(pan) = rx.state.pan.filter(|_| notice_h == 0) {
             draw_pan_hud(cv, (rx.w as f32, rx.h as f32), pan, rx.state.user_fix, marker565, &vp);
         }
+        notice
     }
 }
 
