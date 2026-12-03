@@ -938,6 +938,16 @@ fn ladder_exhausts_honestly_at_top_rung() {
     assert!(settles > 20, "three passes burned more than one table of settles ({settles})");
 }
 
+/// A rung whose table filled without the goal in it cannot reach the goal, so it ends there.
+/// Draining its frontier would settle every tracked node on each of the three rungs.
+#[test]
+fn a_rung_that_lost_the_goal_does_not_drain_its_frontier() {
+    let bytes = map_with(&grid_diag(9, 12, 0));
+    let (res, _, settles, _, _) = plan_ladder::<20>(&bytes, at(0, 0), at(8, 11), BikeType::Road);
+    assert_eq!(res, Err(NavError::Exhausted));
+    assert!(settles < 3 * 20, "{settles} settles: a rung drained its frontier");
+}
+
 
 /// The frontier drains without the table filling, so the plan fails at rung 0. A greedier rung
 /// cannot connect an island and must not triple the latency.
