@@ -395,7 +395,8 @@ fn parse_warning(s: &str) -> Result<obc_app::Alerts, String> {
             "compass" | "imu" => obc_app::Alert::NoCompass,
             "storage" => obc_app::Alert::StorageLost,
             "rec" | "record" => obc_app::Alert::RecordingFailed,
-            _ => return Err("--inject warning tokens: gps|altimeter|compass|storage|rec".into()),
+            "settings" => obc_app::Alert::SettingsNotSaved,
+            _ => return Err("--inject warning tokens: gps|altimeter|compass|storage|rec|settings".into()),
         });
     }
     Ok(alerts)

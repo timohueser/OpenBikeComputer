@@ -59,10 +59,12 @@ pub(crate) const MOTION: SheetTiming = SheetTiming { open_ms: OPEN_MS, slide_ms:
 /// The padding above the first row / below the last.
 const SHEET_PAD: i32 = 12;
 
-/// The nested value editor's sheet height: one title line, the staged choice, and the notch strip
-/// whose tick marks the committed one. Fixed, because every binding draws the same three things,
-/// and tall enough that the tick sits inside the sheet rather than on its bottom lip.
+/// The least height of the nested value editor's sheet: one title line, the staged choice, and the
+/// notch strip whose tick marks the committed one, tall enough that the tick sits inside the sheet
+/// rather than on its bottom lip. Two choice rows fit it too; three make the sheet taller.
 const EDITOR_H: i32 = 148;
+/// Where an editor's first choice row starts, below its title line.
+const EDITOR_ROWS_TOP: i32 = 51;
 
 /// The tallest a sheet may grow before it stops being a sheet: 244 px of the 320 px panel. A drawer
 /// stays attached to its edge, uses only the height its content needs, and scrolls within a bounded
@@ -175,7 +177,16 @@ impl ContextValue {
     /// Whether the editor shows the choices as rows, with a check on the saved one: two or three
     /// named choices that are not a scale.
     fn as_rows(self) -> bool {
-        matches!(self, ContextValue::Units | ContextValue::Theme)
+        matches!(self, ContextValue::Units | ContextValue::Theme | ContextValue::ClimbMode | ContextValue::WaypointMode)
+    }
+
+    /// The editor's sheet height: [`EDITOR_H`], or taller when three choice rows need it.
+    fn editor_height(self) -> i32 {
+        if !self.as_rows() {
+            return EDITOR_H;
+        }
+        let rows = self.count() as i32 * (rows::ROW_ONE + ROW_GAP) - ROW_GAP;
+        (EDITOR_ROWS_TOP + rows + SHEET_PAD).max(EDITOR_H)
     }
 
     /// The ordinal currently committed — where the editor opens, and the choice it keeps marked.
@@ -927,7 +938,7 @@ impl ContextDrawerScreen {
         if self.draws_hero() {
             let bike = crate::settings::BikeType::from_u8(self.staged).unwrap_or_default();
             let name = crate::settings::bike_type_name(bike, rx.settings.language);
-            super::ride_start::draw_staged(cv, rx.w, bike, name);
+            super::ride_start::draw_staged(cv, rx, bike, name);
         }
         sheet::frame(cv, rx.w, top, sheet_h, Edge::Bottom);
         match self.motion.page_offsets(rx.now_ms, MOTION, rx.w, self.page == Page::Root) {
@@ -947,12 +958,12 @@ impl ContextDrawerScreen {
         }
     }
 
-    /// A page's sheet height. The root grows with its table; every editor is the same three
-    /// lines, and an editor alone has no root to differ from.
+    /// A page's sheet height. The root grows with its table; an editor has the height of its
+    /// binding, and an editor alone has no root to differ from.
     fn page_height(&self, page: Page) -> i32 {
         match (page, self.sheet) {
             (Page::Root, Sheet::Menu(menu)) => menu.root_height(self.selected, self.lang),
-            _ => EDITOR_H,
+            _ => self.value().map_or(EDITOR_H, ContextValue::editor_height),
         }
     }
 
@@ -1034,7 +1045,7 @@ impl ContextDrawerScreen {
                 buf.clear();
                 let area = rect(
                     x + rows::ROW_X,
-                    top + 51 + i as i32 * (rows::ROW_ONE + ROW_GAP),
+                    top + EDITOR_ROWS_TOP + i as i32 * (rows::ROW_ONE + ROW_GAP),
                     rx.w - 2 * rows::ROW_X,
                     rows::ROW_ONE,
                 );
@@ -1274,6 +1285,11 @@ mod tests {
                 assert!((first..end).contains(&(selected as usize)), "the cursor is always on the sheet");
             }
             assert!(!menu.rows.is_empty(), "an empty table must not be declared: the chord shows no empty sheet");
+        }
+        // An editor of choice rows holds its last row inside the sheet.
+        for v in [ContextValue::Units, ContextValue::ClimbMode, ContextValue::WaypointMode] {
+            let rows_end = EDITOR_ROWS_TOP + v.count() as i32 * (rows::ROW_ONE + ROW_GAP) - ROW_GAP;
+            assert!((rows_end + SHEET_PAD..=MAX_SHEET_H).contains(&v.editor_height()), "{v:?}");
         }
         // The seven category switches scroll five at a time, and a uniform table keeps one height
         // wherever the cursor is, so the sheet does not breathe while the rider scrolls.

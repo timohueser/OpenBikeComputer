@@ -168,37 +168,33 @@ kj = "Energía"
 hr_graph = "Gráfico FC"
 power_graph = "Gráfico W"
 
-# --- Statistics-grid tile captions (word fragments; the unit symbol stays glued) ---
+# --- Statistics-grid tile captions ---
 [tile]
-avg = "MED "
-done = " HECHO"
-to_go = " FALTA"
+average = "Media"
+done = "Recorrido"
+to_go = "Por hacer"
 climbed = "ASCENSO"
-to_climb = "A SUBIR"
-grade = "PEND."
-elev = "ALT "
-ride = "TIEMPO"
-eta = "LLEGADA"
-trip = "VIAJE "
-time = "HORA"
-next_wpt = "PTO SIG"
+to_climb = "Por subir"
+ride = "En marcha"
+time_left = "Restante"
+eta = "Llegada"
+trip = "Fin viaje"
 waypoints = "PUNTOS"
 hr = "FC"
 pwr = "POT"
 # The power graph block leaves three glyphs beside the zone.
 pwr_short = "POT"
-kj = "KJ"
-rpm = "CAD"
+cadence = "Cadencia"
 
 # --- The Climb (ClimbPro) riding screen ---
 [climb]
 title = "SUBIDA"
 no_climb = "Sin subida"
 not_on_climb = "Fuera de subida"
-to_climb = "A SUBIR"
-to_go = " FALTA"
-grade = "PEND."
-avg_grad = "P. MEDIA"
+to_climb = "A subir"
+to_summit = "A la cima"
+grade = "Pendiente"
+avg_grad = "P. media"
 
 # --- The riding Map ---
 [map]
@@ -327,6 +323,7 @@ title = "IDIOMA"
 [fields]
 title = "CAMPOS"
 add = "AÑADIR"
+samples = "Valores de ejemplo"
 
 # --- Add-field picker screen ---
 [add_field]
@@ -410,10 +407,17 @@ no_rides_sub = "Graba una salida"
 of = "de"
 days = "días"
 trip = "Viaje"
+trip_total = "Total del viaje"
 
 # --- Ride detail screen ---
 [ride_detail]
 delete_ride = "Borrar salida"
+avg = "Media"
+avg_hr = "FC media"
+avg_power = "Pot. med."
+avg_rpm = "Cad. med."
+descended = "Bajada"
+high_point = "Punto alto"
 
 # --- Route menu screen ---
 [route_menu]
@@ -535,7 +539,7 @@ unmatched_hint = "Reinténtalo desde la ruta guardada."
 
 # --- Ride-control (pause) page ---
 [ride_control]
-title = "PAUSA"
+title = "EN PAUSA"
 resume = "Reanudar"
 finish = "Terminar"
 discard = "Descartar"
@@ -596,15 +600,19 @@ open_home = "Inicio"
 
 # --- Salida recuperada al arrancar ---
 [ride_recovery]
+trouble = "RECUPERACIÓN"
 title = "RECUPERACIÓN"
-body = "Salida recuperada"
 damaged = "Grabación dañada"
 continue_ride = "Continuar"
 discard = "Descartar"
 repair_failed = "Reparación fallida"
 discard_failed = "Descarte fallido"
 unrepairable = "Tarjeta averiada"
-retry = "Reintentar"
+retry = "Descartar de nuevo"
+distance = "Distancia"
+moving_time = "Tiempo"
+climb = "Subida"
+no_totals = "Sin totales"
 
 # --- Route-less ride start card ---
 [ride_start]
@@ -614,7 +622,6 @@ gps = "GPS"
 fix = "fijo"
 searching = "buscando.."
 battery = "Batería"
-show_route = "Ver ruta"
 loading_day = "Cargando día..."
 
 # --- System settings screen ---
