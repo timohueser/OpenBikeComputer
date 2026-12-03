@@ -35,6 +35,11 @@
      "#9c8a6a",
      "#8a8e58",
      "#6c8a44"
+    ],
+    "summer": [
+     "#c4a256",
+     "#a89a56",
+     "#7e8a48"
     ]
    }
   },
@@ -74,6 +79,15 @@
      "autumn": "#7c7a48"
     },
     "satellite": 0.3
+   },
+   "arable": {
+    "colour": {
+     "winter": "#8a7458",
+     "spring": "#8a8656",
+     "summer": "#c2a058",
+     "autumn": "#9a8058"
+    },
+    "satellite": 0.35
    }
   },
   "cliff": "#dcd9cf",
@@ -84,8 +98,8 @@
   "weather": {
    "cloudy": {
     "grey": 0.8,
-    "zenith": "#a0a8b0",
-    "horizon": "#ccd0d4"
+    "zenith": "#b0b6bc",
+    "horizon": "#d6d9dc"
    }
   }
  }
