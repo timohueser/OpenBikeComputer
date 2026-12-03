@@ -1423,8 +1423,8 @@ fn encode(
     let mut hsegs: Vec<Vec<u32>> = vec![Vec::new(); window.len()];
     let hpad = units(HEIGHT_PAD_M);
     // A platform reads its track's leg over all of its face, past the track's reach: the leg's segments within the
-    // platform's farthest vertex and a bin from a ring edge reach every bin that the edge meets.
-    let platforms: Vec<(usize, f64, Vec<[f64; 4]>)> = (cands.iter().filter(|c| c.label.surface == Surface::Platform))
+    // platform's farthest vertex and a bin from its box reach every bin that the box meets.
+    let platforms: Vec<(usize, f64, [f64; 4])> = (cands.iter().filter(|c| c.label.surface == Surface::Platform))
         .filter_map(|c| {
             let r = line_of(c.label.material, c.label.legs[0]);
             let track = rec_points(usize::try_from(r).ok().filter(|&r| r < rec.len())?);
@@ -1434,10 +1434,14 @@ fn encode(
                 d.fold(f64::INFINITY, f64::min)
             };
             let need = c.rings.iter().flatten().map(off).fold(0.0, f64::max);
-            let edges = (c.rings.iter().flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1))))
-                .map(|(&a, &b)| [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])].map(f64::from))
-                .collect();
-            Some((r as usize, need, edges))
+            let vs = || c.rings.iter().flatten().map(|v| v.map(f64::from));
+            let bx = [
+                vs().map(|v| v[0]).fold(f64::INFINITY, f64::min),
+                vs().map(|v| v[1]).fold(f64::INFINITY, f64::min),
+                vs().map(|v| v[0]).fold(f64::NEG_INFINITY, f64::max),
+                vs().map(|v| v[1]).fold(f64::NEG_INFINITY, f64::max),
+            ];
+            Some((r as usize, need, bx))
         })
         .collect();
     for (li, &(l, lo, hi)) in rec.iter().enumerate() {
@@ -1457,15 +1461,13 @@ fn encode(
                     }
                 }
             }
-            for (_, need, edges) in platforms.iter().filter(|p| p.0 == li) {
-                for &e in edges.iter().filter(|&&e| seg_box(a, b, e) <= need + f64::from(BIN_UNITS) + hpad) {
-                    let Some((c, r)) = bins_in(e, hpad, window.wide) else { continue };
-                    for row in r[0]..=r[1] {
-                        for col in c[0]..=c[1] {
-                            let (bin, seg) = (&mut hsegs[window.at(col, row)], li as u32 | (i as u32) << 16);
-                            if !bin.contains(&seg) {
-                                bin.push(seg);
-                            }
+            for &(_, _, bx) in platforms.iter().filter(|p| p.0 == li && seg_box(a, b, p.2) <= p.1 + hpad) {
+                let Some((c, r)) = bins_in(bx, hpad, window.wide) else { continue };
+                for row in r[0]..=r[1] {
+                    for col in c[0]..=c[1] {
+                        let (bin, seg) = (&mut hsegs[window.at(col, row)], li as u32 | (i as u32) << 16);
+                        if !bin.contains(&seg) {
+                            bin.push(seg);
                         }
                     }
                 }
@@ -1897,7 +1899,8 @@ fn decide(words: &[u32], covered: &[u32], q: [f64; 2], segs: &[u32]) -> Option<u
     }
     let l = label(words, id);
     let rail = rest.iter().find(|&&c| label(words, cand(words, c)[3])[0] & 0xff == Surface::RailBed as u32);
-    if let (true, Some(&r)) = (l[0] & 0xff == Surface::Carriageway as u32, rail) {
+    // A beside face holds the other way in its crossing word, and stays a carriageway (`near`).
+    if let (true, Some(&r)) = (l[0] & 0xff == Surface::Carriageway as u32 && l[3] == u32::MAX, rail) {
         let want = [Surface::Crossing as u32 | (l[0] & !0xff), l[1], l[2], label(words, cand(words, r)[3])[2]];
         let found = (0..words[2]).find(|&x| label(words, x)[..4] == want);
         debug_assert!(found.is_some(), "no crossing variant of label {id} over a rail of the bin");
