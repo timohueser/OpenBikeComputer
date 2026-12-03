@@ -30,7 +30,7 @@ use crate::sections::{Finish, Material, WaySection};
 use crate::CellInput;
 
 /// "OBR" and the layout's version.
-pub const MAGIC: u32 = 0x4f42_5218;
+pub const MAGIC: u32 = 0x4f42_5219;
 
 /// Whether a junction's guest `g` stops at its best host `h`: a way with round corners whose pair's
 /// mouth in `plan.json` is `stop`, and whose look (finish and material) is not the host's or whose
@@ -1412,15 +1412,11 @@ fn encode(
         wanted.dedup();
         segs[b].append(&mut wanted);
     }
-    // The heights' segments within their reach and HEIGHT_PAD_M of a bin, and the discs whose corner round
-    // grown by the greater reach of its two lines meets a bin: a fan relates its lines only within their
-    // feathers past that circle. A segment's reach is the one that the heights read: its half-width, the
-    // class's shoulder and verge, and the class's slope reach or the least feather, whatever a taper
-    // narrows the bands to.
+    // The heights' segments within their reach and HEIGHT_PAD_M of a bin. A segment's reach is the one that the
+    // heights read: its half-width, the class's shoulder and verge, and the class's slope reach or the least feather,
+    // whatever a taper narrows the bands to.
     let mut hsegs: Vec<Vec<u32>> = vec![Vec::new(); window.len()];
-    let mut hdiscs: Vec<Vec<u32>> = vec![Vec::new(); window.len()];
     let hpad = units(HEIGHT_PAD_M);
-    let mut line_reach = vec![0.0f64; lines.len()];
     for (li, &(l, lo, hi)) in rec.iter().enumerate() {
         let line = &lines[l];
         let sec = &line.sec;
@@ -1428,7 +1424,6 @@ fn encode(
         for i in 0..hi - lo {
             let (a, b) = (line.p[lo + i], line.p[lo + i + 1]);
             let reach = line.h[lo + i].max(line.h[lo + i + 1]) + side + hpad;
-            line_reach[l] = line_reach[l].max(reach);
             let Some((c, r)) = bins_in(seg_box_of(a, b), reach, window.wide) else { continue };
             crate::probe::field(crate::probe::Field::Line, li);
             crate::probe::field(crate::probe::Field::Sample, i);
@@ -1460,25 +1455,6 @@ fn encode(
                 for col in c[0]..=c[1] {
                     if clip(a, b, square(col, row, reach)).is_some() {
                         hsegs[window.at(col, row)].push(li as u32 | (i as u32) << 16);
-                    }
-                }
-            }
-        }
-    }
-    for (ci, cand) in cands.iter().enumerate() {
-        for (di, d) in cand.discs.iter().enumerate() {
-            let reach = d.lines.iter().filter_map(|&l| line_reach.get(l)).fold(0.0, |r: f64, &x| r.max(x));
-            let (c, r) = d.corner;
-            let (x, y, reach) = (f64::from(c[0]), f64::from(c[1]), r + reach);
-            let Some((c, r)) = bins_in([x, y, x, y], reach, window.wide) else { continue };
-            crate::probe::field(crate::probe::Field::Candidate, ci);
-            crate::probe::field(crate::probe::Field::Disc, di);
-            for row in r[0]..=r[1] {
-                for col in c[0]..=c[1] {
-                    let bx = square(col, row, 0.0);
-                    let (dx, dy) = ((bx[0] - x).max(x - bx[2]).max(0.0), (bx[1] - y).max(y - bx[3]).max(0.0));
-                    if libm::hypot(dx, dy) <= reach {
-                        hdiscs[window.at(col, row)].push(ci as u32 | (di as u32) << 16);
                     }
                 }
             }
@@ -1562,7 +1538,7 @@ fn encode(
     let edges = if with_outline {
         outline_edges(&words, input, rules, &rims, &|q| {
             let k = window.of(q);
-            Items { segs: &hsegs[k], discs: &hdiscs[k], blend: &bedges[k] }
+            Items { segs: &hsegs[k], blend: &bedges[k] }
         })
     } else {
         Vec::new()
@@ -1581,7 +1557,6 @@ fn encode(
         if items[b].is_empty()
             && segs[b].is_empty()
             && hsegs[w].is_empty()
-            && hdiscs[w].is_empty()
             && bedges[w].is_empty()
             && oedges[b].is_empty()
         {
@@ -1593,20 +1568,19 @@ fn encode(
             field(Field::BinCandidates, n_items[b] as usize);
             field(Field::BinSegments, segs[b].len());
             field(Field::HeightSegments, hsegs[w].len());
-            field(Field::HeightDiscs, hdiscs[w].len());
             field(Field::BinItems, items[b].len());
             field(Field::BlendEdges, bedges[w].len());
         }
         words[heads + HEADER * b] = before as u32;
         words[heads + HEADER * b + 1] = n_items[b] << 16 | segs[b].len() as u32;
-        words[heads + HEADER * b + 2] = (hsegs[w].len() as u32) << 16 | hdiscs[w].len() as u32;
+        words[heads + HEADER * b + 2] = hsegs[w].len() as u32;
         // The words of the items let a reader find the segments without walking the items.
         assert!(
             items[b].len() < 1 << 16 && bedges[w].len() < 1 << 16,
             "a bin's items or blend edges overflow its header"
         );
         words[heads + HEADER * b + 3] = (items[b].len() as u32) << 16 | bedges[w].len() as u32;
-        words.extend(items[b].iter().chain(&segs[b]).chain(&hsegs[w]).chain(&hdiscs[w]).chain(&bedges[w]));
+        words.extend(items[b].iter().chain(&segs[b]).chain(&hsegs[w]).chain(&bedges[w]));
         // The count of its outline edges, then the edges: half words, the first in the low half.
         if !edges.is_empty() {
             assert!(oedges[b].len() < 1 << 16, "a bin's outline edges overflow a half word");
@@ -1657,9 +1631,8 @@ pub fn blend_edge(words: &[u32], k: u32) -> BlendEdge {
 
 /// The start and the count of the blend edge items of the bin whose header is at `head`.
 fn blend_items(words: &[u32], head: usize) -> (usize, usize) {
-    let h = words[head + 2];
     let at = words[head] as usize + (words[head + 3] >> 16) as usize;
-    let at = at + (words[head + 1] & 0xffff) as usize + (h >> 16) as usize + (h & 0xffff) as usize;
+    let at = at + (words[head + 1] & 0xffff) as usize + words[head + 2] as usize;
     (at, (words[head + 3] & 0xffff) as usize)
 }
 

@@ -152,9 +152,10 @@ fn a_fill_that_meets_the_terrain_near_its_band_edge_fades_its_lift_with_no_creas
 
 #[test]
 fn a_guest_meets_its_host_at_the_host_core_edge_and_keeps_its_own_height_past_its_ramp() {
+    // The guest ends at a vertex of its host, as the bake joins every end that meets a way at grade.
     let mut guest = road(&[[0.0, 0.0], [0.0, -200.0]]);
     guest.z = vec![500.4; 2];
-    let c = ways(&[road(&[[-300.0, 0.0], [300.0, 0.0]]), guest], &|_, _| 500.0);
+    let c = ways(&[road(&[[-300.0, 0.0], [0.0, 0.0], [300.0, 0.0]]), guest], &|_, _| 500.0);
     assert!((c.h([-60.0, 0.0]).h - 500.0).abs() < 1e-9);
     // The records hold heights in f32.
     assert!((c.h([0.0, -60.0]).h - f64::from(500.4f32)).abs() < 1e-9);

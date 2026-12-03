@@ -616,13 +616,13 @@ pub fn ripple(
 fn near_junction(words: &[u32], q: [f64; 2]) -> bool {
     let b = Block::at(words, q);
     let p = HeightRules::of(words);
-    let Some(items) = super::bin_items(&b, q) else { return false };
-    items.discs.iter().any(|&item| {
-        let cand = &words[words[4] as usize + CAND * (item & 0xffff) as usize..][..CAND];
-        if cand[3] == u32::MAX || (label(words, cand[3])[0] >> 8) & 0xff != JUNCTION {
-            return false;
-        }
-        let e = &words[words[8] as usize + cand[5] as usize + DISC * (item >> 16) as usize..][..DISC];
+    let cands = words[4] as usize..words[4] as usize + CAND * words[1] as usize;
+    let discs = words[cands]
+        .chunks(CAND)
+        .filter(|cand| cand[3] != u32::MAX && (label(words, cand[3])[0] >> 8) & 0xff == JUNCTION);
+    let mut discs = discs.flat_map(|cand| (0..cand[6] as usize).map(move |d| cand[5] as usize + DISC * d));
+    discs.any(|at| {
+        let e = &words[words[8] as usize + at..][..DISC];
         let feather = [e[3], e[4]]
             .iter()
             .filter(|&&l| l != u32::MAX)
@@ -705,7 +705,7 @@ pub fn side_name(words: &[u32], h: &Height) -> String {
 /// The records present at q, the host lines of the outline near it and both sides' causes, for the
 /// debug tool's `--why`.
 pub fn explain(words: &[u32], q: [f64; 2], labels: [Option<u32>; 2], t: f64) -> String {
-    use super::{by_label, groups, material, paved, present, slope_edge, Block, HeightRules};
+    use super::{by_label, groups, material, present, slope_edge, Block, HeightRules};
     let b = Block::at(words, q);
     let p = HeightRules::of(words);
     let mut s = format!("q {q:?} t {t:.3} mpu {:.6} slope edge {:.3} m\n", b.mpu, slope_edge(&b, q));
@@ -718,8 +718,8 @@ pub fn explain(words: &[u32], q: [f64; 2], labels: [Option<u32>; 2], t: f64) -> 
             .as_ref()
             .map_or(Vec::new(), |i| i.segs.iter().filter(|&&w| w & 0xffff == r.line).map(|w| w >> 16).collect());
         s += &format!(
-            "  rec {k}: line {} segs {segs:?} of {} class {} rail {} level ends past {ends:.3?} z {:.3} d {:.3} feather {} paved {:.3}\n",
-            r.line, ln.count, r.class, r.rail, r.z, r.d, r.feather, paved(&recs, k, &p)
+            "  rec {k}: line {} segs {segs:?} of {} class {} rail {} level ends past {ends:.3?} z {:.3} d {:.3} feather {}\n",
+            r.line, ln.count, r.class, r.rail, r.z, r.d, r.feather
         );
     }
     for g in groups(&b, q, &p).0 {
