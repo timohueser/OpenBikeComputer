@@ -97,21 +97,28 @@ impl SensorsScreen {
             }
             let (x, y) = (row.top_left.x + 10, row.top_left.y);
             let right = row.top_left.x + row.size.width as i32 - 7;
-            // Select opens the scan for the focused kind, so the focused row says so where a door
-            // shows its arrow. The label keeps its font as the cursor moves: it takes the largest
-            // that fits beside the tag, and a label too long for that keeps the line alone.
+            // Select opens the scan for the focused kind, so the focused row says so at its right
+            // edge: the Scan tag, or a door's arrow when the label leaves no room for the tag. The
+            // label keeps its font as the cursor moves.
             let (name, scan) = (rx.t(kind_msg(slot)), rx.t(Msg::SensorsScan));
             let beside = right - text_width(scan, Font::Caption) as i32 - 4 - x;
             let fonts = [Font::Body, Font::Label, Font::Caption];
             let (font, tag) = match fonts.into_iter().find(|&f| text_width(name, f) as i32 <= beside) {
                 Some(font) => (font, true),
-                None => (fit_font(name, right - x, &fonts), false),
+                None => (fit_font(name, right - ARROW_W - x, &fonts), false),
             };
             let base = y + 7 + Font::Body.cap_height() as i32;
-            let label = fit(name, right - x, font);
+            let label = fit(name, right - if tag { 0 } else { ARROW_W } - x, font);
             cv.text(&label, cap_at(x, base - font.cap_height() as i32, font), font, TextAlign::Left, ink);
             if selected && tag {
                 cv.text(scan, cap_at(right, y + 11, Font::Caption), Font::Caption, TextAlign::Right, ink);
+            } else if selected {
+                // The arrow centres on the label's line, clear of the status under it.
+                rows::chevron(
+                    cv,
+                    rect(row.top_left.x, y, row.size.width as i32, 2 * (base - y) - Font::Body.cap_height() as i32),
+                    ink,
+                );
             }
             let sub = if selected { SUBTEXT_ON_ACCENT } else { SUBTEXT };
             let word = rx.t(status_word(present, status));
@@ -139,6 +146,9 @@ impl SensorsScreen {
         }
     }
 }
+
+/// The room a door's arrow takes at the right of a sensor row's label.
+const ARROW_W: i32 = 21;
 
 /// A sensor row's height and the gap under it: three rows of one size fill the page over the foot.
 const SENSOR_ROW: i32 = 64;
