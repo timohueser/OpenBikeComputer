@@ -207,7 +207,7 @@ const RECOVERY_SUCCESS_BOUND_MS: u64 = crate::ls021_flpr::FRAME_DEADLINE.as_mill
     + crate::semmc::RECOVERY_REIDENTIFY_BOUND_MS as u64
     + 4 * crate::semmc::RECOVERY_BLOCK_READ_BOUND_MS as u64;
 /// Do not start another identity command after this point in the dedicated pass. A worst failed
-/// command then ends by 21.7 s, leaving 2.3 s for loop and interrupt overhead before the watchdog.
+/// command then ends by 22.0 s, leaving 2.0 s for loop and interrupt overhead before the watchdog.
 pub const RECOVERY_READ_START_CUTOFF_MS: u64 = 18_000;
 const _: () = assert!(RECOVERY_SUCCESS_BOUND_MS < 24_000);
 const _: () = assert!(RECOVERY_READ_START_CUTOFF_MS + (crate::semmc::RECOVERY_BLOCK_FAILURE_BOUND_MS as u64) < 24_000);
