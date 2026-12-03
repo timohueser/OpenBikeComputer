@@ -3,6 +3,7 @@
 //! function of its inputs: integers, `libm` and ordered collections, no I/O and no threads.
 
 pub mod areas;
+pub mod beside;
 pub mod cell;
 pub mod debug;
 pub mod faces;

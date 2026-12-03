@@ -455,7 +455,15 @@ pub(super) fn samples(part: &Part, rule: &Rule<'_>, cell: CellKey, area: [i64; 4
         let before = span > 0 && sampled[span - 1];
         if !meets(part, span, area) {
             if let (true, Some(last)) = (before, out.last_mut()) {
-                *last = Sample { span: span as u32, u: 0.0, s_m: 0.0, walk: part.vertices[span].walk, ..last.clone() };
+                let (v, w) = (&part.vertices[span], &part.vertices[span + 1]);
+                *last = Sample {
+                    span: span as u32,
+                    u: 0.0,
+                    s_m: 0.0,
+                    walk: v.walk,
+                    level: v.level && w.level,
+                    ..last.clone()
+                };
             }
             continue;
         }
@@ -516,6 +524,7 @@ fn sample(part: &Part, g: Geo, span: usize, pt: Pt, cell: CellKey) -> Sample {
         bank: p.bank,
         widen_m: p.widen_m,
         walk: a.walk,
+        level: a.level && b.level,
         kind: pt.kind,
     }
 }
