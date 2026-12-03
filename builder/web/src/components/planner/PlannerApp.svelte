@@ -564,8 +564,9 @@
         trip.points.filter(point => point.autoLabel).forEach(point => { void session.nameVisit(point); void nameEndpoint(point); });
     }
 
-    /** Names a start or finish that still has its placeholder after the nearest town in the map tiles, else from the search.
-     * A found name stays: the two lookups can disagree, so a second lookup could rename the point by itself. */
+    /** Names a start or finish that still has its placeholder after the nearest place in the tiles that the map has loaded,
+     * else after the nearest town in the basemap tiles around it. A found name stays: the two lookups can disagree, so a
+     * second lookup could rename the point by itself. */
     async function nameEndpoint(point: RoutePoint) {
         if (!point.autoLabel || (point.kind !== 'start' && point.kind !== 'finish') || point.label !== endpointLabel(point.kind)) return;
         const label = map?.placeName(point.coordinate) ?? await townName(point.coordinate);

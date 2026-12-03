@@ -4,7 +4,7 @@
     import { duration } from '../../lib/planner/editor';
     import type { Channel, Channels, PartNumbers, RideClimb } from '../../lib/ride/numbers';
     import { formatDistance, formatHeight, formatSpeed } from '../../lib/settings/format';
-    import { townOf } from './towns';
+    import { townName } from '../../lib/planner/point-names';
     import ZoneTimes from './ZoneTimes.svelte';
 
     /** The left card of the Ride page: the numbers of the summary, then heart rate, power and cadence, each sensor with
@@ -90,7 +90,7 @@
                                 {@const numbers = [formatDistance((climb.to - climb.from) * 1000), hours(climb.seconds), climb.powerW === undefined ? '' : `${Math.round(climb.powerW)} W`].filter(Boolean).join(' · ')}
                                 <li>
                                     <button type="button" onclick={() => onclimb(climb)}>
-                                        {#await townOf(climb.top)}
+                                        {#await townName(climb.top)}
                                             <strong>Climb</strong>
                                         {:then name}
                                             <strong>{name ? `To ${name}` : 'Climb'}</strong>
