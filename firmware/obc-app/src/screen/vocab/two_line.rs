@@ -1,4 +1,4 @@
-//! The two-line list row of the Route menu and the Rides list: the name on line 1, and line 2 one
+//! The two-line list row of the Rides list: the name on line 1, and line 2 one
 //! size under it, olive on every row, the cursor's too.
 
 use embedded_graphics::prelude::Point;

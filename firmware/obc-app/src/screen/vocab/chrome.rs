@@ -60,6 +60,7 @@ pub(crate) fn frame_outline(cv: &mut impl Surface, w: i32, h: i32) {
 }
 
 /// Draw `text` with its capitals' top at `cap`.
+#[inline(never)]
 pub(crate) fn at_cap(cv: &mut impl Surface, text: &str, x: i32, cap: i32, font: Font, align: TextAlign, ink: u16) {
     cv.text(text, Point::new(x, cap - font.cap_top() as i32), font, align, ink);
 }
@@ -189,6 +190,7 @@ pub(crate) fn cap_at(x: i32, y: i32, font: Font) -> Point {
 }
 
 /// The first of `fonts` that fits `text` in `room` pixels, or the last.
+#[inline(never)]
 pub(crate) fn fit_font(text: &str, room: i32, fonts: &[Font]) -> Font {
     let last = fonts.last().copied().unwrap_or(Font::Caption);
     fonts.iter().copied().find(|&f| text_width(text, f) as i32 <= room).unwrap_or(last)
@@ -316,6 +318,24 @@ pub(crate) fn wrapped_aligned(
         y += lh;
     }
     y
+}
+
+/// `text` wrapped to `width_px` in `font` from `x`, a line at each cap top of `caps`. Lines past
+/// the last cap are left out.
+pub(crate) fn lines_at_caps(
+    cv: &mut impl Surface,
+    text: &str,
+    x: i32,
+    caps: &[i32],
+    width_px: i32,
+    font: Font,
+    color: u16,
+) {
+    let mut lines = WrappedLines::new(text, width_px, font);
+    for &cap in caps {
+        let Some(line) = lines.next() else { return };
+        at_cap(cv, line, x, cap, font, TextAlign::Left, color);
+    }
 }
 
 /// The panel's 2 px line: the segment plus a twin offset 1 px across its dominant axis.

@@ -1016,7 +1016,7 @@ screens! {
     /// The route on the device map over its stats, then the full-height profile. A map base
     /// for the map band, but a static page: it is no ride view and redraws on no fix.
     RouteOverview(RouteOverviewScreen) => Caps { base: BaseContent::Map, reader: ReaderNeed::Always, recess: false, ..Caps::nav() },
-    /// START RIDE away from the route start: Ride to start, Join nearest, or Cancel.
+    /// START RIDE away from the route start: Ride to start, Join at, or Cancel.
     StartAway(StartAwayScreen) => Caps::nav(),
     /// The end of the loaded route during a ride: Finish ride, Ride on to the next trip day, or
     /// Keep riding. Only the card scheduler opens it, and it waits until the rider has closed
