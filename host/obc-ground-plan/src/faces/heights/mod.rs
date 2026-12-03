@@ -4,8 +4,8 @@
 //! Per point, each line near it gives its own surface (its curve's height on the mitre-quad frame plus
 //! bank times the metres across), its distance past its core and a presence that falls from 1 at the
 //! core's edge to 0 at its feather. A face that a line owns stands on that line's surface; a blend face (a
-//! junction's region or band, a joint's face, a beside face) is a normalized painter of its arms' surfaces.
-//! Two lines that no face relates meet in a step on the edge between their faces. Slopes start from the face
+//! junction's region or band, a joint's face, a beside face, a level crossing) is a normalized painter of its arms'
+//! surfaces. Two lines that no face relates meet in a step on the edge between their faces. Slopes start from the face
 //! plan's paved outline, at the paved field's height there (the records' outline edges): per host line
 //! a fill and a cut over its edges, released at the reach, and a smooth `min(cut, max(T, fill))`, where
 //! a line's cut rises to the bank of the other lines' fills (`slope`), so one wall stands at the lower
@@ -1696,13 +1696,13 @@ fn step(b: &Block, q: [f64; 2], recs: &[Rec], sides: &[(Height, Cause); 2], p: &
 /// the same, and the fixture check `slots_full` shows that no point has more.
 pub const REGIONS: usize = 3;
 
-/// A fading face at q: a blend face (a junction's region or shoulder band, a joint's face, a beside face) or a slab (the
-/// kerb rule), with its own surface `own` (the painter that relates its arms; a slab's host's field), and near each of
-/// its edges toward another paved face a fade to that face. Every face of one field (`field`: a junction's faces) reads
-/// the edges of all of them and skips the edges between two of them, so they meet with no step on their shared edges
-/// and at the seam corners. The owner face beyond of one of its arms gives that arm's surface, which is that face's
-/// height; an owner face of another line keeps its step on the edge. Another fading face gives the field of both faces'
-/// arms, the same from both sides.
+/// A fading face at q: a blend face (a junction's region or shoulder band, a joint's face, a beside face, a level
+/// crossing) or a slab (the kerb rule), with its own surface `own` (the painter that relates its arms; a slab's host's
+/// field), and near each of its edges toward another paved face a fade to that face. Every face of one field (`field`:
+/// a junction's faces) reads the edges of all of them and skips the edges between two of them, so they meet with no
+/// step on their shared edges and at the seam corners. The owner face beyond of one of its arms gives that arm's
+/// surface, which is that face's height; an owner face of another line keeps its step on the edge. Another fading face
+/// gives the field of both faces' arms, the same from both sides.
 /// Toward a slope or the terrain the face keeps its own surface: the slope starts at its outline from it. Per group of
 /// edges, D its least distance, s = smoothstep(D / `region_fade_m`) and ω = σ (1 − s) / s; the height is
 /// (own + Σ ω V) / (1 + Σ ω). So it is V on the edge, with V's slope there, and `own` from `region_fade_m` on. σ is an
@@ -1871,9 +1871,9 @@ fn by_label(
     let host = host(recs, lw(2));
     let water = b.water(lw(2));
     if rule == 3 && recs.iter().any(|r| r.water == water) {
-        // A blend face (a junction's region or shoulder band, a joint's face, a beside face) has no host: its arms of its
-        // kind present take part by the painter's priorities, and the face relates them, so they meet in it whichever
-        // lies nearest. With no record of its kind it is a host missing: the plain terrain.
+        // A blend face (a junction's region or shoulder band, a joint's face, a beside face, a level crossing) has no
+        // host: its arms of its kind present take part by the painter's priorities, and the face relates them, so they
+        // meet in it whichever lies nearest. With no record of its kind it is a host missing: the plain terrain.
         let id = label.unwrap_or(u32::MAX);
         let arms = arms_of(words, recs, id);
         let h = region(b, q, recs, (id, arms, painter(recs, arms, water)), items.blend, water, p);

@@ -1202,8 +1202,9 @@ fn h_ceiling(block: u32, q: vec2f, mpu: f32, at: vec2u) -> f32 {
 fn h_paved_at(block: u32, q: vec2f, mpu: f32, label: u32, rule: u32, material: u32, t: f32, start: u32) -> vec2f {
     var hp: HPoint;
     h_present(&hp, block, q, mpu, vec2u(material, M_NONE), start);
-    // A blend face (a junction's region or shoulder band, a joint's face, a beside face) has no host, and it relates its
-    // arms (its material, host and guest lines), as heights::by_label; with no record of its kind, the plain terrain.
+    // A blend face (a junction's region or shoulder band, a joint's face, a beside face, a level crossing) has no host,
+    // and it relates its arms (its material, host and guest lines), as heights::by_label; with no record of its kind,
+    // the plain terrain.
     let water = h_line_water(block, material);
     var kind = false;
     for (var k = 0u; k < hp.n; k++) {

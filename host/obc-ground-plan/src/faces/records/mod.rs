@@ -1239,7 +1239,7 @@ fn encode(
                 continue;
             }
             for &r in &rails {
-                let x = [Surface::Crossing as u32 | (w[0] & !0xff), w[1], w[2], r];
+                let x = [crossing_word(w[0]), w[1], w[2], r];
                 if !paired[l as usize].contains(&r) && !labels.contains(&x) {
                     paired[l as usize].push(r);
                     labels.push(x);
@@ -1656,6 +1656,11 @@ pub fn blend_edges(words: &[u32], q: [f64; 2]) -> impl Iterator<Item = BlendEdge
     words[start..start + n].iter().map(move |&k| blend_edge(words, k))
 }
 
+/// The first word of the crossing variant of a carriageway label's first word `w`: a blend face (`faces::label`).
+fn crossing_word(w: u32) -> u32 {
+    Surface::Crossing as u32 | (w & 0x00ff_ff00) | (HeightRule::Blend as u32) << 24
+}
+
 /// Blend edge k of a block.
 pub fn blend_edge(words: &[u32], k: u32) -> BlendEdge {
     let e = &words[words[11] as usize + BLEND * k as usize..][..BLEND];
@@ -1901,7 +1906,7 @@ fn decide(words: &[u32], covered: &[u32], q: [f64; 2], segs: &[u32]) -> Option<u
     let rail = rest.iter().find(|&&c| label(words, cand(words, c)[3])[0] & 0xff == Surface::RailBed as u32);
     // A beside face holds the other way in its crossing word, and stays a carriageway (`near`).
     if let (true, Some(&r)) = (l[0] & 0xff == Surface::Carriageway as u32 && l[3] == u32::MAX, rail) {
-        let want = [Surface::Crossing as u32 | (l[0] & !0xff), l[1], l[2], label(words, cand(words, r)[3])[2]];
+        let want = [crossing_word(l[0]), l[1], l[2], label(words, cand(words, r)[3])[2]];
         let found = (0..words[2]).find(|&x| label(words, x)[..4] == want);
         debug_assert!(found.is_some(), "no crossing variant of label {id} over a rail of the bin");
         if let Some(x) = found {

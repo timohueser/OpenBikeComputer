@@ -651,6 +651,15 @@ fn way_key(rules: &Rules, line: &WayLine) -> (u8, u8, u8) {
     (way_label(rules, line, 0).1, line.sec.rank as u8, 3)
 }
 
+/// The key of a way's own band, as the far block holds it: a forecourt's lane (`approach`) wins against every face.
+pub(crate) fn band_key(rules: &Rules, line: &WayLine) -> (u8, u8, u8) {
+    if line.approach {
+        (0, 0, 0)
+    } else {
+        way_key(rules, line)
+    }
+}
+
 fn way_label(rules: &Rules, line: &WayLine, leg: u8) -> (Label, u8) {
     let (rank, surface) = match (line.sec.water, line.rail) {
         (true, _) => (Rank::WaterLine, Surface::Water),
@@ -1565,8 +1574,8 @@ fn candidates<'a>(
     // takes its heights from its own line.
     for c in cands.iter_mut().filter(|c| c.relabel.is_none() && c.glob.is_none()) {
         let Some(line) = lines.get(c.line) else { continue };
-        if c.key == way_key(rules, line) && line.approach {
-            c.key = (0, 0, 0);
+        if c.key == way_key(rules, line) {
+            c.key = band_key(rules, line);
         }
     }
     // The rounds at the corners of the paved outline that no point's round shapes. Their key loses
@@ -2223,10 +2232,12 @@ fn decide(cands: &[Cand], lines: &[WayLine], mut at: Vec<u32>, q: [i64; 2]) -> L
             label = region.label;
         }
     }
-    // A beside face's crossing line is the other way: it stays a carriageway over a rail.
+    // A beside face's crossing line is the other way: it stays a carriageway over a rail. A crossing blends the way
+    // and the rail, so the rail stands on its own surface across the way.
     if label.surface == Surface::Carriageway && label.crossing.is_none() {
         if let Some(rail) = at.iter().map(|&c| &cands[c as usize]).find(|c| c.label.surface == Surface::RailBed) {
             label.surface = Surface::Crossing;
+            label.rule = HeightRule::Blend;
             label.crossing = rail.label.material;
             label.legs[1] = rail.label.legs[0];
         }
