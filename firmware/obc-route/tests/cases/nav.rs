@@ -969,12 +969,16 @@ fn a_remembered_leaf_yields_what_the_walk_yields() {
     let cold: Vec<_> = points.iter().map(|&p| records(&mut NavTileCache::new(), p)).collect();
     for pass in 0..2 {
         let before = index_reads(&warm);
+        let mut walked = 0;
         for (&p, cold) in points.iter().zip(&cold) {
             assert!(!cold.is_empty(), "the node at {p:?} is in the graph");
+            let reads = index_reads(&warm);
             assert_eq!(&records(&mut warm, p), cold, "pass {pass} at {p:?}");
+            walked += usize::from(index_reads(&warm) > reads);
         }
         if pass == 1 {
             assert!(index_reads(&warm) - before < before / 2, "the second pass descends for few nodes");
+            assert!(walked > 0, "a node on a leaf border still takes the walk");
         }
     }
 }
