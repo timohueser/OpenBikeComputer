@@ -311,7 +311,10 @@ def guek250_codes(archive, legend):
 def vector_files(files, entry, scratch):
     """Keep an unpacked part beside the output only while it is being read."""
     for name, source in sorted(files.items()):
-        if name.endswith(".7z"):
+        with open(source, "rb") as head:
+            # By its signature: a store file's name is the last part of its URL, which may have no suffix.
+            packed = head.read(6) == b"7z\xbc\xaf\x27\x1c"
+        if packed:
             with tempfile.TemporaryDirectory(dir=scratch) as work:
                 # The store names the archive by its digest. Extract only the selected data file.
                 subprocess.run(["7z", "e", "-t7z", "-r", "-aou", f"-o{work}", "--", str(source), entry["member"]],

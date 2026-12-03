@@ -2247,6 +2247,22 @@ version = "digest"
 keep = "archive"
 redistribute = true
 
+[[source]]
+id = "geology-dk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Danish surface geology at 1:25 000 for the TrailView lithology and material"
+licence = "CC-BY-4.0"
+licence_url = "https://doi.org/10.22008/FK2/SQI9ZB"
+attribution = "Danmarks Digitale Jordartskort 1:25 000, version 7.1 © GEUS"
+obligations = "Credit the source; name the licence"
+fetch = { kind = "http", url = "https://dataverse.geus.dk/api/access/datafile/100413" }
+extent = [8.0, 54.5, 15.2, 57.8]
+version = "digest"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"
