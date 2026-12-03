@@ -12,6 +12,11 @@ ok = "OK"
 cancel = "Cancelar"
 close = "Cerrar"
 
+# --- The state a switch row states under its name ---
+[switch]
+on = "Activado"
+off = "Desactivado"
+
 # --- The Menu overlay ---
 [menu]
 title = "MENÚ"
@@ -331,18 +336,23 @@ all_added_sub = "Quita uno antes"
 
 # --- Factory-reset settings screen ---
 [reset]
-erasing = "Borrando datos personales..."
-data_failed = "Datos no borrados. Comprueba la tarjeta y reintenta."
 retry = "Reintentar"
 power_cycle = "Apaga y vuelve a encender el OBC."
 phone_failed = "Teléfono no eliminado"
 title = "RESTABLECER"
 factory = "Restablecer"
-erases = "Borra ajustes, rutas, viajes y recorridos."
-saved_time = "Conserva los mapas."
-confirm = "Confirmar"
 keep_holding = "Sigue pulsando"
 hold_to_erase = "Mantén: borrar"
+erasing = "Borrando datos personales"
+erase = "Borrar"
+erase_list = "Ajustes\nEmparejamiento\nRutas y viajes\nRecorridos"
+keep = "Conservar"
+keep_list = "Mapas instalados"
+prepare = "Preparar"
+card = "Tarjeta SD"
+incomplete = "Borrado incompleto"
+check_card = "Comprueba la tarjeta."
+phone = "Emparejamiento"
 
 # --- The six POI categories (obcm §7.4): the browser's rows, the POI list's title, and the
 # "Up ahead" category picker all draw these ---

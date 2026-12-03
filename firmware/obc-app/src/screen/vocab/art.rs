@@ -1,5 +1,6 @@
-//! The drawings that more than one screen shows: this bike computer, and the three sensors at any
-//! scale. Each is plotted from primitives, so a drawing costs code and no bitmap.
+//! The drawings that more than one screen shows: this bike computer, the three sensors at any
+//! scale, and the line icons of the settings rows and the credit pages. Each is plotted from
+//! primitives, so a drawing costs code and no bitmap.
 
 use embedded_graphics::prelude::Point;
 use obc_render::{rect, Surface};
@@ -43,8 +44,10 @@ pub(crate) const SENSOR_UNITS: (f32, f32) = (45.0, 22.0);
 /// shows through its gaps. The drawings are data for one small plotter, which costs far less flash
 /// than code that calls the primitives one by one.
 pub(crate) fn sensor(cv: &mut impl Surface, slot: usize, x: i32, y: i32, k: f32, bg: u16) {
-    let pen = Pen { x, y, k };
-    let drawing = [STRAP, PEDAL, CRANK][slot.min(2)];
+    plot(cv, [STRAP, PEDAL, CRANK][slot.min(2)], Pen { x, y, k }, palette::CONTOUR, bg);
+}
+
+fn plot(cv: &mut impl Surface, drawing: &[(Shape, Paint)], pen: Pen, ink: u16, bg: u16) {
     for &(shape, paint) in drawing {
         let color = match paint {
             Paint::Steel => STEEL,
@@ -53,9 +56,55 @@ pub(crate) fn sensor(cv: &mut impl Surface, slot: usize, x: i32, y: i32, k: f32,
             Paint::White => palette::ART_WHITE,
             Paint::Wood => palette::WOOD,
             Paint::Subtext => palette::SUBTEXT,
+            Paint::Ink => ink,
         };
         pen.shape(cv, shape, color);
     }
+}
+
+/// A line icon: a settings category or row, or a credit page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Icon {
+    Bike,
+    Screen,
+    Speaker,
+    Bluetooth,
+    Bolt,
+    Wrench,
+    Ruler,
+    Clock,
+    Flag(crate::settings::Language),
+    Chip,
+    Info,
+    Reset,
+    Map,
+    Peak,
+    Code,
+}
+
+/// Draw `icon` centred on `c`, about 24 × 20 px, in `ink` over the colour `bg`.
+pub(crate) fn icon(cv: &mut impl Surface, icon: Icon, c: Point, ink: u16, bg: u16) {
+    let drawing = match icon {
+        Icon::Bluetooth => return super::chrome::ble_glyph(cv, c.x - 5, c.y, ink),
+        Icon::Flag(lang) => {
+            use super::flags::{draw_flag, FLAG_H, FLAG_W};
+            return draw_flag(cv, c.x - FLAG_W / 2, c.y - FLAG_H / 2, lang);
+        }
+        Icon::Bike => BIKE,
+        Icon::Screen => SCREEN,
+        Icon::Speaker => SPEAKER,
+        Icon::Bolt => BOLT,
+        Icon::Wrench => WRENCH,
+        Icon::Ruler => RULER,
+        Icon::Clock => CLOCK,
+        Icon::Chip => CHIP,
+        Icon::Info => INFO,
+        Icon::Reset => RESET,
+        Icon::Map => MAP,
+        Icon::Peak => PEAK,
+        Icon::Code => CODE,
+    };
+    plot(cv, drawing, Pen { x: c.x - 12, y: c.y - 10, k: 1.0 }, ink, bg);
 }
 
 /// A part of a sensor drawing, in tenths of a unit. Parts with an edge get a 1 px dark rim.
@@ -76,6 +125,12 @@ enum Shape {
     Fill([i16; 4]),
     /// A rounded 1 px outline.
     Outline([i16; 4]),
+    /// A 2 px line.
+    Stroke([i16; 4]),
+    /// A 2 px ring: the centre, then the radius.
+    Circle([i16; 2], i16),
+    /// A rounded 2 px outline.
+    Frame([i16; 4]),
 }
 
 #[derive(Clone, Copy)]
@@ -87,6 +142,8 @@ enum Paint {
     White,
     Wood,
     Subtext,
+    /// The ink the caller gives.
+    Ink,
 }
 
 use Paint::*;
@@ -160,6 +217,96 @@ const CRANK: &[(Shape, Paint)] = &[
     (Line([260, 132, 280, 136]), White),
 ];
 
+// The icons, in tenths of a pixel in a 24 × 20 px box.
+
+const BIKE: &[(Shape, Paint)] = &[
+    (Circle([50, 140], 50), Ink),
+    (Circle([190, 140], 50), Ink),
+    (Stroke([50, 140, 100, 70]), Ink),
+    (Stroke([100, 70, 170, 70]), Ink),
+    (Stroke([170, 70, 190, 140]), Ink),
+    (Stroke([50, 140, 120, 140]), Ink),
+    (Stroke([120, 140, 170, 70]), Ink),
+    (Stroke([90, 30, 100, 70]), Ink),
+    (Stroke([160, 30, 190, 30]), Ink),
+];
+
+const SCREEN: &[(Shape, Paint)] =
+    &[(Frame([50, 0, 140, 200]), Ink), (Outline([80, 30, 80, 100]), Ink), (Fill([110, 160, 20, 20]), Ink)];
+
+const SPEAKER: &[(Shape, Paint)] = &[
+    (Frame([20, 70, 50, 60]), Ink),
+    (Stroke([70, 70, 120, 30]), Ink),
+    (Stroke([120, 30, 120, 170]), Ink),
+    (Stroke([70, 130, 120, 170]), Ink),
+    (Stroke([150, 70, 160, 100]), Ink),
+    (Stroke([160, 100, 150, 130]), Ink),
+    (Stroke([180, 40, 200, 100]), Ink),
+    (Stroke([200, 100, 180, 160]), Ink),
+];
+
+const BOLT: &[(Shape, Paint)] =
+    &[(Triangle([160, 0, 60, 120, 140, 110]), Ink), (Triangle([90, 90, 180, 80, 80, 200]), Ink)];
+
+const WRENCH: &[(Shape, Paint)] = &[
+    (Stroke([40, 180, 140, 80]), Ink),
+    (Stroke([50, 190, 150, 90]), Ink),
+    (Dot([160, 60], 60), Ink),
+    (Dot([190, 30], 35), Bg),
+];
+
+const RULER: &[(Shape, Paint)] = &[
+    (Frame([10, 50, 220, 100]), Ink),
+    (Line([60, 60, 60, 90]), Ink),
+    (Line([100, 60, 100, 110]), Ink),
+    (Line([140, 60, 140, 90]), Ink),
+    (Line([180, 60, 180, 110]), Ink),
+];
+
+const CLOCK: &[(Shape, Paint)] =
+    &[(Circle([120, 100], 95), Ink), (Stroke([120, 100, 120, 40]), Ink), (Stroke([120, 100, 160, 130]), Ink)];
+
+const CHIP: &[(Shape, Paint)] = &[
+    (Frame([60, 40, 120, 120]), Ink),
+    (Stroke([95, 10, 95, 40]), Ink),
+    (Stroke([140, 10, 140, 40]), Ink),
+    (Stroke([95, 160, 95, 190]), Ink),
+    (Stroke([140, 160, 140, 190]), Ink),
+    (Stroke([30, 75, 60, 75]), Ink),
+    (Stroke([30, 120, 60, 120]), Ink),
+    (Stroke([180, 75, 210, 75]), Ink),
+    (Stroke([180, 120, 210, 120]), Ink),
+];
+
+const INFO: &[(Shape, Paint)] =
+    &[(Circle([120, 100], 95), Ink), (Fill([110, 40, 20, 20]), Ink), (Fill([110, 80, 20, 70]), Ink)];
+
+const RESET: &[(Shape, Paint)] =
+    &[(Circle([120, 100], 85), Ink), (Fill([20, 0, 90, 70]), Bg), (Triangle([20, 30, 100, 30, 40, 100]), Ink)];
+
+const MAP: &[(Shape, Paint)] = &[
+    (Frame([10, 10, 220, 180]), Ink),
+    (Fill([80, 10, 80, 180]), Subtext),
+    (Stroke([80, 10, 80, 190]), Ink),
+    (Stroke([160, 10, 160, 190]), Ink),
+];
+
+const PEAK: &[(Shape, Paint)] = &[
+    (Stroke([10, 180, 120, 20]), Ink),
+    (Stroke([120, 20, 230, 180]), Ink),
+    (Stroke([10, 180, 230, 180]), Ink),
+    (Stroke([80, 80, 120, 110]), Wood),
+    (Stroke([120, 110, 160, 80]), Wood),
+];
+
+const CODE: &[(Shape, Paint)] = &[
+    (Stroke([70, 40, 20, 100]), Ink),
+    (Stroke([20, 100, 70, 160]), Ink),
+    (Stroke([170, 40, 220, 100]), Ink),
+    (Stroke([220, 100, 170, 160]), Ink),
+    (Stroke([140, 20, 100, 180]), Ink),
+];
+
 /// Plots a drawing in units of `k` pixels from `(x, y)`.
 #[derive(Clone, Copy)]
 struct Pen {
@@ -215,6 +362,19 @@ impl Pen {
                 let (x0, y0) = (self.len(u), self.len(v));
                 let (w, h) = ((self.len(u + w) - x0).max(1), (self.len(v + h) - y0).max(1));
                 cv.round_outline(rect(self.x + x0, self.y + y0, w, h), 1, color);
+            }
+            Stroke([u0, v0, u1, v1]) => stroke2(cv, self.p(u0, v0), self.p(u1, v1), color),
+            Circle([u, v], radius) => {
+                let (c, r) = (self.p(u, v), self.len(radius));
+                for r in [r, r - 1] {
+                    cv.round_outline(rect(c.x - r, c.y - r, 2 * r + 1, 2 * r + 1), r as u32, color);
+                }
+            }
+            Frame([u, v, w, h]) => {
+                let (x0, y0) = (self.len(u), self.len(v));
+                let (w, h) = (self.len(u + w) - x0, self.len(v + h) - y0);
+                cv.round_outline(rect(self.x + x0, self.y + y0, w, h), 2, color);
+                cv.round_outline(rect(self.x + x0 + 1, self.y + y0 + 1, w - 2, h - 2), 1, color);
             }
         }
     }

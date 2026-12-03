@@ -7,6 +7,7 @@ mod about;
 mod add_field;
 /// The bike sprites for the ride-start card that has no route.
 pub(crate) mod bike_icons;
+mod clock;
 mod fields;
 mod language;
 pub(crate) mod page;

@@ -12,6 +12,11 @@ ok = "OK"
 cancel = "Annuler"
 close = "Fermer"
 
+# --- The state a switch row states under its name ---
+[switch]
+on = "Activé"
+off = "Désactivé"
+
 # --- The Menu overlay ---
 [menu]
 title = "MENU"
@@ -225,7 +230,7 @@ title = "DATE & HEURE"
 gps_fix = "Fix GPS"
 searching = "Recherche fix"
 local_time = "Heure locale"
-offset = "Décalage UTC"
+offset = "Écart UTC"
 utc = "UTC "
 
 # --- Ride settings ---
@@ -331,18 +336,23 @@ all_added_sub = "Retirez-en un"
 
 # --- Factory-reset settings screen ---
 [reset]
-erasing = "Effacement des données..."
-data_failed = "Données non effacées. Vérifiez la carte mémoire et réessayez."
 retry = "Réessayer"
 power_cycle = "Éteignez puis rallumez l'OBC."
 phone_failed = "Téléphone non supprimé"
 title = "RÉINITIALISER"
 factory = "Réinit. usine"
-erases = "Efface réglages, itinéraires, voyages et sorties."
-saved_time = "Conserve les cartes."
-confirm = "Confirmer"
 keep_holding = "Maintenez"
 hold_to_erase = "Tenez: effacer"
+erasing = "Effacement des données"
+erase = "Effacer"
+erase_list = "Réglages\nTéléphone associé\nParcours, voyages\nSorties"
+keep = "Conserver"
+keep_list = "Cartes installées"
+prepare = "Préparer"
+card = "Carte mémoire"
+incomplete = "Effacement incomplet"
+check_card = "Vérifiez la carte mémoire."
+phone = "Téléphone associé"
 
 # --- The six POI categories (obcm §7.4): the browser's rows, the POI list's title, and the
 # "Up ahead" category picker all draw these ---
