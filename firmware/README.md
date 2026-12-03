@@ -121,6 +121,9 @@ and resets into `obc-boot` ([its README](obc-boot/README.md) has the LED codes).
   are never arms. Peak View gives the block back on Back.
 - The display coprocessor (FLPR) is shared in time between the panel scan and the card host.
   Never stop it in the middle of a scan or switch it in the middle of a transfer.
+- Reset the board through `board::reset()`, never `SCB::sys_reset()` directly: a soft reset
+  needs constant-latency mode first (nRF54LM20A anomaly 63), or part of the device can stay
+  not reset.
 - The bootloader is flashed once and never updated. So the OBCU header stays at version 1: a
   new field would brick every device in the field. The armer in the app checks the signature.
 - `obc-dfu/keys/obcu-release.pub` is still the test key. [`obc-dfu/keys/README.md`](obc-dfu/keys/README.md)

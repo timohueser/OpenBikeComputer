@@ -67,7 +67,7 @@ pub(crate) async fn run_map_recovery(
         let changed = recovery.update(transfer);
         while let Ok(gesture) = crate::input_plane::GESTURES.try_receive() {
             if !redraw && !changed && recovery.restart_requested(gesture) && !crate::flat_store::transfer_active() {
-                cortex_m::peripheral::SCB::sys_reset();
+                crate::board::reset();
             }
         }
         while crate::input_plane::CHORDS.try_receive().is_ok() {}
