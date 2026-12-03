@@ -159,9 +159,9 @@ class Legend:
                 return q["code"]
         return found[2] if found else 0
 
-    def table(self, values=None):
-        """The codes of the byte values 0 to 255, each the native class that `values` names for it."""
-        return np.array([self(value if values is None else values.get(str(value))) for value in range(256)], np.uint8)
+    def table(self, values=None, count=256):
+        """The codes of the raster values 0 to `count` - 1, each the native class that `values` names for it."""
+        return np.array([self(value if values is None else values.get(str(value))) for value in range(count)], np.uint8)
 
     def where(self, field):
         """An ArcGIS `where` that keeps the features whose `field` may have a class."""
@@ -261,7 +261,7 @@ class Units(Burn):
                 source, names = ispra_units(source, legend)
                 layer_of = layer
                 options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
-            elif name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
+            elif name.endswith(".zip") or (layer and zipfile.is_zipfile(source)):
                 source, layer_of = zipped_vector(source, layer)
             else:
                 source, layer_of = str(source), layer if name.endswith(".gpkg") else None
@@ -311,7 +311,10 @@ def guek250_codes(archive, legend):
 def vector_files(files, entry, scratch):
     """Keep an unpacked part beside the output only while it is being read."""
     for name, source in sorted(files.items()):
-        if name.endswith(".7z"):
+        with open(source, "rb") as head:
+            # By its signature: a store file's name is the last part of its URL, which may have no suffix.
+            packed = head.read(6) == b"7z\xbc\xaf\x27\x1c"
+        if packed:
             with tempfile.TemporaryDirectory(dir=scratch) as work:
                 # The store names the archive by its digest. Extract only the selected data file.
                 subprocess.run(["7z", "e", "-t7z", "-r", "-aou", f"-o{work}", "--", str(source), entry["member"]],
@@ -367,12 +370,12 @@ def osm_polygons(path, legends):
     return [Polygons(polygons) for polygons in found]
 
 
-def raster(paths, transform, size=tiles.TILE):
+def raster(paths, transform, size=tiles.TILE, dtype=np.uint8):
     """The values of the rasters on the EPSG:3857 grid `transform`, nearest; 0 where they have none."""
     import rasterio
     from rasterio.warp import Resampling, reproject
 
-    out = np.zeros((size, size), np.uint8)
+    out = np.zeros((size, size), dtype)
     for path in paths:
         with rasterio.open(path) as src:
             reproject(rasterio.band(src, 1), out, dst_transform=transform, dst_crs="EPSG:3857", resampling=Resampling.nearest,
@@ -382,25 +385,34 @@ def raster(paths, transform, size=tiles.TILE):
 
 class Raster:
     """A raster source: its legend's codes, and with `px_m`, its shores rounded. With `values`, a raster
-    value is the native class that `values` names for it."""
+    value is the native class that `values` names for it. With `member`, a zip's GeoTIFF is the one whose
+    name it matches. A 16-bit raster is read as 16 bits, as its classes run past 255."""
 
     def __init__(self, entry, files, legend, vocabulary, scratch):
         import shutil
+
+        import rasterio
 
         self.paths, self.px_m, self.vocabulary = [], entry.get("px_m"), vocabulary
         for i, (name, path) in enumerate(sorted(files.items())):
             if name.lower().endswith(".zip"):
                 # Reproject many tiles from the same TIFF. Seeking inside a deflated member reinflates it.
                 with zipfile.ZipFile(path) as archive:
-                    member, = [m for m in archive.namelist() if m.lower().endswith((".tif", ".tiff"))]
+                    member, = [m for m in archive.namelist() if m.lower().endswith((".tif", ".tiff"))
+                               and fnmatch.fnmatchcase(Path(m).name, entry.get("member", "*"))]
                     path = scratch / f"{entry['source']}-{i}.tif"
                     with archive.open(member) as src, path.open("wb") as dst:
                         shutil.copyfileobj(src, dst, 1 << 20)
             self.paths.append(path)
-        self.table = legend.table(entry.get("values"))
+        widths = []
+        for path in self.paths:
+            with rasterio.open(path) as src:
+                widths.append(np.dtype(src.dtypes[0]))
+        self.dtype = np.result_type(np.uint8, *widths)
+        self.table = legend.table(entry.get("values"), np.iinfo(self.dtype).max + 1)
 
     def __call__(self, tile):
-        codes = self.table[raster(self.paths, tile.transform)]
+        codes = self.table[raster(self.paths, tile.transform, dtype=self.dtype)]
         return self.vocabulary.round_shores(codes, self.px_m, tile.texel) if self.px_m else codes
 
 

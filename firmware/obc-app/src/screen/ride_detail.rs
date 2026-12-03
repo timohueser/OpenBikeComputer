@@ -22,9 +22,9 @@ use obc_route::RideTrackFacts;
 
 use super::route_overview::{climb_arrow, ARROW_W};
 use super::vocab::band::draw_profile;
-use super::vocab::chrome::{empty_state, title_chrome, title_frame};
+use super::vocab::chrome::{empty_state, name_chrome, name_frame, title_frame};
 use super::vocab::fmt::{duration_hms, write_date_weekday};
-use super::vocab::rows::{detail_totals, draw_guarded_rows, ledger_row, GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{detail_totals, draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
 use super::vocab::tiles::{graph_field, GraphBlock};
 use super::vocab::track_map::{draw_track_map, Track};
 use crate::effort::Metric;
@@ -133,7 +133,6 @@ impl RideDetailScreen {
         D: DrawTarget,
         F: Fn(u16) -> D::Color,
     {
-        use palette::*;
         let (w, h) = (rx.w, rx.h);
         let Some(ride) = rx.rides.get(self.ride).map(|entry| &entry.summary) else {
             title_frame(cv, w, h, rx.t(Msg::RideStartTitle), "");
@@ -145,21 +144,21 @@ impl RideDetailScreen {
         match self.page(ride) {
             0 => {
                 totals_page(cv, rx, ride);
-                title_chrome(cv, w, h, &ride.name, &counter);
+                name_chrome(cv, w, h, &ride.name, &counter);
             }
             1 => {
-                title_frame(cv, w, h, &ride.name, &counter);
+                name_frame(cv, w, h, &ride.name, &counter);
                 elevation_page(cv, rx, ride);
             }
             _ => {
-                title_frame(cv, w, h, &ride.name, &counter);
+                name_frame(cv, w, h, &ride.name, &counter);
                 sensor_page(cv, rx, ride);
             }
         }
 
         if self.delete_enabled(rx.recording, rx.rides.len()) {
-            let items = [MenuItem { label: rx.t(Msg::RideDetailDeleteRide), guard: true }];
-            draw_guarded_rows(cv, &items, 0, rx.hold_progress, WARNING, delete_row(w, h));
+            let items = [MenuItem { label: rx.t(Msg::RideDetailDeleteRide), guard: Guard::HoldLoses }];
+            draw_guarded_rows(cv, &items, 0, rx.hold_progress, delete_row(w, h));
         }
     }
 }

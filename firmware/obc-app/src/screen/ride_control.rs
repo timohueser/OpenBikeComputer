@@ -15,7 +15,7 @@ use crate::RecorderIntent;
 
 use super::vocab::chrome::title_frame;
 use super::vocab::list;
-use super::vocab::rows::{draw_guarded_rows, ledger_row, GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, Render, Transition};
 
 /// The ride-so-far ledger: three caption/value rows under the title bar.
@@ -28,7 +28,7 @@ const OPTION_ROW_H: i32 = 38;
 const OPTION_GAP: i32 = 8;
 
 /// Per-row guard flags. Finish and Discard are irreversible.
-const GUARDS: [bool; 3] = [false, true, true];
+const GUARDS: [Guard; 3] = [Guard::Press, Guard::Hold, Guard::HoldLoses];
 
 const FINISH: usize = 1;
 const DISCARD: usize = 2;
@@ -45,14 +45,14 @@ impl RideControl {
 
     /// True when the highlighted row fills for a hold, which makes the app repaint that fill.
     pub fn selection_is_guarded(&self) -> bool {
-        GUARDS[self.selected.min(GUARDS.len() - 1)]
+        GUARDS[self.selected.min(GUARDS.len() - 1)].needs_hold()
     }
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         match g {
             Gesture::Step(n) => list::on_step(&mut self.selected, n, GUARDS.len()),
             Gesture::Press => {
-                if GUARDS[self.selected.min(GUARDS.len() - 1)] {
+                if GUARDS[self.selected.min(GUARDS.len() - 1)].needs_hold() {
                     Transition::None
                 } else {
                     cx.activity.mode = Mode::Riding;
@@ -109,7 +109,7 @@ impl RideControl {
             MenuItem { label: rx.t(Msg::RideControlFinish), guard: GUARDS[1] },
             MenuItem { label: rx.t(Msg::RideControlDiscard), guard: GUARDS[2] },
         ];
-        draw_guarded_rows(cv, &items, self.selected, rx.hold_progress, WARNING, geo);
+        draw_guarded_rows(cv, &items, self.selected, rx.hold_progress, geo);
     }
 }
 

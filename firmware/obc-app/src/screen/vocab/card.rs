@@ -5,7 +5,7 @@ use obc_render::Surface;
 use crate::input::Gesture;
 
 use super::list;
-use super::rows::{draw_guarded_rows, GuardedRowsGeometry, MenuItem};
+use super::rows::{draw_guarded_rows, Guard, GuardedRowsGeometry, MenuItem};
 
 /// The screen-level result of one action-row gesture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +27,7 @@ impl ActionRows {
     }
 
     /// Apply one gesture. `guards` tells which rows need a hold instead of a press.
-    pub(crate) fn handle(&mut self, gesture: Gesture, guards: &[bool]) -> CardEvent {
+    pub(crate) fn handle(&mut self, gesture: Gesture, guards: &[Guard]) -> CardEvent {
         if guards.is_empty() {
             return if matches!(gesture, Gesture::Back) { CardEvent::Dismiss } else { CardEvent::None };
         }
@@ -49,8 +49,8 @@ impl ActionRows {
     }
 
     /// Whether the selected row requires a hold.
-    pub(crate) fn selection_is_guarded(&self, guards: &[bool]) -> bool {
-        guards.get(self.selected).copied().unwrap_or(false)
+    pub(crate) fn selection_is_guarded(&self, guards: &[Guard]) -> bool {
+        guards.get(self.selected).is_some_and(|g| g.needs_hold())
     }
 
     pub(crate) fn draw(
@@ -58,10 +58,9 @@ impl ActionRows {
         cv: &mut impl Surface,
         items: &[MenuItem],
         hold_progress: f32,
-        fill: u16,
         geometry: GuardedRowsGeometry,
     ) {
-        draw_guarded_rows(cv, items, self.selected, hold_progress, fill, geometry);
+        draw_guarded_rows(cv, items, self.selected, hold_progress, geometry);
     }
 }
 
@@ -69,8 +68,8 @@ impl ActionRows {
 mod tests {
     use super::*;
 
-    const OPEN: [bool; 3] = [false; 3];
-    const GUARDED: [bool; 2] = [false, true];
+    const OPEN: [Guard; 3] = [Guard::Press; 3];
+    const GUARDED: [Guard; 2] = [Guard::Press, Guard::HoldLoses];
 
     #[test]
     fn forward_and_backward_steps_wrap() {

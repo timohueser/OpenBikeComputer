@@ -1,0 +1,4 @@
+name = "SGU Berggrund 1:50 000–1:250 000, GeoPackage"
+sources = ["geology-se"]
+coverage = "Sweden"
+urls = ["https://resource.sgu.se/data/oppnadata/berggrund50k-250k/berggrund50k-250k.zip"]

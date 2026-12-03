@@ -6,6 +6,12 @@
 # Fixed-width layouts (stat-tile captions, settings values, the waypoint panel) are
 # abbreviated to fit; format glue (leading/trailing spaces, \n) is preserved verbatim.
 
+# --- The exits: OK closes a notice, Cancel leaves a decision, Close leaves an offer ---
+[exit]
+ok = "OK"
+cancel = "Cancelar"
+close = "Cerrar"
+
 # --- The Menu overlay ---
 [menu]
 title = "MENÚ"
@@ -300,7 +306,8 @@ searching = "Buscando"
 connecting = "Conectando"
 connected = "Conectado"
 scanning = "Buscando..."
-forget = "Olvidar sensor"
+hold = ""
+to_forget = "largo: olvidar"
 wake_strap = "Ponte la banda"
 wake_cranks = "Pedalea un poco"
 
@@ -413,7 +420,6 @@ no_days = "Sin días"
 title = "ELIMINAR VIAJE"
 warn = "Elimina el viaje y todas sus rutas"
 confirm = "Eliminar todo"
-cancel = "Cancelar"
 
 # --- Route overview screen ---
 [route_overview]
@@ -432,7 +438,6 @@ new_route = "NUEVA RUTA"
 [route_received]
 title = "RUTA RECIBIDA"
 view_route = "Ver ruta"
-dismiss = "Descartar"
 route_removed = "Ruta eliminada"
 updated_title = "RUTA ACTUALIZ."
 active_route = "Ruta activa"
@@ -443,7 +448,6 @@ new_version = "la nueva versión"
 [trip_received]
 title = "VIAJE RECIBIDO"
 view_trip = "Ver viaje"
-dismiss = "Descartar"
 route_one = "ruta"
 routes = "rutas"
 trip_removed = "Viaje eliminado"
@@ -454,7 +458,6 @@ received_title = "RUTA RECIBIDA"
 active_title = "RUTA ACTIVA"
 swap = "Cambiar ruta"
 finish_new = "Acabar y nueva"
-cancel = "Cancelar"
 route_removed = "Ruta eliminada"
 recording = "Grabando salida"
 
@@ -485,7 +488,6 @@ ride_to_start = "Ir al inicio"
 then_route = ", luego la ruta"
 join_nearest = "Punto más cercano"
 away_at = " lejos, en "
-cancel = "Cancelar"
 
 # --- Arrival at the end of the route ---
 [arrival]
@@ -520,7 +522,6 @@ trip_done = "VIAJE HECHO"
 tomorrow = "MAÑANA"
 # After the time estimate: "~3:30 h est."
 est = "est."
-ok = "OK"
 
 # --- Configuración inicial ---
 [setup]
@@ -569,13 +570,11 @@ repair_failed = "Reparación fallida"
 discard_failed = "Descarte fallido"
 unrepairable = "Tarjeta averiada"
 retry = "Reintentar"
-leave = "Atrás"
 
 # --- Route-less ride start card ---
 [ride_start]
 title = "SALIDA"
 start_ride = "Empezar"
-back = "Atrás"
 gps = "GPS"
 fix = "fijo"
 searching = "buscando.."
@@ -618,7 +617,6 @@ confirm_title = "ACTUALIZAR"
 same_version = "Esta versión ya está instalada."
 no_undo = "No hay deshacer automático."
 install = "Instalar"
-cancel = "Cancelar"
 preparing = "Preparando..."
 installing = "Instalando la actualización"
 installing_body = "El LED parpadea durante la instalación. Después se reinicia el dispositivo."
@@ -742,7 +740,6 @@ planning_route = "Calculando ruta"
 add_stop = "Desvío"
 go_here = "Ir aquí"
 saving = "Guardando"
-back_map = "Volver al mapa"
 visit_unavailable = "Sin visita"
 more_landmarks = "Más lugares"
 within = "En un radio"

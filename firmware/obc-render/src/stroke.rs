@@ -383,16 +383,23 @@ impl<'a, D: DrawTarget> Stroker<'a, D> {
         if r < 1 {
             return;
         }
-        let r2 = (r * r) as f32;
-        for dy in -r..=r {
-            let y = cy + dy;
-            if y < 0 || y >= self.h {
-                continue;
+        let mut row = |y: i32, hw: i32| {
+            if y >= 0 && y < self.h {
+                let span = Rectangle::new(Point::new(cx - hw, y), Size::new((2 * hw + 1) as u32, 1));
+                let _ = self.target.fill_solid(&span, self.color);
             }
-            let hw = libm::sqrtf((r2 - (dy * dy) as f32).max(0.0)) as i32;
-            let _ = self
-                .target
-                .fill_solid(&Rectangle::new(Point::new(cx - hw, y), Size::new((2 * hw + 1) as u32, 1)), self.color);
+        };
+        // The half-width of row `dy` is `floor(sqrt(r² - dy²))`. It only shrinks as `dy` grows, so
+        // one descending integer search serves the whole disc and no row takes a square root.
+        let r2 = r * r;
+        let mut hw = r;
+        row(cy, hw);
+        for dy in 1..=r {
+            while hw * hw > r2 - dy * dy {
+                hw -= 1;
+            }
+            row(cy - dy, hw);
+            row(cy + dy, hw);
         }
     }
 }
@@ -785,7 +792,7 @@ mod tests {
     /// Fill `quad` through both fillers, returning the two framebuffers for comparison.
     fn draw_both(quad: &[Point; 4]) -> (Grid, Grid) {
         let mut generic = Grid::new();
-        let mut xs: Vec<f32, MAX_CROSSINGS> = Vec::new();
+        let mut xs: Vec<i32, MAX_CROSSINGS> = Vec::new();
         fill_polygon(&mut generic, quad, &[4usize], BinaryColor::On, GW, GH, &mut xs);
         let mut specialized = Grid::new();
         fill_convex_quad(&mut specialized, quad, BinaryColor::On, GW, GH);

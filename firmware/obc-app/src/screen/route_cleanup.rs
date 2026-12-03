@@ -2,7 +2,7 @@
 use super::vocab::{
     card::{ActionRows, CardEvent},
     chrome::{title_frame, wrapped, TITLE_BAR_H},
-    rows::{GuardedRowsGeometry, MenuItem},
+    rows::{Guard, GuardedRowsGeometry, MenuItem},
 };
 use super::{palette, Ctx, Render, Transition};
 use crate::device_core::StoreIdentity;
@@ -10,7 +10,7 @@ use crate::{input::Gesture, Msg};
 use obc_render::Surface;
 
 const WEEKS: [u32; 6] = [1, 2, 4, 8, 12, 26];
-const GUARDS: [bool; 3] = [false, true, false];
+const GUARDS: [Guard; 3] = [Guard::Press, Guard::HoldLoses, Guard::Press];
 
 #[derive(Debug)]
 pub struct RouteCleanupScreen {
@@ -126,11 +126,11 @@ impl RouteCleanupScreen {
             Msg::RouteCleanupAge26,
         ][self.age]);
         let items = [
-            MenuItem { label: age, guard: false },
-            MenuItem { label: rx.t(Msg::RouteCleanupDelete), guard: true },
-            MenuItem { label: rx.t(Msg::TripDeleteCancel), guard: false },
+            MenuItem { label: age, guard: GUARDS[0] },
+            MenuItem { label: rx.t(Msg::RouteCleanupDelete), guard: GUARDS[1] },
+            MenuItem { label: rx.t(Msg::ExitCancel), guard: GUARDS[2] },
         ];
-        self.actions.draw(cv, &items, rx.hold_progress, palette::WARNING, GuardedRowsGeometry::card(rx.w, end + 8));
+        self.actions.draw(cv, &items, rx.hold_progress, GuardedRowsGeometry::card(rx.w, end + 8));
     }
 }
 
