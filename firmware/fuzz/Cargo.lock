@@ -252,6 +252,14 @@ name = "obc-crc"
 version = "0.1.0"
 
 [[package]]
+name = "obc-dem"
+version = "0.1.0"
+dependencies = [
+ "obc-elevation",
+ "obc-formats",
+]
+
+[[package]]
 name = "obc-dfu"
 version = "0.1.0"
 dependencies = [
@@ -301,12 +309,15 @@ dependencies = [
  "obc-app",
  "obc-ble",
  "obc-crc",
+ "obc-dem",
  "obc-dfu",
  "obc-display",
  "obc-elevation",
  "obc-flat-device",
  "obc-formats",
  "obc-link",
+ "obc-map-scene",
+ "obc-ports",
  "obc-reader",
  "obc-render",
  "obc-route",
