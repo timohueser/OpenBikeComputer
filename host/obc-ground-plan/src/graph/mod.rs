@@ -507,13 +507,13 @@ pub struct Fault {
     pub what: String,
 }
 
-/// The cell square grown by `MARGIN_M` at its edge nearer the pole: [x0, y0, x1, y1], closed.
 /// The OSM `layer` of a part's feature, 0 where none is tagged or it is no number.
 pub(crate) fn layer(input: &CellInput, feature: FeatureRef) -> i64 {
     let tags = &input.features[feature.0 as usize].tags;
     tags.get("layer").and_then(|l| l.trim().parse().ok()).unwrap_or(0)
 }
 
+/// The cell square grown by `MARGIN_M` at its edge nearer the pole: [x0, y0, x1, y1], closed.
 pub fn work_area(cell: CellKey) -> [i64; 4] {
     let o = cell.origin();
     let pole = if o.y < 1 << (FRAME_BITS - 1) { o.y } else { o.y + CELL_UNITS };

@@ -103,7 +103,7 @@ const DECK_GRID_M: f64 = 0.5;
 const SHORT_M: f64 = 0.1;
 /// End line points shorter than that, measured on the revision 17 fixture: the count must not grow.
 const SHORT_MAX: usize = 22;
-/// Steps between the carriageways' owner faces of two ways, measured on the revision 50 fixture, whose tiles carry no
+/// Steps between the carriageways' owner faces of two lines, measured on the revision 50 fixture, whose tiles carry no
 /// level bits: the count must not grow.
 const BESIDE_MAX: usize = 1636;
 /// The places of the ripple report (latitude, longitude).
@@ -227,7 +227,7 @@ pub fn every_fixture_cell_keeps_its_steps_on_face_edges_and_agrees_with_its_neig
         levels[0], levels[1], levels[2], levels[3], levels[4]
     );
     println!("steps between water and a way (not gated): {}, greatest {:.2} m", apart.0, apart.1);
-    println!("steps between the carriageways of two ways: {beside}");
+    println!("steps between the carriageways of two lines: {beside}");
     // The five steepest places, each the steepest pair within `LEVEL_REACH_M` of it.
     steep.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut worst: Vec<([f64; 2], f64)> = Vec::new();
@@ -270,7 +270,7 @@ pub fn every_fixture_cell_keeps_its_steps_on_face_edges_and_agrees_with_its_neig
         share(1.0)
     );
     assert!(inside <= INSIDE_MAX, "{inside} steps inside faces");
-    assert!(beside <= BESIDE_MAX, "{beside} steps between the carriageways of two ways");
+    assert!(beside <= BESIDE_MAX, "{beside} steps between the carriageways of two lines");
     assert!(edges <= EDGE_MAX, "{edges} steps at label edges with no rule");
     assert!(kerbs <= KERB_OFF_MAX, "{kerbs} kerb steps off their rise");
     assert!(walls <= WALL_STEPS_MAX, "{walls} wall-top steps over {WALL_STEP_GRADE} m/m");

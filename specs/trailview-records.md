@@ -25,7 +25,7 @@ the layout changes `MAGIC`.
 | head | `HEAD` words: `MAGIC`; the counts of candidates, labels and lines; the offsets of the candidates, labels, lines, samples, extras and bin headers; the cell's row of zoom 16; the offset of the blend edges; the offset of the junction table and the count of its records; the offset of the outline edges; the offset of the sidewalks' table |
 | rules | `heights::RULES` words: the rule values of the heights (`HeightRules::words`) |
 | candidates | `CAND` words each: kind, key, glob order, label, line, then offset and count of its discs, beyond cuts and parts in the extras |
-| labels | `LABEL` words each: surface, owner kind, rank, height rule; owner id (a junction's: the index of its junction record); material line; rail line of a crossing; 4 host lines (a forecourt's: its lanes'); 4 other lines (none for a junction: its record holds its arms) |
+| labels | `LABEL` words each: surface, owner kind, rank, height rule; owner id (a junction's: the index of its junction record); material line; rail line of a crossing (a beside face's: the other way's line); 4 host lines (a forecourt's: its lanes'); 4 other lines (none for a junction: its record holds its arms) |
 | lines | `LINE` words each, one per leg of a way (`legs`), a way's legs in order, the water after the ways: way, finish code (0 for water) with flags, material and the leg (`LEG_SHIFT`), first sample, sample count, cut, fill, reach (m), the painter's rank (0 for a forecourt, the approach of a clear opening, else the class rank + 1), shoulder, verge (m), return grade, half-width (m), the kind of each end, the steepest fill and cut, the fill's rise and crest (m); then the ceiling lines (`CEILING`), whose cut and fill words hold their flat ends and whose return grade holds their drop |
 | samples | `SAMPLE` words each: x, y, half-width (units), metres along, glob order, height, bank, grade, mitre direction x, y, health radius left and right (units) |
 | extras | discs (`DISC` words), beyond cuts (a cut and a label), parts (a way and two cuts, each with a flag) |
@@ -41,7 +41,7 @@ plus half a unit) + 128 << 16, its run count, then per run a vertex count and th
 of a ring's consecutive edges that meet the bin grown by `MARGIN_M`. The vertices are the rings'
 own, so two cells hold the same edges. A segment item `line | sample << 16` is the centre line
 from that sample to the next. A blend edge is an edge of the overlay's faces between a blend face
-(a junction's region or band, a joint's face, a platform) and a face of another label, with the blend face on its left (the side
+(a junction's region or band, a joint's face, a beside face) and a face of another label, with the blend face on its left (the side
 where cross(b − a, q − a) > 0); a bin lists by index every one within `MARGIN_M` of its square. A
 bin lists by index every outline edge within its host's reach of its square, by host line.
 Two cells give a point the same distance to the blend edges, bit for bit below

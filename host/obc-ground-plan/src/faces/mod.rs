@@ -1496,7 +1496,7 @@ fn candidates<'a>(
     }
     stats.ways = lines.len() as u32;
     if level == 0 {
-        cands.extend(beside::regions(&ctx, input, &lines));
+        cands.extend(beside::regions(&ctx, input, &lines, bx));
         cands.extend(platform::candidates(&ctx, input, &lines, bx, &mut stats));
         // A culvert's zone lies within `REACH_M` of its crossing.
         let (zones, found) = culverts::candidates(&ctx, &lines, reach(culverts::REACH_M));
@@ -1714,8 +1714,8 @@ fn band_cand(plan: &PlanRules, lines: &[WayLine], line: Option<usize>, k: usize,
 /// Splits every candidate that gives the label of a way with legs (`legs`) but a forecourt's carriageway, or that is
 /// one of its own band layers: the medial lines between its legs cut it, each piece goes to its nearest leg, whose line
 /// is its host, and each leg's part is the union of its pieces, which share their vertices. Where two
-/// legs overlap, the nearest one owns the ground, and the step between them stands on the medial line
-/// (blended where they agree). A cell that sees no cut names the same way (a label names a way, not its
+/// legs overlap, the nearest one owns the ground, and the step between them stands on the medial line.
+/// A cell that sees no cut names the same way (a label names a way, not its
 /// leg). A candidate keeps its place with its first leg's part; the others go to the end. Returns per
 /// candidate the places of its parts.
 fn split_legs(ctx: &Ctx, lines: &[WayLine], of_way: &BTreeMap<u32, usize>, cands: &mut Vec<Cand>) -> Vec<Vec<usize>> {
@@ -2223,7 +2223,8 @@ fn decide(cands: &[Cand], lines: &[WayLine], mut at: Vec<u32>, q: [i64; 2]) -> L
             label = region.label;
         }
     }
-    if label.surface == Surface::Carriageway {
+    // A beside face's crossing line is the other way: it stays a carriageway over a rail.
+    if label.surface == Surface::Carriageway && label.crossing.is_none() {
         if let Some(rail) = at.iter().map(|&c| &cands[c as usize]).find(|c| c.label.surface == Surface::RailBed) {
             label.surface = Surface::Crossing;
             label.crossing = rail.label.material;
