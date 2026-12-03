@@ -80,6 +80,24 @@ class CombineTest(unittest.TestCase):
         self.assertEqual(sources.combine(out, np.full(3, berries, np.uint8), "refine", fine).tolist(),
                          [M["arable"], M["forest"], M["grassland"]])
 
+    def test_the_finest_survey_that_names_a_class_refines_the_cover(self):
+        surveys = {
+            "losmasser-no-regional": [130, 130, 130, 130, 130, 130],
+            "losmasser-no-local": [None, 307, 308, 308, 307, 308],
+            "losmasser-no-detailed": [None, None, 130, 310, 308, 140],
+        }
+
+        def units(files, entry, bounds, legend, path):
+            return lambda tile: np.array([legend(value) for value in files], np.uint8)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
+                mock.patch.object(sources, "Units", side_effect=units):
+            steps = sources.chain("material", GROUND, VOCABULARY, surveys.get, [4, 57, 32, 72])
+        cover = np.array([M["sparse"]] * 4 + [M["forest"], M["sparse"]], np.uint8)
+        for step in steps:
+            cover = step(cover, None)
+        self.assertEqual(cover.tolist(), [M[k] for k in ("bare-rock", "scree", "bare-rock", "sparse", "forest", "sparse")])
+
 
 class HeathTest(unittest.TestCase):
     def test_ground_that_greens_in_spring_is_heath_only_off_calcareous_rock(self):

@@ -1,0 +1,4 @@
+name = "NGU Løsmasser lokalt, national GeoPackage, ETRS89 / UTM zone 33N"
+sources = ["losmasser-no-local"]
+coverage = "Mapped local survey areas in mainland Norway and its coastal islands"
+urls = ["https://nedlasting.ngu.no/api/fileproxy/4d50a95c-e220-44c5-8bed-393c38fff6d4/294da160-2e2b-4470-8d14-46c329c35317"]
