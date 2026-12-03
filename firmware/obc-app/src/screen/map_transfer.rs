@@ -24,7 +24,7 @@ use crate::input::Gesture;
 use crate::settings::Language;
 use crate::{t, Msg};
 
-use super::vocab::chrome::{at_cap, copy_w, line_count, title_frame, wrapped, TITLE_BAR_H};
+use super::vocab::chrome::{at_cap, cap_cell, copy_w, line_count, title_frame, wrapped, TITLE_BAR_H};
 use super::vocab::rows::{draw_guarded_rows, Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, Render, Transition};
 
@@ -144,7 +144,7 @@ impl MapTransfer {
         let tr = |msg| t(msg, language);
         title_frame(cv, w, h, tr(Msg::MapTransferTitle), "");
         let body_w = w - 2 * INSET;
-        let cell = |cap: i32, font: Font| cap - font.cap_top() as i32;
+        let cell = |cap: i32, font: Font| cap_cell(0, cap, 0, font).top_left.y;
 
         let (head, text) = match self {
             MapTransfer::Receiving { received_kib, total_kib } => {

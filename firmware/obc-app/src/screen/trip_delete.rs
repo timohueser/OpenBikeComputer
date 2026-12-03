@@ -8,7 +8,6 @@
 use core::fmt::Write as _;
 
 use obc_render::{
-    rect,
     text::{Font, TextAlign},
     Surface,
 };
@@ -20,7 +19,7 @@ use crate::Msg;
 
 use super::vocab::art::{self, Sign};
 use super::vocab::card::{ActionRows, CardEvent};
-use super::vocab::chrome::{at_cap, first_line_and_rest, title_frame, TITLE_BAR_H};
+use super::vocab::chrome::{at_cap, cap_cell, first_line_and_rest, title_frame, TITLE_BAR_H};
 use super::vocab::marquee;
 use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem, ROW_X};
 use super::{palette, Ctx, Render, Transition};
@@ -82,7 +81,7 @@ impl TripDeleteScreen {
         let mut cap = HEAD_CAP;
         if !rest.is_empty() {
             cap += NAME_PITCH;
-            let row = rect(NAME_X, cap - Font::Label.cap_top() as i32, room, Font::Label.line_height() as i32);
+            let row = cap_cell(NAME_X, cap, room, Font::Label);
             let rest = rx.marquee.fit(rest, room, Font::Label, Some(row));
             at_cap(cv, &rest, NAME_X, cap, Font::Label, TextAlign::Left, INK);
         }

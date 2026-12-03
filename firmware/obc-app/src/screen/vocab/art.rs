@@ -105,7 +105,7 @@ pub(crate) enum Sign {
     /// A calendar leaf, its rings' top-left at the origin: a wood head and a page with its corner
     /// turned up. The caller writes the day word on the head and the number on the page.
     DayLeaf,
-    /// A route sheet with its corner folded, its top-left at the origin, [`ROUTE_DOC`] in size.
+    /// A route sheet with its corner folded, its top-left at the origin, [`ROUTE_DOC_SIZE`] in size.
     RouteDoc,
     /// A folder seen from the front, its top-left at the origin, 19 × 14 px, in the given colour.
     Folder,

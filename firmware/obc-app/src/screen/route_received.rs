@@ -9,7 +9,7 @@ use core::fmt::Write as _;
 use embedded_graphics::{draw_target::DrawTarget, prelude::Point};
 use obc_render::{
     rect,
-    text::{Font, TextAlign},
+    text::{text_width, Font, TextAlign},
     Canvas, Surface,
 };
 
@@ -20,9 +20,10 @@ use crate::Msg;
 use super::vocab::art::{self, Sign, ROUTE_DOC_SIZE};
 use super::vocab::band::TopStroke;
 use super::vocab::card::{ActionRows, CardEvent};
-use super::vocab::chrome::{at_cap, card_check, fit_font, lines_at_caps, title_frame, TITLE_BAR_H};
+use super::vocab::chrome::{
+    at_cap, cap_cell, card_check, first_line_and_rest, fit_font, lines_at_caps, title_frame, TITLE_BAR_H,
+};
 use super::vocab::library::{folded_sheet, folder_sheet, SHEET_TAB_H};
-use super::vocab::marquee;
 use super::vocab::rows::{draw_guarded_rows, Guard, GuardedRowsGeometry, MenuItem, TEXT_DX};
 use super::{
     palette, Ctx, MapScreen, Render, RenderFrame, RouteMenuScreen, RouteOverviewScreen, Screen, ScreenTick, Transition,
@@ -80,11 +81,6 @@ const FOLD_ROOM: i32 = 26;
 /// The Close button under a sheet: the gap above it and its height.
 const CLOSE_GAP: i32 = 12;
 const CLOSE_H: i32 = 44;
-
-/// The cell of a Body line whose capitals start at `cap`: the region its marquee repaints.
-fn text_row(x: i32, cap: i32, room: i32) -> embedded_graphics::primitives::Rectangle {
-    rect(x, cap - Font::Body.cap_top() as i32, room, Font::Body.line_height() as i32)
-}
 
 /// Close under a sheet whose paper ends at `bottom`, focused when the rider's cursor is on row 1.
 fn draw_close(cv: &mut impl Surface, rx: &Render, bottom: i32, selected: usize) {
@@ -151,7 +147,7 @@ impl RouteReceivedScreen {
         let (x, room) = (SHEET_X + TEXT_DX, w - 2 * SHEET_X - TEXT_DX - FOLD_ROOM);
         match route {
             Some(route) => {
-                let row = text_row(x, SHEET_TOP + NAME_CAP, room);
+                let row = cap_cell(x, SHEET_TOP + NAME_CAP, room, Font::Body);
                 let name = rx.marquee.fit(&route.name, room, Font::Body, Some(row));
                 at_cap(cv, &name, x, SHEET_TOP + NAME_CAP, Font::Body, TextAlign::Left, INK);
                 let stats = route_stats(route);
@@ -247,7 +243,7 @@ impl TripReceivedScreen {
         let caps = [top + TRIP_NAME_CAP, top + TRIP_NAME_CAP + 33, top + TRIP_NAME_CAP + 66];
         match rx.trips.iter().find(|t| t.id == self.trip_id) {
             Some(trip) => {
-                let row = text_row(x, caps[0], room);
+                let row = cap_cell(x, caps[0], room, Font::Body);
                 let name = rx.marquee.fit(&trip.name, room, Font::Body, Some(row));
                 at_cap(cv, &name, x, caps[0], Font::Body, TextAlign::Left, INK);
                 let mut stats: heapless::String<24> = heapless::String::new();
@@ -299,33 +295,56 @@ impl RouteUpdatedScreen {
         }
     }
 
+    /// The route's name, or the fallback when the route is gone, and the fonts that may set it on
+    /// one line. The fallback stays on one line, in Caption when it must.
+    fn name<'a>(&self, rx: &'a RenderFrame<'_, '_>) -> (&'a str, &'static [Font]) {
+        match rx.route(self.route) {
+            Some(route) => (route.name.as_str(), &[Font::Body, Font::Label]),
+            None => (rx.t(Msg::RouteReceivedActiveRoute), &[Font::Body, Font::Label, Font::Caption]),
+        }
+    }
+
     /// The riding map, and over its foot the notice: the route sheet with the check, the notice,
-    /// and the route's name.
+    /// and the route's name. A name that one line cannot hold takes two Label lines, and the
+    /// second scrolls.
     pub fn draw<D, F>(&self, cv: &mut Canvas<D, F>, rx: &mut RenderFrame<'_, '_>)
     where
         D: DrawTarget,
         F: Fn(u16) -> D::Color,
     {
         use palette::*;
-        let card = MapScreen::new().draw_with_notice(cv, rx, NOTICE_H);
-        let (x, y, w) = (card.top_left.x, card.top_left.y, card.size.width as i32);
+        let room = rx.w - 20 - NOTICE_TEXT_DX - 8;
+        let (one_line, font) = {
+            let (name, fonts) = self.name(rx);
+            let font = fit_font(name, room, fonts);
+            (text_width(name, font) as i32 <= room, font)
+        };
+        let h = if one_line { NOTICE_H } else { NOTICE_H + NOTICE_PITCH };
+        let card = MapScreen::new().draw_with_notice(cv, rx, h);
+        let (x, y) = (card.top_left.x, card.top_left.y);
         cv.round(card, 6, PARCHMENT);
         cv.round_outline(card, 6, INK);
-        art::sign(cv, Sign::RouteDoc, x + 10, y + 14, &[]);
         let (dw, dh) = ROUTE_DOC_SIZE;
-        card_check(cv, Point::new(x + 10 + dw / 2, y + 14 + dh * 3 / 5), 9);
-        let (tx, room) = (x + NOTICE_TEXT_DX, w - NOTICE_TEXT_DX - 8);
+        let doc_y = y + (h - dh) / 2;
+        art::sign(cv, Sign::RouteDoc, x + 10, doc_y, &[]);
+        card_check(cv, Point::new(x + 10 + dw / 2, doc_y + dh * 3 / 5), 9);
+        let tx = x + NOTICE_TEXT_DX;
         at_cap(cv, rx.t(Msg::RouteReceivedUpdatedTitle), tx, y + 12, Font::Caption, TextAlign::Left, SUBTEXT);
-        let name = match rx.route(self.route) {
-            Some(route) => route.name.as_str(),
-            None => rx.t(Msg::RouteReceivedActiveRoute),
-        };
-        let font = fit_font(name, room, &[Font::Body, Font::Label]);
-        let name = marquee::fit(name, room, font);
-        at_cap(cv, &name, tx, y + 33, font, TextAlign::Left, INK);
+        let (name, _) = self.name(rx);
+        if one_line {
+            return at_cap(cv, name, tx, y + NOTICE_NAME_CAP, font, TextAlign::Left, INK);
+        }
+        let (first, rest) = first_line_and_rest(name, room, Font::Label);
+        at_cap(cv, &first, tx, y + NOTICE_NAME_CAP, Font::Label, TextAlign::Left, INK);
+        let cap = y + NOTICE_NAME_CAP + NOTICE_PITCH;
+        let rest = rx.marquee.fit(rest, room, Font::Label, Some(cap_cell(tx, cap, room, Font::Label)));
+        at_cap(cv, &rest, tx, cap, Font::Label, TextAlign::Left, INK);
     }
 }
 
-/// The route-updated notice's height, and where its text starts right of the sheet.
+/// The route-updated notice: its height for a one-line name, where its text starts right of the
+/// sheet, the name's cap top, and the pitch of a second name line, which the card grows by.
 const NOTICE_H: i32 = 65;
 const NOTICE_TEXT_DX: i32 = 50;
+const NOTICE_NAME_CAP: i32 = 33;
+const NOTICE_PITCH: i32 = 19;

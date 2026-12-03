@@ -149,7 +149,15 @@ impl RouteCleanupScreen {
             } else {
                 heading(cv, rx.t(Msg::RouteCleanupStopped), w, HEAD_CAP);
             }
-            count(cv, rx, self.removed, w);
+            // A failed run counts only the removals the store confirmed: the route it stopped on
+            // can already be gone.
+            let words = match (done, self.removed == 1) {
+                (true, true) => Msg::RouteCleanupDeletedOne,
+                (true, false) => Msg::RouteCleanupDeleted,
+                (false, true) => Msg::RouteCleanupConfirmedOne,
+                (false, false) => Msg::RouteCleanupConfirmed,
+            };
+            count(cv, self.removed, rx.t(words), w);
             let (text, exit) = match done {
                 false => (Msg::RouteCleanupFailed, Msg::ExitOk),
                 true if self.removed == 0 => (Msg::RouteCleanupNoMatches, Msg::RouteCleanupReview),
@@ -228,14 +236,13 @@ fn message(cv: &mut impl Surface, text: &str, w: i32, cap: i32) {
     lines_at_caps(cv, text, TEXT_X, &caps, w - 2 * TEXT_X, Font::Label, palette::INK);
 }
 
-/// The count of routes the cleanup removed in the large figures, and beside it what they are.
-fn count(cv: &mut impl Surface, rx: &Render, removed: u16, w: i32) {
+/// The count of routes the cleanup removed in the large figures, and beside it `words`.
+fn count(cv: &mut impl Surface, removed: u16, words: &str, w: i32) {
     let mut figure: heapless::String<6> = heapless::String::new();
     let _ = write!(figure, "{removed}");
     let font = if figure.len() > 2 { Font::Display } else { Font::Huge };
     at_cap(cv, &figure, TEXT_X - 2, COUNT_CAP, font, TextAlign::Left, palette::INK);
     let x = TEXT_X + text_width(&figure, font) as i32 + 8;
-    let words = rx.t(if removed == 1 { Msg::RouteCleanupDeletedOne } else { Msg::RouteCleanupDeleted });
     let room = w - 8 - x;
     let pitch = Font::Label.line_height() as i32 - 5;
     let lines = line_count(words, room, Font::Label).min(2);

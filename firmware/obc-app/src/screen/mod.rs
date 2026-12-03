@@ -1026,9 +1026,10 @@ screens! {
     /// The idle route-upload prompt: View route or Close. Host-pushed, and auto-closes
     /// after [`UPLOAD_POPUP_TIMEOUT_MS`]. Advisory: the route is already committed.
     RouteReceived(RouteReceivedScreen) => Caps::modal(),
-    /// The active-route-replaced notice over a still map. Adoption already happened when it opens,
-    /// so this only tells the rider. Dismissed by any press or Back, or by the same auto-close.
-    RouteUpdated(RouteUpdatedScreen) => Caps { base: BaseContent::Map, reader: ReaderNeed::Always, recess: false, ..Caps::modal() },
+    /// The active-route-replaced notice over the live map. Adoption already happened when it
+    /// opens, so this only tells the rider. Dismissed by any press or Back, or by the same
+    /// auto-close; as a ride and browse view, the idle return leaves it up until then.
+    RouteUpdated(RouteUpdatedScreen) => Caps::map(),
     /// The trip-received popup. A committed trip upload always lands after its member routes, so
     /// it replaces the last per-route popup of the burst. It holds the trip's durable id, not a
     /// catalog index, so no rescan remap is needed.
@@ -1444,10 +1445,7 @@ mod tests {
                 }
             }
             if c.base != BaseContent::Chrome {
-                assert!(
-                    !c.idle_exempt || c.render_key == RenderKeyKind::Static,
-                    "{name}: a live base is not a modal exemption"
-                );
+                assert!(!c.idle_exempt, "{name}: a map or riding base is not a modal exemption");
             }
             // A static page may draw a map, so the base content alone does not make a live view.
             if c.base != BaseContent::Chrome && c.render_key != RenderKeyKind::Static {
@@ -1458,7 +1456,7 @@ mod tests {
                 assert_eq!(c.base, BaseContent::Map, "{name}: only a Map base is browse-exempt");
             }
             if c.idle_exempt {
-                assert_ne!(c.base, BaseContent::LiveRiding, "{name}: an idle-exempt modal is no live view");
+                assert_eq!(c.base, BaseContent::Chrome, "{name}: an idle-exempt modal is chrome-based");
                 assert!(!c.ride_view, "{name}: an idle-exempt modal is not a ride view");
             }
             if c.kind == ScreenKind::Settings {

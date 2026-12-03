@@ -746,6 +746,8 @@ clock_title = "Datum unbekannt"
 kicker = "Routen aufräumen"
 deleted_one = "Route gelöscht"
 deleted = "Routen gelöscht"
+confirmed_one = "Löschung bestätigt"
+confirmed = "Löschungen bestätigt"
 stopped = "Abgebrochen"
 review = "Optionen prüfen"
 

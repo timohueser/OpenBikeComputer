@@ -1,7 +1,7 @@
 //! The screen chrome: the framed page header every screen draws through, the card glyphs, the
 //! Recalculating banner, and the shared text and stroke helpers.
 
-use embedded_graphics::{draw_target::DrawTarget, prelude::Point};
+use embedded_graphics::{draw_target::DrawTarget, prelude::Point, primitives::Rectangle};
 use obc_render::{
     rect,
     text::{text_width, Font, TextAlign},
@@ -63,6 +63,12 @@ pub(crate) fn frame_outline(cv: &mut impl Surface, w: i32, h: i32) {
 #[inline(never)]
 pub(crate) fn at_cap(cv: &mut impl Surface, text: &str, x: i32, cap: i32, font: Font, align: TextAlign, ink: u16) {
     cv.text(text, Point::new(x, cap - font.cap_top() as i32), font, align, ink);
+}
+
+/// The cell `w` wide at `x` of a `font` line whose capitals' top is at `cap`: where [`at_cap`]
+/// draws, and the region a marquee on that line repaints.
+pub(crate) fn cap_cell(x: i32, cap: i32, w: i32, font: Font) -> Rectangle {
+    rect(x, cap - font.cap_top() as i32, w, font.line_height() as i32)
 }
 
 /// Break `text` at a word into a first line that fits `width_px` and the rest, for a name set in
