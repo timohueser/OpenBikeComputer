@@ -134,7 +134,7 @@ impl armer::ArmIo for BoardArmIo<'_> {
     fn stage_boot_blob(&mut self) -> Result<(), obc_dfu::engine::IoError> {
         // The sEMMC image the bootloader boots the card through: the same bytes this firmware's
         // own storage bring-up copies to the FLPR carve.
-        if self.settings.stage_semmc_blob(crate::semmc::firmware_image()) {
+        if self.settings.stage_semmc_blob(crate::semmc::boot_stage_image()) {
             Ok(())
         } else {
             Err(obc_dfu::engine::IoError)
