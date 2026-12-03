@@ -10,10 +10,11 @@
 //!
 //! The scratch is a fixed [`NAV_MAX_NODES`] table, the same size on every target, so the sim's
 //! plannable range is the device's. A full table does not abort the search: it stops new inserts
-//! and keeps relaxing tracked nodes, then reports [`NavError::Exhausted`] when the frontier
-//! drains. The search is bounded-suboptimal, not exact: the priority is `f = g + eps*h` and the
-//! [`NAV_EPSILON_LADDER`] climbs to a greedier rung after an exhaustion. There is no distance cap;
-//! the fixed table is the range limit.
+//! and keeps relaxing tracked nodes while the goal is one of them. A full table without the goal
+//! ends the attempt, and the last attempt reports [`NavError::Exhausted`]. The search is
+//! bounded-suboptimal, not exact: the priority is `f = g + eps*h` and the [`NAV_EPSILON_LADDER`]
+//! climbs to a greedier rung after an exhaustion. There is no distance cap; the fixed table is the
+//! range limit.
 //!
 //! An edge costs the profile-weighted ground length plus its own ascent charged at the profile
 //! climb weight. Costs are only added, never subtracted, so `h` (great-circle distance in the same
@@ -103,7 +104,8 @@ pub enum NavError {
     /// failed. Every non-range failure lands here. A rider cancel is not an error: the host stops
     /// stepping.
     NoPath,
-    /// The table filled and the frontier then drained without the goal popping.
+    /// The table filled before the goal popped: without the goal in it, or with a frontier that
+    /// then drained.
     Exhausted,
 }
 
@@ -111,6 +113,9 @@ pub enum NavError {
 /// 2-byte heap slot each: 1536 nodes is 39 936 B, under the device's 40 kB nav budget. The same
 /// value on every target, so the sim's plannable range is the device's.
 pub const NAV_MAX_NODES: usize = 1536;
+
+/// Groups of home slots that share one probe bound in [`NavScratch`].
+const REACH_GROUPS: usize = 64;
 
 const META_OCCUPIED: u16 = 1 << 15;
 /// The node is settled. It can re-open on a shorter `g`.
@@ -283,6 +288,8 @@ pub struct NavScratch<const N: usize = NAV_MAX_NODES> {
     /// Occupied table slots, also the bound for the emitted predecessor chain.
     used: u16,
     heap_len: u16,
+    /// Per group of home slots, the farthest a tracked node of that group sits from its home.
+    reach: [u16; REACH_GROUPS],
     /// The current search's [`NAV_EPSILON_LADDER`] rung, set by [`NavPlanner::reseed`] before any
     /// heap operation runs.
     eps_num: u16,
@@ -298,7 +305,15 @@ const _: () = assert!(core::mem::size_of::<NavEntry>() == 24, "the slimmed 24-by
 impl<const N: usize> NavScratch<N> {
     pub const fn new() -> Self {
         assert!(N > 0 && N < HEAP_NONE as usize);
-        NavScratch { entries: [NavEntry::EMPTY; N], heap: [0; N], used: 0, heap_len: 0, eps_num: 0, eps_den: 0 }
+        NavScratch {
+            entries: [NavEntry::EMPTY; N],
+            heap: [0; N],
+            used: 0,
+            heap_len: 0,
+            reach: [0; REACH_GROUPS],
+            eps_num: 0,
+            eps_den: 0,
+        }
     }
 
     /// Allocate a zeroed `NavScratch` directly on the heap, never on the stack. The table is tens
@@ -317,15 +332,26 @@ impl<const N: usize> NavScratch<N> {
         }
         self.used = 0;
         self.heap_len = 0;
+        self.reach = [0; REACH_GROUPS];
     }
 
     /// Find an existing entry, or insert at the first free slot. The boolean is true only for a
     /// new entry. A full table still finds every tracked node, so exhaustion does not stop
     /// decrease-key or re-open.
+    ///
+    /// A full table has no free slot to end a miss, and the search keeps asking it for nodes it
+    /// does not track. `reach` ends such a lookup: past it, no slot can hold a node of this group.
     fn entry(&mut self, id: u32, lon: i32, lat: i32) -> Result<(usize, bool), NavError> {
-        let mut i = id as usize % N;
-        for _ in 0..N {
+        let home = id as usize % N;
+        let group = home % REACH_GROUPS;
+        let full = self.used as usize == N;
+        let mut i = home;
+        for probe in 0..N {
+            if full && probe > self.reach[group] as usize {
+                break;
+            }
             if !self.entries[i].occupied() {
+                self.reach[group] = self.reach[group].max(probe as u16);
                 self.entries[i] = NavEntry {
                     node_id: id,
                     lon,
@@ -345,6 +371,13 @@ impl<const N: usize> NavScratch<N> {
             i = (i + 1) % N;
         }
         Err(NavError::Exhausted)
+    }
+
+    /// Whether the table tracks node `id`.
+    fn tracks(&self, id: u32) -> bool {
+        let home = id as usize % N;
+        let reach = self.reach[home % REACH_GROUPS] as usize;
+        (home..home + N).take(reach + 1).any(|i| self.entries[i % N].occupied() && self.entries[i % N].node_id == id)
     }
 
     #[inline]
@@ -529,8 +562,8 @@ pub struct NavPlanner {
     /// The current [`NAV_EPSILON_LADDER`] rung. It never advances past the last one.
     rung: usize,
     /// Latched once an insert has failed. While set, the search relaxes only tracked nodes. It
-    /// tells the two frontier-drain outcomes apart: set is [`NavError::Exhausted`], clear is
-    /// [`NavError::NoPath`].
+    /// tells the two ends of an attempt without the goal apart: set is [`NavError::Exhausted`],
+    /// clear is [`NavError::NoPath`].
     table_full: bool,
     /// Emit cursors: the staged chain length, the next hop (counting down to 1), and the seam
     /// vertex shared across hops.
@@ -816,7 +849,10 @@ impl NavPlanner {
                 let read_start = tiles.stats().source_reads();
                 let mut settled_this_step: u32 = 0;
                 loop {
-                    let Some(idx) = scratch.heap_pop() else {
+                    // No node enters a full table, so a goal it does not track cannot pop on this
+                    // rung, and the frontier that is left is not worth settling.
+                    let lost = self.table_full && !scratch.tracks(self.goal_id);
+                    let Some(idx) = scratch.heap_pop().filter(|_| !lost) else {
                         // A table that filled ran out of room short of the goal; one that never
                         // filled means the goal is disconnected.
                         if self.table_full && self.rung + 1 < NAV_EPSILON_LADDER.len() {
@@ -1417,7 +1453,30 @@ fn snap_candidate_beats(new: &NavEdgeCandidate, old: &NavEdgeCandidate) -> bool 
 
 #[cfg(test)]
 mod tests {
-    use super::{sat16, ProfileMult};
+    use super::{sat16, NavScratch, ProfileMult};
+
+    /// A full table answers every lookup as a scan of all its slots would, however far a node
+    /// was pushed from its home slot.
+    #[test]
+    fn a_full_table_finds_exactly_the_nodes_it_tracks() {
+        // More home slots than probe-bound groups, so each bound is shared.
+        const N: usize = 3 * super::REACH_GROUPS;
+        let mut table = NavScratch::<N>::new();
+        // Ids that share home slots, so the late ones land far from home.
+        let tracked: [u32; N] = core::array::from_fn(|i| (i as u32 % 7) * N as u32 * 3 + (i as u32 / 3));
+        let mut slots = [0usize; N];
+        for (slot, &id) in slots.iter_mut().zip(&tracked) {
+            *slot = match table.entry(id, 0, 0) {
+                Ok((slot, _)) => slot,
+                Err(_) => panic!("the table has room for {id}"),
+            };
+        }
+        for id in 0..8 * N as u32 * 3 {
+            let slot = tracked.iter().position(|&t| t == id).map(|i| slots[i]);
+            assert_eq!(table.tracks(id), slot.is_some(), "tracks({id})");
+            assert_eq!(table.entry(id, 0, 0).ok(), slot.map(|slot| (slot, false)), "entry({id})");
+        }
+    }
 
     #[test]
     fn objectives_keep_bans_suitability_and_distance_lower_bound() {
