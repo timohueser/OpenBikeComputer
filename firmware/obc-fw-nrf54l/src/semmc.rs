@@ -38,6 +38,12 @@
 //! `EVENTS_XFERCOMPLETE` or `ABORTED` plus VEVIF event 20, which is `VPR00_IRQn` (see
 //! [`on_vpr00_irq`]).
 //!
+//! An echo does not mean the firmware is ready for a start. A config or action trigger that
+//! reaches it at one of a few exact moments in the first microseconds after a close leaves it
+//! echoing every barrier and taking no start until it is re-booted. The firmware raises
+//! `EVENTS_READYTOTRANSFER` for each start it accepts, so [`Semmc::cmd_start`] checks for that
+//! event and re-boots and reissues the command when it is missing.
+//!
 //! ## The two blob warts, and the workarounds that beat them
 //!
 //! The image's per-index transfer table is hard-coded to eMMC semantics, and data descriptors on
@@ -218,6 +224,11 @@ const POWERUP_POLL: Duration = Duration::from_millis(10);
 /// Re-check granularity in [`Semmc::wait_completion`]: about 5 µs at the core clock. See that
 /// function for why this is a bounded slice rather than a `WFE`.
 const WAIT_SLICE_CYCLES: u32 = 640;
+/// How long the firmware may take to raise `EVENTS_READYTOTRANSFER` after a start trigger. The
+/// event follows an accepted start within a few microseconds.
+const START_ACCEPT_DEADLINE: Duration = Duration::from_micros(200);
+/// Attempts at one command while the firmware does not take its start.
+const START_ATTEMPTS: usize = 3;
 
 /// SD bytes per block. Fixed: the layers above assume it and SDHC and SDXC cards cannot be told
 /// otherwise.
@@ -666,6 +677,11 @@ impl Semmc {
     /// reached from sync transfer code, and the normal cost is the 600 µs a warm reboot takes.
     fn recover(&mut self) {
         let _ = self.barrier(T_STOP);
+        self.reboot();
+    }
+
+    /// Warm re-boot the resident image and power it back on; re-copy the image if that fails.
+    fn reboot(&mut self) {
         if self.boot_firmware(false).is_err() {
             warn!("sEMMC: warm re-boot failed — re-copying the image");
             if self.boot_firmware(true).is_err() {
@@ -720,7 +736,12 @@ impl Semmc {
     }
 
     /// The front half of `nrf_semmc_cmd()`: fill CONFIG + COMMAND + DATA, `__CSB`, arm
-    /// `READYTOTRANSFER`, `__ASB`, trigger the start task.
+    /// `READYTOTRANSFER`, `__ASB`, trigger the start task, and make sure the firmware took it.
+    ///
+    /// A start that the firmware does not take has not reached the card, and no register tells
+    /// beforehand that it will not be taken. It costs [`START_ACCEPT_DEADLINE`] and a warm re-boot,
+    /// which is the only thing that gets the firmware out of that state, and the command goes out
+    /// again.
     fn cmd_start(
         &mut self,
         idx: u32,
@@ -729,24 +750,52 @@ impl Semmc {
         proc: u32,
         data: Option<(u32, u32, u32)>,
     ) -> Result<(), SemmcError> {
-        vri_write(VRI_CFG_CLKFREQHZ, self.clk_hz);
-        vri_write(VRI_CFG_BUSWIDTH, self.bus_width);
-        vri_write(VRI_CFG_NUMRETRIES, self.num_retries);
-        vri_write(VRI_CFG_READDELAY, READ_DELAY);
-        vri_write(VRI_CMD_CMD, (idx & 0xFFFF) | (resp << 16) | (proc << 24));
-        vri_write(VRI_CMD_ARG, arg);
-        vri_write(VRI_CMD_RESPONSEADDR, &raw const RESP_RAW as u32);
-        let (buf, block_size, block_num) = data.unwrap_or((0, 0, 0));
-        vri_write(VRI_DATA_BUFFERADDR, buf);
-        vri_write(VRI_DATA_BLOCKSIZE, block_size);
-        vri_write(VRI_DATA_BLOCKNUM, block_num);
-        self.barrier_or_recover(T_CONFIG)?;
-        vri_write(VRI_CFG_READYTOTRANSFER, 1);
-        self.barrier_or_recover(T_ACTION)?;
-        COMPLETION.store(false, Ordering::Relaxed);
-        // SAFETY: fixed VPR00 MMIO.
-        unsafe { VPR00_TASKS_TRIGGER.add(T_START).write_volatile(1) };
-        Ok(())
+        for _ in 0..START_ATTEMPTS {
+            vri_write(VRI_CFG_CLKFREQHZ, self.clk_hz);
+            vri_write(VRI_CFG_BUSWIDTH, self.bus_width);
+            vri_write(VRI_CFG_NUMRETRIES, self.num_retries);
+            vri_write(VRI_CFG_READDELAY, READ_DELAY);
+            vri_write(VRI_CMD_CMD, (idx & 0xFFFF) | (resp << 16) | (proc << 24));
+            vri_write(VRI_CMD_ARG, arg);
+            vri_write(VRI_CMD_RESPONSEADDR, &raw const RESP_RAW as u32);
+            let (buf, block_size, block_num) = data.unwrap_or((0, 0, 0));
+            vri_write(VRI_DATA_BUFFERADDR, buf);
+            vri_write(VRI_DATA_BLOCKSIZE, block_size);
+            vri_write(VRI_DATA_BLOCKNUM, block_num);
+            self.barrier_or_recover(T_CONFIG)?;
+            vri_write(VRI_CFG_READYTOTRANSFER, 1);
+            self.barrier_or_recover(T_ACTION)?;
+            COMPLETION.store(false, Ordering::Relaxed);
+            // SAFETY: fixed VPR00 MMIO.
+            unsafe { VPR00_TASKS_TRIGGER.add(T_START).write_volatile(1) };
+            if Self::start_taken() {
+                return Ok(());
+            }
+            defmt::debug!("sEMMC: start of CMD{=u32} not taken, re-boot and reissue", idx);
+            vri_write(VRI_CFG_READYTOTRANSFER, 0);
+            self.reboot();
+        }
+        warn!("sEMMC: the firmware took no start of CMD{=u32}, also after a re-boot", idx);
+        Err(SemmcError::Timeout)
+    }
+
+    /// Whether the firmware accepted the start just triggered, within [`START_ACCEPT_DEADLINE`].
+    fn start_taken() -> bool {
+        let deadline = Instant::now() + START_ACCEPT_DEADLINE;
+        loop {
+            // The clock is read before the events: an interrupt can hold this thread past the
+            // deadline, and an event that rose meanwhile still counts.
+            let expired = Instant::now() >= deadline;
+            if vri_read(VRI_EV_READYTOTRANSFER) != 0
+                || vri_read(VRI_EV_XFERCOMPLETE) != 0
+                || vri_read(VRI_EV_ABORTED) != 0
+            {
+                return true;
+            }
+            if expired {
+                return false;
+            }
+        }
     }
 
     /// Wait for the transfer to end, and close the transaction (law 2) either way.
@@ -886,6 +935,7 @@ impl Semmc {
         }
         vri_write(VRI_EV_ABORTED, 0);
         vri_write(VRI_EV_XFERCOMPLETE, 0);
+        vri_write(VRI_EV_READYTOTRANSFER, 0);
         if stopped && acked {
             // `close_transaction` recovers itself if its barrier times out.
             let _ = self.close_transaction();
