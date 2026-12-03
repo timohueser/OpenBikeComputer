@@ -1,0 +1,4 @@
+name = "SGU Jordarter 1:25 000–1:100 000, GeoPackage"
+sources = ["deposits-se"]
+coverage = "Sweden south of 68.5° N"
+urls = ["https://resource.sgu.se/data/oppnadata/jordarter25k-100k/jordarter25k-100k.zip"]
