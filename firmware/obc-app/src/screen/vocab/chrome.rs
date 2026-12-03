@@ -49,6 +49,30 @@ pub(crate) fn name_chrome(cv: &mut impl Surface, w: i32, h: i32, name: &str, rig
     chrome(cv, w, h, Title::Name(name), right, w - 14);
 }
 
+/// The titled wood bar of [`title_frame`] alone: for a page that draws its own background.
+pub(crate) fn title_bar(cv: &mut impl Surface, w: i32, title: &str, right: &str) {
+    bar(cv, w, Title::Screen(title), right, w - 14);
+}
+
+/// The frame's thin rounded outline.
+pub(crate) fn frame_outline(cv: &mut impl Surface, w: i32, h: i32) {
+    cv.round_outline(rect(4, 4, w - 8, h - 8), 8, palette::WOOD_LIGHT);
+}
+
+/// Draw `text` with its capitals' top at `cap`.
+pub(crate) fn at_cap(cv: &mut impl Surface, text: &str, x: i32, cap: i32, font: Font, align: TextAlign, ink: u16) {
+    cv.text(text, Point::new(x, cap - font.cap_top() as i32), font, align, ink);
+}
+
+/// Break `text` at a word into a first line that fits `width_px` and the rest, for a name set in
+/// two lines whose second line the caller cuts or scrolls.
+pub(crate) fn first_line_and_rest(text: &str, width_px: i32, font: Font) -> (heapless::String<64>, &str) {
+    let mut lines = WrappedLines::new(text, width_px, font);
+    let first = lines.next().and_then(|line| heapless::String::try_from(line).ok()).unwrap_or_default();
+    let rest = text.get(first.len()..).unwrap_or("").trim_start();
+    (first, rest)
+}
+
 /// The gap between the title and the right readout, and between the readout and the BLE rune.
 const TITLE_GAP: i32 = 8;
 
@@ -60,9 +84,13 @@ enum Title<'a> {
 }
 
 fn chrome(cv: &mut impl Surface, w: i32, h: i32, title: Title, right: &str, right_x: i32) {
+    frame_outline(cv, w, h);
+    bar(cv, w, title, right, right_x);
+}
+
+fn bar(cv: &mut impl Surface, w: i32, title: Title, right: &str, right_x: i32) {
     use palette::*;
     let right_w = if right.is_empty() { 0 } else { text_width(right, Font::Label) as i32 + TITLE_GAP };
-    cv.round_outline(rect(4, 4, w - 8, h - 8), 8, WOOD_LIGHT);
     cv.round(rect(4, 4, w - 8, TITLE_BAR_H), 6, WOOD);
     let mut caps = heapless::String::<64>::new();
     let title = match title {

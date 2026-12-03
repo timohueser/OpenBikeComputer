@@ -67,6 +67,19 @@ pub(crate) fn write_distance_coarse<const N: usize>(s: &mut heapless::String<N>,
     }
 }
 
+/// `text` with a space before its trailing unit: `6km` becomes `6 km`, as the place cards print it.
+/// Text with no unit, such as `--`, stays as it is.
+pub(crate) fn spaced_unit<const N: usize>(text: &str) -> heapless::String<N> {
+    let unit = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let mut s = heapless::String::new();
+    let _ = s.push_str(unit);
+    if unit.len() < text.len() && unit.ends_with(|c: char| c.is_ascii_digit()) {
+        let _ = s.push(' ');
+    }
+    let _ = s.push_str(&text[unit.len()..]);
+    s
+}
+
 /// Append a distance as a spaced large unit: `NN.N km` or `NN.N mi`, compacted to a whole unit
 /// from 100 up, so the longest metadata run stays inside an inset row's budget.
 pub(crate) fn write_distance_spaced<const N: usize>(s: &mut heapless::String<N>, dist_m: u32, units: Units) {
