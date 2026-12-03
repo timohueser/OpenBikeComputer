@@ -1,0 +1,4 @@
+name = "Danmarks Digitale Jordartskort 1:25 000 v7.1, QGIS Shapefile"
+sources = ["geology-dk"]
+coverage = "Denmark, where mapped"
+urls = ["https://dataverse.geus.dk/api/access/datafile/100413"]
