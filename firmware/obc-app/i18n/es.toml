@@ -12,6 +12,11 @@ ok = "OK"
 cancel = "Cancelar"
 close = "Cerrar"
 
+# --- The state a switch row states under its name ---
+[switch]
+on = "Activado"
+off = "Desactivado"
+
 # --- The Menu overlay ---
 [menu]
 title = "MENÚ"
@@ -331,18 +336,23 @@ all_added_sub = "Quita uno antes"
 
 # --- Factory-reset settings screen ---
 [reset]
-erasing = "Borrando datos personales..."
-data_failed = "Datos no borrados. Comprueba la tarjeta y reintenta."
 retry = "Reintentar"
 power_cycle = "Apaga y vuelve a encender el OBC."
 phone_failed = "Teléfono no eliminado"
 title = "RESTABLECER"
 factory = "Restablecer"
-erases = "Borra ajustes, rutas, viajes y recorridos."
-saved_time = "Conserva los mapas."
-confirm = "Confirmar"
 keep_holding = "Sigue pulsando"
 hold_to_erase = "Mantén: borrar"
+erasing = "Borrando datos personales"
+erase = "Borrar"
+erase_list = "Ajustes\nEmparejamiento\nRutas y viajes\nRecorridos"
+keep = "Conservar"
+keep_list = "Mapas instalados"
+prepare = "Preparar"
+card = "Tarjeta SD"
+incomplete = "Borrado incompleto"
+check_card = "Comprueba la tarjeta."
+phone = "Emparejamiento"
 
 # --- The six POI categories (obcm §7.4): the browser's rows, the POI list's title, and the
 # "Up ahead" category picker all draw these ---
@@ -433,10 +443,14 @@ no_route_sub = "Volver a la lista"
 distance = "DISTANCIA"
 est_time = "DURACIÓN"
 bike_type = "TIPO BICI"
-start_ride = "EMPEZAR"
 loading_profile = "Cargando"
 delete = "Borrar ruta"
 new_route = "NUEVA RUTA"
+# The labels over the two totals under the map and the profile.
+total_distance = "Distancia"
+total_time = "Duración"
+total_ascent = "Subida"
+total_descent = "Bajada"
 
 # --- Route-received / route-updated popups ---
 [route_received]
@@ -490,29 +504,32 @@ too_far_hint = "Prueba un destino más cercano."
 not_found = "No se encontró la ruta."
 not_found_hint = "No hay camino cerca - prueba desde una carretera."
 
-# --- Start away from the route start: Ride to start or Join nearest ---
+# --- Start away from the route start: Ride to start or Join at ---
 [start_away]
 title = "UNIRSE A LA RUTA"
-you_are = "Estás a "
-from_start = " del inicio."
+where = "¿Dónde unirse?"
 no_route = "No hay conexión desde aquí."
 start_without = "Iniciar sin guía"
 ride_to_start = "Ir al inicio"
-then_route = ", luego la ruta"
-join_nearest = "Punto más cercano"
-away_at = " lejos, en "
+join_at = "Unirse en "
+away = " lejos"
 
 # --- Arrival at the end of the route ---
 [arrival]
 title = "LLEGADA"
-end_of = "Fin de "
-end_of_day = ", fin del "
 finish = "Terminar salida"
 finish_hint = "Guardar hoy"
 ride_on = "Seguir: "
 to = " hasta "
 keep_riding = "Seguir rodando"
-keep_riding_hint = "Cerrar esta vista"
+keep_riding_hint = "Seguir en la ruta"
+
+# --- The journey card: why the saved route did not resume, and when to try again ---
+[journey]
+no_fix = "Sin señal GPS"
+no_fix_hint = "Reinténtalo cuando el GPS tenga tu posición."
+unmatched = "Fuera de la ruta"
+unmatched_hint = "Reinténtalo desde la ruta guardada."
 
 # --- Ride-control (pause) page ---
 [ride_control]
@@ -531,10 +548,12 @@ day = "DÍA"
 done = "HECHO"
 # The title after the last day of a trip.
 trip_done = "VIAJE HECHO"
-# The caption over tomorrow's day, and the title of page 2.
-tomorrow = "MAÑANA"
-# After the time estimate: "~3:30 h est."
-est = "est."
+# The caption over today's ledger.
+today = "Hoy"
+# The caption over tomorrow's day, and the title of page 2, in capitals there.
+tomorrow = "Mañana"
+# Before the time estimate: "Est. 3:30 h".
+est = "Aprox."
 
 # --- Configuración inicial ---
 [setup]

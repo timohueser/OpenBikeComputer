@@ -13,9 +13,10 @@ use obc_render::{rect, Surface};
 use crate::ble::{BleLink, BondStatus};
 use crate::input::Gesture;
 use crate::screen::context_drawer::{ContextDrawerScreen, ContextFacts, ContextToggle, ContextValue};
+use crate::screen::vocab::art::Icon;
 use crate::screen::vocab::chrome::LIST_TOP;
 use crate::screen::vocab::list::{list_frame, scrollbar};
-use crate::screen::vocab::rows::{self, Guard, Line2, RowIcon, ROW_GAP, ROW_ONE, ROW_X};
+use crate::screen::vocab::rows::{self, Guard, Line2, ROW_GAP, ROW_ONE, ROW_X};
 use crate::screen::{palette, Ctx, Render, Screen, Transition};
 use crate::sensors::SensorPhase;
 use crate::{t, Msg};
@@ -52,8 +53,6 @@ pub(crate) enum Act {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Info {
     PhoneStatus,
-    GpsFix,
-    LocalTime,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,8 +69,20 @@ pub(crate) struct Row {
     pub item: Item,
 }
 
+/// How a page lays out its rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Layout {
+    /// The kit rows, scrolled when they do not fit.
+    Rows,
+    /// Shorter rows, so that six rows with a line under most of them fit the panel.
+    Short,
+    /// The local clock above the rows.
+    Clock,
+}
+
 pub(crate) struct Menu {
     pub title: Msg,
+    pub layout: Layout,
     pub rows: &'static [Row],
 }
 
@@ -94,6 +105,7 @@ const fn info(label: Msg, i: Info) -> Row {
 crate::screen::context_drawer::row_tables! { Menu;
 pub(crate) static HUB = Menu {
     title: Msg::SettingsTitle,
+    layout: Layout::Rows,
     rows: &[
         door(Msg::SettingsRide, Door::Ride),
         door(Msg::SettingsDisplay, Door::Display),
@@ -106,6 +118,7 @@ pub(crate) static HUB = Menu {
 
 pub(crate) static RIDE = Menu {
     title: Msg::RideTitle,
+    layout: Layout::Rows,
     rows: &[
         door(Msg::RideFields, Door::StatFields),
         value(Msg::RidePages, ContextValue::StatCycle),
@@ -119,6 +132,7 @@ pub(crate) static RIDE = Menu {
 
 pub(crate) static DISPLAY = Menu {
     title: Msg::DisplayTitle,
+    layout: Layout::Rows,
     rows: &[
         value(Msg::DisplayBrightness, ContextValue::Brightness),
         value(Msg::DisplayTheme, ContextValue::Theme),
@@ -128,11 +142,13 @@ pub(crate) static DISPLAY = Menu {
 
 pub(crate) static SOUND = Menu {
     title: Msg::SoundTitle,
+    layout: Layout::Rows,
     rows: &[value(Msg::SoundLevel, ContextValue::Sound), toggle(Msg::SoundKeyTones, ContextToggle::KeyTones)],
 };
 
 pub(crate) static CONNECTIONS = Menu {
     title: Msg::ConnectionsTitle,
+    layout: Layout::Rows,
     // The sensors above the phone: they are the rows a rider comes back to.
     rows: &[
         toggle(Msg::BluetoothRadio, ContextToggle::BleEnabled),
@@ -145,11 +161,13 @@ pub(crate) static CONNECTIONS = Menu {
 
 pub(crate) static POWER = Menu {
     title: Msg::PowerTitle,
+    layout: Layout::Rows,
     rows: &[value(Msg::PowerGpsFix, ContextValue::FixInterval), toggle(Msg::PowerPowerSave, ContextToggle::PowerSaver)],
 };
 
 pub(crate) static SYSTEM = Menu {
     title: Msg::SystemTitle,
+    layout: Layout::Short,
     rows: &[
         value(Msg::SystemUnits, ContextValue::Units),
         door(Msg::SystemDatetime, Door::DateTime),
@@ -162,11 +180,8 @@ pub(crate) static SYSTEM = Menu {
 
 pub(crate) static DATETIME = Menu {
     title: Msg::DatetimeTitle,
-    rows: &[
-        info(Msg::DatetimeGpsFix, Info::GpsFix),
-        info(Msg::DatetimeLocalTime, Info::LocalTime),
-        value(Msg::DatetimeOffset, ContextValue::UtcOffset),
-    ],
+    layout: Layout::Clock,
+    rows: &[value(Msg::DatetimeOffset, ContextValue::UtcOffset)],
 };
 
 }
@@ -198,12 +213,44 @@ impl Item {
         match self {
             Item::Door(d) => matches!(d, Door::Sensors | Door::DateTime | Door::Language | Door::Firmware),
             Item::Value(_) | Item::Info(_) => true,
-            Item::Toggle(_) | Item::Act(Act::ForgetPhone) => false,
+            Item::Toggle(t) => t.stated(),
+            Item::Act(Act::ForgetPhone) => false,
         }
     }
 
-    fn height(self) -> i32 {
-        rows::row_height(self.two_lines())
+    fn height(self, layout: Layout) -> i32 {
+        match (layout, self.two_lines()) {
+            (Layout::Short, true) => 44,
+            (Layout::Short, false) => 34,
+            (_, two) => rows::row_height(two),
+        }
+    }
+
+    /// The icon before the row's label, on the pages that show one.
+    fn icon(self, lang: crate::settings::Language) -> Option<Icon> {
+        Some(match self {
+            Item::Door(Door::Ride) => Icon::Bike,
+            Item::Door(Door::Display) => Icon::Screen,
+            Item::Door(Door::Sound) => Icon::Speaker,
+            Item::Door(Door::Connections) => Icon::Bluetooth,
+            Item::Door(Door::Power) => Icon::Bolt,
+            Item::Door(Door::System) => Icon::Wrench,
+            Item::Value(ContextValue::Units) => Icon::Ruler,
+            Item::Door(Door::DateTime) => Icon::Clock,
+            Item::Door(Door::Language) => Icon::Flag(lang),
+            Item::Door(Door::Firmware) => Icon::Chip,
+            Item::Door(Door::About) => Icon::Info,
+            Item::Door(Door::Reset) => Icon::Reset,
+            _ => return None,
+        })
+    }
+}
+
+impl ContextToggle {
+    /// Whether the switch states On or Off under its name. The Bluetooth switch of Connections
+    /// does not.
+    fn stated(self) -> bool {
+        self != ContextToggle::BleEnabled
     }
 }
 
@@ -302,13 +349,14 @@ impl SettingsPage {
     fn placed(&self, f: &ContextFacts, h: i32) -> (heapless::Vec<(usize, i32, i32), 8>, usize, usize, usize) {
         let rows = self.menu.rows;
         let shown: heapless::Vec<usize, 8> = (0..rows.len()).filter(|&i| rows[i].item.shown(f)).collect();
-        let heights: heapless::Vec<i32, 8> = shown.iter().map(|&i| rows[i].item.height()).collect();
+        let heights: heapless::Vec<i32, 8> = shown.iter().map(|&i| rows[i].item.height(self.menu.layout)).collect();
         let sel_pos = shown.iter().position(|&i| i == self.resolved(f)).unwrap_or(0);
-        let (first, end) = rows::window_by_height(&heights, sel_pos, h - LIST_TOP - 6);
+        let top = if self.menu.layout == Layout::Clock { super::clock::ROWS_TOP } else { LIST_TOP };
+        let (first, end) = rows::window_by_height(&heights, sel_pos, h - top - 6);
         let phone_button = |i: usize| matches!(rows[i].item, Item::Door(Door::PairPhone) | Item::Act(Act::ForgetPhone));
         let buttons = shown[first..end].iter().filter(|&&i| phone_button(i)).count() as i32;
         let top_button = h - 20 - ROW_ONE - (buttons - 1).max(0) * (ROW_ONE + ROW_GAP);
-        let mut y = LIST_TOP;
+        let mut y = top;
         let mut placed = heapless::Vec::new();
         for k in first..end {
             let i = shown[k];
@@ -329,6 +377,9 @@ impl SettingsPage {
         let selected = self.resolved(&facts);
         let (placed, sel_pos, count, first) = self.placed(&facts, h);
         list_frame(cv, w, h, rx.t(self.menu.title), sel_pos + 1, count, placed.len());
+        if self.menu.layout == Layout::Clock {
+            super::clock::draw(cv, rx);
+        }
 
         for &(i, y, height) in &placed {
             let row = &self.menu.rows[i];
@@ -336,8 +387,21 @@ impl SettingsPage {
             let is_selected = i == selected;
             let label = rx.t(row.label);
             let mut buf = heapless::String::<24>::new();
+            if let Some(icon) = row.item.icon(rx.settings.language) {
+                let line2 = match row.item {
+                    Item::Door(d) => d.hint(rx, &mut buf).map(|l| l.text),
+                    Item::Value(v) => Some(v.choice_label(v.committed(&facts), rx, &mut buf)),
+                    _ => None,
+                };
+                rows::icon_nav_row(cv, area, icon, label, line2, is_selected);
+                continue;
+            }
             match row.item {
-                Item::Door(Door::Reset) => rows::danger_door_row(cv, area, label, is_selected),
+                Item::Value(ContextValue::UtcOffset) => {
+                    let text =
+                        ContextValue::UtcOffset.choice_label(ContextValue::UtcOffset.committed(&facts), rx, &mut buf);
+                    super::clock::offset_row(cv, area, text, label, is_selected);
+                }
                 // Pair phone starts the pairing, so it is a button.
                 Item::Door(Door::PairPhone) => {
                     rows::action_row(cv, area, label, None, is_selected, true, Guard::Press, 0.0)
@@ -347,7 +411,11 @@ impl SettingsPage {
                     let text = v.choice_label(v.committed(&facts), rx, &mut buf);
                     rows::nav_row(cv, area, label, Some(Line2::text(text)), is_selected, true, true);
                 }
-                Item::Toggle(tg) => rows::switch_row(cv, area, label, tg.read(&facts), is_selected),
+                Item::Toggle(tg) => {
+                    let on = tg.read(&facts);
+                    let state = tg.stated().then(|| rx.t(if on { Msg::SwitchOn } else { Msg::SwitchOff }));
+                    rows::switch_row(cv, area, label, state, on, is_selected)
+                }
                 // Forgetting the phone drops its bond, so the hold fills red.
                 Item::Act(Act::ForgetPhone) => {
                     rows::action_row(cv, area, label, None, is_selected, true, Guard::HoldLoses, rx.hold_progress)
@@ -357,9 +425,8 @@ impl SettingsPage {
                     let label = if facts.state.device.ble_paired { rx.t(Msg::ConnectionsPairedPhone) } else { label };
                     // The status has no face, so its line may run on to the frame.
                     let area = rect(ROW_X, y, w - ROW_X - 8, height);
-                    rows::info_row(cv, area, label, Line2::text(Info::PhoneStatus.text(rx, &mut buf)));
+                    rows::info_row(cv, area, label, Line2::text(Info::PhoneStatus.text(rx)));
                 }
-                Item::Info(i) => rows::info_row(cv, area, label, Line2::text(i.text(rx, &mut buf))),
             }
         }
         scrollbar(cv, w - 8, LIST_TOP, h - LIST_TOP - 6, count, first, placed.len());
@@ -394,7 +461,7 @@ impl Door {
     fn hint<'a>(self, rx: &'a Render, buf: &'a mut heapless::String<24>) -> Option<Line2<'a>> {
         let lang = rx.settings.language;
         match self {
-            Door::Language => Some(Line2 { icon: Some(RowIcon::Flag(lang)), text: lang.name() }),
+            Door::Language => Some(Line2::text(lang.name())),
             Door::Firmware => Some(Line2::text(if rx.fw_version.is_empty() { "--" } else { rx.fw_version })),
             Door::DateTime => {
                 // Day, month, time: 13 cells at most, which clears the chevron column in every
@@ -424,9 +491,8 @@ impl Door {
 }
 
 impl Info {
-    fn text<'a>(self, rx: &'a Render, buf: &'a mut heapless::String<24>) -> &'a str {
+    fn text<'a>(self, rx: &'a Render) -> &'a str {
         let s = rx.settings;
-        let lang = s.language;
         match self {
             Info::PhoneStatus => {
                 let device = rx.state.device;
@@ -441,25 +507,6 @@ impl Info {
                     _ if device.ble_link == BleLink::Connected => rx.t(Msg::BluetoothConnected),
                     _ => rx.t(Msg::BluetoothWaiting),
                 }
-            }
-            Info::GpsFix => {
-                if rx.state.user_fix.is_some() {
-                    let _ = write!(buf, "{}{:02}:{:02}", t(Msg::DatetimeUtc, lang), s.clock.hour, s.clock.minute);
-                    buf.as_str()
-                } else {
-                    rx.t(Msg::DatetimeSearching)
-                }
-            }
-            Info::LocalTime => {
-                // The offset can cross midnight, so take the date and the time from `local_clock`.
-                // The ISO date, because a spelled month plus the year runs past the row.
-                let local = s.local_clock();
-                let _ = write!(
-                    buf,
-                    "{}-{:02}-{:02} {:02}:{:02}",
-                    local.year, local.month, local.day, local.hour, local.minute
-                );
-                buf.as_str()
             }
         }
     }
@@ -637,11 +684,6 @@ mod tests {
         st.device.ble_paired = false;
         assert_eq!(conn.resolved(&facts(&st, &s)), 0, "the row under the cursor vanished: it moves on");
         assert!(!conn.selection_is_guarded(&facts(&st, &s)));
-
-        let mut dt = SettingsPage::new(&DATETIME);
-        assert_eq!(dt.selected, 2, "Date & time parks on its one editable row");
-        run(&mut dt, &mut st, &mut s, Gesture::Step(-3));
-        assert_eq!(dt.selected, 2, "…and stays there");
     }
 
     /// Every page label clears its right-hand column on the 240 px panel in every language, in
@@ -659,6 +701,7 @@ mod tests {
                         "{lang:?}: page label {label:?} breaks lines; a page row states a value there"
                     );
                     let room = match row.item {
+                        _ if row.item.icon(lang).is_some() => rows::ICON_LABEL_ROOM,
                         Item::Toggle(_) => area_w - 10 - 58,
                         Item::Door(_) | Item::Value(_) => area_w - 10 - 28,
                         Item::Act(_) | Item::Info(_) => area_w - 10,
@@ -667,6 +710,11 @@ mod tests {
                     assert!(lw <= room, "{lang:?}: page label {label:?} ({lw} px) overruns {room} px even in Label");
                 }
             }
+            // The UTC offset row's name, right of the six-cell offset and its divider: the row less
+            // the 8 px inset, the offset, 16 px around the divider and the 6 px right inset.
+            let lw = text_width(t(Msg::DatetimeOffset, lang), Font::Caption) as i32;
+            let room = area_w - 8 - 6 * 12 - 16 - 6;
+            assert!(lw <= room, "{lang:?}: the UTC offset row's name ({lw} px) overruns {room} px");
             // The phone's label once paired and its waiting status, on the phone's wider row.
             for msg in [Msg::ConnectionsPairedPhone, Msg::BluetoothWaiting] {
                 let lw = text_width(t(msg, lang), Font::Label) as i32;

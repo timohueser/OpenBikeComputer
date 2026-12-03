@@ -24,6 +24,11 @@ ok = "OK"
 cancel = "Cancel"
 close = "Close"
 
+# --- The state a switch row states under its name ---
+[switch]
+on = "On"
+off = "Off"
+
 # --- The Menu overlay ---
 [menu]
 title = "MENU"
@@ -351,18 +356,23 @@ all_added_sub = "Remove one to swap"
 
 # --- Factory-reset settings screen ---
 [reset]
-erasing = "Erasing personal data..."
-data_failed = "Data not erased. Check the memory card and retry."
 title = "RESET"
 factory = "Factory reset"
-erases = "Erases settings, routes, trips, and rides."
-saved_time = "Keeps maps."
-confirm = "Confirm"
 keep_holding = "Keep holding"
 hold_to_erase = "Hold to erase"
 retry = "Retry"
 power_cycle = "Switch off, then turn the OBC on again."
 phone_failed = "Phone not removed"
+erasing = "Erasing personal data"
+erase = "Erase"
+erase_list = "Settings\nPhone pairing\nRoutes and trips\nRecorded rides"
+keep = "Keep"
+keep_list = "Installed maps"
+prepare = "Prepare reset"
+card = "Memory card"
+incomplete = "Erase incomplete"
+check_card = "Check the memory card."
+phone = "Phone pairing"
 
 # --- The six POI categories (obcm §7.4): the browser's rows, the POI list's title, and the
 # "Up ahead" category picker all draw these ---
@@ -458,10 +468,14 @@ no_route_sub = "Back to the list"
 distance = "DISTANCE"
 est_time = "EST TIME"
 bike_type = "BIKE TYPE"
-start_ride = "START RIDE"
 loading_profile = "loading profile"
 delete = "Delete route"
 new_route = "NEW ROUTE"
+# The labels over the two totals under the map and the profile.
+total_distance = "Distance"
+total_time = "Est. time"
+total_ascent = "Ascent"
+total_descent = "Descent"
 
 # --- Route-received / route-updated popups ---
 [route_received]
@@ -515,31 +529,33 @@ too_far_hint = "Try a closer destination."
 not_found = "Couldn't find a route."
 not_found_hint = "No rideable way nearby - try from a road."
 
-# --- Start away from the route start: Ride to start or Join nearest. The sentence and the
-# hint are fragments around a distance: `you_are` + "3.2 km" + `from_start`, and
-# "400 m" + `away_at` + "km 12". ---
+# --- Start away from the route start: Ride to start or Join at. A hint is a distance and `away`:
+# "3.2 km" + `away`. Join at is `join_at` + "km 3". ---
 [start_away]
 title = "JOIN ROUTE"
-you_are = "You are "
-from_start = " from the start."
+where = "Where to join?"
 no_route = "No connecting route from here."
 start_without = "Start anyway"
 ride_to_start = "Ride to start"
-then_route = ", then route"
-join_nearest = "Join nearest"
-away_at = " away, at "
+join_at = "Join at "
+away = " away"
 
 # --- Arrival at the end of the route ---
 [arrival]
 title = "ARRIVED"
-end_of = "End of "
-end_of_day = ", end of "
 finish = "Finish ride"
 finish_hint = "Save today"
 ride_on = "Ride on: "
 to = " to "
 keep_riding = "Keep riding"
-keep_riding_hint = "Close this view"
+keep_riding_hint = "Stay on this route"
+
+# --- The journey card: why the saved route did not resume, and when to try again ---
+[journey]
+no_fix = "No GPS fix"
+no_fix_hint = "Try again after GPS finds your position."
+unmatched = "No route match"
+unmatched_hint = "Try again from the saved route."
 
 # --- Ride-control (pause) page ---
 [ride_control]
@@ -558,10 +574,12 @@ day = "DAY"
 done = "DONE"
 # The title after the last day of a trip.
 trip_done = "TRIP DONE"
-# The caption over tomorrow's day, and the title of page 2.
-tomorrow = "TOMORROW"
-# After the time estimate: "~3:30 h est."
-est = "est."
+# The caption over today's ledger.
+today = "Today"
+# The caption over tomorrow's day, and the title of page 2, in capitals there.
+tomorrow = "Tomorrow"
+# Before the time estimate: "Est. 3:30 h".
+est = "Est."
 
 # --- First-use setup ---
 [setup]

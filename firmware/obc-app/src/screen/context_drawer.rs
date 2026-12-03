@@ -172,6 +172,12 @@ impl ContextValue {
         )
     }
 
+    /// Whether the editor shows the choices as rows, with a check on the saved one: two or three
+    /// named choices that are not a scale.
+    fn as_rows(self) -> bool {
+        matches!(self, ContextValue::Units | ContextValue::Theme)
+    }
+
     /// The ordinal currently committed — where the editor opens, and the choice it keeps marked.
     pub(crate) fn committed(self, f: &ContextFacts) -> u8 {
         let s = f.settings;
@@ -978,7 +984,7 @@ impl ContextDrawerScreen {
             let label = rx.t(row.label);
             let mut buf = heapless::String::<24>::new();
             match row.action {
-                ContextAction::Toggle(t) => rows::switch_row(cv, area, label, t.read(&facts), selected),
+                ContextAction::Toggle(t) => rows::switch_row(cv, area, label, None, t.read(&facts), selected),
                 ContextAction::Edit(v) => {
                     let value = v.choice_label(v.committed(&facts), rx, &mut buf);
                     let icon = v.choice_icon(v.committed(&facts)).map(RowIcon::Poi);
@@ -1021,6 +1027,22 @@ impl ContextDrawerScreen {
         cv.hline(x + 12, top + 47, rx.w - 24, palette::RULE);
 
         let mut buf = heapless::String::<24>::new();
+        let facts = rx.context_facts();
+        let committed = value.committed(&facts);
+        if value.as_rows() {
+            for i in 0..value.count() {
+                buf.clear();
+                let area = rect(
+                    x + rows::ROW_X,
+                    top + 51 + i as i32 * (rows::ROW_ONE + ROW_GAP),
+                    rx.w - 2 * rows::ROW_X,
+                    rows::ROW_ONE,
+                );
+                let name = value.choice_label(i, rx, &mut buf);
+                rows::pick_row(cv, area, name, i == self.staged, i == committed);
+            }
+            return;
+        }
         let choice = value.choice_label(self.staged, rx, &mut buf);
         let cap_mid = Font::Body.cap_mid() as i32;
         let name_x = match value.choice_icon(self.staged) {
@@ -1034,9 +1056,7 @@ impl ContextDrawerScreen {
         cv.text(choice, Point::new(name_x, top + 64), Font::Body, TextAlign::Left, palette::INK);
 
         let (x0, x1, y) = (x + 24, x + rx.w - 24, top + 112);
-        let facts = rx.context_facts();
         let count = value.count();
-        let committed = value.committed(&facts);
         cv.round(rect(x0, y - 2, x1 - x0, 5), 2, palette::PARCHMENT_SHADE);
         let dense = count > DENSE_ABOVE;
         for i in 0..count {

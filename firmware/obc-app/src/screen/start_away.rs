@@ -6,15 +6,20 @@ use core::fmt::Write;
 
 use obc_route::RouteMatch;
 
-use super::vocab::chrome::{name_frame, TITLE_BAR_H};
+use super::vocab::art::{self, Sign};
+use super::vocab::chrome::{at_cap, name_frame, wrapped_aligned, TITLE_BAR_H};
 use super::vocab::fmt::write_distance_split;
-use super::vocab::rows::{draw_prompt, Guard, PromptOption};
+use super::vocab::rows::{action_row, option_font, option_row, row_rect, sub_ink, Guard, TEXT_DX};
 use super::{Ctx, NavPlanningScreen, Prepare, Render, Screen, Transition};
 use crate::input::Gesture;
 use crate::navigator::NavigatorIntent;
 use crate::settings::Units;
 use crate::{DetourRequest, Msg};
-use obc_render::{rect, text::Font, Surface};
+use obc_render::{
+    rect,
+    text::{Font, TextAlign},
+    Surface,
+};
 
 /// Straight-line metres from the route start past which START RIDE asks how to begin.
 pub(crate) const START_AWAY_M: u32 = 200;
@@ -177,54 +182,77 @@ impl StartAwayScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
+        use super::palette::*;
         let (w, h) = (rx.w, rx.h);
         let name = rx.route(self.route).map_or("", |r| r.name.as_str());
         let title = rx.marquee.fit(name, w - 28, Font::Body, Some(rect(0, 0, w, TITLE_BAR_H)));
         name_frame(cv, w, h, &title, "");
 
-        let units = rx.settings.units;
-        let mut question: heapless::String<64> = heapless::String::new();
-        if self.failed_start || self.failed_join {
-            let _ = question.push_str(rx.t(Msg::StartAwayNoRoute));
+        // The question fits one line; the failure is a sentence, so it wraps in the small cut.
+        let failed = self.failed_start || self.failed_join;
+        if failed {
+            wrapped_aligned(cv, rx.t(Msg::StartAwayNoRoute), 16, 42, w - 32, Font::Caption, TextAlign::Left, SUBTEXT);
         } else {
-            let _ = question.push_str(rx.t(Msg::StartAwayYouAre));
-            push_distance(&mut question, self.start_m, units);
-            let _ = question.push_str(rx.t(Msg::StartAwayFromStart));
+            at_cap(cv, rx.t(Msg::StartAwayWhere), 16, 56, Font::Body, TextAlign::Left, INK);
         }
 
-        let mut to_start: heapless::String<32> = heapless::String::new();
-        push_distance(&mut to_start, self.start_m, units);
-        let _ = to_start.push_str(rx.t(Msg::StartAwayThenRoute));
+        let units = rx.settings.units;
+        let away = |m: u32| {
+            let mut s: heapless::String<32> = heapless::String::new();
+            push_distance(&mut s, m, units);
+            let _ = s.push_str(rx.t(Msg::StartAwayAway));
+            s
+        };
+        let to_start = away(self.start_m);
+        let mut join_label: heapless::String<32> = heapless::String::new();
         let mut to_join: heapless::String<32> = heapless::String::new();
-        let mut join_hint = None;
         if let Some((dist_m, along_m)) = self.join() {
-            push_distance(&mut to_join, dist_m, units);
-            let _ = to_join.push_str(rx.t(Msg::StartAwayAwayAt));
             let unit = if units.is_imperial() { "mi" } else { "km" };
-            let _ = write!(to_join, "{unit} {}", (units.dist(along_m as f32 / 1000.0) + 0.5) as u32);
-            join_hint = Some(to_join.as_str());
+            let along = (units.dist(along_m as f32 / 1000.0) + 0.5) as u32;
+            let _ = write!(join_label, "{}{unit} {along}", rx.t(Msg::StartAwayJoinAt));
+            to_join = away(dist_m);
         }
 
         let rows = self.rows();
-        let mut options: heapless::Vec<PromptOption, 3> = heapless::Vec::new();
-        for row in &rows {
-            let option = match row {
-                Row::RideToStart => {
-                    PromptOption { label: rx.t(Msg::StartAwayRideToStart), hint: Some(&to_start), guard: Guard::Press }
-                }
-                Row::JoinNearest => {
-                    PromptOption { label: rx.t(Msg::StartAwayJoinNearest), hint: join_hint, guard: Guard::Press }
-                }
-                Row::StartWithout => {
-                    PromptOption { label: rx.t(Msg::StartAwayStartWithout), hint: None, guard: Guard::Press }
-                }
-                Row::Cancel => PromptOption { label: rx.t(Msg::ExitCancel), hint: None, guard: Guard::Press },
-            };
-            let _ = options.push(option);
+        let cursor = self.cursor(&rows);
+        let answer = |row: &Row| match row {
+            Row::RideToStart => (rx.t(Msg::StartAwayRideToStart), Some(to_start.as_str()), ICON_DX),
+            Row::JoinNearest => (join_label.as_str(), Some(to_join.as_str()), ICON_DX),
+            _ => (rx.t(Msg::StartAwayStartWithout), None, TEXT_DX),
+        };
+        let labels: heapless::Vec<(&str, i32), 3> =
+            rows.iter().filter(|&&row| row != Row::Cancel).map(|row| (answer(row).0, answer(row).2)).collect();
+        let row_w = row_rect(0, w, 0).size.width as i32;
+        let font = option_font(row_w, &labels);
+        for (i, row) in rows.iter().enumerate() {
+            let selected = i == cursor;
+            if *row == Row::Cancel {
+                let area = row_rect(CANCEL_TOP, w, CANCEL_H);
+                action_row(cv, area, rx.t(Msg::ExitCancel), None, selected, true, Guard::Press, 0.0);
+                continue;
+            }
+            let area = row_rect(ROWS_TOP + i as i32 * ROW_PITCH, w, ROW_H);
+            let (label, hint, dx) = answer(row);
+            let ink = option_row(cv, area, (label, font), hint, dx, selected, Guard::Press, 0.0);
+            let (x, y) = (area.top_left.x, area.top_left.y);
+            let given = [ink, sub_ink(ink)];
+            match row {
+                Row::RideToStart => art::sign(cv, Sign::StartFlag, x, y, &given),
+                Row::JoinNearest => art::sign(cv, Sign::Merge, x, y, &given),
+                _ => {}
+            }
         }
-        draw_prompt(cv, w, &question, &options, self.cursor(&rows), 0.0);
     }
 }
+
+/// The answers under the question, and Cancel at the foot.
+const ROWS_TOP: i32 = 91;
+const ROW_H: i32 = 66;
+const ROW_PITCH: i32 = 78;
+const CANCEL_TOP: i32 = 251;
+const CANCEL_H: i32 = 43;
+/// Where an answer's text starts, clear of its sign.
+const ICON_DX: i32 = 40;
 
 /// `3.2 km` or `400 m`: whole metres below a kilometre, one decimal above.
 fn push_distance<const N: usize>(s: &mut heapless::String<N>, m: u32, units: Units) {
