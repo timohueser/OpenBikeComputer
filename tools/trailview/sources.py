@@ -261,7 +261,7 @@ class Units(Burn):
                 source, names = ispra_units(source, legend)
                 layer_of = layer
                 options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
-            elif name.endswith(".zip") or (layer and "?" in name and zipfile.is_zipfile(source)):
+            elif name.endswith(".zip") or (layer and zipfile.is_zipfile(source)):
                 source, layer_of = zipped_vector(source, layer)
             else:
                 source, layer_of = str(source), layer if name.endswith(".gpkg") else None
