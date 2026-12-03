@@ -5,6 +5,7 @@
 //! one face.
 
 mod approach;
+mod beside;
 pub mod check;
 mod cover;
 pub mod culverts;
@@ -55,6 +56,8 @@ pub(crate) struct WayLine<'a> {
     pub key: Vec<Glob>,
     /// Per sample, the sides of the segment from it on with a sidewalk: 1 left, 2 right.
     pub walk: Vec<u8>,
+    /// Per sample, whether the segment from it on lies at grade with the way beside it (`graph::Sample::level`).
+    pub level: Vec<bool>,
     pub round: [bool; 2],
     /// Whether each end is a deck end: a ground way's end at a joint or junction with a deck arm.
     pub deck: [bool; 2],
@@ -328,6 +331,7 @@ fn lines<'a>(
             bands: Vec::with_capacity(samples.len()),
             key: Vec::with_capacity(samples.len()),
             walk: samples.iter().map(|s| s.walk).collect(),
+            level: samples.iter().map(|s| s.level).collect(),
             round: [
                 ends.get(&station_key(way.id, 1, &way.from)).copied().unwrap_or(false),
                 ends.get(&station_key(way.id, -1, &way.to)).copied().unwrap_or(false),
@@ -483,13 +487,13 @@ fn taper(ctx: &Ctx, lines: &mut [WayLine], of_way: &BTreeMap<u32, usize>) {
             }
             r
         };
-        // The vertices: position, offsets, key, walk.
-        let mut rows: Vec<(P, [f64; LAYERS + 1], Glob, u8)> = Vec::with_capacity(n);
+        // The vertices: position, offsets, key, walk, level.
+        let mut rows: Vec<(P, [f64; LAYERS + 1], Glob, u8, bool)> = Vec::with_capacity(n);
         let mut index = Vec::with_capacity(n);
         for i in 0..n {
             index.push(rows.len());
             let s: Vec<f64> = (0..list.len()).map(|k| along[k][i]).collect();
-            rows.push((line.p[i], narrowed(own[i], &s), line.key[i], line.walk[i]));
+            rows.push((line.p[i], narrowed(own[i], &s), line.key[i], line.walk[i], line.level[i]));
             if i + 1 == n {
                 break;
             }
@@ -526,7 +530,7 @@ fn taper(ctx: &Ctx, lines: &mut [WayLine], of_way: &BTreeMap<u32, usize>) {
                 last = q;
                 let o: [f64; LAYERS + 1] = std::array::from_fn(|m| own[i][m] + x * (own[i + 1][m] - own[i][m]));
                 let s: Vec<f64> = (0..list.len()).map(|k| along[k][i] + x * (along[k][i + 1] - along[k][i])).collect();
-                rows.push((q, narrowed(o, &s), line.key[i], line.walk[i]));
+                rows.push((q, narrowed(o, &s), line.key[i], line.walk[i], line.level[i]));
             }
         }
         line.p = rows.iter().map(|r| r.0).collect();
@@ -534,6 +538,7 @@ fn taper(ctx: &Ctx, lines: &mut [WayLine], of_way: &BTreeMap<u32, usize>) {
         line.bands = rows.iter().map(|r| std::array::from_fn(|k| r.1[k + 1])).collect();
         line.key = rows.iter().map(|r| r.2).collect();
         line.walk = rows.iter().map(|r| r.3).collect();
+        line.level = rows.iter().map(|r| r.4).collect();
         line.index = index;
     }
 }
@@ -601,6 +606,8 @@ fn in_areas(ctx: &Ctx, input: &CellInput, lines: &mut [WayLine]) {
         line.bands = rows.iter().map(|r| r.2).collect();
         line.key = rows.iter().map(|r| r.3).collect();
         line.walk = rows.iter().map(|r| r.4).collect();
+        // Water lies on no bed.
+        line.level = vec![false; rows.len()];
         line.index = line.index.iter().map(|&k| moved[k]).collect();
         line.cuts = line.cuts.iter().map(|&k| moved[k]).collect();
         line.spans = line.spans.iter().map(|&(a, b)| (moved[a], moved[b])).collect();
@@ -1489,6 +1496,7 @@ fn candidates<'a>(
     }
     stats.ways = lines.len() as u32;
     if level == 0 {
+        cands.extend(beside::regions(&ctx, input, &lines));
         cands.extend(platform::candidates(&ctx, input, bx, &mut stats));
         // A culvert's zone lies within `REACH_M` of its crossing.
         let (zones, found) = culverts::candidates(&ctx, &lines, reach(culverts::REACH_M));
