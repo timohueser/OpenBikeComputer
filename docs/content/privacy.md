@@ -26,7 +26,8 @@ The controller as defined in Art. 4(7) GDPR is:
 The start page, the documentation and the blog are static pages. They set no cookies. They
 use no analytics services, tracking pixels, advertising, externally loaded fonts, social
 media plugins or error trackers. When you open a page, the host only receives the
-connection data it needs to deliver the page and to keep it secure.
+connection data it needs to deliver the page and to keep it secure. The contact page sends
+its form only when you press "Send" (section 11).
 
 The route planner at `/plan/` also loads map tiles and map data. It checks for new firmware
 after you connect a device. It processes the files you select and the device data locally in
@@ -61,7 +62,8 @@ notice is transferred to the USA, the transfer rests on Art. 45(1) GDPR. You can
 certifications in the
 [Data Privacy Framework participant list](https://www.dataprivacyframework.gov/list). If
 the adequacy decision ceases to apply, the Standard Contractual Clauses under Art. 46(2)(c)
-GDPR in the data processing agreements of the two providers apply.
+GDPR in the data processing agreements of the two providers apply. Section 7.3 applies to
+the photos from Wikimedia Commons.
 
 ## 5. Encryption
 
@@ -127,10 +129,11 @@ large to include in the website.
 ## 7. Route planner
 
 The route planner at `/plan/` is a separate application. For route planning it connects to
-five servers: `tiles.openbikecomputer.com` and `releases.openbikecomputer.com` (section 7.1),
-`maps.openbikecomputer.com` for the catalogs and the pictures (section 6.3), and
-`commons.wikimedia.org` and `upload.wikimedia.org` (section 7.3). The legal basis is Art. 6(1)(f) GDPR. The legitimate interest is to provide the planner that you
-requested. Section 7.2 applies to your location.
+three servers: `tiles.openbikecomputer.com` and `releases.openbikecomputer.com` (section 7.1),
+and `maps.openbikecomputer.com` for the catalogs and the pictures (section 6.3). The legal
+basis is Art. 6(1)(f) GDPR. The legitimate interest is to provide the planner that you
+requested. Section 7.2 applies to your location. The planner connects to
+`commons.wikimedia.org` and `upload.wikimedia.org` only after you ask for a photo (section 7.3).
 
 ### 7.1 Tiles, search and route calculation
 
@@ -138,7 +141,12 @@ requested. Section 7.2 applies to your location.
 the 3-D view TrailView and the files of the signed routes come from
 `tiles.openbikecomputer.com`. This is a Cloudflare Worker of Cloudflare, Inc. (section 4). It
 reads the files from Cloudflare R2. Cloudflare receives your IP address and the requested file.
-From this, Cloudflare can see the map area.
+From this, Cloudflare can see the map area. To name a point after the nearest town, the route
+planner also loads the map tiles within 3 km of the point and reads the names of the towns from
+them.
+It does this for the top of each climb of a route or a ride that you open, for the start of a
+ride, and for a start or a finish that you set on the map. Such a tile covers an area of 10 to
+20 km.
 
 The Worker writes no access data: its logs and traces at Cloudflare are switched off. The
 controller does not analyze Cloudflare access logs. To limit misuse, Cloudflare counts the
@@ -158,10 +166,9 @@ The server receives:
   Explore page send the text while you type. If you ask for it, your location under section
   7.2 is added.
 - without a search field: the route planner asks the search for the name of a point that you
-  set, for the name of the town at the start of a ride and at the top of a climb of a route or
-  ride that you open, for the details of a place whose card you open, and for places to sleep
-  along a planned route of several days. Each request contains the position of that point or
-  place, or the planned route.
+  set, for the details of a place whose card you open, and for places to sleep along a planned
+  route of several days. Each request contains the position of that point or place, or the
+  planned route.
 - for a route calculation: the waypoints and the profile. When you import a GPX file and
   choose "Plan it on roads", the positions of the line of the file (section 9).
 - with every request: your IP address.
@@ -195,17 +202,30 @@ page, until you remove it.
 
 ### 7.3 Photos of places
 
-When you open the card of a place that has a photo from Wikimedia Commons, the route planner
-asks `commons.wikimedia.org` whether the photo is unchanged. The request contains the page
-number of the photo on Wikimedia Commons. If the photo is unchanged, the browser loads it from
-`upload.wikimedia.org`, with the file name of the photo in the address. Both servers are
-operated by the Wikimedia Foundation, Inc., 1 Sansome Street, Suite 1895, San Francisco,
-CA 94104, USA. They receive your IP address, the requested address and the usual request data
-of the browser, such as the browser identifier (user agent). Without a card with a photo,
-nothing is requested. The legal basis is Art. 6(1)(f) GDPR. The legitimate interest is to show
-the current photo of a place with its correct credit. The
+The card of a place can offer a photo from Wikimedia Commons. The route planner loads the
+photo only after you press "Show photo" in the card, or after you chose "Always show photos"
+there. Before that, nothing is sent to Wikimedia.
+
+When a photo loads, the route planner asks `commons.wikimedia.org` whether the photo is
+unchanged. The request contains the page number of the photo on Wikimedia Commons. If the
+photo is unchanged, the browser loads it from `upload.wikimedia.org`, with the file name of
+the photo in the address. Both servers are operated by the Wikimedia Foundation, Inc.,
+1 Sansome Street, Suite 1895, San Francisco, CA 94104, USA. They receive your IP address, the
+requested address and the usual request data of the browser, such as the browser identifier
+(user agent). The Wikimedia Foundation decides by itself how it uses this data. The
 [privacy policy of the Wikimedia Foundation](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy)
-applies in addition.
+applies.
+
+The legal basis is your consent (Art. 6(1)(a) GDPR). For this transfer to the USA, the
+controller relies on no adequacy decision and on no appropriate safeguards. The transfer rests
+on your explicit consent under Art. 49(1)(a) GDPR. The risk is that authorities in the USA
+can access the data under the law there, and that you cannot enforce your rights there as
+you can in the European Union.
+
+"Show photo" applies to one photo. "Always show photos" applies to each photo until you
+withdraw it: set the row "Place photos" on the Settings page of the route planner to "Ask
+first". From then on, the planner asks again before each photo. Section 8 says where the
+choice is stored.
 
 ## 8. Storage on your device
 
@@ -227,7 +247,7 @@ the device that you use, except where the table below says that it leaves the br
 | Map cells and working files in OPFS | Needed for large maps during download and assembly. The cells and the assembled map are deleted after the run. Sort files are removed at the end of the run. Files that a stopped run leaves are removed at the start of the next run at the latest. |
 | Library of the route planner (IndexedDB `obc-library`): routes, the changes of a route that you did not save, rides with their files and their photos, and cover images | The planner saves a route when you press "Save", and a ride when you add it, so that your library stays in this browser. It keeps the changes of a route that you did not save as a draft in this browser until you save the route, choose "Discard changes", dismiss its reminder with "×" or delete the route; a save of the same route in another tab also deletes the draft. A backup file does not hold drafts. In `sessionStorage` under `obc-draft`, a tab keeps the id of the route whose draft it writes, so that a reload continues the changes; the browser deletes it with the tab. For a photo that you add to a ride, it saves a smaller copy with the time of the photo, or with the GPS place of the photo when the time gives no place on the ride; it does not save the original file. A backup file that you save holds these copies. Kept until you delete it, use "Delete all" on the Settings page, or delete the website data. For each route and ride that came from a device or went to it, the library also keeps the id of the memory card of the device. It also keeps which route is open, the map area that you chose for the device, and what the sync still has to send or delete. It leaves the browser only in a backup file that you save, as a request under sections 7.1 and 9, and with the device sync: the route planner sends routes over USB to the device that you connected (section 9), and before it sends a route, it sends its waypoints to the route calculation under section 7.1. |
 | Remembered device (`obc-device`): the serial number of the device, the id of its memory card, the time of the last sync, the name, the object id and the area of the map on the card, the ids and the versions of the colours (map styles) of a map that this browser sent, the number of routes and the bytes on the card, the size and the free space of the card, the number of rides that came from it on the current day, and the ids of the rides on it that the library does not take | Only after you press "Connect" on the Device page, so that the sync works with this device at a later visit. Each sync updates it. Kept until you press "Connect" with another device, or a sync finds another memory card, which replaces it, or until you delete the website data. "Delete all" on the Settings page does not delete it. |
-| Settings of the route planner (`obc-settings`): units, maximum heart rate and threshold power | So that the settings you chose are kept at a later visit. The device sync also writes the maximum heart rate and the threshold power that a ride from the device gives, when no value is set or the set value is older than the ride. Kept until the next change or until you delete the website data. The values go into a backup file that you save. |
+| Settings of the route planner (`obc-settings`): units, maximum heart rate, threshold power, and whether place photos load without a question (section 7.3) | So that the settings you chose are kept at a later visit. The device sync also writes the maximum heart rate and the threshold power that a ride from the device gives, when no value is set or the set value is older than the ride. Kept until the next change or until you delete the website data. The values go into a backup file that you save. |
 | Places of the planner map (`obc-planner-places`): the kinds of places that the map shows, and the highlighted kind | Only after you change a kind or the highlight in the control for the kinds of places on the planner map, so that the map shows the same places at a later visit. Kept until the next change or until you delete the website data. It is not in a backup file. |
 | Searches of the Explore page (`explore-day-query`, `explore-searches`): the last search, and the last three searches that you ran, each with its day, its start point, the ways to get there, the length, the climb, the shape, the grade and the wishes. The start point can be your location (section 7.2) | The last search is saved when you open the Explore page and at each change, so that the page opens with it at a later visit. A search that you run is saved so that the search field offers it again. Kept until a newer search replaces it or until you delete the website data. "Delete all" on the Settings page does not delete it. It is not sent to a server and is not in a backup file. |
 
@@ -245,9 +265,6 @@ positions from them go to the server in section 7.1:
 
 - When you import a GPX file and choose "Plan it on roads", the positions of its line go to
   the route calculation. They hold no times.
-- When you open a route or a ride, the route planner asks the search for the name of the town
-  at the top of each climb, and for a ride also at its start. Each request contains the
-  position of that point.
 - A route that you plan or change is calculated on the server.
 
 A WebUSB connection exists only after you confirm a device in the browser's selection
@@ -260,17 +277,27 @@ only after a click. There is no prefetch. After you click, the privacy policy of
 provider concerned applies. Contributions to GitHub issues or pull requests can be public,
 according to the settings there.
 
-## 11. Contact by e-mail
+## 11. Contact by e-mail and contact form
 
-When you send a message to `openbikecomputer@proton.me`, the sender address, the name, the
-content and any details that you give voluntarily are processed to handle your request. The
-legal basis is Art. 6(1)(f) GDPR. The legitimate interest is to answer requests. If a
-request aims at the preparation of a contract, Art. 6(1)(b) GDPR also applies.
+When you send a message to `openbikecomputer@proton.me` or through the
+[contact form](../contact/), the sender address, the name, the content and any details that
+you give voluntarily are processed to handle your request. The legal basis is Art. 6(1)(f)
+GDPR. The legitimate interest is to answer requests. If a request aims at the preparation of
+a contract, Art. 6(1)(b) GDPR also applies.
 
 The mailbox is operated through **Proton Mail** of Proton AG, Route de la Galaise 32, 1228
 Plan-les-Ouates, Geneva, Switzerland. For Switzerland, an adequacy decision of the European
 Commission exists under Art. 45 GDPR. The
 [privacy policy of Proton](https://proton.me/legal/privacy) applies in addition.
+
+**Contact form.** When you press "Send", the browser sends your name, your e-mail address and
+your message to `contact.openbikecomputer.com`. This is a Cloudflare Worker of Cloudflare,
+Inc. (section 4), which acts as a processor under Art. 28 GDPR. Cloudflare receives your IP
+address with the form. The Worker checks the form and has Cloudflare send it as an e-mail to
+the controller. It stores nothing, and its logs and traces at Cloudflare are switched off. To
+limit misuse, Cloudflare counts the requests of each IP address to
+`contact.openbikecomputer.com` for up to 60 seconds. The form sets no cookie and stores
+nothing on your device.
 
 Obvious spam is deleted immediately. Other messages are deleted six months after the matter
 is closed at the latest. A longer storage period applies only if statutory retention duties
