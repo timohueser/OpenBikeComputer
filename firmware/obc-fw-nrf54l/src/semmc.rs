@@ -41,8 +41,8 @@
 //! VPR00 tasks 16 to 19 to DPPIC00 channels 0 to 3, and the Bluetooth controller publishes on
 //! channels 1 and 3. The default map puts the config and action barriers on tasks with no DPPI
 //! path, the stop on task 18, leaves tasks 17 and 19 unused and subscribes none of the four, so
-//! nothing on the event router can reach the firmware. The map lives in `SPSYNC.DPPIMAP`; this driver leaves it zero, which the firmware reads
-//! as "use the default".
+//! nothing on the event router can reach the firmware. The map lives in `SPSYNC.DPPIMAP`; this
+//! driver leaves it zero, which the firmware reads as "use the default".
 //!
 //! An echo does not mean the firmware is ready for a start. When a config trigger reaches it at
 //! one of a few exact moments in the first microseconds after a close, it echoes the barriers and
@@ -114,8 +114,9 @@ const VRI_DATA_DIRECTION: usize = 0x74;
 const VRI_STATUS: usize = 0x7C;
 /// `STATUS`: the CRC of the response did not fit, so the response words are not the card's.
 const STATUS_CMDCRCERROR: u32 = 1 << 1;
-/// `STATUS` bits that mean a data phase did not move its blocks: `CMDTIMEOUT`, `DATACRCERROR` and
-/// `PROTOCOLERR`. The firmware can end such a transfer with `EVENTS_XFERCOMPLETE`.
+/// `STATUS` bits that mean a data phase did not deliver its blocks intact: `CMDTIMEOUT`,
+/// `DATACRCERROR` and `PROTOCOLERR`. The firmware can end such a transfer with
+/// `EVENTS_XFERCOMPLETE`.
 const STATUS_DATA_FAILED: u32 = (1 << 0) | (1 << 2) | (1 << 3);
 const VRI_SPSYNC_AUX: usize = 0x80; // [6]; barrier: host counter in [0], firmware echo in [1]
 
@@ -991,12 +992,9 @@ impl Semmc {
         }
 
         // CMD8 SEND_IF_COND: 2.7 to 3.6 V and a check pattern. It is what makes the card honour HCS
-        // in ACMD41. Neither the answer nor its absence is checked: a card that gives none does not
-        // pass ACMD41 below as a block-addressed card.
-        match self.cmd(8, 0x1AA, RESP_R7, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE) {
-            Ok(_) | Err(SemmcError::Aborted(_)) => {}
-            Err(e) => return Err(e),
-        }
+        // in ACMD41. The answer is not checked. A card that gives none cannot be block-addressed:
+        // it ends bring-up here, or at ACMD41 below.
+        self.cmd(8, 0x1AA, RESP_R7, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE)?;
 
         // ACMD41 until the card reports powered up. HCS asks for block addressing, and 0xFF8000 is
         // the full 2.7 to 3.6 V window.
@@ -1125,6 +1123,10 @@ impl Semmc {
                         }
                     }
                 }
+            } else if intact.is_err() {
+                // The card may be in the middle of the block or done with it, and a card that is
+                // done may not answer a stop.
+                let _ = self.stop_transmission();
             }
             let transfer = transfer.and(intact).and_then(|()| self.check_after_transfer());
 
@@ -1154,8 +1156,9 @@ impl Semmc {
         self.check_after_transfer()
     }
 
-    /// Whether the data phase that just completed moved its blocks; see [`STATUS_DATA_FAILED`].
-    /// The response CRC flag is not part of it: a read ignores the response of its data command.
+    /// Whether the data phase that just completed delivered its blocks; see
+    /// [`STATUS_DATA_FAILED`]. The response CRC flag is not part of it: a read ignores the response
+    /// of its data command, and a write does not check it.
     fn data_intact(&self) -> Result<(), SemmcError> {
         if self.completion_status & STATUS_DATA_FAILED != 0 {
             return Err(SemmcError::Aborted(self.completion_status));
