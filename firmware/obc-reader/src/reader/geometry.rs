@@ -2,7 +2,7 @@
 
 use super::cache::{ChunkLoc, WalkEntry, WALK_CACHE_ENTRIES};
 use super::{
-    expand_walk_bbox, index_end, intersect_bbox, quadrants, CacheError, CapacityError, DecodeStatus,
+    expand_walk_bbox, index_end, intersect_bbox, quadrants, spend_node, CacheError, CapacityError, DecodeStatus,
     FeatureDecodeError, FeatureReadError, MapReadError, QuadIndex, Reader, MAX_QUADTREE_DEPTH,
 };
 use crate::Error;
@@ -272,7 +272,19 @@ impl<'a> Reader<'a> {
         let cover = expand_walk_bbox(&query, &self.bbox);
         let mut entries: Vec<WalkEntry, WALK_CACHE_ENTRIES> = Vec::new();
         let mut cacheable = true;
-        self.walk_geometry_prefetch(l, 0, self.bbox, &query, &cover, 0, &mut entries, &mut cacheable, &mut visit)?;
+        let mut budget = l.node_count();
+        self.walk_geometry_prefetch(
+            l,
+            0,
+            self.bbox,
+            &query,
+            &cover,
+            0,
+            &mut budget,
+            &mut entries,
+            &mut cacheable,
+            &mut visit,
+        )?;
         if cacheable {
             self.cache.try_borrow_mut().map_err(MapReadError::Cache)?.store_walk(lod as u8, cover, &entries);
         }
@@ -292,6 +304,7 @@ impl<'a> Reader<'a> {
         primary: &BBox,
         cover: &BBox,
         depth: u32,
+        budget: &mut usize,
         entries: &mut Vec<WalkEntry, WALK_CACHE_ENTRIES>,
         cacheable: &mut bool,
         visit: &mut F,
@@ -300,6 +313,7 @@ impl<'a> Reader<'a> {
         if idx >= index.node_count() || depth > MAX_QUADTREE_DEPTH || !node.intersects(target) {
             return Ok(());
         }
+        spend_node(budget)?;
         let val = match self.read_node(index, idx) {
             Ok(val) => val,
             Err(error) if node.intersects(primary) => return Err(error),
@@ -328,7 +342,18 @@ impl<'a> Reader<'a> {
             return Ok(());
         }
         for (i, kb) in quadrants(node).iter().enumerate() {
-            self.walk_geometry_prefetch(index, child + i, *kb, primary, cover, depth + 1, entries, cacheable, visit)?;
+            self.walk_geometry_prefetch(
+                index,
+                child + i,
+                *kb,
+                primary,
+                cover,
+                depth + 1,
+                budget,
+                entries,
+                cacheable,
+                visit,
+            )?;
         }
         Ok(())
     }
