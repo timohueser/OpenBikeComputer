@@ -1497,7 +1497,7 @@ fn candidates<'a>(
     stats.ways = lines.len() as u32;
     if level == 0 {
         cands.extend(beside::regions(&ctx, input, &lines));
-        cands.extend(platform::candidates(&ctx, input, bx, &mut stats));
+        cands.extend(platform::candidates(&ctx, input, &lines, bx, &mut stats));
         // A culvert's zone lies within `REACH_M` of its crossing.
         let (zones, found) = culverts::candidates(&ctx, &lines, reach(culverts::REACH_M));
         cands.extend(zones);

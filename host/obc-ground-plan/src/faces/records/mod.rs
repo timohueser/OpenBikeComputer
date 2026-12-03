@@ -1422,6 +1422,18 @@ fn encode(
     // whatever a taper narrows the bands to.
     let mut hsegs: Vec<Vec<u32>> = vec![Vec::new(); window.len()];
     let hpad = units(HEIGHT_PAD_M);
+    // A platform reads its track over all of its face, past the track's reach: the track's segments within the
+    // platform's box's diagonal of it reach every bin of the box.
+    let platforms: Vec<(u32, [f64; 4])> = (cands.iter().filter(|c| c.label.surface == Surface::Platform))
+        .filter_map(|c| {
+            let mut v = c.rings.iter().flatten().map(|p| p.map(f64::from));
+            let first = v.next()?;
+            let bx = v.fold([first[0], first[1], first[0], first[1]], |b, p| {
+                [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
+            });
+            Some((c.label.material?, bx))
+        })
+        .collect();
     for (li, &(l, lo, hi)) in rec.iter().enumerate() {
         let line = &lines[l];
         let sec = &line.sec;
@@ -1436,6 +1448,18 @@ fn encode(
                 for col in c[0]..=c[1] {
                     if clip(a, b, square(col, row, reach)).is_some() {
                         hsegs[window.at(col, row)].push(li as u32 | (i as u32) << 16);
+                    }
+                }
+            }
+            for &(_, bx) in platforms.iter().filter(|p| p.0 == line.way) {
+                let near = seg_box(a, b, bx) <= libm::hypot(bx[2] - bx[0], bx[3] - bx[1]);
+                let Some((c, r)) = bins_in(bx, hpad, window.wide).filter(|_| near) else { continue };
+                for row in r[0]..=r[1] {
+                    for col in c[0]..=c[1] {
+                        let (bin, seg) = (&mut hsegs[window.at(col, row)], li as u32 | (i as u32) << 16);
+                        if !bin.contains(&seg) {
+                            bin.push(seg);
+                        }
                     }
                 }
             }

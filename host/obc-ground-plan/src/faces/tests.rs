@@ -460,6 +460,9 @@ fn a_platform_line_is_a_platform_face_that_beats_the_rail_bed() {
     assert_eq!(surface_at(&p, [0.0, 0.5]), Surface::RailBed);
     assert_ne!(surface_at(&p, [0.0, 5.3]), Surface::Platform, "past its half-width");
     assert!(p.faces.iter().any(|f| matches!(f.owner, Owner::Platform(1)) && f.reach_m == 0.0));
+    // It lies on the track's surface.
+    let track = p.faces.iter().find(|f| f.surface == Surface::RailBed).unwrap().material;
+    assert!(track.is_some() && p.faces.iter().all(|f| !matches!(f.owner, Owner::Platform(_)) || f.material == track));
 }
 
 #[test]

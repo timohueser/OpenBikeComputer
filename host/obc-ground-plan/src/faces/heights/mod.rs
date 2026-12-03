@@ -1696,7 +1696,7 @@ fn step(b: &Block, q: [f64; 2], recs: &[Rec], sides: &[(Height, Cause); 2], p: &
 /// the same, and the fixture check `slots_full` shows that no point has more.
 pub const REGIONS: usize = 3;
 
-/// A fading face at q: a blend face (a junction's region or shoulder band, a joint's face, a platform) or a slab (the
+/// A fading face at q: a blend face (a junction's region or shoulder band, a joint's face, a beside face) or a slab (the
 /// kerb rule), with its own surface `own` (the painter that relates its arms; a slab's host's field), and near each of
 /// its edges toward another paved face a fade to that face. Every face of one field (`field`: a junction's faces) reads
 /// the edges of all of them and skips the edges between two of them, so they meet with no step on their shared edges
@@ -1777,7 +1777,7 @@ fn region(
 }
 
 /// The field of a fading face: the blend faces of one owner and material line share theirs (a junction's region and
-/// bands, a joint's face on one leg, a platform), and a beside face's is that of its two lines; a slab is its own (no
+/// bands, a joint's face on one leg), and a beside face's is that of its two lines; a slab is its own (no
 /// kind and its label).
 fn field(words: &[u32], id: u32) -> [u32; 4] {
     let l = label_words(words, id);
@@ -1871,7 +1871,7 @@ fn by_label(
     let host = host(recs, lw(2));
     let water = b.water(lw(2));
     if rule == 3 && recs.iter().any(|r| r.water == water) {
-        // A blend face (a junction's region or shoulder band, a joint's face, a platform) has no host: every record of
+        // A blend face (a junction's region or shoulder band, a joint's face, a beside face) has no host: every record of
         // its kind present takes part by the painter's priorities, and the face relates its arms, so they meet in it
         // whichever lies nearest. With no record of its kind it is a host missing: the plain terrain.
         let id = label.unwrap_or(u32::MAX);
