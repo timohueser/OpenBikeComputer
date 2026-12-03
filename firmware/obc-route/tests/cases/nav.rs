@@ -431,11 +431,12 @@ fn record_stride_keeps_odd_offsets_exercised() {
     // record heads decode at odd offsets in multi-record chunks as well.
 }
 
-/// The 26 B/node layout holds: a 24 B entry plus a 2 B heap slot, plus the two length fields.
+/// The 26 B/node layout holds: a 24 B entry plus a 2 B heap slot, plus the four small fields and
+/// the 64 probe bounds.
 #[test]
 fn scratch_fits_the_per_target_budget() {
     let size = core::mem::size_of::<NavScratch<{ obc_route::NAV_MAX_NODES }>>();
-    assert!(size <= 26 * obc_route::NAV_MAX_NODES + 8, "NavScratch is {size} B — the 26 B/node layout drifted");
+    assert!(size <= 26 * obc_route::NAV_MAX_NODES + 8 + 128, "NavScratch is {size} B — the 26 B/node layout drifted");
 }
 
 /// Every node on this ~9 km line must be tracked to reach the goal, so a 300-node table exhausts
@@ -935,6 +936,51 @@ fn ladder_exhausts_honestly_at_top_rung() {
     assert_eq!(eps, (3, 1), "the ladder climbed to and failed at the top rung");
     assert!(obcr.is_empty(), "an exhausted plan writes nothing");
     assert!(settles > 20, "three passes burned more than one table of settles ({settles})");
+}
+
+/// A rung whose table filled without the goal in it cannot reach the goal, so it ends there.
+/// Draining its frontier would settle every tracked node on each of the three rungs.
+#[test]
+fn a_rung_that_lost_the_goal_does_not_drain_its_frontier() {
+    let bytes = map_with(&grid_diag(9, 12, 0));
+    let (res, _, settles, _, _) = plan_ladder::<20>(&bytes, at(0, 0), at(8, 11), BikeType::Road);
+    assert_eq!(res, Err(NavError::Exhausted));
+    assert!(settles < 3 * 20, "{settles} settles: a rung drained its frontier");
+}
+
+/// A warm cache remembers the leaves of the node tree. Every node must come back exactly as a
+/// cold walk returns it, including a node on a leaf border, which only the walk can answer.
+#[test]
+fn a_remembered_leaf_yields_what_the_walk_yields() {
+    let bytes = map_with(&grid_diag(9, 12, 0));
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let cache = MapCache::new();
+    let r = Reader::new(&src, &tables, &cache);
+    let records = |tiles: &mut NavTileCache, p: (i32, i32)| {
+        let view = obc_map_scene::BBox { min_lon: p.0, min_lat: p.1, max_lon: p.0, max_lat: p.1 };
+        let mut seen = Vec::new();
+        r.for_each_nav_node_cached(&view, tiles, |n| seen.push((n.id, n.lon, n.lat, n.neighbors().count()))).unwrap();
+        seen
+    };
+    let index_reads = |tiles: &NavTileCache| tiles.stats().index_hits + tiles.stats().index_misses;
+    let points: Vec<(i32, i32)> = (0..9).flat_map(|row| (0..12).map(move |col| at(row, col))).collect();
+    let mut warm = NavTileCache::new();
+    let cold: Vec<_> = points.iter().map(|&p| records(&mut NavTileCache::new(), p)).collect();
+    for pass in 0..2 {
+        let before = index_reads(&warm);
+        let mut walked = 0;
+        for (&p, cold) in points.iter().zip(&cold) {
+            assert!(!cold.is_empty(), "the node at {p:?} is in the graph");
+            let reads = index_reads(&warm);
+            assert_eq!(&records(&mut warm, p), cold, "pass {pass} at {p:?}");
+            walked += usize::from(index_reads(&warm) > reads);
+        }
+        if pass == 1 {
+            assert!(index_reads(&warm) - before < before / 2, "the second pass descends for few nodes");
+            assert!(walked > 0, "a node on a leaf border still takes the walk");
+        }
+    }
 }
 
 /// The frontier drains without the table filling, so the plan fails at rung 0. A greedier rung
