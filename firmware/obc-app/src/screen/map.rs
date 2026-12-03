@@ -858,13 +858,9 @@ fn draw_waypoint_chip(cv: &mut impl Surface, w: i32, h: i32, name: &str, dist: &
     cv.text(dist, Point::new(px + pw - WPT_CHIP_PAD_X, ty), font, TextAlign::Right, INK);
 }
 
-/// Draw `s` with a one-pixel halo, so it stays readable over any map fill: the string four times at
-/// ±1 px in `halo`, then once at `at` in `ink`.
+/// Draw `s` with a one-pixel halo, so it stays readable over any map fill.
 pub(crate) fn halo_text(cv: &mut impl Surface, s: &str, at: Point, font: Font, align: TextAlign, ink: u16, halo: u16) {
-    for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-        cv.text(s, Point::new(at.x + dx, at.y + dy), font, align, halo);
-    }
-    cv.text(s, at, font, align, ink);
+    cv.text_halo(s, at, font, align, ink, halo);
 }
 
 /// Top inset of the floating `HH:MM` digits.

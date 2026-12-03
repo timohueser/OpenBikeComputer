@@ -96,10 +96,26 @@ impl MapScene for Reader<'_> {
         points: &mut Vec<(i32, i32), P>,
         ring_lens: &mut Vec<usize, R>,
         should_decode: impl Fn(u8) -> bool,
+        visit: impl FnMut(Candidate<'_>),
+    ) -> CandidateReport {
+        self.visit_visible_candidates(lod, view, points, ring_lens, |_| true, should_decode, visit)
+    }
+
+    fn visit_visible_candidates<const P: usize, const R: usize>(
+        &self,
+        lod: usize,
+        view: &BBox,
+        points: &mut Vec<(i32, i32), P>,
+        ring_lens: &mut Vec<usize, R>,
+        group_visible: impl Fn(&BBox) -> bool,
+        should_decode: impl Fn(u8) -> bool,
         mut visit: impl FnMut(Candidate<'_>),
     ) -> CandidateReport {
         let mut report = CandidateReport::default();
         let walk = self.for_each_chunk(lod, view, |cid, node| {
+            if !group_visible(&node) {
+                return;
+            }
             report.chunks_visited += 1;
             match self.for_each_feature_filtered(lod, cid, &node, points, ring_lens, &should_decode, |feature| {
                 visit(Candidate {

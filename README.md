@@ -6,7 +6,7 @@
 [![Software: GPL-3.0-only](https://img.shields.io/badge/software-GPL--3.0--only-3c6e47?style=flat-square)](LICENSE)
 [![Hardware: CERN-OHL-S-2.0](https://img.shields.io/badge/hardware-CERN--OHL--S--2.0-d46a28?style=flat-square)](hardware/LICENSE)
 
-**An open-source GPS computer for bikepacking, and the tools to plan the trip.**
+**An open-source GPS bike computer for bikepacking, and the tools to plan the trip.**
 
 [Route planner](https://openbikecomputer.com/plan/) ·
 [Device demo](https://openbikecomputer.com/#demo) ·

@@ -2537,6 +2537,18 @@ pub(crate) async fn run_app(
                     dirty.region = None;
                 }
             }
+            // The Map's icon query steps here, not in the render, so a parked map is drawn once when
+            // the query closes rather than once per step.
+            if app.map_icons_pending() && crate::flpr_mux::storage_admitted() {
+                let reader = Reader::new(flat_map, map_tables, map_cache);
+                let started = Instant::now();
+                while app.map_icons_pending() && started.elapsed().as_millis() < 10 {
+                    if app.prepare_map_icons(Some(&reader)) {
+                        dirty.map = true;
+                        dirty.region = None;
+                    }
+                }
+            }
             let review_pending = app.assistant_route_pending();
             if (find_loading_painted || review_pending) && find_can_prepare && crate::flpr_mux::storage_admitted() {
                 let reader = Reader::new(flat_map, map_tables, map_cache);
@@ -3006,8 +3018,11 @@ pub(crate) async fn run_app(
         // "A search is live" is the app's fact, never the board's run handle: the mode is set when
         // the plan command drains and cleared by the answer, which brackets `nav_run` on both sides.
         let planning = app.core_mode() == obc_app::device_core::ModeState::Searching;
+        // Icon steps that storage blocks keep their due wake, which must not become a zero sleep.
+        let icons_blocked = app.map_icons_pending() && !crate::flpr_mux::storage_admitted();
         let animating = charging
             || planning
+            || icons_blocked
             || (pending_map_redraw && !ahead_loading_painted)
             || display.overlay_owed()
             || overlay_span.is_some();

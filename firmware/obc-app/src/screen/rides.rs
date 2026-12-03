@@ -20,7 +20,7 @@ use crate::settings::{DateTime, Units};
 use crate::trip::TripSummary;
 use crate::{CatalogObjectId, Msg, UI_RIDES_CAP};
 
-use super::vocab::chrome::{empty_state, row_check, title_frame, ROW_CHECK_HALF};
+use super::vocab::chrome::{empty_state, name_frame, row_check, title_frame, ROW_CHECK_HALF};
 use super::vocab::fmt::{write_date_short, write_date_weekday, write_distance_spaced};
 use super::vocab::list;
 use super::vocab::marquee::fit;
@@ -152,7 +152,7 @@ impl RidesScreen {
                 // The title and the counter both keep 14 px from the bar's ends, and 8 px apart.
                 let counter_w = if counter.is_empty() { 0 } else { text_width(&counter, Font::Label) as i32 + 8 };
                 let title = fit(name, w - 28 - counter_w, Font::Body);
-                title_frame(cv, w, h, &title, &counter);
+                name_frame(cv, w, h, &title, &counter);
                 if let Some(trip) = trip {
                     draw_header(cv, w, &trip, units);
                 }

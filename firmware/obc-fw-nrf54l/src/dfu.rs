@@ -3,7 +3,7 @@
 //! The pure decision core lives host-tested in `obc_dfu::armer`; this module wires it to the real
 //! device: the flat store's staged update package and rollback reserve, [`RramSettingsStore`]'s
 //! boot-state page, the watchdog pets between the long card phases, the `D`-line status stream, and
-//! the final `SCB::sys_reset()` into the bootloader.
+//! the final reset into the bootloader.
 //!
 //! The arm sequence is normative in this order:
 //!
@@ -15,7 +15,7 @@
 //!    Skipped on a first install, or when the slot no longer matches the installed record.
 //! 3. Compose and write `Armed` (generation is the old page's plus 1) to the BOOT_STATE page: one
 //!    CRC-framed blob in whole 16-byte RRAMC lines, with no torn intermediate.
-//! 4. A brief beat to flush the status lines to the host, then `SCB::sys_reset()`.
+//! 4. A brief beat to flush the status lines to the host, then the reset (`board::reset`).
 //!
 //! Power loss before step 3's write starts no install, because the reserve and the staged blob are
 //! both inert without the record that points at them. What it can leave behind is one committed
@@ -132,9 +132,9 @@ struct BoardArmIo<'a> {
 
 impl armer::ArmIo for BoardArmIo<'_> {
     fn stage_boot_blob(&mut self) -> Result<(), obc_dfu::engine::IoError> {
-        // The sEMMC image the bootloader boots the card through: the same bytes this firmware's
-        // own storage bring-up copies to the FLPR carve.
-        if self.settings.stage_semmc_blob(crate::semmc::firmware_image()) {
+        // The sEMMC image the bootloader boots the card through. It is not the image this
+        // firmware's own storage bring-up runs.
+        if self.settings.stage_semmc_blob(crate::semmc::boot_stage_image()) {
             Ok(())
         } else {
             Err(obc_dfu::engine::IoError)
@@ -407,7 +407,7 @@ macro_rules! statusf {
 
 /// Run a drained install request end to end: status lines per phase, the rollback reserve, the two
 /// RRAM writes, then, on success, a brief beat so the `D`-lines flush to the host, and
-/// `SCB::sys_reset()` into the bootloader.
+/// the reset into the bootloader.
 ///
 /// Returns only on failure, with the state page untouched and the device still riding. The typed
 /// [`DfuInstallError`](obc_app::DfuInstallError) goes to the pass's fact stage, so the spinner is
@@ -486,7 +486,7 @@ pub(crate) async fn run_install(
             settings.write_arm_marker(&marker);
             // The beat: nothing else may run between here and the reset except this flush.
             embassy_time::Timer::after_millis(400).await;
-            cortex_m::peripheral::SCB::sys_reset();
+            crate::board::reset();
         }
         // The blob stage and the page write are both RRAM writes with the same user story, so they
         // share one app bucket; the `D`-line breadcrumb keeps them apart for diagnostics.
