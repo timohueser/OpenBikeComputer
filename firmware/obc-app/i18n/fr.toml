@@ -198,7 +198,7 @@ avg_grad = "PENTE M."
 # --- The riding Map ---
 [map]
 no_gps_fix = "Pas de GPS"
-off_route = "hors route "
+off_route = "Hors route "
 press_to_start = "Appuyer pour partir"
 
 # --- The Statistics riding screen ---
@@ -462,12 +462,21 @@ route_removed = "Parcours retiré"
 recording = "Sortie en cours"
 
 # --- Create-route (nav) confirm / planning / fail cards ---
-# --- The Detour flow: planning copy, preview title, failure hints ---
+# --- The Detour flow: planning copy, the chooser and preview sheets, failure hints ---
 [detour]
 title = "DÉTOUR"
 planning = "Calcul du détour..."
 commit_failed = "Échec du détour."
 rejoin_hint = "Essayez une reprise plus loin."
+rejoin_point = "Point de reprise"
+ahead = "devant"
+preview = "Voir le détour"
+route = "Trajet"
+detour = "Détour"
+longer = "de plus"
+shorter = "de moins"
+climb_change = "Dénivelé"
+use = "Suivre le détour"
 
 [nav_route]
 title = "CRÉER PARCOURS"

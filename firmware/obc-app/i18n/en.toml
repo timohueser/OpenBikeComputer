@@ -215,8 +215,8 @@ avg_grad = "AVG GRAD"
 
 # --- The riding Map ---
 [map]
-no_gps_fix = "No GPS Fix"
-off_route = "off route "
+no_gps_fix = "No GPS fix"
+off_route = "Off route "
 # The route-less browse map's one-shot start hint chip (auto-hides after a few seconds).
 press_to_start = "Press to start a ride"
 
@@ -486,12 +486,21 @@ route_removed = "Route removed"
 recording = "Recording a ride"
 
 # --- Create-route (nav) confirm / planning / fail cards ---
-# --- The Detour flow: planning copy, preview title, failure hints ---
+# --- The Detour flow: planning copy, the chooser and preview sheets, failure hints ---
 [detour]
 title = "DETOUR"
 planning = "Planning detour..."
 commit_failed = "Couldn't apply detour."
 rejoin_hint = "Try a farther rejoin."
+rejoin_point = "Rejoin point"
+ahead = "ahead"
+preview = "Preview detour"
+route = "Route"
+detour = "Detour"
+longer = "longer"
+shorter = "shorter"
+climb_change = "Climb change"
+use = "Use detour"
 
 [nav_route]
 title = "CREATE ROUTE"
