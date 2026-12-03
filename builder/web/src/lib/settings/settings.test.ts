@@ -17,11 +17,11 @@ const otherTab = (value: object) => {
 
 describe('readSettings', () => {
     it('keeps the valid fields, takes the defaults for the others, and keeps rider values inside the device ranges', () => {
-        expect(readSettings('nonsense')).toEqual({ units: 'km', maxHr: null, ftp: null });
-        expect(readSettings({ units: 'yards', pace: 'fast', maxHr: { value: '180', at: 1, device: true }, ftp: { value: 250, at: 1 } }))
-            .toEqual({ units: 'km', maxHr: null, ftp: null });
-        expect(readSettings({ units: 'mi', maxHr: { value: 250, at: 5, device: false }, ftp: { value: 10, at: 6, device: true } }))
-            .toEqual({ units: 'mi', maxHr: { value: 220, at: 5, device: false }, ftp: { value: 50, at: 6, device: true } });
+        expect(readSettings('nonsense')).toEqual({ units: 'km', photos: 'ask', maxHr: null, ftp: null });
+        expect(readSettings({ units: 'yards', photos: true, pace: 'fast', maxHr: { value: '180', at: 1, device: true }, ftp: { value: 250, at: 1 } }))
+            .toEqual({ units: 'km', photos: 'ask', maxHr: null, ftp: null });
+        expect(readSettings({ units: 'mi', photos: 'always', maxHr: { value: 250, at: 5, device: false }, ftp: { value: 10, at: 6, device: true } }))
+            .toEqual({ units: 'mi', photos: 'always', maxHr: { value: 220, at: 5, device: false }, ftp: { value: 50, at: 6, device: true } });
     });
 });
 
