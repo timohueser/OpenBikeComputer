@@ -3,8 +3,7 @@
 //! The nRF54L has no SD host controller. Nordic ships one as a soft peripheral: a small
 //! position-independent RISC-V image that the FLPR (the VPR00 coprocessor) executes, turning six
 //! GPIOs into a 4-bit SD bus. The M33 fills in a register block, the VRI, that lives in the image's
-//! own RAM carve, and pokes VPR tasks; the FLPR does the clocking, CRC and framing. Measured on
-//! glass: 14.7 MB/s read (CMD18, 256 blocks, 32 MHz, 4-bit) and 8.2 MB/s write (CMD25, 21.3 MHz).
+//! own RAM carve, and pokes VPR tasks; the FLPR does the clocking, CRC and framing.
 //!
 //! The image is vendored at `vendor/semmc/`. Its carve is defined once in `build.rs`'s `contract`
 //! module, which emits the constants included below, shrinks the M33's RAM region to match, and
@@ -40,9 +39,9 @@
 //!
 //! The task numbers are the image's default role map, and they are not arbitrary. The chip wires
 //! VPR00 tasks 16 to 19 to DPPIC00 channels 0 to 3, and the Bluetooth controller publishes on
-//! channels 1 and 3. The default map keeps both barriers on tasks with no DPPI path, leaves tasks
-//! 17 and 19 unused and subscribes none of the four, so nothing on the event router can reach the
-//! firmware. The map lives in `SPSYNC.DPPIMAP`; this driver leaves it zero, which the firmware reads
+//! channels 1 and 3. The default map puts the config and action barriers on tasks with no DPPI
+//! path, the stop on task 18, leaves tasks 17 and 19 unused and subscribes none of the four, so
+//! nothing on the event router can reach the firmware. The map lives in `SPSYNC.DPPIMAP`; this driver leaves it zero, which the firmware reads
 //! as "use the default".
 //!
 //! An echo does not mean the firmware is ready for a start. When a config trigger reaches it at
@@ -71,13 +70,23 @@ include!(concat!(env!("OUT_DIR"), "/semmc_contract.rs"));
 /// Nordic's sEMMC image: position-independent RISC-V for the FLPR. `LicenseRef-Nordic-5-Clause`;
 /// see `vendor/semmc/README.md` for provenance and regeneration.
 static SEMMC_FW: &[u8] = include_bytes!("../vendor/semmc/semmc_firmware_v1.0.0.bin");
+/// The image for the bootloader. `obc-boot` carries its own driver, which speaks the v0.1.1
+/// register interface, and it runs no Bluetooth stack.
+static BOOT_STAGE_FW: &[u8] = include_bytes!("../vendor/semmc/semmc_firmware_v0.1.1.bin");
 
-/// The image the DFU armer stages into the `SEMMC_STAGE` RRAM carve for the bootloader. It is not
-/// the image this driver runs: `obc-boot` carries its own driver, which speaks the v0.1.1 register
-/// interface, and it runs no Bluetooth stack.
+/// The image the DFU armer stages into the `SEMMC_STAGE` RRAM carve. It is not the image this
+/// driver runs.
 pub fn boot_stage_image() -> &'static [u8] {
-    include_bytes!("../vendor/semmc/semmc_firmware_v0.1.1.bin")
+    BOOT_STAGE_FW
 }
+
+/// An image's version from its metadata header: major, minor and a 16-bit patch.
+const fn image_version(image: &[u8]) -> u32 {
+    u32::from_le_bytes([image[8], image[9], image[10], image[11]])
+}
+// The two images pass the same geometry checks, and each driver wedges on the other's image.
+const _: () = assert!(image_version(SEMMC_FW) == 0x0100_0000, "this driver speaks the v1.0.0 register interface");
+const _: () = assert!(image_version(BOOT_STAGE_FW) == 0x0001_0001, "obc-boot speaks the v0.1.1 register interface");
 
 const _: () = assert!(SEMMC_IMAGE_BYTES <= SEMMC_CARVE_BYTES);
 const _: () = assert!(SEMMC_VRI_OFFSET >= SEMMC_CODE_BYTES, "the VRI window must sit above the image's code region");
@@ -105,8 +114,9 @@ const VRI_DATA_DIRECTION: usize = 0x74;
 const VRI_STATUS: usize = 0x7C;
 /// `STATUS`: the CRC of the response did not fit, so the response words are not the card's.
 const STATUS_CMDCRCERROR: u32 = 1 << 1;
-/// `STATUS`: the CRC of a data block did not fit, so the buffer does not hold the card's data.
-const STATUS_DATACRCERROR: u32 = 1 << 2;
+/// `STATUS` bits that mean a data phase did not move its blocks: `CMDTIMEOUT`, `DATACRCERROR` and
+/// `PROTOCOLERR`. The firmware can end such a transfer with `EVENTS_XFERCOMPLETE`.
+const STATUS_DATA_FAILED: u32 = (1 << 0) | (1 << 2) | (1 << 3);
 const VRI_SPSYNC_AUX: usize = 0x80; // [6]; barrier: host counter in [0], firmware echo in [1]
 
 /// `INTEN` mask: XFERCOMPLETE | ABORTED | READYTOTRANSFER → VEVIF event 20.
@@ -124,8 +134,8 @@ const RESP_R2: u32 = 3;
 const RESP_R3: u32 = 4;
 const RESP_R6: u32 = 7;
 const RESP_R7: u32 = 8;
-// Response processing. `IGNORE` exists because the firmware cannot process a response and a data
-// phase at the same time, so reads ignore the response and ask again with CMD13.
+// Response processing. Reads ignore the response of the data command and ask the card with CMD13
+// afterwards.
 const PROC_PROCESS: u32 = 0;
 const PROC_IGNORE: u32 = 1;
 // `SP_EMMC_DATA_DIRECTION_*`.
@@ -176,8 +186,8 @@ const CLK_HS_HZ: u32 = 32_000_000;
 /// per-transaction config, so a mixed rate is free.
 const CLK_WRITE_MAX_HZ: u32 = CLK_DS_HZ;
 
-/// Additional whole-command attempts after a read that ends in `EVENTS_ABORTED`. Replaying a read
-/// is free of side effects once the failed transfer has been stopped.
+/// Additional whole-command attempts after a read that ends as [`SemmcError::Aborted`]. Replaying
+/// a read is free of side effects once the failed transfer has been stopped.
 const READ_ABORT_RETRIES: usize = 2;
 
 // Deadlines. Every wait in this module is bounded by one of these, and none of them is hit in
@@ -293,8 +303,8 @@ pub enum SemmcError {
     /// No completion within the operation's deadline. The firmware has been recovered — a warm
     /// reboot and power-on — before this returns, so the next command starts from a known state.
     Timeout,
-    /// The firmware raised `EVENTS_ABORTED`, flagged a CRC error on the data of a read, or flagged
-    /// one on every answer to a status command; the payload is its `STATUS` register
+    /// The firmware raised `EVENTS_ABORTED`, flagged a failed data phase on a completed transfer, or
+    /// flagged a CRC error on the answer to a status command; the payload is its `STATUS` register
     /// (`CMDTIMEOUT` / `CMDCRCERROR` / `DATACRCERROR` / `PROTOCOLERR`).
     Aborted(u32),
     /// The card answered, but its R1 carries error bits.
@@ -908,8 +918,7 @@ impl Semmc {
         self.cmd(idx, arg, resp, PROC_PROCESS, DataPhase::NONE, timeout)
     }
 
-    /// CMD13 for the card's `CURRENT_STATE`. It is also the read path's response fetch, because the
-    /// firmware cannot process a response and a data phase at the same time.
+    /// CMD13 for the card's `CURRENT_STATE`. It is also the read path's response fetch.
     pub fn card_state(&mut self) -> Result<u8, SemmcError> {
         self.card_status().map(|(_, state)| state)
     }
@@ -918,8 +927,9 @@ impl Semmc {
     ///
     /// An answer that the firmware flags with a CRC error is not the card's status, so the command
     /// is asked again, [`STATUS_ATTEMPTS`] times in all within one [`STATUS_DEADLINE`]. The card
-    /// clears its error bits when it sends them: a repeat cannot show a bit that went out with a
-    /// flagged answer.
+    /// clears its error bits when it sends them, so a repeat cannot show a bit that went out with
+    /// a flagged answer. A flagged answer that shows an error bit therefore ends the command as
+    /// aborted: the bit may be true, and nothing can read it again.
     fn card_status(&mut self) -> Result<(u32, u8), SemmcError> {
         let deadline = Instant::now() + STATUS_DEADLINE;
         for _ in 0..STATUS_ATTEMPTS {
@@ -928,9 +938,12 @@ impl Semmc {
             if self.completion_status & STATUS_CMDCRCERROR == 0 {
                 return Ok((r[0], ((r[0] >> 9) & 0xF) as u8));
             }
+            if r[0] & R1_ERROR_MASK != 0 {
+                break;
+            }
             defmt::debug!("sEMMC: CRC error on the status answer 0x{=u32:08x}, asking again", r[0]);
         }
-        warn!("sEMMC: CRC error on every answer to the status command");
+        warn!("sEMMC: no status answer without a CRC error");
         Err(SemmcError::Aborted(self.completion_status))
     }
 
@@ -978,9 +991,12 @@ impl Semmc {
         }
 
         // CMD8 SEND_IF_COND: 2.7 to 3.6 V and a check pattern. It is what makes the card honour HCS
-        // in ACMD41. The answer is not checked: a card that gives none does not pass ACMD41 below
-        // as a block-addressed card.
-        self.cmd(8, 0x1AA, RESP_R7, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE)?;
+        // in ACMD41. Neither the answer nor its absence is checked: a card that gives none does not
+        // pass ACMD41 below as a block-addressed card.
+        match self.cmd(8, 0x1AA, RESP_R7, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE) {
+            Ok(_) | Err(SemmcError::Aborted(_)) => {}
+            Err(e) => return Err(e),
+        }
 
         // ACMD41 until the card reports powered up. HCS asks for block addressing, and 0xFF8000 is
         // the full 2.7 to 3.6 V window.
@@ -1075,8 +1091,7 @@ impl Semmc {
     /// Read `buf.len() / 512` blocks starting at `lba`.
     ///
     /// CMD17 for one block, CMD18 and CMD12 for more. Reads run with `PROC_IGNORE` and a following
-    /// CMD13, because the firmware cannot process a response and a data phase at the same time, so
-    /// the card's R1 for the transfer is fetched afterwards and its error bits surfaced as
+    /// CMD13: the card's R1 for the transfer is fetched afterwards and its error bits surfaced as
     /// [`SemmcError::CardStatus`].
     ///
     /// `buf` must be a non-empty whole number of 512 B blocks and 32-bit aligned, which is the
@@ -1086,7 +1101,7 @@ impl Semmc {
     /// Blocking, and it holds the core while the transfer runs. See
     /// [`wait_completion`](Self::wait_completion) for why the wait is a bounded poll. Read and
     /// cleanup commands each get two retries after a controller abort, and a new read starts only
-    /// after cleanup succeeds. A read that completes with a data CRC error counts as aborted.
+    /// after cleanup succeeds. A read that completes with a failed data phase counts as aborted.
     pub fn read_blocks(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), SemmcError> {
         let n = self.check_request(buf.as_ptr() as usize, buf.len(), lba)?;
         self.clk_hz = self.read_clk_hz;
@@ -1139,10 +1154,10 @@ impl Semmc {
         self.check_after_transfer()
     }
 
-    /// Whether the read that just completed delivered its blocks. The firmware completes a read
-    /// whose data fails the CRC like a good one and only sets the flag.
+    /// Whether the data phase that just completed moved its blocks; see [`STATUS_DATA_FAILED`].
+    /// The response CRC flag is not part of it: a read ignores the response of its data command.
     fn data_intact(&self) -> Result<(), SemmcError> {
-        if self.completion_status & STATUS_DATACRCERROR != 0 {
+        if self.completion_status & STATUS_DATA_FAILED != 0 {
             return Err(SemmcError::Aborted(self.completion_status));
         }
         Ok(())
@@ -1186,7 +1201,7 @@ impl Semmc {
         if n == 0 {
             return Ok(());
         }
-        let transfer = self.wait_completion(WRITE_DEADLINE);
+        let transfer = self.wait_completion(WRITE_DEADLINE).and_then(|()| self.data_intact());
         if n == 1 {
             if let Err(e) = transfer {
                 let _ = self.stop_transmission();
