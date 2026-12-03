@@ -132,7 +132,7 @@ osmium extract -b 8.34961,46.73986,8.48145,46.83013 switzerland.osm.pbf -o osm.p
 cargo run --release --locked -p obc-dem --features terrarium --bin planner-dem -- \
   --dem DIR --bounds 8.37,46.765,8.46,46.83 --output terrain.mbtiles
 uv run --locked --group planner-maps python FIX overlay terrain.mbtiles
-cargo run --release --locked -p obc-trailview-features -- --osm osm.pbf \
+cargo run --release --locked -p obc-trailview-features --bin trailview-features -- --osm osm.pbf \
   --terrain terrain.mbtiles --bounds 8.37,46.765,8.46,46.83 --output features.pmtiles
 uv run --locked --group planner-maps python FIX features features.pmtiles
 ```
