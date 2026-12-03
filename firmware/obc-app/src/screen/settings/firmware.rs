@@ -10,7 +10,7 @@ use obc_render::{
 
 use crate::input::Gesture;
 use crate::screen::vocab::art;
-use crate::screen::vocab::chrome::{at_cap, first_line_and_rest, fit_font, title_frame};
+use crate::screen::vocab::chrome::{at_cap, first_line_and_rest, fit_font, line_count, title_frame, WrappedLines};
 use crate::screen::vocab::rows::{self, Guard, ROW_TWO};
 use crate::screen::{palette, Ctx, DfuCheckScreen, Render, Screen, Transition};
 use crate::Msg;
@@ -20,7 +20,7 @@ const TEXT_X: i32 = 22;
 /// The top of the Install update button.
 const BUTTON_TOP: i32 = 253;
 /// The least gap between the free-space caption and its figure.
-const VALUE_GAP: i32 = 8;
+const VALUE_GAP: i32 = 6;
 
 #[derive(Debug, Default)]
 pub struct FirmwareScreen;
@@ -48,12 +48,13 @@ impl FirmwareScreen {
         at_cap(cv, rx.t(Msg::FirmwareVersion), TEXT_X, 46, Font::Caption, TextAlign::Left, SUBTEXT);
         let version = if rx.fw_version.is_empty() { "--" } else { rx.fw_version };
         // The largest font that sets the version in two lines, its capitals centred on the block.
-        let lines =
-            |font: Font| crate::screen::dfu::version_lines(version, (right - TEXT_X) / font.char_width() as i32);
-        let font = [Font::Display, Font::Body].into_iter().find(|&f| lines(f).count() <= 2).unwrap_or(Font::Label);
+        let room = right - TEXT_X;
+        let font =
+            [Font::Display, Font::Body].into_iter().find(|&f| line_count(version, room, f) <= 2).unwrap_or(Font::Label);
         let pitch = font.cap_height() as i32 + 8;
-        let mut cap = 94 - ((lines(font).count() as i32 - 1) * pitch + font.cap_height() as i32) / 2;
-        for line in lines(font) {
+        let mut cap = 94 - ((line_count(version, room, font) - 1) * pitch + font.cap_height() as i32) / 2;
+        let mut lines = WrappedLines::new(version, room, font);
+        while let Some(line) = lines.next() {
             at_cap(cv, line, TEXT_X, cap, font, TextAlign::Left, INK);
             cap += pitch;
         }
@@ -126,11 +127,14 @@ mod tests {
         assert_eq!(posted(&mut dfu), None, "and nothing is posted");
     }
 
-    /// The free-space caption leaves room for the widest figure, in the Caption font, in every
-    /// language.
+    /// The free-space caption leaves room, in every language, for the widest figure of a card up
+    /// to the 2 TiB of SDXC, in the Caption font.
     #[test]
     fn the_free_space_caption_clears_its_figure() {
-        let widest = text_width("999.9 GB", Font::Caption) as i32;
+        let mut figure = heapless::String::<16>::new();
+        crate::screen::vocab::fmt::write_bytes_short(&mut figure, 2 << 40);
+        assert_eq!(figure, "2048.0 GB");
+        let widest = text_width(&figure, Font::Caption) as i32;
         for lang in crate::settings::Language::ALL {
             let caption = crate::t(Msg::FirmwareCardFree, lang);
             let used = text_width(caption, Font::Caption) as i32 + VALUE_GAP + widest;

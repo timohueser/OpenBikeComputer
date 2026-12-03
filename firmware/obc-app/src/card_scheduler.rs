@@ -746,7 +746,7 @@ mod tests {
         }
     }
 
-    /// A scan answer lands in the "Checking update..." wait the System menu pushed, swapping it for
+    /// A scan answer lands in the "Checking update" wait the Firmware page pushed, swapping it for
     /// the confirm screen or the error card. With no wait on the stack it is a no-op, because the
     /// rider pressed Back.
     #[test]
@@ -779,7 +779,7 @@ mod tests {
         }
     }
 
-    /// An install failure lands in the "Preparing update..." spinner the confirm swapped in,
+    /// An install failure lands in the "Preparing update" spinner the confirm swapped in,
     /// replacing it with the error card. With no progress screen on the stack it is a no-op,
     /// symmetric with the scan answer. The error-to-card mapping is pinned, including the re-scan
     /// bucket folding to a scan reason so it shares the scan copy.
@@ -821,7 +821,7 @@ mod tests {
         assert!(!app.ui.stack.iter().any(|s| matches!(s, Screen::DfuInstalling(_))), "the installing card is gone");
     }
 
-    /// The install-began answer swaps the "Preparing update..." spinner for the static installing
+    /// The install-began answer swaps the "Preparing update" spinner for the static installing
     /// card, the pre-reset frame the panel holds through the install. With no spinner up, the debug
     /// command's direct arm, it pushes the card instead.
     #[test]
