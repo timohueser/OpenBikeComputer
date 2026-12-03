@@ -15,9 +15,15 @@
     import { setupSiteNavigation } from './site-navigation.js';
     setupSiteNavigation(document.querySelector('.site-head'));
   </script>
-  <title>OpenBikeComputer — a from-scratch bikepacking GPS computer</title>
+  <title>OpenBikeComputer — an open-source GPS bike computer</title>
   <meta name="description"
-    content="OpenBikeComputer is an open-source bikepacking GPS computer based on the nRF54LM20, with offline maps, route navigation, and ride recording." />
+    content="OpenBikeComputer is an open-source GPS bike computer for bikepacking and touring, with offline maps, route navigation and ride recording. Try it in your browser." />
+  <!-- The canonical address, and the site name search engines show beside a result.
+       Both must be absolute. -->
+  <link rel="canonical" href="https://openbikecomputer.com/" />
+  <script type="application/ld+json">
+    { "@context": "https://schema.org", "@type": "WebSite", "name": "OpenBikeComputer", "url": "https://openbikecomputer.com/" }
+  </script>
 
   <link rel="icon" type="image/png" sizes="180x180" href="brand/apple-touch-icon.png" />
   <link rel="apple-touch-icon" href="brand/apple-touch-icon.png" />
@@ -27,17 +33,17 @@
        resolve relative URLs. -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://openbikecomputer.com/" />
-  <meta property="og:title" content="OpenBikeComputer — own your adventure" />
+  <meta property="og:title" content="OpenBikeComputer — an open-source GPS bike computer" />
   <meta property="og:description"
-    content="OpenBikeComputer is an open-source bikepacking GPS computer based on the nRF54LM20, with offline maps, route navigation, and ride recording." />
+    content="OpenBikeComputer is an open-source GPS bike computer for bikepacking and touring, with offline maps, route navigation and ride recording. Try it in your browser." />
   <meta property="og:image" content="https://openbikecomputer.com/og-card.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="The OpenBikeComputer device showing an offline map of the Grimsel Pass, beside the words: Own your adventure." />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="OpenBikeComputer — own your adventure" />
+  <meta name="twitter:title" content="OpenBikeComputer — an open-source GPS bike computer" />
   <meta name="twitter:description"
-    content="OpenBikeComputer is an open-source bikepacking GPS computer based on the nRF54LM20, with offline maps, route navigation, and ride recording." />
+    content="OpenBikeComputer is an open-source GPS bike computer for bikepacking and touring, with offline maps, route navigation and ride recording. Try it in your browser." />
   <meta name="twitter:image" content="https://openbikecomputer.com/og-card.png" />
 
   <!-- Trunk builds the obc-web-demo crate (in apps/) to wasm — the live device demo:
@@ -56,13 +62,15 @@
   <link data-trunk rel="copy-file" href="assets/device-poster.png" />
   <!-- The share-card image the og:image/twitter:image meta above points at. -->
   <link data-trunk rel="copy-file" href="assets/og-card.png" />
-  <!-- Real companion-app bookend screens. Individual files keep the initial page payload lazy:
-       the browser requests only the selected story's pair. -->
+  <!-- Real screens of the iOS app, for the two handoff parts of the demo and the app section. -->
   <link data-trunk rel="copy-file" href="assets/companion/route-imported.webp" />
   <link data-trunk rel="copy-file" href="assets/companion/route-on-device.webp" />
   <link data-trunk rel="copy-file" href="assets/companion/rides-before-sync.webp" />
   <link data-trunk rel="copy-file" href="assets/companion/rides-synced.webp" />
   <link data-trunk rel="copy-file" href="assets/companion/ride-detail.webp" />
+  <link data-trunk rel="copy-file" href="assets/planner/plan.webp" data-target-path="planner" />
+  <link data-trunk rel="copy-file" href="assets/planner/trailview-pass.webp" data-target-path="planner" />
+  <link data-trunk rel="copy-file" href="assets/concept/front.webp" data-target-path="concept" />
   <!-- Atkinson Hyperlegible Next and Mono (SIL OFL 1.1, latin subsets), self-hosted: the privacy
        notice promises no externally loaded fonts. Each file carries its licence in its name table. -->
   <link data-trunk rel="copy-dir" href="assets/fonts" />
@@ -109,11 +117,10 @@
       --focus: #1C1B14;
       --topo: rgba(92, 90, 46, 0.2);
       --shade: rgba(40, 36, 10, 0.2);
-      /* The device's own two-tone shell ("Forest / Celadon"), used only by the housing. */
-      --device-body: #488781;
-      --device-accent: #8be3bc;
+      --lift: rgba(40, 36, 10, 0.5);
       --sans: "Atkinson Hyperlegible Next", -apple-system, "Segoe UI", Roboto, sans-serif;
       --mono: "Atkinson Hyperlegible Mono", ui-monospace, Menlo, Consolas, monospace;
+      --ease: cubic-bezier(.2, .8, .2, 1);
     }
     /* Lantern, warmed: the device's dark theme. */
     :root[data-theme="dark"] {
@@ -139,6 +146,7 @@
       --focus: #F2A93A;
       --topo: rgba(189, 180, 126, 0.14);
       --shade: rgba(0, 0, 0, 0.5);
+      --lift: rgba(0, 0, 0, 0.8);
     }
 
     * { box-sizing: border-box; }
@@ -158,219 +166,86 @@
     ::selection { background: var(--amber); color: var(--on-amber); }
     :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
-    /* contour lines drifting behind the whole page (the only backdrop texture) */
-    .topo {
-      position: fixed;
-      inset: 0;
-      z-index: 0;
-      pointer-events: none;
-      opacity: 0.75;
-    }
-
-    .wrap { width: min(1080px, 92vw); margin: 0 auto; }
+    .wrap { width: min(1160px, 92vw); margin: 0 auto; }
 
     a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    :where(main, footer) :where(h1, h2, h3, p, figure) { margin: 0; }
+    main button { font: inherit; color: inherit; }
+    main img { max-width: 100%; height: auto; }
 
-    /* Pixel lettering is reserved for the live device and its feature labels. */
+    h1 {
+      max-width: 10.5em;
+      font-size: clamp(32px, 4.5vw, 58px); font-weight: 800; line-height: 1.03; letter-spacing: -0.032em;
+      text-wrap: balance;
+    }
+    h2 { font-size: clamp(28px, 3vw, 36px); font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
+
+    /* Pixel lettering is reserved for the live device and the labels that speak for it. */
     .px { font-family: var(--mono); font-weight: 700; line-height: 1; display: inline-flex; align-items: center; }
     .px svg { display: block; shape-rendering: crispEdges; fill: currentColor; }
     .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-
-    /* ---------- showcase hero: one band, one viewport ----------
-       Grid areas so the mobile order (H1 → device → tour card → CTA) is pure CSS. */
-    .hero { position: relative; z-index: 1; }
-    .hero-grid {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      grid-template-areas: "head device" "tour device" "cta device";
-      grid-template-rows: auto auto 1fr;
-      column-gap: 44px;
-      row-gap: 20px;
-      align-items: start;
-      padding: 22px 0 34px;
+    .ico {
+      width: 18px; height: 18px; flex: none;
+      fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
     }
-    .hero-head { grid-area: head; max-width: 48rem; }
-    .hero-cta { grid-area: cta; }
-    .tour { grid-area: tour; align-self: start; }
-    .device-col { grid-area: device; justify-self: center; }
 
-    .eyebrow {
-      text-transform: uppercase;
-      letter-spacing: 0.26em;
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--ink2);
-      margin: 0 0 12px;
-    }
-    h1 {
-      font-family: var(--sans);
-      font-weight: 800;
-      font-size: clamp(34px, 4.2vw, 50px);
-      line-height: 1.02;
-      letter-spacing: -0.03em;
-      margin: 0 0 12px;
-    }
-    h1 em { font-style: normal; color: var(--emph); }
-    .lede { font-size: clamp(15.5px, 1.5vw, 17.5px); color: var(--ink2); max-width: 34rem; margin: 0; }
-    .lede strong { color: var(--ink); font-weight: 600; }
-
-    .cta { display: flex; flex-wrap: wrap; gap: 13px; align-items: center; }
     .btn {
       display: inline-flex; align-items: center; gap: 9px;
-      font-family: var(--sans); font-size: 15px; font-weight: 600;
-      padding: 12px 20px; border-radius: 11px;
-      text-decoration: none; cursor: pointer; border: 1.5px solid transparent;
-      transition: transform .08s ease, background .15s ease, box-shadow .15s ease;
+      min-height: 46px; padding: 11px 20px; border: 1.5px solid transparent; border-radius: 11px;
+      font-size: 15px; font-weight: 600; line-height: 1.2; text-decoration: none; cursor: pointer;
+      transition: transform .08s ease, background .15s ease;
     }
     .btn:active { transform: translateY(1px); }
-    .btn.primary { background: var(--ink); color: var(--page); box-shadow: 0 6px 16px var(--shade); }
-    .btn.primary:hover { background: color-mix(in srgb, var(--ink) 86%, var(--page)); }
-    .btn.primary svg { width: 18px; height: 18px; }
-    .btn.ghost { color: var(--ink); border-color: var(--hair2); background: transparent; }
+    .btn svg { width: 18px; height: 18px; flex: none; }
+    .btn.amber { background: var(--amber); color: var(--on-amber); box-shadow: 0 6px 16px -8px var(--lift); }
+    .btn.amber:hover { background: color-mix(in srgb, var(--amber) 86%, var(--surface)); }
+    .btn.ghost { color: var(--ink); border-color: var(--hair2); }
     .btn.ghost:hover { background: var(--surface); }
-    .btn.ghost svg { width: 18px; height: 18px; }
+    .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .fine { font-size: 13.5px; color: var(--ink2); }
 
-    /* ---------- shared card chrome (tour card + feature grid) ---------- */
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--hair);
-      border-radius: 16px;
-    }
-
-    /* ---------- the ride-story card ----------
-       Five simulator scenarios plus two companion handoffs make one day rather than a feature
-       carousel. The route motif stays inside this card, with no
-       animated trail or page-wide decoration competing with the live device. */
-    .tour { padding: 0 22px 14px; display: flex; flex-direction: column; overflow: hidden; }
-    .ride-log-head {
-      margin: 0 -22px 16px;
-      padding: 11px 22px;
-      display: flex; align-items: baseline; justify-content: space-between; gap: 14px;
-      border-bottom: 1px solid var(--hair);
-      background: var(--sage);
-    }
-    .ride-log-head .label {
-      font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.12em;
-      color: var(--ink2); text-transform: uppercase;
-    }
-    .ride-log-head .route {
-      font-size: 13px; color: var(--ink2); text-align: right;
-    }
-    .tour h2 { font-size: clamp(20px, 2.2vw, 25px); font-weight: 800; letter-spacing: -0.02em; margin: 0 0 7px; line-height: 1.12; }
-    .tour .blurb { font-size: 14.5px; color: var(--ink2); margin: 0 0 12px; max-width: 34rem; }
-    .tour .blurb b { color: var(--ink); font-weight: 600; }
-    .highlights { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 7px; }
-    .highlights li { display: flex; align-items: flex-start; gap: 9px; font-size: 13.5px; color: var(--ink); }
-    .highlights svg { flex: none; width: 16px; height: 16px; margin-top: 2px; stroke: var(--ink2); fill: none; stroke-width: 2; }
-    .tour.companion-active .blurb,
-    .tour.companion-active .highlights,
-    .tour.companion-active .now { display: none; }
-    .tour.companion-active .ride-chapters-label { margin-top: auto; }
-
-    /* "on device" step strip — which step of a staged demo is actually confirmed on the
-       device (advanced only once `until` resolves, never on a timeout). */
-    .now {
-      margin-top: auto; display: flex; align-items: center; gap: 10px;
-      border-top: 1px solid var(--hair); padding: 11px 0;
-    }
-    /* The device's status stamp, in its own font: rust on the device, outlined in the app. */
-    .now .badge {
-      flex: none; display: inline-flex; align-items: center; font-size: 12px;
-      color: var(--cream); background: var(--rust); border-radius: 4px; padding: 4px 6px;
-    }
-    .now .badge.app { color: var(--ink2); background: none; box-shadow: inset 0 0 0 1.5px var(--hair2); }
-    .now .label { font-size: 13px; color: var(--ink2); min-height: 20px; }
-    .now .label b { color: var(--ink); font-weight: 600; }
-    .ticks { display: flex; gap: 5px; margin-left: auto; flex: none; }
-    .ticks.hidden { display: none; }
-    .tick { width: 14px; height: 5px; border-radius: 3px; background: var(--hair2); transition: background .15s ease; }
-    .tick.done { background: var(--ride); }
-    .tick.at { background: var(--amber); }
-
-    /* Chapter labels sit outside the route so the winding line stays clear. */
-    .ride-chapters-label {
-      border-top: 1px solid var(--hair); padding-top: 11px;
-      font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
-      color: var(--ink2); text-transform: uppercase;
-    }
-    .dots {
-      position: relative; height: 168px; margin: 5px 0 -3px;
-      border-radius: 12px; overflow: hidden;
-      background: var(--sage);
-    }
-    .ride-strip-map {
-      position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
-    }
-    /* The route law: the planned route is magenta on an amber casing, the ridden part navy. */
-    .ride-contour { fill: none; stroke: var(--hair); stroke-width: 1; }
-    .ride-route-bed {
-      fill: none; stroke: var(--casing); stroke-width: 7; stroke-linecap: round;
-    }
-    .ride-leg {
-      fill: none; stroke: var(--route); stroke-width: 3; stroke-linecap: round;
-      transition: stroke .18s ease, stroke-width .18s ease;
-    }
-    .ride-leg.traveled { stroke: var(--ride); stroke-width: 4.5; }
-    .dot {
-      position: absolute; z-index: 2; left: var(--ride-x); top: var(--ride-y);
-      width: 44px; height: 44px; transform: translate(-50%, -50%);
-      display: grid; place-items: center;
-      font-family: var(--sans); font-size: 11px; font-weight: 600; line-height: 1.1;
-      color: var(--ink2); text-align: center;
-      background: transparent; border: 0; border-radius: 50%;
-      cursor: pointer; padding: 0;
-      user-select: none; -webkit-user-select: none;
-      transition: color .12s ease;
-    }
-    .dot:nth-of-type(1) { --ride-x: 9%; --ride-y: 70%; }
-    .dot:nth-of-type(2) { --ride-x: 22.6667%; --ride-y: 30%; }
-    .dot:nth-of-type(3) { --ride-x: 36.3333%; --ride-y: 70%; }
-    .dot:nth-of-type(4) { --ride-x: 50%; --ride-y: 30%; }
-    .dot:nth-of-type(5) { --ride-x: 63.6667%; --ride-y: 70%; }
-    .dot:nth-of-type(6) { --ride-x: 77.3333%; --ride-y: 30%; }
-    .dot:nth-of-type(7) { --ride-x: 91%; --ride-y: 70%; }
-    .dot:hover .pip { transform: scale(1.08); background: var(--surface); }
-    .dot:focus-visible { outline: none; }
-    .dot:focus-visible .pip { outline: 2px solid var(--focus); outline-offset: 3px; }
-    .dot .ride-stop-copy {
-      position: absolute; left: 50%; width: 60px; transform: translateX(-50%);
-      display: flex; flex-direction: column; align-items: center; gap: 2px;
-      pointer-events: none;
-    }
-    .dot:nth-of-type(odd) .ride-stop-copy { top: 40px; }
-    .dot:nth-of-type(even) .ride-stop-copy { bottom: 40px; }
-    .dot:first-of-type .ride-stop-copy { left: 0; transform: none; }
-    .dot:last-of-type .ride-stop-copy { left: auto; right: 0; transform: none; }
-    .dot .dot-label { font-size: 12px; line-height: 1.25; color: var(--ink); }
-    .dot .pip {
-      position: relative; z-index: 2;
-      display: inline-flex; align-items: center; justify-content: center;
-      width: 24px; height: 24px; border-radius: 50%; flex: none;
-      font-family: var(--mono); font-size: 11.5px; font-weight: 700;
-      color: var(--ink); background: var(--surface);
-      border: 2px solid var(--route); box-shadow: 0 0 0 3px var(--sage);
-      transition: background .15s ease, color .15s ease, transform .12s ease;
-    }
-    .dot .pip svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-    .dot.past .pip { color: var(--on-ride); background: var(--ride); border-color: var(--ride); }
-    .dot[aria-selected="true"] .dot-label { color: var(--ink); font-weight: 700; }
-    .dot[aria-selected="true"] .pip {
-      background: var(--amber); border-color: var(--amber); color: var(--on-amber);
-      box-shadow: 0 0 0 3px var(--sage), 0 2px 6px var(--shade);
+    .card { background: var(--surface); border: 1px solid var(--hair); border-radius: 16px; }
+    /* A card can open with the device's own title bar, labelled in Terminus. */
+    .card-bar {
+      display: flex; align-items: center; min-height: 30px; padding: 7px 22px;
+      background: var(--rust); color: var(--cream); font-size: 13px;
     }
 
-    /* Forest / Celadon concept housing; only the panel is drawn by the firmware. */
+    /* ---------- the hero: the claim, the live device, and the ride bar across the band's edge ---------- */
+    .hero-band {
+      position: relative; overflow: hidden; padding: 36px 0 84px;
+      background: var(--sage); border-bottom: 1px solid var(--hair);
+    }
+    .topo { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .hero-grid {
+      position: relative;
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr); column-gap: 48px;
+      align-items: center;
+    }
+    .lede { margin-top: 20px; max-width: 32rem; font-size: clamp(16.5px, 1.4vw, 18.5px); line-height: 1.5; color: var(--ink2); }
+    .hero-head .cta { margin-top: 28px; }
+
+    /* The shell colours of the concept renders. A swatch and the housing read the same set. */
+    [data-cw="forest"] { --shell: #488781; --shell-hi: #55938d; --shell-lo: #346762; --accent: #8be3bc; --seam: #619e8d; --pad1: #234f49; --pad2: #2e5d55; --mark: #2d645d; }
+    [data-cw="petrol"] { --shell: #2f6079; --shell-hi: #3e7591; --shell-lo: #234b60; --accent: #4fdcec; --seam: #3f93a8; --pad1: #1b3e50; --pad2: #254c60; --mark: #234f66; }
+    [data-cw="wine"] { --shell: #7b3642; --shell-hi: #8f4753; --shell-lo: #5e2631; --accent: #ff9273; --seam: #b9665a; --pad1: #4e1f28; --pad2: #5e2933; --mark: #622a35; }
+    [data-cw="aubergine"] { --shell: #5c4088; --shell-hi: #6e519c; --shell-lo: #47306b; --accent: #ddcff7; --seam: #9d88c6; --pad1: #39265a; --pad2: #46306a; --mark: #4a3270; }
+    [data-cw="stealth"] { --shell: #2b3038; --shell-hi: #3a404a; --shell-lo: #1e2228; --accent: #5a6773; --seam: #434d58; --pad1: #14171c; --pad2: #1e2228; --mark: #1f242b; }
+
+    /* The concept housing. Only the panel is drawn by the firmware. */
     .device-col { display: flex; flex-direction: column; align-items: center; }
+    .device-rig { position: relative; }
     .device-stage { position: relative; isolation: isolate; outline: none; }
     .device-stage:focus-visible .device { outline: 3px solid var(--focus); outline-offset: 10px; }
     .device {
-      --device-size: min(310px, 76vw);
+      /* 321px puts the 240-pixel panel on whole pixels. */
+      --device-size: min(321px, 76vw);
       position: relative;
       width: var(--device-size);
       padding: calc(var(--device-size) * .05) calc(var(--device-size) * .055) 0;
       border-radius: calc(var(--device-size) * .13);
-      background: linear-gradient(145deg, #55938d, var(--device-body) 38%, #346762);
-      box-shadow: inset 0 1px 2px #a7cec580, inset 0 -3px 4px #163f3b60,
+      background: linear-gradient(145deg, var(--shell-hi), var(--shell) 38%, var(--shell-lo));
+      box-shadow: inset 0 1px 2px #ffffff55, inset 0 -3px 4px #00000042,
         0 18px 28px -9px #24331c50, 0 3px 5px #24331c20;
     }
     /* The lower shell shows at the heel, with a narrow seam along the sides. */
@@ -378,13 +253,13 @@
       content: ""; position: absolute; z-index: -1;
       inset: 5px -2px -7px;
       border-radius: inherit;
-      background: linear-gradient(170deg, #619e8d 60%, var(--device-accent));
-      box-shadow: inset 0 -2px 2px #2c67524d, 0 8px 12px #24331c18;
+      background: linear-gradient(170deg, var(--seam) 60%, var(--accent));
+      box-shadow: inset 0 -2px 2px #0000002e, 0 8px 12px #24331c18;
     }
     .side {
       position: absolute; z-index: -1; width: 9px; height: 12%;
-      background: repeating-linear-gradient(0deg, #234f49 0 2px, #2e5d55 2px 4px);
-      box-shadow: inset 0 0 0 1px #163b3580, 0 2px 2px #183d3530;
+      background: repeating-linear-gradient(0deg, var(--pad1) 0 2px, var(--pad2) 2px 4px);
+      box-shadow: inset 0 0 0 1px #00000047, 0 2px 2px #0000002e;
       transition: transform .08s ease;
     }
     .side-l { left: -8px; border-radius: 5px 0 0 5px; }
@@ -399,32 +274,25 @@
       position: relative; padding: 10% 8% 9%;
       border-radius: calc(var(--device-size) * .085);
       background: linear-gradient(150deg, #242b29, #151c1a 65%);
-      box-shadow: inset 0 1px 1px #ffffff25, 0 0 0 1px #1b4d4780, 0 2px 1px #9ac8b550;
+      box-shadow: inset 0 1px 1px #ffffff25, 0 0 0 1px #0000004d, 0 2px 1px #ffffff38;
     }
     .panel { position: relative; aspect-ratio: 3 / 4; box-shadow: 0 0 0 2px #0b1412, 0 1px 2px 3px #00000025; }
     canvas#device_canvas {
       display: block; width: 100%; height: 100%; background: #070808;
       border-radius: 2px; outline: none; touch-action: none; image-rendering: pixelated;
     }
-    /* Poster: a REAL device frame (native sim --png), shown inside the housing from first paint —
-       so cold load, a wasm failure, and JS-off all show the device with a map, never an empty box.
-       Overlaid exactly on the canvas; hidden the instant obc_demo_ready() reports the live sim is
-       drivable. `.gone` removes it from a11y + paint once the canvas takes over. */
+    /* The poster is a real device frame, laid exactly over the canvas from first paint, so a cold
+       load, a wasm failure and a page without scripts all show the device with a map. */
     #device_poster {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      border-radius: 3px;
-      image-rendering: pixelated;
-      pointer-events: none;
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      border-radius: 3px; image-rendering: pixelated; pointer-events: none;
     }
     #device_poster.gone { display: none; }
     #loading_text {
       position: absolute; left: 50%; bottom: 5%;
       transform: translateX(-50%);
       display: flex; align-items: center; gap: 8px; white-space: nowrap;
-      font-family: var(--sans); font-size: 12px; font-weight: 600; color: var(--cream);
+      font-size: 12px; font-weight: 600; color: var(--cream);
       background: rgba(36, 28, 18, 0.78); border-radius: 999px; padding: 5px 12px;
     }
     .spinner {
@@ -433,203 +301,310 @@
       animation: spin 1s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
-    /* chin: the wordmark, softly embossed into the body */
+    /* The wordmark, softly embossed into the chin. */
     .chin { display: flex; align-items: center; justify-content: center; padding: 10% 0 12%; }
     .wordmark {
       font-family: var(--mono); font-size: calc(var(--device-size) * .058); font-weight: 700;
       letter-spacing: 0.16em; text-indent: 0.16em; /* re-centre the tracked glyphs */
-      color: #2d645d;
-      text-shadow: 0 1px 0 #a1c9bb70, 0 -1px 0 #1b4c4540;
+      color: var(--mark);
+      text-shadow: 0 1px 0 #ffffff38, 0 -1px 0 #00000030;
     }
+    .device-caption { margin-top: 14px; max-width: 24rem; font-size: 13.5px; color: var(--ink2); text-align: center; }
 
-    /* the one caption line — the only place the page makes the real-firmware claim */
-    .device-caption { margin: 12px 0 0; font-size: 13px; color: var(--ink2); text-align: center; max-width: 24rem; }
-
-    /* On-screen device controls — drive the demo by tap (works on touch + desktop;
-       they queue the same obc_demo_cmd gestures the keyboard does). ≥44px touch targets. */
-    .controls {
-      margin: 11px 0 0; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
-    }
-    .ctl {
-      font-family: var(--sans); font-size: 14px; font-weight: 600; color: var(--ink);
-      background: var(--surface); border: 1px solid var(--hair);
-      border-radius: 10px; padding: 10px 15px; cursor: pointer;
-      min-width: 48px; min-height: 44px;
-      user-select: none; -webkit-user-select: none; touch-action: none;
-      transition: background .12s ease, color .12s ease, transform .06s ease;
-    }
-    .ctl:hover { background: var(--page); border-color: var(--hair2); }
-    .ctl.pressed, .ctl:active { background: var(--ink); color: var(--page); transform: translateY(1px); }
-    /* held past the 500 ms threshold — the gesture has become a long-press */
-    .ctl.held { background: var(--rust); color: var(--cream); }
-    .ctl-arrow { font-size: 15px; line-height: 1; }
-    /* Splits the row into the device's two flanks: Up/Down on the left, Select/Back on the right. */
-    .ctl-gap { width: 14px; }
-    .ctl-drawers { flex-basis: 100%; display: flex; gap: 8px; justify-content: center; }
-    @media (max-width: 380px) { .ctl-gap { display: none; } }
-    /* While a guided demo drives, the manual controls dim but stay clickable — a tap on any of
-       them takes control (see the demo engine). */
-    .controls.paused .ctl { opacity: 0.45; }
-    /* Before the live sim is drivable (poster still up) the controls are disabled — the readiness
-       gate: no gesture can queue against a sim that isn't ticking yet. Enabled the moment ready. */
-    .ctl:disabled, .demo-toggle:disabled, .dot:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
-
-    /* Take-control / play toggle + live-vs-guided mode line (the S2 seam's final form). */
-    .demo-bar { margin: 10px 0 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-    .demo-toggle {
-      font-family: var(--sans); font-size: 13px; font-weight: 700; color: var(--on-amber);
-      background: var(--amber); border: 1px solid var(--amber);
-      border-radius: 10px; padding: 9px 16px; cursor: pointer;
-      display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
-      user-select: none; -webkit-user-select: none;
-      transition: background .12s ease, border-color .12s ease, transform .06s ease;
-    }
-    .demo-toggle:hover { background: color-mix(in srgb, var(--amber) 88%, var(--surface)); }
-    .demo-toggle:active { transform: translateY(1px); }
-    .demo-toggle .dt-icon { font-size: 12px; line-height: 1; }
-    /* "Take control" state: rust, the device's own colour, so grabbing the wheel reads as the action. */
-    .demo-toggle.live { background: var(--rust); border-color: var(--rust); color: var(--cream); }
-    .demo-toggle.live:hover { background: color-mix(in srgb, var(--rust) 88%, var(--ink)); }
-    .mode-note { margin: 0; font-size: 12.5px; color: var(--ink2); text-align: center; max-width: 24rem; min-height: 18px; }
-    .mode-live { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 700; }
-    .mode-live.playing { color: var(--rust); }
-    .mode-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 0 currentColor; animation: modepulse 1.8s ease-out infinite; }
-    @keyframes modepulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 50%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
-
-    .compass-control { width: min(310px, 100%); margin-top: 12px; }
-    .compass-control label { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
-    .compass-control output { font-family: var(--mono); color: var(--ink2); font-variant-numeric: tabular-nums; }
-    .compass-control input { width: 100%; height: 32px; margin: 0; accent-color: var(--rust); cursor: ew-resize; }
-    .compass-control small { display: block; text-align: center; font-size: 12px; color: var(--ink2); }
-
-
-
-    /* ---------- companion handoff preview ----------
-       Real, CI-captured app screens in a deliberately small phone frame. The images are requested
-       only when a bookend chapter is selected, so the simulator remains the visual and payload
-       centre of the page. */
-    .companion-preview { display: none; position: relative; width: 136px; margin: 10px auto 12px; }
+    /* The app's side of a handoff: a real screenshot on a small phone at the device's corner. */
+    .companion-preview { display: none; position: absolute; z-index: 2; right: -16%; bottom: -16px; width: 30%; }
     .companion-preview.visible { display: block; }
-    .companion-phone {
+    .phone {
       padding: 5px; border-radius: 23px; background: #0d0c0a;
       border: 2px solid #3b3934;
       box-shadow: 0 12px 24px var(--shade);
     }
-    .companion-screen {
-      position: relative; overflow: hidden; aspect-ratio: 402 / 874; border-radius: 17px;
-      background: #F4F2EB;
-    }
-    .companion-screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
-    .companion-frame-dots { display: flex; justify-content: center; gap: 5px; margin-top: 7px; }
-    .companion-frame-dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--hair2); }
-    .companion-frame-dots i.active { background: var(--ride); }
+    .phone img { display: block; width: 100%; aspect-ratio: 402 / 874; object-fit: cover; border-radius: 17px; background: #F4F2EB; }
+    .companion-preview .phone { padding: 3px; border-radius: 15px; }
+    .companion-preview img { border-radius: 11px; }
 
-    /* ---------- features ---------- */
-    section.band { position: relative; z-index: 1; padding: 46px 0; }
-    .section-head { margin: 0 0 28px; }
-    .section-head h2 {
-      font-size: clamp(26px, 3vw, 34px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; margin: 0 0 8px;
+    /* The device's controls. Every one queues the gesture its key does, and a touch target is at
+       least 44px. Beside the side pads the four buttons are labels that say what a press does on
+       the screen that is up; on a phone they are a row under the device. */
+    .ctl {
+      min-width: 48px; min-height: 44px; padding: 10px 14px;
+      font-size: 14px; font-weight: 600; color: var(--ink);
+      background: var(--surface); border: 1px solid var(--hair); border-radius: 10px;
+      cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none;
+      transition: background .12s ease, color .12s ease, transform .06s ease;
     }
-    .section-head p { margin: 0; color: var(--ink2); max-width: 40rem; }
+    .ctl:hover { border-color: var(--hair2); }
+    .ctl.pressed, .ctl:active { background: var(--ink); color: var(--page); transform: translateY(1px); }
+    /* Held past the 500 ms threshold: the press has become a long press. */
+    .ctl.held { background: var(--rust); color: var(--cream); }
+    .ctl .hint { display: none; }
+    .controls { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
+    .ctl-select { margin-left: 10px; }
+    @media (min-width: 621px) {
+      .controls { margin: 0; }
+      .controls .ctl, .controls .ctl.pressed, .controls .ctl:active, .controls .ctl.held {
+        position: absolute; height: 12%; min-width: 0; min-height: 0; margin: 0; padding: 0;
+        display: flex; flex-direction: column; justify-content: center; gap: 1px;
+        border: 0; border-radius: 6px; background: none; transform: none;
+        font-size: 14.5px; font-weight: 700; line-height: 1.2; white-space: nowrap; color: var(--ink);
+      }
+      .controls .ctl:hover, .controls .ctl.pressed, .controls .ctl:active { color: var(--emph); }
+      .controls .ctl .hint { display: block; min-height: 1.2em; font-size: 13.5px; font-weight: 400; color: var(--ink2); }
+      /* A label reaches over its pad, so a click on the pad lands on it. */
+      .controls .ctl-up, .controls .ctl-down { right: 100%; padding-right: 32px; align-items: flex-end; }
+      .controls .ctl-select, .controls .ctl-back { left: 100%; padding-left: 32px; align-items: flex-start; }
+      .ctl-up, .ctl-select { top: 32%; }
+      .ctl-down, .ctl-back { top: 49%; }
+      .controls .ctl::after { content: ""; position: absolute; top: 50%; width: 12px; height: 1px; background: var(--hair2); }
+      .ctl-up::after, .ctl-down::after { right: 14px; }
+      .ctl-select::after, .ctl-back::after { left: 14px; }
+    }
+    /* While a guided part drives, the controls dim but stay live: a press takes over. */
+    .paused .ctl { opacity: 0.45; }
+    /* Nothing can be pressed before the sim is drivable. */
+    .ctl:disabled, .dot:disabled, .rb-skip:disabled, .demo-toggle:disabled { cursor: default; pointer-events: none; }
+    .ctl:disabled, .rb-skip:disabled, .demo-toggle:disabled, [data-mode="warming"] .rail, [data-mode="failed"] .rail { opacity: 0.4; }
 
-    .features {
-      display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px;
+    /* Under the device: the two button chords, and the shell colour or the compass. */
+    .under { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 18px; margin-top: 22px; }
+    .chords { display: flex; gap: 8px; }
+    .ctl.chord {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+      min-width: 140px; min-height: 48px; padding: 6px 12px; line-height: 1.2;
     }
-    .features .card { padding: 22px 24px 26px; }
-    /* Each card opens with the device's own title bar, labelled in Terminus. */
-    .features .card { overflow: hidden; }
-    .card-bar {
-      display: flex; align-items: center; margin: -22px -24px 20px; padding: 7px 24px;
-      background: var(--rust); color: var(--cream); font-size: 13px;
+    .chord span { font-family: var(--mono); font-size: 12px; font-weight: 400; opacity: 0.72; }
+    .shell-colours, .compass-control { display: flex; flex-direction: column; justify-content: center; gap: 7px; width: 150px; }
+    .shell-colours[hidden], .compass-control[hidden] { display: none; }
+    .colour-name, .compass-control label { font-size: 13px; line-height: 1.2; color: var(--ink2); }
+    .colour-name { text-align: center; }
+    .swatches { display: flex; justify-content: center; gap: 10px; }
+    .sw {
+      position: relative; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+      background: linear-gradient(135deg, var(--shell) 50%, var(--accent) 50%);
+      box-shadow: 0 0 0 1px #0000002e;
+      transition: transform .15s var(--ease);
     }
-    .card h3 { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 7px; }
-    .card p { margin: 0; font-size: 14.5px; color: var(--ink2); }
+    .sw::after { content: ""; position: absolute; inset: -11px -5px; }
+    .sw:hover { transform: scale(1.12); }
+    .sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--sage), 0 0 0 4px var(--ink); }
+    .compass-control label { display: flex; justify-content: space-between; }
+    .compass-control output { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .compass-control input { width: 100%; height: 22px; margin: 0; accent-color: var(--rust); cursor: ew-resize; }
 
-    /* ---------- specs strip ---------- */
-    .specs { display: flex; flex-wrap: wrap; gap: 12px 30px; margin-top: 30px; }
-    .spec { display: flex; flex-direction: column; }
-    .spec .k { font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink2); font-weight: 700; }
+    /* ---------- the ride bar: one day on the Grimsel Pass, in seven parts ---------- */
+    .ridebar-wrap { position: relative; margin-top: -56px; }
+    .ridebar {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; gap: 10px 26px;
+      padding: 16px 22px;
+      box-shadow: 0 22px 44px -26px var(--lift);
+    }
+    .rb-transport { display: grid; justify-items: center; gap: 5px; }
+    .rb-buttons { display: flex; align-items: center; gap: 6px; }
+    .rb-skip {
+      display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+      border: 0; border-radius: 50%; background: transparent; cursor: pointer;
+      transition: background .12s ease, transform .06s ease;
+    }
+    .rb-skip:hover { background: var(--page); }
+    .rb-skip:active { transform: scale(.94); }
+    .demo-toggle {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      min-width: 176px; min-height: 46px; padding: 8px 18px 8px 14px;
+      border: 0; border-radius: 999px; background: var(--amber); color: var(--on-amber);
+      font-size: 15px; font-weight: 700; cursor: pointer;
+      user-select: none; -webkit-user-select: none;
+      transition: background .15s ease, transform .06s ease;
+    }
+    .demo-toggle:hover { background: color-mix(in srgb, var(--amber) 86%, var(--surface)); }
+    .demo-toggle:active { transform: translateY(1px); }
+    .demo-toggle .i-hand, .demo-toggle .live-dot { display: none; }
+    /* Taking over is rust, the device's own colour. */
+    [data-mode="playing"] .demo-toggle { background: var(--rust); color: var(--cream); }
+    [data-mode="playing"] .demo-toggle .i-play, [data-mode="live"] .demo-toggle .i-play { display: none; }
+    [data-mode="playing"] .demo-toggle .i-hand, [data-mode="live"] .demo-toggle .live-dot { display: block; }
+    /* On the open ride there is nothing to play: the button only says who is driving. */
+    [data-mode="live"] .demo-toggle { opacity: 1; background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--hair2); }
+    .live-dot { width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; color: var(--emph); background: currentColor; animation: pulse 1.8s ease-out infinite; }
+    @keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 50%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+    .status { min-height: 1.3em; max-width: 17rem; font-size: 13px; line-height: 1.3; color: var(--ink2); text-align: center; }
+    .rb-now { min-width: 0; padding-left: 24px; border-left: 1px solid var(--hair); }
+    .rb-now h2 { font-size: 18px; letter-spacing: -0.012em; line-height: 1.2; }
+    .rb-now p { margin-top: 3px; min-height: 4.35em; font-size: 14px; line-height: 1.45; color: var(--ink2); }
+
+    /* The route law: the planned route is magenta on an amber casing, the ridden part navy. */
+    .rail { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 0; }
+    .rail-line, .rail-done { position: absolute; left: calc(100% / 14); top: 13px; border-radius: 4px; }
+    .rail-line {
+      right: calc(100% / 14); height: 7px; margin-top: -3.5px;
+      background: linear-gradient(var(--route), var(--route)) center / 100% 3px no-repeat var(--casing);
+    }
+    .rail-done {
+      width: calc(var(--at) * (100% - 100% / 7) / 6); height: 5px; margin-top: -2.5px;
+      background: var(--ride);
+      transition: width .45s var(--ease);
+    }
+    .dot {
+      position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px;
+      min-width: 0; min-height: 58px; padding: 0 0 2px;
+      border: 0; border-radius: 8px; background: none; cursor: pointer;
+    }
+    .pip {
+      display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+      background: var(--surface); border: 2px solid var(--route);
+      font: 700 12.5px/1 var(--mono); color: var(--ink);
+      transition: transform .18s var(--ease), background .15s ease, border-color .15s ease;
+    }
+    .pip svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .dot:hover .pip { transform: scale(1.12); }
+    .dot.past .pip { background: var(--ride); border-color: var(--ride); color: var(--on-ride); }
+    .dot[aria-selected="true"] .pip {
+      background: var(--amber); border-color: var(--amber); color: var(--on-amber);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 30%, transparent);
+    }
+    .dot-label { font-size: 12px; line-height: 1.2; color: var(--ink2); white-space: nowrap; }
+    .dot:hover .dot-label, .dot[aria-selected="true"] .dot-label { color: var(--ink); }
+    .dot[aria-selected="true"] .dot-label { font-weight: 700; }
+
+    /* ---------- the route planner ---------- */
+    .planner { padding: 64px 0 104px; }
+    .planner-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 22px 48px; margin-bottom: 26px; }
+    .planner-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+    .tag { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: 5px; background: var(--rust); color: var(--cream); font-size: 13px; }
+    .planner-head p, .section-head p { margin-top: 10px; max-width: 41rem; font-size: 17px; color: var(--ink2); }
+    .planner-cta { display: flex; flex-direction: column; align-items: flex-end; gap: 9px; }
+    .tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--hair); }
+    .tab {
+      min-width: 112px; min-height: 44px; padding: 8px 18px; border: 0; border-radius: 9px; background: transparent;
+      font-size: 15px; font-weight: 600; color: var(--ink2); cursor: pointer;
+      transition: background .15s ease;
+    }
+    .tab:hover, .tab[aria-pressed="true"] { color: var(--ink); }
+    .tab[aria-pressed="true"] { background: var(--surface); font-weight: 700; box-shadow: 0 1px 2px var(--shade); }
+    .views { display: grid; margin-top: 18px; }
+    .view img { display: block; width: 100%; border-radius: 12px; box-shadow: 0 0 0 1px var(--hair2), 0 30px 60px -30px var(--lift); }
+    .view figcaption { margin-top: 20px; font-size: 16px; color: var(--ink2); }
+    .view figcaption b { color: var(--ink); }
+    .view-pick { display: none; }
+    /* From tablet width up one view is large and the other rides as a card on its corner, and a
+       click swaps them. Below that both are shown, one after the other. */
+    @media (min-width: 761px) {
+      .view.on { display: contents; }
+      .view.on img { grid-area: 1 / 1; animation: view-in .28s var(--ease); }
+      .view.on figcaption { grid-area: 2 / 1; max-width: min(36rem, 58%); }
+      .view:not(.on) {
+        grid-area: 1 / 1; place-self: end; position: relative; z-index: 1; width: 37%; translate: 26px 46px;
+        padding: 6px 6px 0; border-radius: 14px; background: var(--surface);
+        box-shadow: 0 0 0 1px var(--hair2), 0 26px 44px -18px var(--lift);
+        transition: translate .2s var(--ease);
+      }
+      .view:not(.on):hover { translate: 26px 43px; }
+      .view:not(.on) img { aspect-ratio: 16 / 9; object-fit: cover; border-radius: 9px; box-shadow: none; }
+      .view:not(.on) figcaption { display: none; }
+      .view:not(.on) .view-pick {
+        display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 8px 0 6px;
+        border: 0; background: none; font-size: 14.5px; color: var(--ink2); text-align: left; cursor: pointer;
+      }
+      .view-pick b { color: var(--ink); }
+      .view-pick .ico { margin-left: auto; }
+      /* The whole card is the target. */
+      .view-pick::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
+      .view-pick:focus-visible { outline: none; }
+      .view-pick:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 3px; }
+    }
+    @keyframes view-in { from { opacity: 0.4; } }
+
+    /* ---------- the device, in numbers and cards ---------- */
+    .band { padding: 80px 0; }
+    .device-band { background: var(--sage); border-block: 1px solid var(--hair); }
+    .device-head { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 64px; align-items: center; margin-bottom: 44px; }
+    .specs { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 18px 56px; margin-top: 30px; padding-top: 24px; border-top: 1px solid var(--hair2); }
+    .spec { display: flex; flex-direction: column; gap: 2px; }
+    .spec .k { font-size: 13px; color: var(--ink2); }
     .spec .v { font-size: 17px; font-weight: 700; }
+    .render, .features .card { overflow: hidden; }
+    .render { box-shadow: 0 24px 44px -28px var(--lift); }
+    .render img { display: block; width: 100%; }
+    .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .card-body { padding: 18px 22px 24px; }
+    .card h3 { font-size: 19px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+    .card-body p { margin-top: 8px; font-size: 15px; color: var(--ink2); }
 
-    /* ---------- footer ---------- */
-    footer { position: relative; z-index: 1; border-top: 1px solid var(--hair); margin-top: 30px; padding: 30px 0 46px; }
-    footer .wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; }
-    footer .links { display: flex; flex-wrap: wrap; gap: 20px; font-size: 14px; }
-    footer .links a { color: var(--ink2); text-decoration: none; padding: 6px 0; }
-    footer .links a:hover { color: var(--ink); }
-    footer .made { font-size: 13px; color: var(--ink2); }
-    footer .credit { flex-basis: 100%; font-size: 13px; color: var(--ink2); }
-    footer .credit a { color: var(--ink2); text-decoration: underline; text-decoration-color: var(--hair2); }
-    footer .credit a:hover { color: var(--ink); }
+    /* ---------- the app ---------- */
+    .app-grid { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); gap: 56px; align-items: center; }
+    .app-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; }
+    .app-row figcaption { margin-top: 12px; font-size: 13.5px; line-height: 1.35; color: var(--ink2); text-align: center; }
 
-    /* ---------- work-in-progress note ---------- */
-    .wip-band { padding: 10px 0 0; }
+    /* ---------- where things stand, and the footer ---------- */
+    .wip-band { padding: 0 0 60px; }
     .wip {
-      display: flex; align-items: flex-start; gap: 12px;
-      background: var(--surface);
-      border: 1px solid var(--hair);
-      border-radius: 12px;
-      padding: 14px 18px;
+      display: flex; align-items: flex-start; gap: 14px; padding: 18px 22px;
+      background: var(--surface); border: 1px solid var(--hair); border-radius: 14px;
     }
-    .wip p { margin: 0; font-size: 14px; color: var(--ink2); }
-    .wip p b { color: var(--ink); font-weight: 700; }
+    .wip p { max-width: 70ch; font-size: 15px; color: var(--ink2); }
+    .wip b { color: var(--ink); }
     .wip-dot {
-      flex: none; margin-top: 6px;
-      width: 9px; height: 9px; border-radius: 50%;
+      flex: none; margin-top: 7px; width: 9px; height: 9px; border-radius: 50%;
       background: var(--amber);
       box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 25%, transparent);
     }
+    footer { border-top: 1px solid var(--hair); padding: 30px 0 46px; }
+    footer .wrap { display: flex; flex-direction: column; gap: 14px; }
+    .signoff { font-size: 22px; font-weight: 800; letter-spacing: -0.015em; }
+    footer .links { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 14px; }
+    footer .links a { color: var(--ink2); text-decoration: none; padding: 6px 0; }
+    footer .links a:hover { color: var(--ink); }
+    footer .credit { max-width: 90ch; font-size: 13px; color: var(--ink2); }
+    footer .credit a { color: var(--ink2); text-decoration-color: var(--hair2); }
+    footer .credit a:hover { color: var(--ink); }
 
-    /* ---------- responsive ---------- */
-    @media (max-width: 900px) {
-      /* single column; the order the phone spec asks for: H1 → device → tour card → CTA */
-      .hero-grid {
-        grid-template-columns: 1fr;
-        grid-template-areas: "head" "device" "tour" "cta";
-        grid-template-rows: none;
-        row-gap: 24px;
-        padding-top: 18px;
-        justify-items: center;
-      }
-      .hero-head { text-align: center; }
-      .lede { margin: 0 auto; }
-      .cta { justify-content: center; }
-      .tour { width: min(480px, 100%); }
-      .companion-preview { width: 136px; }
-      .features { grid-template-columns: 1fr; }
-      h1 { font-size: clamp(30px, 8vw, 40px); }
+    /* ---------- narrower screens ---------- */
+    @media (max-width: 1260px) {
+      .ridebar { grid-template-columns: auto minmax(0, 1fr); }
+      .rail { grid-column: 1 / -1; margin-top: 6px; }
+      .rb-now p { min-height: 2.9em; }
     }
-    @media (max-width: 600px) {
-      .ride-log-head { align-items: flex-start; }
-      .ride-log-head .route { max-width: 12rem; }
-      .dot .ride-stop-copy { width: 46px; }
-      .now .label { flex: 1; }
-      .now .ticks { display: none; }
-      footer .wrap { gap: 10px; }
+    /* Two columns leave no room beside the device for more than the button names. */
+    @media (min-width: 961px) and (max-width: 1100px) {
+      .controls .ctl .hint { display: none; }
+    }
+    @media (max-width: 960px) {
+      .hero-grid { grid-template-columns: minmax(0, 1fr); row-gap: 40px; }
+      h1 { max-width: none; }
+      .planner-cta { align-items: flex-start; }
+      .device-head { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+      .render { max-width: 420px; }
+      .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .app-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+    }
+    @media (max-width: 760px) {
+      .planner { padding: 52px 0 60px; }
+      .tabs { display: none; }
+      .view + .view { margin-top: 32px; }
+      .band { padding: 56px 0; }
+      .wip-band { padding: 0 0 48px; }
+    }
+    @media (max-width: 620px) {
+      .hero-band { padding-top: 28px; }
+      .companion-preview { right: -12%; }
+      /* The rail sits above the text, so a longer description never moves it under a thumb. */
+      .ridebar { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+      .rail { order: 2; margin-top: 0; }
+      .rb-now { order: 3; padding-left: 0; border-left: 0; text-align: center; }
+      .rb-now p { min-height: 0; }
+      .dot { min-height: 44px; }
+      .dot-label { display: none; }
+      .features { grid-template-columns: minmax(0, 1fr); }
+      .app-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .specs { gap: 16px 32px; }
     }
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
-      .btn, .ctl, .dot, .demo-toggle, .side, .tick, .ride-leg, .dot .pip { transition: none; }
-      .mode-dot, .spinner { animation: none !important; }
+      *, *::before, *::after { transition: none !important; animation: none !important; }
     }
   </style>
 </head>
 
 <body>
-  <!-- faint contour-line backdrop -->
-  <svg class="topo" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <g fill="none" style="stroke: var(--topo)" stroke-width="1.1">
-      <path d="M-50 150 C 240 92, 420 222, 700 172 S 1180 82, 1500 192" />
-      <path d="M-50 220 C 240 165, 430 290, 710 240 S 1180 155, 1500 265" />
-      <path d="M-50 300 C 260 250, 440 370, 720 315 S 1190 235, 1500 350" />
-      <path d="M-50 388 C 250 342, 450 452, 740 402 S 1190 322, 1500 438" />
-      <path d="M-50 470 C 250 426, 470 532, 760 486 S 1200 408, 1500 520" />
-      <path d="M-50 620 C 250 570, 470 690, 760 630 S 1200 545, 1500 665" />
-      <path d="M-50 690 C 250 640, 470 760, 760 700 S 1200 615, 1500 735" />
-      <path d="M-50 760 C 250 712, 470 832, 760 772 S 1200 690, 1500 808" />
-    </g>
-  </svg>
-
   <header class="site-head">
     <div class="head-inner">
       <a class="brand" href="./" aria-label="OpenBikeComputer home">
@@ -653,222 +628,325 @@
   </header>
 
   <main>
-    <!-- SHOWCASE HERO — one band, one viewport: claim, proof, and the CTA together. -->
-    <section class="hero" id="demo">
-      <div class="wrap hero-grid">
-        <div class="hero-head">
-          <p class="eyebrow">Open-source bikepacking GPS computer</p>
-          <h1>Own your <em>adventure.</em></h1>
-          <p class="lede">
-            A prototype with open hardware, open firmware, <strong>your data on your device</strong>.
-            Navigation that stays out of your way — and out of the cloud.
-          </p>
-        </div>
-
-        <div class="cta hero-cta">
-          <a class="btn primary" href="https://github.com/timohueser/OpenBikeComputer" target="_blank" rel="noopener">
-            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-            View on GitHub
-          </a>
-          <a class="btn ghost" href="docs/hardware/">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
-            Hardware
-          </a>
-        </div>
-
-        <!-- One ride, told in seven interactive moments: a small companion-app handoff at either
-             end around the five real-firmware chapters. Every chapter keeps its shareable
-             #demo/<id> URL; both the strip map and phone preview stay secondary to the device. -->
-        <div class="card tour" id="tour_card">
-          <div class="ride-log-head">
-            <span class="label">Today’s ride</span>
-            <span class="route">Grimsel Pass · plan to ride log</span>
-          </div>
-          <h2 id="tour_title">Roll out: ride it yourself</h2>
-          <div class="companion-preview" id="companion_preview" aria-hidden="true">
-            <div class="companion-phone" aria-label="Companion app preview captured from the iOS app">
-              <div class="companion-screen" id="companion_screen"></div>
+    <!-- The hero: the claim, the live device, and the ride that drives it. -->
+    <section id="demo">
+      <div class="hero-band">
+        <svg class="topo" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <g fill="none" style="stroke: var(--topo)" stroke-width="1.1">
+            <path d="M-50 150 C 240 92, 420 222, 700 172 S 1180 82, 1500 192" />
+            <path d="M-50 220 C 240 165, 430 290, 710 240 S 1180 155, 1500 265" />
+            <path d="M-50 300 C 260 250, 440 370, 720 315 S 1190 235, 1500 350" />
+            <path d="M-50 388 C 250 342, 450 452, 740 402 S 1190 322, 1500 438" />
+            <path d="M-50 470 C 250 426, 470 532, 760 486 S 1200 408, 1500 520" />
+            <path d="M-50 620 C 250 570, 470 690, 760 630 S 1200 545, 1500 665" />
+            <path d="M-50 690 C 250 640, 470 760, 760 700 S 1200 615, 1500 735" />
+            <path d="M-50 760 C 250 712, 470 832, 760 772 S 1200 690, 1500 808" />
+          </g>
+        </svg>
+        <div class="wrap hero-grid">
+          <div class="hero-head">
+            <h1>An open-source bike computer for long rides.</h1>
+            <p class="lede">OpenBikeComputer is a GPS computer for bikepacking and touring, with offline maps,
+              route navigation, ride recording and a battery that lasts for days. It is still a prototype, but
+              the device on this page runs the real firmware. Go ahead and press the buttons.</p>
+            <div class="cta">
+              <a class="btn amber" href="#planner">
+                Try the route planner
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14" /><path d="M6 13l6 6 6-6" /></svg>
+              </a>
+              <a class="btn ghost" href="https://github.com/timohueser/OpenBikeComputer" target="_blank" rel="noopener">
+                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+                View on GitHub
+              </a>
             </div>
-            <span class="companion-frame-dots" id="companion_frame_dots" aria-hidden="true"></span>
           </div>
-          <p class="blurb" id="tour_blurb"></p>
-          <ul class="highlights" id="tour_highlights"></ul>
-          <div class="now">
-            <span class="badge" id="now_badge"><span class="px" data-px="20">ON DEVICE</span></span>
-            <span class="label" id="step_label">Warming up…</span>
-            <span class="ticks hidden" id="demo_ticks" aria-hidden="true"></span>
-          </div>
-          <div class="ride-chapters-label">From route upload to ride log</div>
-          <div class="dots" id="scenarios" role="tablist" aria-label="The ride’s seven demo chapters">
-            <svg class="ride-strip-map" viewBox="0 0 520 174" preserveAspectRatio="none" aria-hidden="true">
-              <g class="ride-contour">
-                <path d="M-24 37 C70 3 132 57 225 29 S399 12 552 39" />
-                <path d="M-31 68 C57 35 130 86 223 60 S399 43 549 69" />
-                <path d="M-36 103 C62 69 131 120 229 94 S402 77 555 105" />
-                <path d="M-28 139 C68 105 139 156 236 130 S407 112 548 142" />
-              </g>
-              <path class="ride-route-bed" d="M46.8 121.8 C74.8 121.8 89.87 52.2 117.87 52.2 C145.87 52.2 160.93 121.8 188.93 121.8 C216.93 121.8 232.0 52.2 260.0 52.2 C288.0 52.2 303.07 121.8 331.07 121.8 C359.07 121.8 374.13 52.2 402.13 52.2 C430.13 52.2 445.2 121.8 473.2 121.8" />
-              <path class="ride-leg" data-ride-leg="0" d="M46.8 121.8 C74.8 121.8 89.87 52.2 117.87 52.2" />
-              <path class="ride-leg" data-ride-leg="1" d="M117.87 52.2 C145.87 52.2 160.93 121.8 188.93 121.8" />
-              <path class="ride-leg" data-ride-leg="2" d="M188.93 121.8 C216.93 121.8 232.0 52.2 260.0 52.2" />
-              <path class="ride-leg" data-ride-leg="3" d="M260.0 52.2 C288.0 52.2 303.07 121.8 331.07 121.8" />
-              <path class="ride-leg" data-ride-leg="4" d="M331.07 121.8 C359.07 121.8 374.13 52.2 402.13 52.2" />
-              <path class="ride-leg" data-ride-leg="5" d="M402.13 52.2 C430.13 52.2 445.2 121.8 473.2 121.8" />
-            </svg>
-            <button class="dot" type="button" role="tab" data-scn="0" aria-label="Load route" disabled>
-              <span class="pip"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="1.5" width="9" height="13" rx="2"/><path d="M7 12h2"/></svg></span><span class="ride-stop-copy"><span class="dot-label">Load route</span></span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="1" aria-label="Roll out" disabled>
-              <span class="pip">1</span><span class="ride-stop-copy"><span class="dot-label">Roll out</span></span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="2" aria-label="The pass" disabled>
-              <span class="pip">2</span><span class="ride-stop-copy"><span class="dot-label">The pass</span></span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="3" aria-label="Peak view" disabled>
-              <span class="pip">3</span><span class="ride-stop-copy"><span class="dot-label">Peak view</span></span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="4" aria-label="Next stop" disabled>
-              <span class="pip">4</span><span class="ride-stop-copy"><span class="dot-label">Next stop</span></span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="5" aria-label="Plan B" disabled>
-              <span class="pip">5</span><span class="ride-stop-copy"><span class="dot-label">Plan B</span></span>
-            </button>
-            <button class="dot" type="button" role="tab" data-scn="6" aria-label="Ride log" disabled>
-              <span class="pip"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="1.5" width="9" height="13" rx="2"/><path d="M7 12h2"/></svg></span><span class="ride-stop-copy"><span class="dot-label">Ride log</span></span>
-            </button>
-          </div>
-        </div>
 
-        <!-- The live device: DOM housing (two-tone forest/celadon shell, four side buttons,
-             wordmark) around the 240×320 wasm canvas, the real controls, and the take-control
-             seam. -->
-        <div class="device-col">
-          <div class="device-stage" id="device_stage" tabindex="0" role="application"
-            aria-label="Live device demo — up and down arrow keys scroll, Enter selects, Backspace goes back; Q opens the quick drawer, C opens the context drawer">
-            <div class="device" id="device_housing">
-              <span class="side side-l side-up" id="side_up" aria-hidden="true"></span>
-              <span class="side side-l side-down" id="side_down" aria-hidden="true"></span>
-              <span class="side side-r side-select" id="side_select" aria-hidden="true"></span>
-              <span class="side side-r side-back" id="side_back" aria-hidden="true"></span>
-              <div class="bezel">
-                <div class="panel">
-                  <canvas id="device_canvas" width="240" height="320"></canvas>
-                  <!-- Poster: a real device frame (native sim --png), shown from first paint and swapped
-                       for the live canvas the instant the wasm sim is drivable. If wasm never loads (or
-                       JS is off, via the <noscript> below) it simply stays — the page still shows the
-                       device with a map. -->
-                  <img id="device_poster" src="device-poster.png" width="240" height="320"
-                    alt="OpenBikeComputer showing an offline map of the Grimsel Pass climb, following the rider up a switchback." />
-                  <div id="loading_text"><span class="spinner"></span>Warming up…</div>
+          <!-- The live device: a DOM housing around the 240×320 wasm canvas, and its controls. -->
+          <div class="device-col" id="device_col">
+            <div class="device-rig">
+              <div class="device-stage" id="device_stage" tabindex="0" role="application"
+                aria-label="Live device demo. The arrow keys are Up and Down, Enter is Select and Backspace is Back. Q opens the quick settings and C the ride tools.">
+                <div class="device" id="device_housing" data-cw="forest">
+                  <span class="side side-l side-up" id="side_up" aria-hidden="true"></span>
+                  <span class="side side-l side-down" id="side_down" aria-hidden="true"></span>
+                  <span class="side side-r side-select" id="side_select" aria-hidden="true"></span>
+                  <span class="side side-r side-back" id="side_back" aria-hidden="true"></span>
+                  <div class="bezel">
+                    <div class="panel">
+                      <canvas id="device_canvas" width="240" height="320"></canvas>
+                      <img id="device_poster" src="device-poster.png" width="240" height="320"
+                        alt="OpenBikeComputer showing an offline map of the Grimsel Pass climb, following the rider up a switchback." />
+                      <div id="loading_text"><span class="spinner"></span>Warming up…</div>
+                    </div>
+                  </div>
+                  <div class="chin"><span class="wordmark">OBC</span></div>
+                </div>
+                <div class="companion-preview" id="companion_preview" aria-hidden="true">
+                  <div class="phone" id="companion_screen"></div>
                 </div>
               </div>
-              <div class="chin"><span class="wordmark">OBC</span></div>
+              <!-- In the order of the device's flanks: Up and Down on the left, Select and Back on
+                   the right. -->
+              <div class="controls" role="group" aria-label="Device controls">
+                <button class="ctl ctl-up" type="button" data-step="-1" aria-label="Up" aria-describedby="hint_up" disabled>Up<span class="hint" id="hint_up">Zoom out</span></button>
+                <button class="ctl ctl-down" type="button" data-step="1" aria-label="Down" aria-describedby="hint_down" disabled>Down<span class="hint" id="hint_down">Zoom in</span></button>
+                <button class="ctl ctl-select" type="button" data-btn="press" aria-label="Select" aria-describedby="hint_select" disabled>Select<span class="hint" id="hint_select">Pause or finish</span></button>
+                <button class="ctl ctl-back" type="button" data-btn="back" aria-label="Back" aria-describedby="hint_back" disabled>Back<span class="hint" id="hint_back">Next page</span></button>
+              </div>
+            </div>
+            <noscript>
+              <p class="device-caption">The live demo needs JavaScript. The picture is a real frame from the
+                device: a map of the Grimsel Pass climb, drawn by the same code the hardware runs.</p>
+            </noscript>
+            <div class="under">
+              <div class="chords" role="group" aria-label="Button combinations">
+                <button class="ctl chord" type="button" data-cmd="quick" disabled>Quick settings<span>Up + Select</span></button>
+                <button class="ctl chord" type="button" data-cmd="context" disabled>Ride tools<span>Down + Back</span></button>
+              </div>
+              <div class="shell-colours" id="shell_colours" role="group" aria-label="Shell colour">
+                <span class="colour-name" id="colour_name">Forest</span>
+                <span class="swatches">
+                  <button class="sw" type="button" data-cw="petrol" aria-label="Petrol" aria-pressed="false"></button>
+                  <button class="sw" type="button" data-cw="forest" aria-label="Forest" aria-pressed="true"></button>
+                  <button class="sw" type="button" data-cw="wine" aria-label="Wine" aria-pressed="false"></button>
+                  <button class="sw" type="button" data-cw="aubergine" aria-label="Aubergine" aria-pressed="false"></button>
+                  <button class="sw" type="button" data-cw="stealth" aria-label="Stealth" aria-pressed="false"></button>
+                </span>
+              </div>
+              <div class="compass-control" id="compass_control" hidden>
+                <label for="compass_heading">Look around <output id="compass_value">250°</output></label>
+                <input id="compass_heading" type="range" min="0" max="359" value="250" aria-label="Compass heading in degrees" />
+              </div>
             </div>
           </div>
-          <noscript>
-            <p class="device-caption">This live demo runs the real firmware in your browser and needs
-              JavaScript. The image above is a real frame from the device — a map of the Grimsel Pass
-              climb, rendered by the same code the hardware runs.</p>
-          </noscript>
-          <!-- Laid out like the device itself: the Up/Down pair on the left, Select/Back on
-               the right, so the on-screen row maps onto the four physical buttons. -->
-          <div class="controls" role="group" aria-label="Device controls">
-            <button class="ctl ctl-arrow" data-step="-1" aria-label="Up" title="Up" disabled>▲</button>
-            <button class="ctl ctl-arrow" data-step="1" aria-label="Down" title="Down" disabled>▼</button>
-            <span class="ctl-gap" aria-hidden="true"></span>
-            <button class="ctl" data-btn="press" disabled>Select</button>
-            <button class="ctl" data-btn="back" disabled>Back</button>
-            <div class="ctl-drawers">
-              <button class="ctl" data-cmd="quick" disabled>Top drawer</button>
-              <button class="ctl" data-cmd="context" disabled>Bottom drawer</button>
+        </div>
+      </div>
+
+      <!-- One day on the Grimsel Pass in seven parts: an app handoff at either end and five parts
+           on the firmware between them. Every part has its own #demo/<id> address. -->
+      <div class="wrap ridebar-wrap">
+        <div class="card ridebar" id="tour_card" data-mode="warming">
+          <div class="rb-transport">
+            <div class="rb-buttons">
+              <button class="rb-skip" type="button" data-skip="-1" aria-label="Previous part" disabled>
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6v12L9 12z" fill="currentColor" /><path d="M6 6v12" /></svg>
+              </button>
+              <button class="demo-toggle" id="demo_toggle" type="button" disabled>
+                <svg class="ico i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>
+                <svg class="ico i-hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11" /><path d="M11 10.5v-6a1.5 1.5 0 0 1 3 0V11" /><path d="M14 11V6a1.5 1.5 0 0 1 3 0v8.5c0 3.6-2.4 6-6 6-2.6 0-4.2-1.2-5.4-3.3L4 13.8a1.5 1.5 0 0 1 2.6-1.5L8 14.5" /></svg>
+                <span class="live-dot"></span>
+                <span class="dt-label">Warming up…</span>
+              </button>
+              <button class="rb-skip" type="button" data-skip="1" aria-label="Next part" disabled>
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6v12l9-6z" fill="currentColor" /><path d="M18 6v12" /></svg>
+              </button>
             </div>
+            <p class="status" id="step_label" role="status"></p>
           </div>
-          <div class="compass-control" id="compass_control" hidden>
-            <label for="compass_heading">Look around <output id="compass_value">250°</output></label>
-            <input id="compass_heading" type="range" min="0" max="359" value="250" aria-label="Compass heading in degrees" />
-            <small>Turn the device · Select returns from peak selection</small>
+          <div class="rb-now">
+            <h2 id="tour_title">Roll out</h2>
+            <p id="tour_blurb"></p>
           </div>
-          <!-- Play / take-control toggle + live-vs-guided mode line. Tapping the toggle (or any
-               device control) while a demo plays "takes control": the scripted step engine cancels
-               and the visitor drives from where the demo left off. Everything stays disabled until
-               the sim reports ready. -->
-          <div class="demo-bar">
-            <button class="demo-toggle" id="demo_toggle" type="button" disabled>
-              <span class="dt-icon" aria-hidden="true">▶</span><span class="dt-label">Play guided demo</span>
+          <div class="rail" id="scenarios" role="tablist" aria-label="A day on the Grimsel Pass, in seven parts">
+            <span class="rail-line" aria-hidden="true"></span><span class="rail-done" aria-hidden="true"></span>
+            <button class="dot" type="button" role="tab" data-scn="0" aria-label="Send route" disabled>
+              <span class="pip"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="2" /><path d="M7 12h2" /></svg></span><span class="dot-label">Send route</span>
             </button>
-            <p class="mode-note" id="mode_note" role="status" aria-live="polite">
-              <span class="mode-live"><span class="mode-dot"></span>Live</span> — your device, your controls
-            </p>
+            <button class="dot" type="button" role="tab" data-scn="1" aria-label="Roll out" disabled>
+              <span class="pip">1</span><span class="dot-label">Roll out</span>
+            </button>
+            <button class="dot" type="button" role="tab" data-scn="2" aria-label="The climb" disabled>
+              <span class="pip">2</span><span class="dot-label">The climb</span>
+            </button>
+            <button class="dot" type="button" role="tab" data-scn="3" aria-label="Peak view" disabled>
+              <span class="pip">3</span><span class="dot-label">Peak view</span>
+            </button>
+            <button class="dot" type="button" role="tab" data-scn="4" aria-label="What’s next" disabled>
+              <span class="pip">4</span><span class="dot-label">What’s next</span>
+            </button>
+            <button class="dot" type="button" role="tab" data-scn="5" aria-label="Add a stop" disabled>
+              <span class="pip">5</span><span class="dot-label">Add a stop</span>
+            </button>
+            <button class="dot" type="button" role="tab" data-scn="6" aria-label="Ride log" disabled>
+              <span class="pip"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1.5" width="8" height="13" rx="2" /><path d="M7 12h2" /></svg></span><span class="dot-label">Ride log</span>
+            </button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- FEATURES — hardware & philosophy only; software demonstrated by the tour stays above. -->
-    <section class="band" id="features">
+    <section class="planner" id="planner">
       <div class="wrap">
-        <div class="section-head">
-          <h2>Built for the long way round</h2>
-          <p>The things that matter when the nearest plug — or signal — is days away.</p>
+        <div class="planner-head">
+          <div>
+            <div class="planner-title">
+              <h2>The route planner</h2>
+              <span class="tag"><span class="px" data-px="20">EARLY PREVIEW</span></span>
+            </div>
+            <p>A first version of the planner is up and running. Draw a route, split it into days, and check
+              the climbing and the road surface before you commit to it. It covers only a few regions so far
+              and some corners are still rough, but it already saves a plain GPX for whatever you ride with
+              now.</p>
+          </div>
+          <div class="planner-cta">
+            <a class="btn amber" href="plan/">
+              Try the planner preview
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M13 6l6 6-6 6" /></svg>
+            </a>
+            <span class="fine">Runs in the browser. No account needed.</span>
+          </div>
+        </div>
+        <div id="planner_views">
+          <div class="tabs" role="group" aria-label="Two views of the planner">
+            <button class="tab" type="button" data-show="plan" aria-pressed="true">Plan</button>
+            <button class="tab" type="button" data-show="trailview" aria-pressed="false">TrailView</button>
+          </div>
+          <div class="views">
+            <figure class="view on" data-view="plan">
+              <img src="planner/plan.webp" width="1920" height="1200" loading="lazy"
+                alt="The planner with a two-day route over the Susten Pass, its nights and its elevation and surface profile" />
+              <button class="view-pick" type="button" data-show="plan">
+                <b>Plan</b> the route, day by day
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5" /><path d="M19 5l-6 6" /><path d="M10 19H5v-5" /><path d="M5 19l6-6" /></svg>
+              </button>
+              <figcaption><b>Plan in days.</b> Say how many days you have. The planner divides the route,
+                suggests where to sleep, and shows the climbing and the surface for each day.</figcaption>
+            </figure>
+            <figure class="view" data-view="trailview">
+              <img src="planner/trailview-pass.webp" width="1120" height="630" loading="lazy"
+                alt="TrailView: the hairpins of the Grimsel Pass road down to Gletsch, and the valley up to the Furka Pass" />
+              <button class="view-pick" type="button" data-show="trailview">
+                <b>TrailView</b> the same road in 3D
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5" /><path d="M19 5l-6 6" /><path d="M10 19H5v-5" /><path d="M5 19l6-6" /></svg>
+              </button>
+              <figcaption><b>Look before you go.</b> TrailView draws the terrain in 3D. This is the Grimsel
+                Pass road, with its hairpins down to Gletsch and the valley up to the Furka Pass
+                beyond.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band device-band" id="device">
+      <div class="wrap">
+        <div class="device-head">
+          <div class="section-head">
+            <h2>The device</h2>
+            <p>Made for trips where the next wall socket is a few days away.</p>
+            <div class="specs">
+              <div class="spec"><span class="k">Screen</span><span class="v">2.13″, always on</span></div>
+              <div class="spec"><span class="k">Controls</span><span class="v">Four buttons, fine with gloves</span></div>
+              <div class="spec"><span class="k">Mount</span><span class="v">Quarter-turn</span></div>
+              <div class="spec"><span class="k">Licence</span><span class="v">GPL-3.0</span></div>
+            </div>
+          </div>
+          <figure class="card render">
+            <figcaption class="card-bar"><span class="px" data-px="20">CONCEPT RENDER</span></figcaption>
+            <img src="concept/front.webp" width="980" height="784" loading="lazy"
+              alt="Concept render of the enclosure in the Forest colourway, with the clock and battery on the display" />
+          </figure>
         </div>
         <div class="features">
           <div class="card">
             <div class="card-bar"><span class="px" data-px="20">DISPLAY</span></div>
-            <h3>Sunlight-readable display</h3>
-            <p>Crisp, always on, and it loves direct sun — the reflective screen reads by daylight, and only spends power on pixels that change.</p>
+            <div class="card-body">
+              <h3>Readable in full sun</h3>
+              <p>The screen is reflective, so bright light makes it clearer instead of washing it out. It
+                stays on all day and only uses power when the picture changes.</p>
+            </div>
           </div>
           <div class="card">
             <div class="card-bar"><span class="px" data-px="20">BATTERY</span></div>
-            <h3>Lasts for days</h3>
-            <p>No nightly charging ritual. One charge covers days of riding — so the computer isn't the thing that dies on day three of the trip.</p>
+            <div class="card-body">
+              <h3>Days on one charge</h3>
+              <p>A charge lasts for several days of riding, so you don’t have to plan the route around a
+                power socket.</p>
+            </div>
           </div>
           <div class="card">
             <div class="card-bar"><span class="px" data-px="20">REPAIR</span></div>
-            <h3>Own it, fix it</h3>
-            <p>Every part is replaceable — the battery, the quarter-turn mount, the USB socket, even the buttons. Nothing proprietary between you and a repair.</p>
+            <div class="card-body">
+              <h3>Made to be repaired</h3>
+              <p>The battery, the mount, the USB socket and the buttons can all be replaced. There are no
+                proprietary parts in it.</p>
+            </div>
           </div>
           <div class="card">
             <div class="card-bar"><span class="px" data-px="20">OPEN SOURCE</span></div>
-            <h3>Open-source software</h3>
-            <p>Firmware, simulator, map toolchain — every line is open. Read it, build it, and change what you don't like.</p>
+            <div class="card-body">
+              <h3>Open, all of it</h3>
+              <p>The firmware, the simulator, the map tools and the planner are open source. Read the code,
+                build it yourself, change what you don’t like.</p>
+            </div>
           </div>
           <div class="card">
             <div class="card-bar"><span class="px" data-px="20">ROUTING</span></div>
-            <h3>Routes to anywhere</h3>
-            <p>A campsite, a water source, the last bakery before the pass — pick a point and the device plans the route right there, in the field. No phone, no signal.</p>
+            <div class="card-body">
+              <h3>Finds its own way</h3>
+              <p>Pick a campsite, a water tap or a bakery on the map and the device works out how to get
+                there. It needs no phone and no signal.</p>
+            </div>
           </div>
           <div class="card">
-            <div class="card-bar"><span class="px" data-px="20">CLOUD-FREE</span></div>
-            <h3>Completely cloud-free</h3>
-            <p>No account, no subscription, no server needed to ride. Maps and rides live on the device and your computer — and it all works without a phone.</p>
+            <div class="card-bar"><span class="px" data-px="20">NO CLOUD</span></div>
+            <div class="card-body">
+              <h3>Nothing to sign up for</h3>
+              <p>There is no account, no subscription and no server in the loop. Maps and rides stay on the
+                device and on your own computer.</p>
+            </div>
           </div>
-        </div>
-
-        <div class="specs">
-          <div class="spec"><span class="k">Screen</span><span class="v">2.13″ · always on · reads in full sun</span></div>
-          <div class="spec"><span class="k">Controls</span><span class="v">Four buttons · works with gloves</span></div>
-          <div class="spec"><span class="k">Mount</span><span class="v">Quarter-turn</span></div>
-          <div class="spec"><span class="k">Licence</span><span class="v">GPL-3.0 · everything open</span></div>
         </div>
       </div>
     </section>
 
-  </main>
-
-  <section class="band wip-band">
-    <div class="wrap">
-      <div class="wip">
-        <span class="wip-dot" aria-hidden="true"></span>
-        <p><b>In development.</b> The build guide and public releases are coming soon. Explore the demo, map tools, and technical docs while the project develops.</p>
+    <section class="band" id="app">
+      <div class="wrap app-grid">
+        <div class="section-head">
+          <h2>The app</h2>
+          <p>An iPhone app carries routes to the device and brings the rides back, over Bluetooth. The
+            planner in the browser does the same over USB, so you can do without a phone altogether.</p>
+        </div>
+        <div class="app-row">
+          <figure>
+            <div class="phone"><img src="route-imported.webp" width="402" height="874" loading="lazy" alt="The app with an imported route, ready to send to the device" /></div>
+            <figcaption>A route, ready to send</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><img src="route-on-device.webp" width="402" height="874" loading="lazy" alt="The app confirming that the route is on the device" /></div>
+            <figcaption>A moment later, on the device</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><img src="rides-synced.webp" width="402" height="874" loading="lazy" alt="The app’s ride list with the Grimsel Pass ride, downloaded from the device" /></div>
+            <figcaption>After the ride, it comes back</figcaption>
+          </figure>
+          <figure>
+            <div class="phone"><img src="ride-detail.webp" width="402" height="874" loading="lazy" alt="The Grimsel Pass ride in the app, with its track on the map" /></div>
+            <figcaption>The day, on a map</figcaption>
+          </figure>
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
+
+    <section class="wip-band">
+      <div class="wrap">
+        <div class="wip">
+          <span class="wip-dot" aria-hidden="true"></span>
+          <p><b>Where things stand.</b> OpenBikeComputer is still in development. You can’t buy or build one
+            yet; the build guide and the first releases are on the way. Until then, try the demo, plan a
+            route, or read how it all works in the <a href="docs/">docs</a>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
 
   <footer>
     <div class="wrap">
+      <p class="signoff">Own your adventure.</p>
       <div class="links">
         <a href="https://github.com/timohueser/OpenBikeComputer" target="_blank" rel="noopener">GitHub</a>
         <a href="docs/">Docs</a>
+        <a href="blog/">Blog</a>
         <a href="plan/#/device">Maps</a>
         <a href="plan/">Route planner</a>
         <!-- Reachable from every page: the docs and blog shells and the web app carry
@@ -876,10 +954,9 @@
         <a href="docs/impressum/">Impressum</a>
         <a href="docs/datenschutz/">Datenschutz</a>
       </div>
-      <div class="made">Headed for the trail.</div>
-      <!-- ODbL § 4.3 (#1149): the live demo above draws a real map from OpenStreetMap data, so
-           the credit and the licence pointer belong on this page. Same line in the docs and blog
-           shells and in the web app's own footer. -->
+      <!-- ODbL § 4.3: the live demo draws a real map from OpenStreetMap data, so the credit and
+           the licence pointer belong on this page. The docs and blog shells and the web app's
+           footer carry the same line. -->
       <div class="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, under the <a href="https://opendatacommons.org/licenses/odbl/" target="_blank" rel="noopener">ODbL</a>.</div>
       <div class="credit">Terrain produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</div>
     </div>
@@ -938,36 +1015,29 @@
 
   <script>
     // ============================================================================================
-    // The live demo — page-side sim lifecycle (epic #624: S3's engine under S5's chrome).
+    // The live demo: the page side of the sim.
     //
-    // The wasm host (obc-web-demo) owns the device truth behind a tiny API; this page owns the
-    // frame loop, the canvas blit, the input timing, and the guided-tour engine. ONE input path:
-    // buttons, keyboard, and the tour engine all queue the same `obc_demo_cmd` strings — no
-    // synthetic KeyboardEvents. Long-press *timers* live here: the firmware fires Hold at the 500 ms
-    // threshold crossing (not on release), so we do the same and hand the crate finished gestures.
+    // The wasm host (obc-web-demo) owns the device truth behind a small API. This page owns the
+    // frame loop, the canvas blit, the input timing and the guided-ride engine. There is one input
+    // path: buttons, keyboard and the engine all queue the same `obc_demo_cmd` strings. Long-press
+    // timers live here: the firmware fires Hold when the 500 ms threshold is crossed, not on
+    // release, so the page does the same and hands the crate finished gestures.
     //
-    // The lifecycle rules (S3):
-    //   • Readiness gate + poster — the committed device frame shows from first paint; the live
-    //     canvas + the controls come alive exactly when `obc_demo_ready()` is true; no staged step
-    //     starts before then.
-    //   • Fallback — if the wasm never loads (blocked / too old / JS off via <noscript>) the poster
-    //     stays and the scenario copy still tells the story.
-    //   • Visibility — a hidden tab or a device scrolled far offscreen STOPS the rAF loop, cancels
-    //     pending steps, and pauses the sim; returning resumes the loop and re-syncs the demo from
-    //     step 0. Commands are never queued against a non-ticking sim.
-    //   • Honest stepping — an `until()` timeout re-syncs (re-`enter`) instead of marching the label
-    //     forward; a step's label is shown only AFTER its screen is reached; a routing *failure* is
-    //     captioned as a failure. The tick strip reflects the actual confirmed step.
-    //   • Drift-guard — every screen name a scenario targets lives in a `until: [...]` array literal
-    //     (see DRIFT-GUARD note below); a Rust test in obc-web-demo asserts each is a real
-    //     `Screen::name()`, and here we console.error unknown targets at init.
-    //   • Reduced motion — under `prefers-reduced-motion: reduce`, staged demos never auto-run —
-    //     not from the dots and not from a `#demo/<scenario>` deep link (the link still selects
-    //     the scenario and scrolls; the visitor presses Play). The ambient ride rides on.
-    //
-    // What S5 adds: the tour card chrome (title/blurb/highlights + the step strip live in
-    // the card, route waypoints switch it), `#demo/<scenario>` deep links (open → scroll + start;
-    // switch → history.replaceState, no scroll jump), and the DOM housing's pressed/held states.
+    //   • Readiness gate and poster: the committed device frame shows from first paint. The live
+    //     canvas and the controls come alive exactly when `obc_demo_ready()` is true, and no
+    //     staged step starts before then.
+    //   • Fallback: if the wasm never loads, the poster stays and the ride bar says so.
+    //   • Visibility: a hidden tab or a device scrolled far offscreen stops the frame loop, cancels
+    //     pending steps and pauses the sim. Returning resumes the loop and restarts a running part
+    //     from its first step. Commands are never queued against a sim that is not ticking.
+    //   • Honest stepping: a step's label shows only after its screen is reached, and a timeout
+    //     restarts the part instead of marching the label forward.
+    //   • Drift guard: every screen name a part waits for sits in an `until: [...]` array literal
+    //     (see the note at SCENARIOS). A Rust test in obc-web-demo checks each against
+    //     `Screen::NAMES`, and the page logs an unknown name when the sim starts.
+    //   • Reduced motion: under `prefers-reduced-motion: reduce` a staged part never starts by
+    //     itself, neither from the rail nor from a `#demo/<id>` link. The link still selects the
+    //     part and scrolls to it, and the visitor presses the play button.
     // ============================================================================================
     (function () {
       var canvas = document.getElementById('device_canvas');
@@ -979,26 +1049,23 @@
 
       var poster = document.getElementById('device_poster');
       var loading = document.getElementById('loading_text');
+      var deviceCol = document.getElementById('device_col');
       var compassControl = document.getElementById('compass_control');
       var compassHeading = document.getElementById('compass_heading');
       var compassValue = document.getElementById('compass_value');
-      var controls = document.querySelector('.controls');
+      var shellColours = document.getElementById('shell_colours');
       var toggle = document.getElementById('demo_toggle');
-      var toggleLabel = toggle && toggle.querySelector('.dt-label');
-      var toggleIcon = toggle && toggle.querySelector('.dt-icon');
-      var modeNote = document.getElementById('mode_note');
+      var toggleLabel = toggle.querySelector('.dt-label');
       var tourCard = document.getElementById('tour_card');
       var tourTitle = document.getElementById('tour_title');
       var tourBlurb = document.getElementById('tour_blurb');
-      var tourHighlights = document.getElementById('tour_highlights');
-      var nowBadge = document.getElementById('now_badge');
       var stepLabel = document.getElementById('step_label');
-      var ticksEl = document.getElementById('demo_ticks');
+      var rail = document.getElementById('scenarios');
       var scnButtons = Array.prototype.slice.call(document.querySelectorAll('.dot'));
-      var rideLegs = Array.prototype.slice.call(document.querySelectorAll('[data-ride-leg]'));
+      var skipButtons = Array.prototype.slice.call(document.querySelectorAll('.rb-skip'));
+      var hintEls = ['hint_up', 'hint_down', 'hint_select', 'hint_back'].map(function (id) { return document.getElementById(id); });
       var companionPreview = document.getElementById('companion_preview');
       var companionScreen = document.getElementById('companion_screen');
-      var companionFrameDots = document.getElementById('companion_frame_dots');
       var sideUp = document.getElementById('side_up');
       var sideDown = document.getElementById('side_down');
       var sideSelect = document.getElementById('side_select');
@@ -1010,9 +1077,19 @@
         return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
       }
 
-      // Real screenshots captured by companion-ios/scripts/capture-website-screenshots.sh. Only
-      // the selected bookend's two small WebP files are fetched; the simulator remains the page's
-      // largest and only interactive payload.
+      // What Up, Down, Select and Back do on the screens a ride spends its time on. Every other
+      // screen is a list or a menu.
+      var HINTS = {
+        Map: ['Zoom out', 'Zoom in', 'Pause or finish', 'Next page'],
+        Statistics: ['Look back', 'Look ahead', 'Pause or finish', 'Next page'],
+        Climb: ['', '', 'Pause or finish', 'Back to the map'],
+        PeakView: ['Previous peak', 'Next peak', 'Pick a peak', 'Go back']
+      };
+      var LIST_HINTS = ['Move up', 'Move down', 'Choose', 'Go back'];
+      var hintScreen = null;
+
+      // Real screenshots, captured by companion-ios/scripts/capture-website-screenshots.sh. A
+      // handoff part shows them one at a time on the small phone at the device's corner.
       var COMPANION_STORIES = {
         upload: [
           {
@@ -1042,25 +1119,15 @@
       var companionStoryKind = '';
       function setCompanionFrame(frameIndex) {
         var frames = COMPANION_STORIES[companionStoryKind];
-        if (!companionScreen || !frames || !frames.length) return;
-        var index = Math.max(0, Math.min(frameIndex, frames.length - 1));
-        var frame = frames[index];
+        if (!frames) return;
+        var frame = frames[Math.max(0, Math.min(frameIndex, frames.length - 1))];
         companionScreen.innerHTML = '<img src="' + frame.src + '" alt="' + frame.alt + '">';
-        if (companionFrameDots) {
-          companionFrameDots.innerHTML = frames.map(function (_, i) { return '<i class="' + (i === index ? 'active' : '') + '"></i>'; }).join('');
-        }
       }
       function showCompanionStory(kind) {
-        if (!companionPreview || !companionScreen || !kind || !COMPANION_STORIES[kind]) {
-          companionStoryKind = '';
-          if (companionPreview) { companionPreview.classList.remove('visible'); companionPreview.setAttribute('aria-hidden', 'true'); }
-          return;
-        }
-        companionStoryKind = kind;
-        companionPreview.classList.add('visible');
-        companionPreview.setAttribute('aria-hidden', 'false');
-        // The device script advances the phone only after it confirms the corresponding device
-        // state. This is a synchronized storyboard, not an unrelated timer-driven slideshow.
+        companionStoryKind = COMPANION_STORIES[kind] ? kind : '';
+        companionPreview.classList.toggle('visible', !!companionStoryKind);
+        companionPreview.setAttribute('aria-hidden', companionStoryKind ? 'false' : 'true');
+        // The script moves the phone on only after the device confirms the matching state.
         setCompanionFrame(0);
       }
 
@@ -1072,124 +1139,89 @@
       // rename fails `cargo test` instead of silently turning a tour into a timeout march. Keep each
       // `until:` array on ONE line with plain "String" literals (no comments, no expressions).
       //
-      // Scenario order is the whole loop: load route → ride → climb → peaks → next stop → plan B → ride log.
-      // Each scenario's `id` is its shareable #demo/<id> deep link.
+      // The order is the day: send the route, roll out, the climb, the peaks, what is next, a stop
+      // on the way, the ride log. Each scenario's `id` is its shareable #demo/<id> deep link.
       // ------------------------------------------------------------------------------------------
       // After a reset the device offers to resume a saved journey; Back declines it, and on Home
       // Back does nothing.
       var SCENARIOS = [
         {
-          id: 'load-route', title: 'Put today’s route on the device',
-          blurb: '<b>The ride starts in the companion app.</b> Import a GPX, check the route, and send it straight to the OBC over Bluetooth.',
-          highlights: [
-            'Import a GPX from your planner or files',
-            'Send the route directly to the nearby device',
-            'No account, sync service, or cloud copy'
-          ],
+          id: 'load-route', title: 'Send the route to the device',
+          text: 'Open a GPX in the app, look it over, and send it across by Bluetooth. A moment later it is on the device, ready to ride.',
           companion: 'upload', staged: true,
           steps: [
             { cmds: ['upload'], until: ["Home", "Journey"], label: 'The device starts up', dwell: 600 },
-            { cmds: ['back'], until: ["Home"], label: 'The device is ready for today’s route', companionFrame: 0, dwell: 1500 },
-            { cmds: ['receive'], until: ["RouteReceived"], label: 'Route received on the device', companionFrame: 1, dwell: 2200 },
-            { cmds: ['press'], until: ["RouteOverview"], label: 'View the route on the device', dwell: 2800 },
-            { cmds: ['press'], until: ["StartAway"], label: 'Start the ride — you are away from the start', dwell: 2800 },
-            { cmds: ['step:1', 'press'], until: ["Map"], label: 'Join the route here — it is on the map', dwell: 3600 }
+            { cmds: ['back'], until: ["Home"], label: 'Ready for today’s route', companionFrame: 0, dwell: 1500 },
+            { cmds: ['receive'], until: ["RouteReceived"], label: 'The route arrives', companionFrame: 1, dwell: 2200 },
+            { cmds: ['press'], until: ["RouteOverview"], label: 'A look at the route', dwell: 2800 },
+            { cmds: ['press'], until: ["StartAway"], label: 'Not at the start of the route', dwell: 2800 },
+            { cmds: ['step:1', 'press'], until: ["Map"], label: 'Join the route from here', dwell: 3600 }
           ]
         },
         {
-          id: 'ride', title: 'Roll out: ride it yourself',
-          blurb: '<b>The road starts climbing out of the valley.</b> Take the device from here and ride it exactly like the computer on your bars.',
-          highlights: [
-            'The map follows your position as you climb',
-            'Zoom with Up/Down',
-            'Everything runs on-device — no signal needed'
-          ],
+          id: 'ride', title: 'Roll out',
+          text: 'The road starts climbing out of the valley. From here the device is yours. Up and Down zoom the map, and Back flips through the other pages.',
           staged: false, steps: []
         },
         {
-          id: 'climb', title: 'The pass begins',
-          blurb: '<b>By late morning, the Grimsel is the whole horizon.</b> One button cycles to the climb profile and shows everything still between you and the top.',
-          highlights: [
-            'Gradient-coloured ramps, green through red',
-            'Distance and ascent remaining to the summit',
-            'One button cycles map · stats · climb'
-          ],
+          id: 'climb', title: 'See the climb ahead',
+          text: 'Press Back to go from the map to your ride stats, and once more for the climb. It shows how steep the road gets and how much is left to the top.',
           staged: true,
           steps: [
-            { cmds: ['enter'], until: ["Map"], label: 'Riding the Grimsel climb' },
-            { cmds: ['back'], until: ["Statistics"], label: 'Back cycles to ride statistics' },
-            { cmds: ['back'], until: ["Climb"], label: 'The climb ahead — stay here' }
+            { cmds: ['enter'], until: ["Map"], label: 'Riding up the Grimsel' },
+            { cmds: ['back'], until: ["Statistics"], label: 'Back: your ride stats' },
+            { cmds: ['back'], until: ["Climb"], label: 'Back again: the climb ahead' }
           ]
         },
         {
-          id: 'peaks', title: 'Put a name to the skyline',
-          blurb: '<b>Take a breath and look beyond the pass.</b> Peak View draws the terrain around you and names the summits in the distance.',
-          highlights: [
-            'A panorama built from the map’s terrain',
-            'Peak names, heights and distances',
-            'Turn the compass below · Up/Down select a peak'
-          ],
+          id: 'peaks', title: 'Put names to the skyline',
+          text: 'Stop for a moment and look around. Peak View draws the horizon from the terrain data in the map and labels the summits you can see.',
           staged: true,
           steps: [
-            { cmds: ['enter', 'seek:3000', 'pause'], until: ["Map"], label: 'Stop for a look around' },
-            { cmds: ['heading:250', 'backhold'], until: ["Menu"], label: 'Open the main menu' },
-            { cmds: ['step:3', 'press'], until: ["PeakView"], label: 'The skyline around the Grimsel', dwell: 6000 }
+            { cmds: ['enter', 'seek:3000', 'pause'], until: ["Map"], label: 'Stopped for a look around' },
+            { cmds: ['heading:250', 'backhold'], until: ["Menu"], label: 'Hold Back for the menu' },
+            { cmds: ['step:3', 'press'], until: ["PeakView"], label: 'The skyline around the pass', dwell: 6000 }
           ]
         },
         {
-          id: 'ahead', title: 'Time to find the next stop',
-          blurb: '<b>See what remains on the ride.</b> What’s Next shows towns, services and your waypoints in route order. The route end stays visible when no services are in range.',
-          highlights: [
-            'Nearby services grouped under towns',
-            'Distance ahead and details for each stop',
-            'Squeeze Down + Back to filter services'
-          ],
+          id: 'ahead', title: 'Check what is still to come',
+          text: 'What’s Next lists the towns, services and waypoints still ahead, in the order you will reach them. Up here, only the end of the route is left.',
           staged: true,
           steps: [
-            { cmds: ['enter'], until: ["Map"], label: 'Riding the Grimsel climb' },
-            { cmds: ['context'], until: ["ContextDrawer"], label: 'Squeeze Down + Back for mid-ride tools' },
-            { cmds: ['press'], until: ["Assistant"], label: 'Ride Assistant' },
+            { cmds: ['enter'], until: ["Map"], label: 'Riding up the Grimsel' },
+            { cmds: ['context'], until: ["ContextDrawer"], label: 'Down + Back: the ride tools' },
+            { cmds: ['press'], until: ["Assistant"], label: 'The ride assistant' },
             { cmds: ['step:1', 'press'], until: ["WhatsNext"], label: 'The route end ahead' },
-            { cmds: ['press'], until: ["WhatsNext"], label: 'Review the route end' },
+            { cmds: ['press'], until: ["WhatsNext"], label: 'A closer look at the route end' },
             { cmds: ['back'], until: ["WhatsNext"], label: 'Back to the route line' },
             { cmds: ['back'], until: ["Assistant"], label: 'Back to the questions' },
             { cmds: ['back'], until: ["Map"], label: 'Back on the route' }
           ]
         },
         {
-          id: 'reroute', title: 'Add a stop to the ride',
-          blurb: '<b>Make room for a stop along the way.</b> Compare a mapped place, review the complete Visit route, and accept it while the ride keeps recording.',
-          highlights: [
-            'Places and mapped bike access from the offline map',
-            'Measured Visit costs before you choose',
-            'Accept the route, then return to the riding map'
-          ],
+          id: 'reroute', title: 'Add a stop on the way',
+          text: 'Pick a place from the map and the device works out how to get there, and what the detour costs you. The ride keeps recording the whole time.',
           staged: true,
           steps: [
-            { cmds: ['enter', 'pause'], until: ["Map"], label: 'Stop on the Grimsel climb to compare a place' },
+            { cmds: ['enter', 'pause'], until: ["Map"], label: 'Stopped to look for a place' },
             { cmds: ['context'], until: ["ContextDrawer"], label: 'Open the ride tools' },
-            { cmds: ['press'], until: ["Assistant"], label: 'Ride Assistant' },
+            { cmds: ['press'], until: ["Assistant"], label: 'The ride assistant' },
             { cmds: ['press'], until: ["FindPlace"], label: 'Find a place near the ride' },
             { cmds: ['step:6', 'press'], until: ["FindPlace"], waitFor: 'places', label: 'Compare the mapped station' },
-            { cmds: ['press'], until: ["VisitReview"], waitFor: 'Preview', label: 'Gletsch — review the complete Visit route' },
-            { cmds: ['press'], until: ["Map"], waitFor: 'Accepted', label: 'Visit accepted — recording continues' }
+            { cmds: ['press'], until: ["VisitReview"], waitFor: 'Preview', label: 'Gletsch: the whole detour' },
+            { cmds: ['press'], until: ["Map"], waitFor: 'Accepted', label: 'Stop added, still recording' }
           ]
         },
         {
-          id: 'ride-log', title: 'Bring the ride back with you',
-          blurb: '<b>At the end of the day, the handoff runs the other way.</b> Download the finished ride from the OBC and open its track and climbing in the companion app.',
-          highlights: [
-            'Download the recorded ride directly from the device',
-            'Review the track, moving time, and climbing',
-            'Keep it locally or export the GPX'
-          ],
+          id: 'ride-log', title: 'Bring the ride home',
+          text: 'At the end of the day the app collects the ride from the device. The track, the time and the climbing are yours to keep, or to export as a GPX.',
           companion: 'download', staged: true,
           steps: [
             { cmds: ['enter'], until: ["Map"], label: 'Finish the ride on the device', companionFrame: 0, dwell: 1200 },
             { cmds: ['press'], until: ["RideControl"], label: 'Select pauses the ride', dwell: 1700 },
             { cmds: ['step:1'], until: ["RideControl"], label: 'Move down to Finish', dwell: 1700 },
             { cmds: ['hold'], until: ["Home"], label: 'Hold Select to finish and save', companionFrame: 1, dwell: 2600 },
-            { cmds: [], until: ["Home"], label: 'Open the saved track in the app', companionFrame: 2, dwell: 3600 }
+            { cmds: [], until: ["Home"], label: 'The saved track, in the app', companionFrame: 2, dwell: 3600 }
           ]
         }
       ];
@@ -1205,10 +1237,6 @@
       var stageOnscreen = true; // updated by the IntersectionObserver
       var pendingAutostart = false; // a #demo/<scenario> deep link waiting for readiness
       var pendingAmbient = false;   // a switch-to-live reset requested while the loop was paused
-
-      var LIVE_NOTE = '<span class="mode-live"><span class="mode-dot"></span>Live</span> — your device, your controls';
-      var DEMO_NOTE = '<span class="mode-live playing"><span class="mode-dot"></span>Guided demo</span> — tap any control to take over';
-      var COMPANION_NOTE = '<span class="mode-live"><span class="mode-dot"></span>Companion app</span> — captured from the real iOS build';
 
       function haveApi() { return !!(api && api.obc_demo_cmd && api.obc_demo_state); }
       function ready() { return haveApi() && !!api.obc_demo_ready && api.obc_demo_ready(); }
@@ -1230,7 +1258,7 @@
         if (poster) poster.classList.add('gone');
         if (loading) loading.remove();
         setControlsEnabled(true);
-        setStepLive();
+        renderMode();
         if (pendingAutostart) {
           pendingAutostart = false;
           if (SCENARIOS[scnIdx].staged && !prefersReducedMotion()) startDemo();
@@ -1238,62 +1266,33 @@
       }
       function setControlsEnabled(on) {
         document.querySelectorAll('.ctl').forEach(function (b) { b.disabled = !on; });
-        if (toggle) toggle.disabled = !on;
-        scnButtons.forEach(function (b) { b.disabled = !on; });
+        scnButtons.concat(skipButtons).forEach(function (b) { b.disabled = !on; });
       }
 
-      // ---- the card's step strip ---------------------------------------------------------------
-      // One dot per step of the current staged scenario; `at` = confirmed current step, earlier
-      // steps `done`. Advanced only after `until` resolves true (honest stepping), reset to -1
-      // (nothing confirmed) on (re-)start.
-      function renderTicks(confirmed) {
-        if (!ticksEl) return;
-        var s = SCENARIOS[scnIdx];
-        if (!s.staged || !demoRunning) { ticksEl.classList.add('hidden'); ticksEl.innerHTML = ''; return; }
-        ticksEl.classList.remove('hidden');
-        var html = '';
-        for (var i = 0; i < s.steps.length; i++) {
-          var cls = 'tick' + (i < confirmed ? ' done' : (i === confirmed ? ' at' : ''));
-          html += '<span class="' + cls + '"></span>';
-        }
-        ticksEl.innerHTML = html;
-      }
-      function setStep(html, confirmed) {
-        if (stepLabel) stepLabel.innerHTML = html;
-        renderTicks(typeof confirmed === 'number' ? confirmed : -1);
-      }
-      // The strip's live-mode line: on the ambient ride it's an invitation, on a staged
-      // scenario it points at Play.
-      function setStepLive() {
-        if (!wentLive) { setStep('Warming up…'); return; }
-        var s = SCENARIOS[scnIdx];
-        if (s.companion) {
-          setStep(s.companion === 'upload'
-            ? 'Companion preview — the route lands on the device'
-            : 'Companion preview — the finished ride opens in the app');
-        } else {
-          setStep(s.staged
-            ? 'Your turn — drive it, or press <b>Play</b> to watch'
-            : 'Your turn — drive it with the controls');
+      // ---- the ride bar ------------------------------------------------------------------------
+      // The play button says what a press does: watch a staged part, or take over from a running
+      // one. On the open ride there is nothing to play, so it says who is driving. The line under
+      // it carries the confirmed step of a running part, and the reason when the demo is missing.
+      var MODES = {
+        warming: 'Warming up…', failed: 'Demo unavailable', idle: 'Watch this part',
+        playing: 'Take over', live: 'You are driving'
+      };
+      function renderMode() {
+        var mode = failed ? 'failed' : !wentLive ? 'warming' : demoRunning ? 'playing'
+          : SCENARIOS[scnIdx].staged ? 'idle' : 'live';
+        tourCard.dataset.mode = mode;
+        toggleLabel.textContent = MODES[mode];
+        toggle.disabled = mode !== 'idle' && mode !== 'playing';
+        if (mode !== 'playing') {
+          setStep(failed ? 'The live demo could not load here. The picture is a real frame from the device.' : '');
         }
       }
+      function setStep(text) { stepLabel.textContent = text; }
 
-      // ---- mode / scenario UI ------------------------------------------------------------------
       function setMode(running) {
         demoRunning = running;
-        if (controls) controls.classList.toggle('paused', running);
-        if (toggle) {
-          if (running) {
-            toggleIcon.textContent = '✋';
-            toggleLabel.textContent = 'Take control';
-            toggle.classList.add('live');
-          } else {
-            toggleIcon.textContent = '▶';
-            toggleLabel.textContent = 'Play guided demo';
-            toggle.classList.remove('live');
-          }
-        }
-        if (modeNote) modeNote.innerHTML = running ? DEMO_NOTE : (SCENARIOS[scnIdx].companion ? COMPANION_NOTE : LIVE_NOTE);
+        deviceCol.classList.toggle('paused', running);
+        renderMode();
       }
 
       function renderScenarioChrome() {
@@ -1303,27 +1302,11 @@
           b.setAttribute('aria-selected', buttonIndex === scnIdx ? 'true' : 'false');
           b.classList.toggle('past', buttonIndex < scnIdx);
         });
-        rideLegs.forEach(function (leg) {
-          leg.classList.toggle('traveled', +leg.getAttribute('data-ride-leg') < scnIdx);
-        });
-        if (tourCard) tourCard.classList.toggle('companion-active', !!s.companion);
-        if (tourTitle) tourTitle.textContent = s.title;
-        if (tourBlurb) tourBlurb.innerHTML = s.blurb;
-        if (nowBadge) {
-          nowBadge.classList.toggle('app', !!s.companion);
-          Terminus.draw(nowBadge.firstElementChild, s.companion ? 'IN APP' : 'ON DEVICE');
-        }
-        if (tourHighlights) {
-          var html = '';
-          s.highlights.forEach(function (h) {
-            html += '<li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>' + h + '</span></li>';
-          });
-          tourHighlights.innerHTML = html;
-        }
+        rail.style.setProperty('--at', scnIdx);
+        tourTitle.textContent = s.title;
+        tourBlurb.textContent = s.text;
         showCompanionStory(s.companion || '');
-        if (modeNote && !demoRunning) modeNote.innerHTML = s.companion ? COMPANION_NOTE : LIVE_NOTE;
-        // The toggle only makes sense for a staged scenario; on the live ride it's hidden.
-        if (toggle) toggle.style.display = s.staged ? '' : 'none';
+        renderMode();
       }
 
       // ---- take control ------------------------------------------------------------------------
@@ -1334,7 +1317,6 @@
         runToken++;
         if (demoRunning) cmd('exit');
         setMode(false);
-        setStepLive();
       }
 
       // The beat between scripted physical inputs — long enough to read as a human interaction,
@@ -1375,13 +1357,12 @@
         });
       }
 
-      // The staged-demo runner. Honest by construction: the label + tick advance only after the
-      // step's screen is actually reached; a timeout re-syncs from step 0 instead of advancing.
+      // The staged-demo runner. Honest by construction: the label advances only after the step's
+      // screen is actually reached; a timeout re-syncs from step 0 instead of advancing.
       async function runScript(token) {
         var s = SCENARIOS[scnIdx];
         while (!ready() && token === runToken) { await sleep(120); }
         if (token !== runToken) return;
-        renderTicks(-1);
         var i = 0;
         while (i < s.steps.length) {
           if (token !== runToken) return;
@@ -1392,8 +1373,6 @@
           while (rafId === null && token === runToken) { await sleep(150); }
           if (token !== runToken) return;
           var step = s.steps[i];
-          // Don't claim the target screen yet — keep the reader honest while we get there.
-          if (i > 0 && demoRunning) setStep('Getting there…', i - 1);
           // Send the step's inputs like a person would: one physical input at a time, a beat
           // apart, so the reader watches the selection walk and each click land instead of the
           // screen teleporting. `step:<n>` unrolls into single steps. Reset/playback commands
@@ -1416,17 +1395,14 @@
           if (status === 'timeout') {
             // Re-sync: restage the scenario and restart from step 0 (step 0's `enter` rebuilds the
             // baseline). Never advance a label past a screen the device never reached.
-            if (demoRunning) setStep('Re-syncing…');
+            if (demoRunning) setStep('Starting this part again…');
             await sleep(400);
             if (token !== runToken) return;
             i = 0;
             continue;
           }
-          // Reached: NOW set the confirmed label (caption RouteOverview vs NavFail honestly) and
-          // advance the tick strip to this step.
-          var reached = screenName();
-          var label = (step.labelFor && step.labelFor[reached]) || step.label;
-          setStep('<b>' + label + '</b>', i);
+          // Reached: now the label may say so.
+          setStep((i + 1) + ' of ' + s.steps.length + ' · ' + step.label);
           if (typeof step.companionFrame === 'number') setCompanionFrame(step.companionFrame);
           await sleep(step.dwell || 2600); // deliberate dwell so a reader can follow
           if (token !== runToken) return;
@@ -1447,11 +1423,11 @@
       function resyncDemo() {
         var token = ++runToken;
         setMode(true);
-        setStep('Getting there…');
+        setStep('One moment…');
         runScript(token);
       }
 
-      // Select a scenario (the dots, or a deep link). EVERY switch resets the device to a clean
+      // Select a scenario (the rail, the skip buttons, or a deep link). EVERY switch resets the device to a clean
       // start-of-ride state — demos may mutate the session (the reroute one swaps the active
       // route), so a switch must never inherit a previous demo's leftovers: staged scenarios
       // reset via their step-0 `enter`; the live ride (and a staged card under reduced motion,
@@ -1463,7 +1439,6 @@
         takeControl();          // stop any running script, go live
         scnIdx = i;
         renderScenarioChrome();
-        setStepLive();
         if (history.replaceState) history.replaceState(null, '', '#demo/' + SCENARIOS[i].id);
         var s = SCENARIOS[i];
         if (s.staged && !prefersReducedMotion()) {
@@ -1516,12 +1491,20 @@
           ctx.putImageData(new ImageData(api.obc_demo_frame(), 240, 320), 0, 0);
         }
         goLiveIfReady();
-        var looking = screenName() === 'PeakView';
+        var screen = screenName();
+        if (screen !== hintScreen) {
+          hintScreen = screen;
+          var hints = HINTS[screen] || LIST_HINTS;
+          hintEls.forEach(function (el, i) { el.textContent = hints[i]; });
+        }
+        var looking = screen === 'PeakView';
         if (looking && compassControl.hidden) {
           compassHeading.value = api.obc_demo_heading();
           compassValue.textContent = compassHeading.value + '°';
         }
+        // The compass takes the place of the shell colours, so nothing below it moves.
         compassControl.hidden = !api.obc_demo_peak_active();
+        shellColours.hidden = !compassControl.hidden;
         compassHeading.disabled = !looking;
       }
       function startLoop() { if (rafId === null) rafId = requestAnimationFrame(frame); }
@@ -1582,7 +1565,7 @@
       // ---- boot: readiness gate + fallback -----------------------------------------------------
       // Trunk fires TrunkApplicationStarted once the wasm module is up. If it never fires (blocked
       // fetch, instantiate failure, too-old browser) the timeout engages the fallback: the poster
-      // stays, the copy still tells the story, and the live-only affordances stay disabled.
+      // stays, the ride bar says why, and the controls stay disabled.
       var FALLBACK_MS = 10000;
       var fallbackTimer = setTimeout(enterFallback, FALLBACK_MS);
       function enterFallback() {
@@ -1590,9 +1573,7 @@
         failed = true;
         clearTimeout(fallbackTimer);
         if (loading) loading.remove();               // stop the endless "warming up" pill
-        if (modeNote) modeNote.innerHTML = '<span class="mode-live" style="color:var(--ink2)">Offline preview</span> — the live demo couldn’t load, but this is a real device frame.';
-        setStep('A real frame from the device — the live demo couldn’t load.');
-        // Controls stay disabled (nothing to drive); the poster + scenario copy carry the story.
+        renderMode();
       }
       function syncTheme() {
         if (api) api.obc_demo_set_dark(document.documentElement.dataset.theme === 'dark');
@@ -1616,6 +1597,9 @@
               });
             });
           });
+          Object.keys(HINTS).forEach(function (name) {
+            if (known.indexOf(name) < 0) console.error('[obc-demo] a button hint names unknown screen "' + name + '"');
+          });
         }
         applyActive(); // starts the loop if visible+onscreen; goLiveIfReady swaps the poster
       });
@@ -1626,7 +1610,7 @@
         select: selectScenario, forceFallback: enterFallback, ticking: ticking
       };
 
-      // ---- route waypoints + toggle wiring ------------------------------------------------------
+      // ---- rail, skip and play wiring ------------------------------------------------------------
       scnButtons.forEach(function (b) {
         b.addEventListener('click', function (e) {
           e.preventDefault();
@@ -1635,13 +1619,16 @@
           stage.focus();
         });
       });
-      if (toggle) {
-        toggle.addEventListener('click', function (e) {
-          e.preventDefault();
+      skipButtons.forEach(function (b) {
+        b.addEventListener('click', function () {
           if (!ready()) return;
-          if (demoRunning) takeControl(); else startDemo();
+          selectScenario((scnIdx + +b.getAttribute('data-skip') + SCENARIOS.length) % SCENARIOS.length);
         });
-      }
+      });
+      toggle.addEventListener('click', function () {
+        if (!ready()) return;
+        if (demoRunning) takeControl(); else startDemo();
+      });
       renderScenarioChrome();
 
       // ---- press/back with the device's long-press semantics -----------------------------------
@@ -1748,6 +1735,38 @@
       stage.addEventListener('blur', function () {
         if (!ready()) return;
         Object.keys(keys).forEach(function (k) { keys[k].up(true); }); // a focus steal cancels holds
+      });
+    })();
+  </script>
+
+  <script>
+    // The planner's two pictures and the shell colours need no sim.
+    (function () {
+      var views = document.getElementById('planner_views');
+      views.querySelectorAll('[data-show]').forEach(function (button) {
+        button.addEventListener('click', function () {
+          var show = button.getAttribute('data-show');
+          views.querySelectorAll('.view').forEach(function (view) {
+            view.classList.toggle('on', view.getAttribute('data-view') === show);
+          });
+          views.querySelectorAll('.tab').forEach(function (tab) {
+            var on = tab.getAttribute('data-show') === show;
+            tab.setAttribute('aria-pressed', on ? 'true' : 'false');
+            // The card that was clicked is the large view now, and its button is gone.
+            if (on && !button.classList.contains('tab')) tab.focus();
+          });
+        });
+      });
+
+      var housing = document.getElementById('device_housing');
+      var colourName = document.getElementById('colour_name');
+      var swatches = Array.prototype.slice.call(document.querySelectorAll('.sw'));
+      swatches.forEach(function (swatch) {
+        swatch.addEventListener('click', function () {
+          housing.setAttribute('data-cw', swatch.getAttribute('data-cw'));
+          colourName.textContent = swatch.getAttribute('aria-label');
+          swatches.forEach(function (other) { other.setAttribute('aria-pressed', other === swatch ? 'true' : 'false'); });
+        });
       });
     })();
   </script>

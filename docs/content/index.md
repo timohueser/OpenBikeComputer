@@ -6,8 +6,8 @@ description: The OpenBikeComputer system, its main data paths, and its technical
 
 # OpenBikeComputer documentation
 
-OpenBikeComputer is an open-source bikepacking computer in development. The prototype provides
-offline maps, route navigation, and ride recording.
+OpenBikeComputer is an open-source GPS bike computer for bikepacking, in development. The
+prototype provides offline maps, route navigation, and ride recording.
 
 ## Start here
 
