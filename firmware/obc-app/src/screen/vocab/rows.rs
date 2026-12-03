@@ -385,8 +385,8 @@ impl Guard {
 const FACE_R: u32 = 6;
 /// The column the hold dial takes at the right of a control, and its centre's inset from the
 /// right edge.
-const DIAL_W: i32 = 30;
-const DIAL_DX: i32 = 20;
+pub(crate) const DIAL_W: i32 = 30;
+pub(crate) const DIAL_DX: i32 = 20;
 
 /// Draw one raised control and return the ink of its label. Plain is white with a tan edge,
 /// focused is amber with a wood edge, and focused with a hold is tan with a dark edge, filling
@@ -435,7 +435,7 @@ pub(crate) fn hold_fill(cv: &mut impl Surface, area: Rectangle, hold: f32, guard
 
 /// The hold dial centred at `c`: a ring, and in it a wedge that shows the hold. At rest the wedge
 /// is a quarter, so the dial reads as a dial before the rider holds.
-fn hold_dial(cv: &mut impl Surface, c: Point, hold: f32, ink: u16) {
+pub(crate) fn hold_dial(cv: &mut impl Surface, c: Point, hold: f32, ink: u16) {
     use core::f32::consts::TAU;
     cv.round_outline(rect(c.x - 7, c.y - 7, 15, 15), 7, ink);
     cv.round_outline(rect(c.x - 6, c.y - 6, 13, 13), 6, ink);
