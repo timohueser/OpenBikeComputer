@@ -258,8 +258,7 @@ fn project_to_nav_segment(a: (i32, i32), b: (i32, i32), p: (i32, i32), cl: f32) 
 /// latitude where `cl` is at least 0.05. Past that latitude nothing is skipped.
 #[inline]
 fn nav_edge_beyond(p: (i32, i32), a: (i32, i32), b: (i32, i32), cost_m: u32, cl: f32, limit_m: f32) -> bool {
-    cl >= 0.05
-        && ground_dist_m_cl(p, a, cl) + ground_dist_m_cl(p, b, cl) > 2.0 * limit_m + 1.25 * cost_m as f32 + 8.0
+    cl >= 0.05 && ground_dist_m_cl(p, a, cl) + ground_dist_m_cl(p, b, cl) > 2.0 * limit_m + 1.25 * cost_m as f32 + 8.0
 }
 
 #[inline]
@@ -459,8 +458,8 @@ impl<'a> Reader<'a> {
             }
         };
         // A settle asks for one point, and the cache remembers the leaves earlier settles found.
-        let point = (view.min_lon == view.max_lon && view.min_lat == view.max_lat)
-            .then_some((view.min_lon, view.min_lat));
+        let point =
+            (view.min_lon == view.max_lon && view.min_lat == view.max_lat).then_some((view.min_lon, view.min_lat));
         match point.and_then(|p| tiles.leaf_at(p)) {
             Some(cid) => visit_chunk(tiles, cid),
             None => self
@@ -772,7 +771,7 @@ impl<'a> Reader<'a> {
     /// thousands of point descents do not churn the seven render-index windows. The callback gets
     /// the mutable cache only after the node-word borrow has ended.
     #[allow(clippy::too_many_arguments)]
-    fn walk_nav_leaves<F: FnMut(&mut NavTileCache, u32, BBox)>(
+    fn walk_nav_leaves(
         &self,
         index: &dyn QuadIndex,
         idx: usize,
@@ -780,7 +779,7 @@ impl<'a> Reader<'a> {
         view: &BBox,
         depth: u32,
         tiles: &mut NavTileCache,
-        visit: &mut F,
+        visit: &mut dyn FnMut(&mut NavTileCache, u32, BBox),
     ) -> Result<(), MapReadError> {
         if idx >= index.node_count() || depth > MAX_QUADTREE_DEPTH || !node.intersects(view) {
             return Ok(());
@@ -805,7 +804,10 @@ impl<'a> Reader<'a> {
             BBox { min_lon: mid_lon, min_lat: node.min_lat, max_lon: node.max_lon, max_lat: mid_lat },
         ];
         for (i, child_bbox) in kids.iter().enumerate() {
-            self.walk_nav_leaves(index, child + i, *child_bbox, view, depth + 1, tiles, visit)?;
+            // A point walk leaves three of four children here, without the call.
+            if child_bbox.intersects(view) {
+                self.walk_nav_leaves(index, child + i, *child_bbox, view, depth + 1, tiles, visit)?;
+            }
         }
         Ok(())
     }
