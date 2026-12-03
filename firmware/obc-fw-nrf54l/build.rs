@@ -45,13 +45,13 @@ mod contract {
     // The sizes are the image's own, and `assert_semmc_blob_metadata` re-derives them from the
     // vendored bytes at build time, so a blob update that changes the footprint fails the build.
 
-    /// Code region the host reserves and zeroes before copying the image in. The vendored image is
-    /// 13,636 B; the tail is zero-init.
+    /// Code region the host reserves and zeroes before copying the image in. The larger vendored
+    /// image is 14,432 B; the tail is zero-init.
     pub const SEMMC_CODE_BYTES: usize = 15_360;
     /// The firmware's own exec/data RAM, immediately above the code region.
     pub const SEMMC_EXEC_DATA_BYTES: usize = 1_536;
-    /// The virtual register interface: the 140-byte `NRF_SP_EMMC_Type` register block the M33
-    /// drives the peripheral through, in a 512 B page.
+    /// The virtual register interface: the `NRF_SP_EMMC_Type` register block the M33 drives the
+    /// peripheral through (156 bytes in v1.0.0), in a 512 B page.
     pub const SEMMC_VRI_BYTES: usize = 512;
     /// VRI offset from the carve base = code + exec/data.
     pub const SEMMC_VRI_OFFSET: usize = SEMMC_CODE_BYTES + SEMMC_EXEC_DATA_BYTES;
@@ -244,10 +244,10 @@ const CMD_RUN_FRAME: u32 = {CMD_RUN_FRAME:#010X};
     fs::write(out.join("flpr_contract.h"), h).unwrap();
 }
 
-/// The vendored sEMMC image's path, relative to the crate root. `src/semmc.rs` `include_bytes!`s
-/// the same file; this script reads it only to cross-check the carve against the image's own
-/// metadata header.
-const SEMMC_BLOB: &str = "vendor/semmc/semmc_firmware_v0.1.1.bin";
+/// The vendored sEMMC images' paths, relative to the crate root: the one the app runs and the one
+/// it stages for the bootloader. `src/semmc.rs` `include_bytes!`s the same files; this script reads
+/// them only to cross-check the carve against each image's own metadata header.
+const SEMMC_BLOBS: [&str; 2] = ["vendor/semmc/semmc_firmware_v1.0.0.bin", "vendor/semmc/semmc_firmware_v0.1.1.bin"];
 
 /// Emit the sEMMC half of [`contract`] into `$OUT_DIR/semmc_contract.rs`, after checking the
 /// constants against the vendored image's own metadata header. The carve, the `memory.x` RAM shrink
@@ -255,23 +255,25 @@ const SEMMC_BLOB: &str = "vendor/semmc/semmc_firmware_v0.1.1.bin";
 /// declared footprint.
 fn emit_semmc_contract(manifest: &Path, out: &Path) {
     use contract::*;
-    let blob = manifest.join(SEMMC_BLOB);
-    println!("cargo:rerun-if-changed={}", blob.display());
-    let bytes =
-        fs::read(&blob).unwrap_or_else(|e| panic!("cannot read the vendored sEMMC image {}: {e}", blob.display()));
-    assert_semmc_blob_metadata(&bytes);
-    // The armer must be able to stage this exact image for the bootloader: the header line plus the
-    // blob must fit the RRAM stage carve. This is the same check the arm path makes on the device.
-    assert!(
-        bytes.len() + obc_dfu::blobstage::STAGE_HEADER_LEN <= SEMMC_STAGE_LEN,
-        "sEMMC image ({} B) + stage header does not fit the {SEMMC_STAGE_LEN} B SEMMC_STAGE carve",
-        bytes.len()
-    );
-    assert!(
-        obc_dfu::blobstage::sp_geometry(&bytes, SEMMC_CARVE_BYTES).is_some(),
-        "the shared runtime validator (obc_dfu::blobstage::sp_geometry) rejects the vendored image \
-         the build-time asserts accepted — keep the two in agreement"
-    );
+    for blob in SEMMC_BLOBS {
+        let blob = manifest.join(blob);
+        println!("cargo:rerun-if-changed={}", blob.display());
+        let bytes =
+            fs::read(&blob).unwrap_or_else(|e| panic!("cannot read the vendored sEMMC image {}: {e}", blob.display()));
+        assert_semmc_blob_metadata(&bytes);
+        // The armer must be able to stage the bootloader's image: the header line plus the blob
+        // must fit the RRAM stage carve. This is the same check the arm path makes on the device.
+        assert!(
+            bytes.len() + obc_dfu::blobstage::STAGE_HEADER_LEN <= SEMMC_STAGE_LEN,
+            "sEMMC image ({} B) + stage header does not fit the {SEMMC_STAGE_LEN} B SEMMC_STAGE carve",
+            bytes.len()
+        );
+        assert!(
+            obc_dfu::blobstage::sp_geometry(&bytes, SEMMC_CARVE_BYTES).is_some(),
+            "the shared runtime validator (obc_dfu::blobstage::sp_geometry) rejects the vendored image \
+             the build-time asserts accepted — keep the two in agreement"
+        );
+    }
 
     let rs = format!(
         "\
