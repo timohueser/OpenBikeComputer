@@ -235,6 +235,8 @@ fn draw_compass(
         let (dx, dy) = station_dir(i, n);
         let sc = Point::new(c.x + si(1.0, dx * 72.0), c.y + si(1.0, dy * 72.0));
         let is_sel = i == selected;
+        // The station is a raised control: a 1 px olive lip under its lower edge.
+        cv.disc(Point::new(sc.x, sc.y + 1), 24, SUBTEXT);
         if is_sel {
             cv.disc(sc, 24, AMBER);
         } else {
