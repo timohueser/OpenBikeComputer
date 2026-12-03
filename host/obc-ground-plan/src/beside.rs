@@ -95,7 +95,7 @@ fn reach(lines: &[Line], shared: &BTreeMap<[u64; 2], Vec<(usize, usize)>>, l: us
 }
 
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
-    (b[0] - a[0]).hypot(b[1] - a[1])
+    libm::hypot(b[0] - a[0], b[1] - a[1])
 }
 
 fn point_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
