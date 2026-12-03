@@ -2,15 +2,16 @@
 use super::{
     palette::*,
     vocab::{
+        art::{self, Sign},
         card::{ActionRows, CardEvent},
-        chrome::{at_cap, fit_font, title_frame, WrappedLines},
+        chrome::{at_cap, fit_font, lines_at_caps, title_frame},
         library::folded_sheet,
+        marquee::fit,
         rows::{row_rect, Guard, GuardedRowsGeometry, MenuItem},
     },
     Ctx, Render, Transition,
 };
 use crate::{find_place::Action, navigator::ReviewStatus, Gesture, Msg};
-use embedded_graphics::prelude::Point;
 use obc_render::{
     text::{Font, TextAlign},
     Surface,
@@ -69,13 +70,9 @@ impl JourneyScreen {
             "",
         );
         if !self.resume {
-            visit_pin(cv, Point::new(38, 112));
-            let mut lines = WrappedLines::new(rx.t(Msg::AssistantGuidanceContinues), w - 80, Font::Display);
-            let mut cap = 98;
-            while let Some(line) = lines.next() {
-                at_cap(cv, line, 66, cap, Font::Display, TextAlign::Left, INK);
-                cap += 36;
-            }
+            art::sign(cv, Sign::VisitPin, 38, 112, &[]);
+            let text = rx.t(Msg::AssistantGuidanceContinues);
+            lines_at_caps(cv, text, 66, &[98, 134, 170, 206], w - 80, Font::Display, INK);
             let ok = [MenuItem { label: rx.t(Msg::ExitOk), guard: Guard::Press }];
             self.rows.draw(cv, &ok, 0.0, GuardedRowsGeometry::panel(w, BUTTON_TOP, BUTTON_H, 0));
             return;
@@ -94,11 +91,7 @@ impl JourneyScreen {
             at_cap(cv, headline, TEXT_X, 80, font, TextAlign::Left, INK);
             cv.hline(TEXT_X - 1, 111, w - 2 * TEXT_X, RULE);
             if let Some(hint) = hint {
-                let mut lines = WrappedLines::new(rx.t(hint), w - 2 * TEXT_X, Font::Caption);
-                for cap in [129, 151, 173] {
-                    let Some(line) = lines.next() else { break };
-                    at_cap(cv, line, TEXT_X, cap, Font::Caption, TextAlign::Left, INK);
-                }
+                lines_at_caps(cv, rx.t(hint), TEXT_X, &[129, 151, 173], w - 2 * TEXT_X, Font::Caption, INK);
             }
             let item = [MenuItem { label, guard: Guard::Press }];
             self.rows.draw(cv, &item, 0.0, GuardedRowsGeometry::panel(w, BUTTON_TOP, BUTTON_H, 0));
@@ -108,14 +101,11 @@ impl JourneyScreen {
         // catalog that has not been fed yet names nothing.
         let sheet = row_rect(SHEET_TOP, w, SHEET_H);
         folded_sheet(cv, sheet, label, true);
-        let x = sheet.top_left.x + 12;
-        at_cap(cv, rx.t(Msg::AssistantSavedRoute), x, 79, Font::Caption, TextAlign::Left, SUBTEXT);
+        let (x, room) = (sheet.top_left.x + 12, sheet.size.width as i32 - 24);
+        let kicker = fit(rx.t(Msg::AssistantSavedRoute), room, Font::Caption);
+        at_cap(cv, &kicker, x, 79, Font::Caption, TextAlign::Left, SUBTEXT);
         let name = rx.find.resume_route.and_then(|row| rx.routes.get(usize::from(row))).map_or("", |r| r.name.as_str());
-        let mut lines = WrappedLines::new(name, sheet.size.width as i32 - 24, Font::Display);
-        for cap in [113, 142, 171, 200] {
-            let Some(line) = lines.next() else { break };
-            at_cap(cv, line, x, cap, Font::Display, TextAlign::Left, INK);
-        }
+        lines_at_caps(cv, name, x, &[113, 142, 171, 200], room, Font::Display, INK);
     }
 }
 
@@ -126,12 +116,3 @@ const SHEET_TOP: i32 = 48;
 const SHEET_H: i32 = 228;
 /// The left edge of an error's lines.
 const TEXT_X: i32 = 23;
-
-/// The stop marker of an arrival: a pin with its point at the foot, centred on `c`.
-fn visit_pin(cv: &mut impl Surface, c: Point) {
-    cv.triangle(Point::new(c.x - 9, c.y + 6), Point::new(c.x + 9, c.y + 6), Point::new(c.x, c.y + 22), INK);
-    cv.disc(c, 13, INK);
-    cv.disc(c, 10, PARCHMENT_SHADE);
-    cv.disc(c, 5, INK);
-    cv.disc(c, 3, PARCHMENT);
-}

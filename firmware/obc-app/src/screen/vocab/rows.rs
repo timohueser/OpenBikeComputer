@@ -27,7 +27,7 @@ pub(crate) const ROW_TWO: i32 = 52;
 /// The gap between rows.
 pub(crate) const ROW_GAP: i32 = 4;
 /// Where a row's text starts, relative to the row's left edge.
-const TEXT_DX: i32 = 10;
+pub(crate) const TEXT_DX: i32 = 10;
 /// The column a chevron takes at the right of a row.
 const CHEVRON_W: i32 = 28;
 /// The column a switch takes at the right of a row.
@@ -540,15 +540,27 @@ pub(crate) fn draw_guarded_rows(
 const OPTION_HINT_DY: i32 = 27;
 const OPTION_BLOCK: i32 = 44;
 
-/// One answer to a prompt: a raised row with the label and, under it, the hint that says what the
-/// answer does. Answers are rows, so their labels start at the left, `dx` in from the row's edge,
-/// clear of a glyph the caller draws. A guarded answer has its dial beside the hint. Returns the
-/// ink of the label.
+/// One font for the labels of a prompt's answers: the largest in which each `(label, dx)` fits a
+/// [`option_row`] `w` wide.
+pub(crate) fn option_font(w: i32, labels: &[(&str, i32)]) -> Font {
+    let fonts = [Font::Body, Font::Label, Font::Caption];
+    let fit = |&(label, dx): &(&str, i32)| super::chrome::fit_font(label, option_room(w, dx), &fonts);
+    labels.iter().map(fit).min_by_key(|f| f.char_width()).unwrap_or(Font::Body)
+}
+
+fn option_room(w: i32, dx: i32) -> i32 {
+    w - 6 - dx
+}
+
+/// One answer to a prompt: a raised row with the label in `font` and, under it, the hint that says
+/// what the answer does. Answers are rows, so their labels start at the left, `dx` in from the
+/// row's edge, clear of a glyph the caller draws. A guarded answer has its dial beside the hint.
+/// Returns the ink of the label.
 #[allow(clippy::too_many_arguments)] // the row's whole state, spelled out
 pub(crate) fn option_row(
     cv: &mut impl Surface,
     area: Rectangle,
-    label: &str,
+    (label, font): (&str, Font),
     hint: Option<&str>,
     dx: i32,
     selected: bool,
@@ -558,8 +570,7 @@ pub(crate) fn option_row(
     let ink = raised(cv, area, selected, guard, hold);
     let (x, top, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
     let tx = x + dx;
-    let room = x + w - 8 - tx;
-    let font = super::chrome::fit_font(label, room, &[Font::Body, Font::Label, Font::Caption]);
+    let room = option_room(w, dx);
     let label = super::marquee::fit(label, room, font);
     let Some(hint) = hint else {
         cv.text_vcentered(&label, tx, (top, h), font, TextAlign::Left, ink);

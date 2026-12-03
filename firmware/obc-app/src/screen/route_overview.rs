@@ -23,7 +23,9 @@ use obc_render::{
 };
 
 use super::vocab::band::draw_profile;
-use super::vocab::chrome::{at_cap, empty_state, name_chrome, name_frame, stroke2, title_frame, LIST_TOP, TITLE_BAR_H};
+use super::vocab::chrome::{
+    at_cap, empty_state, fit_font, name_chrome, name_frame, stroke2, title_frame, LIST_TOP, TITLE_BAR_H,
+};
 use super::vocab::fmt::{duration_hms, write_distance_split};
 use super::vocab::marquee::{fit, Fitted};
 use super::vocab::pager::ContentPager;
@@ -50,20 +52,20 @@ const PROFILE_TOP: i32 = 62;
 const PROFILE_BOT: i32 = 190;
 const TOTALS_CAP: i32 = 195;
 
-/// The two action rows, in the Pause-menu row family's geometry: START RIDE over the guarded
-/// Delete-route row, because the destructive row ranks under the primary action. START keeps its
+/// The two action rows, in the Pause-menu row family's geometry: Start ride over the guarded
+/// Delete-route row, because the destructive row ranks under the primary action. Start keeps its
 /// two-row position even with Delete hidden, so nothing jumps when the row re-arms.
 const OPTION_ROW_H: i32 = 34;
 const OPTION_GAP: i32 = 6;
 
-/// The START RIDE button bar of the computed, length-only page: the screen-bottom anchor shared
+/// The Start ride button bar of the computed, length-only page: the screen-bottom anchor shared
 /// with the POI detail's `Route here` footer.
 const BUTTON_H: i32 = 34;
 
 /// The row pitch of the computed page's ledger.
 const COMPUTED_PITCH: i32 = 42;
 
-/// The two action rows the cursor walks: START RIDE and, when the route is deletable, the guarded
+/// The two action rows the cursor walks: Start ride and, when the route is deletable, the guarded
 /// Delete-route row under it.
 const START: usize = 0;
 const DELETE: usize = 1;
@@ -277,22 +279,14 @@ fn draw_profile_page(cv: &mut impl Surface, rx: &Render, climb: &str) {
 }
 
 /// Two totals under the map or the profile, each a value under its label: one at the left, one
-/// from the middle.
+/// from the middle. A value too long for its half steps down to Label.
 fn totals(cv: &mut impl Surface, w: i32, pair: [(&str, &str); 2]) {
     use palette::*;
     for ((label, value), x) in pair.into_iter().zip([16, w / 2 + 10]) {
         at_cap(cv, label, x, TOTALS_CAP, Font::Caption, TextAlign::Left, SUBTEXT);
-        at_cap(cv, value, x, TOTALS_CAP + 18, Font::Body, TextAlign::Left, INK);
+        let font = fit_font(value, w / 2 - 20, &[Font::Body, Font::Label]);
+        at_cap(cv, value, x, TOTALS_CAP + 18, font, TextAlign::Left, INK);
     }
-}
-
-/// The climb and descent triangles' width, the size of one Label glyph's cap height.
-pub(super) const ARROW_W: i32 = 12;
-
-/// A filled climb (`up`) or descent triangle at `x`, centred on the Label text line at `y`.
-pub(super) fn climb_arrow(cv: &mut impl Surface, x: i32, y: i32, up: bool, color: u16) {
-    let (flat, tip) = if up { (y + 18, y + 6) } else { (y + 6, y + 18) };
-    cv.triangle(Point::new(x, flat), Point::new(x + ARROW_W, flat), Point::new(x + ARROW_W / 2, tip), color);
 }
 
 /// A computed route has no elevation data, so the page is length only. DISTANCE reads at metre
@@ -423,7 +417,7 @@ pub(super) fn start_button_top(h: i32) -> i32 {
     h - 10 - BUTTON_H
 }
 
-/// START RIDE at the screen-bottom anchor: the computed-route variant and the POI detail's
+/// Start ride at the screen-bottom anchor: the computed-route variant and the POI detail's
 /// `Route here` footer are exactly this bar, so the two cannot drift. Always armed, because these
 /// pages have a single action and no cursor.
 pub(super) fn draw_start_button(cv: &mut impl Surface, w: i32, h: i32, label: &str) {

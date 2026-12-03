@@ -16,12 +16,11 @@ use obc_render::{
     Surface,
 };
 
-use super::route_menu::climb_group;
-use super::route_overview::{climb_arrow, ARROW_W};
-use super::vocab::art::parked_bike;
+use super::vocab::art::{parked_bike, PARKED_BIKE_DX};
 use super::vocab::band::ElevationBand;
 use super::vocab::chrome::{at_cap, title_frame, LIST_TOP};
 use super::vocab::fmt::{distance_figure, duration_hms};
+use super::vocab::library::{climb_arrow, climb_group, climb_group_w, ARROW_W};
 use super::vocab::marquee::fit;
 use super::vocab::pager::ContentPager;
 use super::vocab::rows::{draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
@@ -174,8 +173,13 @@ impl DayDoneScreen {
         at_cap(cv, &count, TEXT_X, 77, Font::Label, TextAlign::Left, INK);
         let (distance_m, climb_m) = self.trip_totals(rx);
         let at = Point::new(TEXT_X, 102 - Font::Caption.cap_top() as i32);
-        stats_line(cv, at, rx.settings.units, distance_m, Some(climb_m));
-        parked_bike(cv, w - 92, 111, rx.settings.bike_type);
+        let end = stats_line(cv, at, rx.settings.units, distance_m, Some(climb_m));
+        // The bike's grass rests on the rule under the block. The totals win over the bike: a line
+        // that reaches the bike leaves it out.
+        let bike_x = w - 92;
+        if end + 4 <= bike_x + PARKED_BIKE_DX {
+            parked_bike(cv, bike_x, 121, rx.settings.bike_type);
+        }
     }
 
     fn draw_tomorrow(&self, cv: &mut impl Surface, rx: &Render, t: &Tomorrow) {
@@ -278,16 +282,18 @@ impl<'a> Tomorrow<'a> {
     }
 }
 
-/// The olive stats line: the distance, then the climb group once the climb is known.
-fn stats_line(cv: &mut impl Surface, at: Point, units: Units, distance_m: u32, climb_m: Option<u32>) {
+/// The olive stats line: the distance, then the climb group once the climb is known. Returns the
+/// line's right end.
+fn stats_line(cv: &mut impl Surface, at: Point, units: Units, distance_m: u32, climb_m: Option<u32>) -> i32 {
     let mut dist: heapless::String<16> = heapless::String::new();
     let _ = write!(dist, "{} {}", whole(units.dist(distance_m as f32 / 1000.0)), dist_unit(units));
     cv.text(&dist, at, Font::Caption, TextAlign::Left, palette::SUBTEXT);
-    let Some(climb_m) = climb_m else { return };
+    let x = at.x + text_width(&dist, Font::Caption) as i32;
+    let Some(climb_m) = climb_m else { return x };
     let mut climb: heapless::String<16> = heapless::String::new();
     let _ = write!(climb, "{} {}", whole(units.elev(climb_m as f32)), units.elev_label());
-    let x = at.x + text_width(&dist, Font::Caption) as i32 + 8;
-    climb_group(cv, x, at.y, &climb, palette::SUBTEXT);
+    climb_group(cv, x + 8, at.y, &climb, palette::SUBTEXT);
+    x + 8 + climb_group_w(&climb)
 }
 
 fn whole(value: f32) -> heapless::String<8> {

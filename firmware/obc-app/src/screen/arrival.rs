@@ -6,18 +6,17 @@
 
 use core::fmt::Write;
 
-use embedded_graphics::prelude::Point;
 use obc_render::{
-    rect,
     text::{Font, TextAlign},
     Surface,
 };
 
 use super::route_menu::day_place;
+use super::vocab::art::{self, Sign, LEAF_NUMBER_CAP, LEAF_W, LEAF_WORD_CAP};
 use super::vocab::card::{ActionRows, CardEvent};
 use super::vocab::chrome::{at_cap, fit_font, title_frame};
 use super::vocab::marquee::fit;
-use super::vocab::rows::{option_row, row_rect, Guard, ROW_X};
+use super::vocab::rows::{option_font, option_row, row_rect, Guard, ROW_X, TEXT_DX};
 use super::{palette, Ctx, Render, Transition};
 use crate::card_scheduler::CardPermit;
 use crate::input::Gesture;
@@ -130,14 +129,19 @@ impl ArrivalScreen {
         }
 
         let rows = self.rows(rx.route_ids);
+        let answer = |row: &Row| match row {
+            Row::Finish => (rx.t(Msg::ArrivalFinish), rx.t(Msg::ArrivalFinishHint), Guard::Hold),
+            Row::RideOn => (ride_on.as_str(), ride_on_hint.as_str(), Guard::Press),
+            Row::KeepRiding => (rx.t(Msg::ArrivalKeepRiding), rx.t(Msg::ArrivalKeepRidingHint), Guard::Press),
+        };
+        let labels: heapless::Vec<(&str, i32), 3> = rows.iter().map(|row| (answer(row).0, TEXT_DX)).collect();
+        let row_w = row_rect(0, w, 0).size.width as i32;
+        let font = option_font(row_w, &labels);
         for (i, row) in rows.iter().enumerate() {
-            let (label, hint, guard) = match row {
-                Row::Finish => (rx.t(Msg::ArrivalFinish), rx.t(Msg::ArrivalFinishHint), Guard::Hold),
-                Row::RideOn => (ride_on.as_str(), ride_on_hint.as_str(), Guard::Press),
-                Row::KeepRiding => (rx.t(Msg::ArrivalKeepRiding), rx.t(Msg::ArrivalKeepRidingHint), Guard::Press),
-            };
+            let (label, hint, guard) = answer(row);
             let area = row_rect(ROWS_TOP + i as i32 * ROW_PITCH, w, ROW_H);
-            option_row(cv, area, label, Some(hint), 10, i == self.rows.selected(), guard, rx.hold_progress);
+            let selected = i == self.rows.selected();
+            option_row(cv, area, (label, font), Some(hint), TEXT_DX, selected, guard, rx.hold_progress);
         }
     }
 }
@@ -149,38 +153,18 @@ const ROWS_TOP: i32 = 112;
 const ROW_H: i32 = 57;
 const ROW_PITCH: i32 = 67;
 
-/// The calendar leaf: its width, and the height of its wood head.
-const LEAF_W: i32 = 54;
-const LEAF_HEAD: i32 = 21;
-
 /// A calendar leaf for day `number`, its rings' top-left at `(x, y)`: the day word on the wood
 /// head, the number on the page, and the page's corner turned up.
 fn day_leaf(cv: &mut impl Surface, x: i32, y: i32, day_word: &str, number: u16) {
     use palette::*;
-    let top = y + 6;
-    cv.round(rect(x, top, LEAF_W, 55), 6, WOOD);
-    cv.fill(rect(x + 1, top + LEAF_HEAD, LEAF_W - 2, 33), PARCHMENT);
-    let (fx, fy, k) = (x + 41, top + 43, 11);
-    cv.triangle(
-        Point::new(fx, fy + k + 1),
-        Point::new(x + LEAF_W, fy + k + 1),
-        Point::new(x + LEAF_W, fy - 1),
-        PARCHMENT,
-    );
-    cv.triangle(Point::new(fx, fy), Point::new(fx + k, fy), Point::new(fx, fy + k), PARCHMENT_SHADE);
-    cv.vline(fx, fy, k + 1, 1, WOOD);
-    cv.hline(fx, fy, k + 1, WOOD);
-    cv.line(Point::new(fx + k, fy), Point::new(fx, fy + k), WOOD);
-    for ring in [x + 7, x + 44] {
-        cv.round(rect(ring, y, 5, 13), 2, SUBTEXT);
-    }
+    art::sign(cv, Sign::DayLeaf, x, y, &[]);
     let mut word: heapless::String<16> = heapless::String::new();
     for c in day_word.chars().flat_map(char::to_uppercase) {
         let _ = word.push(c);
     }
     let cx = x + LEAF_W / 2;
-    at_cap(cv, &word, cx, y + 10, Font::Caption, TextAlign::Center, BAR_TEXT);
+    at_cap(cv, &word, cx, y + LEAF_WORD_CAP, Font::Caption, TextAlign::Center, BAR_TEXT);
     let mut figure: heapless::String<6> = heapless::String::new();
     let _ = write!(figure, "{number}");
-    at_cap(cv, &figure, cx, y + 34, Font::Display, TextAlign::Center, INK);
+    at_cap(cv, &figure, cx, y + LEAF_NUMBER_CAP, Font::Display, TextAlign::Center, INK);
 }
