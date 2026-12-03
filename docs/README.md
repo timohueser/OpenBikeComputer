@@ -70,8 +70,8 @@ phone width.
 - A `nav.json` entry with no file gives a warning, not a failure.
 - Raw HTML passes through only when the tag starts at column 0.
 - Every published URL is relative. The deploy fails on a baked-in site path and serves the
-  artifact under a deep prefix to prove it. Only the `og:image` and `twitter:image` tags of the
-  landing page hold an absolute URL.
+  artifact under a deep prefix to prove it. Only the head of the landing page names the origin:
+  the canonical link, the share-card tags and the site-name data.
 - GitHub Pages sends no COOP or COEP headers and caches for ten minutes. The site has no
   `SharedArrayBuffer`, and nothing that changes often can live in the artifact.
 - The hardware export runs only with `--hardware` or `OBC_BUILD_HARDWARE=1`. The deploy sets it.

@@ -148,10 +148,10 @@ jobs:
       # Two ways a deploy ships something broken without anyone noticing. Both checks
       # are cheap; both catch a class of failure that is invisible until a user hits it.
       # Path-absolute references only: `href="/OpenBikeComputer/…"`, not
-      # `https://openbikecomputer.com/…`. The landing page's
-      # og:image/twitter:image MUST be absolute — scrapers don't resolve relative URLs
-      # — so those two tags are the one place the current origin is legitimately baked
-      # in, and they are the one thing to hand-edit on the day the domain changes.
+      # `https://openbikecomputer.com/…`. Scrapers and search engines don't resolve
+      # relative URLs, so the head of the landing page names the origin: the canonical
+      # link, the share-card tags and the site-name data. That head is the one thing to
+      # hand-edit on the day the domain changes.
       - name: No baked-in site path
         run: |
           if grep -rIlE "[\"'(=]/OpenBikeComputer/" docs/dist/plan docs/dist/index.html; then
