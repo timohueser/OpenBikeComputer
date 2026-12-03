@@ -2265,6 +2265,38 @@
         }
       },
       {
+        "source": "geology-dk-bornholm",
+        "protocol": "vector",
+        "layer": "Prekvart_Bornholm",
+        "field": "Bjergart",
+        "combine": "authority",
+        "about": "The rock under the thin drift of Bornholm, which its crags show. Bjergart is cut to 20 characters. Gneiss and migmatite read as granite, the greensands as sandstone. The mixed Triassic and Jurassic beds keep the surface map.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Alunskifer", "schist-slate-shale"],
+            ["Arnager Grønsand", "sandstone"],
+            ["Arnagerkalk", "limestone-marl"],
+            ["Balka sandsten", "sandstone"],
+            ["Bavnodde Grønsand", "sandstone"],
+            ["Cyrtograftus og Rast", "schist-slate-shale"],
+            ["Dalmanitina, Tretasp", "schist-slate-shale"],
+            ["Gnejs", "granite"],
+            ["Grønne Skifre", "schist-slate-shale"],
+            ["Hammer og Almindinge", "granite"],
+            ["Jydegård Formationen", "marl-clay"],
+            ["Kaolin", "marl-clay"],
+            ["Komstad Kalk", "limestone"],
+            ["Migmatit", "granite"],
+            ["Neksø Sandsten", "sandstone"],
+            ["Rabekke Formationen", "marl-clay"],
+            ["Robbedale Formatione", "sandstone"],
+            ["Rønnegranit", "granite"],
+            ["Vang og Svaneke Gran", "granite"]
+          ]
+        }
+      },
+      {
         "source": "geology-ch",
         "protocol": "archive-features",
         "layer": "Bedrock_PLG",

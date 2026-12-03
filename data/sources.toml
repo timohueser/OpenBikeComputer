@@ -2263,6 +2263,22 @@ version = "digest"
 keep = "archive"
 redistribute = true
 
+[[source]]
+id = "geology-dk-bornholm"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "The bedrock of Bornholm at about 1:100 000 for the TrailView lithology"
+licence = "CC0-1.0"
+licence_url = "https://doi.org/10.22008/FK2/DNZAXO"
+attribution = "Prækvartærkort over Bornholm © GEUS, after H. Gry 1977"
+obligations = "none"
+fetch = { kind = "http", url = "https://dataverse.geus.dk/api/access/datafile/43308" }
+extent = [14.6, 54.9, 15.2, 55.35]
+version = "digest"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"
