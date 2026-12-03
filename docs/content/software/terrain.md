@@ -177,8 +177,8 @@ and [OBCC section 13](src:specs/obcc-catalog.md) for the catalog contract.
 The data requires an exact attribution. The text is stored once, as the `copernicus-glo-30`
 entry of the [source registry](src:data/sources.toml), and the bakery copies it into the catalog
 terrain block, so every consumer reads it from the catalog and none of them hard-codes it. The
-device About page is the one exception: it shows the text pre-wrapped, and a test compares it with
-the registry. A map with terrain-derived contours needs the attribution too.
+device About page is the one exception: it holds its own copy of the text, and a test compares it
+with the registry. A map with terrain-derived contours needs the attribution too.
 
 A map with [crest lifts](#crest-lifts) also carries the attribution of each finer model it used.
 The catalog lists those models with their required credit and license, copied from the reference
