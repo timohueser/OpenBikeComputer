@@ -26,7 +26,7 @@ use embedded_graphics::{
 static LATIN: StrGlyphMapping =
     StrGlyphMapping::new("\0\u{20}\u{7f}\0\u{a0}\u{ff}\0\u{100}\u{17f}", '?' as usize - ' ' as usize);
 
-/// Glyph mapping of the `Huge` strip: the digits, the colon, and `?` for every other char.
+/// Glyph mapping of the `Huge` strip: the sixteen chars `0` to `?`. Any other char draws `?`.
 static DIGITS: StrGlyphMapping = StrGlyphMapping::new("\0\u{30}\u{3f}", '?' as usize - '0' as usize);
 
 /// Build a `MonoFont` from a converted strip. `cell` is the glyph cell, `ascent` the BDF ascent
