@@ -145,7 +145,7 @@ fn nearest_way(q: vec2i, mpu: f32) -> vec4f {
     let at = h_heights_start(params.block, qf);
     let lines = params.block + mw(params.block + 6u);
     let samples = params.block + mw(params.block + 7u);
-    for (var k = 0u; k < (mw(head + 2u) >> 16u); k++) {
+    for (var k = 0u; k < mw(head + 2u); k++) {
         let item = mw(at + k);
         let line = item & 0xffffu;
         let finish = mw(lines + M_LINE * line + 1u);
