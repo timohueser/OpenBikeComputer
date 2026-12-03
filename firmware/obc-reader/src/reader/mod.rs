@@ -66,6 +66,14 @@ trait QuadIndex {
     fn node_count(&self) -> usize;
 }
 
+/// Counts one node read against a walk's budget, which starts at the index's node count. A tree
+/// reaches each node once; branches that share children make no tree, and their walk would grow
+/// fourfold with every level.
+fn spend_node(budget: &mut usize) -> Result<(), MapReadError> {
+    *budget = budget.checked_sub(1).ok_or(MapReadError::Malformed)?;
+    Ok(())
+}
+
 /// The four children of a quadtree node, in index order: NW, NE, SW, SE. The split is the packer's
 /// floor-division midpoint, taken in `i64` because a header may state a bbox of any extent.
 fn quadrants(node: BBox) -> [BBox; 4] {
@@ -524,6 +532,7 @@ impl<'a> Reader<'a> {
 
     /// Visit `(chunk_id, node_bbox)` for every non-empty leaf of a [`QuadIndex`] overlapping
     /// `view`. `index` is `&dyn` so the recursive walk is not monomorphized twice.
+    #[allow(clippy::too_many_arguments)]
     fn walk_leaves<F: FnMut(u32, BBox)>(
         &self,
         index: &dyn QuadIndex,
@@ -531,12 +540,14 @@ impl<'a> Reader<'a> {
         node: BBox,
         view: &BBox,
         depth: u32,
+        budget: &mut usize,
         visit: &mut F,
     ) -> Result<(), MapReadError> {
         // The depth cap is the hard stack bound against a corrupt cyclic branch.
         if idx >= index.node_count() || depth > MAX_QUADTREE_DEPTH || !node.intersects(view) {
             return Ok(());
         }
+        spend_node(budget)?;
         // Read the node before descending, so the index-cache borrow is released before a leaf's
         // `visit` triggers a geometry-chunk read.
         let val = self.read_node(index, idx)?;
@@ -553,7 +564,7 @@ impl<'a> Reader<'a> {
             return Err(MapReadError::Malformed);
         }
         for (i, kb) in quadrants(node).iter().enumerate() {
-            self.walk_leaves(index, child + i, *kb, view, depth + 1, visit)?;
+            self.walk_leaves(index, child + i, *kb, view, depth + 1, budget, visit)?;
         }
         Ok(())
     }

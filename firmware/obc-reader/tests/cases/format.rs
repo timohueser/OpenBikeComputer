@@ -598,6 +598,27 @@ fn a_walk_splits_a_bbox_at_the_edge_of_the_coordinate_range() {
 }
 
 #[test]
+fn a_walk_refuses_branches_that_share_their_children() {
+    // Sixteen levels in which all four siblings name one block of children: every reference points
+    // forward and the depth is half the cap, but the walk reaches the leaves by 4^16 paths.
+    const LEVELS: usize = 16;
+    let mut index = vec![BRANCH_BIT | 1];
+    for level in 1..LEVELS {
+        index.extend([BRANCH_BIT | (1 + 4 * level as u32); 4]);
+    }
+    index.extend([0; 4]);
+    let chunk = seal(pack_line(1, 0, 0, &[(1, 1)]), CS);
+    let bytes =
+        build_file(GLOBAL, STYLES, &[LodSpec { max_mpp: f32::INFINITY, index, chunks: vec![chunk], chunk_size: CS }]);
+    let cache = MapCache::new();
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let r = Reader::new(&src, &tables, &cache);
+
+    assert_eq!(r.for_each_chunk(0, &r.bbox, |_cid, _node| {}), Err(obc_reader::MapReadError::Malformed));
+}
+
+#[test]
 fn walk_terminates_on_back_referencing_branch() {
     // A corrupt map whose root branch points its first child back at itself. The node bbox stops
     // shrinking while `intersects(view)` stays true, so an unguarded walk overflows the stack.
