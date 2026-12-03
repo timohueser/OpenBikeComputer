@@ -170,7 +170,6 @@ power_graph = "Graphe W"
 
 # --- Statistics-grid tile captions ---
 [tile]
-avg = "MOY "
 average = "Moyenne"
 done = "Parcouru"
 to_go = "À faire"
@@ -185,8 +184,6 @@ hr = "FC"
 pwr = "PUISS"
 # The power graph block leaves three glyphs beside the zone.
 pwr_short = "W"
-kj = "KJ"
-rpm = "CAD"
 cadence = "Cadence"
 
 # --- The Climb (ClimbPro) riding screen ---
@@ -194,10 +191,10 @@ cadence = "Cadence"
 title = "MONTÉE"
 no_climb = "Pas de montée"
 not_on_climb = "Hors montée"
-to_climb = "À MONTER"
-to_go = " REST"
-grade = "PENTE"
-avg_grad = "PENTE M."
+to_climb = "À monter"
+to_summit = "Au sommet"
+grade = "Pente"
+avg_grad = "Pente moy."
 
 # --- The riding Map ---
 [map]
@@ -410,10 +407,17 @@ no_rides_sub = "Faites une sortie"
 of = "sur"
 days = "jours"
 trip = "Voyage"
+trip_total = "Total du voyage"
 
 # --- Ride detail screen ---
 [ride_detail]
 delete_ride = "Supprimer"
+avg = "Moy."
+avg_hr = "FC moy."
+avg_power = "P. moy."
+avg_rpm = "Cad. moy."
+descended = "Descente"
+high_point = "Point haut"
 
 # --- Route menu screen ---
 [route_menu]
@@ -533,7 +537,7 @@ unmatched_hint = "Réessayez depuis le parcours enregistré."
 
 # --- Ride-control (pause) page ---
 [ride_control]
-title = "PAUSE"
+title = "EN PAUSE"
 resume = "Reprendre"
 finish = "Terminer"
 discard = "Abandonner"
@@ -594,8 +598,8 @@ open_home = "Accueil"
 
 # --- Sortie récupérée au démarrage ---
 [ride_recovery]
+trouble = "ENREGISTREMENT"
 title = "RÉCUPÉRATION"
-body = "Sortie récupérée"
 damaged = "Sortie endommagée"
 continue_ride = "Continuer"
 discard = "Abandonner"
@@ -603,6 +607,10 @@ repair_failed = "Réparation échouée"
 discard_failed = "Abandon échoué"
 unrepairable = "Carte à remplacer"
 retry = "Réessayer"
+distance = "Distance"
+moving_time = "Durée"
+climb = "Montée"
+no_totals = "Totaux illisibles"
 
 # --- Route-less ride start card ---
 [ride_start]
@@ -612,7 +620,6 @@ gps = "GPS"
 fix = "fixe"
 searching = "recherche.."
 battery = "Batterie"
-show_route = "Voir la route"
 loading_day = "Chargement..."
 
 # --- System settings screen ---

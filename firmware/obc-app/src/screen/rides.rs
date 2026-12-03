@@ -8,7 +8,7 @@
 
 use core::fmt::Write;
 
-use embedded_graphics::prelude::Point;
+use embedded_graphics::{prelude::Point, primitives::Rectangle};
 use obc_render::{
     text::{text_width, Font, TextAlign},
     Surface,
@@ -20,21 +20,37 @@ use crate::settings::{DateTime, Units};
 use crate::trip::TripSummary;
 use crate::{CatalogObjectId, Msg, UI_RIDES_CAP};
 
-use super::vocab::chrome::{empty_state, name_frame, row_check, title_frame, ROW_CHECK_HALF};
-use super::vocab::fmt::{write_date_short, write_date_weekday, write_distance_spaced};
+use super::vocab::chrome::{at_cap, empty_state, fit_font, name_frame, row_check, title_frame, ROW_CHECK_HALF};
+use super::vocab::fmt::{distance_figure, write_date_short, write_date_weekday, write_distance_spaced};
+use super::vocab::library::{
+    climb_arrow, folder, tab_row, ARROW_W, FOLDER_H, FOLDER_LINE3_CAP, FOLDER_NAME_CAP, TAB_LINE1_CAP, TAB_LINE2_CAP,
+    TAB_ROW_H,
+};
 use super::vocab::list;
 use super::vocab::marquee::fit;
-use super::vocab::two_line::{self, LINE2, LINE2_FONT};
+use super::vocab::rows::{raised, row_rect, sub_ink, window_by_height, Guard, ROW_GAP, ROW_X, TEXT_DX};
 use super::{palette, Ctx, Render, RideDetailScreen, Screen, Transition};
 
-/// The synced tick's clearance from the right edge of the row box, clear of the rounded corner, and
-/// the name's clearance from the tick. Both are tight, so "Day 1 Andermatt" fits whole.
+/// The first row's top, and the space between rows, as on the route list.
+const TOP: i32 = 44;
+const GAP: i32 = 6;
+/// The distance tab of a loose ride: wide enough for a tenth.
+const TAB_W: i32 = 70;
+/// The synced tick's clearance from the right edge of a row's face.
 const MARK_RIGHT_GAP: i32 = 10;
-const MARK_NAME_GAP: i32 = 4;
-
-/// The trip header: the totals line under the title bar, and the hairline between it and the list.
-const HEADER_Y: i32 = 40;
-const HEADER_RULE: i32 = 66;
+/// The trip header: the caption's and the totals' cap tops, the hairline under them, and the
+/// first row's top.
+const HEADER_CAP: i32 = 45;
+const TOTALS_CAP: i32 = 65;
+const HEADER_RULE: i32 = 94;
+const TRIP_TOP: i32 = 101;
+/// A datebook row: the date column's width and the cap tops of its three lines, the day's cap tops
+/// across from it, and the rule between them.
+const DAY_H: i32 = 66;
+const DATE_W: i32 = 52;
+const DATE_CAPS: [i32; 3] = [4, 23, 49];
+const DAY_CAPS: [i32; 3] = [5, 24, 50];
+const DATE_RULE_DY: i32 = 8;
 
 /// What this list shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,32 +145,28 @@ impl RidesScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        use palette::*;
         let (w, h) = (rx.w, rx.h);
         let rides = rx.rides;
         let rows = rows(rides, self.scope);
         let total = rows.len();
         let units = rx.settings.units;
-        let lang = rx.settings.language;
-
-        let mut geo = two_line::geometry(w, h);
-        if let Scope::Trip { .. } = self.scope {
-            geo.top = HEADER_RULE + 4;
-            geo.visible = ((h - geo.top - 6) / geo.row_h).max(1) as usize;
-        }
-        let pos = if total == 0 { 0 } else { self.selected.min(total - 1) + 1 };
-        let counter = list::counter(pos, total, geo.visible);
+        let top = if matches!(self.scope, Scope::Trip { .. }) { TRIP_TOP } else { TOP };
+        // The window helper spaces rows by the kit's gap; these rows stand further apart.
+        let heights: heapless::Vec<i32, UI_RIDES_CAP> =
+            rows.iter().map(|row| row.height(self.scope) + GAP - ROW_GAP).collect();
+        let sel = self.selected.min(total.saturating_sub(1));
+        let avail = h - top - 8;
+        let (first, end) = window_by_height(&heights, sel, avail);
+        let counter = list::counter(if total == 0 { 0 } else { sel + 1 }, total, end - first);
         match self.scope {
             Scope::TopLevel => title_frame(cv, w, h, rx.t(Msg::RidesTitle), &counter),
             Scope::Trip { key } => {
-                let trip = Folder::of(rides, key);
                 let name = trip_name(rx.trips, rx.ride_trips, key).unwrap_or(rx.t(Msg::RidesTrip));
                 // The title and the counter both keep 14 px from the bar's ends, and 8 px apart.
                 let counter_w = if counter.is_empty() { 0 } else { text_width(&counter, Font::Label) as i32 + 8 };
-                let title = fit(name, w - 28 - counter_w, Font::Body);
-                name_frame(cv, w, h, &title, &counter);
-                if let Some(trip) = trip {
-                    draw_header(cv, w, &trip, units);
+                name_frame(cv, w, h, &fit(name, w - 28 - counter_w, Font::Body), &counter);
+                if let Some(trip) = Folder::of(rides, key) {
+                    draw_header(cv, w, rx.t(Msg::RidesTripTotal), &trip, units);
                 }
             }
         }
@@ -164,62 +176,131 @@ impl RidesScreen {
             return;
         }
 
-        let sel = self.selected.min(total - 1);
-        let first = list::window_start(sel, geo.visible, total) as i32;
-        list::draw_rows(cv, geo, total, sel, first, |cv, row| {
-            let x = two_line::text_x(&row);
-            let mut line2: heapless::String<48> = heapless::String::new();
-            match rows[row.index] {
-                Row::Folder(i) => {
-                    let Some(key) = rides[i].summary.trip.map(|t| t.key()) else { return };
-                    let Some(folder) = Folder::of(rides, key) else { return };
-                    let name = trip_name(rx.trips, rx.ride_trips, key).unwrap_or(rx.t(Msg::RidesTrip));
-                    two_line::name_line(cv, &row, &rx.marquee, name, (x, two_line::name_right(&row)), INK);
-                    let days = rx.t(if folder.day_count == 1 { Msg::RouteMenuDayOne } else { Msg::RidesDays });
-                    let _ = write!(line2, "{} {} {} {days}", folder.days_ridden, rx.t(Msg::RidesOf), folder.day_count);
-                    push_item(&mut line2, &whole_distance(folder.distance_m, units), two_line::line2_right(&row) - x);
-                }
-                Row::Ride(i) => {
-                    let ride = &rides[i].summary;
-                    // The name budget keeps the tick's slot, drawn or not, so the cut does not move
-                    // when a ride syncs.
-                    let mark = two_line::right_mark(&row, ROW_CHECK_HALF, MARK_RIGHT_GAP);
-                    let mut name: heapless::String<64> = heapless::String::new();
-                    let _ = name.push_str(&ride.name);
-                    if let Scope::Trip { .. } = self.scope {
-                        let n = day_ordinal(rides, i);
-                        if n > 1 {
-                            let _ = write!(name, " ({n})");
-                        }
-                        write_date_weekday(&mut line2, &DateTime::from_unix(ride.start_time), lang);
-                    } else {
-                        write_date_short(&mut line2, ride.start_time, lang);
-                    }
-                    two_line::name_line(
-                        cv,
-                        &row,
-                        &rx.marquee,
-                        &name,
-                        (x, mark.x - ROW_CHECK_HALF - MARK_NAME_GAP),
-                        INK,
-                    );
-                    if ride.synced {
-                        row_check(cv, mark, if row.selected { ON_ACCENT } else { LINE2 });
-                    }
-                    let mut dist: heapless::String<12> = heapless::String::new();
-                    write_distance_spaced(&mut dist, ride.distance_m, units);
-                    push_item(&mut line2, &dist, two_line::line2_right(&row) - x);
-                }
+        let mut y = top;
+        for (i, &row) in rows.iter().enumerate().take(end).skip(first) {
+            let selected = i == sel;
+            let area = row_rect(y, w, row.height(self.scope));
+            match row {
+                Row::Folder(i) => folder_row(cv, rx, area, i, selected),
+                Row::Ride(i) if matches!(self.scope, Scope::Trip { .. }) => day_row(cv, rx, area, i, selected),
+                Row::Ride(i) => ride_row(cv, rx, area, i, selected),
             }
-            cv.text(
-                &line2,
-                Point::new(x, two_line::line2_y(&row)),
-                LINE2_FONT,
-                TextAlign::Left,
-                two_line::row_color(&row, LINE2),
-            );
-        });
+            y += row.height(self.scope) + GAP;
+        }
+        list::scrollbar(cv, w - 8, top, avail, total, first, end - first);
     }
+}
+
+/// A trip folder: the trip's name over the days ridden and the distance.
+fn folder_row(cv: &mut impl Surface, rx: &Render, area: Rectangle, i: usize, selected: bool) {
+    let rides = rx.rides;
+    let Some(key) = rides[i].summary.trip.map(|t| t.key()) else { return };
+    let Some(trip) = Folder::of(rides, key) else { return };
+    let ink = folder(cv, area, rx.t(Msg::RidesTrip), selected);
+    let x = area.top_left.x + TEXT_DX;
+    let room = line_room(area, x);
+    let name = trip_name(rx.trips, rx.ride_trips, key).unwrap_or(rx.t(Msg::RidesTrip));
+    let y = area.top_left.y;
+    row_name(cv, rx, name, (x, y + FOLDER_NAME_CAP), room, selected.then_some(area), ink);
+    let mut line: heapless::String<48> = heapless::String::new();
+    let days = rx.t(if trip.day_count == 1 { Msg::RouteMenuDayOne } else { Msg::RidesDays });
+    let _ = write!(line, "{} {} {} {days}", trip.days_ridden, rx.t(Msg::RidesOf), trip.day_count);
+    push_item(&mut line, &whole_distance(trip.distance_m, rx.settings.units), room);
+    at_cap(cv, &line, x, y + FOLDER_LINE3_CAP, Font::Caption, TextAlign::Left, sub_ink(ink));
+}
+
+impl Row {
+    fn height(self, scope: Scope) -> i32 {
+        match (self, scope) {
+            (Row::Folder(_), _) => FOLDER_H,
+            (Row::Ride(_), Scope::TopLevel) => TAB_ROW_H,
+            (Row::Ride(_), Scope::Trip { .. }) => DAY_H,
+        }
+    }
+}
+
+/// A loose ride: its distance in the tab, then its name over its date, and the synced tick.
+fn ride_row(cv: &mut impl Surface, rx: &Render, area: Rectangle, i: usize, selected: bool) {
+    let ride = &rx.rides[i].summary;
+    let units = rx.settings.units;
+    let figure = distance_figure(units.dist(ride.distance_m as f32 / 1000.0));
+    let (ink, x) = tab_row(cv, area, &figure, if units.is_imperial() { "mi" } else { "km" }, TAB_W, selected);
+    let y = area.top_left.y;
+    row_name(cv, rx, &ride.name, (x, y + TAB_LINE1_CAP), line_room(area, x), selected.then_some(area), ink);
+    let mut date: heapless::String<16> = heapless::String::new();
+    write_date_short(&mut date, ride.start_time, rx.settings.language);
+    at_cap(cv, &date, x, y + TAB_LINE2_CAP, Font::Caption, TextAlign::Left, sub_ink(ink));
+    synced_tick(cv, area, y + TAB_LINE2_CAP, ride.synced, ink);
+}
+
+/// A trip's ride as a datebook leaf: the date down the left column, and across from it the day,
+/// the place and the distance.
+fn day_row(cv: &mut impl Surface, rx: &Render, area: Rectangle, i: usize, selected: bool) {
+    let ride = &rx.rides[i].summary;
+    let lang = rx.settings.language;
+    let ink = raised(cv, area, selected, Guard::Press, 0.0);
+    let sub = sub_ink(ink);
+    let (x, y) = (area.top_left.x, area.top_left.y);
+    let mut date: heapless::String<24> = heapless::String::new();
+    write_date_weekday(&mut date, &DateTime::from_unix(ride.start_time), lang);
+    let cx = x + 6 + DATE_W / 2;
+    for ((part, cap), font) in date.splitn(3, ' ').zip(DATE_CAPS).zip([Font::Caption, Font::Display, Font::Caption]) {
+        let part_ink = if font == Font::Display { ink } else { sub };
+        at_cap(cv, part, cx, y + cap, font, TextAlign::Center, part_ink);
+    }
+    let rule_x = x + 6 + DATE_W;
+    cv.vline(
+        rule_x,
+        y + DATE_RULE_DY,
+        DAY_H - 2 * DATE_RULE_DY,
+        1,
+        if selected { palette::WOOD } else { palette::RULE },
+    );
+
+    let tx = rule_x + 12;
+    let room = line_room(area, tx);
+    let number = ride.trip.map_or(1, |t| u16::from(t.day_index()) + 1);
+    let mut day: heapless::String<16> = heapless::String::new();
+    let _ = write!(day, "{} {number}", rx.t(Msg::RouteMenuDay));
+    let n = day_ordinal(rx.rides, i);
+    if n > 1 {
+        let _ = write!(day, " ({n})");
+    }
+    at_cap(cv, &day, tx, y + DAY_CAPS[0], Font::Caption, TextAlign::Left, sub);
+    let place = super::route_menu::day_place(&ride.name, number).unwrap_or(&ride.name);
+    row_name(cv, rx, place, (tx, y + DAY_CAPS[1]), room, selected.then_some(area), ink);
+    let mut dist: heapless::String<12> = heapless::String::new();
+    write_distance_spaced(&mut dist, ride.distance_m, rx.settings.units);
+    at_cap(cv, &dist, tx, y + DAY_CAPS[2], Font::Caption, TextAlign::Left, sub);
+    synced_tick(cv, area, y + DAY_CAPS[2], ride.synced, ink);
+}
+
+/// A row's name at `(x, cap)`, in Body or in Label when only that fits `room`. A longer name
+/// scrolls inside `scroll`, or is cut.
+fn row_name(
+    cv: &mut impl Surface,
+    rx: &Render,
+    name: &str,
+    (x, cap): (i32, i32),
+    room: i32,
+    scroll: Option<Rectangle>,
+    ink: u16,
+) {
+    let font = fit_font(name, room, &[Font::Body, Font::Label]);
+    at_cap(cv, &rx.marquee.fit(name, room, font, scroll), x, cap, font, TextAlign::Left, ink);
+}
+
+/// The tick of a synced ride, at the right end of the line whose cap top is `cap`.
+fn synced_tick(cv: &mut impl Surface, area: Rectangle, cap: i32, synced: bool, ink: u16) {
+    if synced {
+        let x = area.top_left.x + area.size.width as i32 - MARK_RIGHT_GAP - ROW_CHECK_HALF;
+        row_check(cv, Point::new(x, cap + Font::Caption.cap_height() as i32 / 2), sub_ink(ink));
+    }
+}
+
+/// The room of a row's lines from `x`: to the face's right edge.
+fn line_room(area: Rectangle, x: i32) -> i32 {
+    area.top_left.x + area.size.width as i32 - 1 - x
 }
 
 /// Build the rows of `scope` from the newest-first catalog.
@@ -310,7 +391,7 @@ impl Folder {
 /// drops whole and the text before it stays.
 fn push_item(s: &mut heapless::String<48>, item: &str, budget_px: i32) {
     let chars = s.chars().count() + 3 + item.chars().count();
-    if chars as i32 * LINE2_FONT.char_width() as i32 <= budget_px {
+    if chars as i32 * Font::Caption.char_width() as i32 <= budget_px {
         let _ = write!(s, " · {item}");
     }
 }
@@ -324,17 +405,17 @@ fn whole_distance(m: u32, units: Units) -> heapless::String<12> {
 }
 
 /// The trip's totals under the title bar, then the hairline over the list.
-fn draw_header(cv: &mut impl Surface, w: i32, trip: &Folder, units: Units) {
+fn draw_header(cv: &mut impl Surface, w: i32, caption: &str, trip: &Folder, units: Units) {
     use palette::*;
+    at_cap(cv, caption, ROW_X, HEADER_CAP, Font::Caption, TextAlign::Left, SUBTEXT);
     let dist = whole_distance(trip.distance_m, units);
-    let x = 14;
-    cv.text(&dist, Point::new(x, HEADER_Y), Font::Label, TextAlign::Left, SUBTEXT);
-    let arrow_x = x + text_width(&dist, Font::Label) as i32 + 8;
-    super::vocab::library::climb_arrow(cv, arrow_x, HEADER_Y, true, SUBTEXT);
+    at_cap(cv, &dist, ROW_X, TOTALS_CAP, Font::Body, TextAlign::Left, INK);
+    let arrow_x = ROW_X + text_width(&dist, Font::Body) as i32 + 14;
+    // The arrow is drawn on a Label line; the Body cap sits 2 px higher.
+    climb_arrow(cv, arrow_x, TOTALS_CAP - Font::Label.cap_top() as i32 + 1, true, INK);
     let mut climb: heapless::String<12> = heapless::String::new();
     let _ = write!(climb, "{} {}", (units.elev(trip.climb_m as f32) + 0.5) as u32, units.elev_label());
-    let climb_x = arrow_x + super::vocab::library::ARROW_W + 2;
-    cv.text(&climb, Point::new(climb_x, HEADER_Y), Font::Label, TextAlign::Left, SUBTEXT);
+    at_cap(cv, &climb, arrow_x + ARROW_W + 3, TOTALS_CAP, Font::Body, TextAlign::Left, INK);
     cv.hline(5, HEADER_RULE, w - 10, RULE);
 }
 
@@ -465,8 +546,9 @@ mod tests {
     }
 
     #[test]
-    fn line_2_drops_the_distance_whole() {
-        let budget = 240 - 2 * two_line::SIDE_INSET - 4 - two_line::NAME_INSET;
+    fn the_folder_line_drops_the_distance_whole() {
+        // A folder's room: the face less the text inset and the edge.
+        let budget = 240 - 2 * ROW_X - TEXT_DX - 1;
         let line = |start: &str, item: &str| {
             let mut s: heapless::String<48> = heapless::String::try_from(start).unwrap();
             push_item(&mut s, item, budget);
@@ -474,7 +556,6 @@ mod tests {
         };
         let folder = whole_distance(156_400, Units::Metric);
         assert_eq!(line("2 of 3 days", &folder).as_str(), "2 of 3 days · 156 km", "the folder line fits the row");
-        assert_eq!(line("TUE 30 SEP", "74.3 km").as_str(), "TUE 30 SEP · 74.3 km");
-        assert_eq!(line("MER 30 JUIL", "74.3 km").as_str(), "MER 30 JUIL", "the date never yields");
+        assert_eq!(line("12 von 14 Tagen", "1564 km").as_str(), "12 von 14 Tagen", "the day count never yields");
     }
 }

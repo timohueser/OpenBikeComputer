@@ -1,10 +1,10 @@
 //! The detail page of one recorded ride, the recorded twin of the route detail. Up and Down turn
-//! its pages, and the title bar counts them. Page 1 is the date line and the ridden track on the
-//! device map over the distance, ride-time and average-speed totals. Page 2 is the elevation
-//! profile in page 1's map band, with the climb and the descent on page 1's first totals line.
-//! Page 3 shows only for a ride with sensor data: the HR and power graphs over the whole ride, then
-//! AVG RPM and KJ. Every page ends with the guarded Delete-ride row, selected, which is hidden
-//! while a ride records.
+//! its pages, and the title bar counts them beside two page arrows. Page 1 is the date line and
+//! the ridden track on the device map over the distance and average speed, beside the moving time.
+//! Page 2 is the high point over the elevation profile in page 1's map band, over the climb beside
+//! the descent. Page 3 shows only for a ride with sensor data: the average heart rate and power,
+//! each over its graph of the whole ride, then the average cadence and the energy. Every page ends
+//! with the guarded Delete-ride button, selected, which is hidden while a ride records.
 //!
 //! The track, the profile, the descent and the sensor series come from the host: entry sets
 //! `Activity::viewed_ride`, the host fills the resident ride-track buffers, and Back or delete
@@ -20,12 +20,13 @@ use obc_render::{
 };
 use obc_route::RideTrackFacts;
 
-use super::vocab::band::draw_profile;
-use super::vocab::chrome::{empty_state, name_chrome, name_frame, title_frame};
+use super::vocab::band::{draw_profile, ElevationBand};
+use super::vocab::chrome::{at_cap, empty_state, fit_font, name_chrome, name_frame, stroke2, title_frame};
 use super::vocab::fmt::{duration_hms, write_date_weekday};
 use super::vocab::library::{climb_arrow, ARROW_W};
-use super::vocab::rows::{detail_totals, draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
-use super::vocab::tiles::{graph_field, GraphBlock};
+use super::vocab::marquee::fit;
+use super::vocab::rows::{draw_guarded_rows, Guard, GuardedRowsGeometry, MenuItem};
+use super::vocab::tiles::graph_bars;
 use super::vocab::track_map::{draw_track_map, Track};
 use crate::effort::Metric;
 use crate::input::Gesture;
@@ -37,22 +38,45 @@ use super::{palette, Ctx, RenderFrame, Transition};
 
 /// Page 1's date line under the title bar, and the map band under it. Page 2's profile takes the
 /// same band.
-const DATE_Y: i32 = 40;
+const DATE_CAP: i32 = 45;
 const MAP_X: i32 = 5;
 const MAP_TOP: i32 = 62;
 const MAP_BOT: i32 = 212;
-/// The two totals lines under the band.
-const TOTALS_Y: i32 = 218;
-const SPEED_Y: i32 = 244;
+/// The two readings under the band: their figures' and their captions' cap tops, the text's inset
+/// from the frame, and the rule between them.
+const FIGURE_CAP: i32 = 220;
+const CAPTION_CAP: i32 = 249;
+const TEXT_X: i32 = 16;
+const RULE_TOP: i32 = 218;
+const RULE_H: i32 = 47;
+/// Where the rule stands on page 1, where the distance takes the wider part, and on page 2.
+const TOTALS_RULE_X: i32 = 150;
+const ELEVATION_RULE_X: i32 = 116;
 
-/// Page 3's graph fields, stacked under the title bar.
-const GRAPH_TOP: i32 = 44;
-const GRAPH_H: i32 = 58;
-const GRAPH_GAP: i32 = 6;
+/// Page 3: two columns of readings, each a caption with a zone mark over a value, and the graphs
+/// under the upper pair. The columns' left edges and width, the rule between them, and the cap tops
+/// and boxes of each part.
+const COLUMN_X: [i32; 2] = [14, 128];
+const COLUMN_W: i32 = 96;
+const COLUMN_RULE_X: i32 = 120;
+const COLUMN_RULE: (i32, i32) = (44, 121);
+const MARK_W: i32 = 4;
+const MARK_TOP: i32 = 51;
+const MARK_H: i32 = 14;
+const SENSOR_CAPTION_DX: i32 = 10;
+const SENSOR_CAPTION_CAP: i32 = 50;
+const SENSOR_VALUE_CAP: i32 = 77;
+const BARS_TOP: i32 = 108;
+const BARS_BASE: i32 = 160;
+const SENSOR_RULE: i32 = 183;
+const LOWER_CAPTION_CAP: i32 = 200;
+const LOWER_VALUE_CAP: i32 = 224;
+/// The space between a value and its unit.
+const UNIT_GAP: i32 = 4;
 
-/// The ledger rows under the graphs: rows at a fixed pitch, each over a rule.
-const ROW_PITCH: i32 = 36;
-const ROW_RULE: i32 = 40;
+/// The page arrows left of the title bar's counter: their half width, and their gap to the counter.
+const PAGER_HALF: i32 = 4;
+const PAGER_GAP: i32 = 6;
 
 /// The Delete-ride row sits where the route detail's Delete-route row sits.
 const DELETE_ROW_H: i32 = 38;
@@ -141,20 +165,23 @@ impl RideDetailScreen {
         };
         // The title does not scroll: a scroll step on a map base would render the map again.
         let counter = self.counter(ride);
+        let counter_w = text_width(&counter, Font::Label) as i32;
+        let name = fit(&ride.name, w - 28 - counter_w - 2 * PAGER_GAP - 2 * PAGER_HALF, Font::Body);
         match self.page(ride) {
             0 => {
                 totals_page(cv, rx, ride);
-                name_chrome(cv, w, h, &ride.name, &counter);
+                name_chrome(cv, w, h, &name, &counter);
             }
             1 => {
-                name_frame(cv, w, h, &ride.name, &counter);
+                name_frame(cv, w, h, &name, &counter);
                 elevation_page(cv, rx, ride);
             }
             _ => {
-                name_frame(cv, w, h, &ride.name, &counter);
+                name_frame(cv, w, h, &name, &counter);
                 sensor_page(cv, rx, ride);
             }
         }
+        pager_arrows(cv, w - 14 - counter_w - PAGER_GAP - PAGER_HALF);
 
         if self.delete_enabled(rx.recording, rx.rides.len()) {
             let items = [MenuItem { label: rx.t(Msg::RideDetailDeleteRide), guard: Guard::HoldLoses }];
@@ -173,7 +200,8 @@ fn page_count(ride: &RideSummary) -> usize {
     }
 }
 
-/// The date, the map with the track, then distance and time over the average speed.
+/// The date, the map with the track, then the distance over the average speed beside the moving
+/// time.
 fn totals_page<D, F>(cv: &mut Canvas<D, F>, rx: &mut RenderFrame<'_, '_>, ride: &RideSummary)
 where
     D: DrawTarget,
@@ -189,10 +217,11 @@ where
     let d = DateTime::from_unix(ride.start_time);
     write_date_weekday(&mut when, &d, rx.settings.language);
     let _ = write!(when, " · {:02}:{:02}", d.hour, d.minute);
-    cv.text(&when, Point::new(14, DATE_Y), Font::Label, TextAlign::Left, SUBTEXT);
-    let dist = number(format_args!("{:.1}", units.dist(ride.distance_m as f32 / 1000.0)));
+    at_cap(cv, &when, 14, DATE_CAP, Font::Label, TextAlign::Left, SUBTEXT);
+
     let (dist_unit, speed_unit) = if units.is_imperial() { ("mi", "mph") } else { ("km", "km/h") };
-    detail_totals(cv, w, TOTALS_Y, &dist, dist_unit, &duration_hms(ride.moving_time_s as f32));
+    let mut dist = heapless::String::<16>::new();
+    let _ = write!(dist, "{:.1} {dist_unit}", units.dist(ride.distance_m as f32 / 1000.0));
     // The stored distance over the stored moving time, and `--` before any moving time.
     let mut speed = heapless::String::<16>::new();
     if ride.moving_time_s > 0 {
@@ -201,16 +230,32 @@ where
     } else {
         let _ = write!(speed, "-- {speed_unit}");
     }
-    cv.text(&speed, Point::new(16, SPEED_Y), Font::Label, TextAlign::Left, INK);
+    let left_room = TOTALS_RULE_X - 4 - TEXT_X;
+    let mut avg = heapless::String::<24>::new();
+    let _ = write!(avg, "{} {speed}", rx.t(Msg::RideDetailAvg));
+    // A long word for the average drops, and the speed stays.
+    let avg = if text_width(&avg, Font::Caption) as i32 <= left_room { avg.as_str() } else { speed.as_str() };
+    reading(cv, (TEXT_X, TextAlign::Left), &dist, avg, left_room);
+    let mut time = duration_hms(ride.moving_time_s as f32);
+    let _ = time.push_str(" h");
+    reading(cv, (w - TEXT_X, TextAlign::Right), &time, rx.t(Msg::TileRide), w - TEXT_X - TOTALS_RULE_X - 6);
+    cv.vline(TOTALS_RULE_X, RULE_TOP, RULE_H, 1, RULE);
 }
 
-/// The profile in page 1's map band, with the climb and the descent on page 1's first totals line.
-/// The descent comes from the opened ride, so it shows `--` until the fill lands.
+/// The high point over the profile in page 1's map band, then the climb beside the descent. The
+/// descent comes from the opened ride, so it shows `--` until the fill lands.
 fn elevation_page(cv: &mut impl Surface, rx: &RenderFrame<'_, '_>, ride: &RideSummary) {
     use palette::*;
     let w = rx.w;
     let units = rx.settings.units;
-    draw_profile(cv, rx.ride_profile, map_band(w), units, rx.t(Msg::RouteOverviewLoadingProfile));
+    let Some(profile) = rx.ride_profile else {
+        draw_profile(cv, None, map_band(w), units, rx.t(Msg::RouteOverviewLoadingProfile));
+        return;
+    };
+    // The high point is named over the band, so the band draws without its peak label.
+    let band = ElevationBand::whole_route(profile, map_band(w));
+    band.fill(cv, PARCHMENT_SHADE);
+    band.stroke(cv, AMBER);
     let elevation = |m: Option<u16>| {
         let mut s = heapless::String::<12>::new();
         let _ = match m {
@@ -219,12 +264,42 @@ fn elevation_page(cv: &mut impl Surface, rx: &RenderFrame<'_, '_>, ride: &RideSu
         };
         s
     };
+    let mut high = heapless::String::<32>::new();
+    let _ = write!(high, "{} {}", rx.t(Msg::RideDetailHighPoint), elevation(u16::try_from(profile.peak_ele_m()).ok()));
+    let font = fit_font(&high, w - 28, &[Font::Label, Font::Caption]);
+    at_cap(cv, &high, 14, DATE_CAP, font, TextAlign::Left, SUBTEXT);
     let up = elevation(Some(ride.climb_m));
     let down = elevation(rx.ride_facts.map(|f| f.descent_m));
-    climb_arrow(cv, 16, TOTALS_Y, true, INK);
-    cv.text(&up, Point::new(16 + ARROW_W + 4, TOTALS_Y), Font::Label, TextAlign::Left, INK);
-    cv.text(&down, Point::new(w - 16, TOTALS_Y), Font::Label, TextAlign::Right, INK);
-    climb_arrow(cv, w - 16 - text_width(&down, Font::Label) as i32 - ARROW_W - 4, TOTALS_Y, false, INK);
+    for (x, up, value, caption) in [
+        (TEXT_X - 1, true, &up, rx.t(Msg::StatfieldClimbed)),
+        (ELEVATION_RULE_X + 13, false, &down, rx.t(Msg::RideDetailDescended)),
+    ] {
+        let room = ELEVATION_RULE_X - 6 - TEXT_X - ARROW_W - 4;
+        let font = fit_font(value, room, &[Font::Body, Font::Label]);
+        let cap = FIGURE_CAP + (Font::Body.cap_height() - font.cap_height()) as i32;
+        climb_arrow(cv, x, cap - Font::Label.cap_top() as i32 + 1, up, INK);
+        at_cap(cv, value, x + ARROW_W + 4, cap, font, TextAlign::Left, INK);
+        at_cap(
+            cv,
+            &fit(caption, room + ARROW_W, Font::Caption),
+            x + 1,
+            CAPTION_CAP,
+            Font::Caption,
+            TextAlign::Left,
+            SUBTEXT,
+        );
+    }
+    cv.vline(ELEVATION_RULE_X, RULE_TOP, RULE_H, 1, RULE);
+}
+
+/// One reading under the band: the figure in Body, or in Label when only that fits `room`, over
+/// its caption, both aligned at `x`.
+fn reading(cv: &mut impl Surface, (x, align): (i32, TextAlign), figure: &str, caption: &str, room: i32) {
+    use palette::*;
+    let font = fit_font(figure, room, &[Font::Body, Font::Label]);
+    let cap = FIGURE_CAP + (Font::Body.cap_height() - font.cap_height()) as i32;
+    at_cap(cv, figure, x, cap, font, align, INK);
+    at_cap(cv, &fit(caption, room, Font::Caption), x, CAPTION_CAP, Font::Caption, align, SUBTEXT);
 }
 
 /// The profile's band: page 1's map band, inset like the route detail's profile.
@@ -232,55 +307,88 @@ fn map_band(w: i32) -> Rectangle {
     rect(12, MAP_TOP, w - 24, MAP_BOT - MAP_TOP)
 }
 
-/// The HR and power graphs over the whole ride, then the AVG RPM and KJ rows. Each shows only when
-/// the ride recorded it.
+/// The average heart rate and power, each with its zone mark and its graph over the whole ride,
+/// then the average cadence and the energy. Each shows only when the ride recorded it, and takes
+/// the next free column.
 fn sensor_page(cv: &mut impl Surface, rx: &RenderFrame<'_, '_>, ride: &RideSummary) {
     use palette::*;
     let w = rx.w;
     let limits = ride.limits;
-    let avg = rx.t(Msg::TileAvg);
     let facts = rx.ride_facts.unwrap_or(&RideTrackFacts::EMPTY);
-    let mut y = GRAPH_TOP;
-    let mut area = || {
-        let area = rect(MAP_X, y, w - 2 * MAP_X, GRAPH_H);
-        y += GRAPH_H + GRAPH_GAP;
-        area
-    };
+    let mut column = 0;
     if let Some(hr) = ride.avg_hr {
         let series = facts.hr().iter().map(|&v| u16::from(v));
-        let caption = caption(avg, rx.t(Msg::TileHr));
-        ride_graph(cv, area(), &caption, hr.into(), series, Metric::Hr, Metric::Hr.limit(limits));
+        sensor_column(cv, COLUMN_X[column], (rx.t(Msg::RideDetailAvgHr), hr.into(), "bpm"), series, Metric::Hr, limits);
+        column += 1;
     }
     if let Some(power) = ride.avg_power {
-        let caption = caption(avg, rx.t(Msg::TilePwrShort));
-        ride_graph(cv, area(), &caption, power, facts.power(), Metric::Power, Metric::Power.limit(limits));
+        let reading = (rx.t(Msg::RideDetailAvgPower), power, "W");
+        sensor_column(cv, COLUMN_X[column], reading, facts.power(), Metric::Power, limits);
+        column += 1;
     }
-    let mut row = y + 2;
-    let mut ledger = |caption: &str, value: heapless::String<8>| {
-        ledger_row(cv, w, row, caption, &value, "", None);
-        cv.hline(16, row + ROW_RULE, w - 32, RULE);
-        row += ROW_PITCH;
-    };
-    if let Some(cadence) = ride.avg_cadence {
-        ledger(&caption(avg, rx.t(Msg::TileRpm)), number(cadence));
+    if column > 1 {
+        cv.vline(COLUMN_RULE_X, COLUMN_RULE.0, COLUMN_RULE.1, 1, RULE);
     }
-    if let Some(kj) = ride.energy_kj {
-        ledger(rx.t(Msg::TileKj), number(kj));
+    let lower = [
+        ride.avg_cadence.map(|v| (rx.t(Msg::RideDetailAvgRpm), number(v), "")),
+        ride.energy_kj.map(|v| (rx.t(Msg::StatfieldKj), number(v), "kJ")),
+    ];
+    if lower.iter().any(Option::is_some) {
+        cv.hline(COLUMN_X[0], SENSOR_RULE, w - 2 * COLUMN_X[0], RULE);
+    }
+    for ((caption, value, unit), x) in lower.into_iter().flatten().zip(COLUMN_X) {
+        at_cap(
+            cv,
+            &fit(caption, COLUMN_W, Font::Caption),
+            x,
+            LOWER_CAPTION_CAP,
+            Font::Caption,
+            TextAlign::Left,
+            SUBTEXT,
+        );
+        value_with_unit(cv, x, LOWER_VALUE_CAP, &value, unit);
     }
 }
 
-/// One whole-ride graph field, tinted in the zone of the ride's average.
-fn ride_graph(
+/// One column of the sensor page at `x`: the caption, the value and its unit, and the graph of
+/// the whole ride. The mark and the bars take the zones of the ride's own limits.
+fn sensor_column(
     cv: &mut impl Surface,
-    area: Rectangle,
-    caption: &str,
-    avg: u16,
+    x: i32,
+    (caption, avg, unit): (&str, u16, &str),
     series: impl ExactSizeIterator<Item = u16> + Clone,
     m: Metric,
-    limit: Option<u32>,
+    limits: obc_formats::ride::EffortLimits,
 ) {
-    let zone = limit.map(|l| m.zone_of(avg.into(), l));
-    graph_field(cv, area, GraphBlock::Ride, caption, &number(avg), zone, series, m, limit);
+    use palette::*;
+    let limit = m.limit(limits);
+    let mark = limit.map_or(SUBTEXT, |l| ZONE[m.zone_of(avg.into(), l) as usize]);
+    cv.fill(rect(x, MARK_TOP, MARK_W, MARK_H), mark);
+    // The caption may run past the bars, as far as the column rule.
+    let caption = fit(caption, COLUMN_W - SENSOR_CAPTION_DX + 6, Font::Caption);
+    at_cap(cv, &caption, x + SENSOR_CAPTION_DX, SENSOR_CAPTION_CAP, Font::Caption, TextAlign::Left, INK);
+    value_with_unit(cv, x, SENSOR_VALUE_CAP, &number(avg), unit);
+    graph_bars(cv, rect(x, BARS_TOP, COLUMN_W, BARS_BASE - BARS_TOP), series, m, limit);
+    cv.hline(x, BARS_BASE, COLUMN_W, RULE);
+}
+
+/// A value in Display at `(x, cap)`, and its unit in Caption on the same baseline.
+fn value_with_unit(cv: &mut impl Surface, x: i32, cap: i32, value: &str, unit: &str) {
+    use palette::*;
+    at_cap(cv, value, x, cap, Font::Display, TextAlign::Left, INK);
+    let unit_cap = cap + Font::Display.cap_height() as i32 - Font::Caption.cap_height() as i32;
+    let ux = x + text_width(value, Font::Display) as i32 + UNIT_GAP;
+    at_cap(cv, unit, ux, unit_cap, Font::Caption, TextAlign::Left, SUBTEXT);
+}
+
+/// The page arrows in the title bar, centred on `cx`: Up and Down turn the pages.
+fn pager_arrows(cv: &mut impl Surface, cx: i32) {
+    let (k, cy) = (PAGER_HALF, 21);
+    for dy in [-1, 1] {
+        let tip = Point::new(cx, cy + dy * (k + 3));
+        stroke2(cv, Point::new(cx - k, cy + dy * 3), tip, palette::BAR_TEXT);
+        stroke2(cv, tip, Point::new(cx + k, cy + dy * 3), palette::BAR_TEXT);
+    }
 }
 
 fn delete_row(w: i32, h: i32) -> GuardedRowsGeometry {
@@ -290,14 +398,6 @@ fn delete_row(w: i32, h: i32) -> GuardedRowsGeometry {
 fn number(v: impl core::fmt::Display) -> heapless::String<8> {
     let mut s = heapless::String::new();
     let _ = write!(s, "{v}");
-    s
-}
-
-/// A caption from two catalog fragments, such as `AVG ` and `HR`.
-fn caption(avg: &str, metric: &str) -> heapless::String<16> {
-    let mut s = heapless::String::new();
-    let _ = s.push_str(avg);
-    let _ = s.push_str(metric);
     s
 }
 

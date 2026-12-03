@@ -20,7 +20,7 @@ use crate::Msg;
 use super::vocab::band::ElevationBand;
 use super::vocab::chrome::title_frame;
 use super::vocab::fmt::{dashes, write_distance_coarse};
-use super::vocab::tiles::{card, category_tile, graph_field, tile, waypoint_panel, zone_tile, GraphBlock};
+use super::vocab::tiles::{card, category_tile, graph_field, tile, waypoint_panel, zone_tile};
 use super::{palette, ClimbScreen, Ctx, MapScreen, Render, Screen, ScreenTick, Transition};
 
 /// Cursor scrub per Up/Down step, as a fraction of the whole route.
@@ -340,7 +340,7 @@ impl StatisticsScreen {
                 (Some(m), ..) => {
                     let limit = m.limit(rx.settings.effort_limits());
                     let history = rx.recorder.effort().history(m);
-                    graph_field(cv, area, GraphBlock::Live, &cell.caption, &cell.value, cell.zone, history, m, limit);
+                    graph_field(cv, area, &cell.caption, &cell.value, cell.zone, history, m, limit);
                 }
                 (None, Some(cat), _) => {
                     cv.round(area, 5, PARCHMENT_SHADE);

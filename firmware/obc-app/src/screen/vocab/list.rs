@@ -1,6 +1,6 @@
 //! The shared scrolling-list widget: the wrapping cursor ([`on_step`]), the window math
-//! ([`window_start`]), and [`draw_rows`], which walks the visible slots, paints the row cursor and
-//! the separators, and finishes with the scrollbar. Each screen keeps only its per-row body and
+//! ([`window_start`]), and [`draw_rows`], which walks the visible slots, paints the row cursor,
+//! and finishes with the scrollbar. Each screen keeps only its per-row body and
 //! its Press semantics. A settings page is not one of these: it is a [`rows`](super::rows) list.
 
 use core::fmt::Write;
@@ -37,14 +37,6 @@ pub(crate) fn window_start(selected: usize, visible: usize, total: usize) -> usi
     }
 }
 
-/// When [`draw_rows`] draws the hairline rule under a row (never under the last one).
-#[derive(Clone, Copy)]
-pub(crate) enum Separators {
-    None,
-    /// A rule under every row except the highlighted one.
-    Unselected,
-}
-
 /// Layout of a scrolling list.
 #[derive(Clone, Copy)]
 pub(crate) struct ListGeometry {
@@ -56,7 +48,6 @@ pub(crate) struct ListGeometry {
     pub row_gap: i32,
     /// Left and right inset of the row area from the panel edges.
     pub side_inset: i32,
-    pub separators: Separators,
     /// Slots the windowed area fits.
     pub visible: usize,
 }
@@ -64,26 +55,19 @@ pub(crate) struct ListGeometry {
 impl ListGeometry {
     /// Geometry for a list below the title bar: rows start at [`LIST_TOP`] and fit down to the
     /// 6 px margin above the bottom outline. A screen with a footer passes `h` minus it.
-    pub fn below_title(w: i32, h: i32, row_h: i32, row_gap: i32, side_inset: i32, separators: Separators) -> Self {
+    pub fn below_title(w: i32, h: i32, row_h: i32, row_gap: i32, side_inset: i32) -> Self {
         let visible = ((h - LIST_TOP - 6) / row_h).max(1) as usize;
-        ListGeometry { w, top: LIST_TOP, row_h, row_gap, side_inset, separators, visible }
+        ListGeometry { w, top: LIST_TOP, row_h, row_gap, side_inset, visible }
     }
 
     /// [`below_title`](Self::below_title), but the rows consume the whole viewport: the visible
     /// count comes from `nominal_row_h`, then the leftover is folded back into the pitch, so the
     /// last row lands flush with the bottom margin.
-    pub fn filling_below_title(
-        w: i32,
-        h: i32,
-        nominal_row_h: i32,
-        row_gap: i32,
-        side_inset: i32,
-        separators: Separators,
-    ) -> Self {
+    pub fn filling_below_title(w: i32, h: i32, nominal_row_h: i32, row_gap: i32, side_inset: i32) -> Self {
         let avail = h - LIST_TOP - 6;
         let visible = (avail / nominal_row_h).max(1);
         let row_h = avail / visible;
-        ListGeometry { w, top: LIST_TOP, row_h, row_gap, side_inset, separators, visible: visible as usize }
+        ListGeometry { w, top: LIST_TOP, row_h, row_gap, side_inset, visible: visible as usize }
     }
 }
 
@@ -102,8 +86,8 @@ impl RowCtx {
     }
 }
 
-/// Draw a windowed list: for each visible slot, the cursor fill, the screen's row body and the
-/// separator rule; then the scrollbar. `first` is signed, because a window can start before the
+/// Draw a windowed list: for each visible slot, the cursor fill and the screen's row body;
+/// then the scrollbar. `first` is signed, because a window can start before the
 /// list; slots outside `0..total` draw as empty space.
 pub(crate) fn draw_rows<S: Surface>(
     cv: &mut S,
@@ -127,15 +111,6 @@ pub(crate) fn draw_rows<S: Surface>(
             cv.round(area, 6, palette::AMBER);
         }
         row_fn(cv, RowCtx { index: idx, area, selected: is_selected });
-
-        let rule = match geo.separators {
-            Separators::None => false,
-            Separators::Unselected => !is_selected,
-        };
-        if rule && slot + 1 < geo.visible && idx + 1 < total {
-            let sx = geo.side_inset + 4;
-            cv.hline(sx, y + geo.row_h - 4, geo.w - 2 * sx, palette::RULE);
-        }
     }
 
     let sb_first = first.clamp(0, total.saturating_sub(geo.visible) as i32) as usize;
@@ -224,15 +199,7 @@ mod tests {
     }
 
     fn geo(visible: usize) -> ListGeometry {
-        ListGeometry {
-            w: 240,
-            top: LIST_TOP,
-            row_h: 46,
-            row_gap: 6,
-            side_inset: 14,
-            separators: Separators::None,
-            visible,
-        }
+        ListGeometry { w: 240, top: LIST_TOP, row_h: 46, row_gap: 6, side_inset: 14, visible }
     }
 
     /// Rows drawn for a signed window: `(index, y)` per body invocation.

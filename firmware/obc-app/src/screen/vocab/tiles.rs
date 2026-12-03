@@ -93,6 +93,32 @@ pub(crate) fn card(
     ink: u16,
     caption_ink: u16,
 ) {
+    card_text(cv, area, (value, unit, 0), caption, arrow, ink, caption_ink);
+}
+
+/// A [`card`] whose value is followed by a mark `mark_w` wide that the caller draws, centred with
+/// it. Returns the mark's left edge and the value's baseline.
+pub(crate) fn card_with_mark(
+    cv: &mut impl Surface,
+    area: Rectangle,
+    value: &str,
+    mark_w: i32,
+    caption: &str,
+    ink: u16,
+) -> Point {
+    card_text(cv, area, (value, "", mark_w), caption, false, ink, ink)
+}
+
+/// The text of a [`card`], with room for a mark after the value and its unit.
+fn card_text(
+    cv: &mut impl Surface,
+    area: Rectangle,
+    (value, unit, mark_w): (&str, &str, i32),
+    caption: &str,
+    arrow: bool,
+    ink: u16,
+    caption_ink: u16,
+) -> Point {
     let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
     let top = y + (h - CARD_BLOCK) / 2;
     let arrow_w = if arrow { ARROW_W } else { 0 };
@@ -102,7 +128,8 @@ pub(crate) fn card(
     let unit_w = text_width(unit, Font::Caption) as i32;
     let gap = if arrow_w + value_w + UNIT_GAP + unit_w <= room { UNIT_GAP } else { 1 };
     let unit_w = if unit.is_empty() || arrow_w + value_w + gap + unit_w > room { 0 } else { unit_w + gap };
-    let mut vx = x + (w - arrow_w - value_w - unit_w) / 2;
+    let mark_w = if mark_w > 0 { mark_w + UNIT_GAP } else { 0 };
+    let mut vx = x + (w - arrow_w - value_w - unit_w - mark_w) / 2;
     let vy = top - Font::Display.cap_top() as i32;
     if arrow {
         cv.triangle(Point::new(vx + 1, vy + 25), Point::new(vx + 14, vy + 25), Point::new(vx + 7, vy + 5), ink);
@@ -117,60 +144,30 @@ pub(crate) fn card(
     let caption = fit(caption, w - 4, Font::Caption);
     let cy = top + CARD_CAPTION_DY - Font::Caption.cap_top() as i32;
     cv.text(&caption, Point::new(x + w / 2, cy), Font::Caption, TextAlign::Center, caption_ink);
+    Point::new(vx + value_w + unit_w + UNIT_GAP, vy + Font::Display.cap_bottom() as i32)
 }
 
-/// The caption, the zone and the value of an effort tile. A riding block is a [`card`] captioned
-/// with the zone; the ride detail's block puts its caption over the value. With a zone the ink is
-/// black in both themes, because the zone tint does not change with the theme either.
-fn effort_block(
-    cv: &mut impl Surface,
-    area: Rectangle,
-    caption: &str,
-    value: &str,
-    zone: Option<u8>,
-    block: GraphBlock,
-) {
+/// The value of an effort tile over its caption and zone. With a zone the ink is black in both
+/// themes, because the zone tint does not change with the theme either.
+fn effort_block(cv: &mut impl Surface, area: Rectangle, caption: &str, value: &str, zone: Option<u8>) {
     use palette::*;
     let ink = if zone.is_some() { ON_ACCENT } else { INK };
-    if block == GraphBlock::Live {
-        let mut label: heapless::String<24> = heapless::String::new();
-        let _ = label.push_str(caption);
-        if let Some(z) = zone {
-            let _ = write!(label, " Z{}", z + 1);
-        }
-        card(cv, area, value, "", &label, false, ink, ink);
-        return;
+    let mut label: heapless::String<24> = heapless::String::new();
+    let _ = label.push_str(caption);
+    if let Some(z) = zone {
+        let _ = write!(label, " Z{}", z + 1);
     }
-    let (x, y) = (area.top_left.x, area.top_left.y);
-    let cy = y + ((area.size.height as i32 - 48) / 2).max(4);
-    let caption = fit(caption, area.size.width as i32 - 11, Font::Label);
-    cv.text(&caption, Point::new(x + 5, cy), Font::Label, TextAlign::Left, if zone.is_some() { ink } else { SUBTEXT });
-    cv.text(value, Point::new(x + 8, cy + 18), Font::Display, TextAlign::Left, ink);
+    card(cv, area, value, "", &label, false, ink, ink);
 }
 
 /// A heart-rate or power tile filled with its zone colour.
 pub(crate) fn zone_tile(cv: &mut impl Surface, area: Rectangle, caption: &str, value: &str, zone: u8) {
     cv.round(area, 5, palette::ZONE[zone as usize]);
-    effort_block(cv, area, caption, value, Some(zone), GraphBlock::Live);
+    effort_block(cv, area, caption, value, Some(zone));
 }
 
-/// The number block of a graph field.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum GraphBlock {
-    /// The riding field: the value over a short caption with the zone.
-    Live,
-    /// The ride detail: wide enough for `AVG PWR`, and without the zone.
-    Ride,
-}
-
-impl GraphBlock {
-    fn width(self) -> i32 {
-        match self {
-            GraphBlock::Live => 78,
-            GraphBlock::Ride => 96,
-        }
-    }
-}
+/// The width of a graph field's number block: the value over a short caption with the zone.
+const GRAPH_BLOCK_W: i32 = 78;
 
 /// The block colour continues as this frame around the graph panel.
 const GRAPH_FRAME: i32 = 2;
@@ -182,7 +179,6 @@ const GRAPH_FRAME: i32 = 2;
 pub(crate) fn graph_field(
     cv: &mut impl Surface,
     area: Rectangle,
-    block: GraphBlock,
     caption: &str,
     value: &str,
     zone: Option<u8>,
@@ -193,16 +189,16 @@ pub(crate) fn graph_field(
     use palette::*;
     let (x, y) = (area.top_left.x, area.top_left.y);
     let (w, h) = (area.size.width as i32, area.size.height as i32);
-    let (b, left) = (GRAPH_FRAME, block.width());
+    let (b, left) = (GRAPH_FRAME, GRAPH_BLOCK_W);
     cv.round(area, 5, zone.map_or(PARCHMENT_SHADE, |z| ZONE[z as usize]));
     cv.round(rect(x + left, y + b, w - left - b, h - 2 * b), 3, PARCHMENT);
-    effort_block(cv, rect(x, y, left, h), caption, value, zone, block);
+    effort_block(cv, rect(x, y, left, h), caption, value, zone);
     graph_bars(cv, rect(x + left + 3, y + b + 1, w - left - b - 6, h - 2 * b - 2), values, m, limit);
 }
 
 /// One bar per value, each in its zone. The scale is the metric's graph span of the limit; without
 /// a limit, the values' own peak stands in for it.
-fn graph_bars(
+pub(crate) fn graph_bars(
     cv: &mut impl Surface,
     area: Rectangle,
     values: impl ExactSizeIterator<Item = u16> + Clone,

@@ -19,7 +19,7 @@ use obc_ports::Fix;
 
 use super::vocab::chrome::{empty_state, stroke2};
 use super::vocab::fmt::write_distance_coarse;
-use super::vocab::list::{self, ListGeometry, Separators};
+use super::vocab::list::{self, ListGeometry};
 use super::vocab::marquee::MarqueeFrame;
 use super::{palette, Ctx, PoiDetailScreen, Render, Screen, Transition};
 
@@ -226,7 +226,7 @@ impl PoiListScreen {
             .collect();
         let total = visible.len();
 
-        let geo = ListGeometry::filling_below_title(w, h, ROW_H, 6, super::vocab::rows::ROW_X, Separators::None);
+        let geo = ListGeometry::filling_below_title(w, h, ROW_H, 6, super::vocab::rows::ROW_X);
         let pos = visible.iter().position(|i| *i == self.selected).map_or(0, |i| i + 1);
         let title = rx.t(super::poi_menu::category_msg(self.category));
         list::list_frame(cv, w, h, title, pos, total, geo.visible);

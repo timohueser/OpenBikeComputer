@@ -938,7 +938,7 @@ impl ContextDrawerScreen {
         if self.draws_hero() {
             let bike = crate::settings::BikeType::from_u8(self.staged).unwrap_or_default();
             let name = crate::settings::bike_type_name(bike, rx.settings.language);
-            super::ride_start::draw_staged(cv, rx.w, bike, name);
+            super::ride_start::draw_staged(cv, rx, bike, name);
         }
         sheet::frame(cv, rx.w, top, sheet_h, Edge::Bottom);
         match self.motion.page_offsets(rx.now_ms, MOTION, rx.w, self.page == Page::Root) {

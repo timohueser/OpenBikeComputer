@@ -10,7 +10,7 @@ use obc_render::{
 
 use crate::input::Gesture;
 use crate::screen::vocab::chrome::empty_state;
-use crate::screen::vocab::list::{self, ListGeometry, Separators};
+use crate::screen::vocab::list::{self, ListGeometry};
 use crate::screen::vocab::rows::{self, Guard, ROW_GAP, ROW_ONE, ROW_X};
 use crate::screen::{Ctx, Render, Transition};
 use crate::stat_fields::StatField;
@@ -52,7 +52,7 @@ impl AddFieldScreen {
         let (w, h) = (rx.w, rx.h);
         let avail = hidden(&rx.settings.stat_fields);
         let total = avail.len();
-        let geo = ListGeometry::below_title(w, h, ROW_ONE + ROW_GAP, ROW_GAP, ROW_X, Separators::None);
+        let geo = ListGeometry::below_title(w, h, ROW_ONE + ROW_GAP, ROW_GAP, ROW_X);
 
         let sel = if total == 0 { 0 } else { self.selected.min(total - 1) };
         list::list_frame(cv, w, h, rx.t(Msg::AddFieldTitle), sel + 1, total, geo.visible);
