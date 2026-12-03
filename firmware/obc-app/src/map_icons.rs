@@ -136,6 +136,12 @@ impl MapIcons {
         self.marks.is_empty()
     }
 
+    /// Whether a query is open. [`prepare`](Self::prepare) steps an open query on every call, so a
+    /// host can run it to its end inside one pass.
+    pub fn loading(&self) -> bool {
+        self.query.is_some() || self.landmarks.is_some()
+    }
+
     pub fn wake_in(&self, now: u32) -> Option<u32> {
         self.next_at.map(|due| if now.wrapping_sub(due) < 0x8000_0000 { 0 } else { due.wrapping_sub(now) })
     }
@@ -187,7 +193,7 @@ impl MapIcons {
                     }
                 }
             }
-        } else if self.wake_in(now) != Some(0) {
+        } else if !pending && self.wake_in(now) != Some(0) {
             return;
         }
         if self.advance(reader).is_err() {
@@ -713,6 +719,41 @@ mod tests {
         assert!(icons.marks.is_empty(), "replacement never retains stale marks after failed reads");
         settle(&mut icons, None, &vp, &settings);
         assert!(icons.coverage.is_none());
+    }
+
+    #[test]
+    fn a_parked_map_steps_icons_in_the_pass_and_repaints_once() {
+        use crate::screen::{MapScreen, Screen, Transition};
+        let bytes = map();
+        let source = SliceSource(&bytes);
+        let tables = MapTables::parse(&source).unwrap();
+        let cache = MapCache::new();
+        let reader = Reader::new(&source, &tables, &cache);
+        let vp = view();
+        let mut app = crate::App::new(crate::AppState::new(vp.cam_lon, vp.cam_lat, vp.zoom));
+        app.set_settings(Settings { map_landmarks: false, ..Settings::default() });
+        crate::screen::apply(&mut app.ui.stack, Transition::Push(Screen::Map(MapScreen::new())));
+        app.advance_animations(obc_ports::InputClock(1_000));
+        let mut scratch = std::boxed::Box::new(obc_render::RenderScratch::new());
+        let mut panel = crate::harness::support::Buf::new(240, 320);
+        app.render_frame(Some(&mut scratch), &mut panel, &reader, None, 240.0, 320.0, |_| {
+            embedded_graphics::pixelcolor::Rgb888::new(0, 0, 0)
+        });
+        let _ = app.take_dirty();
+        assert!(app.ui.map_icons.loading(), "one render's bounded steps leave the query open");
+
+        app.advance_animations(obc_ports::InputClock(1_001));
+        assert!(!app.take_dirty().map, "a due icon step does not redraw the map");
+        let mut steps = 0;
+        let mut repaints = 0;
+        while app.map_icons_pending() {
+            steps += 1;
+            repaints += usize::from(app.prepare_map_icons(Some(&reader)));
+        }
+        assert!(steps > 1, "the host runs several steps within one pass");
+        assert_eq!(repaints, 1, "the query asks for one repaint, when it closes");
+        assert_eq!(app.ui.map_icons.marks.len(), 8, "the default categories and the summit");
+        assert_eq!(app.ui.map_icons.wake_in(1_001), None, "a closed query arms no wake");
     }
 
     #[test]

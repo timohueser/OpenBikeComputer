@@ -4,17 +4,17 @@ test('reading pages share the theme preference and fit a narrow phone', async ({
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 320, height: 760 });
   await page.goto('/docs/');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.getByRole('button', { name: 'Dark mode', exact: true }).click();
   for (const path of ['/blog/', '/blog/the-site-has-a-log-now/', '/docs/software/formats/', '/docs/impressum/', '/docs/datenschutz/']) {
     await page.goto(path);
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-    await expect(page.getByRole('button', { name: 'Dark mode', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.getByRole('button', { name: 'Dark mode', exact: true })).toHaveAttribute('aria-pressed', 'true');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   }
   await page.getByRole('button', { name: 'Dark mode', exact: true }).click();
   await page.goto('/');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
 
 test('guide images fit their column at phone and desktop widths', async ({ page }) => {
@@ -100,7 +100,7 @@ test('global navigation remains available on mobile and restores keyboard focus'
 test('landing anchors stay below the sticky header', async ({ page }) => {
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const anchor of ['demo', 'features']) {
+    for (const anchor of ['demo', 'planner', 'device']) {
       // Each case is a deep link, independent of a previous smooth scroll or resize.
       await page.goto('about:blank');
       await page.goto(`/#${anchor}`);

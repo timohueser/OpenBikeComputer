@@ -5,13 +5,15 @@ import { PAGE, type PageData } from '../stream/heights';
 import { TILE_ZOOM, type TerrainSource, stopped } from '../stream/terrain';
 import { NEAR, STAMP_WORDS, type NodeStamps } from './bins';
 import { CELL_LEVEL, COARSEST, distances, FINEST, key, MAP, size, type Node } from './lod';
+import type { Source } from './model';
 
 /** The level of the pages that fill the holes: one small tile of zoom 6 spans a view, so the view's own coarse tiles can come after the near field. */
 const FILL = 7;
 /** Pages that arrive or are synthesized per frame at most. */
 export const ARRIVALS = 16;
-/** The modes of a stamp job, as in stamp.wgsl. */
-export const MODE = { HEIGHTS: 1, MASK: 4 } as const;
+/** The modes of a stamp job, as in stamp.wgsl; a stroked job's tile in the atlas lies in the bits from TILE_SHIFT on. */
+export const MODE = { HEIGHTS: 1, LOOKUP: 2, MASK: 4, STROKED: 8, TILE_SHIFT: 8 } as const;
+const NO_WAYS: Source = { kind: 'none' };
 /**
  * While the camera moves, a page that holds a slot ranks as if it were this share as far: another takes its room only
  * when it is nearer by the rest, so a page at the edge of a full pool does not leave and come back as the eye moves. A
@@ -53,12 +55,18 @@ export interface Page {
     mask?: number;
     /** The write of its drawn heights, counted over all pages: a reader of them (`reads`) reads again when it changes. */
     made?: number;
+    /** Where it took its ways from when it was stamped (`StampSource.ways`). */
+    ways?: Source['kind'];
 }
 
-/** What stamps a node: the binned features, while they are known. `get` asks for them, `known` does not. */
+/**
+ * What stamps a node: the binned features, while they are known (`get` asks for them, `known` does not), and where its
+ * ways come from (none without `ways`).
+ */
 export interface StampSource {
     get(node: Node): NodeStamps | undefined;
     known(node: Node): NodeStamps | undefined;
+    ways?(node: Node): Source;
 }
 
 const NO_STAMPS: StampSource = { get: () => ({ data: null, heights: false, mask: false }), known: () => ({ data: null, heights: false, mask: false }) };
@@ -73,6 +81,9 @@ export interface Stamp {
     target: number;
     data: Uint32Array<ArrayBuffer> | null;
     mode: number;
+    /** Where the job takes its ways from, none where undefined; a stroke job's tile in the atlas. */
+    ways?: Source;
+    tile?: number;
 }
 
 /** The GPU work of one frame, in order: uploads and syntheses, the stamps, then the LOD map. */
@@ -310,13 +321,13 @@ export class Pages {
     }
 
     /**
-     * Stamps the pages of `level` or finer inside node `area` again: a synthesized page leaves, a stored
-     * page loses its stamped copy and its mask. Until then the coarser page draws.
+     * Stamps the pages of `level` or finer inside node `area` again whose ways come from elsewhere now: a synthesized
+     * page leaves, a stored page loses its stamped copy and its mask. Until then the coarser page draws.
      */
     restamp(area: Node): void {
         for (const [name, page] of this.pages) {
             const { level, x, y } = page.node, up = level - area.level;
-            if (up < 0 || x >> up !== area.x || y >> up !== area.y || page.drawn === undefined) continue;
+            if (up < 0 || x >> up !== area.x || y >> up !== area.y || page.drawn === undefined || page.ways === this.ways(page.node).kind) continue;
             if (page.mask !== undefined) this.maskFree.push(page.mask);
             if (page.copy !== undefined) this.free.stored.push(page.copy);
             page.mask = page.copy = page.drawn = undefined;
@@ -361,13 +372,15 @@ export class Pages {
         });
         const missing = inputs.filter(({ near, page }) => !page?.ready && this.stored(near) !== 'no');
         for (const { near, page } of missing) if (!page) this.load(near);
-        if (missing.length || !stamps || this.busy(work, stamps.data?.length)) return;
+        const ways = this.ways(node);
+        if (missing.length || !stamps || this.busy(work, stamps.data?.length) || this.strokesFull(work, ways)) return;
         const synth = this.allocate(node, 'synth', this.range(ancestor)!, true);
         if (!synth) return;
         synth.drawn = synth.slot;
+        synth.ways = ways.kind;
         if (stamps.data) {
             const mode = (stamps.heights ? MODE.HEIGHTS : 0) | (holders.has(key(node)) && this.mask(synth, holders, work) ? MODE.MASK : 0);
-            if (mode) work.stamps.push({ page: synth, out: work.syntheses.length, target: synth.slot, data: stamps.data, mode });
+            if (mode) work.stamps.push({ page: synth, out: work.syntheses.length, target: synth.slot, data: stamps.data, mode, ways, tile: this.tile(work, ways) });
         }
         work.syntheses.push({ page: synth, stored: ancestor.level });
     }
@@ -404,8 +417,11 @@ export class Pages {
         for (const node of holders.values()) {
             const page = this.pages.get(key(node)), data = this.stamps.get(node)?.data;
             if (!page || !data || page.kind !== 'synth' || page.drawn === undefined || page.mask !== undefined || synthesized.has(page)) continue;
-            if (this.busy(work, data.length) || !this.mask(page, holders, work)) return;
-            work.stamps.push({ page, out: 0, target: page.slot, data, mode: MODE.MASK });
+            if (this.busy(work, data.length)) return;
+            const ways = this.ways(node);
+            if (this.strokesFull(work, ways) || !this.mask(page, holders, work)) continue;
+            page.ways = ways.kind;
+            work.stamps.push({ page, out: 0, target: page.slot, data, mode: MODE.MASK, ways, tile: this.tile(work, ways) });
         }
     }
 
@@ -413,6 +429,20 @@ export class Pages {
     private busy(work: Work, words = 0): boolean {
         const used = work.stamps.reduce((sum, { data }) => sum + (data?.length ?? 0), 0);
         return work.uploads.length + work.syntheses.length + copies(work).length >= ARRIVALS || work.stamps.length >= ARRIVALS || used + words > STAMP_WORDS;
+    }
+
+    /** Whether a job that takes its ways from `ways` finds no tile in the stroke atlas, which has `strokeTiles`. */
+    private strokesFull(work: Work, ways: Source): boolean {
+        return ways.kind === 'strokes' && this.tile(work, ways)! >= this.budget.strokeTiles;
+    }
+
+    /** The tile of the next stroke job of the frame: one per stroke job, in the order of the stamps. */
+    private tile(work: Work, ways: Source): number | undefined {
+        return ways.kind === 'strokes' ? work.stamps.filter(stamp => stamp.ways?.kind === 'strokes').length : undefined;
+    }
+
+    private ways(node: Node): Source {
+        return this.stamps.ways?.(node) ?? NO_WAYS;
     }
 
     /**

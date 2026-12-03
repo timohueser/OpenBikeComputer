@@ -6,6 +6,12 @@
 # Fixed-width layouts (stat-tile captions, settings values, the waypoint panel) are
 # abbreviated to fit; format glue (leading/trailing spaces, \n) is preserved verbatim.
 
+# --- The exits: OK closes a notice, Cancel leaves a decision, Close leaves an offer ---
+[exit]
+ok = "OK"
+cancel = "Abbrechen"
+close = "Schließen"
+
 # --- The Menu overlay ---
 [menu]
 title = "MENÜ"
@@ -301,7 +307,8 @@ searching = "Suche"
 connecting = "Verbinde"
 connected = "Verbunden"
 scanning = "Suche..."
-forget = "Entfernen"
+hold = "Entfernen:"
+to_forget = "halten"
 wake_strap = "Gurt anlegen"
 wake_cranks = "Kurbel drehen"
 
@@ -414,7 +421,6 @@ no_days = "Keine Tage"
 title = "TOUR LÖSCHEN"
 warn = "Löscht die Tour und alle Routen"
 confirm = "Alles löschen"
-cancel = "Abbrechen"
 
 # --- Route overview screen ---
 [route_overview]
@@ -433,7 +439,6 @@ new_route = "NEUE ROUTE"
 [route_received]
 title = "ROUTE ERHALTEN"
 view_route = "Route ansehen"
-dismiss = "Verwerfen"
 route_removed = "Route entfernt"
 updated_title = "ROUTE AKTUAL."
 active_route = "Aktive Route"
@@ -444,7 +449,6 @@ new_version = "der neuen Version"
 [trip_received]
 title = "TOUR ERHALTEN"
 view_trip = "Tour ansehen"
-dismiss = "Verwerfen"
 route_one = "Route"
 routes = "Routen"
 trip_removed = "Tour entfernt"
@@ -455,7 +459,6 @@ received_title = "ROUTE ERHALTEN"
 active_title = "ROUTE AKTIV"
 swap = "Route tauschen"
 finish_new = "Beenden & neu"
-cancel = "Abbrechen"
 route_removed = "Route entfernt"
 recording = "Fahrt läuft"
 
@@ -486,7 +489,6 @@ ride_to_start = "Zum Start fahren"
 then_route = ", dann Route"
 join_nearest = "Nächster Einstieg"
 away_at = " weg, bei "
-cancel = "Abbrechen"
 
 # --- Arrival at the end of the route ---
 [arrival]
@@ -521,7 +523,6 @@ trip_done = "TOUR FERTIG"
 tomorrow = "MORGEN"
 # After the time estimate: "~3:30 h est."
 est = "gesch."
-ok = "OK"
 
 # --- Ersteinrichtung ---
 [setup]
@@ -570,13 +571,11 @@ repair_failed = "Nicht repariert"
 discard_failed = "Nicht verworfen"
 unrepairable = "Karte defekt"
 retry = "Wiederholen"
-leave = "Zurück"
 
 # --- Route-less ride start card ---
 [ride_start]
 title = "FAHRT"
 start_ride = "Fahrt starten"
-back = "Zurück"
 gps = "GPS"
 fix = "Fix"
 searching = "suche.."
@@ -619,7 +618,6 @@ confirm_title = "INSTALLIEREN"
 same_version = "Diese Version ist bereits installiert."
 no_undo = "Kein automatisches Zurücksetzen."
 install = "Installieren"
-cancel = "Abbrechen"
 preparing = "Vorbereiten..."
 installing = "Update wird installiert"
 installing_body = "Die LED blinkt während der Installation. Danach startet das Gerät neu."
@@ -743,7 +741,6 @@ planning_route = "Route berechnen"
 add_stop = "Umweg"
 go_here = "Hierhin"
 saving = "Speichern"
-back_map = "Zur Karte"
 visit_unavailable = "Kein Besuch"
 more_landmarks = "Weitere Orte"
 within = "Im Umkreis"

@@ -10,7 +10,7 @@ use obc_render::Surface;
 
 use super::vocab::card::{ActionRows, CardEvent};
 use super::vocab::chrome::title_frame;
-use super::vocab::rows::{draw_prompt, PromptOption};
+use super::vocab::rows::{draw_prompt, Guard, PromptOption};
 use super::{Ctx, Render, Transition};
 use crate::card_scheduler::CardPermit;
 use crate::input::Gesture;
@@ -62,8 +62,9 @@ impl ArrivalScreen {
         rows
     }
 
-    fn guards(rows: &[Row]) -> heapless::Vec<bool, 3> {
-        rows.iter().map(|&row| row == Row::Finish).collect()
+    /// Finish ride needs a hold. It saves the ride, so nothing is lost.
+    fn guards(rows: &[Row]) -> heapless::Vec<Guard, 3> {
+        rows.iter().map(|&row| if row == Row::Finish { Guard::Hold } else { Guard::Press }).collect()
     }
 
     /// True when the highlighted row fills for a hold, which makes the app repaint that fill.
@@ -126,13 +127,13 @@ impl ArrivalScreen {
                 Row::Finish => PromptOption {
                     label: rx.t(Msg::ArrivalFinish),
                     hint: Some(rx.t(Msg::ArrivalFinishHint)),
-                    guard: true,
+                    guard: Guard::Hold,
                 },
-                Row::RideOn => PromptOption { label: &ride_on, hint: Some(&ride_on_hint), guard: false },
+                Row::RideOn => PromptOption { label: &ride_on, hint: Some(&ride_on_hint), guard: Guard::Press },
                 Row::KeepRiding => PromptOption {
                     label: rx.t(Msg::ArrivalKeepRiding),
                     hint: Some(rx.t(Msg::ArrivalKeepRidingHint)),
-                    guard: false,
+                    guard: Guard::Press,
                 },
             };
             let _ = options.push(option);

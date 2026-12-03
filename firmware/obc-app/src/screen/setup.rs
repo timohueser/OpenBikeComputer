@@ -6,7 +6,7 @@
 //! `SetupStep::ORDER`, its screen, and its arm in [`screen`].
 //!
 //! The first step is Hello: a greeting in the four UI languages, because the language is not chosen
-//! yet. Every step after it is a titled page: [`title_bar`] at its head and the [`hint`] at its
+//! yet. Every step after it is a titled page: [`title_bar`] at its head and the [`foot`] at its
 //! foot. The last step, All set, sums up the setup, and its Select opens Home.
 
 use core::fmt::Write;
@@ -32,9 +32,10 @@ use super::vocab::chrome::{
     card_check, copy_w, row_check, title_frame, wrapped, wrapped_line_pitch, LIST_TOP, ROW_CHECK_HALF, TITLE_BAR_H,
 };
 use super::vocab::flags::{FLAG_H, FLAG_W};
+use super::vocab::foot::{foot, Part, FOOT_H};
 use super::vocab::list::on_step;
 use super::vocab::rows::{
-    action_row, choice_row, nav_row, row_rect, row_tick, Line2, ROW_GAP, ROW_ONE, ROW_TWO, ROW_X,
+    action_row, choice_row, nav_row, row_rect, row_tick, Guard, Line2, ROW_GAP, ROW_ONE, ROW_TWO, ROW_X,
 };
 use super::vocab::tiles::{tile, zone_tile};
 use super::{palette, Ctx, Render, Screen, Transition};
@@ -192,7 +193,7 @@ impl SetupLanguageScreen {
         let lang = self.0.cursor();
         title_bar(cv, rx.w, rx.h, SetupStep::Language, t(Msg::LanguageTitle, lang));
         self.0.draw_list(cv, rx);
-        hint(cv, rx.w, rx.h, true, t(Msg::SetupChoose, lang), Some(Key::Ok(t(Msg::SetupOk, lang))));
+        foot(cv, rx.w, rx.h, lang, &[Part::UpDown, Part::Text(t(Msg::SetupChoose, lang)), Part::Ok]);
     }
 }
 
@@ -244,9 +245,9 @@ impl SetupButtonsScreen {
         let y = wrapped(cv, rx.t(Msg::SetupHoldBack), w / 2, TIP_TOP, copy_w(w), Font::Label, INK);
         wrapped(cv, rx.t(Msg::SetupMenuAnywhere), w / 2, y, copy_w(w), Font::Label, SUBTEXT);
         if self.learnt() {
-            hint(cv, w, h, false, rx.t(Msg::SetupContinue), Some(Key::Ok(rx.t(Msg::SetupOk))));
+            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupContinue)), Part::Ok]);
         } else {
-            hint(cv, w, h, false, rx.t(Msg::SetupPressEach), None);
+            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupPressEach))]);
         }
     }
 }
@@ -317,11 +318,11 @@ impl SetupUnitsScreen {
             let name = units.name(rx.settings.language);
             nav_row(cv, area, name, Some(Line2::text(symbols)), units == self.0, true, false);
             if units == rx.settings.units {
-                row_tick(cv, area);
+                row_tick(cv, area, units == self.0);
             }
         }
         ride_preview(cv, rx, self.0);
-        hint(cv, w, h, true, rx.t(Msg::SetupChoose), Some(Key::Ok(rx.t(Msg::SetupOk))));
+        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
@@ -356,7 +357,7 @@ impl SetupThemeScreen {
             choice_row(cv, area, name, theme == self.0, committed, |cv, x, y| swatch(cv, x, y, theme));
         }
         ride_preview(cv, rx, rx.settings.units);
-        hint(cv, w, h, true, rx.t(Msg::SetupChoose), Some(Key::Ok(rx.t(Msg::SetupOk))));
+        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
@@ -418,9 +419,9 @@ impl SetupSensorsScreen {
             }
             nav_row(cv, area, rx.t(kind_msg(slot)), Some(Line2::text(&line)), slot == self.selected, true, false);
         }
-        let y = h - 8 - HINT_H - 12 - ROW_ONE;
+        let y = h - 8 - FOOT_H - 12 - ROW_ONE;
         continue_row(cv, rx, y, any_sensor_saved(rx.settings), self.selected == SKIP);
-        hint(cv, w, h, true, rx.t(Msg::SetupChoose), Some(Key::Ok(rx.t(Msg::SetupOk))));
+        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
@@ -451,8 +452,12 @@ impl SetupSensorScanScreen {
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         let (w, h) = (rx.w, rx.h);
         title_bar(cv, w, h, SetupStep::Sensors, rx.t(scan_title(self.0.slot as usize)));
-        self.0.draw_list(cv, rx, h - 8 - HINT_H - 12);
-        hint(cv, w, h, true, rx.t(Msg::SetupChoose), Some(Key::Ok(rx.t(Msg::SetupOk))));
+        self.0.draw_list(cv, rx, h - 8 - FOOT_H - 12);
+        if self.0.searching(rx.sensor_scan_hits) {
+            foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
+        } else {
+            foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
+        }
     }
 }
 
@@ -474,7 +479,7 @@ impl SetupQrScreen {
         let (w, h) = (rx.w, rx.h);
         title_bar(cv, w, h, SetupStep::Qr, rx.t(Msg::SetupQr));
         code_page(cv, rx);
-        hint(cv, w, h, false, rx.t(Msg::SetupNoApp), Some(Key::Back));
+        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupNoApp)), Part::Back]);
     }
 }
 
@@ -524,12 +529,12 @@ impl SetupNoAppScreen {
             }
             y += 10;
         }
-        let top = h - 8 - HINT_H - 12 - 2 * ROW_ONE - ROW_GAP;
+        let top = h - 8 - FOOT_H - 12 - 2 * ROW_ONE - ROW_GAP;
         for (i, label) in [Msg::SetupShowCode, Msg::SetupSkip].into_iter().enumerate() {
             let area = row_rect(top + i as i32 * (ROW_ONE + ROW_GAP), w, ROW_ONE);
-            action_row(cv, area, rx.t(label), None, i == self.selected, true, false, 0.0);
+            action_row(cv, area, rx.t(label), None, i == self.selected, true, Guard::Press, 0.0);
         }
-        hint(cv, w, h, true, rx.t(Msg::SetupChoose), Some(Key::Ok(rx.t(Msg::SetupOk))));
+        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
@@ -552,10 +557,10 @@ impl SetupPairedScreen {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
         title_bar(cv, w, h, SetupStep::Qr, rx.t(Msg::SetupPairedTitle));
-        let mid = (TITLE_BAR_H + h - 8 - HINT_H) / 2;
+        let mid = (TITLE_BAR_H + h - 8 - FOOT_H) / 2;
         card_check(cv, Point::new(w / 2, mid - 24), 24);
         cv.text(rx.t(Msg::SetupPhonePaired), Point::new(w / 2, mid + 14), Font::Body, TextAlign::Center, INK);
-        hint(cv, w, h, false, rx.t(Msg::SetupContinue), Some(Key::Ok(rx.t(Msg::SetupOk))));
+        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupContinue)), Part::Ok]);
     }
 }
 
@@ -642,7 +647,7 @@ impl SetupEffortScreen {
                 }
             }
         }
-        hint(cv, w, h, true, rx.t(Msg::SetupChoose), Some(Key::Ok(rx.t(Msg::SetupOk))));
+        foot(cv, w, h, rx.settings.language, &[Part::UpDown, Part::Text(rx.t(Msg::SetupChoose)), Part::Ok]);
     }
 }
 
@@ -690,7 +695,7 @@ impl SetupAllSetScreen {
             let y = SUMMARY.0 + 3 * SUMMARY.1 + 10;
             cv.text(rx.t(Msg::SetupAddLater), Point::new(w / 2, y), Font::Caption, TextAlign::Center, SUBTEXT);
         }
-        hint(cv, w, h, false, rx.t(Msg::SetupLetsRide), Some(Key::Ok(rx.t(Msg::SetupOk))));
+        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::SetupLetsRide)), Part::Ok]);
     }
 }
 
@@ -722,13 +727,13 @@ fn skipped(lines: &[(bool, heapless::String<24>)]) -> bool {
 /// has no chevron.
 fn continue_row(cv: &mut impl Surface, rx: &Render, y: i32, chosen: bool, selected: bool) {
     let label = rx.t(if chosen { Msg::SetupContinue } else { Msg::SetupSkip });
-    action_row(cv, row_rect(y, rx.w, ROW_ONE), label, None, selected, true, false, 0.0);
+    action_row(cv, row_rect(y, rx.w, ROW_ONE), label, None, selected, true, Guard::Press, 0.0);
 }
 
 /// The sample ride the preview shows: a speed in km/h and a distance in km.
 const SAMPLE: (f32, f32) = (24.5, 86.4);
 
-/// Two ride tiles over the [`hint`], so a step shows what it changes on the ride screens.
+/// Two ride tiles over the [`foot`], so a step shows what it changes on the ride screens.
 fn ride_preview(cv: &mut impl Surface, rx: &Render, units: Units) {
     use palette::*;
     let (mut speed, mut dist) = (heapless::String::<8>::new(), heapless::String::<8>::new());
@@ -740,12 +745,12 @@ fn ride_preview(cv: &mut impl Surface, rx: &Render, units: Units) {
     }
 }
 
-/// The left (`i` 0) or right preview tile over the [`hint`]. The tiles sit at one place on every
+/// The left (`i` 0) or right preview tile over the [`foot`]. The tiles sit at one place on every
 /// step, so a step changes them in place.
 fn preview_tile(rx: &Render, i: usize) -> Rectangle {
     let (gap, tile_h) = (6, 54);
     let tile_w = (rx.w - 2 * ROW_X - gap) / 2;
-    rect(ROW_X + i as i32 * (tile_w + gap), rx.h - 8 - HINT_H - 12 - tile_h, tile_w, tile_h)
+    rect(ROW_X + i as i32 * (tile_w + gap), rx.h - 8 - FOOT_H - 12 - tile_h, tile_w, tile_h)
 }
 
 /// The rider's place among the counted steps, as `(n, of)`. The count leaves out the first step,
@@ -762,65 +767,6 @@ fn title_bar(cv: &mut impl Surface, w: i32, h: i32, step: SetupStep, title: &str
     let mut right = heapless::String::<8>::new();
     let _ = write!(right, "{n}/{of}");
     title_frame(cv, w, h, title, &right);
-}
-
-/// The height of the [`hint`] band.
-const HINT_H: i32 = 40;
-
-/// The button a [`hint`] names after its text.
-#[derive(Clone, Copy)]
-enum Key<'a> {
-    /// Select, as the amber `OK`: Hello's button in small, so it names the press the rider has
-    /// already made.
-    Ok(&'a str),
-    /// Back, outlined and named as the button is.
-    Back,
-}
-
-/// The controls hint at the foot of a titled setup page: the Up and Down glyphs when they choose,
-/// the `text`, and the `key` that acts.
-fn hint(cv: &mut impl Surface, w: i32, h: i32, arrows: bool, text: &str, key: Option<Key>) {
-    use palette::*;
-    let font = Font::Label;
-    let top = h - 8 - HINT_H;
-    cv.hline(ROW_X, top, w - 2 * ROW_X, RULE);
-    let span = (top, HINT_H);
-    let cy = top + HINT_H / 2;
-
-    // Up and Down side by side, each `2k` wide.
-    let k = 5;
-    let arrows_w = if arrows { 4 * k + 3 + 8 } else { 0 };
-    let label = match key {
-        Some(Key::Ok(ok)) => ok,
-        Some(Key::Back) => "BACK",
-        None => "",
-    };
-    let pill_w = text_width(label, font) as i32 + 16;
-    let text_w = text_width(text, font) as i32;
-    let left = (w - (arrows_w + text_w + if key.is_some() { 24 + pill_w } else { 0 })) / 2;
-
-    if arrows {
-        let x = left;
-        cv.triangle(Point::new(x + k, cy - k), Point::new(x, cy + k), Point::new(x + 2 * k, cy + k), INK);
-        let x = left + arrows_w - 8 - 2 * k;
-        cv.triangle(Point::new(x, cy - k), Point::new(x + 2 * k, cy - k), Point::new(x + k, cy + k), INK);
-    }
-    let x = left + arrows_w;
-    cv.text_vcentered(text, x, span, font, TextAlign::Left, SUBTEXT);
-
-    let pill = rect(x + text_w + 24, cy - 12, pill_w, 24);
-    let ink = match key {
-        Some(Key::Ok(_)) => {
-            cv.round(pill, 6, AMBER);
-            ON_ACCENT
-        }
-        Some(Key::Back) => {
-            cv.round_outline(pill, 6, INK);
-            INK
-        }
-        None => return,
-    };
-    cv.text_vcentered(label, x + text_w + 24 + pill_w / 2, span, font, TextAlign::Center, ink);
 }
 
 #[cfg(test)]

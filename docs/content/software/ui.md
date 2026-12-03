@@ -180,8 +180,9 @@ the replaced stretch. Committing preserves completed geometry and inserts the de
 <figcaption>A guarded action runs only when the hold reaches its threshold. The live fill shows hold progress.</figcaption>
 </figure>
 
-A destructive action requires a hold, and the row draws its progress. The action runs only when the
-hold reaches its threshold.
+An action that cannot be undone requires a hold. Its control shows a dial at the right edge in
+every state, and the control fills while the rider holds. The fill is red when the action deletes
+data and amber when nothing is lost. The action runs only when the hold reaches its threshold.
 
 <figure class="fig">
 <div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
@@ -289,7 +290,7 @@ Pages sit under one hub, every page a list of rows in the drawers' grammar:
 | Door | label, chevron | opens a page |
 | Value | label, value under it, chevron | opens the editor as a sheet over the page |
 | Switch | label, slider | flips in place |
-| Action | label, red when destructive | acts; a destructive one needs a hold |
+| Action | a raised button, label centred, a dial when it needs a hold | acts; a guarded one needs a hold |
 | Info | label, value under it | nothing; the cursor skips it |
 | Language | a pick list: flag, own name, a tick on the committed one | commits and returns |
 
@@ -377,10 +378,11 @@ Each shared mechanism has one owner, one module per concept under `screen/vocab/
 
 | Module | What it owns |
 | --- | --- |
-| `chrome` | The framed page header, the card glyphs, the Recalculating banner, and the shared text and stroke helpers. |
+| `chrome` | The framed page header (a title in capitals, or a name that the rider owns as it is), the card glyphs, the Recalculating banner, and the shared text and stroke helpers. |
 | `list` | The scrolling list: the wrapping cursor, the window math, the row cursor, the separators, and the scrollbar. |
-| `rows` | The row grammar the settings pages and the drawers share (door, value, switch, action, info), the stat-ledger row, and the guarded action rows. |
+| `rows` | The row grammar the settings pages and the drawers share (door, value, switch, action, info), the stat-ledger row, the raised button with its hold dial, and the guarded action rows. |
 | `card` | Selection, input, and drawing for the action rows of full-screen cards. |
+| `foot` | The line at the bottom of a screen that names the physical keys. |
 | `tiles` | The rounded stat panes of the riding grid and the Fields editor, and the waypoint panel. |
 | `band` | The elevation band: the filled silhouette, the connected top stroke, and the peak label. |
 | `fmt` | One formatter per printed quantity and output style. |

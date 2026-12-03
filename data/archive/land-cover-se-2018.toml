@@ -1,0 +1,4 @@
+name = "Nationella marktäckedata 2018 v1.1, base layer GeoTIFF"
+sources = ["land-cover-se-2018"]
+coverage = "Sweden"
+urls = ["https://geodata.naturvardsverket.se/nedladdning/marktacke/NMD2018/NMD2018_basskikt_ogeneraliserad_Sverige_v1_1.zip"]
