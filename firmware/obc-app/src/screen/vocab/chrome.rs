@@ -271,6 +271,16 @@ impl<'a> WrappedLines<'a> {
     }
 }
 
+/// The number of lines [`WrappedLines`] breaks `text` into.
+pub(crate) fn line_count(text: &str, width_px: i32, font: Font) -> i32 {
+    let mut lines = WrappedLines::new(text, width_px, font);
+    let mut n = 0;
+    while lines.next().is_some() {
+        n += 1;
+    }
+    n
+}
+
 /// Draw `text` word-wrapped into centred `font` lines within `width_px`, the first line at
 /// `top_y`. Returns the `y` just past the last line, so a caller can stack more below it.
 pub(crate) fn wrapped(

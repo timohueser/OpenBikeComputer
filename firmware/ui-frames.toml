@@ -1000,9 +1000,9 @@ expect = "Firmware"
 args = ["--gpx", "{gpx}", "--at", "30"]
 
 # The SD-sideload update flow. The scan/arm runs board-side; the script leaves
-# the "Checking card..." wait on top (Firmware -> Install), and --dfu scan/error answer it
+# the "Checking update" wait on top (Firmware -> Install update), and --dfu scan/error answer it
 # through the real notify_dfu_scan_result seam (the sim stages a synthetic package and runs the
-# real obc-dfu scan). --dfu progress then presses Install so the "Preparing update..." spinner shows.
+# real obc-dfu scan). --dfu progress then presses Install so the "Preparing update" spinner shows.
 [[frame]]
 name = "dfu-check"
 map = "{grimsel}"
@@ -1117,8 +1117,7 @@ args = ["--dfu", "confirmed=v1.0.0-14-g0a1b2c3-dirty"]
 # found the armed update is not what is running. Both verdicts — the bootloader consumed the arm and
 # rolled back (with the staged version named), and an arm the bootloader never consumed (no version
 # to name, so the card is the sentence alone). The reverted frame reuses the long git-describe tag
-# from the toast above: this card centres the version on ONE line, so the tag runs off both edges —
-# the toast's wrap has no counterpart here. Recorded, not fixed, by the verification baseline.
+# from the toast above, so the package version wraps to a second line as it does there.
 [[frame]]
 name = "dfu-failed-reverted"
 map = "{grimsel}"

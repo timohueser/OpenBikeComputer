@@ -16,7 +16,9 @@ use crate::Msg;
 
 use super::vocab::art;
 use super::vocab::card::{ActionRows, CardEvent};
-use super::vocab::chrome::{self, at_cap, card_check, card_triangle, title_frame, WrappedLines, TITLE_BAR_H};
+use super::vocab::chrome::{
+    self, at_cap, card_check, card_triangle, fit_font, line_count, title_frame, WrappedLines, TITLE_BAR_H,
+};
 use super::vocab::foot::{foot, Part};
 use super::vocab::rows::{draw_guarded_rows, Guard, GuardedRowsGeometry, MenuItem, ROW_X};
 use super::vocab::spinner::Spinner;
@@ -105,10 +107,6 @@ impl DfuConfirmScreen {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
         title_frame(cv, w, h, rx.t(Msg::DfuConfirmTitle), "");
-        let cap = version_entry(cv, w, TITLE_BAR_H + 13, rx.t(Msg::DfuInstalled), &self.report.installed);
-        let cap = version_entry(cv, w, cap, rx.t(Msg::DfuStaged), &self.report.staged);
-
-        let buttons_top = h - BOTTOM - 2 * CONFIRM_H - CONFIRM_GAP;
         let mut notes: heapless::Vec<&str, 2> = heapless::Vec::new();
         if self.report.same_version() {
             let _ = notes.push(rx.t(Msg::DfuSameVersion));
@@ -116,24 +114,36 @@ impl DfuConfirmScreen {
         if self.report.first_install {
             let _ = notes.push(rx.t(Msg::DfuNoUndo));
         }
-        if !notes.is_empty() {
-            // A note: a warning bar beside the dark lines, above the buttons and below the table.
-            const PITCH: i32 = 18;
-            let (x, room) = (ROW_X + 10, w - 2 * ROW_X - 10);
-            let count: i32 = notes.iter().map(|note| line_count(note, room, Font::Caption)).sum();
-            let bar_h = (count - 1) * PITCH + 15;
-            let mut y = (buttons_top - 21 - bar_h).max(cap - 2);
-            cv.fill(rect(ROW_X + 1, y, 3, bar_h), WARNING);
+        let note_lines = notes.iter().map(|note| line_count(note, note_room(w), Font::Caption)).sum();
+        let versions = [self.report.installed.as_str(), self.report.staged.as_str()];
+        let at = ConfirmLayout::new(w, h, versions, note_lines);
+
+        let mut cap = TABLE_CAP;
+        for (caption, version) in [Msg::DfuInstalled, Msg::DfuStaged].into_iter().zip(versions) {
+            at_cap(cv, rx.t(caption), TABLE_X, cap, Font::Caption, TextAlign::Left, SUBTEXT);
+            cap += VERSION_DY;
+            let mut lines = WrappedLines::new(version, w - 2 * TABLE_X, at.font);
+            while let Some(line) = lines.next() {
+                at_cap(cv, line, TABLE_X, cap, at.font, TextAlign::Left, INK);
+                cap += version_pitch(at.font);
+            }
+            cap += ENTRY_GAP;
+        }
+
+        if note_lines > 0 {
+            // The notes: a warning bar beside the dark lines.
+            let mut y = at.note_y;
+            cv.fill(rect(ROW_X + 1, y, 3, note_bar_h(note_lines)), WARNING);
             for note in notes {
-                let mut lines = WrappedLines::new(note, room, Font::Caption);
+                let mut lines = WrappedLines::new(note, note_room(w), Font::Caption);
                 while let Some(line) = lines.next() {
-                    at_cap(cv, line, x, y, Font::Caption, TextAlign::Left, INK);
-                    y += PITCH;
+                    at_cap(cv, line, ROW_X + 10, y, Font::Caption, TextAlign::Left, INK);
+                    y += NOTE_PITCH;
                 }
             }
         }
 
-        let geo = GuardedRowsGeometry::panel(w, buttons_top, CONFIRM_H, CONFIRM_GAP);
+        let geo = GuardedRowsGeometry::panel(w, at.buttons_top, CONFIRM_H, CONFIRM_GAP);
         let items = [
             MenuItem { label: rx.t(Msg::DfuInstall), guard: CONFIRM_GUARDS[0] },
             MenuItem { label: rx.t(Msg::ExitCancel), guard: CONFIRM_GUARDS[1] },
@@ -142,47 +152,52 @@ impl DfuConfirmScreen {
     }
 }
 
-/// Draw one entry of the version table, its caption's capitals at `cap`: the olive caption over
-/// the version, which wraps when it is too wide. Returns the capitals' top of the next caption.
-fn version_entry(cv: &mut impl Surface, w: i32, cap: i32, caption: &str, version: &Version) -> i32 {
-    at_cap(cv, caption, TABLE_X, cap, Font::Caption, TextAlign::Left, palette::SUBTEXT);
-    let mut cap = cap + 19;
-    for line in version_lines(version, (w - 2 * TABLE_X) / Font::Label.char_width() as i32) {
-        at_cap(cv, line, TABLE_X, cap, Font::Label, TextAlign::Left, palette::INK);
-        cap += LINE;
-    }
-    cap + 8
+/// The capitals' top of the first caption of the version table.
+const TABLE_CAP: i32 = TITLE_BAR_H + 13;
+/// From a caption's capitals to its version's, and from the last version line to the next caption.
+const VERSION_DY: i32 = 19;
+const ENTRY_GAP: i32 = 8;
+/// The line pitch of the notes, and the least gap between the notes and the buttons.
+const NOTE_PITCH: i32 = 18;
+const NOTE_GAP: i32 = 6;
+const fn note_room(w: i32) -> i32 {
+    w - 2 * ROW_X - 10
 }
 
-/// A version cut into lines of at most `budget` chars. A git-describe tag has no spaces, so a line
-/// breaks before its last hyphen that keeps it in the budget, else at the budget.
-pub(crate) fn version_lines(version: &str, budget: i32) -> impl Iterator<Item = &str> {
-    let budget = budget.max(1) as usize;
-    let mut rest = version;
-    core::iter::from_fn(move || {
-        if rest.is_empty() {
-            return None;
-        }
-        let mut cut = rest.char_indices().nth(budget).map_or(rest.len(), |(at, _)| at);
-        if cut < rest.len() {
-            if let Some((at, _)) = rest.char_indices().skip(1).take(budget).filter(|&(_, c)| c == '-').last() {
-                cut = at;
-            }
-        }
-        let (line, tail) = rest.split_at(cut);
-        rest = tail;
-        Some(line)
-    })
+fn version_pitch(font: Font) -> i32 {
+    if font == Font::Label {
+        LINE
+    } else {
+        NOTE_PITCH
+    }
 }
 
-/// The number of lines `text` wraps to in `room` px.
-fn line_count(text: &str, room: i32, font: Font) -> i32 {
-    let mut lines = WrappedLines::new(text, room, font);
-    let mut n = 0;
-    while lines.next().is_some() {
-        n += 1;
+/// The height of the warning bar beside `lines` note lines.
+fn note_bar_h(lines: i32) -> i32 {
+    (lines - 1) * NOTE_PITCH + 15
+}
+
+/// Where the confirm puts its parts. The versions take the Label font, or the Caption font when
+/// the notes would not fit between the table and the buttons. The notes sit 21 px above the
+/// buttons when there is room, never over the table, and never on the buttons.
+struct ConfirmLayout {
+    font: Font,
+    note_y: i32,
+    buttons_top: i32,
+}
+
+impl ConfirmLayout {
+    fn new(w: i32, h: i32, versions: [&str; 2], note_lines: i32) -> Self {
+        let buttons_top = h - BOTTOM - 2 * CONFIRM_H - CONFIRM_GAP;
+        let bar_h = if note_lines > 0 { note_bar_h(note_lines) } else { 0 };
+        let table_end = |font: Font| {
+            let lines: i32 = versions.iter().map(|v| line_count(v, w - 2 * TABLE_X, font)).sum();
+            TABLE_CAP + 2 * (VERSION_DY + ENTRY_GAP) + lines * version_pitch(font) - 2
+        };
+        let font = if table_end(Font::Label) + bar_h <= buttons_top - NOTE_GAP { Font::Label } else { Font::Caption };
+        let note_y = (buttons_top - 21 - bar_h).max(table_end(font)).min(buttons_top - NOTE_GAP - bar_h);
+        ConfirmLayout { font, note_y, buttons_top }
     }
-    n
 }
 
 /// The arming wait: the spinner under "Preparing update" while the board drains the install
@@ -250,8 +265,7 @@ const GLYPH_H: i32 = 58;
 fn notice(cv: &mut impl Surface, rx: &Render, title: Msg, done: bool, body_h: i32) -> i32 {
     let (w, h) = (rx.w, rx.h);
     title_frame(cv, w, h, rx.t(title), "");
-    let ok_top = h - BOTTOM - OK_H;
-    let top = (TITLE_BAR_H + ok_top - GLYPH_H - body_h) / 2;
+    let top = notice_top(h, body_h);
     let c = Point::new(w / 2, top + 22);
     if done {
         card_check(cv, c, 24);
@@ -259,12 +273,18 @@ fn notice(cv: &mut impl Surface, rx: &Render, title: Msg, done: bool, body_h: i3
         card_triangle(cv, c, 22);
     }
     let ok = [MenuItem { label: rx.t(Msg::ExitOk), guard: Guard::Press }];
-    draw_guarded_rows(cv, &ok, 0, 0.0, GuardedRowsGeometry::panel(w, ok_top, OK_H, 0));
+    draw_guarded_rows(cv, &ok, 0, 0.0, GuardedRowsGeometry::panel(w, h - BOTTOM - OK_H, OK_H, 0));
     top + GLYPH_H
 }
 
+/// The top of a notice's glyph: the glyph and a body of `body_h` px centred between the title bar
+/// and the OK button, and clear of the title bar.
+fn notice_top(h: i32, body_h: i32) -> i32 {
+    ((TITLE_BAR_H + h - BOTTOM - OK_H - GLYPH_H - body_h) / 2).max(TITLE_BAR_H + 6)
+}
+
 /// Draw `text` in centred Label lines across the panel from `top`. Returns the top past them.
-fn sentence(cv: &mut impl Surface, w: i32, text: &str, top: i32) -> i32 {
+fn lines(cv: &mut impl Surface, w: i32, text: &str, top: i32) -> i32 {
     let mut y = top;
     let mut lines = WrappedLines::new(text, w - 2 * INSET, Font::Label);
     while let Some(line) = lines.next() {
@@ -274,20 +294,25 @@ fn sentence(cv: &mut impl Surface, w: i32, text: &str, top: i32) -> i32 {
     y
 }
 
-/// Draw `version` in centred Label lines from `top`.
-fn centred_version(cv: &mut impl Surface, w: i32, version: &str, top: i32) {
-    for (i, line) in version_lines(version, version_budget(w)).enumerate() {
-        cv.text(line, Point::new(w / 2, top + i as i32 * LINE), Font::Label, TextAlign::Center, palette::INK);
-    }
+/// The height of `text` in centred Label lines.
+fn lines_h(w: i32, text: &str) -> i32 {
+    line_count(text, w - 2 * INSET, Font::Label) * LINE
 }
 
-fn version_budget(w: i32) -> i32 {
-    (w - 2 * INSET) / Font::Label.char_width() as i32
+/// From the top of the Updated line to the top of the version.
+const UPDATED_HEAD: i32 = 39;
+
+/// The font of the Updated line: Body, or Label when Body is too wide.
+fn updated_font(w: i32, text: &str) -> Font {
+    fit_font(text, w - 2 * INSET, &[Font::Body, Font::Label])
 }
 
-/// The height of `version` in centred Label lines.
-fn version_h(w: i32, version: &str) -> i32 {
-    version_lines(version, version_budget(w)).count() as i32 * LINE
+/// The failed card's body: the sentence, then the package caption and its version.
+const PACKAGE_GAP: i32 = 9;
+const PACKAGE_CAPTION: i32 = 20;
+
+fn failed_h(w: i32, msg: &str, staged: Option<&str>) -> i32 {
+    lines_h(w, msg) + staged.map_or(0, |v| PACKAGE_GAP + PACKAGE_CAPTION + lines_h(w, v))
 }
 
 /// Which half of the flow the error card reports.
@@ -350,8 +375,8 @@ impl DfuErrorScreen {
         };
         let text = rx.t(key);
         let w = rx.w;
-        let top = notice(cv, rx, Msg::DfuTitle, false, line_count(text, w - 2 * INSET, Font::Label) * LINE);
-        sentence(cv, w, text, top);
+        let top = notice(cv, rx, Msg::DfuTitle, false, lines_h(w, text));
+        lines(cv, w, text, top);
     }
 }
 
@@ -375,13 +400,10 @@ impl DfuUpdatedScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        /// From the top of the Body line to the top of the version.
-        const HEAD: i32 = 39;
-        let w = rx.w;
-        let top = notice(cv, rx, Msg::DfuUpdatedTitle, true, HEAD + version_h(w, &self.version));
-        let at = Point::new(w / 2, top);
-        cv.text(rx.t(Msg::DfuUpdated), at, Font::Body, TextAlign::Center, palette::INK);
-        centred_version(cv, w, &self.version, top + HEAD);
+        let (w, head) = (rx.w, rx.t(Msg::DfuUpdated));
+        let top = notice(cv, rx, Msg::DfuUpdatedTitle, true, UPDATED_HEAD + lines_h(w, &self.version));
+        cv.text(head, Point::new(w / 2, top), updated_font(w, head), TextAlign::Center, palette::INK);
+        lines(cv, w, &self.version, top + UPDATED_HEAD);
     }
 }
 
@@ -411,22 +433,17 @@ impl DfuFailedScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        /// From the end of the sentence to the top of the caption, and from there to the version.
-        const GAP: i32 = 9;
-        const CAPTION: i32 = 20;
         let w = rx.w;
         let msg = rx.t(match self.why {
             DfuFailure::NotStarted => Msg::DfuFailedNotStarted,
             DfuFailure::Reverted => Msg::DfuFailedReverted,
         });
-        let package_h = self.staged.as_ref().map_or(0, |v| GAP + CAPTION + version_h(w, v));
-        let body_h = line_count(msg, w - 2 * INSET, Font::Label) * LINE + package_h;
-        let top = notice(cv, rx, Msg::DfuFailedTitle, false, body_h);
-        let end = sentence(cv, w, msg, top);
+        let top = notice(cv, rx, Msg::DfuFailedTitle, false, failed_h(w, msg, self.staged.as_deref()));
+        let end = lines(cv, w, msg, top);
         if let Some(v) = &self.staged {
-            let at = Point::new(w / 2, end + GAP);
+            let at = Point::new(w / 2, end + PACKAGE_GAP);
             cv.text(rx.t(Msg::DfuPackage), at, Font::Caption, TextAlign::Center, palette::SUBTEXT);
-            centred_version(cv, w, v, end + GAP + CAPTION);
+            lines(cv, w, v, end + PACKAGE_GAP + PACKAGE_CAPTION);
         }
     }
 }
@@ -465,13 +482,43 @@ mod tests {
         })
     }
 
+    /// The notes of the confirm end above the buttons and below the table, in every language, with
+    /// both notes and a tag that wraps in the Label font.
     #[test]
-    fn a_version_breaks_before_its_last_hyphen_that_fits() {
-        let lines = |v: &'static str, budget| version_lines(v, budget).collect::<std::vec::Vec<_>>();
-        assert_eq!(lines("v1.0.0-14-g0a1b2c3-dirty", 18), ["v1.0.0-14-g0a1b2c3", "-dirty"]);
-        assert_eq!(lines("v1.0.0-14-g0a1b2c3-dirty", 16), ["v1.0.0-14", "-g0a1b2c3-dirty"]);
-        assert_eq!(lines("0.1.0", 12), ["0.1.0"]);
-        assert_eq!(lines("abcdefgh", 3), ["abc", "def", "gh"], "no hyphen: a cut at the budget");
+    fn the_confirm_notes_clear_the_table_and_the_buttons() {
+        use crate::settings::Language;
+        for lang in Language::ALL {
+            let notes = [Msg::DfuSameVersion, Msg::DfuNoUndo]
+                .map(|m| line_count(crate::t(m, lang), note_room(240), Font::Caption));
+            for (tag, lines) in [("v0.9.0-14-gabcdef1", notes[0] + notes[1]), ("v1.0.0-14-g0a1b2c3-dirty", notes[1])] {
+                let at = ConfirmLayout::new(240, 320, [tag, tag], lines);
+                let table: i32 = TABLE_CAP
+                    + 2 * (VERSION_DY + ENTRY_GAP)
+                    + 2 * line_count(tag, 240 - 2 * TABLE_X, at.font) * version_pitch(at.font);
+                assert!(at.note_y >= table - 2, "{lang:?} {tag}: the notes cover the table");
+                assert!(at.note_y + note_bar_h(lines) <= at.buttons_top - NOTE_GAP, "{lang:?} {tag}: on the buttons");
+            }
+        }
+    }
+
+    /// A notice keeps its glyph clear of the title bar and its copy above the OK button, in every
+    /// language, with the longest tag.
+    #[test]
+    fn a_notice_fits_between_the_title_and_the_button() {
+        use crate::settings::Language;
+        let tag = "v10.20.30-1400-g0a1b2c3d4-dirty";
+        let ok_top = 320 - BOTTOM - OK_H;
+        for lang in Language::ALL {
+            let failed =
+                [Msg::DfuFailedReverted, Msg::DfuFailedNotStarted].map(|m| failed_h(240, crate::t(m, lang), Some(tag)));
+            let errors = [Msg::DfuTooLarge, Msg::DfuUntrusted, Msg::DfuInstallSnapshotFailed, Msg::DfuInstallRecording]
+                .map(|m| lines_h(240, crate::t(m, lang)));
+            for body_h in failed.into_iter().chain(errors).chain([UPDATED_HEAD + lines_h(240, tag)]) {
+                let top = notice_top(320, body_h);
+                assert!(top > TITLE_BAR_H + 4, "{lang:?}: the glyph touches the title bar");
+                assert!(top + GLYPH_H + body_h <= ok_top, "{lang:?}: {body_h} px of copy runs onto OK");
+            }
+        }
     }
 
     #[test]
