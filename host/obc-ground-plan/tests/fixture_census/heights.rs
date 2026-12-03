@@ -40,9 +40,8 @@ const INSIDE_MAX: usize = 2;
 /// its arms: two steps of 0.8 m and 0.49 m between arms go, and seven steps to the slope come, the largest 0.26 m where
 /// two paths' joint meets a main road 1.3 m lower (46.82169, 8.40134), and on the revision 51 fixture, whose ways on
 /// the ground meet only at the vertices they share and blend only on a bed: a side that leaves a way at a shallow angle
-/// steps to it where its band still overlaps the way past the approach that the bake pins, and a level crossing at a
-/// switch steps 0.03 m to the bed of the track that it does not cross (46.81984, 8.39920). The count must not grow.
-const EDGE_MAX: usize = 144;
+/// steps to it where its band still overlaps the way past the approach that the bake pins. The count must not grow.
+const EDGE_MAX: usize = 143;
 /// The scan's kerb steps whose size is more than `KERB_SLACK_M` off the kerb's rise there (`check::kerb_of`), measured
 /// on the revision 22 fixture with the sidewalks' slabs: a kerb's end against a slope, whose step the slope's cone
 /// makes less than the rise at the corner where slab, carriageway and slope meet, and on the revision 51 fixture, whose
