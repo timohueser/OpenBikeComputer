@@ -613,6 +613,11 @@ pub fn seeds() -> Vec<Vec<u8>> {
         let spans = [m(4000), m(9000), m(200), m(2000)].concat();
         seeds.push(seed(6, 0, &[&[kind], &spans, &cut(grimsel)], &[grimsel, plain]));
     }
+    // A detour that runs along the tail of its original, so the trimmer finds contact and writes.
+    for kind in [0x40u8, 0x60] {
+        let spans = [m(4000), m(9000), m(0), m(0)].concat();
+        seeds.push(seed(6, 0, &[&[kind], &spans, &cut(grimsel)], &[grimsel, grimsel]));
+    }
     seeds.push(seed(6, 0, &[&[0], &[0; 16], &cut(&largest)], &[&largest, &largest]));
 
     // A leg of one point joins a route where it stands, so each composition completes, and what
