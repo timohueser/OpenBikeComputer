@@ -26,8 +26,9 @@ use crate::Census;
 /// The grid of the step scan, metres.
 const GRID_M: f64 = 0.5;
 /// Steps inside faces, measured on the revision 17 fixture with the slopes from the paved outline and line
-/// water, on the revision 22 fixture, and with each way's own shoulders: the count must not grow.
-const INSIDE_MAX: usize = 9;
+/// water, on the revision 22 fixture, with each way's own shoulders, and on the revision 51 fixture, whose ways on the
+/// ground meet only at the vertices they share and blend only on a bed: the count must not grow.
+const INSIDE_MAX: usize = 2;
 /// Steps at label edges with no rule (`check::edge_steps`), measured on the revision 17 fixture with the
 /// slopes from the outline pieces of `records::outline_edges` and the vertex values of `heights::groups`
 /// (an end's cone over the fan of its turn only), walls up to the highest wall, faces past it as steep as
@@ -37,12 +38,15 @@ const INSIDE_MAX: usize = 9;
 /// kerb's rise for a few centimetres, where as many steps of the faces without slabs go, and with each way's own
 /// shoulders, whose heights never change lines inside a face, and on the revision 45 fixture a joint's face that blends
 /// its arms: two steps of 0.8 m and 0.49 m between arms go, and seven steps to the slope come, the largest 0.26 m where
-/// two paths' joint meets a main road 1.3 m lower (46.82169, 8.40134): the count must not grow.
-const EDGE_MAX: usize = 60;
+/// two paths' joint meets a main road 1.3 m lower (46.82169, 8.40134), and on the revision 51 fixture, whose ways on
+/// the ground meet only at the vertices they share and blend only on a bed: two ways at two
+/// heights that share no vertex meet in a step where no height test bends one to the other. The count must not grow.
+const EDGE_MAX: usize = 143;
 /// The scan's kerb steps whose size is more than `KERB_SLACK_M` off the kerb's rise there (`check::kerb_of`), measured
 /// on the revision 22 fixture with the sidewalks' slabs: a kerb's end against a slope, whose step the slope's cone
-/// makes less than the rise at the corner where slab, carriageway and slope meet. The count must not grow.
-const KERB_OFF_MAX: usize = 1;
+/// makes less than the rise at the corner where slab, carriageway and slope meet, and on the revision 51 fixture, whose
+/// ways on the ground meet only at the vertices they share and blend only on a bed. The count must not grow.
+const KERB_OFF_MAX: usize = 35;
 /// Pairs of grid points on a slope steeper than a rock face where the terrain is not (`Scan::steep`),
 /// measured on the revision 17 fixture with cones on their outward side, the outline pieces of
 /// `records::outline_edges` and the vertex values of `heights::groups`, faces past the highest wall as steep
@@ -54,9 +58,10 @@ const KERB_OFF_MAX: usize = 1;
 const STEEP_MAX: usize = 2481;
 /// Of those, the pairs steeper than 6 m/m, measured the same way: the bank of one way that crosses a gully
 /// inside its ground band, which spans the terrain across the way's width (46.809177, 8.451817, all of them). The
-/// count must not grow, and no pair is steeper than 12 m/m: a near-vertical rim that the total hides must not come
-/// back.
-const NEAR_VERTICAL_MAX: usize = 5;
+/// count, measured on the revision 51 fixture, whose ways on the ground meet only at the vertices they share and blend
+/// only on a bed, must not grow, and no pair is steeper than 12 m/m: a near-vertical rim that the total hides
+/// must not come back.
+const NEAR_VERTICAL_MAX: usize = 7;
 /// A no-room wall's height that changes along it by more than this per metre is a step in its top
 /// (`check::wall_steps`): pairs of points measured on the revision 17 fixture with the slope and the wall of
 /// each point from the need at its foot (`heights::fit`) and line water, and on the revision 22 fixture with the
@@ -71,9 +76,10 @@ const WALL_STEPS_MAX: usize = 14;
 /// and rings end short rim pieces, whose heights fade to the faces beside them and whose ends that a lower face meets
 /// cover no fan, on the revision 23 fixture, and with each way's own shoulders, whose rims end at each seam of a
 /// junction, where its band's painter meets the arm's own line, and on the revision 45 fixture a joint's face that
-/// blends its arms, whose edges to the slope meet a field that bends near another way: the count must not grow.
+/// blends its arms, whose edges to the slope meet a field that bends near another way, and on the revision 51 fixture,
+/// whose ways on the ground meet only at the vertices they share and blend only on a bed: the count must not grow.
 const SLOPE_STEP_GRADE: f64 = 0.1;
-const SLOPE_STEPS_MAX: usize = 13161;
+const SLOPE_STEPS_MAX: usize = 13390;
 /// A tile's water vertex whose level lies more than this off the terrain at the vertex has a level that
 /// the bake holds away from its line (a pit, or the low ground beside it): the design keeps the water at
 /// most `freeboard_m` (0.8 m) under its bank and `depth_m` (1 m) deep.
@@ -82,13 +88,15 @@ const LEVEL_OFF_M: f64 = 3.0;
 /// river's bank reach (15 m) and a half-width.
 const LEVEL_REACH_M: f64 = 20.0;
 /// The faults near such levels (steps, edge steps, steep pairs, wall-top steps, slope steps), measured on
-/// the revision 17 fixture: the counts must not grow.
-const LEVEL_MAX: [usize; 5] = [10, 85, 10882, 0, 1637];
+/// the revision 17 fixture and on the revision 51 fixture, whose ways on the ground meet only at the vertices they
+/// share and blend only on a bed: the counts must not grow.
+const LEVEL_MAX: [usize; 5] = [16, 87, 11099, 0, 1647];
 /// Steps that another line's cone holds higher than the paved side's wall cap (`check::held_over_cap`) between
 /// two ways, measured the same way with a rail bed's fill counted past its wall cap: all at the edge of a class
 /// without a wall, most where the two outlines leave no room for the steep face (the gap is printed), and on the
-/// revision 22 fixture with the sidewalks' slabs: the count must not grow.
-const HELD_OVER_CAP_MAX: usize = 73;
+/// revision 22 fixture with the sidewalks' slabs, and on the revision 51 fixture, whose ways on the ground meet only at
+/// the vertices they share and blend only on a bed: the count must not grow.
+const HELD_OVER_CAP_MAX: usize = 83;
 /// Such steps where a side is line water, which has no wall (a way's fill that holds a bank over a waterline, or a
 /// bank's fill over a way's edge), counted apart and measured the same way with a paved outline that holds no water
 /// (where a way's edge meets the water, the bank's fill stands against it, and no round of the way's paving covers
@@ -103,9 +111,9 @@ const DECK_GRID_M: f64 = 0.5;
 const SHORT_M: f64 = 0.1;
 /// End line points shorter than that, measured on the revision 17 fixture: the count must not grow.
 const SHORT_MAX: usize = 22;
-/// Steps between the carriageways' owner faces of two lines, measured on the revision 50 fixture, whose tiles carry no
-/// level bits: the count must not grow.
-const BESIDE_MAX: usize = 1636;
+/// Steps between the carriageways' owner faces of two lines, measured on the revision 51 fixture, whose ways on the
+/// ground meet only at the vertices they share and blend only on a bed: the count must not grow.
+const BESIDE_MAX: usize = 1157;
 /// The places of the ripple report (latitude, longitude).
 const PLACES: [(&str, f64, f64); 5] = [
     ("v17-sharp-corners", 46.821753, 8.404913),
