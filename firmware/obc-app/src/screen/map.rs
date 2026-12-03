@@ -871,7 +871,7 @@ fn draw_waypoint_chip(cv: &mut impl Surface, w: i32, h: i32, name: &str, dist: &
     cv.triangle(Point::new(dcx, dcy - r), left, right, INK);
     cv.triangle(Point::new(dcx, dcy + r), left, right, INK);
 
-    // A text top at `py + 5` centres Body in the band, matching `draw_notice_pill`.
+    // A text top at `py + 5` centres Body in the band.
     let ty = py + 5;
     let name_x = px + WPT_CHIP_PAD_X + diamond_w + WPT_CHIP_GAP_D;
     cv.text(&name, Point::new(name_x, ty), font, TextAlign::Left, INK);

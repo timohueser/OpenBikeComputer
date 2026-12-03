@@ -33,7 +33,7 @@ no_peaks = "KEINE BENANNTEN GIPFEL"
 [ride_context]
 up_ahead = "Voraus"
 detour = "Umleitung"
-inspect_rejoin = "Wiedereinstieg"
+inspect_rejoin = "Einstieg prüfen"
 no_route = "Keine Route geladen"
 off_route = "Erst zur Route"
 route_end = "Route endet hier"

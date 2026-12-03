@@ -4,7 +4,7 @@
 //! [`DetourScreen`] is the Up/Down-stepped rejoin chooser. It streams only the highlighted
 //! interval, fits a local north-up camera, and Hold toggles a rejoin-inspection camera. Press posts
 //! a plan request and pushes the shared planning spinner. [`DetourPreviewScreen`] draws the planned
-//! detour over the map with its signed cost figures; Press commits the splice, and Back cancels
+//! detour over the map with its extra distance and climb; Press commits the splice, and Back cancels
 //! back to the chooser with the steps intact.
 //!
 //! The chooser holds no route geometry: only the entry anchor, the step count, the inspection zoom
@@ -26,6 +26,7 @@ use crate::host::DetourPreview;
 use crate::input::Gesture;
 use crate::navigator::NavigatorIntent;
 use crate::navigator::RouteState;
+use crate::settings::Language;
 use crate::Msg;
 
 use super::map::{draw_map_scene, DetourMapOverlay};
@@ -345,33 +346,55 @@ impl DetourScreen {
             Ok(m) => {
                 draw_step_mark(cv, x + 13, y + 43, false, self.steps <= MIN_STEPS);
                 draw_step_mark(cv, x + w - 34, y + 43, true, self.steps >= self.max_steps());
-                draw_rejoin_distance(cv, rx, m, rx.w / 2, y + 52, w - 76);
+                let reach_m = self.total_m.saturating_sub(self.start_m);
+                draw_rejoin_distance(cv, rx, m, reach_m, rx.w / 2, y + 52, w - 76);
             }
-            Err(msg) => text_at_cap(cv, msg, rx.w / 2, y + 36, Font::Label, TextAlign::Center, WARNING),
+            Err(msg) => {
+                let top = y + 36 - Font::Label.cap_top() as i32;
+                wrapped(cv, msg, rx.w / 2, top, w - 26, Font::Label, WARNING);
+            }
         }
         draw_button(cv, (x, y, w), rx.t(Msg::DetourPreview), live);
     }
 }
 
-/// The rejoin distance centred on `cx` with its baseline at `bottom`: the figure, then the olive
-/// word that says it is ahead. A figure too wide for `room` beside the word steps down to Body, and
-/// one still too wide drops the word.
-fn draw_rejoin_distance(cv: &mut impl Surface, rx: &Render, m: u32, cx: i32, bottom: i32, room: i32) {
-    const GAP: i32 = 5;
-    let mut figure: heapless::String<12> = heapless::String::new();
+/// A distance as its figure and unit, for example "600 m".
+fn distance_figure(m: u32, rx: &Render) -> heapless::String<12> {
+    let mut figure = heapless::String::new();
     let mut value: heapless::String<8> = heapless::String::new();
     let unit = write_distance_split(&mut value, m, rx.settings.units);
     let _ = write!(figure, "{value} {unit}");
+    figure
+}
+
+/// The rejoin distance `m` centred on `cx` with its baseline at `bottom`: the figure, then the olive
+/// word that says it is ahead. The font and the word fit the widest figure up to `reach_m`, the
+/// farthest step, so neither changes while the rider steps: Display with the word, else Body with
+/// the word, else Display alone. English metric fits each figure on its own, the approved layout.
+fn draw_rejoin_distance(cv: &mut impl Surface, rx: &Render, m: u32, reach_m: u32, cx: i32, bottom: i32, room: i32) {
+    const GAP: i32 = 5;
+    let figure = distance_figure(m, rx);
+    let widest = if rx.settings.language == Language::En && !rx.settings.units.is_imperial() {
+        figure.clone()
+    } else {
+        // A figure widens with its value inside one unit, so the widest is the farthest step or
+        // the last one before the unit changes: 999 m, or the last feet below a mile.
+        [reach_m, reach_m.min(999), reach_m.min(1609)]
+            .into_iter()
+            .map(|m| distance_figure(m, rx))
+            .max_by_key(|f| f.chars().count())
+            .unwrap_or_default()
+    };
     let ahead = rx.t(Msg::DetourAhead);
-    let width = |font: Font, word: &str| {
+    let width = |figure: &str, font: Font, word: &str| {
         let word_w = if word.is_empty() { 0 } else { GAP + text_width(word, Font::Caption) as i32 };
-        text_width(&figure, font) as i32 + word_w
+        text_width(figure, font) as i32 + word_w
     };
     let (font, word) = [(Font::Display, ahead), (Font::Body, ahead)]
         .into_iter()
-        .find(|(font, word)| width(*font, word) <= room)
+        .find(|(font, word)| width(&widest, *font, word) <= room)
         .unwrap_or((Font::Display, ""));
-    let left = cx - width(font, word) / 2;
+    let left = cx - width(&figure, font, word) / 2;
     text_on_base(cv, &figure, left, bottom, font, TextAlign::Left, INK);
     if !word.is_empty() {
         let word_x = left + text_width(&figure, font) as i32 + GAP;
@@ -380,7 +403,7 @@ fn draw_rejoin_distance(cv: &mut impl Surface, rx: &Render, m: u32, cx: i32, bot
 }
 
 /// The planned-detour preview: the skipped span and the detour's decimated polyline over a fitted
-/// map, with two signed cost figures, distance and climb. Press commits the splice and Back cancels
+/// map, with the extra distance and the climb change. Press commits the splice and Back cancels
 /// to the chooser. The figures and the polyline describe the plan frozen at the chooser's Press;
 /// the anchor is deliberately not re-derived here.
 #[derive(Debug, Clone, Copy)]
@@ -541,8 +564,11 @@ impl DetourPreviewScreen {
             let mut line: heapless::String<32> = heapless::String::new();
             let mut value: heapless::String<8> = heapless::String::new();
             let unit = write_distance_split(&mut value, self.cost_delta_m.unsigned_abs(), rx.settings.units);
-            let word = if self.cost_delta_m < 0 { Msg::DetourShorter } else { Msg::DetourLonger };
-            let _ = write!(line, "{value} {unit} {}", rx.t(word));
+            let _ = write!(line, "{value} {unit}");
+            if self.cost_delta_m != 0 {
+                let word = if self.cost_delta_m < 0 { Msg::DetourShorter } else { Msg::DetourLonger };
+                let _ = write!(line, " {}", rx.t(word));
+            }
             let room = w - 26;
             let font = [Font::Body, Font::Label]
                 .into_iter()
