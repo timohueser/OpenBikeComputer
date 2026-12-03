@@ -688,7 +688,9 @@ impl VisitBuilder {
                     let gap = self.last.map_or(0.0, |last| obc_map_scene::ground_dist_m(last, coord));
                     let route_join = self.descriptor.is_some() && matches!(self.phase, Phase::Outbound | Phase::Tail);
                     let tolerance = if route_join { crate::nav::SNAP_RADIUS_M } else { APPROACH_TOLERANCE_M };
-                    if seam && gap > tolerance {
+                    // Inside a leg the chunks share their boundary vertex, so a gap there is a route
+                    // the format forbids, and it would be bridged by a run of synthetic vertices.
+                    if gap > tolerance {
                         self.phase = Phase::RejectedGeometry;
                         return Err(Error::BadOffset);
                     }
