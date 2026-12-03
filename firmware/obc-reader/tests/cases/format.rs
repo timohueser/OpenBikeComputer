@@ -1043,6 +1043,24 @@ fn empty_nav_directory_parses_and_walks_nothing() {
     assert_eq!(r.nav_edge(0, &mut pts), None, "no edge pool ⇒ no edge");
 }
 
+#[test]
+fn a_snap_onto_an_edge_off_the_globe_returns() {
+    let (mut bytes, nav_off) = nav_two_node_map();
+    let pool = resolve_offset(&bytes, nav_off + 12);
+    // The edge's anchor, latitude then longitude, follows the 7-byte head of its record.
+    let head = [&1234u32.to_le_bytes()[..], &3u16.to_le_bytes(), &[NAV_TEST_KIND]].concat();
+    let anchor = pool + bytes[pool..].windows(head.len()).position(|window| window == head).unwrap() + head.len();
+    bytes[anchor..anchor + 8].copy_from_slice(&[i32::MIN.to_le_bytes(); 2].concat());
+
+    let cache = MapCache::new();
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let r = Reader::new(&src, &tables, &cache);
+    let mut tiles = Box::new(obc_reader::NavTileCache::new());
+    let snap = r.nearest_nav_edge_candidate_cached(&r.bbox, &mut tiles, (500, 500), f32::INFINITY);
+    assert_eq!(snap.unwrap().unwrap().length_m, 1234);
+}
+
 /// Pin the populated nav bytes: the directory fields, the profile table, the junction record with
 /// its neighbor entry, the degree sentinel and the edge record, then parse it all back.
 #[test]
