@@ -283,6 +283,8 @@ sensors = "Sensores"
 not_paired = "No vinculado"
 pair = "Vincular móvil"
 connected = "conectado"
+none_saved = "Sin sensores"
+paired_phone = "Móvil vinculado"
 
 # --- The phone link: its status words and the Forget action ---
 [bluetooth]
@@ -293,7 +295,7 @@ radio = "Bluetooth"
 forget = "Olvidar tel."
 off = "Apagado"
 connected = "Conectado"
-advertising = "Visible"
+waiting = "Esperando móvil"
 
 # --- Sensors settings screen ---
 [sensors]
@@ -306,6 +308,7 @@ searching = "Buscando"
 connecting = "Conectando"
 connected = "Conectado"
 scanning = "Buscando..."
+scan = "Buscar"
 hold = ""
 to_forget = "largo: olvidar"
 wake_strap = "Ponte la banda"

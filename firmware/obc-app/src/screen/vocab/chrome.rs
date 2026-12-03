@@ -155,6 +155,17 @@ pub(crate) fn wrapped_line_pitch(font: Font) -> i32 {
     font.line_height() as i32 - 5
 }
 
+/// The top-left of `font` text anchored at `x` whose capitals start at `y`.
+pub(crate) fn cap_at(x: i32, y: i32, font: Font) -> Point {
+    Point::new(x, y - font.cap_top() as i32)
+}
+
+/// The first of `fonts` that fits `text` in `room` pixels, or the last.
+pub(crate) fn fit_font(text: &str, room: i32, fonts: &[Font]) -> Font {
+    let last = fonts.last().copied().unwrap_or(Font::Caption);
+    fonts.iter().copied().find(|&f| text_width(text, f) as i32 <= room).unwrap_or(last)
+}
+
 /// The wrap budget of a line laid out across the whole panel: the frame width less the rounded
 /// outline and its clearance either side.
 pub(crate) const fn copy_w(w: i32) -> i32 {

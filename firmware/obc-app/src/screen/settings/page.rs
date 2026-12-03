@@ -8,15 +8,15 @@
 
 use core::fmt::Write as _;
 
-use obc_render::Surface;
+use obc_render::{rect, Surface};
 
 use crate::ble::{BleLink, BondStatus};
 use crate::input::Gesture;
 use crate::screen::context_drawer::{ContextDrawerScreen, ContextFacts, ContextToggle, ContextValue};
 use crate::screen::vocab::chrome::LIST_TOP;
 use crate::screen::vocab::list::{list_frame, scrollbar};
-use crate::screen::vocab::rows::{self, Guard, Line2, RowIcon, ROW_GAP};
-use crate::screen::{Ctx, Render, Screen, Transition};
+use crate::screen::vocab::rows::{self, Guard, Line2, RowIcon, ROW_GAP, ROW_ONE, ROW_X};
+use crate::screen::{palette, Ctx, Render, Screen, Transition};
 use crate::sensors::SensorPhase;
 use crate::{t, Msg};
 
@@ -338,6 +338,17 @@ impl SettingsPage {
         let mut y = LIST_TOP;
         for k in first..end {
             let row = &self.menu.rows[shown[k]];
+            // The phone's status and its button sit at the foot of the page under a rule, so the
+            // button keeps its place whether it pairs or forgets.
+            let phone_button = h - 20 - ROW_ONE;
+            match row.item {
+                Item::Info(Info::PhoneStatus) => {
+                    y = phone_button - 66;
+                    cv.hline(ROW_X + 2, y - 10, w - 2 * ROW_X - 4, palette::RULE);
+                }
+                Item::Door(Door::PairPhone) | Item::Act(Act::ForgetPhone) => y = phone_button,
+                _ => {}
+            }
             let area = rows::row_rect(y, w, heights[k]);
             let is_selected = shown[k] == selected;
             let live = row.item.live(&facts);
@@ -345,6 +356,10 @@ impl SettingsPage {
             let mut buf = heapless::String::<24>::new();
             match row.item {
                 Item::Door(Door::Reset) => rows::danger_door_row(cv, area, label, is_selected),
+                // Pair phone starts the pairing, so it is a button.
+                Item::Door(Door::PairPhone) => {
+                    rows::action_row(cv, area, label, None, is_selected, true, Guard::Press, 0.0)
+                }
                 Item::Door(d) => rows::nav_row(cv, area, label, d.hint(rx, &mut buf), is_selected, live, true),
                 Item::Value(v) => {
                     let text = v.choice_label(v.committed(&facts), rx, &mut buf);
@@ -356,6 +371,12 @@ impl SettingsPage {
                     // Forgetting the phone drops its bond, so the hold fills red.
                     let guard = if a == Act::ForgetPhone { Guard::HoldLoses } else { Guard::Press };
                     rows::action_row(cv, area, label, hint, is_selected, live, guard, rx.hold_progress);
+                }
+                Item::Info(Info::PhoneStatus) => {
+                    let label = if facts.state.device.ble_paired { rx.t(Msg::ConnectionsPairedPhone) } else { label };
+                    // The status has no face, so its line may run on to the frame.
+                    let area = rect(ROW_X, y, w - ROW_X - 8, heights[k]);
+                    rows::info_row(cv, area, label, Line2::text(Info::PhoneStatus.text(rx, &mut buf)));
                 }
                 Item::Info(i) => rows::info_row(cv, area, label, Line2::text(i.text(rx, &mut buf))),
             }
@@ -411,7 +432,7 @@ impl Door {
             }
             Door::Sensors => {
                 if !rx.settings.saved_sensors.iter().any(|s| s.present) {
-                    return Some(Line2::text(rx.t(Msg::SensorsNotSet)));
+                    return Some(Line2::text(rx.t(Msg::ConnectionsNoneSaved)));
                 }
                 let connected = rx.sensor_status.iter().filter(|s| s.phase == SensorPhase::Connected).count();
                 let _ = write!(buf, "{connected} {}", rx.t(Msg::ConnectionsConnected));
@@ -438,7 +459,7 @@ impl Info {
                     _ if !s.ble_enabled || device.ble_link == BleLink::Off => rx.t(Msg::BluetoothOff),
                     _ if !device.ble_paired => rx.t(Msg::ConnectionsNotPaired),
                     _ if device.ble_link == BleLink::Connected => rx.t(Msg::BluetoothConnected),
-                    _ => rx.t(Msg::BluetoothAdvertising),
+                    _ => rx.t(Msg::BluetoothWaiting),
                 }
             }
             Info::GpsFix => {

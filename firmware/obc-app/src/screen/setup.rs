@@ -36,7 +36,7 @@ pub use sensors::{SetupSensorScanScreen, SetupSensorsScreen};
 use super::context_drawer::{ContextDrawerScreen, ContextValue};
 use super::home::contours;
 use super::settings::LanguageScreen;
-use super::vocab::chrome::{copy_w, row_check, title_frame, LIST_TOP, TITLE_BAR_H};
+use super::vocab::chrome::{cap_at, copy_w, fit_font, row_check, title_frame, LIST_TOP, TITLE_BAR_H};
 use super::vocab::flags::{FLAG_H, FLAG_W};
 use super::vocab::foot::{foot, Part, FOOT_H};
 use super::vocab::list::on_step;
@@ -539,17 +539,6 @@ fn two_cards(w: i32, h: i32) -> [Rectangle; 2] {
     let top = LIST_TOP + 2;
     let card_h = (body_bottom(h) - top - GAP) / 2;
     [row_rect(top, w, card_h), row_rect(top + card_h + GAP, w, card_h)]
-}
-
-/// The top-left of `font` text anchored at `x` whose capitals start at `y`.
-fn cap_at(x: i32, y: i32, font: Font) -> Point {
-    Point::new(x, y - font.cap_top() as i32)
-}
-
-/// The first of `fonts` that fits `text` in `room` pixels, or the last.
-fn fit_font(text: &str, room: i32, fonts: &[Font]) -> Font {
-    let last = fonts.last().copied().unwrap_or(Font::Caption);
-    fonts.iter().copied().find(|&f| text_width(text, f) as i32 <= room).unwrap_or(last)
 }
 
 /// The sample ride the steps show, in `units`: a speed and a distance, each with its caption.
