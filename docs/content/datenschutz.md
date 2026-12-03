@@ -82,8 +82,8 @@ Die Seite für den Kartenbereich im Routenplaner lädt Kacheln von `tiles.openbi
 Das ist der Cloudflare Worker aus Abschnitt 7.1. Cloudflare erhält die IP-Adresse
 und die angefragte Kachel. Daraus kann Cloudflare den Kartenausschnitt erkennen.
 Die Streckendaten selbst werden nicht übertragen. Schriften und Symbole der Karte kommen
-von `maps.openbikecomputer.com` (Abschnitt 6.3). Builds ohne feste Planereinstellungen lesen
-auch die aktive Version aus dem Katalog auf diesem Host. Die Kacheln laden beim Öffnen
+vom selben Host. Die aktive Version liest der Routenplaner aus dem Katalog auf
+`maps.openbikecomputer.com` (Abschnitt 6.3). Die Kacheln laden beim Öffnen
 einer Karte. Das berechtigte Interesse liegt in der Anzeige der Karte für die Regionsauswahl
 und die Ansicht von Strecken oder aufgezeichneten Fahrten.
 
@@ -103,17 +103,23 @@ sicherheitsrelevante Aktualisierungen hinzuweisen.
 
 ### 6.3 Kartendaten über Cloudflare R2
 
-Der Katalog, Vorschauen, Zellverzeichnisse und Kartenzellen werden unter
-`maps.openbikecomputer.com` ebenfalls über Cloudflare R2 ausgeliefert. Der Katalog wird
-beim Öffnen der Seite für den Kartenbereich geladen und wenn die Seite „Device“ eine
-wartende Karte zeigt oder sendet; weitere Dateien werden entsprechend der Auswahl
-angefordert. Aus den angefragten Zellen kann Cloudflare den ungefähren
-gewählten Kartenbereich erkennen.
+Die Kataloge, Vorschauen, Zellverzeichnisse und Kartenzellen werden unter
+`maps.openbikecomputer.com` ebenfalls über Cloudflare R2 ausgeliefert. Der Planerkatalog
+nennt die aktive Version. Er wird beim Öffnen einer Seite des Routenplaners geladen, die
+eine Karte oder das Gerät zeigt. Der Gerätekatalog wird beim Öffnen der Seite für den
+Kartenbereich geladen und wenn die Seite „Device“ eine wartende Karte zeigt oder sendet;
+weitere Dateien werden entsprechend der Auswahl angefordert. Aus den angefragten Zellen
+kann Cloudflare den ungefähren gewählten Kartenbereich erkennen.
+
+Derselbe Host liefert das Bild der Seite „Home“ des Routenplaners sowie die Titelbilder
+ausgeschilderter Routen auf der Seite „Explore“ und auf der Seite einer ausgeschilderten
+Route. Das Bild der Seite „Home“ wird beim Öffnen dieser Seite geladen. Ein Titelbild wird
+für eine Route geladen, die eine Liste oder eine Seite zeigt. Aus den Titelbildern kann
+Cloudflare das ungefähre Gebiet dieser Routen erkennen.
 
 Der verwendete R2-Bucket besitzt **keine EU-Jurisdiktionsbeschränkung**. Cloudflare
 wird damit keine ausschließlich auf die EU begrenzte Speicherung oder Verarbeitung
-vorgegeben. Für Übermittlungen in die USA gilt Abschnitt 4. Auch die Schriftarten,
-Symbole und der Gerätekatalog des Routenplaners kommen von `maps.openbikecomputer.com`.
+vorgegeben. Für Übermittlungen in die USA gilt Abschnitt 4.
 
 Der Verantwortliche hat für R2 **kein Logpush** aktiviert, exportiert oder analysiert
 also keine R2-Zugriffsprotokolle. In R2 nutzt er nur zusammengefasste Betriebsmetriken
@@ -129,18 +135,28 @@ Einbindung in die Website zu großen Kartendaten bereitzustellen.
 
 Der Routenplaner unter `/plan/` ist eine eigene Anwendung. Für die Routenplanung
 verbindet er sich mit fünf Servern: `tiles.openbikecomputer.com` und
-`releases.openbikecomputer.com` (Abschnitt 7.1), `maps.openbikecomputer.com` für Schriften,
-Symbole und den Gerätekatalog (Abschnitt 6.3) sowie `commons.wikimedia.org` und
+`releases.openbikecomputer.com` (Abschnitt 7.1), `maps.openbikecomputer.com` für die
+Kataloge und die Bilder (Abschnitt 6.3) sowie `commons.wikimedia.org` und
 `upload.wikimedia.org` (Abschnitt 7.3). Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; das berechtigte Interesse liegt
 in der Bereitstellung des angefragten Planers. Beim Standort gilt Abschnitt 7.2.
 
 ### 7.1 Kacheln, Suche und Routenberechnung
 
-**Kartenkacheln.** Karten- und Geländekacheln kommen von `tiles.openbikecomputer.com`.
-Das ist ein Cloudflare Worker der Cloudflare, Inc. (Abschnitt 4), der die Kacheln aus
-Cloudflare R2 liest. Cloudflare erhält die IP-Adresse und die angefragte Kachel und
-kann daraus den Kartenausschnitt erkennen. Der Worker schreibt keine Zugriffsdaten.
-Der Verantwortliche wertet keine Zugriffsprotokolle von Cloudflare aus.
+**Kartenkacheln.** Karten- und Geländekacheln, Schriften und Symbole der Karte, die
+Kartenebenen, die Dateien der 3D-Ansicht TrailView und die Dateien der ausgeschilderten
+Routen kommen von `tiles.openbikecomputer.com`. Das ist ein Cloudflare Worker der
+Cloudflare, Inc. (Abschnitt 4), der die Dateien aus Cloudflare R2 liest. Cloudflare erhält
+die IP-Adresse und die angefragte Datei und kann daraus den Kartenausschnitt erkennen.
+
+Zur Fehlersuche sind für den Worker die Protokolle von Cloudflare (*Workers Logs* und
+Traces) für jede zehnte Anfrage eingeschaltet. Für eine solche Anfrage speichert Cloudflare
+die angefragte Adresse und die Anfragedaten des Browsers, zu denen die IP-Adresse gehören
+kann, bis zu sieben Tage. Kann der Worker eine Datei nicht lesen, schreibt er außerdem die
+angefragte Adresse und den Fehler. Der Verantwortliche liest diese Protokolle nur zur
+Fehlersuche und führt sie nicht mit anderen Daten zusammen. Das berechtigte Interesse liegt
+in einem funktionierenden Dienst. Zum Schutz vor Missbrauch zählt Cloudflare die Anfragen
+jeder IP-Adresse an `tiles.openbikecomputer.com` und `maps.openbikecomputer.com` für bis zu
+60 Sekunden.
 
 **Suche und Routenberechnung.** Suche und Routenberechnung laufen auf einem eigenen
 Server unter `releases.openbikecomputer.com`. Der Server steht bei der **Contabo GmbH**,
@@ -149,27 +165,48 @@ DSGVO. Es findet keine Übermittlung in ein Drittland statt. Der Server ruft kei
 
 Der Server erhält:
 
-- bei der Suche den eingegebenen Text, den sichtbaren Kartenausschnitt, das Startdatum
-  und die geplante Route mit Wegpunkten, Tagesetappen und Bezeichnungen. Auf Wunsch
-  kommt der Standort nach Abschnitt 7.2 hinzu.
-- bei der Routenberechnung die Wegpunkte, das Profil und den sichtbaren Kartenausschnitt
-  für die Kartenebenen.
+- bei der Suche den eingegebenen Text, einen Kartenausschnitt, das Startdatum und die
+  geplante Route mit Wegpunkten, Tagesetappen und Bezeichnungen. Der Kartenausschnitt ist
+  die sichtbare Karte, auf der Seite „Home“ das Gebiet der neuesten Route. Die Suchfelder
+  der Seiten „Home“, „Routes“ und „Explore“ senden den Text schon während der Eingabe. Auf
+  Wunsch kommt der Standort nach Abschnitt 7.2 hinzu.
+- ohne Suchfeld: Der Routenplaner fragt die Suche nach dem Namen eines gesetzten Punkts,
+  nach dem Namen des Orts am Start einer Fahrt und am höchsten Punkt eines Anstiegs einer
+  geöffneten Route oder Fahrt, nach den Einzelheiten eines Ortes, dessen Infofenster
+  geöffnet wird, und nach Übernachtungsorten entlang einer geplanten Route über mehrere
+  Tage. Jede Anfrage enthält die Position dieses Punkts oder Ortes oder die geplante Route.
+- bei der Routenberechnung die Wegpunkte und das Profil. Wird eine GPX-Datei importiert und
+  „Plan it on roads“ gewählt, die Positionen der Linie der Datei (Abschnitt 9).
 - bei jeder Anfrage die IP-Adresse.
 
-Die Anwendung schreibt keine Anfragen in ein Protokoll und speichert nichts. Der
-Webserver Caddy führt kein Zugriffsprotokoll. Wenn ein Dienst hinter Caddy nicht
-antwortet, zum Beispiel bei einer Aktualisierung, schreibt Caddy nur Zeitpunkt und
-Fehlermeldung in das Systemprotokoll, ohne IP-Adresse und ohne angefragte Adresse. Das
-Systemprotokoll löscht seine Einträge nach sieben Tagen.
+Die Anwendung führt kein Protokoll der Anfragen. Damit jeder Client einen fairen Anteil am
+Server erhält, ordnet sie die wartenden Anfragen im Arbeitsspeicher nach IP-Adresse, solange
+sie warten. Der Webserver Caddy führt kein Zugriffsprotokoll. Drei Fälle schreiben in das
+Systemprotokoll, jeweils ohne IP-Adresse. Wenn ein Dienst hinter Caddy nicht antwortet, zum
+Beispiel bei einer Aktualisierung, schreibt Caddy Zeitpunkt und Fehlermeldung, ohne
+angefragte Adresse. Scheitert ein Dienst an einer Anfrage, schreibt er den Fehler. Liest die
+Suche einen Satz als eine Anfrage, die sie nicht unterstützt, schreibt sie die aus dem Satz
+gelesenen Teile, etwa den Namen eines Ortes. Das Systemprotokoll löscht seine Einträge nach
+sieben Tagen.
 
 ### 7.2 Standort
 
 Die Standortfunktion des Browsers wird nur ausgelöst, wenn die Nutzerin oder der Nutzer
-die Standortschaltfläche betätigt und der Browser nachfragt. Das ist die Einwilligung
-nach Art. 6 Abs. 1 lit. a DSGVO und § 25 Abs. 1 TDDDG. Der Standort wird dann mit jeder
-Suche an den Server nach Abschnitt 7.1 gesendet, um Ergebnisse in der Nähe zu ordnen.
-Er wird nicht gespeichert. Die Einwilligung kann jederzeit durch die Browsereinstellung
-für Standortfreigaben mit Wirkung für die Zukunft widerrufen werden.
+den eigenen Standort anfordert und der Browser nachfragt. Im Planer ist das eine Suche, die
+den Standort braucht, etwa „Near me“, oder eine Route zu einem Ort, solange der Plan keinen
+Start hat. Auf der Seite „Explore“ ist das „My location“ als Start. Das ist die Einwilligung
+nach Art. 6 Abs. 1 lit. a DSGVO und § 25 Abs. 1 TDDDG. Die Einwilligung kann jederzeit durch
+die Browsereinstellung für Standortfreigaben mit Wirkung für die Zukunft widerrufen werden.
+
+Im Planer wird der Standort mit jeder Suche der nächsten fünf Minuten an den Server nach
+Abschnitt 7.1 gesendet, um Ergebnisse in der Nähe zu ordnen oder vom Standort aus zu routen.
+Er wird nicht gespeichert.
+
+Auf der Seite „Explore“ wird der Standort zum Startpunkt der Suche. Er wird nicht an den
+Server nach Abschnitt 7.1 gesendet. Die Routendateien rund um den Startpunkt lädt der
+Routenplaner von `tiles.openbikecomputer.com` (Abschnitt 7.1), sodass Cloudflare das
+ungefähre Gebiet erkennen kann. Der Startpunkt bleibt mit den letzten Suchen in diesem
+Browser (Abschnitt 8) und in der Adresse der Seite, bis er entfernt wird.
 
 ### 7.3 Fotos von Orten
 
@@ -203,13 +240,15 @@ wenn die Tabelle unten angibt, dass sie den Browser verlassen.
 | Selbst gespeicherte Skins mit Namen und Farben | Nur nach Betätigung von „Save“ im Farbeditor der Seite für den Kartenbereich; bis zur Löschung über die vorhandene Löschfunktion oder durch Löschen der Website-Daten. |
 | Daten der 3D-Ansicht TrailView (Cache Storage `trailview-*`): Geländezellen, Hausdaten und Stempel, die TrailView aus den Kartenkacheln berechnet, sowie die Dateien der Bäume, Pflanzen, Tiere und kleinen Objekte, die es mit der Website herunterlädt | Gespeichert, wenn TrailView eine Region darstellt, auch für das Titelbild einer Route oder Fahrt, damit TrailView sie bei einem späteren Besuch nicht erneut berechnet oder herunterlädt. Jede Art hat eine Größengrenze, zusammen 280 MiB; darüber werden die am längsten nicht genutzten Einträge gelöscht. Die Daten einer anderen Kartenversion oder einer anderen Version von TrailView werden gelöscht, wenn TrailView seinen Speicher öffnet; die Dateien der Modelle bleiben, bis die Größengrenze sie löscht. Bis dahin oder bis zum Löschen der Website-Daten. |
 | Kartenzellen und Arbeitsdateien im OPFS | Für große Karten während Download und Zusammensetzen erforderlich. Die Zellen und die zusammengesetzte Karte werden nach dem Lauf gelöscht. Sortierdateien werden am Laufende entfernt; Dateien eines abgebrochenen Laufs spätestens beim Beginn des nächsten Laufs. |
-| Bibliothek des Routenplaners (IndexedDB `obc-library`): Routen, nicht gespeicherte Änderungen einer Route, Fahrten mit ihren Dateien und Fotos sowie Titelbilder | Der Routenplaner speichert eine Route, wenn „Save“ gewählt wird, und eine Fahrt beim Hinzufügen, damit die Bibliothek in diesem Browser bleibt. Nicht gespeicherte Änderungen einer Route behält er als Entwurf in diesem Browser, bis die Route gespeichert, „Discard changes“ gewählt, ihr Hinweis mit „×“ geschlossen oder die Route gelöscht wird; auch das Speichern derselben Route in einem anderen Tab löscht den Entwurf. Eine Sicherungsdatei enthält keine Entwürfe. Im `sessionStorage` unter `obc-draft` behält ein Tab die Kennung der Route, deren Entwurf er schreibt, damit ein Neuladen die Änderungen fortsetzt; der Browser löscht sie mit dem Tab. Zu einem Foto, das einer Fahrt hinzugefügt wird, speichert er eine verkleinerte Kopie mit der Aufnahmezeit oder, wenn die Zeit keinen Ort auf der Fahrt ergibt, mit dem GPS-Ort des Fotos; die Originaldatei speichert er nicht. Eine selbst gespeicherte Sicherungsdatei enthält diese Kopien. Gespeichert bis zum Löschen, bis „Delete all“ auf der Seite „Settings“ gewählt wird oder bis die Website-Daten gelöscht werden. Zu jeder Route und Fahrt, die von einem Gerät kam oder an eines ging, speichert die Bibliothek auch die Kennung der Speicherkarte des Geräts. Sie verlässt den Browser nur in einer selbst gespeicherten Sicherungsdatei, als Suchanfrage nach Abschnitt 7.1 und bei der Synchronisation: Der Routenplaner sendet Routen über USB an das verbundene Gerät (Abschnitt 9), und bevor er eine Route sendet, sendet er ihre Wegpunkte an die Routenberechnung nach Abschnitt 7.1. |
-| Gemerktes Gerät (`obc-device`): Seriennummer des Geräts, Kennung seiner Speicherkarte, Zeitpunkt der letzten Synchronisation, Name, Objektkennung und Bereich der Karte auf der Speicherkarte, Kennungen und Versionen der Farben (Kartenstile) einer von diesem Browser gesendeten Karte, Anzahl der Routen und belegte Bytes auf der Speicherkarte, Anzahl der am selben Tag übernommenen Fahrten sowie die Kennungen der Fahrten auf dem Gerät, die die Bibliothek nicht übernimmt | Erst nach Betätigung von „Connect“ auf der Seite „Device“, damit die Synchronisation bei einem späteren Besuch mit diesem Gerät arbeitet. Jede Synchronisation aktualisiert die Angaben. Gespeichert, bis „Connect“ mit einem anderen Gerät betätigt wird oder eine Synchronisation eine andere Speicherkarte findet, die sie ersetzt, oder bis die Website-Daten gelöscht werden. „Delete all“ auf der Seite „Settings“ löscht sie nicht. |
+| Bibliothek des Routenplaners (IndexedDB `obc-library`): Routen, nicht gespeicherte Änderungen einer Route, Fahrten mit ihren Dateien und Fotos sowie Titelbilder | Der Routenplaner speichert eine Route, wenn „Save“ gewählt wird, und eine Fahrt beim Hinzufügen, damit die Bibliothek in diesem Browser bleibt. Nicht gespeicherte Änderungen einer Route behält er als Entwurf in diesem Browser, bis die Route gespeichert, „Discard changes“ gewählt, ihr Hinweis mit „×“ geschlossen oder die Route gelöscht wird; auch das Speichern derselben Route in einem anderen Tab löscht den Entwurf. Eine Sicherungsdatei enthält keine Entwürfe. Im `sessionStorage` unter `obc-draft` behält ein Tab die Kennung der Route, deren Entwurf er schreibt, damit ein Neuladen die Änderungen fortsetzt; der Browser löscht sie mit dem Tab. Zu einem Foto, das einer Fahrt hinzugefügt wird, speichert er eine verkleinerte Kopie mit der Aufnahmezeit oder, wenn die Zeit keinen Ort auf der Fahrt ergibt, mit dem GPS-Ort des Fotos; die Originaldatei speichert er nicht. Eine selbst gespeicherte Sicherungsdatei enthält diese Kopien. Gespeichert bis zum Löschen, bis „Delete all“ auf der Seite „Settings“ gewählt wird oder bis die Website-Daten gelöscht werden. Zu jeder Route und Fahrt, die von einem Gerät kam oder an eines ging, speichert die Bibliothek auch die Kennung der Speicherkarte des Geräts. Sie speichert außerdem, welche Route geöffnet ist, den für das Gerät gewählten Kartenbereich und was die Synchronisation noch senden oder löschen muss. Sie verlässt den Browser nur in einer selbst gespeicherten Sicherungsdatei, als Anfrage nach den Abschnitten 7.1 und 9 und bei der Synchronisation: Der Routenplaner sendet Routen über USB an das verbundene Gerät (Abschnitt 9), und bevor er eine Route sendet, sendet er ihre Wegpunkte an die Routenberechnung nach Abschnitt 7.1. |
+| Gemerktes Gerät (`obc-device`): Seriennummer des Geräts, Kennung seiner Speicherkarte, Zeitpunkt der letzten Synchronisation, Name, Objektkennung und Bereich der Karte auf der Speicherkarte, Kennungen und Versionen der Farben (Kartenstile) einer von diesem Browser gesendeten Karte, Anzahl der Routen und belegte Bytes auf der Speicherkarte, Größe und freier Platz der Speicherkarte, Anzahl der am selben Tag übernommenen Fahrten sowie die Kennungen der Fahrten auf dem Gerät, die die Bibliothek nicht übernimmt | Erst nach Betätigung von „Connect“ auf der Seite „Device“, damit die Synchronisation bei einem späteren Besuch mit diesem Gerät arbeitet. Jede Synchronisation aktualisiert die Angaben. Gespeichert, bis „Connect“ mit einem anderen Gerät betätigt wird oder eine Synchronisation eine andere Speicherkarte findet, die sie ersetzt, oder bis die Website-Daten gelöscht werden. „Delete all“ auf der Seite „Settings“ löscht sie nicht. |
 | Einstellungen des Routenplaners (`obc-settings`): Einheiten, maximale Herzfrequenz und Schwellenleistung | Damit die gewählten Einstellungen bei einem späteren Besuch erhalten bleiben. Die Synchronisation schreibt auch die maximale Herzfrequenz und die Schwellenleistung, die eine Fahrt vom Gerät mitbringt, wenn kein Wert gesetzt ist oder der gesetzte Wert älter als die Fahrt ist; bis zur nächsten Änderung oder zum Löschen der Website-Daten. Die Werte gehen in eine selbst gespeicherte Sicherungsdatei ein. |
 | Orte der Planerkarte (`obc-planner-places`): die Arten von Orten, die die Karte zeigt, und die hervorgehobene Art | Erst nach einer Änderung einer Art oder der Hervorhebung im Bedienelement für die Arten von Orten auf der Planerkarte, damit die Karte bei einem späteren Besuch dieselben Orte zeigt; bis zur nächsten Änderung oder zum Löschen der Website-Daten. Sie gehen nicht in eine Sicherungsdatei ein. |
+| Suchen der Seite „Explore“ (`explore-day-query`, `explore-searches`): die letzte Suche und die letzten drei ausgeführten Suchen, jeweils mit Tag, Startpunkt, Anreisearten, Länge, Anstieg, Form, Schwierigkeit und Wünschen. Der Startpunkt kann der eigene Standort sein (Abschnitt 7.2) | Die letzte Suche wird beim Öffnen der Seite „Explore“ und bei jeder Änderung gespeichert, damit die Seite bei einem späteren Besuch mit ihr öffnet. Eine ausgeführte Suche wird gespeichert, damit das Suchfeld sie wieder anbietet; bis eine neuere Suche sie ersetzt oder bis zum Löschen der Website-Daten. „Delete all“ auf der Seite „Settings“ löscht sie nicht. Sie werden nicht an einen Server gesendet und gehen nicht in eine Sicherungsdatei ein. |
 
 Das kurzfristige Speichern und Auslesen der Arbeitsdaten, das Speichern der Bibliothek
-des Routenplaners, des gemerkten Geräts, der TrailView-Daten und gewählter Einstellungen sowie das Speichern eines vom
+des Routenplaners, des gemerkten Geräts, der TrailView-Daten, der Suchen der Seite „Explore“
+und gewählter Einstellungen sowie das Speichern eines vom
 Nutzer ausdrücklich gesicherten Skins sind für die
 jeweils angeforderte Funktion erforderlich (§ 25 Abs. 2 Nr. 2 TDDDG). Für diese Vorgänge
 ist keine Einwilligung erforderlich.
@@ -218,8 +257,15 @@ ist keine Einwilligung erforderlich.
 
 Die Gerätedemo, die Umwandlung ausgewählter Routendateien und das Zusammensetzen der
 Karte laufen lokal im Browser. Ausgewählte oder in das Fenster gezogene Dateien werden
-nicht an einen Server übertragen. Das gilt insbesondere für Routendateien, die
-Positionsdaten enthalten können.
+nicht hochgeladen. Das gilt insbesondere für Routendateien und Fahrten, die Positionsdaten
+enthalten. Nur diese Positionen daraus gehen an den Server nach Abschnitt 7.1:
+
+- Wird eine GPX-Datei importiert und „Plan it on roads“ gewählt, gehen die Positionen ihrer
+  Linie an die Routenberechnung. Sie enthalten keine Zeitangaben.
+- Beim Öffnen einer Route oder Fahrt fragt der Routenplaner die Suche nach dem Namen des
+  Orts am höchsten Punkt jedes Anstiegs, bei einer Fahrt auch an ihrem Start. Jede Anfrage
+  enthält die Position dieses Punkts.
+- Eine Route, die geplant oder geändert wird, wird auf dem Server berechnet.
 
 Eine WebUSB-Verbindung entsteht erst, nachdem ein Gerät im Auswahldialog des Browsers
 bestätigt wurde. Die Daten fließen unmittelbar zwischen Browser und Gerät.
@@ -282,4 +328,4 @@ beschriebenen Verarbeitungen ändern.
 
 ---
 
-*Stand: 29. November 2026*
+*Stand: 3. Dezember 2026*
