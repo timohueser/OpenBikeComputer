@@ -7,6 +7,7 @@
       "broadleaf-forest": ["forest"],
       "mixed-forest": ["forest"],
       "sclerophyllous-scrub": ["scrub"],
+      "moss-lichen": ["sparse", "heath", "grassland"],
       "heath": ["sparse", "moss-lichen", "marsh"],
       "bog": ["sparse", "moss-lichen", "marsh", "heath"],
       "pasture": ["grassland", "heath"],
@@ -236,6 +237,24 @@
             ["TA", "arable"], ["TH", "arable"], ["OV", "olive-grove"], ["VI", "vineyard"],
             ["CI", "orchard"], ["FY", "orchard"], ["FS", "orchard"], ["CF", "orchard"],
             ["CS", "orchard"], ["FF", "orchard"], ["PS", "pasture"]
+          ]
+        }
+      },
+      {
+        "source": "ar50-no",
+        "protocol": "archive-features",
+        "layer": "ar50",
+        "field": "ar50_class",
+        "combine": "refine",
+        "about": "The detailed class of forest or wooded mire is its tree type, of farmland its agricultural use, and of open land its vegetation cover. Cultivated land includes hay fields.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["31", "needleleaf-forest"],
+            ["32", "broadleaf-forest"],
+            ["33", "mixed-forest"],
+            ["25", "pasture"],
+            ["53", "moss-lichen"]
           ]
         }
       },

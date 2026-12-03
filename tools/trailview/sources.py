@@ -639,7 +639,15 @@ def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
     paired = entry["source"] == "land-cover-de"
     columns = [field, "LN_AKT"] if paired else [field]
 
+    if entry["source"] == "ar50-no":
+        columns = ["artype", "artreslag", "arjordbr", "arveget"]
+
     def native(values, extra):
+        if entry["source"] == "ar50-no":
+            tree, farm, vegetation = extra
+            # Forest and wooded mire share the tree legend. 98 is NIBIO's inapplicable class.
+            return np.select([np.isin(values, [30, 60]), values == 20, values == 50],
+                             [tree, farm, vegetation], default=98)
         return np.array([f"{cover}/{use}" for cover, use in zip(values, extra[0])]) if paired else values
 
     quality = {"living-england": ["Relblty", "Mixd_Sg"], "priority-habitats-england": ["PrimSource"]}.get(entry["source"], [])
