@@ -3,10 +3,9 @@
 //!
 //! Per point, each line near it gives its own surface (its curve's height on the mitre-quad frame plus
 //! bank times the metres across), its distance past its core and a presence that falls from 1 at the
-//! core's edge to 0 at its feather. The paved field is a normalized painter of these surfaces in which
-//! each pair of records blends as far as they agree: inside the core of the first record present it is
-//! that record's surface exactly; a compatible lesser record ramps to it; an incompatible one keeps its
-//! own surface and meets it in a step on the greater record's core edge. Slopes start from the face
+//! core's edge to 0 at its feather. A face that a line owns stands on that line's surface; a blend face (a
+//! junction's region or band, a joint's face, a beside face) is a normalized painter of its arms' surfaces.
+//! Two lines that no face relates meet in a step on the edge between their faces. Slopes start from the face
 //! plan's paved outline, at the paved field's height there (the records' outline edges): per host line
 //! a fill and a cut over its edges, released at the reach, and a smooth `min(cut, max(T, fill))`, where
 //! a line's cut rises to the bank of the other lines' fills (`slope`), so one wall stands at the lower
@@ -42,7 +41,8 @@ pub enum Step {
     /// A slope side that another line's cone holds, against a paved side: the bank of a higher line
     /// at the edge of a lower one (the bank budget), or a cut.
     Held,
-    /// Two paved sides whose hosts do not agree: by their records' heights, or of the two kinds (water and a way).
+    /// Two paved sides of two lines that no face relates: within the rise between their lines, or of the two kinds
+    /// (water and a way).
     Unrelated,
     /// The end line of a line at a level change to a tunnel or a gallery.
     StructureEnd,
@@ -1871,9 +1871,9 @@ fn by_label(
     let host = host(recs, lw(2));
     let water = b.water(lw(2));
     if rule == 3 && recs.iter().any(|r| r.water == water) {
-        // A blend face (a junction's region or shoulder band, a joint's face, a beside face) has no host: every record of
-        // its kind present takes part by the painter's priorities, and the face relates its arms, so they meet in it
-        // whichever lies nearest. With no record of its kind it is a host missing: the plain terrain.
+        // A blend face (a junction's region or shoulder band, a joint's face, a beside face) has no host: its arms of its
+        // kind present take part by the painter's priorities, and the face relates them, so they meet in it whichever
+        // lies nearest. With no record of its kind it is a host missing: the plain terrain.
         let id = label.unwrap_or(u32::MAX);
         let arms = arms_of(words, recs, id);
         let h = region(b, q, recs, (id, arms, painter(recs, arms, water)), items.blend, water, p);

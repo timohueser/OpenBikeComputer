@@ -4,9 +4,6 @@
 //! them. The bake clears the bits of a pair that it did not level, and the faces blend every pair: both read this one
 //! test.
 
-use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
-
 /// The metres along the lines within which two lines that share a vertex are no pair, as the graph's snap reaches.
 pub const REACH_M: f64 = crate::graph::SNAP_REACH_M;
 
@@ -24,75 +21,92 @@ pub struct Line<'a> {
 /// A pair: the line and the segment of each, the lesser line first.
 pub type Pair = [(usize, usize); 2];
 
-/// Every pair of the lines, in order.
+/// A key that sorts as `f64::total_cmp`: the sort of `([i64; 2], u32)` is one the graph already has.
+fn key(x: f64) -> i64 {
+    let b = x.to_bits() as i64;
+    b ^ (((b >> 63) as u64) >> 1) as i64
+}
+
+/// Every pair of the lines, in a fixed order.
 pub fn pairs(lines: &[Line]) -> Vec<Pair> {
-    let mut segs: Vec<(f64, f64, usize, usize)> = Vec::new();
+    // Per segment on a bed: the keys of its least and greatest x of the carriageway, and its line and index.
+    let mut at = Vec::new();
+    let mut segs: Vec<([i64; 2], u32)> = Vec::new();
     for (l, line) in lines.iter().enumerate() {
         for i in (0..line.points.len().saturating_sub(1)).filter(|&i| line.level[i]) {
             let (a, b) = (line.points[i], line.points[i + 1]);
-            segs.push((a[0].min(b[0]) - line.half_m, a[0].max(b[0]) + line.half_m, l, i));
+            segs.push(([key(a[0].min(b[0]) - line.half_m), key(a[0].max(b[0]) + line.half_m)], at.len() as u32));
+            at.push((l, i));
         }
     }
-    segs.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.2, a.3).cmp(&(b.2, b.3))));
-    let shared = shared(lines);
-    let mut reached: BTreeMap<(usize, usize), BTreeSet<usize>> = BTreeMap::new();
-    let mut reaches = |(l, i): (usize, usize), other: usize| {
-        reached.entry((l, i)).or_insert_with(|| reach(lines, &shared, l, i)).contains(&other)
-    };
+    segs.sort_unstable();
+    let shared = Shared::new(lines);
     let mut out = Vec::new();
-    for (k, &(_, x1, l, i)) in segs.iter().enumerate() {
-        for &(x0, _, m, j) in segs[k + 1..].iter().take_while(|s| s.0 <= x1) {
+    for (k, &([_, x1], n)) in segs.iter().enumerate() {
+        let (l, i) = at[n as usize];
+        for &(_, o) in segs[k + 1..].iter().take_while(|s| s.0[0] <= x1) {
+            let (m, j) = at[o as usize];
             let (a, b) = (&lines[l], &lines[m]);
             let ([p, q], [r, s]) = ([a.points[i], a.points[i + 1]], [b.points[j], b.points[j + 1]]);
-            if l == m || a.layer != b.layer || x0 > x1 || segment_distance(p, q, r, s) >= a.half_m + b.half_m {
+            if l == m || a.layer != b.layer || segment_distance(p, q, r, s) >= a.half_m + b.half_m {
                 continue;
             }
             let pair = if l < m { [(l, i), (m, j)] } else { [(m, j), (l, i)] };
-            if !reaches(pair[0], pair[1].0) && !reaches(pair[1], pair[0].0) {
+            if !shared.reaches(lines, pair[0], pair[1].0) && !shared.reaches(lines, pair[1], pair[0].0) {
                 out.push(pair);
             }
         }
     }
-    out.sort_unstable();
     out
 }
 
-/// The vertices of each point that two lines or more share.
-fn shared(lines: &[Line]) -> BTreeMap<[u64; 2], Vec<(usize, usize)>> {
-    let mut at: BTreeMap<[u64; 2], Vec<(usize, usize)>> = BTreeMap::new();
-    for (l, line) in lines.iter().enumerate() {
-        for (v, p) in line.points.iter().enumerate() {
-            at.entry(p.map(f64::to_bits)).or_default().push((l, v));
-        }
-    }
-    at.retain(|_, v| v.iter().any(|x| x.0 != v[0].0));
-    at
+/// Every vertex by the keys of its point, so the vertices of one point lie together, and each one's line and index.
+struct Shared {
+    keys: Vec<([i64; 2], u32)>,
+    at: Vec<(usize, usize)>,
 }
 
-/// The lines that segment i of line l reaches within `REACH_M` along the lines through shared vertices.
-fn reach(lines: &[Line], shared: &BTreeMap<[u64; 2], Vec<(usize, usize)>>, l: usize, i: usize) -> BTreeSet<usize> {
-    let mut best: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-    let mut queue = BinaryHeap::from([(Reverse(0u64), l, i), (Reverse(0u64), l, i + 1)]);
-    let mut out = BTreeSet::new();
-    // Non-negative metres order as their bits.
-    while let Some((Reverse(bits), l, v)) = queue.pop() {
-        let d = f64::from_bits(bits);
-        if best.get(&(l, v)).is_some_and(|&b| b <= d) {
-            continue;
-        }
-        best.insert((l, v), d);
-        out.insert(l);
-        let points = lines[l].points;
-        let along = [v.checked_sub(1), (v + 1 < points.len()).then_some(v + 1)];
-        let next = along.into_iter().flatten().map(|w| (w, d + distance(points[v], points[w])));
-        let across = shared.get(&points[v].map(f64::to_bits)).into_iter().flatten().map(|&(m, w)| (m, w, d));
-        for (m, w, d) in next.map(|(w, d)| (l, w, d)).chain(across) {
-            if d <= REACH_M && best.get(&(m, w)).is_none_or(|&b| d < b) {
-                queue.push((Reverse(d.to_bits()), m, w));
+impl Shared {
+    fn new(lines: &[Line]) -> Self {
+        let (mut keys, mut at) = (Vec::new(), Vec::new());
+        for (l, line) in lines.iter().enumerate() {
+            for (v, p) in line.points.iter().enumerate() {
+                keys.push(([key(p[0]), key(p[1])], at.len() as u32));
+                at.push((l, v));
             }
         }
+        keys.sort_unstable();
+        Shared { keys, at }
     }
-    out
+
+    /// Whether segment i of line l reaches line `other` within `REACH_M` along the lines through shared vertices.
+    fn reaches(&self, lines: &[Line], (l, i): (usize, usize), other: usize) -> bool {
+        // The vertices found, each with its least metres and whether it is done; the nearest open one goes next.
+        let mut found: Vec<(usize, usize, f64, bool)> = vec![(l, i, 0.0, false), (l, i + 1, 0.0, false)];
+        while let Some(k) = (0..found.len()).filter(|&k| !found[k].3).min_by(|&a, &b| found[a].2.total_cmp(&found[b].2))
+        {
+            found[k].3 = true;
+            let (m, v, d, _) = found[k];
+            if m == other {
+                return true;
+            }
+            let points = lines[m].points;
+            let along = [v.checked_sub(1), (v + 1 < points.len()).then_some(v + 1)].into_iter().flatten();
+            let along = along.map(|w| (m, w, d + distance(points[v], points[w])));
+            let point = [key(points[v][0]), key(points[v][1])];
+            let first = self.keys.partition_point(|s| s.0 < point);
+            let same = self.keys[first..].iter().take_while(|s| s.0 == point);
+            let across = same.map(|s| (self.at[s.1 as usize].0, self.at[s.1 as usize].1, d));
+            for (n, w, e) in along.chain(across).filter(|x| x.2 <= REACH_M) {
+                match found.iter_mut().find(|f| (f.0, f.1) == (n, w)) {
+                    Some(f) if !f.3 => f.2 = f.2.min(e),
+                    Some(_) => {}
+                    None => found.push((n, w, e, false)),
+                }
+            }
+        }
+        false
+    }
 }
 
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {

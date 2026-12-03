@@ -14,6 +14,8 @@ const H_QUADS: u32 = 4u;
 const H_REGIONS: u32 = 3u;
 // The heights' rule words follow the block's head (heights::RULES of the crate).
 const H_RULES_AT: u32 = 16u;
+// The word of `band_fade_m` among the rules (heights::RULE_FIELDS), which the far stamp reads too.
+const H_BAND_FADE: u32 = 13u;
 // The words of an outline edge, its grade's steps per metre and its turn's steps per π (records::EDGE,
 // GRADE_STEPS, TURN_STEPS).
 const H_EDGE: u32 = 10u;
@@ -59,7 +61,7 @@ var<private> H_BASE: f32;
 
 fn h_rules(block: u32) -> HRules {
     let r = block + H_RULES_AT;
-    return HRules(mf(r), mf(r + 2u), mf(r + 3u), mf(r + 4u), mf(r + 5u), mf(r + 6u), mf(r + 7u), mf(r + 8u), mf(r + 9u), mf(r + 10u), mf(r + 11u), mf(r + 12u), mf(r + 13u), mf(r + 14u), mf(r + 15u), mf(r + 16u), mf(r + 17u), mf(r + 19u), mf(r + 21u), mw(r + 22u) == 1u);
+    return HRules(mf(r), mf(r + 2u), mf(r + 3u), mf(r + 4u), mf(r + 5u), mf(r + 6u), mf(r + 7u), mf(r + 8u), mf(r + 9u), mf(r + 10u), mf(r + 11u), mf(r + 12u), mf(r + H_BAND_FADE), mf(r + 14u), mf(r + 15u), mf(r + 16u), mf(r + 17u), mf(r + 19u), mf(r + 21u), mw(r + 22u) == 1u);
 }
 
 // An unknown terrain where an outline edge's cones let go, or an unknown grade.

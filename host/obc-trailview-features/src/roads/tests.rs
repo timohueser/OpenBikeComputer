@@ -758,6 +758,20 @@ fn a_path_tunnel_beside_a_road_tunnel_lies_at_the_road_where_a_bed_on_the_ground
 }
 
 #[test]
+fn a_bed_of_two_ways_beside_each_other_keeps_its_bits() {
+    let place = engelberg();
+    // A footway 3 m beside a road on a slope across them: their carriageways overlap, and the solve levels them.
+    let slope = place.terrain(|e, n| 1000.0 + 0.02 * e + 0.05 * n);
+    let features = [
+        way("residential", place.line(&[(-100.0, 0.0), (300.0, 0.0)], Some(10.0)), |f| f.half = 2.5),
+        way("footway", place.line(&[(0.0, 3.0), (200.0, 3.0)], Some(10.0)), |f| f.half = 1.0),
+    ];
+    let solved = run(&features, &slope, &[]);
+    assert!(solved.metrics.bed_m > 0.0);
+    assert_eq!(solved.metrics.beside_apart, 0);
+}
+
+#[test]
 fn ways_at_two_levels_side_by_side_lie_on_no_bed() {
     let place = engelberg();
     // A footway on an embankment that climbs 10 % beside a level road: the trend parts them.

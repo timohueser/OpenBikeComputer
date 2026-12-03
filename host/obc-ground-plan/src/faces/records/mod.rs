@@ -51,7 +51,7 @@ pub const MARGIN_M: f64 = 3.0;
 /// A bin lists every centre-line segment within this past the way's half-width: the paint reads
 /// the metres across and along of the label's way.
 pub const LINE_PAD_M: f64 = 3.0;
-/// The heights read a line's segments and the discs within its slope reach and this past a bin.
+/// The heights read a line's segments within its slope reach and this past a bin.
 pub const HEIGHT_PAD_M: f64 = 1.0;
 pub const HEAD: usize = 16;
 pub const CAND: usize = 11;
@@ -77,8 +77,7 @@ pub const JR_ARM: usize = 3;
 pub const ARM_HOST: u32 = 1 << 16;
 /// A guest of another look than the host that stops at it (`stops`).
 pub const ARM_STOP: u32 = 1 << 17;
-/// Offset, candidate items << 16 | segment items, height segment items << 16 | height disc items,
-/// blend edge items.
+/// Offset, candidate items << 16 | segment items, height segment items, blend edge items.
 pub const HEADER: usize = 4;
 
 /// Candidate kinds.
@@ -1216,7 +1215,8 @@ fn encode(
             }
         }
     }
-    // A carriageway over a rail bed is a crossing: its label's variant with the rail as `crossing`. A
+    // A carriageway over a rail bed is a crossing, unless it is a beside face (`decide`): its label's variant with
+    // the rail as `crossing`. A
     // point reads only the candidates of its bin, so a variant is needed only for a label that a
     // candidate can give in a bin that lists a rail bed.
     let rail = |ci: usize| {
@@ -1235,7 +1235,7 @@ fn encode(
         let rails: Vec<u32> = listed.iter().filter_map(|&ci| rail(ci)).collect();
         for &l in listed.iter().filter_map(|&ci| given.get(ci)).flatten() {
             let w = labels[l as usize];
-            if w[0] & 0xff != Surface::Carriageway as u32 {
+            if w[0] & 0xff != Surface::Carriageway as u32 || w[3] != u32::MAX {
                 continue;
             }
             for &r in &rails {
@@ -1422,16 +1422,22 @@ fn encode(
     // whatever a taper narrows the bands to.
     let mut hsegs: Vec<Vec<u32>> = vec![Vec::new(); window.len()];
     let hpad = units(HEIGHT_PAD_M);
-    // A platform reads its track over all of its face, past the track's reach: the track's segments within the
-    // platform's box's diagonal of it reach every bin of the box.
-    let platforms: Vec<(u32, [f64; 4])> = (cands.iter().filter(|c| c.label.surface == Surface::Platform))
+    // A platform reads its track's leg over all of its face, past the track's reach: the leg's segments within the
+    // platform's farthest vertex and a bin from a ring edge reach every bin that the edge meets.
+    let platforms: Vec<(usize, f64, Vec<[f64; 4]>)> = (cands.iter().filter(|c| c.label.surface == Surface::Platform))
         .filter_map(|c| {
-            let mut v = c.rings.iter().flatten().map(|p| p.map(f64::from));
-            let first = v.next()?;
-            let bx = v.fold([first[0], first[1], first[0], first[1]], |b, p| {
-                [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])]
-            });
-            Some((c.label.material?, bx))
+            let r = line_of(c.label.material, c.label.legs[0]);
+            let track = rec_points(usize::try_from(r).ok().filter(|&r| r < rec.len())?);
+            let off = |v: &P| {
+                let q = v.map(f64::from);
+                let d = track.windows(2).map(|s| seg_dist(s[0].map(f64::from), s[1].map(f64::from), q));
+                d.fold(f64::INFINITY, f64::min)
+            };
+            let need = c.rings.iter().flatten().map(off).fold(0.0, f64::max);
+            let edges = (c.rings.iter().flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1))))
+                .map(|(&a, &b)| [a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])].map(f64::from))
+                .collect();
+            Some((r as usize, need, edges))
         })
         .collect();
     for (li, &(l, lo, hi)) in rec.iter().enumerate() {
@@ -1451,14 +1457,15 @@ fn encode(
                     }
                 }
             }
-            for &(_, bx) in platforms.iter().filter(|p| p.0 == line.way) {
-                let near = seg_box(a, b, bx) <= libm::hypot(bx[2] - bx[0], bx[3] - bx[1]);
-                let Some((c, r)) = bins_in(bx, hpad, window.wide).filter(|_| near) else { continue };
-                for row in r[0]..=r[1] {
-                    for col in c[0]..=c[1] {
-                        let (bin, seg) = (&mut hsegs[window.at(col, row)], li as u32 | (i as u32) << 16);
-                        if !bin.contains(&seg) {
-                            bin.push(seg);
+            for (_, need, edges) in platforms.iter().filter(|p| p.0 == li) {
+                for &e in edges.iter().filter(|&&e| seg_box(a, b, e) <= need + f64::from(BIN_UNITS) + hpad) {
+                    let Some((c, r)) = bins_in(e, hpad, window.wide) else { continue };
+                    for row in r[0]..=r[1] {
+                        for col in c[0]..=c[1] {
+                            let (bin, seg) = (&mut hsegs[window.at(col, row)], li as u32 | (i as u32) << 16);
+                            if !bin.contains(&seg) {
+                                bin.push(seg);
+                            }
                         }
                     }
                 }
