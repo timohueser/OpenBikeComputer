@@ -129,14 +129,14 @@ def main():
                 off += thumb_len(text_data[off] | (text_data[off + 1] << 8))
                 n += 1
             block_n[key] = n
+        sp = uc.reg_read(A.UC_ARM_REG_SP)
+        if sp < st["min_sp"]:
+            st["min_sp"] = sp
         if st["in_read"]:
             st["read_instr"][phase] += n
             return
         st["instr"][phase] += n
         per_phase[phase][key] += 1
-        sp = uc.reg_read(A.UC_ARM_REG_SP)
-        if sp < st["min_sp"]:
-            st["min_sp"] = sp
 
     def on_write(uc, access, addr, size, value, _):
         if addr == MMIO + 260:
