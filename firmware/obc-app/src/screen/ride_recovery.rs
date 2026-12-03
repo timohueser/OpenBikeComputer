@@ -235,7 +235,9 @@ impl RideRecoveryScreen {
                     (w / 2 - COLUMN_DX, time.as_str(), Msg::RideRecoveryMovingTime),
                     (w / 2 + COLUMN_DX, climb.as_str(), Msg::RideRecoveryClimb),
                 ] {
-                    at_cap(cv, value, x, COLUMN_CAP, Font::Display, TextAlign::Center, INK);
+                    let font = fit_font(value, 2 * COLUMN_DX + 4, &[Font::Display, Font::Body]);
+                    let cap = COLUMN_CAP + (Font::Display.cap_height() - font.cap_height()) as i32;
+                    at_cap(cv, value, x, cap, font, TextAlign::Center, INK);
                     caption(cv, rx.t(msg), x, COLUMN_CAPTION_CAP, 2 * COLUMN_DX + 4);
                 }
             }

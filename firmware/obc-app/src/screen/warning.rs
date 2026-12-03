@@ -23,9 +23,10 @@ use super::{palette, Ctx, Render, Transition};
 /// The cap top of the first headline, and of a lone one, which sits higher on the empty card.
 const FIRST_CAP: i32 = 53;
 const LONE_CAP: i32 = 97;
-/// The pitch of the lines of a notice, the space between two notices, and the space a hairline
-/// between them takes instead.
+/// The pitch of the lines of a notice, the tighter pitch of a stack that passes `LAST_CAP`, the
+/// space between two notices, and the space a hairline between them takes instead.
 const LINE_PITCH: i32 = 24;
+const TIGHT_PITCH: i32 = 21;
 const NOTICE_GAP: i32 = 6;
 const RULE_GAP: i32 = 24;
 /// The OK button, and the lowest cap top a line may take above it.
@@ -75,10 +76,13 @@ impl WarningScreen {
         let widest = notices.iter().map(|(head, _)| *head).max_by_key(|head| head.len()).unwrap_or("");
         let head_font = fit_font(widest, room, &[Font::Body, Font::Label]);
         let lines = |sub: &str| 1 + line_count(sub, room, Font::Label);
-        let height: i32 = notices.iter().map(|(_, sub)| lines(sub) * LINE_PITCH).sum();
+        let count: i32 = notices.iter().map(|(_, sub)| lines(sub)).sum();
         let between = notices.len().saturating_sub(1) as i32;
-        // Hairlines part the notices while they fit with them.
-        let ruled = FIRST_CAP + height + between * (NOTICE_GAP + RULE_GAP) - LINE_PITCH <= LAST_CAP;
+        let last_cap = |pitch: i32, gap: i32| FIRST_CAP + (count - 1) * pitch + between * gap;
+        // Hairlines part the notices while they fit with them; a stack that passes the floor
+        // closes up.
+        let ruled = last_cap(LINE_PITCH, NOTICE_GAP + RULE_GAP) <= LAST_CAP;
+        let pitch = if last_cap(LINE_PITCH, NOTICE_GAP) <= LAST_CAP { LINE_PITCH } else { TIGHT_PITCH };
         let mut cap = if notices.len() == 1 { LONE_CAP } else { FIRST_CAP };
         for (i, (head, sub)) in notices.iter().enumerate() {
             if i > 0 {
@@ -90,9 +94,9 @@ impl WarningScreen {
             }
             at_cap(cv, head, TEXT_X, cap, head_font, TextAlign::Left, INK);
             let n = lines(sub) - 1;
-            let caps: heapless::Vec<i32, 3> = (1..=n.min(3)).map(|k| cap + k * LINE_PITCH).collect();
+            let caps: heapless::Vec<i32, 3> = (1..=n.min(3)).map(|k| cap + k * pitch).collect();
             lines_at_caps(cv, sub, TEXT_X, &caps, room, Font::Label, SUBTEXT);
-            cap += (n + 1) * LINE_PITCH;
+            cap += (n + 1) * pitch;
         }
 
         // Any press dismisses the card, so OK always holds the cursor.

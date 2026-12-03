@@ -598,7 +598,7 @@ open_home = "Accueil"
 
 # --- Sortie récupérée au démarrage ---
 [ride_recovery]
-trouble = "ENREGISTREMENT"
+trouble = "RÉCUPÉRATION"
 title = "RÉCUPÉRATION"
 damaged = "Sortie endommagée"
 continue_ride = "Continuer"
@@ -606,7 +606,7 @@ discard = "Abandonner"
 repair_failed = "Réparation échouée"
 discard_failed = "Abandon échoué"
 unrepairable = "Carte à remplacer"
-retry = "Réessayer"
+retry = "Abandonner encore"
 distance = "Distance"
 moving_time = "Durée"
 climb = "Montée"

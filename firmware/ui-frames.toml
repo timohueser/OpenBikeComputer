@@ -2545,7 +2545,7 @@ args = ["--inject", "warning=rec"]
 name = "warning-full"
 map = "{grimsel}"
 expect = "Warning"
-args = ["--inject", "warning=gps,altimeter,compass,storage,rec"]
+args = ["--inject", "warning=gps,altimeter,compass,storage,rec,settings"]
 
 # The idle timeout works end-to-end: sit in the Settings list, elapse (`I`), land back on Home. (The
 # picker that configures it is shot with the rest of the Display page, up in the Settings block.)

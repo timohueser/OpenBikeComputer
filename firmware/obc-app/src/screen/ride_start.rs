@@ -152,8 +152,10 @@ impl RideStartScreen {
         let at = Layout::of(next.is_some());
 
         let bike = rx.settings.bike_type;
-        let ink = raised(cv, at.card(w), self.selected == Row::Bike, Guard::Press, 0.0);
-        draw_bike(cv, w, at, bike, crate::settings::bike_type_name(bike, rx.settings.language), ink);
+        let focused = self.selected == Row::Bike;
+        let ink = raised(cv, at.card(w), focused, Guard::Press, 0.0);
+        let sprite = if focused { ink } else { bike_icons::color(bike) };
+        draw_bike(cv, w, at, bike, crate::settings::bike_type_name(bike, rx.settings.language), (sprite, ink));
 
         let mut status: heapless::String<48> = heapless::String::new();
         let gps = if rx.no_fix { rx.t(Msg::RideStartSearching) } else { rx.t(Msg::RideStartFix) };
@@ -182,9 +184,10 @@ impl RideStartScreen {
     }
 }
 
-/// The hero bike and its name in the bike card.
-fn draw_bike(cv: &mut impl Surface, w: i32, at: &Layout, bike: BikeType, name: &str, ink: u16) {
-    bike_icons::draw(cv, bike_icons::sprite(bike), w / 2, at.card.0, HERO_SCALE, bike_icons::color(bike));
+/// The hero bike and its name in the bike card. The bike takes its own colour only on the white
+/// face: on the amber faces it is too faint.
+fn draw_bike(cv: &mut impl Surface, w: i32, at: &Layout, bike: BikeType, name: &str, (sprite, ink): (u16, u16)) {
+    bike_icons::draw(cv, bike_icons::sprite(bike), w / 2, at.card.0, HERO_SCALE, sprite);
     at_cap(cv, name, w / 2, at.card.0 + at.name_cap, Font::Body, TextAlign::Center, ink);
 }
 
@@ -196,7 +199,7 @@ pub(crate) fn draw_staged(cv: &mut impl Surface, rx: &Render, bike: BikeType, na
     let face = super::dim_color(crate::settings::Theme::Light, palette::AMBER);
     let (x, y) = (card.top_left.x, card.top_left.y);
     cv.round(rect(x + 1, y + 1, card.size.width as i32 - 2, card.size.height as i32 - 2), 5, face);
-    draw_bike(cv, rx.w, at, bike, name, palette::ON_ACCENT);
+    draw_bike(cv, rx.w, at, bike, name, (palette::ON_ACCENT, palette::ON_ACCENT));
 }
 
 #[cfg(test)]
