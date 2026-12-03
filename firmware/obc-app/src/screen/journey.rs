@@ -4,7 +4,7 @@ use super::{
     vocab::{
         card::{ActionRows, CardEvent},
         chrome::{title_frame, wrapped},
-        rows::{GuardedRowsGeometry, MenuItem},
+        rows::{Guard, GuardedRowsGeometry, MenuItem},
     },
     Ctx, Render, Transition,
 };
@@ -37,7 +37,7 @@ impl JourneyScreen {
         Self { resume, rows: ActionRows::new(0), error: None }
     }
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
-        match self.rows.handle(g, &[false]) {
+        match self.rows.handle(g, &[Guard::Press]) {
             CardEvent::Dismiss => {
                 cx.find.action = if self.resume { Action::DismissResume } else { Action::DismissArrival };
                 Transition::Pop
@@ -86,7 +86,7 @@ impl JourneyScreen {
             wrapped(cv, name, rx.w / 2, 134, rx.w - 32, Font::Body, INK);
         }
         let label = if !self.resume {
-            Msg::AssistantBackMap
+            Msg::ExitOk
         } else {
             match rx.find.review {
                 ReviewStatus::ResumeAvailable => Msg::AssistantResumeRoute,
@@ -97,9 +97,8 @@ impl JourneyScreen {
         };
         self.rows.draw(
             cv,
-            &[MenuItem { label: rx.t(label), guard: false }],
+            &[MenuItem { label: rx.t(label), guard: Guard::Press }],
             0.0,
-            AMBER,
             GuardedRowsGeometry::panel(rx.w, 248, 42, 8),
         );
     }

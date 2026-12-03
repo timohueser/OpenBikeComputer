@@ -1,0 +1,4 @@
+name = "NGU Løsmasser regionalt, national GeoPackage, ETRS89 / UTM zone 33N"
+sources = ["losmasser-no-regional"]
+coverage = "Mapped regional survey areas in mainland Norway and its coastal islands"
+urls = ["https://nedlasting.ngu.no/api/fileproxy/e5847c27-0c30-44b6-9198-a797c177fa20/233b328c-ae69-4c58-b316-9b9d83d31359"]

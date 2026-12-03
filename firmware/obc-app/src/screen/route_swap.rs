@@ -22,11 +22,11 @@ use crate::Msg;
 use super::route_received::{popup_expired, popup_tick};
 use super::vocab::card::{ActionRows, CardEvent};
 use super::vocab::chrome::{title_frame, TITLE_BAR_H};
-use super::vocab::rows::{GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, MapScreen, Render, Screen, ScreenTick, Transition};
 
-/// Per-row guard flags. Only Finish & new is destructive.
-const GUARDS: [bool; 3] = [false, true, false];
+/// Per-row guards. Finish & new needs a hold, and nothing is lost.
+const GUARDS: [Guard; 3] = [Guard::Press, Guard::Hold, Guard::Press];
 
 const SWAP: usize = 0;
 const FINISH_NEW: usize = 1;
@@ -144,8 +144,8 @@ impl RouteSwapScreen {
         let items = [
             MenuItem { label: rx.t(Msg::RouteSwapSwap), guard: GUARDS[0] },
             MenuItem { label: rx.t(Msg::RouteSwapFinishNew), guard: GUARDS[1] },
-            MenuItem { label: rx.t(Msg::RouteSwapCancel), guard: GUARDS[2] },
+            MenuItem { label: rx.t(Msg::ExitCancel), guard: GUARDS[2] },
         ];
-        self.actions.draw(cv, &items, rx.hold_progress, AMBER, geo);
+        self.actions.draw(cv, &items, rx.hold_progress, geo);
     }
 }

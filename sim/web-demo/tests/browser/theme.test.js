@@ -13,32 +13,27 @@ async function expectTheme(page, theme) {
   })).toBe(theme === 'dark');
 }
 
-for (const theme of ['light', 'dark']) {
-  test(`Page and device start in ${theme} mode and keep a manual choice`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
-    await page.goto('/');
-    await page.waitForFunction(() => window.__obcDemo?.ready());
-    await expectTheme(page, theme);
-    const other = theme === 'dark' ? 'light' : 'dark';
-    await page.emulateMedia({ colorScheme: other });
-    await expectTheme(page, other);
-    await page.getByRole('button', { name: 'Dark mode', exact: true }).press('Enter');
-    await expectTheme(page, theme);
-    await page.reload();
-    await page.waitForFunction(() => window.__obcDemo?.ready());
-    await expectTheme(page, theme);
-    await page.locator('#device_stage').press('q');
-    await page.waitForFunction(() => window.wasmBindings.obc_demo_state() === 'QuickDrawer');
-    await page.getByRole('button', { name: 'Dark mode', exact: true }).click();
-    await expectTheme(page, other);
-  });
-}
+test('Page and device start in light mode whatever the system prefers and keep a manual choice', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.waitForFunction(() => window.__obcDemo?.ready());
+  await expectTheme(page, 'light');
+  await page.getByRole('button', { name: 'Dark mode', exact: true }).press('Enter');
+  await expectTheme(page, 'dark');
+  await page.reload();
+  await page.waitForFunction(() => window.__obcDemo?.ready());
+  await expectTheme(page, 'dark');
+  await page.locator('#device_stage').press('q');
+  await page.waitForFunction(() => window.wasmBindings.obc_demo_state() === 'QuickDrawer');
+  await page.getByRole('button', { name: 'Dark mode', exact: true }).click();
+  await expectTheme(page, 'light');
+});
 
 test('Theme switching works when browser storage is blocked', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', { get() { throw new Error('Storage blocked'); } });
   });
-  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
   await page.waitForFunction(() => window.__obcDemo?.ready());
   await page.getByRole('button', { name: 'Dark mode', exact: true }).click();

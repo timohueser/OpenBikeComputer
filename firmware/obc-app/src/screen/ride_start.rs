@@ -187,13 +187,7 @@ impl RideStartScreen {
                     );
                 }
                 (Row::Back, _) => {
-                    cv.text(
-                        rx.t(Msg::RideStartBack),
-                        Point::new(TEXT_X, text_top - 1),
-                        Font::Label,
-                        TextAlign::Left,
-                        ink,
-                    );
+                    cv.text(rx.t(Msg::ExitCancel), Point::new(TEXT_X, text_top - 1), Font::Label, TextAlign::Left, ink);
                 }
                 _ => {}
             }

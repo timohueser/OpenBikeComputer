@@ -1,0 +1,4 @@
+name = "NGU Berggrunn N50, national FileGDB, ETRS89 / UTM zone 33N"
+sources = ["geology-no-50k"]
+coverage = "Surveyed sheets and project areas in mainland Norway and its coastal islands"
+urls = ["https://nedlasting.ngu.no/api/fileproxy/a5c76d05-33bd-4a1d-b28b-81575092e468/915c90b7-030f-402f-bf66-43322ea10e68"]

@@ -383,6 +383,15 @@ impl HostLoop {
             object: source.id().0,
             revision: source.revision().0,
         }));
+        if app.map_icons_pending() {
+            let reader = map.reader();
+            while app.map_icons_pending() {
+                if app.prepare_map_icons(Some(&reader)) {
+                    plan.render.map = true;
+                    plan.render.region = None;
+                }
+            }
+        }
         self.inbox.derived = DerivedInputs::NONE;
         self.inbox.ride_preview.clear();
         self.inbox.nav_preview.clear();
