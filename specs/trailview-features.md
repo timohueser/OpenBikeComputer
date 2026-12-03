@@ -176,7 +176,7 @@ the bake's log lists the first 100 vertices with their rule and place.
 
 Two segments of other ways are a pair where both lie on a bed (their four vertices have `level`, see Alignment), their
 carriageways overlap, their ways are on one `layer`, and the two ways do not connect within 20 m along them through
-shared vertices (`obc_ground_plan::beside`). The ground plan blends every pair. After the solve, the bake runs the same
+shared vertices (`obc_ground_plan::beside`). The ground plan blends every pair but a rail's, where a platform stands. After the solve, the bake runs the same
 test on its own vertices: a pair where an end of one segment beside the other lies more than `APART_M` (5 cm) off it
 (with no end beside, the nearest ends), or reads an unknown height, loses the bits of its four vertices
 (`beside_apart`).

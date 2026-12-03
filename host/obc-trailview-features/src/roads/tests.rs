@@ -767,6 +767,9 @@ fn a_bed_of_two_ways_beside_each_other_keeps_its_bits() {
         way("footway", place.line(&[(0.0, 3.0), (200.0, 3.0)], Some(10.0)), |f| f.half = 1.0),
     ];
     let solved = run(&features, &slope, &[]);
+    for way in [0, 1].map(|f| solved.ways[f][0].as_ref().unwrap()) {
+        assert!(way.plan.windows(2).any(|p| p[0].level && p[1].level));
+    }
     assert!(solved.metrics.bed_m > 0.0);
     assert_eq!(solved.metrics.beside_apart, 0);
 }
