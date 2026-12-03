@@ -431,11 +431,12 @@ fn record_stride_keeps_odd_offsets_exercised() {
     // record heads decode at odd offsets in multi-record chunks as well.
 }
 
-/// The 26 B/node layout holds: a 24 B entry plus a 2 B heap slot, plus the two length fields.
+/// The 26 B/node layout holds: a 24 B entry plus a 2 B heap slot, plus the four small fields and
+/// the 64 probe bounds.
 #[test]
 fn scratch_fits_the_per_target_budget() {
     let size = core::mem::size_of::<NavScratch<{ obc_route::NAV_MAX_NODES }>>();
-    assert!(size <= 26 * obc_route::NAV_MAX_NODES + 8, "NavScratch is {size} B — the 26 B/node layout drifted");
+    assert!(size <= 26 * obc_route::NAV_MAX_NODES + 8 + 128, "NavScratch is {size} B — the 26 B/node layout drifted");
 }
 
 /// Every node on this ~9 km line must be tracked to reach the goal, so a 300-node table exhausts
@@ -936,6 +937,7 @@ fn ladder_exhausts_honestly_at_top_rung() {
     assert!(obcr.is_empty(), "an exhausted plan writes nothing");
     assert!(settles > 20, "three passes burned more than one table of settles ({settles})");
 }
+
 
 /// The frontier drains without the table filling, so the plan fails at rung 0. A greedier rung
 /// cannot connect an island and must not triple the latency.
