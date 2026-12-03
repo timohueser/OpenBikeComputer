@@ -1,0 +1,4 @@
+name = "NGU Berggrunn N250, national FileGDB, ETRS89 / UTM zone 33N"
+sources = ["geology-no-250k"]
+coverage = "Mainland Norway and its coastal islands"
+urls = ["https://nedlasting.ngu.no/api/fileproxy/7c39be66-77b6-4b74-b58d-53b6bee90067/939d734c-150c-4582-a777-54f522e4d63d"]
