@@ -148,15 +148,10 @@ Routen kommen von `tiles.openbikecomputer.com`. Das ist ein Cloudflare Worker de
 Cloudflare, Inc. (Abschnitt 4), der die Dateien aus Cloudflare R2 liest. Cloudflare erhält
 die IP-Adresse und die angefragte Datei und kann daraus den Kartenausschnitt erkennen.
 
-Zur Fehlersuche sind für den Worker die Protokolle von Cloudflare (*Workers Logs* und
-Traces) für jede zehnte Anfrage eingeschaltet. Für eine solche Anfrage speichert Cloudflare
-die angefragte Adresse und die Anfragedaten des Browsers, zu denen die IP-Adresse gehören
-kann, bis zu sieben Tage. Kann der Worker eine Datei nicht lesen, schreibt er außerdem die
-angefragte Adresse und den Fehler. Der Verantwortliche liest diese Protokolle nur zur
-Fehlersuche und führt sie nicht mit anderen Daten zusammen. Das berechtigte Interesse liegt
-in einem funktionierenden Dienst. Zum Schutz vor Missbrauch zählt Cloudflare die Anfragen
-jeder IP-Adresse an `tiles.openbikecomputer.com` und `maps.openbikecomputer.com` für bis zu
-60 Sekunden.
+Der Worker schreibt keine Zugriffsdaten: Seine Protokolle und Traces bei Cloudflare sind
+ausgeschaltet. Der Verantwortliche wertet keine Zugriffsprotokolle von Cloudflare aus. Zum
+Schutz vor Missbrauch zählt Cloudflare die Anfragen jeder IP-Adresse an
+`tiles.openbikecomputer.com` und `maps.openbikecomputer.com` für bis zu 60 Sekunden.
 
 **Suche und Routenberechnung.** Suche und Routenberechnung laufen auf einem eigenen
 Server unter `releases.openbikecomputer.com`. Der Server steht bei der **Contabo GmbH**,

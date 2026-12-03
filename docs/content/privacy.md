@@ -140,14 +140,10 @@ the 3-D view TrailView and the files of the signed routes come from
 reads the files from Cloudflare R2. Cloudflare receives your IP address and the requested file.
 From this, Cloudflare can see the map area.
 
-To find faults, the Worker has the logs of Cloudflare switched on (*Workers Logs* and traces)
-for one request in ten. For such a request, Cloudflare stores the requested address and the
-request data of the browser, which can include the IP address, for up to seven days. When the
-Worker cannot read a file, it also writes the requested address and the error. The controller
-reads these logs only to find a fault, and does not combine them with other data. The
-legitimate interest is a service that works. To limit misuse, Cloudflare counts the requests of
-each IP address to `tiles.openbikecomputer.com` and `maps.openbikecomputer.com` for up to 60
-seconds.
+The Worker writes no access data: its logs and traces at Cloudflare are switched off. The
+controller does not analyze Cloudflare access logs. To limit misuse, Cloudflare counts the
+requests of each IP address to `tiles.openbikecomputer.com` and `maps.openbikecomputer.com`
+for up to 60 seconds.
 
 **Search and route calculation.** Search and route calculation run on a server of the
 controller at `releases.openbikecomputer.com`. The server is hosted by **Contabo GmbH**,
