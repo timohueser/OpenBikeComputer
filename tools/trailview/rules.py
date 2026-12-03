@@ -348,8 +348,8 @@ def ground_problems(ground, ids):
             if "values" in found and protocol != "raster":
                 out.append(f"{at}.values: only a raster source has values")
             if isinstance(found.get("values"), dict):
-                out += [f"{at}.values: {said(key)} is not a byte value" for key in found["values"]
-                        if not (re.fullmatch(r"0|[1-9][0-9]{0,2}", key) and int(key) < 256)]
+                out += [f"{at}.values: {said(key)} is not a 16-bit value" for key in found["values"]
+                        if not (re.fullmatch(r"0|[1-9][0-9]{0,4}", key) and int(key) < 1 << 16)]
             if protocol in sources.CAPTURED and fetch.get("kind") != "capture":
                 out.append(f"{at}.protocol: {protocol} is captured, and {found['source']} is not a capture source")
     return [f"ground.json: {problem}" for problem in out]

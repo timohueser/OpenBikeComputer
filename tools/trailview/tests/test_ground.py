@@ -6,6 +6,7 @@ import json
 import math
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -209,14 +210,18 @@ class MaterialTest(unittest.TestCase):
         self.assertEqual(texels[s, e].tolist(), [M["rough-grass"] | ground.BARREN, 255])
         self.assertEqual(texels[s, -1].tolist(), [ground.NO_DATA, 0])
 
-    def test_a_16_bit_raster_names_classes_past_255(self):
+    def test_a_16_bit_raster_from_its_member_of_a_zip_names_classes_past_255(self):
         west, south, east, north = geo.tile_bounds(Z, X, Y)
-        entry = {"source": "wide", "protocol": "raster", "combine": "authority",
+        entry = {"source": "wide", "protocol": "raster", "combine": "authority", "member": "wide.tif",
                  "legend": {"match": "code", "classes": [["4211", "scrub"], ["115", "broadleaf-forest"]]}}
         with tempfile.TemporaryDirectory() as tmp:
-            path = raster(Path(tmp) / "wide.tif", [west - 0.01, south - 0.01, east + 0.01, north + 0.01],
-                          lambda lat, lon: np.full(np.broadcast(lat, lon).shape, 4211), "uint16", 0)
-            wide = sources.Raster(entry, {"wide.tif": path}, sources.Legend(entry["legend"], M), VOCABULARY, Path(tmp))
+            box = [west - 0.01, south - 0.01, east + 0.01, north + 0.01]
+            with zipfile.ZipFile(Path(tmp) / "wide.zip", "w") as z:
+                for name, value in (("other.tif", 115), ("wide.tif", 4211)):
+                    z.write(raster(Path(tmp) / name, box, lambda lat, lon, v=value: np.full(np.broadcast(lat, lon).shape, v),
+                                   "uint16", 0), f"layers/{name}")
+            wide = sources.Raster(entry, {"wide.zip": Path(tmp) / "wide.zip"}, sources.Legend(entry["legend"], M), VOCABULARY,
+                                  Path(tmp))
             codes = wide(ground.Tile(tiles.transform(Z, X, Y), tiles.texel_m(Z, Y), None, None, None))
         self.assertTrue((codes == M["scrub"]).all(), "4211 is not read as 4211 % 256 = 115")
 

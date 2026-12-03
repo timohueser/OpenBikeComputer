@@ -2231,6 +2231,22 @@ refresh = "manual"
 keep = "archive"
 redistribute = true
 
+[[source]]
+id = "land-cover-dk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Danish national land cover Basemap05 at 10 m for the TrailView material"
+licence = "CC-BY-4.0"
+licence_url = "https://zenodo.org/records/22197260"
+attribution = "Basemap05 © Aarhus University, DCE. Levin, G. 2025. Basemap05. DCE Technical Report No. 363"
+obligations = "Credit the source and its report, DCE Technical Report No. 363; name the licence"
+fetch = { kind = "http", url = "https://zenodo.org/records/22197260/files/basemap_05_public_geotif.zip" }
+extent = [8.0, 54.5, 15.2, 57.8]
+version = "digest"
+keep = "archive"
+redistribute = true
+
 # The source of data/trailview/ecoregions.json; its borders are Natural Earth's.
 [[source]]
 id = "resolve-ecoregions"
