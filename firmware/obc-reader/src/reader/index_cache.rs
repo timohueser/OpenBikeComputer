@@ -216,7 +216,7 @@ mod tests {
     use super::*;
     use obc_formats::io::SliceSource;
 
-    /// The render cache's seven windows and the router's sixteen.
+    /// The render cache's seven windows.
     const MAP_SLOTS: usize = 7;
 
     /// `working` distinct 512-byte windows, where every byte of block `b` is `b`, so a served
