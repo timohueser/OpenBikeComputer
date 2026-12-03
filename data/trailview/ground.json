@@ -525,6 +525,30 @@
         }
       },
       {
+        "source": "deposits-se",
+        "protocol": "archive-features",
+        "layer": "grundlager",
+        "field": "jg2_tx",
+        "combine": "refine",
+        "about": "The surface deposit names what the cover only sees as bare or sparse: rock, boulder fields and shingle, blown sand. Rock under a thin soil is mostly wooded, so it only refines. Fen peat is left to the land cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Berg", "bare-rock"],
+            ["Blockmark", "scree"],
+            ["Fanerozoisk diabas", "bare-rock"],
+            ["Flygsand", "sand"],
+            ["Klapper", "scree"],
+            ["Mossetorv", "bog"],
+            ["Rösberg", "bare-rock"],
+            ["Sedimentärt berg", "bare-rock"],
+            ["Sten--block", "scree"],
+            ["Talus (rasmassor)", "scree"],
+            ["Urberg", "bare-rock"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-ch",
         "protocol": "archive-features",
         "layer": "N2025_HabitatMap_CH_v1_2_20251211",
