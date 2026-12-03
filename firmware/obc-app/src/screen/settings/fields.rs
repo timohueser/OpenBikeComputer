@@ -1,6 +1,7 @@
 //! The Fields screen: which data fields the Statistics grid shows, and in what order. It draws the
-//! same tiles as the Statistics view, so the arrangement is what the ride shows. Press grabs the
-//! highlighted tile for moving, a completed hold deletes it, and the ghost `+` tile opens the picker.
+//! same cards as the Statistics view, on raised faces, so the arrangement is what the ride shows.
+//! Press grabs the highlighted tile for moving, a completed hold deletes it, and the ghost `+` tile
+//! opens the picker.
 
 use core::fmt::Write;
 
@@ -14,15 +15,15 @@ use obc_render::{
 use crate::input::Gesture;
 use crate::screen::vocab::chrome::{title_frame, LIST_TOP};
 use crate::screen::vocab::list;
-use crate::screen::vocab::rows::ROW_X;
-use crate::screen::vocab::tiles::{category_tile, tile, waypoint_panel_ghost};
+use crate::screen::vocab::rows::{self, Guard, ROW_X};
+use crate::screen::vocab::tiles::{card, category_tile, waypoint_panel_ghost};
 use crate::screen::{Ctx, Render, Screen, Transition};
 use crate::stat_fields::{self, COLS, SLOTS_PER_PAGE};
 use crate::Msg;
 
 use super::AddFieldScreen;
 
-/// Height of the footer. It is reserved for every cursor position, so the grid does not reflow.
+/// Height of the note under the grid.
 const FOOTER_H: i32 = 34;
 
 /// Gap between tiles. It is the Statistics grid spacing, so the arrangement reads the same.
@@ -133,34 +134,35 @@ impl StatFieldsScreen {
             if slot / SLOTS_PER_PAGE == page {
                 let area = tile_rect(slot, f.span(), f.rows());
                 let is_sel = i == self.selected;
-                let bg = if is_sel { AMBER } else { PARCHMENT_SHADE };
-                let caption_color = if is_sel { SUBTEXT_ON_ACCENT } else { SUBTEXT };
-                let value_color = if is_sel { ON_ACCENT } else { SUBTEXT };
+                let ink = rows::raised(cv, area, is_sel, Guard::Press, 0.0);
+                if is_sel && rx.hold_progress > 0.0 {
+                    rows::hold_fill(cv, area, rx.hold_progress, Guard::HoldLoses);
+                    rows::focus_edge(cv, area);
+                }
+                let (face, caption_color) = if is_sel { (AMBER, SUBTEXT_ON_ACCENT) } else { (PARCHMENT, SUBTEXT) };
                 if f.rows() > 1 {
-                    waypoint_panel_ghost(cv, area, rdt.language, bg, caption_color);
+                    waypoint_panel_ghost(cv, area, rdt.language, caption_color);
                 } else {
                     let mut cell = f.cell(&rdt);
                     ghost_value(*f, &mut cell, rdt.language);
-                    match f.category() {
-                        Some(cat) => {
-                            category_tile(cv, area, cat, &cell.caption, &cell.value, bg, caption_color, value_color)
-                        }
-                        None => tile(
-                            cv,
-                            area,
-                            &rx.marquee,
-                            &cell.caption,
-                            &cell.value,
-                            cell.arrow,
-                            cell.value_align,
-                            bg,
-                            caption_color,
-                            value_color,
-                        ),
+                    // The text keeps clear of the bin: a name and distance stop short of its column,
+                    // and a card sits a little high.
+                    let (x, y, tw, th) =
+                        (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
+                    if f.category().is_some() || cell.value_align == TextAlign::Right {
+                        let text = rect(x, y, tw - 16, th);
+                        category_tile(cv, text, f.category(), &cell.caption, &cell.value, face, caption_color, ink);
+                    } else {
+                        let text = rect(x, y, tw, th - 8);
+                        card(cv, text, &cell.value, cell.unit, &cell.caption, cell.arrow, ink, caption_color);
                     }
                 }
-                if is_sel && self.grabbed {
-                    move_arrows(cv, area);
+                if is_sel {
+                    if self.grabbed {
+                        move_arrows(cv, area, ink);
+                    } else {
+                        grip_and_bin(cv, area, ink);
+                    }
                 }
             }
         }
@@ -189,29 +191,28 @@ impl StatFieldsScreen {
             cv.vline(px, py - 8, 17, 2, ink);
         }
 
-        delete_footer(cv, w, h, self.selected < len, rx.hold_progress);
+        // The tiles show samples, not the ride, and the note under them says so.
+        let fy = h - FOOTER_H;
+        cv.hline(ROW_X, fy, w - 2 * ROW_X, RULE);
+        let ty = fy + 7 - Font::Caption.cap_top() as i32;
+        cv.text(rx.t(Msg::FieldsSamples), Point::new(ROW_X + 3, ty), Font::Caption, TextAlign::Left, SUBTEXT);
     }
 }
 
-/// Draw the footer: a trash can and a progress bar that the live hold fills. The Add row leaves it blank.
-fn delete_footer(cv: &mut impl Surface, w: i32, h: i32, on_field: bool, hold: f32) {
-    use crate::screen::palette::*;
-    let fy = h - FOOTER_H;
-    cv.hline(ROW_X, fy, w - 2 * ROW_X, RULE);
-    if !on_field {
-        return;
+/// The bin's centre, inset from the right and the bottom edge of the selected tile.
+const BIN_DX: i32 = 14;
+const BIN_DY: i32 = 9;
+
+/// The grip at the top right and the bin at the bottom right of the selected tile: Select moves
+/// the field, a hold removes it.
+fn grip_and_bin(cv: &mut impl Surface, area: Rectangle, ink: u16) {
+    let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
+    for row in 0..2 {
+        for col in 0..3 {
+            cv.fill(rect(x + w - 20 + col * 4, y + 6 + row * 4, 2, 2), ink);
+        }
     }
-    let p = hold.clamp(0.0, 1.0);
-    let midy = fy + FOOTER_H / 2;
-    draw_trash(cv, ROW_X + 16, midy, WARNING);
-    let bh = 12;
-    let (bx, by) = (ROW_X + 36, midy - bh / 2);
-    let bw = w - ROW_X - 4 - bx;
-    cv.round(rect(bx, by, bw, bh), 6, PARCHMENT_SHADE);
-    let fill = (bw as f32 * p) as i32;
-    if fill > 0 {
-        cv.round(rect(bx, by, fill, bh), 6, WARNING);
-    }
+    draw_trash(cv, x + w - BIN_DX, y + h - BIN_DY, ink);
 }
 
 fn draw_trash(cv: &mut impl Surface, cx: i32, cy: i32, color: u16) {
@@ -259,7 +260,7 @@ fn ghost_value(
         F::ToClimb => "95",
         F::Grade => "4%",
         F::Elevation => "1240",
-        F::RideTime => "2:14:30",
+        F::RideTime => "2:14",
         // The samples agree: 1 h 05 left from the 14:32 clock sample gives 15:37.
         F::TimeToGo => "1:05",
         F::Eta => "15:37",
@@ -296,12 +297,11 @@ fn ghost_value(
 }
 
 /// Draw the arrows that show a grabbed tile can be moved.
-fn move_arrows(cv: &mut impl Surface, area: Rectangle) {
-    use crate::screen::palette::ON_ACCENT;
+fn move_arrows(cv: &mut impl Surface, area: Rectangle, ink: u16) {
     let x = area.top_left.x + area.size.width as i32 - 16;
     let midy = area.top_left.y + area.size.height as i32 / 2;
-    cv.triangle(Point::new(x - 7, midy - 3), Point::new(x + 7, midy - 3), Point::new(x, midy - 12), ON_ACCENT);
-    cv.triangle(Point::new(x - 7, midy + 3), Point::new(x + 7, midy + 3), Point::new(x, midy + 12), ON_ACCENT);
+    cv.triangle(Point::new(x - 7, midy - 3), Point::new(x + 7, midy - 3), Point::new(x, midy - 12), ink);
+    cv.triangle(Point::new(x - 7, midy + 3), Point::new(x + 7, midy + 3), Point::new(x, midy + 12), ink);
 }
 
 #[cfg(test)]

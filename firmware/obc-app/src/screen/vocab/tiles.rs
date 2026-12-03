@@ -1,5 +1,7 @@
-//! The shared tile vocabulary: the rounded stat panes of the riding grid and the Fields editor,
-//! the `Next: <category>` variant, and the waypoint list panel.
+//! The shared tile vocabulary: the stat cards of the riding grid and the Fields editor, the
+//! `Next: <category>` variant, and the waypoint list panel.
+
+use core::fmt::Write;
 
 use embedded_graphics::{prelude::Point, primitives::Rectangle};
 use obc_render::{
@@ -68,45 +70,91 @@ pub(crate) fn tile(
     }
 }
 
-/// The zone captions, Z1..Z5.
-const ZONE_LABEL: [&str; 5] = ["Z1", "Z2", "Z3", "Z4", "Z5"];
+/// A stat card's text block, from the value's cap top to the caption's cap bottom, and the
+/// caption's cap top below the value's.
+const CARD_BLOCK: i32 = 40;
+const CARD_CAPTION_DY: i32 = 27;
+/// The space between a value and its unit, and the room the climb triangle takes before a value.
+const UNIT_GAP: i32 = 4;
+const ARROW_W: i32 = 16;
 
-/// The caption, the zone and the value of an effort tile, laid out as [`tile`] lays out a plain
-/// one. With a zone the ink is black in both themes, because the zone tint does not change with
-/// the theme either, and `zone_label` puts the zone at the top right.
+/// Draw a stat card's text over a face the caller drew: the value and its unit, centred over the
+/// caption. A unit that does not fit beside a long value is left out, because the value is the
+/// reading. Set `arrow` to prefix a climb figure with an up-triangle, because the panel font has
+/// no ↑ glyph.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn card(
+    cv: &mut impl Surface,
+    area: Rectangle,
+    value: &str,
+    unit: &str,
+    caption: &str,
+    arrow: bool,
+    ink: u16,
+    caption_ink: u16,
+) {
+    let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
+    let top = y + (h - CARD_BLOCK) / 2;
+    let arrow_w = if arrow { ARROW_W } else { 0 };
+    let value_w = text_width(value, Font::Display) as i32;
+    let unit_w = text_width(unit, Font::Caption) as i32 + UNIT_GAP;
+    let unit_w = if unit.is_empty() || arrow_w + value_w + unit_w > w - 6 { 0 } else { unit_w };
+    let mut vx = x + (w - arrow_w - value_w - unit_w) / 2;
+    let vy = top - Font::Display.cap_top() as i32;
+    if arrow {
+        cv.triangle(Point::new(vx + 1, vy + 25), Point::new(vx + 14, vy + 25), Point::new(vx + 7, vy + 5), ink);
+        vx += arrow_w;
+    }
+    cv.text(value, Point::new(vx, vy), Font::Display, TextAlign::Left, ink);
+    if unit_w > 0 {
+        // One pixel above the shared baseline, which the Caption cut's ink reads as level.
+        let uy = vy + Font::Display.cap_bottom() as i32 - Font::Caption.cap_bottom() as i32 - 1;
+        cv.text(unit, Point::new(vx + value_w + UNIT_GAP, uy), Font::Caption, TextAlign::Left, ink);
+    }
+    let caption = fit(caption, w - 4, Font::Caption);
+    let cy = top + CARD_CAPTION_DY - Font::Caption.cap_top() as i32;
+    cv.text(&caption, Point::new(x + w / 2, cy), Font::Caption, TextAlign::Center, caption_ink);
+}
+
+/// The caption, the zone and the value of an effort tile. A riding block is a [`card`] captioned
+/// with the zone; the ride detail's block puts its caption over the value. With a zone the ink is
+/// black in both themes, because the zone tint does not change with the theme either.
 fn effort_block(
     cv: &mut impl Surface,
     area: Rectangle,
     caption: &str,
     value: &str,
     zone: Option<u8>,
-    zone_label: bool,
+    block: GraphBlock,
 ) {
     use palette::*;
-    let (x, y) = (area.top_left.x, area.top_left.y);
-    let w = area.size.width as i32;
-    let cy = y + ((area.size.height as i32 - 48) / 2).max(4);
-    let label = zone.filter(|_| zone_label);
-    let zone_w = label.map_or(0, |_| text_width("Z0", Font::Label) as i32 + 4);
-    let caption = fit(caption, w - 11 - zone_w, Font::Label);
-    let (caption_ink, value_ink) = if zone.is_some() { (ON_ACCENT, ON_ACCENT) } else { (SUBTEXT, INK) };
-    cv.text(&caption, Point::new(x + 5, cy), Font::Label, TextAlign::Left, caption_ink);
-    if let Some(z) = label {
-        cv.text(ZONE_LABEL[z as usize], Point::new(x + w - 6, cy), Font::Label, TextAlign::Right, ON_ACCENT);
+    let ink = if zone.is_some() { ON_ACCENT } else { INK };
+    if block == GraphBlock::Live {
+        let mut label: heapless::String<24> = heapless::String::new();
+        let _ = label.push_str(caption);
+        if let Some(z) = zone {
+            let _ = write!(label, " Z{}", z + 1);
+        }
+        card(cv, area, value, "", &label, false, ink, ink);
+        return;
     }
-    cv.text(value, Point::new(x + 8, cy + 18), Font::Display, TextAlign::Left, value_ink);
+    let (x, y) = (area.top_left.x, area.top_left.y);
+    let cy = y + ((area.size.height as i32 - 48) / 2).max(4);
+    let caption = fit(caption, area.size.width as i32 - 11, Font::Label);
+    cv.text(&caption, Point::new(x + 5, cy), Font::Label, TextAlign::Left, if zone.is_some() { ink } else { SUBTEXT });
+    cv.text(value, Point::new(x + 8, cy + 18), Font::Display, TextAlign::Left, ink);
 }
 
 /// A heart-rate or power tile filled with its zone colour.
 pub(crate) fn zone_tile(cv: &mut impl Surface, area: Rectangle, caption: &str, value: &str, zone: u8) {
     cv.round(area, 5, palette::ZONE[zone as usize]);
-    effort_block(cv, area, caption, value, Some(zone), true);
+    effort_block(cv, area, caption, value, Some(zone), GraphBlock::Live);
 }
 
 /// The number block of a graph field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GraphBlock {
-    /// The riding field: a short caption with the zone at the top right.
+    /// The riding field: the value over a short caption with the zone.
     Live,
     /// The ride detail: wide enough for `AVG PWR`, and without the zone.
     Ride,
@@ -145,7 +193,7 @@ pub(crate) fn graph_field(
     let (b, left) = (GRAPH_FRAME, block.width());
     cv.round(area, 5, zone.map_or(PARCHMENT_SHADE, |z| ZONE[z as usize]));
     cv.round(rect(x + left, y + b, w - left - b, h - 2 * b), 3, PARCHMENT);
-    effort_block(cv, rect(x, y, left, h), caption, value, zone, block == GraphBlock::Live);
+    effort_block(cv, rect(x, y, left, h), caption, value, zone, block);
     graph_bars(cv, rect(x + left + 3, y + b + 1, w - left - b - 6, h - 2 * b - 2), values, m, limit);
 }
 
@@ -187,14 +235,14 @@ const CATEGORY_TILE_ICON_CX: i32 = 16;
 /// Where a `Next: <category>` tile's caption starts, clear of the icon box.
 const CATEGORY_TILE_NAME_X: i32 = 31;
 
-/// Draw a `Next: <category>` tile: [`tile`]'s wide anatomy with the category's row icon in front of
-/// the caption, as `[icon] name` over a right-aligned distance. It is separate from [`tile`],
-/// because the icon changes the caption's inset and therefore its ellipsis budget.
+/// Draw a `Next: <category>` tile over a face the caller drew: [`tile`]'s wide anatomy with the
+/// category's row icon in front of the caption, as `[icon] name` over a right-aligned distance.
+/// Without a category it is the name alone. `bg` is the face, which the icon cuts its shape from.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn category_tile(
     cv: &mut impl Surface,
     area: Rectangle,
-    cat: obc_reader::PoiCategory,
+    cat: Option<obc_reader::PoiCategory>,
     name: &str,
     value: &str,
     bg: u16,
@@ -203,11 +251,16 @@ pub(crate) fn category_tile(
 ) {
     let (x, y) = (area.top_left.x, area.top_left.y);
     let w = area.size.width as i32;
-    cv.round(area, 5, bg);
     let cy = y + ((area.size.height as i32 - 48) / 2).max(4);
-    poi_menu::draw_category_icon(cv, cat, Point::new(x + CATEGORY_TILE_ICON_CX, cy + 9), caption_color, bg);
-    let name = fit(name, w - CATEGORY_TILE_NAME_X - 5, Font::Label);
-    cv.text(&name, Point::new(x + CATEGORY_TILE_NAME_X, cy), Font::Label, TextAlign::Left, caption_color);
+    let name_x = match cat {
+        Some(cat) => {
+            poi_menu::draw_category_icon(cv, cat, Point::new(x + CATEGORY_TILE_ICON_CX, cy + 9), caption_color, bg);
+            CATEGORY_TILE_NAME_X
+        }
+        None => 5,
+    };
+    let name = fit(name, w - name_x - 5, Font::Label);
+    cv.text(&name, Point::new(x + name_x, cy), Font::Label, TextAlign::Left, caption_color);
     cv.text(value, Point::new(x + w - 8, cy + 18), Font::Display, TextAlign::Right, value_color);
 }
 
@@ -250,19 +303,17 @@ pub(crate) fn waypoint_panel(cv: &mut impl Surface, area: Rectangle, cx: &crate:
     }
 }
 
-/// The Fields-editor ghost of [`waypoint_panel`]. The editor has no route loaded, so the real panel
-/// would read a lone `--`. This draws two fixed sample rows instead, so the placed panel is judged
-/// against realistic content.
+/// The Fields-editor ghost of [`waypoint_panel`], over a face the caller drew. The editor has no
+/// route loaded, so the real panel would read a lone `--`. This draws two fixed sample rows
+/// instead, so the placed panel is judged against realistic content.
 pub(crate) fn waypoint_panel_ghost(
     cv: &mut impl Surface,
     area: Rectangle,
     lang: crate::settings::Language,
-    bg: u16,
     color: u16,
 ) {
     let (x, y) = (area.top_left.x, area.top_left.y);
     let (w, hgt) = (area.size.width as i32, area.size.height as i32);
-    cv.round(area, 5, bg);
     cv.text(t(Msg::TileWaypoints, lang), Point::new(x + 8, y + 8), Font::Label, TextAlign::Left, color);
     const HEAD: i32 = 30;
     let stride = (hgt - HEAD - 6) / WAYPOINT_PANEL_ROWS as i32;
@@ -446,7 +497,7 @@ mod tests {
         category_tile(
             &mut cv,
             area,
-            obc_reader::PoiCategory::Water,
+            Some(obc_reader::PoiCategory::Water),
             "Fontaine",
             "2.4km",
             palette::PARCHMENT_SHADE,
@@ -472,7 +523,7 @@ mod tests {
         category_tile(
             &mut cv,
             rect(10, 40, 220, 60),
-            obc_reader::PoiCategory::Resupply,
+            Some(obc_reader::PoiCategory::Resupply),
             "Boulangerie du Port Hercule",
             "1.6km",
             palette::PARCHMENT_SHADE,

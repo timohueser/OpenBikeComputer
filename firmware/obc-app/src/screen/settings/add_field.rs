@@ -11,12 +11,11 @@ use obc_render::{
 use crate::input::Gesture;
 use crate::screen::vocab::chrome::empty_state;
 use crate::screen::vocab::list::{self, ListGeometry, Separators};
-use crate::screen::vocab::rows::ROW_X;
+use crate::screen::vocab::rows::{self, Guard, ROW_GAP, ROW_ONE, ROW_X};
 use crate::screen::{Ctx, Render, Transition};
 use crate::stat_fields::StatField;
 use crate::Msg;
 
-const ROW_H: i32 = 46;
 const BADGE_W: i32 = 26;
 
 /// General-purpose fields that are not on the grid, in catalogue order.
@@ -53,7 +52,7 @@ impl AddFieldScreen {
         let (w, h) = (rx.w, rx.h);
         let avail = hidden(&rx.settings.stat_fields);
         let total = avail.len();
-        let geo = ListGeometry::below_title(w, h, ROW_H, 6, ROW_X, Separators::None);
+        let geo = ListGeometry::below_title(w, h, ROW_ONE + ROW_GAP, ROW_GAP, ROW_X, Separators::None);
 
         let sel = if total == 0 { 0 } else { self.selected.min(total - 1) };
         list::list_frame(cv, w, h, rx.t(Msg::AddFieldTitle), sel + 1, total, geo.visible);
@@ -67,8 +66,9 @@ impl AddFieldScreen {
         let first = list::window_start(sel, geo.visible, total) as i32;
         list::draw_rows(cv, geo, total, sel, first, |cv, row| {
             let f = avail[row.index];
-            let badge_color = if row.selected { ON_ACCENT } else { SUBTEXT };
             let a = row.area;
+            let ink = rows::raised(cv, a, row.selected, Guard::Press, 0.0);
+            let badge_color = if row.selected { ON_ACCENT } else { SUBTEXT };
             let room = a.size.width as i32 - 10 - 8 - BADGE_W - 10;
             let font = if text_width(f.name(lang), Font::Body) as i32 <= room { Font::Body } else { Font::Label };
             let name = rx.marquee.fit(f.name(lang), room, font, row.scroll());
@@ -78,7 +78,7 @@ impl AddFieldScreen {
                 (a.top_left.y, a.size.height as i32),
                 font,
                 TextAlign::Left,
-                if row.selected { ON_ACCENT } else { INK },
+                ink,
             );
             size_badge(cv, a, f, badge_color);
         });
@@ -88,7 +88,7 @@ impl AddFieldScreen {
 /// A miniature page shows the field's footprint within the two-column, three-row grid.
 fn size_badge(cv: &mut impl Surface, area: Rectangle, field: StatField, color: u16) {
     use crate::screen::palette::RULE;
-    let x = area.top_left.x + area.size.width as i32 - 10 - BADGE_W;
+    let x = area.top_left.x + area.size.width as i32 - 12 - BADGE_W;
     let y = area.top_left.y + (area.size.height as i32 - 34) / 2;
     cv.round_outline(rect(x, y, BADGE_W, 34), 3, color);
     for row in 0..crate::stat_fields::ROWS_PER_PAGE as i32 {

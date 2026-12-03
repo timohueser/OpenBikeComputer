@@ -1493,8 +1493,8 @@ expect = "Statistics"
 args = ["--gpx", "{gpx}", "--at", "330", "--sensors", "demo", "--stat-fields", "hr-graph,power-graph,kj,cadence"]
 langs = ["de", "fr", "es"]
 
-# The EL9 time tiles: TIME TO GO (`h TO GO`) and ETA on the Statistics grid, beside the
-# DIST TO GO / TO CLIMB pair they are derived from, at a pinned 14:40 wall clock. The A/B is the
+# The time tiles: Time left and ETA on the Statistics grid, beside the
+# To go / To climb pair they are derived from, at a pinned 14:40 wall clock. The A/B is the
 # point — the two frames ride the *same* replay over the *same* 19 km of geometry, and differ only
 # in whether the loaded route carries elevation:
 # * `-grimsel`: the real climb route — 18.6 km and 1083 m still to go → 1:19, arriving 16:00;
@@ -1517,6 +1517,15 @@ env = "eta-flat"
 script = "p*4 b"
 expect = "Statistics"
 args = ["--clock", "2025-06-29T14:40", "--stat-fields", "time-to-go,eta,dist-to-go,to-climb,speed,ride-time", "--gpx", "{gpx}", "--at", "30"]
+
+# Speed alone on the grid: one half-width card.
+[[frame]]
+name = "statistics-speed"
+map = "{grimsel}"
+env = "eta-route"
+script = "p*4 b"
+expect = "Statistics"
+args = ["--clock", "2025-06-29T14:40", "--stat-fields", "speed", "--gpx", "{gpx}", "--at", "30"]
 
 # The opt-in Trip to go field on Day 2 of a three-day trip: the rest of Day 2 and all of Day 3.
 [[frame]]
