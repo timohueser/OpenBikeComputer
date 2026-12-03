@@ -249,6 +249,19 @@ fn project_to_nav_segment(a: (i32, i32), b: (i32, i32), p: (i32, i32), cl: f32) 
     (t, libm::sqrtf(dx * dx + dy * dy))
 }
 
+/// Whether every point of the edge from `a` to `b` is farther than `limit_m` from `p`.
+///
+/// The edge is a path of `cost_m` metres between its endpoints, so its nearest point is at least
+/// half of what the two endpoint distances exceed that length by. The length was measured with each
+/// segment's own latitude and rounded to a metre, and the distances here use the latitude of `p`:
+/// the quarter and the eight metres are that difference, for an edge of the format's 60 km at any
+/// latitude where `cl` is at least 0.05. Past that latitude nothing is skipped.
+#[inline]
+fn nav_edge_beyond(p: (i32, i32), a: (i32, i32), b: (i32, i32), cost_m: u32, cl: f32, limit_m: f32) -> bool {
+    cl >= 0.05
+        && ground_dist_m_cl(p, a, cl) + ground_dist_m_cl(p, b, cl) > 2.0 * limit_m + 1.25 * cost_m as f32 + 8.0
+}
+
 #[inline]
 fn candidate_beats(new: &NavEdgeCandidate, old: &NavEdgeCandidate) -> bool {
     new.distance_m < old.distance_m || (new.distance_m == old.distance_m && new.edge_id < old.edge_id)
@@ -506,6 +519,7 @@ impl<'a> Reader<'a> {
         let mut best: Option<NavEdgeCandidate> = None;
         let mut ambiguous = false;
         let mut read_error = None;
+        let cl = cos_lat(p.1).max(1e-3);
 
         // First the ordinary node tree, which supplies every short edge. Copy each chunk before
         // edge-pool reads can evict its cache slot.
@@ -530,7 +544,16 @@ impl<'a> Reader<'a> {
                     return;
                 }
                 for nb in n.neighbors() {
-                    let Some(candidate) = self.project_nav_edge_cached(tiles, nb.edge_id, p) else {
+                    // An edge matters only within the cap and, for the nearest one, only if it
+                    // can beat the best so far. One that cannot costs no edge-pool read.
+                    let limit = match best {
+                        Some(best) if !require_unique => best.distance_m,
+                        _ => max_distance_m,
+                    };
+                    if nav_edge_beyond(p, (n.lon, n.lat), (nb.lon, nb.lat), nb.cost_m, cl, limit) {
+                        continue;
+                    }
+                    let Some(candidate) = self.project_nav_edge_cached(tiles, nb.edge_id, p, cl) else {
                         if require_unique {
                             read_error = Some(IoError::Io);
                             return;
@@ -581,7 +604,7 @@ impl<'a> Reader<'a> {
                     if lon < view.min_lon || lon > view.max_lon || lat < view.min_lat || lat > view.max_lat {
                         continue;
                     }
-                    let Some(candidate) = self.project_nav_edge_cached(tiles, edge_id, p) else {
+                    let Some(candidate) = self.project_nav_edge_cached(tiles, edge_id, p, cl) else {
                         if require_unique {
                             read_error = Some(IoError::Io);
                             return;
@@ -697,13 +720,13 @@ impl<'a> Reader<'a> {
         tiles: &mut NavTileCache,
         edge_id: u32,
         p: (i32, i32),
+        cl: f32,
     ) -> Option<NavEdgeCandidate> {
         let record = self.nav_edge_record(tiles, edge_id)?;
         let length_m = record.length_m();
         let pt_count = record.point_count();
         let way_kind = record.way_kind();
         let anchor = record.anchor();
-        let cl = cos_lat(p.1).max(1e-3);
         let mut a = anchor;
         let mut along = 0.0f32;
         let mut best_distance = f32::INFINITY;
@@ -961,4 +984,49 @@ pub(super) fn parse_nav_profiles(
         let _ = out.push(MapProfile { name, name_len, highway, surface, climb_weight });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use obc_map_scene::ground_dist_m;
+
+    /// The skip is exact only if an edge it calls out of reach really is. Edges of every length
+    /// the format allows, with their length measured as the packer measures it, are checked
+    /// against their true projected distance up to the highest latitude the skip accepts.
+    #[test]
+    fn an_edge_called_beyond_the_limit_is_beyond_it() {
+        let mut seed = 0x2545_F491u32;
+        let mut next = |range: i32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((seed >> 8) % (2 * range as u32 + 1)) as i32 - range
+        };
+        let (mut skipped, mut kept) = (0, 0);
+        for case in 0..20_000 {
+            let lat = [0, 47_000_000, 70_000_000, 87_000_000][case % 4];
+            let p = (8_000_000, lat);
+            let cl = cos_lat(p.1).max(1e-3);
+            // Street edges and edges up to the 60 km cap, each a wandering path that starts
+            // somewhere around `p`. The unit is a microdegree of latitude, about 0.11 m.
+            let stride = [300, 3_000, 30_000, 100_000][(case / 4) % 4];
+            let mut vertices = [(p.0 + next(stride * 8), p.1 + next(stride * 4)); 5];
+            for i in 1..5 {
+                vertices[i] = (vertices[i - 1].0 + next(stride * 2), vertices[i - 1].1 + next(stride));
+            }
+            let cost_m = libm::round(vertices.windows(2).map(|w| f64::from(ground_dist_m(w[0], w[1]))).sum()) as u32;
+            if cost_m > 60_000 {
+                continue;
+            }
+            let distance =
+                vertices.windows(2).map(|w| project_to_nav_segment(w[0], w[1], p, cl).1).fold(f32::INFINITY, f32::min);
+            let limit = next(50) as f32 + 50.0;
+            if nav_edge_beyond(p, vertices[0], vertices[4], cost_m, cl, limit) {
+                assert!(distance > limit, "case {case}: {distance} m is within {limit} m");
+                skipped += 1;
+            } else {
+                kept += 1;
+            }
+        }
+        assert!(skipped > 1_000 && kept > 1_000, "{skipped} skipped, {kept} kept");
+    }
 }
