@@ -1,5 +1,6 @@
-//! The drawings that more than one screen shows: this bike computer, and the three sensors at any
-//! scale. Each is plotted from primitives, so a drawing costs code and no bitmap.
+//! The drawings of the screens: this bike computer, the three sensors at any scale, the compass dial
+//! of the update waits and the memory card. Each is plotted from primitives, so a drawing costs
+//! code and no bitmap.
 
 use embedded_graphics::prelude::Point;
 use obc_render::{rect, Surface};
@@ -40,11 +41,29 @@ pub(crate) const SENSOR_UNITS: (f32, f32) = (45.0, 22.0);
 
 /// The drawing of the sensor of `slot`: a chest strap, a power pedal or a crank with its cadence
 /// pod. It fills [`SENSOR_UNITS`] scaled by `k`, from `(x, y)`. `bg` is the colour behind it, which
-/// shows through its gaps. The drawings are data for one small plotter, which costs far less flash
-/// than code that calls the primitives one by one.
+/// shows through its gaps.
 pub(crate) fn sensor(cv: &mut impl Surface, slot: usize, x: i32, y: i32, k: f32, bg: u16) {
-    let pen = Pen { x, y, k };
-    let drawing = [STRAP, PEDAL, CRANK][slot.min(2)];
+    plot(cv, [STRAP, PEDAL, CRANK][slot.min(2)], Pen { x, y, k }, bg);
+}
+
+/// The fine dial the needle of an update wait sweeps over, centred at `c`: a ring of 50 px with a
+/// tick at each cardinal point. It lies outside the needle's reach.
+pub(crate) fn compass_dial(cv: &mut impl Surface, c: Point) {
+    plot(cv, DIAL, Pen { x: c.x, y: c.y, k: 1.0 }, palette::PARCHMENT);
+}
+
+/// The width and the height of [`memory_card`].
+pub(crate) const CARD_ICON: (i32, i32) = (23, 21);
+
+/// The memory card, its top-left at `(x, y)`: an olive card with the corner cut and five contacts.
+pub(crate) fn memory_card(cv: &mut impl Surface, x: i32, y: i32) {
+    plot(cv, CARD, Pen { x, y, k: 1.0 }, palette::PARCHMENT);
+}
+
+/// Plot `drawing` with `pen`. `bg` is the colour behind it, which shows through its gaps. The
+/// drawings are data for one small plotter, which costs far less flash than code that calls the
+/// primitives one by one.
+fn plot(cv: &mut impl Surface, drawing: &[(Shape, Paint)], pen: Pen, bg: u16) {
     for &(shape, paint) in drawing {
         let color = match paint {
             Paint::Steel => STEEL,
@@ -53,12 +72,14 @@ pub(crate) fn sensor(cv: &mut impl Surface, slot: usize, x: i32, y: i32, k: f32,
             Paint::White => palette::ART_WHITE,
             Paint::Wood => palette::WOOD,
             Paint::Subtext => palette::SUBTEXT,
+            Paint::Rule => palette::RULE,
+            Paint::Edge => palette::ON_ACCENT,
         };
         pen.shape(cv, shape, color);
     }
 }
 
-/// A part of a sensor drawing, in tenths of a unit. Parts with an edge get a 1 px dark rim.
+/// A part of a drawing, in tenths of a unit. Parts with an edge get a 1 px dark rim.
 #[derive(Clone, Copy)]
 enum Shape {
     /// A rounded box with its edge: x, y, width, height, then the radius.
@@ -67,6 +88,8 @@ enum Shape {
     Ring([i16; 2], i16),
     /// A disc without an edge.
     Dot([i16; 2], i16),
+    /// A 1 px circle: the centre, then the radius.
+    Circle([i16; 2], i16),
     /// A bar with round ends and its edge: from, to, then the half-width.
     Bar([i16; 4], i16),
     Line([i16; 4]),
@@ -87,6 +110,9 @@ enum Paint {
     White,
     Wood,
     Subtext,
+    Rule,
+    /// The dark rim of the parts with an edge.
+    Edge,
 }
 
 use Paint::*;
@@ -160,6 +186,28 @@ const CRANK: &[(Shape, Paint)] = &[
     (Line([260, 132, 280, 136]), White),
 ];
 
+/// The update waits' dial, about its centre in pixels.
+const DIAL: &[(Shape, Paint)] = &[
+    (Circle([0, 0], 500), Rule),
+    (Fill([-500, 0, 40, 10]), Subtext),
+    (Fill([470, 0, 40, 10]), Subtext),
+    (Fill([0, -500, 10, 40]), Subtext),
+    (Fill([0, 470, 10, 40]), Subtext),
+];
+
+/// The memory card in pixels: the dark rim, the olive card, the cut corner and the contacts.
+const CARD: &[(Shape, Paint)] = &[
+    (Fill([0, 0, 230, 210]), Edge),
+    (Fill([10, 10, 210, 190]), Subtext),
+    (Triangle([0, 0, 50, 0, 0, 100]), Bg),
+    (Line([50, 0, 0, 100]), Edge),
+    (Fill([70, 20, 20, 60]), Rule),
+    (Fill([100, 20, 20, 60]), Rule),
+    (Fill([130, 20, 20, 60]), Rule),
+    (Fill([160, 20, 20, 60]), Rule),
+    (Fill([190, 20, 20, 60]), Rule),
+];
+
 /// Plots a drawing in units of `k` pixels from `(x, y)`.
 #[derive(Clone, Copy)]
 struct Pen {
@@ -196,6 +244,10 @@ impl Pen {
                 cv.disc(self.p(u, v), r, color);
             }
             Dot([u, v], radius) => cv.disc(self.p(u, v), self.len(radius) as u32, color),
+            Circle([u, v], radius) => {
+                let (c, r) = (self.p(u, v), self.len(radius));
+                cv.round_outline(rect(c.x - r, c.y - r, 2 * r + 1, 2 * r + 1), r as u32, color);
+            }
             Bar([u0, v0, u1, v1], half) => {
                 let half = half as f32 * self.k / 10.0;
                 let (a, b) = (self.p(u0, v0), self.p(u1, v1));

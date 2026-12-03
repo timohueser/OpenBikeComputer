@@ -118,8 +118,8 @@ pub use route_overview::RouteOverviewScreen;
 pub use route_received::{RouteReceivedScreen, RouteUpdatedScreen, TripReceivedScreen};
 pub use route_swap::RouteSwapScreen;
 pub use settings::{
-    AboutScreen, AddFieldScreen, LanguageScreen, ResetScreen, SensorScanScreen, SensorsScreen, SettingsPage,
-    StatFieldsScreen,
+    AboutScreen, AddFieldScreen, FirmwareScreen, LanguageScreen, ResetScreen, SensorScanScreen, SensorsScreen,
+    SettingsPage, StatFieldsScreen,
 };
 pub use setup::{
     HelloScreen, SetupAllSetScreen, SetupButtonsScreen, SetupEffortScreen, SetupLanguageScreen, SetupNoAppScreen,
@@ -1057,7 +1057,9 @@ screens! {
     Power(SettingsPage) => Caps::settings(),
     System(SettingsPage) => Caps::settings(),
     DateTime(SettingsPage) => Caps::settings(),
-    Firmware(SettingsPage) => Caps::settings(),
+    /// The installed version, the loaded map, the free space, and the button that looks for an
+    /// update on the card.
+    Firmware(FirmwareScreen) => Caps::settings(),
     StatFields(StatFieldsScreen) => Caps::settings(),
     AddField(AddFieldScreen) => Caps::settings(),
     /// The BLE-sensor pages: their rows draw the per-slot status, so they key on it.
@@ -1068,13 +1070,13 @@ screens! {
     About(AboutScreen) => Caps::settings(),
     /// The guarded reset and its bond-removal result. A successful reset saves immediately.
     Reset(ResetScreen) => Caps::modal().blocks_escape(),
-    /// The "Checking update..." wait while the board validates the staged package. The answer
+    /// The "Checking update" wait while the board validates the staged package. The answer
     /// replaces it with the confirm screen or an error card.
     DfuCheck(DfuCheckScreen) => Caps::modal(),
     /// The install confirm: installed and update versions, the no-undo and same-version warnings,
     /// and the Install / Cancel rows.
     DfuConfirm(DfuConfirmScreen) => Caps::modal(),
-    /// The "Preparing update..." spinner while the install one-shot waits for the board's drain.
+    /// The "Preparing update" spinner while the install one-shot waits for the board's drain.
     DfuProgress(DfuProgressScreen) => Caps::modal(),
     /// The terminal "Installing update" card, pushed right before the warm reset. It is the last
     /// painted frame, which the MIP panel holds through the whole install.

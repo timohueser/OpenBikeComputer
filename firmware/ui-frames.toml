@@ -1030,6 +1030,28 @@ script = "{dfu_pre}"
 expect = "DfuConfirm"
 args = ["--dfu", "scan=first"]
 
+# The confirm with the cursor stepped down onto Cancel, in each of its three shapes.
+[[frame]]
+name = "dfu-confirm-cancel"
+map = "{grimsel}"
+script = "{dfu_pre} f d"
+expect = "DfuConfirm"
+args = ["--dfu", "scan=normal"]
+
+[[frame]]
+name = "dfu-confirm-same-cancel"
+map = "{grimsel}"
+script = "{dfu_pre} f d"
+expect = "DfuConfirm"
+args = ["--dfu", "scan=same"]
+
+[[frame]]
+name = "dfu-confirm-first-cancel"
+map = "{grimsel}"
+script = "{dfu_pre} f d"
+expect = "DfuConfirm"
+args = ["--dfu", "scan=first"]
+
 [[frame]]
 name = "dfu-progress"
 map = "{grimsel}"
