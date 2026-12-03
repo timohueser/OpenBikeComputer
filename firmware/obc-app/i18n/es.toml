@@ -745,6 +745,8 @@ clock_title = "Fecha desconocida"
 kicker = "Limpieza de rutas"
 deleted_one = "ruta borrada"
 deleted = "rutas borradas"
+confirmed_one = "borrado confirmado"
+confirmed = "borrados confirmados"
 stopped = "Limpieza detenida"
 review = "Revisar opciones"
 

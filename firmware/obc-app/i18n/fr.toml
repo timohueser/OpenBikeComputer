@@ -431,7 +431,7 @@ no_days = "Aucun jour"
 
 # --- Trip cascade-delete confirm ---
 [trip_delete]
-title = "SUPPRIMER VOYAGE"
+title = "EFFACER VOYAGE"
 confirm = "Tout supprimer"
 routes_one = "parcours stocké"
 routes = "parcours stockés"
@@ -745,6 +745,8 @@ clock_title = "Date inconnue"
 kicker = "Nettoyage"
 deleted_one = "parcours supprimé"
 deleted = "parcours supprimés"
+confirmed_one = "effacement confirmé"
+confirmed = "effacements confirmés"
 stopped = "Nettoyage arrêté"
 review = "Revoir les options"
 

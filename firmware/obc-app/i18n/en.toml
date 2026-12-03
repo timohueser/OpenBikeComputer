@@ -789,6 +789,8 @@ clock_title = "Date unknown"
 kicker = "Route cleanup"
 deleted_one = "route deleted"
 deleted = "routes deleted"
+confirmed_one = "removal confirmed"
+confirmed = "removals confirmed"
 stopped = "Cleanup stopped"
 review = "Review options"
 

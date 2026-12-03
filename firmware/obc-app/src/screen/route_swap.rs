@@ -21,7 +21,7 @@ use crate::Msg;
 
 use super::route_received::{popup_expired, popup_tick};
 use super::vocab::card::{ActionRows, CardEvent};
-use super::vocab::chrome::{at_cap, fit_font, title_frame, TITLE_BAR_H};
+use super::vocab::chrome::{at_cap, cap_cell, fit_font, title_frame, TITLE_BAR_H};
 use super::vocab::rows::{
     draw_guarded_rows, option_font, option_row, Guard, GuardedRowsGeometry, MenuItem, ROW_X, TEXT_DX,
 };
@@ -128,7 +128,7 @@ impl RouteSwapScreen {
             (true, None) => rx.t(Msg::RouteSwapRouteRemoved),
         };
         let font = fit_font(lead, room, &[Font::Body, Font::Label]);
-        let row = rect(12, LEAD_CAP - font.cap_top() as i32, room, font.line_height() as i32);
+        let row = cap_cell(12, LEAD_CAP, room, font);
         let lead = rx.marquee.fit(lead, room, font, Some(row));
         at_cap(cv, &lead, w / 2, LEAD_CAP, font, TextAlign::Center, INK);
         if let Some(route) = route {
