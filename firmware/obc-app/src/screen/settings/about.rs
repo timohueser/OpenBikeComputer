@@ -13,7 +13,7 @@ use obc_render::{
 
 use crate::input::Gesture;
 use crate::screen::vocab::art::{self, Icon};
-use crate::screen::vocab::chrome::{title_frame, wrapped_line_pitch, WrappedLines};
+use crate::screen::vocab::chrome::{fit_font, title_frame, wrapped_line_pitch, WrappedLines};
 use crate::screen::{palette, Ctx, Render, Transition};
 use crate::Msg;
 
@@ -116,7 +116,9 @@ impl AboutScreen {
 
         let (name, icon, blocks) = PAGES[self.page];
         art::icon(cv, icon, Point::new(X + 12, 61), INK, PARCHMENT);
-        cv.text(rx.t(name), Point::new(X + 38, 47), Font::Body, TextAlign::Left, INK);
+        let name = rx.t(name);
+        let font = fit_font(name, w - X - (X + 38), &[Font::Body, Font::Label]);
+        cv.text(name, Point::new(X + 38, 47), font, TextAlign::Left, INK);
         cv.hline(X, 78, w - 2 * X, RULE);
         layout(blocks, |font, ink, line, y| {
             cv.text(line, Point::new(X, y), font, TextAlign::Left, ink);

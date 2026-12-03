@@ -230,9 +230,8 @@ fn seeds(language: Language) -> Vec<Seed> {
     // The effort step's last row reads Skip until a limit is set, and each limit opens its editor.
     let effort = vec![Gesture::Press, Gesture::Press, Gesture::Step(1), Gesture::Press];
     v.push((Screen::SetupEffort(SetupEffortScreen::default()), effort));
-    // The About page is taller than the panel, so the lines under the fold are drawn only after it
-    // scrolls. One step per line reaches every one of them; the offset clamps at the end.
-    v.push((Screen::About(AboutScreen::new()), vec![Gesture::Step(1); 24]));
+    // The About page draws one credit page at a time. Two steps down reach the last of the three.
+    v.push((Screen::About(AboutScreen::new()), vec![Gesture::Step(1); 2]));
     // A sheet's rows hide the copy of the page each one opens: an editor's choices, a toggle's
     // other state, or the screen a door row replaces the sheet with.
     for row in 0..4 {
