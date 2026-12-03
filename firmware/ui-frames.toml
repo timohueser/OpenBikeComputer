@@ -692,6 +692,26 @@ map = "{grimsel}"
 script = "B u p w"
 expect = "Settings"
 
+# The hub with the cursor on Connections and on System, and on a platform without a sounder.
+[[frame]]
+name = "settings-connections"
+map = "{grimsel}"
+script = "B u p d d d w"
+expect = "Settings"
+
+[[frame]]
+name = "settings-system"
+map = "{grimsel}"
+script = "B u p u w"
+expect = "Settings"
+
+[[frame]]
+name = "settings-no-sound"
+map = "{grimsel}"
+script = "B u p d d w"
+expect = "Settings"
+args = ["--no-sound"]
+
 # Ride settings: the Data fields door and three value rows (Auto-flip, Climb panel, Waypoints),
 # each stating its value under the label.
 [[frame]]
@@ -810,6 +830,19 @@ map = "{grimsel}"
 script = "B u p d d p"
 expect = "Sound"
 
+# Key tones switched on under the cursor, then the level editor with Quiet staged over saved Loud.
+[[frame]]
+name = "sound-tones"
+map = "{grimsel}"
+script = "B u p d d p d p"
+expect = "Sound"
+
+[[frame]]
+name = "sound-level-editor"
+map = "{grimsel}"
+script = "B u p d d p p u w"
+expect = "ContextDrawer"
+
 # Connections (group 3): the Bluetooth switch, the Sensors door, the phone's status line (read-only,
 # the cursor skips it), then the pairing code's door while no phone is paired, or the guarded Forget
 # row while there is a bond to drop. Paired: two steps select the Forget row (the shaded guarded
@@ -914,6 +947,19 @@ map = "{grimsel}"
 script = "B u p d*4 p p w"
 expect = "ContextDrawer"
 
+# Power save switched on under the cursor, then the interval editor with 15 s staged over saved 1 s.
+[[frame]]
+name = "power-saving"
+map = "{grimsel}"
+script = "B u p d*4 p d p"
+expect = "Power"
+
+[[frame]]
+name = "power-preview"
+map = "{grimsel}"
+script = "B u p d*4 p p d*10 w"
+expect = "ContextDrawer"
+
 # System (group 5) — the device page: the Units value row, then the Date & Time, Language,
 # Firmware, About and Factory reset doors. Six rows, five on the panel, so the page scrolls. The
 # page itself first, then the Units editor (a two-choice ring), then each door's page.
@@ -950,6 +996,20 @@ map = "{grimsel}"
 script = "B u p d*5 p d p p w"
 expect = "ContextDrawer"
 
+# The offset editor with +01:00 staged over the saved +00:00, and the clock with a GPS fix.
+[[frame]]
+name = "datetime-preview"
+map = "{grimsel}"
+script = "B u p d*5 p d p p d*4 w"
+expect = "ContextDrawer"
+
+[[frame]]
+name = "datetime-fix"
+map = "{grimsel}"
+script = "B u p d*5 p d p"
+expect = "DateTime"
+args = ["--clock", "2025-06-29T22:40", "--gpx", "{gpx}", "--at", "30", "--utc-offset-min", "345"]
+
 # The Language pick list: the four languages by flag and endonym, the tick on the
 # committed one. The cursor opens on it; two steps down park it on Français — pinning the ç glyph
 # the Latin font adds.
@@ -965,12 +1025,47 @@ map = "{grimsel}"
 script = "B u p d*5 p d d p d d"
 expect = "Language"
 
+# Français saved: the cursor opens on it, then two steps up find English again.
+[[frame]]
+name = "language-saved"
+map = "{grimsel}"
+script = "B u p d*5 p d d p"
+expect = "Language"
+args = ["--lang", "fr"]
+
+[[frame]]
+name = "language-return"
+map = "{grimsel}"
+script = "B u p d*5 p d d p u u"
+expect = "Language"
+args = ["--lang", "fr"]
+
 # The About page — System row 4, above Reset: the read-only credits page.
 [[frame]]
 name = "about"
 map = "{grimsel}"
 script = "B u p d*5 p d*4 p"
 expect = "About"
+
+# The second and the third credit page, and the first in French in the Dark theme.
+[[frame]]
+name = "about-elevation"
+map = "{grimsel}"
+script = "B u p d*5 p d*4 p d"
+expect = "About"
+
+[[frame]]
+name = "about-firmware"
+map = "{grimsel}"
+script = "B u p d*5 p d*4 p d d"
+expect = "About"
+
+[[frame]]
+name = "about-french-dark"
+map = "{grimsel}"
+script = "{theme_dark} B u p d*5 p d*4 p"
+expect = "About"
+args = ["--lang", "fr"]
 
 # Factory Reset is the group's last row: five steps in, press to open, arm (press), then a
 # partial-hold to fill the bar. (Four steps stopped on About until this recipe was corrected.)
@@ -979,6 +1074,26 @@ name = "reset-hold"
 map = "{grimsel}"
 script = "B u p d*5 p d*5 p p H"
 expect = "Reset"
+
+# Factory reset before and after the arming press, and the first-use setup that a completed
+# reset on an unpaired device opens.
+[[frame]]
+name = "reset-confirm"
+map = "{grimsel}"
+script = "B u p d*5 p d*5 p"
+expect = "Reset"
+
+[[frame]]
+name = "reset"
+map = "{grimsel}"
+script = "B u p d*5 p d*5 p p"
+expect = "Reset"
+
+[[frame]]
+name = "reset-welcome"
+map = "{grimsel}"
+script = "B u p d*5 p d*5 p p h"
+expect = "Hello"
 
 # The Firmware page — System row 3, the SD-sideload action ("Install update")
 # over the read-only device-info rows.

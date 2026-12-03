@@ -16,7 +16,6 @@ use obc_render::{
 };
 
 use crate::screen::palette;
-use crate::settings::Language;
 
 /// Left inset of every settings row (clears the framed outline).
 pub(crate) const ROW_X: i32 = 14;
@@ -62,7 +61,6 @@ fn row_face(cv: &mut impl Surface, area: Rectangle, selected: bool, live: bool) 
 /// A glyph a row's second line can carry before its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RowIcon {
-    Flag(Language),
     Poi(PoiCategory),
 }
 
@@ -130,14 +128,14 @@ fn row_text(cv: &mut impl Surface, area: Rectangle, label: &str, line2: Option<L
     let font = label_font(label, room);
     match line2 {
         Some(line) => {
-            let y = area.top_left.y;
+            // The two lines sit centred in the row, whatever its height.
+            let y = area.top_left.y + (area.size.height as i32 - ROW_TWO) / 2;
             cv.text(label, Point::new(x, y + LINE1_DY), font, TextAlign::Left, ink);
             let sub_ink = sub_ink(ink);
             let mut tx = x;
             if let Some(icon) = line.icon {
                 let cy = y + LINE2_DY + Font::Label.cap_mid() as i32;
                 match icon {
-                    RowIcon::Flag(lang) => super::flags::draw_flag(cv, tx + 1, cy - super::flags::FLAG_H / 2, lang),
                     RowIcon::Poi(cat) => crate::screen::poi_menu::draw_category_icon(
                         cv,
                         cat,
@@ -158,6 +156,44 @@ fn row_text(cv: &mut impl Surface, area: Rectangle, label: &str, line2: Option<L
             cv.text_vcentered(label, x, (top, h), font, TextAlign::Left, ink);
         }
     }
+}
+
+/// Where the label of a row with an icon starts, and the room it leaves the label: up to the
+/// chevron, which thirteen Label cells fill.
+const ICON_TEXT_DX: i32 = 36;
+pub(crate) const ICON_LABEL_ROOM: i32 = 13 * 12;
+
+/// A live [`nav_row`] with an icon before its label, in the smaller Label and Caption cuts, so
+/// that a list of six fits the panel. The icon is olive at rest and takes the label's ink under
+/// the cursor.
+pub(crate) fn icon_nav_row(
+    cv: &mut impl Surface,
+    area: Rectangle,
+    icon: super::art::Icon,
+    label: &str,
+    line2: Option<&str>,
+    selected: bool,
+) {
+    let ink = row_face(cv, area, selected, true);
+    let (icon_ink, bg) = if selected { (ink, palette::AMBER) } else { (palette::SUBTEXT, palette::PARCHMENT) };
+    let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
+    super::art::icon(cv, icon, Point::new(x + 17, area.center().y), icon_ink, bg);
+    let (tx, room) = (x + ICON_TEXT_DX, ICON_LABEL_ROOM.min(w - ICON_TEXT_DX - 20));
+    match line2 {
+        Some(line) => {
+            // The Label cell and the Caption cell, 44 px together, centred in the row.
+            let top = y + (h - 44) / 2;
+            let label = super::marquee::fit(label, room, Font::Label);
+            cv.text(&label, Point::new(tx, top), Font::Label, TextAlign::Left, ink);
+            let line = super::marquee::fit(line, room, Font::Caption);
+            cv.text(&line, Point::new(tx, top + 21), Font::Caption, TextAlign::Left, sub_ink(ink));
+        }
+        None => {
+            let label = super::marquee::fit(label, room, Font::Label);
+            cv.text_vcentered(&label, tx, (y, h), Font::Label, TextAlign::Left, ink);
+        }
+    }
+    chevron(cv, area, ink);
 }
 
 /// A row that opens something: a page (a door) or an editor (a value). `line2` is the value or
@@ -211,7 +247,18 @@ pub(crate) fn choice_row<S: Surface>(
     let ink = row_face(cv, area, selected, true);
     let (x, y, h) = (area.top_left.x + TEXT_DX, area.top_left.y, area.size.height as i32);
     glyph(cv, x + 1, y + (h - super::flags::FLAG_H) / 2);
-    cv.text_vcentered(name, x + 30, (y, h), Font::Body, TextAlign::Left, ink);
+    choice_name(cv, area, 30, name, selected, committed, ink);
+}
+
+/// A [`choice_row`] with no glyph: the name alone, and the tick on the committed choice.
+pub(crate) fn pick_row(cv: &mut impl Surface, area: Rectangle, name: &str, selected: bool, committed: bool) {
+    let ink = row_face(cv, area, selected, true);
+    choice_name(cv, area, 0, name, selected, committed, ink);
+}
+
+fn choice_name(cv: &mut impl Surface, area: Rectangle, dx: i32, name: &str, selected: bool, committed: bool, ink: u16) {
+    let (y, h) = (area.top_left.y, area.size.height as i32);
+    cv.text_vcentered(name, area.top_left.x + TEXT_DX + dx, (y, h), Font::Body, TextAlign::Left, ink);
     if committed {
         row_tick(cv, area, selected);
     }
@@ -227,19 +274,18 @@ pub(crate) fn row_tick(cv: &mut impl Surface, area: Rectangle, selected: bool) {
     }
 }
 
-/// A door onto a destructive page, lettered in warning red until the cursor lands on it. A press
-/// opens it like any door; the confirm and its hold live on the page.
-pub(crate) fn danger_door_row(cv: &mut impl Surface, area: Rectangle, label: &str, selected: bool) {
+/// A row that flips a bool in place: the label, `state` under it when the row states it, and the
+/// slider.
+pub(crate) fn switch_row(
+    cv: &mut impl Surface,
+    area: Rectangle,
+    label: &str,
+    state: Option<&str>,
+    on: bool,
+    selected: bool,
+) {
     let ink = row_face(cv, area, selected, true);
-    let ink = if selected { ink } else { palette::WARNING };
-    row_text(cv, area, label, None, CHEVRON_W, ink);
-    chevron(cv, area, ink);
-}
-
-/// A row that flips a bool in place: the label and the slider.
-pub(crate) fn switch_row(cv: &mut impl Surface, area: Rectangle, label: &str, on: bool, selected: bool) {
-    let ink = row_face(cv, area, selected, true);
-    row_text(cv, area, label, None, SWITCH_W, ink);
+    row_text(cv, area, label, state.map(Line2::text), SWITCH_W, ink);
     toggle_slider(cv, area, on);
 }
 

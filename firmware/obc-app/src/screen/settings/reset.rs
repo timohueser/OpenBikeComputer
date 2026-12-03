@@ -6,15 +6,14 @@
 
 use embedded_graphics::prelude::Point;
 use obc_render::{
-    rect,
-    text::{text_width, Font, TextAlign},
+    text::{Font, TextAlign},
     Surface,
 };
 
 use crate::ble::BondStatus;
 use crate::input::Gesture;
-use crate::screen::vocab::chrome::{card_triangle, copy_w, title_frame, wrapped, TITLE_BAR_H};
-use crate::screen::vocab::rows::Guard;
+use crate::screen::vocab::chrome::{title_frame, wrapped_aligned};
+use crate::screen::vocab::rows::{action_row, row_rect, Guard};
 use crate::screen::{palette, Ctx, QuickDrawerScreen, Render, Screen, Transition};
 use crate::Msg;
 
@@ -134,58 +133,58 @@ impl ResetScreen {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
         title_frame(cv, w, h, rx.t(Msg::ResetTitle), "");
+        let button = row_rect(h - 58, w, 42);
 
-        card_triangle(cv, Point::new(w / 2, TITLE_BAR_H + 50), 24);
         if self.removing {
-            let (message, action) = if self.data == DataReset::Failed {
-                (Msg::ResetDataFailed, Some(Msg::ResetRetry))
+            // What the step is about, then where it stands, then its one action.
+            let (about, message, note, action) = if self.data == DataReset::Failed {
+                (Msg::ResetCard, Msg::ResetIncomplete, Some(Msg::ResetCheckCard), Some(Msg::ResetRetry))
             } else if matches!(self.data, DataReset::Requested | DataReset::Running) {
-                (Msg::ResetErasing, None)
+                (Msg::ResetCard, Msg::ResetErasing, None, None)
             } else {
                 match rx.state.bond_status {
-                    BondStatus::Failed(_) => (Msg::ResetPhoneFailed, Some(Msg::ResetRetry)),
-                    BondStatus::RestartRequired => (Msg::BluetoothRestart, Some(Msg::QuickPower)),
-                    _ => (Msg::BluetoothRemoving, None),
+                    BondStatus::Failed(_) => (Msg::ResetPhone, Msg::ResetPhoneFailed, None, Some(Msg::ResetRetry)),
+                    BondStatus::RestartRequired => {
+                        (Msg::ResetFactory, Msg::BluetoothRestart, Some(Msg::ResetPowerCycle), Some(Msg::QuickPower))
+                    }
+                    _ => (Msg::ResetPhone, Msg::BluetoothRemoving, None, None),
                 }
             };
-            let y = wrapped(cv, rx.t(message), w / 2, TITLE_BAR_H + 96, copy_w(w), Font::Body, INK);
-            if rx.state.bond_status == BondStatus::RestartRequired {
-                wrapped(cv, rx.t(Msg::ResetPowerCycle), w / 2, y + 12, copy_w(w), Font::Label, SUBTEXT);
+            cv.text(rx.t(about), Point::new(X, 58), Font::Label, TextAlign::Left, SUBTEXT);
+            cv.hline(X - 2, 89, w - 2 * X + 4, RULE);
+            let y = wrapped_aligned(cv, rx.t(message), X, 104, w - 2 * X, Font::Display, TextAlign::Left, INK);
+            if let Some(note) = note {
+                wrapped_aligned(cv, rx.t(note), X, y + 27, w - 2 * X, Font::Label, TextAlign::Left, INK);
             }
             if let Some(action) = action {
-                let area = super::super::vocab::rows::row_rect(h - 58, w, 42);
-                super::super::vocab::rows::action_row(cv, area, rx.t(action), None, true, true, Guard::Press, 0.0);
+                action_row(cv, button, rx.t(action), None, true, true, Guard::Press, 0.0);
             }
             return;
         }
-        wrapped(cv, rx.t(Msg::ResetFactory), w / 2, TITLE_BAR_H + 90, copy_w(w), Font::Body, WARNING);
+
+        // What leaves the device, and what stays.
+        cv.text(rx.t(Msg::ResetErase), Point::new(X, 47), Font::Body, TextAlign::Left, WOOD);
+        let mut y = 80;
+        for line in rx.t(Msg::ResetEraseList).lines() {
+            cv.text(line, Point::new(X, y), Font::Label, TextAlign::Left, INK);
+            y += 23;
+        }
+        cv.hline(X - 2, y + 11, w - 2 * X + 4, RULE);
+        cv.text(rx.t(Msg::ResetKeep), Point::new(X, y + 22), Font::Body, TextAlign::Left, SUBTEXT);
+        cv.text(rx.t(Msg::ResetKeepList), Point::new(X, y + 50), Font::Label, TextAlign::Left, INK);
 
         if !self.armed {
-            // The warning is one sentence over two catalog lines, and the button follows the last
-            // of them: each stacks on the y the wrap reports, so a longer translation pushes down
-            // instead of drawing over its neighbour.
-            let y = wrapped(cv, rx.t(Msg::ResetErases), w / 2, TITLE_BAR_H + 124, copy_w(w), Font::Label, SUBTEXT);
-            let y = wrapped(cv, rx.t(Msg::ResetSavedTime), w / 2, y, copy_w(w), Font::Label, SUBTEXT);
-            let label = rx.t(Msg::ResetConfirm);
-            let (bw, bh) = (text_width(label, Font::Body) as i32 + 44, 42);
-            let (bx, by) = (w / 2 - bw / 2, y + 8);
-            cv.round(rect(bx, by, bw, bh), 8, AMBER);
-            cv.text_vcentered(label, w / 2, (by, bh), Font::Body, TextAlign::Center, ON_ACCENT);
+            action_row(cv, button, rx.t(Msg::ResetPrepare), None, true, true, Guard::Press, 0.0);
             return;
         }
-
         let p = rx.hold_progress.clamp(0.0, 1.0);
-        let prompt = if p > 0.02 { rx.t(Msg::ResetKeepHolding) } else { rx.t(Msg::ResetHoldToErase) };
-        wrapped(cv, prompt, w / 2, TITLE_BAR_H + 150, copy_w(w), Font::Body, INK);
-        let (bx, bw, by, bh) = (40, w - 80, TITLE_BAR_H + 184, 16);
-        let radius = (bh / 2) as u32;
-        cv.round(rect(bx, by, bw, bh), radius, PARCHMENT_SHADE);
-        let fill = (bw as f32 * p) as i32;
-        if fill > 0 {
-            cv.round(rect(bx, by, fill, bh), radius, WARNING);
-        }
+        let label = if p > 0.02 { rx.t(Msg::ResetKeepHolding) } else { rx.t(Msg::ResetHoldToErase) };
+        action_row(cv, button, label, None, true, true, Guard::HoldLoses, p);
     }
 }
+
+/// The left edge of the page text.
+const X: i32 = 20;
 
 #[cfg(test)]
 mod tests {

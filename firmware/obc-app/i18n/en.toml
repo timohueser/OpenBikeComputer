@@ -24,6 +24,11 @@ ok = "OK"
 cancel = "Cancel"
 close = "Close"
 
+# --- The state a switch row states under its name ---
+[switch]
+on = "On"
+off = "Off"
+
 # --- The Menu overlay ---
 [menu]
 title = "MENU"
@@ -351,18 +356,23 @@ all_added_sub = "Remove one to swap"
 
 # --- Factory-reset settings screen ---
 [reset]
-erasing = "Erasing personal data..."
-data_failed = "Data not erased. Check the memory card and retry."
 title = "RESET"
 factory = "Factory reset"
-erases = "Erases settings, routes, trips, and rides."
-saved_time = "Keeps maps."
-confirm = "Confirm"
 keep_holding = "Keep holding"
 hold_to_erase = "Hold to erase"
 retry = "Retry"
 power_cycle = "Switch off, then turn the OBC on again."
 phone_failed = "Phone not removed"
+erasing = "Erasing personal data"
+erase = "Erase"
+erase_list = "Settings\nPhone pairing\nRoutes and trips\nRecorded rides"
+keep = "Keep"
+keep_list = "Installed maps"
+prepare = "Prepare reset"
+card = "Memory card"
+incomplete = "Erase incomplete"
+check_card = "Check the memory card."
+phone = "Phone pairing"
 
 # --- The six POI categories (obcm §7.4): the browser's rows, the POI list's title, and the
 # "Up ahead" category picker all draw these ---
