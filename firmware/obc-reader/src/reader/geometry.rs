@@ -2,8 +2,8 @@
 
 use super::cache::{ChunkLoc, WalkEntry, WALK_CACHE_ENTRIES};
 use super::{
-    expand_walk_bbox, index_end, intersect_bbox, CacheError, CapacityError, DecodeStatus, FeatureDecodeError,
-    FeatureReadError, MapReadError, QuadIndex, Reader, MAX_QUADTREE_DEPTH,
+    expand_walk_bbox, index_end, intersect_bbox, quadrants, CacheError, CapacityError, DecodeStatus,
+    FeatureDecodeError, FeatureReadError, MapReadError, QuadIndex, Reader, MAX_QUADTREE_DEPTH,
 };
 use crate::Error;
 use heapless::Vec;
@@ -327,15 +327,7 @@ impl<'a> Reader<'a> {
             *cacheable = false;
             return Ok(());
         }
-        let mid_lon = (node.min_lon + node.max_lon).div_euclid(2);
-        let mid_lat = (node.min_lat + node.max_lat).div_euclid(2);
-        let kids = [
-            BBox { min_lon: node.min_lon, min_lat: mid_lat, max_lon: mid_lon, max_lat: node.max_lat },
-            BBox { min_lon: mid_lon, min_lat: mid_lat, max_lon: node.max_lon, max_lat: node.max_lat },
-            BBox { min_lon: node.min_lon, min_lat: node.min_lat, max_lon: mid_lon, max_lat: mid_lat },
-            BBox { min_lon: mid_lon, min_lat: node.min_lat, max_lon: node.max_lon, max_lat: mid_lat },
-        ];
-        for (i, kb) in kids.iter().enumerate() {
+        for (i, kb) in quadrants(node).iter().enumerate() {
             self.walk_geometry_prefetch(index, child + i, *kb, primary, cover, depth + 1, entries, cacheable, visit)?;
         }
         Ok(())

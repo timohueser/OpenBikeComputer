@@ -66,6 +66,19 @@ trait QuadIndex {
     fn node_count(&self) -> usize;
 }
 
+/// The four children of a quadtree node, in index order: NW, NE, SW, SE. The split is the packer's
+/// floor-division midpoint, taken in `i64` because a header may state a bbox of any extent.
+fn quadrants(node: BBox) -> [BBox; 4] {
+    let mid_lon = (i64::from(node.min_lon) + i64::from(node.max_lon)).div_euclid(2) as i32;
+    let mid_lat = (i64::from(node.min_lat) + i64::from(node.max_lat)).div_euclid(2) as i32;
+    [
+        BBox { min_lon: node.min_lon, min_lat: mid_lat, max_lon: mid_lon, max_lat: node.max_lat },
+        BBox { min_lon: mid_lon, min_lat: mid_lat, max_lon: node.max_lon, max_lat: node.max_lat },
+        BBox { min_lon: node.min_lon, min_lat: node.min_lat, max_lon: mid_lon, max_lat: mid_lat },
+        BBox { min_lon: mid_lon, min_lat: node.min_lat, max_lon: node.max_lon, max_lat: mid_lat },
+    ]
+}
+
 /// What follows a `node_count`-node index begins at `index_offset + node_count * 4`. `None` on
 /// `u64` overflow, which a corrupt directory can reach.
 #[inline]
@@ -539,17 +552,7 @@ impl<'a> Reader<'a> {
         if child <= idx {
             return Err(MapReadError::Malformed);
         }
-        // Floor-division midpoints must match the packer's split.
-        let mid_lon = (node.min_lon + node.max_lon).div_euclid(2);
-        let mid_lat = (node.min_lat + node.max_lat).div_euclid(2);
-        // NW, NE, SW, SE
-        let kids = [
-            BBox { min_lon: node.min_lon, min_lat: mid_lat, max_lon: mid_lon, max_lat: node.max_lat },
-            BBox { min_lon: mid_lon, min_lat: mid_lat, max_lon: node.max_lon, max_lat: node.max_lat },
-            BBox { min_lon: node.min_lon, min_lat: node.min_lat, max_lon: mid_lon, max_lat: mid_lat },
-            BBox { min_lon: mid_lon, min_lat: node.min_lat, max_lon: node.max_lon, max_lat: mid_lat },
-        ];
-        for (i, kb) in kids.iter().enumerate() {
+        for (i, kb) in quadrants(node).iter().enumerate() {
             self.walk_leaves(index, child + i, *kb, view, depth + 1, visit)?;
         }
         Ok(())

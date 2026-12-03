@@ -4,7 +4,9 @@ mod cache;
 
 pub use cache::{NavCacheStats, NavTileCache};
 
-use super::{aligned_index_end, fixed_chunk_range, resolve, MapReadError, QuadIndex, Reader, MAX_QUADTREE_DEPTH};
+use super::{
+    aligned_index_end, fixed_chunk_range, quadrants, resolve, MapReadError, QuadIndex, Reader, MAX_QUADTREE_DEPTH,
+};
 use crate::Error;
 use heapless::Vec;
 use obc_formats::io::{rd_i32, rd_u16, rd_u32, ByteSource, Error as IoError};
@@ -760,15 +762,7 @@ impl<'a> Reader<'a> {
         if child <= idx {
             return Err(MapReadError::Malformed);
         }
-        let mid_lon = (node.min_lon + node.max_lon).div_euclid(2);
-        let mid_lat = (node.min_lat + node.max_lat).div_euclid(2);
-        let kids = [
-            BBox { min_lon: node.min_lon, min_lat: mid_lat, max_lon: mid_lon, max_lat: node.max_lat },
-            BBox { min_lon: mid_lon, min_lat: mid_lat, max_lon: node.max_lon, max_lat: node.max_lat },
-            BBox { min_lon: node.min_lon, min_lat: node.min_lat, max_lon: mid_lon, max_lat: mid_lat },
-            BBox { min_lon: mid_lon, min_lat: node.min_lat, max_lon: node.max_lon, max_lat: mid_lat },
-        ];
-        for (i, child_bbox) in kids.iter().enumerate() {
+        for (i, child_bbox) in quadrants(node).iter().enumerate() {
             self.walk_nav_leaves(index, child + i, *child_bbox, view, depth + 1, tiles, visit)?;
         }
         Ok(())
