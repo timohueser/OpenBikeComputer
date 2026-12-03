@@ -1,83 +1,97 @@
-//! The About page: the credits for the map data, the terrain layer and the firmware.
+//! The About page: the credits for the map data, the terrain layer and the firmware, one page each.
 //!
 //! The rendered map is a Produced Work under the ODbL, and the device is offline, so the notice
-//! must be on the glass. The copy is hand-wrapped constant lines, so the on-glass layout is
-//! reviewable in the source. The page is taller than the panel, so it scrolls by line.
+//! must be on the glass. Up and Down turn the pages.
+
+use core::fmt::Write as _;
 
 use embedded_graphics::prelude::Point;
 use obc_render::{
-    rect,
-    text::{Font, TextAlign},
+    text::{text_width, Font, TextAlign},
     Surface,
 };
 
 use crate::input::Gesture;
-use crate::screen::vocab::chrome::{title_frame, LIST_TOP};
+use crate::screen::vocab::art::{self, Icon};
+use crate::screen::vocab::chrome::{fit_font, title_frame, wrapped_line_pitch, WrappedLines};
 use crate::screen::{palette, Ctx, Render, Transition};
 use crate::Msg;
 
-use crate::screen::vocab::rows::ROW_X;
+/// One block of a credit page: its font, its ink and its text, wrapped to the panel.
+type Block = (Font, u16, &'static str);
 
-/// Per-line vertical advance for [`Font::Label`].
-const PITCH: i32 = 22;
-const START_PAD: i32 = 16;
-/// Room under the last line. A Label cell is 24 px, which is 2 px more than [`PITCH`].
-const BOTTOM_PAD: i32 = 14;
-/// The OSMF requested credit, pre-wrapped. Legal formulas are not translated. A test compares the
-/// credit and the licence with the `osm-planet` entry of data/sources.toml; the link is the OSMF
-/// copyright page, which the registry does not hold.
-const OSM_LINES: &[&str] =
-    &["\u{00a9} OpenStreetMap", "contributors", "Open Database", "License (ODbL)", "openstreetmap", ".org/copyright"];
+/// The OSMF requested credit and the licence. Legal formulas are not translated. A test compares
+/// them with the `osm-planet` entry of data/sources.toml; the link is the OSMF copyright page,
+/// which the registry does not hold.
+const OSM_CREDIT: &str = "\u{00a9} OpenStreetMap contributors";
+const OSM_LICENCE: &str = "Open Database License (ODbL)";
 
-/// The `copernicus-glo-30` credit of data/sources.toml, pre-wrapped. The licence requires the exact
-/// notice. A test re-joins the lines with single spaces and compares them with the registry.
-const COPERNICUS_LINES: &[&str] = &[
-    "produced using",
-    "Copernicus",
-    "WorldDEM-30 \u{00a9} DLR",
-    "e.V. 2010-2014",
-    "and \u{00a9} Airbus",
-    "Defence and Space",
-    "GmbH 2014-2018",
-    "provided under",
-    "COPERNICUS by the",
-    "European Union",
-    "and ESA; all",
-    "rights reserved",
+/// The `copernicus-glo-30` credit of data/sources.toml. The licence requires the exact notice.
+const COPERNICUS: &str = "produced using Copernicus WorldDEM-30 \u{00a9} DLR e.V. 2010-2014 and \u{00a9} Airbus \
+                          Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union \
+                          and ESA; all rights reserved";
+
+/// The three credit pages: a translated name and its icon over untranslated blocks.
+const PAGES: [(Msg, Icon, &[Block]); 3] = [
+    (
+        Msg::AboutMapData,
+        Icon::Map,
+        &[
+            (Font::Body, palette::INK, OSM_CREDIT),
+            (Font::Label, palette::INK, OSM_LICENCE),
+            (Font::Label, palette::SUBTEXT, "openstreetmap.org/copyright"),
+        ],
+    ),
+    (Msg::AboutElevation, Icon::Peak, &[(Font::Label, palette::INK, COPERNICUS)]),
+    (
+        Msg::AboutFirmware,
+        Icon::Code,
+        &[
+            (Font::Display, palette::INK, "GPL-3.0"),
+            (Font::Label, palette::SUBTEXT, "github.com/timohueser/OpenBikeComputer"),
+        ],
+    ),
 ];
 
-/// The firmware licence and the source pointer it requires.
-const FIRMWARE_LINES: &[&str] = &["GPL-3.0", "github.com/", "timohueser/", "OpenBikeComputer"];
+/// The left edge and the width of the page text: eighteen Label cells, which the Copernicus
+/// notice needs to fit one page.
+const X: i32 = 14;
+const TEXT_W: i32 = 18 * 12;
+/// The top of the first block, and the room between blocks.
+const BLOCKS_TOP: i32 = 92;
+const BLOCK_GAP: i32 = 26;
 
-/// The three credit sections: a translated caption over untranslated pre-wrapped lines.
-const SECTIONS: [(Msg, &[&str]); 3] =
-    [(Msg::AboutMapData, OSM_LINES), (Msg::AboutElevation, COPERNICUS_LINES), (Msg::AboutFirmware, FIRMWARE_LINES)];
-
-/// Total virtual lines: a caption and its lines per section, with a blank line between sections.
-const TOTAL_LINES: usize = 3 + OSM_LINES.len() + COPERNICUS_LINES.len() + FIRMWARE_LINES.len() + (SECTIONS.len() - 1);
-
-/// Lines that fit the 320 px panel below the title bar. `handle` has no canvas, so its clamp uses
-/// this constant. A test pins it to the formula `draw` uses.
-const VISIBLE_LINES: usize = ((320 - LIST_TOP - START_PAD - BOTTOM_PAD) / PITCH) as usize;
-
-/// The furthest the window may scroll. The last page fills the panel exactly.
-const MAX_OFFSET: usize = TOTAL_LINES.saturating_sub(VISIBLE_LINES);
+/// Lay out `blocks` from [`BLOCKS_TOP`], passing each line to `emit` with its top. Returns the
+/// bottom of the last line's cell.
+fn layout(blocks: &[Block], mut emit: impl FnMut(Font, u16, &str, i32)) -> i32 {
+    let mut y = BLOCKS_TOP - BLOCK_GAP;
+    let mut bottom = y;
+    for &(font, ink, text) in blocks {
+        y += BLOCK_GAP;
+        let mut lines = WrappedLines::new(text, TEXT_W, font);
+        while let Some(line) = lines.next() {
+            emit(font, ink, line, y);
+            bottom = y + font.line_height() as i32;
+            y += wrapped_line_pitch(font);
+        }
+    }
+    bottom
+}
 
 #[derive(Debug, Default)]
 pub struct AboutScreen {
-    offset: usize,
+    page: usize,
 }
 
 impl AboutScreen {
     pub fn new() -> Self {
-        AboutScreen { offset: 0 }
+        AboutScreen { page: 0 }
     }
 
     pub fn handle(&mut self, g: Gesture, _cx: &mut Ctx) -> Transition {
         match g {
             Gesture::Step(n) => {
-                let next = self.offset as i32 + n;
-                self.offset = next.clamp(0, MAX_OFFSET as i32) as usize;
+                self.page = (self.page as i32 + n).clamp(0, PAGES.len() as i32 - 1) as usize;
                 Transition::None
             }
             Gesture::Back => Transition::Pop,
@@ -88,49 +102,27 @@ impl AboutScreen {
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
-        title_frame(cv, w, h, rx.t(Msg::AboutTitle), "");
-
-        let visible = ((h - LIST_TOP - START_PAD - BOTTOM_PAD) / PITCH).max(1) as usize;
-        let start = self.offset.min(TOTAL_LINES.saturating_sub(visible));
-
-        // Walk the virtual lines and draw the `[start, start + visible)` window.
-        let mut virt = 0usize;
-        let mut shown = 0usize;
-        let mut y = LIST_TOP + START_PAD;
-        for (i, (caption, lines)) in SECTIONS.iter().enumerate() {
-            if virt >= start && shown < visible {
-                cv.text(rx.t(*caption), Point::new(ROW_X, y), Font::Label, TextAlign::Left, SUBTEXT);
-                y += PITCH;
-                shown += 1;
-            }
-            virt += 1;
-            for line in *lines {
-                if virt >= start && shown < visible {
-                    cv.text(line, Point::new(ROW_X, y), Font::Label, TextAlign::Left, INK);
-                    y += PITCH;
-                    shown += 1;
-                }
-                virt += 1;
-            }
-            if i + 1 < SECTIONS.len() {
-                if virt >= start && shown < visible {
-                    y += PITCH;
-                    shown += 1;
-                }
-                virt += 1;
+        let mut count = heapless::String::<8>::new();
+        let _ = write!(count, "{}/{}", self.page + 1, PAGES.len());
+        title_frame(cv, w, h, rx.t(Msg::AboutTitle), &count);
+        // The carets left of the count show which way the pages turn.
+        let cx = w - 14 - text_width(&count, Font::Label) as i32 - 7;
+        for (shown, cy, d) in [(self.page > 0, 16, -3), (self.page + 1 < PAGES.len(), 24, 3)] {
+            if shown {
+                cv.line(Point::new(cx - 3, cy), Point::new(cx, cy + d), BAR_TEXT);
+                cv.line(Point::new(cx, cy + d), Point::new(cx + 3, cy), BAR_TEXT);
             }
         }
 
-        // The scrollbar shows only when the page has more than one screen of lines.
-        if TOTAL_LINES > visible {
-            let track_top = LIST_TOP + 4;
-            let track_h = h - track_top - BOTTOM_PAD;
-            cv.fill(rect(w - 9, track_top, 3, track_h), RULE);
-            let thumb_h = (track_h * visible as i32 / TOTAL_LINES as i32).max(16);
-            let travel = track_h - thumb_h;
-            let thumb_y = track_top + travel * start as i32 / MAX_OFFSET.max(1) as i32;
-            cv.fill(rect(w - 9, thumb_y, 3, thumb_h), INK);
-        }
+        let (name, icon, blocks) = PAGES[self.page];
+        art::icon(cv, icon, Point::new(X + 12, 61), INK, PARCHMENT);
+        let name = rx.t(name);
+        let font = fit_font(name, w - X - (X + 38), &[Font::Body, Font::Label]);
+        cv.text(name, Point::new(X + 38, 47), font, TextAlign::Left, INK);
+        cv.hline(X, 78, w - 2 * X, RULE);
+        layout(blocks, |font, ink, line, y| {
+            cv.text(line, Point::new(X, y), font, TextAlign::Left, ink);
+        });
     }
 }
 
@@ -148,37 +140,35 @@ mod tests {
     }
 
     #[test]
-    fn scroll_clamps_and_back_pops() {
+    fn up_and_down_turn_the_pages_and_stop_at_the_ends() {
         let mut scr = AboutScreen::new();
-        assert!(matches!(run(&mut scr, Gesture::Step(-3)), Transition::None));
-        assert_eq!(scr.offset, 0, "cannot scroll above the top");
-        for _ in 0..100 {
+        run(&mut scr, Gesture::Step(-1));
+        assert_eq!(scr.page, 0, "there is no page above the first");
+        for _ in 0..5 {
             run(&mut scr, Gesture::Step(1));
         }
-        assert_eq!(scr.offset, MAX_OFFSET, "scrolling stops at the last page");
+        assert_eq!(scr.page, PAGES.len() - 1, "the pages stop at the last");
         assert!(matches!(run(&mut scr, Gesture::Press), Transition::None));
         assert!(matches!(run(&mut scr, Gesture::Back), Transition::Pop));
     }
 
     #[test]
-    fn the_credits_are_the_registry_wording() {
-        use obc_data::sources::{attribution, embedded};
-        assert_eq!(COPERNICUS_LINES.join(" "), attribution("copernicus-glo-30"));
-        let osm = OSM_LINES.join(" ");
-        assert!(osm.starts_with(&format!("{} ", attribution("osm-planet"))), "{osm}");
-        // `ODbL-1.0` is the SPDX id; the glass names the licence and its short name.
-        let licence = embedded("osm-planet").licence.as_deref().unwrap().split('-').next().unwrap();
-        assert!(osm.contains(&format!("Open Database License ({licence})")), "{osm}");
+    fn each_page_fits_the_panel() {
+        for (page, (_, _, blocks)) in PAGES.iter().enumerate() {
+            let bottom = layout(blocks, |font, _, line, _| {
+                assert!(text_width(line, font) as i32 <= TEXT_W, "page {page}: {line:?} runs past the panel");
+            });
+            assert!(bottom <= 320 - 6, "page {page} ends at {bottom}, under the frame");
+        }
     }
 
     #[test]
-    fn visible_matches_draw_geometry() {
-        let h = 320;
-        assert_eq!(VISIBLE_LINES, ((h - LIST_TOP - START_PAD - BOTTOM_PAD) / PITCH) as usize);
-        let last_line_bottom = LIST_TOP + START_PAD + (VISIBLE_LINES as i32 - 1) * PITCH + 24;
-        assert!(last_line_bottom <= h, "bottom line would clip: ends at {last_line_bottom} in a {h} px panel");
-        let walked = SECTIONS.iter().map(|(_, lines)| 1 + lines.len()).sum::<usize>() + SECTIONS.len() - 1;
-        assert_eq!(walked, TOTAL_LINES);
-        assert!(walked > VISIBLE_LINES, "the page scrolls; if it stopped scrolling, drop the scrollbar");
+    fn the_credits_are_the_registry_wording() {
+        use obc_data::sources::{attribution, embedded};
+        assert_eq!(COPERNICUS, attribution("copernicus-glo-30"));
+        assert_eq!(OSM_CREDIT, attribution("osm-planet"));
+        // `ODbL-1.0` is the SPDX id; the glass names the licence and its short name.
+        let licence = embedded("osm-planet").licence.as_deref().unwrap().split('-').next().unwrap();
+        assert_eq!(OSM_LICENCE, format!("Open Database License ({licence})"));
     }
 }

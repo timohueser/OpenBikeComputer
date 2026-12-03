@@ -5,6 +5,8 @@
 use embedded_graphics::{pixelcolor::Rgb888, prelude::Point};
 use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, Reader, SliceSource};
 
+use obc_render::text::Font;
+
 use crate::harness::support::{build_min_obcm, Buf, Frames};
 use crate::screen::vocab::chrome::TITLE_BAR_H;
 use crate::screen::vocab::marquee::{Marquee, HEAD_REST_MS, STEP_MS};
@@ -29,7 +31,7 @@ fn a_long_name_scrolls_inside_its_row_and_stops_when_the_screen_leaves() {
     let bytes = build_min_obcm(1);
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     let mut frames = Frames::new();
-    // 29 characters over the confirm card's 15-character field.
+    // 29 characters: the confirm card's second name line scrolls the 17 after "Fontaine du".
     let _ = app.ui.stack.push(Screen::TripDelete(TripDeleteScreen::new(7, "Fontaine du Mont Ventoux Loop")));
     frames.idle(&mut app, 0);
     let planned = app.ui.next_wake_ms;
@@ -43,7 +45,9 @@ fn a_long_name_scrolls_inside_its_row_and_stops_when_the_screen_leaves() {
     );
 
     let dirty = frames.idle(&mut app, HEAD_REST_MS);
-    let name_row = obc_render::rect(12, TITLE_BAR_H + 12, 240 - 24, 28);
+    let cap = TITLE_BAR_H + 36;
+    let name_row =
+        obc_render::rect(45, cap - Font::Label.cap_top() as i32, 240 - 14 - 45, Font::Label.line_height() as i32);
     assert!(dirty.map, "the first step is a repaint");
     assert_eq!(dirty.region, Some(name_row), "clipped to the name's text row");
     assert_eq!(app.ui.next_wake_ms, Some(STEP_MS), "the next step is armed");

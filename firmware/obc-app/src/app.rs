@@ -4778,7 +4778,7 @@ mod tests {
             // → the Power Saver row, flip it.
             ("Power", || one(Screen::Power(SettingsPage::new(&page::POWER))), &[Gesture::Step(1), Gesture::Press]),
             // Pure navigation — the Firmware page's install action leaves the settings subtree.
-            ("Firmware", || one(Screen::Firmware(SettingsPage::new(&page::FIRMWARE))), &[]),
+            ("Firmware", || one(Screen::Firmware(crate::screen::FirmwareScreen)), &[]),
         ];
 
         for (name, stack, edits) in cases {

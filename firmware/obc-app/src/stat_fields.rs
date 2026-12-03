@@ -142,23 +142,25 @@ impl StatField {
         }
     }
 
-    /// The rendered tile content: a caption, the number-only value, and whether to prefix an
-    /// up-triangle. The unit sits in the caption so the big digits fit the half-width tile.
+    /// The rendered tile content: the value, its unit, the caption under them, and whether to
+    /// prefix an up-triangle.
     pub fn cell(&self, cx: &Readout) -> StatCell {
         let units = cx.units;
         let lang = cx.language;
         let live = live_frac(cx.navigation);
+        let km = if units.is_imperial() { "mi" } else { "km" };
         match self {
             StatField::Speed => {
                 let v = cx.fix.and_then(|f| f.speed_mps).map(|mps| units.speed(mps * 3.6));
-                StatCell::new(cap(units.speed_label(), ""), fmt::speed_figure(v), false)
+                StatCell::new(t(Msg::StatfieldSpeed, lang), units.speed_label(), fmt::speed_figure(v), false)
             }
             StatField::AvgSpeed => {
                 let v = cx.recorder.avg_kmh().map(|kmh| units.speed(kmh));
-                StatCell::new(cap(t(Msg::TileAvg, lang), units.speed_label()), fmt::speed_figure(v), false)
+                StatCell::new(t(Msg::TileAverage, lang), units.speed_label(), fmt::speed_figure(v), false)
             }
             StatField::DistDone => StatCell::new(
-                cap(units.dist_label(), t(Msg::TileDone, lang)),
+                t(Msg::TileDone, lang),
+                km,
                 fmt::distance_figure(units.dist(cx.recorder.ridden_m() / 1000.0)),
                 false,
             ),
@@ -171,10 +173,11 @@ impl StatField {
                     ),
                     None => fmt::dashes(),
                 };
-                StatCell::new(cap(units.dist_label(), t(Msg::TileToGo, lang)), value, false)
+                StatCell::new(t(Msg::TileToGo, lang), km, value, false)
             }
             StatField::Climbed => StatCell::new(
-                cap(t(Msg::TileClimbed, lang), ""),
+                t(Msg::StatfieldClimbed, lang),
+                units.elev_label(),
                 fmt::integer(units.elev(cx.recorder.climb_m()) as u32),
                 true,
             ),
@@ -185,23 +188,23 @@ impl StatField {
                     (Some(r), Some(p)) => fmt::integer(units.elev(ascent_to_go_m(r, p, cx.navigation) as f32) as u32),
                     _ => fmt::dashes(),
                 };
-                StatCell::new(cap(t(Msg::TileToClimb, lang), ""), value, true)
+                StatCell::new(t(Msg::TileToClimb, lang), units.elev_label(), value, true)
             }
             StatField::Grade => {
                 let value = match (cx.route, cx.profile) {
                     (Some(r), Some(p)) => grade_at(p, r.total_distance_m, live).map_or_else(fmt::dashes, fmt::percent),
                     _ => fmt::dashes(),
                 };
-                StatCell::new(cap(t(Msg::TileGrade, lang), ""), value, false)
+                StatCell::new(t(Msg::StatfieldGrade, lang), "", value, false)
             }
             StatField::Elevation => {
                 // The live altitude, not the route profile: it reads the current height with no
                 // route loaded. Map-referenced once the estimator settles, raw barometric before.
                 let v = cx.recorder.current_elevation_m().map(|m| units.elev(m));
-                StatCell::new(cap(t(Msg::TileElev, lang), units.elev_label()), fmt::elevation_rounded(v), false)
+                StatCell::new(t(Msg::StatfieldElevation, lang), units.elev_label(), fmt::elevation_rounded(v), false)
             }
             StatField::RideTime => {
-                StatCell::new(cap(t(Msg::TileRide, lang), ""), fmt::duration_hms(cx.recorder.moving_s()), false)
+                StatCell::new(t(Msg::TileRide, lang), "h", fmt::duration_hms(cx.recorder.moving_s()), false)
             }
             // Both time tiles read one number, the gradient-aware seconds still to ride, and
             // differ only in how they present it.
@@ -210,9 +213,7 @@ impl StatField {
                     Some(s) => fmt::duration_hms(s as f32),
                     None => fmt::dashes(),
                 };
-                // The unit rides in the caption: a single-column tile fits 8 Label glyphs, so a
-                // spelled-out "TIME TO GO" would only be ellipsised back to this.
-                StatCell::new(cap("h", t(Msg::TileToGo, lang)), value, false)
+                StatCell::new(t(Msg::TileTimeLeft, lang), "h", value, false)
             }
             StatField::Eta => {
                 // Rounded to the nearest minute, because an arrival time is read to the minute.
@@ -223,7 +224,7 @@ impl StatField {
                     }
                     None => fmt::dashes(),
                 };
-                StatCell::new(cap(t(Msg::TileEta, lang), ""), value, false)
+                StatCell::new(t(Msg::TileEta, lang), "", value, false)
             }
             StatField::TripToGo => {
                 let value = match (cx.trip_later_m, cx.route) {
@@ -234,24 +235,21 @@ impl StatField {
                     }
                     _ => fmt::dashes(),
                 };
-                StatCell::new(cap(t(Msg::TileTrip, lang), units.dist_label()), value, false)
+                StatCell::new(t(Msg::TileTrip, lang), km, value, false)
             }
             StatField::Clock => {
-                let value = fmt::clock_hm(cx.now.hour, cx.now.minute);
-                StatCell::new(cap(t(Msg::TileTime, lang), ""), value, false)
+                StatCell::new(t(Msg::StatfieldClock, lang), "", fmt::clock_hm(cx.now.hour, cx.now.minute), false)
             }
             StatField::NextWaypoint => {
                 // The caption is the waypoint's name, the value its along-route distance to go.
                 // It clamps to `0m` through the 100 m pass-linger.
                 let mut cell = match cx.next_waypoint.and_then(|k| cx.waypoints.as_slice().get(k)) {
                     Some(wp) => {
-                        let mut caption: heapless::String<24> = heapless::String::new();
-                        let _ = caption.push_str(wp.name.as_str());
                         let value =
                             fmt::distance_short(wp.dist_along_m.saturating_sub(cx.navigation.progress_m), units);
-                        StatCell::new(caption, value, false)
+                        StatCell::new(wp.name.as_str(), "", value, false)
                     }
-                    None => StatCell::new(cap(t(Msg::TileNextWpt, lang), ""), fmt::dashes(), false),
+                    None => StatCell::new(t(Msg::StatfieldNextWaypoint, lang), "", fmt::dashes(), false),
                 };
                 cell.value_align = TextAlign::Right;
                 cell
@@ -259,7 +257,7 @@ impl StatField {
             StatField::WaypointList => {
                 // The panel is drawn by `waypoint_panel`, because its 2x3 list does not fit the
                 // caption + value shape of a `StatCell`. This arm only keeps `cell` total.
-                StatCell::new(cap(t(Msg::TileWaypoints, lang), ""), fmt::dashes(), false)
+                StatCell::new(t(Msg::TileWaypoints, lang), "", fmt::dashes(), false)
             }
             // A graph field's block is the tile of its metric. Freshness is judged on the ride clock
             // the sample recorded on, not on this render's clock: the two differ in the sim during a
@@ -269,12 +267,12 @@ impl StatField {
             }
             StatField::Power => effort_cell(cx.recorder.reading(Metric::Power), t(Msg::TilePwr, lang)),
             StatField::PowerGraph => effort_cell(cx.recorder.reading(Metric::Power), t(Msg::TilePwrShort, lang)),
-            StatField::Kj => StatCell::new(cap(t(Msg::TileKj, lang), ""), fmt::integer_opt(cx.recorder.kj()), false),
+            StatField::Kj => StatCell::new(t(Msg::StatfieldKj, lang), "kJ", fmt::integer_opt(cx.recorder.kj()), false),
             StatField::Cadence => {
                 // A fresh `0` (coasting) is a real reading and shows `0`; only an absent or
                 // stale value reads `--`.
                 let v = cx.recorder.live_cadence_display().map(|rpm| rpm as u32);
-                StatCell::new(cap(t(Msg::TileRpm, lang), ""), fmt::integer_opt(v), false)
+                StatCell::new(t(Msg::TileCadence, lang), "rpm", fmt::integer_opt(v), false)
             }
             // One arm for the six `Next: <category>` tiles, because only `category()` differs.
             // It is spelled out so a new field fails to compile until it has a cell.
@@ -287,18 +285,12 @@ impl StatField {
                 let cat = self.category().expect("the six Next: variants all carry a category");
                 let mut cell = match next_of_category(cat, cx) {
                     Some((dist_along_m, name)) => {
-                        let mut caption: heapless::String<24> = heapless::String::new();
-                        for ch in name.chars() {
-                            if caption.push(ch).is_err() {
-                                break;
-                            }
-                        }
                         let value = fmt::distance_short(dist_along_m - cx.navigation.progress_m, units);
-                        StatCell::new(caption, value, false)
+                        StatCell::new(name, "", value, false)
                     }
                     // Nothing of this kind ahead. The icon still says what, so the caption falls
                     // back to the category's name.
-                    None => StatCell::new(cap(self.name(lang), ""), fmt::dashes(), false),
+                    None => StatCell::new(self.name(lang), "", fmt::dashes(), false),
                 };
                 cell.value_align = TextAlign::Right;
                 cell
@@ -330,11 +322,13 @@ fn next_of_category<'a>(cat: PoiCategory, cx: &'a Readout<'a>) -> Option<(u32, &
     }
 }
 
-/// The rendered content of one tile. The caption is `String<24>` so a waypoint name fits; the tile
-/// drawer ellipsis-truncates one that overflows the tile width.
+/// The rendered content of one tile. The caption is `String<24>` so a waypoint name fits; a longer
+/// name is cut here, and the tile drawer ellipsis-truncates one that overflows the tile width.
 pub struct StatCell {
     pub caption: heapless::String<24>,
     pub value: heapless::String<10>,
+    /// The unit symbol after the value, or empty when the value carries its own sign (`4%`).
+    pub unit: &'static str,
     pub arrow: bool,
     pub value_align: TextAlign,
     /// The effort zone that tints the tile, or `None` for a plain tile.
@@ -342,25 +336,23 @@ pub struct StatCell {
 }
 
 impl StatCell {
-    fn new(caption: heapless::String<24>, value: impl AsRef<str>, arrow: bool) -> Self {
+    fn new(caption: &str, unit: &'static str, value: impl AsRef<str>, arrow: bool) -> Self {
+        let mut cut = heapless::String::new();
+        for ch in caption.chars() {
+            if cut.push(ch).is_err() {
+                break;
+            }
+        }
         let value = heapless::String::try_from(value.as_ref()).expect("stat values fit the value buffer");
-        StatCell { caption, value, arrow, value_align: TextAlign::Left, zone: None }
+        StatCell { caption: cut, value, unit, arrow, value_align: TextAlign::Left, zone: None }
     }
 }
 
 /// A heart-rate or power tile: the live value, tinted by its zone.
 fn effort_cell(reading: Option<Reading>, caption: &str) -> StatCell {
-    let mut cell = StatCell::new(cap(caption, ""), fmt::integer_opt(reading.map(|r| r.value as u32)), false);
+    let mut cell = StatCell::new(caption, "", fmt::integer_opt(reading.map(|r| r.value as u32)), false);
     cell.zone = reading.and_then(|r| r.zone);
     cell
-}
-
-/// Glue two caption fragments into a tile caption, such as `"AVG "` + `Units::speed_label()`.
-fn cap(a: &str, b: &str) -> heapless::String<24> {
-    let mut s = heapless::String::new();
-    let _ = s.push_str(a);
-    let _ = s.push_str(b);
-    s
 }
 
 /// Cached signed endpoint grade at the requested route position, absent over missing spans.
@@ -682,10 +674,10 @@ mod tests {
                     ..readout(&navigation, rec, units, &empty)
                 };
                 let cell = StatField::TripToGo.cell(&cx);
-                (cell.caption.as_str().to_owned(), cell.value.as_str().to_owned())
+                (cell.unit, cell.value.as_str().to_owned())
             };
-            assert_eq!(cell(Units::Metric), ("TRIP KM".into(), "62".into()), "the last km of today, 61 km later");
-            assert_eq!(cell(Units::Imperial), ("TRIP MI".into(), "39".into()));
+            assert_eq!(cell(Units::Metric), ("km", "62".into()), "the last km of today, 61 km later");
+            assert_eq!(cell(Units::Imperial), ("mi", "39".into()));
         });
     }
 
@@ -746,7 +738,6 @@ mod tests {
         assert_eq!(val(StatField::TimeToGo).as_str(), "--", "no route → no end to ride to, reads --");
         assert_eq!(val(StatField::Eta).as_str(), "--", "no route → no arrival to estimate, reads --");
         assert_eq!(val(StatField::TripToGo).as_str(), "--", "no trip → nothing left of one, reads --");
-        assert_eq!(StatField::TripToGo.cell(&cx).caption.as_str(), "TRIP KM");
         assert_eq!(val(StatField::Clock).as_str(), "12:00", "the neutral default DateTime");
         assert_eq!(val(StatField::NextWaypoint).as_str(), "--", "no route → the waypoint tile reads --");
     }
@@ -881,7 +872,7 @@ mod tests {
         let w = wpts(&[(1_000, "Brunnen")]);
         let empty = Waypoints::new();
         let check = |cell: StatCell| {
-            assert_eq!(cell.caption.as_str(), "NEXT WPT");
+            assert_eq!(cell.caption.as_str(), "Next waypoint");
             assert_eq!(cell.value.as_str(), "--");
             assert_eq!(cell.value_align, TextAlign::Right, "the fallback stays right-aligned too");
         };
@@ -1271,7 +1262,7 @@ mod tests {
         }
         assert_eq!(StatField::HeartRate.cell(&cx).caption.as_str(), "HR");
         assert_eq!(StatField::Power.cell(&cx).caption.as_str(), "PWR");
-        assert_eq!(StatField::Cadence.cell(&cx).caption.as_str(), "RPM");
+        assert_eq!(StatField::Cadence.cell(&cx).caption.as_str(), "Cadence");
     }
 
     #[test]
