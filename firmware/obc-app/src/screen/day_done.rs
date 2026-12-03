@@ -22,7 +22,7 @@ use super::vocab::chrome::{title_frame, LIST_TOP};
 use super::vocab::fmt::{distance_figure, duration_hms};
 use super::vocab::marquee::fit;
 use super::vocab::pager::ContentPager;
-use super::vocab::rows::{draw_guarded_rows, ledger_row, GuardedRowsGeometry, MenuItem};
+use super::vocab::rows::{draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, Render, ScreenTick, Transition};
 use crate::input::Gesture;
 use crate::route::RouteSummary;
@@ -112,7 +112,7 @@ impl DayDoneScreen {
             _ => self.draw_today(cv, rx, trip, tomorrow.as_ref()),
         }
         let geo = GuardedRowsGeometry::panel(rx.w, rx.h - 10 - OK_ROW_H, OK_ROW_H, 0);
-        draw_guarded_rows(cv, &[MenuItem { label: rx.t(Msg::DayDoneOk), guard: false }], 0, 0.0, 0, geo);
+        draw_guarded_rows(cv, &[MenuItem { label: rx.t(Msg::ExitOk), guard: Guard::Press }], 0, 0.0, geo);
     }
 
     fn draw_today(&self, cv: &mut impl Surface, rx: &Render, trip: Option<&TripSummary>, tomorrow: Option<&Tomorrow>) {
