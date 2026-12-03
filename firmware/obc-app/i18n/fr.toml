@@ -283,6 +283,8 @@ sensors = "Capteurs"
 not_paired = "Non appairé"
 pair = "Appairer tél."
 connected = "connecté"
+none_saved = "Aucun capteur"
+paired_phone = "Tél. appairé"
 
 # --- The phone link: its status words and the Forget action ---
 [bluetooth]
@@ -293,7 +295,7 @@ radio = "Bluetooth"
 forget = "Oublier tél."
 off = "Arrêt"
 connected = "Connecté"
-advertising = "Visible"
+waiting = "Attente du tél."
 
 # --- Sensors settings screen ---
 [sensors]
@@ -306,6 +308,7 @@ searching = "Recherche"
 connecting = "Connexion"
 connected = "Connecté"
 scanning = "Recherche..."
+scan = "Scan"
 hold = ""
 to_forget = "long : oublier"
 wake_strap = "Mettez la sangle"

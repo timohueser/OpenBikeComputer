@@ -2,6 +2,7 @@
 //! module per concept. Callers import from the owning module (`vocab::chrome::title_frame`), never
 //! through a re-export at the [`screen`](crate::screen) root.
 
+pub(crate) mod art;
 pub(crate) mod band;
 pub(crate) mod card;
 pub(crate) mod chrome;

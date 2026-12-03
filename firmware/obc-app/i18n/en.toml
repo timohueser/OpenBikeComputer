@@ -300,6 +300,8 @@ sensors = "Sensors"
 not_paired = "Not paired"
 pair = "Pair phone"
 connected = "connected"
+none_saved = "None saved"
+paired_phone = "Paired phone"
 
 # --- The phone link: its status words and the Forget action ---
 [bluetooth]
@@ -310,7 +312,7 @@ radio = "Bluetooth"
 forget = "Forget phone"
 off = "Off"
 connected = "Connected"
-advertising = "Advertising"
+waiting = "Waiting for phone"
 
 # --- Sensors settings screen ---
 [sensors]
@@ -323,6 +325,8 @@ searching = "Searching"
 connecting = "Connecting"
 connected = "Connected"
 scanning = "Searching..."
+# The tag on the focused row: Select opens the scan for its kind.
+scan = "Scan"
 # The foot under the list: the words before and after the OK key. Either may be empty.
 hold = "Hold"
 to_forget = "to forget"
