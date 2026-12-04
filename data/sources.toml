@@ -2117,6 +2117,23 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "habitats-ro"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Romanian protected-area management plan polygons for scree, rock faces, grasslands and forest types"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ro/dataset/habitate-si-biotopuri"
+attribution = "Habitate și biotopuri, Ministerul Mediului, Apelor și Pădurilor, Romania, reclassified for TrailView"
+obligations = "Credit the ministry, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.ro/dataset/3b8ef28c-080a-4dee-b603-c6e7e37fa1f0/resource/132c406a-36c5-4262-9ada-140e7bacd7c9/download/habitatebiotopuri.gpkg" }
+extent = [20.50, 43.69, 28.88, 48.00]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "land-cover-md"
 kind = "data"
 group = "Land cover and imagery"

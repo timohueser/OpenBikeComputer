@@ -65,6 +65,20 @@
         ]}
       },
       {
+        "source": "habitats-ro",
+        "protocol": "vector",
+        "layer": "habitats",
+        "field": "id_localId",
+        "combine": "refine",
+        "about": "Management plans locate Annex I habitats. Scree and cliff habitats type exposed ground only, so wooded and grassy parts keep their vegetation.",
+        "legend": {"match": "code", "classes": [
+          ["8110", "scree"], ["8120", "scree"], ["8160", "scree"],
+          ["8210", "bare-rock"], ["8220", "bare-rock"],
+          ["6240", "rough-grass"], ["6250", "rough-grass"], ["6440", "wet-grassland"],
+          ["9130", "broadleaf-forest"], ["9530", "needleleaf-forest"]
+        ]}
+      },
+      {
         "source": "colour",
         "rule": "satellite-heath",
         "material": "heath",
