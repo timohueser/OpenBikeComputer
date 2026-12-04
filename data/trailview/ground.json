@@ -2922,6 +2922,19 @@
             ["FP", "broadleaf-forest"]
           ]
         }
+      },
+      {
+        "source": "bare-ground-ax",
+        "protocol": "raster",
+        "layer": "Maanpeite2022Scalgo",
+        "combine": "refine",
+        "about": "Exposed unconsolidated ground types only the sparse cells still unresolved after the mapped rock, sand, beach and stone fields.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["410", "bare-soil"]
+          ]
+        }
       }
     ]
   },
