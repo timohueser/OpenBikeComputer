@@ -1,0 +1,4 @@
+name = "GEOČR500 INSPIRE geological units at 1:500 000 for Czech TrailView lithology"
+sources = ["geology-cz"]
+coverage = "Czechia"
+urls = ["https://app.geology.cz/atom/atom.php?request=getKML&file=5&headerfile=1"]
