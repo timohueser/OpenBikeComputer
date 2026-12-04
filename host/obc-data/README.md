@@ -10,6 +10,7 @@ The `obc-data-*` contracts of [specs](../../specs/README.md) define bytes and ad
 Prepare Rust, Python with `uv`, GEOS and Osmium before an update, a Java 21 JDK and Maven for
 the planner layers, and `npm ci --prefix builder/web` for TrailView; `obc data` does
 not install them.
+Install CMake to read the Bulgarian soil survey's RAR archive.
 `obc data setup` shows what this machine can do and the tools and credentials that it has.
 
 `data/targets.toml` names the targets: `local` and `local-2` are folders beside the store, and
