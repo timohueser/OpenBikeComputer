@@ -669,6 +669,15 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             compatible[np.ix_(woodland, woodland)] = True
             compatible[codes["marsh"], [codes["bog"], codes["wet-grassland"]]] = True
             compatible[codes["heath"], [codes["grassland"], codes["scrub"]]] = True
+        elif entry["source"] == "land-use-lu":
+            woodland = ["forest", "needleleaf-forest", "mixed-forest", "broadleaf-forest"]
+            fields = ["grassland", "arable", "pasture"]
+            compatible = refinements({
+                "needleleaf-forest": woodland, "mixed-forest": woodland, "broadleaf-forest": woodland,
+                "arable": fields, "pasture": fields, "vineyard": fields, "orchard": [*fields, *woodland],
+                "bare-rock": ["sparse", "bare-soil"], "rough-grass": ["grassland", "pasture"],
+                "heath": ["scrub", "rough-grass", "grassland", "sparse"],
+            }, codes)
         elif entry["source"] == "walous-be-wal":
             # Tall crowns identify leaf type within woodland, including mixed stands. Herb cover
             # can correct a field edge but does not displace a surveyed orchard, pasture or habitat.
