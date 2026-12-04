@@ -1,0 +1,6 @@
+name = "Kraljevo state land parcels"
+sources = ["state-land-rs-kraljevo"]
+coverage = "Kraljevo, Serbia"
+version = "4a4fae00176bed0b7780661828507453ea6e663241509bfa97eb25240b25db9b"
+bytes_estimate = 14256455
+urls = ["https://data.gov.rs/s/resources/zemljishte/20220207-033615/kraljevo-drzavnozemljiste-poli.geojson"]

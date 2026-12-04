@@ -293,6 +293,12 @@ class Units(Burn):
                     source, names = ispra_units(source, legend)
                     layer_of = layer
                     options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
+                elif entry["source"] == "geology-rs":
+                    from .serbia import geologic_units
+
+                    source, names = geologic_units(source, legend)
+                    layer_of = layer
+                    options = {"DOWNLOAD_SCHEMA": "NO", "WRITE_GFS": "NO"}
                 elif entry["source"] == "geology-lu":
                     layer_of = layer
                     options = {"GML_ATTRIBUTES_TO_OGR_FIELDS": "YES", "WRITE_GFS": "NO", "DOWNLOAD_SCHEMA": "NO"}

@@ -1,0 +1,6 @@
+name = "Kraljevo pedology"
+sources = ["soils-rs-kraljevo"]
+coverage = "Kraljevo, Serbia"
+version = "1e4164d26e255190f8a333de5834187a05cfb71304aae7fee4e075adc51a884f"
+bytes_estimate = 3089895
+urls = ["https://data.gov.rs/s/resources/zemljishte/20220207-033635/kraljevo-pedologija-poli.geojson"]
