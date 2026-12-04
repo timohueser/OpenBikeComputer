@@ -1,0 +1,6 @@
+name = "Šar Planina Sentinel-2 land cover v2"
+sources = ["land-cover-mk-sar"]
+coverage = "Šar Planina, northwestern North Macedonia"
+version = "fe917d28b352fa82b450ce522af04ea92c55d2d1b8017ec7d74336a65c49c9cc"
+bytes_estimate = 3949167
+urls = ["https://data.mendeley.com/public-api/zip/3628s8bpff/download/2"]

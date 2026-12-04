@@ -1,0 +1,4 @@
+name = "Éléments de structures du paysage"
+sources = ["landscape-elements-lu"]
+coverage = "Luxembourg"
+urls = ["https://download.data.public.lu/resources/elements-de-structures-du-paysage/20260323-134259/elements-de-structures-du-paysage.zip"]

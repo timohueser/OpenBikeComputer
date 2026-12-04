@@ -1,0 +1,6 @@
+name = "MONTEVITIS Georeferenced Vineyard Parcel Dataset for Montenegro"
+sources = ["vineyards-me"]
+coverage = "Montenegro"
+version = "8c7b12436cb0e3c3fc01c5e6cd9e9dbcb53050c2732233431a24be9a84a43fdb"
+bytes_estimate = 586253
+urls = ["https://zenodo.org/records/20748636/files/vector_files.zip"]
