@@ -2298,6 +2298,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "habitats-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed Ozols habitat polygons in Latvia for TrailView ground and sandstone exposures"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/aizsargajamas-dzivotnes-biotopi"
+attribution = "Dabas aizsardzības pārvalde, Ozols protected habitats (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "capture", url = "https://ozols.gov.lv/arcgis/rest/services/OZOLS_DABASDATI_PUB_DATU_APMAINA/MapServer/15" }
+extent = [20.9, 55.65, 28.25, 58.1]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-is"
 kind = "data"
 group = "Land cover and imagery"
