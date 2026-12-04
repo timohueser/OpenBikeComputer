@@ -386,13 +386,16 @@ def guek250_codes(archive, legend):
 
 def vector_files(files, entry, scratch, bounds):
     """Keep an unpacked part beside the output only while it is being read."""
-    if entry["source"] == "habitats-be-vlg":
+    if entry["source"] in ("habitats-be-vlg", "cross-border-cover-ro"):
         # The store holds the Shapefile components by digest. OGR needs their original sibling names.
         with tempfile.TemporaryDirectory(dir=scratch) as work:
             for part in entry["parts"]:
-                (Path(work) / part).symlink_to(Path(files[part]).resolve())
-            dataset = Path(work) / "bwk.vrt"
-            dataset.write_bytes(Path(__file__).with_name("bwk.vrt").read_bytes())
+                (Path(work) / Path(part).name).symlink_to(Path(files[part]).resolve())
+            if entry["source"] == "habitats-be-vlg":
+                dataset = Path(work) / "bwk.vrt"
+                dataset.write_bytes(Path(__file__).with_name("bwk.vrt").read_bytes())
+            else:
+                dataset = Path(work) / "rolclccs.shp"
             yield dataset.name, dataset
         return
     for name, source in sorted(files.items()):
@@ -693,6 +696,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             # A single orchard block can include woodland.
             compatible = fine.copy()
             compatible[codes["orchard"], codes["forest"]] = False
+        elif entry["source"] == "cross-border-cover-ro":
+            compatible = fine.copy()
+            compatible[codes["marsh"], [codes["grassland"], codes["sparse"]]] = True
         elif entry["source"] == "topo50-lv":
             compatible = refinements({"sand": ["sparse"], "marsh": ["bog", "wet-grassland"]}, codes)
         elif entry["source"] == "forest-register-lv":
