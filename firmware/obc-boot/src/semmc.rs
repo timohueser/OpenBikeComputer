@@ -20,9 +20,7 @@
 //! read; and after a read a flagged status answer is not asked again, the whole read runs
 //! again, because the card gives a verdict once. Every other difference is a subtraction:
 //!
-//! - No `embassy_time`. Deadlines and waits are DWT `CYCCNT` arithmetic at the 64 MHz boot
-//!   clock, and each also ends on a count of polls, so no wait needs the counter to run (see
-//!   [`Deadline`]).
+//! - No `embassy_time`. Deadlines and waits run on the [`crate::clock`] time base.
 //! - No interrupts at all. The bounded poll in `wait_completion` is the whole story.
 //! - No mode scheduler. The display blob never runs while this crate owns the machine, so the
 //!   FLPR is taken once per boot and handed back, parked with the pads reset, before the jump.
@@ -46,6 +44,8 @@ use embassy_nrf::pac;
 use embassy_nrf::pac::gpio::vals::{Ctrlsel, Dir, Drive, Input, Pull};
 use embassy_nrf::pac::spu::vals::Dmasec;
 use obc_dfu::blobstage::{sp_geometry, validate_stage, SpImageGeometry};
+
+use crate::clock::{delay_ms, Deadline};
 
 /// The RAM execution carve, mirroring the app's `build.rs` contract. The stage carve in flash is
 /// sized to match, pinned by `obc_dfu::STAGE_LEN`.
@@ -144,9 +144,8 @@ const START_ATTEMPTS: usize = 3;
 /// Attempts at one status command (CMD13) during bring-up while the firmware flags the answer.
 const STATUS_ATTEMPTS: usize = 3;
 
-// Deadlines, on the 64 MHz DWT clock. They are generous on purpose: their job is to turn a wedge
-// into a reported error, and none is ever hit in normal operation.
-const CYC_PER_US: u32 = 64;
+// Deadlines. They are generous on purpose: their job is to turn a wedge into a reported error,
+// and none is ever hit in normal operation.
 const BARRIER_MS: u32 = 50;
 const BOOT_MS: u32 = 500;
 const CMD_MS: u32 = 500;
@@ -162,8 +161,6 @@ const START_ACCEPT_US: u32 = 200;
 /// Completion-poll re-check slice, a count for `asm::delay`, which lasts at least that many
 /// cycles. It keeps the M33 off the SRAM bus that the FLPR is DMA-ing across.
 const WAIT_SLICE_CYCLES: u32 = 320;
-/// The fewest cycles one pass of a wait loop can take: it reads the cycle counter and branches.
-const MIN_POLL_CYCLES: u32 = 4;
 
 pub const BLOCK_BYTES: usize = 512;
 /// `CURRENT_STATE` in an R1: the transfer state.
@@ -209,48 +206,6 @@ pub enum SemmcError {
     NoCard,
     /// CCS = 0: a byte-addressed SDSC card.
     UnsupportedCard,
-}
-
-#[inline(always)]
-fn now() -> u32 {
-    cortex_m::peripheral::DWT::cycle_count()
-}
-
-/// A deadline with two bounds. The first is a wrap-safe end mark on the cycle counter; all
-/// deadlines here are at most 2 s (128 M cycles), far inside the i32 half-range the comparison
-/// needs. The second is a budget of polls that needs no clock. A pass of a wait loop takes at
-/// least [`MIN_POLL_CYCLES`], so the budget cannot run out before the end mark while the counter
-/// runs. The architecture lets the counter stand still when debug is not authenticated; then
-/// the budget ends the wait, later than asked and never sooner.
-struct Deadline {
-    end: u32,
-    polls: u32,
-}
-
-impl Deadline {
-    fn after_us(us: u32) -> Deadline {
-        let cycles = us.saturating_mul(CYC_PER_US);
-        Deadline { end: now().wrapping_add(cycles), polls: cycles / MIN_POLL_CYCLES }
-    }
-    fn after_ms(ms: u32) -> Deadline {
-        Deadline::after_us(ms.saturating_mul(1_000))
-    }
-    /// One pass of a wait loop.
-    fn expired(&mut self) -> bool {
-        self.spend(MIN_POLL_CYCLES)
-    }
-    /// One pass of a wait loop that took at least `cycles`.
-    fn spend(&mut self, cycles: u32) -> bool {
-        self.polls = self.polls.saturating_sub(cycles / MIN_POLL_CYCLES);
-        self.polls == 0 || (now().wrapping_sub(self.end) as i32) >= 0
-    }
-}
-
-/// Wait on the same clock as the deadlines. `asm::delay` would last several times its count
-/// here: it assumes two cycles per loop pass, and code that runs from RRAM takes more.
-fn delay_ms(ms: u32) {
-    let mut end = Deadline::after_ms(ms);
-    while !end.expired() {}
 }
 
 /// Validate the armer-staged blob: the CRC frame and that it holds the one image this driver
@@ -544,7 +499,7 @@ impl BootSemmc {
                 }
                 return closed;
             }
-            if deadline.spend(WAIT_SLICE_CYCLES) {
+            if deadline.expired() {
                 vri_write(self.vri_base, VRI_CFG_READYTOTRANSFER, 0);
                 self.recover();
                 return Err(SemmcError::Timeout);
@@ -635,8 +590,7 @@ impl BootSemmc {
                 Ok(_) => {}
                 Err(e) => return Err(e),
             }
-            // One pass takes at least the poll wait below.
-            if deadline.spend(POWERUP_POLL_MS * 1_000 * CYC_PER_US) {
+            if deadline.expired() {
                 return Err(SemmcError::NoCard);
             }
             delay_ms(POWERUP_POLL_MS);

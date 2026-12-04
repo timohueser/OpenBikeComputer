@@ -10,15 +10,17 @@
 //! LED0 is the entire UI (blink codes, table in the README): the bootloader never draws. Past
 //! the fast path it does keep the panel alive. The app pre-paints an "Installing update" frame
 //! that the Memory-in-Pixel glass holds, and `com.rs` parks the scan pins and keeps the
-//! anti-DC-bias COM wave alternating under it. There is no executor, no timers, and no FAT, only
-//! the blocking embassy-nrf HAL plus one coprocessor this crate cannot avoid: the card exists
-//! only behind the sEMMC soft peripheral, so on the rungs that read the card `semmc.rs` boots
-//! the armer-staged image on the FLPR, then parks the hart and resets the pads before the jump.
+//! anti-DC-bias COM wave alternating under it. There is no executor, no interrupt, and no FAT,
+//! only SysTick as the time base (`clock.rs`), the blocking embassy-nrf HAL, and one coprocessor
+//! this crate cannot avoid: the card exists only behind the sEMMC soft peripheral, so on the rungs
+//! that read the card `semmc.rs` boots the armer-staged image on the FLPR, then parks the hart and
+//! resets the pads before the jump.
 //! The app still owns the display blob's whole lifecycle.
 
 #![no_std]
 #![no_main]
 
+mod clock;
 mod com;
 mod install;
 mod led;
@@ -103,6 +105,7 @@ fn main() -> ! {
     let p = embassy_nrf::init(config);
 
     let attempts = count_at_entry();
+    clock::start();
 
     // Everything with a Drop (the LED pin, the parked panel pins) lives inside `boot`, so the
     // drops restore the pins to their reset state before the jump.
@@ -158,16 +161,9 @@ fn boot(p: embassy_nrf::Peripherals, attempts: u32) -> (Outcome, Option<Watchdog
     #[cfg(feature = "rtt")]
     defmt::info!("obc-boot: entry {=u32}", attempts);
 
-    // Fast path: a jump the ladder took with a good vector table, with no FLPR, RRAMC or DWT.
+    // Fast path: a jump the ladder took with a good vector table, with no FLPR or RRAMC.
     if rung == Rung::Jump {
         return (Outcome::Jump, dog.take());
-    }
-
-    // The DWT cycle counter paces the panel's COM wave, times every sEMMC wait, and feeds the rtt
-    // throughput meter. No wait of the card transport needs it to run (see `semmc::Deadline`).
-    if let Some(mut cp) = cortex_m::Peripherals::take() {
-        cp.DCB.enable_trace();
-        cp.DWT.enable_cycle_counter();
     }
 
     // Panel keep-alive for everything past the fast path (see `com.rs`): park the LS021's gate
@@ -230,7 +226,12 @@ fn boot(p: embassy_nrf::Peripherals, attempts: u32) -> (Outcome, Option<Watchdog
         #[cfg(feature = "rtt")]
         defmt::warn!("obc-boot: card unavailable — backing off for {=u32} ms", backoff);
         led.blink_code(3, &mut com);
-        com.delay_ms(backoff);
+        // Fed after every slice, so even a time base ten times slow feeds the watchdog every few
+        // seconds.
+        for _ in 0..backoff / BACKOFF_MIN_MS {
+            com.delay_ms(BACKOFF_MIN_MS);
+            pet(dog);
+        }
         backoff = (backoff * 2).min(BACKOFF_MAX_MS);
     };
     // Hand the FLPR back before the jump: hart parked, card pads reset, so the app's own
@@ -267,6 +268,7 @@ fn pet(dog: &mut Option<WatchdogHandle>) {
 /// of 0, and the FPU is already enabled.
 fn jump_to_app() -> ! {
     let app_base = app_slot_base();
+    clock::stop();
     unsafe {
         // Quiesce the NVIC: disable and clear-pend every external interrupt line. Nothing here
         // arms one today, but this stays as the reset contract for whatever a future HAL init

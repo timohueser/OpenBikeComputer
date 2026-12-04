@@ -14,10 +14,14 @@ import shlex
 import shutil
 import subprocess
 import sys
+import zlib
 
 
 CHIP = "nRF54LM20A"
 FLASH_FLAGS = ["--verify", "--disable-double-buffering"]
+# The failed-boot word (obc-dfu `count`) at the start of SRAM. The bootloader counts every entry in
+# it and a flash resets the core, so repeated flashes would walk into its restore and park rungs.
+COUNT_WORD = 0x2000_0000
 
 
 def lock_path():
@@ -55,6 +59,14 @@ def probe_command(action, elf=None, probe=None, log=None, preverify=False):
     if elf:
         command.append(str(elf))
     return command
+
+
+def clear_count_command(probe=None):
+    """Writes the word with count 0, so the flashed image boots at entry 1."""
+    head = b"OBCC" + bytes(8)
+    word = head + zlib.crc32(head).to_bytes(4, "little")
+    values = [hex(int.from_bytes(word[i : i + 4], "little")) for i in range(0, 16, 4)]
+    return probe_command("write", probe=probe) + ["b32", hex(COUNT_WORD)] + values
 
 
 def inspect(command):
@@ -148,10 +160,16 @@ def main(argv=None):
         args.elf = args.elf.resolve(strict=True)
         print(f"ELF: {args.elf}\nSHA-256: {hashlib.sha256(args.elf.read_bytes()).hexdigest()}", flush=True)
     command = probe_command(args.action, args.elf, args.probe, args.log, args.preverify)
-    print(shlex.join(command), flush=True)
+    steps = [command]
+    if args.action in ("run", "download"):
+        steps.insert(0, clear_count_command(args.probe))
     with board_lock(lock_path(), command) as lock_fd:
-        # The child retains the lock if the wrapper is terminated during a flash or RTT session.
-        result = subprocess.run(command, pass_fds=(lock_fd,))
+        for step in steps:
+            print(shlex.join(step), flush=True)
+            # The child retains the lock if the wrapper is terminated during a flash or RTT session.
+            result = subprocess.run(step, pass_fds=(lock_fd,))
+            if result.returncode:
+                break
     if result.returncode:
         print("Board command failed; run `obc board doctor` for connection diagnostics.", file=sys.stderr)
     return result.returncode

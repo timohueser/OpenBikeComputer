@@ -57,6 +57,19 @@ class BoardTests(unittest.TestCase):
                 self.assertEqual(board.main(["download", str(elf)]), 1)
                 run.assert_called_once()
 
+    def test_flash_clears_the_failed_boot_word_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            elf = Path(tmp) / "firmware.elf"
+            elf.write_bytes(b"firmware")
+            with patch.object(board, "lock_path", return_value=Path(tmp) / "lock"), \
+                    patch.object(board.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run, \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(board.main(["download", str(elf)]), 0)
+                clear, flash = (call.args[0] for call in run.call_args_list)
+                # obc-dfu `count::encode(0)`.
+                self.assertEqual(clear[-5:], ["0x20000000", "0x4343424f", "0x0", "0x0", "0x2594cda1"])
+                self.assertEqual(flash[1], "download")
+
     def test_busy_session_names_owner_and_never_runs_probe(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "lock"
