@@ -2417,6 +2417,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "protected-biotopes-ax"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Åland protected habitat polygons for broadleaf woodland, rich fens and exposed stone fields"
+licence = "CC-BY-4.0"
+licence_url = "https://www.arcgis.com/sharing/rest/content/items/51d502b573da4640b95d9b06c3fae7f0?f=pjson"
+attribution = "Lagskyddade biotoper © Ålands landskapsregering, selected and adapted for TrailView (CC BY 4.0)"
+obligations = "Credit Ålands landskapsregering, link https://creativecommons.org/licenses/by/4.0/ and identify modifications"
+fetch = { kind = "capture", url = "https://kartor.regeringen.ax/arcgis/rest/services/Miljo/LagskyddadeBiotoper/MapServer/1" }
+extent = [19.44, 59.94, 20.89, 60.48]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "land-cover-fi"
 kind = "data"
 group = "Land cover and imagery"
