@@ -342,6 +342,15 @@ def vector_files(files, entry, scratch):
             yield dataset.name, dataset
         return
     for name, source in sorted(files.items()):
+        if entry["source"] == "soils-bg":
+            # CMake's libarchive reads the institute's RAR-compressed Shapefile.
+            stem = "soil_shp/soil_1_400_000"
+            members = [stem + ext for ext in (".shp", ".shx", ".dbf", ".prj", ".cpg")]
+            with tempfile.TemporaryDirectory(dir=scratch) as work:
+                subprocess.run(["cmake", "-E", "tar", "xf", Path(source).resolve(), *members], cwd=work, check=True)
+                shape = Path(work) / members[0]
+                yield shape.name, shape
+            continue
         with open(source, "rb") as head:
             # By its signature: a store file's name is the last part of its URL, which may have no suffix.
             packed = head.read(6) == b"7z\xbc\xaf\x27\x1c"
@@ -589,7 +598,11 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if "on" in entry:
             protected = keep + [code for name, code in codes.items() if name not in entry["on"]]
         compatible = fine
-        if entry["source"] == "walous-be-wal":
+        if entry["source"] == "physical-blocks-bg":
+            # A single orchard block can include woodland.
+            compatible = fine.copy()
+            compatible[codes["orchard"], codes["forest"]] = False
+        elif entry["source"] == "walous-be-wal":
             # Tall crowns identify leaf type within woodland, including mixed stands. Herb cover
             # can correct a field edge but does not displace a surveyed orchard, pasture or habitat.
             woodland = ["forest", "mixed-forest", "broadleaf-forest", "needleleaf-forest"]
