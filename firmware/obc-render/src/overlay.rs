@@ -258,6 +258,12 @@ pub(crate) fn fill_chevron<D>(
 ) where
     D: DrawTarget,
 {
+    // A chevron further out than its own reach draws nothing. A route may place one anywhere in
+    // `i32`, beyond the coordinates the fill's crossing arithmetic holds.
+    let reach = tip + back + half;
+    if !(-reach..=w as f32 + reach).contains(&c.0) || !(-reach..=h as f32 + reach).contains(&c.1) {
+        return;
+    }
     let (fx, fy) = fwd;
     let (rx, ry) = (-fy, fx); // right perpendicular = base spread
     let tri = [
@@ -270,7 +276,7 @@ pub(crate) fn fill_chevron<D>(
 
 #[cfg(test)]
 mod tests {
-    use super::walk_route_arrows;
+    use super::{fill_chevron, walk_route_arrows};
     use crate::viewport::aspect_for_lat;
     use heapless::Vec;
     use obc_map_scene::ground_dist_m;
@@ -334,5 +340,17 @@ mod tests {
         let late = band(70.0, 280.0);
         assert!(!early.is_empty(), "the shared band should contain chevrons");
         assert_eq!(early, late, "a chevron moved when the window slid — it should be ground-pinned");
+    }
+
+    /// A stored route may hold a vertex anywhere in `i32`, and its arrow then lies two billion
+    /// pixels beside the rows of the panel.
+    #[test]
+    fn a_chevron_far_beside_the_panel_draws_nothing() {
+        use embedded_graphics::{mock_display::MockDisplay, pixelcolor::BinaryColor};
+
+        let mut target = MockDisplay::<BinaryColor>::new();
+        let mut xs = Vec::new();
+        fill_chevron(&mut target, &mut xs, (2.0e9, 20.0), (0.0, 1.0), 8.0, 2.5, 4.5, BinaryColor::On, 64, 64);
+        assert_eq!(target, MockDisplay::new());
     }
 }

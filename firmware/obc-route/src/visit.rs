@@ -194,7 +194,9 @@ pub fn visit_anchor(original: &RouteReader, progress_m: u32, target: (i32, i32))
                     let (t, _) = crate::geo::project_to_segment(a, b, target, cl);
                     let at = (along + t as f64 * length).clamp(progress_m as f64, end as f64);
                     let t = ((at - along) / length).clamp(0.0, 1.0);
-                    let point = (a.0 + ((b.0 - a.0) as f64 * t) as i32, a.1 + ((b.1 - a.1) as f64 * t) as i32);
+                    // The steps between a chunk's vertices wrap at the ends of `i32`.
+                    let axis = |a: i32, b: i32| a.wrapping_add((b.wrapping_sub(a) as f64 * t) as i32);
+                    let point = (axis(a.0, b.0), axis(a.1, b.1));
                     let distance = (obc_map_scene::ground_dist_m(point, target) + 0.5) as u32;
                     if distance < best.0 {
                         best = (distance, at as u32);
@@ -688,7 +690,10 @@ impl VisitBuilder {
                     let gap = self.last.map_or(0.0, |last| obc_map_scene::ground_dist_m(last, coord));
                     let route_join = self.descriptor.is_some() && matches!(self.phase, Phase::Outbound | Phase::Tail);
                     let tolerance = if route_join { crate::nav::SNAP_RADIUS_M } else { APPROACH_TOLERANCE_M };
-                    if seam && gap > tolerance {
+                    // A leg joins the one before within the tolerance, and inside a leg the chunks
+                    // share their boundary vertex. A wider gap is a route the format forbids, and
+                    // it would be bridged by a run of synthetic vertices.
+                    if gap > tolerance {
                         self.phase = Phase::RejectedGeometry;
                         return Err(Error::BadOffset);
                     }

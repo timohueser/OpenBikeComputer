@@ -591,6 +591,7 @@ static SENSOR_HUB: obc_platform::SensorHub = obc_platform::SensorHub::new();
 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
+    board::enable_icache();
     let p = board::init!();
 
     // Arm the hardware stack limit first, so an overflow is an immediate fault and never silent
