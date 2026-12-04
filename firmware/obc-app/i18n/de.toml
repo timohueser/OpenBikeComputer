@@ -398,7 +398,6 @@ on_phone = "am Handy"
 [pair]
 enable_bluetooth = "Bluetooth einschalten"
 scan = "Mit dem Handy scannen"
-unplug = "Zum Koppeln abstecken"
 
 # --- Rides list screen ---
 [rides]
