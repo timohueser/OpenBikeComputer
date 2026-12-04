@@ -83,7 +83,7 @@ static TEAR: AtomicU8 = AtomicU8::new(0);
 
 /// Count one line of an RRAM write against a pending `fault tear`; true for the line that ends it.
 pub(crate) fn tear_line() -> bool {
-    TEAR.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |k| k.checked_sub(1)) == Ok(1)
+    TEAR.try_update(Ordering::Relaxed, Ordering::Relaxed, |k| k.checked_sub(1)) == Ok(1)
 }
 
 #[inline(never)]
