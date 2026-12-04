@@ -1,0 +1,33 @@
+name = "Physical Blocks, final 2025 campaign by district"
+sources = ["physical-blocks-bg"]
+coverage = "Bulgaria"
+urls = [
+  "https://shape.mzh.government.bg/01_BLG/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_BLG.zip",
+  "https://shape.mzh.government.bg/02_BGS/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_BGS.zip",
+  "https://shape.mzh.government.bg/03_VAR/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VAR.zip",
+  "https://shape.mzh.government.bg/04_VTR/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VTR.zip",
+  "https://shape.mzh.government.bg/05_VID/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VID.zip",
+  "https://shape.mzh.government.bg/06_VRC/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VRC.zip",
+  "https://shape.mzh.government.bg/07_GAB/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_GAB.zip",
+  "https://shape.mzh.government.bg/08_KRZ/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_KRZ.zip",
+  "https://shape.mzh.government.bg/09_KNL/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_KNL.zip",
+  "https://shape.mzh.government.bg/10_LOV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_LOV.zip",
+  "https://shape.mzh.government.bg/11_MON/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_MON.zip",
+  "https://shape.mzh.government.bg/12_PAZ/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PAZ.zip",
+  "https://shape.mzh.government.bg/13_PER/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PER.zip",
+  "https://shape.mzh.government.bg/14_PVN/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PVN.zip",
+  "https://shape.mzh.government.bg/15_PDV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PDV.zip",
+  "https://shape.mzh.government.bg/16_RAZ/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_RAZ.zip",
+  "https://shape.mzh.government.bg/17_RSE/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_RSE.zip",
+  "https://shape.mzh.government.bg/18_SLS/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SLS.zip",
+  "https://shape.mzh.government.bg/19_SLV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SLV.zip",
+  "https://shape.mzh.government.bg/20_SML/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SML.zip",
+  "https://shape.mzh.government.bg/21_SOF/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SOF.zip",
+  "https://shape.mzh.government.bg/22_SFO/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SFO.zip",
+  "https://shape.mzh.government.bg/23_SZR/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SZR.zip",
+  "https://shape.mzh.government.bg/24_DOB/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_DOB.zip",
+  "https://shape.mzh.government.bg/25_TGV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_TGV.zip",
+  "https://shape.mzh.government.bg/26_HKV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_HKV.zip",
+  "https://shape.mzh.government.bg/27_SHU/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SHU.zip",
+  "https://shape.mzh.government.bg/28_JAM/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_JAM.zip"
+]
