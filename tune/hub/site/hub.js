@@ -289,7 +289,8 @@ view.addEventListener('click', async event => {
             await api(`units/${start.dataset.start}/start`, { model: box?.querySelector('select').value, brief: box?.querySelector('textarea').value });
             await refresh(true);
         } else if (event.target.closest('[data-start-all]')) {
-            for (const c of catalog.countries) if (!state.units[`country/${c.id}`]) await api(`units/country/${c.id}/start`, {});
+            // A country that started in the meantime refuses; the others still start.
+            for (const c of catalog.countries) if (!state.units[`country/${c.id}`]) await api(`units/country/${c.id}/start`, {}).catch(() => {});
             await refresh(true);
         } else if (copy) {
             await navigator.clipboard.writeText(copy.dataset.copy);

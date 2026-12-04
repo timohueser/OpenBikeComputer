@@ -154,9 +154,15 @@ const tail = log => {
 export function dispatcher({ slots = 2, light = 3, places = [], agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly, alive = processOf, adopt = follow }) {
     if (places.length && places.length < slots) throw new Error(`OBC_TUNE_SLOTS names ${places.length} slot(s), not ${slots}`);
     const running = new Map();
-    /** The lowest free slot for a unit: the light slots are numbered after the others. */
+    const isLight = unit => unit.startsWith('country/');
+    /**
+     * The lowest free slot for a unit; the light slots are numbered after the others. A session of
+     * an earlier dispatcher keeps its number, so the sessions of a kind are counted too: one that
+     * holds a number of the other kind must not make room for one more bake.
+     */
     const slotFor = unit => {
-        const [from, count] = unit.startsWith('country/') ? [slots, light] : [0, slots];
+        const [from, count] = isLight(unit) ? [slots, light] : [0, slots];
+        if ([...running.keys()].filter(other => isLight(other) === isLight(unit)).length >= count) return undefined;
         return [...Array(count).keys()].map(n => from + n + 1).find(n => ![...running.values()].some(session => session.slot === n));
     };
     let pause = 0, until = 0, first = true;
@@ -172,7 +178,7 @@ export function dispatcher({ slots = 2, light = 3, places = [], agents, now = Da
             // A session of an earlier dispatcher keeps its slot while its process runs; a unit whose session is gone waits again.
             if (first) for (const [unit, { status, by }] of Object.entries(units)) {
                 if (status !== 'working' || !by.endsWith(TAG)) continue;
-                const pid = alive(unit), [, agent, slot] = /^(.+) in slot (\d+) /.exec(by) ?? [];
+                const pid = alive(unit), [, agent, slot] = /(\S+) in slot (\d+) /.exec(by) ?? [];
                 if (!pid) {
                     await requeue(unit, 'The dispatcher stopped while this session ran.');
                     continue;
@@ -214,10 +220,11 @@ export function dispatcher({ slots = 2, light = 3, places = [], agents, now = Da
                     const slot = slotFor(unit);
                     if (!slot) continue;
                     // Claude checks the round of a country, whichever session wrote it.
-                    const label = waits.status === 'check' ? 'claude' : sessionOf(unit, waits), agent = agents[label] ? label : 'claude';
-                    const by = `${agent} in slot ${slot} ${TAG}`;
+                    const check = waits.status === 'check', label = check ? 'claude' : sessionOf(unit, waits), agent = agents[label] ? label : 'claude';
+                    // The check has a name of its own: the hub refuses the session that wrote the round.
+                    const by = `${check ? 'check by ' : ''}${agent} in slot ${slot} ${TAG}`;
                     try {
-                        await post(unit, 'claim', { by });
+                        await post(unit, 'claim', { by, from: waits.status });
                     } catch (error) {
                         if (error instanceof Failure) continue;
                         throw error;
@@ -229,7 +236,7 @@ export function dispatcher({ slots = 2, light = 3, places = [], agents, now = Da
                         await post(unit, 'block', { by, reason: `The dispatcher could not make the worktree of this unit:\n\n${String(error.message).slice(0, 3000)}` });
                         continue;
                     }
-                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(agents[agent].run.map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir, env: places[slot - 1] }) };
+                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(agents[agent].run.map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir, env: slot <= slots ? places[slot - 1] : undefined }) };
                     session.ended.then(() => (session.done = true));
                     running.set(unit, session);
                 }

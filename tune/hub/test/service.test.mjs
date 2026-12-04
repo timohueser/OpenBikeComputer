@@ -81,6 +81,10 @@ test('each role makes only its own moves', async () => {
     const foreign = await call(env, 'owner', 'POST', `/api/units/${unit}/rounds/1/feedback`, { verdict: 'approved' }, { origin: 'https://other.example' });
     assert.equal(foreign.status, 403, 'another site cannot use the password of the browser');
     assert.equal((await call(env, 'owner', 'GET', '/api/state')).body.units[unit].status, 'review');
+    await post(env, 'owner', `${unit}/rounds/1/feedback`, { verdict: 'changes', note: 'Too green.' });
+    await post(env, 'agent', `${unit}/claim`, { by: 'claude' });
+    const own = await post(env, 'agent', `${unit}/rounds/1/feedback`, { by: 'claude', verdict: 'approved' });
+    assert.deepEqual([own.status, own.body.error], [409, 'cannot give a verdict: this session does not check a round'], 'nor does the session that fixes it');
 });
 
 test('an agent cannot put markup into the hub page through the catalog', async () => {
@@ -110,9 +114,11 @@ test('Claude checks the round of a country: it lands, goes back with notes, or g
     assert.equal(started.model, 'astra-high', 'Codex searches the sources of a country unless the owner names a session');
     await post(env, 'agent', `${unit}/claim`, { by: 'astra' });
     assert.equal((await post(env, 'agent', `${unit}/rounds`, notes)).body.unit.status, 'check');
-    assert.equal((await post(env, 'agent', `${unit}/rounds/1/feedback`, { by: 'astra', verdict: 'approved' })).status, 409, 'the session that wrote a round does not check it');
+    assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'astra' })).status, 409, 'the session that wrote a round does not check it');
+    assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'claude', from: 'approved' })).status, 409, 'a claim names the status that its session was chosen for');
 
-    assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'claude' })).body.unit.phase, 'check');
+    assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'claude', from: 'check' })).body.unit.phase, 'check');
+    assert.equal((await post(env, 'agent', `${unit}/rounds`, { ...notes, by: 'claude' })).status, 409, 'a check ends with a verdict, not with a round');
     assert.equal((await post(env, 'agent', `${unit}/rounds/1/feedback`, { by: 'claude', verdict: 'changes', note: 'The licence page names no commercial use.' })).body.unit.status, 'changes');
     assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'astra' })).body.unit.phase, 'fix');
     const view = (await call(env, 'agent', 'GET', `/api/units/${unit}`)).body;

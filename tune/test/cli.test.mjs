@@ -150,7 +150,13 @@ test('countries run in the light slots beside the regions, and Claude checks the
         await hub.agent('POST', '/api/units/country/ch/rounds', { by, notes: 'swissTLM3D, open.', images: [] });
         const second = dispatcher({ slots: 0, light: 1, agents: { claude: { run: [] }, 'astra-high': { run: [] } }, worktree: () => folder(), alive: () => undefined, ...never });
         await second.tick();
-        assert.deepEqual([...second.running].map(([unit, session]) => [unit, session.agent]), [['country/ch', 'claude']]);
+        assert.deepEqual([...second.running].map(([unit, session]) => [unit, session.by]), [['country/ch', 'check by claude in slot 1 of the dispatcher']]);
+
+        // A dispatcher that starts with other slot counts keeps each session's number, and still counts each kind.
+        const third = dispatcher({ slots: 2, light: 1, agents: { claude: { run: [] }, 'astra-high': { run: [] } }, worktree: () => folder(), alive: () => 4242, adopt: () => ({ log: '', ended: new Promise(() => {}) }), ...never });
+        await third.tick();
+        assert.deepEqual([...third.running].map(([unit, session]) => [unit, session.agent, session.slot]).sort(),
+            [['country/ch', 'claude', 1], ['region/taiga', 'claude', 2]], 'the check keeps number 1 and fills the one light slot; a region takes the number that is free, and no second one shares a number');
         assert.equal((await hub.owner('GET', '/api/state')).units['country/ch'].phase, 'check');
     } finally {
         await hub.close();

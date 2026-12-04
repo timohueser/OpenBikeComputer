@@ -287,8 +287,10 @@ async function api(request, env, role, url, origin) {
         const stored = (await readState(env)).units[key];
         const round = stored && (await roundOf(env, key, stored, Number(n)));
         if (!round) throw new Refused(404, `${key} has no round ${n}`);
+        // Before any file: a caller that may not make this move writes nothing.
+        step(key, stored, action, role, input, now);
         const id = unique(), images = {};
-        for (const [name, marks] of Object.entries(input.images ?? {})) {
+        for (const [name, marks] of Object.entries((action === 'feedback' && input.images) || {})) {
             if (!round.images.some(image => image.file === name)) throw new Refused(400, `round ${n} has no image ${name}`);
             const pins = (marks.pins ?? []).map(pin => ({ x: Number(pin.x), y: Number(pin.y), text: String(pin.text ?? '').slice(0, 2000) }));
             const strokes = (marks.strokes ?? []).map(stroke => stroke.map(point => [Number(point[0]), Number(point[1])]));

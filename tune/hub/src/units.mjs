@@ -71,7 +71,7 @@ export function step(key, unit, action, role, input, now) {
                 unit: next({ status: status === 'blocked' ? WAITS[unit.phase] : 'queued', attempts: 0, reason: undefined,
                     ...(title ? { title: text(title, 'title', 200) } : {}),
                     // A start that names no brief keeps the one of the unit; an empty brief removes it.
-                    ...(input.brief === undefined ? {} : { brief: input.brief.trim() ? text(input.brief, 'brief') : undefined }),
+                    ...(typeof input.brief === 'string' ? { brief: input.brief.trim() ? text(input.brief, 'brief') : undefined } : {}),
                     model: input.model ? text(input.model, 'model', 40) : sessionOf(key, unit) }),
                 comment: status ? `**Started again** by the owner.` : undefined,
             };
@@ -89,6 +89,9 @@ export function step(key, unit, action, role, input, now) {
             // `take` moves a working unit to a session whose predecessor is gone.
             if (input.take) from('working');
             else from('queued', 'changes', 'approved', 'check');
+            // The dispatcher names the status that it chose the session for: the owner may have moved the unit since.
+            if (input.from && input.from !== status) throw new Refused(409, `cannot claim: the unit is ${status}, not ${input.from}`);
+            if (status === 'check' && input.by === unit.by) throw new Refused(409, 'cannot claim: the session that wrote a round does not check it');
             return { unit: next({ status: 'working', phase: input.take ? unit.phase : PHASE[status], by: text(input.by, 'by', 80) }) };
         case 'requeue': {
             from('working');
@@ -110,6 +113,7 @@ export function step(key, unit, action, role, input, now) {
             from('working');
             holder();
             if (unit.phase === 'land') throw new Refused(409, 'cannot submit: the unit is approved and waits to land');
+            if (unit.phase === 'check') throw new Refused(409, 'cannot submit: this session checks a round and ends with a verdict');
             return { unit: next({ status: key.startsWith('country/') ? 'check' : 'review', round: unit.round + 1, attempts: 0 }) };
         case 'verdict': {
             from('working');
@@ -123,7 +127,7 @@ export function step(key, unit, action, role, input, now) {
             // The owner may review a round before its check starts.
             from('review', 'check');
             if (input.verdict !== 'changes' && input.verdict !== 'approved') throw new Refused(400, 'verdict is changes or approved');
-            return { unit: next({ status: input.verdict, reason: undefined }) };
+            return { unit: next({ status: input.verdict, attempts: 0, reason: undefined }) };
         case 'land':
             from('working');
             holder();
