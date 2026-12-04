@@ -1505,6 +1505,74 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "kves-cz"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "KVES 2025 national ecosystem polygons at 1:10 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://data.aopk.gov.cz/ds/145"
+attribution = "KVES 2025 © AOPK ČR, 2025, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://gis.nature.cz/arcgis/rest/services/PrirodniPomery/KVES/MapServer/4" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "habitats-cz"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed Czech habitat segments at 1:10 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://data.aopk.gov.cz/ds/21"
+attribution = "Updated habitat mapping © AOPK ČR, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://gis.nature.cz/arcgis/rest/services/Biotopy/PrirBiotopHabitat/MapServer/1" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "zabaged-cz-rock"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mapped rock formations in the Czech ZABAGED planimetry at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.cuzk.gov.cz/Default.aspx?lng=EN&menu=24&mode=TextMeta&side=zabaged&text=dSady_zabaged"
+attribution = "ZABAGED® © ČÚZK, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://ags.cuzk.gov.cz/arcgis/rest/services/ZABAGED_POLOHOPIS/MapServer/130" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "zabaged-cz-wood"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Categorised woodland in the Czech ZABAGED planimetry at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.cuzk.gov.cz/Default.aspx?lng=EN&menu=24&mode=TextMeta&side=zabaged&text=dSady_zabaged"
+attribution = "ZABAGED® © ČÚZK, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://ags.cuzk.gov.cz/arcgis/rest/services/ZABAGED_POLOHOPIS/MapServer/144" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-no"
 kind = "data"
 group = "Land cover and imagery"

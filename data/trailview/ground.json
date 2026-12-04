@@ -1073,6 +1073,100 @@
         }
       },
       {
+        "source": "zabaged-cz-wood",
+        "protocol": "arcgis-features",
+        "field": "druh_k",
+        "combine": "authority",
+        "about": "The categorised woodland polygons name the leaf type, including mixed stands. KVES follows with its named stands.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["J", "needleleaf-forest"],
+            ["L", "broadleaf-forest"],
+            ["S", "mixed-forest"]
+          ]
+        }
+      },
+      {
+        "source": "kves-cz",
+        "protocol": "arcgis-features",
+        "field": "KOD",
+        "combine": "authority",
+        "about": "KVES distinguishes natural and managed stands, alpine and dry grass, wet meadows and dwarf pine. Combined orchard/garden, rock/scree and peat/spring classes leave the finer material in place.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["B111", "arable"],
+            ["B221", "arable"],
+            ["B231", "vineyard"],
+            ["C111", "wet-grassland"],
+            ["C112", "rough-grass"],
+            ["C114", "rough-grass"],
+            ["C115", "heath"],
+            ["D111", "needleleaf-forest"],
+            ["D112", "broadleaf-forest"],
+            ["D113", "broadleaf-forest"],
+            ["D116", "needleleaf-forest"],
+            ["D122", "broadleaf-forest"],
+            ["D124", "broadleaf-forest"],
+            ["D125", "needleleaf-forest"],
+            ["D126", "needleleaf-forest"],
+            ["D211", "scrub"],
+            ["D212", "scrub"],
+            ["D221", "scrub"],
+            ["D222", "scrub"],
+            ["E131", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "zabaged-cz-rock",
+        "protocol": "arcgis-features",
+        "field": "fid_zbg",
+        "combine": "authority",
+        "about": "Every polygon in the rock-formation layer represents an outcrop. The numeric feature identifier also covers unnamed formations.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["0", "bare-rock"],
+            ["1", "bare-rock"],
+            ["2", "bare-rock"],
+            ["3", "bare-rock"],
+            ["4", "bare-rock"],
+            ["5", "bare-rock"],
+            ["6", "bare-rock"],
+            ["7", "bare-rock"],
+            ["8", "bare-rock"],
+            ["9", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-cz",
+        "protocol": "arcgis-features",
+        "field": "BIOTOP_SEZ",
+        "combine": "authority",
+        "about": "Only a habitat occupying the whole surveyed polygon has a known footprint. Open raised bog and bog hollows differ from fen. Wooded peat, partial shares and mosaics keep their cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["R2.1 (100)", "marsh"],
+            ["R2.2 (100)", "marsh"],
+            ["R2.4 (100)", "marsh"],
+            ["R3.1 (100)", "bog"],
+            ["R3.3 (100)", "bog"],
+            ["S1.1 (100)", "bare-rock"],
+            ["S1.2 (100)", "bare-rock"],
+            ["S2.1 (100)", "scree"],
+            ["S2.2 (100)", "scree"],
+            ["T1.5 (100)", "wet-grassland"],
+            ["T1.6 (100)", "wet-grassland"],
+            ["T1.7 (100)", "wet-grassland"],
+            ["T1.8 (100)", "wet-grassland"]
+          ]
+        }
+      },
+      {
         "source": "living-england",
         "protocol": "archive-features",
         "layer": "main_LE2223_BGZ",
