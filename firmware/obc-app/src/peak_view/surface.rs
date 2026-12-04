@@ -446,11 +446,14 @@ impl Builder {
         if (node.y << node.log2) >= g.rows || (node.x << node.log2) >= g.columns {
             return;
         }
-        let mut intervals = self.intervals;
+        // Only the node's own rays are clipped and read: most nodes hold a few of the sector's.
+        let mut intervals = Intervals { near: [0.0; RAYS], far: [0.0; RAYS] };
         let size = (1u32 << node.log2) as f32;
         let low_y = node.y as f32 * size;
         let low_x = node.x as f32 * size;
         for ray in active_rays(node.mask) {
+            intervals.near[ray] = self.intervals.near[ray];
+            intervals.far[ray] = self.intervals.far[ray];
             clip_inverse(
                 &mut intervals.near[ray],
                 &mut intervals.far[ray],
