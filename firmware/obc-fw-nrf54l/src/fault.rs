@@ -20,7 +20,8 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 
 /// Why this boot happened.
-#[derive(Clone, Copy, Debug, defmt::Format)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(feature = "debug-uart"), allow(dead_code))]
 pub(crate) struct Restart {
     pub(crate) reset: Reset,
     /// The raw RESETREAS value.
@@ -61,7 +62,7 @@ impl Reset {
 /// What a fault left behind. For a fault, `pc` and `lr` are the stacked registers, 0 when the
 /// stacked frame cannot be trusted. For a panic, `pc` is the address of the source file name in
 /// the ELF and `lr` the line.
-#[derive(Clone, Copy, Debug, defmt::Format)]
+#[derive(Clone, Copy)]
 pub(crate) struct Record {
     pub(crate) kind: Kind,
     pub(crate) pc: u32,
@@ -137,14 +138,15 @@ pub(crate) fn take(resetreas: u32) {
     // SAFETY: any bit pattern is a `Slot`; nothing else touches the slot while `main` boots.
     let slot = unsafe { addr_of!(SLOT).cast::<Slot>().read_volatile() };
     unsafe { addr_of_mut!(SLOT).cast::<u32>().write_volatile(0) };
+    let valid = slot.magic == MAGIC && slot.check == crc(&slot.words);
     let [kind, pc, lr, cfsr, hfsr, far] = slot.words;
-    let record = (slot.magic == MAGIC && slot.check == crc(&slot.words))
-        .then(|| Kind::decode(kind))
-        .flatten()
-        .map(|kind| Record { kind, pc, lr, cfsr, hfsr, far });
+    let record = Kind::decode(kind).filter(|_| valid).map(|kind| Record { kind, pc, lr, cfsr, hfsr, far });
     let restart = Restart { reset: Reset::from_resetreas(resetreas), resetreas, record };
     match record {
-        Some(r) => defmt::error!("boot: {} reset (RESETREAS=0x{=u32:08x}) after {}", restart.reset, resetreas, r),
+        Some(r) => defmt::error!(
+            "boot: {} reset (RESETREAS=0x{=u32:08x}) after {}: pc=0x{=u32:08x} lr=0x{=u32:08x} cfsr=0x{=u32:08x} hfsr=0x{=u32:08x} far=0x{=u32:08x}",
+            restart.reset, resetreas, r.kind, r.pc, r.lr, r.cfsr, r.hfsr, r.far
+        ),
         None => defmt::info!("boot: {} reset (RESETREAS=0x{=u32:08x})", restart.reset, resetreas),
     }
     RESTART.lock(|c| c.set(Some(restart)));
