@@ -2274,7 +2274,7 @@ licence = "CC-BY-4.0"
 licence_url = "https://data.gov.gr/api/3/action/package_show?id=gis-perifereia-kritis-wms-gisvec-env_pol_hersaioi_oikotopoi"
 attribution = "Region of Crete / YPEN / Hellenic Cadastre, terrestrial Natura habitats (CC BY 4.0), adapted for TrailView"
 obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
-fetch = { kind = "http", url = "https://gis.crete.gov.gr/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=geom,habitat4,habitatmix&CQL_FILTER=habitatmix%20IS%20NULL&typeNames=gisvec:env_pol_hersaioi_oikotopoi" }
+fetch = { kind = "http", url = "https://gis.crete.gov.gr/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=geom,habitat4,habitatmix&typeNames=gisvec:env_pol_hersaioi_oikotopoi" }
 extent = [23.47, 34.77, 26.37, 35.7]
 version = "date"
 refresh = "manual"
