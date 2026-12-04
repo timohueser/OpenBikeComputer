@@ -533,7 +533,7 @@ settings_table! {
     /// `None` — the host then falls back to [`Settings::FACTORY`] — if the version is outside
     /// [`MIN_SUPPORTED`]`..=`[`VERSION`], if the blob is shorter than that version's
     /// [`encoded_len`], or if the CRC over that version's payload fails. Bytes past its encoded
-    /// length are ignored, which is what makes the board's fixed-`SLOT_LEN` read work after a bump.
+    /// length are ignored, which is what lets the board read a fixed-length record after a bump.
     pub fn decode;
 }
 
@@ -1109,7 +1109,7 @@ mod tests {
     }
 
     /// Length and CRC are relative to the stored version, not the running one. That is what makes
-    /// the simulator's shorter file and the board's longer fixed-`SLOT_LEN` read both work after a
+    /// the simulator's shorter file and the board's longer fixed-length record both work after a
     /// version bump, without weakening any rejection.
     #[test]
     fn the_framing_checks_follow_the_stored_version() {

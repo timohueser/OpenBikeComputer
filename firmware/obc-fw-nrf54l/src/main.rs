@@ -9,8 +9,8 @@
 //! because the XO load caps are unprogrammed (see `ble.rs`).
 //!
 //! Memory: `build.rs` generates `memory.x`. The application starts at 0x0000_8000 — the 32K below
-//! holds the `obc-boot` bootloader — and the RRAM top holds the `BOOT_STATE` (0x0017_B000) and
-//! `SETTINGS` (0x0017_C000) pages. Never hard-code flash addresses: the bootloader sets VTOR
+//! holds the `obc-boot` bootloader — and the RRAM top holds the `BOOT_STATE` and `SETTINGS` pages,
+//! whose addresses only `build.rs` names. Never hard-code flash addresses: the bootloader sets VTOR
 //! before the jump, so the linker map is the only authority. The M33 gets the SRAM below the
 //! coprocessor carves; `firmware/tools/resource_baseline.json` holds the RAM and stack gates.
 
@@ -603,16 +603,13 @@ async fn main(_spawner: Spawner) {
     // staged version after an install.
     info!("obc-fw-nrf54l {=str}+{=str}", env!("CARGO_PKG_VERSION"), env!("OBC_FW_GIT"));
 
-    let reset_reas = {
-        let v = board::take_reset_reason!();
-        if v & 0x6 != 0 {
-            // Bits 1 and 2 are the two watchdogs. The WDT0 instance used here reports as bit 2.
-            defmt::error!("boot: WATCHDOG reset (RESETREAS=0x{=u32:08x})", v);
-        } else {
-            defmt::info!("boot: RESETREAS=0x{=u32:08x}", v);
-        }
-        v
-    };
+    let reset_reas = board::take_reset_reason!();
+    if reset_reas & 0x6 != 0 {
+        // Bits 1 and 2 are the two watchdogs. The WDT0 instance used here reports as bit 2.
+        defmt::error!("boot: WATCHDOG reset (RESETREAS=0x{=u32:08x})", reset_reas);
+    } else {
+        defmt::info!("boot: RESETREAS=0x{=u32:08x}", reset_reas);
+    }
 
     // LED1 heartbeat — a liveness blink visible before looking at the panel. (LED0's pin carries
     // VCOM, so its buffered LED shimmers at 60 Hz: a free COM-alive light.)
@@ -961,10 +958,8 @@ async fn main(_spawner: Spawner) {
         };
 
         // The persistent settings store over the carved RRAM page. Built here, where `p` is live,
-        // and moved into the ride loop. Every boot bumps the persisted boot counter.
+        // and moved into the ride loop.
         let mut settings_store = settings::RramSettingsStore::new(p.RRAMC);
-        let boot_count = settings_store.bump_boot_count(reset_reas);
-        defmt::info!("boot #{=u32}", boot_count);
 
         // Snapshot the running image's version off the DFU boot-state page before any plane that
         // publishes it exists: the BLE DIS strings and the USB device-info request both serve it, and
