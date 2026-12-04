@@ -560,7 +560,7 @@ fn readback_fail_retries_then_halts() {
 
 /// Each entry that writes the slot sets the next attempt line, until all eight are set.
 #[test]
-fn each_entry_sets_one_attempt_line() {
+fn each_flash_sets_one_attempt_line() {
     let (mut io, state, _img, _update) = armed(9001, false);
     io.corrupt_writes = true;
     let first = AttemptLines::read(&state, &io.state_page).next().expect("a fresh record");
@@ -569,6 +569,23 @@ fn each_entry_sets_one_attempt_line() {
         assert_eq!(run_engine(&mut io, &state), Outcome::FlashError, "entry {entry}");
     }
     assert!(AttemptLines::read(&state, &io.state_page).exhausted());
+}
+
+/// The bootloader retries a card error inside one entry with the same budget; each retry that
+/// flashes the slot again sets its own line.
+#[test]
+fn a_card_retry_inside_one_entry_sets_another_line() {
+    let (mut io, state, img, _update) = armed(9001, false);
+    let mut retries = InstallRetries::from_page(&state, &io.state_page, 1);
+    let mut buf = [0; BUF_LEN];
+    let first = AttemptLines::read(&state, &io.state_page).next().unwrap();
+    io.fail_read_after_write = true;
+    assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::SdError);
+    assert_eq!(AttemptLines::read(&state, &io.state_page).next(), Some(first + 16));
+    io.fail_read_after_write = false;
+    assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::Installed);
+    assert_flash_is(&io, &img);
+    assert_eq!(AttemptLines::read(&state, &io.state_page).next(), Some(first + 32), "two flashes, two lines");
 }
 
 /// A rollback ends in `Idle`: the known-good image gets no second trial.

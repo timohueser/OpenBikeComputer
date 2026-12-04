@@ -155,18 +155,23 @@ fn a_torn_attempt_line_counts_as_set() {
 #[test]
 fn rewinding_keeps_the_record_touched() {
     let arm = BootState::Armed { generation: 1, update: staged("u", 1), rollback: None };
-    let mut page = page_with_lines(&arm, ATTEMPT_LINES);
-    let first = AttemptLines::read(&arm, &page_with_lines(&arm, 0)).next().unwrap();
-    AttemptLines::read(&arm, &page)
-        .rewind(|offset, bytes| {
-            page[offset as usize..offset as usize + bytes.len()].copy_from_slice(bytes);
-            Ok::<(), ()>(())
-        })
-        .unwrap();
-    let lines = AttemptLines::read(&arm, &page);
-    assert!(lines.touched() && !lines.exhausted());
-    assert_eq!(lines.next(), Some(first + 16));
-    assert_eq!(BootState::decode(&page), arm, "the rewind leaves the record");
+    let first = AttemptLines::read(&arm, &page_with_lines(&arm, 0)).next().unwrap() as usize;
+    let all = page_with_lines(&arm, ATTEMPT_LINES);
+    // A first line that reads clear while later ones are set, as only a corrupt page holds.
+    let mut first_clear = all;
+    first_clear[first..first + 16].fill(0);
+    for mut page in [all, first_clear] {
+        AttemptLines::read(&arm, &page)
+            .rewind(|offset, bytes| {
+                page[offset as usize..offset as usize + bytes.len()].copy_from_slice(bytes);
+                Ok::<(), ()>(())
+            })
+            .unwrap();
+        let lines = AttemptLines::read(&arm, &page);
+        assert!(lines.touched() && !lines.exhausted());
+        assert_eq!(lines.next(), Some(first as u32 + 16));
+        assert_eq!(BootState::decode(&page), arm, "the rewind leaves the record");
+    }
 
     let untouched = AttemptLines::read(&arm, &page_with_lines(&arm, 0));
     untouched.rewind(|_, _| -> Result<(), ()> { panic!("an untouched record writes nothing") }).unwrap();

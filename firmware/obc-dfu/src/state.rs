@@ -231,8 +231,8 @@ const _: () = assert!(
     "the largest Idle fits the frame"
 );
 
-/// The attempt lines of one record. Each entry of the bootloader that writes the app slot first
-/// sets one; with all of them set it writes the slot no more.
+/// The attempt lines of one record. Each flash of the app slot first sets one; the ladder parks a
+/// record with all of them set.
 pub const ATTEMPT_LINES: usize = 8;
 const BANK_LEN: usize = ATTEMPT_LINES * RRAM_LINE_LEN;
 /// `Armed` installs own the lower bank, `Trial` rollbacks the upper one, at the end of the page.
@@ -287,11 +287,20 @@ impl AttemptLines {
         }
     }
 
-    /// Clears every line but the first, so the record stays touched and gets seven more slot
-    /// writes. Writes nothing for an untouched record.
+    /// Records the write of the line [`next`](Self::next) named.
+    pub(crate) fn set_next(&mut self) {
+        self.set |= 1u8.checked_shl(self.set.trailing_ones()).unwrap_or(0);
+    }
+
+    /// Sets the first line and clears the others in one write, so a touched record stays touched
+    /// and gets seven more flashes. Writes nothing for an untouched record.
     pub fn rewind<E>(&self, mut write: impl FnMut(u32, &[u8]) -> Result<(), E>) -> Result<(), E> {
         match self.bank {
-            Some(bank) if self.touched() => write(bank + RRAM_LINE_LEN as u32, &[0; BANK_LEN - RRAM_LINE_LEN]),
+            Some(bank) if self.touched() => {
+                let mut lines = [0; BANK_LEN];
+                lines[..RRAM_LINE_LEN].fill(0xFF);
+                write(bank, &lines)
+            }
             _ => Ok(()),
         }
     }

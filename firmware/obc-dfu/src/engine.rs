@@ -64,7 +64,7 @@ pub trait InstallIo {
     fn read_flash(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), IoError>;
 
     /// Sets the attempt line at this offset in the boot-state page to all ones and reads it back,
-    /// before this entry's first slot write.
+    /// before a flash of the slot.
     fn mark_flash_started(&mut self, offset: u32) -> Result<(), IoError>;
 
     fn write_state(&mut self, state: &BootState) -> Result<(), IoError>;
@@ -73,23 +73,21 @@ pub trait InstallIo {
     fn progress(&mut self, _phase: Phase, _done: u32, _total: u32) {}
 }
 
-/// One entry's attempt lines and its card budget. The abandonment budget exists only while no
-/// attempt line of the record is set.
+/// The record's attempt lines and one entry's card budget. The abandonment budget exists only
+/// while no attempt line of the record is set.
 pub struct InstallRetries {
     lines: AttemptLines,
-    /// This entry has set its attempt line.
-    marked: bool,
     remaining: u32,
 }
 
 impl InstallRetries {
     /// Resume from the same boot-state page used to decode the decision.
     pub fn from_page(state: &BootState, page: &[u8], pre_flash_budget: u32) -> Self {
-        Self { lines: AttemptLines::read(state, page), marked: false, remaining: pre_flash_budget }
+        Self { lines: AttemptLines::read(state, page), remaining: pre_flash_budget }
     }
 
     fn untouched(&self) -> bool {
-        !self.lines.touched() && !self.marked
+        !self.lines.touched()
     }
 
     pub fn can_abandon(&self, state: &BootState) -> bool {
@@ -325,8 +323,8 @@ fn padded_len(len: u32) -> u32 {
 const _: () = assert!(crate::layout::APP_SLOT_LEN.is_multiple_of(RRAM_LINE_LEN as u32));
 
 /// The shared pipeline behind an `Install` and a `Rollback`, so the two safety paths cannot
-/// diverge. Only an untouched slot can boot after a mismatch. The first slot write of an entry
-/// sets the record's next attempt line.
+/// diverge. Only an untouched slot can boot after a mismatch. Every flash of the slot, of up to
+/// `1 +` [`FLASH_RETRIES`] passes, first sets the record's next attempt line.
 fn install_pipeline(
     io: &mut impl InstallIo,
     source: &StagedRef,
@@ -347,11 +345,11 @@ fn install_pipeline(
         Ok(()) => {}
     }
     // A record with every line set is the ladder's to park; the engine marks while one is clear.
-    if let (false, Some(offset)) = (retries.marked, retries.lines.next()) {
+    if let Some(offset) = retries.lines.next() {
         if io.mark_flash_started(offset).is_err() {
             return Outcome::FlashError;
         }
-        retries.marked = true;
+        retries.lines.set_next();
     }
     match flash_verified(io, source, slot, buf) {
         Err(PassError::Sd) => Outcome::SdError,
