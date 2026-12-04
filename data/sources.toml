@@ -1666,6 +1666,157 @@ redistribute = true
 credential = { file = "~/.config/openbikecomputer/cdse-s3.env", register = "https://eodata-s3keysmanager.dataspace.copernicus.eu", hint = "Sign in with a free Copernicus Data Space account, add a credential, then copy its access key and secret key." }
 
 [[source]]
+id = "nhrl-hu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Hungarian National High Resolution Land Cover 2024 at 10 m for TrailView vegetation, farmland and wetlands"
+licence = "CC-BY-4.0"
+licence_url = "https://inspire.lechnerkozpont.hu/inspire/nhrl/HU.LC.NHRL.NFO.html"
+attribution = "NHRL 2024, Lechner Knowledge Centre (CC BY 4.0), reclassified for TrailView. Contains modified Copernicus Sentinel data 2024 and national terrain and surface model data."
+obligations = "Credit Lechner and its inputs, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://inspire.lechnerkozpont.hu/inspire/atom/data/NHRL/NHRL_2024.zip" }
+extent = [16.11, 45.73, 22.9, 48.59]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-hu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of Hungary at 1:100 000 for TrailView surface lithology"
+licence = "LicenseRef-HU-SZTFH-no-conditions"
+licence_url = "https://geonetwork.geoservices.hu/geonetwork/srv/api/records/68ff6dfe-431c-4272-8659-67520a010e58/formatters/xml"
+attribution = "Geological Map of Hungary 1:100 000, SZTFH, reclassified for TrailView"
+obligations = "The vector dataset record states “no conditions apply” to access and use"
+fetch = { kind = "capture", url = "https://map.hugeo.hu/arcgis/rest/services/fdt100/fdt100_foldtan/MapServer/6" }
+extent = [16.11, 45.73, 22.90, 48.59]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-hu-budapest"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of Budapest and Surroundings at 1:50 000 for TrailView surface lithology"
+licence = "LicenseRef-HU-SZTFH-no-conditions"
+licence_url = "https://geonetwork.geoservices.hu/geonetwork/srv/api/records/6904ab95-7c3c-44f9-9a2f-60750a010e58/formatters/xml"
+attribution = "Geological Map of Budapest and Surroundings 1:50 000, SZTFH, reclassified for TrailView"
+obligations = "The vector dataset record states “no conditions apply” to access and use"
+fetch = { kind = "capture", url = "https://map.hugeo.hu/arcgis/rest/services/bp50/Bp50/MapServer/7" }
+extent = [18.80, 47.34, 19.35, 47.66]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-hu-gerecse"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of the Gerecse Mountains at 1:50 000 for TrailView surface lithology"
+licence = "LicenseRef-HU-SZTFH-no-conditions"
+licence_url = "https://geonetwork.geoservices.hu/geonetwork/srv/api/records/6904a8f6-9478-4af2-bda5-629c0a010e58/formatters/xml"
+attribution = "Geological Map of the Gerecse Mountains 1:50 000, SZTFH, reclassified for TrailView"
+obligations = "The vector dataset record states “no conditions apply” to access and use"
+fetch = { kind = "capture", url = "https://map.hugeo.hu/arcgis/rest/services/gerecse50/gerecse50/MapServer/30" }
+extent = [18.24, 47.53, 18.63, 47.78]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-hu-vertes"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of the Vértes Hills at 1:50 000 for TrailView surface lithology"
+licence = "LicenseRef-HU-SZTFH-no-conditions"
+licence_url = "https://geonetwork.geoservices.hu/geonetwork/srv/api/records/6901fc90-90ac-4e8a-b635-20ee0a010e58/formatters/xml"
+attribution = "Geological Map of the Vértes Hills 1:50 000, SZTFH, reclassified for TrailView"
+obligations = "The vector dataset record states “no conditions apply” to access and use"
+fetch = { kind = "capture", url = "https://map.hugeo.hu/arcgis/rest/services/vertes50/vertes50_fdt/MapServer/25" }
+extent = [18.00, 47.24, 18.63, 47.55]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "physical-blocks-bg"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Final 2025 Physical Blocks, 1:5 000 land use for TrailView farmland in Bulgaria"
+licence = "LicenseRef-Bulgaria-no-conditions"
+licence_url = "https://inspireportal.egov.bg/geonetwork/srv/api/records/6a11d143-ddb3-4d16-822a-3c8cc73c9044/formatters/xml"
+attribution = "Physical Blocks, Ministry of Agriculture and Food of Bulgaria, 2025 campaign, reclassified for TrailView"
+obligations = "The dataset record states “No conditions apply to access and use”"
+fetch = { kind = "http", url = "https://shape.mzh.government.bg/{part}" }
+extent = [22.32, 41.23, 28.62, 44.23]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "mires-by"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Natural raised bogs from the Belarusian mire inventory for TrailView wetlands"
+licence = "LicenseRef-Peatlands-BY"
+licence_url = "https://www.peatlands.by/"
+attribution = "Peatlands of Belarus, Scientific and Practical Centre for Bioresources, NAS Belarus, adapted for TrailView — https://www.peatlands.by/"
+obligations = "Link to the publisher when copying, distributing or adapting site content"
+fetch = { kind = "capture", url = "https://www.peatlands.by/frontend/web/map/data/json_1.js" }
+extent = [23.1, 51.2, 32.8, 56.2]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "glc-fcs30d-by"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GLC_FCS30D 2022 leaf types for Belarusian woodland"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "GLC_FCS30D, Liangyun Liu, Xiao Zhang and Zhehua Li (AIR, CAS), CC BY 4.0. 2022 forest classes clipped to Belarus and reclassified for TrailView. https://doi.org/10.5281/zenodo.15063683"
+obligations = "Credit the authors, link the data and licence, and state modifications"
+fetch = { kind = "capture", url = "https://zenodo.org/records/15063683/files" }
+extent = [23.1, 51.2, 32.8, 56.2]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "soils-bg"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Soil Map of Bulgaria, 1:400 000, for exposed sand and surficial deposits"
+licence = "LicenseRef-Bulgaria-no-conditions"
+licence_url = "https://inspireportal.egov.bg/geonetwork/srv/api/records/1e7befc1-a2e0-482b-833c-8cb471fe67ee/formatters/xml"
+attribution = "Soil Map of Bulgaria, N. Poushkarov Institute of Soil Science, Agrotechnologies and Plant Protection, reclassified for TrailView"
+obligations = "The dataset record states “No conditions apply to access and use”"
+fetch = { kind = "http", url = "https://www.issapp-pushkarov.org/sites/default/files/pictures/soil_shp.rar" }
+extent = [22.3, 41.2, 28.7, 44.3]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "geology-al"
 kind = "data"
 group = "Land cover and imagery"
@@ -2034,6 +2185,289 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "etak-ee"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "ETAK 1:10 000 land-use polygons for Estonian wetlands, sandy ground and orchards"
+licence = "LicenseRef-EE-ETAK"
+licence_url = "https://geoportaal.maaruum.ee/docs/Avaandmed/ETAK_open_data_licence.pdf"
+attribution = "Estonian Land and Spatial Development Board, Estonian Topographic Database (ETAK), {month} {year}, adapted for TrailView"
+obligations = "Give the vintage or extraction date and link the licence. Keep the original terms on the source data and remove the source reference on written request."
+fetch = { kind = "http", url = "https://geoportaal.maaruum.ee/index.php?lang_id=2&plugin_act=otsing&andmetyyp=ETAK&dl=1&f=ETAK_Eesti_SHP_kolvikud.zip&page_id=618" }
+extent = [21.66, 57.47, 28.31, 59.85]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-ee"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "EELIS Natura habitat inventories for Estonian meadows, alvars and mires"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "EELIS (Estonian Nature Information System), Estonian Environment Agency, adapted for TrailView"
+obligations = "Credit EELIS and the Environment Agency, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://gsavalik.envir.ee/geoserver/eelis/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=eelis:natura_elupaik&outputFormat=shape-zip&propertyName=shape,pohityyp,invent_kpv&CQL_FILTER=invent_kpv%20IS%20NOT%20NULL%20AND%20pohityyp%20IN%20%28%271630%27%2C%276210%27%2C%276280%27%2C%276410%27%2C%276510%27%2C%277110%27%2C%277140%27%2C%277230%27%29" }
+extent = [20.10, 57.44, 28.51, 60.07]
+version = "digest"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "egt-bedrock-ee-200k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological overview map of Estonia at 1:200 000, bedrock formations for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://gis.egt.ee/geoportaal/juhendid/Eesti_Geoloogiateenistuse_ruumiandmete_litsents.pdf"
+attribution = "Geological Survey of Estonia (EGT), Geological overview map, bedrock formations, 1:200 000, 2026-04-28, adapted for TrailView"
+obligations = "Credit EGT, dataset and vintage, link CC BY 4.0, identify modifications and respect the mapping scale and limitations"
+fetch = { kind = "http", url = "https://gis.egt.ee/geoportaal/ruumiandmed/AP_200T_SHP_260428.zip" }
+extent = [21.68, 57.47, 28.25, 59.70]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "egt-deposits-ee-200k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological overview map of Estonia at 1:200 000, Quaternary deposits for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://gis.egt.ee/geoportaal/juhendid/Eesti_Geoloogiateenistuse_ruumiandmete_litsents.pdf"
+attribution = "Geological Survey of Estonia (EGT), Geological overview map, Quaternary deposits, 1:200 000, 2026-04-28, adapted for TrailView"
+obligations = "Credit EGT, dataset and vintage, link CC BY 4.0, identify modifications and respect the mapping scale and limitations"
+fetch = { kind = "http", url = "https://gis.egt.ee/geoportaal/ruumiandmed/Q_200T_SHP_260428.zip" }
+extent = [21.68, 57.47, 28.25, 59.70]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "egt-bedrock-ee-50k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological base map of Estonia at 1:50 000, bedrock formations for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://gis.egt.ee/geoportaal/juhendid/Eesti_Geoloogiateenistuse_ruumiandmete_litsents.pdf"
+attribution = "Geological Survey of Estonia (EGT), Geological base map, bedrock formations, 1:50 000, 2026-10-29, adapted for TrailView"
+obligations = "Credit EGT, dataset and vintage, link CC BY 4.0, identify modifications and respect the mapping scale and limitations"
+fetch = { kind = "http", url = "https://gis.egt.ee/geoportaal/ruumiandmed/Alusp%C3%B5hi_50T_SHP_261029.zip" }
+extent = [21.97, 57.49, 28.29, 60.02]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "egt-deposits-ee-50k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological base map of Estonia at 1:50 000, Quaternary deposits for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://gis.egt.ee/geoportaal/juhendid/Eesti_Geoloogiateenistuse_ruumiandmete_litsents.pdf"
+attribution = "Geological Survey of Estonia (EGT), Geological base map, Quaternary deposits, 1:50 000, 2026-10-29, adapted for TrailView"
+obligations = "Credit EGT, dataset and vintage, link CC BY 4.0, identify modifications and respect the mapping scale and limitations"
+fetch = { kind = "http", url = "https://gis.egt.ee/geoportaal/ruumiandmed/Pinnakate_50T_SHP_261029.zip" }
+extent = [21.97, 57.49, 28.29, 60.02]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-fo"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Historical 1:20 000 habitat polygons for Faroese heath, mires, infields and exposed rock"
+licence = "LicenseRef-FO-Umhvorvisstovan"
+licence_url = "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english"
+attribution = "Data from the Faroese Environment Agency, Umhvørvisstovan: Lendissløg í Føroyum, webservice, KMS survey"
+obligations = "Link the terms and name the agency on the front page when other sources appear there. No implied endorsement or nautical navigation."
+fetch = { kind = "capture", url = "https://gis.us.fo/arcgis/rest/services/margfeldi/us_lendisslog/MapServer/0" }
+extent = [-7.69, 61.39, -6.26, 62.40]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "lendiskort-fo"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mapped sand polygons of the Faroese land-use base map for TrailView ground"
+licence = "LicenseRef-FO-Umhvorvisstovan"
+licence_url = "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english"
+attribution = "Data from the Faroese Environment Agency, Umhvørvisstovan: Lendiskort, Brúksøki, webservice"
+obligations = "Link the terms and name the agency on the front page when other sources appear there. No implied endorsement or nautical navigation."
+fetch = { kind = "capture", url = "https://gis.us.fo/arcgis/rest/services/lendiskort/us_lendiskort/MapServer/48" }
+extent = [-7.69, 61.39, -6.26, 62.37]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "topo20-fo-surface"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Topo20 surface materials at 1:20 000 for Faroese rock, sand and bare soil"
+licence = "LicenseRef-FO-Umhvorvisstovan"
+licence_url = "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english"
+attribution = "Data from the Faroese Environment Agency, Umhvørvisstovan: Føroyakort Topo20, SoilSurfaceRegion_area, webservice. Copyright 2016 by MOD DNK"
+obligations = "Link the terms and name the agency on the front page when other sources appear there. No implied endorsement or nautical navigation."
+fetch = { kind = "capture", url = "https://gis.us.fo/arcgis/rest/services/topo/topo_20/MapServer/147" }
+extent = [-7.70, 61.33, -6.25, 62.40]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "epm-habitats-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "EPM terrestrial habitat revisions of the 1:5 000 Natura survey in Greece"
+licence = "CC-BY-3.0"
+licence_url = "https://geonode.epm-maps.gr/layers/geonode:EPM08c_L14_Hab_Types_v02_r01/metadata_detail"
+attribution = "YPEN Special Environmental Studies (L14) / Hellenic Cadastre (CC BY 3.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geonode.epm-maps.gr/geoserver/ows?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=the_geom,HABITAT4,NAME_GR&CQL_FILTER=HABITAT4%20%3C%3E%20%271066%27%20OR%20NAME_GR%20LIKE%20%27%CE%9F%CF%80%CF%89%CF%81%CE%BF%CF%86%CF%8C%CF%81%CE%B1%25%27&typeNames=geonode:{part}" }
+extent = [19.34, 34.79, 29.74, 41.58]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "epm-geology-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mapped formations and slope deposits from licensed Greek Special Environmental Studies"
+licence = "CC-BY-3.0"
+licence_url = "https://geonode.epm-maps.gr/layers/geonode:EPM11B_L06_Geol_element_v01_r00_east/metadata_detail"
+attribution = "YPEN Special Environmental Studies (L06) / IGME geological sheets (CC BY 3.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geonode.epm-maps.gr/geoserver/ows?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=the_geom,NAME&typeNames=geonode:{part}" }
+extent = [19.37, 34.8, 29.7, 41.87]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "epm-geology-types-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mapped formations and slope deposits from licensed Greek Special Environmental Studies"
+licence = "CC-BY-3.0"
+licence_url = "https://geonode.epm-maps.gr/layers/geonode:EPM11b_L06a_Geol_element_polyg_v00_r00/metadata_detail"
+attribution = "YPEN Special Environmental Studies (L06) / IGME geological sheets (CC BY 3.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geonode.epm-maps.gr/geoserver/ows?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=the_geom,TYPE&typeNames=geonode:{part}" }
+extent = [20.44, 38.66, 22.55, 41.18]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "natura-crete-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Terrestrial Natura habitats of Crete from the 1:5 000 Hellenic Cadastre survey"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.gr/api/3/action/package_show?id=gis-perifereia-kritis-wms-gisvec-env_pol_hersaioi_oikotopoi"
+attribution = "Region of Crete / YPEN / Hellenic Cadastre, terrestrial Natura habitats (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://gis.crete.gov.gr/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=geom,habitat4,habitatmix&typeNames=gisvec:env_pol_hersaioi_oikotopoi" }
+extent = [23.47, 34.77, 26.37, 35.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "vegetation-crete-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Regional forest vegetation and land use at 1:20 000 for woodland and open-ground cover"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.gr/api/3/action/package_show?id=gis-perifereia-kritis-wms-gisvec-env_pol_sygkomosi_ksilou"
+attribution = "General Directorate of Forests and Forest Environment / Region of Crete (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://gis.crete.gov.gr/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=geom,poly_label,a_veg_type,b_veg_type&typeNames=gisvec:env_pol_sygkomosi_ksilou" }
+extent = [23.51, 34.78, 26.34, 35.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "vegetation-south-aegean-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Regional forest vegetation and land use at 1:20 000 for woodland and open-ground cover"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.gr/api/3/action/package_show?id=gis-syros-ermoupolis-wms-syros-env_pol_chartis_vlastisis_chriseon_gis"
+attribution = "General Directorate of Forests and Forest Environment / Municipality of Syros-Ermoupolis (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://syros.getmap.gr/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=geom,poly_label,a_veg_type,b_veg_type&typeNames=syros:env_pol_chartis_vlastisis_chriseon_gis" }
+extent = [24.09, 35.24, 29.78, 38.01]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "epm-farmland-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Parcel-scale perennial crop labels in the EPM 3B study area"
+licence = "CC-BY-3.0"
+licence_url = "https://geonode.epm-maps.gr/layers/geonode:EPM03b_L1903_Georgiki_Gh_v01_r00/metadata_detail"
+attribution = "YPEN Special Environmental Study 3B / OPEKEPE agricultural land (CC BY 3.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geonode.epm-maps.gr/geoserver/ows?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=the_geom,NAME&typeNames=geonode:EPM03b_L1903_Georgiki_Gh_v01_r00" }
+extent = [20.75, 40.03, 22.51, 40.73]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "emeric-geology-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "EMERIC geological formations of Crete generalised from 1:50 000 IGME sheets"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.apdkritis.gov.gr/gis/sharing/rest/content/items/3571f6515fb8480aa9101cd08b02f7fb?f=pjson"
+attribution = "IMS–FORTH / Decentralized Administration of Crete / IGME, EMERIC (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geoportal.apdkritis.gov.gr/webgis/rest/services/emeric/%CE%93%CE%B5%CF%89%CE%BB%CE%BF%CE%B3%CE%B9%CE%BA%CF%8C%CF%82_%CE%A7%CE%AC%CF%81%CF%84%CE%B7%CF%82_%CE%9A%CF%81%CE%AE%CF%84%CE%B7%CF%82/FeatureServer/{part}/query?where=1%3D1&outFields=formation&outSR=4326&f=geojson" }
+extent = [23.51, 34.8, 26.36, 35.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-no"
 kind = "data"
 group = "Land cover and imagery"
@@ -2184,6 +2618,57 @@ extent = [5.9, 45.8, 10.5, 47.9]
 version = "date"
 refresh = "manual"
 keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-cover-hr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Croatian Basic Topographic Database (TTB) land-cover polygons at 1:10 000 for TrailView ground"
+licence = "LicenseRef-HR-Otvorena-dozvola"
+licence_url = "https://narodne-novine.nn.hr/clanci/sluzbeni/2017_07_67_1577.html"
+attribution = "Državna geodetska uprava, TTB land cover (27 March 2024), https://geoportal.dgu.hr/services/atom/lcv/xml. Reclassified for TrailView under the Croatian Open Licence, https://narodne-novine.nn.hr/clanci/sluzbeni/2017_07_67_1577.html."
+obligations = "Credit DGU, link the source and Croatian Open Licence, state the supplied last-modified date and identify changes."
+fetch = { kind = "capture", url = "https://geoportal.dgu.hr/services/atom/INSPIRE_Land_Cover_Vector_%28LCV%29.zip" }
+extent = [13.35, 42.37, 19.46, 46.56]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "arkod-hr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Active agricultural parcels in Croatia's ARKOD register, 31 December 2025 edition, for TrailView ground"
+licence = "LicenseRef-ARKOD-2025-no-conditions"
+licence_url = "https://geoportal.nipp.hr/geonetwork/srv/api/records/47254895-41de-40b8-8563-cd22908c563e/formatters/xml"
+attribution = "Agencija za plaćanja u poljoprivredi, ribarstvu i ruralnom razvoju, ARKOD 31.12.2025, reclassified for TrailView."
+obligations = "The 2025 archive record states no conditions apply to access and use."
+fetch = { kind = "http", url = "https://www.apprrr.hr/wp-content/uploads/nipp/arkod_31_12_2025.gpkg" }
+extent = [13.35, 42.37, 19.46, 46.56]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "cadastre-hr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Croatian digital cadastral plan (DKP) land-use parts for stony ground and agricultural cover outside active farms"
+licence = "LicenseRef-HR-Otvorena-dozvola"
+licence_url = "https://narodne-novine.nn.hr/clanci/sluzbeni/2017_07_67_1577.html"
+attribution = "Državna geodetska uprava, digital cadastral plan, https://oss.uredjenazemlja.hr/oss/public/atom/atom_feed.xml. Reclassified for TrailView under the Croatian Open Licence, https://narodne-novine.nn.hr/clanci/sluzbeni/2017_07_67_1577.html."
+obligations = "Credit DGU, link the source and licence, include the last-modified dates of the selected packages and identify changes."
+fetch = { kind = "capture", url = "https://oss.uredjenazemlja.hr/oss/public/atom/atom_feed.xml" }
+hosts = ["api.uredjenazemlja.hr"]
+extent = [13.35, 42.37, 19.46, 46.56]
+version = "date"
+refresh = "manual"
+keep = "store"
 redistribute = true
 
 [[source]]

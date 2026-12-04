@@ -1,0 +1,5 @@
+name = "ARKOD agricultural parcels, 31 December 2025"
+sources = ["arkod-hr"]
+coverage = "Croatia"
+bytes_estimate = 759775232
+urls = ["https://www.apprrr.hr/wp-content/uploads/nipp/arkod_31_12_2025.gpkg"]

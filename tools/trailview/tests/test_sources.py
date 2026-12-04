@@ -61,6 +61,19 @@ class SpreadTest(unittest.TestCase):
 
 
 class CombineTest(unittest.TestCase):
+    def test_cretan_habitat_mosaics_only_contribute_a_shared_material(self):
+        entry = next(row for row in GROUND["material"]["sources"] if row["source"] == "natura-crete-gr")
+        bounds = [24, 35, 24.01, 35.01]
+        pairs = [("9290", "9540"), ("5420", "9540"), ("5420", None), ("9290", "unmapped")]
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "habitats.geojson"
+            pyogrio.raw.write(path, geometry=shapely.to_wkb([shapely.box(*bounds)] * len(pairs)),
+                              fields=["habitat4", "habitatmix"], field_data=[np.array(col, object) for col in zip(*pairs)],
+                              geometry_type="Polygon", crs="EPSG:4326", driver="GeoJSON")
+            units = sources.Units({path.name: path}, entry, bounds, sources.Legend(entry["legend"], M), path.with_suffix(".gpkg"))
+            _, codes, _ = units.within((-2e7, -2e7, 2e7, 2e7))
+            self.assertCountEqual(codes, [M["needleleaf-forest"], M["sclerophyllous-scrub"]])
+
     def test_an_authority_takes_what_it_names_but_the_water_and_a_refinement_only_what_it_names_more_precisely(self):
         fine = sources.refinements(GROUND["material"]["refines"], M)
         out = np.array([M["grassland"], M["inland-water"], M["forest"], M["heath"]], np.uint8)
@@ -99,6 +112,23 @@ class CombineTest(unittest.TestCase):
         self.assertEqual(cover.tolist(), [M[k] for k in ("bare-rock", "scree", "bare-rock", "sparse", "forest", "sparse")])
 
 
+    def test_active_croatian_parcels_mask_older_crops_but_keep_rock_in_karst_pasture(self):
+        surveys = {"cadastre-hr": [105, 103, 107, 602, 105, 602, 602],
+                   "land-cover-hr": [None, "222", "332", "321", "223", None, None],
+                   "arkod-hr": [411.0, 421.0, 321.0, 321.0, None, None, None]}
+
+        def units(files, entry, bounds, legend, path):
+            return lambda tile: np.array([0 if v is None else legend(v) for v in files], np.uint8)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
+                mock.patch.object(sources, "Units", side_effect=units):
+            steps = sources.chain("material", GROUND, VOCABULARY, surveys.get, [15, 44, 16, 45])
+        cover = np.array([M[name] for name in ("arable", "arable", "sparse", "grassland", "arable", "sparse", "forest")], np.uint8)
+        for step in steps:
+            cover = step(cover, None)
+        self.assertEqual(cover.tolist(), [M[k] for k in ("arable", "olive-grove", "bare-rock", "pasture", "olive-grove", "bare-rock", "forest")])
+
+
 class HeathTest(unittest.TestCase):
     def test_ground_that_greens_in_spring_is_heath_only_off_calcareous_rock(self):
         entry = next(entry for entry in GROUND["material"]["sources"] if entry.get("rule") == "satellite-heath")
@@ -134,6 +164,28 @@ class LithologyTest(unittest.TestCase):
                 for step in steps:
                     rock = step(rock, tile)
                 self.assertEqual(rock[int(y % 1 * tiles.TILE), int(x % 1 * tiles.TILE)], L[expected])
+
+    def test_estonian_sheets_supersede_overview_deposits_even_at_a_bedrock_exposure(self):
+        maps = {
+            "egt-bedrock-ee-200k": {"indeks": [2250300] * 5},
+            "egt-deposits-ee-200k": {"lito200": [40, 40, 80, 80, 40], "genees200": [100, 10, 40, 40, 10]},
+            "egt-deposits-ee-50k": {"litoloogia": [None, None, 20000, 290, 300], "stratigr": [None, None, 120, 140, 260]},
+        }
+
+        def units(fields, entry, bounds, legend, path):
+            return lambda tile: np.array([legend(v) for v in fields[entry["field"]]], np.uint8)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
+                mock.patch.object(sources, "Units", side_effect=units):
+            for layer, base, expected in [
+                ("lithology", "granite", ["unknown", "alluvium-colluvium", "dolomite", "unknown", "marl-clay"]),
+                ("material", "sparse", ["sand", "sand", "sparse", "sparse", "sparse"]),
+            ]:
+                codes = getattr(VOCABULARY, layer)
+                out = np.full(5, codes[base], np.uint8)
+                for step in sources.chain(layer, GROUND, VOCABULARY, maps.get, [24, 59, 25, 60]):
+                    out = step(out, None)
+                self.assertEqual(out.tolist(), [codes[k] for k in expected])
 
     def test_polish_till_masks_buried_rock_and_an_unmapped_sheet_keeps_the_fallback(self):
         maps = {"smgp-pl": ["Gliny zwalowe na wapieniach", "Granity", None, "Wapienie", "Wapienie"],

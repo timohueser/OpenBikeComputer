@@ -256,6 +256,16 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
+        columns = [field]
+        if entry["source"] == "natura-crete-gr":
+            columns.append("habitatmix")
+        if entry["source"] == "etak-ee" and layer != "E_304_lage_a":
+            # The Shapefile driver evaluates its filter on the selected fields.
+            columns.append("puis")
+            if layer == "E_306_margala_a":
+                where = "puis = 20"
+            elif layer == "E_303_haritav_maa_a":
+                where = "tyyp = 10 OR (tyyp = 20 AND puis = 10)"
         clip = None
         if entry["source"] in ("pyrenees-geology-ad", "pyrenees-quaternary-ad"):
             # Both maps span the Pyrenees. Only the Andorran portion enters this survey.
@@ -280,18 +290,22 @@ class Units(Burn):
                     source, layer_of = opened.enter_context(zipped_vector(source, layer, path.parent))
                 else:
                     source, layer_of = str(source), layer if name.endswith(".gpkg") else None
-                crs = pyogrio.read_info(source, layer=layer_of, **options)["crs"]
+                # ARKOD's 2025 GeoPackage declares SRS 0; its edition metadata specifies HTRS96/TM.
+                crs = "EPSG:3765" if entry["source"] == "arkod-hr" else pyogrio.read_info(source, layer=layer_of, **options)["crs"]
                 if crs not in transformers:
                     to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
                     transformers[crs] = (to_map.transform_bounds(*bounds, densify_pts=21),
                                          Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
                 box, to_tiles = transformers[crs]
                 for skip in itertools.count(0, UNITS_CHUNK):
-                    _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box, where=where,
+                    _, _, wkb, (values, *extra) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
                                                             skip_features=skip, max_features=UNITS_CHUNK, **options)
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
                     geometries = shapely.from_wkb(wkb)
                     keep = (codes > 0) & ~shapely.is_missing(geometries)
+                    if entry["source"] == "natura-crete-gr":
+                        # A mosaic locates neither habitat separately.
+                        keep &= np.array([not mix or legend(mix) == code for mix, code in zip(extra[0], codes)], bool)
                     if keep.any():
                         kept = shapely.transform(geometries[keep], lambda xy: np.stack(to_tiles.transform(xy[:, 0], xy[:, 1]), axis=-1))
                         selected = codes[keep]
@@ -341,6 +355,15 @@ def vector_files(files, entry, scratch):
             yield dataset.name, dataset
         return
     for name, source in sorted(files.items()):
+        if entry["source"] == "soils-bg":
+            # CMake's libarchive reads the institute's RAR-compressed Shapefile.
+            stem = "soil_shp/soil_1_400_000"
+            members = [stem + ext for ext in (".shp", ".shx", ".dbf", ".prj", ".cpg")]
+            with tempfile.TemporaryDirectory(dir=scratch) as work:
+                subprocess.run(["cmake", "-E", "tar", "xf", Path(source).resolve(), *members], cwd=work, check=True)
+                shape = Path(work) / members[0]
+                yield shape.name, shape
+            continue
         with open(source, "rb") as head:
             # By its signature: a store file's name is the last part of its URL, which may have no suffix.
             packed = head.read(6) == b"7z\xbc\xaf\x27\x1c"
@@ -478,7 +501,7 @@ class SurfaceLithology:
 
     def __call__(self, out, tile):
         surface = self.propose(tile)
-        return np.where(surface != 0, surface - 1, out)
+        return np.where((surface != 0) & (surface != CODES - 1), surface - 1, out)
 
 
 class Heath:
@@ -553,9 +576,18 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
             continue
-        surface = entry["source"] in ("smgp-pl", "mlp-pl", "smgt-pl", "pyrenees-quaternary-ad")
+        survey = entry.get("survey")
+        surface = survey == "egt-surface" or (layer == "lithology" and any(name == "unknown" for _, name in entry["legend"]["classes"]))
         encoding = {name: code + 1 for name, code in codes.items()} if surface else codes
         legend, protocol, found = Legend(entry["legend"], encoding), entry["protocol"], files(entry["source"])
+        if survey == "egt-surface" and entry["field"] in ("lito200", "litoloogia"):
+            # Thin drift and outcrops supersede coarser deposits while keeping the bedrock palette.
+            legend.exact.update({"20000": CODES - 1, "30000": CODES - 1})
+        if entry["source"] == "arkod-hr":
+            # An active parcel with an unrendered use (such as cleared vines) still masks the
+            # older survey. The reserved byte matches no material refinement.
+            identify = legend
+            legend = lambda value, identify=identify: identify(value) or CODES - 1
         if protocol == "osm":
             propose = next(burnt)
         elif protocol == "raster":
@@ -569,26 +601,34 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
                 masks[entry["source"]] = propose
         else:
             propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg")
+        if entry["source"] == "geology-cz":
+            propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
+        if survey in surveys:
+            surveys[survey].sources.append(propose)
+            continue
+        if survey:
+            propose = surveys[survey] = Survey(propose)
         if surface:
             steps.append(SurfaceLithology(propose))
             continue
-        if entry["source"] == "geology-cz":
-            propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
-        if (name := entry.get("survey")) in surveys:
-            surveys[name].sources.append(propose)
-            continue
-        if name:
-            propose = surveys[name] = Survey(propose)
         protected = keep
         if "on" in entry:
             protected = keep + [code for name, code in codes.items() if name not in entry["on"]]
         compatible = fine
-        if entry["source"] == "walous-be-wal":
+        if entry["source"] == "physical-blocks-bg":
+            # A single orchard block can include woodland.
+            compatible = fine.copy()
+            compatible[codes["orchard"], codes["forest"]] = False
+        elif entry["source"] == "walous-be-wal":
             # Tall crowns identify leaf type within woodland, including mixed stands. Herb cover
             # can correct a field edge but does not displace a surveyed orchard, pasture or habitat.
             woodland = ["forest", "mixed-forest", "broadleaf-forest", "needleleaf-forest"]
             compatible = refinements({"broadleaf-forest": woodland, "needleleaf-forest": woodland,
                                       "grassland": [*woodland, "arable"], "arable": [*woodland, "grassland"]}, codes)
+        elif entry["source"] == "habitats-fo":
+            grass = ["grassland", "rough-grass"]
+            compatible = refinements({"pasture": grass, "marsh": [*grass, "heath"], "heath": [*grass, "scrub"],
+                                      "bare-rock": ["sparse"]}, codes)
         elif entry["source"] == "protected-biotopes-ax":
             compatible = refinements({"broadleaf-forest": ["forest", "mixed-forest", "needleleaf-forest"],
                                       "marsh": ["bog"], "scree": ["sparse"]}, codes)
@@ -600,7 +640,7 @@ def entry_of(source, ground):
     """The entry of `source` with a captured protocol."""
     for layer in ("material", "lithology"):
         for entry in ground[layer]["sources"]:
-            if entry["source"] == source and (source == "bare-ground-ax" or entry.get("protocol") in CAPTURED):
+            if entry["source"] == source and (source in ("bare-ground-ax", "cadastre-hr", "mires-by", "glc-fcs30d-by") or entry.get("protocol") in CAPTURED):
                 return entry
     raise ValueError(f"{source} is no captured source of {GROUND.name}")
 
@@ -619,6 +659,18 @@ def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
         from .scalgo import fetch_windows
 
         fetch_windows(data_registry.SOURCES[source], entry, bounds, out)
+    elif source == "glc-fcs30d-by":
+        from . import glc_fcs30d
+
+        glc_fcs30d.capture(data_registry.SOURCES[source]["fetch"]["url"], bounds, out)
+    elif source == "mires-by":
+        from . import peatlands_by
+
+        peatlands_by.fetch(data_registry.SOURCES[source]["fetch"]["url"], bounds, out)
+    elif source == "cadastre-hr":
+        from .croatia import fetch_cadastre
+
+        fetch_cadastre(data_registry.SOURCES[source]["fetch"]["url"], entry, bounds, out)
     elif entry["protocol"] == "archive-features":
         fetch_archive(archive, work, entry, bounds, out, tolerance)
     elif entry["protocol"] == "asig-kml":
@@ -702,7 +754,7 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
     three requests at a time. A batch that lacks ids, as past the service's transfer limit, asks again
     for those. An id that the service no longer has is left out, up to VANISHED of the ids."""
     west, south, east, north = bounds
-    if entry.get("source") in ("mlp-pl", "wetlands-ad"):
+    if entry.get("source") in ("mlp-pl", "wetlands-ad", "topo20-fo-surface"):
         # These class fields are ArcGIS integers. LIKE on a number is invalid.
         where = f"{entry['field']} IN ({','.join(str(int(code)) for code, _ in legend.classes)})"
     elif entry.get("source") == "protected-biotopes-ax":
@@ -749,7 +801,11 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
     by `tolerance` degrees: `features-NNNNN.geojson`, ARCHIVE_PAGE each in the order of their ids. The
     file is read from its copy in `work`: a read in a deflated member inflates it from its start."""
     geopackage = {"geology-nl": "GKNederlandGeolVlak.gpkg", "geology-ch": "GC-V-CH/de/GeoCover_CH.gpkg", "land-cover-de": "lbm-de_2024/LBMDE.gpkg"}.get(entry["source"])
-    if entry["source"] == "land-cover-it-52":
+    if entry["source"] == "land-cover-hr":
+        from .croatia import topographic_cover
+
+        path = topographic_cover(archive, work)
+    elif entry["source"] == "land-cover-it-52":
         from .italy import tuscany_shape
 
         path = tuscany_shape(archive, work, entry["layer"])

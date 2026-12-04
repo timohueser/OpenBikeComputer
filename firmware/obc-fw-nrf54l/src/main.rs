@@ -3,14 +3,13 @@
 //! BLE stack and the USB device plane; `ble::run` and `usb::run` are spawned beside the ride loop
 //! and share RRAM settings through [`SharedSettings`].
 //!
-//! `--no-default-features` is mandatory: it swaps the critical-section implementation to MPSL's.
 //! embassy-time runs on the GRTC (`time-driver-grtc`) because the nRF54L has no legacy RTC time
 //! driver. MPSL requires HFCLK from the crystal. LFCLK stays on the MPSL-calibrated internal RC,
 //! because the XO load caps are unprogrammed (see `ble.rs`).
 //!
 //! Memory: `build.rs` generates `memory.x`. The application starts at 0x0000_8000 — the 32K below
-//! holds the `obc-boot` bootloader — and the RRAM top holds the `BOOT_STATE` (0x0017_B000) and
-//! `SETTINGS` (0x0017_C000) pages. Never hard-code flash addresses: the bootloader sets VTOR
+//! holds the `obc-boot` bootloader — and the RRAM top holds the `BOOT_STATE` and `SETTINGS` pages,
+//! whose addresses only `build.rs` names. Never hard-code flash addresses: the bootloader sets VTOR
 //! before the jump, so the linker map is the only authority. The M33 gets the SRAM below the
 //! coprocessor carves; `firmware/tools/resource_baseline.json` holds the RAM and stack gates.
 
@@ -73,10 +72,8 @@ mod link;
 // The link-control cache and RRAM hand-offs for Config, bonding, clock and DFU requests.
 mod link_control;
 
-// The radio is not optional: MPSL provides the critical-section implementation, its radio timing
-// forbids the interrupt-disable kind, and two implementations give duplicate link symbols. The
-// one build carries the ride loop, the radio and the USB plane; `debug-uart` (VCOM-fed ride)
-// composes with it.
+// The critical-section implementation that MPSL's radio timing needs.
+mod cs_impl;
 
 use defmt::info;
 use defmt_rtt as _;
@@ -971,10 +968,8 @@ async fn main(_spawner: Spawner) {
         };
 
         // The persistent settings store over the carved RRAM page. Built here, where `p` is live,
-        // and moved into the ride loop. Every boot bumps the persisted boot counter.
+        // and moved into the ride loop.
         let mut settings_store = settings::RramSettingsStore::new(p.RRAMC);
-        let boot_count = settings_store.bump_boot_count(reset_reas);
-        defmt::info!("boot #{=u32}", boot_count);
 
         // Snapshot the running image's version off the DFU boot-state page before any plane that
         // publishes it exists: the BLE DIS strings and the USB device-info request both serve it, and

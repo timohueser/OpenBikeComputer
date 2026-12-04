@@ -1,0 +1,4 @@
+name = "Estonian Topographic Database, land-use polygons"
+sources = ["etak-ee"]
+coverage = "Estonia"
+urls = ["https://geoportaal.maaruum.ee/index.php?lang_id=2&plugin_act=otsing&andmetyyp=ETAK&dl=1&f=ETAK_Eesti_SHP_kolvikud.zip&page_id=618"]

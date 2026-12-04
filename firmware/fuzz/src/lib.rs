@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use obc_formats::io::{ByteSource, Error};
 
 pub mod app_frame;
+pub mod att;
 pub mod boot;
 pub mod codecs;
 pub mod dfu_armer;
@@ -41,6 +42,7 @@ pub const TARGETS: &[Target] = &[
     ("route", route::run, route::seeds),
     ("ride_trip", ride_trip::run, ride_trip::seeds),
     ("app_frame", app_frame::run, app_frame::seeds),
+    ("att", att::run, att::seeds),
 ];
 
 /// The steering bytes at the front of an input. A read past the end gives zeros, so every input
