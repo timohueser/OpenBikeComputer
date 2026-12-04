@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use obc_dfu::engine::{self, RRAM_LINE_LEN};
 use obc_dfu::{
-    crc32, encode_stage_header, sp_geometry, validate_stage, verdict, BootState, Extent, Rung,
+    crc32, sp_geometry, validate_stage, verdict, BootState, Extent, Rung,
     ImageHeader, InstallIo, IoError, LastOutcome, Outcome, OutcomeKind, Slot, StagedRef, APP_SLOT_BASE, APP_SLOT_LEN,
     ATTEMPT_LINES, HEADER_LEN, MAX_EXTENTS, PAD_BYTE, PAGE_LEN, SD_BLOCK_LEN, STAGE_HEADER_LEN, STAGE_LEN,
 };
@@ -349,17 +349,14 @@ fn arm(input: &mut Input<'_>) {
 }
 
 /// The staged sEMMC image in RRAM, which the bootloader runs on the coprocessor before it can
-/// read the card. `sealed` writes the stage header over the blob, so its CRC is right.
+/// read the card. The stage header pins one image by its CRC, so `sealed` hands the bytes after
+/// the header to `sp_geometry` as a stage that passed.
 fn blob(bytes: &[u8], sealed: bool) {
     let mut carve = vec![0u8; STAGE_LEN];
     let n = bytes.len().min(STAGE_LEN);
     carve[..n].copy_from_slice(&bytes[..n]);
-    if sealed && n > STAGE_HEADER_LEN {
-        if let Some(stage_header) = encode_stage_header(&bytes[STAGE_HEADER_LEN..n]) {
-            carve[..STAGE_HEADER_LEN].copy_from_slice(&stage_header);
-        }
-    }
-    let Some(blob) = validate_stage(&carve) else { return };
+    let blob = if sealed { Some(&bytes[STAGE_HEADER_LEN.min(n)..n]) } else { validate_stage(&carve) };
+    let Some(blob) = blob else { return };
     let Some(geometry) = sp_geometry(blob, RAM_CARVE) else { return };
     // What `BootSemmc` relies on when it copies the image into the carve and clears the rest.
     assert!(blob.len() <= geometry.code_bytes && geometry.code_bytes <= geometry.vri_offset);

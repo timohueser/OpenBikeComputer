@@ -154,10 +154,10 @@ pub(crate) use init;
 /// Read and clear the secure RESET block's write-one-to-clear reason register.
 macro_rules! take_reset_reason {
     () => {{
-        const RESETREAS: *mut u32 = 0x5010_E600 as *mut u32;
-        let v = unsafe { RESETREAS.read_volatile() };
-        unsafe { RESETREAS.write_volatile(v) };
-        v
+        let reason = embassy_nrf::pac::RESET_S.resetreas();
+        let v = reason.read();
+        reason.write_value(v);
+        v.0
     }};
 }
 pub(crate) use take_reset_reason;

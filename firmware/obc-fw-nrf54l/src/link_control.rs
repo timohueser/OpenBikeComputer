@@ -28,7 +28,7 @@ use obc_link::flat::wire::PackageRef;
 static INSTALL_REQUEST: Signal<CriticalSectionRawMutex, PackageRef> = Signal::new();
 
 pub(crate) fn request_install(package: PackageRef) -> Result<(), obc_link::flat::Refusal> {
-    if crate::link::recording() || INSTALL_REQUEST.signaled() {
+    if crate::link::recording() || crate::dfu::unkept() || INSTALL_REQUEST.signaled() {
         return Err(obc_link::flat::Refusal::plain(obc_link::flat::ErrorCode::Busy));
     }
     INSTALL_REQUEST.signal(package);

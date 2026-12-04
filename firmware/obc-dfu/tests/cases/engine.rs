@@ -709,6 +709,16 @@ fn restore_at_five() {
     assert!(matches!(io.state(), BootState::Idle { installed: Some(h), previous: None, .. } if h == snapshot.header));
 }
 
+/// A restore whose attempt line does not take puts the `Idle` back, `previous` and all.
+#[test]
+fn a_restore_whose_line_fails_puts_the_idle_back() {
+    let (mut io, state, _rb_img, _snapshot, _) = with_snapshot(false);
+    io.fail_page_lines = true;
+    assert_eq!(io.run(5), Outcome::GaveUp);
+    assert_eq!(io.count_write_lines(), 0);
+    assert_eq!(io.state(), state);
+}
+
 /// A power cut in the restore's flash resumes it as a rollback, at a power-on's count of 1.
 #[test]
 fn a_restore_cut_mid_flash_resumes() {

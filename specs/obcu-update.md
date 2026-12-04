@@ -412,7 +412,11 @@ Other writes:
 | app | a restart the rider or the host asked for, power-off | `0` |
 
 At the 10 minutes the app also confirms a trial (§2.2) and names an image the page does not: an
-unsigned header over the whole slot, so an arm can snapshot it. A fault, a panic, a watchdog reset
+unsigned header over the linked image (the slot up to the end of `.data`'s load copy), with the
+version `<package version>+<git hash>`, so an arm can snapshot it. An arm names it the same way
+first, so a factory image has a rollback. Only an `Idle` page arms: until the keep confirms a
+trial, its snapshot is the only one in reserve, so an arm is refused (`ArmError::NotKept`) and an
+install request is answered `busy`. A fault, a panic, a watchdog reset
 and a reset for a failure the app cannot recover from write nothing, so the next entry counts them.
 
 ### 4.2 Watchdog

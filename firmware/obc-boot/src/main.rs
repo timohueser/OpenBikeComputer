@@ -52,10 +52,6 @@ const BACKOFF_MAX_MS: u32 = 8_000;
 /// is a failed bring-up or read, a triple blink and a backoff, so ten rounds are about a minute.
 const CARD_ROUNDS: u32 = 10;
 
-/// The secure RESET block's reason register. A power-on leaves it 0. Only the app clears it, so a
-/// reset the bootloader causes still reads nonzero at the next entry.
-const RESETREAS: *const u32 = 0x5010_E600 as *const u32;
-
 /// The BOOT_STATE RRAM page, read in place. The address comes from the `__boot_state_base`
 /// linker symbol, the same convention as the app's `__settings_base`: the magic address lives
 /// only in the linker scripts. RRAM is memory-mapped for reads, so a shared borrow of the page
@@ -124,8 +120,9 @@ fn main() -> ! {
 fn count_at_entry() -> u32 {
     // SAFETY: the word is the first 16 bytes of SRAM, which neither image links.
     let word = unsafe { (obc_dfu::COUNT_WORD as *const [u8; count::WORD_LEN]).read_volatile() };
-    // SAFETY: an always-readable register of the secure RESET block.
-    let power_on = unsafe { RESETREAS.read_volatile() } == 0;
+    // A power-on leaves RESETREAS 0. Only the app clears it, so a reset the bootloader causes
+    // still reads nonzero at the next entry.
+    let power_on = embassy_nrf::pac::RESET_S.resetreas().read().0 == 0;
     let attempts = count::at_entry(&word, power_on);
     // The lab's short band: the park ends at the fifth entry of the band, not at the 150th.
     #[cfg(feature = "lab-short-band")]
@@ -215,7 +212,7 @@ fn boot(p: embassy_nrf::Peripherals, attempts: u32) -> (Outcome, Option<Watchdog
     let mut backoff = BACKOFF_MIN_MS;
     let mut rounds = 0;
     let outcome = loop {
-        if reads_card && (card.is_none() || rounds == CARD_ROUNDS) {
+        if rounds == CARD_ROUNDS || (reads_card && card.is_none()) {
             let mut io = install::BootIo::new(None, &mut rram, &mut led, dog, &mut com, boot_state_base());
             break engine::card_lost(boot_state_page(), attempts, &slot, &mut io);
         }
