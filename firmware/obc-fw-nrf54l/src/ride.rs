@@ -397,11 +397,12 @@ fn nav_finish(
         (p.settles(), n, d)
     });
     let hw = stackmeter::rescan(now);
-    // `exhausted` is the range tier; `no-path` the generic one.
+    // `exhausted` is the range tier, `map-read` a failed card read, `no-path` the generic one.
     let outcome_str = match &result {
         Ok(_) => "ok",
         Err(obc_app::navigator::NavigatorError::Plan(NavError::NoPath)) => "no-path",
         Err(obc_app::navigator::NavigatorError::Plan(NavError::Exhausted)) => "exhausted",
+        Err(obc_app::navigator::NavigatorError::Plan(NavError::Read)) => "map-read",
         Err(obc_app::navigator::NavigatorError::Store) => "store",
         Err(obc_app::navigator::NavigatorError::SourceChanged) => "source-changed",
         Err(obc_app::navigator::NavigatorError::Workspace) => "workspace",

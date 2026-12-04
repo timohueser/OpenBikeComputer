@@ -728,6 +728,14 @@ expect = "NavFail"
 args = ["--gpx", "{upgpx}", "--at", "25", "--inject", "detour-fail=exhausted"]
 
 [[frame]]
+name = "detour-fail-card"
+map = "{monaco}"
+env = "monaco-route"
+script = "{detour_pre} C d p w p"
+expect = "NavFail"
+args = ["--gpx", "{upgpx}", "--at", "25", "--inject", "detour-fail=mapread"]
+
+[[frame]]
 name = "detour-committed"
 map = "{monaco}"
 env = "monaco-route"
