@@ -721,6 +721,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_pinned_download_can_verify_the_bytes_when_get_omits_the_listed_day() {
+        let scratch = Scratch::new("pinned-undated");
+        let (url, _) = serve(|_, _| {
+            let mut reply = whole(b"raster");
+            reply.headers.clear();
+            reply
+        });
+        let path = scratch.0.join("raster");
+        let date_only = Expect { modified_by: Some("2000-01-01"), ..Expect::default() };
+        assert!(quick().download_to(&path, &url, &date_only).unwrap_err().contains("after the version"));
+        let wrong = Expect { sha256: Some("wrong"), ..date_only };
+        assert!(quick().download_to(&path, &url, &wrong).unwrap_err().contains("SHA-256"));
+        let digest = sha256_hex(b"raster");
+        let pinned = Expect { sha256: Some(&digest), ..date_only };
+        assert_eq!(quick().download_to(&path, &url, &pinned).unwrap().sha256, digest);
+    }
+
+    #[test]
     fn an_archive_resumes_a_stopped_run_and_enforces_its_reviewed_identity() {
         let scratch = Scratch::new("archive-download");
         let path = scratch.0.join("wiki.json.gz");
