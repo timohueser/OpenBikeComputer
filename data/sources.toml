@@ -2286,6 +2286,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-ua"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Named clay and igneous rock units in the national 1:1,000,000 geological survey"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Overview geological maps of Ukraine, State Service of Geology and Subsoil of Ukraine (CC BY 4.0), reclassified and rasterized for TrailView."
+obligations = "Credit the geological service, link the licence and indicate modifications"
+fetch = { kind = "http", url = "https://data.gov.ua/dataset/a0bfef42-e614-44aa-9219-6a4af55081d6/resource/76d1cdd8-b9b3-4f98-817b-f88a634bf4a9/download/ogliadovi-geologichni-karti.zip" }
+extent = [22.1342, 44.3863, 40.2350, 52.3780]
+version = "digest"
+start = "51225e152bb5f7b70f6c28c7261cec73b26667b52d13c3c47e65a9597520dde6"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "geology-rs"
 kind = "data"
 group = "Land cover and imagery"
