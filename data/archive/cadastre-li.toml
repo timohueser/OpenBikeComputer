@@ -1,0 +1,16 @@
+name = "Amtliche Vermessung, Bodenbedeckung"
+sources = ["cadastre-li"]
+coverage = "Liechtenstein"
+urls = [
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Balzers",
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Eschen",
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Gamprin",
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Mauren",
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Planken",
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Ruggell",
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Schaan",
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Schellenberg",
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Triesen",
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Triesenberg",
+  "https://service.geo.llv.li/download/getfile.php?theme=av_Vaduz",
+]
