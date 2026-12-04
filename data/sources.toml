@@ -2219,6 +2219,23 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "cross-border-cover-ro"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "SPATIAL land-cover polygons in seven Romanian counties along the Bulgarian border, interpreted from 2011–13 imagery"
+licence = "LicenseRef-OGL-ROU-1.0"
+licence_url = "https://data.gov.ro/pages/licence"
+attribution = "Acoperirea terenurilor în aria transfrontalieră România–Bulgaria, Ministerul Dezvoltării Regionale și Administrației Publice, proiectul SPATIAL, reclassified for TrailView. Conține informații publice în baza Licenței pentru Guvernare Deschisă v1.0. https://data.gov.ro/dataset/acoperirea-terenurilor-aria-transfro-bg"
+obligations = "Give the source, OGL notice and dataset address, identify modifications and avoid suggesting official status"
+fetch = { kind = "http", url = "https://data.gov.ro/dataset/092425a1-90c6-4461-b1a6-6f5b0f72748f/resource/{part}" }
+extent = [21.95, 43.51, 29.02, 45.20]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "land-cover-md"
 kind = "data"
 group = "Land cover and imagery"
