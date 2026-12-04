@@ -1366,6 +1366,24 @@
         }
       },
       {
+        "source": "shores-is",
+        "protocol": "vector",
+        "layer": "ni_vg25v_fl_20170323",
+        "field": "vg3",
+        "combine": "authority",
+        "on": ["sparse", "sand", "bare-rock", "beach", "bare-soil"],
+        "about": "The sandy-shore group F2.1 includes mobile sand F2.11. Only named rocky substrates and sandy shores type exposed ground. Mud, mixed sediment, untyped shores and freshwater have no class.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["F1.1", "bare-rock"],
+            ["F1.2", "bare-rock"],
+            ["F1.3", "bare-rock"],
+            ["F2.1", "beach"]
+          ]
+        }
+      },
+      {
         "source": "habitats-ee",
         "protocol": "vector",
         "layer": "natura_elupaikPolygon",
@@ -3887,6 +3905,77 @@
         "legend": {
           "match": "prefix",
           "classes": [["30.", "alluvium-colluvium"], ["31.", "alluvium-colluvium"], ["32.", "alluvium-colluvium"]]
+        }
+      },
+      {
+        "source": "geology-is",
+        "protocol": "vector",
+        "layer": "j600v_jardlog_2utg_fl",
+        "field": "FLOKKUR",
+        "combine": "authority",
+        "about": "The map classes combine formation, composition and age. Basic to intermediate lavas and acidic lavas have separate palettes. Outwash plains carry loose sediment. Mixed lava and hyaloclastite retain the continental lithology.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["bold", "basalt-lava"],
+            ["bnew", "basalt-lava"],
+            ["hraun", "basalt-lava"],
+            ["sold", "felsic-lava"],
+            ["snew", "felsic-lava"],
+            ["sn", "alluvium-colluvium"]
+          ]
+        }
+      },
+      {
+        "source": "geology-is-west",
+        "protocol": "vector",
+        "layer": "j100v_vesturgosbelti_berggrunnur_1utg_fl",
+        "field": "jardmLandm",
+        "combine": "authority",
+        "about": "Lava takes its silica class, including the Hallmundarhraun flow. Tuff takes its formation regardless of composition. Unclassified subglacial units keep the earlier rock.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["hra/bas", "basalt-lava"],
+            ["hra02/bas", "basalt-lava"],
+            ["hra08/bas", "basalt-lava"],
+            ["hra12/bas", "basalt-lava"],
+            ["hra/sur", "felsic-lava"],
+            ["tuff/sur", "tuff"],
+            ["tuff/", "tuff"]
+          ]
+        }
+      },
+      {
+        "source": "geology-is-west",
+        "protocol": "vector",
+        "layer": "j100v_vesturgosbelti_jardgrunnur_1utg_fl",
+        "field": "setgerd",
+        "combine": "authority",
+        "about": "Fluvial deposits cover the bedrock. Glacial sediment hides it without assigning a grain size.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["A", "alluvium-colluvium"],
+            ["J", "unknown"]
+          ]
+        }
+      },
+      {
+        "source": "geology-is-east",
+        "protocol": "vector",
+        "layer": "j100v_austurland_berggrunnur_1utg_fl",
+        "field": "myndunIS",
+        "combine": "authority",
+        "about": "The Icelandic formation name identifies basalt, rhyolite and tuff, including the Þingmúli rhyolite and the individual tholeiitic flows. Sediment and composite lava retain the preceding rock.",
+        "legend": {
+          "match": "word",
+          "classes": [
+            ["basaltinnskot", "dolerite"],
+            ["basalt", "basalt-lava"],
+            ["ríólít", "felsic-lava"],
+            ["túff", "tuff"]
+          ]
         }
       },
       {

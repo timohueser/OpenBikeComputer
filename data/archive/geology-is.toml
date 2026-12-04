@@ -1,0 +1,4 @@
+name = "Berggrunnur 1:600 000, second edition"
+sources = ["geology-is"]
+coverage = "Iceland"
+urls = ["https://atlas.lmi.is/heikir/downloadData/natt_j600v_berg_epsg_5325.zip"]
