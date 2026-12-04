@@ -16,13 +16,13 @@ mod gatt;
 mod lifecycle;
 mod sensors;
 mod state;
+mod trng;
 mod v4;
 
 pub use state::app_ble_status;
 
 pub use state::wait_status_change;
 
-pub(crate) use state::set_usb_radio_inhibited;
 pub use state::{set_radio_enabled, set_sensor_discovery, take_bond_outcome, try_forget_bond};
 
 pub use sensors::{request_forget_sensor, request_save_sensor, sensor_scan_hits, sensor_slot_status, SensorSlotState};
@@ -33,8 +33,7 @@ use defmt::{info, unwrap, warn};
 use embassy_executor::Spawner;
 use embassy_futures::join::{join, join4};
 use embassy_futures::select::{select, select4, Either, Either4};
-use embassy_nrf::mode::Blocking;
-use embassy_nrf::{cracen, peripherals, Peri};
+use embassy_nrf::{peripherals, Peri};
 use embassy_time::Timer;
 use nrf_sdc::mpsl::MultiprotocolServiceLayer;
 use nrf_sdc::{self as sdc, mpsl};
@@ -89,7 +88,7 @@ pub(crate) type Resources =
 pub(crate) const MPSL_BYTES: usize = core::mem::size_of::<MultiprotocolServiceLayer<'static>>();
 pub(crate) const HOST_RESOURCES_BYTES: usize = core::mem::size_of::<Resources>();
 pub(crate) const PACKET_POOL_BYTES: usize = core::mem::size_of::<DefaultPacketPool>();
-pub(crate) const CRACEN_BYTES: usize = core::mem::size_of::<cracen::Cracen<'static, Blocking>>();
+pub(crate) const CRACEN_BYTES: usize = core::mem::size_of::<trng::Trng>();
 /// The shared [`LinkControl`] lives in [`crate::link`], because every transport uses the same
 /// settings and hand-offs. The report keeps the `ble_object_store` metric key for baseline
 /// compatibility.
@@ -113,7 +112,7 @@ pub const RESIDENT_BYTES: usize = MPSL_BYTES
 
 // Written exactly once in [`run`], never aliased.
 static mut MPSL: MaybeUninit<MultiprotocolServiceLayer<'static>> = MaybeUninit::uninit();
-static mut RNG: MaybeUninit<cracen::Cracen<'static, Blocking>> = MaybeUninit::uninit();
+static mut RNG: MaybeUninit<trng::Trng> = MaybeUninit::uninit();
 static mut SDC_MEM: MaybeUninit<sdc::Mem<SDC_MEM_SIZE>> = MaybeUninit::uninit();
 static mut RESOURCES: MaybeUninit<Resources> = MaybeUninit::uninit();
 static mut GAP_NAME: MaybeUninit<heapless::String<48>> = MaybeUninit::uninit();
@@ -169,7 +168,7 @@ async fn mpsl_task(mpsl: &'static MultiprotocolServiceLayer<'static>) -> ! {
 /// Keep this in lockstep with the `required_memory` probe in [`run`].
 fn build_sdc<'d, const N: usize>(
     p: nrf_sdc::Peripherals<'d>,
-    rng: &'d mut cracen::Cracen<'static, Blocking>,
+    rng: &'d mut trng::Trng,
     mpsl: &'d MultiprotocolServiceLayer,
     mem: &'d mut sdc::Mem<N>,
 ) -> Result<nrf_sdc::SoftdeviceController<'d>, nrf_sdc::Error> {
@@ -237,7 +236,7 @@ pub async fn run(
     spawner.spawn(unwrap!(mpsl_task(mpsl)));
 
     // The LL pulls its crypto randomness from CRACEN (the nRF54L has no legacy RNG peripheral).
-    let rng = unsafe { init_static(core::ptr::addr_of_mut!(RNG), cracen::Cracen::new_blocking(cracen_p)) };
+    let rng = unsafe { init_static(core::ptr::addr_of_mut!(RNG), trng::Trng::new(cracen_p)) };
 
     // Log the exact SDC memory requirement for this config — the number `SDC_MEM_SIZE` pins.
     match sdc::Builder::new().and_then(|b| {
@@ -521,11 +520,11 @@ async fn link_control(
 /// delivers LE advertising reports only through an [`EventHandler`] on the rx runner, so the sensor
 /// manager's [`sensors::ScanEventHandler`] parses each report here. The handler is inert unless the
 /// manager has a scan armed.
+///
+/// The runner returns only on an error of the whole stack: the vendored host ends a link for an
+/// error of that link. It cannot start again over its old state, so the device resets.
 async fn host_task<C: Controller, P: PacketPool>(mut runner: Runner<'_, C, P>) -> ! {
-    loop {
-        if let Err(e) = runner.run_with_handler(&sensors::ScanEventHandler).await {
-            let e = defmt::Debug2Format(&e);
-            defmt::panic!("ble: host runner error: {:?}", e);
-        }
-    }
+    let result = runner.run_with_handler(&sensors::ScanEventHandler).await;
+    defmt::error!("ble: host runner ended: {:?}, resetting", defmt::Debug2Format(&result));
+    crate::board::reset()
 }

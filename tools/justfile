@@ -774,6 +774,7 @@ doctor *args:
     ck just     "just"                      'command -v just'   'obc doctor --install'
     ck thumbv8m "device target (thumbv8m)"  'rustup target list --installed | grep -q thumbv8m.main-none-eabihf' 'obc doctor --install'
     ck wasm     "wasm target (docs demo)"   'rustup target list --installed | grep -q wasm32-unknown-unknown'     'obc doctor --install'
+    ck cmake    "CMake (GEOS build, Bulgarian soil map)" 'command -v cmake' 'install cmake with your system package manager'
     ck geos     "GEOS (obc-pack, workspace)" '[[ -f "$HOME/.obc-geos-env.sh" ]] && { source "$HOME/.obc-geos-env.sh"; command -v geos-config; }' 'obc doctor --install (builds GEOS ≥3.14 from source)'
     ck osmium   "Osmium (planet bake)"      'command -v osmium' 'install osmium-tool with your system package manager'
     ck riscv    "RISC-V gcc (board FLPR)"   'command -v riscv64-elf-gcc || command -v riscv-none-elf-gcc || command -v riscv64-unknown-elf-gcc || { [[ -n "${RISCV_GCC:-}" && -x "${RISCV_GCC:-/nonexistent}" ]]; }' 'obc doctor --install (fetches an xPack toolchain)'
@@ -802,6 +803,7 @@ doctor *args:
       cargo)    _err "install Rust yourself: https://rustup.rs" ;;
       node)     _err "install Node 22+ via your system package manager (needs sudo)" ;;
       osmium)   _err "install osmium-tool via your system package manager" ;;
+      cmake)    _err "install cmake via your system package manager" ;;
     esac; done
     printf '\n'; _say "done — re-run 'obc doctor' to confirm"
 

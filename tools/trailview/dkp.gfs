@@ -1,0 +1,13 @@
+<GMLFeatureClassList>
+  <GMLFeatureClass>
+    <Name>NACINI_UPORABE</Name>
+    <ElementPath>NACINI_UPORABE</ElementPath>
+    <GeometryElementPath>GEOM</GeometryElementPath>
+    <SRSName>EPSG:3765</SRSName>
+    <PropertyDefn>
+      <Name>SIFRA_NACINA_UPORABE_ZEMLJISTA</Name>
+      <ElementPath>SIFRA_NACINA_UPORABE_ZEMLJISTA</ElementPath>
+      <Type>Integer</Type>
+    </PropertyDefn>
+  </GMLFeatureClass>
+</GMLFeatureClassList>

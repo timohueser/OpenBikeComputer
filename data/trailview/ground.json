@@ -77,6 +77,56 @@
         }
       },
       {
+        "source": "physical-blocks-bg",
+        "protocol": "vector",
+        "layer": "Physical_blocks_13032026_*",
+        "field": "USAGECODE",
+        "combine": "refine",
+        "about": "Final 2025 physical land use. Each district extent comes from its Shapefile bounds in UTM zone 35N, rounded out to hundredths of a degree.",
+        "parts": {
+          "01_BLG/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_BLG.zip": [22.85, 41.3, 24.13, 42.2],
+          "02_BGS/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_BGS.zip": [26.57, 41.9, 28.06, 42.99],
+          "03_VAR/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VAR.zip": [27.06, 42.82, 28.07, 43.61],
+          "04_VTR/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VTR.zip": [25.06, 42.76, 26.18, 43.67],
+          "05_VID/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VID.zip": [22.32, 43.37, 23.1, 44.23],
+          "06_VRC/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VRC.zip": [23.28, 42.98, 24.36, 43.83],
+          "07_GAB/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_GAB.zip": [24.84, 42.72, 25.64, 43.22],
+          "08_KRZ/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_KRZ.zip": [24.98, 41.23, 25.96, 41.92],
+          "09_KNL/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_KNL.zip": [22.33, 42.0, 23.54, 42.69],
+          "10_LOV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_LOV.zip": [23.94, 42.69, 25.17, 43.39],
+          "11_MON/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_MON.zip": [22.71, 43.09, 23.68, 43.86],
+          "12_PAZ/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PAZ.zip": [23.72, 41.66, 24.57, 42.64],
+          "13_PER/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PER.zip": [22.43, 42.33, 23.32, 42.92],
+          "14_PVN/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PVN.zip": [23.92, 43.18, 25.31, 43.78],
+          "15_PDV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PDV.zip": [24.35, 41.67, 25.37, 42.81],
+          "16_RAZ/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_RAZ.zip": [26.14, 43.32, 27.04, 43.97],
+          "17_RSE/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_RSE.zip": [25.44, 43.3, 26.47, 44.04],
+          "18_SLS/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SLS.zip": [26.35, 43.64, 27.7, 44.15],
+          "19_SLV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SLV.zip": [25.8, 42.24, 26.73, 43.05],
+          "20_SML/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SML.zip": [24.03, 41.28, 25.19, 41.96],
+          "21_SOF/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SOF.zip": [23.03, 42.39, 23.72, 42.91],
+          "22_SFO/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SFO.zip": [22.72, 42.05, 24.52, 43.24],
+          "23_SZR/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SZR.zip": [24.97, 42.0, 26.2, 42.82],
+          "24_DOB/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_DOB.zip": [27.19, 43.3, 28.62, 44.02],
+          "25_TGV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_TGV.zip": [25.94, 42.94, 26.81, 43.56],
+          "26_HKV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_HKV.zip": [25.2, 41.3, 26.59, 42.22],
+          "27_SHU/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SHU.zip": [26.54, 42.89, 27.45, 43.73],
+          "28_JAM/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_JAM.zip": [26.13, 41.92, 27.07, 42.7]
+        },
+        "legend": {
+          "match": "code",
+          "classes": [["012", "rice"], ["021", "vineyard"], ["022", "orchard"], ["040", "pasture"]]
+        }
+      },
+      {
+        "source": "soils-bg",
+        "protocol": "vector",
+        "field": "S_LAT",
+        "combine": "refine",
+        "about": "Only the Sands unit refines sparse cover. Soil texture alone does not identify exposed sand.",
+        "legend": {"match": "code", "classes": [["36.Sands", "sand"]]}
+      },
+      {
         "source": "land-cover-ie",
         "protocol": "archive-features",
         "layer": "NATIONAL_LAND_COVER_MAP_ITM",
@@ -417,6 +467,232 @@
         }
       },
       {
+        "source": "epm-farmland-gr",
+        "protocol": "vector",
+        "field": "NAME",
+        "combine": "refine",
+        "about": "Only single perennial crop labels identify a field. Annual declarations have no recorded crop year.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Ελαιώνες πιστοποιημένης ελαιοκαλλιέργειας", "olive-grove"],
+            ["Λοιποί αμπελώνες για παραγωγή οίνου", "vineyard"],
+            ["Λοιποί αμπελώνες για επιτραπέζια χρήση", "vineyard"],
+            ["Πυρηνόκαρπα", "orchard"],
+            ["Ροδακινιές μεταποίησης", "orchard"],
+            ["Καρποί με κέλυφος", "orchard"],
+            ["Μηλοειδή", "orchard"]
+          ]
+        }
+      },
+      {
+        "source": "epm-habitats-gr",
+        "protocol": "vector",
+        "field": "HABITAT4",
+        "combine": "authority",
+        "on": ["forest", "scrub", "heath", "grassland", "marsh", "sparse", "arable", "moss-lichen"],
+        "about": "Each part is a CC BY 3.0 study. Code 1066 needs the local fruit-tree name because East Crete also uses it for planted forest. Mixed crops and marine habitats have no class.",
+        "parts": {
+          "EPM01A_L14_Hab_Types_v04_r00": [25.32, 40.38, 26.32, 41.28],
+          "EPM01B_L14_Hab_Types_v03_r00": [23.97, 40.69, 25.76, 41.58],
+          "EPM02B2_L14_Hab_Types_v02_r00": [23.99, 40.11, 24.41, 40.46],
+          "EPM03A_L14_Hab_Types_v03_r00": [20.95, 40.47, 21.35, 40.89],
+          "EPM03B_L14_Hab_Types_v01_r00": [21.65, 40.43, 22.44, 41.18],
+          "EPM03a_L14_Hab_Types_v02_r02": [21.51, 40.17, 21.99, 40.83],
+          "EPM03b_L14_Hab_Types_v01_r00": [20.68, 39.99, 22.51, 40.73],
+          "EPM04a_L14_Hab_Types_v01_rBB": [22.04, 38.92, 24.43, 40.01],
+          "EPM04b_L14_Hab_Types_v01_rBB": [21.17, 39.03, 22.09, 39.89],
+          "EPM05a_L14_Hab_Types_v03_r00": [19.34, 37.18, 21.06, 39.97],
+          "EPM06a_L14_Hab_Types_V01_rBB": [22.93, 37.99, 24.68, 39.02],
+          "EPM06b_L14_Hab_Types_V03_rBB": [21.76, 38.31, 22.81, 38.99],
+          "EPM07a_L14_Hab_Types_v03_r01": [23.06, 35.82, 24.07, 38.23],
+          "EPM07b_L14_Hab_Types_v03": [24.93, 37.48, 27.14, 40.04],
+          "EPM08a_L14_Hab_Types_v02_r01": [24.21, 36.61, 25.27, 37.95],
+          "EPM08c_L14_Hab_Types_v02_r01": [26.47, 35.24, 29.74, 37.5],
+          "EPM09a_L14_Hab_Types_v04_r02": [24.43, 34.85, 26.36, 35.48],
+          "EPM09b_L14_Hab_Types_v02_r01": [23.47, 34.79, 24.37, 35.7],
+          "EPM10A_L14_Hab_Types_v01_r01": [21.54, 36.38, 22.56, 37.13],
+          "EPM10B_L14_Hab_Types_v01_r01": [22.1, 36.44, 23.24, 38.46],
+          "EPM11B_L14_Hab_Types_v01_r00_east": [21.03, 39.37, 21.3, 39.75],
+          "EPM11aE_L14_Hab_Types_v02_r01": [20.65, 39.62, 21.29, 40.17],
+          "EPM11b_L14_Hab_Types_v02_r00_West": [20.72, 38.83, 21.18, 39.22]
+        },
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1059", "rice"],
+            ["1060", "vineyard"],
+            ["1066", "orchard"],
+            ["1068", "olive-grove"],
+            ["1070", "pasture"],
+            ["6510", "pasture"],
+            ["651A", "pasture"],
+            ["1310", "salt-marsh"],
+            ["1410", "salt-marsh"],
+            ["1420", "salt-marsh"],
+            ["2110", "sand"],
+            ["2120", "sand"],
+            ["21B0", "beach"],
+            ["4060", "heath"],
+            ["4090", "heath"],
+            ["5150", "bracken"],
+            ["2260", "sclerophyllous-scrub"],
+            ["5210", "sclerophyllous-scrub"],
+            ["5230", "sclerophyllous-scrub"],
+            ["5330", "sclerophyllous-scrub"],
+            ["5340", "sclerophyllous-scrub"],
+            ["5350", "sclerophyllous-scrub"],
+            ["5420", "sclerophyllous-scrub"],
+            ["5430", "sclerophyllous-scrub"],
+            ["6170", "rough-grass"],
+            ["6220", "rough-grass"],
+            ["6230", "rough-grass"],
+            ["6290", "rough-grass"],
+            ["62A0", "rough-grass"],
+            ["62Α0", "rough-grass"],
+            ["62D0", "rough-grass"],
+            ["6420", "wet-grassland"],
+            ["G645", "wet-grassland"],
+            ["7140", "bog"],
+            ["7210", "marsh"],
+            ["7230", "marsh"],
+            ["72A0", "marsh"],
+            ["72B0", "marsh"],
+            ["8140", "scree"],
+            ["1240", "bare-rock"],
+            ["8210", "bare-rock"],
+            ["8220", "bare-rock"],
+            ["8250", "bare-rock"],
+            ["2270", "needleleaf-forest"],
+            ["91BA", "needleleaf-forest"],
+            ["91CA", "needleleaf-forest"],
+            ["9290", "needleleaf-forest"],
+            ["9410", "needleleaf-forest"],
+            ["951B", "needleleaf-forest"],
+            ["9530", "needleleaf-forest"],
+            ["9540", "needleleaf-forest"],
+            ["9560", "needleleaf-forest"],
+            ["95A0", "needleleaf-forest"],
+            ["9270", "mixed-forest"],
+            ["9110", "broadleaf-forest"],
+            ["9130", "broadleaf-forest"],
+            ["9140", "broadleaf-forest"],
+            ["9150", "broadleaf-forest"],
+            ["9180", "broadleaf-forest"],
+            ["91E0", "broadleaf-forest"],
+            ["91Ε0", "broadleaf-forest"],
+            ["91F0", "broadleaf-forest"],
+            ["91M0", "broadleaf-forest"],
+            ["91Μ0", "broadleaf-forest"],
+            ["9250", "broadleaf-forest"],
+            ["925A", "broadleaf-forest"],
+            ["925Α", "broadleaf-forest"],
+            ["925B", "broadleaf-forest"],
+            ["9260", "broadleaf-forest"],
+            ["9280", "broadleaf-forest"],
+            ["92A0", "broadleaf-forest"],
+            ["92Α0", "broadleaf-forest"],
+            ["92C0", "broadleaf-forest"],
+            ["9310", "broadleaf-forest"],
+            ["9320", "broadleaf-forest"],
+            ["9340", "broadleaf-forest"],
+            ["934A", "broadleaf-forest"],
+            ["9350", "broadleaf-forest"],
+            ["9370", "broadleaf-forest"],
+            ["9380", "broadleaf-forest"],
+            ["G91K", "broadleaf-forest"],
+            ["G91L", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
+        "source": "natura-crete-gr",
+        "protocol": "vector",
+        "field": "habitat4",
+        "combine": "authority",
+        "on": ["forest", "scrub", "grassland", "sparse", "arable", "moss-lichen"],
+        "about": "Habitats fill broad cover left by EPM. A mosaic contributes where both codes identify the same material. The extract lacks a reliable orchard name for code 1066.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1060", "vineyard"],
+            ["1068", "olive-grove"],
+            ["1070", "pasture"],
+            ["1310", "salt-marsh"],
+            ["1410", "salt-marsh"],
+            ["1420", "salt-marsh"],
+            ["2110", "sand"],
+            ["2120", "sand"],
+            ["21B0", "beach"],
+            ["4090", "heath"],
+            ["2260", "sclerophyllous-scrub"],
+            ["5210", "sclerophyllous-scrub"],
+            ["5230", "sclerophyllous-scrub"],
+            ["5330", "sclerophyllous-scrub"],
+            ["5340", "sclerophyllous-scrub"],
+            ["5420", "sclerophyllous-scrub"],
+            ["5430", "sclerophyllous-scrub"],
+            ["6220", "rough-grass"],
+            ["6420", "wet-grassland"],
+            ["7210", "marsh"],
+            ["72A0", "marsh"],
+            ["8140", "scree"],
+            ["1240", "bare-rock"],
+            ["8210", "bare-rock"],
+            ["8250", "bare-rock"],
+            ["9290", "needleleaf-forest"],
+            ["9540", "needleleaf-forest"],
+            ["9260", "broadleaf-forest"],
+            ["92C0", "broadleaf-forest"],
+            ["9310", "broadleaf-forest"],
+            ["9320", "broadleaf-forest"],
+            ["9340", "broadleaf-forest"],
+            ["934A", "broadleaf-forest"],
+            ["9370", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
+        "source": "vegetation-crete-gr",
+        "protocol": "vector",
+        "field": "poly_label",
+        "combine": "refine",
+        "about": "Primary and secondary stand codes precede closure and volume in the polygon label. Only compatible current cover takes a vegetation type.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["ΠΧΑ", "needleleaf-forest"],
+            ["ΚΠΡ", "needleleaf-forest"],
+            ["ΔΡΥ", "broadleaf-forest"],
+            ["ΚΑΣ", "broadleaf-forest"],
+            ["ΦΟΙ", "broadleaf-forest"],
+            ["ΕΥΚ", "broadleaf-forest"],
+            ["ΚΠΡ ΔΡΥ", "mixed-forest"],
+            ["ΔΡΥ ΕΛΑ", "mixed-forest"],
+            ["ΔΡΥ ΚΠΡ", "mixed-forest"],
+            ["ΔΡΥ ΠΧΑ", "mixed-forest"],
+            ["ΠΧΑ ΔΡΥ", "mixed-forest"],
+            ["ΠΧΑ ΣΦΕ", "mixed-forest"],
+            ["ΕΥΚ ΠΧΑ", "mixed-forest"]
+          ]
+        }
+      },
+      {
+        "source": "vegetation-south-aegean-gr",
+        "protocol": "vector",
+        "field": "poly_label",
+        "combine": "refine",
+        "about": "Primary and secondary stand codes precede closure and volume in the polygon label. Only compatible current cover takes a vegetation type.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["ΠΧΑ", "needleleaf-forest"],
+            ["ΚΠΡ", "needleleaf-forest"],
+            ["ΛΙΒ", "rough-grass"]
+          ]
+        }
+      },
+      {
         "source": "corine-land-cover",
         "survey": "corine",
         "protocol": "raster",
@@ -450,6 +726,107 @@
             ["421", "salt-marsh"]
           ]
         }
+      },
+      {
+        "source": "nhrl-hu",
+        "protocol": "raster",
+        "px_m": 10,
+        "combine": "authority",
+        "on": ["arable", "orchard", "vineyard", "pasture", "grassland", "rough-grass", "wet-grassland", "heath", "scrub", "forest", "marsh"],
+        "about": "NHRL distinguishes perennial crops, saline steppe and reedbeds inside CORINE polygons. Its orchards include berry plantations, which the following OSM crop tags can refine.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["21", "arable"],
+            ["22", "arable"],
+            ["24", "arable"],
+            ["25", "arable"],
+            ["27", "orchard"],
+            ["28", "vineyard"],
+            ["30", "scrub"],
+            ["31", "broadleaf-forest"],
+            ["33", "needleleaf-forest"],
+            ["35", "rough-grass"],
+            ["37", "rough-grass"],
+            ["36", "wet-grassland"],
+            ["41", "marsh"],
+            ["43", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "cadastre-hr",
+        "protocol": "vector",
+        "layer": "NACINI_UPORABE",
+        "field": "SIFRA_NACINA_UPORABE_ZEMLJISTA",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "Recorded parcel-part uses fill gaps in TTB and ARKOD. Stony ground (602) refines sparse cover to bare rock. Unspecified barren land (600) gives no material.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["103", "orchard"], ["104", "olive-grove"], ["105", "vineyard"],
+            ["107", "pasture"], ["602", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-hr",
+        "protocol": "archive-features",
+        "layer": "LandCoverUnit",
+        "field": "cover",
+        "combine": "refine",
+        "survey": "corine",
+        "about": "DGU's topographic polygons take precedence over CORINE. The capture retains the physical cover for use within agricultural parcels.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["221", "vineyard"], ["222", "orchard"], ["223", "olive-grove"],
+            ["311", "broadleaf-forest"], ["312", "needleleaf-forest"], ["313", "mixed-forest"],
+            ["321", "rough-grass"], ["323", "sclerophyllous-scrub"],
+            ["331", "sand"], ["332", "bare-rock"], ["411", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "arkod-hr",
+        "protocol": "vector",
+        "layer": "ows_data.arkod_31_12_2025",
+        "field": "land_use_id",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "The GeoPackage stores use codes as real numbers. Karst pasture types grassy ground within the parcel. The grubbed-up vineyard class (411) has no standing vines.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["200.0", "arable"], ["310.0", "pasture"], ["320.0", "pasture"], ["321.0", "pasture"],
+            ["410.0", "vineyard"], ["421.0", "olive-grove"], ["422.0", "orchard"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-hr",
+        "protocol": "archive-features",
+        "layer": "LandCoverUnit",
+        "field": "cover",
+        "combine": "refine",
+        "about": "Inside a farm parcel, the topographic survey can still type trees, scrub or exposed ground where the declared use does not fit the cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["311", "broadleaf-forest"], ["312", "needleleaf-forest"], ["313", "mixed-forest"],
+            ["321", "rough-grass"], ["323", "sclerophyllous-scrub"], ["331", "sand"], ["332", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-hr",
+        "protocol": "archive-features",
+        "layer": "LandCoverUnit",
+        "field": "cover",
+        "combine": "authority",
+        "on": ["grassland", "sparse", "marsh"],
+        "legend": {"match": "code", "classes": [["411", "marsh"]]}
       },
       {
         "source": "land-use-al",
@@ -893,6 +1270,116 @@
             [{"landuse": "orchard", "produce": "gooseberry"}, "arable"],
             [{"landuse": "orchard"}, "orchard"]
           ]
+        }
+      },
+      {
+        "source": "egt-deposits-ee-200k",
+        "protocol": "vector",
+        "layer": "q_avamus_a_200t",
+        "field": "lito200",
+        "combine": "refine",
+        "survey": "egt-sand",
+        "about": "Mapped sand refines sparse ground only.",
+        "legend": {"match": "code", "classes": [
+          ["40", "sand"]
+        ]}
+      },
+      {
+        "source": "egt-deposits-ee-50k",
+        "protocol": "vector",
+        "layer": "Q_Avamus_a",
+        "field": "litoloogia",
+        "combine": "refine",
+        "survey": "egt-sand",
+        "about": "Fine and coarse sand and gravelly sand refine sparse cover. Other detailed deposits mask sand from the overview. Peat records the substrate under present vegetation.",
+        "legend": {"match": "code", "classes": [
+          ["120", "sand"], ["140", "sand"], ["190", "sand"], ["280", "sand"],
+          ["100", "sparse"], ["300", "sparse"], ["340", "sparse"], ["150", "sparse"],
+          ["160", "sparse"], ["170", "sparse"], ["180", "sparse"], ["200", "sparse"],
+          ["210", "sparse"], ["220", "sparse"], ["230", "sparse"], ["240", "sparse"],
+          ["290", "sparse"], ["320", "sparse"], ["330", "sparse"], ["998", "sparse"],
+          ["130", "sparse"], ["260", "sparse"], ["20000", "sparse"], ["30000", "sparse"],
+          ["997", "sparse"]
+        ]}
+      },
+      {
+        "source": "etak-ee",
+        "protocol": "vector",
+        "layer": "E_303_haritav_maa_a",
+        "field": "tyyp",
+        "combine": "refine",
+        "about": "Fields can correct a coarse orchard. Only horticultural polygons marked as having trees can introduce orchard rows.",
+        "legend": {"match": "code", "classes": [["10", "arable"], ["20", "orchard"]]}
+      },
+      {
+        "source": "etak-ee",
+        "protocol": "vector",
+        "layer": "E_304_lage_a",
+        "field": "tyyp",
+        "combine": "refine",
+        "about": "The sandy open-area class refines sparse ground. Pebbly flats can occur away from both slopes and beaches.",
+        "legend": {"match": "code", "classes": [["20", "sand"]]}
+      },
+      {
+        "source": "etak-ee",
+        "protocol": "vector",
+        "layer": "E_306_margala_a",
+        "field": "tyyp",
+        "combine": "authority",
+        "on": ["marsh", "bog", "grassland", "wet-grassland", "rough-grass", "heath", "moss-lichen", "sparse"],
+        "about": "Treeless mire, bog, quaking bog and marshy grassland distinguish open wetlands. Industrial peat fields are a separate layer.",
+        "legend": {"match": "code", "classes": [["10", "marsh"], ["20", "bog"], ["30", "bog"], ["40", "wet-grassland"]]}
+      },
+      {
+        "source": "habitats-ee",
+        "protocol": "vector",
+        "layer": "natura_elupaikPolygon",
+        "field": "pohityyp",
+        "combine": "authority",
+        "on": ["grassland", "pasture", "rough-grass", "wet-grassland", "marsh", "bog", "heath", "moss-lichen", "sparse"],
+        "about": "The primary habitat of a dated inventory distinguishes coastal and Molinia meadows, dry grasslands and alvars, hay meadows, raised bogs, transition mires and alkaline fens on open ground.",
+        "legend": {"match": "code", "classes": [
+          ["1630", "wet-grassland"], ["6410", "wet-grassland"], ["6210", "rough-grass"], ["6280", "rough-grass"],
+          ["6510", "rough-grass"], ["7110", "bog"], ["7140", "marsh"], ["7230", "marsh"]
+        ]}
+      },
+      {
+        "source": "habitats-fo",
+        "protocol": "arcgis-features",
+        "field": "ground_type",
+        "combine": "refine",
+        "about": "Historical infields and mires distinguish still-grassy ground. Mire includes fen. A rock pavement types sparse cover, while an area without continuous turf leaves the current cover in place.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["lyngur", "heath"],
+            ["mýra", "marsh"],
+            ["bøur", "pasture"],
+            ["hellusvað", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "lendiskort-fo",
+        "protocol": "arcgis-features",
+        "field": "area_type",
+        "combine": "refine",
+        "about": "Mapped sand refines sparse land along the shore. Topo20 follows with its more detailed surface classes.",
+        "legend": {
+          "match": "code",
+          "classes": [["Sandur", "sand"]]
+        }
+      },
+      {
+        "source": "topo20-fo-surface",
+        "protocol": "arcgis-features",
+        "field": "SMC",
+        "combine": "authority",
+        "on": ["grassland", "rough-grass", "heath", "sparse", "bare-rock", "bare-soil", "sand", "beach"],
+        "about": "Topo20 identifies the exposed surface on open ground. Gravel and mixed sand and gravel do not identify a beach or scree.",
+        "legend": {
+          "match": "code",
+          "classes": [["84", "bare-rock"], ["88", "sand"], ["104", "bare-soil"]]
         }
       },
       {
@@ -3025,6 +3512,29 @@
         }
       },
       {
+        "source": "glc-fcs30d-by",
+        "protocol": "raster",
+        "combine": "refine",
+        "about": "The 2022 Landsat classes name unresolved woodland inside Belarus, preserving the WorldCover edge and mapped stand types.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["61", "broadleaf-forest"], ["62", "broadleaf-forest"],
+            ["71", "needleleaf-forest"], ["72", "needleleaf-forest"],
+            ["91", "mixed-forest"], ["92", "mixed-forest"]
+          ]
+        }
+      },
+      {
+        "source": "mires-by",
+        "protocol": "vector",
+        "field": "mire",
+        "combine": "authority",
+        "on": ["marsh"],
+        "about": "Only open wetland within an entirely raised, natural mire takes the surveyed bog type.",
+        "legend": {"match": "code", "classes": [["raised", "bog"]]}
+      },
+      {
         "source": "bare-ground-ax",
         "protocol": "raster",
         "layer": "Maanpeite2022Scalgo",
@@ -3256,6 +3766,304 @@
             ["pyroclasticRock", "tuff"],
             ["pyroclasticMaterial", "cinder-scoria"],
             ["ashBrecciaBombOrBlockTephra", "cinder-scoria"]
+          ]
+        }
+      },
+      {
+        "source": "egt-bedrock-ee-200k",
+        "protocol": "vector",
+        "layer": "AP_Avamus_a_200T",
+        "field": "indeks",
+        "combine": "authority",
+        "survey": "egt-bedrock",
+        "about": "Gauja, Burtnieki, Aruküla and Pärnu are predominantly sandstone. Muhu is dolomite and Türisalu is graptolite argillite. Only formations with a resolved dominant rock have a class.",
+        "legend": {"match": "code", "classes": [
+          ["2120200", "sandstone"], ["2130100", "sandstone"], ["2130200", "sandstone"], ["2140100", "sandstone"],
+          ["2411200", "limestone"], ["2411500", "limestone"], ["2411900", "limestone"], ["2412100", "limestone"],
+          ["2420500", "limestone"], ["2420900", "limestone"], ["2421000", "limestone"],
+          ["2250300", "dolomite"],
+          ["2440400", "schist-slate-shale"]
+        ]}
+      },
+      {
+        "source": "egt-bedrock-ee-50k",
+        "protocol": "vector",
+        "layer": "AP_Avamus_a",
+        "field": "indeks",
+        "combine": "authority",
+        "survey": "egt-bedrock",
+        "about": "Detailed formation boundaries take precedence inside the mapped sheets.",
+        "legend": {"match": "code", "classes": [
+          ["2120200", "sandstone"], ["2130100", "sandstone"], ["2130200", "sandstone"], ["2140100", "sandstone"],
+          ["2411200", "limestone"], ["2411500", "limestone"], ["2411900", "limestone"], ["2412100", "limestone"],
+          ["2420500", "limestone"], ["2420900", "limestone"], ["2421000", "limestone"],
+          ["2250300", "dolomite"],
+          ["2440400", "schist-slate-shale"]
+        ]}
+      },
+      {
+        "source": "egt-deposits-ee-200k",
+        "protocol": "vector",
+        "layer": "q_avamus_a_200t",
+        "field": "lito200",
+        "combine": "authority",
+        "survey": "egt-surface",
+        "about": "Clay and silt name the surface. Sand, gravel, till and peat hide buried bedrock.",
+        "legend": {"match": "code", "classes": [
+          ["10", "marl-clay"], ["80", "marl-clay"],
+          ["20", "unknown"], ["30", "unknown"], ["50", "unknown"], ["60", "unknown"],
+          ["70", "unknown"], ["90", "unknown"], ["100", "unknown"], ["998", "unknown"],
+          ["40", "unknown"]
+        ]}
+      },
+      {
+        "source": "egt-deposits-ee-200k",
+        "protocol": "vector",
+        "layer": "q_avamus_a_200t",
+        "field": "genees200",
+        "combine": "authority",
+        "survey": "egt-surface",
+        "about": "River and slope deposits have a depositional origin even when their grain size alone has no rock class.",
+        "legend": {"match": "code", "classes": [
+          ["10", "alluvium-colluvium"], ["70", "alluvium-colluvium"]
+        ]}
+      },
+      {
+        "source": "egt-deposits-ee-50k",
+        "protocol": "vector",
+        "layer": "Q_Avamus_a",
+        "field": "litoloogia",
+        "combine": "authority",
+        "survey": "egt-surface",
+        "about": "Fen and raised-bog peat both hide the underlying rock. Thin-cover and outcrop polygons expose the bedrock lookup even where the overview maps drift.",
+        "legend": {"match": "code", "classes": [
+          ["100", "marl-clay"], ["300", "marl-clay"], ["340", "marl-clay"],
+          ["130", "alluvium-colluvium"], ["260", "alluvium-colluvium"],
+          ["150", "unknown"], ["160", "unknown"], ["170", "unknown"], ["180", "unknown"],
+          ["200", "unknown"], ["210", "unknown"], ["220", "unknown"], ["230", "unknown"],
+          ["240", "unknown"], ["290", "unknown"], ["320", "unknown"], ["330", "unknown"],
+          ["998", "unknown"], ["120", "unknown"], ["140", "unknown"], ["190", "unknown"],
+          ["280", "unknown"]
+        ]}
+      },
+      {
+        "source": "egt-deposits-ee-50k",
+        "protocol": "vector",
+        "layer": "Q_Avamus_a",
+        "field": "stratigr",
+        "combine": "authority",
+        "survey": "egt-surface",
+        "about": "River and slope deposits have a depositional origin even when their grain size alone has no rock class.",
+        "legend": {"match": "code", "classes": [
+          ["170", "alluvium-colluvium"], ["150", "alluvium-colluvium"]
+        ]}
+      },
+      {
+        "source": "soils-bg",
+        "protocol": "vector",
+        "field": "S_LAT",
+        "combine": "authority",
+        "legend": {
+          "match": "prefix",
+          "classes": [["30.", "alluvium-colluvium"], ["31.", "alluvium-colluvium"], ["32.", "alluvium-colluvium"]]
+        }
+      },
+      {
+        "source": "emeric-geology-gr",
+        "protocol": "vector",
+        "field": "formation",
+        "combine": "authority",
+        "parts": {
+          "14": [24.27, 35.0, 24.93, 35.43],
+          "15": [23.51, 34.8, 24.34, 35.7],
+          "16": [24.71, 34.91, 25.55, 35.47],
+          "17": [25.32, 34.86, 25.91, 35.35],
+          "18": [25.86, 34.91, 26.36, 35.39]
+        },
+        "about": "The five formation layers map Plattenkalk limestone. Age-only units and mixed formations retain EGDI; the EPM studies supply finer mapped formations.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["ΕΝΟΤΗΤΑ ΠΛΑΚΩΔΩΝ ΑΣΒΕΣΤΟΛΙΘΩΝ", "limestone"]
+          ]
+        }
+      },
+      {
+        "source": "epm-geology-gr",
+        "protocol": "vector",
+        "field": "NAME",
+        "combine": "authority",
+        "about": "Only identified formations replace the regional geology. Mixed flysch, tectonic zones and age-only labels retain the existing rock.",
+        "parts": {
+          "EPM01A_L06_Geol_Element_v03_r00": [25.3, 40.37, 26.66, 41.77],
+          "EPM01B_L06_Geol_Element_v02_r00": [23.81, 40.55, 25.94, 41.58],
+          "EPM02A_L06_Geol_Element_v02_r00": [21.87, 39.87, 24.26, 41.87],
+          "EPM02B1_L06_Geol_Element_v02_r00": [22.8, 39.9, 24.04, 41.29],
+          "EPM02B2_L06_Geol_Element_v02_r00": [23.78, 40.11, 24.41, 40.46],
+          "EPM03A_L06_Geol_Element_v03_r00": [20.95, 40.4, 21.42, 40.9],
+          "EPM03a_L06_Geol_element_v03_r02": [21.5, 40.12, 22.01, 40.83],
+          "EPM03b_L06_Geol_element_v02_r02": [20.68, 39.87, 22.6, 40.77],
+          "EPM04a_L06_Geol_element_v01_rBB": [22.04, 38.92, 24.34, 40.01],
+          "EPM04b_L06_Geol_element_v01_rBB": [21.17, 39.03, 22.09, 39.89],
+          "EPM05a_L06_Geol_element_v04_r01": [19.37, 37.19, 21.17, 39.95],
+          "EPM07a_L06_Geol_element_v02_r01": [22.86, 35.81, 24.16, 38.24],
+          "EPM07b_L06_Geol_element_v02": [24.94, 37.48, 27.14, 40.04],
+          "EPM08a_L06_Geol_element_v02_r01": [24.26, 36.63, 25.48, 38.01],
+          "EPM08c_L06_Geol_element_v02_r01": [26.46, 35.24, 29.7, 37.49],
+          "EPM09a_L06_Geol_element_v04_r02": [24.27, 34.85, 26.36, 35.48],
+          "EPM09b_L06_Geol_element_v01_r00": [23.51, 34.8, 24.41, 35.7],
+          "EPM10A_L06_Geol_element_v01_r01": [21.62, 36.37, 22.56, 37.15],
+          "EPM10B_L06_Geol_element_v01_r01": [22.17, 36.44, 23.21, 38.06],
+          "EPM11B_L06_Geol_element_v01_r00_east": [20.86, 38.86, 21.54, 39.76]
+        },
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ", "limestone"],
+            ["Ασβεστόλιθοι", "limestone"],
+            ["Ασβεστολιθοι", "limestone"],
+            ["Ασβεστόλιθος", "limestone"],
+            ["ΕΝΟΤΗΤΑ ΠΛΑΚΩΔΩΝ ΑΣΒΕΣΤΟΛΙΘΩΝ", "limestone"],
+            ["Σκληροί ασβεστόλιθοι", "limestone"],
+            ["Ασβεστόλιθοι & Μάρμαρα", "limestone"],
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ ΜΕ ΚΑΛΠΙΟΝΕΛΛΕΣ", "limestone"],
+            ["Ασβεστολιθοι Παντοκρατορα", "limestone"],
+            ["Ασβεστολιθοι Βιγλων", "limestone"],
+            ["Ασβεστόλιθοι Ηωκαινικοί", "limestone"],
+            ["Ασβεστολιθοι Στρωματωδεις", "limestone"],
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ ΚΡΥΣΤΑΛΛΙΚΟΙ", "limestone"],
+            ["Κλαστικοί - βιοκλαστικοί ασβεστόλιθοι.", "limestone"],
+            ["Κλαστικοί - βιομικριτικοί ασβεστόλιθοι.", "limestone"],
+            ["Νηριτικοί ασβεστόλιθοι", "limestone"],
+            ["Ασβεστόλιθοι:στα ανώτερα στρώματα γίνονται έγχρωμοι.", "limestone"],
+            ["ΠΛΑΚΩΔΕΙΣ ΑΣΒΕΣΤΟΛΙΘΟΙ", "limestone"],
+            ["ΚΡΥΣΤΑΛΛΙΚΟΙ ΑΣΒΕΣΤΟΛΙΘΟΙ", "limestone"],
+            ["Μάρμαρα", "limestone"],
+            ["ΜΑΡΜΑΡΑ", "limestone"],
+            ["ΜΑΡΜΑΡΑ ΑΔΡΟΚΡΥΣΤΑΛΛΙΚΑ", "limestone"],
+            ["Μάρμαρα κατώτερου έως ανώτερου ορίζοντα", "limestone"],
+            ["Μάρμαρα, κρυσταλλικοί ασβεστόλιθοι και σιπολίνες", "limestone"],
+            ["Μάρμαρα, κρυσταλλικοί ασβεστολόλιθοι και σιπολίνες", "limestone"],
+            ["Μάρμαρα και σιπολίνες", "limestone"],
+            ["ΠΕΛΑΓΙΚΟΙ ΑΣΒΕΣΤΟΛΙΘΟΙ", "limestone"],
+            ["Αλλουβιακές αποθέσεις", "alluvium-colluvium"],
+            ["ΑΛΛΟΥΒΙΑΚΕΣ ΑΠΟΘΕΣΕΙΣ", "alluvium-colluvium"],
+            ["Aλλουβιακές αποθέσεις", "alluvium-colluvium"],
+            ["Πλευρικά κορήματα", "alluvium-colluvium"],
+            ["Πλευρκά κορήματα", "alluvium-colluvium"],
+            ["ΚΩΝΟΙ ΚΟΡΗΜΑΤΩΝ", "alluvium-colluvium"],
+            ["Πρόσφατα πλευρικά κορήματα. (Qs)", "alluvium-colluvium"],
+            ["ΣΥΓΧΡΟΝΕΣ ΠΡΟΣΧΩΣΕΙΣ", "alluvium-colluvium"],
+            ["Κορήματα", "alluvium-colluvium"],
+            ["Συγχρονες Προσχωσεις Κοιλαδων", "alluvium-colluvium"],
+            ["ΣΥΓΧΡΟΝΟΙ ΠΡΟΣΧΩΣΕΙΣ", "alluvium-colluvium"],
+            ["Πλευρικά κορήματα και κώνοι κορημάτων του Ολοκαίνου - Πλειστοκαίνου", "alluvium-colluvium"],
+            ["ΚΩΝΟΙ ΚΟΡΗΜΑΤΩΝ ΚΑΙ ΠΛΕΥΡΙΚΑ ΚΟΡΗΜΑΤΑ", "alluvium-colluvium"],
+            ["ΣΥΓΧΡΟΝΑ ΠΛΕΥΡΙΚΑ ΚΟΡΗΜΑΤΑ", "alluvium-colluvium"],
+            ["Πλευρικά κορήματα και κώνοι κορημάτων του Ολοκαίνου", "alluvium-colluvium"],
+            ["Αλλουβιακές προσχώσεις", "alluvium-colluvium"],
+            ["ΠΛΕΥΡΙΚΑ ΚΟΡΗΜΑΤΑ", "alluvium-colluvium"],
+            ["Πλευρικά κορήματα και κώνοι κορημάτων", "alluvium-colluvium"],
+            ["Κολλούβια φλύσχη", "alluvium-colluvium"],
+            ["Κολλούβια ασβεστόλιθου", "alluvium-colluvium"],
+            ["Πρόσχωση, Αποπλυμένο έδαφος", "alluvium-colluvium"],
+            ["Κροκάλες και λατύπες σε κοίτες χειμάρρων", "alluvium-colluvium"],
+            ["ΔΟΛΟΜΙΤΕΣ", "dolomite"],
+            ["Δολομίτες Αν. Κρητιδικού", "dolomite"],
+            ["Γυψος", "gypsum"],
+            ["Γύψος", "gypsum"],
+            ["Ψαμμίτες παλαιοζωικού", "sandstone"],
+            ["Μάργες", "marl-clay"],
+            ["Μαργες Κυανες", "marl-clay"],
+            ["Μάργες του Πλειοκαίνου - Κατώτερου Πλειστοκαίνου", "marl-clay"],
+            ["Κροκαλοπαγή", "conglomerate"],
+            ["ΚΡΟΚΑΛΟΠΑΓΗ", "conglomerate"],
+            ["ΚΡΟΚΑΛΟΛΑΤΥΠΟΠΑΓΗ", "conglomerate"],
+            ["Λατυποπαγη", "conglomerate"],
+            ["Μολασσικοί σχηματισμοί (συνεκτικά κροκαλολατυποπαγή)", "conglomerate"],
+            ["Γρανίτες", "granite"],
+            ["Μεταγρανίτης", "granite"],
+            ["Γρανιτοειδής, Γρανίτης, Λευκογρανίτης, Γρανοδιορίτης", "granite"],
+            ["ΣΧΙΣΤΟΛΙΘΟΙ", "schist-slate-shale"],
+            ["Σχιστόλιθοι", "schist-slate-shale"],
+            ["Σχιστόλιθοι & Φυλλίτες", "schist-slate-shale"],
+            ["Μαρμαρυγιακοί σχιστόλιθοι", "schist-slate-shale"],
+            ["Κρυσταλλικοί σχιστόλιθοι", "schist-slate-shale"],
+            ["ΚΡΥΣΤΑΛΛΙΚΟΙ ΣΧΙΣΤΟΛΙΘΟΙ", "schist-slate-shale"],
+            ["ΓΝΕΥΣΙΟΣΧΙΣΤΟΛΙΘΟΙ-ΣΧΙΣΤΟΛΙΘΟΙ", "schist-slate-shale"],
+            ["Κυανοσχιστόλιθοι", "schist-slate-shale"],
+            ["ΔΙΑΒΑΣΗΣ - ΔΟΛΕΡΙΤΗΣ", "dolerite"],
+            ["Μεταδιαβάσες", "dolerite"],
+            ["Παλαιοί τόφφοι", "tuff"],
+            ["Ηφαιστειακοί τόφφοι", "tuff"],
+            ["Πορώδεις τόφοι", "tuff"],
+            ["Ιγκνιμβρίτες", "tuff"],
+            ["Αποθέσεις ρευμάτων κίσσηρης", "pumice"],
+            ["Λάβες ρυολιθικές - ρυοδακιτικές", "felsic-lava"],
+            ["Μέσα ανδεσιτικά ρεύματα λάβας", "basalt-lava"],
+            ["Λιμναίοι μαργαϊκοί ασβεστόλιθοι", "limestone-marl"],
+            [
+              "Μαργαϊκός ασβεστόλιθος \"Κακοσκάλας\"",
+              "limestone-marl"
+            ]
+          ]
+        }
+      },
+      {
+        "source": "epm-geology-types-gr",
+        "protocol": "vector",
+        "field": "TYPE",
+        "combine": "authority",
+        "about": "Only identified formations replace the regional geology. Mixed flysch, tectonic zones and age-only labels retain the existing rock.",
+        "parts": {
+          "EPM03B_L06_Geol_element_v01_r00": [21.57, 40.43, 22.55, 41.18],
+          "EPM11aE_L06_Geol_element_v02_r01": [20.53, 39.34, 21.49, 40.25],
+          "EPM11b_L06a_Geol_element_polyg_v00_r00": [20.44, 38.66, 21.61, 39.89]
+        },
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ", "limestone"],
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ ΒΙΓΛΩΝ", "limestone"],
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ ΠΑΝΤΟΚΡΑΤΟΡΑ", "limestone"],
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ ΥΠΟΛΙΘΟΓΡΑΦΙΚΟΙ", "limestone"],
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ ΜΕ ΚΑΛΠΙΟΝΕΛΛΕΣ", "limestone"],
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ ΒΙΓΛΑΣ", "limestone"],
+            ["ΠΛΑΚΩΔΕΙΣ ΑΣΒΕΣΤΟΛΙΘΟΙ", "limestone"],
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ ΜΙΚΡΟΛΑΤΥΠΟΠΑΓΕΙΣ", "limestone"],
+            ["ΑΣΒΕΣΤΟΛΙΘΟΙ ΠΑΝΤΟΚΡΑΤΟΡΑ ΚΑΙ ΣΙΝΙΩΝ", "limestone"],
+            ["Ασβεστόλιθοι (κυρίως βιοσπαρουδίτες)", "limestone"],
+            ["Ασβεστόλιθοι (κυρίως μικρουδίτες)", "limestone"],
+            ["ΠΕΛΑΓΙΚΟΙ ΑΣΒΕΣΤΟΛΙΘΟΙ", "limestone"],
+            ["ΑΛΛΟΥΒΙΑΚΕΣ ΑΠΟΘΕΣΕΙΣ", "alluvium-colluvium"],
+            ["ΚΩΝΟΙ ΚΟΡΗΜΑΤΩΝ", "alluvium-colluvium"],
+            ["ΠΛΕΥΡΙΚΑ ΑΣΥΝΔΕΤΑ ΚΟΡΗΜΑΤΑ", "alluvium-colluvium"],
+            ["ΣΥΓΧΡΟΝΕΣ ΠΡΟΣΧΩΣΕΙΣ", "alluvium-colluvium"],
+            ["ΚΟΡΗΜΑΤΑ ΣΥΓΧΡΟΝΑ", "alluvium-colluvium"],
+            ["ΣΥΓΧΡΟΝΟΙ ΠΡΟΣΧΩΣΕΙΣ", "alluvium-colluvium"],
+            ["ΚΩΝΟΙ ΚΟΡΗΜΑΤΩΝ ΚΑΙ ΠΛΕΥΡΙΚΑ ΚΟΡΗΜΑΤΑ", "alluvium-colluvium"],
+            ["ΣΥΓΧΡΟΝΑ ΠΛΕΥΡΙΚΑ ΚΟΡΗΜΑΤΑ", "alluvium-colluvium"],
+            ["ΑΛΛΟΥΒΙΑ", "alluvium-colluvium"],
+            ["ΠΛΕΥΡΙΚΑ ΚΟΡΗΜΑΤΑ", "alluvium-colluvium"],
+            ["ΚΩΝΟΙ ΚΟΡΗΜΑΤΩΝ - ΠΛΕΥΡΙΚΑ", "alluvium-colluvium"],
+            ["ΠΟΤΑΜΙΕΣ ΑΠΟΘΕΣΕΙΣ", "alluvium-colluvium"],
+            ["ΣΥΓΧΡΟΝΟΙ ΑΠΟΘΕΣΕΙΣ ΚΟΙΛΑΔΩΝ", "alluvium-colluvium"],
+            ["Σύγχρονες προσχώσεις κοιλάδων, πεδιάδων και παράκτιες αποθέσεις", "alluvium-colluvium"],
+            ["ΔΟΛΟΜΙΤΕΣ", "dolomite"],
+            ["ΓΥΨΟΣ", "gypsum"],
+            ["ΨΑΜΜΙΤΕΣ", "sandstone"],
+            ["ΜΑΡΓΕΣ", "marl-clay"],
+            ["ΑΡΓΙΛΟΙ", "marl-clay"],
+            ["ΚΡΟΚΑΛΟΠΑΓΗ", "conglomerate"],
+            ["ΚΡΟΚΑΛΟΛΑΤΥΠΟΠΑΓΗ", "conglomerate"],
+            ["ΟΦΙΟΛΙΘΙΚΑ ΚΡΟΚΑΛΟΠΑΓΗ", "conglomerate"],
+            ["ΛΑΤΥΠΟΠΑΓΗ", "conglomerate"],
+            ["Γρανίτες, γρανοδιορίτες, μονζονίτες μεσοζωϊκοί", "granite"],
+            ["ΣΧΙΣΤΟΛΙΘΟΙ", "schist-slate-shale"],
+            ["ΑΡΓΙΛΙΚΟΙ ΣΧΙΣΤΟΛΙΘΟΙ", "schist-slate-shale"],
+            ["ΚΡΥΣΤΑΛΛΙΚΟΙ ΣΧΙΣΤΟΛΙΘΟΙ", "schist-slate-shale"],
+            ["Πυροκλαστικά: τόφφοι, ιγνιμβρίτες Πλειο - Πλειστόκαινου", "tuff"],
+            ["Πυροκλαστικά: τόφφοι, ιγνιμβρίτες Ηώκαινου - Ολιγόκαινου", "tuff"]
           ]
         }
       },
@@ -4923,6 +5731,192 @@
             ["siltites", "marl-clay"],
             ["argilites, siltites", "marl-clay"],
             ["argilites, marnes", "marl-clay"]
+          ]
+        }
+      },
+      {
+        "source": "geology-hu",
+        "protocol": "arcgis-features",
+        "field": "NEV",
+        "combine": "authority",
+        "about": "The formation name distinguishes river, fan and slope deposits from other loose sand and gravel. Named rock units follow their surveyed lithology.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["Folyóvízi ", "alluvium-colluvium"],
+            ["Folyóvízi-deluviális", "alluvium-colluvium"],
+            ["Folyóvízi-proluviális", "alluvium-colluvium"],
+            ["Deluviális", "alluvium-colluvium"],
+            ["Proluviális", "alluvium-colluvium"],
+            ["Lejtőüledék", "alluvium-colluvium"],
+            ["Lejtőtörmelék", "alluvium-colluvium"],
+            ["Lejtő- és proluviális", "alluvium-colluvium"],
+            ["Édesvízi mészkő", "limestone"],
+            ["Dachsteini Mészkő Formáció", "limestone"],
+            ["Ugodi Mészkő Formáció", "limestone"],
+            ["Bervai Mészkő Formáció", "limestone"],
+            ["Környei Mészkő Formáció", "limestone"],
+            ["Szőci Mészkő Formáció", "limestone"],
+            ["Budaörsi Formáció, mészkő", "limestone"],
+            ["Steinalmi Formáció, mészkő", "limestone"],
+            ["Wettersteini Mészkő Formáció, mészkő", "limestone"],
+            ["Fődolomit Formáció", "dolomite"],
+            ["Budaörsi Dolomit Formáció", "dolomite"],
+            ["Henyei Dolomit Tagozat", "dolomite"],
+            ["Sashegyi Dolomit Tagozat", "dolomite"],
+            ["Sédvölgyi Dolomit Formáció", "dolomite"],
+            ["Vashegyi Dolomit Formáció", "dolomite"],
+            ["Steinalmi Formáció, dolomit", "dolomite"],
+            ["Wettersteini Mészkő Formáció, dolomit", "dolomite"],
+            ["Bakonyai Homokkő Tagozat", "sandstone"],
+            ["Cserkúti Homokkő Tagozat", "sandstone"],
+            ["Tótvári Homokkő Tagozat", "sandstone"],
+            ["Tapolcai Bazalt Formáció, bazaltláva", "basalt-lava"],
+            ["Tapolcai Bazalt Formáció, salakos bazalt", "basalt-lava"],
+            ["Salgóvári Bazalt Formáció, bazalt", "basalt-lava"],
+            ["Singödöri Bazalt Tagozat", "basalt-lava"],
+            ["Tapolcai Bazalt Formáció, bazalttufa", "tuff"],
+            ["Salgóvári Bazalt Formáció, bazalttufa", "tuff"]
+          ]
+        }
+      },
+      {
+        "source": "geology-hu-budapest",
+        "protocol": "arcgis-features",
+        "field": "leiras_angol",
+        "combine": "authority",
+        "about": "The sheet distinguishes river and slope deposits, loose windblown sand, and lithified sandstone. Mixed and unnamed formations keep the national result.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["Fluvial gravel, sand", "alluvium-colluvium"],
+            ["Fluvial fine sand, silt, clay", "alluvium-colluvium"],
+            ["Fluvial sediment", "alluvium-colluvium"],
+            ["Fluvial fan", "alluvium-colluvium"],
+            ["Slope-sediment", "alluvium-colluvium"],
+            ["Upper Pleistocene fluvial", "alluvium-colluvium"],
+            ["Upper Pleistocene fan", "alluvium-colluvium"],
+            ["Lower-Middle Pleistocene fluvial", "alluvium-colluvium"],
+            ["Lower Pleistocene fluvial", "alluvium-colluvium"],
+            ["Deluvial", "alluvium-colluvium"],
+            ["Freshwater limestone", "limestone"],
+            ["Nagyvázsony Limestone", "limestone"],
+            ["Tinnye Limestone", "limestone"],
+            ["Lajta Limestone", "limestone"],
+            ["Szépvölgy Limestone", "limestone"],
+            ["Dachstein Limestone", "limestone"],
+            ["Mátyáshegy Limestone", "limestone"],
+            ["Main Dolomite", "dolomite"],
+            ["Sashegy Dolomite", "dolomite"],
+            ["Budaörs Dolomite", "dolomite"],
+            ["Hárshegy Sandstone", "sandstone"],
+            ["Csákvár Clay Marl", "marl-clay"],
+            ["Szilágy Clay Marl", "marl-clay"],
+            ["Kiscell Clay", "marl-clay"],
+            ["Tard Clay", "marl-clay"],
+            ["Buda Marl", "marl-clay"],
+            ["Holdvilágárok Dacite Tuff", "tuff"],
+            ["klastromhegy dacite tuff", "tuff"],
+            ["Tar Dacite Tuff", "tuff"],
+            ["Drift sand", "unknown"],
+            ["Fluvio-aeolic sand", "unknown"],
+            ["Loess, sandy loess", "unknown"],
+            ["Budafok Sand", "unknown"]
+          ]
+        }
+      },
+      {
+        "source": "geology-hu-gerecse",
+        "protocol": "arcgis-features",
+        "field": "tkp_rovid_ndx",
+        "combine": "authority",
+        "about": "The sheet separates travertine, bedded limestone and platform dolomite. Undivided sequences and artificial fill retain the underlying map.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["f", "alluvium-colluvium"],
+            ["f1a", "alluvium-colluvium"],
+            ["f1m", "alluvium-colluvium"],
+            ["f2a", "alluvium-colluvium"],
+            ["f2b", "alluvium-colluvium"],
+            ["f2c", "alluvium-colluvium"],
+            ["f3a", "alluvium-colluvium"],
+            ["f3b", "alluvium-colluvium"],
+            ["f4", "alluvium-colluvium"],
+            ["f5", "alluvium-colluvium"],
+            ["f6", "alluvium-colluvium"],
+            ["f7", "alluvium-colluvium"],
+            ["f8", "alluvium-colluvium"],
+            ["f9", "alluvium-colluvium"],
+            ["d", "alluvium-colluvium"],
+            ["g", "alluvium-colluvium"],
+            ["p", "alluvium-colluvium"],
+            ["p2", "alluvium-colluvium"],
+            ["p3a-2a", "alluvium-colluvium"],
+            ["p4", "alluvium-colluvium"],
+            ["p4-3b", "alluvium-colluvium"],
+            ["p5", "alluvium-colluvium"],
+            ["p6", "alluvium-colluvium"],
+            ["pd", "alluvium-colluvium"],
+            ["fm", "limestone"],
+            ["hpJ", "limestone"],
+            ["pJ1", "limestone"],
+            ["tM", "limestone"],
+            ["hJ", "limestone"],
+            ["shJ", "limestone"],
+            ["taK", "limestone"],
+            ["sE3", "limestone"],
+            ["sE", "limestone"],
+            ["dT", "limestone"],
+            ["tJ", "limestone"],
+            ["fT", "dolomite"],
+            ["csE", "marl-clay"],
+            ["pE", "marl-clay"],
+            ["cE", "marl-clay"],
+            ["vK", "marl-clay"],
+            ["eh", "unknown"],
+            ["l", "unknown"]
+          ]
+        }
+      },
+      {
+        "source": "geology-hu-vertes",
+        "protocol": "arcgis-features",
+        "field": "Text_",
+        "combine": "authority",
+        "about": "Only identified deposits and rock units take precedence, including spring limestone, Main Dolomite and silica-cemented aeolian sandstone.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["f_Q", "alluvium-colluvium"],
+            ["fp_Q", "alluvium-colluvium"],
+            ["p_Q", "alluvium-colluvium"],
+            ["pd_Q", "alluvium-colluvium"],
+            ["d_Q", "alluvium-colluvium"],
+            ["g_Q", "alluvium-colluvium"],
+            ["gPl-Qpy", "alluvium-colluvium"],
+            ["kK1", "limestone"],
+            ["Pl-Qpfm", "limestone"],
+            ["cJ2", "limestone"],
+            ["s_shE2", "limestone"],
+            ["taK1", "limestone"],
+            ["zK1", "limestone"],
+            ["sE2", "limestone"],
+            ["s_fE2", "limestone"],
+            ["hJ1", "limestone"],
+            ["szJ3-K1", "limestone"],
+            ["dT3", "limestone"],
+            ["s_aE2", "limestone"],
+            ["fT3", "dolomite"],
+            ["sv_gT3", "dolomite"],
+            ["sv_sT3", "dolomite"],
+            ["böT2-3", "dolomite"],
+            ["e_E2hk", "sandstone"],
+            ["vK1", "marl-clay"],
+            ["csE2", "marl-clay"],
+            ["cE2", "marl-clay"],
+            ["e_Qp3-h_h", "unknown"],
+            ["e_Qp3_l", "unknown"]
           ]
         }
       },

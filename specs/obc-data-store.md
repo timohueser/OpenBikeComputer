@@ -195,7 +195,7 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
 
 | Source | `NAME=VALUE` | Program | Packages | Query |
 | --- | --- | --- | --- | --- |
-| Each source of `data/trailview/ground.json` with the `protocol` `arcgis-features`, `asig-kml`, `bgt-features` or `archive-features`, and the raster `bare-ground-ax` | `bbox`, `ground` | `tools/trailview/ground.py --source ID --fetch` | group `trailview` | `bbox=W,S,E,N&ground=DIGEST` |
+| Each source of `data/trailview/ground.json` with the `protocol` `arcgis-features`, `asig-kml`, `bgt-features` or `archive-features`, and the sources `bare-ground-ax`, `cadastre-hr`, `mires-by` and `glc-fcs30d-by` | `bbox`, `ground` | `tools/trailview/ground.py --source ID --fetch` | group `trailview` | `bbox=W,S,E,N&ground=DIGEST` |
 | `corine-land-cover` | None | `tools/clms.py --fetch` | None | `dataset=0407d497d3c44bcd93ce8fd5bf78596a&file=3d9e2413-46ca-4f6e-abf8-b6eb429a4e48` |
 
 - `bbox` is `WEST,SOUTH,EAST,NORTH` in degrees.
@@ -216,7 +216,11 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
 - `bare-ground-ax` takes the named Scalgo land-cover layer from Syke WCS in native 2 m windows
   over the requested box clipped to its source extent. Its `landcover.tif` keeps the selected
   class values with zero for other ground and missing data.
-- A vector ground file is `features-NNNNN.geojson`: a page of the features that meet `bbox` and whose
+- `cadastre-hr` looks up cadastral municipalities in the zoning WFS and reads their land-use
+  GML from the ATOM packages. Each selected municipality supplies an EPSG:3765 GeoPackage
+  named `YYYY-MM-DD_ko-CODE_HHMMSS.gpkg` with the intersecting polygons of the legend.
+  The date and time come from the package's ATOM update. The joined ground credit lists the dates.
+- The other vector captures write `features-NNNNN.geojson` as a page of the features that meet `bbox` and whose
   `field` the legend may name, in EPSG:4326 with that field and 6 decimals. Each feature is
   simplified by a quarter of a zoom 13 texel at the equator. A box without a feature gives a
   fetch without files.
