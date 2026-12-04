@@ -571,7 +571,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
             continue
-        surface = entry["source"] in ("smgp-pl", "mlp-pl", "smgt-pl", "pyrenees-quaternary-ad")
+        surface = layer == "lithology" and any(name == "unknown" for _, name in entry["legend"]["classes"])
         encoding = {name: code + 1 for name, code in codes.items()} if surface else codes
         legend, protocol, found = Legend(entry["legend"], encoding), entry["protocol"], files(entry["source"])
         if entry["source"] == "arkod-hr":
