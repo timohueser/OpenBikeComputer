@@ -2134,6 +2134,23 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "agricultural-use-ro"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Romanian LPIS 2026 use subdivisions for permanent pasture and hay ground"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ro/dataset/cat_fol_apia_2026"
+attribution = "Categorii de folosință teren agricol 2026, Agenția de Plăți și Intervenție pentru Agricultură, Romania, reclassified for TrailView"
+obligations = "Credit APIA, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.ro/dataset/cf97bdf9-9550-4e69-b47c-9ecef8f092d2/resource/efff110d-20f8-42cf-8860-408127a9ef1e/download/categorii_de_folosinta_2026.zip" }
+extent = [20.07, 43.53, 29.96, 48.28]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "land-cover-md"
 kind = "data"
 group = "Land cover and imagery"

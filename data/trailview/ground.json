@@ -828,6 +828,15 @@
         ]}
       },
       {
+        "source": "agricultural-use-ro",
+        "protocol": "vector",
+        "layer": "categorii__de_folosinta_2026",
+        "field": "categ_fol",
+        "combine": "refine",
+        "about": "PP identifies permanent grazing or mowing. Prior habitat surveys keep their steppe and flood-meadow classes.",
+        "legend": {"match": "code", "classes": [["PP", "pasture"]]}
+      },
+      {
         "source": "land-cover-mk-sar",
         "protocol": "raster",
         "px_m": 10,
