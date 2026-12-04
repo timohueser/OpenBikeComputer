@@ -19,9 +19,9 @@
 //!
 //! After boot acquisition the task follows the app's [`SensorDemand`]. With no recording or
 //! position request it sends a `CFG-RST` controlled GNSS stop and parks without DDC polling; it
-//! only probes absent chips every [`PARKED_PROBE_MS`], and an open Peak View keeps the compass
-//! sampling. A controlled GNSS start retains receiver
-//! configuration and navigation data. This is not backup sleep, and idle current is not measured.
+//! only resends a failed stop and probes absent chips every [`PARKED_PROBE_MS`], and an open Peak
+//! View keeps the compass sampling. A controlled GNSS start retains receiver configuration and
+//! navigation data. This is not backup sleep, and idle current is not measured.
 
 use defmt::{debug, error, info, warn};
 use embassy_futures::select::{select, select3, select4, Either, Either3, Either4};
@@ -86,9 +86,9 @@ const MAG_POLL_MS: u64 = 3;
 /// heading.
 const COMPASS_INTERVAL_MS: u64 = 200;
 
-/// While parked no fix cycle runs, so absent chips are probed on this period instead, longer than
-/// the bus hold-off after a fault. A receiver that answers gets its STOP, so a parked receiver
-/// does not keep tracking at full power.
+/// While parked no fix cycle runs, so a failed STOP is resent and absent chips are probed on this
+/// period instead, longer than the bus hold-off after a fault. A receiver that answers gets its
+/// STOP, so a parked receiver does not keep tracking at full power.
 const PARKED_PROBE_MS: u64 = 2_000;
 
 /// Heading dead-band (degrees): publish a new heading only once it has moved at least this much.
@@ -173,6 +173,8 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
 
     // Power-managed steady state: receiver demand and compass demand are independent.
     let mut parked = false;
+    // A STOP to a present receiver failed; the parked probe sends it again.
+    let mut stop_owed = false;
     // Absolute deadline: compass ticks must not restart it and starve DDC fallback polling.
     let mut next_poll = Instant::now() + poll_deadline(interval_s);
     loop {
@@ -184,10 +186,8 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                 // Parking runs no fix cycles, so a chip that answers now would otherwise keep its
                 // warning until the next ride.
                 bus.health.settle();
-                if bus.health.present(Chip::Gps) && !set_gnss_running(&mut bus, false).await {
-                    // The parked probe sends the STOP once the receiver answers.
-                    bus.health.probed(Chip::Gps, false, now_ms());
-                }
+                // An absent receiver gets its STOP from the parked probe once it answers.
+                stop_owed = bus.health.present(Chip::Gps) && !set_gnss_running(&mut bus, false).await;
                 report_presence(&bus, link, &mut reported);
             }
             // Park GNSS polling while retaining heading updates for an open Peak View.
@@ -198,9 +198,9 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                     core::future::pending::<()>().await;
                 }
             };
-            let any_absent = Chip::ALL.into_iter().any(|c| !bus.health.present(c));
+            let probe = stop_owed || Chip::ALL.into_iter().any(|c| !bus.health.present(c));
             let parked_probe = async {
-                if any_absent {
+                if probe {
                     Timer::after(Duration::from_millis(PARKED_PROBE_MS)).await;
                 } else {
                     core::future::pending::<()>().await;
@@ -217,6 +217,11 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                     continue;
                 }
                 Either3::Third(()) => {
+                    // A failed STOP is one ordinary failure; three in a row make the receiver
+                    // absent, and the probe below then sends the STOP once it answers.
+                    if stop_owed {
+                        stop_owed = !set_gnss_running(&mut bus, false).await && bus.health.present(Chip::Gps);
+                    }
                     revive(&mut bus, &mut baro_addr, interval_s, None).await;
                     bus.health.settle(); // while parked, a chip that answers clears its warning at once
                     continue;
@@ -226,6 +231,7 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                 continue; // GNSS remains parked
             }
             parked = false;
+            stop_owed = false;
             // Configuration reads use a separate buffer; discard any partial pre-stop frame.
             acc_len = 0;
             if !start_gnss(&mut bus, interval_s, power.gps).await {
