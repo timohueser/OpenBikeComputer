@@ -805,6 +805,23 @@ keep = "archive"
 redistribute = false
 
 [[source]]
+id = "lpis-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Polish LPIS orchard and permanent grassland polygons"
+licence = "LicenseRef-ARiMR-PSI"
+licence_url = "https://www.gov.pl/web/arimr/ponowne-wykorzystywanie-informacji-sektora-publicznego"
+attribution = "ARiMR, LPIS pokrycie terenu (https://geoportal-w1.arimr.gov.pl/geoserver/lpis_public/pokrycie_terenu_wfs/wfs?service=WFS&request=GetCapabilities), processed for TrailView"
+obligations = "Credit ARiMR and the source, state production and acquisition dates and processing, and link the free original data."
+fetch = { kind = "http", url = "https://geoportal.arimr.gov.pl/mapy/sharing/rest/content/items/{part}/data" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "dtm-pl"
 kind = "data"
 group = "Elevation"
