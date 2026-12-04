@@ -1255,6 +1255,37 @@
         }
       },
       {
+        "source": "lgn-nl",
+        "protocol": "raster",
+        "combine": "authority",
+        "about": "LGN2022 natural cover below the newer Dutch terrain, field and habitat polygons. Low dune vegetation can be grass or shrubs. Agricultural and generic classes keep their underlying cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["11", "broadleaf-forest"],
+            ["12", "needleleaf-forest"],
+            ["30", "salt-marsh"],
+            ["31", "sand"],
+            ["33", "scrub"],
+            ["34", "heath"],
+            ["35", "sand"],
+            ["36", "heath"],
+            ["37", "heath"],
+            ["38", "rough-grass"],
+            ["39", "bog"],
+            ["41", "marsh"],
+            ["42", "marsh"],
+            ["46", "rough-grass"],
+            ["321", "scrub"],
+            ["322", "scrub"],
+            ["323", "scrub"],
+            ["331", "scrub"],
+            ["332", "scrub"],
+            ["333", "scrub"]
+          ]
+        }
+      },
+      {
         "source": "bgt-nl-vegetation",
         "protocol": "bgt-features",
         "field": "fysiek_voorkomen",
