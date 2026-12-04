@@ -3832,6 +3832,101 @@
         ]}
       },
       {
+        "source": "open-biotopes-lu",
+        "protocol": "vector",
+        "layer": "OBK_F",
+        "field": "code",
+        "combine": "refine",
+        "legend": {"match": "code", "classes": [
+          ["4030", "heath"],
+          ["6210", "rough-grass"],
+          ["6230", "rough-grass"],
+          ["BK10", "wet-grassland"],
+          ["BK06", "marsh"],
+          ["BK11", "marsh"],
+          ["8150", "scree"],
+          ["8160", "scree"],
+          ["8210", "bare-rock"],
+          ["8220", "bare-rock"],
+          ["6410", "wet-grassland"],
+          ["7140", "bog"]
+        ]}
+      },
+      {
+        "source": "open-biotopes-lu",
+        "protocol": "vector",
+        "layer": "OBK_S",
+        "field": "code",
+        "combine": "authority",
+        "on": ["grassland", "pasture", "rough-grass", "arable", "forest", "broadleaf-forest", "orchard"],
+        "legend": {"match": "code", "classes": [
+          ["BK09", "orchard"]
+        ]}
+      },
+      {
+        "source": "forest-biotopes-lu",
+        "protocol": "vector",
+        "layer": "WBK_F",
+        "field": "E_BTYP1_CO",
+        "combine": "refine",
+        "about": "Broadleaf communities type existing woodland. Rock and wet habitats in openings only refine compatible open cover.",
+        "legend": {"match": "code", "classes": [
+          ["4030", "heath"],
+          ["6210", "rough-grass"],
+          ["6230", "rough-grass"],
+          ["BK10", "wet-grassland"],
+          ["BK06", "marsh"],
+          ["BK11", "marsh"],
+          ["8150", "scree"],
+          ["8160", "scree"],
+          ["8210", "bare-rock"],
+          ["8220", "bare-rock"],
+          ["9110", "broadleaf-forest"],
+          ["9130", "broadleaf-forest"],
+          ["9150", "broadleaf-forest"],
+          ["9160", "broadleaf-forest"],
+          ["9180", "broadleaf-forest"],
+          ["91E0", "broadleaf-forest"]
+        ]}
+      },
+      {
+        "source": "landscape-elements-lu",
+        "protocol": "vector",
+        "layer": "LANDSCAPE_LINE",
+        "field": "type",
+        "combine": "authority",
+        "on": ["scrub", "grassland", "rough-grass", "wet-grassland", "pasture", "arable", "vineyard", "orchard"],
+        "about": "HA marks a hedge centreline. RA marks a tree row and supplies no continuous hedge footprint.",
+        "legend": {"match": "code", "classes": [
+          ["HA", "hedge"]
+        ]}
+      },
+      {
+        "source": "landscape-elements-lu",
+        "protocol": "vector",
+        "layer": "LANDSCAPE_POLYGON",
+        "field": "type",
+        "combine": "authority",
+        "on": ["grassland", "scrub", "rough-grass", "wet-grassland", "pasture", "arable", "vineyard", "orchard", "marsh", "bare-soil"],
+        "legend": {"match": "code", "classes": [
+          ["BR", "forest"],
+          ["ET", "inland-water"],
+          ["SF", "marsh"]
+        ]}
+      },
+      {
+        "source": "flik-lu",
+        "protocol": "vector",
+        "layer": "20260106-parcellesreference",
+        "field": "CODE_ELEM",
+        "combine": "authority",
+        "on": ["arable", "grassland", "pasture"],
+        "about": "V locates an eligible vineyard. Other parcel codes do not identify a crop.",
+        "legend": {"match": "code", "classes": [
+          ["V", "vineyard"]
+        ]}
+      },
+      {
         "source": "bare-ground-ax",
         "protocol": "raster",
         "layer": "Maanpeite2022Scalgo",
@@ -4633,6 +4728,29 @@
             ["conglomerate", "conglomerate"]
           ]
         }
+      },
+      {
+        "source": "geology-lu",
+        "protocol": "vector",
+        "layer": "MappedFeature",
+        "field": "specification_href",
+        "combine": "authority",
+        "about": "The polygon references a named surface unit. Unit identity and predominant material take precedence over accessory constituents.",
+        "legend": {"match": "code", "classes": [
+          ["Alluvial deposits", "alluvium-colluvium"],
+          ["Berlé Quartzite", "quartzite"],
+          ["Buntsandstein", "sandstone"],
+          ["Elvange Marls", "limestone-marl"],
+          ["Grès médioliasiques", "sandstone"],
+          ["Lower and Middle Emsian", "schist-slate-shale"],
+          ["Lower and Middle Keuper", "marl-clay"],
+          ["Luxembourg Sandstone", "sandstone"],
+          ["Marnes et Calcaires de Strassen & Marnes pauvres en fossiles indifférenciés", "limestone-marl"],
+          ["Middel Dogger", "limestone-marl"],
+          ["Middle Liassic", "marl-clay"],
+          ["Siegenian", "schist-slate-shale"],
+          ["Upper Liassic", "marl-clay"]
+        ]}
       },
       {
         "source": "geology-de",
