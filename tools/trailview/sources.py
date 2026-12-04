@@ -565,7 +565,7 @@ def entry_of(source, ground):
     """The entry of `source` with a captured protocol."""
     for layer in ("material", "lithology"):
         for entry in ground[layer]["sources"]:
-            if entry["source"] == source and entry.get("protocol") in CAPTURED:
+            if entry["source"] == source and (source == "bare-ground-ax" or entry.get("protocol") in CAPTURED):
                 return entry
     raise ValueError(f"{source} is no captured source of {GROUND.name}")
 
@@ -580,7 +580,11 @@ def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
     entry = entry_of(source, ground)
     out.mkdir(parents=True, exist_ok=True)
     tolerance = 360 / ((1 << zoom) * tiles.TILE) / 4
-    if entry["protocol"] == "archive-features":
+    if source == "bare-ground-ax":
+        from .scalgo import fetch_windows
+
+        fetch_windows(data_registry.SOURCES[source], entry, bounds, out)
+    elif entry["protocol"] == "archive-features":
         fetch_archive(archive, work, entry, bounds, out, tolerance)
     elif entry["protocol"] == "bgt-features":
         from .bgt import fetch_bgt
