@@ -30,7 +30,8 @@ here. This page is for changing the system and for running it.
   the rounds are in the bucket; each unit has a GitHub issue that the Worker keeps as a copy for
   people: a label `tune:STATUS` and a comment per round and per review.
 - **Golden shots.** When a region lands, the renders of its approved round become its golden
-  shots. `obc tune regress` renders them again and sends the views that moved to the owner.
+  shots. `obc tune regress` renders them again and sends the views that moved to the owner. It
+  is run by hand: no landing runs it.
 
 ## Where to start
 
@@ -139,6 +140,9 @@ bake. Without the dispatcher, paste the prompt of a unit from the hub into a ses
   calendar.
 - A pair picture holds a copy of its photograph. The hub shows the credit and links the Commons
   page; the bucket is private.
+- `regress` judges only the golden shots whose box the served release holds, baked on the
+  checkout's data. Every other view differs because its data is absent or of another bake, not
+  because the look changed.
 - After a deploy, two `claim`s of one unit must give one refusal (`onlyIf` of R2).
 - The hub owns the labels of a tune issue: it writes the whole set on each change.
 - The page loads its typeface from Google Fonts.
