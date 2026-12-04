@@ -165,6 +165,7 @@ struct Routing {
 }
 
 pub(crate) mod catalog;
+mod lpis;
 
 fn config() -> Result<Config, String> {
     toml::from_str(include_str!("../../../data/planner.toml")).map_err(|e| format!("data/planner.toml: {e}"))
@@ -1340,6 +1341,7 @@ fn trailview(
         let chain_rules = || layer_files("planner/trailview-rules", &["materials.json", "ground.json"]);
         let material = read(&chains.material.sources, vec![chain_rules(), lithology_output])?;
         let lithology = read(&chains.lithology.sources, vec![chain_rules()])?;
+        let lpis_dates = lpis::dates(store, &material, wanted)?;
         let parts = [("material", material), ("lithology", lithology), ("region", vec![rules("regions.json")])];
         let joined = parts
             .iter()
@@ -1348,7 +1350,8 @@ fn trailview(
         let read = ground_sources(chains.material.sources.iter().chain(&chains.lithology.sources), bounds)?;
         let mut credits: Vec<&str> = read.iter().map(|step| step.source.as_str()).collect();
         credits.extend(["resolve-ecoregions", "natural-earth"]);
-        joined.options["attribution"] = json!(credit(&credits));
+        joined.options["attribution"] =
+            json!([credit(&credits), lpis_dates].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("; "));
         steps.extend(parts.into_iter().map(|(layer, reads)| Step { client: Client::None, ..ground(layer, reads) }));
         steps.push(joined);
     }

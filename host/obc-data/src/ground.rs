@@ -55,7 +55,8 @@ impl GroundSource {
 
     /// Whether a capture fetches the source over each box: it reads a service or an archived national map.
     pub fn per_box(&self) -> bool {
-        matches!(self.protocol(), Some("arcgis-features" | "bgt-features" | "archive-features"))
+        self.source == "bare-ground-ax"
+            || matches!(self.protocol(), Some("arcgis-features" | "bgt-features" | "archive-features"))
     }
 
     /// Whether its capture reads the zip of the `fetch.url` of its source in the archive.

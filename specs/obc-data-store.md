@@ -195,7 +195,7 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
 
 | Source | `NAME=VALUE` | Program | Packages | Query |
 | --- | --- | --- | --- | --- |
-| Each source of `data/trailview/ground.json` with the `protocol` `arcgis-features`, `bgt-features` or `archive-features` | `bbox`, `ground` | `tools/trailview/ground.py --source ID --fetch` | group `trailview` | `bbox=W,S,E,N&ground=DIGEST` |
+| Each source of `data/trailview/ground.json` with the `protocol` `arcgis-features`, `bgt-features` or `archive-features`, and the raster `bare-ground-ax` | `bbox`, `ground` | `tools/trailview/ground.py --source ID --fetch` | group `trailview` | `bbox=W,S,E,N&ground=DIGEST` |
 | `corine-land-cover` | None | `tools/clms.py --fetch` | None | `dataset=0407d497d3c44bcd93ce8fd5bf78596a&file=3d9e2413-46ca-4f6e-abf8-b6eb429a4e48` |
 
 - `bbox` is `WEST,SOUTH,EAST,NORTH` in degrees.
@@ -213,7 +213,10 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
   `layer` and `field` of the source's entry, and of what of its `legend` decides the features
   that a capture keeps: `match`, the sorted native classes and the `word` of `qualifier`. A new
   name of a class keeps the digest. The fetch refuses a digest that the entry does not have.
-- A ground file is `features-NNNNN.geojson`: a page of the features that meet `bbox` and whose
+- `bare-ground-ax` takes the named Scalgo land-cover layer from Syke WCS in native 2 m windows
+  over the requested box clipped to its source extent. Its `landcover.tif` keeps the selected
+  class values with zero for other ground and missing data.
+- A vector ground file is `features-NNNNN.geojson`: a page of the features that meet `bbox` and whose
   `field` the legend may name, in EPSG:4326 with that field and 6 decimals. Each feature is
   simplified by a quarter of a zoom 13 texel at the equator. A box without a feature gives a
   fetch without files.
