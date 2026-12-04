@@ -1627,6 +1627,28 @@
         }
       },
       {
+        "source": "land-cover-be",
+        "protocol": "archive-features",
+        "layer": "LC_landcoverzone",
+        "field": "landcover",
+        "combine": "authority",
+        "about": "Sand includes inland pits. Heath includes heathy peat. Neither class alone identifies beach or bog.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["3", "mixed-forest"],
+            ["8", "orchard"],
+            ["9", "scrub"],
+            ["17", "pasture"],
+            ["21", "sand"],
+            ["22", "bare-rock"],
+            ["51", "needleleaf-forest"],
+            ["52", "broadleaf-forest"],
+            ["53", "heath"]
+          ]
+        }
+      },
+      {
         "source": "carhab-fr",
         "protocol": "vector",
         "layer": "habitats_carhab",
