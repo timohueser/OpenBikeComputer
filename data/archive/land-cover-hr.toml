@@ -1,0 +1,4 @@
+name = "Croatian Basic Topographic Database, INSPIRE land cover"
+sources = ["land-cover-hr"]
+coverage = "Croatia"
+urls = ["https://geoportal.dgu.hr/services/atom/INSPIRE_Land_Cover_Vector_%28LCV%29.zip"]
