@@ -256,6 +256,9 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
+        if entry["source"] == "land-cover-sk":
+            # Only a classified status polygon can supersede the older CORINE survey.
+            where = "code_24 IS NOT NULL"
         biotopes = entry["source"] in ("open-biotopes-lu", "forest-biotopes-lu")
         columns = [field]
         if entry["source"] == "forest-register-lv":
@@ -293,6 +296,12 @@ class Units(Burn):
                     source, names = ispra_units(source, legend)
                     layer_of = layer
                     options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
+                elif entry["source"] == "geology-rs":
+                    from .serbia import geologic_units
+
+                    source, names = geologic_units(source, legend)
+                    layer_of = layer
+                    options = {"DOWNLOAD_SCHEMA": "NO", "WRITE_GFS": "NO"}
                 elif entry["source"] == "geology-lu":
                     layer_of = layer
                     options = {"GML_ATTRIBUTES_TO_OGR_FIELDS": "YES", "WRITE_GFS": "NO", "DOWNLOAD_SCHEMA": "NO"}
@@ -386,13 +395,16 @@ def guek250_codes(archive, legend):
 
 def vector_files(files, entry, scratch, bounds):
     """Keep an unpacked part beside the output only while it is being read."""
-    if entry["source"] == "habitats-be-vlg":
+    if entry["source"] in ("habitats-be-vlg", "cross-border-cover-ro"):
         # The store holds the Shapefile components by digest. OGR needs their original sibling names.
         with tempfile.TemporaryDirectory(dir=scratch) as work:
             for part in entry["parts"]:
-                (Path(work) / part).symlink_to(Path(files[part]).resolve())
-            dataset = Path(work) / "bwk.vrt"
-            dataset.write_bytes(Path(__file__).with_name("bwk.vrt").read_bytes())
+                (Path(work) / Path(part).name).symlink_to(Path(files[part]).resolve())
+            if entry["source"] == "habitats-be-vlg":
+                dataset = Path(work) / "bwk.vrt"
+                dataset.write_bytes(Path(__file__).with_name("bwk.vrt").read_bytes())
+            else:
+                dataset = Path(work) / "rolclccs.shp"
             yield dataset.name, dataset
         return
     for name, source in sorted(files.items()):
@@ -656,9 +668,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if survey == "egt-surface" and entry["field"] in ("lito200", "litoloogia"):
             # Thin drift and outcrops supersede coarser deposits while keeping the bedrock palette.
             legend.exact.update({"20000": CODES - 1, "30000": CODES - 1})
-        if entry["source"] == "arkod-hr":
-            # An active parcel with an unrendered use (such as cleared vines) still masks the
-            # older survey. The reserved byte matches no material refinement.
+        if entry["source"] in ("arkod-hr", "land-cover-sk"):
+            # An unrendered class within the newer survey still masks the older survey.
+            # The reserved byte matches no material refinement.
             identify = legend
             legend = lambda value, identify=identify: identify(value) or CODES - 1
         if protocol == "osm":
@@ -697,6 +709,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             # A single orchard block can include woodland.
             compatible = fine.copy()
             compatible[codes["orchard"], codes["forest"]] = False
+        elif entry["source"] == "cross-border-cover-ro":
+            compatible = fine.copy()
+            compatible[codes["marsh"], [codes["grassland"], codes["sparse"]]] = True
         elif entry["source"] == "land-cover-mk-sar":
             # Transitional scrub includes meadows undergoing succession.
             compatible = fine.copy()

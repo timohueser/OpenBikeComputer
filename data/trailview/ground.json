@@ -808,6 +808,12 @@
         }
       },
       {
+        "source": "geology-sk-sand",
+        "protocol": "arcgis-features", "field": "idt", "combine": "refine",
+        "about": "GM50 unit q33 identifies windblown sand on exposed ground.",
+        "legend": {"match": "code", "classes": [["q33", "sand"]]}
+      },
+      {
         "source": "topo50-md",
         "protocol": "vector",
         "field": "layer_code",
@@ -826,6 +832,15 @@
           ["4002", "needleleaf-forest"], ["4003", "broadleaf-forest"], ["4004", "mixed-forest"],
           ["2038", "bare-rock"], ["2040", "sand"]
         ]}
+      },
+      {
+        "source": "agricultural-use-ro",
+        "protocol": "vector",
+        "layer": "categorii__de_folosinta_2026",
+        "field": "categ_fol",
+        "combine": "refine",
+        "about": "PP identifies permanent grazing or mowing. Prior habitat surveys keep their steppe and flood-meadow classes.",
+        "legend": {"match": "code", "classes": [["PP", "pasture"]]}
       },
       {
         "source": "land-cover-mk-sar",
@@ -872,6 +887,43 @@
             ["421", "salt-marsh"]
           ]
         }
+      },
+      {
+        "source": "land-cover-sk",
+        "protocol": "vector", "field": "code_24", "survey": "corine", "combine": "refine",
+        "about": "CLC 2024 replaces the 2018 proposal within its polygons. Each WFS box fits within the 2,000-feature response limit.",
+        "parts": {
+          "16.8,47.7,17.8,48.2": [16.8, 47.7, 17.8, 48.2],
+          "16.8,48.2,17.8,48.7": [16.8, 48.2, 17.8, 48.7],
+          "17.8,47.7,18.8,48.2": [17.8, 47.7, 18.8, 48.2],
+          "17.8,48.2,18.8,48.7": [17.8, 48.2, 18.8, 48.7],
+          "16.8,48.7,17.8,49.7": [16.8, 48.7, 17.8, 49.7],
+          "17.8,48.7,18.3,49.2": [17.8, 48.7, 18.3, 49.2],
+          "18.3,48.7,18.8,49.2": [18.3, 48.7, 18.8, 49.2],
+          "17.8,49.2,18.8,49.7": [17.8, 49.2, 18.8, 49.7],
+          "18.8,47.7,19.8,48.2": [18.8, 47.7, 19.8, 48.2],
+          "18.8,48.2,19.3,48.7": [18.8, 48.2, 19.3, 48.7],
+          "19.3,48.2,19.8,48.7": [19.3, 48.2, 19.8, 48.7],
+          "19.8,47.7,20.8,48.7": [19.8, 47.7, 20.8, 48.7],
+          "18.8,48.7,19.3,49.2": [18.8, 48.7, 19.3, 49.2],
+          "19.3,48.7,19.8,49.2": [19.3, 48.7, 19.8, 49.2],
+          "18.8,49.2,19.8,49.7": [18.8, 49.2, 19.8, 49.7],
+          "19.8,48.7,20.3,49.2": [19.8, 48.7, 20.3, 49.2],
+          "20.3,48.7,20.8,49.2": [20.3, 48.7, 20.8, 49.2],
+          "19.8,49.2,20.8,49.7": [19.8, 49.2, 20.8, 49.7],
+          "20.8,47.7,22.6,48.7": [20.8, 47.7, 22.6, 48.7],
+          "20.8,48.7,21.25,49.2": [20.8, 48.7, 21.25, 49.2],
+          "21.25,48.7,21.7,49.2": [21.25, 48.7, 21.7, 49.2],
+          "20.8,49.2,21.7,49.7": [20.8, 49.2, 21.7, 49.7],
+          "21.7,48.7,22.6,49.7": [21.7, 48.7, 22.6, 49.7]
+        },
+        "legend": {"match": "code", "classes": [
+          ["131", "bare-soil"], ["132", "bare-soil"], ["213", "rice"], ["221", "vineyard"],
+          ["222", "orchard"], ["223", "olive-grove"], ["231", "pasture"], ["311", "broadleaf-forest"],
+          ["312", "needleleaf-forest"], ["313", "mixed-forest"], ["321", "rough-grass"], ["322", "heath"],
+          ["323", "sclerophyllous-scrub"], ["331", "sand"], ["332", "bare-rock"], ["412", "bog"],
+          ["421", "salt-marsh"]
+        ]}
       },
       {
         "source": "topo50-md",
@@ -925,6 +977,23 @@
         "combine": "refine",
         "about": "Steppe hay meadows type remaining grassland. Mapped berry beds resolve CORINE’s combined fruit-tree and berry class.",
         "legend": {"match": "code", "classes": [["4037", "rough-grass"], ["4031", "arable"]]}
+      },
+      {
+        "source": "cross-border-cover-ro",
+        "protocol": "vector",
+        "field": "LC_MAPCODE",
+        "parts": {
+          "fa81d12b-bb18-4f32-aaa7-b0d42a10e075/download/rolclccs.shp": [21.95, 43.51, 29.02, 45.20],
+          "bce64fbe-8f65-4813-b6d2-7cb5d0ad25f6/download/rolclccs.shx": [21.95, 43.51, 29.02, 45.20],
+          "e6ac6cdf-72fb-4b3e-a846-f1a9adabc3fc/download/rolclccs.dbf": [21.95, 43.51, 29.02, 45.20],
+          "82c67b0b-d583-4841-b22a-c1539a800d3c/download/rolclccs.prj": [21.95, 43.51, 29.02, 45.20],
+          "1d33cae8-d398-4195-b8d6-0c336267ee6b/download/rolclccs.cpg": [21.95, 43.51, 29.02, 45.20]
+        },
+        "combine": "refine",
+        "about": "Historical paddy footprints refine arable ground. The open waterlogged vegetation class excludes waterlogged forest.",
+        "legend": {"match": "code", "classes": [
+          ["R", "rice"], ["N", "rough-grass"], ["G", "pasture"], ["BDF", "broadleaf-forest"], ["WV", "marsh"]
+        ]}
       },
       {
         "source": "soils-lt",
@@ -997,6 +1066,13 @@
         }
       },
       {
+        "source": "lpis-sk",
+        "protocol": "vector", "layer": "DPB2026_20261125", "field": "KULTURA_NA",
+        "survey": "corine", "combine": "refine",
+        "about": "Declared vineyard and fruit-orchard blocks take precedence over CORINE. Permanent grassland includes both pastures and meadows.",
+        "legend": {"match": "code", "classes": [["vinica", "vineyard"], ["ovocný sad", "orchard"]]}
+      },
+      {
         "source": "arkod-hr",
         "protocol": "vector",
         "layer": "ows_data.arkod_31_12_2025",
@@ -1055,6 +1131,26 @@
             ["PEMETORE", "orchard"]
           ]
         }
+      },
+      {
+        "source": "state-land-rs-kraljevo",
+        "protocol": "vector",
+        "field": "Kultura",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "Cadastral use precedes the parcel grade. The land designation can differ from its use.",
+        "legend": {"match": "prefix", "classes": [
+          ["PASNJAK ", "pasture"], ["VOCNJAK ", "orchard"], ["VINOGRAD ", "vineyard"]
+        ]}
+      },
+      {
+        "source": "orchards-rs-nis",
+        "protocol": "vector",
+        "field": "maticnibrojko",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "Every polygon in the orchard layer is an orchard parcel. Its cadastral municipality identifier begins with 7.",
+        "legend": {"match": "prefix", "classes": [["7", "orchard"]]}
       },
       {
         "source": "vineyards-me",
@@ -4276,6 +4372,84 @@
             ["ashBrecciaBombOrBlockTephra", "cinder-scoria"]
           ]
         }
+      },
+      {
+        "source": "geology-ua",
+        "protocol": "vector",
+        "layer": "Geological_map",
+        "field": "CHAR",
+        "combine": "authority",
+        "legend": {"match": "code", "classes": [
+          ["Неоген. Товща строкатих глин", "marl-clay"],
+          ["Неоген. Товща червоно-бурих глин", "marl-clay"],
+          ["Неоархей. Граніти", "granite"],
+          ["Неоархей. Пегматоїдні граніти", "granite"],
+          ["Нижня частина палеопротерозою. Граніти", "granite"],
+          ["Нижня частина палеопротерозою. Пегматоїдні граніти", "granite"],
+          ["Нижня частина палеопротерозою Діорити", "granite"],
+          ["Верхня частина палеопротерозою. Граніти, гранодіорити", "granite"],
+          ["Верхня частина палеопротерозою. Граніти-рапаківі", "granite"],
+          ["Верхня частина палеопротерозою. Лужні граніти", "granite"],
+          ["Верхня частина палеопротерозою. Сублужні граніти", "granite"],
+          ["Верхня частина палеопротерозою. Діорити", "granite"],
+          ["Нижня частина палеопротерозою. Габро", "dolerite"],
+          ["Верхня частина палеопротерозою. Габро, габро-норити", "dolerite"],
+          ["Верхня частина палеопротерозою. Лужні габроїди", "dolerite"]
+        ]}
+      },
+      {
+        "source": "geology-sk",
+        "protocol": "arcgis-features", "field": "idt", "combine": "authority",
+        "about": "Polygon idt matches idsrf in GM50 legend table 52. Mixed formations and peat leave the regional lithology in place.",
+        "legend": {"match": "code", "classes": [
+          ["mt19", "limestone"], ["mt20", "limestone"], ["mt23", "limestone"], ["mt26", "limestone"],
+          ["mt38", "limestone"], ["mt43", "limestone"], ["mt45", "limestone"], ["mt49", "limestone"],
+          ["mt84", "limestone"], ["mt17", "dolomite"], ["mt22", "dolomite"], ["mt47", "dolomite"],
+          ["mt51", "dolomite"], ["mt68", "dolomite"], ["mt86", "dolomite"], ["kr2", "granite"],
+          ["kr5", "granite"], ["kr9", "granite"], ["kr10", "granite"], ["kr11", "granite"],
+          ["kr12", "granite"], ["kr15", "granite"], ["kr16", "granite"], ["kr21", "granite"],
+          ["kr22", "granite"], ["kr27", "granite"], ["kr31", "granite"], ["kr32", "granite"],
+          ["kr33", "granite"], ["kr37", "granite"], ["kr38", "granite"], ["kr39", "granite"],
+          ["kr41", "granite"], ["kr53", "granite"], ["kr54", "granite"], ["kr55", "granite"],
+          ["kr58", "granite"], ["kr59", "granite"], ["kr60", "granite"], ["kr63", "granite"],
+          ["kr74", "granite"], ["q2", "alluvium-colluvium"], ["q3", "alluvium-colluvium"],
+          ["q4", "alluvium-colluvium"], ["q5", "alluvium-colluvium"], ["q7", "alluvium-colluvium"],
+          ["q8", "alluvium-colluvium"], ["q12", "alluvium-colluvium"], ["q14", "alluvium-colluvium"],
+          ["q16", "alluvium-colluvium"], ["q19", "alluvium-colluvium"], ["q20", "alluvium-colluvium"],
+          ["q24", "alluvium-colluvium"], ["q25", "alluvium-colluvium"], ["q26", "alluvium-colluvium"],
+          ["q27", "alluvium-colluvium"], ["q36", "alluvium-colluvium"], ["q38", "alluvium-colluvium"],
+          ["q43", "alluvium-colluvium"], ["q48", "alluvium-colluvium"], ["q50", "alluvium-colluvium"],
+          ["q51", "alluvium-colluvium"], ["q55", "alluvium-colluvium"], ["q58", "alluvium-colluvium"],
+          ["q60", "alluvium-colluvium"], ["q77", "alluvium-colluvium"], ["q79a", "alluvium-colluvium"],
+          ["mt59", "limestone-marl"], ["n11o23", "basalt-lava"], ["n9o23", "basalt-lava"],
+          ["n6e10", "basalt-lava"]
+        ]}
+      },
+      {
+        "source": "geology-rs",
+        "protocol": "vector",
+        "layer": "GeoloskaJedinica",
+        "field": "OBJECTID",
+        "combine": "authority",
+        "about": "The polygon's principal constituents must resolve to one lithology. Where none dominates, all named constituents must agree.",
+        "legend": {"match": "code", "classes": [
+          ["krečnjak", "limestone"], ["granit", "granite"], ["granodiorit", "granite"],
+          ["kvarc_diorit", "granite"], ["monconit", "granite"], ["gabro", "dolerite"],
+          ["peridotit", "dolerite"], ["serpentinit", "dolerite"], ["ultramafitske magmatske stene", "dolerite"],
+          ["andezit", "basalt-lava"], ["rioliti", "felsic-lava"], ["uškriljena_metamorfna stena", "schist-slate-shale"]
+        ]}
+      },
+      {
+        "source": "soils-rs-kraljevo",
+        "protocol": "vector",
+        "field": "NAZIV_ZEML",
+        "combine": "authority",
+        "about": "Only soil names identifying the parent rock refine the lithology.",
+        "legend": {"match": "word", "classes": [
+          ["na dijabazu", "dolerite"], ["na dacitu", "felsic-lava"], ["na krecnjaku", "limestone"],
+          ["na granitu", "granite"], ["na serpentinu", "dolerite"], ["na andezitu", "basalt-lava"],
+          ["na filitima", "schist-slate-shale"], ["na skriljcima", "schist-slate-shale"]
+        ]}
       },
       {
         "source": "egt-bedrock-ee-200k",
