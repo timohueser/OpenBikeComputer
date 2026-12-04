@@ -1,0 +1,6 @@
+name = "Geology of Serbia 1:500,000, OneGeology"
+sources = ["geology-rs"]
+coverage = "Serbia"
+version = "5bfcd8db3102761e4092384ccda91140f63724472792ef8b289fac06a2c3748b"
+bytes_estimate = 10840388
+urls = ["https://data.gov.rs/s/resources/geologija-srbije-1-500000-projekat-jedna-geologija-onegeology/20170213-135308/SRB_OpenData_Geology_xml_i_json.zip"]

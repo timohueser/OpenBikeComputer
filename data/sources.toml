@@ -1012,6 +1012,74 @@ keep = "prepared"
 redistribute = true
 
 [[source]]
+id = "geology-sk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GM50 geological units at 1:50,000 for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://www.geology.sk/licencie-a-citacie-2/"
+attribution = "Geologická mapa SR M 1:50 000 © Štátny geologický ústav Dionýza Štúra, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://ags.geology.sk/arcgis/rest/services/GeologickeMapy/GM50/MapServer/49" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-sk-sand"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GM50 geological units at 1:50,000 for TrailView exposed sand"
+licence = "CC-BY-4.0"
+licence_url = "https://www.geology.sk/licencie-a-citacie-2/"
+attribution = "Geologická mapa SR M 1:50 000 © Štátny geologický ústav Dionýza Štúra, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://ags.geology.sk/arcgis/rest/services/GeologickeMapy/GM50/MapServer/49" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "land-cover-sk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "CORINE Slovakia 2024 status polygons for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://rpi.gov.sk/metadata/e1da7c67-7566-42bd-8835-ec0db5dcfff8"
+attribution = "CORINE Land Cover 2024, Slovenská agentúra životného prostredia and Copernicus, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://geos.sazp.sk/geoserver/corine/clc2024/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=corine:clc2024&outputFormat=application%2Fjson&srsName=CRS:84&propertyName=geom,code_24&bbox={part},CRS:84" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "lpis-sk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "LPIS 2026 reference blocks for TrailView vineyards and orchards"
+licence = "CC-BY-4.0"
+licence_url = "https://data.slovensko.sk/datasety/cd7bf7e8-3ad3-4e6b-80ac-9398e642d841"
+attribution = "LPIS 2026, Pôdohospodárska platobná agentúra, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://data.slovensko.sk/download?id=de20c30e-284c-43d9-9462-92dfd03ce5ab" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "digest"
+start = "0e4af158c7d42d9141f4718b02b151f7b94f6b1d379f7cfef5b82b90e5d6480c"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "dtm-sk"
 kind = "data"
 group = "Elevation"
@@ -2134,6 +2202,40 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "agricultural-use-ro"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Romanian LPIS 2026 use subdivisions for permanent pasture and hay ground"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ro/dataset/cat_fol_apia_2026"
+attribution = "Categorii de folosință teren agricol 2026, Agenția de Plăți și Intervenție pentru Agricultură, Romania, reclassified for TrailView"
+obligations = "Credit APIA, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.ro/dataset/cf97bdf9-9550-4e69-b47c-9ecef8f092d2/resource/efff110d-20f8-42cf-8860-408127a9ef1e/download/categorii_de_folosinta_2026.zip" }
+extent = [20.07, 43.53, 29.96, 48.28]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "cross-border-cover-ro"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "SPATIAL land-cover polygons in seven Romanian counties along the Bulgarian border, interpreted from 2011–13 imagery"
+licence = "LicenseRef-OGL-ROU-1.0"
+licence_url = "https://data.gov.ro/pages/licence"
+attribution = "Acoperirea terenurilor în aria transfrontalieră România–Bulgaria, Ministerul Dezvoltării Regionale și Administrației Publice, proiectul SPATIAL, reclassified for TrailView. Conține informații publice în baza Licenței pentru Guvernare Deschisă v1.0. https://data.gov.ro/dataset/acoperirea-terenurilor-aria-transfro-bg"
+obligations = "Give the source, OGL notice and dataset address, identify modifications and avoid suggesting official status"
+fetch = { kind = "http", url = "https://data.gov.ro/dataset/092425a1-90c6-4461-b1a6-6f5b0f72748f/resource/{part}" }
+extent = [21.95, 43.51, 29.02, 45.20]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "land-cover-md"
 kind = "data"
 group = "Land cover and imagery"
@@ -2180,6 +2282,91 @@ obligations = "Credit Daniela Jovanovska, link the dataset and CC BY 4.0, and id
 fetch = { kind = "http", url = "https://data.mendeley.com/public-api/zip/3628s8bpff/download/2" }
 extent = [20.6070, 41.6872, 21.2007, 42.2192]
 version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-ua"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Named clay and igneous rock units in the national 1:1,000,000 geological survey"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Overview geological maps of Ukraine, State Service of Geology and Subsoil of Ukraine (CC BY 4.0), reclassified and rasterized for TrailView."
+obligations = "Credit the geological service, link the licence and indicate modifications"
+fetch = { kind = "http", url = "https://data.gov.ua/dataset/a0bfef42-e614-44aa-9219-6a4af55081d6/resource/76d1cdd8-b9b3-4f98-817b-f88a634bf4a9/download/ogliadovi-geologichni-karti.zip" }
+extent = [22.1342, 44.3863, 40.2350, 52.3780]
+version = "digest"
+start = "51225e152bb5f7b70f6c28c7261cec73b26667b52d13c3c47e65a9597520dde6"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-rs"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Constituent lithology of national geological units at 1:500,000"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Geology of Serbia 1:500,000, OneGeology, Ministry of Mining and Energy of the Republic of Serbia. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/geologija-srbije-1-500000-projekat-jedna-geologija-onegeology/20170213-135308/SRB_OpenData_Geology_xml_i_json.zip, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/geologija-srbije-1-500000-projekat-jedna-geologija-onegeology/20170213-135308/SRB_OpenData_Geology_xml_i_json.zip" }
+extent = [18.8149, 41.8525, 23.0065, 46.1901]
+version = "digest"
+start = "5bfcd8db3102761e4092384ccda91140f63724472792ef8b289fac06a2c3748b"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "state-land-rs-kraljevo"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Cadastral pasture, orchard and vineyard use on state land"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Kraljevo state land parcels, City of Kraljevo. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/zemljishte/20220207-033615/kraljevo-drzavnozemljiste-poli.geojson, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/zemljishte/20220207-033615/kraljevo-drzavnozemljiste-poli.geojson" }
+extent = [20.3405, 43.3912, 20.9536, 43.879]
+version = "digest"
+start = "4a4fae00176bed0b7780661828507453ea6e663241509bfa97eb25240b25db9b"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "orchards-rs-nis"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Cadastral orchard polygons for TrailView ground material"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Niš orchards, City of Niš. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/poljoprivreda/20210421-031439/votshnjatsi.geojson, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/poljoprivreda/20210421-031439/votshnjatsi.geojson" }
+extent = [21.7316, 43.2657, 22.1442, 43.4794]
+version = "digest"
+start = "1d553f33975de0b8c4eb58f0b151859f3cb98fabff00ae55fd14b3435ffae5e4"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "soils-rs-kraljevo"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Soil survey parent rock for local TrailView lithology"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Kraljevo pedology, City of Kraljevo. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/zemljishte/20220207-033635/kraljevo-pedologija-poli.geojson, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/zemljishte/20220207-033635/kraljevo-pedologija-poli.geojson" }
+extent = [20.3243, 43.3883, 20.9618, 43.8813]
+version = "digest"
+start = "1e4164d26e255190f8a333de5834187a05cfb71304aae7fee4e075adc51a884f"
 keep = "archive"
 redistribute = true
 
