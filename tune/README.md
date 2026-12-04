@@ -29,8 +29,6 @@ here. This page is for changing the system and for running it.
 - **One writer.** The Worker is the only code that touches the bucket and GitHub. The status and
   the rounds are in the bucket; each unit has a GitHub issue that the Worker keeps as a copy for
   people: a label `tune:STATUS` and a comment per round and per review.
-- **Golden shots.** When a region lands, the renders of its approved round become its golden
-  shots. `obc tune regress` renders them again and sends the views that moved to the owner.
 
 ## Where to start
 
@@ -43,7 +41,6 @@ here. This page is for changing the system and for running it.
 | `cli.mjs`, `client.mjs` | `obc tune`: a client of the service |
 | `catalog.mjs` | The catalog of the hub from the ruleset: regions, countries, packs, outlines |
 | `shoot.mjs`, `pictures.mjs` | The spots of a region as pairs of photograph and render |
-| `regress.mjs` | The golden shots again, and the views that moved |
 | `dispatch.mjs`, `agents.json` | The dispatcher, and the session command (`run`) and weekly-usage command (`usage`) of each model label |
 | `scope.mjs` | The guard: the branch of a region unit changes only the files of its region |
 | `spots/` | The spots of each region: a place, a view and, for most, a photograph on Wikimedia Commons |
@@ -102,7 +99,7 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 
 `obc tune dispatch --slots 2 --light 3` runs in the main checkout, in a terminal that stays open.
 Each minute it claims the units that wait and starts one session per free slot with the command
-of `agents.json`, in a worktree of the unit: regions first, then a unit that has a round before
+of `agents.json`, in a worktree of the unit, which it first brings up to `develop`: regions first, then a unit that has a round before
 a new one, then the oldest. A region or a task takes one of the `--slots`, each with a data
 target; a country bakes and renders nothing, so it takes one of the `--light` slots, which need
 no target. The memory of the machine bounds the slots (a box bake takes gigabytes), not the GPU:
@@ -135,7 +132,7 @@ bake. Without the dispatcher, paste the prompt of a unit from the hub into a ses
 - The TrailView camera has one field of view, 60° vertical. A narrower photograph cuts the
   render, so a telephoto pair shows the render enlarged.
 - The clock of a view is the wall clock of the Alps (`TIME_ZONE` of `view.ts`). A spot gives its
-  time in that clock. A spot never takes today's date: a golden shot must not change with the
+  time in that clock. A spot never takes today's date: a picture must not change with the
   calendar.
 - A pair picture holds a copy of its photograph. The hub shows the credit and links the Commons
   page; the bucket is private.

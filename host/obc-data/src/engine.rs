@@ -482,6 +482,20 @@ fn select<'a>(snapshot: &'a Snapshot, selected: &'a [String]) -> (Vec<&'a FileRe
     chosen(&snapshot.files, |file| &file.name, selected)
 }
 
+/// The records of the selected snapshot files, including their download dates, when all are held.
+pub fn snapshot_records(
+    store: &Store,
+    source: &str,
+    version: &str,
+    params: &[(String, String)],
+    files: &[String],
+) -> Result<Option<Vec<FileRecord>>, String> {
+    Ok(match selection(store, source, version, params, files)? {
+        Selection::Present(files) => Some(files),
+        Selection::Lacks(_) => None,
+    })
+}
+
 /// The object of each file that a snapshot input with these fields reads, by file name, or `None`
 /// while the store lacks one. A product reads a file that its step list depends on this way.
 pub fn snapshot_files(
@@ -491,12 +505,8 @@ pub fn snapshot_files(
     params: &[(String, String)],
     files: &[String],
 ) -> Result<Option<BTreeMap<String, PathBuf>>, String> {
-    Ok(match selection(store, source, version, params, files)? {
-        Selection::Present(files) => {
-            Some(files.into_iter().map(|file| (file.name, store.object(&file.sha256))).collect())
-        }
-        Selection::Lacks(_) => None,
-    })
+    Ok(snapshot_records(store, source, version, params, files)?
+        .map(|files| files.into_iter().map(|file| (file.name, store.object(&file.sha256))).collect()))
 }
 
 /// The files of a layer that `selected` names, or all of them when it names none, and the selected

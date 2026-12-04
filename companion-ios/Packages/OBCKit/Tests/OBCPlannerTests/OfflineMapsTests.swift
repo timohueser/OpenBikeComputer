@@ -17,7 +17,7 @@ struct OfflineMapsTests {
         #expect(coverage.cells(covering: [0,0,1,1]).isEmpty)
     }
 
-    @Test func aQuoteUsesItsPinnedSourceAcrossTheMutableServiceEntry() async throws {
+    @Test func aQuoteUsesItsPinnedSourceAndInstallsFromThePoolAndTheService() async throws {
         let root = temporary()
         defer { try? FileManager.default.removeItem(at: root) }
         let configuration = URLSessionConfiguration.ephemeral
@@ -34,6 +34,9 @@ struct OfflineMapsTests {
         #expect(quote.map.name == "Pinned area")
         #expect(quote.map.bounds == [7,47,9,49])
         #expect(quote.map.id == quote.bundle.release.sha256)
+        // The pool serves only the routing files, and the source only the map file, which the service writes.
+        try await store.install(quote, allowMobileData: true) { _, _, _ in }
+        #expect(try await store.maps() == [quote.map])
     }
 
     /// The live catalogue names no `downloads`: the store uses the shared service of the legacy planner.
@@ -360,6 +363,7 @@ struct OfflineMapsTests {
 }
 
 private func temporary() -> URL { FileManager.default.temporaryDirectory.appending(path: UUID().uuidString) }
+private let pool = URL(string: "https://pool.test/planner/objects")!
 /// The two routing files of each fixture: its maps share one routing package.
 private let routingFiles = [OfflineManifest.routingPackage: Data("package".utf8),
                             OfflineManifest.routingDirectory: Data("directory".utf8)]
@@ -373,11 +377,12 @@ private func fixture(content: String = "map bytes", path: String = "maps/data.js
     let gzip = Data([31,139,8,0,0,0,0,0,2,3,203,72,205,201,201,231,2,0,32,48,58,54,6,0,0,0])
     let transport = compressed ? gzip : data
     let entry = OfflineBundle.Entry(bytes: file.bytes, sha256: file.sha256,
-        transport: .init(bytes: Int64(transport.count), sha256: OfflineBundle.hash(transport), encoding: compressed ? "gzip" : "identity"))
+        transport: .init(bytes: Int64(transport.count), sha256: OfflineBundle.hash(transport),
+                         encoding: compressed ? "gzip" : "identity", service: true))
     let entries = routing.mapValues { OfflineBundle.Entry(bytes: $0.bytes, sha256: $0.sha256,
         transport: .init(bytes: $0.bytes, sha256: $0.sha256, encoding: "identity")) }
-    let bundle = OfflineBundle(format: 1, release: .init(bytes: Int64(release.count), sha256: OfflineBundle.hash(release)),
-                               files: entries.merging([path: entry]) { a, _ in a })
+    let bundle = OfflineBundle(format: 2, release: .init(bytes: Int64(release.count), sha256: OfflineBundle.hash(release)),
+                               objects_url: pool, files: entries.merging([path: entry]) { a, _ in a })
     let map = OfflineMap(id: bundle.release.sha256, name: "Test area", region: "test", bounds: bounds, routing: package,
                          installedBytes: file.bytes)
     return (.init(map: map, transferBytes: entry.transport.bytes, requiredBytes: 0,
@@ -465,11 +470,11 @@ private actor RecordingSource: PlannerDataSource {
 private final class OfflineQuoteHTTP: URLProtocol, @unchecked Sendable {
     static let jobID = String(repeating: "d", count: 64)
     static let source = URL(string: "https://pinned.test/planner-api/services/" + String(repeating: "f", count: 64) + "/downloads/bundles/" + jobID)!
-    private static let quote = try! fixture().0
+    private static let fixed = try! fixture()
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        let quote = Self.quote
+        let (quote, map) = Self.fixed
         let url = request.url!
         let data: Data
         let code: Int
@@ -481,9 +486,10 @@ private final class OfflineQuoteHTTP: URLProtocol, @unchecked Sendable {
             data = try! JSONEncoder().encode(quote.bundle); code = 200
         } else if url == Self.source.appending(path: "release.json") {
             data = quote.release; code = 200
-        } else if let file = routingFiles.values.first(where: {
-            url == Self.source.appending(path: "objects/\(OfflineBundle.hash($0))") }) {
+        } else if let file = routingFiles.values.first(where: { url == pool.appending(path: OfflineBundle.hash($0)) }) {
             data = file; code = 200
+        } else if url == Self.source.appending(path: "objects/\(OfflineBundle.hash(map))") {
+            data = map; code = 200
         } else { data = Data(); code = 404 }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)

@@ -49,7 +49,8 @@ pack does.
    ```
 
    The step `planner/trailview-stamps` runs the TrailView code of your worktree, and the shots
-   must come from the same code. So set the worktree up once, before the first bake:
+   must come from the same code. The dispatcher merges `develop` into the worktree before each
+   session, so build at the start of every session that bakes or shoots; it takes a minute:
 
    ```sh
    npm ci --prefix builder/web && npm run build:wasm --prefix builder/web
@@ -179,9 +180,4 @@ sends every picture of a folder. For a model, the pictures are its sheet from
 2. Push the branch and open a pull request to `develop`. The body is the record: what changed,
    the rounds, what was tried. The approval on the hub (the owner's, or the check's for a
    country) is the approval to merge a pull request that passes CI; a region pull request also passes `obc tune scope`.
-3. When the change touched a shared TrailView file, run `obc tune regress --submit` on the merged
-   result: the golden shots of the landed regions that moved go to the owner. `regress` renders
-   with the built TrailView page of the main checkout (`OBC_TUNE_MAIN`), not of your worktree:
-   run it in the main checkout once that checkout has the merged change and a rebuilt page.
-4. After the merge, `obc tune land UNIT`. The renders of the approved round become the golden
-   shots of the region.
+3. After the merge, `obc tune land UNIT`.

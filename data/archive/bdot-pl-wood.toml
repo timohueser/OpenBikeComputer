@@ -1,0 +1,4 @@
+name = "BDOT10k OT_PTLZ_A — woodland by stand type"
+sources = ["bdot-pl-wood"]
+coverage = "Poland"
+urls = ["https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTLZ_A.gpkg"]

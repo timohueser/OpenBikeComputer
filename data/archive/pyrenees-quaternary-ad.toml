@@ -1,0 +1,4 @@
+name = "Mapa geológico del Cuaternario de los Pirineos, 1:400 000"
+sources = ["pyrenees-quaternary-ad"]
+coverage = "Pyrenees"
+urls = ["https://info.igme.es/cartografiadigital/datos/tematicos/shapes/CuaternarioPirineos400.zip"]

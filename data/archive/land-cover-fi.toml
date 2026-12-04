@@ -1,0 +1,4 @@
+name = "CORINE Land Cover 2024, national 20 m raster"
+sources = ["land-cover-fi"]
+coverage = "Finland"
+urls = ["https://wwwd3.ymparisto.fi/d3/Static_rs/spesific/Clc2024_FI20m.zip"]
