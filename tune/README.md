@@ -102,7 +102,7 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 
 `obc tune dispatch --slots 2 --light 3` runs in the main checkout, in a terminal that stays open.
 Each minute it claims the units that wait and starts one session per free slot with the command
-of `agents.json`, in a worktree of the unit: regions first, then a unit that has a round before
+of `agents.json`, in a worktree of the unit, which it first brings up to `develop`: regions first, then a unit that has a round before
 a new one, then the oldest. A region or a task takes one of the `--slots`, each with a data
 target; a country bakes and renders nothing, so it takes one of the `--light` slots, which need
 no target. The memory of the machine bounds the slots (a box bake takes gigabytes), not the GPU:
