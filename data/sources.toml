@@ -2433,6 +2433,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-fi"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Finnish 1:200 000 lithological units for TrailView bedrock"
+licence = "CC-BY-4.0"
+licence_url = "https://www.gtk.fi/en/open-licence/"
+attribution = "GTK Open Licence CC BY 4.0, includes modified Bedrock of Finland 1:200 000 v2.3 (2022), accessed 4 December 2026: https://hakku.gtk.fi/en/locations?id=2"
+obligations = "Credit GTK, identify the dataset, version, date of access and modifications, and link the original and the licence"
+fetch = { kind = "capture", url = "https://gtkdata.gtk.fi/arcgis/rest/services/Rajapinnat/GTK_Kalliopera_WFS/MapServer/65" }
+extent = [19, 59.5, 31.7, 70.2]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "land-cover-se-2018"
 kind = "data"
 group = "Land cover and imagery"
@@ -2798,6 +2815,23 @@ attribution = "Biologische Waarderingskaart en Natura 2000 Habitatkaart 2025 © 
 obligations = "Credit the source, link the licence and identify modifications"
 fetch = { kind = "http", url = "https://zenodo.org/records/18484399/files/{part}" }
 extent = [2.5, 50.67, 5.93, 51.52]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-be-wal"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Field-surveyed Walloon Natura 2000 habitat polygons at 1:10 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Habitats naturels dans les sites Natura 2000 © Service public de Wallonie (SPW), adapted for TrailView"
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://geoservices.wallonie.be/geotraitement/spwdatadownload/results/3c35881c-dde1-4d85-8873-b60229afea9b/NATURA_HN_GEOPACKAGE_3812.zip" }
+extent = [2.75, 49.45, 6.5, 50.85]
 version = "date"
 refresh = "manual"
 keep = "archive"
