@@ -3,15 +3,18 @@ import Foundation
 /// Four network transfers share one bounded decoder and monotonic progress.
 actor OfflineTransfer {
     private let root: URL
-    private let source: URL
+    private let service: URL
+    private let pool: URL
     private let total: Int64
     private let session: URLSession
     private let progress: @Sendable (Int64, Int64, String) -> Void
     private var received: [String: Int64] = [:]
 
-    init(root: URL, source: URL, total: Int64, session: URLSession,
+    /// `pool` has each object by its SHA-256, except those of the download service, which `service` has.
+    init(root: URL, service: URL, pool: URL, total: Int64, session: URLSession,
          progress: @escaping @Sendable (Int64, Int64, String) -> Void) {
-        self.root = root; self.source = source; self.total = total; self.session = session; self.progress = progress
+        self.root = root; self.service = service; self.pool = pool; self.total = total; self.session = session
+        self.progress = progress
     }
 
     private func update(_ key: String, bytes: Int64, limit: Int64, message: String) {
@@ -36,7 +39,8 @@ actor OfflineTransfer {
                 if let data = try? Data(contentsOf: resume) {
                     (temporary, response) = try await session.download(resumeFrom: data, delegate: delegate)
                 } else {
-                    var request = URLRequest(url: source.appending(path: wire.sha256))
+                    let objects = entry.transport.service == true ? service : pool
+                    var request = URLRequest(url: objects.appending(path: wire.sha256))
                     request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
                     (temporary, response) = try await session.download(for: request, delegate: delegate)
                 }

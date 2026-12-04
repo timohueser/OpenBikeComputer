@@ -68,13 +68,19 @@ public protocol OfflineRouting: Sendable {
 
 struct OfflineBundle: Codable, Sendable {
     struct Entry: Codable, Sendable {
-        struct Transport: Codable, Sendable { let bytes: Int64; let sha256: String; let encoding: String }
+        struct Transport: Codable, Sendable {
+            let bytes: Int64; let sha256: String; let encoding: String
+            /// True for an object that the download service wrote for the selection: the pool lacks it.
+            var service: Bool?
+        }
         let bytes: Int64
         let sha256: String
         let transport: Transport
     }
     let format: Int
     let release: OfflineFile
+    /// The object pool of the release.
+    let objects_url: URL
     let files: [String: Entry]
 
     var objects: [Entry] {
@@ -86,7 +92,7 @@ struct OfflineBundle: Codable, Sendable {
     }
 
     func validate(release data: Data) throws -> OfflineManifest {
-        guard format == 1, release.valid, Int64(data.count) == release.bytes,
+        guard format == 2, release.valid, Int64(data.count) == release.bytes,
               Self.hash(data) == release.sha256 else { throw PlannerFailure.invalidData }
         let manifest = try JSONDecoder().decode(OfflineManifest.self, from: data)
         guard manifest.format == 1, OfflineMap.valid(manifest.bounds), !manifest.region.isEmpty,

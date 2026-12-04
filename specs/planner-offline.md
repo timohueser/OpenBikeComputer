@@ -4,9 +4,9 @@ A bundle carries one [planner release](planner-release.md) that the download ser
 grid publication: the exact release manifest and every runtime file, without source mirrors. This
 contract also defines the grid selection, the download service API and the iOS library.
 
-- Version: bundle manifest `format` `1`; `offline/catalog.json` and `offline/cells/CELL.json`
+- Version: bundle manifest `format` `2`; `offline/catalog.json` and `offline/cells/CELL.json`
   `format: 5`; selected release `offline.format: 4`; service catalog `format: 2`; selection
-  format `7`.
+  format `8`.
 - Writers: the download service (`tools/planner_downloads.py`); the step `planner/offline/grid`
   (`tools/planner_grid_offline.py`, offline selection metadata).
 - Readers: the companion app (`OBCPlanner/OfflineMapStore.swift`).
@@ -19,20 +19,26 @@ contract also defines the grid selection, the download service API and the iOS l
 | --- | --- |
 | `bundle.json` | UTF-8 JSON bundle manifest |
 | `release.json` | Exact original release manifest bytes |
-| `objects/SHA256` | Identity or gzip transport bytes with this SHA-256 |
+| `objects/SHA256` | Identity or gzip transport bytes with this SHA-256, for each object that the service writes |
 
 The bundle manifest has these fields:
 
 | Field | Value |
 | --- | --- |
-| `format` | `1` |
+| `format` | `2` |
 | `release` | Original release manifest `bytes` and `sha256` |
+| `objects_url` | The URL of the immutable object pool of the release |
 | `files` | Every runtime path from the release, with no omissions or extra paths |
 
 Each file entry repeats the release's `bytes` and `sha256`. Its `transport` object has `bytes`,
 `sha256`, and `encoding`. Encoding is `identity` or `gzip`. Decoded bytes match the release entry.
 Repeated content uses one object. Paths are relative, contain no `..`, and cannot replace
 `release.json`.
+
+The client reads a transport object from the pool, at `OBJECTS_URL/SHA256`. The pool lacks the
+files that the service writes for one selection: the `transport` of such a file has
+`service: true`, and its object is `objects/SHA256` of the job source. Each cell object of the
+route package is in the pool, as it is.
 
 ## Grid publication and selection
 
@@ -124,8 +130,8 @@ bundle.
 ## Download service
 
 A client calls the service that `downloads` of the active release in the planner pointer names.
-Without `downloads`, it calls `/planner-offline` of the API origin. A job `source` has the scheme of
-the service. Bounds use west, south, east, north.
+Without `downloads`, it calls `/planner-offline` of the API origin. A job `source` and the
+`objects_url` of its bundle have the scheme of the service. Bounds use west, south, east, north.
 
 | Request | Result |
 | --- | --- |
@@ -133,18 +139,17 @@ the service. Bounds use west, south, east, north.
 | `POST /jobs` | JSON `bounds`; returns `id` and `state: ready` once the selection metadata exists |
 | `GET /bundles/ID/bundle.json` | Selected bundle manifest |
 | `GET /bundles/ID/release.json` | Selected release manifest |
-| `GET /bundles/ID/objects/SHA256` | Transport bytes or HTTP 307 to the immutable object pool, also for each cell object of the route package |
+| `GET /bundles/ID/objects/SHA256` | The transport bytes of an object with `service: true` |
 
-The ID hashes the selection format (`7`), the publication catalog, the bounds of the grid cells
+The ID hashes the selection format (`8`), the publication catalog, the bounds of the grid cells
 that the request overlaps, the SHA-256 of each of their cell files, and the URL of the object pool.
 A cell of the catalog without its cell file is an error. Repeated selections reuse metadata.
 Cancellation stops the client request. Error responses contain `message`. Selections outside the
 release bounds are rejected.
 
-Objects support HEAD and byte ranges. The service stores the publication origin with each cached
-selection. Least recently used selections can expire from its bounded metadata cache. A missing
-selection returns 404; the client must request a new selection. The companion bundle omits the
-server language model and device catalog.
+Objects support HEAD and byte ranges. Least recently used selections can expire from the bounded
+metadata cache of the service. A missing selection returns 404; the client must request a new
+selection. The companion bundle omits the server language model and device catalog.
 
 ## iOS library
 
