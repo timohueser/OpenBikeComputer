@@ -2314,6 +2314,70 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "shores-is"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Littoral habitats of Iceland at 1:25 000 for TrailView shores"
+licence = "CC-BY-4.0"
+licence_url = "https://www.natt.is/en/resources/open-data"
+attribution = "Náttúrufræðistofnun Íslands, Vistgerðir á Íslandi – ferskvatn og fjörur, 1.1 útgáfa, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the authors and publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://atlas.lmi.is/heikir/downloadData/natt_vg25_1_1_utg_epsg_3057.zip" }
+extent = [-24.75, 63.29, -13.19, 66.57]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-is"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "National bedrock formations and composition of Iceland for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://www.natt.is/en/resources/open-data"
+attribution = "Haukur Jóhannesson / Náttúrufræðistofnun Íslands, Berggrunnur (2014), adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the authors and publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://atlas.lmi.is/heikir/downloadData/natt_j600v_berg_epsg_5325.zip" }
+extent = [-24.75, 63.21, -13.18, 66.58]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-is-west"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Western Volcanic Zone bedrock and surficial deposits at 1:100 000 for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://www.natt.is/en/resources/open-data"
+attribution = "B. V. Óskarsson, Ö. Erlendsson, R. A. Askew, Á. Hjartarson, M. Á. Sigurgeirsson, S. Brynjólfsson and S. Jakobsson / Náttúrufræðistofnun Íslands and ÍSOR (2022), adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the authors and publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://atlas.lmi.is/heikir/downloadData/natt_j100v_vesturgosbelti_1_utg_epsg_3057.zip" }
+extent = [-21.05, 64.19, -19.63, 65.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-is-east"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Eastern Iceland bedrock formations at 1:100 000 for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://www.natt.is/en/resources/open-data"
+attribution = "Birgir V. Óskarsson / Náttúrufræðistofnun Íslands, Jarðfræðikort af Austurlandi (2019), adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the authors and publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://atlas.lmi.is/heikir/downloadData/natt_j100v_austurland_1_utg_epsg_3057.zip" }
+extent = [-14.78, 64.58, -13.43, 65.41]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-fo"
 kind = "data"
 group = "Land cover and imagery"
