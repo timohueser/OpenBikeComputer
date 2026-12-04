@@ -151,6 +151,28 @@ class LithologyTest(unittest.TestCase):
                     rock = step(rock, tile)
                 self.assertEqual(rock[int(y % 1 * tiles.TILE), int(x % 1 * tiles.TILE)], L[expected])
 
+    def test_estonian_sheets_supersede_overview_deposits_even_at_a_bedrock_exposure(self):
+        maps = {
+            "egt-bedrock-ee-200k": {"indeks": [2250300] * 5},
+            "egt-deposits-ee-200k": {"lito200": [40, 40, 80, 80, 40], "genees200": [100, 10, 40, 40, 10]},
+            "egt-deposits-ee-50k": {"litoloogia": [None, None, 20000, 290, 300], "stratigr": [None, None, 120, 140, 260]},
+        }
+
+        def units(fields, entry, bounds, legend, path):
+            return lambda tile: np.array([legend(v) for v in fields[entry["field"]]], np.uint8)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
+                mock.patch.object(sources, "Units", side_effect=units):
+            for layer, base, expected in [
+                ("lithology", "granite", ["unknown", "alluvium-colluvium", "dolomite", "unknown", "marl-clay"]),
+                ("material", "sparse", ["sand", "sand", "sparse", "sparse", "sparse"]),
+            ]:
+                codes = getattr(VOCABULARY, layer)
+                out = np.full(5, codes[base], np.uint8)
+                for step in sources.chain(layer, GROUND, VOCABULARY, maps.get, [24, 59, 25, 60]):
+                    out = step(out, None)
+                self.assertEqual(out.tolist(), [codes[k] for k in expected])
+
     def test_polish_till_masks_buried_rock_and_an_unmapped_sheet_keeps_the_fallback(self):
         maps = {"smgp-pl": ["Gliny zwalowe na wapieniach", "Granity", None, "Wapienie", "Wapienie"],
                 "mlp-pl": [None, None, None, 10230, 10120],
