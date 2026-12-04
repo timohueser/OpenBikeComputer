@@ -554,6 +554,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             woodland = ["forest", "mixed-forest", "broadleaf-forest", "needleleaf-forest"]
             compatible = refinements({"broadleaf-forest": woodland, "needleleaf-forest": woodland,
                                       "grassland": [*woodland, "arable"], "arable": [*woodland, "grassland"]}, codes)
+        elif entry["source"] == "protected-biotopes-ax":
+            compatible = refinements({"broadleaf-forest": ["forest", "mixed-forest", "needleleaf-forest"],
+                                      "marsh": ["bog"], "scree": ["sparse"]}, codes)
         steps.append(Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0)))
     return steps
 
@@ -656,8 +659,10 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
     three requests at a time. A batch that lacks ids, as past the service's transfer limit, asks again
     for those. An id that the service no longer has is left out, up to VANISHED of the ids."""
     west, south, east, north = bounds
+    # The provincial service accepts a spatial query for its whole small layer.
+    where = "1=1" if entry["source"] == "protected-biotopes-ax" else legend.where(entry["field"])
     found = arcgis(get(f"{url}/query", data={
-        "where": legend.where(entry["field"]), "geometry": f"{west},{south},{east},{north}",
+        "where": where, "geometry": f"{west},{south},{east},{north}",
         "geometryType": "esriGeometryEnvelope", "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
         "returnIdsOnly": "true", "f": "json"}, check=arcgis))
     key, ids = found["objectIdFieldName"], sorted(found["objectIds"] or [])
