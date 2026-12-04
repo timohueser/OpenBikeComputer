@@ -5,13 +5,18 @@ usage: peak.py ELF MAP LAT LON [--heading DEG] [--measured M] [--top N] [--inlin
                [--chain] [--quiet] [--out DIR]
 
 Coordinates are microdegrees, the heading is the rider's in degrees. The counts are Peak View's
-own instructions per stage and per function. Instructions inside a read of the map source are
-counted apart: on the device that time belongs to the card. The second line gives the view, the
-reads and bytes of the source per stage, the deepest stack, and the CRC-32 of the panorama, of
-the label state and of each drawn frame, which is how two builds are shown to draw the same
-picture. The stack is given twice: the deepest of the stage, and the deepest at a read of the
-source, where the device adds the card driver's own. `--out` writes the bytes. `--chain` lists
-the calls that were open at both, with the bytes each one holds.
+own instructions per stage and per function. The copy inside a read of the map source is counted
+apart: on the device that time belongs to the card. The harness's marks and its source's own
+`read_at` are in neither count. The second line gives the view, the reads and bytes of the source
+per stage, the stack, and the CRC-32 of the panorama, of the label state and of each drawn frame,
+which is how two builds are shown to draw the same picture. `--out` writes the bytes.
+
+The stack is given in a stage and from the entry. In a stage it is what the stage's calls add
+below the harness's frame, at the stage's deepest point and at a read of the source, where the
+device adds the card driver's own. From the entry it is the deepest point of the run with the
+harness's frame, which also holds what the compiler inlined into the harness: two builds are
+compared by that figure. `--chain` lists what was open at each stage's deepest point and at its
+deepest read, with the bytes each holds: the harness, then the calls since the stage's start.
 """
 import argparse
 import bisect
@@ -99,6 +104,8 @@ def main():
         "min_chain": (),
         "stage_sp": stack_top,
         "min_sp": stack_top,
+        "low": (stack_top, 0),  # the lowest SP of the run, and its stage
+        "read_low": (stack_top, 0),
         "read_len": 0,
         "setup_reads": 0,
         "frames": {},
@@ -108,6 +115,8 @@ def main():
     syms = function_symbols(args.elf, elf)
     starts = [s[0] for s in syms]
     sym_starts = set(starts)
+    # The harness's own code around a stage and a read. It is no part of Peak View's work.
+    harness = [(a, a + n) for a, n, name in syms if name == "peak::mark" or "peak::MarkSource" in name]
     calls = []  # (SP at entry, function), outermost first
 
     def on_block(uc, addr, size, _):
@@ -122,6 +131,8 @@ def main():
             while off < end:
                 off += thumb_len(text_data[off] | (text_data[off + 1] << 8))
                 n += 1
+            if any(lo <= addr < hi for lo, hi in harness):
+                n = -1
             block_n[key] = n
         sp = uc.reg_read(A.UC_ARM_REG_SP)
         if addr in sym_starts:
@@ -131,6 +142,8 @@ def main():
             calls.append((sp, addr))
         if sp < st["min_sp"]:
             st["min_sp"], st["min_chain"] = sp, tuple(calls)
+        if n < 0:
+            return
         if st["in_read"]:
             st["read_instr"][stage] += n
             return
@@ -155,7 +168,9 @@ def main():
         elif value == 0x20:
             stage = st["stage"]
             if st["stage_sp"] - st["min_sp"] > st["deepest"][stage]:
-                st["deepest"][stage], st["chain"][stage] = st["stage_sp"] - st["min_sp"], (st["min_chain"], st["min_sp"])
+                st["deepest"][stage] = st["stage_sp"] - st["min_sp"]
+                st["chain"][stage] = (st["min_chain"], st["min_sp"], st["stage_sp"])
+            st["low"] = min(st["low"], (st["min_sp"], stage))
             if stage in DRAWS:
                 st["frames"][stage] = bytes(uc.mem_read(addr_of["FB"], W * H))
             st["stage"] = None
@@ -169,7 +184,9 @@ def main():
                 st["in_read"] = True
                 sp = uc.reg_read(A.UC_ARM_REG_SP)
                 if st["stage_sp"] - sp > st["read_deepest"][stage]:
-                    st["read_deepest"][stage], st["read_chain"][stage] = st["stage_sp"] - sp, (tuple(calls), sp)
+                    st["read_deepest"][stage] = st["stage_sp"] - sp
+                    st["read_chain"][stage] = (tuple(calls), sp, st["stage_sp"])
+                st["read_low"] = min(st["read_low"], (sp, stage))
         elif value == 0x31:
             st["in_read"] = False
 
@@ -197,6 +214,7 @@ def main():
 
     i, r, b = st["instr"], st["reads"], st["bytes"]
     deep, at_read = st["deepest"], st["read_deepest"]
+    (low, low_stage), (read_low, read_low_stage) = st["low"], st["read_low"]
     print(
         f"instr open {sum(i[:3]):,} = terrain {i[0]:,} + summits {i[1]:,} + init {i[2]:,}"
         f" | build {i[3] + i[4]:,} = view {i[3]:,} + rest {i[4]:,}"
@@ -210,9 +228,11 @@ def main():
         f" | reads open {sum(r[:3])} = {r[0]}/{r[1]}/{r[2]} build {r[3] + r[4]} = {r[3]}/{r[4]}"
         f" labels {r[5] + r[6]} = {r[5]}/{r[6]} draw {r[7]}/{r[8]}/{r[9]}"
         f" | bytes open {sum(b[:3])} build {b[3] + b[4]} labels {b[5] + b[6]} draw {sum(b[7:])}"
-        f" | stack open {max(deep[:3])} build {max(deep[3:5])} labels {max(deep[5:7])} draw {max(deep[7:])} B"
-        f" | stack at a read open {max(at_read[:3])} build {max(at_read[3:5])} labels {max(at_read[5:7])}"
-        f" draw {max(at_read[7:])} B | arm builder {builder_b} + terrain {terrain_b} B"
+        f" | stack in a stage open {max(deep[:3])} build {max(deep[3:5])} labels {max(deep[5:7])} draw {max(deep[7:])} B"
+        f" | at a read open {max(at_read[:3])} build {max(at_read[3:5])} labels {max(at_read[5:7])}"
+        f" draw {max(at_read[7:])} B | from the entry {stack_top - low} B in {STAGES[low_stage]},"
+        f" at a read {stack_top - read_low} B in {STAGES[read_low_stage]}"
+        f" | arm builder {builder_b} + terrain {terrain_b} B"
     )
     print(
         f"  crc panorama {zlib.crc32(panorama):08x} labels {zlib.crc32(labels):08x}"
@@ -246,12 +266,13 @@ def main():
         tot = sum(prof.values())
         if not tot:
             continue
-        print(f"\n== {name}: {tot:,} instructions, stack {deep[stage]} B, at a read {at_read[stage]} B")
+        print(f"\n== {name}: {tot:,} instructions, stack in the stage {deep[stage]} B, at a read {at_read[stage]} B")
         for title, picked in (("deepest", st["chain"]), ("deepest at a read", st["read_chain"])) if args.chain else ():
             if picked[stage]:
-                chain, low = picked[stage]
+                chain, lowest, entered = picked[stage]
                 print(f"  {title}:")
-                for (sp, fn), (below, _) in zip(chain, chain[1:] + ((low, 0),)):
+                print(f"  {stack_top - entered:>12,} B the harness")
+                for (sp, fn), (below, _) in zip(chain, chain[1:] + ((lowest, 0),)):
                     print(f"  {sp - below:>12,} B {sym_of(fn)[:150]}")
         for fn, n in sorted(prof.items(), key=lambda kv: -kv[1])[: args.top]:
             c = calls.get(fn, 0)
