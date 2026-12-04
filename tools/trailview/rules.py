@@ -289,7 +289,7 @@ def vocabulary_problems(vocabulary, models=MODELS):
 
 
 # The keys that each protocol of a ground source reads.
-NEEDS = {"vector": ("field",), "arcgis-features": ("field",), "archive-features": ("layer", "field")}
+NEEDS = {"vector": ("field",), "arcgis-features": ("field",), "bgt-features": ("field", "datetime"), "archive-features": ("layer", "field")}
 
 
 def ground_problems(ground, ids):
@@ -332,7 +332,7 @@ def ground_problems(ground, ids):
     for layer, name, names in (("material", material, "materials"), ("lithology", lithology, "lithologies")):
         entry = needs(("source", "protocol", "combine", "legend"), obj({
             "source": source, "protocol": one_of(*sources.PROTOCOLS), "layer": text, "field": text, "member": text,
-            "px_m": positive, "values": entries(text), "parts": part_bounds, "on": listed(name),
+            "datetime": text, "px_m": positive, "values": entries(text), "parts": part_bounds, "on": listed(name),
             "mask": needs(("source", "values"), obj({"source": source, "values": listed(mask_value)})),
             "combine": one_of(*sources.COMBINES), "reach_m": positive, "survey": text, "about": text, "legend": legend(name)}))
         spec = ground.get(layer, {})
