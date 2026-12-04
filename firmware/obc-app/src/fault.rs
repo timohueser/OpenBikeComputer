@@ -180,7 +180,7 @@ mod tests {
         let receiving = Some(MapTransfer::Receiving { received_kib: 50, total_kib: 100 });
         assert!(recovery.update(receiving));
         let progress = text(&recovery);
-        assert!(progress.contains("Receiving map") && progress.contains("50 %"));
+        assert!(progress.contains("Receiving map") && progress.contains("50%"));
         assert!(!progress.contains("MAP UNREADABLE"));
         assert!(!recovery.restart_requested(Gesture::Press));
         assert!(!recovery.update(receiving), "unchanged progress needs no redraw");
@@ -191,7 +191,7 @@ mod tests {
             [MapTransferError::Storage, MapTransferError::Damaged, MapTransferError::NotAMap, MapTransferError::Refused]
         {
             recovery.update(Some(MapTransfer::Failed(error)));
-            assert!(text(&recovery).contains("Map not stored"));
+            assert!(text(&recovery).contains("Transfer failed"));
             assert!(!recovery.restart_requested(Gesture::Press));
         }
 

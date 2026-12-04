@@ -206,7 +206,7 @@ fn planning_back_cancels_and_failures_show_the_detour_tiers() {
     app.apply_gesture(Gesture::Press);
     answer_plan(&mut app, &mut host, Err(NavError::Exhausted));
     match app.top_screen() {
-        Screen::NavFail(card) => assert!(card.shows_too_far(), "Exhausted shows the range tier"),
+        Screen::NavFail(card) => assert_eq!(card.error(), NavError::Exhausted),
         _ => panic!("failure swaps in the fail card"),
     }
     app.apply_gesture(Gesture::Press);

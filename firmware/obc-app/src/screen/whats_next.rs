@@ -1,11 +1,20 @@
 //! The route as a service line, with distance on the left and places on the right.
-use super::{palette::*, vocab::spinner::Spinner, Ctx, PoiDetailScreen, Render, Screen, ScreenTick, Transition};
+use super::{
+    palette::*,
+    vocab::{
+        chrome::{at_cap, first_line_and_rest, title_bar},
+        fmt::spaced_unit,
+        rows,
+        spinner::Spinner,
+    },
+    Ctx, PoiDetailScreen, Render, Screen, ScreenTick, Transition,
+};
 use crate::{
     whats_next::{AheadState, Item, Page, Row, ROWS, SERVICES},
     Gesture, Msg,
 };
 use core::fmt::Write;
-use embedded_graphics::prelude::Point;
+use embedded_graphics::{prelude::Point, primitives::Rectangle};
 use obc_formats::obcm::SettlementClass;
 use obc_render::{
     rect,
@@ -14,9 +23,20 @@ use obc_render::{
 };
 
 const TOP: i32 = 42;
-const LINE_X: i32 = 48;
-const NAME_X: i32 = 62;
-const NAME_W: i32 = 174;
+/// The route line's centre.
+const LINE_X: i32 = 16;
+/// The roadbook rows' left edge, right of the line.
+const ROW_LEFT: i32 = 34;
+const NAME_X: i32 = ROW_LEFT + 8;
+/// The distance column's right edge, inside the row.
+const DIST_RIGHT: i32 = 240 - rows::ROW_X - 6;
+/// The pitch of a name's two lines, and the height of a one-line name block.
+const NAME_PITCH: i32 = 21;
+const ONE_LINE: i32 = 26;
+/// The service icons' line under a settlement's name.
+const SERVICES_H: i32 = 25;
+/// The gap between two rows, under the lip.
+const ROW_SPACE: i32 = 5;
 
 #[derive(Debug, Default)]
 pub struct WhatsNextScreen {
@@ -28,7 +48,7 @@ impl WhatsNextScreen {
     }
     pub fn tick_timers(&mut self, now_ms: u32, w: i32, h: i32, pending: bool) -> ScreenTick {
         if pending {
-            self.spin.tick_at_cadence(now_ms, w, h, 166)
+            self.spin.tick_working(now_ms, w, h)
         } else {
             self.spin = Spinner::default();
             ScreenTick::idle()
@@ -87,7 +107,12 @@ impl WhatsNextScreen {
             _ => {}
         }
         if !a.pending() && !a.rows.is_empty() {
-            a.scroll = scroll_for(a);
+            let fit = Fit {
+                progress_m: cx.navigator.route_state().progress_m,
+                units: cx.settings.units,
+                lang: cx.settings.language,
+            };
+            a.scroll = scroll_for(a, &layout(a, fit));
         }
         Transition::None
     }
@@ -115,16 +140,24 @@ impl WhatsNextScreen {
             detail(cv, rx);
         }
         cv.fill(rect(0, 0, rx.w, TOP), PARCHMENT);
-        cv.round(rect(4, 4, rx.w - 8, 34), 6, WOOD);
         if a.page == Page::Detail {
-            let name = a.rows.get(a.selected).map_or(rx.t(Msg::AheadAhead), |r| row_name(r, rx));
+            cv.round(rect(4, 4, rx.w - 8, 34), 6, WOOD);
+            let name = a.rows.get(a.selected).map_or(rx.t(Msg::AheadAhead), |r| row_name(r, rx.settings.language));
             fitted(cv, name, 12, 6, rx.w - 24, BAR_TEXT);
         } else {
-            label(cv, rx.t(Msg::AheadAhead), 12, 6, Font::Body, BAR_TEXT);
+            let title = rx.t(Msg::AheadAhead);
+            let mut left = heapless::String::<40>::new();
             if let Some(window) = a.window {
                 let dist = distance(window.end_m.saturating_sub(rx.navigation.progress_m), rx.settings.units);
-                cv.text(&dist, Point::new(228, 8), Font::Label, TextAlign::Right, BAR_TEXT);
+                let _ = write!(left, "{dist} {}", rx.t(Msg::AheadLeft));
+                // The title always shows whole: the readout drops its word first.
+                let room = rx.w - 28 - 8 - text_width(title, Font::Body) as i32;
+                if text_width(&left, Font::Label) as i32 > room {
+                    left.clear();
+                    let _ = left.push_str(&dist);
+                }
             }
+            title_bar(cv, rx.w, title, &left);
         }
     }
 }
@@ -135,9 +168,9 @@ fn message(cv: &mut impl Surface, text: &str) {
     super::vocab::chrome::wrapped(cv, text, 120, 110, 212, Font::Body, INK);
 }
 pub(crate) fn distance(m: u32, units: crate::settings::Units) -> heapless::String<24> {
-    let mut s = heapless::String::new();
+    let mut s = heapless::String::<24>::new();
     super::vocab::fmt::write_distance_coarse(&mut s, "", m, units);
-    s
+    spaced_unit(&s)
 }
 fn font_for(name: &str, width: i32) -> Font {
     if text_width(name, Font::Body) as i32 <= width {
@@ -151,68 +184,134 @@ fn fitted(cv: &mut impl Surface, name: &str, x: i32, y: i32, width: i32, ink: u1
     let name = super::vocab::marquee::fit(name, width, font);
     label(cv, &name, x, y + if font == Font::Label { 2 } else { 0 }, font, ink);
 }
-fn row_name<'a>(row: &'a Row, rx: &'a Render) -> &'a str {
+fn row_name(row: &Row, lang: crate::settings::Language) -> &str {
     match &row.item {
-        Item::End => rx.t(Msg::AheadRouteEnd),
+        Item::End => crate::t(Msg::AheadRouteEnd, lang),
         Item::Place(p) if p.poi.name.is_empty() => super::poi_display::poi_row_name(&p.poi),
-        Item::Waypoint(w) if w.name.is_empty() => rx.t(Msg::AheadWaypoint),
+        Item::Waypoint(w) if w.name.is_empty() => crate::t(Msg::AheadWaypoint, lang),
         _ => row.name(),
     }
 }
-fn row_height(row: &Row) -> i32 {
-    if matches!(row.item, Item::Place(_)) || row.services.is_empty() {
-        34
+/// What a row's layout depends on beyond the row: its distance figure and its translated name.
+#[derive(Clone, Copy)]
+struct Fit {
+    progress_m: u32,
+    units: crate::settings::Units,
+    lang: crate::settings::Language,
+}
+/// The distance to a row, in the rider's unit with one decimal under one.
+fn row_distance(row: &Row, fit: Fit) -> heapless::String<8> {
+    let m = row.key.distance().saturating_sub(fit.progress_m);
+    let amount = match fit.units {
+        crate::settings::Units::Metric => m as f32 / 1000.0,
+        crate::settings::Units::Imperial => m as f32 / 1609.344,
+    };
+    let mut text = heapless::String::new();
+    if amount < 1.0 && amount > 0.0 {
+        let _ = write!(text, "{amount:.1}");
     } else {
-        62
+        let _ = write!(text, "{}", libm::roundf(amount) as u32);
+    }
+    text
+}
+/// How a row's name is set: one Body line, one Label line, or two Body lines.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Face {
+    #[default]
+    Body,
+    Label,
+    TwoLines,
+}
+/// One row as the timeline places it.
+#[derive(Default)]
+struct Laid {
+    /// The row's top, below the first row's slot.
+    y: i32,
+    distance: heapless::String<8>,
+    /// The name's width, left of the distance figure.
+    room: i32,
+    face: Face,
+}
+impl Laid {
+    /// The height of the name block.
+    fn block(&self) -> i32 {
+        if self.face == Face::TwoLines {
+            ONE_LINE + NAME_PITCH
+        } else {
+            ONE_LINE
+        }
+    }
+    /// The row's height, without the lip and the gap under it.
+    fn height(&self, row: &Row) -> i32 {
+        self.block() + if shows_services(row) { SERVICES_H } else { 0 }
+    }
+    /// Where the row's mark sits on the line: beside the name.
+    fn mark(&self) -> i32 {
+        self.y + self.block() / 2
     }
 }
-fn positions(a: &AheadState) -> ([i32; ROWS], i32) {
-    let mut positions = [0; ROWS];
+fn shows_services(row: &Row) -> bool {
+    !matches!(row.item, Item::Place(_)) && !row.services.is_empty()
+}
+/// Measure and place every row once. Returns the rows and the height of the whole timeline.
+fn layout(a: &AheadState, fit: Fit) -> ([Laid; ROWS], i32) {
+    let mut laid: [Laid; ROWS] = Default::default();
     let mut y = if a.has_previous() { 0 } else { 18 };
     let mut last_d = a.window.map_or(0, |w| w.start_m);
-    for (i, row) in a.rows.iter().enumerate() {
+    for (i, (row, l)) in a.rows.iter().zip(laid.iter_mut()).enumerate() {
         if (i > 0 || !a.has_previous()) && row.key.distance().saturating_sub(last_d) >= 7_000 {
             y += 18;
         }
-        positions[i] = y;
-        y += row_height(row);
+        l.distance = row_distance(row, fit);
+        l.room = DIST_RIGHT - text_width(&l.distance, Font::Caption) as i32 - 6 - NAME_X;
+        let name = row_name(row, fit.lang);
+        l.face = if text_width(name, Font::Body) as i32 <= l.room {
+            Face::Body
+        } else if text_width(name, Font::Label) as i32 <= l.room {
+            Face::Label
+        } else {
+            Face::TwoLines
+        };
+        l.y = y;
+        y += l.height(row) + ROW_SPACE;
         last_d = row.key.distance();
     }
-    (positions, y)
+    (laid, y)
 }
-fn scroll_for(a: &AheadState) -> i32 {
-    let (ys, total) = positions(a);
+fn scroll_for(a: &AheadState, (laid, total): &([Laid; ROWS], i32)) -> i32 {
     let selected = a.selected.min(a.rows.len() - 1);
-    let bottom = ys[selected] + row_height(&a.rows[selected]);
+    let top = laid[selected].y;
+    let bottom = top + laid[selected].height(&a.rows[selected]) + 1;
     let height = 320 - TOP;
     (if bottom - a.scroll > height {
         bottom - height
-    } else if ys[selected] < a.scroll {
-        ys[selected]
+    } else if top < a.scroll {
+        top
     } else {
         a.scroll
     })
-    .clamp(0, (total - height).max(0))
+    .clamp(0, (*total - height).max(0))
 }
 fn timeline(cv: &mut impl Surface, rx: &Render) {
     let a = rx.ahead;
-    let (ys, _) = positions(a);
+    let fit = Fit { progress_m: rx.navigation.progress_m, units: rx.settings.units, lang: rx.settings.language };
+    let placed = layout(a, fit);
+    let laid = &placed.0;
     let selected = a.selected.min(a.rows.len() - 1);
-    let scroll = scroll_for(a);
-    let sy = |i: usize| TOP + ys[i] - scroll;
-    cv.round(rect(4, sy(selected), 232, row_height(&a.rows[selected]) - 2), 5, AMBER);
-    let first = sy(0) + 15;
-    let end = sy(a.rows.len() - 1) + 15;
+    let scroll = scroll_for(a, &placed);
+    let my = |i: usize| TOP + laid[i].mark() - scroll;
+    let first = my(0);
+    let end = my(a.rows.len() - 1);
     let start_y = if a.has_previous() { TOP } else { (first - 20).max(TOP) };
     let end_y = if a.has_next() { 320 } else { end };
     cv.vline(LINE_X - 4, start_y, end_y - start_y + 1, 9, INK);
     let mut colors = [RULE; 320];
     for y in start_y.max(TOP)..end_y.min(319) + 1 {
-        let i = (0..a.rows.len()).find(|&i| sy(i) + 15 >= y).unwrap_or(a.rows.len() - 1);
+        let i = (0..a.rows.len()).find(|&i| my(i) >= y).unwrap_or(a.rows.len() - 1);
         let (d0, y0) =
-            if i == 0 { (a.window.unwrap().start_m, start_y) } else { (a.rows[i - 1].key.distance(), sy(i - 1) + 15) };
+            if i == 0 { (a.window.unwrap().start_m, start_y) } else { (a.rows[i - 1].key.distance(), my(i - 1)) };
         let d1 = a.rows[i].key.distance();
-        let y1 = sy(i) + 15;
+        let y1 = my(i);
         let d = d0 + ((u64::from(d1.saturating_sub(d0)) * (y - y0).max(0) as u64) / (y1 - y0).max(1) as u64) as u32;
         let km = d / 1_000 * 1_000 + 500;
         colors[y as usize] = rx
@@ -240,38 +339,54 @@ fn timeline(cv: &mut impl Surface, rx: &Render) {
             Point::new(LINE_X, first - 10),
             WARNING,
         );
+        // The figures are in the rider's distance unit, named once over their column.
+        let unit = if rx.settings.units.is_imperial() { "mi" } else { "km" };
+        cv.text(unit, Point::new(DIST_RIGHT, TOP), Font::Caption, TextAlign::Right, SUBTEXT);
     }
-    for (i, row) in a.rows.iter().enumerate() {
-        let y = sy(i);
-        if y + row_height(row) <= TOP || y >= 320 {
+    for (i, (row, l)) in a.rows.iter().zip(laid).enumerate() {
+        let y = TOP + l.y - scroll;
+        if y + l.height(row) <= TOP || y >= 320 {
             continue;
         }
         let chosen = i == selected;
+        let area = rect(ROW_LEFT, y, rx.w - rows::ROW_X - ROW_LEFT, l.height(row));
+        let ink = rows::raised(cv, area, chosen, rows::Guard::Press, 0.0);
         let bg = if chosen { AMBER } else { PARCHMENT };
-        let ink = if chosen { ON_ACCENT } else { INK };
-        let mut km = heapless::String::<16>::new();
-        let m = row.key.distance().saturating_sub(rx.navigation.progress_m);
-        let amount = match rx.settings.units {
-            crate::settings::Units::Metric => m as f32 / 1000.0,
-            crate::settings::Units::Imperial => m as f32 / 1609.344,
-        };
-        if amount < 1.0 && amount > 0.0 {
-            let _ = write!(km, "{amount:.1}");
-        } else {
-            let _ = write!(km, "{}", libm::roundf(amount) as u32);
-        }
-        cv.text(&km, Point::new(35, y + 4), Font::Caption, TextAlign::Right, ink);
-        marker(cv, row, Point::new(LINE_X, y + 15), ink, bg);
-        fitted(cv, row_name(row, rx), NAME_X, y + 1, NAME_W, ink);
-        if !matches!(row.item, Item::Place(_)) {
+        let block = l.block();
+        cv.text_vcentered(&l.distance, DIST_RIGHT, (y, block), Font::Caption, TextAlign::Right, ink);
+        marker(cv, row, Point::new(LINE_X, y + block / 2), INK, bg);
+        name_lines(cv, row_name(row, rx.settings.language), l, y, ink, chosen.then_some((area, rx)));
+        if shows_services(row) {
             let mut x = NAME_X + 10;
             for cat in SERVICES.into_iter().filter(|c| row.services.contains(*c)) {
-                super::poi_menu::draw_category_icon(cv, cat, Point::new(x, y + 44), ink, bg);
+                super::poi_menu::draw_category_icon(cv, cat, Point::new(x, y + block + SERVICES_H / 2 - 2), ink, bg);
                 x += 24;
             }
         }
     }
 }
+
+/// A row's name in its face. The second of two lines is cut to the column; the focused row
+/// scrolls it.
+fn name_lines(cv: &mut impl Surface, name: &str, l: &Laid, top: i32, ink: u16, focus: Option<(Rectangle, &Render)>) {
+    let font = match l.face {
+        Face::Body => Font::Body,
+        Face::Label => Font::Label,
+        Face::TwoLines => {
+            let cap = |line: i32| top + 4 + line * NAME_PITCH;
+            let (first, rest) = first_line_and_rest(name, l.room, Font::Body);
+            at_cap(cv, &first, NAME_X, cap(0), Font::Body, TextAlign::Left, ink);
+            let rest = match focus {
+                Some((area, rx)) => rx.marquee.fit(rest, l.room, Font::Body, Some(area)),
+                None => super::vocab::marquee::fit(rest, l.room, Font::Body),
+            };
+            at_cap(cv, &rest, NAME_X, cap(1), Font::Body, TextAlign::Left, ink);
+            return;
+        }
+    };
+    cv.text_vcentered(name, NAME_X, (top, ONE_LINE), font, TextAlign::Left, ink);
+}
+
 fn merge_short_runs(colors: &mut [u16]) {
     let mut i = 0;
     while i < colors.len() {
@@ -318,61 +433,76 @@ fn detail(cv: &mut impl Surface, rx: &Render) {
         return;
     };
     let dist = distance(row.key.distance().saturating_sub(rx.navigation.progress_m), rx.settings.units);
-    label(cv, &dist, 12, 44, Font::Body, INK);
-    if let Some(up) = row.facts.and_then(|f| f.ascent_m).map(|up| {
-        up.saturating_sub(rx.profile.map_or(0, |p| {
-            p.ascent_between_m(a.window.unwrap().start_m, rx.navigation.progress_m, a.window.unwrap().end_m)
-        }))
-    }) {
-        let climb = super::vocab::fmt::elevation_short(Some(up), rx.settings.units);
-        super::poi_display::draw_climb_figure(cv, 122, 46, &climb, INK);
+    let facts = [
+        (
+            Msg::AheadClimb,
+            row.facts.and_then(|f| f.ascent_m).map(|up| {
+                let up = up.saturating_sub(rx.profile.map_or(0, |p| {
+                    p.ascent_between_m(a.window.unwrap().start_m, rx.navigation.progress_m, a.window.unwrap().end_m)
+                }));
+                spaced_unit::<12>(&super::vocab::fmt::elevation_short(Some(up), rx.settings.units))
+            }),
+        ),
+        (
+            Msg::AheadElevation,
+            row.facts.and_then(|f| f.elevation_m).map(|ele| {
+                let mut text = heapless::String::<12>::new();
+                let _ =
+                    write!(text, "{} {}", rx.settings.units.elev(ele as f32) as i32, rx.settings.units.elev_label());
+                text
+            }),
+        ),
+    ];
+    let shown = || facts.iter().filter_map(|(caption, value)| Some((rx.t(*caption), value.as_ref()?)));
+    // The facts block is as wide as its widest caption and value, right-aligned to the row edge.
+    let caption_w = shown().map(|(caption, _)| text_width(caption, Font::Caption) as i32).max();
+    let value_w = shown().map(|(_, value)| text_width(value, Font::Label) as i32).max();
+    let facts_x = rx.w - 14 - caption_w.zip(value_w).map_or(-14, |(c, v)| c + 8 + v);
+    let font =
+        if 14 + text_width(&dist, Font::Display) as i32 + 8 <= facts_x - 12 { Font::Display } else { Font::Body };
+    at_cap(cv, rx.t(Msg::PoiDetailAhead), 14, 50, Font::Caption, TextAlign::Left, SUBTEXT);
+    at_cap(cv, &dist, 14, 70, font, TextAlign::Left, INK);
+    if facts_x < rx.w {
+        cv.vline(facts_x - 12, 46, 50, 1, RULE);
     }
-    if let Some(ele) = row.facts.and_then(|f| f.elevation_m) {
-        let mut text = heapless::String::<32>::new();
-        let _ = write!(text, "{}{}", rx.settings.units.elev(ele as f32) as i32, rx.settings.units.elev_label());
-        label(cv, &text, 12, 76, Font::Label, SUBTEXT);
+    for (i, (caption, value)) in shown().enumerate() {
+        let cap = 50 + i as i32 * 28;
+        at_cap(cv, caption, facts_x, cap, Font::Caption, TextAlign::Left, SUBTEXT);
+        cv.text(value, Point::new(rx.w - 14, cap - Font::Label.cap_top() as i32), Font::Label, TextAlign::Right, INK);
     }
-    let mut y = 108;
-    cv.hline(8, y, 224, RULE);
-    y += 4;
+    let mut y = DETAIL_TOP;
     if a.detail_rows.is_empty() {
-        label(
-            cv,
-            if matches!(row.item, Item::Waypoint(_)) {
-                rx.t(Msg::AheadCustom)
-            } else if matches!(row.item, Item::End) {
-                &a.route_name
-            } else {
-                rx.t(Msg::AheadNoMatches)
-            },
-            12,
-            y + 12,
-            Font::Label,
-            SUBTEXT,
-        );
+        let note = if matches!(row.item, Item::Waypoint(_)) {
+            rx.t(Msg::AheadCustom)
+        } else if matches!(row.item, Item::End) {
+            &a.route_name
+        } else {
+            rx.t(Msg::AheadNoMatches)
+        };
+        label(cv, note, 14, y + 12, Font::Label, SUBTEXT);
         return;
     }
-    let slots = ((310 - y) / 52).max(1) as usize;
+    let pitch = rows::ROW_TWO + rows::ROW_GAP + 2;
+    let slots = ((310 - y) / pitch).max(1) as usize;
     if a.detail_previous || a.detail_selected >= slots {
-        cv.triangle(Point::new(224, y - 5), Point::new(218, y + 1), Point::new(230, y + 1), INK);
+        cv.triangle(Point::new(224, y - 9), Point::new(218, y - 3), Point::new(230, y - 3), INK);
     }
     if a.detail_more || a.detail_selected + 1 < a.detail_rows.len() {
-        cv.triangle(Point::new(224, 316), Point::new(218, 310), Point::new(230, 310), INK);
+        cv.triangle(Point::new(224, 318), Point::new(218, 312), Point::new(230, 312), INK);
     }
     let first = a.detail_selected.saturating_sub(slots - 1);
     for (i, p) in a.detail_rows.iter().enumerate().skip(first).take(slots) {
-        let selected = i == a.detail_selected;
-        let bg = if selected { AMBER } else { PARCHMENT };
-        let ink = if selected { ON_ACCENT } else { INK };
-        if selected {
-            cv.round(rect(4, y, 232, 50), 5, bg);
-        }
-        if let Some(cat) = obc_formats::obcm::poi_category_of(p.poi.subtype) {
-            super::poi_menu::draw_category_icon(cv, cat, Point::new(21, y + 25), ink, bg);
-            let subtype = obc_formats::obcm::poi_label_of(p.poi.subtype).unwrap_or("");
-            label(cv, subtype, 42, y + 26, Font::Caption, if selected { SUBTEXT_ON_ACCENT } else { SUBTEXT });
-        }
-        fitted(cv, super::poi_display::poi_row_name(&p.poi), 42, y, 190, ink);
-        y += 52;
+        let area = rows::row_rect(y, rx.w, rows::ROW_TWO);
+        // Read by service first, then by shop name.
+        let service = obc_formats::obcm::poi_label_of(p.poi.subtype).unwrap_or("");
+        let name = super::poi_display::poi_row_name(&p.poi);
+        let (label, line2) = if service.is_empty() || service == name { (name, None) } else { (service, Some(name)) };
+        let icon = obc_formats::obcm::poi_category_of(p.poi.subtype).map(rows::RowIcon::Poi);
+        let line2 = line2.map(|text| rows::Line2 { icon, text });
+        rows::nav_row(cv, area, label, line2, i == a.detail_selected, true, true);
+        y += pitch;
     }
 }
+
+/// The top of the settlement's first service row.
+const DETAIL_TOP: i32 = 108;

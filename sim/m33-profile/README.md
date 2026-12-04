@@ -1,10 +1,10 @@
-# Cortex-M33 render profile
+# Cortex-M33 profile
 
-The map render path of the device, built as a bare-metal image for the board's target with the
-board's flags, and run under an emulator that counts instructions. It answers what a change of
-`obc-render`, `obc-reader` or `obc-display` costs on the device's code, per stage and per
-function, with no board. Counts are exact and repeat; they are not time. A board measurement
-turns them into time.
+The map render path and the route planner of the device, each built as a bare-metal image for the
+board's target with the board's flags, and run under an emulator that counts instructions. They
+answer what a change of `obc-render`, `obc-reader`, `obc-display` or `obc-route` costs on the
+device's code, per stage and per function, with no board. Counts are exact and repeat; they are
+not time. A board measurement turns them into time.
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install unicorn pyelftools    # once
@@ -21,3 +21,20 @@ shown to draw the same frame. `--text` measures three haloed strings of the map 
 `src/main.rs` is the image: it renders through `RenderScratch::render_timed` into a device-64
 frame, and every clock call is a write the emulator sees. `run.py` loads the ELF, maps the map
 file, and counts.
+
+## The route planner
+
+```sh
+.venv/bin/python route.py target/thumbv8m.main-none-eabihf/release/route \
+    MAP.obcm FROM_LON FROM_LAT TO_LON TO_LAT [--bike N] [--top N] [--phase search] [--out ROUTE]
+.venv/bin/python route.py target/thumbv8m.main-none-eabihf/release/route \
+    MAP.obcm --detour ROUTE PROGRESS_M TARGET_M
+```
+
+`src/bin/route.rs` steps `NavPlanner` as the device does, over the device's node table and nav
+cache. The first line gives the instructions of the snap, search and emit phases; the second the
+plan's result, the reads of the map source per phase, the cache counters and the CRC-32 of the
+emitted route, which is how two builds are shown to plan the same route. A read of the source is
+counted and kept out of the instructions: on the device it is card time. `--detour` plans around
+a span of a stored route, such as the `--out` of an earlier run. Function names need `rust-nm`
+of `cargo-binutils` on the path.

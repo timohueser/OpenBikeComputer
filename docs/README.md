@@ -18,6 +18,7 @@ contracts (`specs/`), and the code of the landing-page demo (`sim/web-demo`).
 | `templates/`, `assets/` | The page shells, the shared header `_sitehead.html`, the CSS, the fonts, and the diagrams in `assets/diagrams/`. |
 | `index.html`, `Trunk.toml` | The landing page and the site build. Trunk runs `build_docs.py` first, then builds `sim/web-demo` to WebAssembly. |
 | [BLOG.md](BLOG.md) | How to write a post: scaffold, images, the `compare` and `model` fences. |
+| [contact/](contact/README.md) | The Cloudflare Worker that turns the form of the contact page into an e-mail. The site build does not publish it. |
 | [testing.md](testing.md) | Test routes, `suites.toml` and CI artifacts. |
 
 ## Run and test

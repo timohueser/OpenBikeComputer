@@ -198,9 +198,9 @@ impl SheetMotion {
     /// Whether this sheet still owes the screen below a draw.
     ///
     /// A sheet owes one from the moment it stops purely covering the base. Three things do that: a
-    /// page slide, whose two pages travel through the inset margin either side of the sheet and
-    /// which shrinks the sheet when the pages differ in height; a sheet swapped in for a taller one
-    /// ([`landed`](Self::landed)); and one drawer replacing the other ([`owe_base`](Self::owe_base)).
+    /// page slide, whose taller page reaches past the sheet while the sheet changes height; a sheet
+    /// swapped in for a taller one ([`landed`](Self::landed)); and one drawer replacing the other
+    /// ([`owe_base`](Self::owe_base)).
     ///
     /// It is a debt, not a flag: nothing but [`clear_base_debt`](Self::clear_base_debt) ends it. A
     /// tick that decided it per frame could have the obligation stolen by a pass that ticked and
@@ -233,16 +233,17 @@ pub(crate) enum Edge {
 /// The sheet's card and its grab lip, on a `w` px wide panel. `top` is the y of the sheet's
 /// on-panel edge.
 pub(crate) fn frame(cv: &mut impl Surface, w: i32, top: i32, sheet_h: i32, edge: Edge) {
-    // The card overhangs the edge it hangs from by its corner radius, so only the lip end reads as
-    // rounded, and the sheet reads as pulled out of that edge rather than as a card.
+    // The card spans the panel and overhangs the edge it hangs from and both sides by a pixel, so
+    // only the lip end's outline and corners are on the panel, and the sheet reads as pulled out of
+    // that edge rather than as a card.
     let (body_y, lip_y) = match edge {
-        Edge::Top => (top - 8, top + sheet_h - 11),
-        Edge::Bottom => (top, top + 7),
+        Edge::Top => (top - 8, top + sheet_h - 7),
+        Edge::Bottom => (top, top + 5),
     };
-    let body = rect(4, body_y, w - 8, sheet_h + 8);
-    cv.round(body, 10, palette::PARCHMENT);
-    cv.round_outline(body, 10, palette::WOOD_LIGHT);
-    cv.round(rect(w / 2 - 18, lip_y, 36, 4), 2, palette::WOOD_LIGHT);
+    let body = rect(-1, body_y, w + 2, sheet_h + 8);
+    cv.round(body, 6, palette::PARCHMENT);
+    cv.round_outline(body, 6, palette::INK);
+    cv.fill(rect(w / 2 - 14, lip_y, 28, 2), palette::WOOD_LIGHT);
 }
 
 #[cfg(test)]
@@ -347,8 +348,8 @@ mod tests {
         }
     }
 
-    /// A page slide asks for the base under it both ways: its two pages travel through the margin
-    /// either side of the sheet, and coming back out of a taller page gives rows back. What stops
+    /// A page slide asks for the base under it both ways: the taller page reaches past the sheet
+    /// while the sheet changes height, and coming back out of it gives rows back. What stops
     /// it asking is the draw, not the next tick, because a tick puts no pixel back.
     ///
     /// A gesture landing exactly as the slide lands does not take that draw with it either. Input
@@ -382,7 +383,7 @@ mod tests {
             assert!(!m.sliding(landed, t), "the gate opens on the frame the slide lands");
             let h = m.height(landed, t, root, editor);
             let settling = m.tick(landed, t, h);
-            assert!(m.needs_base(), "the settling frame still owes the margin the two pages travelled through");
+            assert!(m.needs_base(), "the settling frame still owes the rows the taller page reached past the sheet");
             assert!(settling.changed, "…and is still asked for, so the pages do not stay half-slid");
             m.clear_base_debt();
             tick(&mut m, landed + 1, t, editor);

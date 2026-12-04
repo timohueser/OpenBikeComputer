@@ -4,5 +4,54 @@
  "extends": "world",
  "leaf": "broadleaved",
  "pack": "english-lowlands",
- "about": "Southern England from the Wye and the Cotswolds over the Chilterns, the Downs and the Weald to Kent, Essex and Suffolk: chalk and limestone downs with beech hangers and sheep, wide arable fields with hedgerow oaks, wooded clay vales, sandy heaths of gorse, heather, birch and pine, river meadows with willows, white chalk cliffs on the Channel, and villages of brick and tile, flint, Cotswold stone and timber frame. No split: the land stays below 430 m, and one haze, weather and grade fit it from the Wye to the Channel coast; chalk, clay, heath and marsh differ in colour and trees, which Sentinel-2 colour, the NDVI ramps, the tree bands and the coast rules carry, and the building materials change by county, which the house style by subdivision can carry."
+ "about": "Southern England from the Wye and the Cotswolds over the Chilterns, the Downs and the Weald to Kent, Essex and Suffolk: chalk and limestone downs with beech hangers and sheep, wide arable fields with hedgerow oaks, wooded clay vales, sandy heaths of gorse, heather, birch and pine, river meadows with willows, white chalk cliffs on the Channel, and villages of brick and tile, flint, Cotswold stone and timber frame. No split: the land stays below 430 m, and one haze, weather and grade fit it from the Wye to the Channel coast; chalk, clay, heath and marsh differ in colour and trees, which Sentinel-2 colour, the NDVI ramps, the tree bands and the coast rules carry, and the building materials change by county, which the house style by subdivision can carry.",
+ "look": {
+  "hazeKm": 24,
+  "ramps": {
+   "grass": {
+    "winter": ["#7f7e56", "#6e7a46", "#5e783e"],
+    "spring": ["#8f9256", "#778d4a", "#63863f"],
+    "summer": ["#a09458", "#878a4a", "#6f8041"],
+    "autumn": ["#988c58", "#7f8648", "#6a7e40"]
+   },
+   "crop": {
+    "spring": ["#9c8a6a", "#8a8e58", "#6c8a44"],
+    "summer": ["#c4a256", "#a89a56", "#7e8a48"]
+   }
+  },
+  "materials": {
+   "heath": {
+    "colour": { "winter": "#605a3e", "spring": "#6a6a42", "summer": "#747044", "autumn": "#766440" },
+    "satellite": 0.3
+   },
+   "pasture": {
+    "colour": { "winter": "#5f7440", "spring": "#668640", "summer": "#667a3c", "autumn": "#667a3e" },
+    "satellite": 0.3
+   },
+   "rough-grass": {
+    "colour": { "winter": "#72764a", "spring": "#848a4c", "summer": "#8a8450", "autumn": "#867c4c" },
+    "satellite": 0.3
+   },
+   "grassland": {
+    "colour": { "winter": "#6a7646", "spring": "#748444", "summer": "#80804c", "autumn": "#7c7a48" },
+    "satellite": 0.3
+   },
+   "arable": {
+    "colour": { "winter": "#8a7458", "spring": "#8a8656", "summer": "#c2a058", "autumn": "#9a8058" },
+    "satellite": 0.35
+   }
+  },
+  "cliff": "#dcd9cf",
+  "sea": {
+   "deep": "#5487a0",
+   "shallow": "#80aeb2"
+  },
+  "weather": {
+   "cloudy": {
+    "grey": 0.8,
+    "zenith": "#b0b6bc",
+    "horizon": "#d6d9dc"
+   }
+  }
+ }
 }

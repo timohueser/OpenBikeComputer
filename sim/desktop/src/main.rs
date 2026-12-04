@@ -65,6 +65,7 @@ enum Hold {
 enum NavFailure {
     Exhausted,
     NoPath,
+    Read,
 }
 
 #[derive(Clone, Copy)]
@@ -371,7 +372,8 @@ fn parse_nav_failure(s: &str, flag: &str) -> Result<NavFailure, String> {
     match s {
         "exhausted" => Ok(NavFailure::Exhausted),
         "nopath" => Ok(NavFailure::NoPath),
-        _ => Err(format!("{flag} needs exhausted|nopath")),
+        "mapread" => Ok(NavFailure::Read),
+        _ => Err(format!("{flag} needs exhausted|nopath|mapread")),
     }
 }
 
@@ -395,7 +397,8 @@ fn parse_warning(s: &str) -> Result<obc_app::Alerts, String> {
             "compass" | "imu" => obc_app::Alert::NoCompass,
             "storage" => obc_app::Alert::StorageLost,
             "rec" | "record" => obc_app::Alert::RecordingFailed,
-            _ => return Err("--inject warning tokens: gps|altimeter|compass|storage|rec".into()),
+            "settings" => obc_app::Alert::SettingsNotSaved,
+            _ => return Err("--inject warning tokens: gps|altimeter|compass|storage|rec|settings".into()),
         });
     }
     Ok(alerts)
@@ -843,6 +846,7 @@ fn nav_error(kind: NavFailure) -> obc_route::NavError {
     match kind {
         NavFailure::Exhausted => obc_route::NavError::Exhausted,
         NavFailure::NoPath => obc_route::NavError::NoPath,
+        NavFailure::Read => obc_route::NavError::Read,
     }
 }
 

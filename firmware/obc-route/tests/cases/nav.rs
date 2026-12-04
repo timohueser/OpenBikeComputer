@@ -431,11 +431,12 @@ fn record_stride_keeps_odd_offsets_exercised() {
     // record heads decode at odd offsets in multi-record chunks as well.
 }
 
-/// The 26 B/node layout holds: a 24 B entry plus a 2 B heap slot, plus the two length fields.
+/// The 26 B/node layout holds: a 24 B entry plus a 2 B heap slot, plus the four small fields and
+/// the 64 probe bounds.
 #[test]
 fn scratch_fits_the_per_target_budget() {
     let size = core::mem::size_of::<NavScratch<{ obc_route::NAV_MAX_NODES }>>();
-    assert!(size <= 26 * obc_route::NAV_MAX_NODES + 8, "NavScratch is {size} B — the 26 B/node layout drifted");
+    assert!(size <= 26 * obc_route::NAV_MAX_NODES + 8 + 128, "NavScratch is {size} B — the 26 B/node layout drifted");
 }
 
 /// Every node on this ~9 km line must be tracked to reach the goal, so a 300-node table exhausts
@@ -567,6 +568,117 @@ fn stepped_plan_matches_one_shot_and_respects_budgets() {
         obc_route::Step::Done(_)
     ));
     assert_eq!(stepped.buf.len(), len, "a terminal step writes nothing");
+}
+
+/// A burst with an open gate runs each phase to its end, one with a closed gate takes one step,
+/// and both write the route that single steps write.
+#[test]
+fn a_burst_ends_at_a_phase_change_or_its_gate_and_writes_the_same_route() {
+    let bytes = map_with(&line_graph(120, 135, 15));
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let cache = MapCache::new();
+    let from = BASE;
+    let to = (BASE.0 + 119 * 135, BASE.1);
+    let mut scratch = Box::new(NavScratch::<1536>::new());
+
+    let mut plan = |gate: bool| {
+        let mut planner = NavPlanner::new(from, to, "Burst", BikeType::Road);
+        let mut tiles = NavTileCache::new();
+        let mut sink = VecSink::default();
+        let mut phases = Vec::new();
+        loop {
+            phases.push(planner.phase());
+            let step =
+                planner.burst(&src, &tables, &cache, &mut scratch, &mut tiles, &mut NullElevation, &mut sink, |_| gate);
+            match step {
+                obc_route::Step::Running => {}
+                obc_route::Step::Done(_) => return (phases, sink.buf),
+                obc_route::Step::Failed(e) => panic!("the plan failed: {e:?}"),
+            }
+        }
+    };
+    let (open, route) = plan(true);
+    assert_eq!(open, [NavPhase::Snap, NavPhase::Search, NavPhase::Emit]);
+    let (closed, stepped) = plan(false);
+    assert!(closed.len() > 2 * open.len(), "a closed gate hands back after every step (got {})", closed.len());
+    assert_eq!(route, stepped);
+
+    let r = Reader::new(&src, &tables, &cache);
+    let mut one_shot = VecSink::default();
+    let mut tiles = NavTileCache::new();
+    plan_route(&r, from, to, "Burst", BikeType::Road, &mut scratch, &mut tiles, &mut NullElevation, &mut one_shot)
+        .expect("the line plans one-shot");
+    assert_eq!(route, one_shot.buf);
+}
+
+/// A map read that fails under a burst ends the plan as a read failure, in whichever phase it
+/// falls, and the outcome stays.
+#[test]
+fn a_failed_map_read_under_a_burst_ends_the_plan_as_a_read_failure() {
+    use obc_formats::io::{ByteSource, Error};
+    use std::cell::Cell;
+
+    /// Fails the read that `left` counts down to; 0 never fails.
+    struct FailsAt<'a>(SliceSource<'a>, Cell<u32>);
+    impl ByteSource for FailsAt<'_> {
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), Error> {
+            let left = self.1.get();
+            self.1.set(left.saturating_sub(1));
+            if left == 1 {
+                return Err(Error::Io);
+            }
+            self.0.read_at(offset, buf)
+        }
+        fn len(&self) -> u64 {
+            self.0.len()
+        }
+    }
+
+    let bytes = map_with(&line_graph(120, 135, 15));
+    let tables = MapTables::parse(&SliceSource(&bytes)).unwrap();
+    let from = BASE;
+    let to = (BASE.0 + 119 * 135, BASE.1);
+    let mut scratch = Box::new(NavScratch::<1536>::new());
+
+    // The plan that reads everything, to count its reads per phase.
+    let mut plan = |fail_at: u32| {
+        let src = FailsAt(SliceSource(&bytes), Cell::new(fail_at));
+        let cache = MapCache::new();
+        let mut planner = NavPlanner::new(from, to, "Read", BikeType::Road);
+        let mut tiles = NavTileCache::new();
+        let mut sink = VecSink::default();
+        let mut reads_at_phase = Vec::new();
+        loop {
+            reads_at_phase.push((planner.phase(), fail_at.wrapping_sub(src.1.get())));
+            let step =
+                planner.burst(&src, &tables, &cache, &mut scratch, &mut tiles, &mut NullElevation, &mut sink, |_| true);
+            if step != obc_route::Step::Running {
+                let again = planner.burst(
+                    &src,
+                    &tables,
+                    &cache,
+                    &mut scratch,
+                    &mut tiles,
+                    &mut NullElevation,
+                    &mut sink,
+                    |_| true,
+                );
+                assert_eq!(again, step, "a terminal outcome stays");
+                reads_at_phase.push((NavPhase::Done, fail_at.wrapping_sub(src.1.get())));
+                return (step, reads_at_phase);
+            }
+        }
+    };
+    let (whole, phases) = plan(u32::MAX);
+    assert!(matches!(whole, obc_route::Step::Done(_)));
+    assert_eq!(phases.len(), 4, "snap, search, emit and the end");
+    for window in phases.windows(2) {
+        let ((phase, first), (_, end)) = (window[0], window[1]);
+        assert!(end > first, "{phase:?} reads the map");
+        let (step, _) = plan(first + 1);
+        assert_eq!(step, obc_route::Step::Failed(NavError::Read), "the first read of {phase:?} fails");
+    }
 }
 
 /// The step budget at both ends, on a graph that fits inside the tile cache. Cold, a search step
@@ -935,6 +1047,51 @@ fn ladder_exhausts_honestly_at_top_rung() {
     assert_eq!(eps, (3, 1), "the ladder climbed to and failed at the top rung");
     assert!(obcr.is_empty(), "an exhausted plan writes nothing");
     assert!(settles > 20, "three passes burned more than one table of settles ({settles})");
+}
+
+/// A rung whose table filled without the goal in it cannot reach the goal, so it ends there.
+/// Draining its frontier would settle every tracked node on each of the three rungs.
+#[test]
+fn a_rung_that_lost_the_goal_does_not_drain_its_frontier() {
+    let bytes = map_with(&grid_diag(9, 12, 0));
+    let (res, _, settles, _, _) = plan_ladder::<20>(&bytes, at(0, 0), at(8, 11), BikeType::Road);
+    assert_eq!(res, Err(NavError::Exhausted));
+    assert!(settles < 3 * 20, "{settles} settles: a rung drained its frontier");
+}
+
+/// A warm cache remembers the leaves of the node tree. Every node must come back exactly as a
+/// cold walk returns it, including a node on a leaf border, which only the walk can answer.
+#[test]
+fn a_remembered_leaf_yields_what_the_walk_yields() {
+    let bytes = map_with(&grid_diag(9, 12, 0));
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let cache = MapCache::new();
+    let r = Reader::new(&src, &tables, &cache);
+    let records = |tiles: &mut NavTileCache, p: (i32, i32)| {
+        let view = obc_map_scene::BBox { min_lon: p.0, min_lat: p.1, max_lon: p.0, max_lat: p.1 };
+        let mut seen = Vec::new();
+        r.for_each_nav_node_cached(&view, tiles, |n| seen.push((n.id, n.lon, n.lat, n.neighbors().count()))).unwrap();
+        seen
+    };
+    let index_reads = |tiles: &NavTileCache| tiles.stats().index_hits + tiles.stats().index_misses;
+    let points: Vec<(i32, i32)> = (0..9).flat_map(|row| (0..12).map(move |col| at(row, col))).collect();
+    let mut warm = NavTileCache::new();
+    let cold: Vec<_> = points.iter().map(|&p| records(&mut NavTileCache::new(), p)).collect();
+    for pass in 0..2 {
+        let before = index_reads(&warm);
+        let mut walked = 0;
+        for (&p, cold) in points.iter().zip(&cold) {
+            assert!(!cold.is_empty(), "the node at {p:?} is in the graph");
+            let reads = index_reads(&warm);
+            assert_eq!(&records(&mut warm, p), cold, "pass {pass} at {p:?}");
+            walked += usize::from(index_reads(&warm) > reads);
+        }
+        if pass == 1 {
+            assert!(index_reads(&warm) - before < before / 2, "the second pass descends for few nodes");
+            assert!(walked > 0, "a node on a leaf border still takes the walk");
+        }
+    }
 }
 
 /// The frontier drains without the table filling, so the plan fails at rung 0. A greedier rung

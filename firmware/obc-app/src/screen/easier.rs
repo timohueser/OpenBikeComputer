@@ -1,15 +1,24 @@
 //! Map-first comparison of a frozen, measured candidate. App owns the sequential planner work.
-use super::{palette::*, Ctx, RenderFrame, Transition};
+use super::{
+    palette::*,
+    vocab::{
+        chrome::{at_cap, frame_outline, title_bar, wrapped_aligned},
+        foot::{foot, Part},
+        rows,
+    },
+    Ctx, RenderFrame, Transition,
+};
 use crate::{
     easier::{Phase, State},
     navigator::ReviewStatus,
     Gesture, Msg,
 };
+use core::fmt::Write;
 use embedded_graphics::prelude::*;
 use obc_map_scene::BBox;
 use obc_render::{
     rect,
-    text::{Font, TextAlign},
+    text::{text_width, Font, TextAlign},
     Canvas, Surface, Viewport,
 };
 use obc_route::easier::{Costs, Goal};
@@ -89,13 +98,13 @@ impl EasierScreen {
         D: DrawTarget,
         F: Fn(u16) -> D::Color,
     {
+        let units = rx.settings.units;
         if let Some(next) = self.next.filter(|_| self.review) {
             cv.clear(PARCHMENT);
-            super::landmarks::header(cv, rx.t(NAMES[self.goal as usize]), None, None);
-            benefit(cv, self.current, next, self.goal as usize, rect(8, 46, rx.w - 16, 70), false, rx);
-            cv.text(rx.t(Msg::AssistantCurrent), Point::new(146, 129), Font::Label, TextAlign::Right, SUBTEXT);
-            cv.text(rx.t(Msg::AssistantNew), Point::new(236, 129), Font::Label, TextAlign::Right, SUBTEXT);
-            cv.hline(12, 157, rx.w - 24, SUBTEXT);
+            frame_outline(cv, rx.w, rx.h);
+            title_bar(cv, rx.w, rx.t(NAMES[self.goal as usize]), "");
+            headline(cv, self.current, next, self.goal as usize, 44, rx);
+            legend(cv, 80, &[(ROUTE, rx.t(Msg::AssistantCurrent)), (DETOUR, rx.t(Msg::AssistantNew))]);
             for (i, (name, old, new)) in [
                 (rx.t(Msg::AssistantRide), self.current.distance_m, next.distance_m),
                 (rx.t(Msg::AssistantClimb), self.current.ascent_m, next.ascent_m),
@@ -104,32 +113,22 @@ impl EasierScreen {
             .iter()
             .enumerate()
             {
-                let y = 163 + i as i32 * 36;
-                cv.text(name, Point::new(12, y), Font::Body, TextAlign::Left, INK);
+                let top = 106 + i as i32 * 53;
+                at_cap(cv, name, COLUMNS[0], top, Font::Caption, TextAlign::Left, SUBTEXT);
                 let known = i != 1 || self.current.elevation_complete;
                 let surface = i != 2 || (self.current.surface_attributed && self.current.unknown_m == 0);
-                let a = table_distance(*old, i == 1, rx.settings.units);
-                let b = table_distance(*new, i == 1, rx.settings.units);
-                cv.text(
-                    if known && surface { &a } else { "--" },
-                    Point::new(146, y),
-                    Font::Body,
-                    TextAlign::Right,
-                    INK,
-                );
-                cv.text(
-                    if i != 2 || next.unknown_m == 0 { &b } else { "--" },
-                    Point::new(236, y),
-                    Font::Body,
-                    TextAlign::Right,
-                    INK,
-                );
+                let a = table_distance(*old, i == 1, units);
+                let b = table_distance(*new, i == 1, units);
+                let a = if known && surface { a.as_str() } else { "--" };
+                let b = if i != 2 || next.unknown_m == 0 { b.as_str() } else { "--" };
+                at_cap(cv, a, COLUMNS[0], top + 18, Font::Body, TextAlign::Left, INK);
+                at_cap(cv, b, rx.w - COLUMNS[0], top + 18, Font::Body, TextAlign::Right, INK);
                 if i < 2 {
-                    cv.hline(12, y + 30, rx.w - 24, SUBTEXT);
+                    cv.hline(COLUMNS[0], top + 43, rx.w - 2 * COLUMNS[0], RULE);
                 }
             }
             if self.ready || self.saving {
-                button(cv, if self.saving { rx.t(Msg::AssistantSaving) } else { rx.t(Msg::AssistantUseRoute) });
+                button(cv, rx.w, if self.saving { rx.t(Msg::AssistantSaving) } else { rx.t(Msg::AssistantUseRoute) });
             } else {
                 cv.text(
                     if self.unresolved { rx.t(Msg::AssistantSaveUnknown) } else { rx.t(Msg::AssistantUnavailable) },
@@ -177,45 +176,101 @@ impl EasierScreen {
                 }
             }
         }
-        let count = self.ready.then_some((u16::from(self.ordinal), u16::from(self.count)));
-        super::landmarks::header(cv, rx.t(Msg::AssistantEasier), count, None);
+        let mut count = heapless::String::<8>::new();
+        if self.ready {
+            let _ = write!(count, "{}/{}", self.ordinal, self.count);
+        }
+        super::landmarks::map_title(cv, rx.w, rx.t(Msg::AssistantEasier), &count);
         cv.fill(super::find_place::panel(rx.w, rx.h, PANEL_TOP), PARCHMENT);
         if let Some(next) = self.next.filter(|_| self.ready) {
-            benefit(cv, self.current, next, self.goal as usize, rect(8, 190, rx.w - 16, 86), true, rx);
-            button(cv, rx.t(Msg::AssistantPreviewRoute));
+            let goal = self.goal as usize;
+            headline(cv, self.current, next, goal, 193, rx);
+            legend(cv, 220, &[(ROUTE, rx.t(Msg::AssistantCurrent)), (DETOUR, rx.t(Msg::AssistantNew))]);
+            let (old, new) = goal_costs(self.current, next, goal);
+            for (x, value) in COLUMNS.into_iter().zip([old, new]) {
+                at_cap(cv, &distance(value, goal == 0, units), x, 240, Font::Body, TextAlign::Left, INK);
+            }
+            button(cv, rx.w, rx.t(Msg::AssistantCompareRoutes));
         } else if self.phase == Phase::NoBetter && Goal::LessClimb.evaluable(self.current) {
             // Name what was compared, so "nothing" reads as a result and not as an error.
-            let checked = if Goal::Smoother.evaluable(self.current) {
-                [Msg::AssistantCheckedAll, Msg::AssistantCheckedAllGoals]
+            let goals = if Goal::Smoother.evaluable(self.current) {
+                Msg::AssistantComparedAll
             } else {
-                [Msg::AssistantCheckedSome, Msg::AssistantCheckedSomeGoals]
+                Msg::AssistantComparedSome
             };
-            cv.text(rx.t(Msg::AssistantNoEasier), Point::new(14, 198), Font::Body, TextAlign::Left, INK);
-            for (i, line) in checked.into_iter().enumerate() {
-                cv.text(rx.t(line), Point::new(14, 236 + 24 * i as i32), Font::Label, TextAlign::Left, SUBTEXT);
-            }
-        } else {
-            cv.text(
-                match (self.phase, self.failure) {
-                    (Phase::Failed, Some(obc_route::NavError::Exhausted)) => rx.t(Msg::AssistantSearchLimit),
-                    (Phase::Failed, Some(obc_route::NavError::NoPath)) => rx.t(Msg::AssistantNoConnection),
-                    (Phase::Failed, _) => rx.t(Msg::AssistantSearchFailed),
-                    (Phase::NoBetter, _) => rx.t(Msg::AssistantNoComparison),
-                    (Phase::Stale, _) => rx.t(Msg::AssistantRefreshNeeded),
-                    _ => rx.t(Msg::AssistantComparing),
-                },
-                Point::new(rx.w / 2, 223),
-                Font::Label,
-                TextAlign::Center,
-                INK,
+            super::find_place::panel_status(cv, COLUMNS[0], STATUS_CAP, rx.t(Msg::AssistantNoEasier), None);
+            cv.hline(COLUMNS[0], 239, rx.w - 2 * COLUMNS[0], RULE);
+            at_cap(cv, rx.t(Msg::AssistantCompared), COLUMNS[0], 253, Font::Caption, TextAlign::Left, SUBTEXT);
+            let top = 278 - Font::Label.cap_top() as i32;
+            wrapped_aligned(cv, rx.t(goals), COLUMNS[0], top, rx.w - 2 * COLUMNS[0], Font::Label, TextAlign::Left, INK);
+        } else if self.phase == Phase::Stale {
+            super::find_place::panel_status(
+                cv,
+                COLUMNS[0],
+                STATUS_CAP,
+                rx.t(Msg::AssistantPositionChanged),
+                Some(rx.t(Msg::AssistantComparisonExpired)),
             );
+            button(cv, rx.w, rx.t(Msg::AssistantCompareAgain));
+        } else if let Some(title) = match (self.phase, self.failure) {
+            (Phase::Failed, Some(obc_route::NavError::Exhausted)) => Some(Msg::AssistantSearchLimit),
+            (Phase::Failed, Some(obc_route::NavError::NoPath)) => Some(Msg::AssistantNoConnection),
+            (Phase::Failed, _) => Some(Msg::AssistantSearchFailed),
+            (Phase::NoBetter, _) => Some(Msg::AssistantNoComparison),
+            _ => None,
+        } {
+            super::find_place::panel_status(cv, COLUMNS[0], STATUS_CAP, rx.t(title), None);
+        } else {
+            // The comparison runs: nothing here takes Select, and Back cancels it.
+            super::find_place::panel_status(cv, COLUMNS[0], STATUS_CAP, rx.t(Msg::AssistantComparing), None);
+            legend(cv, 240, &[(ROUTE, rx.t(Msg::AssistantCurrentRoute))]);
+            foot(cv, rx.w, rx.h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
         }
     }
 }
-fn button(cv: &mut impl Surface, text: &str) {
-    cv.round(rect(12, 280, 216, 32), 6, AMBER);
-    cv.text(text, Point::new(120, 282), Font::Body, TextAlign::Center, ON_ACCENT);
+
+/// The left edges of the Current and the New columns.
+const COLUMNS: [i32; 2] = [20, 136];
+/// The cap top of a status in the panel.
+const STATUS_CAP: i32 = 205;
+
+/// The key of the route lines: a short stroke in each line's colour and its name.
+fn legend(cv: &mut impl Surface, cap: i32, keys: &[(u16, &str)]) {
+    for ((color, name), x) in keys.iter().zip(COLUMNS) {
+        cv.fill(rect(x, cap + 4, 16, 4), *color);
+        at_cap(cv, name, x + 22, cap, Font::Caption, TextAlign::Left, SUBTEXT);
+    }
 }
+
+/// The current and the new totals of the metric that `goal` improves.
+fn goal_costs(current: Costs, next: Costs, goal: usize) -> (u32, u32) {
+    match goal {
+        0 => (current.ascent_m, next.ascent_m),
+        1 => (current.rough_m, next.rough_m),
+        _ => (current.distance_m, next.distance_m),
+    }
+}
+
+/// The saving of the selected goal in one centred line: "2 km shorter".
+fn headline(cv: &mut impl Surface, current: Costs, next: Costs, goal: usize, cap: i32, rx: &super::Render) {
+    let (old, new) = goal_costs(current, next, goal);
+    let word = if new > old {
+        Msg::AssistantMoreThanNow
+    } else {
+        [Msg::AssistantLessClimbBy, Msg::AssistantLessRoughBy, Msg::AssistantShorterBy][goal]
+    };
+    let mut line = heapless::String::<48>::new();
+    let saving = distance(Goal::ALL[goal].saving(current, next), goal == 0, rx.settings.units);
+    let _ = write!(line, "{saving} {}", rx.t(word));
+    let font = [Font::Body, Font::Label].into_iter().find(|f| text_width(&line, *f) as i32 <= rx.w - 24);
+    at_cap(cv, &line, rx.w / 2, cap, font.unwrap_or(Font::Caption), TextAlign::Center, INK);
+}
+
+/// The one control of the panel: Select acts on it.
+fn button(cv: &mut impl Surface, w: i32, text: &str) {
+    rows::action_row(cv, rows::row_rect(271, w, 39), text, None, true, true, rows::Guard::Press, 0.0);
+}
+
 fn fit(b: BBox, w: i32, h: i32) -> Viewport {
     let lat = b.min_lat + (b.max_lat - b.min_lat) / 2;
     let aspect = libm::cosf(lat as f32 * core::f32::consts::PI / 180_000_000.0);
@@ -230,13 +285,13 @@ fn fit(b: BBox, w: i32, h: i32) -> Viewport {
     )
 }
 fn distance(value: u32, ascent: bool, units: crate::settings::Units) -> heapless::String<16> {
-    let mut text = heapless::String::new();
+    let mut text = heapless::String::<16>::new();
     if ascent {
         let _ = text.push_str(&super::vocab::fmt::elevation_short(Some(value), units));
     } else {
         super::vocab::fmt::write_distance_coarse(&mut text, "", value, units);
     }
-    text
+    super::vocab::fmt::spaced_unit(&text)
 }
 
 // The comparison columns each have room for six Body characters. The saving above the
@@ -264,63 +319,6 @@ fn table_distance(value: u32, ascent: bool, units: crate::settings::Units) -> he
     text
 }
 
-fn benefit(
-    cv: &mut impl Surface,
-    current: Costs,
-    next: Costs,
-    goal: usize,
-    area: embedded_graphics::primitives::Rectangle,
-    heading: bool,
-    rx: &super::Render,
-) {
-    let title = heading.then(|| rx.t(NAMES[goal]));
-    let (old, new, label) = match goal {
-        0 => (current.ascent_m, next.ascent_m, rx.t(Msg::AssistantAscentSaved)),
-        1 => (current.rough_m, next.rough_m, rx.t(Msg::AssistantRoughAvoided)),
-        _ => (current.distance_m, next.distance_m, rx.t(Msg::AssistantDistanceSaved)),
-    };
-    let text = distance(Goal::ALL[goal].saving(current, next), goal == 0, rx.settings.units);
-    let center = area.top_left.x + area.size.width as i32 / 2;
-    let label_height = Font::Label.cap_height() as i32;
-    let number_height = Font::Display.cap_height() as i32;
-    let heading_height = title.map_or(0, |_| label_height + 8);
-    let content_height = heading_height + number_height + 8 + label_height;
-    let mut top = area.top_left.y + (area.size.height as i32 - content_height) / 2;
-    cv.round(area, 6, AMBER);
-    if let Some(title) = title {
-        cv.text_vcentered(title, center, (top, label_height), Font::Label, TextAlign::Center, ON_ACCENT);
-        top += heading_height;
-    }
-    let row_width = 20 + 8 + obc_render::text::text_width(&text, Font::Display) as i32;
-    let left = center - row_width / 2;
-    cv.text_vcentered(&text, left + 28, (top, number_height), Font::Display, TextAlign::Left, ON_ACCENT);
-    cv.text_vcentered(
-        if new > old { rx.t(Msg::AssistantMoreThanNow) } else { label },
-        center,
-        (top + number_height + 8, label_height),
-        Font::Label,
-        TextAlign::Center,
-        ON_ACCENT,
-    );
-    let x = left + 10;
-    let y = top + number_height / 2;
-    match goal {
-        0 => cv.triangle(Point::new(x - 9, y + 7), Point::new(x, y - 9), Point::new(x + 9, y + 7), ON_ACCENT),
-        1 => {
-            cv.vline(x - 8, y - 9, 18, 2, ON_ACCENT);
-            cv.vline(x + 7, y - 9, 18, 2, ON_ACCENT);
-            for offset in [-7, 0, 7] {
-                cv.vline(x, y + offset, 3, 1, ON_ACCENT);
-            }
-        }
-        _ => {
-            cv.hline(x - 8, y, 16, ON_ACCENT);
-            cv.disc(Point::new(x - 8, y), 3, ON_ACCENT);
-            cv.disc(Point::new(x + 8, y), 3, ON_ACCENT);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,7 +333,7 @@ mod tests {
             }
         }
         assert_eq!(table_distance(3200, true, Units::Imperial).as_str(), "10kft");
-        assert_eq!(distance(100, true, Units::Imperial).as_str(), "328ft");
+        assert_eq!(distance(100, true, Units::Imperial).as_str(), "328 ft");
     }
     #[test]
     fn retained_review_costs_do_not_make_stale_or_unresolved_actions_available() {
