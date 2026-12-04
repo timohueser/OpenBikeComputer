@@ -1192,8 +1192,9 @@ pub enum SettingsIntent {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsEffect {
     /// Write the live settings to durable storage as `revision`. The values are read from the
-    /// resident [`Settings`] at execution; no settings copy ever rides the effect.
-    PersistRevision { token: OperationToken<SettingsTag>, revision: u16 },
+    /// resident [`Settings`] at execution; no settings copy ever rides the effect. With `erase`,
+    /// the store first erases every copy it holds of earlier settings: a factory reset owes it.
+    PersistRevision { token: OperationToken<SettingsTag>, revision: u16, erase: bool },
 }
 
 impl SettingsEffect {
@@ -1277,6 +1278,8 @@ pub(crate) struct SettingsMachine {
     /// The Backoff retry deadline: the low 16 bits of map-plane millis.
     retry_at_ms: u16,
     persist: PersistState,
+    /// A factory reset is owed an erase, until a write that carries it is persisted.
+    erase: bool,
 }
 
 impl SettingsMachine {
@@ -1288,6 +1291,7 @@ impl SettingsMachine {
             revision: 0,
             retry_at_ms: 0,
             persist: PersistState::Clean,
+            erase: false,
         }
     }
 
@@ -1307,6 +1311,12 @@ impl SettingsMachine {
     pub(crate) fn note_edited(&mut self) {
         let revision = self.revision.wrapping_add(1);
         self.admit_intent(SettingsIntent::Changed { revision });
+    }
+
+    /// A factory reset: an edit whose write also erases every stored copy of earlier settings.
+    pub(crate) fn note_factory_reset(&mut self) {
+        self.note_edited();
+        self.erase = true;
     }
 
     /// The boot value was seeded from the store or the default, so it is already persisted: reset
@@ -1336,7 +1346,7 @@ impl SettingsMachine {
         }
         self.persist = PersistState::Awaiting;
         let (token, revision) = (self.ops.issue(), self.revision);
-        Some(SettingsEffect::PersistRevision { token, revision })
+        Some(SettingsEffect::PersistRevision { token, revision, erase: self.erase })
     }
 
     /// Consume the answer to a write. Returns `true` when the write failed and the rider must be
@@ -1370,6 +1380,7 @@ impl SettingsMachine {
     pub(crate) fn note_persisted(&mut self, revision: u16) {
         if self.persist == PersistState::Awaiting && revision == self.revision {
             self.persist = PersistState::Clean;
+            self.erase = false;
         }
     }
 
@@ -1396,8 +1407,12 @@ impl SettingsMachine {
     /// added here must state its empty value too.
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        let SettingsMachine { ops, revision, retry_at_ms, persist } = self;
-        format!("{ops:?}") == "TokenSource(0)" && *revision == 0 && *retry_at_ms == 0 && *persist == PersistState::Clean
+        let SettingsMachine { ops, revision, retry_at_ms, persist, erase } = self;
+        format!("{ops:?}") == "TokenSource(0)"
+            && *revision == 0
+            && *retry_at_ms == 0
+            && *persist == PersistState::Clean
+            && !erase
     }
 }
 
@@ -1415,8 +1430,29 @@ mod settings_machine_tests {
         now_ms: u32,
     ) -> (crate::device_core::OperationToken<crate::device_core::SettingsTag>, u16) {
         match machine.next_effect(false, now_ms).expect("a write is owed") {
-            SettingsEffect::PersistRevision { token, revision } => (token, revision),
+            SettingsEffect::PersistRevision { token, revision, .. } => (token, revision),
         }
+    }
+
+    /// A factory reset's erase rides every write of it, a failed or superseded one too, until one
+    /// is persisted; the edits after it erase nothing.
+    #[test]
+    fn a_factory_reset_erases_until_its_write_is_persisted() {
+        let mut machine = SettingsMachine::new();
+        let erase = |m: &mut SettingsMachine| match m.next_effect(false, 0) {
+            Some(SettingsEffect::PersistRevision { token, revision, erase }) => (token, revision, erase),
+            None => panic!("a write is owed"),
+        };
+        machine.note_factory_reset();
+        let (token, revision, first) = erase(&mut machine);
+        assert!(first);
+        machine.apply_outcome(SettingsOutcome::PersistFailed { token, revision, error: SettingsSaveError::Backend }, 0);
+        machine.note_edited();
+        let (token, revision, retry) = erase(&mut machine);
+        assert!(retry, "a failed erase is owed again, under the newer revision");
+        machine.apply_outcome(SettingsOutcome::Persisted { token, revision }, 0);
+        machine.note_edited();
+        assert!(!erase(&mut machine).2, "a persisted erase is done");
     }
 
     /// The debounce: nothing is written while the rider is mid-edit inside the settings subtree,
