@@ -31,19 +31,33 @@ export const placesOf = text => (text ?? '').split(/\s+/).filter(Boolean).map(pa
     return { OBC_TUNE_TARGET: pair.slice(0, at), OBC_TUNE_SLOT_RELEASE: pair.slice(at + 1) };
 });
 
-/** The checkout of a unit: a worktree on its branch, made from `origin/develop` the first time. Throws git's message. */
-function worktreeOf(unit) {
+/**
+ * The checkout of a unit: a worktree on its branch, made from `origin/develop` the first time and
+ * brought up to it before each later session, so that a fix on develop and the skill of today
+ * reach a unit that started before them. Throws git's message.
+ */
+export function worktreeOf(unit) {
     const name = unit.replace('/', '-'), dir = join(process.env.OBC_TUNE_WORKTREES ?? join(ROOT, '..', 'obc-tune'), name);
-    if (existsSync(dir)) return dir;
-    const git = (...args) => execFileSync('git', args, { cwd: ROOT, stdio: ['ignore', 'ignore', 'pipe'] });
+    const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: ['ignore', 'ignore', 'pipe'] });
+    // A fetch fails when another fetch holds the ref; the last fetched develop serves then.
     try {
-        git('worktree', 'add', dir, `tune/${name}`);
-    } catch {
-        // A fetch fails when another fetch holds the ref; the branch then starts at the last fetched develop.
+        git(ROOT, 'fetch', 'origin', 'develop');
+    } catch {}
+    if (existsSync(dir)) {
+        // A merge that does not apply is the session's to make: it merges develop before it lands.
         try {
-            git('fetch', 'origin', 'develop');
-        } catch {}
-        git('worktree', 'add', dir, '-b', `tune/${name}`, 'origin/develop');
+            git(dir, 'merge', '--no-edit', 'origin/develop');
+        } catch {
+            try {
+                git(dir, 'merge', '--abort');
+            } catch {}
+        }
+        return dir;
+    }
+    try {
+        git(ROOT, 'worktree', 'add', dir, `tune/${name}`);
+    } catch {
+        git(ROOT, 'worktree', 'add', dir, '-b', `tune/${name}`, 'origin/develop');
     }
     return dir;
 }
