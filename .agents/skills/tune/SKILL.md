@@ -180,9 +180,4 @@ sends every picture of a folder. For a model, the pictures are its sheet from
 2. Push the branch and open a pull request to `develop`. The body is the record: what changed,
    the rounds, what was tried. The approval on the hub (the owner's, or the check's for a
    country) is the approval to merge a pull request that passes CI; a region pull request also passes `obc tune scope`.
-3. After the merge, `obc tune land UNIT`. The renders of the approved round become the golden
-   shots of the region.
-
-A landing does not run `obc tune regress`, and no session builds a release of its own to render
-the golden shots again: the machine serves one box at a time, and a view outside that box differs for
-that reason alone.
+3. After the merge, `obc tune land UNIT`.

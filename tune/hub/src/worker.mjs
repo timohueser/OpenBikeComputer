@@ -1,13 +1,13 @@
 // The tune service: the only code that reads and writes the tune bucket and the GitHub issues of
 // the units. The hub page and `obc tune` are its clients.
 //
-// Bucket: `state.json` (the units), `catalog.json`, `golden.json`, and under
+// Bucket: `state.json` (the units), `catalog.json`, and under
 // `units/KIND/ID/rounds/N/`: the images, `round-ATTEMPT.json`, `feedback-ATTEMPT.json` and
 // `marked-ATTEMPT/`. A request writes its files under a name of its own before its state write,
 // and `files` of the unit names, per round, those of the request that won: a request that loses
 // changes nothing that a reader sees.
 // An image of a round is one picture; the tool that makes the round composes a pair into it.
-// `render` names a second file, the render alone, which becomes the golden shot `golden`.
+// `render` names a second file, the render alone.
 
 import { Refused, step, unitKey } from './units.mjs';
 
@@ -223,13 +223,13 @@ async function api(request, env, role, url, origin) {
             sessions: Object.fromEntries(reported.filter(([unit]) => Object.hasOwn(state.units, unit))) }));
         return json({ ok: true });
     }
-    if ((parts[0] === 'catalog' || parts[0] === 'golden') && parts.length === 1) {
-        const key = `${parts[0]}.json`;
+    if (parts[0] === 'catalog' && parts.length === 1) {
+        const key = 'catalog.json';
         if (method === 'GET') {
             const object = await env.BUCKET.get(key);
-            return object ? new Response(object.body, { headers: JSON_TYPE }) : json(parts[0] === 'golden' ? {} : { regions: [], countries: [] });
+            return object ? new Response(object.body, { headers: JSON_TYPE }) : json({ regions: [], countries: [] });
         }
-        if (method === 'PUT' && parts[0] === 'catalog') {
+        if (method === 'PUT') {
             if (role !== 'agent') throw new Refused(403, 'only the agent may write the catalog');
             const catalog = await body();
             checkCatalog(catalog);
@@ -327,23 +327,10 @@ async function api(request, env, role, url, origin) {
             if (moved.comment) comment(moved.unit, moved.comment);
             return (state.units[key] = moved.unit);
         });
-        // After the state write: a land that lost changes no golden shot.
-        if (section === 'land') await landGolden(env, key, unit, now);
         return json({ key, unit });
     }
     throw new Refused(404, 'no such path');
 }
-
-/** Each image of the last round that names a golden shot becomes that shot. */
-async function landGolden(env, key, unit, now) {
-    const round = await roundOf(env, key, unit, unit.round);
-    const shots = (round?.images ?? []).filter(image => image.golden);
-    if (!shots.length) return;
-    await transact(env, golden => {
-        for (const image of shots) golden[image.golden] = { key: roundPrefix(key, unit.round) + (image.render ?? image.file), view: image.view, clip: image.clip, at: now };
-    }, 'golden.json', {});
-}
-
 export async function handle(request, env, context) {
     const url = new URL(request.url);
     try {

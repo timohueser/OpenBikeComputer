@@ -1,5 +1,5 @@
 // The picture commands with a shoot script that stands in for TrailView: it writes one PNG of one
-// colour per view. So the tests hold what `shoot` and `regress` make of the renders, with no engine.
+// colour per view. So the tests hold what `shoot` makes of the renders, with no engine.
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -63,7 +63,7 @@ test('shoot pairs the render of a spot with its photograph, each cut to the same
         const pair = await pictures.size(readFileSync(join(out, image.file))), frame = frames(300 / 200, spot.photo.vfov);
         const widthOf = (aspect, crop) => Math.round(720 * aspect * (crop.w / crop.h));
         assert.deepEqual(pair, { width: widthOf(1.5, frame.photo) + 8 + widthOf(RENDER.width / RENDER.height, frame.render), height: 720 });
-        assert.deepEqual(await pictures.size(readFileSync(join(out, image.render))), { width: RENDER.width / 8, height: RENDER.height / 8 }, 'the golden shot is the whole render');
+        assert.deepEqual(await pictures.size(readFileSync(join(out, image.render))), { width: RENDER.width / 8, height: RENDER.height / 8 }, 'the render alone is the whole render');
     } finally {
         await pictures.close();
     }
@@ -71,36 +71,4 @@ test('shoot pairs the render of a spot with its photograph, each cut to the same
     assert.match(await tune('shoot', 'region/dinaric', '--spot', next.id), new RegExp(`The round still lacks ${spots.length - 2} of ${spots.length} spots`));
     const kept = JSON.parse(readFileSync(join(out, 'images.json'), 'utf8')).map(i => i.golden);
     assert.deepEqual(kept, spots.filter(s => s.id === spot.id || s.id === next.id).map(s => `dinaric/${s.id}`), 'the shoot of another box keeps the pictures of the first, in the order of the spots');
-});
-
-test('a golden shot that moved becomes a task for the owner, and its approval the new shot', async () => {
-    const hub = await service(), { render, tune } = machine(hub);
-    try {
-        const region = 'region/dinaric', shot = { file: 'sedlo.webp', render: 'sedlo.render.webp', name: 'Sedlo pass', golden: 'dinaric/sedlo', view: '?lat=43.1&lon=19' };
-        await hub.owner('POST', `/api/units/${region}/start`, {});
-        await hub.agent('POST', `/api/units/${region}/claim`, { by: 'claude' });
-        for (const file of [shot.file, shot.render]) await hub.agent('PUT', `/api/units/${region}/rounds/1/${file}`, new Uint8Array(png(240, 150, [200, 30, 30])));
-        await hub.agent('POST', `/api/units/${region}/rounds`, { by: 'claude', notes: 'First pass.', images: [shot] });
-        await hub.owner('POST', `/api/units/${region}/rounds/1/feedback`, { verdict: 'approved' });
-        await hub.agent('POST', `/api/units/${region}/claim`, { by: 'claude' });
-        await hub.agent('POST', `/api/units/${region}/land`, { by: 'claude' });
-
-        render([200, 30, 30]);
-        assert.match(await tune('regress', '--submit'), /0\.00 %  dinaric\/sedlo\n0 of 1 golden shots moved\./);
-        render([30, 30, 200]);
-        const output = await tune('regress', '--submit');
-        assert.match(output, /100\.00 %  dinaric\/sedlo  moved\n1 of 1 golden shots moved\./);
-        const task = /#\/(task\/golden-shots-at-[0-9a-f]+)\/round\/1/.exec(output)[1];
-        const { unit, rounds } = await hub.owner('GET', `/api/units/${task}`);
-        assert.equal(unit.status, 'review');
-        assert.deepEqual(rounds[0].images.map(i => [i.golden, i.view]), [['dinaric/sedlo', '?lat=43.1&lon=19']]);
-
-        await hub.owner('POST', `/api/units/${task}/rounds/1/feedback`, { verdict: 'approved' });
-        await hub.agent('POST', `/api/units/${task}/claim`, { by: 'claude' });
-        await hub.agent('POST', `/api/units/${task}/land`, { by: 'claude' });
-        assert.equal((await hub.agent('GET', '/api/golden'))['dinaric/sedlo'].key, `units/${task}/rounds/1/dinaric--sedlo.render.webp`);
-        assert.match(await tune('regress'), /0 of 1 golden shots moved\./);
-    } finally {
-        await hub.close();
-    }
 });
