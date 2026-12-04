@@ -225,10 +225,10 @@ fn mid_ride_accept_opens_the_save_swap_prompt() {
 fn failure_tiers_swap_the_confirm_for_the_right_card() {
     let bytes = fixture();
     // With no distance cap, exhaustion is the range tier: running out of the router's fixed table
-    // is the device's honest "too far", so it and only it shows "Too far to route here".
-    for (err, tier, expect_too_far) in
-        [(NavError::Exhausted, "range (exhausted)", true), (NavError::NoPath, "generic", false)]
-    {
+    // is the device's honest "too far", so it and only it shows "Too far to route here". A failed
+    // map read names the card.
+    for err in [NavError::Exhausted, NavError::NoPath, NavError::Read] {
+        let tier = format!("{err:?}");
         let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
         common::mount_store(&mut app);
         let mut host = Planner::default();
@@ -236,12 +236,7 @@ fn failure_tiers_swap_the_confirm_for_the_right_card() {
         let _req = request_route(&mut app, &mut host);
         answer(&mut app, &mut host, Err(err));
         match app.top_screen() {
-            Screen::NavFail(card) => assert_eq!(
-                card.shows_too_far(),
-                expect_too_far,
-                "{tier}: the card must show the {} tier",
-                if expect_too_far { "range" } else { "generic" }
-            ),
+            Screen::NavFail(card) => assert_eq!(card.error(), err),
             _ => panic!("{tier}: failure swaps in the card"),
         }
         assert_eq!(app.active_route_index(), None, "{tier}: nothing activates on failure");
@@ -316,19 +311,19 @@ fn the_assistant_chord_cancels_a_search_it_leaves_behind() {
 #[test]
 fn planning_spinner_throttles_repaints_to_its_cadence() {
     use obc_app::screen::NavPlanningScreen;
-    // During a plan the ride loop ticks the screen once per planner step, every ~8 ms, and each
-    // claimed repaint costs a full chrome render + push (~40 ms on glass). The spinner must claim
-    // `changed` at most once per its 66 ms frame cadence, or the repaints starve the plan they
-    // decorate. The needle advances by real elapsed time, so a throttled frame shows a larger sweep.
+    // During a plan the ride loop ticks the screen once per pass, and each claimed repaint costs a
+    // render and a push. The spinner must claim `changed` at most once per its 166 ms working
+    // cadence, or the repaints starve the plan they decorate. The needle advances by real elapsed
+    // time, so a throttled frame shows a larger sweep.
     let mut s = NavPlanningScreen::new("Fountain North");
     let first = s.tick_timers(1_000, 240, 320); // anchors the clocks; nothing elapsed yet
     assert!(!first.changed, "no time elapsed, nothing to repaint");
-    assert_eq!(first.next_wake_ms, Some(66), "the spinner keeps its frame cadence armed");
+    assert_eq!(first.next_wake_ms, Some(166), "the spinner keeps its frame cadence armed");
     assert_eq!(first.region, Some(needle_region(240, 320)), "the spinner reports its needle-disc region");
 
-    // 100 ride-loop passes at 8 ms: ~1 claim per ceil(66/8)·8 = 72 ms window, not 100.
+    // 100 ride-loop passes at 8 ms: one claim per ceil(166/8)·8 = 168 ms window, not 100.
     let claims = (1..=100).filter(|i| s.tick_timers(1_000 + i * 8, 240, 320).changed).count();
-    assert!((10..=13).contains(&claims), "expected ~800 ms / 72 ms ≈ 11 repaints, got {claims}");
+    assert_eq!(claims, 4, "800 ms / 168 ms");
 }
 
 #[test]
@@ -490,14 +485,14 @@ fn planning_region_scopes_take_dirty() {
     app.advance_animations(InputClock(1_000)); // the spinner's clocks are anchored — nothing fired yet
     assert_eq!(app.take_dirty(), obc_app::Dirty::CLEAN, "the anchoring tick claims nothing");
 
-    app.advance_animations(InputClock(1_066)); // one spinner cadence later: the repaint claim
+    app.advance_animations(InputClock(1_166)); // one spinner cadence later: the repaint claim
     let d = app.take_dirty();
     assert!(d.map, "the spinner's claim dirties the map plane");
     assert_eq!(d.region, Some(needle_region(240, 320)), "…scoped to the needle disc");
 
     // A stack-changing gesture (Back = cancel → pop) in the same window is full-frame dirt: it
     // overrides the region even though a spinner tick also fired.
-    app.advance_animations(InputClock(1_140));
+    app.advance_animations(InputClock(1_340));
     app.apply_gesture(Gesture::Back);
     let d = app.take_dirty();
     assert!(d.map);
@@ -508,7 +503,7 @@ fn planning_region_scopes_take_dirty() {
     fresh.debug_start_nav(POS, POI, "Bench");
     let _ = fresh.take_dirty();
     fresh.advance_animations(InputClock(100));
-    fresh.advance_animations(InputClock(200));
+    fresh.advance_animations(InputClock(300));
     let d = fresh.take_dirty();
     assert!(d.map, "the spinner still claims its repaint");
     assert_eq!(d.region, None, "…but abstains from a region before the first frame");

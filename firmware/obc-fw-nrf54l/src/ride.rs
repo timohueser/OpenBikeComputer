@@ -333,13 +333,25 @@ fn sensor_status_of(q: usize) -> obc_app::SensorStatus {
     obc_app::SensorStatus { phase, battery: s.battery, last_value_ms: s.last_value_ms }
 }
 
-/// Run one bounded planner step at the ride loop's shallow per-pass depth. The step's frame carries
+/// How long one pass keeps stepping a planner before the loop takes its turn. The pass's own work
+/// and the spinner's frame are then a small share of a plan, and a press waits no longer than
+/// this for the loop.
+const NAV_BURST_MS: u64 = 100;
+
+/// The gate of one burst of planner steps: open while nothing is staged, because the stage holds
+/// one step's output, and while the burst's time is not spent.
+pub(crate) fn nav_burst_gate() -> impl FnMut(&NavStageSink<'_>) -> bool {
+    let started = Instant::now();
+    move |sink| sink.appended == 0 && sink.patch_len == 0 && started.elapsed().as_millis() < NAV_BURST_MS
+}
+
+/// Run one burst of planner steps at the ride loop's shallow per-pass depth. The frame carries
 /// only the `Reader` view, the bounded staging sink and the planner's own shallow call tree; the
 /// emitter lives in the planner's slot. Everything long-running — the render, the input, the
-/// watchdog feed — runs between steps.
+/// watchdog feed — runs between bursts.
 ///
 /// Emitted OBCR bytes are staged in the arena and flushed through the flat store's sole writer
-/// between steps, so no card write happens inside the synchronous planner call.
+/// between bursts, so no card write happens inside the synchronous planner call.
 #[inline(never)]
 fn nav_step(
     map_src: &dyn obc_formats::io::ByteSource,
@@ -347,7 +359,6 @@ fn nav_step(
     map_cache: &MapCache,
     nav: &mut NavBuffers<'_>,
 ) -> NavStep {
-    let reader = Reader::new(map_src, map_tables, map_cache);
     // Only called while a `NavRun` is active, and a run is only created after the drain wrote the
     // planner, but the guard is what knows that, so ask it rather than assert it. An unwritten slot
     // answers the generic failure tier instead of stepping a planner nobody built.
@@ -356,7 +367,8 @@ fn nav_step(
         return NavStep { outcome: obc_route::Step::Failed(obc_route::NavError::NoPath), appended: 0, patch_len: 0 };
     };
     let mut sink = NavStageSink { stage: output, appended: 0, patch_len: 0 };
-    let outcome = planner.step(&reader, scratch, tiles, &mut *nav.elev, &mut sink);
+    let outcome =
+        planner.burst(map_src, map_tables, map_cache, scratch, tiles, &mut *nav.elev, &mut sink, nav_burst_gate());
     NavStep { outcome, appended: sink.appended, patch_len: sink.patch_len }
 }
 
@@ -385,11 +397,12 @@ fn nav_finish(
         (p.settles(), n, d)
     });
     let hw = stackmeter::rescan(now);
-    // `exhausted` is the range tier; `no-path` the generic one.
+    // `exhausted` is the range tier, `map-read` a failed card read, `no-path` the generic one.
     let outcome_str = match &result {
         Ok(_) => "ok",
         Err(obc_app::navigator::NavigatorError::Plan(NavError::NoPath)) => "no-path",
         Err(obc_app::navigator::NavigatorError::Plan(NavError::Exhausted)) => "exhausted",
+        Err(obc_app::navigator::NavigatorError::Plan(NavError::Read)) => "map-read",
         Err(obc_app::navigator::NavigatorError::Store) => "store",
         Err(obc_app::navigator::NavigatorError::SourceChanged) => "source-changed",
         Err(obc_app::navigator::NavigatorError::Workspace) => "workspace",
@@ -3042,7 +3055,10 @@ pub(crate) async fn run_app(
             next_wake_ms
         };
         // Search steps already bound their work. Charging animation must not delay the next step.
-        let next_ms = if peak_view.busy() || app.ahead_preparing() { Some(0) } else { next_ms };
+        // A plan with an answer or a request in hand has its next burst ready; one that waits on
+        // the store keeps the animation cadence.
+        let next_ms =
+            if peak_view.busy() || app.ahead_preparing() || (planning && exec.owed()) { Some(0) } else { next_ms };
         // The debug-uart build keeps a 2 Hz floor, so streamed telemetry and zoom commands stay
         // responsive on an otherwise-quiet screen.
         #[cfg(feature = "debug-uart")]
