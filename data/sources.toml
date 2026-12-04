@@ -1573,6 +1573,22 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "lpis-cz"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Czech LPIS production blocks and agricultural land use, August 2026"
+licence = "LicenseRef-CZ-LPIS-unprotected"
+licence_url = "https://data.gov.cz/datová-sada?iri=https%3A%2F%2Fdata.gov.cz%2Fzdroj%2Fdatov%C3%A9-sady%2F00020478%2Fcfeefeb9ad2e0156b6ae6260c69c7340"
+attribution = "LPIS Ministerstvo zemědělství ČR, adapted for TrailView"
+obligations = "The published distribution contains no protected work or database and has no database-maker rights"
+fetch = { kind = "http", url = "https://agrigis.gov.cz/download/lpis/dpb/2026/DPB_VEREJNY_GUI_2026-08-01_epsg5514.zip" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-no"
 kind = "data"
 group = "Land cover and imagery"

@@ -1136,6 +1136,25 @@
         }
       },
       {
+        "source": "lpis-cz",
+        "protocol": "vector",
+        "layer": "DPB_VEREJNY_GUI_2026-08-01_epsg5514",
+        "field": "KULTURAKOD",
+        "combine": "refine",
+        "about": "Declared permanent and temporary grass, orchards and vineyards refine compatible cover. Arable land and hop yards can correct a coarse orchard. Fallow, nurseries and unspecified permanent cultures retain their cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["C", "arable"],
+            ["G", "pasture"],
+            ["R", "arable"],
+            ["S", "orchard"],
+            ["T", "pasture"],
+            ["V", "vineyard"]
+          ]
+        }
+      },
+      {
         "source": "living-england",
         "protocol": "archive-features",
         "layer": "main_LE2223_BGZ",
