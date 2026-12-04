@@ -2953,6 +2953,32 @@
         }
       },
       {
+        "source": "geology-nl",
+        "protocol": "archive-features",
+        "layer": "GKNederlandGeolVlak",
+        "field": "CODE",
+        "combine": "authority",
+        "about": "Gulpen and Maastricht expose flinty limestone. Stream beds, floodplain and river deposits identify alluvium. Mixed formations, coastal deposits, offshore units and windblown sands give no class.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["BE1", "alluvium-colluvium"],
+            ["BE2", "alluvium-colluvium"],
+            ["BE3", "alluvium-colluvium"],
+            ["BX2", "alluvium-colluvium"],
+            ["KR1", "alluvium-colluvium"],
+            ["KR2", "alluvium-colluvium"],
+            ["SY", "alluvium-colluvium"],
+            ["KI", "alluvium-colluvium"],
+            ["ST", "alluvium-colluvium"],
+            ["UR", "alluvium-colluvium"],
+            ["WA", "alluvium-colluvium"],
+            ["GU", "limestone"],
+            ["MT", "limestone"]
+          ]
+        }
+      },
+      {
         "source": "geology-cz",
         "protocol": "vector",
         "field": "n_leg_id",
