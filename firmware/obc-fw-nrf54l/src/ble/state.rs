@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embassy_sync::signal::Signal;
-use obc_ble::radio_policy::{RadioPolicy, SensorActivity, UsbEvent};
+use obc_ble::radio_policy::{RadioPolicy, SensorActivity};
 
 #[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
 pub(crate) enum LinkState {
@@ -110,8 +110,8 @@ pub fn app_ble_status() -> obc_app::BleStatus {
     obc_app::BleStatus { link, passkey: s.passkey, paired: s.paired }
 }
 
-/// The rider's switch, the sensor discovery intent, and the USB host interlock: the radio parks
-/// while an awake computer has configured the device over J3. Power alone changes nothing.
+/// The rider's switch and the sensor discovery intent. USB never parks the radio: the link engine
+/// serves the cable and the phone at once.
 static RADIO_POLICY: BlockingMutex<CriticalSectionRawMutex, Cell<RadioPolicy>> =
     BlockingMutex::new(Cell::new(RadioPolicy::new(true)));
 
@@ -145,13 +145,6 @@ pub(crate) fn seed_radio_enabled(enabled: bool) {
     });
 }
 
-/// Feed the USB host's state to the interlock. It does not overwrite the rider's persisted switch:
-/// when the host goes, the switch's level returns.
-pub(crate) fn usb_host_event(event: UsbEvent) {
-    update_radio(|policy| policy.on_usb(event));
-}
-
-/// The effective radio level after applying the rider switch and USB interlock.
 pub(crate) fn radio_enabled() -> bool {
     RADIO_POLICY.lock(|c| c.get().enabled())
 }
