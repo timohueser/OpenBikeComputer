@@ -3,7 +3,6 @@
 //! BLE stack and the USB device plane; `ble::run` and `usb::run` are spawned beside the ride loop
 //! and share RRAM settings through [`SharedSettings`].
 //!
-//! `--no-default-features` is mandatory: it swaps the critical-section implementation to MPSL's.
 //! embassy-time runs on the GRTC (`time-driver-grtc`) because the nRF54L has no legacy RTC time
 //! driver. MPSL requires HFCLK from the crystal. LFCLK stays on the MPSL-calibrated internal RC,
 //! because the XO load caps are unprogrammed (see `ble.rs`).
@@ -73,10 +72,8 @@ mod link;
 // The link-control cache and RRAM hand-offs for Config, bonding, clock and DFU requests.
 mod link_control;
 
-// The radio is not optional: MPSL provides the critical-section implementation, its radio timing
-// forbids the interrupt-disable kind, and two implementations give duplicate link symbols. The
-// one build carries the ride loop, the radio and the USB plane; `debug-uart` (VCOM-fed ride)
-// composes with it.
+// The critical-section implementation that MPSL's radio timing needs.
+mod cs_impl;
 
 use defmt::info;
 use defmt_rtt as _;
