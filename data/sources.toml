@@ -1784,6 +1784,86 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "open-biotopes-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed open-land habitats and traditional orchard meadows in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/cadastre-des-biotopes-du-milieu-ouvert/"
+attribution = "Administration de la nature et des forêts, Luxembourg, OBK (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://download.data.public.lu/resources/cadastre-des-biotopes-du-milieu-ouvert/20261126-161444/obk-situation-2025.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "forest-biotopes-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed broadleaf stands, alluvial woods and woodland openings in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/cadastre-des-biotopes-du-milieu-forestier/"
+attribution = "Administration de la nature et des forêts, Luxembourg, WBK (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://download.data.public.lu/resources/cadastre-des-biotopes-du-milieu-forestier/20261127-102941/wbk-situation-2025.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surface lithology and alluvial deposits at 1:350 000 in Luxembourg"
+licence = "CC-BY-4.0"
+licence_url = "https://data.public.lu/fr/datasets/inspire-annex-ii-theme-geology-geologicunit-surfacegeology-1/"
+attribution = "Service géologique du Luxembourg, Géoportail, INSPIRE surfaceGeology, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://download.data.public.lu/resources/inspire-annex-ii-theme-geology-geologicunit-surfacegeology-1/20261014-142839/ge.surfacegeology.gml" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "landscape-elements-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Agricultural hedges, copses, reed beds and ponds in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/elements-de-structures-du-paysage/"
+attribution = "Administration des services techniques de l’agriculture, Luxembourg, Éléments de structures du paysage (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://download.data.public.lu/resources/elements-de-structures-du-paysage/20260323-134259/elements-de-structures-du-paysage.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "flik-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Eligible vineyard parcels in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/referentiel-des-parcelles-flik/"
+attribution = "Administration des services techniques de l’agriculture, Luxembourg, FLIK 2026 (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://download.data.public.lu/resources/referentiel-des-parcelles-flik/20260112-132141/20260106-parcellesreference.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "grpk-lt"
 kind = "data"
 group = "Land cover and imagery"
