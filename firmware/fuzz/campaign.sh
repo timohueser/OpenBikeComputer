@@ -18,7 +18,7 @@ read -r -a build <<<"${FUZZ_BUILD:-}"
 declare -A max_len=(
     [link]=4096 [codecs]=1024 [boot]=4096 [dfu_armer]=4096 [store_mount]=1024 [store_metadata]=8192
     [map]=16384 [map_render]=16384 [app_frame]=16384 [map_nav]=32768 [terrain]=16384
-    [route]=65536 [ride_trip]=8192
+    [route]=65536 [ride_trip]=8192 [att]=512
 )
 
 cargo run --quiet --example seeds
