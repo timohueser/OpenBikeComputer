@@ -1851,6 +1851,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "swisstlm3d-li"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "swissTLM3D alpine shrub woodland, exposed rock and boulder fields in Liechtenstein"
+licence = "LicenseRef-swisstopo-open-data"
+licence_url = "https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices"
+attribution = "© swisstopo"
+obligations = "Credit swisstopo"
+fetch = { kind = "capture", url = "https://data.geo.admin.ch/ch.swisstopo.swisstlm3d/swisstlm3d_2026-02/swisstlm3d_2026-02_2056_5728.gpkg.zip" }
+extent = [9.47, 47.04, 9.64, 47.28]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "physical-blocks-bg"
 kind = "data"
 group = "Land cover and imagery"
@@ -2464,6 +2481,23 @@ extent = [20.9, 55.65, 28.25, 58.1]
 version = "date"
 refresh = "manual"
 keep = "store"
+redistribute = true
+
+[[source]]
+id = "topo50-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Latvia’s second-edition 1:50 000 topographic land-use polygons for open sand and reedbeds"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/topogrfisk-karte-mrog-1-50-000-2-izdevums1"
+attribution = "Latvijas Ģeotelpiskās informācijas aģentūra, Topogrāfiskā karte 1:50 000, 2. izdevums (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "capture", url = "https://s3.storage.pub.lvdc.gov.lv/lgia-opendata/citi/1_50000_v2/1_50000_v2_arcgis_file_db.zip" }
+extent = [20.9, 55.65, 28.25, 58.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
 redistribute = true
 
 [[source]]
