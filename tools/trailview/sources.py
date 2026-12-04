@@ -304,6 +304,9 @@ class Units(Burn):
                     source, layer_of = str(source), layer if name.endswith(".gpkg") else None
                 # ARKOD's 2025 GeoPackage declares SRS 0; its edition metadata specifies HTRS96/TM.
                 crs = "EPSG:3765" if entry["source"] == "arkod-hr" else pyogrio.read_info(source, layer=layer_of, **options)["crs"]
+                if not crs and entry["source"] == "forest-biotopes-lu":
+                    # The WBK Shapefile omits its projection. Survey manual §6.3 specifies Luxembourg 1930 / Gauss.
+                    crs = "EPSG:2169"
                 if crs not in transformers:
                     to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
                     transformers[crs] = (to_map.transform_bounds(*bounds, densify_pts=21),
@@ -326,8 +329,10 @@ class Units(Burn):
                     else:
                         geometries = shapely.from_wkb(wkb)
                     if layer == "LANDSCAPE_LINE" and entry["source"] == "landscape-elements-lu":
-                        # ASTA uses a standard full hedge width of 5 m. The national grid is in metres.
-                        geometries = shapely.buffer(geometries, 2.5, cap_style="flat")
+                        # ASTA's standard hedge is 5 ground metres wide. The centrelines are in Web Mercator.
+                        northing = shapely.get_y(shapely.centroid(geometries))
+                        scale = np.cosh(northing / (tiles.EARTH_M / (2 * math.pi)))
+                        geometries = shapely.buffer(geometries, 2.5 * scale, cap_style="flat")
                     keep = (codes > 0) & ~shapely.is_missing(geometries)
                     if layer == "nl_feldufergehoelze":
                         # The inventory groups hedges and copses. In LV95 metres, keep single strips
