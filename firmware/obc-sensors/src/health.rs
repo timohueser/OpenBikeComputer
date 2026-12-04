@@ -50,7 +50,7 @@ impl Health {
         self.fails[chip as usize] = if found { 0 } else { FAIL_LIMIT };
     }
 
-    /// A stuck or timed-out bus is a failed transfer for every chip on it.
+    /// A bus that cannot be freed is a failed transfer for every chip on it.
     pub fn bus_fault(&mut self) {
         for chip in Chip::ALL {
             self.note(chip, false);

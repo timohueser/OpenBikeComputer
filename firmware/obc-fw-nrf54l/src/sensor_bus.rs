@@ -13,15 +13,16 @@
 //! A transfer abandoned at its deadline may still finish once the clock is let go, and its DMA
 //! then writes the read buffer. Reads therefore land in a buffer this bus owns and copy out.
 //!
-//! Each outcome feeds [`Health`]: a finished transfer counts for the chip at its address, and a
-//! stuck or timed-out bus against all three. After a bus fault the bus is left alone for [`BUS_HOLD`], so a
-//! dead bus costs one recovery attempt a second.
+//! Each outcome feeds [`Health`]: a finished or timed-out transfer counts for the chip at its
+//! address, so a chip that stalls its own transfers does not take the others with it. A bus that
+//! cannot be freed counts against all three, and is then left alone for [`BUS_HOLD`], so a dead
+//! bus costs one recovery attempt a second.
 
 use defmt::{info, warn};
 use embassy_nrf::pac;
 use embassy_nrf::pac::twim::vals::Enable;
 use embassy_nrf::twim::{self, Twim};
-use embassy_time::{block_for, with_timeout, Duration, Instant};
+use embassy_time::{block_for, with_timeout, Duration, Instant, Timer};
 use obc_sensors::health::{Chip, Health};
 use obc_sensors::{bmp581, icm20948};
 
@@ -78,8 +79,11 @@ impl Bus {
         if Instant::now() < self.held_until {
             return Err(BusError::Held);
         }
-        if let Err(e) = self.make_idle() {
-            return Err(self.fault(e));
+        if let Err(e) = self.make_idle().await {
+            warn!("sensor bus: {} (SCL {=bool}, SDA {=bool}); holding off", e, line(SCL), line(SDA));
+            self.health.bus_fault();
+            self.held_until = Instant::now() + BUS_HOLD;
+            return Err(e);
         }
         let twim = &mut self.twim;
         let rx = &mut self.rx[..rd_len];
@@ -99,27 +103,30 @@ impl Bus {
                 result.map_err(BusError::Twim)
             }
             Err(_) => {
-                // A clock held low keeps the STOP pending until it is let go.
+                // A clock held low keeps the STOP pending until it is let go. The timeout counts
+                // against the addressed chip only; whether the bus is still stuck is the next
+                // transfer's check.
                 pac::TWIM22.tasks_stop().write_value(1);
                 self.abandoned = true;
-                Err(self.fault(BusError::Timeout))
+                warn!("sensor bus: transfer to {=u8:#04x} timed out (SCL {=bool})", addr, line(SCL));
+                if let Some(chip) = chip_at(addr) {
+                    self.health.note(chip, false);
+                }
+                Err(BusError::Timeout)
             }
         }
     }
 
-    fn fault(&mut self, e: BusError) -> BusError {
-        warn!("sensor bus: {} (SCL {=bool}, SDA {=bool}); holding off", e, line(SCL), line(SDA));
-        self.health.bus_fault();
-        self.held_until = Instant::now() + BUS_HOLD;
-        e
-    }
-
     /// Leave the bus idle with both lines high, or say why it cannot be.
-    fn make_idle(&mut self) -> Result<(), BusError> {
+    async fn make_idle(&mut self) -> Result<(), BusError> {
+        let twim = pac::TWIM22;
+        if self.abandoned && line(SCL) {
+            // A transfer resumed by a released clock ends its byte and the STOP well within this.
+            Timer::after_millis(1).await;
+        }
         if !line(SCL) {
             return Err(BusError::Stuck);
         }
-        let twim = pac::TWIM22;
         if self.abandoned {
             if twim.events_stopped().read() == 0 {
                 info!("sensor bus: resetting TWIM22 after an abandoned transfer");
