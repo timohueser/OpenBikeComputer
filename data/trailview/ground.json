@@ -3565,6 +3565,20 @@
         }
       },
       {
+        "source": "glc-fcs30d-by",
+        "protocol": "raster",
+        "combine": "refine",
+        "about": "The 2022 Landsat classes name unresolved woodland inside Belarus, preserving the WorldCover edge and mapped stand types.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["61", "broadleaf-forest"], ["62", "broadleaf-forest"],
+            ["71", "needleleaf-forest"], ["72", "needleleaf-forest"],
+            ["91", "mixed-forest"], ["92", "mixed-forest"]
+          ]
+        }
+      },
+      {
         "source": "mires-by",
         "protocol": "vector",
         "field": "mire",
