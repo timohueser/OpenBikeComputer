@@ -452,6 +452,50 @@
         }
       },
       {
+        "source": "land-use-al",
+        "protocol": "asig-kml",
+        "layer": "perdorimi_tokes_2020",
+        "field": "perd_ekz",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "Use existing parcel use only. The dedicated crop cadastres take precedence in overlaps.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["ARE", "arable"],
+            ["KULLOTE", "pasture"],
+            ["SHKEMBORE", "bare-rock"],
+            ["ULLISHTE", "olive-grove"],
+            ["VRESHTE", "vineyard"],
+            ["PEMETORE", "orchard"]
+          ]
+        }
+      },
+      {
+        "source": "vineyards-al",
+        "protocol": "asig-kml",
+        "layer": "kadastra_e_vreshtave",
+        "field": "name",
+        "survey": "corine",
+        "combine": "refine",
+        "legend": {
+          "match": "prefix",
+          "classes": [["kadastra_e_vreshtave.", "vineyard"]]
+        }
+      },
+      {
+        "source": "olives-al",
+        "protocol": "asig-kml",
+        "layer": "kadastra_e_ullishteve",
+        "field": "name",
+        "survey": "corine",
+        "combine": "refine",
+        "legend": {
+          "match": "prefix",
+          "classes": [["kadastra_e_ullishteve.", "olive-grove"]]
+        }
+      },
+      {
         "source": "land-cover-fi",
         "protocol": "raster",
         "survey": "corine",
@@ -2956,6 +3000,31 @@
         }
       },
       {
+        "source": "land-use-al",
+        "protocol": "asig-kml",
+        "layer": "perdorimi_tokes_2020",
+        "field": "perd_ekz",
+        "combine": "authority",
+        "on": ["grassland"],
+        "about": "An arable parcel can have a grass-covered field. Keep the more specific permanent crops.",
+        "legend": {
+          "match": "code",
+          "classes": [["ARE", "arable"]]
+        }
+      },
+      {
+        "source": "wetlands-al",
+        "protocol": "asig-kml",
+        "layer": "iv_ligatina_2",
+        "field": "tipologjia",
+        "combine": "authority",
+        "on": ["grassland", "wet-grassland"],
+        "legend": {
+          "match": "code",
+          "classes": [["Kënetë", "marsh"]]
+        }
+      },
+      {
         "source": "bare-ground-ax",
         "protocol": "raster",
         "layer": "Maanpeite2022Scalgo",
@@ -3250,6 +3319,22 @@
             ["WA", "alluvium-colluvium"],
             ["GU", "limestone"],
             ["MT", "limestone"]
+          ]
+        }
+      },
+      {
+        "source": "geology-al",
+        "protocol": "asig-kml",
+        "layer": "harta_gjeologjike_100k",
+        "field": "legend_id",
+        "combine": "authority",
+        "about": "Alluvial and fan deposits and predominantly limestone units. Mixed formations keep the regional geology.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["6.0", "alluvium-colluvium"],
+            ["7.0", "alluvium-colluvium"],
+            ["40.0", "limestone"]
           ]
         }
       },
