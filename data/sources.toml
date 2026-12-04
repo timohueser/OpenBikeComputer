@@ -1666,6 +1666,39 @@ redistribute = true
 credential = { file = "~/.config/openbikecomputer/cdse-s3.env", register = "https://eodata-s3keysmanager.dataspace.copernicus.eu", hint = "Sign in with a free Copernicus Data Space account, add a credential, then copy its access key and secret key." }
 
 [[source]]
+id = "physical-blocks-bg"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Final 2025 Physical Blocks, 1:5 000 land use for TrailView farmland in Bulgaria"
+licence = "LicenseRef-Bulgaria-no-conditions"
+licence_url = "https://inspireportal.egov.bg/geonetwork/srv/api/records/6a11d143-ddb3-4d16-822a-3c8cc73c9044/formatters/xml"
+attribution = "Physical Blocks, Ministry of Agriculture and Food of Bulgaria, 2025 campaign, reclassified for TrailView"
+obligations = "The dataset record states “No conditions apply to access and use”"
+fetch = { kind = "http", url = "https://shape.mzh.government.bg/{part}" }
+extent = [22.32, 41.23, 28.62, 44.23]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "soils-bg"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Soil Map of Bulgaria, 1:400 000, for exposed sand and surficial deposits"
+licence = "LicenseRef-Bulgaria-no-conditions"
+licence_url = "https://inspireportal.egov.bg/geonetwork/srv/api/records/1e7befc1-a2e0-482b-833c-8cb471fe67ee/formatters/xml"
+attribution = "Soil Map of Bulgaria, N. Poushkarov Institute of Soil Science, Agrotechnologies and Plant Protection, reclassified for TrailView"
+obligations = "The dataset record states “No conditions apply to access and use”"
+fetch = { kind = "http", url = "https://www.issapp-pushkarov.org/sites/default/files/pictures/soil_shp.rar" }
+extent = [22.3, 41.2, 28.7, 44.3]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "geology-al"
 kind = "data"
 group = "Land cover and imagery"
