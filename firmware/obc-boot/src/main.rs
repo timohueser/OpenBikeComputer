@@ -128,10 +128,11 @@ fn boot(p: embassy_nrf::Peripherals) {
         return;
     }
 
-    // The DWT cycle counter paces the panel's COM wave, bounds every sEMMC deadline, and feeds
-    // the rtt throughput meter. The card transport's "every wait is bounded" promise would be a
-    // lie on a frozen counter, so the card is built only when the counter really runs. Without
-    // it the decision takes the same abandon-or-park path as an unvalidatable blob.
+    // The DWT cycle counter paces the panel's COM wave, times every sEMMC wait, and feeds the rtt
+    // throughput meter. The card transport's waits also end on a counter that stands still (see
+    // `semmc::Deadline`), so the card needs only that the counter could be switched on. Without
+    // the core peripherals the decision takes the same abandon-or-park path as an unvalidatable
+    // blob.
     let cyccnt_ok = if let Some(mut cp) = cortex_m::Peripherals::take() {
         cp.DCB.enable_trace();
         cp.DWT.enable_cycle_counter();

@@ -13,12 +13,15 @@
 //! module doc first, because the three laws, the barrier and the start that the firmware can
 //! lose are inherited verbatim and are not repeated here). So are its three checks, none of which
 //! depends on timing: a start the firmware did not take is issued again after a re-boot, a
-//! status answer the firmware flags with a CRC error is asked again, and a data phase the
-//! firmware flags as failed is an error and the read runs again. Every difference is a
-//! subtraction:
+//! status answer the firmware flags is asked again, and a data phase the firmware flags as
+//! failed is an error and the read runs again. Two checks go further than the app's, because a
+//! wrong block here is a wrong firmware image: any flag on a status answer counts, not only the
+//! CRC flag, and the answer to the stop command is read as the card's verdict on a multi-block
+//! read. Every other difference is a subtraction:
 //!
 //! - No `embassy_time`. Deadlines and waits are DWT `CYCCNT` arithmetic at the 64 MHz boot
-//!   clock. `main` builds the card only after it enabled the cycle counter.
+//!   clock, and each also ends on a count of polls, so no wait needs the counter to run (see
+//!   [`Deadline`]).
 //! - No interrupts at all. The bounded poll in `wait_completion` is the whole story.
 //! - No mode scheduler. The display blob never runs while this crate owns the machine, so the
 //!   FLPR is taken once per boot and handed back, parked with the pads reset, before the jump.
@@ -26,9 +29,8 @@
 //!   only, `HSBIAS = 2`.
 //! - Reads only, Default Speed only: no write path and no CMD6 High-Speed switch. The install
 //!   is RRAM-write-bound anyway.
-//! - No CMD9 and no capacity check. The armer resolved the extents on this card, and an extent
-//!   past the end returns the card's own `OUT_OF_RANGE` R1 error bit, which fails the read like
-//!   any other error.
+//! - No CMD9 and no capacity check. The armer resolved the extents on this card. A read past
+//!   the end gets no data from the card, so it fails like any other read without data.
 //!
 //! One addition: [`BootSemmc::read_blocks`] accepts unaligned output slices by bouncing through
 //! an aligned block, because the engine's `ExtentStream` hands out mid-buffer slices that the
@@ -85,12 +87,13 @@ const VRI_DATA_DIRECTION: usize = 0x74;
 const VRI_STATUS: usize = 0x7C;
 const VRI_SPSYNC_AUX: usize = 0x80; // [6]; barrier: host counter in [0], firmware echo in [1]
 
-/// `STATUS`: the CRC of the response did not fit, so the response words are not the card's.
-const STATUS_CMDCRCERROR: u32 = 1 << 1;
 /// `STATUS` bits that mean a data phase did not deliver its blocks intact: `CMDTIMEOUT`,
 /// `DATACRCERROR` and `PROTOCOLERR`. The firmware can end such a transfer with
 /// `EVENTS_XFERCOMPLETE`.
 const STATUS_DATA_FAILED: u32 = (1 << 0) | (1 << 2) | (1 << 3);
+/// `STATUS` bits after which the response words are not the card's answer: the three above and
+/// `CMDCRCERROR`.
+const STATUS_ANSWER_BAD: u32 = STATUS_DATA_FAILED | (1 << 1);
 
 // Response types / processing (`SP_EMMC_COMMAND_CMD_*`).
 const RESP_NONE: u32 = 0;
@@ -155,9 +158,11 @@ const POWERUP_POLL_MS: u32 = 10;
 /// How long the firmware may take to raise `EVENTS_READYTOTRANSFER` after a start trigger. The
 /// event follows an accepted start within a few microseconds.
 const START_ACCEPT_US: u32 = 200;
-/// Completion-poll re-check slice, a count for `asm::delay`, which only promises "at least". It
-/// keeps the M33 off the SRAM bus that the FLPR is DMA-ing across; no wait depends on its length.
+/// Completion-poll re-check slice, a count for `asm::delay`, which lasts at least that many
+/// cycles. It keeps the M33 off the SRAM bus that the FLPR is DMA-ing across.
 const WAIT_SLICE_CYCLES: u32 = 320;
+/// The fewest cycles one pass of a wait loop can take: it reads the cycle counter and branches.
+const MIN_POLL_CYCLES: u32 = 4;
 
 pub const BLOCK_BYTES: usize = 512;
 /// `CURRENT_STATE` in an R1: the transfer state.
@@ -177,6 +182,9 @@ const R1_ERROR_MASK: u32 = (1 << 31)
     | (1 << 19)
     | (1 << 16)
     | (1 << 15);
+/// `OUT_OF_RANGE`. A card may set it in the answer to the stop command after a multi-block read
+/// that ended on its last block.
+const R1_OUT_OF_RANGE: u32 = 1 << 31;
 
 /// Why a storage operation failed. Always returned, never panicked or hung on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -188,8 +196,9 @@ pub enum SemmcError {
     NoBoot,
     /// No completion within the deadline; the firmware is warm-rebooted before this returns.
     Timeout,
-    /// `EVENTS_ABORTED`, a failed data phase on a completed transfer, or a CRC error on the
-    /// answer to a status command; payload = the firmware's `STATUS` word.
+    /// `EVENTS_ABORTED`, a failed data phase on a completed transfer, a status answer the
+    /// firmware flagged, or a stop the card did not answer cleanly; payload = the firmware's
+    /// `STATUS` word.
     Aborted(u32),
     /// The card's R1 carries error bits.
     CardStatus(u32),
@@ -206,27 +215,40 @@ fn now() -> u32 {
     cortex_m::peripheral::DWT::cycle_count()
 }
 
-/// A wrap-safe deadline: `expired` once `now` has advanced past the end mark. All deadlines here
-/// are at most 2 s (128 M cycles), far inside the i32 half-range the comparison needs.
-#[derive(Clone, Copy)]
-struct Deadline(u32);
+/// A deadline with two bounds. The first is a wrap-safe end mark on the cycle counter; all
+/// deadlines here are at most 2 s (128 M cycles), far inside the i32 half-range the comparison
+/// needs. The second is a budget of polls that needs no clock. A pass of a wait loop takes at
+/// least [`MIN_POLL_CYCLES`], so the budget cannot run out before the end mark while the counter
+/// runs. The architecture lets the counter stand still when debug is not authenticated; then
+/// the budget ends the wait, later than asked and never sooner.
+struct Deadline {
+    end: u32,
+    polls: u32,
+}
 
 impl Deadline {
     fn after_us(us: u32) -> Deadline {
-        Deadline(now().wrapping_add(us.saturating_mul(CYC_PER_US)))
+        let cycles = us.saturating_mul(CYC_PER_US);
+        Deadline { end: now().wrapping_add(cycles), polls: cycles / MIN_POLL_CYCLES }
     }
     fn after_ms(ms: u32) -> Deadline {
         Deadline::after_us(ms.saturating_mul(1_000))
     }
-    fn expired(&self) -> bool {
-        (now().wrapping_sub(self.0) as i32) >= 0
+    /// One pass of a wait loop.
+    fn expired(&mut self) -> bool {
+        self.spend(MIN_POLL_CYCLES)
+    }
+    /// One pass of a wait loop that took at least `cycles`.
+    fn spend(&mut self, cycles: u32) -> bool {
+        self.polls = self.polls.saturating_sub(cycles / MIN_POLL_CYCLES);
+        self.polls == 0 || (now().wrapping_sub(self.end) as i32) >= 0
     }
 }
 
 /// Wait on the same clock as the deadlines. `asm::delay` would last several times its count
 /// here: it assumes two cycles per loop pass, and code that runs from RRAM takes more.
 fn delay_ms(ms: u32) {
-    let end = Deadline::after_ms(ms);
+    let mut end = Deadline::after_ms(ms);
     while !end.expired() {}
 }
 
@@ -363,7 +385,7 @@ impl BootSemmc {
             VPR00_INITPC.write_volatile(base as u32);
             VPR00_CPURUN.write_volatile(1);
         }
-        let deadline = Deadline::after_ms(BOOT_MS);
+        let mut deadline = Deadline::after_ms(BOOT_MS);
         while vri_read(self.vri_base, VRI_ENABLE) != 0 {
             if deadline.expired() {
                 #[cfg(feature = "rtt")]
@@ -408,7 +430,7 @@ impl BootSemmc {
         vri_write(self.vri_base, VRI_SPSYNC_AUX, self.counter);
         // SAFETY: fixed VPR00 MMIO; the task index is one of the soft-peripheral constants.
         unsafe { VPR00_TASKS_TRIGGER.add(task).write_volatile(1) };
-        let deadline = Deadline::after_ms(BARRIER_MS);
+        let mut deadline = Deadline::after_ms(BARRIER_MS);
         while vri_read(self.vri_base, VRI_SPSYNC_AUX) != vri_read(self.vri_base, VRI_SPSYNC_AUX + 4) {
             if deadline.expired() {
                 return Err(SemmcError::Barrier);
@@ -442,7 +464,9 @@ impl BootSemmc {
     ///
     /// A start that the firmware does not take has not reached the card, and no register tells
     /// beforehand that it will not be taken. A warm re-boot is the only thing that gets the
-    /// firmware out of that state; then the command goes out again.
+    /// firmware out of that state; then the command goes out again. The accept event is the only
+    /// evidence that a start was lost. Had it only been late, the card would hold the command
+    /// twice and refuse the second, and it says so in its next answer, which the read path checks.
     fn cmd_start(
         &mut self,
         idx: u32,
@@ -481,7 +505,7 @@ impl BootSemmc {
 
     /// Whether the firmware accepted the start just triggered, within [`START_ACCEPT_US`].
     fn start_taken(&self) -> bool {
-        let deadline = Deadline::after_us(START_ACCEPT_US);
+        let mut deadline = Deadline::after_us(START_ACCEPT_US);
         loop {
             // The clock is read before the events, so an event that rose at the deadline counts.
             let expired = deadline.expired();
@@ -499,7 +523,8 @@ impl BootSemmc {
 
     /// Wait for the transfer to end and close the transaction (law 2) either way. It is a pure
     /// bounded poll; the interrupt fast path of the app's version does not exist here.
-    fn wait_completion(&mut self, deadline: Deadline) -> Result<(), SemmcError> {
+    fn wait_completion(&mut self, ms: u32) -> Result<(), SemmcError> {
+        let mut deadline = Deadline::after_ms(ms);
         loop {
             let complete = vri_read(self.vri_base, VRI_EV_XFERCOMPLETE) != 0;
             let aborted = vri_read(self.vri_base, VRI_EV_ABORTED) != 0;
@@ -519,7 +544,7 @@ impl BootSemmc {
                 }
                 return closed;
             }
-            if deadline.expired() {
+            if deadline.spend(WAIT_SLICE_CYCLES) {
                 vri_write(self.vri_base, VRI_CFG_READYTOTRANSFER, 0);
                 self.recover();
                 return Err(SemmcError::Timeout);
@@ -528,7 +553,8 @@ impl BootSemmc {
         }
     }
 
-    /// Run one command to completion; returns the four response words, LSW first (law 3).
+    /// Run one command to completion within `ms` of its accepted start; returns the four
+    /// response words, LSW first (law 3).
     fn cmd(
         &mut self,
         idx: u32,
@@ -536,10 +562,10 @@ impl BootSemmc {
         resp: u32,
         proc: u32,
         data: Option<(u32, u32)>,
-        deadline: Deadline,
+        ms: u32,
     ) -> Result<[u32; 4], SemmcError> {
         self.cmd_start(idx, arg, resp, proc, data)?;
-        self.wait_completion(deadline)?;
+        self.wait_completion(ms)?;
         Ok([
             vri_read(self.vri_base, VRI_CMD_RESPONSE0),
             vri_read(self.vri_base, VRI_CMD_RESPONSE0 + 4),
@@ -550,7 +576,7 @@ impl BootSemmc {
 
     /// A command without a data phase, under the common command deadline.
     fn plain(&mut self, idx: u32, arg: u32, resp: u32) -> Result<[u32; 4], SemmcError> {
-        self.cmd(idx, arg, resp, PROC_PROCESS, None, Deadline::after_ms(CMD_MS))
+        self.cmd(idx, arg, resp, PROC_PROCESS, None, CMD_MS)
     }
 
     /// CMD55 + the ACMD.
@@ -562,16 +588,15 @@ impl BootSemmc {
     /// CMD13 to `(raw R1, CURRENT_STATE)`. The read path fetches its response here too, because
     /// reads run `PROC_IGNORE`.
     ///
-    /// An answer that the firmware flags with a CRC error is not the card's status, so the
-    /// command is asked again, [`STATUS_ATTEMPTS`] times in all within one deadline. The card
-    /// clears its error bits when it sends them, so a repeat cannot show a bit that went out
-    /// with a flagged answer. A flagged answer that shows an error bit therefore ends the command
-    /// as aborted: the bit may be true, and nothing can read it again.
+    /// An answer that the firmware flags (see [`STATUS_ANSWER_BAD`]) is not the card's status,
+    /// so the command is asked again, [`STATUS_ATTEMPTS`] times in all. The card clears its
+    /// error bits when it sends them, so a repeat cannot show a bit that went out with a flagged
+    /// answer. A flagged answer that shows an error bit therefore ends the command as aborted:
+    /// the bit may be true, and nothing can read it again.
     fn card_status(&mut self) -> Result<(u32, u8), SemmcError> {
-        let deadline = Deadline::after_ms(STATUS_MS);
         for _ in 0..STATUS_ATTEMPTS {
-            let r = self.cmd(13, self.rca << 16, RESP_R1, PROC_PROCESS, None, deadline)?;
-            if self.completion_status & STATUS_CMDCRCERROR == 0 {
+            let r = self.cmd(13, self.rca << 16, RESP_R1, PROC_PROCESS, None, STATUS_MS)?;
+            if self.completion_status & STATUS_ANSWER_BAD == 0 {
                 return Ok((r[0], ((r[0] >> 9) & 0xF) as u8));
             }
             if r[0] & R1_ERROR_MASK != 0 {
@@ -602,14 +627,15 @@ impl BootSemmc {
         self.plain(8, 0x1AA, RESP_R7)?;
 
         // ACMD41 until powered up; HCS for block addressing, 0xFF8000 is the full voltage window.
-        let deadline = Deadline::after_ms(POWERUP_MS);
+        let mut deadline = Deadline::after_ms(POWERUP_MS);
         let ocr = loop {
             match self.acmd(41, 0x4030_0000 | 0x00FF_8000, RESP_R3) {
                 Ok(r) if r[0] & 0x8000_0000 != 0 => break r[0],
                 Ok(_) => {}
                 Err(e) => return Err(e),
             }
-            if deadline.expired() {
+            // One pass takes at least the poll wait below.
+            if deadline.spend(POWERUP_POLL_MS * 1_000 * CYC_PER_US) {
                 return Err(SemmcError::NoCard);
             }
             delay_ms(POWERUP_POLL_MS);
@@ -634,24 +660,33 @@ impl BootSemmc {
     }
 
     /// STOP_TRANSMISSION. The host recovery path cannot repair a card left streaming in `data`.
-    fn stop_transmission(&mut self) -> Result<(), SemmcError> {
-        self.plain(12, 0, RESP_R1B).map(|_| ())
+    ///
+    ///
+    /// `Ok(true)` when the answer is the card's and shows no error. The answer is the card's
+    /// verdict on the multi-block read it ends: the card reports an error of that read, or a read
+    /// command it refused, in its next answer, and clears the bit when it has sent it. The status
+    /// command afterwards cannot see it.
+    fn stop_transmission(&mut self) -> Result<bool, SemmcError> {
+        let r = self.plain(12, 0, RESP_R1B)?;
+        Ok(self.completion_status & STATUS_ANSWER_BAD == 0 && r[0] & R1_ERROR_MASK & !R1_OUT_OF_RANGE == 0)
     }
 
     /// The read path, the app driver's: CMD17 for one block, CMD18 plus CMD12 for more, then
     /// CMD13 for the card's verdict. `out` is 32-bit aligned.
     ///
     /// A read that ends as [`SemmcError::Aborted`] runs again, [`READ_ABORT_RETRIES`] more times,
-    /// and only after the card was stopped. A read that completes with a failed data phase
-    /// counts as aborted, so wrong bytes never leave this function as a good read.
+    /// and only after the card was stopped. A read that completes with a failed data phase, or
+    /// whose stop the card did not answer cleanly, counts as aborted, so wrong bytes never leave
+    /// this function as a good read.
     fn read_aligned(&mut self, lba: u32, out: &mut [u8]) -> Result<(), SemmcError> {
         let n = (out.len() / BLOCK_BYTES) as u32;
         let data = Some((out.as_mut_ptr() as u32, n));
         let mut retries_remaining = READ_ABORT_RETRIES;
         loop {
             let command = if n == 1 { 17 } else { 18 };
-            let transfer = self.cmd(command, lba, RESP_R1, PROC_IGNORE, data, Deadline::after_ms(READ_MS)).map(|_| ());
+            let transfer = self.cmd(command, lba, RESP_R1, PROC_IGNORE, data, READ_MS).map(|_| ());
             let intact = self.data_intact();
+            let mut stop_clean = true;
             if n != 1 || transfer.is_err() {
                 // The card can still be streaming after a failed read. An aborted stop is tried
                 // again before another read; resetting the host does not stop the card.
@@ -659,7 +694,7 @@ impl BootSemmc {
                     match self.stop_transmission() {
                         Err(SemmcError::Aborted(_)) if attempt < READ_ABORT_RETRIES => {}
                         result => {
-                            result?;
+                            stop_clean = result?;
                             break;
                         }
                     }
@@ -669,7 +704,11 @@ impl BootSemmc {
                 // done may not answer a stop.
                 let _ = self.stop_transmission();
             }
-            match transfer.and(intact).and_then(|()| self.check_after_transfer()) {
+            let verdict = match transfer.and(intact).and_then(|()| self.check_after_transfer()) {
+                Ok(()) if !stop_clean => Err(SemmcError::Aborted(self.completion_status)),
+                verdict => verdict,
+            };
+            match verdict {
                 Err(SemmcError::Aborted(_)) if retries_remaining != 0 => retries_remaining -= 1,
                 result => return result,
             }
