@@ -256,6 +256,9 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
+        if entry["source"] == "land-cover-sk":
+            # Only a classified status polygon can supersede the older CORINE survey.
+            where = "code_24 IS NOT NULL"
         biotopes = entry["source"] in ("open-biotopes-lu", "forest-biotopes-lu")
         columns = [field]
         if entry["source"] == "forest-register-lv":
