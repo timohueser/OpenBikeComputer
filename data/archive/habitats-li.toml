@@ -1,0 +1,4 @@
+name = "Naturinventar"
+sources = ["habitats-li"]
+coverage = "Liechtenstein"
+urls = ["https://service.geo.llv.li/download/getfile.php?theme=NaturLandschaft_LI_V1"]
