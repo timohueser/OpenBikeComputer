@@ -788,6 +788,23 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "mpt-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "MPT 2025, 10 m wetland and leaf cover in Poland"
+licence = "LicenseRef-POLSA-NSIS"
+licence_url = "https://cms-nsisplatforma.polsa.gov.pl/api/pages/50?populate=*"
+attribution = "Mapa Pokrycia Terenu 2025 © POLSA, prepared by CBK PAN, reclassified for TrailView"
+obligations = "Credit POLSA and identify processing. Paid disposal of unprocessed copies is excluded."
+fetch = { kind = "http", url = "https://nsisplatforma.polsa.gov.pl/geoserver/NSIS_MPT/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=NSIS_MPT__mpt2025&format=image%2Ftiff&compression=LZW&tiling=true&{part}" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = false
+
+[[source]]
 id = "dtm-pl"
 kind = "data"
 group = "Elevation"
