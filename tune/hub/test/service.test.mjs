@@ -58,7 +58,7 @@ test('a region goes from the start to the golden shot, and its issue follows', a
     const comments = calls.filter(c => c.path === '/issues/1/comments').map(c => c.body.body);
     assert.equal(comments.length, 5, 'two rounds, two reviews, the landing');
     assert.match(comments[1], /changes requested[\s\S]*Too green overall\.[\s\S]*Sedlo pass[\s\S]*1 drawn line[\s\S]*1\. Pale rock here/);
-    assert.deepEqual(calls.filter(c => c.method === 'PUT').at(-1).body.labels, ['tune', 'group:trailview']);
+    assert.deepEqual(calls.filter(c => c.method === 'PUT').at(-1).body.labels, ['tune', 'group:trailview', 'model:claude']);
     assert.equal(calls.at(-1).body.state, 'closed');
 });
 
@@ -77,7 +77,7 @@ test('each role makes only its own moves', async () => {
     assert.equal((await post(env, 'owner', `${unit}/claim`, { by: 'me' })).status, 403);
     await post(env, 'agent', `${unit}/claim`, { by: 'claude' });
     await submit(env, unit, 1, 'claude');
-    assert.equal((await post(env, 'agent', `${unit}/rounds/1/feedback`, { verdict: 'approved' })).status, 403, 'an agent does not approve its own round');
+    assert.equal((await post(env, 'agent', `${unit}/rounds/1/feedback`, { by: 'claude', verdict: 'approved' })).status, 409, 'an agent does not approve the round of a region');
     const foreign = await call(env, 'owner', 'POST', `/api/units/${unit}/rounds/1/feedback`, { verdict: 'approved' }, { origin: 'https://other.example' });
     assert.equal(foreign.status, 403, 'another site cannot use the password of the browser');
     assert.equal((await call(env, 'owner', 'GET', '/api/state')).body.units[unit].status, 'review');
@@ -102,6 +102,36 @@ test('a round and a review take their own paths, and only the session that holds
     await submit(env, unit, 1, 'claude');
     assert.equal((await post(env, 'owner', `${unit}/feedback`, { verdict: 'approved' })).status, 404, 'no verdict without its round');
     assert.equal((await call(env, 'owner', 'GET', '/api/state')).body.units[unit].status, 'review');
+});
+
+test('Claude checks the round of a country: it lands, goes back with notes, or goes to the owner with a question', async () => {
+    const env = service(), unit = 'country/es', notes = { by: 'astra', notes: 'SIGPAC, CC BY 4.0.', images: [] };
+    const started = (await post(env, 'owner', `${unit}/start`)).body.unit;
+    assert.equal(started.model, 'astra-high', 'Codex searches the sources of a country unless the owner names a session');
+    await post(env, 'agent', `${unit}/claim`, { by: 'astra' });
+    assert.equal((await post(env, 'agent', `${unit}/rounds`, notes)).body.unit.status, 'check');
+    assert.equal((await post(env, 'agent', `${unit}/rounds/1/feedback`, { by: 'astra', verdict: 'approved' })).status, 409, 'the session that wrote a round does not check it');
+
+    assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'claude' })).body.unit.phase, 'check');
+    assert.equal((await post(env, 'agent', `${unit}/rounds/1/feedback`, { by: 'claude', verdict: 'changes', note: 'The licence page names no commercial use.' })).body.unit.status, 'changes');
+    assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'astra' })).body.unit.phase, 'fix');
+    const view = (await call(env, 'agent', 'GET', `/api/units/${unit}`)).body;
+    assert.deepEqual([view.rounds[0].feedback.by, view.rounds[0].feedback.note], ['claude', 'The licence page names no commercial use.'], 'the next session reads the notes of the check');
+
+    await post(env, 'agent', `${unit}/rounds`, notes);
+    await post(env, 'agent', `${unit}/claim`, { by: 'claude' });
+    const asked = (await post(env, 'agent', `${unit}/rounds/2/feedback`, { by: 'claude', verdict: 'owner', note: 'Two geology maps fit; which scale?' })).body.unit;
+    assert.deepEqual([asked.status, asked.reason], ['review', 'Two geology maps fit; which scale?']);
+    const decided = (await post(env, 'owner', `${unit}/rounds/2/feedback`, { verdict: 'approved', note: 'The 1:50 000 one.' })).body.unit;
+    assert.deepEqual([decided.status, decided.reason], ['approved', undefined]);
+
+    await post(env, 'agent', `${unit}/claim`, { by: 'astra' });
+    await post(env, 'agent', `${unit}/land`, { by: 'astra' });
+    const again = (await post(env, 'owner', `${unit}/start`, { model: 'claude', brief: 'Find a geology map that allows commercial use.' })).body.unit;
+    assert.deepEqual([again.status, again.model, again.brief], ['queued', 'claude', 'Find a geology map that allows commercial use.'], 'a country starts again for a gap that a region found');
+    await post(env, 'agent', `${unit}/claim`, { by: 'claude' });
+    await post(env, 'agent', `${unit}/block`, { by: 'claude', reason: 'The server is down.' });
+    assert.deepEqual([(await post(env, 'owner', `${unit}/start`)).body.unit.model, (await call(env, 'owner', 'GET', '/api/state')).body.units[unit].brief], ['claude', 'Find a geology map that allows commercial use.'], 'a plain start keeps the session and the brief');
 });
 
 test('of two sessions that claim one unit, one wins', async () => {
@@ -148,5 +178,5 @@ test('work goes on while GitHub fails, and the issue catches up once', async () 
     assert.deepEqual([state.mirror_error, state.mirror_lease], [undefined, undefined]);
     assert.equal(state.units[unit].issue, 1);
     assert.deepEqual(env.github.calls.filter(c => c.path.endsWith('/comments')).map(c => c.body.body), ['**Blocked** by claude.\n\nNo open land cover map.']);
-    assert.deepEqual(env.github.calls.filter(c => c.method === 'PUT').at(-1).body.labels, ['tune', 'group:trailview', 'tune:blocked']);
+    assert.deepEqual(env.github.calls.filter(c => c.method === 'PUT').at(-1).body.labels, ['tune', 'group:trailview', 'tune:blocked', 'model:astra-high']);
 });
