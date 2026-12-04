@@ -1799,6 +1799,23 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "soils-lt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Lithuanian surface sand texture on exposed ground at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.lt/datasets/2965/resource/16527"
+attribution = "Dirv_DR10LT soil survey, Agricultural Data Centre (ŽŪDC), distributed by Construction Sector Development Agency (SSVA), adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://www.geoportal.lt/download/opendata/Dirv_DR10LT/Dirv_DR10LT.zip" }
+extent = [20.9, 53.88, 26.84, 56.46]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "cadastre-li"
 kind = "data"
 group = "Land cover and imagery"
