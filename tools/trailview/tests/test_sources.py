@@ -61,6 +61,19 @@ class SpreadTest(unittest.TestCase):
 
 
 class CombineTest(unittest.TestCase):
+    def test_cretan_habitat_mosaics_only_contribute_a_shared_material(self):
+        entry = next(row for row in GROUND["material"]["sources"] if row["source"] == "natura-crete-gr")
+        bounds = [24, 35, 24.01, 35.01]
+        pairs = [("9290", "9540"), ("5420", "9540"), ("5420", None), ("9290", "unmapped")]
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "habitats.geojson"
+            pyogrio.raw.write(path, geometry=shapely.to_wkb([shapely.box(*bounds)] * len(pairs)),
+                              fields=["habitat4", "habitatmix"], field_data=[np.array(col, object) for col in zip(*pairs)],
+                              geometry_type="Polygon", crs="EPSG:4326", driver="GeoJSON")
+            units = sources.Units({path.name: path}, entry, bounds, sources.Legend(entry["legend"], M), path.with_suffix(".gpkg"))
+            _, codes, _ = units.within((-2e7, -2e7, 2e7, 2e7))
+            self.assertCountEqual(codes, [M["needleleaf-forest"], M["sclerophyllous-scrub"]])
+
     def test_an_authority_takes_what_it_names_but_the_water_and_a_refinement_only_what_it_names_more_precisely(self):
         fine = sources.refinements(GROUND["material"]["refines"], M)
         out = np.array([M["grassland"], M["inland-water"], M["forest"], M["heath"]], np.uint8)

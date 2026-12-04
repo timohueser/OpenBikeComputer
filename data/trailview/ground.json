@@ -611,7 +611,7 @@
         "field": "habitat4",
         "combine": "authority",
         "on": ["forest", "scrub", "grassland", "sparse", "arable", "moss-lichen"],
-        "about": "Single-habitat polygons fill broad cover left by EPM. The extract lacks a reliable orchard name for code 1066.",
+        "about": "Habitats fill broad cover left by EPM. A mosaic contributes where both codes identify the same material. The extract lacks a reliable orchard name for code 1066.",
         "legend": {
           "match": "code",
           "classes": [
