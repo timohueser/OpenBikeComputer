@@ -256,8 +256,7 @@ fn delay_ms(ms: u32) {
 /// Validate the armer-staged blob: the CRC frame and that it holds the one image this driver
 /// speaks, then the image's own metadata (magic, header version, REGIF, not self-boot, the sEMMC
 /// id, and that it fits the execution carve). `None` means the carve holds no image this
-/// bootloader may run; the caller owns what that means for its decision (abandon an untouched
-/// `Armed`, park a `Rollback`).
+/// bootloader may run, and the card counts as lost (`obc_dfu::engine::card_lost`).
 pub fn staged_blob() -> Option<(&'static [u8], SpImageGeometry)> {
     // SAFETY: the linker reserves the SEMMC_STAGE region; RRAM is memory-mapped, always readable,
     // and nothing writes it while the bootloader runs.

@@ -59,13 +59,6 @@ fn decode_boot_state() -> obc_dfu::BootState {
     obc_dfu::BootState::decode(page)
 }
 
-/// Whether the running image is an unconfirmed update trial. It needs no store: the page is read in
-/// place. `#[inline(never)]` keeps the decoded state out of the caller's frame.
-#[inline(never)]
-pub(crate) fn trial_boot() -> bool {
-    matches!(decode_boot_state(), obc_dfu::BootState::Trial { .. })
-}
-
 /// Base address of the blob-stage carve, from the `__semmc_stage_base` linker symbol.
 fn semmc_stage_base() -> u32 {
     extern "C" {

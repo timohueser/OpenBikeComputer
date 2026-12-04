@@ -11,7 +11,7 @@ use crate::com::Com;
 /// Cycles per millisecond at the 64 MHz boot clock.
 const CYCLES_PER_MS: u32 = 64_000;
 
-/// Busy-wait without the COM wave. Only for the proof-of-life pulse before the fast path.
+/// Busy-wait without the COM wave. Only for the proof-of-life pulse at entry.
 pub fn delay_ms(ms: u32) {
     // Max backoff is 8000 ms → 512 M cycles, comfortably inside u32.
     asm::delay(ms * CYCLES_PER_MS);
@@ -41,42 +41,13 @@ impl Led {
         self.pin.set_low();
     }
 
-    /// `n` short blinks: 2 = staged image invalid, 3 = SD trouble.
+    /// `n` short blinks: 2 = an update or a rollback given up, 3 = the card is not answering.
     pub fn blink_code(&mut self, n: u32, com: &mut Com) {
         for _ in 0..n {
             self.pin.set_high();
             com.delay_ms(120);
             self.pin.set_low();
             com.delay_ms(180);
-        }
-    }
-
-    /// SOS forever: the fatal-readback halt. The state page keeps the `Armed` record, so a
-    /// power cycle retries the install. The park replaces a reset, which would hammer the card
-    /// in a loop. `keep_alive` runs once per cycle to pet a watchdog adopted from the arm's
-    /// warm reset.
-    pub fn sos_forever(&mut self, com: &mut Com, mut keep_alive: impl FnMut()) -> ! {
-        loop {
-            keep_alive();
-            for &(on, off) in &[(150u32, 150u32); 3] {
-                self.pin.set_high();
-                com.delay_ms(on);
-                self.pin.set_low();
-                com.delay_ms(off);
-            }
-            for _ in 0..3 {
-                self.pin.set_high();
-                com.delay_ms(450);
-                self.pin.set_low();
-                com.delay_ms(150);
-            }
-            for _ in 0..3 {
-                self.pin.set_high();
-                com.delay_ms(150);
-                self.pin.set_low();
-                com.delay_ms(150);
-            }
-            com.delay_ms(1200);
         }
     }
 }

@@ -423,9 +423,11 @@ async fn spawn_map_recovery_usb(
     spawner: Spawner,
     usb_p: embassy_nrf::Peri<'static, embassy_nrf::peripherals::USBHS>,
     rramc: embassy_nrf::Peri<'static, embassy_nrf::peripherals::RRAMC>,
+    flat: &'static obc_storage::flat::FlatStore<flat_store::FlatCard>,
 ) -> Option<arena::UsbGuard> {
     let mut settings_store = settings::RramSettingsStore::new(rramc);
     dfu::seed_firmware_revision(&mut settings_store);
+    dfu::forget_previous_without_reserve(&mut settings_store, flat);
     // No ride loop, map render or route search exists on this boot path. Pre-grant the arena guard
     // so the first post-FORMAT map upload gets the same double-buffer DMA path as a mounted boot.
     let stage = arena::claim_usb(obc_app::TransferReady::recovery_boot()).ok();
@@ -438,25 +440,35 @@ async fn spawn_map_recovery_usb(
 /// Idle camera zoom for the boot map, in ground metres per pixel: a town-scale overview.
 const INIT_MPP: f32 = 2.0;
 
-/// Heartbeat-only idle for an unrecoverable bring-up failure: blink the LED forever rather than
-/// panic — a missing or bad card must never fault. Storage faults paint a [`show_boot_fault`]
-/// screen first; a bare heartbeat is for a failure with no panel to draw on. It feeds `wdt` when
-/// given one (see [`fault_feed`]). Diverges.
+/// Heartbeat idle under a boot fault screen: blink the LED and feed the watchdog until the rider
+/// presses Select, which restarts. A missing or bad card must never fault. Diverges.
 async fn idle_blink(led: &mut Output<'static>, mut wdt: Option<&mut WatchdogHandle>) -> ! {
     loop {
         if let Some(h) = wdt.as_mut() {
             h.pet();
+        }
+        while let Ok(gesture) = GESTURES.try_receive() {
+            if gesture == obc_app::Gesture::Press {
+                board::restart();
+            }
         }
         led.toggle();
         Timer::after_millis(500).await;
     }
 }
 
-/// The watchdog handle a boot fault state feeds. Fed, a fault state stays up, because a restart
-/// would come back to it. On an unconfirmed update trial it gets none: the dog then resets the image
-/// and the bootloader rolls it back.
-fn fault_feed(wdt: &mut Option<WatchdogHandle>, trial: bool) -> Option<&mut WatchdogHandle> {
-    wdt.as_mut().filter(|_| !trial)
+/// The board-test crash (`lab-crash`).
+#[cfg(feature = "lab-crash")]
+mod lab_crash {
+    pub(crate) fn after_ms() -> u64 {
+        option_env!("OBC_LAB_CRASH_MS").and_then(|ms| ms.parse().ok()).unwrap_or(0)
+    }
+
+    #[embassy_executor::task]
+    pub(crate) async fn task(ms: u64) {
+        embassy_time::Timer::after_millis(ms).await;
+        cortex_m::asm::udf()
+    }
 }
 
 /// Stack high-water guard. [`paint`] fills the free stack with a sentinel early in `main`, and
@@ -595,18 +607,25 @@ static SENSOR_HUB: obc_platform::SensorHub = obc_platform::SensorHub::new();
 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
+    #[cfg(feature = "lab-crash")]
+    let crash_ms = lab_crash::after_ms();
+    #[cfg(feature = "lab-crash")]
+    if crash_ms == 0 {
+        cortex_m::asm::udf();
+    }
     board::enable_icache();
     let p = board::init!();
+    #[cfg(feature = "lab-crash")]
+    _spawner.spawn(defmt::unwrap!(lab_crash::task(crash_ms)));
 
-    // INVARIANT: the watchdog counts from here on every boot, so a fault or a hang anywhere after
-    // this line ends in a reset. The ride loop feeds it; the idle heartbeat and the map recovery
-    // screen feed it except on an update trial (`fault_feed`). Each step between two feeds must
-    // finish well inside one WDT period (24 s): on a trial boot an unfed dog makes the bootloader
-    // roll back.
-    let mut wdt = match board::watchdog!(p.WDT0, ride::WDT_TIMEOUT_TICKS) {
+    // INVARIANT: the bootloader started the watchdog on this boot, so a fault or a hang anywhere
+    // ends in a reset that counts as a failed boot. Every waiting loop feeds it: the ride loop, the
+    // idle heartbeat and the map recovery screen. Each step between two feeds must finish well
+    // inside one WDT period (24 s).
+    let mut wdt = match board::watchdog!(p.WDT0) {
         Ok((_wdt, [handle])) => Some(handle),
         Err(_) => {
-            defmt::warn!("WDT: already running with a foreign config — cannot feed it; expect one reset");
+            defmt::warn!("WDT: running with another handle count — cannot feed it; expect one reset");
             None
         }
     };
@@ -621,7 +640,6 @@ async fn main(_spawner: Spawner) {
     let reset_reas = board::take_reset_reason!();
     #[cfg_attr(not(feature = "debug-uart"), allow(unused_variables))]
     let restart = fault::take(reset_reas);
-    let trial = settings::trial_boot();
 
     // LED1 heartbeat — a liveness blink visible before looking at the panel. (LED0's pin carries
     // VCOM, so its buffered LED shimmers at 60 Hz: a free COM-alive light.)
@@ -723,8 +741,7 @@ async fn main(_spawner: Spawner) {
 
             // Launch the FLPR (copy the blob, arm the control block, wait for ALIVE), with one full
             // relaunch retry on failure, because a cold-boot race deserves a second attempt. A launch
-            // failure must never fault. There is no live panel to paint a fault screen on here, so it
-            // degrades to a bare heartbeat.
+            // that still fails is a failed boot: there is no panel to paint a fault screen on.
             let launched = match launch_flpr().await {
                 Ok(()) => Ok(()),
                 Err(e) => {
@@ -735,12 +752,12 @@ async fn main(_spawner: Spawner) {
             match launched {
                 Ok(()) => info!("obc-fw-nrf54l: FLPR alive — LS021 panel backend up; init-black then COM"),
                 Err(FlprError::BadMagic) => {
-                    defmt::error!("FLPR: control-block magic mismatch (memory-map drift) — idling with a heartbeat");
-                    idle_blink(&mut led, fault_feed(&mut wdt, trial)).await
+                    defmt::error!("FLPR: control-block magic mismatch (memory-map drift) — resetting");
+                    board::reset()
                 }
                 Err(FlprError::NoBoot) => {
-                    defmt::error!("FLPR: no alive stamp (didn't boot / can't reach shared RAM) — idling");
-                    idle_blink(&mut led, fault_feed(&mut wdt, trial)).await
+                    defmt::error!("FLPR: no alive stamp (didn't boot / can't reach shared RAM) — resetting");
+                    board::reset()
                 }
             }
 
@@ -814,11 +831,11 @@ async fn main(_spawner: Spawner) {
         // screen, because "NO SD CARD" would send the rider to the wrong fix.
         if let Err(fault) = flat_store::bring_up_card() {
             defmt::error!(
-                "SD: storage unusable — showing the {=str} fault screen, then heartbeat idle",
+                "SD: storage unusable — showing the {=str} fault screen until a press restarts",
                 fault.copy().0
             );
             show_boot_fault(&mut display, fault).await;
-            idle_blink(&mut led, fault_feed(&mut wdt, trial)).await
+            idle_blink(&mut led, wdt.as_mut()).await
         }
 
         // The flat store owns the raw card from LBA 0, and FAT is a filesystem on a card, so a card
@@ -864,19 +881,18 @@ async fn main(_spawner: Spawner) {
                         "flat: no map to render from — showing the {=str} fault screen with USB recovery",
                         fault.copy().0
                     );
-                    let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC).await;
-                    run_map_recovery(&mut display, &mut led, fault_feed(&mut wdt, trial), fault).await
+                    let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC, flat).await;
+                    run_map_recovery(&mut display, &mut led, wdt.as_mut(), fault).await
                 }
             },
             flat_store::Card::FlatBroken(fault) => {
-                let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC).await;
-                run_map_recovery(&mut display, &mut led, fault_feed(&mut wdt, trial), fault).await
+                let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC, flat).await;
+                run_map_recovery(&mut display, &mut led, wdt.as_mut(), fault).await
             }
             flat_store::Card::NotFlat => {
                 defmt::error!("flat: card is not formatted as a flat store — FAT compatibility is retired");
-                let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC).await;
-                run_map_recovery(&mut display, &mut led, fault_feed(&mut wdt, trial), obc_app::BootFault::StorageFault)
-                    .await
+                let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC, flat).await;
+                run_map_recovery(&mut display, &mut led, wdt.as_mut(), obc_app::BootFault::StorageFault).await
             }
         };
 
@@ -900,9 +916,8 @@ async fn main(_spawner: Spawner) {
                     );
                     // USB map recovery speaks protocol v4 against the flat store, so a replacement
                     // can still be uploaded when the current map will not parse.
-                    let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC).await;
-                    run_map_recovery(&mut display, &mut led, fault_feed(&mut wdt, trial), obc_app::BootFault::BadMap)
-                        .await
+                    let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC, flat).await;
+                    run_map_recovery(&mut display, &mut led, wdt.as_mut(), obc_app::BootFault::BadMap).await
                 }
             }
         };
@@ -975,6 +990,7 @@ async fn main(_spawner: Spawner) {
         // publishes it exists: the BLE DIS strings and the USB device-info request both serve it, and
         // both planes are spawned below.
         dfu::seed_firmware_revision(&mut settings_store);
+        dfu::forget_previous_without_reserve(&mut settings_store, flat);
 
         // The settings store moves behind one async mutex, so the ride loop and both link planes can
         // lock it per operation. The flat store owns the card through its separate command seam.
