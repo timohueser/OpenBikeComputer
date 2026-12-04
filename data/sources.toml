@@ -1589,6 +1589,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-cz"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GEOČR500 INSPIRE geological units at 1:500 000 for Czech TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.gov.cz/php/micka/record/basic/5c01180b-90d8-4bc2-8b1b-7ae20a010852?dlang=eng"
+attribution = "GEOČR500 © Czech Geological Survey, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://app.geology.cz/atom/atom.php?request=getKML&file=5&headerfile=1" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-no"
 kind = "data"
 group = "Land cover and imagery"
