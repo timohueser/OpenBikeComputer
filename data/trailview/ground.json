@@ -77,6 +77,52 @@
         }
       },
       {
+        "source": "cadastre-li",
+        "protocol": "vector",
+        "layer": "BO_Bodenbedeckung",
+        "field": "Art",
+        "combine": "refine",
+        "about": "Bounds enclose each municipality’s surveyed cover, including detached parcels. Mixed agricultural and sediment classes leave the base cover in place.",
+        "parts": {
+          "Balzers": [9.47, 47.04, 9.64, 47.17],
+          "Eschen": [9.48, 47.18, 9.59, 47.24],
+          "Gamprin": [9.49, 47.18, 9.57, 47.24],
+          "Mauren": [9.52, 47.19, 9.59, 47.24],
+          "Planken": [9.52, 47.15, 9.6, 47.2],
+          "Ruggell": [9.51, 47.22, 9.56, 47.28],
+          "Schaan": [9.48, 47.06, 9.63, 47.2],
+          "Schellenberg": [9.52, 47.22, 9.57, 47.26],
+          "Triesen": [9.51, 47.04, 9.61, 47.13],
+          "Triesenberg": [9.52, 47.07, 9.64, 47.17],
+          "Vaduz": [9.49, 47.08, 9.62, 47.2]
+        },
+        "legend": {"match": "code", "classes": [["humusiert.Intensivkultur.Reben", "vineyard"], ["vegetationslos.Fels", "bare-rock"]]}
+      },
+      {
+        "source": "habitats-li",
+        "protocol": "vector",
+        "layer": "nl_schuetzenswertelebensraeume",
+        "field": "Typ_Lebensraum",
+        "combine": "refine",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Trockenwiese oder -weide im Berggebiet", "rough-grass"], ["Trockenwiese oder -weide im Talraum", "rough-grass"],
+            ["Feuchtfläche im Berggebiet", "wet-grassland"], ["Feuchtfläche im Talraum", "wet-grassland"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-li",
+        "protocol": "vector",
+        "layer": "nl_feldufergehoelze",
+        "field": "Typ",
+        "combine": "authority",
+        "on": ["arable", "grassland", "rough-grass", "wet-grassland", "pasture", "scrub"],
+        "about": "Only narrow strips in open ground draw as hedges.",
+        "legend": {"match": "code", "classes": [["Feld- und Ufergehoelze", "hedge"]]}
+      },
+      {
         "source": "physical-blocks-bg",
         "protocol": "vector",
         "layer": "Physical_blocks_13032026_*",
