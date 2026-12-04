@@ -2366,6 +2366,23 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "forest-register-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Latvian forest inventory subcompartments for TrailView forest type and open forest land"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/meza-valsts-registra-meza-dati"
+attribution = "Valsts meža dienests, Meža valsts reģistrs (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://data.gov.lv/dati/dataset/40014c0a-90f5-42be-afb2-fe3c4b8adf92/resource/{part}" }
+extent = [20.9, 55.65, 28.31, 58.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-is"
 kind = "data"
 group = "Land cover and imagery"
