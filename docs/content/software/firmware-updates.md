@@ -29,8 +29,9 @@ The chain is built so that every failure has one safe answer:
 
 - The device verifies the package structure, the image CRC, the signature, and the version before
   it arms anything.
-- It refuses to install while a ride is recording or when the battery is too low.
-- When the running image matches its installed record, the device saves it before it writes the boot handoff.
+- It refuses to install while a ride is recording, when the battery is too low, or until a new
+  firmware has proved itself.
+- The device saves the running image before it writes the boot handoff.
 - The bootloader verifies the whole staged image before it erases the application.
 - A power loss during installation leaves the state armed, and the next boot finishes the install.
 - The bootloader counts the boots since the firmware last proved itself, and a watchdog runs on
