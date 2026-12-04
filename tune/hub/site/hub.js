@@ -175,7 +175,7 @@ function countries() {
 function tasks() {
     const list = Object.entries(state.units).filter(([key]) => key.startsWith('task/'));
     view.innerHTML = `${notice()}<section><h1>Tasks</h1>
-        <p class="soft">Anything else that ends in pictures to review: a new model, an engine change, the golden shots that moved.</p>
+        <p class="soft">Anything else that ends in pictures to review: a new model, an engine change.</p>
         ${list.length ? `<div class="panel scroll"><table><thead><tr><th>Task</th><th>Status</th><th class="num">Since</th></tr></thead><tbody>
             ${list.map(([key, unit]) => `<tr><td class="name"><a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a></td><td>${chip(unit.status)}</td><td class="num">${ago(unit.updated)}</td></tr>`).join('')}</tbody></table></div>` : ''}</section>
         <section><h2>New task</h2><form class="task" data-task>

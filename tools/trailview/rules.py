@@ -289,7 +289,8 @@ def vocabulary_problems(vocabulary, models=MODELS):
 
 
 # The keys that each protocol of a ground source reads.
-NEEDS = {"vector": ("field",), "arcgis-features": ("field",), "archive-features": ("layer", "field")}
+NEEDS = {"vector": ("field",), "arcgis-features": ("field",), "bgt-features": ("field", "datetime"),
+         "asig-kml": ("layer", "field"), "archive-features": ("layer", "field")}
 
 
 def ground_problems(ground, ids):
@@ -299,13 +300,16 @@ def ground_problems(ground, ids):
     from .. import data_registry
 
     def source(v, p):
-        return [] if v in data_registry.SOURCES else wrong(p, f"{said(v)} is not a source of data/sources.toml")
+        return [] if isinstance(v, str) and v in data_registry.SOURCES else wrong(p, f"{said(v)} is not a source of data/sources.toml")
 
     def needs(keys, check):
         return lambda v, p: check(v, p) + [f"{p}: has no {key}" for key in keys if isinstance(v, dict) and key not in v]
 
     def lower(v, p):
         return text(v, p) or ([] if v == v.lower() else wrong(p, f"{said(v)} is not lowercase, as a word matches"))
+
+    def mask_value(v, p):
+        return [] if type(v) is int and 0 < v < 1 << 16 else wrong(p, "expected a nonzero 16-bit pixel value")
 
     def legend(name):
         def check(v, p):
@@ -329,20 +333,31 @@ def ground_problems(ground, ids):
     for layer, name, names in (("material", material, "materials"), ("lithology", lithology, "lithologies")):
         entry = needs(("source", "protocol", "combine", "legend"), obj({
             "source": source, "protocol": one_of(*sources.PROTOCOLS), "layer": text, "field": text, "member": text,
-            "px_m": positive, "values": entries(text), "parts": part_bounds,
+            "datetime": text, "px_m": positive, "values": entries(text), "parts": part_bounds, "on": listed(name),
+            "mask": needs(("source", "values"), obj({"source": source, "values": listed(mask_value)})),
             "combine": one_of(*sources.COMBINES), "reach_m": positive, "survey": text, "about": text, "legend": legend(name)}))
         spec = ground.get(layer, {})
         out += obj({"about": text, "refines": each(ids[names], listed(name)),
                     "sources": lambda v, p: []})(spec, layer)
+        earlier_rasters = set()
         for i, found in enumerate(spec.get("sources", [])):
             at = f"{layer}.sources[{i}]"
             out += (heath if layer == "material" and "rule" in found else entry)(found, at)
             protocol, fetch = found.get("protocol"), data_registry.SOURCES.get(found.get("source"), {}).get("fetch", {})
+            if "on" in found and "rule" not in found and (
+                    found.get("combine") != "authority" or "survey" in found or "reach_m" in found):
+                out.append(f"{at}.on: only a stand-alone authority can restrict the materials it replaces")
+            if "mask" in found and (protocol != "raster" or not isinstance(found["mask"], dict)
+                                    or not isinstance(found["mask"].get("source"), str)
+                                    or found["mask"].get("source") not in earlier_rasters):
+                out.append(f"{at}.mask: expected an earlier raster source in this layer")
+            if protocol == "raster":
+                earlier_rasters.add(found.get("source"))
             for key in NEEDS.get(protocol, ()):
                 if key not in found:
                     out.append(f"{at}: has no {key}, which the protocol {protocol} needs")
-            if "parts" in found and (protocol != "vector" or "{part}" not in fetch.get("url", "")):
-                out.append(f"{at}.parts: expected a vector source with a {{part}} URL template")
+            if "parts" in found and (protocol not in ("vector", "raster") or "{part}" not in fetch.get("url", "")):
+                out.append(f"{at}.parts: expected a vector or raster source with a {{part}} URL template")
             if "reach_m" in found and protocol not in sources.VECTOR:
                 out.append(f"{at}.reach_m: only a vector source reaches")
             if "values" in found and protocol != "raster":

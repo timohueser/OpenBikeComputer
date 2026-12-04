@@ -566,7 +566,8 @@ impl HostLoop {
         }
         if let Some(effect) = plan.effects.settings.take() {
             let outcome = match effect {
-                SettingsEffect::PersistRevision { token, revision } => {
+                // The file holds one copy, so every save already replaces what an erase would.
+                SettingsEffect::PersistRevision { token, revision, .. } => {
                     match platform.persist_settings(app.settings(), revision) {
                         Ok(()) => SettingsOutcome::Persisted { token, revision },
                         Err(error) => SettingsOutcome::PersistFailed { token, revision, error },

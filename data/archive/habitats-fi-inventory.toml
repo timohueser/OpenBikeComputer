@@ -1,0 +1,4 @@
+name = "Upper Lapland inventory classes (10 m)"
+sources = ["habitats-fi-inventory"]
+coverage = "Surveyed state protected and conservation-reserve land in Upper Lapland"
+urls = ["https://wwwd3.ymparisto.fi/d3/gis_data/spesific/yla_lappi_inventointiluokat.zip"]

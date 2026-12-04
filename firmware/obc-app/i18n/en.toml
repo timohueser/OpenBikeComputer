@@ -414,7 +414,6 @@ on_phone = "on your phone"
 # --- The pairing code: the QR code of the pairing link ---
 [pair]
 scan = "Scan with your phone"
-unplug = "Unplug cable to pair"
 enable_bluetooth = "Turn Bluetooth on"
 
 # --- Rides list screen ---

@@ -5,6 +5,7 @@ pub mod archive;
 pub mod capture;
 pub mod http;
 pub mod osm;
+mod pace;
 mod tools;
 pub mod upstream;
 
@@ -694,7 +695,7 @@ pub(crate) mod tests {
     #[test]
     fn a_stop_ends_a_retry_wait() {
         let (url, log) =
-            serve(|_, _| Reply { status: 503, headers: vec![("Retry-After", "3600".into())], ..not_found() });
+            serve(|_, _| Reply { status: 503, headers: vec![("Retry-After", "30".into())], ..not_found() });
         let scratch = Scratch::new("stop-wait");
         // The stop flag is process-wide; nextest runs each test in its own process.
         std::thread::spawn(|| {
@@ -709,6 +710,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_refused_head_is_asked_again() {
+        let (url, log) = serve(|index, _| match index {
+            0 => Reply { status: 429, ..not_found() },
+            _ => whole(b""),
+        });
+        assert_eq!(quick().head(&url).unwrap().etag.as_deref(), Some("\"v1\""));
+        assert_eq!(log.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_host_that_asks_for_a_long_wait_gets_no_second_request() {
+        let (url, log) =
+            serve(|_, _| Reply { status: 503, headers: vec![("Retry-After", "3600".into())], ..not_found() });
+        let client = quick();
+        assert!(client.text(&url, "text/plain").unwrap_err().ends_with("HTTP 503"));
+        let error = client.text(&url, "text/plain").unwrap_err();
+        assert!(http::outage(&error) && error.contains("asked to wait"), "{error}");
+        assert_eq!(log.lock().unwrap().len(), 1);
+    }
+
+    #[test]
     fn archive_authorization_stays_on_its_configured_origin() {
         let (url, log) = serve(|_, _| whole(b"ok"));
         let origin = url.split("/data/").next().unwrap();
@@ -718,6 +740,24 @@ pub(crate) mod tests {
         let (elsewhere, seen) = serve(|_, _| whole(b"elsewhere"));
         client.text(&elsewhere, "text/plain").unwrap();
         assert!(header(&seen.lock().unwrap()[0], "authorization").is_none());
+    }
+
+    #[test]
+    fn a_pinned_download_can_verify_the_bytes_when_get_omits_the_listed_day() {
+        let scratch = Scratch::new("pinned-undated");
+        let (url, _) = serve(|_, _| {
+            let mut reply = whole(b"raster");
+            reply.headers.clear();
+            reply
+        });
+        let path = scratch.0.join("raster");
+        let date_only = Expect { modified_by: Some("2000-01-01"), ..Expect::default() };
+        assert!(quick().download_to(&path, &url, &date_only).unwrap_err().contains("after the version"));
+        let wrong = Expect { sha256: Some("wrong"), ..date_only };
+        assert!(quick().download_to(&path, &url, &wrong).unwrap_err().contains("SHA-256"));
+        let digest = sha256_hex(b"raster");
+        let pinned = Expect { sha256: Some(&digest), ..date_only };
+        assert_eq!(quick().download_to(&path, &url, &pinned).unwrap().sha256, digest);
     }
 
     #[test]
@@ -1058,9 +1098,9 @@ pub(crate) mod tests {
         assert_eq!(log.lock().unwrap().len(), 1);
     }
 
-    /// Only a request that gets no connection is unreachable; an answer, also a 500, is not.
+    /// A request that gets no connection is unreachable; an answer, also a 500, is not.
     #[test]
-    fn only_no_connection_is_unreachable() {
+    fn an_answer_is_not_unreachable() {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/x", closed.local_addr().unwrap());
         drop(closed);

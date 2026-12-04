@@ -44,7 +44,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use heapless::{String, Vec};
 use nrf_sdc::{self as sdc};
-use obc_ble::radio_policy::SensorActivity;
+use obc_ble::SensorActivity;
 use obc_ble::SensorKind;
 use obc_platform::sensor_hub::SampleInjector;
 use trouble_host::prelude::*;
