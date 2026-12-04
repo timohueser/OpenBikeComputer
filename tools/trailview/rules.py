@@ -289,7 +289,8 @@ def vocabulary_problems(vocabulary, models=MODELS):
 
 
 # The keys that each protocol of a ground source reads.
-NEEDS = {"vector": ("field",), "arcgis-features": ("field",), "bgt-features": ("field", "datetime"), "archive-features": ("layer", "field")}
+NEEDS = {"vector": ("field",), "arcgis-features": ("field",), "bgt-features": ("field", "datetime"),
+         "asig-kml": ("layer", "field"), "archive-features": ("layer", "field")}
 
 
 def ground_problems(ground, ids):
