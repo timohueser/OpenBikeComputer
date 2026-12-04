@@ -152,7 +152,8 @@ pub struct SensorHub {
     /// Latest GPS fix, fresh-fix. Stored as the niche-free [`FixStore`], which is what keeps the
     /// whole hub zero-initialized.
     fix: Sig<FixStore>,
-    /// Latest barometric altitude in metres, coherent with [`SensorHub::fix`].
+    /// Latest barometric altitude in metres, read on each fix cycle just before the fix, with or
+    /// without one.
     alt: Sig<f32>,
     /// Latest ambient temperature in °C, from the BMP581's per-fix reading.
     temp: Sig<f32>,

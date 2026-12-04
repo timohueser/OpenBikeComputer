@@ -18,8 +18,9 @@
 //! `LocationSource::poll` returns `None` and the camera never teleports.
 //!
 //! After boot acquisition the task follows the app's [`SensorDemand`]. With no recording or
-//! position request it sends a `CFG-RST` controlled GNSS stop and parks without DDC polling; an
-//! open Peak View keeps the compass sampling. A controlled GNSS start retains receiver
+//! position request it sends a `CFG-RST` controlled GNSS stop and parks without DDC polling; it
+//! only probes absent chips every [`PARKED_PROBE_MS`], and an open Peak View keeps the compass
+//! sampling. A controlled GNSS start retains receiver
 //! configuration and navigation data. This is not backup sleep, and idle current is not measured.
 
 use defmt::{debug, error, info, warn};
@@ -85,9 +86,10 @@ const MAG_POLL_MS: u64 = 3;
 /// heading.
 const COMPASS_INTERVAL_MS: u64 = 200;
 
-/// Retry period of a GNSS stop whose write failed, longer than the bus hold-off after a fault, so
-/// a parked receiver does not keep tracking at full power.
-const STOP_RETRY_MS: u64 = 2_000;
+/// While parked no fix cycle runs, so absent chips are probed on this period instead, longer than
+/// the bus hold-off after a fault. A receiver that answers gets its STOP, so a parked receiver
+/// does not keep tracking at full power.
+const PARKED_PROBE_MS: u64 = 2_000;
 
 /// Heading dead-band (degrees): publish a new heading only once it has moved at least this much.
 /// Without it a noisy magnetometer would dispatch about five headings a second while the device is
@@ -103,7 +105,7 @@ struct FixState {
     /// De-dup a re-read of the same epoch (a fallback poll can re-read it).
     last_itow: Option<u32>,
     /// Whether the latest valid fix was stationary (no GPS course). The app uses the magnetometer
-    /// heading only when stopped, so the task reads it only then.
+    /// heading only when stopped, so only then does the compass tick on its own faster cadence.
     stationary: bool,
     /// Last published heading (degrees), for the [`HEADING_DEADBAND_DEG`] dead-band.
     last_heading: Option<f32>,
@@ -123,7 +125,7 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
     let mut baro_addr = None;
     let mut interval_s = DEFAULT_INTERVAL_S;
     let mut power = SensorDemand { gps: GpsPower::Active, compass: false };
-    revive(&mut bus, &mut baro_addr, interval_s, power.gps).await;
+    revive(&mut bus, &mut baro_addr, interval_s, Some(power.gps)).await;
     if !bus.health.present(Chip::Gps) {
         warn!("sensors: GPS not answering — retrying during boot acquisition");
     }
@@ -152,7 +154,7 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
             // poll cadence.
             Timer::at((Instant::now() + poll_deadline(interval_s)).min(boot_deadline)).await;
         }
-        revive(&mut bus, &mut baro_addr, interval_s, power.gps).await;
+        revive(&mut bus, &mut baro_addr, interval_s, Some(power.gps)).await;
         read_altitude_and_heading(&mut bus, baro_addr, true, &mut st, link).await;
         if bus.health.present(Chip::Gps) && drain_and_publish(&mut bus, &mut acc, &mut acc_len, &mut st, link).await {
             break; // got the boot fix
@@ -171,8 +173,6 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
 
     // Power-managed steady state: receiver demand and compass demand are independent.
     let mut parked = false;
-    // The STOP of this idle entry did not go out; it is retried on its own timer.
-    let mut stop_owed = false;
     // Absolute deadline: compass ticks must not restart it and starve DDC fallback polling.
     let mut next_poll = Instant::now() + poll_deadline(interval_s);
     loop {
@@ -184,8 +184,11 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                 // Parking runs no fix cycles, so a chip that answers now would otherwise keep its
                 // warning until the next ride.
                 bus.health.settle();
+                if bus.health.present(Chip::Gps) && !set_gnss_running(&mut bus, false).await {
+                    // The parked probe sends the STOP once the receiver answers.
+                    bus.health.probed(Chip::Gps, false, now_ms());
+                }
                 report_presence(&bus, link, &mut reported);
-                stop_owed = !set_gnss_running(&mut bus, false).await;
             }
             // Park GNSS polling while retaining heading updates for an open Peak View.
             let compass_tick = async {
@@ -195,16 +198,15 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                     core::future::pending::<()>().await;
                 }
             };
-            // An absent receiver cannot take the STOP; it is not retried.
-            let retry_stop = stop_owed && bus.health.present(Chip::Gps);
-            let stop_retry = async {
-                if retry_stop {
-                    Timer::after(Duration::from_millis(STOP_RETRY_MS)).await;
+            let any_absent = Chip::ALL.into_iter().any(|c| !bus.health.present(c));
+            let parked_probe = async {
+                if any_absent {
+                    Timer::after(Duration::from_millis(PARKED_PROBE_MS)).await;
                 } else {
                     core::future::pending::<()>().await;
                 }
             };
-            match select3(select(link.wait_power(), link.wait_rate()), compass_tick, stop_retry).await {
+            match select3(select(link.wait_power(), link.wait_rate()), compass_tick, parked_probe).await {
                 Either3::First(Either::First(p)) => power = p,
                 Either3::First(Either::Second(s)) => {
                     interval_s = s.max(1);
@@ -215,7 +217,8 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                     continue;
                 }
                 Either3::Third(()) => {
-                    stop_owed = !set_gnss_running(&mut bus, false).await;
+                    revive(&mut bus, &mut baro_addr, interval_s, None).await;
+                    bus.health.settle(); // while parked, a chip that answers clears its warning at once
                     continue;
                 }
             }
@@ -223,7 +226,6 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                 continue; // GNSS remains parked
             }
             parked = false;
-            stop_owed = false;
             // Configuration reads use a separate buffer; discard any partial pre-stop frame.
             acc_len = 0;
             if !start_gnss(&mut bus, interval_s, power.gps).await {
@@ -282,7 +284,7 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                 continue;
             }
         }
-        revive(&mut bus, &mut baro_addr, interval_s, power.gps).await;
+        revive(&mut bus, &mut baro_addr, interval_s, Some(power.gps)).await;
         read_altitude_and_heading(&mut bus, baro_addr, !tick_compass, &mut st, link).await;
         if bus.health.present(Chip::Gps) {
             drain_and_publish(&mut bus, &mut acc, &mut acc_len, &mut st, link).await;
@@ -291,13 +293,14 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
     }
 }
 
-/// Probe and configure every absent chip: at boot, and on each fix cycle once one stops answering.
-/// A chip that answers again is configured from scratch, because a brown-out drops its
-/// configuration, and the receiver starts in the power mode the app asks for. A chip counts as
-/// present only when every configuration write went out (for the receiver also its start), so a
-/// half-working chip cannot flap and a receiver left stopped is started again next cycle. A
-/// missing VALSET acknowledgement is not a failure.
-async fn revive(bus: &mut Bus, baro_addr: &mut Option<u8>, interval_s: u16, gps: GpsPower) {
+/// Probe and configure every absent chip: at boot, on each fix cycle, and on the parked probe. A
+/// chip that answers again is configured from scratch, because a brown-out drops its
+/// configuration. The receiver starts in the power mode `gps` asks for, or with `None` (parked)
+/// gets the STOP, because a receiver that powers up tracks at full power. A chip counts as present
+/// only when every configuration write went out (for the receiver also its start or STOP), so a
+/// half-working chip cannot flap and a receiver left in the wrong state is tried again. A missing
+/// VALSET acknowledgement is not a failure.
+async fn revive(bus: &mut Bus, baro_addr: &mut Option<u8>, interval_s: u16, gps: Option<GpsPower>) {
     if !bus.health.present(Chip::Altimeter) {
         *baro_addr = probe_bmp581(bus).await;
         let ok = match *baro_addr {
@@ -314,7 +317,11 @@ async fn revive(bus: &mut Bus, baro_addr: &mut Option<u8>, interval_s: u16, gps:
         bus.health.probed(Chip::Compass, ok, now_ms());
     }
     if !bus.health.present(Chip::Gps) {
-        let ok = probe_m10(bus).await && start_gnss(bus, interval_s, gps).await;
+        let ok = probe_m10(bus).await
+            && match gps {
+                Some(gps) => start_gnss(bus, interval_s, gps).await,
+                None => set_gnss_running(bus, false).await,
+            };
         bus.health.probed(Chip::Gps, ok, now_ms());
     }
 }

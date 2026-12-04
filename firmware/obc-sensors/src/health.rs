@@ -4,7 +4,7 @@
 //!
 //! The task uses a chip's readings as soon as it is present. The presence report, which raises and
 //! clears the rider's warning, calls a chip that was lost and came back answering only once it has
-//! stayed present for [`SETTLE_MS`], or once the device parks (see [`Health::settle`]).
+//! stayed present for [`SETTLE_MS`], or while the device is parked (see [`Health::settle`]).
 
 /// Failed transfers in a row before a present chip counts as absent.
 pub const FAIL_LIMIT: u8 = 3;
@@ -75,9 +75,8 @@ impl Health {
         self.fails[c] = if found { 0 } else { FAIL_LIMIT };
     }
 
-    /// For the way into parking, where no fix cycle runs: a chip that is present counts as settled
-    /// at once, and an absent one counts at once when it next answers, so the next ride starts
-    /// clean.
+    /// For a parked device, where no fix cycle runs: a chip that is present counts as settled at
+    /// once, and an absent one counts at once when it next answers, so the next ride starts clean.
     pub fn settle(&mut self) {
         self.back_at_ms = [None; 3];
         for chip in Chip::ALL {
@@ -154,5 +153,9 @@ mod tests {
         assert!(!h.reported(Chip::Altimeter, 21_000), "and leaves an absent one absent");
         h.probed(Chip::Altimeter, true, 30_000);
         assert!(h.reported(Chip::Altimeter, 30_000), "which counts at once when it answers on the next ride");
+        h.probed(Chip::Altimeter, false, 31_000);
+        h.probed(Chip::Altimeter, true, 32_000);
+        assert!(!h.reported(Chip::Altimeter, 32_000), "its next loss during a ride settles as before");
+        assert!(h.reported(Chip::Altimeter, 32_000 + SETTLE_MS));
     }
 }
