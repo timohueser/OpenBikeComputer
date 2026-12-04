@@ -91,7 +91,7 @@ defmt-rtt = { version = "1.0", features = ["disable-blocking-mode"] }
 panic-probe = { version = "1.0", features = ["print-defmt"] }
 
 # defmt + embassy need a critical-section 1.0 impl; embassy-nrf does not bundle one. Ours is
-# `src/critical_section.rs`, MPSL's with a correct reserved mask, and the only one in the tree.
+# `src/cs_impl.rs`, MPSL's with a correct reserved mask, and the only one in the tree.
 critical-section = { version = "1.2", features = ["restore-state-bool"] }
 # `inline-asm` for cortex-m 0.7's asm.
 cortex-m = { version = "0.7", features = ["inline-asm"] }
@@ -156,7 +156,7 @@ heapless = "0.9"
 # never enables central roles, so the controller's memory stays peripheral-sized).
 nrf-sdc = { version = "0.4", features = ["defmt", "peripheral", "central", "nrf54lm20-app-s"] }
 # Without `critical-section-impl`: its reserved mask drops `RADIO_0` on the nRF54L
-# (`src/critical_section.rs`).
+# (`src/cs_impl.rs`).
 nrf-mpsl = { version = "0.4", features = ["defmt"] }
 # The HCI types nrf-sdc's controller trait + trouble-host speak; same ^0.10 both resolve.
 bt-hci = { version = "0.10", default-features = false, features = ["defmt"] }

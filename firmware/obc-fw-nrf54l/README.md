@@ -127,8 +127,9 @@ See the [BLE contract](../../specs/ble-interface.md) and
 - Use the internal LF RC clock with MPSL calibration. `ExternalXtal` connections
   fail with HCI `0x3E` unless the DK's `OSCILLATORS` INTCAP registers are set
   before MPSL starts.
-- Keep `nrf-sdc`'s `central` feature for `LeCreateConnCancel`. MPSL must own the
-  sole `critical-section` implementation.
+- Keep `nrf-sdc`'s `central` feature for `LeCreateConnCancel`.
+- The board crate provides the one `critical-section` implementation, `src/cs_impl.rs`;
+  nrf-mpsl's `critical-section-impl` feature stays off, because its mask drops `RADIO_0`.
 - Settings and one bond slot live in RRAM above the image and survive reflashes.
   An occupied slot refuses new pairings. Clear it with **Forget phone** in
   Settings → Connections, or a factory reset.
