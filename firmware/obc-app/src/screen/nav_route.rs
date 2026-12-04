@@ -92,9 +92,9 @@ impl NavPlanningScreen {
         }
     }
 
-    /// Spin the needle between the planner steps of the host.
+    /// Spin the needle between the planner bursts of the host.
     pub fn tick_timers(&mut self, now_ms: u32, w: i32, h: i32) -> ScreenTick {
-        self.spin.tick(now_ms, w, h)
+        self.spin.tick_working(now_ms, w, h)
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {

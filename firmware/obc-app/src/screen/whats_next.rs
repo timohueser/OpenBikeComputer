@@ -48,7 +48,7 @@ impl WhatsNextScreen {
     }
     pub fn tick_timers(&mut self, now_ms: u32, w: i32, h: i32, pending: bool) -> ScreenTick {
         if pending {
-            self.spin.tick_at_cadence(now_ms, w, h, 166)
+            self.spin.tick_working(now_ms, w, h)
         } else {
             self.spin = Spinner::default();
             ScreenTick::idle()

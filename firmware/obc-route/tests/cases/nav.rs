@@ -570,6 +570,48 @@ fn stepped_plan_matches_one_shot_and_respects_budgets() {
     assert_eq!(stepped.buf.len(), len, "a terminal step writes nothing");
 }
 
+/// A burst with an open gate runs each phase to its end, one with a closed gate takes one step,
+/// and both write the route that single steps write.
+#[test]
+fn a_burst_ends_at_a_phase_change_or_its_gate_and_writes_the_same_route() {
+    let bytes = map_with(&line_graph(120, 135, 15));
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let cache = MapCache::new();
+    let from = BASE;
+    let to = (BASE.0 + 119 * 135, BASE.1);
+    let mut scratch = Box::new(NavScratch::<1536>::new());
+
+    let mut plan = |gate: bool| {
+        let mut planner = NavPlanner::new(from, to, "Burst", BikeType::Road);
+        let mut tiles = NavTileCache::new();
+        let mut sink = VecSink::default();
+        let mut phases = Vec::new();
+        loop {
+            phases.push(planner.phase());
+            let step =
+                planner.burst(&src, &tables, &cache, &mut scratch, &mut tiles, &mut NullElevation, &mut sink, |_| gate);
+            match step {
+                obc_route::Step::Running => {}
+                obc_route::Step::Done(_) => return (phases, sink.buf),
+                obc_route::Step::Failed(e) => panic!("the plan failed: {e:?}"),
+            }
+        }
+    };
+    let (open, route) = plan(true);
+    assert_eq!(open, [NavPhase::Snap, NavPhase::Search, NavPhase::Emit]);
+    let (closed, stepped) = plan(false);
+    assert!(closed.len() > 2 * open.len(), "a closed gate hands back after every step (got {})", closed.len());
+    assert_eq!(route, stepped);
+
+    let r = Reader::new(&src, &tables, &cache);
+    let mut one_shot = VecSink::default();
+    let mut tiles = NavTileCache::new();
+    plan_route(&r, from, to, "Burst", BikeType::Road, &mut scratch, &mut tiles, &mut NullElevation, &mut one_shot)
+        .expect("the line plans one-shot");
+    assert_eq!(route, one_shot.buf);
+}
+
 /// The step budget at both ends, on a graph that fits inside the tile cache. Cold, a search step
 /// reads no more than the miss budget. Warm, a step settles far more, because only the settle cap
 /// paces it.
