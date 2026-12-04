@@ -62,6 +62,7 @@ pub mod route;
 pub mod screen;
 pub mod sensors;
 pub mod settings;
+pub mod settings_ring;
 mod settings_enum;
 mod settings_table;
 mod settlements;
