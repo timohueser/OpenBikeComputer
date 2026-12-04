@@ -1,0 +1,126 @@
+//! Fault injection over VCOM, so the fault path can be tested again on a board. Each `fault <arg>`
+//! line is echoed as `D L fault <arg>`, then fired. Each boot sends `D L boot …` with the reset
+//! reason and the taken record.
+
+use core::fmt::Write;
+use core::mem::MaybeUninit;
+use core::ptr::addr_of_mut;
+
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
+use embassy_time::Timer;
+
+/// Set by `fault early`, so the next boot panics right after its boot line.
+#[link_section = ".fault_record"]
+static mut EARLY: MaybeUninit<u32> = MaybeUninit::uninit();
+const EARLY_SET: u32 = 0xEA51_FA17;
+
+fn say(args: core::fmt::Arguments) {
+    let mut s: heapless::String<96> = heapless::String::new();
+    let _ = s.write_fmt(args);
+    obc_platform::debug_link::dfu_status(&s);
+}
+
+/// Send the boot line, then panic once if `fault early` asked for it.
+pub(crate) async fn boot(restart: crate::fault::Restart) {
+    let r = restart;
+    say(format_args!("L boot {:?} reas=0x{:x} rec={:?}", r.reset, r.resetreas, r.record.map(|r| r.kind)));
+    if let Some(r) = r.record {
+        say(format_args!(
+            "L rec pc=0x{:08x} lr=0x{:08x} cfsr=0x{:08x} hfsr=0x{:08x} far=0x{:08x}",
+            r.pc, r.lr, r.cfsr, r.hfsr, r.far
+        ));
+    }
+    // SAFETY: only `boot` and `command` touch the flag, both on the thread executor.
+    let early = unsafe { addr_of_mut!(EARLY).cast::<u32>().read_volatile() } == EARLY_SET;
+    if early {
+        unsafe { addr_of_mut!(EARLY).cast::<u32>().write_volatile(0) };
+        Timer::after_millis(100).await;
+        panic!("injected early panic");
+    }
+}
+
+/// Collect `bytes` into `line` and run each complete `fault …` line.
+pub(crate) async fn feed(line: &mut heapless::Vec<u8, 24>, bytes: &[u8]) {
+    for &b in bytes {
+        if b != b'\n' {
+            let _ = line.push(b);
+            continue;
+        }
+        if let Some(arg) = line.strip_prefix(b"fault ") {
+            command(core::str::from_utf8(arg).unwrap_or("").trim()).await;
+        }
+        line.clear();
+    }
+}
+
+async fn command(arg: &str) {
+    say(format_args!("L fault {}", arg));
+    // Let the echo leave before the fault.
+    Timer::after_millis(100).await;
+    let (kind, k) = arg.split_once(' ').unwrap_or((arg, ""));
+    let k = k.parse().unwrap_or(0);
+    match kind {
+        "panic" => panic!("injected panic"),
+        "defmt" => defmt::panic!("injected defmt panic"),
+        "udf" => udf(),
+        "bus" => bus(),
+        "stack" => say(format_args!("L stack returned {}", overflow(k))),
+        "hpstack" => HP_STACK.signal(k),
+        "spin" => loop {
+            core::hint::spin_loop();
+        },
+        // SAFETY: see `boot`.
+        "early" => unsafe { addr_of_mut!(EARLY).cast::<u32>().write_volatile(EARLY_SET) },
+        _ => say(format_args!("L fault unknown")),
+    }
+}
+
+#[inline(never)]
+fn udf() -> ! {
+    cortex_m::asm::udf()
+}
+
+#[inline(never)]
+fn bus() {
+    // SAFETY: none; the read is meant to fault.
+    let v = unsafe { (0xE010_0000 as *const u32).read_volatile() };
+    say(format_args!("L bus read returned 0x{:x}", v));
+}
+
+static HP_STACK: Signal<CriticalSectionRawMutex, u32> = Signal::new();
+
+/// Overflows the stack on the SWI01 executor for `fault hpstack K`.
+#[embassy_executor::task]
+pub(crate) async fn hp_task() {
+    let k = HP_STACK.wait().await;
+    say(format_args!("L stack returned {}", overflow(k)));
+}
+
+#[inline(never)]
+fn recurse(depth: u32) -> u32 {
+    let mut pad = [0u8; 128];
+    core::hint::black_box(&mut pad);
+    if core::hint::black_box(depth) == u32::MAX {
+        return 0;
+    }
+    recurse(depth + 1).wrapping_add(pad[(depth & 127) as usize] as u32)
+}
+
+/// Takes `P` more bytes of stack once, so the room left above MSPLIM at the overflow varies.
+#[inline(never)]
+fn offset_then_recurse<const P: usize>() -> u32 {
+    let mut pad = [0u8; P];
+    core::hint::black_box(&mut pad);
+    recurse(0).wrapping_add(pad.first().copied().unwrap_or(0) as u32)
+}
+
+/// Recurse until the stack overflows, after taking 8·`k` more bytes (`k` up to 19).
+fn overflow(k: u32) -> u32 {
+    macro_rules! arms {
+        ($($n:literal),*) => {
+            match k { $($n => offset_then_recurse::<{ $n * 8 }>(),)* _ => recurse(0) }
+        };
+    }
+    arms!(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19)
+}
