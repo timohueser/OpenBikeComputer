@@ -256,6 +256,7 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
+        biotopes = entry["source"] in ("open-biotopes-lu", "forest-biotopes-lu")
         columns = [field]
         if entry["source"] == "forest-register-lv":
             from . import forest_lv
@@ -292,6 +293,12 @@ class Units(Burn):
                     source, names = ispra_units(source, legend)
                     layer_of = layer
                     options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
+                elif entry["source"] == "geology-lu":
+                    layer_of = layer
+                    options = {"GML_ATTRIBUTES_TO_OGR_FIELDS": "YES", "WRITE_GFS": "NO", "DOWNLOAD_SCHEMA": "NO"}
+                    _, _, _, (ids, units) = pyogrio.raw.read(source, layer="GeologicUnit", columns=["gml_id", "name"],
+                                                              read_geometry=False, **options)
+                    names = {"#" + unit_id: legend(unit) for unit_id, unit in zip(ids, units)}
                 elif entry["source"] in ("bedrock-mt", "deposits-mt"):
                     source, layer_of = str(source), layer
                     options = {"GFS_TEMPLATE": str(Path(__file__).with_name("malta.gfs")), "DOWNLOAD_SCHEMA": "NO"}
@@ -301,20 +308,34 @@ class Units(Burn):
                     source, layer_of = str(source), layer if name.endswith(".gpkg") else None
                 # ARKOD's 2025 GeoPackage declares SRS 0; its edition metadata specifies HTRS96/TM.
                 crs = "EPSG:3765" if entry["source"] == "arkod-hr" else pyogrio.read_info(source, layer=layer_of, **options)["crs"]
+                if not crs and entry["source"] == "forest-biotopes-lu":
+                    # The WBK Shapefile omits its projection. Survey manual §6.3 specifies Luxembourg 1930 / Gauss.
+                    crs = "EPSG:2169"
                 if crs not in transformers:
                     to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
                     transformers[crs] = (to_map.transform_bounds(*bounds, densify_pts=21),
                                          Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
                 box, to_tiles = transformers[crs]
                 for skip in itertools.count(0, UNITS_CHUNK):
-                    _, _, wkb, (values, *extra) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
-                                                            skip_features=skip, max_features=UNITS_CHUNK, **options)
+                    _, fids, wkb, (values, *extra) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
+                                                            skip_features=skip, max_features=UNITS_CHUNK, return_fids=biotopes, **options)
                     if entry["source"] == "forest-register-lv":
                         values = forest_lv.categories(values, extra[:5], extra[5:])
                     if western_lava:
                         values = [f"{formation}/{silica or ''}" for formation, silica in zip(values, extra[0])]
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
-                    geometries = shapely.from_wkb(wkb)
+                    if biotopes:
+                        from .luxembourg import biotope_polygons
+
+                        geometries = biotope_polygons(source, layer, fids, wkb)
+                        codes[~(shapely.area(geometries) > 0)] = 0
+                    else:
+                        geometries = shapely.from_wkb(wkb)
+                    if layer == "LANDSCAPE_LINE" and entry["source"] == "landscape-elements-lu":
+                        # ASTA's standard hedge is 5 ground metres wide. The centrelines are in Web Mercator.
+                        northing = shapely.get_y(shapely.centroid(geometries))
+                        scale = np.cosh(northing / (tiles.EARTH_M / (2 * math.pi)))
+                        geometries = shapely.buffer(geometries, 2.5 * scale, cap_style="flat")
                     keep = (codes > 0) & ~shapely.is_missing(geometries)
                     if layer == "nl_feldufergehoelze":
                         # The inventory groups hedges and copses. In LV95 metres, keep single strips
@@ -672,6 +693,15 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             compatible[np.ix_(woodland, woodland)] = True
             compatible[codes["marsh"], [codes["bog"], codes["wet-grassland"]]] = True
             compatible[codes["heath"], [codes["grassland"], codes["scrub"]]] = True
+        elif entry["source"] in ("open-biotopes-lu", "forest-biotopes-lu"):
+            grass = ["grassland", "pasture", "rough-grass", "wet-grassland"]
+            rock = ["sparse", "bare-soil", "bare-rock", "scree"]
+            compatible = refinements({
+                "rough-grass": grass, "wet-grassland": grass, "heath": [*grass, "scrub", "sparse"],
+                "bog": ["marsh", "wet-grassland", "heath"], "marsh": [*grass, "bog"],
+                "scree": rock, "bare-rock": rock,
+                "broadleaf-forest": ["forest", "mixed-forest", "needleleaf-forest"],
+            }, codes)
         elif entry["source"] == "land-use-lu":
             woodland = ["forest", "needleleaf-forest", "mixed-forest", "broadleaf-forest"]
             fields = ["grassland", "arable", "pasture"]
