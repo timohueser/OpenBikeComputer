@@ -102,9 +102,7 @@ const commands = {
         const { unit } = await call('GET', `/api/units/${key}`);
         const dir = values.images ?? scratch(key, 'shoot');
         const images = key.startsWith('country/') && !values.images ? [] : picturesOf(dir);
-        for (const picture of images) {
-            for (const file of [picture.file, picture.render].filter(Boolean)) await call('PUT', `/api/units/${key}/rounds/${unit.round + 1}/${file}`, new Uint8Array(readFileSync(join(dir, file))));
-        }
+        for (const { file } of images) await call('PUT', `/api/units/${key}/rounds/${unit.round + 1}/${file}`, new Uint8Array(readFileSync(join(dir, file))));
         const answer = await post(key, 'rounds', { by: by(), notes: readFileSync(values.notes, 'utf8').trim(), images });
         console.log(`Round ${answer.unit.round} of ${key} waits for ${answer.unit.status === 'check' ? 'its check' : 'the owner'}: ${hub()}/#/${key}/round/${answer.unit.round}`);
     },
@@ -158,7 +156,7 @@ if (!commands[name]) {
 const split = rest.indexOf('--');
 const args = parseArgs({
     args: split < 0 ? rest : rest.slice(0, split), allowPositionals: true,
-    options: { wait: { type: 'boolean' }, take: { type: 'boolean' }, submit: { type: 'boolean' }, notes: { type: 'string' }, images: { type: 'string' }, reason: { type: 'string' },
+    options: { wait: { type: 'boolean' }, take: { type: 'boolean' }, notes: { type: 'string' }, images: { type: 'string' }, reason: { type: 'string' },
         title: { type: 'string' }, brief: { type: 'string' }, spot: { type: 'string' }, slots: { type: 'string' }, light: { type: 'string' } },
 });
 try {

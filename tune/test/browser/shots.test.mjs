@@ -10,7 +10,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 import { ROOT, spotsOf } from '../../catalog.mjs';
 import { RENDER, frames, studio } from '../../pictures.mjs';
-import { folder, png, service } from '../support.mjs';
+import { folder, png } from '../support.mjs';
 
 const CLI = new URL('../../cli.mjs', import.meta.url).pathname;
 const STUB = `
@@ -24,13 +24,13 @@ for (const { name, view } of JSON.parse(readFileSync(values.views, 'utf8'))) {
 }`;
 
 /** A machine for the commands: a checkout with the stand-in shoot script, and a scratch folder. */
-function machine(hub) {
+function machine() {
     const main = folder(), scratch = folder(), script = join(main, 'builder/web/tests/browser/trailview');
     mkdirSync(script, { recursive: true });
     writeFileSync(join(script, 'shoot.mjs'), STUB);
     const render = colour => writeFileSync(join(main, 'render.png'), png(RENDER.width / 8, RENDER.height / 8, colour));
     const tune = async (...args) => {
-        const env = { ...process.env, OBC_TUNE_HUB: hub?.origin, OBC_TUNE_TOKEN: 'agent', OBC_TUNE_MAIN: main, OBC_TUNE_SCRATCH: scratch, OBC_TUNE_SHOOT: '', STUB_RENDER: join(main, 'render.png') };
+        const env = { ...process.env, OBC_TUNE_TOKEN: 'agent', OBC_TUNE_MAIN: main, OBC_TUNE_SCRATCH: scratch, OBC_TUNE_SHOOT: '', STUB_RENDER: join(main, 'render.png') };
         delete env.OBC_TUNE_GROUND;
         try {
             return (await promisify(execFile)('node', [CLI, ...args], { env })).stdout;
@@ -54,7 +54,7 @@ test('shoot pairs the render of a spot with its photograph, each cut to the same
     assert.match(output, new RegExp(`1 pictures of dinaric[\\s\\S]*${out}/dinaric-sedlo.webp`));
 
     const [image] = JSON.parse(readFileSync(join(out, 'images.json'), 'utf8'));
-    assert.deepEqual({ ...image, view: undefined }, { file: 'dinaric-sedlo.webp', render: 'dinaric-sedlo.render.webp', name: spot.name, golden: 'dinaric/dinaric-sedlo', view: undefined,
+    assert.deepEqual({ ...image, view: undefined }, { file: 'dinaric-sedlo.webp', name: spot.name, golden: 'dinaric/dinaric-sedlo', view: undefined,
         photo: { credit: spot.photo.credit, page: 'https://commons.wikimedia.org/wiki/File:Durmitor_Sedlo_Pass_-_1.jpg' } });
     assert.match(image.view, /^\?lat=43\.\d+&lon=19\.\d+&heading=[\d.]+&pitch=-?[\d.]+&eye=1\.6&date=2026-07-15&time=14:00&weather=sunny$/);
 
@@ -63,7 +63,6 @@ test('shoot pairs the render of a spot with its photograph, each cut to the same
         const pair = await pictures.size(readFileSync(join(out, image.file))), frame = frames(300 / 200, spot.photo.vfov);
         const widthOf = (aspect, crop) => Math.round(720 * aspect * (crop.w / crop.h));
         assert.deepEqual(pair, { width: widthOf(1.5, frame.photo) + 8 + widthOf(RENDER.width / RENDER.height, frame.render), height: 720 });
-        assert.deepEqual(await pictures.size(readFileSync(join(out, image.render))), { width: RENDER.width / 8, height: RENDER.height / 8 }, 'the render alone is the whole render');
     } finally {
         await pictures.close();
     }
