@@ -24,18 +24,23 @@ pub use blobstage::{
     STAGED_IMAGE_LEN, STAGE_HEADER_LEN, STAGE_LEN, STAGE_MAGIC, STAGE_VERSION,
 };
 pub use crc32::{crc32, Crc32};
-pub use engine::{InstallIo, IoError, Outcome, Phase, Slot, FLASH_RETRIES, PAD_BYTE, SD_BLOCK_LEN};
+pub use engine::{
+    card_lost, entry, run, InstallIo, IoError, Outcome, Phase, Slot, FLASH_RETRIES, PAD_BYTE, SD_BLOCK_LEN,
+};
 pub use image::{
     looks_like_vector_table, matching_image, ImageHeader, FW_VERSION_LEN, HEADER_LEN, MAGIC, MAX_CONTAINER_LEN,
     MAX_IMAGE_LEN,
 };
-pub use ladder::{ladder, Rung, LAST_PARK};
-pub use layout::{APP_SLOT_BASE, APP_SLOT_LEN, BOOT_STATE_BASE, RAM_END, RAM_START, SEMMC_STAGE_BASE, SETTINGS_BASE};
+pub use ladder::{ladder, may_fall_back, Rung, LAST_PARK};
+pub use layout::{
+    APP_SLOT_BASE, APP_SLOT_LEN, BOOT_STATE_BASE, COUNT_WORD, LINKED_RAM_START, RAM_END, RAM_START, SEMMC_STAGE_BASE,
+    SETTINGS_BASE,
+};
 pub use sig::{
     public_key_of, sign_image, signing_prefix, verify_image, PublicKey, PUBKEY_LEN, RELEASE_PUBKEY, SEED_LEN,
     SIG_CONTEXT, SIG_LEN, SIG_PREFIX_LEN, SIG_SCHEME_ED25519, SIG_SCHEME_NONE,
 };
 pub use state::{
-    decide, verdict, AttemptLines, BootDecision, BootState, EncodedPage, Extent, LastOutcome, OutcomeKind, StagedRef,
-    Verdict, ATTEMPT_LINES, MAX_ENCODED_LEN, MAX_EXTENTS, PAGE_LEN, WDT_TIMEOUT_TICKS,
+    verdict, AttemptLines, BootState, EncodedPage, Extent, LastOutcome, OutcomeKind, StagedRef, Verdict, ATTEMPT_LINES,
+    MAX_ENCODED_LEN, MAX_EXTENTS, PAGE_LEN, WDT_TIMEOUT_TICKS,
 };

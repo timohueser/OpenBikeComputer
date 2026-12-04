@@ -1,9 +1,9 @@
-//! Boot-state page codec and `decide()` contract tests. The byte layout they exercise is the
+//! Boot-state page codec tests. The byte layout they exercise is the
 //! handoff between the bootloader and the app; keep it in step with `obcu-update.md`.
 
 use obc_dfu::{
-    decide, verdict, AttemptLines, BootDecision, BootState, Extent, ImageHeader, LastOutcome, OutcomeKind, StagedRef,
-    Verdict, ATTEMPT_LINES, MAX_ENCODED_LEN, MAX_EXTENTS, PAGE_LEN,
+    verdict, AttemptLines, BootState, Extent, ImageHeader, LastOutcome, OutcomeKind, StagedRef, Verdict, ATTEMPT_LINES,
+    MAX_ENCODED_LEN, MAX_EXTENTS, PAGE_LEN,
 };
 
 pub(crate) fn header(tag: &str, len: u32) -> ImageHeader {
@@ -310,39 +310,7 @@ fn inconsistent_staged_len_is_idle() {
     assert_eq!(BootState::decode(&b), BootState::Idle { installed: None, previous: None, last_outcome: None });
 }
 
-#[test]
-fn decide_matrix() {
-    assert_eq!(decide(&BootState::Idle { installed: None, previous: None, last_outcome: None }), BootDecision::Jump);
-    assert_eq!(
-        decide(&BootState::Idle { installed: Some(header("v", 1)), previous: None, last_outcome: None }),
-        BootDecision::Jump
-    );
-
-    let up = staged("u", 3);
-    assert_eq!(
-        decide(&BootState::Armed { generation: 1, update: up, rollback: None }),
-        BootDecision::Install { update: up, generation: 1, rollback: None }
-    );
-    let rb1 = staged("r", 1);
-    assert_eq!(
-        decide(&BootState::Armed { generation: 1, update: up, rollback: Some(rb1) }),
-        BootDecision::Install { update: up, generation: 1, rollback: Some(rb1) }
-    );
-
-    let rb = staged("r", 2);
-    let installed = header("v", 1);
-    assert_eq!(
-        decide(&BootState::Trial { generation: 1, installed, rollback: Some(rb) }),
-        BootDecision::Rollback { snapshot: rb, installed, generation: 1 }
-    );
-    assert_eq!(
-        decide(&BootState::Trial { generation: 1, installed, rollback: None }),
-        BootDecision::AcceptAndClear { installed, generation: 1 }
-    );
-}
-
-/// The watchdog period is a cross-image contract, not a tunable: adoption needs an exact
-/// hardware-config match, so pin the raw value.
+/// The bootloader starts the watchdog with this period for the life of a released device.
 #[test]
 fn wdt_timeout_is_pinned() {
     assert_eq!(obc_dfu::WDT_TIMEOUT_TICKS, 786_432); // 24 s × 32768 Hz LFCLK

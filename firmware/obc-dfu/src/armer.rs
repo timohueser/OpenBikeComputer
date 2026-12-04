@@ -154,7 +154,7 @@ pub struct ArmTicket {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArmError {
     /// The storage-blob stage could not be written or verified. The arm aborts: an `Armed` page
-    /// whose carve the bootloader cannot validate would only be abandoned on the next boot.
+    /// whose carve the bootloader cannot validate would only be given up on the next boot.
     BlobStage,
     /// The boot-state page write failed. Nothing was armed; a torn page decodes to `Idle`.
     StateWrite,

@@ -13,9 +13,10 @@ const PARK_FROM: u32 = 6;
 /// The last count of the park band; the entry after it counts 1.
 pub const LAST_PARK: u32 = 155;
 
-/// What an entry does. In a flashing rung, `may_jump` says how a failure before the flash ends:
-/// with a jump (after the give-up rule for an untouched record, or with the page unchanged for a
-/// restore) when true; with a park when the slot is touched or its vector table is bad.
+/// What an entry does. In a flashing rung, `may_jump` is decided at entry: true only for an
+/// untouched record with a good vector table. A failure may end in a jump only while it is true
+/// and no attempt line has been set since ([`may_fall_back`]); a failure after a line write
+/// always parks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rung {
     /// Jump into the image in the slot.
@@ -62,4 +63,16 @@ pub fn ladder(state: &BootState, attempts: u32, lines: AttemptLines, vectors_ok:
         },
         rung => rung,
     }
+}
+
+/// Whether a failure of `rung` may still end in a jump (after the give-up rule, or with the page
+/// unchanged for a restore) rather than a park. `lines` are the record's attempt lines now, not
+/// at entry: once a line is set the slot may be half written, whatever `may_jump` said.
+pub fn may_fall_back(rung: Rung, lines: AttemptLines) -> bool {
+    let may_jump = match rung {
+        Rung::Install { may_jump } | Rung::Rollback { may_jump } | Rung::Restore { may_jump } => may_jump,
+        Rung::Jump | Rung::GiveUp => true,
+        Rung::Park { .. } => false,
+    };
+    may_jump && !lines.touched()
 }
