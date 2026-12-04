@@ -2433,6 +2433,23 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "topo50-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Latvia’s second-edition 1:50 000 topographic land-use polygons for open sand and reedbeds"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/topogrfisk-karte-mrog-1-50-000-2-izdevums1"
+attribution = "Latvijas Ģeotelpiskās informācijas aģentūra, Topogrāfiskā karte 1:50 000, 2. izdevums (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "capture", url = "https://s3.storage.pub.lvdc.gov.lv/lgia-opendata/citi/1_50000_v2/1_50000_v2_arcgis_file_db.zip" }
+extent = [20.9, 55.65, 28.25, 58.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-is"
 kind = "data"
 group = "Land cover and imagery"
