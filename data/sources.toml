@@ -1767,6 +1767,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "mires-by"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Natural raised bogs from the Belarusian mire inventory for TrailView wetlands"
+licence = "LicenseRef-Peatlands-BY"
+licence_url = "https://www.peatlands.by/"
+attribution = "Peatlands of Belarus, Scientific and Practical Centre for Bioresources, NAS Belarus, adapted for TrailView — https://www.peatlands.by/"
+obligations = "Link to the publisher when copying, distributing or adapting site content"
+fetch = { kind = "capture", url = "https://www.peatlands.by/frontend/web/map/data/json_1.js" }
+extent = [23.1, 51.2, 32.8, 56.2]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "soils-bg"
 kind = "data"
 group = "Land cover and imagery"
