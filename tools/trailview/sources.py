@@ -256,6 +256,14 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
+        columns = [field]
+        if entry["source"] == "etak-ee" and layer != "E_304_lage_a":
+            # The Shapefile driver evaluates its filter on the selected fields.
+            columns.append("puis")
+            if layer == "E_306_margala_a":
+                where = "puis = 20"
+            elif layer == "E_303_haritav_maa_a":
+                where = "tyyp = 10 OR (tyyp = 20 AND puis = 10)"
         clip = None
         if entry["source"] in ("pyrenees-geology-ad", "pyrenees-quaternary-ad"):
             # Both maps span the Pyrenees. Only the Andorran portion enters this survey.
@@ -288,7 +296,7 @@ class Units(Burn):
                                          Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
                 box, to_tiles = transformers[crs]
                 for skip in itertools.count(0, UNITS_CHUNK):
-                    _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box, where=where,
+                    _, _, wkb, (values, *_) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
                                                             skip_features=skip, max_features=UNITS_CHUNK, **options)
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
                     geometries = shapely.from_wkb(wkb)
