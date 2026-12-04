@@ -936,6 +936,23 @@
         "legend": {"match": "code", "classes": [["4037", "rough-grass"], ["4031", "arable"]]}
       },
       {
+        "source": "cross-border-cover-ro",
+        "protocol": "vector",
+        "field": "LC_MAPCODE",
+        "parts": {
+          "fa81d12b-bb18-4f32-aaa7-b0d42a10e075/download/rolclccs.shp": [21.95, 43.51, 29.02, 45.20],
+          "bce64fbe-8f65-4813-b6d2-7cb5d0ad25f6/download/rolclccs.shx": [21.95, 43.51, 29.02, 45.20],
+          "e6ac6cdf-72fb-4b3e-a846-f1a9adabc3fc/download/rolclccs.dbf": [21.95, 43.51, 29.02, 45.20],
+          "82c67b0b-d583-4841-b22a-c1539a800d3c/download/rolclccs.prj": [21.95, 43.51, 29.02, 45.20],
+          "1d33cae8-d398-4195-b8d6-0c336267ee6b/download/rolclccs.cpg": [21.95, 43.51, 29.02, 45.20]
+        },
+        "combine": "refine",
+        "about": "Historical paddy footprints refine arable ground. The open waterlogged vegetation class excludes waterlogged forest.",
+        "legend": {"match": "code", "classes": [
+          ["R", "rice"], ["N", "rough-grass"], ["G", "pasture"], ["BDF", "broadleaf-forest"], ["WV", "marsh"]
+        ]}
+      },
+      {
         "source": "soils-lt",
         "protocol": "archive-features",
         "layer": "konturas",
