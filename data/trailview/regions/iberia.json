@@ -31,7 +31,7 @@
   "patches": { "steppe": { "on": ["sparse", "bare-soil"], "colour": "#7c7a60", "share": 0.3, "size_m": 1.5, "form": "dots" } },
   "materials": {
    "olive-grove": { "colour": "#6e6e48", "satellite": 0.2 },
-   "vineyard": { "colour": { "winter": "#7a6a50", "spring": "#66663a", "summer": "#5c6a36", "autumn": "#76603c" }, "satellite": 0.3 }
+   "vineyard": { "colour": { "winter": "#7a6a50", "spring": "#66663a", "summer": "#6a6c3e", "autumn": "#76603c" }, "satellite": 0.6 }
   },
   "rock": "#c2b294",
   "snap": 0.25,
