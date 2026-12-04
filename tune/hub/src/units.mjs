@@ -5,13 +5,22 @@ export const KINDS = ['region', 'country', 'task'];
 
 /** Who acts next in each status. A closed unit is `done`. */
 export const TURN = {
-    queued: 'agent', working: 'agent', review: 'owner', changes: 'agent', approved: 'agent', blocked: 'owner', done: 'none',
+    queued: 'agent', working: 'agent', check: 'agent', review: 'owner', changes: 'agent', approved: 'agent', blocked: 'owner', done: 'none',
 };
 
 /** The work of the session that claims a unit in this status. */
-const PHASE = { queued: 'tune', changes: 'fix', approved: 'land' };
+const PHASE = { queued: 'tune', changes: 'fix', approved: 'land', check: 'check' };
 /** Where a unit of this phase waits when its session ends without a result. */
-const WAITS = { tune: 'queued', fix: 'changes', land: 'approved' };
+const WAITS = { tune: 'queued', fix: 'changes', land: 'approved', check: 'check' };
+/** Where a unit goes after the verdict of the session that checked its round. `owner` hands the round to the owner. */
+const VERDICT = { approved: 'approved', changes: 'changes', owner: 'review' };
+
+/**
+ * The session label of a unit that names none: Codex searches the sources of a country, and
+ * Claude does the rest. The round of a country has no picture for the owner to judge, so a
+ * Claude session checks it (`check`) before it lands.
+ */
+export const sessionOf = (key, unit) => unit?.model ?? (key.startsWith('country/') ? 'astra-high' : 'claude');
 /** A unit that ends early this many times in a row is blocked. */
 export const ATTEMPTS = 3;
 
@@ -23,7 +32,7 @@ export class Refused extends Error {
     }
 }
 
-const ROLE = { start: 'owner', model: 'owner', feedback: 'owner', open: 'agent', claim: 'agent', requeue: 'agent', block: 'agent', submit: 'agent', land: 'agent' };
+const ROLE = { start: 'owner', model: 'owner', feedback: 'owner', open: 'agent', claim: 'agent', requeue: 'agent', block: 'agent', submit: 'agent', verdict: 'agent', land: 'agent' };
 
 /** The id of a unit, `KIND/ID`, or throws. */
 export function unitKey(kind, id) {
@@ -60,16 +69,17 @@ export function step(key, unit, action, role, input, now) {
             const title = input.title ?? unit?.title;
             return {
                 unit: next({ status: status === 'blocked' ? WAITS[unit.phase] : 'queued', attempts: 0, reason: undefined,
-                    ...(title ? { title: text(title, 'title', 200) } : {}), ...(input.brief ? { brief: text(input.brief, 'brief') } : {}),
-                    // A start without a model runs the default session.
-                    model: input.model ? text(input.model, 'model', 40) : undefined }),
+                    ...(title ? { title: text(title, 'title', 200) } : {}),
+                    // A start that names no brief keeps the one of the unit; an empty brief removes it.
+                    ...(input.brief === undefined ? {} : { brief: input.brief.trim() ? text(input.brief, 'brief') : undefined }),
+                    model: input.model ? text(input.model, 'model', 40) : sessionOf(key, unit) }),
                 comment: status ? `**Started again** by the owner.` : undefined,
             };
         }
         case 'model':
             from('queued', 'changes', 'approved');
             // The unit keeps its place in the queue.
-            return { unit: { ...unit, model: input.model ? text(input.model, 'model', 40) : undefined } };
+            return { unit: { ...unit, model: text(input.model, 'model', 40) } };
         case 'open':
             if (!key.startsWith('task/')) throw new Refused(403, 'an agent opens only a task; the owner starts a region or a country');
             from(undefined);
@@ -78,7 +88,7 @@ export function step(key, unit, action, role, input, now) {
         case 'claim':
             // `take` moves a working unit to a session whose predecessor is gone.
             if (input.take) from('working');
-            else from('queued', 'changes', 'approved');
+            else from('queued', 'changes', 'approved', 'check');
             return { unit: next({ status: 'working', phase: input.take ? unit.phase : PHASE[status], by: text(input.by, 'by', 80) }) };
         case 'requeue': {
             from('working');
@@ -100,11 +110,20 @@ export function step(key, unit, action, role, input, now) {
             from('working');
             holder();
             if (unit.phase === 'land') throw new Refused(409, 'cannot submit: the unit is approved and waits to land');
-            return { unit: next({ status: 'review', round: unit.round + 1, attempts: 0 }) };
+            return { unit: next({ status: key.startsWith('country/') ? 'check' : 'review', round: unit.round + 1, attempts: 0 }) };
+        case 'verdict': {
+            from('working');
+            holder();
+            if (unit.phase !== 'check') throw new Refused(409, 'cannot give a verdict: this session does not check a round');
+            if (!Object.hasOwn(VERDICT, input.verdict)) throw new Refused(400, 'verdict is approved, changes or owner');
+            // What the owner must decide stays on the unit until the owner's review.
+            return { unit: next({ status: VERDICT[input.verdict], attempts: 0, reason: input.verdict === 'owner' ? text(input.note, 'note', 4000) : undefined }) };
+        }
         case 'feedback':
-            from('review');
+            // The owner may review a round before its check starts.
+            from('review', 'check');
             if (input.verdict !== 'changes' && input.verdict !== 'approved') throw new Refused(400, 'verdict is changes or approved');
-            return { unit: next({ status: input.verdict }) };
+            return { unit: next({ status: input.verdict, reason: undefined }) };
         case 'land':
             from('working');
             holder();

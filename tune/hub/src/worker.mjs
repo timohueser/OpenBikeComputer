@@ -185,9 +185,9 @@ function checkImages(images) {
     }
 }
 
-/** The comment of a feedback: the owner's words, in the order of the images. */
-function feedbackComment(n, verdict, note, images, round, origin, key) {
-    const lines = [`**Review of round ${n}: ${verdict === 'approved' ? 'approved' : 'changes requested'}** (the owner, on the hub)`];
+/** The comment of a feedback: the reviewer's words, in the order of the images. */
+function feedbackComment(n, verdict, note, images, round, origin, key, by) {
+    const lines = [`**Review of round ${n}: ${{ approved: 'approved', changes: 'changes requested', owner: 'the owner decides' }[verdict]}** (${by ?? 'the owner, on the hub'})`];
     if (note) lines.push('', note);
     for (const image of round.images) {
         const marks = images[image.file];
@@ -281,7 +281,8 @@ async function api(request, env, role, url, origin) {
     }
 
     if (section === 'rounds' && file === 'feedback' && method === 'POST') {
-        if (role !== 'owner') throw new Refused(403, 'only the owner may review');
+        // The owner reviews a round; the session that checks the round of a country gives its verdict here too.
+        const action = role === 'owner' ? 'feedback' : 'verdict';
         const input = await body();
         const stored = (await readState(env)).units[key];
         const round = stored && (await roundOf(env, key, stored, Number(n)));
@@ -303,13 +304,15 @@ async function api(request, env, role, url, origin) {
         }
         const note = String(input.note ?? '').trim().slice(0, 20000);
         const file = `feedback-${id}.json`;
-        await env.BUCKET.put(roundPrefix(key, n) + file, JSON.stringify({ at: now, verdict: input.verdict, note, images }));
+        const by = action === 'verdict' ? String(input.by ?? '').slice(0, 80) : undefined;
+        await env.BUCKET.put(roundPrefix(key, n) + file, JSON.stringify({ at: now, verdict: input.verdict, note, images, by }));
         const unit = await transact(env, state => {
             const current = state.units[key];
             if (Number(n) !== current.round) throw new Refused(409, `round ${n} is not the last round of ${key}`);
-            const moved = step(key, current, 'feedback', role, input, now);
-            moved.unit.files = moved.unit.files.with(n - 1, { ...moved.unit.files[n - 1], feedback: file });
-            comment(moved.unit, feedbackComment(n, input.verdict, note, images, round, origin, key));
+            const moved = step(key, current, action, role, input, now);
+            // A round that goes on to the owner has no review yet.
+            if (input.verdict !== 'owner') moved.unit.files = moved.unit.files.with(n - 1, { ...moved.unit.files[n - 1], feedback: file });
+            comment(moved.unit, feedbackComment(n, input.verdict, note, images, round, origin, key, by));
             return (state.units[key] = moved.unit);
         });
         return json({ key, unit });

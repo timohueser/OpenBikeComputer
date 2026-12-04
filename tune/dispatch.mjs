@@ -1,11 +1,14 @@
 // `obc tune dispatch`: a loop without a model. It claims each unit that waits for an agent and
 // starts a headless session for it, one per free slot, each in a git worktree of its unit.
+// A region or a task takes a slot with a data target of its own, where it bakes and renders. A
+// country bakes nothing, so it takes a light slot: more of them run beside the bakes.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './catalog.mjs';
 import { Failure, WAITING, call, post } from './client.mjs';
+import { sessionOf } from './hub/src/units.mjs';
 
 const TICK_MS = 60_000;
 /** After a session ends early, no session starts for this long, and twice as long after each further early end: a subscription limit ends every session at once. */
@@ -60,7 +63,7 @@ function start(command, { unit, by, dir, env: place }) {
 }
 
 /** The process of a unit's session that still runs, found by its prompt; undefined without one. */
-function sessionOf(unit) {
+function processOf(unit) {
     try {
         return Number(execFileSync('pgrep', ['-o', '-f', promptOf(unit).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')], { encoding: 'utf8' })) || undefined;
     } catch (error) {
@@ -148,9 +151,14 @@ const tail = log => {
  * it ends what finished, reports, and fills the free slots. The clock and the two functions that
  * touch the machine can be replaced.
  */
-export function dispatcher({ slots = 4, places = [], agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly, alive = sessionOf, adopt = follow }) {
+export function dispatcher({ slots = 2, light = 3, places = [], agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly, alive = processOf, adopt = follow }) {
     if (places.length && places.length < slots) throw new Error(`OBC_TUNE_SLOTS names ${places.length} slot(s), not ${slots}`);
     const running = new Map();
+    /** The lowest free slot for a unit: the light slots are numbered after the others. */
+    const slotFor = unit => {
+        const [from, count] = unit.startsWith('country/') ? [slots, light] : [0, slots];
+        return [...Array(count).keys()].map(n => from + n + 1).find(n => ![...running.values()].some(session => session.slot === n));
+    };
     let pause = 0, until = 0, first = true;
     return {
         running,
@@ -198,14 +206,15 @@ export function dispatcher({ slots = 4, places = [], agents, now = Date.now, wor
             if (requeued) ({ units } = await call('GET', '/api/state'));
             if (mirrorError) await call('POST', '/api/mirror', {});
             if (now() >= until) {
-                // Regions first: their bakes are the long work, and the owner reviews them. Then the oldest.
-                const region = unit => (unit.startsWith('region/') ? 0 : 1);
+                // Regions first: their bakes are the long work, and the owner reviews them. Then the work that has a round before a new start, then the oldest.
+                const region = unit => (unit.startsWith('region/') ? 0 : 1), fresh = ({ status }) => (status === 'queued' ? 1 : 0);
                 const waiting = Object.entries(units).filter(([unit, { status }]) => status in WAITING && !running.has(unit))
-                    .sort((a, b) => region(a[0]) - region(b[0]) || a[1].updated.localeCompare(b[1].updated));
-                for (const [unit, { model }] of waiting) {
-                    if (running.size >= slots) break;
-                    const agent = agents[model] ? model : 'claude';
-                    const slot = [...Array(slots).keys()].map(n => n + 1).find(n => ![...running.values()].some(session => session.slot === n));
+                    .sort((a, b) => region(a[0]) - region(b[0]) || fresh(a[1]) - fresh(b[1]) || a[1].updated.localeCompare(b[1].updated));
+                for (const [unit, waits] of waiting) {
+                    const slot = slotFor(unit);
+                    if (!slot) continue;
+                    // Claude checks the round of a country, whichever session wrote it.
+                    const label = waits.status === 'check' ? 'claude' : sessionOf(unit, waits), agent = agents[label] ? label : 'claude';
                     const by = `${agent} in slot ${slot} ${TAG}`;
                     try {
                         await post(unit, 'claim', { by });
@@ -232,13 +241,13 @@ export function dispatcher({ slots = 4, places = [], agents, now = Date.now, wor
                 if (step) session.step = step;
                 sessions[unit] = { started: new Date(session.started).toISOString(), last: last ?? null, step: session.step ?? '' };
             }
-            await call('POST', '/api/dispatcher', { slots, busy: running.size, sessions });
+            await call('POST', '/api/dispatcher', { slots: slots + light, busy: running.size, sessions });
         },
     };
 }
 
 export async function dispatch({ values }) {
-    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 4), places: placesOf(process.env.OBC_TUNE_SLOTS), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
+    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 2), light: Number(values.light ?? 3), places: placesOf(process.env.OBC_TUNE_SLOTS), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
     for (;;) {
         try {
             await tick();
