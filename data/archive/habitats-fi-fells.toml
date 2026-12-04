@@ -1,0 +1,4 @@
+name = "LuTU 2018 fell habitat occurrences"
+sources = ["habitats-fi-fells"]
+coverage = "Surveyed fell habitat polygons in Finland"
+urls = ["https://wwwd3.ymparisto.fi/d3/gis_data/spesific/LuTU2018_tunturiluontotyypit.zip"]
