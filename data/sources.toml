@@ -1801,6 +1801,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "gum-by"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Global Unconsolidated Sediments Map v1.0 for surface alluvium in Belarus"
+licence = "CC-BY-3.0"
+licence_url = "https://creativecommons.org/licenses/by/3.0/"
+attribution = "GUM v1.0, Janine Börker, Jens Hartmann, Thorben Amann and Gibran Romero-Mujalli, PANGAEA, CC BY 3.0. Alluvium clipped to Belarus. https://doi.org/10.1594/PANGAEA.884822"
+obligations = "Credit the authors, link the data and licence, and state modifications"
+fetch = { kind = "capture", url = "https://hs.pangaea.de/Maps/Boerker-etal_2018/Boerker_et_al_GUM_v1.0.zip" }
+extent = [23.1, 51.2, 32.8, 56.2]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "soils-bg"
 kind = "data"
 group = "Land cover and imagery"

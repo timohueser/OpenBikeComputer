@@ -3667,6 +3667,15 @@
         }
       },
       {
+        "source": "gum-by",
+        "protocol": "archive-features",
+        "layer": "GUM_v1.0",
+        "field": "XX",
+        "combine": "authority",
+        "about": "Mapped alluvium in Belarusian river valleys supersedes the regional rock fallback. Other deposits leave the lithology unresolved by this survey.",
+        "legend": {"match": "code", "classes": [["Au", "alluvium-colluvium"]]}
+      },
+      {
         "source": "egdi-geology",
         "protocol": "vector",
         "layer": "GeologicUnitView",
