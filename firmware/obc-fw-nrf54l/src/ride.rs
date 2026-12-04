@@ -857,21 +857,20 @@ pub(crate) async fn run_app(
             exec.facts.raise_alerts(obc_app::Alert::StorageLost);
         }
 
-        // The sensor task publishes once GPS responds or its startup deadline passes. Map chips that
-        // are absent at that point to a dismissable warning; this is not a live-availability stream.
+        // The sensor task publishes once GPS responds or its startup deadline passes, then on every
+        // change. An absent chip raises its dismissable warning; a chip that answers clears it.
         #[cfg(not(feature = "debug-uart"))]
         if let Some(p) = consumer.take_presence() {
-            let mut w = obc_app::Alerts::NONE;
-            if !p.gps {
-                w.raise(obc_app::Alert::NoGps);
+            use obc_app::Alert;
+            for (present, alert) in
+                [(p.gps, Alert::NoGps), (p.altimeter, Alert::NoAltimeter), (p.compass, Alert::NoCompass)]
+            {
+                if present {
+                    exec.facts.clear_alerts(alert);
+                } else {
+                    exec.facts.raise_alerts(alert);
+                }
             }
-            if !p.altimeter {
-                w.raise(obc_app::Alert::NoAltimeter);
-            }
-            if !p.compass {
-                w.raise(obc_app::Alert::NoCompass);
-            }
-            exec.facts.raise_alerts(w);
         }
 
         // The BLE feeding half: everything that hands the app a value the pass below reads. The half

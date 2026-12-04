@@ -1,0 +1,5 @@
+name = "GRPK open reference cadastre"
+sources = ["grpk-lt"]
+coverage = "Lithuania"
+bytes_estimate = 2859112448
+urls = ["https://www.geoportal.lt/download/opendata/GRPK/GRPK_Open_SHP.zip"]
