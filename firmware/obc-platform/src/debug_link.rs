@@ -601,8 +601,8 @@ mod handoff {
 #[cfg(feature = "debug-link")]
 pub use handoff::{
     dfu_status, dispatch, feed_bytes, set_telemetry, take_dfu_install, take_nav, take_ride_damage,
-    take_ride_repair_fail, take_rram_tear, take_sound, take_store_census, take_zoom, wait_dfu_status, wait_event, wait_telemetry,
-    DebugAltimeter, DebugCompass, DebugInput, DebugLocation,
+    take_ride_repair_fail, take_rram_tear, take_sound, take_store_census, take_zoom, wait_dfu_status, wait_event,
+    wait_telemetry, DebugAltimeter, DebugCompass, DebugInput, DebugLocation,
 };
 
 #[cfg(test)]
