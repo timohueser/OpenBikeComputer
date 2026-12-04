@@ -273,9 +273,12 @@ pub(crate) struct CardScheduler {
     upload: Option<PendingUpload>,
     /// Alerts raised but not yet shown.
     warnings: Alerts,
-    /// Alerts already shown on a card this boot, so each alert surfaces once and a dismissed
-    /// notice does not nag, while a genuinely new alert still re-opens the card. Never cleared.
+    /// Alerts already shown on a card, so each alert surfaces once and a dismissed notice does not
+    /// nag, while a genuinely new alert still re-opens the card. An alert leaves it only when its
+    /// fault ends.
     warned: Alerts,
+    /// Alerts whose fault ended, still to be taken off an open card.
+    cleared: Alerts,
     /// The one boot-result slot. A second unconsumed result is rejected at post.
     update: Option<BootUpdate>,
     /// The one terminal answer for the DFU wait currently on the stack.
@@ -295,6 +298,7 @@ impl CardScheduler {
             upload: None,
             warnings: Alerts::NONE,
             warned: Alerts::NONE,
+            cleared: Alerts::NONE,
             update: None,
             dfu: None,
             arrival_delivered: false,
@@ -327,6 +331,13 @@ impl CardScheduler {
     /// Accumulate freshly raised alerts. An empty raise is a no-op.
     pub(crate) fn post_warning(&mut self, alerts: Alerts) {
         self.warnings.raise(alerts);
+    }
+
+    /// Withdraw alerts whose fault ended: pending, shown and on the open card alike.
+    pub(crate) fn clear_warning(&mut self, alerts: Alerts) {
+        self.warnings = self.warnings.without(alerts);
+        self.warned = self.warned.without(alerts);
+        self.cleared.raise(alerts);
     }
 
     /// Post this boot's one-time update verdict. A second result arriving before the first is shown
@@ -538,15 +549,17 @@ impl CardScheduler {
 
     /// Warning. Conflict: fresh alerts merge into the open card rather than stacking a second one.
     /// Revalidation: only the not-yet-shown subset is surfaced, so an already-acknowledged alert
-    /// re-raised each pass stays quiet.
+    /// re-raised each pass stays quiet. A cleared alert leaves the open card, which closes when
+    /// nothing is left on it.
     fn deliver_warning(&mut self, stack: &mut Stack, outranked: bool) -> bool {
+        let withdrawn = self.withdraw_cleared(stack);
         let fresh = self.warnings.without(self.warned);
         if fresh.is_empty() {
             self.warnings = Alerts::NONE; // nothing new: drop any stale re-raise
-            return false;
+            return withdrawn;
         }
         if outranked {
-            return false; // still pending; retried once the card clears
+            return withdrawn; // still pending; retried once the card clears
         }
         match find(stack, CardKind::Warning) {
             Some(i) => {
@@ -561,6 +574,20 @@ impl CardScheduler {
         }
         self.warned.raise(fresh);
         self.warnings = Alerts::NONE;
+        true
+    }
+
+    fn withdraw_cleared(&mut self, stack: &mut Stack) -> bool {
+        let cleared = self.cleared.take();
+        let Some(i) = find(stack, CardKind::Warning) else { return false };
+        let Screen::Warning(card) = &mut stack[i] else { return false };
+        if card.alerts().without(cleared) == card.alerts() {
+            return false;
+        }
+        card.remove(cleared);
+        if card.alerts().is_empty() {
+            let _ = stack.remove(i);
+        }
         true
     }
 
@@ -671,6 +698,7 @@ impl CardScheduler {
             upload,
             warnings,
             warned,
+            cleared,
             update,
             dfu,
             arrival_delivered,
@@ -683,6 +711,7 @@ impl CardScheduler {
             && upload.is_none()
             && *warnings == Alerts::NONE
             && *warned == Alerts::NONE
+            && *cleared == Alerts::NONE
             && update.is_none()
             && dfu.is_none()
             && !*arrival_delivered
