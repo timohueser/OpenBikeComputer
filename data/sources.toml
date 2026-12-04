@@ -2099,6 +2099,70 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "egt-bedrock-ee-200k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological overview map of Estonia at 1:200 000, bedrock formations for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://gis.egt.ee/geoportaal/juhendid/Eesti_Geoloogiateenistuse_ruumiandmete_litsents.pdf"
+attribution = "Geological Survey of Estonia (EGT), Geological overview map, bedrock formations, 1:200 000, 2026-04-28, adapted for TrailView"
+obligations = "Credit EGT, dataset and vintage, link CC BY 4.0, identify modifications and respect the mapping scale and limitations"
+fetch = { kind = "http", url = "https://gis.egt.ee/geoportaal/ruumiandmed/AP_200T_SHP_260428.zip" }
+extent = [21.68, 57.47, 28.25, 59.70]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "egt-deposits-ee-200k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological overview map of Estonia at 1:200 000, Quaternary deposits for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://gis.egt.ee/geoportaal/juhendid/Eesti_Geoloogiateenistuse_ruumiandmete_litsents.pdf"
+attribution = "Geological Survey of Estonia (EGT), Geological overview map, Quaternary deposits, 1:200 000, 2026-04-28, adapted for TrailView"
+obligations = "Credit EGT, dataset and vintage, link CC BY 4.0, identify modifications and respect the mapping scale and limitations"
+fetch = { kind = "http", url = "https://gis.egt.ee/geoportaal/ruumiandmed/Q_200T_SHP_260428.zip" }
+extent = [21.68, 57.47, 28.25, 59.70]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "egt-bedrock-ee-50k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological base map of Estonia at 1:50 000, bedrock formations for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://gis.egt.ee/geoportaal/juhendid/Eesti_Geoloogiateenistuse_ruumiandmete_litsents.pdf"
+attribution = "Geological Survey of Estonia (EGT), Geological base map, bedrock formations, 1:50 000, 2026-10-29, adapted for TrailView"
+obligations = "Credit EGT, dataset and vintage, link CC BY 4.0, identify modifications and respect the mapping scale and limitations"
+fetch = { kind = "http", url = "https://gis.egt.ee/geoportaal/ruumiandmed/Alusp%C3%B5hi_50T_SHP_261029.zip" }
+extent = [21.97, 57.49, 28.29, 60.02]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "egt-deposits-ee-50k"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological base map of Estonia at 1:50 000, Quaternary deposits for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://gis.egt.ee/geoportaal/juhendid/Eesti_Geoloogiateenistuse_ruumiandmete_litsents.pdf"
+attribution = "Geological Survey of Estonia (EGT), Geological base map, Quaternary deposits, 1:50 000, 2026-10-29, adapted for TrailView"
+obligations = "Credit EGT, dataset and vintage, link CC BY 4.0, identify modifications and respect the mapping scale and limitations"
+fetch = { kind = "http", url = "https://gis.egt.ee/geoportaal/ruumiandmed/Pinnakate_50T_SHP_261029.zip" }
+extent = [21.97, 57.49, 28.29, 60.02]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-fo"
 kind = "data"
 group = "Land cover and imagery"
