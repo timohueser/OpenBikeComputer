@@ -1720,6 +1720,21 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "brp-nl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Final 2025 BRP declared crop parcels for Dutch field use"
+licence = "LicenseRef-public-domain"
+licence_url = "https://service.pdok.nl/rvo/gewaspercelen/atom/basisregistratie_gewaspercelen_brp.xml"
+attribution = "Basisregistratie Gewaspercelen 2025, Rijksdienst voor Ondernemend Nederland (RVO)"
+fetch = { kind = "http", url = "https://service.pdok.nl/rvo/gewaspercelen/atom/downloads/brpgewaspercelen_definitief_2025.gpkg" }
+extent = [3.2, 50.72, 7.24, 53.57]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-cz"
 kind = "data"
 group = "Land cover and imagery"
