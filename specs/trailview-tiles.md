@@ -109,14 +109,17 @@ A source of the chain has these keys:
 | --- | --- |
 | `source` | The id of its row in `data/sources.toml`: its licence, credit, fetch and extent |
 | `protocol` | How the step reads its files, see below |
+| `datetime` | The UTC survey instant of a BGT capture, included in its capture digest |
 | `layer` | The layer of a vector file, or of the file of an `archive-features` source. A zipped Shapefile may use a basename pattern that selects one layer |
 | `member` | File name pattern of the GeoPackage or Shapefile and its sidecars to extract from each 7z vector part with 7-Zip; of a `raster` source, of the GeoTIFF to read from a zip that holds several |
-| `parts` | Optional bounds `[west, south, east, north]` keyed by file name component. A vector source reads each intersecting file through the `{part}` placeholder of its HTTP URL. |
+| `parts` | Optional bounds `[west, south, east, north]` keyed by file name component. A raster or vector source reads each intersecting file through the `{part}` placeholder of its HTTP URL. |
 | `field` | The attribute that names the class of a feature |
 | `px_m` | The pixel size of a raster, in metres |
 | `values` | A `raster` source only: the native class of each raster value, such as `"7": "131"`. A value that it does not list has no class |
 | `legend` | `match` and `classes`: `[native class, name]` pairs, where a name is an id of `materials.json` |
 | `combine` | `authority` or `refine`, see below |
+| `on` | A stand-alone authority may list the current layer classes it can replace. Water stays protected in the material layer. |
+| `mask` | A raster may name an earlier raster `source` in the same layer and its accepted nonzero native pixel `values`. Both rasters are sampled on the tile grid. A missing mask leaves the layer unchanged. |
 | `reach_m` | A vector source only: where it names no class, its nearest class within this reach also refines the texel |
 | `survey` | A name that the sources of one survey at several scales share, coarsest first. They make one step with the `combine` and `reach_m` of the first: at each texel the finest source that names a class decides, so a finer survey's other classes hide a coarser one's |
 
@@ -124,7 +127,7 @@ A source of the chain has these keys:
 | --- | --- |
 | `raster` | GeoTIFFs of class values. With `px_m`, finer than its pixels, a shore takes the majority of `inland-water` within half a pixel |
 | `vector` | A GeoPackage, a zip containing the named Shapefile or a single GeoPackage, a 7z with a selected GeoPackage or Shapefile, or GeoJSON, such as the answer of a WFS |
-| `arcgis-features`, `archive-features` | The GeoJSON of its capture over the bounds, see [Fetch](obc-data-store.md#fetch) |
+| `arcgis-features`, `asig-kml`, `bgt-features`, `archive-features` | The GeoJSON of its capture over the bounds, see [Fetch](obc-data-store.md#fetch) |
 | `osm` | The areas of `osm.pbf` of `planner/osm` |
 
 A class matches by its `match`:

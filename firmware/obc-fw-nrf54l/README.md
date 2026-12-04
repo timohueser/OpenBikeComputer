@@ -51,7 +51,7 @@ obc debug                             # flash and open the feeder
 ```
 
 The feeder sends buttons and sensor values, and displays telemetry.
-`--list` shows serial ports. Disconnect J3 if the test also needs BLE.
+`--list` shows serial ports.
 On macOS, use `cu.usbmodem*133`, not `*131` or `tty.*`. Use pyserial;
 `stty` with `printf` or `cat` loses termios settings across opens.
 
@@ -67,6 +67,19 @@ uv venv /tmp/dfu-venv && uv pip install --python /tmp/dfu-venv/bin/python pyseri
 The device resets into `obc-boot` to install it; see its README for LED codes.
 Unsigned packages and triggers during recording are refused. If VCOM returns
 nothing and RTT has no `dfu:` line, power-cycle the DK to clear the CDC bridge.
+
+### Fault injection
+
+A panic or a CPU fault writes a record to RAM and resets at once (`src/fault.rs`). To test that
+path again, send `fault panic`, `fault defmt` (a `defmt::panic!`), `fault udf`, `fault bus`,
+`fault spin` (a hang: the watchdog resets), `fault stack [K]` or `fault hpstack K` (a stack
+overflow in thread mode or on the SWI01 executor, K from 0 to 19 shifts it by 8·K bytes), or
+`fault early` (the next boot panics right after its boot line) on VCOM. `fault tear K` resets after
+the next K 16-byte lines of RRAM writes, as a power cut between two lines would; a settings save
+writes a record of 16 lines, the last of which commits it, and a factory reset then zeros each
+other record in 16 lines. Each boot sends
+`D L boot` with the reset reason and the record.
+Run these with the probe detached: an attached debugger catches the fault before the handler runs.
 
 ## Flat store bench
 
@@ -135,8 +148,9 @@ See the [BLE contract](../../specs/ble-interface.md) and
 - Use the internal LF RC clock with MPSL calibration. `ExternalXtal` connections
   fail with HCI `0x3E` unless the DK's `OSCILLATORS` INTCAP registers are set
   before MPSL starts.
-- Keep `nrf-sdc`'s `central` feature for `LeCreateConnCancel`. MPSL must own the
-  sole `critical-section` implementation.
+- Keep `nrf-sdc`'s `central` feature for `LeCreateConnCancel`.
+- The board crate provides the one `critical-section` implementation, `src/cs_impl.rs`;
+  nrf-mpsl's `critical-section-impl` feature stays off, because its mask drops `RADIO_0`.
 - Settings and one bond slot live in RRAM above the image and survive reflashes.
   An occupied slot refuses new pairings. Clear it with **Forget phone** in
   Settings → Connections, or a factory reset.
@@ -152,6 +166,8 @@ USBHS needs AHB ≥ 30 MHz; this board uses 128 MHz. VBUS gates core access; VRE
 wake the task when J3 is empty. `BULK_OUT_BURST_PACKETS` in `src/usb/mod.rs` sets the bulk OUT
 burst and so the RAM use.
 Prototype VID/PID is `1209:0001`. MS OS 2.0 descriptors bind WinUSB on Windows.
+BLE and USB run at once: the link engine serves both, and a second transfer on either link gets
+`busy`.
 
 ### Bring-up
 

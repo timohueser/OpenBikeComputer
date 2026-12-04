@@ -1,0 +1,6 @@
+name = "Basisregistratie Gewaspercelen, definitief 2025"
+sources = ["brp-nl"]
+coverage = "European Netherlands"
+version = "b1880ecd38c6f9fc2860ca2e008d287e84e98714f05cb52b68db88075f3ae901"
+bytes_estimate = 2932801536
+urls = ["https://service.pdok.nl/rvo/gewaspercelen/atom/downloads/brpgewaspercelen_definitief_2025.gpkg"]

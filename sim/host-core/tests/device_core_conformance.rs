@@ -263,7 +263,7 @@ impl CoreHarness {
         if let Some(effect) = effects.settings.take() {
             self.served.insert("settings");
             match effect {
-                SettingsEffect::PersistRevision { token, revision } => {
+                SettingsEffect::PersistRevision { token, revision, .. } => {
                     self.state.settings_token = Some(token);
                     self.settings_writes.push(revision);
                     persisted = Some(revision);

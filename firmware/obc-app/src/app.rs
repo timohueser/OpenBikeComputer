@@ -1954,7 +1954,7 @@ impl App {
         self.settings = Settings::FACTORY;
         self.wall_clock.set(self.settings.local_clock(), self.ui.now_ms);
         self.sync_find_preferences();
-        self.settings_ops.note_edited();
+        self.settings_ops.note_factory_reset();
         if self.state.bond_status != BondStatus::RestartRequired {
             screen::apply(&mut self.ui.stack, screen::setup::go_to(&self.settings));
             self.ui.cancel_holds();
@@ -3738,7 +3738,7 @@ mod tests {
         fn drain(&mut self, app: &mut App) -> Option<u16> {
             let (in_subtree, now_ms) = (app.ui.top_is_settings(), app.ui.now_ms);
             let effect = app.settings_ops.next_effect(in_subtree, now_ms)?;
-            let crate::settings::SettingsEffect::PersistRevision { token, revision } = effect;
+            let crate::settings::SettingsEffect::PersistRevision { token, revision, .. } = effect;
             self.token = Some(token);
             Some(revision)
         }
