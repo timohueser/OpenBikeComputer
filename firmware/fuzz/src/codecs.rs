@@ -1,6 +1,7 @@
 //! The small decoders, one selector byte each: the BLE descriptors and sensor profiles, the
 //! settings blob and the arm marker in RRAM, and the GPS and sensor chips.
 
+use obc_app::crc16::crc16;
 use obc_app::dfu::{decode_arm_marker, encode_arm_marker, ArmMarker, ARM_MARKER_LEN};
 use obc_app::settings::{self, Settings};
 use obc_ble::sensors::{
@@ -54,18 +55,6 @@ fn ble_sensors(input: &mut Input<'_>) {
             let _ = cadence.update(crank);
         }
     }
-}
-
-/// CRC-16/CCITT-FALSE, as `obc-app` frames the settings blob and the arm marker.
-fn crc16(data: &[u8]) -> u16 {
-    let mut crc = 0xFFFFu16;
-    for &byte in data {
-        crc ^= (byte as u16) << 8;
-        for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 };
-        }
-    }
-    crc
 }
 
 /// `seal` is the payload length to stamp the CRC behind. Each stored version has its own length,
