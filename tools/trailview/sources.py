@@ -661,6 +661,8 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             # A single orchard block can include woodland.
             compatible = fine.copy()
             compatible[codes["orchard"], codes["forest"]] = False
+        elif entry["source"] == "topo50-lv":
+            compatible = refinements({"sand": ["sparse"], "marsh": ["bog", "wet-grassland"]}, codes)
         elif entry["source"] == "forest-register-lv":
             compatible = fine.copy()
             woodland = [codes[name] for name in ("broadleaf-forest", "needleleaf-forest", "mixed-forest")]
@@ -862,7 +864,12 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
     the bounds and whose `field` the legend may name, as GeoJSON in EPSG:4326 with that field, simplified
     by `tolerance` degrees: `features-NNNNN.geojson`, ARCHIVE_PAGE each in the order of their ids. The
     file is read from its copy in `work`: a read in a deflated member inflates it from its start."""
-    geopackage = {"geology-nl": "GKNederlandGeolVlak.gpkg", "geology-ch": "GC-V-CH/de/GeoCover_CH.gpkg", "land-cover-de": "lbm-de_2024/LBMDE.gpkg"}.get(entry["source"])
+    dataset = {
+        "geology-nl": "GKNederlandGeolVlak.gpkg",
+        "geology-ch": "GC-V-CH/de/GeoCover_CH.gpkg",
+        "land-cover-de": "lbm-de_2024/LBMDE.gpkg",
+        "topo50-lv": "Topo50_2_izd_ArcGis_File_Db/Topo50_cikls_2.gdb",
+    }.get(entry["source"])
     if entry["source"] == "land-cover-hr":
         from .croatia import topographic_cover
 
@@ -876,7 +883,7 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
 
         path = tuscany_shape(archive, work, entry["layer"])
     else:
-        path = unpack(archive, work, geopackage)
+        path = unpack(archive, work, dataset)
     for page in out.glob("features-*.geojson"):
         page.unlink()
     layers = [entry["layer"]]
@@ -940,8 +947,8 @@ def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
             for geometry, value in zip(shapely.to_geojson(geometries).tolist(), values.tolist())]}).encode())
 
 
-def unpack(archive, work, geopackage=None):
-    """The path of the selected GeoPackage or the sole GeoPackage/FileGDB, unpacked into `work` once:
+def unpack(archive, work, dataset=None):
+    """The path of the selected or sole GeoPackage/FileGDB, unpacked into `work` once:
     `.complete` marks a whole copy, which every later capture reads without the zip. A file already
     there with its size stays, so a stopped unpack resumes."""
     import shutil
@@ -950,9 +957,13 @@ def unpack(archive, work, geopackage=None):
         (top,) = [path for path in work.iterdir() if path.name.endswith((".gpkg", ".gdb"))]
         return str(top)
     with zipfile.ZipFile(archive) as z:
-        if geopackage:
-            # GeoCover distributes the same layers in German and French, with Windows path separators.
-            members = [(Path(geopackage).name, m) for m in z.infolist() if m.filename.replace("\\", "/") == geopackage]
+        if dataset:
+            # Archives can nest the selected dataset and use Windows path separators.
+            members = []
+            for member in z.infolist():
+                name = member.filename.replace("\\", "/")
+                if not member.is_dir() and (name == dataset or name.startswith(dataset + "/")):
+                    members.append((Path(dataset).name + name[len(dataset):], member))
         else:
             members = [(m.filename, m) for m in z.infolist()
                        if not m.is_dir() and m.filename.split("/")[0].endswith((".gpkg", ".gdb"))]

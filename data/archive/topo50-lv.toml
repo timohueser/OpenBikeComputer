@@ -1,0 +1,4 @@
+name = "Topogrāfiskā karte 1:50 000, 2. izdevums, Esri file geodatabase"
+sources = ["topo50-lv"]
+coverage = "Latvia"
+urls = ["https://s3.storage.pub.lvdc.gov.lv/lgia-opendata/citi/1_50000_v2/1_50000_v2_arcgis_file_db.zip"]
