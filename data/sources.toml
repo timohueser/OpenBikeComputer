@@ -2220,6 +2220,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-cover-hr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Croatian Basic Topographic Database (TTB) land-cover polygons at 1:10 000 for TrailView ground"
+licence = "LicenseRef-HR-Otvorena-dozvola"
+licence_url = "https://narodne-novine.nn.hr/clanci/sluzbeni/2017_07_67_1577.html"
+attribution = "Državna geodetska uprava, TTB land cover (27 March 2024), https://geoportal.dgu.hr/services/atom/lcv/xml. Reclassified for TrailView under the Croatian Open Licence."
+obligations = "Credit DGU, link the source and Croatian Open Licence, state the supplied last-modified date and identify changes."
+fetch = { kind = "capture", url = "https://geoportal.dgu.hr/services/atom/INSPIRE_Land_Cover_Vector_%28LCV%29.zip" }
+extent = [13.35, 42.37, 19.46, 46.56]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "sigpac-es"
 kind = "data"
 group = "Land cover and imagery"
