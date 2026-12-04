@@ -656,6 +656,155 @@ keep = "prepared"
 redistribute = true
 
 [[source]]
+id = "bdot-pl-wood"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BDOT10k woodland by stand type at 1:10 000"
+licence = "LicenseRef-GUGiK-free-use"
+licence_url = "https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/"
+attribution = "BDOT10k © Główny Urząd Geodezji i Kartografii, adapted for TrailView"
+obligations = "GUGiK permits any use"
+fetch = { kind = "http", url = "https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTLZ_A.gpkg" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "bdot-pl-orchard"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BDOT10k orchards at 1:10 000"
+licence = "LicenseRef-GUGiK-free-use"
+licence_url = "https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/"
+attribution = "BDOT10k © Główny Urząd Geodezji i Kartografii, adapted for TrailView"
+obligations = "GUGiK permits any use"
+fetch = { kind = "http", url = "https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTUT_A.gpkg" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "bdot-pl-scrub"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BDOT10k dwarf mountain pine and shrub cover at 1:10 000"
+licence = "LicenseRef-GUGiK-free-use"
+licence_url = "https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/"
+attribution = "BDOT10k © Główny Urząd Geodezji i Kartografii, adapted for TrailView"
+obligations = "GUGiK permits any use"
+fetch = { kind = "http", url = "https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTRK_A.gpkg" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "bdot-pl-scree"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BDOT10k scree and stony, sandy or gravelly ground at 1:10 000"
+licence = "LicenseRef-GUGiK-free-use"
+licence_url = "https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/"
+attribution = "BDOT10k © Główny Urząd Geodezji i Kartografii, adapted for TrailView"
+obligations = "GUGiK permits any use"
+fetch = { kind = "http", url = "https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTGN_A.gpkg" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "smgp-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "SMGP 1:50 000 for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://api.dane.gov.pl/1.4/datasets/1574"
+attribution = "© Państwowy Instytut Geologiczny – PIB, SMGP 1:50 000 (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/smgp50k/MapServer/5" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "mlp-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "MLP 1:50 000 for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://metadane.pgi.gov.pl/geonetwork/srv/api/records/e8160092-7acc-11e4-b116-123b93f75cba/formatters/xml"
+attribution = "© Państwowy Instytut Geologiczny – PIB, MLP 1:50 000 (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/mlp50k/MapServer/6" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "mlp-pl-deposits"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "MLP 1:50 000 for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://metadane.pgi.gov.pl/geonetwork/srv/api/records/e8160092-7acc-11e4-b116-123b93f75cba/formatters/xml"
+attribution = "© Państwowy Instytut Geologiczny – PIB, MLP 1:50 000 (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/mlp50k/MapServer/6" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "smgt-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "SMGT Tatry 1:10 000 (zakryta) for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://api.dane.gov.pl/1.4/datasets/1055"
+attribution = "© Państwowy Instytut Geologiczny – PIB, SMGT Tatry 1:10 000 (zakryta) (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/smgt_a_zakryta/MapServer/5" }
+extent = [19.74, 49.16, 20.2, 49.34]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "mpt-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "MPT 2025, 10 m wetland and leaf cover in Poland"
+licence = "LicenseRef-POLSA-NSIS"
+licence_url = "https://cms-nsisplatforma.polsa.gov.pl/api/pages/50?populate=*"
+attribution = "Mapa Pokrycia Terenu 2025 © POLSA, prepared by CBK PAN, reclassified for TrailView"
+obligations = "Credit POLSA and identify processing. Paid disposal of unprocessed copies is excluded."
+fetch = { kind = "http", url = "https://nsisplatforma.polsa.gov.pl/geoserver/NSIS_MPT/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=NSIS_MPT__mpt2025&format=image%2Ftiff&compression=LZW&tiling=true&{part}" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = false
+
+[[source]]
 id = "dtm-pl"
 kind = "data"
 group = "Elevation"
@@ -1522,6 +1671,85 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "bgt-nl-vegetation"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BGT begroeidterreindeel terrain polygons at 1:500 to 1:5 000"
+licence = "CC0-1.0"
+licence_url = "https://api.pdok.nl/kadaster/bgt/ogc/v1?f=html"
+attribution = "Basisregistratie Grootschalige Topografie, bronhouders BGT and Kadaster (PDOK)"
+fetch = { kind = "capture", url = "https://api.pdok.nl/kadaster/bgt/ogc/v1/collections/begroeidterreindeel/items" }
+extent = [3.2, 50.72, 7.24, 53.57]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "bgt-nl-bare"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BGT onbegroeidterreindeel terrain polygons at 1:500 to 1:5 000"
+licence = "CC0-1.0"
+licence_url = "https://api.pdok.nl/kadaster/bgt/ogc/v1?f=html"
+attribution = "Basisregistratie Grootschalige Topografie, bronhouders BGT and Kadaster (PDOK)"
+fetch = { kind = "capture", url = "https://api.pdok.nl/kadaster/bgt/ogc/v1/collections/onbegroeidterreindeel/items" }
+extent = [3.2, 50.72, 7.24, 53.57]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "brp-nl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Final 2025 BRP declared crop parcels for Dutch field use"
+licence = "LicenseRef-public-domain"
+licence_url = "https://service.pdok.nl/rvo/gewaspercelen/atom/basisregistratie_gewaspercelen_brp.xml"
+attribution = "Basisregistratie Gewaspercelen 2025, Rijksdienst voor Ondernemend Nederland (RVO)"
+fetch = { kind = "http", url = "https://service.pdok.nl/rvo/gewaspercelen/atom/downloads/brpgewaspercelen_definitief_2025.gpkg" }
+extent = [3.2, 50.72, 7.24, 53.57]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-nl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed Natura 2000 habitat polygons from the current NDVH package for each site"
+licence = "LicenseRef-public-domain"
+licence_url = "https://data.overheid.nl/dataset/84313-landelijke-habitattypenkaarten-versie-t1"
+attribution = "NDVH habitattypenkaarten, BIJ12, provinces and national site authorities"
+fetch = { kind = "http", url = "https://esri-geoservices-az.bij12.nl/publicfiles/NDVH/FileCache/Public/{part}" }
+extent = [2.74, 50.74, 7.16, 55.66]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "lgn-nl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "LGN2022 natural land cover on the national 5 m grid"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "LGN2022 © Wageningen Environmental Research (doi:10.4121/688363cc-8c79-439f-bb0e-fe5d0deb3161), Schimmelradar redistribution (Zenodo 14851615), recoded for TrailView (CC BY 4.0)"
+obligations = "Credit the original and redistribution, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://zenodo.org/records/14851615/files/LGN2022.tif" }
+extent = [3.2, 50.72, 7.24, 53.57]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-cz"
 kind = "data"
 group = "Land cover and imagery"
@@ -2385,6 +2613,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "protected-biotopes-ax"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Åland protected habitat polygons for broadleaf woodland, rich fens and exposed stone fields"
+licence = "CC-BY-4.0"
+licence_url = "https://www.arcgis.com/sharing/rest/content/items/51d502b573da4640b95d9b06c3fae7f0?f=pjson"
+attribution = "Lagskyddade biotoper © Ålands landskapsregering, selected and adapted for TrailView (CC BY 4.0)"
+obligations = "Credit Ålands landskapsregering, link https://creativecommons.org/licenses/by/4.0/ and identify modifications"
+fetch = { kind = "capture", url = "https://kartor.regeringen.ax/arcgis/rest/services/Miljo/LagskyddadeBiotoper/MapServer/1" }
+extent = [19.44, 59.94, 20.89, 60.48]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "land-cover-fi"
 kind = "data"
 group = "Land cover and imagery"
@@ -2493,6 +2738,22 @@ attribution = "LuTU 2018 fell habitats © Metsähallitus and Syke, adapted for T
 obligations = "Credit the producers, link the licence and identify modifications"
 fetch = { kind = "http", url = "https://wwwd3.ymparisto.fi/d3/gis_data/spesific/LuTU2018_tunturiluontotyypit.zip" }
 extent = [20.2, 65.5, 30.3, 70.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "wetlands-fi"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Finnish open peatbogs, shore wetlands and reeds at 10 m for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://ckan.ymparisto.fi/dataset/maanpeite-soilla-ja-rantakosteikoilla"
+attribution = "Land Cover on Wetlands © Syke, National Land Survey of Finland and Luke, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://wwwd3.ymparisto.fi/d3/gis_data/spesific/kosteikot.zip" }
+extent = [19, 59.5, 31.7, 70.2]
 version = "digest"
 keep = "archive"
 redistribute = true
@@ -2899,4 +3160,37 @@ fetch = { kind = "http", url = "https://geoservices.wallonie.be/geotraitement/sp
 extent = [2.75, 49.45, 6.5, 50.85]
 version = "digest"
 keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-be-wal"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Walloon geological sheets at 1:25 000 for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Carte géologique de Wallonie © Service public de Wallonie (SPW), adapted for TrailView"
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://geoservices.wallonie.be/arcgis/rest/services/SOL_SOUS_SOL/CARTE_GEOLOGIQUE_SIMPLE/MapServer/13" }
+extent = [2.75, 49.45, 6.5, 50.85]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "habitats-be-bru"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Brussels Natura 2000 habitat polygons for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Habitats Natura 2000 © Bruxelles Environnement, adapted for TrailView"
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geoservices-others.irisnet.be/geoserver/BELBSecured/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=BELBSecured:natura_2000_habitat&outputFormat=application%2Fjson&srsName=EPSG%3A4326" }
+extent = [4.24, 50.75, 4.49, 50.92]
+version = "digest"
+keep = "store"
 redistribute = true

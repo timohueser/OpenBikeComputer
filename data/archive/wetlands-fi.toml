@@ -1,0 +1,4 @@
+name = "Land Cover on Wetlands (10 m)"
+sources = ["wetlands-fi"]
+coverage = "Finland"
+urls = ["https://wwwd3.ymparisto.fi/d3/gis_data/spesific/kosteikot.zip"]

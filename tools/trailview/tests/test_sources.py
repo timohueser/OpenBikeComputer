@@ -115,6 +115,22 @@ class HeathTest(unittest.TestCase):
 
 
 class LithologyTest(unittest.TestCase):
+    def test_polish_till_masks_buried_rock_and_an_unmapped_sheet_keeps_the_fallback(self):
+        maps = {"smgp-pl": ["Gliny zwalowe na wapieniach", "Granity", None, "Wapienie", "Wapienie"],
+                "mlp-pl": [None, None, None, 10230, 10120],
+                "smgt-pl": [None, None, None, None, "Dolomity ławicowe, ciemne"]}
+
+        def units(values, entry, bounds, legend, path):
+            return lambda tile: np.array([legend(value) for value in values], np.uint8)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
+                mock.patch.object(sources, "Units", side_effect=units):
+            steps = sources.chain("lithology", GROUND, VOCABULARY, maps.get, [19, 49, 20, 50])
+        rock = np.full(5, L["sandstone"], np.uint8)
+        for step in steps:
+            rock = step(rock, None)
+        self.assertEqual(rock.tolist(), [0, L["granite"], L["sandstone"], L["chalk"], L["dolomite"]])
+
     def test_czech_bedrock_requires_the_national_rock_at_the_surface(self):
         z, x, y = 12, *map(int, geo.mercator(14.813, 50.561, 12))
         bounds = geo.tile_bounds(z, x, y)

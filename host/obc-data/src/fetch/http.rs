@@ -20,7 +20,7 @@ pub struct Expect<'a> {
     /// The SHA-256 of the bytes.
     pub sha256: Option<&'a str>,
     /// The latest `Last-Modified` day, `YYYY-MM-DD`. A response without the header counts as
-    /// modified today.
+    /// modified today unless the expected SHA-256 identifies its bytes.
     pub modified_by: Option<&'a str>,
     pub etag: Option<&'a str>,
     pub bytes: Option<u64>,
@@ -565,6 +565,9 @@ impl Http {
         }
         let modified_by = |response: &ureq::http::Response<_>| {
             let modified = header(response, "last-modified").and_then(|value| date::from_http(&value));
+            if modified.is_none() && expect.sha256.is_some() {
+                return Ok(());
+            }
             let modified = modified.unwrap_or_else(|| date::format(date::today()));
             match expect.modified_by.filter(|by| modified.as_str() > *by) {
                 Some(by) => Err(Failure::Final(format!("{url} changed on {modified}, after the version {by}"))),

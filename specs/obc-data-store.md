@@ -137,7 +137,7 @@ Which version a fetch gets:
   version, the fetch takes the latest day across its URLs, using each URL’s archive day when available
   and otherwise the `Last-Modified` day from `HEAD`. With `--refresh`, it uses `HEAD` for every URL. A failed `HEAD` gets one retry except on 404.
   A date version accepts a file that changed on or before that day. A later file fails the fetch
-  before its body is read. A response without `Last-Modified` counts as changed today. A `HEAD`
+  before its body is read. A response without `Last-Modified` counts as changed today unless its expected SHA-256 identifies the bytes. A `HEAD`
   that returns 405 gives no size, `ETag` or day. If the unversioned fetch of a `keep = "archive"`
   file uses `HEAD` and gets neither a strong `ETag` nor a day, the fetch refuses
   and names `obc data archive get` with the dataset that lists the source.
@@ -195,7 +195,7 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
 
 | Source | `NAME=VALUE` | Program | Packages | Query |
 | --- | --- | --- | --- | --- |
-| Each source of `data/trailview/ground.json` with the `protocol` `arcgis-features` or `archive-features` | `bbox`, `ground` | `tools/trailview/ground.py --source ID --fetch` | group `trailview` | `bbox=W,S,E,N&ground=DIGEST` |
+| Each source of `data/trailview/ground.json` with the `protocol` `arcgis-features`, `bgt-features` or `archive-features` | `bbox`, `ground` | `tools/trailview/ground.py --source ID --fetch` | group `trailview` | `bbox=W,S,E,N&ground=DIGEST` |
 | `corine-land-cover` | None | `tools/clms.py --fetch` | None | `dataset=0407d497d3c44bcd93ce8fd5bf78596a&file=3d9e2413-46ca-4f6e-abf8-b6eb429a4e48` |
 
 - `bbox` is `WEST,SOUTH,EAST,NORTH` in degrees.
@@ -220,6 +220,7 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
 - `arcgis-features` asks the service, pages by object id, and asks again for the ids that an
   answer lacks. It leaves out an id that the service no longer has, up to 0.1 % of the ids, and
   fails above that.
+- `bgt-features` follows the PDOK collection’s GeoJSON pages for the box and the fixed survey instant. It keeps existing terrain polygons with a mapped physical cover.
 - `archive-features` reads the zip of the `fetch.url` of the source in the [archive](obc-data-archive.md#archive),
   never upstream. Without that file in the archive, the fetch fails and names the fix. The
   capture reads the `layer` of the one GeoPackage or FileGDB of the zip, 5000 features to a page,
