@@ -294,7 +294,11 @@ Commission exists under Art. 45 GDPR. The
 your message to `contact.openbikecomputer.com`. This is a Cloudflare Worker of Cloudflare,
 Inc. (section 4), which acts as a processor under Art. 28 GDPR. Cloudflare receives your IP
 address with the form. The Worker checks the form and has Cloudflare send it as an e-mail to
-the controller. It stores nothing, and its logs and traces at Cloudflare are switched off. To
+the controller. Cloudflare Email Routing forwards this e-mail to a **Gmail** mailbox of Google
+Ireland Limited, Gordon House, Barrow Street, Dublin 4, Ireland. Google may process the data
+at Google LLC in the USA, which is certified under the EU-U.S. Data Privacy Framework
+(section 4). The [privacy policy of Google](https://policies.google.com/privacy) applies in
+addition. The Worker stores nothing, and its logs and traces at Cloudflare are switched off. To
 limit misuse, Cloudflare counts the requests of each IP address to
 `contact.openbikecomputer.com` for up to 60 seconds. The form sets no cookie and stores
 nothing on your device.
