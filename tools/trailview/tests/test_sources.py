@@ -112,6 +112,23 @@ class CombineTest(unittest.TestCase):
         self.assertEqual(cover.tolist(), [M[k] for k in ("bare-rock", "scree", "bare-rock", "sparse", "forest", "sparse")])
 
 
+    def test_slovak_corine_replaces_the_old_edition_before_parcel_refinement(self):
+        surveys = {"corine-land-cover": ["312", "222", "221", "231", "222"],
+                   "land-cover-sk": [311, 211, 221, 231, None],
+                   "lpis-sk": [None, None, "ovocný sad", "trvalý trávny porast", None]}
+
+        def pixels(files, legend):
+            return lambda tile: np.array([0 if v is None else legend(v) for v in files], np.uint8)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
+                mock.patch.object(sources, "Raster", side_effect=lambda e, f, l, *args: pixels(f, l)), \
+                mock.patch.object(sources, "Units", side_effect=lambda f, e, b, l, p: pixels(f, l)):
+            steps = sources.chain("material", GROUND, VOCABULARY, surveys.get, [16.8, 47.7, 22.6, 49.7])
+        cover = np.array([M[k] for k in ("forest", "arable", "arable", "grassland", "arable")], np.uint8)
+        for step in steps:
+            cover = step(cover, None)
+        self.assertEqual(cover.tolist(), [M[k] for k in ("broadleaf-forest", "arable", "orchard", "pasture", "orchard")])
+
     def test_active_croatian_parcels_mask_older_crops_but_keep_rock_in_karst_pasture(self):
         surveys = {"cadastre-hr": [105, 103, 107, 602, 105, 602, 602],
                    "land-cover-hr": [None, "222", "332", "321", "223", None, None],

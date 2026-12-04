@@ -1012,6 +1012,74 @@ keep = "prepared"
 redistribute = true
 
 [[source]]
+id = "geology-sk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GM50 geological units at 1:50,000 for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://www.geology.sk/licencie-a-citacie-2/"
+attribution = "Geologická mapa SR M 1:50 000 © Štátny geologický ústav Dionýza Štúra, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://ags.geology.sk/arcgis/rest/services/GeologickeMapy/GM50/MapServer/49" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-sk-sand"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GM50 geological units at 1:50,000 for TrailView exposed sand"
+licence = "CC-BY-4.0"
+licence_url = "https://www.geology.sk/licencie-a-citacie-2/"
+attribution = "Geologická mapa SR M 1:50 000 © Štátny geologický ústav Dionýza Štúra, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://ags.geology.sk/arcgis/rest/services/GeologickeMapy/GM50/MapServer/49" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "land-cover-sk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "CORINE Slovakia 2024 status polygons for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://rpi.gov.sk/metadata/e1da7c67-7566-42bd-8835-ec0db5dcfff8"
+attribution = "CORINE Land Cover 2024, Slovenská agentúra životného prostredia and Copernicus, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://geos.sazp.sk/geoserver/corine/clc2024/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=corine:clc2024&outputFormat=application%2Fjson&srsName=CRS:84&propertyName=geom,code_24&bbox={part},CRS:84" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "lpis-sk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "LPIS 2026 reference blocks for TrailView vineyards and orchards"
+licence = "CC-BY-4.0"
+licence_url = "https://data.slovensko.sk/datasety/cd7bf7e8-3ad3-4e6b-80ac-9398e642d841"
+attribution = "LPIS 2026, Pôdohospodárska platobná agentúra, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://data.slovensko.sk/download?id=de20c30e-284c-43d9-9462-92dfd03ce5ab" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "digest"
+start = "0e4af158c7d42d9141f4718b02b151f7b94f6b1d379f7cfef5b82b90e5d6480c"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "dtm-sk"
 kind = "data"
 group = "Elevation"

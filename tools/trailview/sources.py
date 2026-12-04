@@ -256,6 +256,9 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
+        if entry["source"] == "land-cover-sk":
+            # Only a classified status polygon can supersede the older CORINE survey.
+            where = "code_24 IS NOT NULL"
         biotopes = entry["source"] in ("open-biotopes-lu", "forest-biotopes-lu")
         columns = [field]
         if entry["source"] == "forest-register-lv":
@@ -665,9 +668,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if survey == "egt-surface" and entry["field"] in ("lito200", "litoloogia"):
             # Thin drift and outcrops supersede coarser deposits while keeping the bedrock palette.
             legend.exact.update({"20000": CODES - 1, "30000": CODES - 1})
-        if entry["source"] == "arkod-hr":
-            # An active parcel with an unrendered use (such as cleared vines) still masks the
-            # older survey. The reserved byte matches no material refinement.
+        if entry["source"] in ("arkod-hr", "land-cover-sk"):
+            # An unrendered class within the newer survey still masks the older survey.
+            # The reserved byte matches no material refinement.
             identify = legend
             legend = lambda value, identify=identify: identify(value) or CODES - 1
         if protocol == "osm":
