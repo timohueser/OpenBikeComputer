@@ -393,7 +393,9 @@ impl SettingsStore for RramSettingsStore {
         let settings = settings_ring::record_settings(settings_area(), record);
         match settings {
             Some(_) => defmt::info!("settings: loaded record {=usize} seq {=u32}", record, seq),
-            None => defmt::warn!("settings: record {=usize} seq {=u32} does not decode → factory settings", record, seq),
+            None => {
+                defmt::warn!("settings: record {=usize} seq {=u32} does not decode → factory settings", record, seq)
+            }
         }
         settings
     }
