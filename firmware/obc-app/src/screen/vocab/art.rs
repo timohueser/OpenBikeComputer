@@ -1,7 +1,8 @@
 //! The small drawings of the screens: this bike computer, the parked bike, the three sensors at
 //! any scale, the signs of the route cards, the line icons of the settings rows and the credit
-//! pages, the compass dial of the update waits and the memory card. Each is plotted from
-//! primitives, so a drawing costs code and no bitmap; most are shape data for one plotter.
+//! pages, the icons of the main menu's stations, the compass dial of the update waits and the
+//! memory card. Each is plotted from primitives, so a drawing costs code and no bitmap; most are
+//! shape data for one plotter.
 
 use embedded_graphics::prelude::Point;
 use obc_render::{rect, Surface};
@@ -11,9 +12,9 @@ use crate::screen::palette::{self, rgb565};
 use crate::screen::settings::bike_icons;
 use crate::settings::BikeType;
 
-/// The light metal of the sensors. It is the grey that the theme mapping swaps with
-/// [`palette::CONTOUR`], so the two greys stay apart in Dark.
-const STEEL: u16 = rgb565(170, 170, 170);
+/// The light metal of the sensors and of a needle's lit side. It is the grey that the theme
+/// mapping swaps with [`palette::CONTOUR`], so the two greys stay apart in Dark.
+pub(crate) const STEEL: u16 = rgb565(170, 170, 170);
 
 /// The width and the height of [`bike_computer`].
 pub(crate) const OBC_ICON: (i32, i32) = (26, 38);
@@ -202,6 +203,28 @@ pub(crate) fn icon(cv: &mut impl Surface, icon: Icon, c: Point, ink: u16, bg: u1
     plot(cv, drawing, Pen { x: c.x - 12, y: c.y - 10, k: 1.0 }, &[bg, ink]);
 }
 
+/// An entry of the main menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Station {
+    Routes,
+    Rides,
+    Map,
+    Peaks,
+    Settings,
+}
+
+/// Draw the icon of `station` centred on `c`, 36 × 32 px, in `ink` over the colour `bg`.
+pub(crate) fn station(cv: &mut impl Surface, station: Station, c: Point, ink: u16, bg: u16) {
+    let drawing = match station {
+        Station::Routes => ROUTES,
+        Station::Rides => RIDES,
+        Station::Map => MAP_PIN,
+        Station::Peaks => PEAKS,
+        Station::Settings => COG,
+    };
+    plot(cv, drawing, Pen { x: c.x - 18, y: c.y - 16, k: 1.0 }, &[bg, ink]);
+}
+
 /// A part of a drawing, in tenths of a unit. Parts with an edge get a 1 px dark rim.
 #[derive(Clone, Copy)]
 enum Shape {
@@ -217,6 +240,8 @@ enum Shape {
     Circle([i16; 2], i16),
     /// A bar with round ends and its edge: from, to, then the half-width.
     Bar([i16; 4], i16),
+    /// A bar with round ends and no edge: from, to, then the half-width.
+    Thick([i16; 4], i16),
     Line([i16; 4]),
     /// A line drawn only at 2x or more, where the detail has room.
     Fine([i16; 4]),
@@ -466,6 +491,81 @@ const CODE: &[(Shape, Paint)] = &[
     (Stroke([140, 20, 100, 180]), FG),
 ];
 
+/// A switchback road from a start dot up to a destination pin.
+const ROUTES: &[(Shape, Paint)] = &[
+    (Dot([50, 270], 40), FG),
+    (Thick([50, 270, 240, 270], 10), FG),
+    (Thick([240, 270, 275, 235], 10), FG),
+    (Thick([275, 235, 240, 200], 10), FG),
+    (Thick([240, 200, 120, 200], 10), FG),
+    (Thick([120, 200, 85, 165], 10), FG),
+    (Thick([85, 165, 120, 130], 10), FG),
+    (Thick([120, 130, 255, 130], 10), FG),
+    (Dot([270, 60], 60), FG),
+    (Triangle([215, 85, 325, 85, 270, 150]), FG),
+    (Dot([270, 58], 22), BG),
+];
+
+/// A bicycle, side on.
+const RIDES: &[(Shape, Paint)] = &[
+    (Dot([80, 210], 80), FG),
+    (Dot([80, 210], 50), BG),
+    (Dot([280, 210], 80), FG),
+    (Dot([280, 210], 50), BG),
+    (Thick([80, 210, 135, 105], 10), FG),
+    (Thick([135, 105, 240, 105], 10), FG),
+    (Thick([240, 105, 175, 210], 10), FG),
+    (Thick([135, 105, 175, 210], 10), FG),
+    (Thick([240, 105, 280, 210], 10), FG),
+    (Thick([228, 62, 240, 105], 10), FG),
+    (Thick([228, 62, 268, 62], 10), FG),
+    (Thick([105, 70, 160, 70], 10), FG),
+    (Thick([135, 105, 130, 75], 10), FG),
+    (Dot([175, 210], 20), FG),
+];
+
+/// A three-fold map with a place pin standing on it. The pin's halo is cut from the map first.
+const MAP_PIN: &[(Shape, Paint)] = &[
+    (Triangle([10, 130, 115, 95, 115, 275]), FG),
+    (Triangle([10, 130, 115, 275, 10, 310]), FG),
+    (Triangle([115, 95, 225, 130, 225, 310]), FG),
+    (Triangle([115, 95, 225, 310, 115, 275]), FG),
+    (Triangle([225, 130, 335, 95, 335, 275]), FG),
+    (Triangle([225, 130, 335, 275, 225, 310]), FG),
+    (Stroke([110, 100, 110, 272]), BG),
+    (Stroke([220, 135, 220, 305]), BG),
+    (Dot([250, 85], 95), BG),
+    (Triangle([165, 120, 335, 120, 250, 250]), BG),
+    (Dot([250, 85], 70), FG),
+    (Triangle([190, 115, 310, 115, 250, 215]), FG),
+    (Dot([250, 82], 25), BG),
+];
+
+/// Two summits, the near one with a snow line. The near summit's rim is cut from the far one.
+const PEAKS: &[(Shape, Paint)] = &[
+    (Triangle([185, 300, 265, 140, 350, 300]), FG),
+    (Triangle([0, 300, 135, 12, 270, 300]), BG),
+    (Triangle([10, 300, 135, 30, 260, 300]), FG),
+    (Stroke([70, 190, 100, 160]), BG),
+    (Stroke([100, 160, 135, 195]), BG),
+    (Stroke([135, 195, 170, 160]), BG),
+    (Stroke([170, 160, 200, 190]), BG),
+    (Stroke([70, 200, 100, 170]), BG),
+    (Stroke([100, 170, 135, 205]), BG),
+    (Stroke([135, 205, 170, 170]), BG),
+    (Stroke([170, 170, 200, 200]), BG),
+];
+
+/// A cog: eight teeth around a punched hub.
+const COG: &[(Shape, Paint)] = &[
+    (Thick([180, 30, 180, 290], 25), FG),
+    (Thick([50, 160, 310, 160], 25), FG),
+    (Thick([88, 68, 272, 252], 25), FG),
+    (Thick([272, 68, 88, 252], 25), FG),
+    (Dot([180, 160], 105), FG),
+    (Dot([180, 160], 45), BG),
+];
+
 /// The update waits' dial, about its centre in pixels.
 const DIAL: &[(Shape, Paint)] = &[
     (Circle([0, 0], 500), Rule),
@@ -536,8 +636,11 @@ impl Pen {
             Bar([u0, v0, u1, v1], half) => {
                 let half = half as f32 * self.k / 10.0;
                 let (a, b) = (self.p(u0, v0), self.p(u1, v1));
-                self.slab(cv, a, b, half + 1.0, edge);
-                self.slab(cv, a, b, half, color);
+                slab(cv, a, b, half + 1.0, edge);
+                slab(cv, a, b, half, color);
+            }
+            Thick([u0, v0, u1, v1], half) => {
+                slab(cv, self.p(u0, v0), self.p(u1, v1), half as f32 * self.k / 10.0, color);
             }
             Line([u0, v0, u1, v1]) => cv.line(self.p(u0, v0), self.p(u1, v1), color),
             Fine([u0, v0, u1, v1]) if self.k >= 2.0 => cv.line(self.p(u0, v0), self.p(u1, v1), color),
@@ -562,17 +665,17 @@ impl Pen {
             }
         }
     }
+}
 
-    /// A bar of half-width `half` px from `a` to `b`, with round ends.
-    fn slab(&self, cv: &mut impl Surface, a: Point, b: Point, half: f32, color: u16) {
-        let (dx, dy) = ((b.x - a.x) as f32, (b.y - a.y) as f32);
-        let len = libm::sqrtf(dx * dx + dy * dy).max(1.0);
-        let n = Point::new(libm::roundf(-dy / len * half) as i32, libm::roundf(dx / len * half) as i32);
-        cv.triangle(a + n, b + n, b - n, color);
-        cv.triangle(a + n, b - n, a - n, color);
-        cv.disc(a, half as u32, color);
-        cv.disc(b, half as u32, color);
-    }
+/// A bar of half-width `half` px from `a` to `b`, with round ends.
+pub(crate) fn slab(cv: &mut impl Surface, a: Point, b: Point, half: f32, color: u16) {
+    let (dx, dy) = ((b.x - a.x) as f32, (b.y - a.y) as f32);
+    let len = libm::sqrtf(dx * dx + dy * dy).max(1.0);
+    let n = Point::new(libm::roundf(-dy / len * half) as i32, libm::roundf(dx / len * half) as i32);
+    cv.triangle(a + n, b + n, b - n, color);
+    cv.triangle(a + n, b - n, a - n, color);
+    cv.disc(a, half as u32, color);
+    cv.disc(b, half as u32, color);
 }
 
 /// The route sheet's width and height.
