@@ -225,10 +225,10 @@ fn mid_ride_accept_opens_the_save_swap_prompt() {
 fn failure_tiers_swap_the_confirm_for_the_right_card() {
     let bytes = fixture();
     // With no distance cap, exhaustion is the range tier: running out of the router's fixed table
-    // is the device's honest "too far", so it and only it shows "Too far to route here".
-    for (err, tier, expect_too_far) in
-        [(NavError::Exhausted, "range (exhausted)", true), (NavError::NoPath, "generic", false)]
-    {
+    // is the device's honest "too far", so it and only it shows "Too far to route here". A failed
+    // map read names the card.
+    for err in [NavError::Exhausted, NavError::NoPath, NavError::Read] {
+        let tier = format!("{err:?}");
         let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
         common::mount_store(&mut app);
         let mut host = Planner::default();
@@ -236,12 +236,7 @@ fn failure_tiers_swap_the_confirm_for_the_right_card() {
         let _req = request_route(&mut app, &mut host);
         answer(&mut app, &mut host, Err(err));
         match app.top_screen() {
-            Screen::NavFail(card) => assert_eq!(
-                card.shows_too_far(),
-                expect_too_far,
-                "{tier}: the card must show the {} tier",
-                if expect_too_far { "range" } else { "generic" }
-            ),
+            Screen::NavFail(card) => assert_eq!(card.error(), err),
             _ => panic!("{tier}: failure swaps in the card"),
         }
         assert_eq!(app.active_route_index(), None, "{tier}: nothing activates on failure");

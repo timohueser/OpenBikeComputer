@@ -1687,9 +1687,7 @@ impl App {
                     prev,
                 ))
             }
-            // Exhaustion is the device's honest "too far"; everything else is the generic tier.
-            Err(NavError::Exhausted) => Screen::NavFail(crate::screen::NavFailScreen::too_far()),
-            Err(_) => Screen::NavFail(crate::screen::NavFailScreen::not_found()),
+            Err(error) => Screen::NavFail(crate::screen::NavFailScreen::new(error, false)),
         };
         self.ui.stack[i] = screen;
         self.ui.map_dirty = true;
@@ -1731,10 +1729,8 @@ impl App {
         let screen = match (result, chooser) {
             (Ok(preview), Some(d)) => Screen::DetourPreview(crate::screen::DetourPreviewScreen::new(&d, preview)),
             // No chooser below (stack surgery raced the answer): treat as the generic failure.
-            (Ok(_), None) | (Err(NavError::NoPath), _) => {
-                Screen::NavFail(crate::screen::NavFailScreen::detour_not_found())
-            }
-            (Err(NavError::Exhausted), _) => Screen::NavFail(crate::screen::NavFailScreen::detour_too_far()),
+            (Ok(_), None) => Screen::NavFail(crate::screen::NavFailScreen::new(NavError::NoPath, true)),
+            (Err(error), _) => Screen::NavFail(crate::screen::NavFailScreen::new(error, true)),
         };
         self.ui.stack[i] = screen;
         self.ui.map_dirty = true;
