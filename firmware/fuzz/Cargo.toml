@@ -34,6 +34,11 @@ obcm-testkit = { path = "../../host/obcm-testkit" }
 obc-dem = { path = "../../host/obc-dem", default-features = false }
 embedded-graphics = "0.8"
 heapless = "0.9"
+# The board's vendored copy, the one the device runs.
+trouble-host = { path = "../obc-fw-nrf54l/vendor/trouble-host", features = ["peripheral"] }
+# The host implementations the BLE host links against.
+critical-section = { version = "1", features = ["std"] }
+embassy-time = { version = "0.5.1", features = ["std", "generic-queue-8"] }
 
 [[bin]]
 name = "link"
@@ -122,6 +127,13 @@ bench = false
 [[bin]]
 name = "app_frame"
 path = "fuzz_targets/app_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "att"
+path = "fuzz_targets/att.rs"
 test = false
 doc = false
 bench = false
