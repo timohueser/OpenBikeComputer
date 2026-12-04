@@ -68,6 +68,9 @@ The device resets into `obc-boot` to install it; see its README for LED codes.
 Unsigned packages and triggers during recording are refused. If VCOM returns
 nothing and RTT has no `dfu:` line, power-cycle the DK to clear the CDC bridge.
 
+`rram-tear <lines>\n` resets the chip after that many 16-byte lines of the next RRAM write, as a
+power cut would; a settings save writes a record of 16 lines, the last of which commits it.
+
 ## Flat store bench
 
 ```sh
