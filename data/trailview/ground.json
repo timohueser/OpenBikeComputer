@@ -417,6 +417,32 @@
         }
       },
       {
+        "source": "land-cover-hr",
+        "protocol": "archive-features",
+        "layer": "LandCoverUnit",
+        "field": "cover",
+        "combine": "refine",
+        "about": "DGU's topographic polygons type compatible WorldCover pixels before CORINE. The capture keeps marshes for the wetland pass.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["221", "vineyard"], ["222", "orchard"], ["223", "olive-grove"],
+            ["311", "broadleaf-forest"], ["312", "needleleaf-forest"], ["313", "mixed-forest"],
+            ["321", "rough-grass"], ["323", "sclerophyllous-scrub"],
+            ["331", "sand"], ["332", "bare-rock"], ["411", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-hr",
+        "protocol": "archive-features",
+        "layer": "LandCoverUnit",
+        "field": "cover",
+        "combine": "authority",
+        "on": ["grassland", "sparse", "marsh"],
+        "legend": {"match": "code", "classes": [["411", "marsh"]]}
+      },
+      {
         "source": "corine-land-cover",
         "survey": "corine",
         "protocol": "raster",
