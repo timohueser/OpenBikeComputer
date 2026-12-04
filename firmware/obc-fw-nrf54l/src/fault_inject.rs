@@ -22,15 +22,14 @@ fn say(args: core::fmt::Arguments) {
 }
 
 /// Send the boot line, then panic once if `fault early` asked for it.
-pub(crate) async fn boot() {
-    if let Some(r) = crate::fault::restart() {
-        say(format_args!("L boot {:?} reas=0x{:x} rec={:?}", r.reset, r.resetreas, r.record.map(|r| r.kind)));
-        if let Some(r) = r.record {
-            say(format_args!(
-                "L rec pc=0x{:08x} lr=0x{:08x} cfsr=0x{:08x} hfsr=0x{:08x} far=0x{:08x}",
-                r.pc, r.lr, r.cfsr, r.hfsr, r.far
-            ));
-        }
+pub(crate) async fn boot(restart: crate::fault::Restart) {
+    let r = restart;
+    say(format_args!("L boot {:?} reas=0x{:x} rec={:?}", r.reset, r.resetreas, r.record.map(|r| r.kind)));
+    if let Some(r) = r.record {
+        say(format_args!(
+            "L rec pc=0x{:08x} lr=0x{:08x} cfsr=0x{:08x} hfsr=0x{:08x} far=0x{:08x}",
+            r.pc, r.lr, r.cfsr, r.hfsr, r.far
+        ));
     }
     // SAFETY: only `boot` and `command` touch the flag, both on the thread executor.
     let early = unsafe { addr_of_mut!(EARLY).cast::<u32>().read_volatile() } == EARLY_SET;
@@ -63,6 +62,7 @@ async fn command(arg: &str) {
     let k = k.parse().unwrap_or(0);
     match kind {
         "panic" => panic!("injected panic"),
+        "defmt" => defmt::panic!("injected defmt panic"),
         "udf" => udf(),
         "bus" => bus(),
         "stack" => say(format_args!("L stack returned {}", overflow(k))),
