@@ -33,32 +33,25 @@ export const placesOf = text => (text ?? '').split(/\s+/).filter(Boolean).map(pa
 
 /**
  * The checkout of a unit: a worktree on its branch, made from `origin/develop` the first time and
- * brought up to it before each later session, so that a fix on develop and the skill of today
- * reach a unit that started before them. Throws git's message.
+ * brought up to it before each session, so that a fix on develop and the skill of today reach a
+ * unit that started before them. Throws git's message when it cannot make the worktree.
  */
 export function worktreeOf(unit) {
     const name = unit.replace('/', '-'), dir = join(process.env.OBC_TUNE_WORKTREES ?? join(ROOT, '..', 'obc-tune'), name);
-    const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: ['ignore', 'ignore', 'pipe'] });
-    // A fetch fails when another fetch holds the ref; the last fetched develop serves then.
-    try {
-        git(ROOT, 'fetch', 'origin', 'develop');
-    } catch {}
-    if (existsSync(dir)) {
-        // A merge that does not apply is the session's to make: it merges develop before it lands.
+    const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: ['ignore', 'ignore', 'pipe'], timeout: 120_000 });
+    const tried = (...args) => {
         try {
-            git(dir, 'merge', '--no-edit', 'origin/develop');
+            git(...args);
+            return true;
         } catch {
-            try {
-                git(dir, 'merge', '--abort');
-            } catch {}
+            return false;
         }
-        return dir;
-    }
-    try {
-        git(ROOT, 'worktree', 'add', dir, `tune/${name}`);
-    } catch {
-        git(ROOT, 'worktree', 'add', dir, '-b', `tune/${name}`, 'origin/develop');
-    }
+    };
+    // A fetch fails when another fetch holds the ref or the network is down; the last fetched develop serves then.
+    tried(ROOT, 'fetch', 'origin', 'develop');
+    if (!existsSync(dir) && !tried(ROOT, 'worktree', 'add', dir, `tune/${name}`)) git(ROOT, 'worktree', 'add', dir, '-b', `tune/${name}`, 'origin/develop');
+    // A session that ended in the middle of its own merge keeps it. A merge that does not apply is the session's to make.
+    if (!tried(dir, 'rev-parse', '-q', '--verify', 'MERGE_HEAD') && !tried(dir, 'merge', '--no-edit', 'origin/develop')) tried(dir, 'merge', '--abort');
     return dir;
 }
 

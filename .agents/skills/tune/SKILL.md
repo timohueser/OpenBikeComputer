@@ -49,7 +49,8 @@ pack does.
    ```
 
    The step `planner/trailview-stamps` runs the TrailView code of your worktree, and the shots
-   must come from the same code. So set the worktree up once, before the first bake:
+   must come from the same code. The dispatcher merges `develop` into the worktree before each
+   session, so build at the start of every session that bakes or shoots; it takes a minute:
 
    ```sh
    npm ci --prefix builder/web && npm run build:wasm --prefix builder/web
