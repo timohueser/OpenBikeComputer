@@ -247,7 +247,7 @@ class Units(Burn):
     file is a GeoPackage or a zipped Shapefile by its name, else GeoJSON, as the answer of a WFS whose
     name is its query; a store object has no extension."""
 
-    def __init__(self, files, entry, bounds, legend, path):
+    def __init__(self, files, entry, bounds, legend, path, *, where=None):
         import pyogrio
         import shapely
         from pyproj import Transformer
@@ -275,7 +275,7 @@ class Units(Burn):
                                          Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
                 box, to_tiles = transformers[crs]
                 for skip in itertools.count(0, UNITS_CHUNK):
-                    _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box,
+                    _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box, where=where,
                                                             skip_features=skip, max_features=UNITS_CHUNK, **options)
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
                     geometries = shapely.from_wkb(wkb)
@@ -476,6 +476,21 @@ class Heath:
         return out
 
 
+class CzechBedrock:
+    """The national map omits superficial deposits that EGDI maps above the same bedrock.
+    Both maps use the Czech legend key: n_leg_id 112 in GEOČR500 is GU112 in EGDI."""
+
+    def __init__(self, bedrock, egdi, bounds, legend, path):
+        self.bedrock = bedrock
+        entry = {"source": "egdi-geology", "layer": "GeologicUnitView", "field": "geolunitid"}
+        units = {f"GU{int(native):03}": rock for native, rock in legend.classes}
+        self.surface = Units(egdi, entry, bounds, lambda value: units.get(value, 0), path, where="country = 'CZ-CGS'")
+
+    def __call__(self, tile):
+        rock = self.bedrock(tile)
+        return np.where(rock == self.surface(tile), rock, 0)
+
+
 class Survey:
     """The sources of one `survey`, coarsest first: at each texel the finest that names a class proposes."""
 
@@ -522,6 +537,8 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
                 masks[entry["source"]] = propose
         else:
             propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg")
+        if entry["source"] == "geology-cz":
+            propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
         if (name := entry.get("survey")) in surveys:
             surveys[name].sources.append(propose)
             continue
@@ -530,7 +547,14 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         protected = keep
         if "on" in entry:
             protected = keep + [code for name, code in codes.items() if name not in entry["on"]]
-        steps.append(Map(propose, entry["combine"], fine, protected, entry.get("reach_m", 0)))
+        compatible = fine
+        if entry["source"] == "walous-be-wal":
+            # Tall crowns identify leaf type within woodland, including mixed stands. Herb cover
+            # can correct a field edge but does not displace a surveyed orchard, pasture or habitat.
+            woodland = ["forest", "mixed-forest", "broadleaf-forest", "needleleaf-forest"]
+            compatible = refinements({"broadleaf-forest": woodland, "needleleaf-forest": woodland,
+                                      "grassland": [*woodland, "arable"], "arable": [*woodland, "grassland"]}, codes)
+        steps.append(Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0)))
     return steps
 
 
