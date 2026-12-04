@@ -20,6 +20,7 @@
 </script>
 
 <script lang="ts">
+    import CreditText from '../../components/planner/CreditText.svelte';
     import { onMount, untrack } from 'svelte';
     import * as maplibregl from 'maplibre-gl';
     import 'maplibre-gl/dist/maplibre-gl.css';
@@ -371,7 +372,7 @@
 <!-- The map takes this box as a control, after its own credit. The credits of the terrain and `credits` open with the
      credit of the map, at its button. -->
 <div class="maplibregl-ctrl more-credits" bind:this={moreCredits}>
-    <p>{@html more.join(' | ')}</p>
+    <p>{#each more as credit, i (i)}{#if i}{' | '}{/if}{#if credit.includes('<a ')}{@html credit}{:else}<CreditText text={credit} />{/if}{/each}</p>
 </div>
 
 <style>
