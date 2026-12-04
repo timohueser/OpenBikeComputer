@@ -4,15 +4,15 @@
 //!
 //! The task uses a chip's readings as soon as it is present. The presence report, which raises and
 //! clears the rider's warning, calls a chip that was lost and came back answering only once it has
-//! stayed present for [`SETTLE_MS`].
+//! stayed present for [`SETTLE_MS`], or once the device parks (see [`Health::settle`]).
 
 /// Failed transfers in a row before a present chip counts as absent.
 pub const FAIL_LIMIT: u8 = 3;
 
-/// How long a chip that came back must stay present before its warning clears. Chosen so that a
-/// flapping connector, which drops every few seconds, shows one warning card rather than a stream
-/// of them.
-pub const SETTLE_MS: u64 = 60_000;
+/// How long a chip that came back must stay present before its warning clears. Chosen long enough
+/// that a connector flapping every few seconds shows one warning card, not a stream of them, and
+/// short enough that a rider who reseats a plug sees the warning clear.
+pub const SETTLE_MS: u64 = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chip {
@@ -75,6 +75,16 @@ impl Health {
         self.fails[c] = if found { 0 } else { FAIL_LIMIT };
     }
 
+    /// For the way into parking, where no fix cycle runs: a chip that is present counts as settled
+    /// at once, and an absent one counts at once when it next answers, so the next ride starts
+    /// clean.
+    pub fn settle(&mut self) {
+        self.back_at_ms = [None; 3];
+        for chip in Chip::ALL {
+            self.seen[chip as usize] &= self.present(chip);
+        }
+    }
+
     /// A bus that cannot be freed is a failed transfer for every chip on it.
     pub fn bus_fault(&mut self) {
         for chip in Chip::ALL {
@@ -134,5 +144,15 @@ mod tests {
         h.probed(Chip::Gps, false, 0);
         h.probed(Chip::Gps, true, 5_000);
         assert!(h.reported(Chip::Gps, 5_000), "a chip absent from boot counts when it first answers");
+
+        h.probed(Chip::Compass, false, 20_000);
+        h.probed(Chip::Compass, true, 21_000);
+        h.probed(Chip::Altimeter, true, 0);
+        h.probed(Chip::Altimeter, false, 21_000);
+        h.settle();
+        assert!(h.reported(Chip::Compass, 21_000), "parking settles a chip that answers");
+        assert!(!h.reported(Chip::Altimeter, 21_000), "and leaves an absent one absent");
+        h.probed(Chip::Altimeter, true, 30_000);
+        assert!(h.reported(Chip::Altimeter, 30_000), "which counts at once when it answers on the next ride");
     }
 }

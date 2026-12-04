@@ -9,13 +9,14 @@
 //!
 //! The streams, one [`Signal`] mailbox each:
 //!
-//! - GPS fix, barometric altitude and temperature, published coherently by the sensor task on
-//!   each valid fix, so altitude and temperature share the fix's instant. Fresh-fix mailbox:
+//! - GPS fix, barometric altitude and temperature. The sensor task publishes altitude and
+//!   temperature on each fix cycle, just before that cycle's fix if there is one. Fresh-fix mailbox:
 //!   `try_take` yields once, so a source's `poll` returns `Some` only on the tick a sample
 //!   arrived. That is no I²C at the frame rate and no teleport on a stale fix.
 //! - GPS time, published on any NAV-PVT whose time the receiver resolved, independent of the
 //!   position fix, so the clock can set during acquisition.
-//! - Heading, on its own cadence while the rider is stopped, independent of the GPS course.
+//! - Heading, on its own cadence while the rider is stopped and once per fix cycle otherwise,
+//!   independent of the GPS course.
 //! - Heart rate, power and cadence. Two producers, one mailbox each: the board's BLE central
 //!   manager and the `debug-uart` injection path both publish through the same
 //!   [`SampleInjector`], last-writer-wins, and the app cannot tell them apart.
@@ -24,7 +25,8 @@
 //!   ride loop needs one await for the whole set. It is a separate signal, so waiting on it never
 //!   steals a value from the source polls.
 //! - Presence, which chips answer on the I²C bus, published after startup and on each change. It
-//!   drives an on-glass warning that shows for an absent module and clears when it answers again.
+//!   drives an on-glass warning that shows for an absent module and clears once it has answered
+//!   again for a settle time, or when the device parks.
 //!
 //! The handles, all wired in board composition: [`SensorTaskLink`] goes to the I²C sensor task,
 //! [`SampleInjector`] to the BLE central manager and the debug-uart RX task, and

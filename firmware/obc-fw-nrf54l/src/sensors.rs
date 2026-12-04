@@ -5,9 +5,8 @@
 //! All three chips sit on TWIM22 on P1 (SDA P1.04 / SCL P1.03, the clock-capable pin with SDA
 //! adjacent); the GPS TX-Ready line is the single interrupt (P1.05). The decode is host-tested in
 //! [`obc_sensors`], and [`crate::sensor_bus`] bounds and recovers each transfer; this module owns
-//! the chips' transactions and the [`sensor_task`] that
-//! coalesces a GPS fix, a coincident baro reading and a heading into one datapoint and publishes it
-//! through its [`SensorTaskLink`].
+//! the chips' transactions and the [`sensor_task`]. Each fix cycle reads the altimeter, checks the
+//! compass and drains the GPS, and publishes through its [`SensorTaskLink`].
 //!
 //! Only the ICM-20948's three magnetometer axes are used; the accel and gyro stay asleep. The
 //! AK09916 is reached by putting the ICM in I²C bypass, so it answers directly at `0x0C` as if it
@@ -80,9 +79,10 @@ const DECLINATION_DEG: f32 = 0.0;
 const MAG_POLL_TRIES: u8 = 10;
 const MAG_POLL_MS: u64 = 3;
 
-/// Compass update period (ms) while stationary. The heading is never logged, so it is decoupled
-/// from the GPS fix rate, which is tuned for power and logging. It is read only while stationary
-/// and tracking; while moving the GPS course is the heading, and when idle the receiver is asleep.
+/// Compass update period (ms) while stationary or in Peak View. The heading is never logged, so it
+/// is decoupled from the GPS fix rate, which is tuned for power and logging. Otherwise the compass
+/// is read once per fix cycle, which keeps its presence known; while moving the GPS course is the
+/// heading.
 const COMPASS_INTERVAL_MS: u64 = 200;
 
 /// Retry period of a GNSS stop whose write failed, longer than the bus hold-off after a fault, so
@@ -153,9 +153,8 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
             Timer::at((Instant::now() + poll_deadline(interval_s)).min(boot_deadline)).await;
         }
         revive(&mut bus, &mut baro_addr, interval_s, power.gps).await;
-        if bus.health.present(Chip::Gps)
-            && drain_and_publish(&mut bus, &mut acc, &mut acc_len, baro_addr, &mut st, link).await
-        {
+        read_altitude_and_heading(&mut bus, baro_addr, true, &mut st, link).await;
+        if bus.health.present(Chip::Gps) && drain_and_publish(&mut bus, &mut acc, &mut acc_len, &mut st, link).await {
             break; // got the boot fix
         }
         if Instant::now() >= boot_deadline {
@@ -171,8 +170,9 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
     }
 
     // Power-managed steady state: receiver demand and compass demand are independent.
-    // Whether the STOP of this idle entry went out; a failed one is retried while parked.
     let mut parked = false;
+    // The STOP of this idle entry did not go out; it is retried on its own timer.
+    let mut stop_owed = false;
     // Absolute deadline: compass ticks must not restart it and starve DDC fallback polling.
     let mut next_poll = Instant::now() + poll_deadline(interval_s);
     loop {
@@ -180,7 +180,12 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
         let compass_ok = bus.health.present(Chip::Compass);
         if !power.gnss_running() {
             if !parked {
-                parked = set_gnss_running(&mut bus, false).await;
+                parked = true;
+                // Parking runs no fix cycles, so a chip that answers now would otherwise keep its
+                // warning until the next ride.
+                bus.health.settle();
+                report_presence(&bus, link, &mut reported);
+                stop_owed = !set_gnss_running(&mut bus, false).await;
             }
             // Park GNSS polling while retaining heading updates for an open Peak View.
             let compass_tick = async {
@@ -190,11 +195,13 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                     core::future::pending::<()>().await;
                 }
             };
+            // An absent receiver cannot take the STOP; it is not retried.
+            let retry_stop = stop_owed && bus.health.present(Chip::Gps);
             let stop_retry = async {
-                if parked {
-                    core::future::pending::<()>().await;
-                } else {
+                if retry_stop {
                     Timer::after(Duration::from_millis(STOP_RETRY_MS)).await;
+                } else {
+                    core::future::pending::<()>().await;
                 }
             };
             match select3(select(link.wait_power(), link.wait_rate()), compass_tick, stop_retry).await {
@@ -207,12 +214,16 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                     read_and_publish_heading(&mut bus, &mut st, link).await;
                     continue;
                 }
-                Either3::Third(()) => continue, // the top of the loop sends the STOP again
+                Either3::Third(()) => {
+                    stop_owed = !set_gnss_running(&mut bus, false).await;
+                    continue;
+                }
             }
             if !power.gnss_running() {
                 continue; // GNSS remains parked
             }
             parked = false;
+            stop_owed = false;
             // Configuration reads use a separate buffer; discard any partial pre-stop frame.
             acc_len = 0;
             if !start_gnss(&mut bus, interval_s, power.gps).await {
@@ -272,8 +283,9 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
             }
         }
         revive(&mut bus, &mut baro_addr, interval_s, power.gps).await;
+        read_altitude_and_heading(&mut bus, baro_addr, !tick_compass, &mut st, link).await;
         if bus.health.present(Chip::Gps) {
-            drain_and_publish(&mut bus, &mut acc, &mut acc_len, baro_addr, &mut st, link).await;
+            drain_and_publish(&mut bus, &mut acc, &mut acc_len, &mut st, link).await;
         }
         next_poll = Instant::now() + poll_deadline(interval_s);
     }
@@ -304,6 +316,30 @@ async fn revive(bus: &mut Bus, baro_addr: &mut Option<u8>, interval_s: u16, gps:
     if !bus.health.present(Chip::Gps) {
         let ok = probe_m10(bus).await && start_gnss(bus, interval_s, gps).await;
         bus.health.probed(Chip::Gps, ok, now_ms());
+    }
+}
+
+/// One fix cycle's altimeter reading and, when the compass is not already ticking, one heading,
+/// whether or not the GPS answers. Each chip is then judged by its own transfers, its absence
+/// shows within a few cycles, and a ride without GPS keeps altitude and heading. Altitude comes
+/// before the fix drain, so a point logged with the fix carries it.
+async fn read_altitude_and_heading(
+    bus: &mut Bus,
+    baro_addr: Option<u8>,
+    heading: bool,
+    st: &mut FixState,
+    link: SensorTaskLink<'static>,
+) {
+    if let Some(addr) = baro_addr.filter(|_| bus.health.present(Chip::Altimeter)) {
+        if let Some((pa, c)) = read_bmp581_forced(bus, addr).await {
+            let m = bmp581::pa_to_m(pa);
+            debug!("BMP581 forced: {=f32} Pa  {=f32} °C  → {=f32} m", pa, c, m);
+            link.dispatch_alt(m);
+            link.dispatch_temp(c);
+        }
+    }
+    if heading && bus.health.present(Chip::Compass) {
+        read_and_publish_heading(bus, st, link).await;
     }
 }
 
@@ -356,13 +392,12 @@ fn note_wait_edge(st: &mut FixState, txready_edge: bool) {
 }
 
 /// One DDC drain, parse and publish cycle. Publishes the resolved UTC time, which is independent of
-/// the position fix so the clock can set during acquisition, and, on a valid fix, a coincident
-/// BMP581 reading and the coherent datapoint. Returns whether a valid position fix was published.
+/// the position fix so the clock can set during acquisition, and, on a valid fix, the datapoint.
+/// Returns whether a valid position fix was published.
 async fn drain_and_publish(
     bus: &mut Bus,
     acc: &mut [u8; ACC_CAP],
     acc_len: &mut usize,
-    baro_addr: Option<u8>,
     st: &mut FixState,
     link: SensorTaskLink<'static>,
 ) -> bool {
@@ -413,16 +448,6 @@ async fn drain_and_publish(
     }
     st.last_itow = Some(pvt.itow);
 
-    // Altitude and temperature are published only on a valid fix, so climb couples to the fix: a
-    // GPS outage pauses climb, and no position is logged anyway.
-    if let Some(addr) = baro_addr.filter(|_| bus.health.present(Chip::Altimeter)) {
-        if let Some((pa, c)) = read_bmp581_forced(bus, addr).await {
-            let m = bmp581::pa_to_m(pa);
-            debug!("BMP581 forced: {=f32} Pa  {=f32} °C  → {=f32} m", pa, c, m);
-            link.dispatch_alt(m);
-            link.dispatch_temp(c);
-        }
-    }
     link.dispatch_fix(fix);
     // Motion state for the compass gate: the app uses the magnetometer heading only when the GPS
     // gives no course.
