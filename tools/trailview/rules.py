@@ -355,8 +355,8 @@ def ground_problems(ground, ids):
             for key in NEEDS.get(protocol, ()):
                 if key not in found:
                     out.append(f"{at}: has no {key}, which the protocol {protocol} needs")
-            if "parts" in found and (protocol != "vector" or "{part}" not in fetch.get("url", "")):
-                out.append(f"{at}.parts: expected a vector source with a {{part}} URL template")
+            if "parts" in found and (protocol not in ("vector", "raster") or "{part}" not in fetch.get("url", "")):
+                out.append(f"{at}.parts: expected a vector or raster source with a {{part}} URL template")
             if "reach_m" in found and protocol not in sources.VECTOR:
                 out.append(f"{at}.reach_m: only a vector source reaches")
             if "values" in found and protocol != "raster":
