@@ -24,8 +24,9 @@ use std::process::Command;
 /// 96-byte control block's struct layout stays hand-mirrored in the `.rs` and `.c`, guarded by the
 /// twin size asserts and the boot magic.
 mod contract {
-    /// M33 SRAM base: the fixed origin the carve is measured from.
-    pub const SRAM_BASE: usize = 0x2000_0000;
+    /// Where the M33's linked `RAM` starts: one past the failed-boot word at the bottom of SRAM,
+    /// which no image links, so no startup code zeroes it.
+    pub const RAM_BASE: usize = obc_dfu::LINKED_RAM_START as usize;
     /// Top of the carve, which is not the physical SRAM top: the datasheet reserves the last 704 B
     /// for the VPR saved context and ProtectedRAM/KMU, and the BLE CRACEN path may use
     /// ProtectedRAM, so the whole top 4 KB page is left unmapped rather than shared with them.
@@ -133,7 +134,7 @@ MEMORY
     SEMMC_STAGE : ORIGIN = {SEMMC_STAGE_BASE:#010X}, LENGTH = {stage_kb}K   /* staged sEMMC blob — armer→boot handoff (obcu-update.md §3) */
     BOOT_STATE  : ORIGIN = {BOOT_STATE_BASE:#010X}, LENGTH = 4K    /* DFU boot-state handoff page (obcu-update.md §2) */
     SETTINGS    : ORIGIN = {SETTINGS_BASE:#010X}, LENGTH = 4K    /* persistent settings page — top of RRAM */
-    RAM         : ORIGIN = {SRAM_BASE:#010X}, LENGTH = {ram_kb}K   /* M33 .data/.bss/stack */
+    RAM         : ORIGIN = {RAM_BASE:#010X}, LENGTH = {ram_len:#X} /* M33 .data/.bss/stack, above the failed-boot word */
     /* Reserved for the FLPR (not linked by the M33; see the generated flpr.ld):
          SEMMC    {SEMMC_RAM_BASE:#010X} .. {FLPR_RAM_BASE:#010X}  ({semmc_kb}K)  sEMMC soft-peripheral image (INITPC = {SEMMC_RAM_BASE:#010X}, VRI at +{SEMMC_VRI_OFFSET})
          FLPR_RAM {FLPR_RAM_BASE:#010X} .. {CONTROL_ADDR:#010X}  ({flpr_kb}K)   FLPR display image + stack (INITPC = {FLPR_RAM_BASE:#010X})
@@ -160,7 +161,7 @@ SECTIONS
         app_len = SEMMC_STAGE_BASE - APP_SLOT_BASE,
         app_kb = (SEMMC_STAGE_BASE - APP_SLOT_BASE) / 1024,
         stage_kb = SEMMC_STAGE_LEN / 1024,
-        ram_kb = (SEMMC_RAM_BASE - SRAM_BASE) / 1024,
+        ram_len = SEMMC_RAM_BASE - RAM_BASE,
         semmc_kb = SEMMC_CARVE_BYTES / 1024,
         flpr_kb = (CONTROL_ADDR - FLPR_RAM_BASE) / 1024,
         shared_kb = (SRAM_TOP - CONTROL_ADDR) / 1024,

@@ -485,7 +485,7 @@ pub(crate) async fn run_install(
             settings.write_arm_marker(&marker);
             // The beat: nothing else may run between here and the reset except this flush.
             embassy_time::Timer::after_millis(400).await;
-            crate::board::reset();
+            crate::board::restart();
         }
         // The blob stage and the page write are both RRAM writes with the same user story, so they
         // share one app bucket; the `D`-line breadcrumb keeps them apart for diagnostics.
@@ -565,11 +565,18 @@ fn report_scan_error(phase: &str, e: ScanError) {
     statusf!("install failed ({phase}): {}", e.describe());
 }
 
-/// The trial confirm, called once by the ride loop at the health anchor (first frame presented and
-/// SD mounted). A `Trial` record becomes `Idle { installed }` and returns the confirmed header;
-/// anything else is a silent no-op. The hardware watchdog already turns a wedged boot into the
-/// reset that triggers the rollback, so there is deliberately no second timer here.
-pub(crate) fn confirm_trial(settings: &mut RramSettingsStore) -> Option<ImageHeader> {
+/// The keep point (`obcu-update.md` §4.1), which the ride loop reaches once, ten minutes after the
+/// first frame on glass: a trial is confirmed and an image the page does not name is registered.
+/// Returns the confirmed trial's header. The ride loop then clears the failed-boot count.
+pub(crate) fn keep(settings: &mut RramSettingsStore) -> Option<ImageHeader> {
+    let confirmed = confirm_trial(settings);
+    register_image(settings);
+    confirmed
+}
+
+/// A `Trial` record becomes `Idle { installed, previous: rollback }` and returns the confirmed
+/// header; anything else is a silent no-op.
+fn confirm_trial(settings: &mut RramSettingsStore) -> Option<ImageHeader> {
     let current = settings.read_boot_state();
     let (next, installed) = armer::confirm_trial(&current)?;
     if settings.write_boot_state(&next) {
@@ -578,9 +585,38 @@ pub(crate) fn confirm_trial(settings: &mut RramSettingsStore) -> Option<ImageHea
         settings.clear_arm_marker();
         Some(installed)
     } else {
-        // The trial record stands; an unconfirmed trial rolls back next boot.
-        defmt::error!("dfu: trial-confirm page write failed — next boot will roll back");
+        // The trial record stands, and a fourth failed boot rolls it back.
+        defmt::error!("dfu: trial-confirm page write failed");
         None
+    }
+}
+
+/// Names the slot's image in an `Idle` page that does not: an unsigned header over the whole slot,
+/// with the build's git hash as its version. An arm can then snapshot it for a rollback.
+#[inline(never)]
+fn register_image(settings: &mut RramSettingsStore) {
+    let BootState::Idle { installed, previous, last_outcome } = settings.read_boot_state() else { return };
+    if obc_dfu::matching_image(installed.as_ref(), app_slot()).is_some() {
+        return;
+    }
+    let installed = Some(ImageHeader::new(app_slot(), env!("OBC_FW_GIT")));
+    if settings.write_boot_state(&BootState::Idle { installed, previous, last_outcome }) {
+        defmt::info!("dfu: registered the running image");
+    }
+}
+
+/// A FORMAT removes the rollback reserve, so an `Idle` page whose card holds none forgets
+/// `previous`: its blocks are free for anything. A listing error changes nothing.
+#[inline(never)]
+pub(crate) fn forget_previous_without_reserve(settings: &mut RramSettingsStore, store: &Flat) {
+    let BootState::Idle { installed, previous: Some(_), last_outcome } = settings.read_boot_state() else { return };
+    let mut reserve = false;
+    for entry in store.entries() {
+        let Ok(entry) = entry else { return };
+        reserve |= entry.kind == ObjectKind::RollbackReserve;
+    }
+    if !reserve && settings.write_boot_state(&BootState::Idle { installed, previous: None, last_outcome }) {
+        defmt::info!("dfu: no rollback reserve on the card — previous firmware forgotten");
     }
 }
 
@@ -590,7 +626,7 @@ pub(crate) fn confirm_trial(settings: &mut RramSettingsStore) -> Option<ImageHea
 /// The decision itself is the pure, host-tested [`obc_dfu::verdict`], which reads the boot state's
 /// recorded [`LastOutcome`](obc_dfu::LastOutcome) and never version strings. This function is the
 /// IO and card mapping around it. A `TrialInProgress` verdict means this is the trial boot and the
-/// health-anchor confirm owns the verdict. `NotStarted` means an `Armed` record survived into the
+/// keep point owns the verdict. `NotStarted` means an `Armed` record survived into the
 /// app, so the stray arm is downgraded to `Idle` and cannot fire by surprise later.
 pub(crate) fn reconcile_boot_outcome(
     facts: &mut obc_app::device_core::ExternalFacts,

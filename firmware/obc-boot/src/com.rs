@@ -62,6 +62,13 @@ impl Com {
         }
     }
 
+    /// Stops the wave with every COM line low, for the park.
+    pub fn stop(&mut self) {
+        self.vcom.set_low();
+        self.vb.set_low();
+        self.va.set_low();
+    }
+
     /// Busy-wait `ms` milliseconds in 1 ms slices and poll the wave between slices. Everything
     /// past the fast path waits through here.
     pub fn delay_ms(&mut self, ms: u32) {

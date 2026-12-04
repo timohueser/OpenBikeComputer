@@ -780,7 +780,7 @@ reserve remains allocated. The next rollback snapshot commit removes stale reser
 `ARM` is not cancellable once it has been answered. A cut anywhere before step 3 completes leaves a
 boot page that does not decode, which the bootloader reads as *no pending update*; the rollback
 reserve remains allocated until a new rollback snapshot replaces it. After step 3 the bootloader
-handles trial boot and rollback ([`obcu-update.md`](obcu-update.md) §2).
+handles the trial and the rollback ([`obcu-update.md`](obcu-update.md) §4).
 
 The rollback reserve is the single exception to the format's rule that the store writes an object's
 bytes: the device's update path writes the running image into those extents, and the bootloader
