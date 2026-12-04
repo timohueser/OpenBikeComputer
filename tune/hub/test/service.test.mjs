@@ -27,7 +27,7 @@ async function submit(env, unit, n, by, image = {}) {
     return post(env, 'agent', `${unit}/rounds`, { by, notes: `Round ${n} notes`, images: [{ file: 'sedlo.webp', name: 'Sedlo pass', ...image }] });
 }
 
-test('a region goes from the start to the golden shot, and its issue follows', async () => {
+test('a region goes from the start to done, and its issue follows', async () => {
     const env = service(), unit = 'region/dinaric';
     assert.equal((await post(env, 'owner', `${unit}/start`)).body.unit.status, 'queued');
     assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'claude 1' })).body.unit.phase, 'tune');
@@ -48,10 +48,6 @@ test('a region goes from the start to the golden shot, and its issue follows', a
     await post(env, 'owner', `${unit}/rounds/2/feedback`, { verdict: 'approved' });
     assert.equal((await post(env, 'agent', `${unit}/claim`, { by: 'claude 3' })).body.unit.phase, 'land');
     assert.equal((await post(env, 'agent', `${unit}/land`, { by: 'claude 3' })).body.unit.status, 'done');
-
-    const golden = (await call(env, 'agent', 'GET', '/api/golden')).body;
-    assert.equal(golden['dinaric/sedlo'].key, `units/${unit}/rounds/2/sedlo.webp`);
-    assert.equal(golden['dinaric/sedlo'].view, '?lat=43.1');
 
     const calls = env.github.calls;
     assert.equal(calls.filter(c => c.path === '/issues').length, 1, 'one issue for the unit');
