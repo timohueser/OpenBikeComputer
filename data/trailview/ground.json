@@ -502,6 +502,22 @@
         }
       },
       {
+        "source": "cadastre-hr",
+        "protocol": "vector",
+        "layer": "NACINI_UPORABE",
+        "field": "SIFRA_NACINA_UPORABE_ZEMLJISTA",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "Recorded parcel-part uses fill gaps in TTB and ARKOD. Stony ground (602) refines sparse cover to bare rock. Unspecified barren land (600) gives no material.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["103", "orchard"], ["104", "olive-grove"], ["105", "vineyard"],
+            ["107", "pasture"], ["602", "bare-rock"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-hr",
         "protocol": "archive-features",
         "layer": "LandCoverUnit",

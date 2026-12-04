@@ -1,4 +1,5 @@
-//! Provenance for the Polish agricultural land-cover polygons in the ground archive.
+//! Edition dates of the selected ground surveys for the archive credit.
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
@@ -11,13 +12,31 @@ pub(super) fn dates(store: &Store, material: &[Input], wanted: &mut Vec<Wanted>)
     let mut credits = Vec::new();
     for input in material {
         let Input::Snapshot { source, version, params, files } = input else { continue };
-        if source != "lpis-pl" || version.is_empty() {
+        if !matches!(source.as_str(), "lpis-pl" | "cadastre-hr") || version.is_empty() {
             continue;
         }
         let Some(records) = snapshot_records(store, source, version, params, files).map_err(Unplanned::Failed)? else {
             wanted.push(Wanted { source: source.clone(), version: Some(version.clone()), params: params.clone() });
             continue;
         };
+        if source == "cadastre-hr" {
+            let mut days = BTreeSet::new();
+            for record in &records {
+                let day = record
+                    .name
+                    .rsplit('/')
+                    .next()
+                    .and_then(|name| name.split_once("_ko-"))
+                    .map(|(day, _)| day)
+                    .filter(|day| obc_data::date::parse(day).is_some())
+                    .ok_or_else(|| Unplanned::Failed(format!("missing DKP edition date in {}", record.name)))?;
+                days.insert(day);
+            }
+            if !days.is_empty() {
+                credits.push(format!("DKP last modified {}", days.into_iter().collect::<Vec<_>>().join(", ")));
+            }
+            continue;
+        }
         for file in records {
             let survey = generated(&store.object(&file.sha256))
                 .map_err(|error| Unplanned::Failed(format!("{}: {error}", file.url)))?;
@@ -47,6 +66,28 @@ mod tests {
     use crate::device::tests::{stored, temp};
     use std::io::Cursor;
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn credits_each_dkp_package_day_once() {
+        let tmp = temp("dkp-credit");
+        let store = Store::at(tmp.0.join("store"));
+        let selected = vec![("bbox".into(), "16,43,17,44".into())];
+        let version = "2026-12-01";
+        let files = [
+            "2026-11-29_ko-305570_230002.gpkg",
+            "2026-11-29_ko-305812_235441.gpkg",
+            "2026-11-30_ko-305847_030856.gpkg",
+        ]
+        .map(|name| (format!("#box/{name}"), vec![1]));
+        stored(&store, "cadastre-hr", version, &selected, &files);
+        let material = [Input::Snapshot {
+            source: "cadastre-hr".into(),
+            version: version.into(),
+            params: selected,
+            files: vec![],
+        }];
+        assert_eq!(dates(&store, &material, &mut Vec::new()).unwrap(), "DKP last modified 2026-11-29, 2026-11-30");
+    }
 
     #[test]
     fn credits_only_the_selected_province_with_its_generation_and_acquisition_dates() {
