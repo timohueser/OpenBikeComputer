@@ -19,8 +19,9 @@ const REPEAT_THRESHOLD: u8 = 21;
 const PROPORTION_CUTOFF: u16 = 311;
 
 /// Nordic's `RNG_CLKDIV`; the reset value 0xFFF samples 17 times slower. Nordic's other writes
-/// (initial wait 512, switch-off timer 0, FIFO threshold 3) equal the reset values, so the fill
-/// writes exactly what Nordic's driver writes.
+/// (initial wait 512, switch-off timer 0, FIFO threshold 3) equal the reset values, so before
+/// enabling the generator the fill writes exactly what Nordic's driver writes. It does not load
+/// Nordic's conditioning key.
 const SAMPLING_PERIOD: u16 = 241;
 
 /// 128-bit blocks per conditioning run, Nordic's `RNG_NB_128BIT_BLOCKS`. The field must not be 0.
