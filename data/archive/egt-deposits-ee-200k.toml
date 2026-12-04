@@ -1,0 +1,4 @@
+name = "EGT Geological overview map, Quaternary deposits, 1:200 000"
+sources = ["egt-deposits-ee-200k"]
+coverage = "Estonia"
+urls = ["https://gis.egt.ee/geoportaal/ruumiandmed/Q_200T_SHP_260428.zip"]
