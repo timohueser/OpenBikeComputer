@@ -17,8 +17,6 @@ function chromium() {
 
 /** The vertical field of view of the TrailView camera, `VFOV` of frame/camera.ts, and the shape of a shot. */
 export const RENDER = { vfov: 60, width: 1920, height: 1200 };
-/** Two pictures differ at a pixel when a channel differs by more than this many of 255 levels, at a quarter of the size. */
-export const LEVELS = 24;
 
 /**
  * The middle shares of a photograph and of a render that show the same part of the world: each is
@@ -95,22 +93,5 @@ export async function studio() {
             });
             return window.webp(canvas, 0.86);
         }, { left: { source: data(left), crop: leftCrop }, right: { source: data(right), crop: rightCrop }, roll, height })),
-        /** The share of the pixels at which two pictures of one view differ. */
-        differ: (a, b) => page.evaluate(async ({ a, b, levels }) => {
-            const read = async source => {
-                const image = await window.bitmap(source);
-                const canvas = new OffscreenCanvas(Math.round(image.width / 4), Math.round(image.height / 4));
-                const context = canvas.getContext('2d');
-                context.drawImage(image, 0, 0, canvas.width, canvas.height);
-                return context.getImageData(0, 0, canvas.width, canvas.height);
-            };
-            const [one, two] = await Promise.all([read(a), read(b)]);
-            if (one.width !== two.width || one.height !== two.height) return 1;
-            let differing = 0;
-            for (let i = 0; i < one.data.length; i += 4) {
-                if (Math.max(Math.abs(one.data[i] - two.data[i]), Math.abs(one.data[i + 1] - two.data[i + 1]), Math.abs(one.data[i + 2] - two.data[i + 2])) > levels) differing++;
-            }
-            return differing / (one.data.length / 4);
-        }, { a: data(a), b: data(b), levels: LEVELS }),
     };
 }
