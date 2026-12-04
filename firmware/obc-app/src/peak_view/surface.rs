@@ -331,9 +331,6 @@ impl Builder {
             };
             let bearing = bearing_q8 / 2;
             self.bearings[ray] = bearing as u16;
-            let angle = (bearing_q8 as f32 / 8.0).to_radians();
-            self.north[ray] = libm::cosf(angle);
-            self.east[ray] = libm::sinf(angle);
             self.catalogue_masks[ray] = 0;
             if catalogue {
                 for (i, target) in self.catalogue_bearings[..self.peaks.len()].iter().enumerate() {
@@ -348,6 +345,13 @@ impl Builder {
             }
             if self.reuse_halo && ray < 2 {
                 self.ray_mask &= !(1 << ray);
+            }
+            // Only a traced ray has a direction: the sine and cosine cost more than the rest of
+            // this loop together.
+            if self.ray_mask & (1 << ray) != 0 {
+                let angle = (bearing_q8 as f32 / 8.0).to_radians();
+                self.north[ray] = libm::cosf(angle);
+                self.east[ray] = libm::sinf(angle);
             }
         }
     }
@@ -371,7 +375,7 @@ impl Builder {
             (self.profile.observer_lat as i64 + (1 << 28) - ((g.min_y as i64) << g.posting_log2)) as f32 / posting;
         self.origin_x =
             (self.profile.observer_lon as i64 + (1 << 28) - ((g.min_x as i64) << g.posting_log2)) as f32 / posting;
-        for ray in 0..RAYS {
+        for ray in active_rays(self.ray_mask) {
             self.dy[ray] = self.north[ray] * self.lat_scale / posting;
             self.dx[ray] = self.east[ray] * self.lon_scale / posting;
             self.inv_dy[ray] = 1.0 / self.dy[ray];
