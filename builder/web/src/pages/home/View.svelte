@@ -1,6 +1,7 @@
 <!-- The home view behind the hero, and the box that names it. With no live set, nothing: the hero keeps its plain ground.
      The data credits of the view and of the pictures of the cards are in the box, else in a fold-out alone. -->
 <script lang="ts">
+    import CreditText from '../../components/planner/CreditText.svelte';
     import { onMount } from 'svelte';
     import { router } from '../../lib/router.svelte';
     import { ROUTES } from '../../lib/routes';
@@ -36,7 +37,7 @@
 {#snippet dataCredits()}
     <details class="credits">
         <summary>Data credits</summary>
-        <p>{credits.join(' · ')}</p>
+        <p><CreditText text={credits.join(' · ')} /></p>
     </details>
 {/snippet}
 
