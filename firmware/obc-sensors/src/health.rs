@@ -1,9 +1,18 @@
 //! Which chips on the shared sensor bus answer. A chip turns absent after [`FAIL_LIMIT`] failed
 //! transfers in a row, or a failed probe; only a successful probe makes it present again, so a
 //! chip that answers its address but fails its identity check cannot flap.
+//!
+//! The task uses a chip's readings as soon as it is present. The presence report, which raises and
+//! clears the rider's warning, calls a chip that was lost and came back answering only once it has
+//! stayed present for [`SETTLE_MS`].
 
 /// Failed transfers in a row before a present chip counts as absent.
 pub const FAIL_LIMIT: u8 = 3;
+
+/// How long a chip that came back must stay present before its warning clears. Chosen so that a
+/// flapping connector, which drops every few seconds, shows one warning card rather than a stream
+/// of them.
+pub const SETTLE_MS: u64 = 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Chip {
@@ -19,6 +28,9 @@ impl Chip {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Health {
     fails: [u8; 3],
+    /// When a chip that had been present before answered its probe again.
+    back_at_ms: [Option<u64>; 3],
+    seen: [bool; 3],
 }
 
 impl Default for Health {
@@ -30,11 +42,18 @@ impl Default for Health {
 impl Health {
     /// Every chip starts absent until its probe answers.
     pub const fn new() -> Self {
-        Health { fails: [FAIL_LIMIT; 3] }
+        Health { fails: [FAIL_LIMIT; 3], back_at_ms: [None; 3], seen: [false; 3] }
     }
 
     pub fn present(&self, chip: Chip) -> bool {
         self.fails[chip as usize] < FAIL_LIMIT
+    }
+
+    /// Whether the presence report calls the chip answering at `now_ms`: present, and settled if
+    /// it came back after a loss. A chip's first presence counts at once.
+    pub fn reported(&self, chip: Chip, now_ms: u64) -> bool {
+        let settled = self.back_at_ms[chip as usize].is_none_or(|at| now_ms.saturating_sub(at) >= SETTLE_MS);
+        self.present(chip) && settled
     }
 
     /// One transfer's outcome. It counts only while the chip is present.
@@ -45,9 +64,15 @@ impl Health {
         }
     }
 
-    /// A probe's verdict, which alone brings an absent chip back.
-    pub fn probed(&mut self, chip: Chip, found: bool) {
-        self.fails[chip as usize] = if found { 0 } else { FAIL_LIMIT };
+    /// A probe's verdict, which alone brings an absent chip back. A chip that answers the probe
+    /// but could not be configured or started is not found.
+    pub fn probed(&mut self, chip: Chip, found: bool, now_ms: u64) {
+        let c = chip as usize;
+        if found && !self.present(chip) && self.seen[c] {
+            self.back_at_ms[c] = Some(now_ms);
+        }
+        self.seen[c] |= found;
+        self.fails[c] = if found { 0 } else { FAIL_LIMIT };
     }
 
     /// A bus that cannot be freed is a failed transfer for every chip on it.
@@ -68,7 +93,7 @@ mod tests {
         assert!(!h.present(Chip::Gps), "absent before its probe");
         h.note(Chip::Gps, true);
         assert!(!h.present(Chip::Gps), "a transfer alone does not bring a chip back");
-        h.probed(Chip::Gps, true);
+        h.probed(Chip::Gps, true, 0);
         assert!(h.present(Chip::Gps));
 
         for _ in 0..FAIL_LIMIT - 1 {
@@ -82,8 +107,32 @@ mod tests {
         }
         assert!(!h.present(Chip::Gps), "a streak of bus faults takes the chip away");
 
-        h.probed(Chip::Altimeter, true);
-        h.probed(Chip::Altimeter, false);
+        h.probed(Chip::Altimeter, true, 0);
+        h.probed(Chip::Altimeter, false, 0);
         assert!(!h.present(Chip::Altimeter), "a failed probe is absent at once");
+    }
+
+    /// A flapping chip is used whenever it answers, but the report calls it answering only after
+    /// it has stayed for a settle time, so its warning stays up instead of reopening.
+    #[test]
+    fn a_chip_that_came_back_is_reported_only_once_it_settled() {
+        let mut h = Health::new();
+        h.probed(Chip::Compass, true, 0);
+        assert!(h.reported(Chip::Compass, 0), "the first presence counts at once");
+
+        h.probed(Chip::Compass, false, 1_000);
+        assert!(!h.reported(Chip::Compass, 1_000));
+        h.probed(Chip::Compass, true, 4_000);
+        assert!(h.present(Chip::Compass), "its readings are used at once");
+        assert!(!h.reported(Chip::Compass, 4_000), "its warning stays");
+
+        h.probed(Chip::Compass, false, 8_000);
+        h.probed(Chip::Compass, true, 12_000);
+        assert!(!h.reported(Chip::Compass, 12_000 + SETTLE_MS - 1), "a new drop restarts the wait");
+        assert!(h.reported(Chip::Compass, 12_000 + SETTLE_MS), "a settled chip clears its warning");
+
+        h.probed(Chip::Gps, false, 0);
+        h.probed(Chip::Gps, true, 5_000);
+        assert!(h.reported(Chip::Gps, 5_000), "a chip absent from boot counts when it first answers");
     }
 }

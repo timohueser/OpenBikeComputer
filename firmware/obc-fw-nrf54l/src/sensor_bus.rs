@@ -7,11 +7,16 @@
 //! STOP. A chip holding SCL is left alone until it lets go.
 //!
 //! nRF54LM20A anomaly 105: a TWIM disabled while a peer stretches the clock in a transaction stops
-//! responding until a device reset. So the peripheral is disabled only while SCL reads high: to
-//! reset it after a transfer it abandoned, and to drive the lines as GPIO for the release.
+//! responding until a device reset. So the peripheral is disabled only after SCL read high on
+//! every one of [`SCL_SAMPLES`] samples: to reset it after a transfer it abandoned, and to drive
+//! the lines as GPIO for the release.
 //!
 //! A transfer abandoned at its deadline may still finish once the clock is let go, and its DMA
-//! then writes the read buffer. Reads therefore land in a buffer this bus owns and copy out.
+//! then writes the read buffer. Reads therefore land in a buffer this bus owns and copy out. The
+//! write side of an abandoned transfer needs no such buffer: the pending STOP ends the transfer
+//! after the byte in flight, which the DMA fetched before the caller's frame was released. At
+//! worst a chip sees a truncated write, a UBX frame without its checksum or a register address
+//! without its value, and all three chips discard both.
 //!
 //! Each outcome feeds [`Health`]: a finished or timed-out transfer counts for the chip at its
 //! address, so a chip that stalls its own transfers does not take the others with it. A bus that
@@ -26,7 +31,8 @@ use embassy_time::{block_for, with_timeout, Duration, Instant, Timer};
 use obc_sensors::health::{Chip, Health};
 use obc_sensors::{bmp581, icm20948};
 
-/// One transfer's deadline, from the longest transfer the task makes with margin.
+/// One transfer's deadline: about 3× the longest transfer, a 300 B DDC drain at 400 kHz (303
+/// bytes × 9 clocks ≈ 6.8 ms). The margin is chosen, not measured.
 const BUS_TIMEOUT: Duration = Duration::from_millis(20);
 /// After a bus fault, transfers are refused this long.
 const BUS_HOLD: Duration = Duration::from_secs(1);
@@ -36,8 +42,11 @@ const RX_CAP: usize = crate::sensors::ACC_CAP;
 /// The bus pins on P1.
 const SDA: usize = 4;
 const SCL: usize = 3;
-/// Half an SCL period of the release, 100 kHz.
+/// Half an SCL period of the release, about 100 kHz on the 1 MHz timer tick.
 const HALF_CLOCK: Duration = Duration::from_micros(5);
+/// SCL must read high this many times, [`HALF_CLOCK`] apart, before the TWIM is disabled, so a
+/// clock stretch in progress is not missed between two pulses. Bounded at about 100 µs.
+const SCL_SAMPLES: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, defmt::Format)]
 pub(crate) enum BusError {
@@ -129,6 +138,9 @@ impl Bus {
         }
         if self.abandoned {
             if twim.events_stopped().read() == 0 {
+                if !scl_steady_high() {
+                    return Err(BusError::Stuck);
+                }
                 info!("sensor bus: resetting TWIM22 after an abandoned transfer");
                 twim.enable().write(|w| w.set_enable(Enable::Disabled));
                 twim.enable().write(|w| w.set_enable(Enable::Enabled));
@@ -136,6 +148,9 @@ impl Bus {
             self.abandoned = false;
         }
         if !line(SDA) {
+            if !scl_steady_high() {
+                return Err(BusError::Stuck);
+            }
             release_sda();
             if !line(SDA) {
                 return Err(BusError::Stuck);
@@ -160,9 +175,18 @@ fn line(pin: usize) -> bool {
     pac::P1.in_().read().pin(pin)
 }
 
+fn scl_steady_high() -> bool {
+    (0..SCL_SAMPLES).all(|_| {
+        block_for(HALF_CLOCK);
+        line(SCL)
+    })
+}
+
 /// Clock SCL until the chip holding SDA lets go, at most nine times, then send a STOP. Called with
-/// SCL high, so disabling the TWIM cannot meet anomaly 105. With the TWIM disabled its pins fall
-/// back to the open-drain GPIO outputs the driver set up at high.
+/// SCL steadily high and no transaction in progress, so disabling the TWIM cannot meet anomaly
+/// 105. It relies on the pins falling back, while the TWIM is disabled, to the open-drain GPIO
+/// outputs the driver set up at high. If they do not, the clocks never reach the wire, SDA stays
+/// low, and the transfer returns `Stuck` and the bus holds off as for any bus it cannot free.
 fn release_sda() {
     let twim = pac::TWIM22;
     let p1 = pac::P1;
