@@ -232,7 +232,7 @@ impl NavPvt {
     /// `course` is `None`. No position smoothing here: the motion integrator and the route
     /// matcher downstream own that, and double-filtering adds lag.
     pub fn to_fix(&self) -> Option<Fix> {
-        if !self.is_valid_fix() {
+        if !self.is_valid_fix() || self.lat.unsigned_abs() > MAX_LAT_E7 || self.lon.unsigned_abs() > MAX_LON_E7 {
             return None;
         }
         let course = if self.gspeed_mms >= COURSE_MIN_MMS { Some(self.head_mot as f32 / 1e5) } else { None };
@@ -244,6 +244,11 @@ impl NavPvt {
         })
     }
 }
+
+/// The poles and the antimeridian in the receiver's 1e-7 degrees. A frame that passes the checksum
+/// with a position beyond them comes from a faulty receiver, and is no fix.
+const MAX_LAT_E7: u32 = 900_000_000;
+const MAX_LON_E7: u32 = 1_800_000_000;
 
 /// Ground speed below which [`NavPvt::to_fix`] drops the course. 0.5 m/s is slow walking pace,
 /// under which GPS heading is unreliable.
@@ -441,6 +446,20 @@ mod tests {
         // reckoning (4) do.
         assert!(!parse_nav_pvt(&nav_pvt_payload(5, 0x01, 1, 2, 0, 0)).unwrap().is_valid_fix());
         assert!(parse_nav_pvt(&nav_pvt_payload(4, 0x01, 1, 2, 0, 0)).unwrap().is_valid_fix());
+    }
+
+    #[test]
+    fn a_position_off_the_globe_is_no_fix() {
+        // A valid 3D fix whose coordinates no receiver can mean, up to the values that overflow the
+        // rounding.
+        for (lat, lon) in
+            [(i32::MIN, 0), (i32::MAX, 0), (0, i32::MIN), (0, i32::MAX), (900_000_001, 0), (0, -1_800_000_001)]
+        {
+            assert_eq!(parse_nav_pvt(&nav_pvt_payload(3, 0x01, lat, lon, 0, 0)).unwrap().to_fix(), None, "{lat} {lon}");
+        }
+        let corner = parse_nav_pvt(&nav_pvt_payload(3, 0x01, -900_000_000, 1_800_000_000, 0, 0)).unwrap();
+        let fix = corner.to_fix().expect("the pole on the antimeridian is a position");
+        assert_eq!((fix.lat, fix.lon), (-90_000_000, 180_000_000));
     }
 
     #[test]

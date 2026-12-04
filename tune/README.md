@@ -17,9 +17,15 @@ here. This page is for changing the system and for running it.
   pictures to review).
 - **Round.** The pictures and notes that an agent submits. The owner answers on the hub with
   numbered notes and drawn lines on the pictures, and a verdict.
-- **Status.** `queued`, `working`, `review`, `changes`, `approved`, `blocked`, `done`. Each says
-  whose turn it is. `queued` and `changes` both wait for an agent; they are two so that the
-  tracker shows a unit that is being fixed.
+- **Status.** `queued`, `working`, `check`, `review`, `changes`, `approved`, `blocked`, `done`.
+  Each says whose turn it is. `queued` and `changes` both wait for an agent; they are two so that
+  the tracker shows a unit that is being fixed.
+- **Check.** The round of a country has no picture, so the owner does not review it: it waits in
+  `check` for a Claude session, which approves it, sends it back with notes, or hands a question
+  to the owner (`review`). The owner may review such a round first. The rounds of a region and of
+  a task go to the owner.
+- **Session.** Each unit names the session that works on it, a label of `agents.json`: Codex for
+  a country, Claude for the rest, unless the owner picks another on the hub.
 - **One writer.** The Worker is the only code that touches the bucket and GitHub. The status and
   the rounds are in the bucket; each unit has a GitHub issue that the Worker keeps as a copy for
   people: a label `tune:STATUS` and a comment per round and per review.
@@ -76,9 +82,10 @@ obc tune catalog                                           # after a change of d
 ```
 
 Every path needs a password, the static files too. The password decides the role: only the
-owner starts a unit and reviews; only the agent claims, submits, blocks and lands. The labels
-`tune`, `tune:queued`, `tune:working`, `tune:review`, `tune:changes`, `tune:approved` and
-`tune:blocked` must exist in the repository.
+owner starts a unit and reviews; only the agent claims, submits, checks, blocks and lands. The
+labels `tune`, `tune:queued`, `tune:working`, `tune:check`, `tune:review`, `tune:changes`,
+`tune:approved` and `tune:blocked` must exist in the repository, and `model:LABEL` for each label
+of `agents.json`.
 
 ## The tune machine
 
@@ -90,12 +97,16 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 | `OBC_TUNE_HUB` | `tools/obc.local` | Another hub than `https://tune.openbikecomputer.com` |
 | `OBC_TUNE_SHOOT` | `tools/obc.local` | More arguments of `builder/web/tests/browser/trailview/shoot.mjs`, such as `--gpu` |
 | `OBC_TUNE_RELEASE` | `tools/obc.local` | The planner catalogue of `obc data serve`: `shoot` draws its release with the rules of the unit's checkout in place of the release's (`shoot.mjs --catalog --rules`) |
-| `OBC_TUNE_SLOTS` | `tools/obc.local` | The target and the catalogue of each slot of the dispatcher, `TARGET=CATALOG` apart by spaces, such as `local=http://127.0.0.1:8710/planner/catalog.json local-2=http://127.0.0.1:8720/planner/catalog.json`. A session gets them as `OBC_TUNE_TARGET` and `OBC_TUNE_SLOT_RELEASE`, which `shoot` reads before `OBC_TUNE_RELEASE`. Name as many slots as `--slots` |
+| `OBC_TUNE_SLOTS` | `tools/obc.local` | The target and the catalogue of each region slot of the dispatcher, `TARGET=CATALOG` apart by spaces, such as `local=http://127.0.0.1:8710/planner/catalog.json local-2=http://127.0.0.1:8720/planner/catalog.json`. A session gets them as `OBC_TUNE_TARGET` and `OBC_TUNE_SLOT_RELEASE`, which `shoot` reads before `OBC_TUNE_RELEASE`. Name as many slots as `--slots` |
 | `OBC_TUNE_WORKTREES` | `tools/obc.local` | Where the worktrees of the units go (default: a folder obc-tune beside the checkout) |
 
-`obc tune dispatch` runs in the main checkout, in a terminal that stays open. Each minute it
-claims the units that wait, regions first and then the oldest, and starts one session per free
-slot with the command of `agents.json`, in a worktree of the unit. It passes `OBC_TUNE_MAIN`, the main checkout: a
+`obc tune dispatch --slots 2 --light 3` runs in the main checkout, in a terminal that stays open.
+Each minute it claims the units that wait and starts one session per free slot with the command
+of `agents.json`, in a worktree of the unit: regions first, then a unit that has a round before
+a new one, then the oldest. A region or a task takes one of the `--slots`, each with a data
+target; a country bakes and renders nothing, so it takes one of the `--light` slots, which need
+no target. The memory of the machine bounds the slots (a box bake takes gigabytes), not the GPU:
+the shoots take turns on it through a lock. It passes `OBC_TUNE_MAIN`, the main checkout: a
 worktree has no built TrailView page, so `shoot` runs the shoot script of the main checkout.
 Build that page as the [TrailView README](../builder/web/src/lib/trailview/README.md) says,
 against `obc data serve`: with `VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json`

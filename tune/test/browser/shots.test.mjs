@@ -44,10 +44,10 @@ function machine(hub) {
 test('shoot pairs the render of a spot with its photograph, each cut to the same view', async () => {
     const { scratch, render, tune } = machine();
     const spot = spotsOf(ROOT, 'dinaric').find(s => s.id === 'dinaric-sedlo');
-    // The photograph is on the machine already, so the test asks nobody for it.
-    const cached = join(scratch, 'photographs', `${createHash('sha256').update(spot.photo.url).digest('hex').slice(0, 16)}.jpg`);
+    // The photographs are on the machine already, so the test asks nobody for them.
+    const spots = spotsOf(ROOT, 'dinaric'), next = spots.find(s => s.id !== spot.id && s.photo);
     mkdirSync(join(scratch, 'photographs'));
-    writeFileSync(cached, png(300, 200, [120, 140, 90]));
+    for (const { photo } of [spot, next]) writeFileSync(join(scratch, 'photographs', `${createHash('sha256').update(photo.url).digest('hex').slice(0, 16)}.jpg`), png(300, 200, [120, 140, 90]));
     render([90, 120, 80]);
     const output = await tune('shoot', 'region/dinaric', '--spot', 'dinaric-sedlo');
     const out = join(scratch, 'region-dinaric/shoot');
@@ -67,6 +67,10 @@ test('shoot pairs the render of a spot with its photograph, each cut to the same
     } finally {
         await pictures.close();
     }
+
+    assert.match(await tune('shoot', 'region/dinaric', '--spot', next.id), new RegExp(`The round still lacks ${spots.length - 2} of ${spots.length} spots`));
+    const kept = JSON.parse(readFileSync(join(out, 'images.json'), 'utf8')).map(i => i.golden);
+    assert.deepEqual(kept, spots.filter(s => s.id === spot.id || s.id === next.id).map(s => `dinaric/${s.id}`), 'the shoot of another box keeps the pictures of the first, in the order of the spots');
 });
 
 test('a golden shot that moved becomes a task for the owner, and its approval the new shot', async () => {

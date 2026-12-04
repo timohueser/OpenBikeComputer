@@ -71,6 +71,13 @@ impl Default for RouteMatch {
     }
 }
 
+/// The point at fraction `t` of the segment from `a` to `b`. The steps between a chunk's vertices
+/// wrap at the ends of `i32`, so the difference and the sum wrap with them.
+fn point_at(a: (i32, i32), b: (i32, i32), t: f32) -> (i32, i32) {
+    let axis = |a: i32, b: i32| a.wrapping_add(libm::roundf(b.wrapping_sub(a) as f32 * t) as i32);
+    (axis(a.0, b.0), axis(a.1, b.1))
+}
+
 impl RouteMatch {
     pub fn new() -> Self {
         RouteMatch {
@@ -311,10 +318,7 @@ impl RouteMatch {
                                 } else {
                                     0.0
                                 };
-                                let ceiling = (
-                                    a.0 + libm::roundf((b.0 - a.0) as f32 * t) as i32,
-                                    a.1 + libm::roundf((b.1 - a.1) as f32 * t) as i32,
-                                );
+                                let ceiling = point_at(a, b, t);
                                 dist = ground_dist_m_cl(ceiling, p, cl);
                                 progress = ceiling_m;
                             }
@@ -327,10 +331,7 @@ impl RouteMatch {
                                 } else {
                                     0.0
                                 };
-                                let floor = (
-                                    a.0 + libm::roundf((b.0 - a.0) as f32 * t) as i32,
-                                    a.1 + libm::roundf((b.1 - a.1) as f32 * t) as i32,
-                                );
+                                let floor = point_at(a, b, t);
                                 dist = ground_dist_m_cl(floor, p, cl);
                                 progress = self.floor_progress_m;
                             }

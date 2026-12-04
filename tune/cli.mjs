@@ -13,15 +13,16 @@ const USAGE = `obc tune COMMAND
   units                               every started unit and its status
   next [--wait]                       the units that wait for an agent, oldest first
   brief UNIT [--take]                 claim a waiting unit; its state, the owner's notes and the next step
-  shoot UNIT [--spot ID,…] [-- ARGS]  render the spots of a region; ARGS go to shoot.mjs
+  shoot UNIT [--spot ID,…] [-- ARGS]  render the spots of a region, or the named ones beside the pictures of the others; ARGS go to shoot.mjs
   submit UNIT --notes FILE [--images DIR]   upload a round and ask for the review
+  verdict UNIT approved|changes|owner [--notes FILE]   end the check of a country's round; owner hands it to the owner
   block UNIT --reason TEXT            stop: the unit needs a model, a source, an engine change or a decision
   scope [BASE]                        check that a region branch changes only the files of its region
   land UNIT                           close an approved unit; its renders become golden shots
   open --title TEXT [--brief TEXT]    start a task of your own, such as golden shots that moved
   regress [--submit]                  render every golden view and name those that moved
   catalog                             build the catalog from the repository and upload it
-  dispatch [--slots N]                start a session for each unit that waits, until stopped
+  dispatch [--slots N] [--light N]    start a session for each unit that waits, until stopped: N regions and tasks, N countries
 
 A unit is region/ID, country/ID or task/ID. The hub is OBC_TUNE_HUB, the token OBC_TUNE_TOKEN.`;
 
@@ -69,10 +70,14 @@ const commands = {
 
         const lines = [`# ${key}: ${unit.title ?? key}`, '', `Phase: ${unit.phase}. Hub: ${hub()}/#/${key}`];
         if (unit.brief) lines.push('', 'The task:', unit.brief);
-        const last = rounds.at(-1), feedback = last?.feedback;
+        const last = rounds.at(-1), feedback = last?.feedback, reviewer = feedback?.by ? 'The check' : 'The owner';
+        if (unit.phase === 'check') {
+            const path = write(scratch(key, `round-${last.n}`, 'notes.md'), last.notes);
+            lines.push('', `Check round ${last.n}, written by ${last.by}: ${path}`, `Follow "Checking a country" in the tune skill, then run \`obc tune verdict ${key} approved|changes|owner\`.`);
+        }
         if (unit.phase === 'tune') lines.push('', `Make round ${unit.round + 1}. Follow "${key.split('/')[0]}" in the tune skill.`);
         if (unit.phase === 'fix' && feedback) {
-            lines.push('', `The owner asked for changes on round ${last.n}. Make round ${last.n + 1}.`);
+            lines.push('', `${reviewer} asked for changes on round ${last.n}. Make round ${last.n + 1}.`);
             if (feedback.note) lines.push('', 'For the whole round:', feedback.note);
             for (const picture of last.images) {
                 const marks = feedback.images[picture.file];
@@ -87,8 +92,8 @@ const commands = {
             }
             lines.push('', 'Answer each note in the notes of the next round: done, or why not.');
         }
-        if (unit.phase === 'land') lines.push('', `The owner approved round ${unit.round}. Land it: follow "Landing" in the tune skill, then run \`obc tune land ${key}\`.`);
-        if (unit.phase === 'land' && feedback?.note) lines.push('', 'The owner wrote with the approval:', feedback.note);
+        if (unit.phase === 'land') lines.push('', `${reviewer} approved round ${unit.round}. Land it: follow "Landing" in the tune skill, then run \`obc tune land ${key}\`.`);
+        if (unit.phase === 'land' && feedback?.note) lines.push('', `${reviewer} wrote with the approval:`, feedback.note);
         console.log(lines.join('\n'));
     },
 
@@ -102,7 +107,15 @@ const commands = {
             for (const file of [picture.file, picture.render].filter(Boolean)) await call('PUT', `/api/units/${key}/rounds/${unit.round + 1}/${file}`, new Uint8Array(readFileSync(join(dir, file))));
         }
         const answer = await post(key, 'rounds', { by: by(), notes: readFileSync(values.notes, 'utf8').trim(), images });
-        console.log(`Round ${answer.unit.round} of ${key} waits for the owner: ${hub()}/#/${key}/round/${answer.unit.round}`);
+        console.log(`Round ${answer.unit.round} of ${key} waits for ${answer.unit.status === 'check' ? 'its check' : 'the owner'}: ${hub()}/#/${key}/round/${answer.unit.round}`);
+    },
+
+    async verdict({ positionals: [text, verdict], values }) {
+        const key = unitOf(text), { unit } = await call('GET', `/api/units/${key}`);
+        const note = values.notes ? readFileSync(values.notes, 'utf8').trim() : '';
+        if (verdict !== 'approved' && !note) throw new Failure('--notes FILE: what the next round must change, or what the owner must decide');
+        const answer = await post(key, `rounds/${unit.round}/feedback`, { by: by(), verdict, note, images: {} });
+        console.log(`Round ${unit.round} of ${key}: ${answer.unit.status}.`);
     },
 
     async block({ positionals: [text], values }) {
@@ -148,7 +161,7 @@ const split = rest.indexOf('--');
 const args = parseArgs({
     args: split < 0 ? rest : rest.slice(0, split), allowPositionals: true,
     options: { wait: { type: 'boolean' }, take: { type: 'boolean' }, submit: { type: 'boolean' }, notes: { type: 'string' }, images: { type: 'string' }, reason: { type: 'string' },
-        title: { type: 'string' }, brief: { type: 'string' }, spot: { type: 'string' }, slots: { type: 'string' } },
+        title: { type: 'string' }, brief: { type: 'string' }, spot: { type: 'string' }, slots: { type: 'string' }, light: { type: 'string' } },
 });
 try {
     await commands[name]({ ...args, extra: split < 0 ? [] : rest.slice(split + 1) });
