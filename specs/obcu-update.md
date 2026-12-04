@@ -352,14 +352,23 @@ One 16-byte header line (the RRAMC write-line granularity), then the raw image b
 | Offset | Size | Field |
 | --: | --: | :-- |
 | 0 | 4 | Magic `"OBSB"` |
-| 4 | 2 | Stage Version, `0x0001`, little-endian |
+| 4 | 2 | Stage Version, `0x0002`, little-endian |
 | 6 | 4 | Blob Len (bytes), little-endian |
 | 10 | 4 | CRC-32/IEEE over the Blob Len blob bytes, little-endian |
 | 14 | 2 | Reserved (zero) |
 | 16 | Blob Len | The soft-peripheral image, byte-exact |
 
-`blobstage::validate_stage` requires the magic, version, a nonempty blob that fits the carve
-and the supplied bytes, and a matching CRC.
+`blobstage::validate_stage` requires the magic, the version, the Blob Len and CRC of **the one
+image a stage holds** (`blobstage::STAGED_IMAGE_LEN`, `STAGED_IMAGE_CRC32`: Nordic's sEMMC firmware
+v1.0.0), and blob bytes that match that CRC. A bootloader is flashed once and its driver speaks one
+image's register interface, so it runs no other image, and the armer, which reads the stage back
+through the same validator, cannot arm with another. An app whose own driver moves to a newer
+sEMMC image keeps these bytes for the stage.
+
+The Stage Version changes with anything a reader must understand, which includes the image a stage
+holds. A bootloader reads any other version as "nothing staged". Version 1 framed sEMMC firmware
+v0.1.1 for the bootloaders before the image was pinned; an app and a bootloader on different sides
+of that change abandon every arm (§3.4), and the app in the slot stays.
 
 ### 3.3 Armer ordering (normative)
 
@@ -379,9 +388,8 @@ Before executing a staged image on the FLPR, the bootloader validates — in ord
 then the image's own `softperipheral_metadata_t` header (`blobstage::sp_geometry`): soft-peripheral
 magic, metadata header version 2, comm id REGIF, not self-booting, the **sEMMC** `softperiph_id`
 (`0xE33C` — a different soft peripheral must never be booted as an SD host), the internal footprint
-consistency checks, and that the declared image fits the execution carve. The *platform* half of the
-id word is **not** pinned, so a future blob revision for a newer platform of the same peripheral
-stays usable. The VRI offset is taken from the validated metadata, never hard-coded.
+consistency checks, and that the declared image fits the execution carve. The VRI offset is taken
+from the validated metadata, never hard-coded.
 
 An untouched `Armed` decision whose carve fails validation is **abandoned** like an unreadable card past its
 retry budget (§2.4). A touched install or a `Rollback` whose carve fails validation parks

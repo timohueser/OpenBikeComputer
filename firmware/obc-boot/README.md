@@ -6,9 +6,12 @@ card transport, RRAMC and GPIO into that engine (`src/semmc.rs`, `src/install.rs
 The byte formats and the boot decision table are normative in
 [`obcu-update.md`](../../specs/obcu-update.md).
 
-The card transport is the sEMMC soft peripheral, a ~13.6 KB coprocessor image this crate cannot
+The card transport is the sEMMC soft peripheral, a 14.4 KB coprocessor image this crate cannot
 embed. The app-side armer stages it into the `SEMMC_STAGE` RRAM carve before every arm, and
-`src/semmc.rs` validates it before it boots it on the FLPR.
+`src/semmc.rs` validates it before it boots it on the FLPR. The driver speaks the register
+interface of sEMMC firmware v1.0.0, and the validator accepts those bytes only
+(`obc_dfu::blobstage`). An app that stages another image, or frames it with another stage version,
+cannot install through this bootloader: the arm is abandoned and the app in the slot stays.
 
 ## Build
 
@@ -109,5 +112,5 @@ last frame, and `src/com.rs` keeps the memory-in-pixel glass alive with a softwa
 
 - The image must fit **32 KB** of flash. `firmware/tools/resource_guard.py boot` gates it in CI,
   against the default shape. The `rtt` feature must never be load-bearing for the budget.
-- There is no executor, no timer, no interrupt and no FAT here: blocking HAL plus polled MMIO,
-  and every wait is a DWT-cycle deadline.
+- There is no executor, no timer, no interrupt and no FAT here: blocking HAL plus polled MMIO.
+  The card driver waits on DWT-cycle deadlines.
