@@ -37,9 +37,10 @@ use embassy_sync::waitqueue::AtomicWaker;
 use embassy_usb::msos::{self, windows_version};
 use embassy_usb::{Builder, Config, UsbDevice};
 
-use crate::ble::set_usb_radio_inhibited;
+use crate::ble::usb_host_event;
 use crate::init_static;
 use crate::link::identity;
+use obc_ble::radio_policy::UsbEvent;
 use obc_link::flat::USB_BINDING_MAJOR;
 
 use device_info::{DeviceInfoHandler, MAX_DEVICE_INFO};
@@ -188,6 +189,34 @@ static mut CONTROL_BUF: MaybeUninit<[u8; CONTROL_BUF_LEN]> = MaybeUninit::uninit
 /// The EP0 vendor-request handler ([`device_info`]), pinned for the `'static` life the builder
 /// borrows it for.
 static mut INFO_HANDLER: MaybeUninit<DeviceInfoHandler> = MaybeUninit::uninit();
+
+/// Feeds the host's configuration and bus state to the BLE radio interlock. embassy reports no
+/// `configured(false)` on a bus reset or an unplug, so those two end the configuration here.
+struct HostInterlock;
+
+impl embassy_usb::Handler for HostInterlock {
+    fn enabled(&mut self, enabled: bool) {
+        if !enabled {
+            usb_host_event(UsbEvent::Detached);
+        }
+    }
+
+    fn reset(&mut self) {
+        usb_host_event(UsbEvent::Detached);
+    }
+
+    fn configured(&mut self, configured: bool) {
+        info!("usb: host configured = {}", configured);
+        usb_host_event(UsbEvent::Configured(configured));
+    }
+
+    fn suspended(&mut self, suspended: bool) {
+        info!("usb: bus suspended = {}", suspended);
+        usb_host_event(UsbEvent::Suspended(suspended));
+    }
+}
+
+static mut HOST_INTERLOCK: HostInterlock = HostInterlock;
 
 /// The `iSerialNumber` string, pinned for the `'static` life the descriptor borrows it for.
 static mut SERIAL: MaybeUninit<heapless::String<16>> = MaybeUninit::uninit();
@@ -407,6 +436,8 @@ fn build_plane(usb_p: Peri<'static, peripherals::USBHS>) -> UsbPlane {
         init_static(core::ptr::addr_of_mut!(INFO_HANDLER), DeviceInfoHandler { interface: interface_number })
     };
     builder.handler(info);
+    // SAFETY: the only reference to `HOST_INTERLOCK`; `build_plane` is called exactly once.
+    builder.handler(unsafe { &mut *core::ptr::addr_of_mut!(HOST_INTERLOCK) });
 
     // The burst mask above names an endpoint index, and indices follow the allocation order those
     // four lines fix. Check the one the builder returned: a reordering would burst the wrong
@@ -442,14 +473,11 @@ pub async fn run(usb_p: Peri<'static, peripherals::USBHS>) -> ! {
     info!("usb: arming VBUS detect (VREGUSB); no USBHS access until a cable is present");
     let _vbus_armed = HardwareVbusDetect::new(crate::board::UsbIrqs);
 
-    let cable_present = vbus_present();
-    set_usb_radio_inhibited(cable_present);
-    if !cable_present {
+    if !vbus_present() {
         info!("usb: no VBUS on J3 — device plane parked; it comes up when a cable is plugged in");
         wait_for_vbus().await;
-        set_usb_radio_inhibited(true);
     }
-    info!("usb: VBUS present — BLE radio parked; bringing the device plane up");
+    info!("usb: VBUS present — bringing the device plane up");
 
     let UsbPlane { mut device, ctrl_in, ctrl_out, bulk_in, bulk_out } = build_plane(usb_p);
     info!(
@@ -485,7 +513,6 @@ pub async fn run(usb_p: Peri<'static, peripherals::USBHS>) -> ! {
             // Reached when the cable goes. If a wake were missed, the failure mode is a plane that
             // stays parked, never one that reads a powered-down core.
             warn!("usb: VBUS removed — device plane parked, endpoints idle until a cable returns");
-            set_usb_radio_inhibited(false);
             // The adapter is parked here, not dropped, so it is not what tells the engine the link
             // is gone: it stays suspended inside a record read and resumes when a cable returns.
             // What settles a half-landed transfer is the endpoint disable the host controller
@@ -497,8 +524,7 @@ pub async fn run(usb_p: Peri<'static, peripherals::USBHS>) -> ! {
             // `Bus::poll` reads the VBUS level through `BoardVbusDetect` and waits on no state
             // private to embassy.
             wait_for_vbus().await;
-            set_usb_radio_inhibited(true);
-            info!("usb: VBUS back — BLE radio parked; device plane serving again");
+            info!("usb: VBUS back — device plane serving again");
         }
     })
     .await;
