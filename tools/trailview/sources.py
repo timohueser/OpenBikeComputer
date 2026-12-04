@@ -256,6 +256,11 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
+        if entry["source"] == "etak-ee":
+            if layer == "E_306_margala_a":
+                where = "puis = 20"
+            elif layer == "E_303_haritav_maa_a":
+                where = "tyyp = 10 OR (tyyp = 20 AND puis = 10)"
         clip = None
         if entry["source"] in ("pyrenees-geology-ad", "pyrenees-quaternary-ad"):
             # Both maps span the Pyrenees. Only the Andorran portion enters this survey.
