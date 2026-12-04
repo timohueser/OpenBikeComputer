@@ -1666,6 +1666,90 @@ redistribute = true
 credential = { file = "~/.config/openbikecomputer/cdse-s3.env", register = "https://eodata-s3keysmanager.dataspace.copernicus.eu", hint = "Sign in with a free Copernicus Data Space account, add a credential, then copy its access key and secret key." }
 
 [[source]]
+id = "nhrl-hu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Hungarian National High Resolution Land Cover 2024 at 10 m for TrailView vegetation, farmland and wetlands"
+licence = "CC-BY-4.0"
+licence_url = "https://inspire.lechnerkozpont.hu/inspire/nhrl/HU.LC.NHRL.NFO.html"
+attribution = "NHRL 2024, Lechner Knowledge Centre (CC BY 4.0), reclassified for TrailView. Contains modified Copernicus Sentinel data 2024 and national terrain and surface model data."
+obligations = "Credit Lechner and its inputs, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://inspire.lechnerkozpont.hu/inspire/atom/data/NHRL/NHRL_2024.zip" }
+extent = [16.11, 45.73, 22.9, 48.59]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-hu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of Hungary at 1:100 000 for TrailView surface lithology"
+licence = "LicenseRef-HU-SZTFH-no-conditions"
+licence_url = "https://geonetwork.geoservices.hu/geonetwork/srv/api/records/68ff6dfe-431c-4272-8659-67520a010e58/formatters/xml"
+attribution = "Geological Map of Hungary 1:100 000, SZTFH, reclassified for TrailView"
+obligations = "The vector dataset record states “no conditions apply” to access and use"
+fetch = { kind = "capture", url = "https://map.hugeo.hu/arcgis/rest/services/fdt100/fdt100_foldtan/MapServer/6" }
+extent = [16.11, 45.73, 22.90, 48.59]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-hu-budapest"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of Budapest and Surroundings at 1:50 000 for TrailView surface lithology"
+licence = "LicenseRef-HU-SZTFH-no-conditions"
+licence_url = "https://geonetwork.geoservices.hu/geonetwork/srv/api/records/6904ab95-7c3c-44f9-9a2f-60750a010e58/formatters/xml"
+attribution = "Geological Map of Budapest and Surroundings 1:50 000, SZTFH, reclassified for TrailView"
+obligations = "The vector dataset record states “no conditions apply” to access and use"
+fetch = { kind = "capture", url = "https://map.hugeo.hu/arcgis/rest/services/bp50/Bp50/MapServer/7" }
+extent = [18.80, 47.34, 19.35, 47.66]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-hu-gerecse"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of the Gerecse Mountains at 1:50 000 for TrailView surface lithology"
+licence = "LicenseRef-HU-SZTFH-no-conditions"
+licence_url = "https://geonetwork.geoservices.hu/geonetwork/srv/api/records/6904a8f6-9478-4af2-bda5-629c0a010e58/formatters/xml"
+attribution = "Geological Map of the Gerecse Mountains 1:50 000, SZTFH, reclassified for TrailView"
+obligations = "The vector dataset record states “no conditions apply” to access and use"
+fetch = { kind = "capture", url = "https://map.hugeo.hu/arcgis/rest/services/gerecse50/gerecse50/MapServer/30" }
+extent = [18.24, 47.53, 18.63, 47.78]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-hu-vertes"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of the Vértes Hills at 1:50 000 for TrailView surface lithology"
+licence = "LicenseRef-HU-SZTFH-no-conditions"
+licence_url = "https://geonetwork.geoservices.hu/geonetwork/srv/api/records/6901fc90-90ac-4e8a-b635-20ee0a010e58/formatters/xml"
+attribution = "Geological Map of the Vértes Hills 1:50 000, SZTFH, reclassified for TrailView"
+obligations = "The vector dataset record states “no conditions apply” to access and use"
+fetch = { kind = "capture", url = "https://map.hugeo.hu/arcgis/rest/services/vertes50/vertes50_fdt/MapServer/25" }
+extent = [18.00, 47.24, 18.63, 47.55]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "physical-blocks-bg"
 kind = "data"
 group = "Land cover and imagery"
