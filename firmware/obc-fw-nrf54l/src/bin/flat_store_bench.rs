@@ -47,8 +47,8 @@ use obc_storage::flat::{
 };
 
 // MPSL is never initialised here; the critical-section implementation works from reset.
-#[path = "../critical_section.rs"]
-mod critical_section;
+#[path = "../cs_impl.rs"]
+mod cs_impl;
 use {defmt_rtt as _, panic_probe as _};
 
 #[allow(dead_code)]

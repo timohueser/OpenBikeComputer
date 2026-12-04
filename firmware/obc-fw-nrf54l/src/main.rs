@@ -69,7 +69,7 @@ mod link;
 mod link_control;
 
 // The critical-section implementation that MPSL's radio timing needs.
-mod critical_section;
+mod cs_impl;
 
 use defmt::info;
 use embassy_executor::Spawner;
