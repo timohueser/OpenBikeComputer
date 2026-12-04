@@ -2378,6 +2378,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "vegetation-is"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Field-surveyed plant communities and bare substrates at 1:25 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://www.natt.is/en/resources/open-data"
+attribution = "Náttúrufræðistofnun Íslands, Gróðurkort, 2. útgáfa (2023), adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the authors and publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://atlas.lmi.is/heikir/downloadData/natt_g25v_2_utg_epsg_3057.zip" }
+extent = [-24.37, 63.31, -13.81, 66.57]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-fo"
 kind = "data"
 group = "Land cover and imagery"
