@@ -100,8 +100,9 @@ class CombineTest(unittest.TestCase):
 
 
     def test_active_croatian_parcels_mask_older_crops_but_keep_rock_in_karst_pasture(self):
-        surveys = {"land-cover-hr": ["221", "222", "332", "321", "223"],
-                   "arkod-hr": [411.0, 421.0, 321.0, 321.0, None]}
+        surveys = {"cadastre-hr": [105, 103, 107, 602, 105, 602, 602],
+                   "land-cover-hr": [None, "222", "332", "321", "223", None, None],
+                   "arkod-hr": [411.0, 421.0, 321.0, 321.0, None, None, None]}
 
         def units(files, entry, bounds, legend, path):
             return lambda tile: np.array([0 if v is None else legend(v) for v in files], np.uint8)
@@ -109,10 +110,10 @@ class CombineTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
                 mock.patch.object(sources, "Units", side_effect=units):
             steps = sources.chain("material", GROUND, VOCABULARY, surveys.get, [15, 44, 16, 45])
-        cover = np.array([M[name] for name in ("arable", "arable", "sparse", "grassland", "arable")], np.uint8)
+        cover = np.array([M[name] for name in ("arable", "arable", "sparse", "grassland", "arable", "sparse", "forest")], np.uint8)
         for step in steps:
             cover = step(cover, None)
-        self.assertEqual(cover.tolist(), [M[k] for k in ("arable", "olive-grove", "bare-rock", "pasture", "olive-grove")])
+        self.assertEqual(cover.tolist(), [M[k] for k in ("arable", "olive-grove", "bare-rock", "pasture", "olive-grove", "bare-rock", "forest")])
 
 
 class HeathTest(unittest.TestCase):
