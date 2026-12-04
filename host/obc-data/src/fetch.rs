@@ -695,7 +695,7 @@ pub(crate) mod tests {
     #[test]
     fn a_stop_ends_a_retry_wait() {
         let (url, log) =
-            serve(|_, _| Reply { status: 503, headers: vec![("Retry-After", "3600".into())], ..not_found() });
+            serve(|_, _| Reply { status: 503, headers: vec![("Retry-After", "30".into())], ..not_found() });
         let scratch = Scratch::new("stop-wait");
         // The stop flag is process-wide; nextest runs each test in its own process.
         std::thread::spawn(|| {
@@ -707,6 +707,27 @@ pub(crate) mod tests {
         assert!(start.elapsed() < Duration::from_secs(5), "the wait ends at the stop: {:?}", start.elapsed());
         assert!(error.contains("the run stopped"), "{error}");
         assert_eq!(log.lock().unwrap().len(), 1, "the stop came during the wait after the first try");
+    }
+
+    #[test]
+    fn a_refused_head_is_asked_again() {
+        let (url, log) = serve(|index, _| match index {
+            0 => Reply { status: 429, ..not_found() },
+            _ => whole(b""),
+        });
+        assert_eq!(quick().head(&url).unwrap().etag.as_deref(), Some("\"v1\""));
+        assert_eq!(log.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_host_that_asks_for_a_long_wait_gets_no_second_request() {
+        let (url, log) =
+            serve(|_, _| Reply { status: 503, headers: vec![("Retry-After", "3600".into())], ..not_found() });
+        let client = quick();
+        assert!(client.text(&url, "text/plain").unwrap_err().ends_with("HTTP 503"));
+        let error = client.text(&url, "text/plain").unwrap_err();
+        assert!(http::outage(&error) && error.contains("asked to wait"), "{error}");
+        assert_eq!(log.lock().unwrap().len(), 1);
     }
 
     #[test]
