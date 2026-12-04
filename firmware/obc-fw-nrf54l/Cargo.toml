@@ -158,6 +158,8 @@ nrf-sdc = { version = "0.4", features = ["defmt", "peripheral", "central", "nrf5
 # Without `critical-section-impl`: its reserved mask drops `RADIO_0` on the nRF54L
 # (`src/cs_impl.rs`).
 nrf-mpsl = { version = "0.4", features = ["defmt"] }
+# The RNG traits nrf-sdc's builder takes; `ble::trng` implements them over CRACEN.
+rand_core = { version = "0.9", default-features = false }
 # The HCI types nrf-sdc's controller trait + trouble-host speak; same ^0.10 both resolve.
 bt-hci = { version = "0.10", default-features = false, features = ["defmt"] }
 # The BLE host (0.8 uses embassy-executor 0.10 / embassy-sync 0.8 / embassy-time 0.5.1 and
@@ -223,3 +225,6 @@ debug = 2
 # **Board crate only.** The workspace root and `obc-boot` never resolve this crate — neither has USB.
 [patch.crates-io]
 embassy-usb-synopsys-otg = { path = "vendor/embassy-usb-synopsys-otg" }
+# The BLE host, 0.8.0 with the local changes `vendor/trouble-host/VENDORING.md` lists: upstream's
+# later fixes for input a peer sends, and an error of one link ends that link, not the host runner.
+trouble-host = { path = "vendor/trouble-host" }

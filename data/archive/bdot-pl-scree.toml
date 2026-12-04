@@ -1,0 +1,4 @@
+name = "BDOT10k OT_PTGN_A — scree and stony, sandy or gravelly ground"
+sources = ["bdot-pl-scree"]
+coverage = "Poland"
+urls = ["https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTGN_A.gpkg"]

@@ -149,6 +149,13 @@ PROVIDE(__semmc_stage_base = ORIGIN(SEMMC_STAGE));
 /* Base of the app slot, where the armer's rollback snapshot reads the running image
    from (memory-mapped; RRAM is XIP-readable). The linker map stays the only address authority. */
 PROVIDE(__app_slot_base = ORIGIN(FLASH));
+/* The fault record (src/fault.rs) and, in debug-uart images, the `fault early` flag: not zeroed
+   at startup, and below the stack, where the bootloader's stack does not reach, so they survive
+   every reset the firmware or the watchdog causes. */
+SECTIONS
+{{
+    .fault_record (NOLOAD) : ALIGN(4) {{ KEEP(*(.fault_record)) }} > RAM
+}} INSERT BEFORE .uninit;
 ",
         app_len = SEMMC_STAGE_BASE - APP_SLOT_BASE,
         app_kb = (SEMMC_STAGE_BASE - APP_SLOT_BASE) / 1024,

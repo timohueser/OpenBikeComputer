@@ -704,7 +704,7 @@ ready *args:
 # The agent's side of the TrailView tune hub: tune/README.md. A unit is region/ID, country/ID or task/ID.
 #   obc tune brief region/dinaric      obc tune shoot region/dinaric
 #   obc tune submit region/dinaric --notes notes.md
-[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | block UNIT --reason TEXT | scope | land UNIT | regress [--submit] | catalog | dispatch [--slots N]")]
+[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | block UNIT --reason TEXT | scope | land UNIT | catalog | dispatch [--slots N]")]
 [group('agent')]
 tune *args:
     #!/usr/bin/env bash
