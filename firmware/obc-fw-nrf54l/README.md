@@ -112,7 +112,9 @@ TWIM22 connects these devices. Only magnetometer axes are used; accel and gyro s
 Every transfer has a deadline. A chip that holds SDA low gets nine clocks and a STOP; a chip
 that holds SCL low is waited out, because disabling the TWIM then hits anomaly 105 and only a
 reset recovers it. A chip that stops answering raises its warning; its readings are used again
-as soon as it answers, and the warning clears after it has answered for a minute.
+as soon as it answers, and the warning clears after it has answered for 10 s, or at once when the
+device parks. During a ride the altimeter and the compass are read every fix cycle, with or
+without a GPS answer.
 
 GPS TX-Ready is optional. The SparkFun GPS-21834 breakout omits it;
 the task falls back to DDC polling at about 1 Hz.
