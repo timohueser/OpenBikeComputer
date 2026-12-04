@@ -247,7 +247,7 @@ class Units(Burn):
     file is a GeoPackage or a zipped Shapefile by its name, else GeoJSON, as the answer of a WFS whose
     name is its query; a store object has no extension."""
 
-    def __init__(self, files, entry, bounds, legend, path, *, where=None):
+    def __init__(self, files, entry, bounds, legend, path, *, where=None, clip=None):
         import pyogrio
         import shapely
         from pyproj import Transformer
@@ -273,7 +273,6 @@ class Units(Burn):
                 where = "puis = 20"
             elif layer == "E_303_haritav_maa_a":
                 where = "tyyp = 10 OR (tyyp = 20 AND puis = 10)"
-        clip = None
         territory = {"pyrenees-geology-ad": "ad", "pyrenees-quaternary-ad": "ad", "gum-by": "by"}.get(entry["source"])
         if territory:
             places = json.loads(GROUND.with_name("countries.json").read_bytes())["countries"]
@@ -421,6 +420,21 @@ def zipped_vector(archive, layer, scratch):
             raise ValueError(f"{archive}: expected {layer}.shp or one GeoPackage")
         with tempfile.TemporaryDirectory(dir=scratch) as work:
             yield z.extract(packages[0], work), layer
+
+
+def municipal_boundary_li(files, scratch):
+    """The surveyed territory of the LI municipalities in the bake, in tile metres."""
+    import pyogrio
+    import shapely
+    from pyproj import Transformer
+
+    polygons = []
+    for archive in files.values():
+        with zipped_vector(archive, "HG_Gemeindegrenze", scratch) as (source, layer):
+            _, _, wkb, _ = pyogrio.raw.read(source, layer=layer, columns=[])
+            polygons.extend(shapely.from_wkb(wkb))
+    to_tiles = Transformer.from_crs(2056, 3857, always_xy=True)
+    return shapely.transform(shapely.union_all(shapely.make_valid(polygons)), to_tiles.transform, interleaved=False)
 
 
 def osm_polygons(path, legends):
@@ -623,7 +637,12 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
                 propose.native = lru_cache(maxsize=1)(propose.native)
                 masks[entry["source"]] = propose
         else:
-            propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg")
+            path = Path(scratch) / f"units-{index}.gpkg"
+            if entry["source"] == "swisstlm3d-li":
+                boundary = municipal_boundary_li(files("cadastre-li") or {}, scratch)
+                propose = Units(found, entry, bounds, legend, path, clip=boundary)
+            else:
+                propose = Units(found, entry, bounds, legend, path)
         if entry["source"] == "geology-cz":
             propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
         if survey in surveys:
@@ -642,6 +661,8 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             # A single orchard block can include woodland.
             compatible = fine.copy()
             compatible[codes["orchard"], codes["forest"]] = False
+        elif entry["source"] == "topo50-lv":
+            compatible = refinements({"sand": ["sparse"], "marsh": ["bog", "wet-grassland"]}, codes)
         elif entry["source"] == "forest-register-lv":
             compatible = fine.copy()
             woodland = [codes[name] for name in ("broadleaf-forest", "needleleaf-forest", "mixed-forest")]
@@ -672,6 +693,10 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         elif entry["source"] == "protected-biotopes-ax":
             compatible = refinements({"broadleaf-forest": ["forest", "mixed-forest", "needleleaf-forest"],
                                       "marsh": ["bog"], "scree": ["sparse"]}, codes)
+        elif entry["source"] == "swisstlm3d-li":
+            compatible = fine.copy()
+            woody_or_open = ["forest", "mixed-forest", "needleleaf-forest", "broadleaf-forest", "grassland", "heath"]
+            compatible[codes["scrub"], [codes[name] for name in woody_or_open]] = True
         steps.append(Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0)))
     return steps
 
@@ -712,6 +737,10 @@ def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
 
         fetch_cadastre(data_registry.SOURCES[source]["fetch"]["url"], entry, bounds, out)
     elif entry["protocol"] == "archive-features":
+        if source == "swisstlm3d-li":
+            # A large bake can include Switzerland. Capture only the LI window of the shared package.
+            west, south, east, north = data_registry.SOURCES[source]["extent"]
+            bounds = [max(west, bounds[0]), max(south, bounds[1]), min(east, bounds[2]), min(north, bounds[3])]
         fetch_archive(archive, work, entry, bounds, out, tolerance)
     elif entry["protocol"] == "asig-kml":
         from . import asig
@@ -841,8 +870,13 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
     by `tolerance` degrees: `features-NNNNN.geojson`, ARCHIVE_PAGE each in the order of their ids. The
     file is read from its copy in `work`: a read in a deflated member inflates it from its start."""
     layers = [entry["layer"]]
-    database = {"geology-nl": "GKNederlandGeolVlak.gpkg", "geology-ch": "GC-V-CH/de/GeoCover_CH.gpkg",
-                "land-cover-de": "lbm-de_2024/LBMDE.gpkg", "soils-lt": "Dirv_DR10LT/DIRV_DB10LT.gdb"}.get(entry["source"])
+    dataset = {
+        "geology-nl": "GKNederlandGeolVlak.gpkg",
+        "geology-ch": "GC-V-CH/de/GeoCover_CH.gpkg",
+        "land-cover-de": "lbm-de_2024/LBMDE.gpkg",
+        "soils-lt": "Dirv_DR10LT/DIRV_DB10LT.gdb",
+        "topo50-lv": "Topo50_2_izd_ArcGis_File_Db/Topo50_cikls_2.gdb",
+    }.get(entry["source"])
     if entry["source"] == "land-cover-hr":
         from .croatia import topographic_cover
 
@@ -861,7 +895,7 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
         if not layers:
             raise ValueError(f"{archive}: no GRPK polygon layers")
     else:
-        path = unpack(archive, work, database)
+        path = unpack(archive, work, dataset)
     for page in out.glob("features-*.geojson"):
         page.unlink()
     if entry["source"] == "living-england":
@@ -924,26 +958,27 @@ def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
             for geometry, value in zip(shapely.to_geojson(geometries).tolist(), values.tolist())]}).encode())
 
 
-def unpack(archive, work, database=None, pattern="*"):
+def unpack(archive, work, dataset=None, pattern="*"):
     """The selected vector dataset or sole GeoPackage/FileGDB, unpacked into `work` once:
     `.complete` marks a whole copy, which every later capture reads without the zip. A file already
     there with its size stays, so a stopped unpack resumes."""
     import shutil
 
     if (work / ".complete").is_file():
-        if database:
-            return str(work / Path(database).name)
+        if dataset:
+            return str(work / Path(dataset).name)
         (top,) = [path for path in work.iterdir() if path.name.endswith((".gpkg", ".gdb"))]
         return str(top)
     with zipfile.ZipFile(archive) as z:
-        if database:
+        if dataset:
+            # Archives can nest the selected dataset and use Windows path separators.
             members = []
-            for m in z.infolist():
-                name = m.filename.replace("\\", "/")
-                if m.is_dir() or not fnmatch.fnmatchcase(Path(name).name, pattern):
+            for member in z.infolist():
+                name = member.filename.replace("\\", "/")
+                if member.is_dir() or not fnmatch.fnmatchcase(Path(name).name, pattern):
                     continue
-                if name == database or name.startswith(database + "/"):
-                    members.append((Path(database).name + name[len(database):], m))
+                if name == dataset or name.startswith(dataset + "/"):
+                    members.append((Path(dataset).name + name[len(dataset):], member))
         else:
             members = [(m.filename, m) for m in z.infolist()
                        if not m.is_dir() and m.filename.split("/")[0].endswith((".gpkg", ".gdb"))]
