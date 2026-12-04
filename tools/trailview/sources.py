@@ -256,6 +256,16 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
+        clip = None
+        if entry["source"] in ("pyrenees-geology-ad", "pyrenees-quaternary-ad"):
+            # Both maps span the Pyrenees. Only the Andorran portion enters this survey.
+            places = json.loads(GROUND.with_name("countries.json").read_bytes())["countries"]
+            ring = next(place["rings"][0] for place in places if place["iso"] == "ad")
+            window = shapely.intersection(shapely.box(*bounds), shapely.Polygon(ring))
+            if window.area == 0:
+                return
+            bounds = window.bounds
+            clip = shapely.Polygon(np.column_stack(mercator_m(*np.asarray(ring).T)))
         for name, source in vector_files(files, entry, path.parent):
             names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
             options = {}
@@ -284,10 +294,16 @@ class Units(Burn):
                     keep = (codes > 0) & ~shapely.is_missing(geometries)
                     if keep.any():
                         kept = shapely.transform(geometries[keep], lambda xy: np.stack(to_tiles.transform(xy[:, 0], xy[:, 1]), axis=-1))
-                        pyogrio.raw.write(self.path, geometry=shapely.to_wkb(kept), field_data=[codes[keep], shapely.area(kept)],
-                                          fields=["code", "area"], geometry_type="Unknown", crs="EPSG:3857", driver="GPKG",
-                                          layer="units", append=self.count > 0)
-                        self.count += int(keep.sum())
+                        selected = codes[keep]
+                        if clip is not None:
+                            kept = shapely.intersection(shapely.make_valid(kept), clip)
+                            inside = shapely.area(kept) > 0
+                            kept, selected = kept[inside], selected[inside]
+                        if len(kept):
+                            pyogrio.raw.write(self.path, geometry=shapely.to_wkb(kept), field_data=[selected, shapely.area(kept)],
+                                              fields=["code", "area"], geometry_type="Unknown", crs="EPSG:3857", driver="GPKG",
+                                              layer="units", append=self.count > 0)
+                            self.count += len(kept)
                     if len(values) < UNITS_CHUNK:
                         break
 
@@ -537,7 +553,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
             continue
-        surface = entry["source"] in ("smgp-pl", "mlp-pl", "smgt-pl")
+        surface = entry["source"] in ("smgp-pl", "mlp-pl", "smgt-pl", "pyrenees-quaternary-ad")
         encoding = {name: code + 1 for name, code in codes.items()} if surface else codes
         legend, protocol, found = Legend(entry["legend"], encoding), entry["protocol"], files(entry["source"])
         if protocol == "osm":
@@ -686,8 +702,8 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
     three requests at a time. A batch that lacks ids, as past the service's transfer limit, asks again
     for those. An id that the service no longer has is left out, up to VANISHED of the ids."""
     west, south, east, north = bounds
-    if entry.get("source") == "mlp-pl":
-        # The MLP material is an ArcGIS small integer. LIKE on a number is invalid.
+    if entry.get("source") in ("mlp-pl", "wetlands-ad"):
+        # These class fields are ArcGIS integers. LIKE on a number is invalid.
         where = f"{entry['field']} IN ({','.join(str(int(code)) for code, _ in legend.classes)})"
     elif entry.get("source") == "protected-biotopes-ax":
         # The provincial service accepts a spatial query for its whole small layer.
