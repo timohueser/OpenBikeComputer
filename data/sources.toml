@@ -1767,6 +1767,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-use-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Fields, permanent crops, forest stands and open habitats in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/lis-l-land-use-2007-2015-2018-2021-2024/"
+attribution = "LIS-L Land Use, DAT and MECB, Luxembourg (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "capture", url = "https://download.data.public.lu/resources/lis-l-land-use-2007-2015-2018-2021-2024/20260928-070937/landuse-luxembourg-07-15-18-21-24.gdb.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "grpk-lt"
 kind = "data"
 group = "Land cover and imagery"
