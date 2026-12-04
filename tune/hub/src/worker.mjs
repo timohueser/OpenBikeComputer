@@ -7,7 +7,6 @@
 // and `files` of the unit names, per round, those of the request that won: a request that loses
 // changes nothing that a reader sees.
 // An image of a round is one picture; the tool that makes the round composes a pair into it.
-// `render` names a second file, the render alone.
 
 import { Refused, step, unitKey } from './units.mjs';
 
@@ -54,18 +53,18 @@ const readJson = async (env, key) => (await env.BUCKET.get(key))?.json();
 const readState = async env => (await readJson(env, STATE)) ?? { units: {} };
 
 /**
- * Runs `change` on the JSON at `key` and stores the result, or runs it again on the newer value
- * when another request stored first. So of two requests that claim one unit, the second sees
+ * Runs `change` on the state and stores the result, or runs it again on the newer state when
+ * another request stored first. So of two requests that claim one unit, the second sees
  * `working`. The first write needs the key to be free, so of two first writes one loses too.
  */
-async function transact(env, change, key = STATE, empty = { units: {} }) {
+async function transact(env, change) {
     for (let attempt = 0; attempt < 5; attempt++) {
-        const object = await env.BUCKET.get(key);
-        const value = object ? await object.json() : structuredClone(empty);
-        const result = await change(value);
-        if (await env.BUCKET.put(key, JSON.stringify(value), { onlyIf: object ? { etagMatches: object.etag } : { etagDoesNotMatch: '*' } })) return result;
+        const object = await env.BUCKET.get(STATE);
+        const state = object ? await object.json() : { units: {} };
+        const result = await change(state);
+        if (await env.BUCKET.put(STATE, JSON.stringify(state), { onlyIf: object ? { etagMatches: object.etag } : { etagDoesNotMatch: '*' } })) return result;
     }
-    throw new Refused(503, `${key} changed while this request ran; try again`);
+    throw new Refused(503, 'the state changed while this request ran; try again');
 }
 
 /** A name that no other request gives its files. */
@@ -180,7 +179,7 @@ export function checkCatalog(catalog) {
 function checkImages(images) {
     if (!Array.isArray(images) || images.length > 400) throw new Refused(400, 'a round has at most 400 images');
     for (const image of images) {
-        if (!FILE.test(image.file ?? '') || (image.render !== undefined && !FILE.test(image.render))) throw new Refused(400, `not an image file name: ${image.file}`);
+        if (!FILE.test(image.file ?? '')) throw new Refused(400, `not an image file name: ${image.file}`);
         if (typeof image.name !== 'string' || !image.name.trim()) throw new Refused(400, `image ${image.file} has no name`);
     }
 }
@@ -267,10 +266,8 @@ async function api(request, env, role, url, origin) {
         const unit = await transact(env, async state => {
             const moved = step(key, state.units[key], 'submit', role, input, now);
             const round = { n: moved.unit.round, at: now, by: moved.unit.by, notes: String(input.notes ?? ''), commit: input.commit, images: input.images };
-            for (const image of round.images) {
-                for (const name of [image.file, image.render]) {
-                    if (name && !(await env.BUCKET.get(roundPrefix(key, round.n) + name))) throw new Refused(400, `image ${name} was not uploaded`);
-                }
+            for (const { file } of round.images) {
+                if (!(await env.BUCKET.get(roundPrefix(key, round.n) + file))) throw new Refused(400, `image ${file} was not uploaded`);
             }
             await env.BUCKET.put(roundPrefix(key, round.n) + file, JSON.stringify(round));
             moved.unit.files = [...(moved.unit.files ?? []), { round: file }];
@@ -331,6 +328,7 @@ async function api(request, env, role, url, origin) {
     }
     throw new Refused(404, 'no such path');
 }
+
 export async function handle(request, env, context) {
     const url = new URL(request.url);
     try {
