@@ -1,0 +1,4 @@
+name = "Geologische Kaart Nederland 2021, surface geology"
+sources = ["geology-nl"]
+coverage = "European Netherlands"
+urls = ["https://www.gdngeoservices.nl/inspire/geoserver/download/geomap_as_is/GeologischeKaartNederland2021-gpkg.zip"]
