@@ -720,6 +720,74 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "smgp-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "SMGP 1:50 000 for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://api.dane.gov.pl/1.4/datasets/1574"
+attribution = "© Państwowy Instytut Geologiczny – PIB, SMGP 1:50 000 (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/smgp50k/MapServer/5" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "mlp-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "MLP 1:50 000 for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://metadane.pgi.gov.pl/geonetwork/srv/api/records/e8160092-7acc-11e4-b116-123b93f75cba/formatters/xml"
+attribution = "© Państwowy Instytut Geologiczny – PIB, MLP 1:50 000 (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/mlp50k/MapServer/6" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "mlp-pl-deposits"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "MLP 1:50 000 for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://metadane.pgi.gov.pl/geonetwork/srv/api/records/e8160092-7acc-11e4-b116-123b93f75cba/formatters/xml"
+attribution = "© Państwowy Instytut Geologiczny – PIB, MLP 1:50 000 (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/mlp50k/MapServer/6" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "smgt-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "SMGT Tatry 1:10 000 (zakryta) for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://api.dane.gov.pl/1.4/datasets/1055"
+attribution = "© Państwowy Instytut Geologiczny – PIB, SMGT Tatry 1:10 000 (zakryta) (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/smgt_a_zakryta/MapServer/5" }
+extent = [19.74, 49.16, 20.2, 49.34]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "dtm-pl"
 kind = "data"
 group = "Elevation"
