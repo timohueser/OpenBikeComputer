@@ -1,10 +1,11 @@
 //! The dismissable warning notice: the device runs, but something a rider must know is wrong — a
-//! sensor that did not answer the I²C probe, a failed ride-log write, or a failed settings write.
+//! sensor that is not answering, a failed ride-log write, or a failed settings write.
 //! The device stays usable, so this card is advisory and any press dismisses it: OK holds the
 //! cursor. Each alert is a headline over what it means.
 //!
-//! Alerts coalesce onto one card, and each alert shows once per boot: a dismissed notice does
-//! not nag, but a new alert re-opens the card.
+//! Alerts coalesce onto one card, and each alert shows once until its fault ends: a dismissed
+//! notice does not nag, but a new alert re-opens the card. An alert whose fault ends leaves the
+//! card.
 
 use embedded_graphics::prelude::Point;
 use obc_render::{
@@ -53,6 +54,10 @@ impl WarningScreen {
 
     pub fn add(&mut self, alerts: Alerts) {
         self.alerts.raise(alerts);
+    }
+
+    pub(crate) fn remove(&mut self, alerts: Alerts) {
+        self.alerts = self.alerts.without(alerts);
     }
 
     pub fn handle(&mut self, g: Gesture, _cx: &mut Ctx) -> Transition {

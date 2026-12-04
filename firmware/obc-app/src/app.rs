@@ -2113,7 +2113,8 @@ impl App {
         self.sweep_cards();
     }
 
-    /// Raised alerts: the cues hear them now, and the warning card shows each one once per boot.
+    /// Raised alerts: the cues hear them now, and the warning card shows each one once until it is
+    /// cleared.
     pub(crate) fn on_alerts(&mut self, alerts: impl Into<Alerts>) {
         let alerts = alerts.into();
         if alerts.is_empty() {
@@ -2121,6 +2122,15 @@ impl App {
         }
         self.cues.alerts(alerts, self.ui.now_ms);
         self.ui.cards.post_warning(alerts);
+        self.sweep_cards();
+    }
+
+    /// Alerts whose fault ended leave the warning card, and a later raise shows them again.
+    pub(crate) fn clear_alerts(&mut self, alerts: Alerts) {
+        if alerts.is_empty() {
+            return;
+        }
+        self.ui.cards.clear_warning(alerts);
         self.sweep_cards();
     }
 

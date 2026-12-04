@@ -257,6 +257,10 @@ class Units(Burn):
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
         columns = [field]
+        if entry["source"] == "forest-register-lv":
+            from . import forest_lv
+
+            columns += forest_lv.SPECIES + forest_lv.SHARES
         western_lava = entry["source"] == "geology-is-west" and field == "jardmLandm"
         if western_lava:
             columns.append("magnKisilo")
@@ -278,7 +282,7 @@ class Units(Burn):
                 return
             bounds = window.bounds
             clip = shapely.Polygon(np.column_stack(mercator_m(*np.asarray(ring).T)))
-        for name, source in vector_files(files, entry, path.parent):
+        for name, source in vector_files(files, entry, path.parent, bounds):
             names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
             options = {}
             with contextlib.ExitStack() as opened:
@@ -302,6 +306,8 @@ class Units(Burn):
                 for skip in itertools.count(0, UNITS_CHUNK):
                     _, _, wkb, (values, *extra) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
                                                             skip_features=skip, max_features=UNITS_CHUNK, **options)
+                    if entry["source"] == "forest-register-lv":
+                        values = forest_lv.categories(values, extra[:5], extra[5:])
                     if western_lava:
                         values = [f"{formation}/{silica or ''}" for formation, silica in zip(values, extra[0])]
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
@@ -354,7 +360,7 @@ def guek250_codes(archive, legend):
     return {i: legend(rock) for i, rock in zip(ids, rocks)}
 
 
-def vector_files(files, entry, scratch):
+def vector_files(files, entry, scratch, bounds):
     """Keep an unpacked part beside the output only while it is being read."""
     if entry["source"] == "habitats-be-vlg":
         # The store holds the Shapefile components by digest. OGR needs their original sibling names.
@@ -366,6 +372,11 @@ def vector_files(files, entry, scratch):
             yield dataset.name, dataset
         return
     for name, source in sorted(files.items()):
+        if entry["source"] == "forest-register-lv":
+            from .forest_lv import districts
+
+            yield from districts(source, bounds, scratch)
+            continue
         if entry["source"] == "soils-bg":
             # CMake's libarchive reads the institute's RAR-compressed Shapefile.
             stem = "soil_shp/soil_1_400_000"
@@ -650,10 +661,12 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             # A single orchard block can include woodland.
             compatible = fine.copy()
             compatible[codes["orchard"], codes["forest"]] = False
-        elif entry["source"] == "swisstlm3d-li":
+        elif entry["source"] == "forest-register-lv":
             compatible = fine.copy()
-            woody_or_open = ["forest", "mixed-forest", "needleleaf-forest", "broadleaf-forest", "grassland", "heath"]
-            compatible[codes["scrub"], [codes[name] for name in woody_or_open]] = True
+            woodland = [codes[name] for name in ("broadleaf-forest", "needleleaf-forest", "mixed-forest")]
+            compatible[np.ix_(woodland, woodland)] = True
+            compatible[codes["marsh"], [codes["bog"], codes["wet-grassland"]]] = True
+            compatible[codes["heath"], [codes["grassland"], codes["scrub"]]] = True
         elif entry["source"] == "walous-be-wal":
             # Tall crowns identify leaf type within woodland, including mixed stands. Herb cover
             # can correct a field edge but does not displace a surveyed orchard, pasture or habitat.
@@ -671,6 +684,10 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         elif entry["source"] == "protected-biotopes-ax":
             compatible = refinements({"broadleaf-forest": ["forest", "mixed-forest", "needleleaf-forest"],
                                       "marsh": ["bog"], "scree": ["sparse"]}, codes)
+        elif entry["source"] == "swisstlm3d-li":
+            compatible = fine.copy()
+            woody_or_open = ["forest", "mixed-forest", "needleleaf-forest", "broadleaf-forest", "grassland", "heath"]
+            compatible[codes["scrub"], [codes[name] for name in woody_or_open]] = True
         steps.append(Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0)))
     return steps
 
