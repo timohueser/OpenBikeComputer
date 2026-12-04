@@ -314,6 +314,13 @@ class Units(Burn):
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
                     geometries = shapely.from_wkb(wkb)
                     keep = (codes > 0) & ~shapely.is_missing(geometries)
+                    if layer == "nl_feldufergehoelze":
+                        # The inventory groups hedges and copses. In LV95 metres, keep single strips
+                        # at most one WorldCover cell wide and at least the CLMS linear-feature length.
+                        ring = shapely.get_exterior_ring(shapely.oriented_envelope(geometries))
+                        p, q, r = (shapely.get_point(ring, i) for i in range(3))
+                        a, b = shapely.distance(p, q), shapely.distance(q, r)
+                        keep &= (shapely.get_num_geometries(geometries) == 1) & (np.minimum(a, b) <= 10) & (np.maximum(a, b) >= 30)
                     if entry["source"] == "natura-crete-gr":
                         # A mosaic locates neither habitat separately.
                         keep &= np.array([not mix or legend(mix) == code for mix, code in zip(extra[0], codes)], bool)
