@@ -572,6 +572,53 @@ fn nw_chain_index(levels: usize) -> Vec<u32> {
 }
 
 #[test]
+fn a_walk_splits_a_bbox_at_the_edge_of_the_coordinate_range() {
+    // The header states its bbox unchecked, and the sum of two such bounds does not fit `i32`.
+    let chunk = seal(pack_line(1, 0, 0, &[(1, 1)]), CS);
+    let bytes = build_file(
+        (i32::MAX - 8, i32::MIN, i32::MAX, i32::MIN + 8),
+        STYLES,
+        &[LodSpec {
+            max_mpp: f32::INFINITY,
+            index: vec![BRANCH_BIT | 1, 0, EMPTY_LEAF, EMPTY_LEAF, EMPTY_LEAF],
+            chunks: vec![chunk],
+            chunk_size: CS,
+        }],
+    );
+    let cache = MapCache::new();
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let r = Reader::new(&src, &tables, &cache);
+
+    let mut nodes = Vec::new();
+    assert_eq!(r.for_each_chunk(0, &r.bbox, |_cid, node| nodes.push(node)), Ok(()));
+    let north_west =
+        BBox { min_lon: i32::MAX - 8, min_lat: i32::MIN + 4, max_lon: i32::MAX - 4, max_lat: i32::MIN + 8 };
+    assert_eq!(nodes, [north_west]);
+}
+
+#[test]
+fn a_walk_refuses_branches_that_share_their_children() {
+    // Sixteen levels in which all four siblings name one block of children: every reference points
+    // forward and the depth is half the cap, but the walk reaches the leaves by 4^16 paths.
+    const LEVELS: usize = 16;
+    let mut index = vec![BRANCH_BIT | 1];
+    for level in 1..LEVELS {
+        index.extend([BRANCH_BIT | (1 + 4 * level as u32); 4]);
+    }
+    index.extend([0; 4]);
+    let chunk = seal(pack_line(1, 0, 0, &[(1, 1)]), CS);
+    let bytes =
+        build_file(GLOBAL, STYLES, &[LodSpec { max_mpp: f32::INFINITY, index, chunks: vec![chunk], chunk_size: CS }]);
+    let cache = MapCache::new();
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let r = Reader::new(&src, &tables, &cache);
+
+    assert_eq!(r.for_each_chunk(0, &r.bbox, |_cid, _node| {}), Err(obc_reader::MapReadError::Malformed));
+}
+
+#[test]
 fn walk_terminates_on_back_referencing_branch() {
     // A corrupt map whose root branch points its first child back at itself. The node bbox stops
     // shrinking while `intersects(view)` stays true, so an unguarded walk overflows the stack.
@@ -1015,6 +1062,24 @@ fn empty_nav_directory_parses_and_walks_nothing() {
     assert_eq!(seen, 0, "an empty graph visits nothing");
     let mut pts = heapless::Vec::<(i32, i32), 8>::new();
     assert_eq!(r.nav_edge(0, &mut pts), None, "no edge pool ⇒ no edge");
+}
+
+#[test]
+fn a_snap_onto_an_edge_off_the_globe_returns() {
+    let (mut bytes, nav_off) = nav_two_node_map();
+    let pool = resolve_offset(&bytes, nav_off + 12);
+    // The edge's anchor, latitude then longitude, follows the 7-byte head of its record.
+    let head = [&1234u32.to_le_bytes()[..], &3u16.to_le_bytes(), &[NAV_TEST_KIND]].concat();
+    let anchor = pool + bytes[pool..].windows(head.len()).position(|window| window == head).unwrap() + head.len();
+    bytes[anchor..anchor + 8].copy_from_slice(&[i32::MIN.to_le_bytes(); 2].concat());
+
+    let cache = MapCache::new();
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let r = Reader::new(&src, &tables, &cache);
+    let mut tiles = Box::new(obc_reader::NavTileCache::new());
+    let snap = r.nearest_nav_edge_candidate_cached(&r.bbox, &mut tiles, (500, 500), f32::INFINITY);
+    assert_eq!(snap.unwrap().unwrap().length_m, 1234);
 }
 
 /// Pin the populated nav bytes: the directory fields, the profile table, the junction record with
