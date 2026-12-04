@@ -2034,6 +2034,57 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "habitats-fo"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Historical 1:20 000 habitat polygons for Faroese heath, mires, infields and exposed rock"
+licence = "LicenseRef-FO-Umhvorvisstovan"
+licence_url = "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english"
+attribution = "Data from the Faroese Environment Agency, Umhvørvisstovan: Lendissløg í Føroyum, webservice, KMS survey"
+obligations = "Link the terms and name the agency on the front page when other sources appear there. No implied endorsement or nautical navigation."
+fetch = { kind = "capture", url = "https://gis.us.fo/arcgis/rest/services/margfeldi/us_lendisslog/MapServer/0" }
+extent = [-7.69, 61.39, -6.26, 62.40]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "lendiskort-fo"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mapped sand polygons of the Faroese land-use base map for TrailView ground"
+licence = "LicenseRef-FO-Umhvorvisstovan"
+licence_url = "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english"
+attribution = "Data from the Faroese Environment Agency, Umhvørvisstovan: Lendiskort, Brúksøki, webservice"
+obligations = "Link the terms and name the agency on the front page when other sources appear there. No implied endorsement or nautical navigation."
+fetch = { kind = "capture", url = "https://gis.us.fo/arcgis/rest/services/lendiskort/us_lendiskort/MapServer/48" }
+extent = [-7.69, 61.39, -6.26, 62.37]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "topo20-fo-surface"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Topo20 surface materials at 1:20 000 for Faroese rock, sand and bare soil"
+licence = "LicenseRef-FO-Umhvorvisstovan"
+licence_url = "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english"
+attribution = "Data from the Faroese Environment Agency, Umhvørvisstovan: Føroyakort Topo20, SoilSurfaceRegion_area, webservice. Copyright 2016 by MOD DNK"
+obligations = "Link the terms and name the agency on the front page when other sources appear there. No implied endorsement or nautical navigation."
+fetch = { kind = "capture", url = "https://gis.us.fo/arcgis/rest/services/topo/topo_20/MapServer/147" }
+extent = [-7.70, 61.33, -6.25, 62.40]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-no"
 kind = "data"
 group = "Land cover and imagery"
