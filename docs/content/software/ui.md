@@ -186,13 +186,13 @@ data and amber when nothing is lost. The action runs only when the hold reaches 
 
 <figure class="fig">
 <div class="diagram-scroll" role="region" aria-label="Diagram; scroll horizontally to see all content" tabindex="0" style="--diagram-width: 720px">
-<img src="../../assets/diagrams/software-ui-07.svg" alt="The guarded hold-to-delete. On the left, the Fields grid with a delete band that fills with a progress bar as you hold. On the right, its two states stacked: normal — hold to delete, and absent — an in-use route or recording ride simply shows no delete row." data-inline-svg>
+<img src="../../assets/diagrams/software-ui-07.svg" alt="The guarded hold-to-delete. On the left, the Fields grid: the selected tile carries a bin, and the tile fills red from the left as you hold. On the right, its two states stacked: normal — hold to delete, and absent — an in-use route or recording ride simply shows no delete row." data-inline-svg>
 </div>
 <div class="diagram-hint" aria-hidden="true">Scroll horizontally to see the full diagram.</div>
-<figcaption>Delete actions use the same guarded-row contract. A hold on another row has no effect.</figcaption>
+<figcaption>Delete actions use the same guarded contract: the hold fills the control it acts on. A hold on another control has no effect.</figcaption>
 </figure>
 
-Delete lives on one row. A hold anywhere else deletes nothing.
+Delete lives on one row, or on the selected tile of the Fields grid. A hold anywhere else deletes nothing.
 
 ## Ride Assistant
 
@@ -383,7 +383,7 @@ Each shared mechanism has one owner, one module per concept under `screen/vocab/
 | `rows` | The row grammar the settings pages and the drawers share (door, value, switch, action, info), the stat-ledger row, the raised button with its hold dial, and the guarded action rows. |
 | `card` | Selection, input, and drawing for the action rows of full-screen cards. |
 | `foot` | The line at the bottom of a screen that names the physical keys. |
-| `tiles` | The rounded stat panes of the riding grid and the Fields editor, and the waypoint panel. |
+| `tiles` | The stat cards of the riding grid and the Fields editor, and the waypoint panel. |
 | `band` | The elevation band: the filled silhouette, the connected top stroke, and the peak label. |
 | `fmt` | One formatter per printed quantity and output style. |
 | `marquee` | The one long name a frame scrolls, by whole characters. |

@@ -620,8 +620,8 @@ impl<D: BlockDevice> FlatStore<D> {
     /// The struct literal, before [`bring_up`](Self::bring_up) has read a single block.
     ///
     /// `#[inline(always)]` so [`mount_in_place`](Self::mount_in_place) writes it through the caller's
-    /// pointer rather than building it and copying. The `const` blocks keep the 8 KiB blank free map
-    /// in `.rodata` instead of materialising it in a stack temporary, which this frame measures.
+    /// pointer rather than building it and copying. The `const` blocks keep the 8 KiB free map out of
+    /// a stack temporary, which this frame measures.
     #[inline(always)]
     fn blank(dev: D) -> Self {
         FlatStore {
@@ -639,7 +639,7 @@ impl<D: BlockDevice> FlatStore<D> {
                 entry_count: 0,
                 body_crc: 0,
             }),
-            free: const { RefCell::new(FreeMap::BLANK) },
+            free: const { RefCell::new(FreeMap::UNSET) },
             holds: const { RefCell::new([None; MAX_OPEN_OBJECTS]) },
             reservations: const { RefCell::new([None; MAX_RESERVATIONS]) },
             nonce: Cell::new(0),
@@ -979,6 +979,8 @@ impl<D: BlockDevice> FlatStore<D> {
     /// The one method that takes `&mut self`, and the reason `store`, `geometry` and `extents` need no
     /// cell: it runs inside [`mount`](Self::mount) on a store nothing else can reach yet.
     fn bring_up(&mut self) {
+        // A store that serves no catalog answers no free extent, whichever return below it takes.
+        self.free.get_mut().reset(0);
         let mut block = [0u8; BLOCK];
         let mut superblock = None;
         for copy in SUPERBLOCK {

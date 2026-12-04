@@ -2,7 +2,7 @@
     import type { Snippet } from 'svelte';
     import Card from '../../lib/ui/Card.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
-    import { townOf } from './towns';
+    import { townName } from '../../lib/planner/point-names';
     import type { RouteSummary } from '../../lib/library/records';
     import { distanceIn, formatAlong, formatDistance, formatHeight, formatPercent } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
@@ -60,7 +60,7 @@
     <li class="climb">
         <button type="button" onclick={() => onopen(climb)}>
             <span>
-                {#await townOf(climb.top)}
+                {#await townName(climb.top)}
                     <strong>{numbers}</strong>
                 {:then name}
                     {#if name}<strong>To {name}</strong><small>{numbers}</small>{:else}<strong>{numbers}</strong>{/if}
@@ -75,7 +75,7 @@
     {@const total = planView(trip, line).total}
     {@const top = profileHeightAt(climb.to / total, profileSamples(line))}
     <button type="button" class="back" onclick={() => onopen(undefined)}>‹ Climbs</button>
-    {#await townOf(climb.top)}
+    {#await townName(climb.top)}
         <h3 class="climb-name">Climb</h3>
     {:then name}
         <h3 class="climb-name">{name ? `To ${name}` : 'Climb'}</h3>

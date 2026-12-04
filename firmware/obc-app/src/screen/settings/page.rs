@@ -1,4 +1,4 @@
-//! The settings pages: one screen type over nine row tables. A page is a list of rows in the
+//! The settings pages: one screen type over eight row tables. A page is a list of rows in the
 //! shared row grammar. A door opens a page, a value opens the drawer editor as a sheet over the
 //! page, a switch flips in place, an act does something (a destructive one on a hold), and an info
 //! row is read-only.
@@ -8,15 +8,16 @@
 
 use core::fmt::Write as _;
 
-use obc_render::Surface;
+use obc_render::{rect, Surface};
 
 use crate::ble::{BleLink, BondStatus};
 use crate::input::Gesture;
 use crate::screen::context_drawer::{ContextDrawerScreen, ContextFacts, ContextToggle, ContextValue};
+use crate::screen::vocab::art::Icon;
 use crate::screen::vocab::chrome::LIST_TOP;
 use crate::screen::vocab::list::{list_frame, scrollbar};
-use crate::screen::vocab::rows::{self, Guard, Line2, RowIcon, ROW_GAP};
-use crate::screen::{Ctx, Render, Screen, Transition};
+use crate::screen::vocab::rows::{self, Guard, Line2, ROW_GAP, ROW_ONE, ROW_X};
+use crate::screen::{palette, Ctx, Render, Screen, Transition};
 use crate::sensors::SensorPhase;
 use crate::{t, Msg};
 
@@ -41,24 +42,17 @@ pub(crate) enum Door {
     PairPhone,
 }
 
-/// Something a row does when pressed, or, for a destructive act, when held.
+/// Something a row does when held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Act {
     /// Drop the phone bond. Guarded, and shown only while there is one to drop.
     ForgetPhone,
-    /// Scan the card for an update. Inert while a ride records, because the install reboots.
-    InstallUpdate,
 }
 
 /// A read-only line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Info {
     PhoneStatus,
-    GpsFix,
-    LocalTime,
-    FwVersion,
-    Map,
-    CardFree,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,8 +69,20 @@ pub(crate) struct Row {
     pub item: Item,
 }
 
+/// How a page lays out its rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Layout {
+    /// The kit rows, scrolled when they do not fit.
+    Rows,
+    /// Shorter rows, so that six rows with a line under most of them fit the panel.
+    Short,
+    /// The local clock above the rows.
+    Clock,
+}
+
 pub(crate) struct Menu {
     pub title: Msg,
+    pub layout: Layout,
     pub rows: &'static [Row],
 }
 
@@ -99,6 +105,7 @@ const fn info(label: Msg, i: Info) -> Row {
 crate::screen::context_drawer::row_tables! { Menu;
 pub(crate) static HUB = Menu {
     title: Msg::SettingsTitle,
+    layout: Layout::Rows,
     rows: &[
         door(Msg::SettingsRide, Door::Ride),
         door(Msg::SettingsDisplay, Door::Display),
@@ -111,6 +118,7 @@ pub(crate) static HUB = Menu {
 
 pub(crate) static RIDE = Menu {
     title: Msg::RideTitle,
+    layout: Layout::Rows,
     rows: &[
         door(Msg::RideFields, Door::StatFields),
         value(Msg::RidePages, ContextValue::StatCycle),
@@ -124,6 +132,7 @@ pub(crate) static RIDE = Menu {
 
 pub(crate) static DISPLAY = Menu {
     title: Msg::DisplayTitle,
+    layout: Layout::Rows,
     rows: &[
         value(Msg::DisplayBrightness, ContextValue::Brightness),
         value(Msg::DisplayTheme, ContextValue::Theme),
@@ -133,11 +142,13 @@ pub(crate) static DISPLAY = Menu {
 
 pub(crate) static SOUND = Menu {
     title: Msg::SoundTitle,
+    layout: Layout::Rows,
     rows: &[value(Msg::SoundLevel, ContextValue::Sound), toggle(Msg::SoundKeyTones, ContextToggle::KeyTones)],
 };
 
 pub(crate) static CONNECTIONS = Menu {
     title: Msg::ConnectionsTitle,
+    layout: Layout::Rows,
     // The sensors above the phone: they are the rows a rider comes back to.
     rows: &[
         toggle(Msg::BluetoothRadio, ContextToggle::BleEnabled),
@@ -150,11 +161,13 @@ pub(crate) static CONNECTIONS = Menu {
 
 pub(crate) static POWER = Menu {
     title: Msg::PowerTitle,
+    layout: Layout::Rows,
     rows: &[value(Msg::PowerGpsFix, ContextValue::FixInterval), toggle(Msg::PowerPowerSave, ContextToggle::PowerSaver)],
 };
 
 pub(crate) static SYSTEM = Menu {
     title: Msg::SystemTitle,
+    layout: Layout::Short,
     rows: &[
         value(Msg::SystemUnits, ContextValue::Units),
         door(Msg::SystemDatetime, Door::DateTime),
@@ -167,21 +180,8 @@ pub(crate) static SYSTEM = Menu {
 
 pub(crate) static DATETIME = Menu {
     title: Msg::DatetimeTitle,
-    rows: &[
-        info(Msg::DatetimeGpsFix, Info::GpsFix),
-        info(Msg::DatetimeLocalTime, Info::LocalTime),
-        value(Msg::DatetimeOffset, ContextValue::UtcOffset),
-    ],
-};
-
-pub(crate) static FIRMWARE = Menu {
-    title: Msg::FirmwareTitle,
-    rows: &[
-        act(Msg::FirmwareInstallUpdate, Act::InstallUpdate),
-        info(Msg::FirmwareVersion, Info::FwVersion),
-        info(Msg::FirmwareMap, Info::Map),
-        info(Msg::FirmwareCardFree, Info::CardFree),
-    ],
+    layout: Layout::Clock,
+    rows: &[value(Msg::DatetimeOffset, ContextValue::UtcOffset)],
 };
 
 }
@@ -209,25 +209,48 @@ impl Item {
         !matches!(self, Item::Info(_))
     }
 
-    /// Whether the row acts right now. An inert row draws recessed.
-    fn live(self, f: &ContextFacts) -> bool {
-        match self {
-            Item::Act(Act::InstallUpdate) => !f.recording,
-            _ => true,
-        }
-    }
-
     fn two_lines(self) -> bool {
         match self {
             Item::Door(d) => matches!(d, Door::Sensors | Door::DateTime | Door::Language | Door::Firmware),
             Item::Value(_) | Item::Info(_) => true,
-            Item::Act(Act::InstallUpdate) => true,
-            Item::Toggle(_) | Item::Act(Act::ForgetPhone) => false,
+            Item::Toggle(t) => t.stated(),
+            Item::Act(Act::ForgetPhone) => false,
         }
     }
 
-    fn height(self) -> i32 {
-        rows::row_height(self.two_lines())
+    fn height(self, layout: Layout) -> i32 {
+        match (layout, self.two_lines()) {
+            (Layout::Short, true) => 44,
+            (Layout::Short, false) => 34,
+            (_, two) => rows::row_height(two),
+        }
+    }
+
+    /// The icon before the row's label, on the pages that show one.
+    fn icon(self, lang: crate::settings::Language) -> Option<Icon> {
+        Some(match self {
+            Item::Door(Door::Ride) => Icon::Bike,
+            Item::Door(Door::Display) => Icon::Screen,
+            Item::Door(Door::Sound) => Icon::Speaker,
+            Item::Door(Door::Connections) => Icon::Bluetooth,
+            Item::Door(Door::Power) => Icon::Bolt,
+            Item::Door(Door::System) => Icon::Wrench,
+            Item::Value(ContextValue::Units) => Icon::Ruler,
+            Item::Door(Door::DateTime) => Icon::Clock,
+            Item::Door(Door::Language) => Icon::Flag(lang),
+            Item::Door(Door::Firmware) => Icon::Chip,
+            Item::Door(Door::About) => Icon::Info,
+            Item::Door(Door::Reset) => Icon::Reset,
+            _ => return None,
+        })
+    }
+}
+
+impl ContextToggle {
+    /// Whether the switch states On or Off under its name. The Bluetooth switch of Connections
+    /// does not.
+    fn stated(self) -> bool {
+        self != ContextToggle::BleEnabled
     }
 }
 
@@ -290,7 +313,6 @@ impl SettingsPage {
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         let facts = cx.context_facts();
         let row = &self.menu.rows[self.resolved(&facts)];
-        let live = row.item.live(&facts);
         match g {
             Gesture::Step(n) => {
                 self.step(n, &facts);
@@ -307,10 +329,6 @@ impl SettingsPage {
                     t.flip(cx);
                     Transition::None
                 }
-                Item::Act(Act::InstallUpdate) if live => {
-                    cx.dfu.admit_intent(crate::dfu::DfuIntent::ScanRequested);
-                    Transition::Push(Screen::DfuCheck(super::super::DfuCheckScreen::new()))
-                }
                 Item::Act(_) | Item::Info(_) => Transition::None,
             },
             // The completed hold is the confirmation. The host does the removal.
@@ -323,45 +341,95 @@ impl SettingsPage {
         }
     }
 
+    /// The rows on the panel, each as its table index, top and height; the cursor's place among
+    /// the shown rows, their count, and the place of the first row on the panel. The phone's status and its buttons sit at the foot
+    /// of the page, the buttons stacked up from the bottom, so a lone button keeps its place
+    /// whether it pairs or forgets.
+    #[allow(clippy::type_complexity)] // one layout pass, read by the draw and a test
+    fn placed(&self, f: &ContextFacts, h: i32) -> (heapless::Vec<(usize, i32, i32), 8>, usize, usize, usize) {
+        let rows = self.menu.rows;
+        let shown: heapless::Vec<usize, 8> = (0..rows.len()).filter(|&i| rows[i].item.shown(f)).collect();
+        let heights: heapless::Vec<i32, 8> = shown.iter().map(|&i| rows[i].item.height(self.menu.layout)).collect();
+        let sel_pos = shown.iter().position(|&i| i == self.resolved(f)).unwrap_or(0);
+        let top = if self.menu.layout == Layout::Clock { super::clock::ROWS_TOP } else { LIST_TOP };
+        let (first, end) = rows::window_by_height(&heights, sel_pos, h - top - 6);
+        let phone_button = |i: usize| matches!(rows[i].item, Item::Door(Door::PairPhone) | Item::Act(Act::ForgetPhone));
+        let buttons = shown[first..end].iter().filter(|&&i| phone_button(i)).count() as i32;
+        let top_button = h - 20 - ROW_ONE - (buttons - 1).max(0) * (ROW_ONE + ROW_GAP);
+        let mut y = top;
+        let mut placed = heapless::Vec::new();
+        for k in first..end {
+            let i = shown[k];
+            if rows[i].item == Item::Info(Info::PhoneStatus) {
+                y = (top_button - 66).max(y + 14);
+            } else if phone_button(i) {
+                y = y.max(top_button);
+            }
+            let _ = placed.push((i, y, heights[k]));
+            y += heights[k] + ROW_GAP;
+        }
+        (placed, sel_pos, shown.len(), first)
+    }
+
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         let (w, h) = (rx.w, rx.h);
         let facts = rx.context_facts();
         let selected = self.resolved(&facts);
-        let shown: heapless::Vec<usize, 8> =
-            (0..self.menu.rows.len()).filter(|&i| self.menu.rows[i].item.shown(&facts)).collect();
-        let heights: heapless::Vec<i32, 8> = shown.iter().map(|&i| self.menu.rows[i].item.height()).collect();
-        let avail = h - LIST_TOP - 6;
-        let sel_pos = shown.iter().position(|&i| i == selected).unwrap_or(0);
-        let (first, end) = rows::window_by_height(&heights, sel_pos, avail);
-        list_frame(cv, w, h, rx.t(self.menu.title), sel_pos + 1, shown.len(), end - first);
+        let (placed, sel_pos, count, first) = self.placed(&facts, h);
+        list_frame(cv, w, h, rx.t(self.menu.title), sel_pos + 1, count, placed.len());
+        if self.menu.layout == Layout::Clock {
+            super::clock::draw(cv, rx);
+        }
 
-        let mut y = LIST_TOP;
-        for k in first..end {
-            let row = &self.menu.rows[shown[k]];
-            let area = rows::row_rect(y, w, heights[k]);
-            let is_selected = shown[k] == selected;
-            let live = row.item.live(&facts);
+        for &(i, y, height) in &placed {
+            let row = &self.menu.rows[i];
+            let area = rows::row_rect(y, w, height);
+            let is_selected = i == selected;
             let label = rx.t(row.label);
             let mut buf = heapless::String::<24>::new();
+            if let Some(icon) = row.item.icon(rx.settings.language) {
+                let line2 = match row.item {
+                    Item::Door(d) => d.hint(rx, &mut buf).map(|l| l.text),
+                    Item::Value(v) => Some(v.choice_label(v.committed(&facts), rx, &mut buf)),
+                    _ => None,
+                };
+                rows::icon_nav_row(cv, area, icon, label, line2, is_selected);
+                continue;
+            }
             match row.item {
-                Item::Door(Door::Reset) => rows::danger_door_row(cv, area, label, is_selected),
-                Item::Door(d) => rows::nav_row(cv, area, label, d.hint(rx, &mut buf), is_selected, live, true),
+                Item::Value(ContextValue::UtcOffset) => {
+                    let text =
+                        ContextValue::UtcOffset.choice_label(ContextValue::UtcOffset.committed(&facts), rx, &mut buf);
+                    super::clock::offset_row(cv, area, text, label, is_selected);
+                }
+                // Pair phone starts the pairing, so it is a button.
+                Item::Door(Door::PairPhone) => {
+                    rows::action_row(cv, area, label, None, is_selected, true, Guard::Press, 0.0)
+                }
+                Item::Door(d) => rows::nav_row(cv, area, label, d.hint(rx, &mut buf), is_selected, true, true),
                 Item::Value(v) => {
                     let text = v.choice_label(v.committed(&facts), rx, &mut buf);
-                    rows::nav_row(cv, area, label, Some(Line2::text(text)), is_selected, live, true);
+                    rows::nav_row(cv, area, label, Some(Line2::text(text)), is_selected, true, true);
                 }
-                Item::Toggle(tg) => rows::switch_row(cv, area, label, tg.read(&facts), is_selected),
-                Item::Act(a) => {
-                    let hint = (a == Act::InstallUpdate && !live).then(|| rx.t(Msg::FirmwareRecording));
-                    // Forgetting the phone drops its bond, so the hold fills red.
-                    let guard = if a == Act::ForgetPhone { Guard::HoldLoses } else { Guard::Press };
-                    rows::action_row(cv, area, label, hint, is_selected, live, guard, rx.hold_progress);
+                Item::Toggle(tg) => {
+                    let on = tg.read(&facts);
+                    let state = tg.stated().then(|| rx.t(if on { Msg::SwitchOn } else { Msg::SwitchOff }));
+                    rows::switch_row(cv, area, label, state, on, is_selected)
                 }
-                Item::Info(i) => rows::info_row(cv, area, label, Line2::text(i.text(rx, &mut buf))),
+                // Forgetting the phone drops its bond, so the hold fills red.
+                Item::Act(Act::ForgetPhone) => {
+                    rows::action_row(cv, area, label, None, is_selected, true, Guard::HoldLoses, rx.hold_progress)
+                }
+                Item::Info(Info::PhoneStatus) => {
+                    cv.hline(ROW_X + 2, y - 10, w - 2 * ROW_X - 4, palette::RULE);
+                    let label = if facts.state.device.ble_paired { rx.t(Msg::ConnectionsPairedPhone) } else { label };
+                    // The status has no face, so its line may run on to the frame.
+                    let area = rect(ROW_X, y, w - ROW_X - 8, height);
+                    rows::info_row(cv, area, label, Line2::text(Info::PhoneStatus.text(rx)));
+                }
             }
-            y += heights[k] + ROW_GAP;
         }
-        scrollbar(cv, w - 8, LIST_TOP, avail, shown.len(), first, end - first);
+        scrollbar(cv, w - 8, LIST_TOP, h - LIST_TOP - 6, count, first, placed.len());
     }
 }
 
@@ -381,7 +449,7 @@ impl Door {
             Door::Firmware => {
                 // The Firmware page shows the free space, so start the card scan on entry.
                 cx.storage.admit_intent(crate::device_core::storage_info::StorageInfoIntent::RefreshRequested);
-                Screen::Firmware(SettingsPage::new(&FIRMWARE))
+                Screen::Firmware(super::FirmwareScreen)
             }
             Door::About => Screen::About(super::AboutScreen::new()),
             Door::Reset => Screen::Reset(super::ResetScreen::new()),
@@ -393,7 +461,7 @@ impl Door {
     fn hint<'a>(self, rx: &'a Render, buf: &'a mut heapless::String<24>) -> Option<Line2<'a>> {
         let lang = rx.settings.language;
         match self {
-            Door::Language => Some(Line2 { icon: Some(RowIcon::Flag(lang)), text: lang.name() }),
+            Door::Language => Some(Line2::text(lang.name())),
             Door::Firmware => Some(Line2::text(if rx.fw_version.is_empty() { "--" } else { rx.fw_version })),
             Door::DateTime => {
                 // Day, month, time: 13 cells at most, which clears the chevron column in every
@@ -411,7 +479,7 @@ impl Door {
             }
             Door::Sensors => {
                 if !rx.settings.saved_sensors.iter().any(|s| s.present) {
-                    return Some(Line2::text(rx.t(Msg::SensorsNotSet)));
+                    return Some(Line2::text(rx.t(Msg::ConnectionsNoneSaved)));
                 }
                 let connected = rx.sensor_status.iter().filter(|s| s.phase == SensorPhase::Connected).count();
                 let _ = write!(buf, "{connected} {}", rx.t(Msg::ConnectionsConnected));
@@ -423,9 +491,8 @@ impl Door {
 }
 
 impl Info {
-    fn text<'a>(self, rx: &'a Render, buf: &'a mut heapless::String<24>) -> &'a str {
+    fn text<'a>(self, rx: &'a Render) -> &'a str {
         let s = rx.settings;
-        let lang = s.language;
         match self {
             Info::PhoneStatus => {
                 let device = rx.state.device;
@@ -438,52 +505,9 @@ impl Info {
                     _ if !s.ble_enabled || device.ble_link == BleLink::Off => rx.t(Msg::BluetoothOff),
                     _ if !device.ble_paired => rx.t(Msg::ConnectionsNotPaired),
                     _ if device.ble_link == BleLink::Connected => rx.t(Msg::BluetoothConnected),
-                    _ => rx.t(Msg::BluetoothAdvertising),
+                    _ => rx.t(Msg::BluetoothWaiting),
                 }
             }
-            Info::GpsFix => {
-                if rx.state.user_fix.is_some() {
-                    let _ = write!(buf, "{}{:02}:{:02}", t(Msg::DatetimeUtc, lang), s.clock.hour, s.clock.minute);
-                    buf.as_str()
-                } else {
-                    rx.t(Msg::DatetimeSearching)
-                }
-            }
-            Info::LocalTime => {
-                // The offset can cross midnight, so take the date and the time from `local_clock`.
-                // The ISO date, because a spelled month plus the year runs past the row.
-                let local = s.local_clock();
-                let _ = write!(
-                    buf,
-                    "{}-{:02}-{:02} {:02}:{:02}",
-                    local.year, local.month, local.day, local.hour, local.minute
-                );
-                buf.as_str()
-            }
-            Info::FwVersion => {
-                if rx.fw_version.is_empty() {
-                    "--"
-                } else {
-                    rx.fw_version
-                }
-            }
-            Info::Map => {
-                if rx.map_name.is_empty() {
-                    "--"
-                } else {
-                    let _ = write!(buf, "{} \u{00b7} v{}", rx.map_name, rx.map_obcm_version);
-                    buf.as_str()
-                }
-            }
-            Info::CardFree => match rx.card_free_bytes {
-                Some(bytes) => {
-                    let mut short = heapless::String::<16>::new();
-                    super::super::vocab::fmt::write_bytes_short(&mut short, bytes);
-                    let _ = buf.push_str(&short);
-                    buf.as_str()
-                }
-                None => "--",
-            },
         }
     }
 }
@@ -491,7 +515,7 @@ impl Info {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::activity::{Activity, DfuAction};
+    use crate::activity::Activity;
     use crate::screen::test_ctx;
     use crate::settings::{ClimbMode, Language, Units};
     use crate::{AppState, Mode, Settings};
@@ -608,6 +632,21 @@ mod tests {
         assert!(matches!(run(&mut system, &mut st, &mut s, Gesture::Press), Transition::Push(Screen::Language(_))));
     }
 
+    /// A forget that fails leaves no bond but a Forget row to retry with: both phone buttons show,
+    /// and each has its own place.
+    #[test]
+    fn the_two_phone_buttons_stack_when_both_show() {
+        let (mut st, s) = world();
+        st.bond_status = BondStatus::Failed(crate::ble::BondError::HostKeysRemoveFailed);
+        let conn = SettingsPage::new(&CONNECTIONS);
+        let (placed, ..) = conn.placed(&facts(&st, &s), 320);
+        let top = |item| placed.iter().find(|&&(i, ..)| CONNECTIONS.rows[i].item == item).map(|&(_, y, _)| y);
+        let pair = top(Item::Door(Door::PairPhone)).expect("Pair phone shows");
+        let forget = top(Item::Act(Act::ForgetPhone)).expect("Forget phone shows");
+        assert!((pair - forget).abs() >= ROW_ONE, "the buttons overlap: {pair} and {forget}");
+        assert!(placed.iter().all(|&(_, y, h)| y + h <= 320 - 6), "a row runs past the frame");
+    }
+
     #[test]
     fn the_cursor_skips_info_rows_and_the_phone_rows_come_and_go() {
         let (mut st, mut s) = world();
@@ -645,11 +684,6 @@ mod tests {
         st.device.ble_paired = false;
         assert_eq!(conn.resolved(&facts(&st, &s)), 0, "the row under the cursor vanished: it moves on");
         assert!(!conn.selection_is_guarded(&facts(&st, &s)));
-
-        let mut dt = SettingsPage::new(&DATETIME);
-        assert_eq!(dt.selected, 2, "Date & time parks on its one editable row");
-        run(&mut dt, &mut st, &mut s, Gesture::Step(-3));
-        assert_eq!(dt.selected, 2, "…and stays there");
     }
 
     /// Every page label clears its right-hand column on the 240 px panel in every language, in
@@ -667,6 +701,7 @@ mod tests {
                         "{lang:?}: page label {label:?} breaks lines; a page row states a value there"
                     );
                     let room = match row.item {
+                        _ if row.item.icon(lang).is_some() => rows::ICON_LABEL_ROOM,
                         Item::Toggle(_) => area_w - 10 - 58,
                         Item::Door(_) | Item::Value(_) => area_w - 10 - 28,
                         Item::Act(_) | Item::Info(_) => area_w - 10,
@@ -675,43 +710,23 @@ mod tests {
                     assert!(lw <= room, "{lang:?}: page label {label:?} ({lw} px) overruns {room} px even in Label");
                 }
             }
+            // The UTC offset row's name, right of the six-cell offset and its divider: the row less
+            // the 8 px inset, the offset, 16 px around the divider and the 6 px right inset.
+            let lw = text_width(t(Msg::DatetimeOffset, lang), Font::Caption) as i32;
+            let room = area_w - 8 - 6 * 12 - 16 - 6;
+            assert!(lw <= room, "{lang:?}: the UTC offset row's name ({lw} px) overruns {room} px");
+            // The phone's label once paired and its waiting status, on the phone's wider row.
+            for msg in [Msg::ConnectionsPairedPhone, Msg::BluetoothWaiting] {
+                let lw = text_width(t(msg, lang), Font::Label) as i32;
+                assert!(lw <= area_w - 10 + 6, "{lang:?}: {:?} overruns the phone's row", t(msg, lang));
+            }
             // The fixed second lines that are copy rather than data: the fix status on an info
             // row, and the empty sensors hint under a door.
-            for (msg, room) in [(Msg::DatetimeSearching, area_w - 10), (Msg::SensorsNotSet, area_w - 10 - 28)] {
+            for (msg, room) in [(Msg::DatetimeSearching, area_w - 10), (Msg::ConnectionsNoneSaved, area_w - 10 - 28)] {
                 let lw = text_width(t(msg, lang), Font::Label) as i32;
                 assert!(lw <= room, "{lang:?}: {:?} overruns its row", t(msg, lang));
             }
         }
-    }
-
-    fn drained_dfu(dfu: &mut crate::dfu::DfuState) -> Option<DfuAction> {
-        dfu.next_effect().map(|effect| match effect {
-            crate::dfu::DfuEffect::Scan { .. } => DfuAction::Scan,
-            crate::dfu::DfuEffect::ArmInstall { .. } => DfuAction::Install,
-        })
-    }
-
-    #[test]
-    fn install_update_posts_a_scan_unless_a_ride_records() {
-        let (mut st, mut s) = world();
-        let mut act = Activity::new(Mode::Idle);
-        let mut rec = crate::RecorderMachine::new();
-        let mut dfu = crate::dfu::DfuState::new();
-        let mut fw = SettingsPage::new(&FIRMWARE);
-        let t = {
-            let mut cx = Ctx { dfu: &mut dfu, recorder: &mut rec, ..test_ctx(&mut st, &mut act, &mut s) };
-            fw.handle(Gesture::Press, &mut cx)
-        };
-        assert!(matches!(t, Transition::Push(Screen::DfuCheck(_))), "opens the scan wait");
-        assert_eq!(drained_dfu(&mut dfu), Some(DfuAction::Scan), "and posts a Scan request");
-
-        rec.test_open();
-        let t = {
-            let mut cx = Ctx { dfu: &mut dfu, recorder: &mut rec, ..test_ctx(&mut st, &mut act, &mut s) };
-            fw.handle(Gesture::Press, &mut cx)
-        };
-        assert!(matches!(t, Transition::None), "disabled while recording");
-        assert_eq!(drained_dfu(&mut dfu), None, "and nothing is posted");
     }
 
     #[test]

@@ -8,13 +8,14 @@
     import type { Library } from '../lib/library/store';
     import { TooLarge } from '../lib/library/zip';
     import RiderValue from './RiderValue.svelte';
-    import { RANGES, readSettings, settings, updateSettings, type Units } from '../lib/settings/settings.svelte';
+    import { RANGES, readSettings, settings, updateSettings, type Photos, type Units } from '../lib/settings/settings.svelte';
     import { heartRateZones, powerZones } from '../lib/settings/zones';
     import { appearance, setLook, type Look } from '../lib/theme.svelte';
 
     let { library }: { library: Library } = $props();
 
     const units: { value: Units; label: string }[] = [{ value: 'km', label: 'Kilometres' }, { value: 'mi', label: 'Miles' }];
+    const photos: { value: Photos; label: string }[] = [{ value: 'ask', label: 'Ask first' }, { value: 'always', label: 'Always show' }];
     const looks: { value: Look; label: string }[] = [{ value: 'system', label: 'As the computer' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }];
     const values = [
         { key: 'maxHr', label: 'Maximum heart rate', unit: 'bpm', zones: heartRateZones },
@@ -99,6 +100,10 @@
     <div class="row">
         <strong>Look</strong>
         <Segmented label="Look" options={looks} value={appearance.look} onChange={setLook} />
+    </div>
+    <div class="row">
+        <strong>Place photos</strong>
+        <Segmented label="Place photos" options={photos} value={settings.photos} onChange={value => updateSettings({ photos: value })} />
     </div>
     {#each values as { key, label, unit, zones } (key)}
         <RiderValue id={key} {label} {unit} value={settings[key]} range={RANGES[key]} {zones} onSet={value => setValue(key, value)} />

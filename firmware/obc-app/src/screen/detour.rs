@@ -4,17 +4,19 @@
 //! [`DetourScreen`] is the Up/Down-stepped rejoin chooser. It streams only the highlighted
 //! interval, fits a local north-up camera, and Hold toggles a rejoin-inspection camera. Press posts
 //! a plan request and pushes the shared planning spinner. [`DetourPreviewScreen`] draws the planned
-//! detour over the map with its signed cost figures; Press commits the splice, and Back cancels
+//! detour over the map with its extra distance and climb; Press commits the splice, and Back cancels
 //! back to the chooser with the steps intact.
 //!
 //! The chooser holds no route geometry: only the entry anchor, the step count, the inspection zoom
 //! state, and one prepared coordinate and bounds record.
 
+use core::fmt::Write as _;
+
 use embedded_graphics::{draw_target::DrawTarget, prelude::Point, primitives::Rectangle};
 use obc_map_scene::{cos_lat, BBox};
 use obc_render::{
     rect,
-    text::{Font, TextAlign},
+    text::{text_width, Font, TextAlign},
     Canvas, Surface, Viewport,
 };
 
@@ -24,11 +26,15 @@ use crate::host::DetourPreview;
 use crate::input::Gesture;
 use crate::navigator::NavigatorIntent;
 use crate::navigator::RouteState;
+use crate::settings::Language;
 use crate::Msg;
 
 use super::map::{draw_map_scene, DetourMapOverlay};
 use super::nav_route::NavPlanningScreen;
-use super::vocab::fmt::{distance_short, elevation_delta};
+use super::palette::*;
+use super::vocab::chrome::wrapped;
+use super::vocab::fmt::{elevation_delta, write_distance_split};
+use super::vocab::rows::{self, Guard};
 use super::{Ctx, Prepare, Render, RenderFrame, Screen, Transition};
 
 /// One Up/Down step changes the requested along-route rejoin distance by 100 m. A detour is for
@@ -47,13 +53,62 @@ const INSPECT_ENTRY_EXP: i8 = 5;
 const INSPECT_MAX_EXP: i8 = 13;
 const INSPECT_ENTRY_LEVEL: u8 = (INSPECT_ENTRY_EXP - INSPECT_MIN_EXP + 1) as u8;
 const INSPECT_MAX_LEVEL: u8 = (INSPECT_MAX_EXP - INSPECT_MIN_EXP + 1) as u8;
-const HUD_H: i32 = 76;
+const HUD_H: i32 = 116;
 const HUD_MARGIN: i32 = 10;
 const FIT_MARGIN: f32 = 24.0;
+/// The sheet's button: its inset inside the sheet, its top and its height.
+const BUTTON_DX: i32 = 11;
+const BUTTON_DY: i32 = 76;
+const BUTTON_H: i32 = 31;
 
-/// The bottom pill both Detour screens draw over the map: the box a settlement name keeps off.
+/// The floating sheet both Detour screens draw over the map: the box a settlement name keeps off.
 fn hud_box(w: i32, h: i32) -> Rectangle {
     rect(HUD_MARGIN, h - HUD_H - HUD_MARGIN, w - 2 * HUD_MARGIN, HUD_H)
+}
+
+/// Draw the floating sheet and return its left edge, top and width.
+fn draw_sheet(cv: &mut impl Surface, w: i32, h: i32) -> (i32, i32, i32) {
+    let sheet = hud_box(w, h);
+    cv.round(sheet, 6, PARCHMENT);
+    cv.round_outline(sheet, 6, INK);
+    (sheet.top_left.x, sheet.top_left.y, sheet.size.width as i32)
+}
+
+/// The sheet's one button, which acts on Select. A button that cannot act now has no face.
+fn draw_button(cv: &mut impl Surface, (x, y, w): (i32, i32, i32), label: &str, live: bool) {
+    let area = rect(x + BUTTON_DX, y + BUTTON_DY, w - 2 * BUTTON_DX, BUTTON_H);
+    rows::action_row(cv, area, label, None, live, live, Guard::Press, 0.0);
+}
+
+/// Draw `s` with its capitals' top at `cap_top`.
+fn text_at_cap(cv: &mut impl Surface, s: &str, x: i32, cap_top: i32, font: Font, align: TextAlign, ink: u16) {
+    cv.text(s, Point::new(x, cap_top - font.cap_top() as i32), font, align, ink);
+}
+
+/// Draw `s` with its baseline at `bottom`, the row under its capitals.
+fn text_on_base(cv: &mut impl Surface, s: &str, x: i32, bottom: i32, font: Font, align: TextAlign, ink: u16) {
+    cv.text(s, Point::new(x, bottom - font.cap_bottom() as i32), font, align, ink);
+}
+
+/// The chooser's step mark: a minus, or a plus with `plus`. It is solid while a step that way is
+/// possible and an olive outline at the limit.
+fn draw_step_mark(cv: &mut impl Surface, x: i32, cy: i32, plus: bool, open: bool) {
+    let mut bars: heapless::Vec<Rectangle, 2> = heapless::Vec::new();
+    let _ = bars.push(rect(x, cy - 3, 21, 6));
+    if plus {
+        let _ = bars.push(rect(x + 8, cy - 11, 5, 21));
+    }
+    for bar in &bars {
+        cv.fill(*bar, if open { SUBTEXT } else { INK });
+    }
+    if open {
+        for bar in &bars {
+            cv.fill(
+                rect(bar.top_left.x + 1, bar.top_left.y + 1, bar.size.width as i32 - 2, bar.size.height as i32 - 2),
+                PARCHMENT,
+            );
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -108,6 +163,12 @@ impl DetourScreen {
     fn actual_detour_m(&self) -> Option<u32> {
         let remaining = self.total_m.saturating_sub(self.start_m);
         (remaining >= MIN_DETOUR_M).then_some((self.steps as u32).saturating_mul(DETOUR_STEP_M).min(remaining))
+    }
+
+    /// The step count that reaches the route's end, so a step past it would ask for no more.
+    fn max_steps(&self) -> u16 {
+        let remaining = self.total_m.saturating_sub(self.start_m);
+        remaining.div_ceil(DETOUR_STEP_M).clamp(MIN_STEPS as u32, u16::MAX as u32) as u16
     }
 
     fn target_m(&self) -> Option<u32> {
@@ -165,10 +226,7 @@ impl DetourScreen {
                 Transition::None
             }
             Gesture::Step(n) if available => {
-                let remaining = self.total_m.saturating_sub(self.start_m);
-                let max_steps = remaining.saturating_add(DETOUR_STEP_M - 1) / DETOUR_STEP_M;
-                let max_steps = max_steps.clamp(MIN_STEPS as u32, u16::MAX as u32) as i32;
-                let next = (self.steps as i32).saturating_add(n).clamp(MIN_STEPS as i32, max_steps);
+                let next = (self.steps as i32).saturating_add(n).clamp(MIN_STEPS as i32, self.max_steps() as i32);
                 self.steps = next as u16;
                 self.prepared = None;
                 Transition::None
@@ -268,13 +326,9 @@ impl DetourScreen {
     }
 
     fn draw_hud(&self, cv: &mut impl Surface, rx: &Render) {
-        use super::palette::*;
-        let pill = hud_box(rx.w, rx.h);
-        let (x, y, w) = (pill.top_left.x, pill.top_left.y, pill.size.width as i32);
-        cv.round(pill, 11, PARCHMENT);
-        cv.round_outline(pill, 11, INK);
-        let title = if self.inspecting() { rx.t(Msg::RideContextInspectRejoin) } else { rx.t(Msg::RideContextDetour) };
-        cv.text(title, Point::new(rx.w / 2, y + 7), Font::Label, TextAlign::Center, INK);
+        let (x, y, w) = draw_sheet(cv, rx.w, rx.h);
+        let title = if self.inspecting() { rx.t(Msg::RideContextInspectRejoin) } else { rx.t(Msg::DetourRejoinPoint) };
+        text_at_cap(cv, title, rx.w / 2, y + 7, Font::Label, TextAlign::Center, SUBTEXT);
 
         let status = if self.route.is_none() || rx.navigation.active_route != self.route {
             Err(rx.t(Msg::RideContextNoRoute))
@@ -283,25 +337,73 @@ impl DetourScreen {
         } else if rx.navigation.off_route {
             Err(rx.t(Msg::RideContextOffRoute))
         } else if let Some(m) = self.actual_detour_m() {
-            Ok(distance_short(m, rx.settings.units))
+            Ok(m)
         } else {
             Err(rx.t(Msg::RideContextRouteEnd))
         };
+        let live = status.is_ok();
         match status {
-            Ok(dist) => {
-                cv.text("-", Point::new(x + 24, y + 36), Font::Display, TextAlign::Center, INK);
-                cv.text(dist.as_str(), Point::new(rx.w / 2, y + 36), Font::Display, TextAlign::Center, WARNING);
-                cv.text("+", Point::new(x + w - 24, y + 36), Font::Display, TextAlign::Center, INK);
+            Ok(m) => {
+                draw_step_mark(cv, x + 13, y + 43, false, self.steps <= MIN_STEPS);
+                draw_step_mark(cv, x + w - 34, y + 43, true, self.steps >= self.max_steps());
+                let reach_m = self.total_m.saturating_sub(self.start_m);
+                draw_rejoin_distance(cv, rx, m, reach_m, rx.w / 2, y + 52, w - 76);
             }
             Err(msg) => {
-                cv.text(msg, Point::new(rx.w / 2, y + 40), Font::Label, TextAlign::Center, WARNING);
+                let top = y + 36 - Font::Label.cap_top() as i32;
+                wrapped(cv, msg, rx.w / 2, top, w - 26, Font::Label, WARNING);
             }
         }
+        draw_button(cv, (x, y, w), rx.t(Msg::DetourPreview), live);
+    }
+}
+
+/// A distance as its figure and unit, for example "600 m".
+fn distance_figure(m: u32, rx: &Render) -> heapless::String<12> {
+    let mut figure = heapless::String::new();
+    let mut value: heapless::String<8> = heapless::String::new();
+    let unit = write_distance_split(&mut value, m, rx.settings.units);
+    let _ = write!(figure, "{value} {unit}");
+    figure
+}
+
+/// The rejoin distance `m` centred on `cx` with its baseline at `bottom`: the figure, then the olive
+/// word that says it is ahead. The font and the word fit the widest figure up to `reach_m`, the
+/// farthest step, so neither changes while the rider steps: Display with the word, else Body with
+/// the word, else Display alone. English metric fits each figure on its own, the approved layout.
+fn draw_rejoin_distance(cv: &mut impl Surface, rx: &Render, m: u32, reach_m: u32, cx: i32, bottom: i32, room: i32) {
+    const GAP: i32 = 5;
+    let figure = distance_figure(m, rx);
+    let widest = if rx.settings.language == Language::En && !rx.settings.units.is_imperial() {
+        figure.clone()
+    } else {
+        // A figure widens with its value inside one unit, so the widest is the farthest step or
+        // the last one before the unit changes: 999 m, or the last feet below a mile.
+        [reach_m, reach_m.min(999), reach_m.min(1609)]
+            .into_iter()
+            .map(|m| distance_figure(m, rx))
+            .max_by_key(|f| f.chars().count())
+            .unwrap_or_default()
+    };
+    let ahead = rx.t(Msg::DetourAhead);
+    let width = |figure: &str, font: Font, word: &str| {
+        let word_w = if word.is_empty() { 0 } else { GAP + text_width(word, Font::Caption) as i32 };
+        text_width(figure, font) as i32 + word_w
+    };
+    let (font, word) = [(Font::Display, ahead), (Font::Body, ahead)]
+        .into_iter()
+        .find(|(font, word)| width(&widest, *font, word) <= room)
+        .unwrap_or((Font::Display, ""));
+    let left = cx - width(&figure, font, word) / 2;
+    text_on_base(cv, &figure, left, bottom, font, TextAlign::Left, INK);
+    if !word.is_empty() {
+        let word_x = left + text_width(&figure, font) as i32 + GAP;
+        text_on_base(cv, word, word_x, bottom - 2, Font::Caption, TextAlign::Left, SUBTEXT);
     }
 }
 
 /// The planned-detour preview: the skipped span and the detour's decimated polyline over a fitted
-/// map, with two signed cost figures, distance and climb. Press commits the splice and Back cancels
+/// map, with the extra distance and the climb change. Press commits the splice and Back cancels
 /// to the chooser. The figures and the polyline describe the plan frozen at the chooser's Press;
 /// the anchor is deliberately not re-derived here.
 #[derive(Debug, Clone, Copy)]
@@ -446,42 +548,42 @@ impl DetourPreviewScreen {
     }
 
     fn draw_hud(&self, cv: &mut impl Surface, rx: &Render) {
-        use super::palette::*;
-        let pill = hud_box(rx.w, rx.h);
-        let (x, y, w) = (pill.top_left.x, pill.top_left.y, pill.size.width as i32);
-        cv.round(pill, 11, PARCHMENT);
-        cv.round_outline(pill, 11, INK);
-        cv.text(rx.t(Msg::DetourTitle), Point::new(rx.w / 2, y + 7), Font::Label, TextAlign::Center, INK);
+        let (x, y, w) = draw_sheet(cv, rx.w, rx.h);
+        // The legend: the replaced stretch of the route and the detour, in the colours the map
+        // draws them in.
+        cv.fill(rect(x + 12, y + 10, 20, 6), ROUTE);
+        cv.fill(rect(x + 12, y + 12, 20, 2), WARNING);
+        text_at_cap(cv, rx.t(Msg::DetourRoute), x + 37, y + 6, Font::Caption, TextAlign::Left, INK);
+        cv.fill(rect(x + 114, y + 10, 20, 6), DETOUR);
+        text_at_cap(cv, rx.t(Msg::DetourDetour), x + 139, y + 6, Font::Caption, TextAlign::Left, INK);
 
         if self.error {
-            cv.text(
-                rx.t(Msg::DetourCommitFailed),
-                Point::new(rx.w / 2, y + 40),
-                Font::Label,
-                TextAlign::Center,
-                WARNING,
-            );
-            return;
+            // The failure takes the place of both figures, because it can need two lines.
+            wrapped(cv, rx.t(Msg::DetourCommitFailed), rx.w / 2, y + 26, w - 26, Font::Label, WARNING);
+        } else {
+            let mut line: heapless::String<32> = heapless::String::new();
+            let mut value: heapless::String<8> = heapless::String::new();
+            let unit = write_distance_split(&mut value, self.cost_delta_m.unsigned_abs(), rx.settings.units);
+            let _ = write!(line, "{value} {unit}");
+            if self.cost_delta_m != 0 {
+                let word = if self.cost_delta_m < 0 { Msg::DetourShorter } else { Msg::DetourLonger };
+                let _ = write!(line, " {}", rx.t(word));
+            }
+            let room = w - 26;
+            let font = [Font::Body, Font::Label]
+                .into_iter()
+                .find(|f| text_width(&line, *f) as i32 <= room)
+                .unwrap_or(Font::Caption);
+            text_on_base(cv, &line, x + 12, y + 46, font, TextAlign::Left, INK);
+
+            // The climb the detour costs, or dashes when either side of the swap is unknown.
+            text_at_cap(cv, rx.t(Msg::DetourClimbChange), x + 13, y + 54, Font::Caption, TextAlign::Left, SUBTEXT);
+            let delta = self.climb_delta_m(rx.profile, rx.navigation.route_total_m);
+            let climb = elevation_delta(delta, rx.settings.units);
+            text_on_base(cv, &climb, x + w - 13, y + 68, Font::Label, TextAlign::Right, INK);
         }
-        // Two signed cost figures on one baseline: what the detour costs in distance and what it
-        // costs in climb. The climb figure wears the ledger's up-triangle, so it reads as a climb
-        // without a caption row the card has no space for.
-        //
-        // They are edge-anchored rather than centred in halves, so each figure owns everything up
-        // to the other and a long pair still fits where two fixed half-width slots would clip
-        // both.
-        let fy = y + 36;
-        let inset = 14;
 
-        let sign = if self.cost_delta_m < 0 { "-" } else { "+" };
-        let dist = distance_short(self.cost_delta_m.unsigned_abs(), rx.settings.units);
-        let mut line: heapless::String<12> = heapless::String::new();
-        let _ = line.push_str(sign);
-        let _ = line.push_str(dist.as_str());
-        cv.text(line.as_str(), Point::new(x + inset, fy), Font::Display, TextAlign::Left, WARNING);
-
-        let delta = self.climb_delta_m(rx.profile, rx.navigation.route_total_m);
-        draw_climb_figure(cv, x + w - inset, fy, elevation_delta(delta, rx.settings.units).as_str());
+        draw_button(cv, (x, y, w), rx.t(Msg::DetourUse), true);
     }
 
     /// The climb the detour costs: its own ascent minus the replaced span's, or `None` when either
@@ -497,21 +599,6 @@ impl DetourPreviewScreen {
         let replaced_m = profile.ascent_between_m(self.anchor_m, self.rejoin_m, route_total_m);
         Some(detour_m as i32 - replaced_m as i32)
     }
-}
-
-/// Draw the climb figure, an ink up-triangle followed by `text`, as one group ending at `right`
-/// with its baseline shared with the distance figure. The triangle is the same mark
-/// [`ledger_row`](super::vocab::rows::ledger_row) draws for a CLIMB row, and it is drawn rather
-/// than typed because the device font has no arrow glyph.
-fn draw_climb_figure(cv: &mut impl Surface, right: i32, y: i32, text: &str) {
-    use super::palette::*;
-    const TRI_W: i32 = 13;
-    const TRI_GAP: i32 = 6;
-    let text_w = text.chars().count() as i32 * Font::Display.char_width() as i32;
-    let left = right - (TRI_W + TRI_GAP + text_w);
-    let (flat, tip) = (y + 26, y + 6);
-    cv.triangle(Point::new(left, flat), Point::new(left + TRI_W, flat), Point::new(left + TRI_W / 2, tip), INK);
-    cv.text(text, Point::new(right, y), Font::Display, TextAlign::Right, WARNING);
 }
 
 fn extend_bounds(b: &mut BBox, lon: i32, lat: i32) {

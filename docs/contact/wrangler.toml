@@ -1,0 +1,29 @@
+name = "obc-contact"
+main = "src/worker.mjs"
+compatibility_date = "2026-09-30"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "contact.openbikecomputer.com", custom_domain = true }]
+# ORIGIN is the only site whose form is taken. FROM is an address of a domain that Cloudflare sends e-mail for.
+[vars]
+ORIGIN = "https://openbikecomputer.com"
+FROM = "contact@openbikecomputer.com"
+TO = "timo@openbikecomputer.com"
+# The binding can send to this address only.
+[[send_email]]
+name = "MAIL"
+destination_address = "timo@openbikecomputer.com"
+# No stored logs or traces: the privacy notice says that the form stores nothing at Cloudflare.
+[observability]
+enabled = false
+[observability.logs]
+enabled = false
+[observability.traces]
+enabled = false
+# Per client address and data centre. A person sends one message; three a minute stop a program.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1002"
+[ratelimits.simple]
+limit = 3
+period = 60

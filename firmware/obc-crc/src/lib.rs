@@ -95,8 +95,13 @@ impl Crc32 {
             }
             remainder
         };
+        // Lane 0 is the single table, so an image with the lanes links no second copy of it.
+        #[cfg(feature = "slice-by-8")]
+        let table = &TABLES[0];
+        #[cfg(not(feature = "slice-by-8"))]
+        let table = &TABLE;
         for &b in bytes {
-            c = TABLE[((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8);
+            c = table[((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8);
         }
         self.state = c;
     }

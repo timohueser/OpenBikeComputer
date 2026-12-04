@@ -117,19 +117,15 @@ impl LandmarkPhotoScreen {
             let total = article.text_pages as u16 + 1;
             (total, total)
         });
-        super::landmarks::header(cv, self.title.as_str(), page, None);
-        if self.linked {
-            cv.round(obc_render::rect(4, 282, 232, 34), 6, AMBER);
-            let label = if matches!(self.selection, crate::photo::ContentSelection::Peak(_)) {
-                Msg::AssistantBack
-            } else {
-                match super::landmarks::visit_action(rx.landmarks, rx.poi_scratch, rx.settings.bike_type) {
-                    Msg::AssistantVisit => Msg::AssistantPhotoVisit,
-                    Msg::AssistantNoAccess => Msg::AssistantPhotoNoAccess,
-                    _ => Msg::AssistantPhotoUnavailableHint,
-                }
-            };
-            cv.text(rx.t(label), Point::new(120, 286), Font::Label, TextAlign::Center, ON_ACCENT);
+        super::vocab::chrome::frame_outline(cv, rx.w, rx.h);
+        super::landmarks::name_header(cv, self.title.as_str(), page, None);
+        if !self.linked {
+            return;
+        }
+        if matches!(self.selection, crate::photo::ContentSelection::Peak(_)) {
+            super::landmarks::page_foot(cv, rx, page.map_or(0, |(_, total)| total));
+        } else {
+            super::landmarks::visit_button(cv, rx);
         }
     }
 }

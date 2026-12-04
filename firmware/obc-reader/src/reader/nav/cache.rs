@@ -4,6 +4,7 @@ use super::super::QuadIndex;
 use super::NAV_MAX_CHUNK_BYTES;
 use crate::reader::index_cache::IndexBlockCache;
 use obc_formats::io::{ByteSource, Error as IoError};
+use obc_map_scene::BBox;
 
 /// Graph-tile cache slots. Thirty-two: the frontier working set stays useful through 32 slots,
 /// cutting node-chunk misses by roughly 1.5 to 2.5 times over 8 depending on density. The cache
@@ -12,11 +13,16 @@ use obc_formats::io::{ByteSource, Error as IoError};
 /// card command and leave no conflict misses.
 const NAV_TILE_SLOTS: usize = 32;
 
-/// Route-private aligned quadtree-index windows. Real nav indexes are about 8 KiB, and the render
-/// cache's seven windows thrashed, because every settled node re-descends the tree. Sixteen
+/// Route-private aligned quadtree-index windows. A settle in a leaf the cache does not remember
+/// descends the tree, and the render cache's seven windows thrashed under those descents. These
 /// scan-resistant windows keep that working set inside the route arena and leave the renderer's
-/// budgeted cache untouched.
-const NAV_INDEX_BLOCKS: usize = 16;
+/// budgeted cache untouched. Twenty-two is what the nav arm has room for: the board's arena
+/// asserts the bound, and each window fewer costs a search more reads.
+const NAV_INDEX_BLOCKS: usize = 22;
+
+/// Node-tree leaves the cache remembers by their box. A search settles thousands of nodes out of
+/// a few dozen leaves, and a remembered leaf answers a settle without descending the quadtree.
+const NAV_LEAF_SLOTS: usize = 64;
 
 /// Empty-slot tag: a chunk's absolute file offset never reaches `u64::MAX`, because its whole
 /// extent must lie inside the source.
@@ -52,7 +58,7 @@ impl NavCacheStats {
 /// eviction: the measured hit rate matches LRU's within noise, because the frontier's live-leaf set
 /// has no strong recency skew.
 ///
-/// About 25 KB, owned by the caller, and `new()` is `const` so an arena initialization stays
+/// About 29 KB, owned by the caller, and `new()` is `const` so an arena initialization stays
 /// deterministic. The tags mean something only against one source, and the router resets it per
 /// plan, so a map switch cannot cross-serve stale bytes.
 pub struct NavTileCache {
@@ -63,16 +69,21 @@ pub struct NavTileCache {
     next: u8,
     hits: u32,
     misses: u32,
-    /// The shared index-block driver, sixteen windows wide; its counters are this cache's index
+    /// The shared index-block driver; its counters are this cache's index
     /// hit and miss counts.
     index: IndexBlockCache<NAV_INDEX_BLOCKS>,
+    /// Boxes and node chunk ids of recently found non-empty leaves of the node tree.
+    leaves: [(BBox, u32); NAV_LEAF_SLOTS],
+    /// Leaves noted since the last reset: the slots below it hold a leaf, and it is the
+    /// round-robin eviction cursor. A reset clears this count and leaves the slots alone.
+    leaves_noted: u32,
 }
 
 // Unlike `MapCache`, this cache may take the `u64`'s 8-byte alignment: it lives in the scratch
 // arena's route arm rather than in a `.bss` slot the boot task fills, so no placement of it sits
 // on a poll frame.
 #[cfg(target_pointer_width = "32")]
-const _: () = assert!(core::mem::size_of::<NavTileCache>() == 24_984);
+const _: () = assert!(core::mem::size_of::<NavTileCache>() == 29_384);
 
 impl NavTileCache {
     pub const fn new() -> Self {
@@ -83,6 +94,8 @@ impl NavTileCache {
             hits: 0,
             misses: 0,
             index: IndexBlockCache::new(),
+            leaves: [(BBox { min_lon: 0, min_lat: 0, max_lon: 0, max_lat: 0 }, 0); NAV_LEAF_SLOTS],
+            leaves_noted: 0,
         }
     }
 
@@ -94,6 +107,7 @@ impl NavTileCache {
         self.hits = 0;
         self.misses = 0;
         self.index.reset();
+        self.leaves_noted = 0;
     }
 
     /// Snapshot of the hit/miss counters since the last [`NavTileCache::reset`].
@@ -127,6 +141,22 @@ impl NavTileCache {
         Some(&self.slots[i][..len])
     }
 
+    /// The node chunk of the remembered leaf that holds `p` strictly inside its box. Leaves meet
+    /// only on their borders, so that leaf is the only one a walk for `p` would visit.
+    pub(super) fn leaf_at(&self, p: (i32, i32)) -> Option<u32> {
+        let noted = (self.leaves_noted as usize).min(NAV_LEAF_SLOTS);
+        self.leaves[..noted].iter().find(|(leaf, _)| strictly_inside(leaf, p)).map(|&(_, chunk)| chunk)
+    }
+
+    /// Remember a leaf a walk for the point `p` found, unless `p` lies on its border: a border
+    /// point belongs to more than one leaf, and only the walk visits them all.
+    pub(super) fn note_leaf(&mut self, leaf: BBox, chunk: u32, p: (i32, i32)) {
+        if strictly_inside(&leaf, p) {
+            self.leaves[self.leaves_noted as usize % NAV_LEAF_SLOTS] = (leaf, chunk);
+            self.leaves_noted = self.leaves_noted.wrapping_add(1);
+        }
+    }
+
     /// Read one quadtree node through the route-private aligned index working set.
     pub(super) fn index_node(
         &mut self,
@@ -152,6 +182,11 @@ impl NavTileCache {
     ) -> Result<(), IoError> {
         self.index.read(src, off, out, &mut |_bytes, fill| fill.is_multiple_of(8))
     }
+}
+
+#[inline]
+fn strictly_inside(leaf: &BBox, p: (i32, i32)) -> bool {
+    leaf.min_lon < p.0 && p.0 < leaf.max_lon && leaf.min_lat < p.1 && p.1 < leaf.max_lat
 }
 
 impl Default for NavTileCache {

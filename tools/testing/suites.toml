@@ -989,6 +989,15 @@ jobs = ["planner-search"]
 platforms = ["linux", "macos"]
 triggers = ["planner/tiles/**"]
 
+# The Worker of the site's contact form. Node only: no package to install.
+[[suite]]
+id = "docs.contact"
+route = "ordinary"
+command = "node --test docs/contact/test/*.test.mjs"
+jobs = ["planner-search"]
+platforms = ["linux", "macos"]
+triggers = ["docs/contact/**"]
+
 # The tune hub: the service on its local twin, the command, the catalog of the real ruleset and the
 # dispatcher with stand-in sessions. Node only: no package to install.
 [[suite]]

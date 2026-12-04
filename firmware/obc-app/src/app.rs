@@ -1687,9 +1687,7 @@ impl App {
                     prev,
                 ))
             }
-            // Exhaustion is the device's honest "too far"; everything else is the generic tier.
-            Err(NavError::Exhausted) => Screen::NavFail(crate::screen::NavFailScreen::too_far()),
-            Err(_) => Screen::NavFail(crate::screen::NavFailScreen::not_found()),
+            Err(error) => Screen::NavFail(crate::screen::NavFailScreen::new(error, false)),
         };
         self.ui.stack[i] = screen;
         self.ui.map_dirty = true;
@@ -1731,10 +1729,8 @@ impl App {
         let screen = match (result, chooser) {
             (Ok(preview), Some(d)) => Screen::DetourPreview(crate::screen::DetourPreviewScreen::new(&d, preview)),
             // No chooser below (stack surgery raced the answer): treat as the generic failure.
-            (Ok(_), None) | (Err(NavError::NoPath), _) => {
-                Screen::NavFail(crate::screen::NavFailScreen::detour_not_found())
-            }
-            (Err(NavError::Exhausted), _) => Screen::NavFail(crate::screen::NavFailScreen::detour_too_far()),
+            (Ok(_), None) => Screen::NavFail(crate::screen::NavFailScreen::new(NavError::NoPath, true)),
+            (Err(error), _) => Screen::NavFail(crate::screen::NavFailScreen::new(error, true)),
         };
         self.ui.stack[i] = screen;
         self.ui.map_dirty = true;
@@ -2526,6 +2522,8 @@ impl App {
 
     /// Apply a host's theme without resetting the clock or the settings save handshake.
     pub fn set_theme(&mut self, theme: crate::settings::Theme) {
+        // A host seam between passes: the pass's render-key comparison cannot see this change.
+        self.ui.map_dirty |= self.settings.theme != theme;
         self.settings.theme = theme;
     }
 
@@ -2971,14 +2969,6 @@ impl App {
         // The timer poll is the UI runtime's; this method sequences the per-pass sweeps around it.
         self.ui.advance_timers(clock.0, now, ms_to_next_minute, &self.settings, pan_active, tracking);
         self.refresh_help();
-        if matches!(self.top_screen(), Screen::Map(_)) {
-            if let Some(delay) = self.ui.map_icons.wake_in(clock.0) {
-                if delay == 0 {
-                    self.ui.map_dirty = true;
-                }
-                self.ui.next_wake_ms = Some(self.ui.next_wake_ms.map_or(delay, |wake| wake.min(delay)));
-            }
-        }
         if self.planning_banner().is_some() {
             let remaining = 1_000 - clock.0 % 1_000;
             self.ui.next_wake_ms = Some(self.ui.next_wake_ms.map_or(remaining, |wake| wake.min(remaining)));
@@ -3040,6 +3030,26 @@ impl App {
             navigation.active_route,
             navigation.progress_m,
         );
+    }
+
+    /// Whether the Map's icon query has work to do now. The host runs it in its pass with
+    /// [`prepare_map_icons`](App::prepare_map_icons): a step changes no pixel, so it must not cost
+    /// a map render.
+    pub fn map_icons_pending(&self) -> bool {
+        matches!(self.top_screen(), Screen::Map(_))
+            && self.ui.frame_size.0 != 0
+            && (self.ui.map_icons.loading() || self.ui.map_icons.wake_in(self.ui.now_ms) == Some(0))
+    }
+
+    /// Advance the Map's icon query by one bounded step. Returns whether the query is now closed,
+    /// which is the one repaint its marks need.
+    pub fn prepare_map_icons(&mut self, reader: Option<&Reader>) -> bool {
+        if !self.map_icons_pending() {
+            return false;
+        }
+        let (w, h) = (self.ui.frame_size.0 as f32, self.ui.frame_size.1 as f32);
+        self.ui.map_icons.prepare(reader, &self.state.viewport(w, h), &self.settings, self.ui.now_ms);
+        !self.ui.map_icons.loading()
     }
 
     /// The single next-wake deadline the event-driven host arms one timer to: the soonest, in
@@ -4764,7 +4774,7 @@ mod tests {
             // → the Power Saver row, flip it.
             ("Power", || one(Screen::Power(SettingsPage::new(&page::POWER))), &[Gesture::Step(1), Gesture::Press]),
             // Pure navigation — the Firmware page's install action leaves the settings subtree.
-            ("Firmware", || one(Screen::Firmware(SettingsPage::new(&page::FIRMWARE))), &[]),
+            ("Firmware", || one(Screen::Firmware(crate::screen::FirmwareScreen)), &[]),
         ];
 
         for (name, stack, edits) in cases {

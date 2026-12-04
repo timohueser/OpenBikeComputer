@@ -138,7 +138,7 @@ pub fn text_ink_bounds(s: &str, font: Font) -> Option<core::ops::Range<i32>> {
 ///
 /// The four text tiers share one `LATIN` glyph strip, and any other char maps to `?`'s slot. This
 /// reads that mapping off the actual font, so callers are pinned to the real coverage rather than
-/// a hand-copied range. The ASCII-only `Huge` clock tier carries no user-facing copy.
+/// a hand-copied range. The digits-only `Huge` clock tier carries no user-facing copy.
 #[inline]
 pub fn glyph_supported(c: char) -> bool {
     // Any text tier shares the `LATIN` mapping, so the Body cut stands in for all of them. An
