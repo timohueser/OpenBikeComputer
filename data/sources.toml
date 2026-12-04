@@ -2434,6 +2434,54 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "habitats-fi-inventory"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Upper Lapland inventory classes at 10 m for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://metatieto.ymparisto.fi/geonetwork/srv/api/records/%7B9628B0BD-3262-47E1-8227-6F71B1B23807%7D"
+attribution = "Upper Lapland inventory classes © Syke and Metsähallitus, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://wwwd3.ymparisto.fi/d3/gis_data/spesific/yla_lappi_inventointiluokat.zip" }
+extent = [20.2, 67.4, 29.8, 70.2]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-fi-natura"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Upper Lapland Natura habitat types at 10 m for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://metatieto.ymparisto.fi/geonetwork/srv/api/records/%7BBBC219EA-E09D-422A-AA58-2431304BC3D2%7D"
+attribution = "Upper Lapland Natura habitat types © Syke and Metsähallitus, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://wwwd3.ymparisto.fi/d3/gis_data/spesific/yla_lappi_naturatyypit.zip" }
+extent = [20.2, 67.4, 29.8, 70.2]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-fi-fells"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "LuTU fell habitat polygons at 1:10 000 for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://metatieto.ymparisto.fi/geonetwork/srv/api/records/%7B893F71DE-5333-4528-8778-71B7FC0FD70B%7D"
+attribution = "LuTU 2018 fell habitats © Metsähallitus and Syke, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://wwwd3.ymparisto.fi/d3/gis_data/spesific/LuTU2018_tunturiluontotyypit.zip" }
+extent = [20.2, 65.5, 30.3, 70.1]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-se-2018"
 kind = "data"
 group = "Land cover and imagery"

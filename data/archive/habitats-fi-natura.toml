@@ -1,0 +1,4 @@
+name = "Upper Lapland Natura habitat types (10 m)"
+sources = ["habitats-fi-natura"]
+coverage = "Surveyed state protected and conservation-reserve land in Upper Lapland"
+urls = ["https://wwwd3.ymparisto.fi/d3/gis_data/spesific/yla_lappi_naturatyypit.zip"]
