@@ -136,8 +136,6 @@ impl RramSettingsStore {
     /// Write whole lines at `off` in address order, skipping each line that already holds its
     /// bytes. Every RRAM write of this store goes through here.
     fn write(&mut self, off: u32, bytes: &[u8]) -> Result<(), rramc::Error> {
-        #[cfg(feature = "debug-uart")]
-        let tear_after = crate::fault_inject::take_tear();
         for (i, line) in bytes.chunks(RRAM_WRITE_LINE).enumerate() {
             let at = off + (i * RRAM_WRITE_LINE) as u32;
             let mut stored = [0u8; RRAM_WRITE_LINE];
@@ -146,8 +144,8 @@ impl RramSettingsStore {
                 self.rram.write(at, line)?;
             }
             #[cfg(feature = "debug-uart")]
-            if tear_after == Some(i + 1) {
-                defmt::warn!("settings: fault tear reset after line {=usize} @ {=u32:#010x}", i + 1, at);
+            if crate::fault_inject::tear_line() {
+                defmt::warn!("settings: fault tear reset after line @ {=u32:#010x}", at);
                 cortex_m::peripheral::SCB::sys_reset();
             }
         }
