@@ -1422,6 +1422,24 @@
         }
       },
       {
+        "source": "forest-register-lv",
+        "protocol": "vector",
+        "field": "zkat",
+        "combine": "refine",
+        "about": "Open land uses the register's land category. On forest land (10), first-storey composition in tenths distinguishes leaf types at CORINE's 75% threshold. Clearcuts have their own category.",
+        "parts": {
+          "584ce572-e3f9-4fb4-94a6-7fc8c4c34330/download/austrumu.7z": [25.98, 56.13, 28.31, 57.65],
+          "392dfb67-eeeb-43c2-b082-35f9cf986128/download/centra.7z": [22.42, 56.24, 25.56, 57.42],
+          "bbf4820e-4b77-4563-bc12-dc95df1cec60/download/dienvidu.7z": [24.88, 55.66, 28.1, 56.84],
+          "5019d0a9-cf54-4509-8753-d4c159a872a8/download/kurzemes.7z": [20.92, 56.06, 23.16, 57.77],
+          "9a755463-7271-41a1-9ee6-fce76e68e146/download/vidzemes.7z": [24.33, 56.52, 27.01, 58.09]
+        },
+        "legend": {"match": "code", "classes": [
+          ["21", "bog"], ["22", "marsh"], ["33", "heath"], ["34", "sand"],
+          ["broadleaf", "broadleaf-forest"], ["needleleaf", "needleleaf-forest"], ["mixed", "mixed-forest"]
+        ]}
+      },
+      {
         "source": "habitats-lv",
         "protocol": "arcgis-features",
         "field": "CODE_EC",
