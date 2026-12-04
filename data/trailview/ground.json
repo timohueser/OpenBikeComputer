@@ -3788,6 +3788,26 @@
         "legend": {"match": "code", "classes": [["raised", "bog"]]}
       },
       {
+        "source": "land-use-lu",
+        "protocol": "archive-features",
+        "layer": "LandUse_07_15_18_21_24_master_dataset",
+        "field": "LU1_2024",
+        "combine": "refine",
+        "about": "Primary use names a stand only on wooded cover. Regeneration, clearcuts and forest damage do not establish mature canopy.",
+        "legend": {"match": "code", "classes": [
+          ["210", "arable"],
+          ["220", "pasture"],
+          ["231", "vineyard"],
+          ["232", "orchard"],
+          ["311", "needleleaf-forest"],
+          ["312", "mixed-forest"],
+          ["313", "broadleaf-forest"],
+          ["420", "bare-rock"],
+          ["430", "rough-grass"],
+          ["440", "heath"]
+        ]}
+      },
+      {
         "source": "bare-ground-ax",
         "protocol": "raster",
         "layer": "Maanpeite2022Scalgo",
