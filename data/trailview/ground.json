@@ -1331,6 +1331,37 @@
         "legend": {"match": "code", "classes": [["10", "marsh"], ["20", "bog"], ["30", "bog"], ["40", "wet-grassland"]]}
       },
       {
+        "source": "vegetation-is",
+        "protocol": "archive-features",
+        "layer": "ni_g25v_2utg_ISN93_fl",
+        "field": "grodurfelag",
+        "combine": "refine",
+        "about": "The field survey types compatible open ground before the national habitat grid. A single community with high plant cover identifies vegetation. Below 10% cover, the survey identifies the exposed substrate.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["A", "moss-lichen"],
+            ["D6", "moss-lichen"],
+            ["B", "heath"],
+            ["C1", "heath"],
+            ["J", "heath"],
+            ["D1", "heath"],
+            ["D2", "heath"],
+            ["D3", "heath"],
+            ["G", "heath"],
+            ["U", "marsh"],
+            ["V", "marsh"],
+            ["H5", "salt-marsh"],
+            ["hr", "bare-rock"],
+            ["kl", "bare-rock"],
+            ["hvl", "bare-soil"],
+            ["mo", "bare-soil"],
+            ["sa", "sand"],
+            ["sk", "scree"]
+          ]
+        }
+      },
+      {
         "source": "habitats-is",
         "protocol": "raster",
         "combine": "authority",
