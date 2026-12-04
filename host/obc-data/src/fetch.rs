@@ -4,6 +4,7 @@
 pub mod archive;
 pub mod capture;
 pub mod http;
+mod pace;
 pub mod osm;
 mod tools;
 pub mod upstream;

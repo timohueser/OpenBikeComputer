@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::archive::Archive;
+use super::pace::{self, Pace};
 use crate::date;
 use crate::sources::{Keep, Source};
 use crate::store::{self, Lock, Store};
@@ -157,6 +158,47 @@ pub fn shown_in(text: &str) -> String {
     out
 }
 
+static PACE: Pace = Pace::new();
+
+/// Send `request` at the pace of its host, and learn that pace from the answer. A host that asks to
+/// wait longer than [`RETRY_AFTER`] gets no request: the error ends the try at once.
+fn paced(
+    request: ureq::http::Request<ureq::SendBody<'_>>,
+    next: ureq::middleware::MiddlewareNext<'_>,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    use ureq::ResponseExt;
+    let Some(host) = request.uri().authority().map(ToString::to_string) else { return next.handle(request) };
+    loop {
+        let wait = PACE.wait(&host, Instant::now());
+        if wait.is_zero() {
+            break;
+        }
+        if wait > RETRY_AFTER || stopped() {
+            let why = if stopped() { "the run stopped".into() } else { format!("{host} asks to wait {} s", wait.as_secs()) };
+            return Err(ureq::Error::Other(why.into()));
+        }
+        std::thread::sleep(wait.min(SLICE));
+    }
+    let result = next.handle(request);
+    let now = Instant::now();
+    let Ok(response) = &result else {
+        PACE.silent(&host, now);
+        return result;
+    };
+    let last = response.get_uri().authority().map_or_else(|| host.clone(), ToString::to_string);
+    if last != host {
+        PACE.heard(&host, now, None, Duration::ZERO);
+    }
+    let hold = header(response, "retry-after").and_then(|value| retry_after(&value)).unwrap_or_default();
+    if !hold.is_zero() {
+        eprintln!("obc data: {last} asks to wait {} s", hold.as_secs());
+    }
+    if let Some(gap) = PACE.heard(&last, now, pace::gap(|name| header(response, name)), hold) {
+        eprintln!("obc data: {last} states a rate limit: requests to it start {:.1} s apart", gap.as_secs_f64());
+    }
+    result
+}
+
 /// The error of a request that got no answer, marked when no connection was made or it timed out.
 fn no_answer(method: &str, url: &str, error: ureq::Error) -> String {
     use ureq::Error::{ConnectProxyFailed, ConnectionFailed, HostNotFound, Io, Timeout};
@@ -225,6 +267,7 @@ impl Http {
         let config = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .user_agent(concat!("OpenBikeComputer obc-data/", env!("CARGO_PKG_VERSION")))
+            .middleware(paced)
             .timeout_connect(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
             .timeout_recv_body(Some(BODY))
@@ -297,22 +340,34 @@ impl Http {
 
     fn head_within(&self, url: &str, timeout: Duration) -> Result<Head, String> {
         use ureq::ResponseExt;
-        let headers = |method, request| {
-            self.authorize(method, url, request)
-                .header("accept-encoding", "identity")
-                .config()
-                .timeout_global(Some(timeout))
-                .build()
-                .call()
-                .map_err(|e| no_answer(method, url, e))
+        // A 429 is tried again like a download: the pace of the host holds the next try back.
+        let headers = |method: &'static str| -> Result<_, String> {
+            let mut failures = 0;
+            loop {
+                let request = if method == "HEAD" { self.agent.head(url) } else { self.agent.get(url) };
+                let response = self
+                    .authorize(method, url, request)
+                    .header("accept-encoding", "identity")
+                    .config()
+                    .timeout_global(Some(timeout))
+                    .build()
+                    .call()
+                    .map_err(|e| no_answer(method, url, e))?;
+                failures += 1;
+                if response.status().as_u16() != 429 || failures == ATTEMPTS {
+                    return Ok(response);
+                }
+                eprintln!("obc data: {method} {}: HTTP 429 — retrying", shown(url));
+                pause(url, self.backoff * 2u32.pow(failures - 1))?;
+            }
         };
-        let response = headers("HEAD", self.agent.head(url))?;
+        let response = headers("HEAD")?;
         if response.status().as_u16() == 405 {
             return Ok(Head::default());
         }
         // A public download can redirect to a URL signed for GET. Read only the headers on that path.
         let (method, response) = if response.status().as_u16() == 403 && response.get_uri() != url {
-            ("GET", headers("GET", self.agent.get(url))?)
+            ("GET", headers("GET")?)
         } else {
             ("HEAD", response)
         };
