@@ -140,9 +140,9 @@ bake. Without the dispatcher, paste the prompt of a unit from the hub into a ses
   calendar.
 - A pair picture holds a copy of its photograph. The hub shows the credit and links the Commons
   page; the bucket is private.
-- `regress` judges only the golden shots whose box the served release holds, baked on the
-  checkout's data. Every other view differs because its data is absent or of another bake, not
-  because the look changed.
+- `regress` judges only the golden shots inside the box of the served release, and only when
+  that box was baked on the checkout's data. Every other view differs because its data is absent
+  or comes from another bake, not because the look changed.
 - After a deploy, two `claim`s of one unit must give one refusal (`onlyIf` of R2).
 - The hub owns the labels of a tune issue: it writes the whole set on each change.
 - The page loads its typeface from Google Fonts.
