@@ -1803,6 +1803,30 @@
         }
       },
       {
+        "source": "habitats-be-bru",
+        "protocol": "vector",
+        "field": "eu_hab_fr",
+        "combine": "authority",
+        "about": "Only the wet tall-herb subtype of 6430 is wet grassland. The forest-edge subtype leaves cover intact.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["6430 Mégaphorbiaies sous-type humide", "wet-grassland"],
+            ["HIR Prairie à Populage", "wet-grassland"],
+            ["HIR Prairie à Potentille", "wet-grassland"],
+            ["6510", "rough-grass"],
+            ["HIR Prairie à Agrostis", "rough-grass"],
+            ["9120", "broadleaf-forest"],
+            ["9130", "broadleaf-forest"],
+            ["9160", "broadleaf-forest"],
+            ["9190", "broadleaf-forest"],
+            ["91E0", "broadleaf-forest"],
+            ["HIR Roselières", "marsh"],
+            ["HIR Magnocariçaie", "marsh"]
+          ]
+        }
+      },
+      {
         "source": "carhab-fr",
         "protocol": "vector",
         "layer": "habitats_carhab",

@@ -2704,3 +2704,19 @@ version = "date"
 refresh = "manual"
 keep = "store"
 redistribute = true
+
+[[source]]
+id = "habitats-be-bru"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Brussels Natura 2000 habitat polygons for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Habitats Natura 2000 © Bruxelles Environnement, adapted for TrailView"
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geoservices-others.irisnet.be/geoserver/BELBSecured/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=BELBSecured:natura_2000_habitat&outputFormat=application%2Fjson&srsName=EPSG%3A4326" }
+extent = [4.24, 50.75, 4.49, 50.92]
+version = "digest"
+keep = "store"
+redistribute = true
