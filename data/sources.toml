@@ -1750,6 +1750,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-nl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geologische Kaart Nederland 2021 surface units for Dutch lithology"
+licence = "CC0-1.0"
+licence_url = "https://www.nationaalgeoregister.nl/geonetwork/srv/api/records/bf639059-05de-4ee1-b838-40e9556c25ff/formatters/xml"
+attribution = "Geologische Kaart Nederland 2021, TNO Geological Survey of the Netherlands"
+fetch = { kind = "capture", url = "https://www.gdngeoservices.nl/inspire/geoserver/download/geomap_as_is/GeologischeKaartNederland2021-gpkg.zip" }
+extent = [3.2, 50.72, 7.24, 53.57]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-cz"
 kind = "data"
 group = "Land cover and imagery"
