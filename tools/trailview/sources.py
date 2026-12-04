@@ -380,6 +380,14 @@ def vector_files(files, entry, scratch, bounds):
 
             yield from districts(source, bounds, scratch)
             continue
+        if entry["source"] == "vineyards-me":
+            from .montevitis import vineyard_mask
+
+            with tempfile.TemporaryDirectory(dir=scratch) as work:
+                mask = vineyard_mask(source, Path(work), bounds)
+                if mask is not None:
+                    yield mask.name, mask
+            continue
         if entry["source"] == "soils-bg":
             # CMake's libarchive reads the institute's RAR-compressed Shapefile.
             stem = "soil_shp/soil_1_400_000"
