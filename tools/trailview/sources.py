@@ -510,7 +510,14 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             continue
         if name:
             propose = surveys[name] = Survey(propose)
-        steps.append(Map(propose, entry["combine"], fine, keep, entry.get("reach_m", 0)))
+        compatible = fine
+        if entry["source"] == "walous-be-wal":
+            # Tall crowns identify leaf type within woodland, including mixed stands. Herb cover
+            # can correct a field edge but does not displace a surveyed orchard, pasture or habitat.
+            woodland = ["forest", "mixed-forest", "broadleaf-forest", "needleleaf-forest"]
+            compatible = refinements({"broadleaf-forest": woodland, "needleleaf-forest": woodland,
+                                      "grassland": [*woodland, "arable"], "arable": [*woodland, "grassland"]}, codes)
+        steps.append(Map(propose, entry["combine"], compatible, keep, entry.get("reach_m", 0)))
     return steps
 
 
