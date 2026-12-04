@@ -157,6 +157,9 @@ means the part is complete. A file with no validator resumes only when its diges
 The digest check compares the SHA-256 with the `digest` version, or with the record of the
 version. A file that fails it is deleted.
 
+A request uses rustls. Only a host that offers no cipher suite of rustls, such as only TLS 1.2
+with CBC, gets the TLS library of the platform; `fetch/http.rs` lists those hosts by name.
+
 | `fetch.kind` | Fetcher |
 | --- | --- |
 | `http`, `geofabrik`, `glo30`, `github` | One file per URL, as above. The `protomaps-basemaps` fetch also builds and stores its jar (see [Offline](obc-data-layers.md#offline)) |

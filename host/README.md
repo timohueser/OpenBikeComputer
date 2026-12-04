@@ -69,6 +69,8 @@ Before you add a step or a product:
   what keeps host code off the device.
 - `obc-file-source` lives here but is a foundation crate: it depends only on `heapless`, `libm`
   and other foundation crates.
+- `obc-data` links the platform TLS library (OpenSSL on Linux, so a build needs its headers)
+  for the few hosts that rustls cannot reach, listed in `fetch/http.rs`.
 - `obc-data` must not depend on a GPL crate (`tools/check_obc_data_licence.py`). The operator
   page is in `obc-data-steps` for that reason.
 - `obcm-assemble`, `obc-dem`, `obc-ground-plan` and `obc-trailview-parts` also compile to
