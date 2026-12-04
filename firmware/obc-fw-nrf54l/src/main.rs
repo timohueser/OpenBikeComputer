@@ -8,8 +8,8 @@
 //! because the XO load caps are unprogrammed (see `ble.rs`).
 //!
 //! Memory: `build.rs` generates `memory.x`. The application starts at 0x0000_8000 — the 32K below
-//! holds the `obc-boot` bootloader — and the RRAM top holds the `BOOT_STATE` (0x0017_B000) and
-//! `SETTINGS` (0x0017_C000) pages. Never hard-code flash addresses: the bootloader sets VTOR
+//! holds the `obc-boot` bootloader — and the RRAM top holds the `BOOT_STATE` and `SETTINGS` pages,
+//! whose addresses only `build.rs` names. Never hard-code flash addresses: the bootloader sets VTOR
 //! before the jump, so the linker map is the only authority. The M33 gets the SRAM below the
 //! coprocessor carves; `firmware/tools/resource_baseline.json` holds the RAM and stack gates.
 
@@ -968,10 +968,8 @@ async fn main(_spawner: Spawner) {
         };
 
         // The persistent settings store over the carved RRAM page. Built here, where `p` is live,
-        // and moved into the ride loop. Every boot bumps the persisted boot counter.
+        // and moved into the ride loop.
         let mut settings_store = settings::RramSettingsStore::new(p.RRAMC);
-        let boot_count = settings_store.bump_boot_count(reset_reas);
-        defmt::info!("boot #{=u32}", boot_count);
 
         // Snapshot the running image's version off the DFU boot-state page before any plane that
         // publishes it exists: the BLE DIS strings and the USB device-info request both serve it, and

@@ -74,7 +74,10 @@ A panic or a CPU fault writes a record to RAM and resets at once (`src/fault.rs`
 path again, send `fault panic`, `fault defmt` (a `defmt::panic!`), `fault udf`, `fault bus`,
 `fault spin` (a hang: the watchdog resets), `fault stack [K]` or `fault hpstack K` (a stack
 overflow in thread mode or on the SWI01 executor, K from 0 to 19 shifts it by 8·K bytes), or
-`fault early` (the next boot panics right after its boot line) on VCOM. Each boot sends
+`fault early` (the next boot panics right after its boot line) on VCOM. `fault tear K` resets after
+the next K 16-byte lines of RRAM writes, as a power cut between two lines would; a settings save
+writes a record of 16 lines, the last of which commits it, and a factory reset then zeros each
+other record in 16 lines. Each boot sends
 `D L boot` with the reset reason and the record.
 Run these with the probe detached: an attached debugger catches the fault before the handler runs.
 
