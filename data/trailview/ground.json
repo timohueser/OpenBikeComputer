@@ -1422,6 +1422,19 @@
         }
       },
       {
+        "source": "habitats-lv",
+        "protocol": "arcgis-features",
+        "field": "CODE_EC",
+        "combine": "authority",
+        "on": ["grassland", "pasture", "rough-grass", "wet-grassland", "marsh", "bog", "heath", "scrub", "moss-lichen", "sparse", "sand", "beach", "bare-soil", "bare-rock"],
+        "about": "Ozols survey polygons distinguish open habitats. The asterisk is part of the stored code for a priority habitat. Wooded dunes and bog woodland have separate codes.",
+        "legend": {"match": "code", "classes": [
+          ["1640", "beach"], ["2320", "heath"], ["4010", "heath"], ["4030", "heath"],
+          ["6410", "wet-grassland"], ["6450", "wet-grassland"], ["7110*", "bog"], ["7120", "bog"],
+          ["7210*", "marsh"], ["7230", "marsh"], ["8220", "bare-rock"]
+        ]}
+      },
+      {
         "source": "habitats-ee",
         "protocol": "vector",
         "layer": "natura_elupaikPolygon",
@@ -3967,6 +3980,13 @@
           "match": "prefix",
           "classes": [["30.", "alluvium-colluvium"], ["31.", "alluvium-colluvium"], ["32.", "alluvium-colluvium"]]
         }
+      },
+      {
+        "source": "habitats-lv",
+        "protocol": "arcgis-features",
+        "field": "CODE_EC",
+        "combine": "authority",
+        "legend": {"match": "code", "classes": [["8220", "sandstone"]]}
       },
       {
         "source": "geology-is",
