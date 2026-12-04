@@ -6,11 +6,13 @@
 //!
 //! [`ubx`] decodes the u-blox SAM-M10Q's UBX messages, [`bmp581`] the BMP581's pressure and
 //! temperature registers with the pressure-to-altitude formula, [`icm20948`] the ICM-20948's
-//! registers, and [`compass`] a magnetometer sample into a heading.
+//! registers, and [`compass`] a magnetometer sample into a heading. [`health`] decides which chips
+//! on the shared bus count as present.
 
 #![no_std]
 
 pub mod bmp581;
 pub mod compass;
+pub mod health;
 pub mod icm20948;
 pub mod ubx;
