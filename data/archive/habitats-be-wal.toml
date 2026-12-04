@@ -1,0 +1,4 @@
+name = "Natura 2000, habitats naturels en Wallonie"
+sources = ["habitats-be-wal"]
+coverage = "Wallonia"
+urls = ["https://geoservices.wallonie.be/geotraitement/spwdatadownload/results/3c35881c-dde1-4d85-8873-b60229afea9b/NATURA_HN_GEOPACKAGE_3812.zip"]
