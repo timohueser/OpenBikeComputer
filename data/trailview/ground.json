@@ -808,6 +808,12 @@
         }
       },
       {
+        "source": "geology-sk-sand",
+        "protocol": "arcgis-features", "field": "idt", "combine": "refine",
+        "about": "GM50 unit q33 identifies windblown sand on exposed ground.",
+        "legend": {"match": "code", "classes": [["q33", "sand"]]}
+      },
+      {
         "source": "topo50-md",
         "protocol": "vector",
         "field": "layer_code",
@@ -881,6 +887,43 @@
             ["421", "salt-marsh"]
           ]
         }
+      },
+      {
+        "source": "land-cover-sk",
+        "protocol": "vector", "field": "code_24", "survey": "corine", "combine": "refine",
+        "about": "CLC 2024 replaces the 2018 proposal within its polygons. Each WFS box fits within the 2,000-feature response limit.",
+        "parts": {
+          "16.8,47.7,17.8,48.2": [16.8, 47.7, 17.8, 48.2],
+          "16.8,48.2,17.8,48.7": [16.8, 48.2, 17.8, 48.7],
+          "17.8,47.7,18.8,48.2": [17.8, 47.7, 18.8, 48.2],
+          "17.8,48.2,18.8,48.7": [17.8, 48.2, 18.8, 48.7],
+          "16.8,48.7,17.8,49.7": [16.8, 48.7, 17.8, 49.7],
+          "17.8,48.7,18.3,49.2": [17.8, 48.7, 18.3, 49.2],
+          "18.3,48.7,18.8,49.2": [18.3, 48.7, 18.8, 49.2],
+          "17.8,49.2,18.8,49.7": [17.8, 49.2, 18.8, 49.7],
+          "18.8,47.7,19.8,48.2": [18.8, 47.7, 19.8, 48.2],
+          "18.8,48.2,19.3,48.7": [18.8, 48.2, 19.3, 48.7],
+          "19.3,48.2,19.8,48.7": [19.3, 48.2, 19.8, 48.7],
+          "19.8,47.7,20.8,48.7": [19.8, 47.7, 20.8, 48.7],
+          "18.8,48.7,19.3,49.2": [18.8, 48.7, 19.3, 49.2],
+          "19.3,48.7,19.8,49.2": [19.3, 48.7, 19.8, 49.2],
+          "18.8,49.2,19.8,49.7": [18.8, 49.2, 19.8, 49.7],
+          "19.8,48.7,20.3,49.2": [19.8, 48.7, 20.3, 49.2],
+          "20.3,48.7,20.8,49.2": [20.3, 48.7, 20.8, 49.2],
+          "19.8,49.2,20.8,49.7": [19.8, 49.2, 20.8, 49.7],
+          "20.8,47.7,22.6,48.7": [20.8, 47.7, 22.6, 48.7],
+          "20.8,48.7,21.25,49.2": [20.8, 48.7, 21.25, 49.2],
+          "21.25,48.7,21.7,49.2": [21.25, 48.7, 21.7, 49.2],
+          "20.8,49.2,21.7,49.7": [20.8, 49.2, 21.7, 49.7],
+          "21.7,48.7,22.6,49.7": [21.7, 48.7, 22.6, 49.7]
+        },
+        "legend": {"match": "code", "classes": [
+          ["131", "bare-soil"], ["132", "bare-soil"], ["213", "rice"], ["221", "vineyard"],
+          ["222", "orchard"], ["223", "olive-grove"], ["231", "pasture"], ["311", "broadleaf-forest"],
+          ["312", "needleleaf-forest"], ["313", "mixed-forest"], ["321", "rough-grass"], ["322", "heath"],
+          ["323", "sclerophyllous-scrub"], ["331", "sand"], ["332", "bare-rock"], ["412", "bog"],
+          ["421", "salt-marsh"]
+        ]}
       },
       {
         "source": "topo50-md",
@@ -1004,6 +1047,13 @@
             ["331", "sand"], ["332", "bare-rock"], ["411", "marsh"]
           ]
         }
+      },
+      {
+        "source": "lpis-sk",
+        "protocol": "vector", "layer": "DPB2026_20261125", "field": "KULTURA_NA",
+        "survey": "corine", "combine": "refine",
+        "about": "Declared vineyard and fruit-orchard blocks take precedence over CORINE. Permanent grassland includes both pastures and meadows.",
+        "legend": {"match": "code", "classes": [["vinica", "vineyard"], ["ovocný sad", "orchard"]]}
       },
       {
         "source": "arkod-hr",
@@ -4305,6 +4355,34 @@
             ["ashBrecciaBombOrBlockTephra", "cinder-scoria"]
           ]
         }
+      },
+      {
+        "source": "geology-sk",
+        "protocol": "arcgis-features", "field": "idt", "combine": "authority",
+        "about": "Polygon idt matches idsrf in GM50 legend table 52. Mixed formations and peat leave the regional lithology in place.",
+        "legend": {"match": "code", "classes": [
+          ["mt19", "limestone"], ["mt20", "limestone"], ["mt23", "limestone"], ["mt26", "limestone"],
+          ["mt38", "limestone"], ["mt43", "limestone"], ["mt45", "limestone"], ["mt49", "limestone"],
+          ["mt84", "limestone"], ["mt17", "dolomite"], ["mt22", "dolomite"], ["mt47", "dolomite"],
+          ["mt51", "dolomite"], ["mt68", "dolomite"], ["mt86", "dolomite"], ["kr2", "granite"],
+          ["kr5", "granite"], ["kr9", "granite"], ["kr10", "granite"], ["kr11", "granite"],
+          ["kr12", "granite"], ["kr15", "granite"], ["kr16", "granite"], ["kr21", "granite"],
+          ["kr22", "granite"], ["kr27", "granite"], ["kr31", "granite"], ["kr32", "granite"],
+          ["kr33", "granite"], ["kr37", "granite"], ["kr38", "granite"], ["kr39", "granite"],
+          ["kr41", "granite"], ["kr53", "granite"], ["kr54", "granite"], ["kr55", "granite"],
+          ["kr58", "granite"], ["kr59", "granite"], ["kr60", "granite"], ["kr63", "granite"],
+          ["kr74", "granite"], ["q2", "alluvium-colluvium"], ["q3", "alluvium-colluvium"],
+          ["q4", "alluvium-colluvium"], ["q5", "alluvium-colluvium"], ["q7", "alluvium-colluvium"],
+          ["q8", "alluvium-colluvium"], ["q12", "alluvium-colluvium"], ["q14", "alluvium-colluvium"],
+          ["q16", "alluvium-colluvium"], ["q19", "alluvium-colluvium"], ["q20", "alluvium-colluvium"],
+          ["q24", "alluvium-colluvium"], ["q25", "alluvium-colluvium"], ["q26", "alluvium-colluvium"],
+          ["q27", "alluvium-colluvium"], ["q36", "alluvium-colluvium"], ["q38", "alluvium-colluvium"],
+          ["q43", "alluvium-colluvium"], ["q48", "alluvium-colluvium"], ["q50", "alluvium-colluvium"],
+          ["q51", "alluvium-colluvium"], ["q55", "alluvium-colluvium"], ["q58", "alluvium-colluvium"],
+          ["q60", "alluvium-colluvium"], ["q77", "alluvium-colluvium"], ["q79a", "alluvium-colluvium"],
+          ["mt59", "limestone-marl"], ["n11o23", "basalt-lava"], ["n9o23", "basalt-lava"],
+          ["n6e10", "basalt-lava"]
+        ]}
       },
       {
         "source": "geology-rs",
