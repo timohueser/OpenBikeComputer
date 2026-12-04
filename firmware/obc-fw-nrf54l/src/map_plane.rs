@@ -54,11 +54,11 @@ pub(crate) async fn show_boot_fault(display: &mut MapDisplay, fault: obc_app::Bo
 }
 
 /// Keep the recovery UI and its restart control live while USB replaces an unreadable map. It
-/// feeds the watchdog: a restart would come back to the same screen.
+/// feeds `wdt` when given one; `main` withholds it on an update trial, so the dog rolls it back.
 pub(crate) async fn run_map_recovery(
     display: &mut MapDisplay,
     led: &mut Output<'static>,
-    wdt: &mut Option<embassy_nrf::wdt::WatchdogHandle>,
+    mut wdt: Option<&mut embassy_nrf::wdt::WatchdogHandle>,
     fault: obc_app::BootFault,
 ) -> ! {
     let mut recovery = obc_app::fault::BootRecovery::new(fault);
