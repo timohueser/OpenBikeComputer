@@ -2349,6 +2349,91 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "natura-crete-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Terrestrial Natura habitats of Crete from the 1:5 000 Hellenic Cadastre survey"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.gr/api/3/action/package_show?id=gis-perifereia-kritis-wms-gisvec-env_pol_hersaioi_oikotopoi"
+attribution = "Region of Crete / YPEN / Hellenic Cadastre, terrestrial Natura habitats (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://gis.crete.gov.gr/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=geom,habitat4,habitatmix&typeNames=gisvec:env_pol_hersaioi_oikotopoi" }
+extent = [23.47, 34.77, 26.37, 35.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "vegetation-crete-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Regional forest vegetation and land use at 1:20 000 for woodland and open-ground cover"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.gr/api/3/action/package_show?id=gis-perifereia-kritis-wms-gisvec-env_pol_sygkomosi_ksilou"
+attribution = "General Directorate of Forests and Forest Environment / Region of Crete (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://gis.crete.gov.gr/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=geom,poly_label,a_veg_type,b_veg_type&typeNames=gisvec:env_pol_sygkomosi_ksilou" }
+extent = [23.51, 34.78, 26.34, 35.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "vegetation-south-aegean-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Regional forest vegetation and land use at 1:20 000 for woodland and open-ground cover"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.gr/api/3/action/package_show?id=gis-syros-ermoupolis-wms-syros-env_pol_chartis_vlastisis_chriseon_gis"
+attribution = "General Directorate of Forests and Forest Environment / Municipality of Syros-Ermoupolis (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://syros.getmap.gr/geoserver/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=geom,poly_label,a_veg_type,b_veg_type&typeNames=syros:env_pol_chartis_vlastisis_chriseon_gis" }
+extent = [24.09, 35.24, 29.78, 38.01]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "epm-farmland-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Parcel-scale perennial crop labels in the EPM 3B study area"
+licence = "CC-BY-3.0"
+licence_url = "https://geonode.epm-maps.gr/layers/geonode:EPM03b_L1903_Georgiki_Gh_v01_r00/metadata_detail"
+attribution = "YPEN Special Environmental Study 3B / OPEKEPE agricultural land (CC BY 3.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geonode.epm-maps.gr/geoserver/ows?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=the_geom,NAME&typeNames=geonode:EPM03b_L1903_Georgiki_Gh_v01_r00" }
+extent = [20.75, 40.03, 22.51, 40.73]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "emeric-geology-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "EMERIC geological formations of Crete generalised from 1:50 000 IGME sheets"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.apdkritis.gov.gr/gis/sharing/rest/content/items/3571f6515fb8480aa9101cd08b02f7fb?f=pjson"
+attribution = "IMS–FORTH / Decentralized Administration of Crete / IGME, EMERIC (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geoportal.apdkritis.gov.gr/webgis/rest/services/emeric/%CE%93%CE%B5%CF%89%CE%BB%CE%BF%CE%B3%CE%B9%CE%BA%CF%8C%CF%82_%CE%A7%CE%AC%CF%81%CF%84%CE%B7%CF%82_%CE%9A%CF%81%CE%AE%CF%84%CE%B7%CF%82/FeatureServer/{part}/query?where=1%3D1&outFields=formation&outSR=4326&f=geojson" }
+extent = [23.51, 34.8, 26.36, 35.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-no"
 kind = "data"
 group = "Land cover and imagery"
