@@ -108,12 +108,11 @@ pub(crate) fn reset() -> ! {
 }
 
 /// Turn on the M33's instruction cache in front of RRAM. Nothing else does: it resets to off, and
-/// `obc-boot` runs without it. Without it every instruction fetch waits for RRAM, and code runs
-/// about three times slower.
+/// `obc-boot` runs without it. Without it every instruction fetch waits for RRAM.
 ///
 /// The invalidate comes first because the bootloader may have rewritten the app slot since the
-/// cache last held lines. `cortex_m::asm::delay` passes take fewer real cycles with the cache on;
-/// each still lasts at least its nominal cycle count.
+/// cache last held lines. `cortex_m::asm::delay` returns sooner with the cache on, but it still
+/// lasts at least the cycles it is given.
 pub(crate) fn enable_icache() {
     let icache = embassy_nrf::pac::ICACHE_S;
     icache.tasks_invalidatecache().write_value(1);
