@@ -195,7 +195,7 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
 
 | Source | `NAME=VALUE` | Program | Packages | Query |
 | --- | --- | --- | --- | --- |
-| Each source of `data/trailview/ground.json` with the `protocol` `arcgis-features`, `asig-kml`, `bgt-features` or `archive-features`, and the sources `bare-ground-ax`, `cadastre-hr` and `mires-by` | `bbox`, `ground` | `tools/trailview/ground.py --source ID --fetch` | group `trailview` | `bbox=W,S,E,N&ground=DIGEST` |
+| Each source of `data/trailview/ground.json` with the `protocol` `arcgis-features`, `asig-kml`, `bgt-features` or `archive-features`, and the sources `bare-ground-ax`, `cadastre-hr`, `mires-by` and `glc-fcs30d-by` | `bbox`, `ground` | `tools/trailview/ground.py --source ID --fetch` | group `trailview` | `bbox=W,S,E,N&ground=DIGEST` |
 | `corine-land-cover` | None | `tools/clms.py --fetch` | None | `dataset=0407d497d3c44bcd93ce8fd5bf78596a&file=3d9e2413-46ca-4f6e-abf8-b6eb429a4e48` |
 
 - `bbox` is `WEST,SOUTH,EAST,NORTH` in degrees.

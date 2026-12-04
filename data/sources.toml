@@ -1700,6 +1700,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "glc-fcs30d-by"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GLC_FCS30D 2022 leaf types for Belarusian woodland"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "GLC_FCS30D, Liangyun Liu, Xiao Zhang and Zhehua Li (AIR, CAS), CC BY 4.0. 2022 forest classes clipped to Belarus and reclassified for TrailView. https://doi.org/10.5281/zenodo.15063683"
+obligations = "Credit the authors, link the data and licence, and state modifications"
+fetch = { kind = "capture", url = "https://zenodo.org/records/15063683/files" }
+extent = [23.1, 51.2, 32.8, 56.2]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "soils-bg"
 kind = "data"
 group = "Land cover and imagery"
