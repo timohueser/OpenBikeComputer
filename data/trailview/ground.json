@@ -970,6 +970,45 @@
         }
       },
       {
+        "source": "habitats-fo",
+        "protocol": "arcgis-features",
+        "field": "ground_type",
+        "combine": "refine",
+        "about": "Historical infields and mires distinguish still-grassy ground. Mire includes fen. A rock pavement types sparse cover, while an area without continuous turf leaves the current cover in place.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["lyngur", "heath"],
+            ["mýra", "marsh"],
+            ["bøur", "pasture"],
+            ["hellusvað", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "lendiskort-fo",
+        "protocol": "arcgis-features",
+        "field": "area_type",
+        "combine": "refine",
+        "about": "Mapped sand refines sparse land along the shore. Topo20 follows with its more detailed surface classes.",
+        "legend": {
+          "match": "code",
+          "classes": [["Sandur", "sand"]]
+        }
+      },
+      {
+        "source": "topo20-fo-surface",
+        "protocol": "arcgis-features",
+        "field": "SMC",
+        "combine": "authority",
+        "on": ["grassland", "rough-grass", "heath", "sparse", "bare-rock", "bare-soil", "sand", "beach"],
+        "about": "Topo20 identifies the exposed surface on open ground. Gravel and mixed sand and gravel do not identify a beach or scree.",
+        "legend": {
+          "match": "code",
+          "classes": [["84", "bare-rock"], ["88", "sand"], ["104", "bare-soil"]]
+        }
+      },
+      {
         "source": "wetlands-ad",
         "protocol": "arcgis-features",
         "field": "biodiversi",
