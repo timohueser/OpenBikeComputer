@@ -1735,6 +1735,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "habitats-nl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed Natura 2000 habitat polygons from the current NDVH package for each site"
+licence = "LicenseRef-public-domain"
+licence_url = "https://data.overheid.nl/dataset/84313-landelijke-habitattypenkaarten-versie-t1"
+attribution = "NDVH habitattypenkaarten, BIJ12, provinces and national site authorities"
+fetch = { kind = "http", url = "https://esri-geoservices-az.bij12.nl/publicfiles/NDVH/FileCache/Public/{part}" }
+extent = [2.74, 50.74, 7.16, 55.66]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-cz"
 kind = "data"
 group = "Land cover and imagery"
