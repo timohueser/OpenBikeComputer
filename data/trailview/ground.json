@@ -94,8 +94,8 @@
       },
       {
         "source": "grpk-lt",
-        "protocol": "vector",
-        "layer": "PLOTAI",
+        "protocol": "archive-features",
+        "layer": "PLOTAI_[0-9]*",
         "field": "GKODAS",
         "combine": "refine",
         "legend": {"match": "code", "classes": [["sd42", "sand"], ["hd6", "marsh"]]}
@@ -827,6 +827,15 @@
             ["421", "salt-marsh"]
           ]
         }
+      },
+      {
+        "source": "soils-lt",
+        "protocol": "archive-features",
+        "layer": "konturas",
+        "field": "TEX_F_P",
+        "combine": "refine",
+        "about": "Only surface sand refines remaining sparse ground. Deeper parent material and peat under crops do not identify exposed cover.",
+        "legend": {"match": "code", "classes": [["s", "sand"]]}
       },
       {
         "source": "nhrl-hu",
