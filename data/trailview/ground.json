@@ -1311,6 +1311,116 @@
         }
       },
       {
+        "source": "brp-nl",
+        "protocol": "vector",
+        "layer": "brp_gewas",
+        "field": "gewas",
+        "combine": "authority",
+        "about": "Final 2025 declarations. Named field crops include ryegrass grown for seed or as a catch crop. Permanent and temporary managed grassland give pasture. Landscape elements, natural grassland, fallow, nurseries and mixed fruit categories keep the underlying cover.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["Aardappelen", "arable"],
+            ["Aardbeien open grond", "arable"],
+            ["Aardperen", "arable"],
+            ["Andijvie", "arable"],
+            ["Asperges", "arable"],
+            ["Augurk", "arable"],
+            ["Bieten", "arable"],
+            ["Bladkool", "arable"],
+            ["Bladrammenas", "arable"],
+            ["Bloemkool", "arable"],
+            ["Bloemzaden", "arable"],
+            ["Boekweit", "arable"],
+            ["Boerenkool", "arable"],
+            ["Bonen", "arable"],
+            ["Bospeen", "arable"],
+            ["Broccoli", "arable"],
+            ["Chinese kool", "arable"],
+            ["Cichorei", "arable"],
+            ["Courgette", "arable"],
+            ["Engels raaigras", "arable"],
+            ["Erwten", "arable"],
+            ["Facelia", "arable"],
+            ["Festulolium", "arable"],
+            ["Gele mosterd", "arable"],
+            ["Gerst", "arable"],
+            ["Granen", "arable"],
+            ["Haver", "arable"],
+            ["Hennep", "arable"],
+            ["Hop", "arable"],
+            ["Italiaans raaigras", "arable"],
+            ["Japanse haver", "arable"],
+            ["Kapucijners", "arable"],
+            ["Klaver", "arable"],
+            ["Knoflook", "arable"],
+            ["Knolselderij", "arable"],
+            ["Knolvenkel", "arable"],
+            ["Koolraap", "arable"],
+            ["Koolrabi", "arable"],
+            ["Koolzaad", "arable"],
+            ["Kroten", "arable"],
+            ["Linzen", "arable"],
+            ["Lupinen", "arable"],
+            ["Luzerne", "arable"],
+            ["Mais", "arable"],
+            ["Naakte haver", "arable"],
+            ["Overig graszaad", "arable"],
+            ["Overige akkerbouwgewassen", "arable"],
+            ["Overige gras, groenbemesting", "arable"],
+            ["Overige groenbemesters", "arable"],
+            ["Overige niet genoemde bladgewassen", "arable"],
+            ["Overige niet genoemde groenten", "arable"],
+            ["Paksoi", "arable"],
+            ["Pastinaak", "arable"],
+            ["Peterselie", "arable"],
+            ["Peulen", "arable"],
+            ["Pompoen", "arable"],
+            ["Prei", "arable"],
+            ["Pronkbonen", "arable"],
+            ["Quinoa", "arable"],
+            ["Rabarber", "arable"],
+            ["Radijs", "arable"],
+            ["Rietzwenkgras, graszaad", "arable"],
+            ["Rietzwenkgras, groenbemesting", "arable"],
+            ["Rodekool", "arable"],
+            ["Rogge", "arable"],
+            ["Roodzwenkgras", "arable"],
+            ["Savooiekool", "arable"],
+            ["Selderij", "arable"],
+            ["Sjalotten", "arable"],
+            ["Sla,", "arable"],
+            ["Sojabonen", "arable"],
+            ["Spelt", "arable"],
+            ["Spinazie", "arable"],
+            ["Spitskool", "arable"],
+            ["Spruitkool", "arable"],
+            ["Stamsperziebonen", "arable"],
+            ["Stoksnijbonen", "arable"],
+            ["Tarwe", "arable"],
+            ["Triticale", "arable"],
+            ["Tulp", "arable"],
+            ["Uien", "arable"],
+            ["Veldbeemdgras", "arable"],
+            ["Vlas", "arable"],
+            ["Waspeen", "arable"],
+            ["Westerwolds raaigras", "arable"],
+            ["Winterpeen", "arable"],
+            ["Witlofwortel", "arable"],
+            ["Witte kool", "arable"],
+            ["Zoete aardappelen", "arable"],
+            ["Zonnebloemen", "arable"],
+            ["Grasland, blijvend", "pasture"],
+            ["Grasland, tijdelijk", "pasture"],
+            ["Appels. Aangeplant", "orchard"],
+            ["Peren. Aangeplant", "orchard"],
+            ["Kersen,", "orchard"],
+            ["Pruimen", "orchard"],
+            ["Notenbomen", "orchard"]
+          ]
+        }
+      },
+      {
         "source": "habitats-cz",
         "protocol": "arcgis-features",
         "field": "BIOTOP_SEZ",
@@ -1936,6 +2046,59 @@
             ["322", "beach"],
             ["324", "bare-rock"],
             ["411", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "bdot-pl-wood",
+        "protocol": "vector",
+        "field": "KATEGORIA",
+        "combine": "authority",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["iglasty", "needleleaf-forest"],
+            ["liściasty", "broadleaf-forest"],
+            ["mieszany", "mixed-forest"]
+          ]
+        }
+      },
+      {
+        "source": "bdot-pl-orchard",
+        "protocol": "vector",
+        "field": "RODZAJ",
+        "combine": "authority",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["sad", "orchard"]
+          ]
+        }
+      },
+      {
+        "source": "bdot-pl-scrub",
+        "protocol": "vector",
+        "field": "RODZAJ",
+        "combine": "authority",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["kosodrzewina", "scrub"],
+            ["krzewy", "scrub"]
+          ]
+        }
+      },
+      {
+        "source": "bdot-pl-scree",
+        "protocol": "vector",
+        "field": "RODZAJ",
+        "combine": "authority",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["piarg, usypisko lub rumowisko skalne", "scree"],
+            ["teren kamienisty", "sparse"],
+            ["teren piaszczysty lub żwirowy", "sparse"]
           ]
         }
       },
