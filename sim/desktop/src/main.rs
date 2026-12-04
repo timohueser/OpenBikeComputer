@@ -418,11 +418,7 @@ fn parse_ble(s: &str) -> Result<BleSeed, String> {
                         .ok_or("--ble passkey needs 0..=999999")?,
                 );
             }
-            _ => {
-                return Err(
-                    "--ble needs connected, paired, and/or passkey=N joined by + (N is 0..=999999)".into()
-                )
-            }
+            _ => return Err("--ble needs connected, paired, and/or passkey=N joined by + (N is 0..=999999)".into()),
         }
     }
     Ok(seed)
