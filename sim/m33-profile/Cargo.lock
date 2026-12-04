@@ -108,6 +108,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "obc-app"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics",
+ "heapless",
+ "libm",
+ "obc-crc",
+ "obc-elevation",
+ "obc-formats",
+ "obc-map-scene",
+ "obc-ports",
+ "obc-reader",
+ "obc-render",
+ "obc-route",
+]
+
+[[package]]
 name = "obc-crc"
 version = "0.1.0"
 
@@ -139,6 +156,7 @@ name = "obc-m33-profile"
 version = "0.1.0"
 dependencies = [
  "embedded-graphics",
+ "obc-app",
  "obc-display",
  "obc-elevation",
  "obc-formats",

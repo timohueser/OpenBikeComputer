@@ -1,9 +1,9 @@
 # Cortex-M33 profile
 
-The map render path and the route planner of the device, each built as a bare-metal image for the
-board's target with the board's flags, and run under an emulator that counts instructions. They
-answer what a change of `obc-render`, `obc-reader`, `obc-display` or `obc-route` costs on the
-device's code, per stage and per function, with no board. Counts are exact and repeat; they are
+The map render path, the route planner and Peak View of the device, each built as a bare-metal
+image for the board's target with the board's flags, and run under an emulator that counts
+instructions. They answer what a change of `obc-render`, `obc-reader`, `obc-display`, `obc-route`
+or `obc-app`'s Peak View costs on the device's code, per stage and per function, with no board. Counts are exact and repeat; they are
 not time. A board measurement turns them into time.
 
 ```sh
@@ -38,3 +38,23 @@ emitted route, which is how two builds are shown to plan the same route. A read 
 counted and kept out of the instructions: on the device it is card time. `--detour` plans around
 a span of a stored route, such as the `--out` of an earlier run. Function names need `rust-nm`
 of `cargo-binutils` on the path.
+
+## Peak View
+
+```sh
+.venv/bin/python peak.py target/thumbv8m.main-none-eabihf/release/peak \
+    MAP.obcm LAT LON [--heading DEG] [--measured M] [--top N] [--stage refill] [--chain] [--out DIR]
+```
+
+`src/bin/peak.rs` opens Peak View at the viewpoint and runs it to the end as the board does: the
+open (the terrain, the two summit scans, the builder), the build in steps of 16 units (the
+heading's own sectors, then the rest), the label passes (a summit scan, then the sight lines of
+its new candidates), and three redraws (live, turned by 30 degrees, one summit selected). The
+first line gives the instructions of each; the second the view, the reads and bytes of the map
+source per stage, and the stack; the third the CRC-32 of the panorama, of the label state and of
+each drawn frame, which is how two builds are shown to draw the same picture. `--out` writes
+those bytes.
+
+The stack is given twice: the deepest of a stage, and the deepest at a read of the source, where
+the device adds the card driver's own. `--chain` lists the calls that were open at both, with
+the bytes each one holds.
