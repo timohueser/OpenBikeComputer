@@ -292,6 +292,9 @@ class Units(Burn):
                     source, names = ispra_units(source, legend)
                     layer_of = layer
                     options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
+                elif entry["source"] in ("bedrock-mt", "deposits-mt"):
+                    source, layer_of = str(source), layer
+                    options = {"GFS_TEMPLATE": str(Path(__file__).with_name("malta.gfs")), "DOWNLOAD_SCHEMA": "NO"}
                 elif name.endswith(".zip") or (layer and zipfile.is_zipfile(source)):
                     source, layer_of = opened.enter_context(zipped_vector(source, layer, path.parent))
                 else:
