@@ -11,31 +11,36 @@
   "bare_luma": [0.162, 0.212, 0.214, 0.153],
   "ramps": {
    "grass": {
-    "winter": ["#9a9564", "#7c8650", "#5f7240"],
-    "spring": ["#a69d64", "#80894f", "#617340"],
-    "summer": ["#b39b68", "#8a7f50", "#6c7444"],
-    "autumn": ["#b39b68", "#8a7f50", "#6c7444"]
+    "winter": ["#a49c6c", "#86885a", "#6b744a"],
+    "spring": ["#ada170", "#8d8b5a", "#6e744a"],
+    "summer": ["#b39b68", "#8f8458", "#74745a"],
+    "autumn": ["#b39b68", "#8f8458", "#74745a"]
    },
    "crop": ["#b8a37a", "#a49a6c", "#8a8a58"],
    "shrub": {
-    "winter": ["#6c6e46", "#566237", "#45542f"],
-    "spring": ["#6c6e46", "#566237", "#45542f"],
-    "summer": ["#7a7450", "#5a6139", "#45512f"],
-    "autumn": ["#7a7450", "#5a6139", "#45512f"]
+    "winter": ["#74725a", "#5f6444", "#4b5438"],
+    "spring": ["#74725a", "#5f6444", "#4b5438"],
+    "summer": ["#7a7454", "#60623f", "#4b5236"],
+    "autumn": ["#7a7454", "#60623f", "#4b5236"]
    },
    "bare": ["#b5a07a", "#a89068", "#9c8862"],
    "built": ["#c9bfa9", "#bdb69a", "#a8a684"]
   },
-  "snap": 0.6,
+  "snap": 0.4,
   "roads": ["#8a8680", "#a19c92", "#cdbf9f", "#c2ad88", "#a9a070", "#c7b591"],
-  "patches": { "scrub": { "on": ["#rough"], "colour": "#57583a", "share": 0.45, "size_m": 2.5, "form": "dots" } },
+  "patches": { "scrub": { "on": ["#rough", "arable"], "colour": "#525a36", "share": 0.5, "size_m": 3, "form": "dots" } },
   "hazeKm": 80,
   "outcrops": 0.3,
-  "rock": "#d3c6a6",
+  "rock": "#cdb28a",
+  "lithology": {
+   "limestone": { "colour": "#cdb28a" },
+   "limestone-marl": { "colour": "#cdb28a" },
+   "dolomite": { "colour": "#b99c76" }
+  },
   "sea": { "deep": "#1b4f8a", "shallow": "#3aa4b4" },
-  "grade": { "shadow": [-0.002, 0.0, 0.006], "light": [0.012, 0.006, -0.006], "saturation": 1.04 },
+  "grade": { "shadow": [-0.002, 0.0, 0.006], "light": [0.012, 0.006, -0.006], "saturation": 0.96 },
   "weather": {
-   "sunny": { "cover": 0.06, "zenith": "#2a6cc4", "horizon": "#9cc3ea", "grey": 0.6 }
+   "sunny": { "cover": 0.06, "zenith": "#1f58b0", "horizon": "#86b2e2", "grey": 0.6 }
   }
  }
 }
