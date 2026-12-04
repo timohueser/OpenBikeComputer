@@ -1098,9 +1098,9 @@ pub(crate) mod tests {
         assert_eq!(log.lock().unwrap().len(), 1);
     }
 
-    /// Only a request that gets no connection is unreachable; an answer, also a 500, is not.
+    /// A request that gets no connection is unreachable; an answer, also a 500, is not.
     #[test]
-    fn only_no_connection_is_unreachable() {
+    fn an_answer_is_not_unreachable() {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/x", closed.local_addr().unwrap());
         drop(closed);
