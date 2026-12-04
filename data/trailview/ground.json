@@ -49,6 +49,22 @@
         }
       },
       {
+        "source": "land-cover-lu",
+        "protocol": "archive-features",
+        "layer": "LandCover_Luxembourg_status_2024",
+        "field": "LC2024",
+        "combine": "authority",
+        "about": "The tree class includes isolated crowns and orchards. Herbaceous cover includes managed and natural vegetation. Land use and habitat surveys distinguish these materials.",
+        "legend": {"match": "code", "classes": [
+          ["10", "built-up"],
+          ["20", "built-up"],
+          ["30", "bare-soil"],
+          ["60", "inland-water"],
+          ["80", "scrub"],
+          ["93", "vineyard"]
+        ]}
+      },
+      {
         "source": "colour",
         "rule": "satellite-heath",
         "material": "heath",
