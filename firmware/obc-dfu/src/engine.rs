@@ -8,11 +8,11 @@
 //! header ‖ raw image` (`obcu-update.md`). Both passes skip the first [`HEADER_LEN`] bytes: the
 //! verify CRC covers the raw image only, and the flash pass writes the raw image to the app slot.
 //!
-//! The flash-start marker lives outside the CRC frame, so setting it preserves the pending record.
+//! The attempt lines live outside the CRC frame, so setting one preserves the pending record.
 
 use crate::crc32::Crc32;
 use crate::image::{ImageHeader, HEADER_LEN, MAX_IMAGE_LEN};
-use crate::state::{decide, BootDecision, BootState, Extent, LastOutcome, OutcomeKind, StagedRef};
+use crate::state::{decide, AttemptLines, BootDecision, BootState, Extent, LastOutcome, OutcomeKind, StagedRef};
 
 pub const SD_BLOCK_LEN: usize = 512;
 
@@ -63,7 +63,8 @@ pub trait InstallIo {
     /// [`write_lines`](Self::write_lines) wrote.
     fn read_flash(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), IoError>;
 
-    /// Persist the flash-start line at this offset in the boot-state page before any slot write.
+    /// Sets the attempt line at this offset in the boot-state page to all ones and reads it back,
+    /// before this entry's first slot write.
     fn mark_flash_started(&mut self, offset: u32) -> Result<(), IoError>;
 
     fn write_state(&mut self, state: &BootState) -> Result<(), IoError>;
@@ -72,23 +73,27 @@ pub trait InstallIo {
     fn progress(&mut self, _phase: Phase, _done: u32, _total: u32) {}
 }
 
-/// The abandonment budget exists only while the current record's flash marker is clear.
+/// One entry's attempt lines and its card budget. The abandonment budget exists only while no
+/// attempt line of the record is set.
 pub struct InstallRetries {
-    untouched_marker: Option<u32>,
+    lines: AttemptLines,
+    /// This entry has set its attempt line.
+    marked: bool,
     remaining: u32,
 }
 
 impl InstallRetries {
     /// Resume from the same boot-state page used to decode the decision.
     pub fn from_page(state: &BootState, page: &[u8], pre_flash_budget: u32) -> Self {
-        let untouched_marker = state
-            .flash_marker_offset()
-            .filter(|&offset| page.get(offset..offset + RRAM_LINE_LEN) == Some(&[0; RRAM_LINE_LEN]));
-        Self { untouched_marker: untouched_marker.map(|offset| offset as u32), remaining: pre_flash_budget }
+        Self { lines: AttemptLines::read(state, page), marked: false, remaining: pre_flash_budget }
+    }
+
+    fn untouched(&self) -> bool {
+        !self.lines.touched() && !self.marked
     }
 
     pub fn can_abandon(&self, state: &BootState) -> bool {
-        self.untouched_marker.is_some() && matches!(state, BootState::Armed { .. })
+        self.untouched() && matches!(state, BootState::Armed { .. })
     }
 
     /// Applies equally to a failed card initialization and a failed card read.
@@ -118,8 +123,7 @@ pub enum Outcome {
     /// Back off, bring the card up again and retry with the same [`InstallRetries`].
     SdError,
     /// The readback never matched, an RRAM write failed after all the retries, or the follow-up
-    /// state write failed. The state page still holds the `Armed`/`Trial` record, so the next power
-    /// cycle retries from the start. The caller halts.
+    /// state write failed. The state page still holds the `Armed`/`Trial` record. The caller parks.
     FlashError,
 }
 
@@ -321,7 +325,8 @@ fn padded_len(len: u32) -> u32 {
 const _: () = assert!(crate::layout::APP_SLOT_LEN.is_multiple_of(RRAM_LINE_LEN as u32));
 
 /// The shared pipeline behind an `Install` and a `Rollback`, so the two safety paths cannot
-/// diverge. Only an untouched slot can boot after a mismatch.
+/// diverge. Only an untouched slot can boot after a mismatch. The first slot write of an entry
+/// sets the record's next attempt line.
 fn install_pipeline(
     io: &mut impl InstallIo,
     source: &StagedRef,
@@ -334,18 +339,19 @@ fn install_pipeline(
     match verify(io, source, slot, buf) {
         // Bad stage, old app never touched: clear the arm and boot the old app. If even the clear
         // fails, still jump; the next boot repeats this same safe path.
-        Err(VerifyError::Mismatch) if retries.untouched_marker.is_some() => {
+        Err(VerifyError::Mismatch) if retries.untouched() => {
             let _ = io.write_state(mismatch_state);
             return Outcome::StageRejected;
         }
         Err(_) => return Outcome::SdError,
         Ok(()) => {}
     }
-    if let Some(offset) = retries.untouched_marker {
+    // A record with every line set is the ladder's to park; the engine marks while one is clear.
+    if let (false, Some(offset)) = (retries.marked, retries.lines.next()) {
         if io.mark_flash_started(offset).is_err() {
             return Outcome::FlashError;
         }
-        retries.untouched_marker = None;
+        retries.marked = true;
     }
     match flash_verified(io, source, slot, buf) {
         Err(PassError::Sd) => Outcome::SdError,
@@ -378,9 +384,8 @@ pub fn run(
         BootDecision::Jump => Outcome::Jump,
 
         // A failed clear changes nothing: the next boot accepts the image again.
-        BootDecision::AcceptAndClear { installed, generation } => {
-            let last_outcome = Some(LastOutcome { kind: OutcomeKind::Installed, generation });
-            let _ = io.write_state(&BootState::Idle { installed: Some(installed), last_outcome });
+        BootDecision::AcceptAndClear { .. } => {
+            let _ = io.write_state(&state.give_up());
             Outcome::Jump
         }
 
@@ -389,6 +394,7 @@ pub fn run(
             // snapshot, and boot the old app. A bad stage must never cost the running firmware.
             let mismatch = BootState::Idle {
                 installed: rollback.map(|r| r.header),
+                previous: None,
                 last_outcome: Some(LastOutcome { kind: OutcomeKind::StageRejected, generation }),
             };
             // The snapshot rides into the Trial record: an unconfirmed Trial rolls back next boot.
@@ -396,16 +402,14 @@ pub fn run(
             install_pipeline(io, &update, slot, buf, retries, &mismatch, &success)
         }
 
-        BootDecision::Rollback { snapshot, installed, generation } => {
+        BootDecision::Rollback { snapshot, generation, .. } => {
             // The snapshot on card is bad, and the trial image in the slot is the only bootable
             // thing. Accept it instead of flashing garbage over it.
-            let mismatch = BootState::Idle {
-                installed: Some(installed),
-                last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation }),
-            };
+            let mismatch = state.give_up();
             // The restored image is known good, so it gets no trial boot.
             let success = BootState::Idle {
                 installed: Some(snapshot.header),
+                previous: None,
                 last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, generation }),
             };
             install_pipeline(io, &snapshot, slot, buf, retries, &mismatch, &success)
@@ -419,12 +423,10 @@ pub fn run(
 /// Only safe before any flash pass has started. A non-`Armed` state writes nothing and returns [`Outcome::Jump`].
 pub fn abandon_arm(state: &BootState, io: &mut impl InstallIo) -> Outcome {
     match state {
-        BootState::Armed { generation, rollback, .. } => {
-            let last_outcome = Some(LastOutcome { kind: OutcomeKind::ArmAbandoned, generation: *generation });
+        BootState::Armed { .. } => {
             // The app slot is never touched. If even this clear fails, the caller still boots the
             // intact old app.
-            let installed = rollback.as_ref().map(|r| r.header);
-            let _ = io.write_state(&BootState::Idle { installed, last_outcome });
+            let _ = io.write_state(&state.give_up());
             Outcome::ArmAbandoned
         }
         _ => Outcome::Jump,
