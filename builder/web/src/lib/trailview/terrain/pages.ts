@@ -1,6 +1,6 @@
 import { BUDGETS, MiB, type Budget } from '../budget';
 import { EARTH_RADIUS } from '../frame/frame';
-import type { Anchor } from '../frame/space';
+import { UNITS, type Anchor } from '../frame/space';
 import { PAGE, type PageData } from '../stream/heights';
 import { TILE_ZOOM, type TerrainSource, stopped } from '../stream/terrain';
 import { NEAR, STAMP_WORDS, type NodeStamps } from './bins';
@@ -25,6 +25,12 @@ const STAY = 0.8;
  * at most this far above the texel's mean, so the finer pages below a page keep to its range widened by it.
  */
 const summit = (level: number) => Math.PI * EARTH_RADIUS / 2 ** level / PAGE;
+/**
+ * How far the relief of steep rock can cut below the stored ground in a page of a level, in metres at the equator:
+ * each band from RELIEF_FROM to the level, RELIEF_DEPTH of its lattice of 2^(26 − band) units on the steepest slope
+ * (relief.wgsl).
+ */
+const reliefCut = (level: number) => (level < 15 ? 0 : 0.14 * 3 * (2 ** 12 - 2 ** (26 - level)) * 2 * Math.PI * EARTH_RADIUS / UNITS);
 /** Units about a point within which a bicubic reads the pages of a level: two texels. */
 const reach = (level: number) => 2 * size(level) / PAGE;
 
@@ -43,7 +49,7 @@ export interface Page {
     slot: number;
     /** The last frame that wanted the page. */
     used: number;
-    /** Its known heights and those of the finer pages below it; a synthesized page has the range of its stored ancestor. */
+    /** Its known heights and those of the finer pages below it; a synthesized page has the range of its stored ancestor, lowered by `reliefCut`. */
     range: [number, number];
     /** Whether the page knows every height; where it does not, the next coarser page draws. */
     complete: boolean;
@@ -374,7 +380,8 @@ export class Pages {
         for (const { near, page } of missing) if (!page) this.load(near);
         const ways = this.ways(node);
         if (missing.length || !stamps || this.busy(work, stamps.data?.length) || this.strokesFull(work, ways)) return;
-        const synth = this.allocate(node, 'synth', this.range(ancestor)!, true);
+        const [lowest, highest] = this.range(ancestor)!;
+        const synth = this.allocate(node, 'synth', [lowest - reliefCut(node.level), highest], true);
         if (!synth) return;
         synth.drawn = synth.slot;
         synth.ways = ways.kind;
