@@ -18,9 +18,8 @@ const USAGE = `obc tune COMMAND
   verdict UNIT approved|changes|owner [--notes FILE]   end the check of a country's round; owner hands it to the owner
   block UNIT --reason TEXT            stop: the unit needs a model, a source, an engine change or a decision
   scope [BASE]                        check that a region branch changes only the files of its region
-  land UNIT                           close an approved unit; its renders become golden shots
-  open --title TEXT [--brief TEXT]    start a task of your own, such as golden shots that moved
-  regress [--submit]                  render every golden view and name those that moved
+  land UNIT                           close an approved unit
+  open --title TEXT [--brief TEXT]    start a task of your own
   catalog                             build the catalog from the repository and upload it
   dispatch [--slots N] [--light N]    start a session for each unit that waits, until stopped: N regions and tasks, N countries
 
@@ -103,9 +102,7 @@ const commands = {
         const { unit } = await call('GET', `/api/units/${key}`);
         const dir = values.images ?? scratch(key, 'shoot');
         const images = key.startsWith('country/') && !values.images ? [] : picturesOf(dir);
-        for (const picture of images) {
-            for (const file of [picture.file, picture.render].filter(Boolean)) await call('PUT', `/api/units/${key}/rounds/${unit.round + 1}/${file}`, new Uint8Array(readFileSync(join(dir, file))));
-        }
+        for (const { file } of images) await call('PUT', `/api/units/${key}/rounds/${unit.round + 1}/${file}`, new Uint8Array(readFileSync(join(dir, file))));
         const answer = await post(key, 'rounds', { by: by(), notes: readFileSync(values.notes, 'utf8').trim(), images });
         console.log(`Round ${answer.unit.round} of ${key} waits for ${answer.unit.status === 'check' ? 'its check' : 'the owner'}: ${hub()}/#/${key}/round/${answer.unit.round}`);
     },
@@ -148,7 +145,6 @@ const commands = {
     },
 
     shoot: async args => (await import('./shoot.mjs')).shoot(args),
-    regress: async args => (await import('./regress.mjs')).regress(args),
     dispatch: async args => (await import('./dispatch.mjs')).dispatch(args),
 };
 
@@ -160,7 +156,7 @@ if (!commands[name]) {
 const split = rest.indexOf('--');
 const args = parseArgs({
     args: split < 0 ? rest : rest.slice(0, split), allowPositionals: true,
-    options: { wait: { type: 'boolean' }, take: { type: 'boolean' }, submit: { type: 'boolean' }, notes: { type: 'string' }, images: { type: 'string' }, reason: { type: 'string' },
+    options: { wait: { type: 'boolean' }, take: { type: 'boolean' }, notes: { type: 'string' }, images: { type: 'string' }, reason: { type: 'string' },
         title: { type: 'string' }, brief: { type: 'string' }, spot: { type: 'string' }, slots: { type: 'string' }, light: { type: 'string' } },
 });
 try {

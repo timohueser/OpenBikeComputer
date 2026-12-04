@@ -425,11 +425,12 @@ pub fn solve(
                 return false;
             }
             let mut probes = Vec::new();
-            for s in net.way_first[w] - w..net.way_last[w] - w {
-                let (p, q) = (net.vertex_xy[net.segment_start[s]], net.vertex_xy[net.segment_start[s] + 1]);
+            let segments = net.way_first[w] - w..net.way_last[w] - w;
+            for (&start, &len) in net.segment_start[segments.clone()].iter().zip(&length[segments]) {
+                let (p, q) = (net.vertex_xy[start], net.vertex_xy[start + 1]);
                 let d = sub(q, p);
                 let across = [-d[1] / hypot(d).max(1e-300), d[0] / hypot(d).max(1e-300)];
-                let k = (length[s] / SAMPLE_M).ceil().max(1.0) as usize;
+                let k = (len / SAMPLE_M).ceil().max(1.0) as usize;
                 for j in 0..k {
                     let t = (j as f64 + 0.5) / k as f64;
                     let (c, m) = ([p[0] + t * d[0], p[1] + t * d[1]], 1.0 / metres(p[1] + t * d[1]));

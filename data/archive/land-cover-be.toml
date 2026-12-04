@@ -1,0 +1,4 @@
+name = "Top10Vector land cover and vegetation"
+sources = ["land-cover-be"]
+coverage = "Belgium"
+urls = ["https://ac.ngi.be/remoteclient-open/ngi-standard-open/Vectordata/Top10Vector/Top10Vector-Landcover/a71223fd-0bef-44b5-afe4-e3cb3e58b2dc_geopackage+sqlite3_3812.zip"]
