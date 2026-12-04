@@ -589,6 +589,10 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             woodland = ["forest", "mixed-forest", "broadleaf-forest", "needleleaf-forest"]
             compatible = refinements({"broadleaf-forest": woodland, "needleleaf-forest": woodland,
                                       "grassland": [*woodland, "arable"], "arable": [*woodland, "grassland"]}, codes)
+        elif entry["source"] == "habitats-fo":
+            grass = ["grassland", "rough-grass"]
+            compatible = refinements({"pasture": grass, "marsh": [*grass, "heath"], "heath": [*grass, "scrub"],
+                                      "bare-rock": ["sparse"]}, codes)
         elif entry["source"] == "protected-biotopes-ax":
             compatible = refinements({"broadleaf-forest": ["forest", "mixed-forest", "needleleaf-forest"],
                                       "marsh": ["bog"], "scree": ["sparse"]}, codes)
@@ -702,7 +706,7 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
     three requests at a time. A batch that lacks ids, as past the service's transfer limit, asks again
     for those. An id that the service no longer has is left out, up to VANISHED of the ids."""
     west, south, east, north = bounds
-    if entry.get("source") in ("mlp-pl", "wetlands-ad"):
+    if entry.get("source") in ("mlp-pl", "wetlands-ad", "topo20-fo-surface"):
         # These class fields are ArcGIS integers. LIKE on a number is invalid.
         where = f"{entry['field']} IN ({','.join(str(int(code)) for code, _ in legend.classes)})"
     elif entry.get("source") == "protected-biotopes-ax":
