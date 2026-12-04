@@ -357,6 +357,7 @@
       },
       {
         "source": "corine-land-cover",
+        "survey": "corine",
         "protocol": "raster",
         "combine": "refine",
         "about": "The raster stores the 44 CLC classes as the grid codes 1 to 44, in the order of their codes.",
@@ -386,6 +387,36 @@
             ["332", "bare-rock"],
             ["412", "bog"],
             ["421", "salt-marsh"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-fi",
+        "protocol": "raster",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "The Finnish pixel values distinguish open bog from peat extraction and type forest on peat, mineral soil and rock. The national survey takes precedence over European CORINE where it names a class.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["19", "pasture"],
+            ["20", "pasture"],
+            ["23", "broadleaf-forest"],
+            ["24", "broadleaf-forest"],
+            ["25", "needleleaf-forest"],
+            ["26", "needleleaf-forest"],
+            ["27", "needleleaf-forest"],
+            ["28", "mixed-forest"],
+            ["29", "mixed-forest"],
+            ["30", "mixed-forest"],
+            ["31", "rough-grass"],
+            ["32", "heath"],
+            ["38", "sand"],
+            ["39", "bare-rock"],
+            ["41", "marsh"],
+            ["42", "marsh"],
+            ["43", "bog"],
+            ["44", "bare-soil"]
           ]
         }
       },
