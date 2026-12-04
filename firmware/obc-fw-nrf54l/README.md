@@ -69,7 +69,8 @@ Unsigned packages and triggers during recording are refused. If VCOM returns
 nothing and RTT has no `dfu:` line, power-cycle the DK to clear the CDC bridge.
 
 `rram-tear <lines>\n` resets the chip after that many 16-byte lines of the next RRAM write, as a
-power cut would; a settings save writes a record of 16 lines, the last of which commits it.
+power cut between two lines would; a settings save writes a record of 16 lines, the last of which
+commits it. Judge the result by the next boot's `settings: loaded record` line.
 
 ## Flat store bench
 
