@@ -68,7 +68,7 @@ impl Pace {
         known.gap = new.unwrap_or(known.gap);
         let hold = hold.min(LONGEST);
         if hold > PATIENCE {
-            known.shut = Some(now + hold);
+            known.shut = Some(known.shut.map_or(now + hold, |shut| shut.max(now + hold)));
         }
         let hold = if hold > PATIENCE { Duration::ZERO } else { hold };
         // The first answer and a larger gap count from this answer, not from the request before it.

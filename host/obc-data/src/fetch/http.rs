@@ -77,15 +77,15 @@ pub fn not_found(error: &str) -> bool {
 }
 
 /// Whether an error of [`Http::modified`] or [`Http::text`] says that the connection failed or
-/// timed out: upstream could not be asked.
+/// timed out, or that the pace sent no request: upstream could not be asked.
 pub fn unreachable(error: &str) -> bool {
     error.contains(UNREACHABLE)
 }
 
 const UNREACHABLE: &str = ": unreachable: ";
 
-/// Whether an error of this module says that upstream did not serve: no connection, a timeout, or
-/// HTTP 404, 408, 429 or 5xx.
+/// Whether an error of this module says that upstream did not serve: no connection, a timeout, a
+/// request that the pace did not send, or HTTP 404, 408, 429 or 5xx.
 pub fn outage(error: &str) -> bool {
     let status = error.rsplit_once("HTTP ").and_then(|(_, status)| status.parse::<u16>().ok());
     unreachable(error) || status.is_some_and(|status| matches!(status, 404 | 408 | 429 | 500..=599))
