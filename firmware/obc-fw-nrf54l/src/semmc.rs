@@ -8,7 +8,9 @@
 //! The image is vendored at `vendor/semmc/`. Its carve is defined once in `build.rs`'s `contract`
 //! module, which emits the constants included below, shrinks the M33's RAM region to match, and
 //! cross-checks both against the image's own metadata header, so a blob update cannot silently
-//! mis-size the carve.
+//! mis-size the carve. `build.rs` also holds the image to the bytes that `obc-boot` runs: the DFU
+//! armer stages this image for the bootloader, whose driver speaks the same v1.0.0 register
+//! interface as this one.
 //!
 //! The public surface is the whole sequence and nothing below it: [`Semmc::start`] once per
 //! power-on, then `enter_storage_mode` and `leave_storage_mode` per handover, and the two transfer
@@ -70,23 +72,11 @@ include!(concat!(env!("OUT_DIR"), "/semmc_contract.rs"));
 /// Nordic's sEMMC image: position-independent RISC-V for the FLPR. `LicenseRef-Nordic-5-Clause`;
 /// see `vendor/semmc/README.md` for provenance and regeneration.
 static SEMMC_FW: &[u8] = include_bytes!("../vendor/semmc/semmc_firmware_v1.0.0.bin");
-/// The image for the bootloader. `obc-boot` carries its own driver, which speaks the v0.1.1
-/// register interface, and it runs no Bluetooth stack.
-static BOOT_STAGE_FW: &[u8] = include_bytes!("../vendor/semmc/semmc_firmware_v0.1.1.bin");
 
-/// The image the DFU armer stages into the `SEMMC_STAGE` RRAM carve. It is not the image this
-/// driver runs.
-pub fn boot_stage_image() -> &'static [u8] {
-    BOOT_STAGE_FW
+/// The image, for the DFU armer to stage into the `SEMMC_STAGE` RRAM carve.
+pub fn image() -> &'static [u8] {
+    SEMMC_FW
 }
-
-/// An image's version from its metadata header: major, minor and a 16-bit patch.
-const fn image_version(image: &[u8]) -> u32 {
-    u32::from_le_bytes([image[8], image[9], image[10], image[11]])
-}
-// The two images pass the same geometry checks, and each driver wedges on the other's image.
-const _: () = assert!(image_version(SEMMC_FW) == 0x0100_0000, "this driver speaks the v1.0.0 register interface");
-const _: () = assert!(image_version(BOOT_STAGE_FW) == 0x0001_0001, "obc-boot speaks the v0.1.1 register interface");
 
 const _: () = assert!(SEMMC_IMAGE_BYTES <= SEMMC_CARVE_BYTES);
 const _: () = assert!(SEMMC_VRI_OFFSET >= SEMMC_CODE_BYTES, "the VRI window must sit above the image's code region");
