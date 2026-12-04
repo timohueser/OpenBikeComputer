@@ -159,6 +159,8 @@ nrf-sdc = { version = "0.4", features = ["defmt", "peripheral", "central", "nrf5
 # `critical-section-impl` must live on nrf-mpsl (it *provides* the critical-section impl on
 # nRF54L, and it is the only one this crate has — see the cortex-m dep note above).
 nrf-mpsl = { version = "0.4", features = ["defmt", "critical-section-impl"] }
+# The RNG traits nrf-sdc's builder takes; `ble::trng` implements them over CRACEN.
+rand_core = { version = "0.9", default-features = false }
 # The HCI types nrf-sdc's controller trait + trouble-host speak; same ^0.10 both resolve.
 bt-hci = { version = "0.10", default-features = false, features = ["defmt"] }
 # The BLE host (0.8 uses embassy-executor 0.10 / embassy-sync 0.8 / embassy-time 0.5.1 and
