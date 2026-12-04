@@ -14,6 +14,7 @@ use super::{
 };
 use crate::frame::{metres_per_unit, CellKey, GlobalPoint};
 use crate::sections::GRAZE_DEG;
+use crate::CellInput;
 
 /// A chord between two neighbouring samples of a piece, in global positions.
 #[derive(Clone, Debug)]
@@ -227,6 +228,7 @@ struct Side<'a> {
     st: Station,
     family: Family,
     level: Level,
+    layer: i64,
     z: f64,
     rule: &'a Rule<'a>,
 }
@@ -272,7 +274,7 @@ fn chain(parts: &[Part], plan: &Plan, at: &BTreeMap<([i64; 2], Network), &Node>,
 pub(crate) fn crossings(
     cell: CellKey,
     area: [i64; 4],
-    parts: &[Part],
+    (parts, input): (&[Part], &CellInput),
     rules: &[Rule<'_>],
     samples: &mut [Vec<Sample>],
     mut plan: Plan,
@@ -328,6 +330,7 @@ pub(crate) fn crossings(
                 st,
                 family: part.family,
                 level: piece.level,
+                layer: super::layer(input, part.feature),
                 z: point(part, st.span as usize, st.u).z_m,
                 rule: &rules[piece.part],
             }
@@ -394,9 +397,11 @@ pub(crate) fn crossings(
             };
             (out, x, w)
         } else {
+            // Two ways on the ground cross at grade at a shared vertex. Where their fitted chords cross with none, on one
+            // `layer`, the graph reads their heights: the fit moves a line by up to `plan_tol_m`.
             let (u, l) = if a.z >= b.z { (a, b) } else { (b, a) };
             let dz = u.z - l.z;
-            let level = dz <= a.rule.way().snap_height_m.min(b.rule.way().snap_height_m);
+            let level = a.layer == b.layer && dz <= a.rule.way().snap_height_m.min(b.rule.way().snap_height_m);
             let rail = |x: &Side| x.family == Family::Rail;
             let out = if level && rail(&a) != rail(&b) {
                 Outcome::Record(CrossingKind::LevelCrossing, Source::Rule)

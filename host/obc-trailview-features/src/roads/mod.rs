@@ -25,6 +25,7 @@ mod align;
 mod align_tests;
 mod area;
 mod at_grade;
+mod beside;
 mod curve;
 mod fit;
 mod network;
@@ -307,6 +308,9 @@ pub struct Metrics {
     /// The metres of the ways on a bed, and the vertices on a bed more than APART_M off their leader.
     pub bed_m: f64,
     pub beds_apart: usize,
+    /// The pairs of segments on beds beside each other (`obc_ground_plan::beside`) more than APART_M apart: they lose
+    /// their bits.
+    pub beside_apart: usize,
     pub residual_p99_m: f64,
     pub refinements_unconverged: usize,
     pub covers: usize,
@@ -343,6 +347,7 @@ impl Metrics {
             (&mut self.grade_excess_over_1cm, other.grade_excess_over_1cm),
             (&mut self.grounded, other.grounded),
             (&mut self.beds_apart, other.beds_apart),
+            (&mut self.beside_apart, other.beside_apart),
             (&mut self.refinements_unconverged, other.refinements_unconverged),
             (&mut self.covers, other.covers),
             (&mut self.covers_lifted, other.covers_lifted),
@@ -958,6 +963,7 @@ pub fn solve(
             level[lo..=hi + 1].iter_mut().for_each(|x| *x = true);
         }
     }
+    let unlevelled = beside::unlevel(&net, &z, &mut level);
     let beds_of = align::Beds { held: &beds.held, level: &level };
     let (ways, joins, walks) =
         align::align(&net, (&z, &rim), &known, beds_of, &stay, &water, &ground, classes, &mine, &town);
@@ -1014,6 +1020,7 @@ pub fn solve(
             let (v, c) = (beds.pins.variables[i], beds.pins.coefficients[i]);
             all_known(&v) && var_mine[v[0]] && (0..3).map(|j| c[j] * z[v[j]]).sum::<f64>().abs() > APART_M
         })),
+        beside_apart: count(&mut unlevelled.iter().map(|&v| mine[v])),
         refinements_unconverged: unconverged,
         covers: count(&mut (0..k_least.len()).map(|i| holds[i] && var_mine[k_first[i]])),
         covers_lifted: count(&mut (0..k_least.len()).map(|i| lifted[i] && var_mine[k_first[i]])),

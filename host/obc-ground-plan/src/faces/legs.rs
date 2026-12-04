@@ -8,7 +8,7 @@
 //! split between its legs: the medial lines between any two legs cut it, and each piece goes to its
 //! nearest leg, a tie (the outer side of a cut, where the cut sample is nearest both) to the side of
 //! the cut's mitre line. So the nearest leg owns each point, and the step between two legs stands on
-//! the medial line, blended where their heights agree.
+//! the medial line.
 
 use super::geom::P;
 use std::collections::BTreeMap;
