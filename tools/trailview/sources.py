@@ -840,6 +840,7 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
     the bounds and whose `field` the legend may name, as GeoJSON in EPSG:4326 with that field, simplified
     by `tolerance` degrees: `features-NNNNN.geojson`, ARCHIVE_PAGE each in the order of their ids. The
     file is read from its copy in `work`: a read in a deflated member inflates it from its start."""
+    layers = [entry["layer"]]
     database = {"geology-nl": "GKNederlandGeolVlak.gpkg", "geology-ch": "GC-V-CH/de/GeoCover_CH.gpkg",
                 "land-cover-de": "lbm-de_2024/LBMDE.gpkg", "soils-lt": "Dirv_DR10LT/DIRV_DB10LT.gdb"}.get(entry["source"])
     if entry["source"] == "land-cover-hr":
@@ -854,11 +855,15 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
         from .italy import tuscany_shape
 
         path = tuscany_shape(archive, work, entry["layer"])
+    elif entry["source"] == "grpk-lt":
+        path = unpack(archive, work, "GRPK_Open_SHP", entry["layer"] + ".*")
+        layers = sorted(shp.stem for shp in Path(path).glob(entry["layer"] + ".shp"))
+        if not layers:
+            raise ValueError(f"{archive}: no GRPK polygon layers")
     else:
         path = unpack(archive, work, database)
     for page in out.glob("features-*.geojson"):
         page.unlink()
-    layers = [entry["layer"]]
     if entry["source"] == "living-england":
         layers = [f"{entry['layer']}{zone:02}" for zone in range(1, 14)]
     page_numbers = itertools.count()
@@ -919,13 +924,15 @@ def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
             for geometry, value in zip(shapely.to_geojson(geometries).tolist(), values.tolist())]}).encode())
 
 
-def unpack(archive, work, database=None):
-    """The path of the selected or sole GeoPackage/FileGDB, unpacked into `work` once:
+def unpack(archive, work, database=None, pattern="*"):
+    """The selected vector dataset or sole GeoPackage/FileGDB, unpacked into `work` once:
     `.complete` marks a whole copy, which every later capture reads without the zip. A file already
     there with its size stays, so a stopped unpack resumes."""
     import shutil
 
     if (work / ".complete").is_file():
+        if database:
+            return str(work / Path(database).name)
         (top,) = [path for path in work.iterdir() if path.name.endswith((".gpkg", ".gdb"))]
         return str(top)
     with zipfile.ZipFile(archive) as z:
@@ -933,7 +940,9 @@ def unpack(archive, work, database=None):
             members = []
             for m in z.infolist():
                 name = m.filename.replace("\\", "/")
-                if not m.is_dir() and (name == database or name.startswith(database + "/")):
+                if m.is_dir() or not fnmatch.fnmatchcase(Path(name).name, pattern):
+                    continue
+                if name == database or name.startswith(database + "/"):
                     members.append((Path(database).name + name[len(database):], m))
         else:
             members = [(m.filename, m) for m in z.infolist()

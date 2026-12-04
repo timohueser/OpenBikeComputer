@@ -78,8 +78,8 @@
       },
       {
         "source": "grpk-lt",
-        "protocol": "vector",
-        "layer": "PLOTAI",
+        "protocol": "archive-features",
+        "layer": "PLOTAI_[0-9]*",
         "field": "GKODAS",
         "combine": "refine",
         "legend": {"match": "code", "classes": [["sd42", "sand"], ["hd6", "marsh"]]}
