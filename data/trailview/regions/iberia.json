@@ -6,10 +6,41 @@
  "pack": "iberia",
  "about": "The interior of Iberia: the Meseta's wheat plains, vines and flat-topped páramos, the Ebro's gypsum badlands and steppe, holm and cork oak dehesas and montados from Extremadura and the Alentejo to the Sierra Morena, Jaén's sea of olives and the Douro's terraced schist slopes, green in winter and straw-gold in summer under a clear, dry sky. No split beyond the Valencian coast: the region is a plateau and its basins with no island side or coast strip of its own, its high sierras lie mostly in the neighbouring ecoregions and the few inside, such as Mágina, take the snowline; its plains, dehesas, olive groves and badlands differ in colour, rock and trees, which Sentinel-2 colour, the seasonal ramps, the barren rule, rock colour by lithology, the tree elevation bands and the house style by country already carry.",
  "look": {
+  "ramps": {
+   "grass": {
+    "winter": ["#97926a", "#8a8c60", "#7a8658"],
+    "spring": ["#9a9a5e", "#7e8c4e", "#667c42"],
+    "summer": ["#c2ad86", "#a49870", "#76804c"],
+    "autumn": ["#bca878", "#a09466", "#78824c"]
+   },
+   "crop": {
+    "winter": ["#a49274", "#94906a", "#82885e"],
+    "spring": ["#a09a62", "#848c52", "#6c7e44"],
+    "summer": ["#ccb48e", "#a89a70", "#647a3c"],
+    "autumn": ["#c0a682", "#a29470", "#6a7c40"]
+   },
+   "broad": {
+    "winter": ["#5a5e40", "#535c3a", "#4b5836"],
+    "spring": ["#5c6a3e", "#55683a", "#4d6436"],
+    "summer": ["#58663c", "#516438", "#4a6034"],
+    "autumn": ["#5a5e40", "#535c3a", "#4b5836"]
+   },
+   "shrub": ["#7c765a", "#646848", "#4c5a38"],
+   "bare": ["#c8b69c", "#b2a48c", "#9a8f78"]
+  },
+  "patches": { "steppe": { "on": ["sparse", "bare-soil"], "colour": "#7c7a60", "share": 0.3, "size_m": 1.5, "form": "dots" } },
+  "materials": {
+   "olive-grove": { "colour": "#6e6e48", "satellite": 0.2 },
+   "vineyard": { "colour": { "winter": "#7a6a50", "spring": "#66663a", "summer": "#6a6c3e", "autumn": "#76603c" }, "satellite": 0.6 }
+  },
+  "rock": "#c2b294",
+  "snap": 0.25,
+  "bare_luma": [0.17, 0.2, 0.22, 0.19],
+  "weather": { "cloudy": { "cover": 0.85, "sun": 0.75 } },
   "lithology": {
    "limestone": { "colour": "#d3c6a6" },
    "dolomite": { "colour": "#b2a894" },
-   "marl-clay": { "colour": "#cbbd98" },
+   "marl-clay": { "colour": "#c4ae96" },
    "gypsum": { "colour": "#e2dccd" },
    "sandstone": { "colour": "#c3a06c" },
    "conglomerate": { "colour": "#a99878" },
