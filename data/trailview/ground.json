@@ -3379,6 +3379,15 @@
         }
       },
       {
+        "source": "mires-by",
+        "protocol": "vector",
+        "field": "mire",
+        "combine": "authority",
+        "on": ["marsh"],
+        "about": "Only open wetland within an entirely raised, natural mire takes the surveyed bog type.",
+        "legend": {"match": "code", "classes": [["raised", "bog"]]}
+      },
+      {
         "source": "bare-ground-ax",
         "protocol": "raster",
         "layer": "Maanpeite2022Scalgo",
