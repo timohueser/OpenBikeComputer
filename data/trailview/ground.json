@@ -1020,6 +1020,36 @@
         }
       },
       {
+        "source": "egt-deposits-ee-200k",
+        "protocol": "vector",
+        "layer": "q_avamus_a_200t",
+        "field": "lito200",
+        "combine": "refine",
+        "survey": "egt-sand",
+        "about": "Mapped sand refines sparse ground only.",
+        "legend": {"match": "code", "classes": [
+          ["40", "sand"]
+        ]}
+      },
+      {
+        "source": "egt-deposits-ee-50k",
+        "protocol": "vector",
+        "layer": "Q_Avamus_a",
+        "field": "litoloogia",
+        "combine": "refine",
+        "survey": "egt-sand",
+        "about": "Fine and coarse sand and gravelly sand refine sparse cover. Other detailed deposits mask sand from the overview. Peat records the substrate under present vegetation.",
+        "legend": {"match": "code", "classes": [
+          ["120", "sand"], ["140", "sand"], ["190", "sand"], ["280", "sand"],
+          ["100", "sparse"], ["300", "sparse"], ["340", "sparse"], ["150", "sparse"],
+          ["160", "sparse"], ["170", "sparse"], ["180", "sparse"], ["200", "sparse"],
+          ["210", "sparse"], ["220", "sparse"], ["230", "sparse"], ["240", "sparse"],
+          ["290", "sparse"], ["320", "sparse"], ["330", "sparse"], ["998", "sparse"],
+          ["130", "sparse"], ["260", "sparse"], ["20000", "sparse"], ["30000", "sparse"],
+          ["997", "sparse"]
+        ]}
+      },
+      {
         "source": "etak-ee",
         "protocol": "vector",
         "layer": "E_303_haritav_maa_a",
@@ -3462,6 +3492,95 @@
             ["ashBrecciaBombOrBlockTephra", "cinder-scoria"]
           ]
         }
+      },
+      {
+        "source": "egt-bedrock-ee-200k",
+        "protocol": "vector",
+        "layer": "AP_Avamus_a_200T",
+        "field": "indeks",
+        "combine": "authority",
+        "survey": "egt-bedrock",
+        "about": "Gauja, Burtnieki, Aruküla and Pärnu are predominantly sandstone. Muhu is dolomite and Türisalu is graptolite argillite. Only formations with a resolved dominant rock have a class.",
+        "legend": {"match": "code", "classes": [
+          ["2120200", "sandstone"], ["2130100", "sandstone"], ["2130200", "sandstone"], ["2140100", "sandstone"],
+          ["2411200", "limestone"], ["2411500", "limestone"], ["2411900", "limestone"], ["2412100", "limestone"],
+          ["2420500", "limestone"], ["2420900", "limestone"], ["2421000", "limestone"],
+          ["2250300", "dolomite"],
+          ["2440400", "schist-slate-shale"]
+        ]}
+      },
+      {
+        "source": "egt-bedrock-ee-50k",
+        "protocol": "vector",
+        "layer": "AP_Avamus_a",
+        "field": "indeks",
+        "combine": "authority",
+        "survey": "egt-bedrock",
+        "about": "Detailed formation boundaries take precedence inside the mapped sheets.",
+        "legend": {"match": "code", "classes": [
+          ["2120200", "sandstone"], ["2130100", "sandstone"], ["2130200", "sandstone"], ["2140100", "sandstone"],
+          ["2411200", "limestone"], ["2411500", "limestone"], ["2411900", "limestone"], ["2412100", "limestone"],
+          ["2420500", "limestone"], ["2420900", "limestone"], ["2421000", "limestone"],
+          ["2250300", "dolomite"],
+          ["2440400", "schist-slate-shale"]
+        ]}
+      },
+      {
+        "source": "egt-deposits-ee-200k",
+        "protocol": "vector",
+        "layer": "q_avamus_a_200t",
+        "field": "lito200",
+        "combine": "authority",
+        "survey": "egt-surface",
+        "about": "Clay and silt name the surface. Sand, gravel, till and peat hide buried bedrock.",
+        "legend": {"match": "code", "classes": [
+          ["10", "marl-clay"], ["80", "marl-clay"],
+          ["20", "unknown"], ["30", "unknown"], ["50", "unknown"], ["60", "unknown"],
+          ["70", "unknown"], ["90", "unknown"], ["100", "unknown"], ["998", "unknown"],
+          ["40", "unknown"]
+        ]}
+      },
+      {
+        "source": "egt-deposits-ee-200k",
+        "protocol": "vector",
+        "layer": "q_avamus_a_200t",
+        "field": "genees200",
+        "combine": "authority",
+        "survey": "egt-surface",
+        "about": "River and slope deposits have a depositional origin even when their grain size alone has no rock class.",
+        "legend": {"match": "code", "classes": [
+          ["10", "alluvium-colluvium"], ["70", "alluvium-colluvium"]
+        ]}
+      },
+      {
+        "source": "egt-deposits-ee-50k",
+        "protocol": "vector",
+        "layer": "Q_Avamus_a",
+        "field": "litoloogia",
+        "combine": "authority",
+        "survey": "egt-surface",
+        "about": "Fen and raised-bog peat both hide the underlying rock. Thin-cover and outcrop polygons expose the bedrock lookup even where the overview maps drift.",
+        "legend": {"match": "code", "classes": [
+          ["100", "marl-clay"], ["300", "marl-clay"], ["340", "marl-clay"],
+          ["130", "alluvium-colluvium"], ["260", "alluvium-colluvium"],
+          ["150", "unknown"], ["160", "unknown"], ["170", "unknown"], ["180", "unknown"],
+          ["200", "unknown"], ["210", "unknown"], ["220", "unknown"], ["230", "unknown"],
+          ["240", "unknown"], ["290", "unknown"], ["320", "unknown"], ["330", "unknown"],
+          ["998", "unknown"], ["120", "unknown"], ["140", "unknown"], ["190", "unknown"],
+          ["280", "unknown"]
+        ]}
+      },
+      {
+        "source": "egt-deposits-ee-50k",
+        "protocol": "vector",
+        "layer": "Q_Avamus_a",
+        "field": "stratigr",
+        "combine": "authority",
+        "survey": "egt-surface",
+        "about": "River and slope deposits have a depositional origin even when their grain size alone has no rock class.",
+        "legend": {"match": "code", "classes": [
+          ["170", "alluvium-colluvium"], ["150", "alluvium-colluvium"]
+        ]}
       },
       {
         "source": "soils-bg",
