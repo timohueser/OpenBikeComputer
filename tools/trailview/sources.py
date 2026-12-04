@@ -292,6 +292,12 @@ class Units(Burn):
                     source, names = ispra_units(source, legend)
                     layer_of = layer
                     options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
+                elif entry["source"] == "geology-lu":
+                    layer_of = layer
+                    options = {"GML_ATTRIBUTES_TO_OGR_FIELDS": "YES", "WRITE_GFS": "NO", "DOWNLOAD_SCHEMA": "NO"}
+                    _, _, _, (ids, units) = pyogrio.raw.read(source, layer="GeologicUnit", columns=["gml_id", "name"],
+                                                              read_geometry=False, **options)
+                    names = {"#" + unit_id: legend(unit) for unit_id, unit in zip(ids, units)}
                 elif name.endswith(".zip") or (layer and zipfile.is_zipfile(source)):
                     source, layer_of = opened.enter_context(zipped_vector(source, layer, path.parent))
                 else:
@@ -311,7 +317,17 @@ class Units(Burn):
                     if western_lava:
                         values = [f"{formation}/{silica or ''}" for formation, silica in zip(values, extra[0])]
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
-                    geometries = shapely.from_wkb(wkb)
+                    if entry["source"] in ("open-biotopes-lu", "forest-biotopes-lu"):
+                        # Some survey rings are degenerate or self-intersect. Keep only polygonal footprints.
+                        geometries = shapely.from_wkb(wkb, on_invalid="fix")
+                        invalid = ~shapely.is_valid(geometries)
+                        geometries[invalid] = shapely.make_valid(geometries[invalid], method="structure", keep_collapsed=False)
+                        codes[~(shapely.area(geometries) > 0)] = 0
+                    else:
+                        geometries = shapely.from_wkb(wkb)
+                    if layer == "LANDSCAPE_LINE" and entry["source"] == "landscape-elements-lu":
+                        # ASTA uses a standard full hedge width of 5 m. The national grid is in metres.
+                        geometries = shapely.buffer(geometries, 2.5, cap_style="flat")
                     keep = (codes > 0) & ~shapely.is_missing(geometries)
                     if layer == "nl_feldufergehoelze":
                         # The inventory groups hedges and copses. In LV95 metres, keep single strips
@@ -669,6 +685,15 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             compatible[np.ix_(woodland, woodland)] = True
             compatible[codes["marsh"], [codes["bog"], codes["wet-grassland"]]] = True
             compatible[codes["heath"], [codes["grassland"], codes["scrub"]]] = True
+        elif entry["source"] in ("open-biotopes-lu", "forest-biotopes-lu"):
+            grass = ["grassland", "pasture", "rough-grass", "wet-grassland"]
+            rock = ["sparse", "bare-soil", "bare-rock", "scree"]
+            compatible = refinements({
+                "rough-grass": grass, "wet-grassland": grass, "heath": [*grass, "scrub", "sparse"],
+                "bog": ["marsh", "wet-grassland", "heath"], "marsh": [*grass, "bog"],
+                "scree": rock, "bare-rock": rock,
+                "broadleaf-forest": ["forest", "mixed-forest", "needleleaf-forest"],
+            }, codes)
         elif entry["source"] == "land-use-lu":
             woodland = ["forest", "needleleaf-forest", "mixed-forest", "broadleaf-forest"]
             fields = ["grassland", "arable", "pasture"]
