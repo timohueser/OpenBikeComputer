@@ -2117,6 +2117,22 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "vineyards-me"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Registered vineyard parcel footprints in Montenegro"
+licence = "CC-BY-4.0"
+licence_url = "https://zenodo.org/records/20748636"
+attribution = "MONTEVITIS Georeferenced Vineyard Parcel Dataset for Montenegro, University of Donja Gorica, University of Trás-os-Montes and Alto Douro, Racković et al. (CC BY 4.0), dissolved and reclassified for TrailView"
+obligations = "Credit the authors, link the dataset and CC BY 4.0, and identify modifications"
+fetch = { kind = "http", url = "https://zenodo.org/records/20748636/files/vector_files.zip" }
+extent = [18.5018, 41.9302, 20.0132, 43.4245]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-use-al"
 kind = "data"
 group = "Land cover and imagery"

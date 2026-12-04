@@ -959,6 +959,15 @@
         }
       },
       {
+        "source": "vineyards-me",
+        "protocol": "vector",
+        "layer": "Vineyards",
+        "field": "cover",
+        "survey": "corine",
+        "combine": "refine",
+        "legend": {"match": "code", "classes": [["vineyard", "vineyard"]]}
+      },
+      {
         "source": "vineyards-al",
         "protocol": "asig-kml",
         "layer": "kadastra_e_vreshtave",
