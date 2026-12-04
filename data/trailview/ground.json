@@ -1273,6 +1273,13 @@
         }
       },
       {
+        "source": "deposits-im",
+        "protocol": "vector",
+        "field": "lex_d",
+        "combine": "refine",
+        "legend": {"match": "code", "classes": [["BLOWN SAND", "sand"]]}
+      },
+      {
         "source": "egt-deposits-ee-200k",
         "protocol": "vector",
         "layer": "q_avamus_a_200t",
@@ -5383,6 +5390,13 @@
             ["WACKE", "sandstone"]
           ]
         }
+      },
+      {
+        "source": "deposits-im",
+        "protocol": "vector",
+        "field": "lex_d",
+        "combine": "authority",
+        "legend": {"match": "code", "classes": [["ALLUVIUM", "alluvium-colluvium"]]}
       },
       {
         "source": "geology-gb-nir",
