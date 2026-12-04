@@ -1,0 +1,4 @@
+name = "Soil Map of Bulgaria, 1:400 000"
+sources = ["soils-bg"]
+coverage = "Bulgaria"
+urls = ["https://www.issapp-pushkarov.org/sites/default/files/pictures/soil_shp.rar"]
