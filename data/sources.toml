@@ -1759,9 +1759,10 @@ licence = "CC-BY-4.0"
 licence_url = "https://www.geoportal.lt/geoportal/en/web/en/open-data#GRPK"
 attribution = "GRPK open reference cadastre, Construction Sector Development Agency (SSVA), adapted for TrailView (CC BY 4.0)"
 obligations = "Credit the producers, link the licence and identify modifications"
-fetch = { kind = "http", url = "https://www.geoportal.lt/download/opendata/GRPK/GRPK_Open_SHP.zip" }
+fetch = { kind = "capture", url = "https://www.geoportal.lt/download/opendata/GRPK/GRPK_Open_SHP.zip" }
 extent = [20.9, 53.88, 26.84, 56.46]
-version = "digest"
+version = "date"
+refresh = "manual"
 keep = "archive"
 redistribute = true
 

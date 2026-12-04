@@ -365,6 +365,25 @@ class CaptureTest(unittest.TestCase):
                               "EPSG:27700", "map.gpkg", "GPKG")
         self.assertEqual(codes, [M["heath"], M["heath"]])
 
+    def test_grpk_captures_polygons_from_each_numbered_shapefile(self):
+        bounds = [23, 55, 23.01, 55.01]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for layer, code in [("PLOTAI_1", "sd42"), ("PLOTAI_2", "hd6"), ("PLOTAI_L", "sd42")]:
+                pyogrio.raw.write(root / f"{layer}.shp", geometry=shapely.to_wkb([shapely.box(*bounds)]),
+                                  fields=["GKODAS"], field_data=[np.array([code], object)], geometry_type="Polygon",
+                                  crs="EPSG:4326", driver="ESRI Shapefile")
+            archive = root / "GRPK.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                for part in root.iterdir():
+                    if part != archive:
+                        z.write(part, f"GRPK_Open_SHP/{part.name}")
+            out = root / "capture"
+            sources.fetch("grpk-lt", bounds, out, 15, archive=archive, work=root / "copy")
+            classes = [f["properties"]["GKODAS"] for page in out.glob("features-*.geojson")
+                       for f in json.loads(page.read_bytes())["features"]]
+            self.assertCountEqual(classes, ["sd42", "hd6"])
+
     def test_an_arcgis_capture_filters_by_the_legend_retries_asks_again_past_the_transfer_limit_and_resumes(self):
         import http.client
         from urllib.error import HTTPError
