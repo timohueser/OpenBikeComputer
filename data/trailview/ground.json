@@ -794,6 +794,26 @@
         }
       },
       {
+        "source": "topo50-md",
+        "protocol": "vector",
+        "field": "layer_code",
+        "combine": "refine",
+        "about": "Surveyed stands type current woodland. Sand and outcrops only refine exposed ground. The two steppe windows keep each WFS response below its feature limit.",
+        "parts": {
+          "Landuse_polygon&CQL_FILTER=layer_code+IN+(4002,4003,4004)": [26.60, 45.44, 30.25, 48.50],
+          "Landuse_polygon&CQL_FILTER=layer_code+IN+(4028,4031)": [26.60, 45.44, 30.25, 48.50],
+          "Landuse_polygon&CQL_FILTER=layer_code=4029": [26.60, 45.44, 30.25, 48.50],
+          "Landuse_polygon&CQL_FILTER=layer_code+IN+(4036,4047)": [26.60, 45.44, 30.25, 48.50],
+          "Landuse_polygon&CQL_FILTER=layer_code=4037+AND+BBOX(shape,26.6,45.44,30.25,47.2,'CRS:84')": [26.60, 45.44, 30.25, 47.20],
+          "Landuse_polygon&CQL_FILTER=layer_code=4037+AND+BBOX(shape,26.6,47.2,30.25,48.5,'CRS:84')": [26.60, 47.20, 30.25, 48.50],
+          "terrain_poly&CQL_FILTER=layer_code+IN+(2038,2040)": [26.97, 45.67, 30.09, 48.37]
+        },
+        "legend": {"match": "code", "classes": [
+          ["4002", "needleleaf-forest"], ["4003", "broadleaf-forest"], ["4004", "mixed-forest"],
+          ["2038", "bare-rock"], ["2040", "sand"]
+        ]}
+      },
+      {
         "source": "land-cover-mk-sar",
         "protocol": "raster",
         "px_m": 10,
@@ -838,6 +858,59 @@
             ["421", "salt-marsh"]
           ]
         }
+      },
+      {
+        "source": "topo50-md",
+        "protocol": "vector",
+        "field": "layer_code",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "These smaller perennial plantings fill gaps where the newer national survey leaves agricultural use unresolved.",
+        "legend": {"match": "code", "classes": [["4028", "orchard"], ["4029", "vineyard"]]}
+      },
+      {
+        "source": "land-cover-md",
+        "protocol": "vector",
+        "field": "code",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "A specific 2023 farming class supersedes an older planting. Mixed agricultural mosaics leave the smaller mapped plantings in place.",
+        "parts": {
+          "26.6,45.45,30.24,46.4": [26.60, 45.45, 30.24, 46.40],
+          "26.6,46.4,30.24,46.9": [26.60, 46.40, 30.24, 46.90],
+          "26.6,46.9,30.24,47.4": [26.60, 46.90, 30.24, 47.40],
+          "26.6,47.4,30.24,47.9": [26.60, 47.40, 30.24, 47.90],
+          "26.6,47.9,30.24,48.5": [26.60, 47.90, 30.24, 48.50]
+        },
+        "legend": {"match": "code", "classes": [
+          ["211", "arable"], ["221", "vineyard"], ["222", "orchard"], ["231", "pasture"],
+          ["311", "broadleaf-forest"], ["312", "needleleaf-forest"], ["313", "mixed-forest"],
+          ["411", "marsh"]
+        ]}
+      },
+      {
+        "source": "land-cover-md",
+        "protocol": "vector",
+        "field": "code",
+        "combine": "authority",
+        "on": ["grassland", "sparse"],
+        "legend": {"match": "code", "classes": [["411", "marsh"]]}
+      },
+      {
+        "source": "topo50-md",
+        "protocol": "vector",
+        "field": "layer_code",
+        "combine": "authority",
+        "on": ["grassland", "sparse"],
+        "legend": {"match": "code", "classes": [["4036", "marsh"], ["4047", "marsh"]]}
+      },
+      {
+        "source": "topo50-md",
+        "protocol": "vector",
+        "field": "layer_code",
+        "combine": "refine",
+        "about": "Steppe hay meadows type remaining grassland. Mapped berry beds resolve CORINE’s combined fruit-tree and berry class.",
+        "legend": {"match": "code", "classes": [["4037", "rough-grass"], ["4031", "arable"]]}
       },
       {
         "source": "soils-lt",

@@ -2117,6 +2117,40 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "land-cover-md"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Moldova’s 2023 CORINE land cover at 1:100 000 for TrailView ground"
+licence = "LicenseRef-Copernicus-CLMS"
+licence_url = "https://data.europa.eu/api/hub/repo/datasets/19c64423-5996-4fd4-8237-993d6a31531c.rdf"
+attribution = "CORINE Land Cover 2023, Moldova, INGEOCAD and the Ministry of Environment, EU-funded EU4Environment Water & Data, © European Union, EEA, reclassified for TrailView"
+obligations = "Credit the source and EU funding, acknowledge EU ownership, identify modifications and avoid suggesting endorsement"
+fetch = { kind = "http", url = "https://geodata.gov.md/geoserver/corine/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=corine:clc_2023_aggregate&outputFormat=application%2Fjson&srsName=CRS:84&propertyName=geom,code&bbox={part},CRS:84" }
+extent = [26.60, 45.45, 30.24, 48.50]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "topo50-md"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed vegetation and exposed terrain in Moldova’s 1:50 000 digital base map"
+licence = "LicenseRef-MD-AGCC-no-conditions"
+licence_url = "https://geoportalinds.gov.md/geonetwork/srv/api/records/0dd09bd5-4a55-482f-9315-bdac307c506f/formatters/xml"
+attribution = "Harta digitală de bază 1:50 000, AGCC and INGEOCAD, Moldova, reclassified for TrailView"
+obligations = "The dataset record states “no conditions to access and use”"
+fetch = { kind = "http", url = "https://geodata.gov.md/geoserver/maps/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=CRS:84&propertyName=shape,layer_code&typeNames=maps:{part}" }
+extent = [26.60, 45.44, 30.25, 48.50]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "land-cover-mk-sar"
 kind = "data"
 group = "Land cover and imagery"
