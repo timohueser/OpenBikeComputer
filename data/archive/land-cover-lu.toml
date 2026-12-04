@@ -1,0 +1,4 @@
+name = "LIS-L Land Cover 2024, national status polygons"
+sources = ["land-cover-lu"]
+coverage = "Luxembourg"
+urls = ["https://download.data.public.lu/resources/lis-l-land-cover-2018-2021-2024/20261117-092119/landcover-vector-2018-2021-2024-gdb.zip"]
