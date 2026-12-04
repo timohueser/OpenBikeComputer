@@ -26,15 +26,13 @@ pub(super) fn draw(
             continue;
         };
         let mut start = 0;
-        while start < ROWS {
-            let tone = terrain.tone_at_bearing_q4(bearing, start);
-            let mut end = start + 1;
-            while end < ROWS && terrain.tone_at_bearing_q4(bearing, end) == tone {
-                end += 1;
+        for (end, tone) in terrain.runs_at_bearing_q4(bearing) {
+            // Tone 0 is the colour the screen cleared the frame to.
+            if tone != 0 {
+                let y = COMPASS_H + start as i32 * (bottom - COMPASS_H) / ROWS as i32;
+                let next = COMPASS_H + end as i32 * (bottom - COMPASS_H) / ROWS as i32;
+                cv.vline(x, y, next - y, 1, TONES[tone as usize]);
             }
-            let y = COMPASS_H + start as i32 * (bottom - COMPASS_H) / ROWS as i32;
-            let next = COMPASS_H + end as i32 * (bottom - COMPASS_H) / ROWS as i32;
-            cv.vline(x, y, next - y, 1, TONES[tone as usize]);
             start = end;
         }
         if x % 8 < 4 && terrain.incomplete_at_bearing_q4(bearing) {
