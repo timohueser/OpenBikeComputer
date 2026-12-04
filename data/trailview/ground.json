@@ -1331,6 +1331,41 @@
         "legend": {"match": "code", "classes": [["10", "marsh"], ["20", "bog"], ["30", "bog"], ["40", "wet-grassland"]]}
       },
       {
+        "source": "habitats-is",
+        "protocol": "raster",
+        "combine": "authority",
+        "on": ["sparse", "bare-rock", "bare-soil", "sand", "moss-lichen", "heath", "scrub", "grassland", "rough-grass", "marsh", "forest", "broadleaf-forest"],
+        "about": "The 5 m terrestrial habitat grid separates bare, mossy and dwarf-shrub lava, talus, salt meadows and birch woodland. Cultivated fields and planted forests have no species or crop class.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["7", "scree"],
+            ["11", "moss-lichen"],
+            ["12", "moss-lichen"],
+            ["13", "moss-lichen"],
+            ["14", "moss-lichen"],
+            ["15", "bare-rock"],
+            ["16", "heath"],
+            ["17", "moss-lichen"],
+            ["18", "bare-soil"],
+            ["21", "salt-marsh"],
+            ["23", "salt-marsh"],
+            ["25", "beach"],
+            ["46", "heath"],
+            ["47", "heath"],
+            ["48", "heath"],
+            ["49", "heath"],
+            ["50", "heath"],
+            ["51", "heath"],
+            ["52", "heath"],
+            ["53", "heath"],
+            ["54", "scrub"],
+            ["55", "heath"],
+            ["152", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
         "source": "habitats-ee",
         "protocol": "vector",
         "layer": "natura_elupaikPolygon",
