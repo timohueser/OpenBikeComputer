@@ -1,0 +1,4 @@
+name = "BDOT10k OT_PTRK_A — dwarf mountain pine and shrub cover"
+sources = ["bdot-pl-scrub"]
+coverage = "Poland"
+urls = ["https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTRK_A.gpkg"]

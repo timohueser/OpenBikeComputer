@@ -656,6 +656,138 @@ keep = "prepared"
 redistribute = true
 
 [[source]]
+id = "bdot-pl-wood"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BDOT10k woodland by stand type at 1:10 000"
+licence = "LicenseRef-GUGiK-free-use"
+licence_url = "https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/"
+attribution = "BDOT10k © Główny Urząd Geodezji i Kartografii, adapted for TrailView"
+obligations = "GUGiK permits any use"
+fetch = { kind = "http", url = "https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTLZ_A.gpkg" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "bdot-pl-orchard"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BDOT10k orchards at 1:10 000"
+licence = "LicenseRef-GUGiK-free-use"
+licence_url = "https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/"
+attribution = "BDOT10k © Główny Urząd Geodezji i Kartografii, adapted for TrailView"
+obligations = "GUGiK permits any use"
+fetch = { kind = "http", url = "https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTUT_A.gpkg" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "bdot-pl-scrub"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BDOT10k dwarf mountain pine and shrub cover at 1:10 000"
+licence = "LicenseRef-GUGiK-free-use"
+licence_url = "https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/"
+attribution = "BDOT10k © Główny Urząd Geodezji i Kartografii, adapted for TrailView"
+obligations = "GUGiK permits any use"
+fetch = { kind = "http", url = "https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTRK_A.gpkg" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "bdot-pl-scree"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BDOT10k scree and stony, sandy or gravelly ground at 1:10 000"
+licence = "LicenseRef-GUGiK-free-use"
+licence_url = "https://www.geoportal.gov.pl/pl/dane/baza-danych-obiektow-topograficznych-bdot10k/"
+attribution = "BDOT10k © Główny Urząd Geodezji i Kartografii, adapted for TrailView"
+obligations = "GUGiK permits any use"
+fetch = { kind = "http", url = "https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTGN_A.gpkg" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "smgp-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "SMGP 1:50 000 for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://api.dane.gov.pl/1.4/datasets/1574"
+attribution = "© Państwowy Instytut Geologiczny – PIB, SMGP 1:50 000 (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/smgp50k/MapServer/5" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "mlp-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "MLP 1:50 000 for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://metadane.pgi.gov.pl/geonetwork/srv/api/records/e8160092-7acc-11e4-b116-123b93f75cba/formatters/xml"
+attribution = "© Państwowy Instytut Geologiczny – PIB, MLP 1:50 000 (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/mlp50k/MapServer/6" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "mlp-pl-deposits"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "MLP 1:50 000 for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://metadane.pgi.gov.pl/geonetwork/srv/api/records/e8160092-7acc-11e4-b116-123b93f75cba/formatters/xml"
+attribution = "© Państwowy Instytut Geologiczny – PIB, MLP 1:50 000 (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/mlp50k/MapServer/6" }
+extent = [14.1, 48.99, 24.16, 54.86]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "smgt-pl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "SMGT Tatry 1:10 000 (zakryta) for TrailView surface lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://api.dane.gov.pl/1.4/datasets/1055"
+attribution = "© Państwowy Instytut Geologiczny – PIB, SMGT Tatry 1:10 000 (zakryta) (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit PIG-PIB, link CC BY 4.0 and identify the reclassification"
+fetch = { kind = "capture", url = "https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/kartografia/smgt_a_zakryta/MapServer/5" }
+extent = [19.74, 49.16, 20.2, 49.34]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "dtm-pl"
 kind = "data"
 group = "Elevation"
@@ -1551,6 +1683,21 @@ extent = [3.2, 50.72, 7.24, 53.57]
 version = "date"
 refresh = "manual"
 keep = "store"
+redistribute = true
+
+[[source]]
+id = "brp-nl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Final 2025 BRP declared crop parcels for Dutch field use"
+licence = "LicenseRef-public-domain"
+licence_url = "https://service.pdok.nl/rvo/gewaspercelen/atom/basisregistratie_gewaspercelen_brp.xml"
+attribution = "Basisregistratie Gewaspercelen 2025, Rijksdienst voor Ondernemend Nederland (RVO)"
+fetch = { kind = "http", url = "https://service.pdok.nl/rvo/gewaspercelen/atom/downloads/brpgewaspercelen_definitief_2025.gpkg" }
+extent = [3.2, 50.72, 7.24, 53.57]
+version = "digest"
+keep = "archive"
 redistribute = true
 
 [[source]]
