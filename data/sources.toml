@@ -1505,6 +1505,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "kves-cz"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "KVES 2025 national ecosystem polygons at 1:10 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://data.aopk.gov.cz/ds/145"
+attribution = "KVES 2025 © AOPK ČR, 2025, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://gis.nature.cz/arcgis/rest/services/PrirodniPomery/KVES/MapServer/4" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-no"
 kind = "data"
 group = "Land cover and imagery"
