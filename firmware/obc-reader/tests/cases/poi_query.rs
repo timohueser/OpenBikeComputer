@@ -533,6 +533,55 @@ fn coverage_and_train_are_explicit() {
 }
 
 #[test]
+fn a_place_walk_refuses_branches_that_share_their_children() {
+    use obc_reader::reader::places::{PlaceQuery, PlaceWindow, QueryProgress, PLACE_PAGE_SIZE};
+    use obc_reader::reader::MapPointQuery;
+    use obc_reader::PoiCategorySet;
+    use obcm_testkit::{scaled, BRANCH_BIT, EMPTY_LEAF};
+    let mut bytes = build_poi_map(
+        BBOX,
+        CS,
+        &[(8, vec![PoiSpec { lat: 43_000_001, lon: 7_000_001, subtype: 20, name: "Station".into(), payload: 0xffff }])],
+    );
+    // The category's index becomes sixteen levels in which all four siblings name one block of
+    // children, over empty leaves: every reference points forward, and 4^16 paths reach the leaves.
+    const LEVELS: u32 = 16;
+    let mut index = vec![BRANCH_BIT | 1];
+    for level in 1..LEVELS {
+        index.extend([BRANCH_BIT | (1 + 4 * level); 4]);
+    }
+    index.extend([EMPTY_LEAF; 4]);
+    bytes.resize(align_up(bytes.len()), 0xff);
+    let directory = resolve_offset(&bytes, 32);
+    let entry = (0..usize::from(bytes[directory]))
+        .map(|i| directory + 3 + 13 * i)
+        .find(|&entry| bytes[entry + 5..entry + 9] != [0; 4])
+        .unwrap();
+    let index_offset = scaled(bytes.len());
+    bytes[entry + 1..entry + 5].copy_from_slice(&index_offset.to_le_bytes());
+    bytes[entry + 5..entry + 9].copy_from_slice(&(index.len() as u32).to_le_bytes());
+    bytes[entry + 9..entry + 13].copy_from_slice(&0u32.to_le_bytes());
+    bytes.extend(index.iter().flat_map(|node| node.to_le_bytes()));
+    bytes.resize(align_up(bytes.len()), 0xff);
+
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let cache = MapCache::new();
+    let reader = Reader::new(&src, &tables, &cache);
+    let steps = 4 * index.len();
+
+    let position = (7_000_001, 43_000_001);
+    let mut places = PlaceQuery::new(1, PoiCategorySet::ALL, PlaceWindow::Nearby { position, radius_m: 1000 }, None);
+    let mut page = heapless::Vec::<_, PLACE_PAGE_SIZE>::new();
+    let progress = (0..steps).map(|_| places.step(&reader, None, 1, &mut page)).find(|p| *p != QueryProgress::Pending);
+    assert!(matches!(progress, Some(QueryProgress::Failed(_))), "{progress:?}");
+
+    let mut points = MapPointQuery::new(reader.generation(), reader.bbox, PoiCategorySet::ALL, false);
+    let ended = (0..steps).find_map(|_| points.step(&reader, |_| {}).err());
+    assert!(ended.is_some());
+}
+
+#[test]
 fn search_arena_retains_category_indexes_and_records_between_queries() {
     use crate::common::CountingSource;
     use obc_reader::reader::places::PlaceCache;

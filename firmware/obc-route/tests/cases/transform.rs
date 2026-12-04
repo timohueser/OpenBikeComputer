@@ -185,6 +185,33 @@ fn trim_failures_are_terminal_and_a_fresh_attempt_can_retry() {
     }
 }
 
+/// A stored detour may begin anywhere in `i32`. The splice bridges the jump from the split point
+/// as it bridges any long segment, with synthetic vertices, until the route is full.
+#[test]
+fn splice_refuses_a_detour_that_starts_across_the_coordinate_range() {
+    let east = 2_000_000_000;
+    let points = [(east, 0, 0), (east + 5000, 0, 10), (east + 10_000, 0, 20), (east + 15_000, 0, 30)];
+    let original = encoded(&points, 2, &[]);
+    let detour = build_obcr(&RouteSpec {
+        chunks: &[ChunkIn { points: vec![(-east, 0, 0), (5000 - east, 0, 10)], cum_distance_m: 0, cum_ascent_m: 0 }],
+        totals: (556, 0, 0),
+        waypoints: Some(&[]),
+        ..RouteSpec::default()
+    })
+    .0;
+    let (orig, det) = (SliceSource(&original[..]), SliceSource(&detour[..]));
+    let (oi, di) = (RouteIndex::read(&orig).unwrap(), RouteIndex::read(&det).unwrap());
+    let spliced = obc_route::splice_detour(
+        Leg::Detour,
+        &RouteReader::new(&oi, &orig),
+        &RouteReader::new(&di, &det),
+        250,
+        1300,
+        &mut VecSink::default(),
+    );
+    assert_eq!(spliced, Err(Error::TooLarge));
+}
+
 #[test]
 fn splice_paces_all_waypoints_and_refuses_source_failure_after_seams() {
     let points = [(0, 0, 0), (5000, 0, 10), (10_000, 0, 20), (15_000, 0, 30), (20_000, 0, 40)];
