@@ -1441,6 +1441,17 @@
         }
       },
       {
+        "source": "topo50-lv",
+        "protocol": "archive-features",
+        "layer": "landus",
+        "field": "CODE",
+        "combine": "refine",
+        "about": "The second-edition landus_polygon.lyr and the landus descriptions identify open sand and reedbeds. Wooded sand and sand with young trees have separate codes.",
+        "legend": {"match": "code", "classes": [
+          ["1516002", "sand"], ["1501004", "marsh"]
+        ]}
+      },
+      {
         "source": "forest-register-lv",
         "protocol": "vector",
         "field": "zkat",
