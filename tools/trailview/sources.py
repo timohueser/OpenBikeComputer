@@ -256,6 +256,7 @@ class Units(Burn):
         field, layer, transformers = entry["field"], entry.get("layer"), {}
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
+        biotopes = entry["source"] in ("open-biotopes-lu", "forest-biotopes-lu")
         columns = [field]
         if entry["source"] == "forest-register-lv":
             from . import forest_lv
@@ -313,18 +314,17 @@ class Units(Burn):
                                          Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
                 box, to_tiles = transformers[crs]
                 for skip in itertools.count(0, UNITS_CHUNK):
-                    _, _, wkb, (values, *extra) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
-                                                            skip_features=skip, max_features=UNITS_CHUNK, **options)
+                    _, fids, wkb, (values, *extra) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
+                                                            skip_features=skip, max_features=UNITS_CHUNK, return_fids=biotopes, **options)
                     if entry["source"] == "forest-register-lv":
                         values = forest_lv.categories(values, extra[:5], extra[5:])
                     if western_lava:
                         values = [f"{formation}/{silica or ''}" for formation, silica in zip(values, extra[0])]
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
-                    if entry["source"] in ("open-biotopes-lu", "forest-biotopes-lu"):
-                        # Some survey rings are degenerate or self-intersect. Keep only polygonal footprints.
-                        geometries = shapely.from_wkb(wkb, on_invalid="fix")
-                        invalid = ~shapely.is_valid(geometries)
-                        geometries[invalid] = shapely.make_valid(geometries[invalid], method="structure", keep_collapsed=False)
+                    if biotopes:
+                        from .luxembourg import biotope_polygons
+
+                        geometries = biotope_polygons(source, layer, fids, wkb)
                         codes[~(shapely.area(geometries) > 0)] = 0
                     else:
                         geometries = shapely.from_wkb(wkb)
