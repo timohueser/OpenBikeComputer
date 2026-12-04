@@ -664,6 +664,11 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
                                       "bare-rock": ["sparse"]}, codes)
         elif entry["source"] == "grpk-lt":
             compatible = refinements({"sand": ["sparse"], "marsh": ["grassland", "wet-grassland"]}, codes)
+        elif entry["source"] == "natura-lt":
+            # The older bog polygons only refine ground that still has wet cover.
+            compatible = fine.copy()
+            compatible[codes["bog"]] = False
+            compatible[codes["bog"], [codes["marsh"], codes["wet-grassland"]]] = True
         elif entry["source"] == "protected-biotopes-ax":
             compatible = refinements({"broadleaf-forest": ["forest", "mixed-forest", "needleleaf-forest"],
                                       "marsh": ["bog"], "scree": ["sparse"]}, codes)
@@ -789,7 +794,7 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
     three requests at a time. A batch that lacks ids, as past the service's transfer limit, asks again
     for those. An id that the service no longer has is left out, up to VANISHED of the ids."""
     west, south, east, north = bounds
-    if entry.get("source") in ("mlp-pl", "wetlands-ad", "topo20-fo-surface"):
+    if entry.get("source") in ("mlp-pl", "wetlands-ad", "topo20-fo-surface", "natura-lt"):
         # These class fields are ArcGIS integers. LIKE on a number is invalid.
         where = f"{entry['field']} IN ({','.join(str(int(code)) for code, _ in legend.classes)})"
     elif entry.get("source") == "protected-biotopes-ax":
