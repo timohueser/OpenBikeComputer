@@ -2168,6 +2168,22 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "land-cover-mk-sar"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Forest groups, transitional scrub and dry grassland on Šar Planina in North Macedonia at 10 m"
+licence = "CC-BY-4.0"
+licence_url = "https://data.mendeley.com/datasets/3628s8bpff/2"
+attribution = "Šar Planina land cover v2 © Daniela Jovanovska, Staffordshire University (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit Daniela Jovanovska, link the dataset and CC BY 4.0, and identify modifications"
+fetch = { kind = "http", url = "https://data.mendeley.com/public-api/zip/3628s8bpff/download/2" }
+extent = [20.6070, 41.6872, 21.2007, 42.2192]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "vineyards-me"
 kind = "data"
 group = "Land cover and imagery"
