@@ -457,7 +457,8 @@
             ...p,
             day: pointDays.get(p.id),
             kind: !multi && p.kind === 'night' ? 'waypoint' : p.kind,
-            color: multi && p.kind === 'night' ? dayColor(p.night!, theme) : undefined,
+            // A point that shapes the line has the colour of its day on the line.
+            color: multi && p.kind === 'night' ? dayColor(p.night!, theme) : p.kind === 'via' || p.kind === 'pass' ? dayColor(pointDays.get(p.id) ?? 1, theme) : undefined,
             markerLabel: multi && p.kind === 'night' ? String(p.night) : undefined,
             // A night at a place to sleep shows its kind instead of its number.
             category: multi && p.kind === 'night' ? sleepCategory(p.placeKind) : undefined,

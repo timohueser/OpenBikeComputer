@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyTrip, maxRidingDays, type Place } from '../../lib/planner/editor';
+import { emptyTrip, type Place } from '../../lib/planner/editor';
 import { coordinateAt, cumulative, type Coordinate } from '../../lib/planner/geo';
 import PlannerApp from './PlannerApp.svelte';
 import { Library } from '../../lib/library/store';
@@ -855,22 +855,19 @@ describe('planner app transitions', () => {
         expect(document.activeElement).toBe(document.querySelector('.trip-bar .menu > button'));
     });
 
-    it('prevents adding an overnight past the riding-day limit', async () => {
-        stored.set('trip', JSON.stringify({ ...testTrip(), days: maxRidingDays }));
+    it('offers no night that adds a day', async () => {
+        stored.set('trip', JSON.stringify({ ...testTrip(), days: 2 }));
         await startApp();
-        // The list shows the week in focus; End on the strip moves it to the last days.
-        document.querySelector('[role="slider"][aria-label="Week in focus"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
-        await tick();
-        button(`Open day ${maxRidingDays}: Night ${maxRidingDays - 1} to Thun`).click();
-        await tick();
-        await search(`campsites day ${maxRidingDays}`);
-        await vi.waitFor(() => expect(button(`Map place: ${tilePlace.label}`)).toBeDefined());
-        button(`Map place: ${tilePlace.label}`).click();
-        await tick();
+        dayButton(2).click(); await tick();
+        await search('campsites day 2');
+        button(`Map place: ${tilePlace.label}`).click(); await tick();
+        // The rider works on the last day, whose end is the finish: the place can only be the night before it.
         const dialog = document.querySelector('[role="dialog"]')!;
-        expect(button('Sleep here', dialog).disabled).toBe(true);
+        expect(dialog.querySelector('.stepper span')?.textContent).toBe('Day 1');
         expect(button('Later day', dialog).disabled).toBe(true);
-        expect(dialog.textContent).toContain(`up to ${maxRidingDays} riding days`);
+        button('Sleep here', dialog).click(); await tick();
+        expect(JSON.parse(written()!)).toMatchObject({ days: 2 });
+        expect(JSON.parse(written()!).points).toContainEqual(expect.objectContaining({ kind: 'night', night: 1, label: tilePlace.label }));
     });
 
     it('keeps the week when the rider opens the night before it, at the left edge of the profile', async () => {

@@ -57,7 +57,7 @@ it('loads the archive when an overlay is first shown, then draws the network and
     view.layer.destroy();
 });
 
-it('puts the bands over the water and its structures, and under the lines of the planner style', async () => {
+it('puts the bands over the water and its structures and under the lines of the planner style, and the blazes over every layer', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => tilejson }));
     const style = mapStyle('light', testConfig, { dem: '' }).layers;
     const view = overlays(style);
@@ -67,6 +67,8 @@ it('puts the bands over the water and its structures, and under the lines of the
     const band = at(view.definitions.get('network-cycling')!.before as string);
     for (const under of ['water', 'land-structure']) expect(band).toBeGreaterThan(at(under));
     for (const over of ['land-protected', 'water_stream', 'water_river', 'cliffs', 'ferries', 'roads_other', 'roads_minor', 'roads_bridges_other']) expect(band).toBeLessThanOrEqual(at(over));
+    // On top, the lines of a planned route on a trail do not cover its blazes.
+    expect(view.definitions.get('hiking-markers')!.before).toBeUndefined();
     view.layer.destroy();
 });
 

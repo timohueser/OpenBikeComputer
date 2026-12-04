@@ -395,6 +395,13 @@ export function provisionalDays(trip: Trip, line: RoutingLine | undefined, night
     return view.days.length ? splitDays(trip, view, { night, progress }) : [];
 }
 
+/** The nights that can end at `progress` along the route, in order: the start and the end of the day that it lies in.
+ * The end of the last day is the finish, so a night there would add a day; a night beyond its neighbour would swap the two. */
+export function spotNights(days: Pick<Day, 'to'>[], progress: number): number[] {
+    const day = days.findIndex(day => progress <= day.to) + 1 || days.length;
+    return [day - 1, day].filter(night => night >= 1 && night < days.length);
+}
+
 /** The kinds of the points that `dayStops` lists. */
 export const stopKinds: PointKind[] = ['pass', 'waypoint', 'marker'];
 
