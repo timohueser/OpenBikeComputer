@@ -6,8 +6,8 @@ use obc_dfu::blobstage::{
     encode_stage_header, sp_geometry, validate_stage, STAGE_HEADER_LEN, STAGE_LEN, STAGE_VERSION,
 };
 
-/// A synthetic soft-peripheral image whose metadata header declares the shipped blob's geometry,
-/// padded to `len` bytes.
+/// A synthetic soft-peripheral image whose metadata header declares the vendored image's
+/// geometry, padded to `len` bytes.
 fn synthetic_sp_image(len: usize) -> Vec<u8> {
     let mut blob = vec![0u8; len];
     let mut put = |i: usize, w: u32| blob[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
@@ -18,7 +18,7 @@ fn synthetic_sp_image(len: usize) -> Vec<u8> {
     blob
 }
 
-/// The RAM carve the shipped geometry fits.
+/// The RAM carve the vendored image's geometry fits.
 const RAM_CARVE: usize = 20_480;
 
 /// The image the board crate ships and the armer stages.
@@ -94,9 +94,9 @@ fn stage_rejects_tears_and_foreign_bytes() {
 }
 
 #[test]
-fn sp_geometry_derives_the_shipped_layout() {
+fn sp_geometry_derives_the_declared_layout() {
     let blob = synthetic_sp_image(13_636);
-    let g = sp_geometry(&blob, RAM_CARVE).expect("the shipped geometry parses");
+    let g = sp_geometry(&blob, RAM_CARVE).expect("the declared geometry parses");
     assert_eq!(g.code_bytes, 15_360);
     assert_eq!(g.vri_offset, 15_360 + 1_536);
     assert_eq!(g.vri_bytes, 512);
@@ -137,10 +137,10 @@ fn sp_geometry_rejects_structural_lies() {
     let mut b = ok.clone();
     word(&mut b, 1, 0x2208_0001);
     assert_eq!(sp_geometry(&b, RAM_CARVE), None, "softperiph id");
-    // A *newer platform* revision of the same peripheral must still parse — flash-once bootloader.
+    // Another platform revision of the same peripheral parses: the stage frame pins the bytes.
     let mut b = ok.clone();
     word(&mut b, 1, 0x2209_E33C);
-    assert!(sp_geometry(&b, RAM_CARVE).is_some(), "platform half is deliberately unpinned");
+    assert!(sp_geometry(&b, RAM_CARVE).is_some(), "the platform half is not checked here");
 
     // Inconsistent RAM footprint declarations, a file longer than its own code region, and an
     // image that outgrows the execution carve.

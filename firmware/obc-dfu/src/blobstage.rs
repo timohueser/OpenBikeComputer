@@ -103,10 +103,9 @@ pub struct SpImageGeometry {
     pub image_bytes: usize,
 }
 
-/// The sEMMC soft peripheral's id, from the image metadata's `softperiph_id`. The platform half of
-/// that word is not checked here, because a flashed-once bootloader must keep accepting a blob for
-/// a newer platform revision. The id itself is checked, because driving a different soft peripheral
-/// is a silent wedge.
+/// The sEMMC soft peripheral's id, from the image metadata's `softperiph_id`. The id is checked,
+/// because driving a different soft peripheral is a silent wedge. The platform half of that word
+/// is not: [`validate_stage`] already holds a staged image to its exact bytes.
 pub const SP_ID_SEMMC: u16 = 0xE33C;
 
 /// Parses and validates the first 32 bytes of a soft-peripheral image's `softperipheral_metadata_t`
