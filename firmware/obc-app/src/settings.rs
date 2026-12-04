@@ -1193,7 +1193,7 @@ pub enum SettingsIntent {
 pub enum SettingsEffect {
     /// Write the live settings to durable storage as `revision`. The values are read from the
     /// resident [`Settings`] at execution; no settings copy ever rides the effect. With `erase`,
-    /// the store first erases every copy it holds of earlier settings: a factory reset owes it.
+    /// the store then erases every copy it holds of earlier settings: a factory reset owes it.
     PersistRevision { token: OperationToken<SettingsTag>, revision: u16, erase: bool },
 }
 

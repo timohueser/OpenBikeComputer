@@ -2128,8 +2128,8 @@ pub(crate) async fn run_app(
                 use obc_app::settings::{SettingsEffect, SettingsOutcome};
                 let outcome = match effect {
                     SettingsEffect::PersistRevision { token, revision, erase } => {
-                        let erased = if erase { settings_store.erase_settings() } else { Ok(()) };
-                        match erased.and_then(|()| settings_store.save(app.settings())) {
+                        let saved = settings_store.save(app.settings());
+                        match saved.and_then(|()| if erase { settings_store.erase_stale_settings() } else { Ok(()) }) {
                             Ok(()) => {
                                 // Push a changed GPS fix interval to the sensor task → it re-VALSETs the M10's rate.
                                 #[cfg(not(feature = "debug-uart"))]
