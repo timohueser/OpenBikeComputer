@@ -227,7 +227,7 @@ pub const RECOVERY_BLOCK_READ_BOUND_MS: u32 = 2_850;
 pub const RECOVERY_BLOCK_FAILURE_BOUND_MS: u32 = 4_000;
 /// ACMD41 poll interval while the card powers up.
 const POWERUP_POLL: Duration = Duration::from_millis(10);
-/// Re-check granularity in [`Semmc::wait_completion`]: about 5 µs at the core clock. See that
+/// Re-check granularity in [`Semmc::wait_completion`]: at least 5 µs at the core clock. See that
 /// function for why this is a bounded slice rather than a `WFE`.
 const WAIT_SLICE_CYCLES: u32 = 640;
 /// How long the firmware may take to raise `EVENTS_READYTOTRANSFER` after a start trigger. The
