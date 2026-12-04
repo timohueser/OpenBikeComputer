@@ -48,9 +48,19 @@ pack does.
      --add trailview-colour --add trailview-canopy
    ```
 
-   The step `planner/trailview-stamps` runs the TrailView code of your worktree: run
-   `npm ci --prefix builder/web` and `npm run build:wasm --prefix builder/web` there once before
-   the first bake. [data/README.md](../../../data/README.md) says how an update runs.
+   The step `planner/trailview-stamps` runs the TrailView code of your worktree, and the shots
+   must come from the same code. So set the worktree up once, before the first bake:
+
+   ```sh
+   npm ci --prefix builder/web && npm run build:wasm --prefix builder/web
+   VITE_PLANNER_CATALOG=$OBC_TUNE_SLOT_RELEASE npm run build:trailview --prefix builder/web
+   npm ci --prefix builder/web/tests/browser
+   export OBC_TUNE_MAIN=$PWD    # in each shell that shoots: the page of the main checkout may be older
+   ```
+
+   [data/README.md](../../../data/README.md) says how an update runs. Run a bake as a systemd
+   user unit with a memory cap (`systemd-run --user --unit obc-tune-ID-BOX -p MemoryMax=8G …`):
+   a background job of the session's shell ends after two hours and takes the bake with it.
 
    This is the slow step: bake
    once, and again only after a change that the tiles hold (a new subregion, a new place in a
@@ -62,11 +72,9 @@ pack does.
    photograph on the left, the render on the right, cut to the same view. Read each picture.
    A target serves one box at a time. In a region of several boxes, shoot the spots of the
    served box with `--spot ID,…`: the pictures of the other boxes stay, and `submit` sends them
-   all. Before the first shoot, check the three causes of an empty render (`drawn: 0`, no roads):
-   the serve of your target must show your box (`obc data serve TARGET --detach` again if its
-   catalogue still names another release); the built TrailView page of `OBC_TUNE_MAIN` must be
-   as new as the code that baked (else build the page in your worktree and set `OBC_TUNE_MAIN`
-   to it); and `--gpu` needs the session's own shell, not a systemd unit.
+   all. An empty render (`drawn: 0`, no roads) has one of three causes: the serve of your target
+   still shows another release (`obc data serve TARGET --detach` again); `OBC_TUNE_MAIN` is not
+   your worktree; or the shoot ran in a systemd unit, where `--gpu` finds no display.
 4. **Tune.** Change the look and the pack, check with
    `uv run --locked --group trailview python -m tools.trailview.rules`, shoot again. Judge the
    ground colours in the season, the plants and where they grow, the trees and their height bands,
