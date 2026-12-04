@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dayStage, joinDays, splitDay, releaseNight, reverseTrip, repartitionDays, closeLoop, isThereAndBack, loopTrip, oneWay, startLoopHere, thereAndBack, emptyTrip, setEndpoint, removeRoutePoint, maxRidingDays, reorderPoint, addClickedPoint, addPointNear, dayStops, guessDays, guessedTrip, insertPoint, nightOrderConflicts, orderedRoutePoints, overnightWindow, pinNight, pinNights, planTitle, planView, replacePoint, routeLegsAround, dragPointOut, fewerDays, multiDay, routeToTrip, setDrawnLeg, setDays, setLegMode, setSplit, type RoutePoint, type Trip } from './editor';
+import { dayStage, joinDays, splitDay, releaseNight, reverseTrip, repartitionDays, closeLoop, isThereAndBack, loopTrip, oneWay, startLoopHere, thereAndBack, emptyTrip, setEndpoint, removeRoutePoint, maxRidingDays, reorderPoint, addClickedPoint, addPointNear, dayStops, guessDays, guessedTrip, insertPoint, nightOrderConflicts, orderedRoutePoints, overnightWindow, pinNight, pinNights, planTitle, planView, replacePoint, routeLegsAround, dragPointOut, fewerDays, multiDay, routeToTrip, setDrawnLeg, setDays, setLegMode, setSplit, spotNights, type RoutePoint, type Trip } from './editor';
 import { coordinateAt, kilometres, type Coordinate } from './geo';
 import { calculateLine, type RoutingLine } from './routing';
 import { LegCache } from './route-legs';
@@ -261,6 +261,11 @@ describe('provisional day ends', () => {
         expect(days.map(d => d.to)).toEqual([expect.closeTo(.8, 4), expect.closeTo(.8 + .2 / 3, 4), expect.closeTo(.8 + .4 / 3, 4), 1]);
         expect(days.every(d => d.distance > 1)).toBe(true);
         expect(days[1].split).toBe(false);
+    });
+
+    it('lets a spot end the day it lies in or the day before, and never the last day', () => {
+        const days = [{ to: .35 }, { to: .7 }, { to: .85 }, { to: 1 }];
+        expect([0, .5, .7, .8, .9].map(progress => spotNights(days, progress))).toEqual([[1], [1, 2], [1, 2], [2, 3], [3]]);
     });
 
     it('clears a split when its night is pinned or the trip no longer has it', () => {
