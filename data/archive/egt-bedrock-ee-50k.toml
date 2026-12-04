@@ -1,0 +1,4 @@
+name = "EGT Geological base map, bedrock formations, 1:50 000"
+sources = ["egt-bedrock-ee-50k"]
+coverage = "Estonia"
+urls = ["https://gis.egt.ee/geoportaal/ruumiandmed/Alusp%C3%B5hi_50T_SHP_261029.zip"]
