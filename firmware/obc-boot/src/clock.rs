@@ -10,6 +10,8 @@ use cortex_m::peripheral::SYST;
 
 const TICKS_PER_US: u32 = 64;
 const MASK: u32 = (1 << 24) - 1;
+/// The fewest cycles a pass of a wait loop takes from RRAM: it reads the counter and branches.
+const MIN_POLL_TICKS: u32 = 4;
 
 /// Starts the counter from its full reload, clocked by the core.
 pub fn start() {
@@ -43,8 +45,9 @@ pub fn ticks(from: u32, to: u32) -> u32 {
     from.wrapping_sub(to) & MASK
 }
 
-/// Counts down a span on the time base. A poll that comes more than one wrap after the last
-/// misses the wraps between, so a wait ends later than asked, never sooner.
+/// Counts down a span on the time base. A wait ends later than asked, never sooner: by whole
+/// wraps when two polls are more than one wrap apart. Each poll counts at least
+/// [`MIN_POLL_TICKS`], so a wait also ends when the counter does not run.
 pub struct Deadline {
     last: u32,
     left: u32,
@@ -62,7 +65,7 @@ impl Deadline {
 
     pub fn expired(&mut self) -> bool {
         let now = now();
-        let passed = ticks(self.last, now);
+        let passed = ticks(self.last, now).max(MIN_POLL_TICKS);
         self.last = now;
         self.left = self.left.saturating_sub(passed);
         self.left == 0
