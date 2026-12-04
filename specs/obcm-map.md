@@ -285,9 +285,9 @@ Each node value:
 - **Branch** — high bit set: `0x80000000 | first_child_index`. The four children
   are stored sequentially in the order **NW, NE, SW, SE**.
 
-The index is a tree, written breadth-first. A branch's `first_child_index` MUST be greater than
-the branch's own index, all four children MUST lie inside the array, and each block of four
-children MUST be named by exactly one branch. A reader MUST NOT trust this. It refuses a branch
+The index is a tree. A branch's `first_child_index` MUST be greater than the branch's own index,
+all four children MUST lie inside the array, and each block of four children MUST be named by
+exactly one branch. A reader MUST NOT trust this. It refuses a branch
 that points at or before itself, and it bounds its walk by depth and by the nodes it reads against
 `Index Node Count`, so that branches which share their children cannot multiply the work.
 
