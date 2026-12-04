@@ -3299,6 +3299,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "deposits-im"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BGS superficial deposits at 1:625 000 for dune sand and river alluvium on the Isle of Man"
+licence = "OGL-UK-3.0"
+licence_url = "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+attribution = "Contains British Geological Survey materials © UKRI 2026, licensed under the Open Government Licence v3.0 (https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)."
+obligations = "Credit BGS and link the Open Government Licence"
+fetch = { kind = "http", url = "https://ogcapi.bgs.ac.uk/collections/bgsgeology625ksuperficial/items?f=json&bbox=-4.85,54.03,-4.29,54.43&limit=100" }
+extent = [-4.85, 54.03, -4.29, 54.43]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "geology-gb-nir"
 kind = "data"
 group = "Land cover and imagery"
