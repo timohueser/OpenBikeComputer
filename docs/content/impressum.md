@@ -19,6 +19,8 @@ description: Anbieterkennzeichnung für openbikecomputer.com.
 
 E-Mail: <a href="mailto:openbikecomputer@proton.me">openbikecomputer@proton.me</a>
 
+Kontaktformular: [Nachricht schreiben](../contact/)
+
 ## Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV
 
 Timo Hüser, Anschrift wie oben.
@@ -30,4 +32,4 @@ Informationen über die Verarbeitung personenbezogener Daten stehen in der
 
 ---
 
-*Stand: 1. Oktober 2026*
+*Stand: 3. Dezember 2026*
