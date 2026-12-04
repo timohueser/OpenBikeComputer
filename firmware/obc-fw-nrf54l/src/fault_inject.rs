@@ -78,12 +78,12 @@ async fn command(arg: &str) {
     }
 }
 
-/// Set by `fault tear K`: the next RRAM write of the settings store resets after K lines.
+/// Set by `fault tear K`: the lines the settings store may still write before it resets.
 static TEAR: AtomicU8 = AtomicU8::new(0);
 
-/// Take a pending `fault tear` line count, once.
-pub(crate) fn take_tear() -> Option<usize> {
-    Some(TEAR.swap(0, Ordering::Relaxed)).filter(|&k| k > 0).map(usize::from)
+/// Count one line of an RRAM write against a pending `fault tear`; true for the line that ends it.
+pub(crate) fn tear_line() -> bool {
+    TEAR.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |k| k.checked_sub(1)) == Ok(1)
 }
 
 #[inline(never)]
