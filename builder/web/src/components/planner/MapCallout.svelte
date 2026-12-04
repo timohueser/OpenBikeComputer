@@ -86,7 +86,8 @@
     let renaming = $state(false);
     let renameButton = $state<HTMLButtonElement>();
 
-    const progress = $derived(coordinate && multi ? nearestProgress(planView(trip, line).coordinates, coordinate) : null);
+    // While the line of this trip is calculated, `days` are those of an earlier line: a spot waits for its own.
+    const progress = $derived(coordinate && multi && line ? nearestProgress(planView(trip, line).coordinates, coordinate) : null);
     const sleepNights = $derived(progress === null ? [] : spotNights(days, progress));
     let stepped = $state<number>();
     /** The night the rider stepped to, else the day the rider works on when the spot can end it, else the nearer end of its day. */
