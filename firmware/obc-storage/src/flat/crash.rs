@@ -14,8 +14,8 @@ use std::vec::Vec;
 
 use super::catalog::{Entry, Gate};
 use super::layout::{
-    catalog_gate, slot_block, slot_header_block, Geometry, Ranges, BLOCK, CATALOG, EXTENT_AREA, PROGRAM_PAGE, SLOTS,
-    SLOT_BLOCKS, SUPERBLOCK,
+    catalog_gate, slot_block, slot_header_block, Geometry, Ranges, BLOCK, CATALOG, EXTENT_AREA, MAX_EXTENTS,
+    PROGRAM_PAGE, SLOTS, SLOT_BLOCKS, SUPERBLOCK,
 };
 use super::model::{self, Change, Model, Snapshot};
 use super::raw::crc32;
@@ -1770,6 +1770,32 @@ fn a_reader_holds_its_extents_until_it_closes() {
     // The hold was RAM-only: after a reboot there is no reader left to be surprised.
     disk.reboot();
     assert_eq!(FlatStore::mount(&disk).free_extents(), EXTENTS);
+}
+
+/// A superblock may name 65,536 extents, which initialization never does: it subtracts the metadata
+/// area first. On such a card the last extent ends where a `u16` does.
+#[test]
+fn closing_the_reader_of_extent_65535_returns_it() {
+    let blocks = EXTENT_AREA + Geometry::DEFAULT.extent_blocks() * MAX_EXTENTS as u64;
+    let last = (MAX_EXTENTS - 1) as u16;
+    let route = entry(1, 1, ObjectKind::Route, EntryFlags::NONE, 3_000, "Last", &[(last, 1)]);
+    let mut model = Model::empty(STORE, MAX_EXTENTS);
+    model.entries = vec![route];
+    model.next_object = 2;
+    model.sequence = 4;
+    model.high_water = 4;
+    let disk = SparseDisk::blank(blocks, 31);
+    let superblock = Superblock { store: STORE, total_blocks: blocks, geometry: Geometry::DEFAULT }.encode();
+    disk.install(SUPERBLOCK[0], &superblock);
+    disk.install(SUPERBLOCK[1], &superblock);
+    install_catalog(&disk, &model, 0);
+    let store = FlatStore::mount(&disk);
+
+    let handle = store.open(ObjectId(1), None).unwrap();
+    store.commit(&[Mutation::Remove { id: ObjectId(1), revision: Revision(1) }]).unwrap();
+    assert_eq!(store.free_extents(), MAX_EXTENTS - 1);
+    store.close(handle);
+    assert_eq!(store.free_extents(), MAX_EXTENTS, "the close did not return the extent");
 }
 
 #[test]

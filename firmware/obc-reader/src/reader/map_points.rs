@@ -18,12 +18,24 @@ pub struct MapPointQuery {
     summits: bool,
     category: usize,
     stack: Vec<(u32, u8), 33>,
+    /// Node reads left in the category's walk, as in [`super::spend_node`].
+    budget: usize,
     started: bool,
     leaf: Option<(u32, usize)>,
 }
 impl MapPointQuery {
     pub fn new(generation: u32, bounds: BBox, categories: PoiCategorySet, summits: bool) -> Self {
-        Self { generation, bounds, categories, summits, category: 0, stack: Vec::new(), started: false, leaf: None }
+        Self {
+            generation,
+            bounds,
+            categories,
+            summits,
+            category: 0,
+            stack: Vec::new(),
+            budget: 0,
+            started: false,
+            leaf: None,
+        }
     }
     /// Returns true when complete. A failed query must be discarded by its owner.
     pub fn step(&mut self, reader: &Reader, mut visit: impl FnMut(MapPoint)) -> Result<bool, Error> {
@@ -92,6 +104,7 @@ impl MapPointQuery {
         }
         if !self.started {
             self.stack.push((0, 4)).map_err(|_| Error::BadOffset)?;
+            self.budget = entry.node_count;
             self.started = true;
         }
         let Some(&(index, _)) = self.stack.last() else {
@@ -122,6 +135,7 @@ impl MapPointQuery {
             return Ok(false);
         }
         let value = reader.read_node(entry, index as usize).map_err(Error::from)?;
+        super::spend_node(&mut self.budget)?;
         if value & BRANCH_BIT == 0 {
             if value == EMPTY_LEAF {
                 self.next_node();

@@ -137,6 +137,19 @@ fn header_and_summary() {
     assert_eq!(s2.bbox.max_lon, 90);
 }
 
+/// The header states the distance, and nothing bounds it.
+#[test]
+fn a_summary_rounds_the_largest_stated_distance() {
+    let mut bytes = two_chunk_route();
+    bytes[36..40].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(RouteSummary::read(&SliceSource(&bytes)).unwrap().distance_km, 4_294_967);
+    assert_eq!(RouteIndex::read(&SliceSource(&bytes)).unwrap().summary().distance_km, 4_294_967);
+    for (metres, km) in [(499, 0), (500, 1), (12_340, 12), (12_500, 13)] {
+        bytes[36..40].copy_from_slice(&u32::to_le_bytes(metres));
+        assert_eq!(RouteSummary::read(&SliceSource(&bytes)).unwrap().distance_km, km);
+    }
+}
+
 /// `read_into` fills the caller's resident slot in place. The by-value `read` transits ~6.7 KB of
 /// stack, too much for the board. This pins the slot's lifecycle: a reused slot is fully replaced
 /// by the new route, and a failed read leaves it cleared, never half-filled or stale.

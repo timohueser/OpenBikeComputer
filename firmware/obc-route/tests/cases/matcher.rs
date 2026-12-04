@@ -758,3 +758,31 @@ fn nearest_along_agrees_with_the_join_scan() {
     assert!(along < total / 2, "the outbound leg wins, got {along} of {total} m");
     assert!(away > 8.0, "{away} m to the outbound leg");
 }
+
+#[test]
+fn a_point_inside_a_segment_that_wraps_the_coordinate_range_is_found() {
+    use crate::common::{build_obcr, ChunkIn, RouteSpec};
+    // A chunk's vertices are its anchor plus 16-bit steps, which wrap at the end of `i32`.
+    let (start, total) = (i32::MAX - 0x1234, 1430);
+    let mut bytes = build_obcr(&RouteSpec {
+        chunks: &[ChunkIn { points: vec![(start, 0, 0), (i32::MAX, 0, 0)], cum_distance_m: 0, cum_ascent_m: 0 }],
+        totals: (total, 0, 0),
+        waypoints: Some(&[]),
+        ..RouteSpec::default()
+    })
+    .0;
+    let step = bytes.windows(4).rposition(|w| w == [0x34, 0x12, 0, 0]).unwrap();
+    bytes[step + 1] = 0x32;
+    let src = SliceSource(&bytes[..]);
+    let ridx = RouteIndex::read(&src).unwrap();
+    let r = RouteReader::new(&ridx, &src);
+
+    let mut m = RouteMatch::new();
+    m.update(start, 0, &r);
+    m.set_progress_floor(&r, total / 2);
+    assert_eq!(m.update(start, 0, &r).progress_m, total / 2, "behind the floor");
+    let mut m = RouteMatch::new();
+    m.update(start, 0, &r);
+    assert_eq!(m.update_to(i32::MAX, 0, &r, 500).progress_m, 500, "beyond the ceiling");
+    assert_eq!(obc_route::visit::visit_anchor(&r, 0, (i32::MAX, 0)), Ok(518));
+}
