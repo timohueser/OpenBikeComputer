@@ -2167,6 +2167,40 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "epm-geology-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mapped formations and slope deposits from licensed Greek Special Environmental Studies"
+licence = "CC-BY-3.0"
+licence_url = "https://geonode.epm-maps.gr/layers/geonode:EPM11B_L06_Geol_element_v01_r00_east/metadata_detail"
+attribution = "YPEN Special Environmental Studies (L06) / IGME geological sheets (CC BY 3.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geonode.epm-maps.gr/geoserver/ows?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=the_geom,NAME&typeNames=geonode:{part}" }
+extent = [19.37, 34.8, 29.7, 41.87]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "epm-geology-types-gr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mapped formations and slope deposits from licensed Greek Special Environmental Studies"
+licence = "CC-BY-3.0"
+licence_url = "https://geonode.epm-maps.gr/layers/geonode:EPM11b_L06a_Geol_element_polyg_v00_r00/metadata_detail"
+attribution = "YPEN Special Environmental Studies (L06) / IGME geological sheets (CC BY 3.0), adapted for TrailView"
+obligations = "Credit the publisher and underlying survey, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geonode.epm-maps.gr/geoserver/ows?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=EPSG%3A4326&propertyName=the_geom,TYPE&typeNames=geonode:{part}" }
+extent = [20.44, 38.66, 22.55, 41.18]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-no"
 kind = "data"
 group = "Land cover and imagery"
