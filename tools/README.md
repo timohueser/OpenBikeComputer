@@ -124,7 +124,7 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
   requirement links) until a release is near ([#3881](https://github.com/timohueser/OpenBikeComputer/pull/3881)).
   Do not add a `Requirements:` line.
 - Slow checks that guard no pull request run in `test-weekly.yml`: the iOS Release build with
-  its mock-marker grep, and the website screenshot check.
+  its mock-marker grep, the website screenshot check, and the fuzz targets.
 - A selection of the whole graph is CI's work: it does not say that one machine should compile
   the whole repository again.
 - Each script of `ci/` is the one definition of the steps of its CI job; `obc check NAME` runs the

@@ -17,7 +17,9 @@ use super::FORMAT_VERSION;
 pub const HEADER_MAGIC: [u8; 4] = *b"FSCT";
 pub const GATE_MAGIC: [u8; 4] = *b"FSCG";
 /// The gate CRC covers bytes `0..504`.
-const GATE_CRC_OFFSET: usize = 504;
+pub(super) const GATE_CRC_OFFSET: usize = 504;
+pub(super) const GATE_ENTRY_COUNT_OFFSET: usize = 32;
+pub(super) const GATE_BODY_CRC_OFFSET: usize = 36;
 /// The 512 zero bytes that invalidate a gate. An all-zero gate fails magic and CRC, so invalidation
 /// needs neither a sentinel value nor a read-modify-write.
 pub const INVALIDATED: [u8; BLOCK] = [0u8; BLOCK];
@@ -180,8 +182,8 @@ impl Gate {
         put_u16(&mut out, 6, u16::from(self.copy));
         put_bytes(&mut out, 8, &self.store.0);
         put_u64(&mut out, 24, self.sequence);
-        put_u16(&mut out, 32, self.entry_count);
-        put_u32(&mut out, 36, self.body_crc);
+        put_u16(&mut out, GATE_ENTRY_COUNT_OFFSET, self.entry_count);
+        put_u32(&mut out, GATE_BODY_CRC_OFFSET, self.body_crc);
         let crc = crc32(&out[..GATE_CRC_OFFSET]);
         put_u32(&mut out, GATE_CRC_OFFSET, crc);
         out
@@ -209,7 +211,7 @@ impl Gate {
         if u32_at(bytes, GATE_CRC_OFFSET) != crc32(&bytes[..GATE_CRC_OFFSET]) {
             return Err(err(Reason::Crc));
         }
-        let entry_count = u16_at(bytes, 32);
+        let entry_count = u16_at(bytes, GATE_ENTRY_COUNT_OFFSET);
         if entry_count as usize > ENTRY_CAPACITY {
             return Err(err(Reason::Count));
         }
@@ -221,7 +223,7 @@ impl Gate {
             store: *store,
             sequence: u64_at(bytes, 24),
             entry_count,
-            body_crc: u32_at(bytes, 36),
+            body_crc: u32_at(bytes, GATE_BODY_CRC_OFFSET),
         })
     }
 }
