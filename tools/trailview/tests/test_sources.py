@@ -115,6 +115,25 @@ class HeathTest(unittest.TestCase):
 
 
 class LithologyTest(unittest.TestCase):
+    def test_czech_bedrock_requires_the_national_rock_at_the_surface(self):
+        z, x, y = 12, *map(int, geo.mercator(14.813, 50.561, 12))
+        bounds = geo.tile_bounds(z, x, y)
+        west, south, east, north = bounds
+        quarter = (east - west) / 4
+        polygons = [shapely.box(west + i * quarter, south, west + (i + 1) * quarter, north) for i in range(4)]
+        legend = sources.Legend({"match": "code", "classes": [["112", "sandstone"], ["110", "marl-clay"]]}, L)
+        bedrock = lambda tile: np.full((tiles.TILE, tiles.TILE), L["sandstone"], np.uint8)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "egdi.gpkg"
+            pyogrio.raw.write(path, layer="GeologicUnitView", driver="GPKG", crs="EPSG:4326", geometry_type="Polygon",
+                              geometry=shapely.to_wkb(polygons), fields=["geolunitid", "country"],
+                              field_data=[np.array(["GU112", "GU426", "GU110", "GU112"]),
+                                          np.array(["CZ-CGS", "CZ-CGS", "CZ-CGS", "other"])])
+            both = sources.CzechBedrock(bedrock, {path.name: path}, bounds, legend, Path(tmp) / "surface.gpkg")
+            rock = both(sources.Tile(tiles.transform(z, x, y), tiles.texel_m(z, y), None, None, None))
+        centres = np.arange(4) * tiles.TILE // 4 + tiles.TILE // 8
+        self.assertEqual(rock[tiles.TILE // 2, centres].tolist(), [L["sandstone"], 0, 0, 0])
+
     def test_ispra_only_replaces_the_coarser_map_when_named_constituents_agree(self):
         from tools.trailview.italy import ispra_units
 

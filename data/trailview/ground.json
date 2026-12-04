@@ -2539,6 +2539,25 @@
         }
       },
       {
+        "source": "geology-cz",
+        "protocol": "vector",
+        "field": "n_leg_id",
+        "combine": "authority",
+        "about": "Czech Geological Survey legend keys distinguish calcareous sandstone, claystone and marl, quartz diorite and migmatite. Apply them where the Czech unit in EGDI confirms the same rock at the surface.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["109", "marl-clay"],
+            ["110", "marl-clay"],
+            ["112", "sandstone"],
+            ["115", "marl-clay"],
+            ["140", "marl-clay"],
+            ["389", "granite"],
+            ["414", "granite"]
+          ]
+        }
+      },
+      {
         "source": "geology-fi",
         "protocol": "arcgis-features",
         "field": "ROCK_NAME_",
