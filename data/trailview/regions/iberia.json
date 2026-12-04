@@ -9,13 +9,13 @@
   "ramps": {
    "grass": {
     "winter": ["#97926a", "#8a8c60", "#7a8658"],
-    "spring": ["#a8a464", "#929e58", "#7c924e"],
+    "spring": ["#9a9a5e", "#7e8c4e", "#667c42"],
     "summer": ["#c2ad86", "#a89a74", "#8c8a66"],
     "autumn": ["#bca878", "#a49668", "#8c8a5e"]
    },
    "crop": {
     "winter": ["#a49274", "#94906a", "#82885e"],
-    "spring": ["#aaa266", "#94a05a", "#7e9650"],
+    "spring": ["#a09a62", "#848c52", "#6c7e44"],
     "summer": ["#d4bc8c", "#c4aa7a", "#a89a6c"],
     "autumn": ["#c0a682", "#a89676", "#968c6a"]
    },
@@ -29,6 +29,7 @@
    "bare": ["#c8b296", "#b8a284", "#a49276"]
   },
   "rock": "#c2b294",
+  "weather": { "cloudy": { "cover": 0.85, "sun": 0.75 } },
   "lithology": {
    "limestone": { "colour": "#d3c6a6" },
    "dolomite": { "colour": "#b2a894" },
