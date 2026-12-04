@@ -57,7 +57,8 @@ impl Reset {
 /// What a fault left behind. For a fault, `pc` and `lr` are the stacked registers, 0 when the
 /// stacked frame cannot be trusted. For a core panic, `pc` is the address of the source file name
 /// in the ELF and `lr` the line. For a defmt panic, `pc` is the address of the call into defmt's
-/// panic, which addr2line resolves to the call site.
+/// panic. Decode a `pc` with `addr2line -i` or `llvm-symbolizer` on the ELF: the call site sits
+/// behind inlined frames.
 #[derive(Clone, Copy)]
 pub(crate) struct Record {
     pub(crate) kind: Kind,
