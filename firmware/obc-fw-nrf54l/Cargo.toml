@@ -224,3 +224,6 @@ debug = 2
 # **Board crate only.** The workspace root and `obc-boot` never resolve this crate — neither has USB.
 [patch.crates-io]
 embassy-usb-synopsys-otg = { path = "vendor/embassy-usb-synopsys-otg" }
+# The BLE host, 0.8.0 with the local changes `vendor/trouble-host/VENDORING.md` lists: input a peer
+# sends never panics it, and an error of one link ends that link, not the host runner.
+trouble-host = { path = "vendor/trouble-host" }
