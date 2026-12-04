@@ -85,6 +85,28 @@
         "legend": {"match": "code", "classes": [["sd42", "sand"], ["hd6", "marsh"]]}
       },
       {
+        "source": "land-use-lt",
+        "protocol": "vector",
+        "layer": "LU_ExistingLandUseObjectPolygon",
+        "field": "specificla",
+        "combine": "authority",
+        "on": ["grassland"],
+        "about": "The Shapefile shortens specificlanduse_title to specificla. Group IV declares pasture or meadow under five years.",
+        "legend": {"match": "code", "classes": [["IV group", "pasture"]]}
+      },
+      {
+        "source": "natura-lt",
+        "protocol": "arcgis-features",
+        "field": "MAES_4_12",
+        "combine": "refine",
+        "about": "The 2012 mapped cover identifies treeless semi-natural grassland and unexploited peat bog. GRASSTYPE can also be present under other cover.",
+        "legend": {"match": "code", "classes": [
+          ["4212", "rough-grass"], ["7212", "bog"],
+          ["3121", "broadleaf-forest"], ["3131", "broadleaf-forest"], ["3231", "needleleaf-forest"],
+          ["3321", "mixed-forest"], ["3331", "mixed-forest"]
+        ]}
+      },
+      {
         "source": "cadastre-li",
         "protocol": "vector",
         "layer": "BO_Bodenbedeckung",

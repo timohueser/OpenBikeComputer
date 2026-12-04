@@ -1766,6 +1766,39 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-use-lt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Lithuanian temporary pasture and meadow parcels at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://www.geoportal.lt/metadata-catalog/catalog/search/resource/details.page?uuid=%7B5018BCFA-63F3-4504-82E9-8F65EE488A70%7D"
+attribution = "INSPIRE Existing Land Use, 2026 crop declarations, Agricultural Data Centre (ŽŪDC) and Construction Sector Development Agency (SSVA), adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://www.inspire-geoportal.lt/geoserver/lu/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=lu:LU.ExistingLandUseObject&outputFormat=SHAPE-ZIP&srsName=EPSG:3346&propertyName=geometry,versionid,specificlanduse_title&CQL_FILTER=specificlanduse_title%3D%27IV%20group%27%20AND%20versionid%20%3E%3D%20%272026-01-01%27%20AND%20versionid%20%3C%20%272027-01-01%27" }
+extent = [20.9, 53.88, 26.84, 56.46]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "natura-lt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Open semi-natural grassland, bog and woodland types in selected Lithuanian Natura sites"
+licence = "LicenseRef-Copernicus-CLMS"
+licence_url = "https://land.copernicus.eu/en/data-policy"
+attribution = "Natura 2000 land cover/use 2012 © European Union, Copernicus Land Monitoring Service, European Environment Agency, distributed by SSVA, adapted for TrailView (CLMS)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://www.geoportal.lt/mapproxy/rest/services/copernicus_Natura_2000/MapServer/1" }
+extent = [21.96, 54.22, 24.54, 56.40]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "cadastre-li"
 kind = "data"
 group = "Land cover and imagery"
