@@ -26,9 +26,9 @@
    "bare": ["#b5a07a", "#a89068", "#9c8862"],
    "built": ["#c9bfa9", "#bdb69a", "#a8a684"]
   },
-  "snap": 0.6,
+  "snap": 0.4,
   "roads": ["#8a8680", "#a19c92", "#cdbf9f", "#c2ad88", "#a9a070", "#c7b591"],
-  "patches": { "scrub": { "on": ["#rough"], "colour": "#57583a", "share": 0.45, "size_m": 2.5, "form": "dots" } },
+  "patches": { "scrub": { "on": ["#rough", "arable"], "colour": "#525a36", "share": 0.5, "size_m": 3, "form": "dots" } },
   "hazeKm": 80,
   "outcrops": 0.3,
   "rock": "#cdb28a",
