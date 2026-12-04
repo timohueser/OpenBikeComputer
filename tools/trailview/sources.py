@@ -630,6 +630,10 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             woodland = ["forest", "mixed-forest", "broadleaf-forest", "needleleaf-forest"]
             compatible = refinements({"broadleaf-forest": woodland, "needleleaf-forest": woodland,
                                       "grassland": [*woodland, "arable"], "arable": [*woodland, "grassland"]}, codes)
+        elif entry["source"] == "vegetation-is":
+            compatible = fine.copy()
+            compatible[codes["heath"], [codes["scrub"], codes["grassland"]]] = True
+            compatible[codes["marsh"], codes["wet-grassland"]] = True
         elif entry["source"] == "habitats-fo":
             grass = ["grassland", "rough-grass"]
             compatible = refinements({"pasture": grass, "marsh": [*grass, "heath"], "heath": [*grass, "scrub"],
@@ -852,9 +856,17 @@ def archive_layer(path, layer, entry, bounds, out, tolerance, page_numbers):
                              [tree, farm, vegetation], default=98)
         return np.array([f"{cover}/{use}" for cover, use in zip(values, extra[0])]) if paired else values
 
-    quality = {"living-england": ["Relblty", "Mixd_Sg"], "priority-habitats-england": ["PrimSource"]}.get(entry["source"], [])
+    quality = {
+        "living-england": ["Relblty", "Mixd_Sg"],
+        "priority-habitats-england": ["PrimSource"],
+        "vegetation-is": ["grodurthekja"],
+    }.get(entry["source"], [])
     _, ids, _, (values, *flags) = pyogrio.raw.read(path, layer=layer, columns=[*columns, *quality], bbox=box,
                                                   read_geometry=False, return_fids=True)
+    if entry["source"] == "vegetation-is":
+        # A slash denotes a mosaic. Cover class 1 identifies substrate, 4 and 5 well-vegetated ground.
+        single = np.array([bool(v and "/" not in v) for v in values], bool) & np.isin(flags[0], [1, 4, 5])
+        ids, values = ids[single], values[single]
     values = native(values, flags)
     if entry["source"] == "living-england":
         reliable = np.isin(flags[0], ["High", "Very High"]) & (flags[1] == "Unlikely")
