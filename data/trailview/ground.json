@@ -356,40 +356,6 @@
         }
       },
       {
-        "source": "habitats-fi-inventory",
-        "protocol": "raster",
-        "combine": "refine",
-        "about": "Field-layer observations refine open terrain. Woodland retains its tree cover.",
-        "legend": {
-          "match": "code",
-          "classes": [
-            ["101", "bare-rock"],
-            ["104", "bare-rock"],
-            ["231", "moss-lichen"],
-            ["232", "heath"],
-            ["241", "heath"],
-            ["271", "moss-lichen"],
-            ["331", "marsh"],
-            ["332", "marsh"],
-            ["333", "marsh"]
-          ]
-        }
-      },
-      {
-        "source": "habitats-fi-natura",
-        "protocol": "raster",
-        "combine": "refine",
-        "about": "The mapped habitat distinguishes fell heath, fell meadow and flood meadow on open ground.",
-        "legend": {
-          "match": "code",
-          "classes": [
-            ["4060", "heath"],
-            ["6150", "rough-grass"],
-            ["6450", "wet-grassland"]
-          ]
-        }
-      },
-      {
         "source": "outcrops-fi",
         "protocol": "vector",
         "layer": "kallioalue",
@@ -512,6 +478,58 @@
             ["42", "marsh"],
             ["43", "bog"],
             ["44", "bare-soil"]
+          ]
+        }
+      },
+      {
+        "source": "wetlands-fi",
+        "protocol": "raster",
+        "on": ["marsh", "bog", "salt-marsh"],
+        "mask": {"source": "land-cover-fi", "values": [41, 42, 43, 45, 46]},
+        "combine": "authority",
+        "about": "Older reed and shore mapping distinguishes marsh from open peatbog only inside a Finnish CORINE wetland on current wet ground. Wooded wetlands and open water keep their cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1", "bog"],
+            ["11", "marsh"],
+            ["12", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-fi-inventory",
+        "protocol": "raster",
+        "combine": "authority",
+        "on": ["scrub", "grassland", "sparse", "heath", "moss-lichen", "marsh", "bog"],
+        "about": "Field-layer observations refine open terrain. Woodland retains its tree cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["101", "bare-rock"],
+            ["104", "bare-rock"],
+            ["231", "moss-lichen"],
+            ["232", "heath"],
+            ["241", "heath"],
+            ["271", "moss-lichen"],
+            ["331", "marsh"],
+            ["332", "marsh"],
+            ["333", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-fi-natura",
+        "protocol": "raster",
+        "combine": "authority",
+        "on": ["scrub", "grassland", "heath", "rough-grass", "sparse"],
+        "about": "The mapped habitat distinguishes fell heath, fell meadow and flood meadow on open ground.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["4060", "heath"],
+            ["6150", "rough-grass"],
+            ["6450", "wet-grassland"]
           ]
         }
       },
