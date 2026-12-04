@@ -59,6 +59,21 @@ impl<'a> BootIo<'a> {
             meter: Meter::new(),
         }
     }
+
+    /// Writes whole lines at `offset` in the boot-state page and reads them back: a line that did
+    /// not take is a failed write.
+    fn write_page(&mut self, offset: u32, data: &[u8]) -> Result<(), IoError> {
+        let addr = self.state_addr + offset;
+        self.rram.write(addr, data).map_err(|_| IoError)?;
+        let mut line = [0; 16];
+        for (at, want) in data.chunks(16).enumerate() {
+            self.rram.read(addr + 16 * at as u32, &mut line[..want.len()]).map_err(|_| IoError)?;
+            if line[..want.len()] != *want {
+                return Err(IoError);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl InstallIo for BootIo<'_> {
@@ -86,26 +101,16 @@ impl InstallIo for BootIo<'_> {
         self.rram.read(addr, buf).map_err(|_| IoError)
     }
 
-    /// Writes and reads back: a line that did not take is a failed write.
     fn write_page_lines(&mut self, offset: u32, data: &[u8]) -> Result<(), IoError> {
-        let addr = self.state_addr + offset;
-        self.rram.write(addr, data).map_err(|_| IoError)?;
         #[cfg(feature = "lab-udf-flash")]
         {
             self.first_flash = offset.is_multiple_of(128) && data.len() == 16;
         }
-        let mut line = [0; 16];
-        for (at, want) in data.chunks(16).enumerate() {
-            self.rram.read(addr + 16 * at as u32, &mut line[..want.len()]).map_err(|_| IoError)?;
-            if line[..want.len()] != *want {
-                return Err(IoError);
-            }
-        }
-        Ok(())
+        self.write_page(offset, data)
     }
 
     fn write_state(&mut self, state: &BootState) -> Result<(), IoError> {
-        state.write_to(|offset, data| self.rram.write(self.state_addr + offset, data).map_err(|_| IoError))
+        state.write_to(|offset, data| self.write_page(offset, data))
     }
 
     fn progress(&mut self, phase: Phase, done: u32, total: u32) {

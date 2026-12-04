@@ -999,6 +999,9 @@ pub(crate) async fn run_app(
                     let refusal = if app.recording() || ride_recorder.is_recording() {
                         crate::dfu::status("refused (is_tracking): a ride is recording -- finish it first");
                         Some(obc_app::DfuInstallError::Recording)
+                    } else if crate::dfu::unkept() {
+                        crate::dfu::status("refused (unkept): the running update is kept after ten minutes of use");
+                        Some(obc_app::DfuInstallError::StateWriteFailed)
                     } else if !flat.mode().writable() {
                         // The arm commits the rollback reserve, so a read-only store cannot arm.
                         crate::dfu::status("refused (no_card): the store is not writable");

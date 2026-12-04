@@ -739,7 +739,8 @@ and zero context indicates that the peer does not implement this query (§3.2).
 The 32-byte request contains the 16-byte `StoreId`, followed by the update package's
 `ObjectId u64` and `Revision u64`. Each field must be nonzero. A successful response has an
 empty body. It acknowledges a request for the device to check this exact package and ask the
-rider to confirm. A recording or queued request returns `busy`. A stale receipt cannot arm an
+rider to confirm. A recording, a queued request or an update not yet kept
+([`obcu-update.md`](obcu-update.md) §4.1) returns `busy`. A stale receipt cannot arm an
 install. The device checks the mounted store, update kind, head revision and eligibility when
 scanning and again before committing the boot handoff. A different package is never substituted.
 

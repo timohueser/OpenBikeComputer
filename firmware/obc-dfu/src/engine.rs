@@ -328,8 +328,8 @@ fn fall_back(rung: Rung, lines: AttemptLines, io: &mut impl InstallIo, idle: &Bo
     Outcome::GaveUp
 }
 
-/// Sets the record's next attempt line, flashes `source`, then writes `done`. `record` is the
-/// state the page holds and `lines` its attempt lines.
+/// Sets the record's next attempt line, flashes `source`, then writes `done`. `lines` are the
+/// record's attempt lines, and `undo` is what [`fall_back`] writes when the line does not take.
 #[allow(clippy::too_many_arguments)]
 fn flash(
     io: &mut impl InstallIo,
@@ -337,14 +337,14 @@ fn flash(
     slot: &Slot,
     buf: &mut [u8],
     rung: Rung,
-    record: &BootState,
     mut lines: AttemptLines,
+    undo: &BootState,
     done: &BootState,
 ) -> Outcome {
     // With every line set the record may write the slot no more.
     let Some(offset) = lines.next() else { return Outcome::Park };
     if io.write_page_lines(offset, &[0xFF; RRAM_LINE_LEN]).is_err() {
-        return fall_back(rung, lines, io, &record.give_up());
+        return fall_back(rung, lines, io, undo);
     }
     lines.set_next();
     match flash_verified(io, source, slot, buf) {
@@ -396,7 +396,7 @@ pub fn run(page: &[u8], attempts: u32, slot: &Slot, io: &mut impl InstallIo, buf
             }
             // The snapshot rides into the Trial record, for a rollback.
             let trial = BootState::Trial { generation: *generation, installed: update.header, rollback: *rollback };
-            flash(io, update, slot, buf, rung, &state, lines, &trial)
+            flash(io, update, slot, buf, rung, lines, &state.give_up(), &trial)
         }
 
         (Rung::Rollback { .. }, BootState::Trial { generation, rollback: Some(snapshot), .. }) => {
@@ -411,7 +411,7 @@ pub fn run(page: &[u8], attempts: u32, slot: &Slot, io: &mut impl InstallIo, buf
                 previous: None,
                 last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, generation: *generation }),
             };
-            flash(io, snapshot, slot, buf, rung, &state, lines, &restored)
+            flash(io, snapshot, slot, buf, rung, lines, &state.give_up(), &restored)
         }
 
         // A restore writes nothing until it can finish. `previous` can name freed card blocks, so
@@ -426,7 +426,7 @@ pub fn run(page: &[u8], attempts: u32, slot: &Slot, io: &mut impl InstallIo, buf
                 (Ok(()), Some(installed)) => {
                     // From here it is a rollback, so a power cut resumes it.
                     let trial = BootState::Trial { generation: 0, installed: *installed, rollback: Some(*previous) };
-                    // A torn write is put back to the page as it was.
+                    // A failed write, here or of the attempt line, puts the page back as it was.
                     if io.write_state(&trial).is_err() {
                         return fall_back(rung, lines, io, &state);
                     }
@@ -435,7 +435,7 @@ pub fn run(page: &[u8], attempts: u32, slot: &Slot, io: &mut impl InstallIo, buf
                         previous: None,
                         last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, generation: 0 }),
                     };
-                    flash(io, previous, slot, buf, rung, &trial, AttemptLines::cleared(&trial), &restored)
+                    flash(io, previous, slot, buf, rung, AttemptLines::cleared(&trial), &state, &restored)
                 }
                 _ => {
                     let dropped =
