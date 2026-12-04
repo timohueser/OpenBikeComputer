@@ -1,13 +1,14 @@
 {
  "name": "Mediterranean",
  "extends": "base",
- "about": "Aleppo pines and holm oaks on the slopes, kermes oak scrub, garrigue cushions, dwarf fan palms and esparto tussocks between the rocks; hawthorn stands in for almonds.",
+ "about": "Aleppo pines and holm oaks on the slopes, kermes oak and lentisk scrub, garrigue cushions, dwarf fan palms and esparto tussocks between the rocks; hawthorn stands in for almonds.",
  "trees": {
   "aleppo-pine": { "leaf": "needleleaved", "cover": "tree", "elevation": [0, 1000], "weight": 3 },
   "holm-oak": { "leaf": "broadleaved", "cover": "tree", "elevation": [0, 1400], "weight": 2 },
-  "holm-oak-shrub": { "model": "holm-oak", "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 1400], "weight": 1 }
+  "holm-oak-shrub": { "model": "holm-oak", "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 1400], "weight": 1 },
+  "lentisk": { "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 900], "weight": 3 }
  },
- "ground": {"esparto": {}, "garrigue": {}, "fan-palm": {}},
+ "ground": {"esparto": {}, "garrigue": { "on": ["shrub", "grass", "bare", "arable"], "share": 0.16, "height": [0.4, 0.85] }, "fan-palm": { "share": 0.015 }},
  "rows": { "orchard": "hawthorn" },
  "style": "village-house"
 }
