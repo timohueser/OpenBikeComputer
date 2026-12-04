@@ -168,8 +168,21 @@ fn no_answer(method: &str, url: &str, error: ureq::Error) -> String {
     }
 }
 
+/// The hosts that offer only TLS 1.2 with CBC cipher suites, which rustls does not implement: their
+/// requests use the TLS library of the platform. Every other host keeps rustls.
+const PLATFORM_TLS: &[&str] = &["sgi3.isprambiente.it"];
+
+/// Whether `url` is an HTTPS URL of a host of [`PLATFORM_TLS`].
+fn platform_tls(url: &str) -> bool {
+    let uri = url.parse::<ureq::http::Uri>().ok();
+    let host = uri.as_ref().filter(|uri| uri.scheme_str() == Some("https")).and_then(|uri| uri.host());
+    host.is_some_and(|host| PLATFORM_TLS.contains(&host))
+}
+
 pub struct Http {
     agent: ureq::Agent,
+    /// The agent of the hosts of [`PLATFORM_TLS`].
+    platform: ureq::Agent,
     /// Each HTTPS origin, with a trailing `/`, and the token that authorizes its requests.
     bearer: Vec<(String, String)>,
     backoff: Duration,
@@ -211,7 +224,8 @@ impl Http {
                 },
             )
             .build();
-        Self { agent: config.into(), bearer: Vec::new(), backoff: Duration::ZERO, archive: None, s3: None }
+        let agent = ureq::Agent::from(config);
+        Self { platform: agent.clone(), agent, bearer: Vec::new(), backoff: Duration::ZERO, archive: None, s3: None }
     }
 
     /// A client with the archive of `OBC_DATA_ARCHIVE`.
@@ -222,14 +236,31 @@ impl Http {
     /// The first retry waits `backoff`; each later one waits twice as long as the one before. No
     /// archive.
     pub fn with_backoff(backoff: Duration) -> Self {
-        let config = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .user_agent(concat!("OpenBikeComputer obc-data/", env!("CARGO_PKG_VERSION")))
-            .timeout_connect(Some(Duration::from_secs(30)))
-            .timeout_recv_response(Some(Duration::from_secs(60)))
-            .timeout_recv_body(Some(BODY))
-            .build();
-        Self { agent: config.into(), bearer: Vec::new(), backoff, archive: None, s3: None }
+        let config = || {
+            ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .user_agent(concat!("OpenBikeComputer obc-data/", env!("CARGO_PKG_VERSION")))
+                .timeout_connect(Some(Duration::from_secs(30)))
+                .timeout_recv_response(Some(Duration::from_secs(60)))
+                .timeout_recv_body(Some(BODY))
+        };
+        let platform = ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build();
+        Self {
+            agent: config().build().into(),
+            platform: config().tls_config(platform).build().into(),
+            bearer: Vec::new(),
+            backoff,
+            archive: None,
+            s3: None,
+        }
+    }
+
+    fn agent(&self, url: &str) -> &ureq::Agent {
+        if platform_tls(url) {
+            &self.platform
+        } else {
+            &self.agent
+        }
     }
 
     #[cfg(test)]
@@ -297,13 +328,13 @@ impl Http {
                 .call()
                 .map_err(|e| no_answer(method, url, e))
         };
-        let response = headers("HEAD", self.agent.head(url))?;
+        let response = headers("HEAD", self.agent(url).head(url))?;
         if response.status().as_u16() == 405 {
             return Ok(Head::default());
         }
         // A public download can redirect to a URL signed for GET. Read only the headers on that path.
         let (method, response) = if response.status().as_u16() == 403 && response.get_uri() != url {
-            ("GET", headers("GET", self.agent.get(url))?)
+            ("GET", headers("GET", self.agent(url).get(url))?)
         } else {
             ("HEAD", response)
         };
@@ -321,7 +352,7 @@ impl Http {
     /// A small JSON POST. Errors omit the response body, which can contain credentials.
     pub fn post_json(&self, url: &str, body: &[u8]) -> Result<Vec<u8>, String> {
         let mut response = self
-            .agent
+            .agent(url)
             .post(url)
             .header("content-type", "application/json")
             .config()
@@ -338,7 +369,7 @@ impl Http {
 
     /// Where `url` redirects to, from one HEAD request.
     pub fn location(&self, url: &str) -> Result<String, String> {
-        let request = self.agent.head(url).config().timeout_global(Some(SMALL)).max_redirects(0).build();
+        let request = self.agent(url).head(url).config().timeout_global(Some(SMALL)).max_redirects(0).build();
         let response = request.call().map_err(|e| format!("HEAD {url}: {e}"))?;
         header(&response, "location").ok_or_else(|| format!("HEAD {url}: HTTP {} and no redirect", response.status()))
     }
@@ -376,8 +407,11 @@ impl Http {
     /// is.
     pub fn post_listing(&self, url: &str, body: &[u8]) -> Result<String, String> {
         self.retried("POST", url, || {
-            let request =
-                self.agent.post(url).header("content-type", "application/json").header("accept", "application/json");
+            let request = self
+                .agent(url)
+                .post(url)
+                .header("content-type", "application/json")
+                .header("accept", "application/json");
             let mut response = request
                 .config()
                 .timeout_global(Some(LISTING))
@@ -420,7 +454,7 @@ impl Http {
 
     fn answer_within(&self, url: &str, accept: &str, timeout: Duration) -> Result<(u16, Vec<u8>), String> {
         let request = self
-            .authorize("GET", url, self.agent.get(url))
+            .authorize("GET", url, self.agent(url).get(url))
             .header("accept", accept)
             .config()
             .timeout_global(Some(timeout))
@@ -537,7 +571,7 @@ impl Http {
             && (saved.is_some() || expect.sha256.is_some())
             && expect.etag.is_none_or(|want| saved.as_deref() == Some(want));
         let encoding = if expect.brotli && !resume { "br" } else { "identity" };
-        let mut request = self.authorize("GET", url, self.agent.get(url)).header("accept-encoding", encoding);
+        let mut request = self.authorize("GET", url, self.agent(url).get(url)).header("accept-encoding", encoding);
         if let Some(etag) = expect.etag {
             request = request.header("if-match", etag);
         }
@@ -684,4 +718,22 @@ fn strong<B>(response: &ureq::http::Response<B>) -> Option<String> {
 
 fn header<B>(response: &ureq::http::Response<B>, name: &str) -> Option<String> {
     response.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::platform_tls;
+
+    #[test]
+    fn only_a_listed_host_leaves_rustls() {
+        assert!(platform_tls("https://sgi3.isprambiente.it/download/gml_zip/Carta_geologica_100k_INSPIRE-GE_nord.zip"));
+        for url in [
+            "https://download.geofabrik.de/europe-latest.osm.pbf",
+            "https://sgi3.isprambiente.it.example.com/a.zip",
+            "https://example.com/sgi3.isprambiente.it/a.zip",
+            "http://sgi3.isprambiente.it/a.zip",
+        ] {
+            assert!(!platform_tls(url), "{url}");
+        }
+    }
 }
