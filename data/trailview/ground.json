@@ -356,6 +356,48 @@
         }
       },
       {
+        "source": "outcrops-fi",
+        "protocol": "vector",
+        "layer": "kallioalue",
+        "field": "kohdeluokka",
+        "combine": "refine",
+        "about": "The mapped polygon refines exposed ground before CORINE.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["34100", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "sand-stone-fields-fi",
+        "protocol": "vector",
+        "layer": "hietikko",
+        "field": "kohdeluokka",
+        "combine": "refine",
+        "about": "The mapped polygon refines exposed ground before CORINE.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["34300", "sand"]
+          ]
+        }
+      },
+      {
+        "source": "sand-stone-fields-fi",
+        "protocol": "vector",
+        "layer": "kivikko",
+        "field": "kohdeluokka",
+        "combine": "refine",
+        "about": "The mapped polygon refines exposed ground before CORINE.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["34700", "scree"]
+          ]
+        }
+      },
+      {
         "source": "corine-land-cover",
         "survey": "corine",
         "protocol": "raster",

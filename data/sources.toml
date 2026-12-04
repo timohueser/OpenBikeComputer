@@ -2369,6 +2369,38 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "outcrops-fi"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Topographic Database polygons at 1:10 000 for Finnish exposed rock"
+licence = "CC-BY-4.0"
+licence_url = "https://www.maanmittauslaitos.fi/en/maps-and-spatial-data/datasets-and-interfaces/product-descriptions/topographic-database"
+attribution = "Contains data from the National Land Survey of Finland Topographic Database 04/2025, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://www.nic.funet.fi/pub/sci/geo/geodata/mml/maastotietokanta/2025/gpkg/MTK-kallio_25-04-03.gpkg" }
+extent = [19, 59.5, 31.7, 70.2]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "sand-stone-fields-fi"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Topographic Database polygons at 1:10 000 for Finnish sand and stone fields"
+licence = "CC-BY-4.0"
+licence_url = "https://www.maanmittauslaitos.fi/en/maps-and-spatial-data/datasets-and-interfaces/product-descriptions/topographic-database"
+attribution = "Contains data from the National Land Survey of Finland Topographic Database 04/2025, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://www.nic.funet.fi/pub/sci/geo/geodata/mml/maastotietokanta/2025/gpkg/MTK-muut_25-04-03.gpkg" }
+extent = [19, 59.5, 31.7, 70.2]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-se-2018"
 kind = "data"
 group = "Land cover and imagery"
