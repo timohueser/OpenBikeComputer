@@ -306,7 +306,12 @@ die [Datenschutzerklärung von Proton](https://proton.me/legal/privacy).
 Nachricht an `contact.openbikecomputer.com`. Das ist ein Cloudflare Worker der Cloudflare,
 Inc. (Abschnitt 4), die als Auftragsverarbeiter nach Art. 28 DSGVO tätig ist. Cloudflare
 erhält mit dem Formular die IP-Adresse. Der Worker prüft das Formular und lässt es von
-Cloudflare als E-Mail an den Verantwortlichen senden. Er speichert nichts, und seine
+Cloudflare als E-Mail an den Verantwortlichen senden. Cloudflare Email Routing leitet diese
+E-Mail an ein **Gmail**-Postfach der Google Ireland Limited, Gordon House, Barrow Street,
+Dublin 4, Irland, weiter. Google kann die Daten bei der Google LLC in den USA verarbeiten,
+die nach dem EU-U.S. Data Privacy Framework zertifiziert ist (Abschnitt 4). Ergänzend gilt
+die [Datenschutzerklärung von Google](https://policies.google.com/privacy). Der Worker
+speichert nichts, und seine
 Protokolle und Traces bei Cloudflare sind ausgeschaltet. Zum Schutz vor Missbrauch zählt
 Cloudflare die Anfragen jeder IP-Adresse an `contact.openbikecomputer.com` für bis zu
 60 Sekunden. Das Formular setzt kein Cookie und speichert nichts auf dem Endgerät.
