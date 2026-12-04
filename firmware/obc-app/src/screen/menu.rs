@@ -3,65 +3,40 @@ use core::fmt::Write as _;
 use embedded_graphics::prelude::Point;
 use obc_render::{
     rect,
-    text::{Font, TextAlign},
+    text::{text_width, Font, TextAlign},
     Surface,
 };
 
 use crate::input::Gesture;
 use crate::Msg;
 
-use super::vocab::chrome::title_frame_ble;
+use super::vocab::art::{self, Station};
+use super::vocab::chrome::{at_cap, title_frame_ble};
 use super::vocab::list;
+use super::vocab::rows::{chevron, raised, row_rect, Guard, ROW_ONE};
 use super::{
     palette, Ctx, MapScreen, PeakViewScreen, Render, RidesScreen, RouteMenuScreen, Screen, ScreenTick, SettingsPage,
     Transition,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MenuItem {
-    Routes,
-    Rides,
-    Map,
-    Peaks,
+const ITEMS: [Station; 5] = [Station::Routes, Station::Rides, Station::Map, Station::Peaks, Station::Settings];
 
-    Settings,
+/// The name of a station, resolved each frame because the language is a runtime value.
+fn label(rx: &Render, item: Station) -> &'static str {
+    rx.t(match item {
+        Station::Routes => Msg::MenuRoutes,
+        Station::Rides => Msg::MenuRides,
+        Station::Map => Msg::MenuMap,
+        Station::Peaks => Msg::MenuPeaks,
+        Station::Settings => Msg::MenuSettings,
+    })
 }
 
-const ITEMS: [MenuItem; 5] = [MenuItem::Routes, MenuItem::Rides, MenuItem::Map, MenuItem::Peaks, MenuItem::Settings];
-
-/// The menu copy, resolved each frame because the language is a runtime value.
-struct MenuText {
-    title: &'static str,
-    items: [&'static str; ITEMS.len()],
-    len: usize,
-}
-
-impl MenuText {
-    fn resolve(rx: &Render, kinds: &[MenuItem]) -> Self {
-        let mut items = [""; ITEMS.len()];
-        for (slot, kind) in items.iter_mut().zip(kinds) {
-            *slot = match kind {
-                MenuItem::Routes => rx.t(Msg::MenuRoutes),
-                MenuItem::Rides => rx.t(Msg::MenuRides),
-                MenuItem::Map => rx.t(Msg::MenuMap),
-                MenuItem::Peaks => rx.t(Msg::MenuPeaks),
-
-                MenuItem::Settings => rx.t(Msg::MenuSettings),
-            };
-        }
-        Self { title: rx.t(Msg::MenuTitle), items, len: kinds.len() }
-    }
-
-    fn labels(&self) -> &[&'static str] {
-        &self.items[..self.len]
-    }
-}
-
-/// The unit direction of station `i` of `n`, from N and clockwise, so a Down step walks the ring
-/// clockwise.
-fn station_dir(i: usize, n: usize) -> (f32, f32) {
-    let a = (i as f32 / n as f32) * core::f32::consts::TAU;
-    (libm::sinf(a), -libm::cosf(a)) // screen coords: 0° = up, clockwise positive
+/// The point `r` px from `c` at bearing `deg`: 0° is up and clockwise is positive, so a Down step
+/// walks the ring clockwise.
+fn polar(c: Point, deg: f32, r: f32) -> Point {
+    let a = deg.to_radians();
+    Point::new(c.x + libm::roundf(libm::sinf(a) * r) as i32, c.y - libm::roundf(libm::cosf(a) * r) as i32)
 }
 
 /// Degrees the needle sweeps for one step around a ring of `len` entries.
@@ -69,10 +44,15 @@ fn step_deg(len: usize) -> f32 {
     360.0 / len.max(1) as f32
 }
 
-/// The needle eases out: it moves this part of the remaining arc per second, with a floor below,
-/// so the tail does not crawl.
-const SWEEP_RATE: f32 = 8.0;
-const SWEEP_MIN_DEG_S: f32 = 180.0;
+/// The needle is a damped spring on its target: it swings in, passes the station by a few degrees
+/// once and rests. The stiffness is in 1/s² and the damping in 1/s.
+const SPRING_K: f32 = 300.0;
+const SPRING_C: f32 = 22.0;
+/// The longest step the spring is integrated over, so a slow host cannot make it unstable.
+const SPRING_STEP_S: f32 = 0.005;
+/// The needle rests once it is this near the target and this slow.
+const REST_DEG: f32 = 0.2;
+const REST_DEG_S: f32 = 2.0;
 /// The frame cadence the sweep asks the host for while in flight.
 const SWEEP_FRAME_MS: u32 = 16;
 
@@ -81,6 +61,8 @@ pub(super) struct CompassDial {
     selected: usize,
     needle_deg: f32,
     target_deg: f32,
+    /// The needle's speed in degrees per second.
+    speed: f32,
     /// The clock of the previous sweep tick. `None` while the needle rests.
     last_anim_ms: Option<u32>,
 }
@@ -98,16 +80,20 @@ impl CompassDial {
     /// Advance the needle toward the target and ask for a wake while it is in flight. A resting
     /// menu is idle, so it costs no timed repaints.
     pub(super) fn tick_timers(&mut self, now_ms: u32) -> ScreenTick {
-        let diff = self.target_deg - self.needle_deg;
-        if diff == 0.0 {
+        if self.target_deg == self.needle_deg && self.speed == 0.0 {
             self.last_anim_ms = None;
             return ScreenTick::idle();
         }
         let last = self.last_anim_ms.replace(now_ms).unwrap_or(now_ms);
         // Cap dt so a stalled host (or the first tick after a long pause) steps, not teleports.
         let dt = (now_ms.wrapping_sub(last) as f32 / 1000.0).min(0.1);
-        let step = (diff.abs() * SWEEP_RATE).max(SWEEP_MIN_DEG_S) * dt;
-        if step >= diff.abs() {
+        let steps = libm::ceilf(dt / SPRING_STEP_S).max(1.0);
+        let h = dt / steps;
+        for _ in 0..steps as u32 {
+            self.speed += (SPRING_K * (self.target_deg - self.needle_deg) - SPRING_C * self.speed) * h;
+            self.needle_deg += self.speed * h;
+        }
+        if dt > 0.0 && (self.target_deg - self.needle_deg).abs() < REST_DEG && self.speed.abs() < REST_DEG_S {
             // Fold both angles back into one revolution. `rem_euclid` on floats is std-only,
             // so the sign is fixed by hand.
             let mut landed = self.target_deg % 360.0;
@@ -116,11 +102,11 @@ impl CompassDial {
             }
             self.needle_deg = landed;
             self.target_deg = landed;
+            self.speed = 0.0;
             self.last_anim_ms = None;
             return ScreenTick { changed: true, next_wake_ms: None, region: None };
         }
-        self.needle_deg += if diff > 0.0 { step } else { -step };
-        ScreenTick { changed: step > 0.0, next_wake_ms: Some(SWEEP_FRAME_MS), region: None }
+        ScreenTick { changed: dt > 0.0, next_wake_ms: Some(SWEEP_FRAME_MS), region: None }
     }
 }
 
@@ -137,13 +123,12 @@ impl MenuScreen {
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
         match g {
             Gesture::Step(n) => self.dial.step(n, ITEMS.len()),
-            Gesture::Press => match ITEMS.get(self.dial.selected()).copied().unwrap_or(MenuItem::Settings) {
-                MenuItem::Routes => Transition::Push(Screen::RouteMenu(RouteMenuScreen::new())),
-                MenuItem::Rides => Transition::Push(Screen::Rides(RidesScreen::new())),
-                MenuItem::Map => open_map(cx),
-                MenuItem::Peaks => Transition::Push(Screen::PeakView(PeakViewScreen::default())),
-
-                MenuItem::Settings => Transition::Push(Screen::Settings(SettingsPage::hub())),
+            Gesture::Press => match ITEMS.get(self.dial.selected()).copied().unwrap_or(Station::Settings) {
+                Station::Routes => Transition::Push(Screen::RouteMenu(RouteMenuScreen::new())),
+                Station::Rides => Transition::Push(Screen::Rides(RidesScreen::new())),
+                Station::Map => open_map(cx),
+                Station::Peaks => Transition::Push(Screen::PeakView(PeakViewScreen::default())),
+                Station::Settings => Transition::Push(Screen::Settings(SettingsPage::hub())),
             },
             Gesture::Back => Transition::Pop,
             Gesture::Hold => Transition::None,
@@ -157,23 +142,12 @@ impl MenuScreen {
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         let device = rx.state.device;
-        let ble = device.ble_connected();
-        let kinds = &ITEMS;
-        let txt = MenuText::resolve(rx, kinds);
         let mut batt: heapless::String<8> = heapless::String::new();
         let _ = write!(batt, "{}%", device.battery_pct);
-        draw_compass(
-            cv,
-            rx.w,
-            rx.h,
-            self.dial.selected().min(kinds.len() - 1),
-            self.dial.needle_deg,
-            ble,
-            &batt,
-            txt.title,
-            kinds,
-            txt.labels(),
-        );
+        title_frame_ble(cv, rx.w, rx.h, rx.t(Msg::MenuTitle), &batt, device.ble_connected());
+        let selected = self.dial.selected().min(ITEMS.len() - 1);
+        draw_dial(cv, Point::new(rx.w / 2, DIAL_Y), selected, self.dial.needle_deg);
+        draw_nameplate(cv, rx.w, rx.h, label(rx, ITEMS[selected]));
     }
 }
 
@@ -192,175 +166,92 @@ fn open_map(cx: &mut Ctx) -> Transition {
     Transition::Push(Screen::Map(MapScreen::new()))
 }
 
-/// The compass-dial layout: bezel ring, midpoint ticks, needle, icon stations, and the name of
-/// the selected entry. The needle points at `needle_deg`, which is between stations mid-sweep,
-/// but the station highlight and the name go to the selection immediately.
-#[allow(clippy::too_many_arguments)] // one flat draw fn; bundling the geometry and state adds no clarity
-fn draw_compass(
-    cv: &mut impl Surface,
-    w: i32,
-    h: i32,
-    selected: usize,
-    needle_deg: f32,
-    ble_connected: bool,
-    battery: &str,
-    title: &str,
-    kinds: &[MenuItem],
-    items: &[&str],
-) {
+/// The dial's centre row, between the title bar and the nameplate.
+const DIAL_Y: i32 = 153;
+/// The bezel's outer radius, and the radius of the face inside its bevel.
+const BEZEL_R: u32 = 108;
+const FACE_R: u32 = 100;
+/// The graduation: a tick every 6°, out to this radius, and a long one at each station and each
+/// midpoint between two.
+const TICK_R: f32 = 98.0;
+const TICKS: usize = 60;
+const LONG_TICK_EVERY: usize = TICKS / (2 * ITEMS.len());
+/// The keys' ring and size. A key ends short of the graduation, and the needle short of a key.
+const KEY_RING: f32 = 66.0;
+const KEY_R: u32 = 24;
+const NEEDLE_R: f32 = 37.0;
+/// A focused key stands this far off its lip.
+const KEY_LIFT: i32 = 2;
+
+/// The compass dial: the raised bezel, the graduated ring, the needle and a key for each station.
+/// The needle points at `needle_deg`, which is between stations mid-sweep, but the focus goes to
+/// the selection at once.
+fn draw_dial(cv: &mut impl Surface, c: Point, selected: usize, needle_deg: f32) {
     use palette::*;
-    title_frame_ble(cv, w, h, title, battery, ble_connected);
-
-    let c = Point::new(w / 2, h / 2);
-
-    cv.disc(c, 106, WOOD);
-    cv.disc(c, 98, PARCHMENT);
-    // The ticks sit at the station midpoints, so no tick is below a station disc. Doubled 1 px
-    // lines make a 2 px stroke.
-    let n_ring = items.len();
-    for k in 0..n_ring {
-        let a = (k as f32 + 0.5) / n_ring as f32 * core::f32::consts::TAU;
-        let (dx, dy) = (libm::sinf(a), -libm::cosf(a));
-        let (ix, iy) = (si(1.0, dx * 88.0), si(1.0, dy * 88.0));
-        let (ox, oy) = (si(1.0, dx * 96.0), si(1.0, dy * 96.0));
-        for off in 0..2 {
-            cv.line(Point::new(c.x + ix + off, c.y + iy), Point::new(c.x + ox + off, c.y + oy), WOOD);
-        }
-    }
-
-    draw_needle(cv, c, needle_deg, 42.0, 10.0);
-
-    let n = items.len();
-    for (i, item) in kinds.iter().copied().enumerate() {
-        let (dx, dy) = station_dir(i, n);
-        let sc = Point::new(c.x + si(1.0, dx * 72.0), c.y + si(1.0, dy * 72.0));
-        let is_sel = i == selected;
-        // The station is a raised control: a 1 px olive lip under its lower edge.
-        cv.disc(Point::new(sc.x, sc.y + 1), 24, SUBTEXT);
-        if is_sel {
-            cv.disc(sc, 24, AMBER);
+    // The bezel is a raised part like every control: wood on an olive lip, with a tan bevel.
+    cv.disc(Point::new(c.x, c.y + 2), BEZEL_R, SUBTEXT);
+    cv.disc(c, BEZEL_R, WOOD);
+    cv.disc(c, FACE_R + 1, RULE);
+    cv.disc(c, FACE_R, PARCHMENT);
+    for k in 0..TICKS {
+        let a = k as f32 * 360.0 / TICKS as f32;
+        if k % LONG_TICK_EVERY == 0 {
+            art::slab(cv, polar(c, a, TICK_R - 6.0), polar(c, a, TICK_R), 1.0, SUBTEXT);
         } else {
-            cv.disc(sc, 24, RULE);
-            cv.disc(sc, 21, PARCHMENT);
+            cv.line(polar(c, a, TICK_R - 4.0), polar(c, a, TICK_R), RULE);
         }
-        let (ink, bg) = if is_sel { (ON_ACCENT, AMBER) } else { (SUBTEXT, PARCHMENT) };
-        draw_icon(cv, item, sc, 1.2, ink, bg);
     }
 
-    cv.text(items[selected], Point::new(w / 2, h - 38), Font::Display, TextAlign::Center, INK);
+    draw_needle(cv, c, needle_deg, NEEDLE_R, 9.0);
+
+    for (i, item) in ITEMS.iter().copied().enumerate() {
+        let sc = polar(c, i as f32 * step_deg(ITEMS.len()), KEY_RING);
+        let is_sel = i == selected;
+        let (edge, face, ink, lift) =
+            if is_sel { (WOOD, AMBER, ON_ACCENT, KEY_LIFT) } else { (RULE, PARCHMENT, INK, 0) };
+        // The kit's raised face as a disc: the olive lip, then the edge and the face.
+        let top = Point::new(sc.x, sc.y - lift);
+        let r = KEY_R as i32;
+        cv.disc(Point::new(sc.x, sc.y + 1), KEY_R, SUBTEXT);
+        cv.fill(rect(sc.x - r, top.y, 2 * r + 1, lift + 1), SUBTEXT);
+        cv.disc(top, KEY_R, edge);
+        cv.disc(top, KEY_R - 2, face);
+        art::station(cv, item, top, ink, face);
+    }
+}
+
+/// The name of the selection on the kit's focused face. Select opens it, so it carries the arrow.
+fn draw_nameplate(cv: &mut impl Surface, w: i32, h: i32, name: &str) {
+    let area = row_rect(h - ROW_ONE - 10, w, ROW_ONE);
+    let ink = raised(cv, area, true, Guard::Press, 0.0);
+    // The name clears the arrow's column on both sides, so it stays centred under the dial.
+    let room = area.size.width as i32 - 56;
+    let font = [Font::Display, Font::Body, Font::Label]
+        .into_iter()
+        .find(|&font| text_width(name, font) as i32 <= room)
+        .unwrap_or(Font::Label);
+    let cap = area.top_left.y + (ROW_ONE - font.cap_height() as i32) / 2;
+    at_cap(cv, name, w / 2, cap, font, TextAlign::Center, ink);
+    chevron(cv, area, ink);
 }
 
 /// Draw the compass needle at `c`, pointing `deg` (0° = N, clockwise): an amber head of length
-/// `r` with a base half-width of `half_w`, a grey counterweight, and an ink hub. The menu dial,
-/// the nav spinner, and the warning card glyph share it, so the needles cannot drift apart.
+/// `r` with a base half-width of `half_w`, a steel counterweight, and an ink hub. Each arm has a
+/// lit and a shaded side, so the needle reads as a solid. The menu dial, the nav spinner, and the
+/// warning card glyph share it, so the needles cannot drift apart.
 pub(super) fn draw_needle(cv: &mut impl Surface, c: Point, deg: f32, r: f32, half_w: f32) {
     use palette::*;
-    let rad = deg.to_radians();
-    let (dx, dy) = (libm::sinf(rad), -libm::cosf(rad));
-    let (px, py) = (-dy, dx);
-    let at = |ux: f32, uy: f32, d: f32| Point::new(c.x + si(1.0, ux * d), c.y + si(1.0, uy * d));
-    let b1 = at(px, py, half_w);
-    let b2 = at(-px, -py, half_w);
-    cv.triangle(at(dx, dy, r), b1, b2, AMBER);
-    cv.triangle(at(-dx, -dy, r), b1, b2, CONTOUR);
+    let (tip, tail) = (polar(c, deg, r), polar(c, deg + 180.0, r));
+    let (lit, shade) = (polar(c, deg - 90.0, half_w), polar(c, deg + 90.0, half_w));
+    cv.triangle(tip, lit, c, AMBER);
+    cv.triangle(tip, c, shade, WOOD);
+    cv.triangle(tail, lit, c, art::STEEL);
+    cv.triangle(tail, c, shade, CONTOUR);
     // The hub scales with the radius, so it does not swallow the mini needle of the warning card.
     let hub = (r / 7.0) as i32;
     cv.disc(c, hub.max(1) as u32, INK);
     if hub >= 3 {
         cv.disc(c, (hub / 3) as u32, PARCHMENT);
-    }
-}
-
-/// Draw a station icon at `c`, scaled by `k`. `bg` is the surface behind it, for punched details.
-fn draw_icon(cv: &mut impl Surface, item: MenuItem, c: Point, k: f32, color: u16, bg: u16) {
-    match item {
-        MenuItem::Routes => icon_route(cv, c, k, color),
-        MenuItem::Rides => icon_rides(cv, c, k, color, bg),
-        MenuItem::Map => icon_map(cv, c, k, color),
-        MenuItem::Peaks => icon_peaks(cv, c, k, color, bg),
-
-        MenuItem::Settings => icon_sliders(cv, c, k, color),
-    }
-}
-
-/// Two mountain ridges with small punched snow caps.
-fn icon_peaks(cv: &mut impl Surface, c: Point, k: f32, color: u16, bg: u16) {
-    cv.triangle(
-        Point::new(c.x - si(k, 13.0), c.y + si(k, 10.0)),
-        Point::new(c.x - si(k, 3.0), c.y - si(k, 11.0)),
-        Point::new(c.x + si(k, 6.0), c.y + si(k, 10.0)),
-        color,
-    );
-    cv.triangle(
-        Point::new(c.x - si(k, 2.0), c.y + si(k, 10.0)),
-        Point::new(c.x + si(k, 7.0), c.y - si(k, 5.0)),
-        Point::new(c.x + si(k, 14.0), c.y + si(k, 10.0)),
-        color,
-    );
-    cv.triangle(
-        Point::new(c.x - si(k, 6.0), c.y - si(k, 5.0)),
-        Point::new(c.x - si(k, 3.0), c.y - si(k, 11.0)),
-        Point::new(c.x, c.y - si(k, 4.0)),
-        bg,
-    );
-}
-
-/// The Rides glyph: a stopwatch, which reads differently from the route icon's road line.
-fn icon_rides(cv: &mut impl Surface, c: Point, k: f32, color: u16, bg: u16) {
-    let r = si(k, 9.0) as u32;
-    cv.disc(c, r, color);
-    cv.disc(c, si(k, 6.5) as u32, bg); // punch the face out to a ring
-    cv.fill(rect(c.x - si(k, 2.0), c.y - si(k, 13.0), si(k, 4.0), si(k, 4.0)), color);
-    cv.line(c, Point::new(c.x + si(k, 4.0), c.y - si(k, 4.0)), color);
-    cv.disc(c, si(k, 1.5).max(1) as u32, color);
-}
-
-/// Scale an icon-space offset by `k`, rounding away from zero so mirrored offsets stay symmetric.
-fn si(k: f32, v: f32) -> i32 {
-    let x = k * v;
-    if x >= 0.0 {
-        (x + 0.5) as i32
-    } else {
-        (x - 0.5) as i32
-    }
-}
-
-/// A winding route: a cubic Bézier stroked by stamping discs, with fatter end caps.
-fn icon_route(cv: &mut impl Surface, c: Point, k: f32, color: u16) {
-    const B: [(f32, f32); 4] = [(-11.0, 7.0), (-5.0, -9.0), (4.0, 9.0), (12.0, -6.0)];
-    let r = si(k, 2.0).max(1) as u32;
-    for i in 0..=16 {
-        let t = i as f32 / 16.0;
-        let u = 1.0 - t;
-        let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-        let x = w0 * B[0].0 + w1 * B[1].0 + w2 * B[2].0 + w3 * B[3].0;
-        let y = w0 * B[0].1 + w1 * B[1].1 + w2 * B[2].1 + w3 * B[3].1;
-        cv.disc(Point::new(c.x + si(1.0, k * x), c.y + si(1.0, k * y)), r, color);
-    }
-    cv.disc(Point::new(c.x + si(k, -11.0), c.y + si(k, 7.0)), si(k, 3.0) as u32, color);
-    cv.disc(Point::new(c.x + si(k, 12.0), c.y + si(k, -6.0)), si(k, 3.0) as u32, color);
-}
-
-/// A folded map with a "you are here" dot. The fold creases stay hairlines, because heavier bars
-/// read as a grill at this size.
-fn icon_map(cv: &mut impl Surface, c: Point, k: f32, color: u16) {
-    let (hw, hh) = (si(k, 14.0), si(k, 10.0));
-    cv.round_outline(rect(c.x - hw, c.y - hh, 2 * hw, 2 * hh), 2, color);
-    cv.round_outline(rect(c.x - hw + 1, c.y - hh + 1, 2 * hw - 2, 2 * hh - 2), 2, color);
-    cv.vline(c.x - si(k, 4.5), c.y - hh + 3, 2 * hh - 6, 1, color);
-    cv.vline(c.x + si(k, 4.5), c.y - hh + 3, 2 * hh - 6, 1, color);
-    cv.disc(c, si(k, 2.5) as u32, color);
-}
-
-/// Three slider tracks with offset knobs — the settings glyph.
-fn icon_sliders(cv: &mut impl Surface, c: Point, k: f32, color: u16) {
-    let hw = si(k, 12.0);
-    let track_h = si(k, 3.0).max(2) as u32;
-    let knob_r = si(k, 3.5) as u32;
-    for (row, knob) in [(-7.0, 6.0), (0.0, -8.0), (7.0, 0.0)] {
-        let y = c.y + si(k, row);
-        cv.fill(rect(c.x - hw, y - track_h as i32 / 2, 2 * hw, track_h as i32), color);
-        cv.disc(Point::new(c.x + si(k, knob), y), knob_r, color);
     }
 }
 
@@ -387,6 +278,27 @@ mod tests {
         let mut settings = Settings::default();
         let mut cx = Ctx { recorder: rec, ..test_ctx(&mut st, act, &mut settings) };
         scr.handle(g, &mut cx)
+    }
+
+    #[test]
+    fn the_needle_passes_the_station_once_and_rests_on_it() {
+        let mut dial = CompassDial::default();
+        dial.step(1, ITEMS.len());
+        let (mut now, mut furthest, mut rested) = (0, 0.0_f32, false);
+        while !rested && now < 2_000 {
+            rested = dial.tick_timers(now).next_wake_ms.is_none();
+            furthest = furthest.max(dial.needle_deg);
+            now += SWEEP_FRAME_MS;
+        }
+        assert!(rested, "the sweep ends");
+        assert_eq!(dial.needle_deg, 72.0, "the needle rests on the station");
+        assert!(furthest > 72.0 && furthest < 80.0, "one small overshoot, {furthest}");
+        assert!(dial.tick_timers(now).next_wake_ms.is_none(), "a resting menu asks for no wake");
+
+        // A frame script settles the sweep with eight ticks of 100 ms.
+        dial.step(2, ITEMS.len());
+        let ticks = (0..=8).map(|i| dial.tick_timers(10_000 + i * 100)).last().unwrap();
+        assert!(ticks.next_wake_ms.is_none() && dial.needle_deg == 216.0, "at rest inside the settle window");
     }
 
     #[test]
