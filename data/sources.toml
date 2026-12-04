@@ -2285,6 +2285,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-cover-fi"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Finnish national CORINE 2024 land cover at 20 m for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://ckan.ymparisto.fi/dataset/corine-maanpeite-2024"
+attribution = "CORINE Land Cover 2024 © Syke, Luke, Ruokavirasto, Väylävirasto, DVV, EU and MML Maastotietokanta 01/2024, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://wwwd3.ymparisto.fi/d3/Static_rs/spesific/Clc2024_FI20m.zip" }
+extent = [19, 59.5, 31.7, 70.2]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-se-2018"
 kind = "data"
 group = "Land cover and imagery"
