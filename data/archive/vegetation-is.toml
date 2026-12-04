@@ -1,0 +1,4 @@
+name = "Gróðurkort af miðhálendi Íslands og kortlögðum láglendissvæðum, second edition"
+sources = ["vegetation-is"]
+coverage = "Iceland, Central Highlands and mapped lowlands"
+urls = ["https://atlas.lmi.is/heikir/downloadData/natt_g25v_2_utg_epsg_3057.zip"]

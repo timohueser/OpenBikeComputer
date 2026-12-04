@@ -1,0 +1,10 @@
+name = "Meža valsts reģistrs, quarterly forest inventory shapefiles"
+sources = ["forest-register-lv"]
+coverage = "Latvia"
+urls = [
+  "https://data.gov.lv/dati/dataset/40014c0a-90f5-42be-afb2-fe3c4b8adf92/resource/584ce572-e3f9-4fb4-94a6-7fc8c4c34330/download/austrumu.7z",
+  "https://data.gov.lv/dati/dataset/40014c0a-90f5-42be-afb2-fe3c4b8adf92/resource/392dfb67-eeeb-43c2-b082-35f9cf986128/download/centra.7z",
+  "https://data.gov.lv/dati/dataset/40014c0a-90f5-42be-afb2-fe3c4b8adf92/resource/bbf4820e-4b77-4563-bc12-dc95df1cec60/download/dienvidu.7z",
+  "https://data.gov.lv/dati/dataset/40014c0a-90f5-42be-afb2-fe3c4b8adf92/resource/5019d0a9-cf54-4509-8753-d4c159a872a8/download/kurzemes.7z",
+  "https://data.gov.lv/dati/dataset/40014c0a-90f5-42be-afb2-fe3c4b8adf92/resource/9a755463-7271-41a1-9ee6-fce76e68e146/download/vidzemes.7z",
+]
