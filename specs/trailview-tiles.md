@@ -127,7 +127,7 @@ A source of the chain has these keys:
 | --- | --- |
 | `raster` | GeoTIFFs of class values. With `px_m`, finer than its pixels, a shore takes the majority of `inland-water` within half a pixel |
 | `vector` | A GeoPackage, a zip containing the named Shapefile or a single GeoPackage, a 7z with a selected GeoPackage or Shapefile, or GeoJSON, such as the answer of a WFS |
-| `arcgis-features`, `bgt-features`, `archive-features` | The GeoJSON of its capture over the bounds, see [Fetch](obc-data-store.md#fetch) |
+| `arcgis-features`, `asig-kml`, `bgt-features`, `archive-features` | The GeoJSON of its capture over the bounds, see [Fetch](obc-data-store.md#fetch) |
 | `osm` | The areas of `osm.pbf` of `planner/osm` |
 
 A class matches by its `match`:

@@ -1583,6 +1583,91 @@ redistribute = true
 credential = { file = "~/.config/openbikecomputer/cdse-s3.env", register = "https://eodata-s3keysmanager.dataspace.copernicus.eu", hint = "Sign in with a free Copernicus Data Space account, add a credential, then copy its access key and secret key." }
 
 [[source]]
+id = "geology-al"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of Albania 1:100 000 for TrailView lithology in Albania"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.asig.gov.al/en/info/terms"
+attribution = "Geological Map of Albania 1:100 000 © SHGJSH and ASIG (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit SHGJSH and ASIG, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://geoportal.asig.gov.al/service/gjeologjia/wms" }
+extent = [19.229, 39.625, 21.103, 42.677]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "olives-al"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Olive Cadastre for TrailView ground materials in Albania"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.asig.gov.al/en/info/terms"
+attribution = "Olive Cadastre © QTTB and ASIG (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit QTTB and ASIG, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://geoportal.asig.gov.al/service/qttb/wms" }
+extent = [19.238, 39.64, 21.091, 42.662]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "vineyards-al"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Vineyard Cadastre for TrailView ground materials in Albania"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.asig.gov.al/en/info/terms"
+attribution = "Vineyard Cadastre © QTTB and ASIG (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit QTTB and ASIG, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://geoportal.asig.gov.al/service/qttb/wms" }
+extent = [19.238, 39.64, 21.091, 42.662]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "land-use-al"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Existing Land Use 2020 for TrailView ground materials in Albania"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.asig.gov.al/en/info/terms"
+attribution = "Existing Land Use 2020 © QTTB and ASIG (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit QTTB and ASIG, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://geoportal.asig.gov.al/service/qttb/wms" }
+extent = [19.327, 39.68, 20.934, 41.593]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "wetlands-al"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Wetland hydrography for TrailView ground materials in Albania"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.asig.gov.al/en/info/terms"
+attribution = "Wetland hydrography © AMBU and ASIG (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit AMBU and ASIG, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://geoportal.asig.gov.al/service/hidro_operator/wms" }
+extent = [19.317, 39.723, 20.082, 42.548]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "egdi-geology"
 kind = "data"
 group = "Land cover and imagery"
