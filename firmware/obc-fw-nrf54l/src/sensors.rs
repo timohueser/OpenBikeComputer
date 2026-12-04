@@ -24,7 +24,7 @@
 //! configuration and navigation data. This is not backup sleep, and idle current is not measured.
 
 use defmt::{debug, error, info, warn};
-use embassy_futures::select::{select, select4, Either, Either4};
+use embassy_futures::select::{select, select3, select4, Either, Either3, Either4};
 use embassy_nrf::gpio::Input;
 use embassy_nrf::twim::Twim;
 use embassy_time::{Duration, Instant, Timer};
@@ -84,6 +84,10 @@ const MAG_POLL_MS: u64 = 3;
 /// from the GPS fix rate, which is tuned for power and logging. It is read only while stationary
 /// and tracking; while moving the GPS course is the heading, and when idle the receiver is asleep.
 const COMPASS_INTERVAL_MS: u64 = 200;
+
+/// Retry period of a GNSS stop whose write failed, longer than the bus hold-off after a fault, so
+/// a parked receiver does not keep tracking at full power.
+const STOP_RETRY_MS: u64 = 2_000;
 
 /// Heading dead-band (degrees): publish a new heading only once it has moved at least this much.
 /// Without it a noisy magnetometer would dispatch about five headings a second while the device is
@@ -167,7 +171,7 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
     }
 
     // Power-managed steady state: receiver demand and compass demand are independent.
-    // Send STOP once per idle entry, even if its write fails.
+    // Whether the STOP of this idle entry went out; a failed one is retried while parked.
     let mut parked = false;
     // Absolute deadline: compass ticks must not restart it and starve DDC fallback polling.
     let mut next_poll = Instant::now() + poll_deadline(interval_s);
@@ -176,8 +180,7 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
         let compass_ok = bus.health.present(Chip::Compass);
         if !power.gnss_running() {
             if !parked {
-                set_gnss_running(&mut bus, false).await;
-                parked = true;
+                parked = set_gnss_running(&mut bus, false).await;
             }
             // Park GNSS polling while retaining heading updates for an open Peak View.
             let compass_tick = async {
@@ -187,16 +190,24 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                     core::future::pending::<()>().await;
                 }
             };
-            match select(select(link.wait_power(), link.wait_rate()), compass_tick).await {
-                Either::First(Either::First(p)) => power = p,
-                Either::First(Either::Second(s)) => {
+            let stop_retry = async {
+                if parked {
+                    core::future::pending::<()>().await;
+                } else {
+                    Timer::after(Duration::from_millis(STOP_RETRY_MS)).await;
+                }
+            };
+            match select3(select(link.wait_power(), link.wait_rate()), compass_tick, stop_retry).await {
+                Either3::First(Either::First(p)) => power = p,
+                Either3::First(Either::Second(s)) => {
                     interval_s = s.max(1);
                     continue;
                 }
-                Either::Second(()) => {
+                Either3::Second(()) => {
                     read_and_publish_heading(&mut bus, &mut st, link).await;
                     continue;
                 }
+                Either3::Third(()) => continue, // the top of the loop sends the STOP again
             }
             if !power.gnss_running() {
                 continue; // GNSS remains parked
@@ -204,7 +215,10 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
             parked = false;
             // Configuration reads use a separate buffer; discard any partial pre-stop frame.
             acc_len = 0;
-            start_gnss(&mut bus, interval_s, power.gps).await;
+            if !start_gnss(&mut bus, interval_s, power.gps).await {
+                // The next fix cycle probes and starts the receiver again.
+                bus.health.probed(Chip::Gps, false, now_ms());
+            }
             st.had_fix = false; // acquiring again after GNSS start
             st.stationary = false; // motion state unknown until the first new fix → compass off
             next_poll = Instant::now() + poll_deadline(interval_s);
@@ -231,7 +245,9 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
             Either::First(Either4::Third(new_s)) => {
                 interval_s = new_s.max(1);
                 info!("sensors: fix interval → {=u16}s; reconfiguring M10", interval_s);
-                configure_m10(&mut bus, interval_s).await;
+                if !configure_m10(&mut bus, interval_s).await {
+                    bus.health.probed(Chip::Gps, false, now_ms()); // the next fix cycle starts it again
+                }
                 next_poll = Instant::now() + poll_deadline(interval_s);
                 continue;
             }
@@ -242,7 +258,9 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                         info!("sensors: position demand ended → requesting GNSS stop");
                     } else {
                         info!("sensors: GPS power → {=str}", power_name(power.gps));
-                        set_power_mode(&mut bus, power.gps).await;
+                        if !set_power_mode(&mut bus, power.gps).await {
+                            bus.health.probed(Chip::Gps, false, now_ms()); // the next fix cycle starts it again
+                        }
                     }
                 }
                 continue; // Sleep is entered at the top of the loop
@@ -264,7 +282,9 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
 /// Probe and configure every absent chip: at boot, and on each fix cycle once one stops answering.
 /// A chip that answers again is configured from scratch, because a brown-out drops its
 /// configuration, and the receiver starts in the power mode the app asks for. A chip counts as
-/// present only when its configuration took, so a half-working chip cannot flap.
+/// present only when every configuration write went out (for the receiver also its start), so a
+/// half-working chip cannot flap and a receiver left stopped is started again next cycle. A
+/// missing VALSET acknowledgement is not a failure.
 async fn revive(bus: &mut Bus, baro_addr: &mut Option<u8>, interval_s: u16, gps: GpsPower) {
     if !bus.health.present(Chip::Altimeter) {
         *baro_addr = probe_bmp581(bus).await;
@@ -272,31 +292,33 @@ async fn revive(bus: &mut Bus, baro_addr: &mut Option<u8>, interval_s: u16, gps:
             Some(addr) => configure_bmp581(bus, addr).await,
             None => false,
         };
-        bus.health.probed(Chip::Altimeter, ok);
+        bus.health.probed(Chip::Altimeter, ok, now_ms());
     }
     if !bus.health.present(Chip::Compass) {
         let ok = match probe_icm20948(bus).await {
             Some(addr) => configure_icm20948(bus, addr).await,
             None => false,
         };
-        bus.health.probed(Chip::Compass, ok);
+        bus.health.probed(Chip::Compass, ok, now_ms());
     }
     if !bus.health.present(Chip::Gps) {
-        let ok = probe_m10(bus).await;
-        bus.health.probed(Chip::Gps, ok);
-        if ok {
-            start_gnss(bus, interval_s, gps).await;
-        }
+        let ok = probe_m10(bus).await && start_gnss(bus, interval_s, gps).await;
+        bus.health.probed(Chip::Gps, ok, now_ms());
     }
 }
 
-/// Report which chips answer, when that changed since the last report.
+fn now_ms() -> u64 {
+    Instant::now().as_millis()
+}
+
+/// Report which chips answer, when that changed since the last report. A chip that came back
+/// after a loss is reported only once it settled (see [`obc_sensors::health::SETTLE_MS`]).
 fn report_presence(bus: &Bus, link: SensorTaskLink<'static>, reported: &mut Option<SensorPresence>) {
-    let h = &bus.health;
+    let (h, t) = (&bus.health, now_ms());
     let now = SensorPresence {
-        gps: h.present(Chip::Gps),
-        altimeter: h.present(Chip::Altimeter),
-        compass: h.present(Chip::Compass),
+        gps: h.reported(Chip::Gps, t),
+        altimeter: h.reported(Chip::Altimeter, t),
+        compass: h.reported(Chip::Compass, t),
     };
     if *reported != Some(now) {
         info!("sensors: present: GPS {=bool}, altimeter {=bool}, compass {=bool}", now.gps, now.altimeter, now.compass);
@@ -422,31 +444,35 @@ fn power_name(p: GpsPower) -> &'static str {
 }
 
 /// Send a controlled GNSS start/stop without clearing receiver configuration or navigation data.
-/// CFG-RST has no ACK. A successful write confirms only that the command was sent.
-async fn set_gnss_running(bus: &mut Bus, running: bool) {
+/// CFG-RST has no ACK. Returns whether the write went out, which confirms only that the command
+/// was sent.
+async fn set_gnss_running(bus: &mut Bus, running: bool) -> bool {
     let mut frame = [0u8; 12];
-    let Some(n) = ubx::cfg_gnss_running(&mut frame, running) else { return };
+    let Some(n) = ubx::cfg_gnss_running(&mut frame, running) else { return false };
     let action = if running { "start" } else { "stop" };
-    if bus.write(M10_ADDR, &frame[..n]).await.is_err() {
-        warn!("sensors: CFG-RST GNSS {=str} write failed", action);
-    } else {
+    let sent = bus.write(M10_ADDR, &frame[..n]).await.is_ok();
+    if sent {
         info!("sensors: CFG-RST GNSS {=str} sent", action);
+    } else {
+        warn!("sensors: CFG-RST GNSS {=str} write failed", action);
     }
+    sent
 }
 
 /// Start GNSS processing and configure the receiver for the fix interval and the power mode.
-async fn start_gnss(bus: &mut Bus, interval_s: u16, power: GpsPower) {
-    set_gnss_running(bus, true).await;
-    configure_m10(bus, interval_s).await;
-    set_power_mode(bus, power).await;
+/// Returns whether every write went out.
+async fn start_gnss(bus: &mut Bus, interval_s: u16, power: GpsPower) -> bool {
+    let started = set_gnss_running(bus, true).await;
+    let configured = configure_m10(bus, interval_s).await;
+    set_power_mode(bus, power).await && started && configured
 }
 
 /// Set the M10's tracking power mode: full power, or on-chip low-power tracking. Verify the
 /// `CFG-PM-OPERATEMODE` key and its value semantics on a new board (see
 /// [`ubx::KEY_PM_OPERATEMODE`]).
-async fn set_power_mode(bus: &mut Bus, power: GpsPower) {
+async fn set_power_mode(bus: &mut Bus, power: GpsPower) -> bool {
     let mode = if power == GpsPower::LowPower { 1u8 } else { 0u8 }; // 1 = PSMOO low-power, 0 = full
-    valset8(bus, "PM-OPERATEMODE", ubx::KEY_PM_OPERATEMODE, mode).await;
+    valset8(bus, "PM-OPERATEMODE", ubx::KEY_PM_OPERATEMODE, mode).await
 }
 
 /// Probe the BMP581 at its two possible addresses, returning the one that answers. `None` means
@@ -502,41 +528,48 @@ async fn configure_bmp581(bus: &mut Bus, addr: u8) -> bool {
 
 /// Send the M10 VALSET config sequence (RAM layer), confirming each with its UBX-ACK-ACK so a bad
 /// key is visible on RTT. Enables NAV-PVT on I²C at `interval_s`, disables NMEA, and arms TX-Ready.
-async fn configure_m10(bus: &mut Bus, interval_s: u16) {
+/// Returns whether every write went out.
+async fn configure_m10(bus: &mut Bus, interval_s: u16) -> bool {
     let meas_ms = interval_s.saturating_mul(1000).max(1000); // CFG-RATE-MEAS is the measurement period
-    valset8(bus, "I2COUTPROT-UBX", ubx::KEY_I2COUTPROT_UBX, 1).await;
-    valset8(bus, "I2COUTPROT-NMEA", ubx::KEY_I2COUTPROT_NMEA, 0).await;
-    valset8(bus, "MSGOUT-NAV_PVT_I2C", ubx::KEY_MSGOUT_NAV_PVT_I2C, 1).await;
-    valset16(bus, "RATE-MEAS", ubx::KEY_RATE_MEAS, meas_ms).await;
-    valset16(bus, "RATE-NAV", ubx::KEY_RATE_NAV, 1).await;
-    valset8(bus, "TXREADY-ENABLED", ubx::KEY_TXREADY_ENABLED, 1).await;
-    valset8(bus, "TXREADY-POLARITY", ubx::KEY_TXREADY_POLARITY, 0).await; // active-high
-    valset8(bus, "TXREADY-PIN", ubx::KEY_TXREADY_PIN, TXREADY_PIO).await;
-    valset16(bus, "TXREADY-THRESHOLD", ubx::KEY_TXREADY_THRESHOLD, TXREADY_THRESHOLD).await;
-    valset8(bus, "TXREADY-INTERFACE", ubx::KEY_TXREADY_INTERFACE, 0).await; // 0 = I²C
-    info!("SAM-M10Q configured: NAV-PVT @ {=u16}s on I²C, NMEA off, TX-Ready armed", interval_s);
+    let mut ok = valset8(bus, "I2COUTPROT-UBX", ubx::KEY_I2COUTPROT_UBX, 1).await;
+    ok &= valset8(bus, "I2COUTPROT-NMEA", ubx::KEY_I2COUTPROT_NMEA, 0).await;
+    ok &= valset8(bus, "MSGOUT-NAV_PVT_I2C", ubx::KEY_MSGOUT_NAV_PVT_I2C, 1).await;
+    ok &= valset16(bus, "RATE-MEAS", ubx::KEY_RATE_MEAS, meas_ms).await;
+    ok &= valset16(bus, "RATE-NAV", ubx::KEY_RATE_NAV, 1).await;
+    ok &= valset8(bus, "TXREADY-ENABLED", ubx::KEY_TXREADY_ENABLED, 1).await;
+    ok &= valset8(bus, "TXREADY-POLARITY", ubx::KEY_TXREADY_POLARITY, 0).await; // active-high
+    ok &= valset8(bus, "TXREADY-PIN", ubx::KEY_TXREADY_PIN, TXREADY_PIO).await;
+    ok &= valset16(bus, "TXREADY-THRESHOLD", ubx::KEY_TXREADY_THRESHOLD, TXREADY_THRESHOLD).await;
+    ok &= valset8(bus, "TXREADY-INTERFACE", ubx::KEY_TXREADY_INTERFACE, 0).await; // 0 = I²C
+    if ok {
+        info!("SAM-M10Q configured: NAV-PVT @ {=u16}s on I²C, NMEA off, TX-Ready armed", interval_s);
+    }
+    ok
 }
 
-/// Build and send one single-key u8 VALSET, and read back its ACK.
-async fn valset8(bus: &mut Bus, name: &str, key: u32, val: u8) {
+/// Build and send one single-key u8 VALSET, and read back its ACK. Returns whether the write went
+/// out.
+async fn valset8(bus: &mut Bus, name: &str, key: u32, val: u8) -> bool {
     let mut frame = [0u8; 20];
-    let Some(n) = ubx::valset_u8(&mut frame, key, val) else { return };
-    send_valset(bus, name, &frame[..n]).await;
+    let Some(n) = ubx::valset_u8(&mut frame, key, val) else { return false };
+    send_valset(bus, name, &frame[..n]).await
 }
 
-/// Build and send one single-key u16 VALSET, and read back its ACK.
-async fn valset16(bus: &mut Bus, name: &str, key: u32, val: u16) {
+/// Build and send one single-key u16 VALSET, and read back its ACK. Returns whether the write
+/// went out.
+async fn valset16(bus: &mut Bus, name: &str, key: u32, val: u16) -> bool {
     let mut frame = [0u8; 21];
-    let Some(n) = ubx::valset_u16(&mut frame, key, val) else { return };
-    send_valset(bus, name, &frame[..n]).await;
+    let Some(n) = ubx::valset_u16(&mut frame, key, val) else { return false };
+    send_valset(bus, name, &frame[..n]).await
 }
 
-/// Write a VALSET frame to the M10, then read back and log its UBX-ACK-ACK or NAK. A missing ACK
-/// is logged and not fatal; the receiver may still have applied it.
-async fn send_valset(bus: &mut Bus, name: &str, frame: &[u8]) {
+/// Write a VALSET frame to the M10, then read back and log its UBX-ACK-ACK or NAK. Returns whether
+/// the write went out. A missing ACK is logged and not fatal; the receiver may still have applied
+/// it.
+async fn send_valset(bus: &mut Bus, name: &str, frame: &[u8]) -> bool {
     if bus.write(M10_ADDR, frame).await.is_err() {
         warn!("M10 VALSET {=str}: I²C write failed", name);
-        return;
+        return false;
     }
     // Give the receiver a moment to queue the ACK, then drain and scan for it.
     Timer::after_millis(20).await;
@@ -547,6 +580,7 @@ async fn send_valset(bus: &mut Bus, name: &str, frame: &[u8]) {
         Some(false) => warn!("M10 VALSET {=str}: NAK (bad key/value?)", name),
         None => debug!("M10 VALSET {=str}: no ACK yet (continuing)", name),
     }
+    true
 }
 
 /// Scan a DDC read for a UBX-ACK answering CFG-VALSET. `None` means no ACK frame is present.
