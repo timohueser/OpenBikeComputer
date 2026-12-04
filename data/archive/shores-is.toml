@@ -1,0 +1,4 @@
+name = "Vistgerðir á Íslandi – ferskvatn og fjörur, edition 1.1"
+sources = ["shores-is"]
+coverage = "Iceland"
+urls = ["https://atlas.lmi.is/heikir/downloadData/natt_vg25_1_1_utg_epsg_3057.zip"]

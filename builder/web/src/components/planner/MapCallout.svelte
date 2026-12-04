@@ -12,7 +12,7 @@
     import PlaceDetails from './PlaceDetails.svelte';
     import { radioKey } from '../../lib/ui/Segmented.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
-    import { canMoveLoopStart, hasEndpoints as endpointsChosen, maxRidingDays, multiDay, planView, provisionalDays, type Day, type LegMode, type Place, type RoutePoint, type Trip } from '../../lib/planner/editor';
+    import { canMoveLoopStart, hasEndpoints as endpointsChosen, multiDay, planView, provisionalDays, spotNights, type Day, type LegMode, type Place, type RoutePoint, type Trip } from '../../lib/planner/editor';
     import { nearestProgress, type Coordinate } from '../../lib/planner/geo';
     import type { RoutingLine } from '../../lib/planner/routing';
     import { distanceIn, heightIn, heightUnit } from '../../lib/settings/format';
@@ -85,16 +85,19 @@
 
     let renaming = $state(false);
     let renameButton = $state<HTMLButtonElement>();
-    // svelte-ignore state_referenced_locally
-    let sleepDay = $state(night);
 
-    const sleeps = $derived(hasEndpoints && days.length > 0 && multi);
+    // While the line of this trip is calculated, `days` are those of an earlier line: a spot waits for its own.
+    const progress = $derived(coordinate && multi && line ? nearestProgress(planView(trip, line).coordinates, coordinate) : null);
+    const sleepNights = $derived(progress === null ? [] : spotNights(days, progress));
+    let stepped = $state<number>();
+    /** The night the rider stepped to, else the day the rider works on when the spot can end it, else the nearer end of its day. */
+    const sleepDay = $derived([stepped, night].find(n => n !== undefined && sleepNights.includes(n))
+        ?? sleepNights.reduce((a, b) => Math.abs(days[b - 1].to - progress!) < Math.abs(days[a - 1].to - progress!) ? b : a, sleepNights[0]));
+    const sleeps = $derived(hasEndpoints && sleepNights.length > 0);
     /** A spot picked for the night, or a place with beds or pitches: the night is its likely use. */
     const sleepFirst = $derived(!place || ['camp', 'hotel', 'shelter'].includes(place.category));
-    const preview = $derived.by(() => {
-        if (!coordinate || sleepDay >= days.length) return null;
-        return provisionalDays(trip, line, sleepDay, nearestProgress(planView(trip, line).coordinates, coordinate))[sleepDay - 1];
-    });
+    const preview = $derived(sleeps ? provisionalDays(trip, line, sleepDay, progress!)[sleepDay - 1] : null);
+    const removeTile: Tile = { id: 'remove', label: 'Remove', name: 'Remove point', icon: 'trash', note: 'Removes this point.', key: 'Delete', danger: true, run: () => onRemove() };
     const figures = (day: { distance: number; ascent: number }) => `${distanceIn(day.distance * 1000).toFixed(1)} ${settings.units} ↑ ${Math.round(heightIn(day.ascent))} ${heightUnit()}`;
 
     const startTile = (short: boolean): Tile => ({ id: 'start', label: short ? 'Start' : 'Start here', name: 'Start here', path: START, note: 'The route starts here.', run: () => onEndpoint?.('start') });
@@ -105,7 +108,7 @@
         if (!hasEndpoints) return ends;
         return [
             ...place ? [{ id: 'visit', label: place.category === 'peak' ? 'Ride over it' : 'Visit', name: place.category === 'peak' ? undefined : 'Add visit', icon: 'flag', note: 'A stop on the route.', key: 'V', run: () => onAddVisit(place) }] : [],
-            ...sleeps ? [{ id: 'sleep', label: 'Sleep', name: 'Sleep here', icon: 'camp', note: `Day ${sleepDay} ends here.`, key: 'N', disabled: sleepDay >= maxRidingDays, run: () => onStay(sleepDay) }] : [],
+            ...sleeps ? [{ id: 'sleep', label: 'Sleep', name: 'Sleep here', icon: 'camp', note: `Day ${sleepDay} ends here.`, key: 'N', run: () => onStay(sleepDay) }] : [],
             ...ends,
         ];
     });
@@ -233,13 +236,12 @@
                 {@const pinned = days[sleepDay - 1]?.pinned}
                 <div class="night">
                     <span class="stepper">
-                        <button type="button" aria-label="Earlier day" disabled={sleepDay <= 1} onclick={() => sleepDay--}><Icon name="chevron" size={13} /></button>
+                        <button type="button" aria-label="Earlier day" disabled={sleepDay <= sleepNights[0]} onclick={() => stepped = sleepDay - 1}><Icon name="chevron" size={13} /></button>
                         <span>Day {sleepDay}</span>
-                        <button type="button" aria-label="Later day" disabled={sleepDay >= days.length} onclick={() => sleepDay++}><Icon name="chevron" size={13} /></button>
+                        <button type="button" aria-label="Later day" disabled={sleepDay >= sleepNights[sleepNights.length - 1]} onclick={() => stepped = sleepDay + 1}><Icon name="chevron" size={13} /></button>
                     </span>
                     <span class="meta" role="status">
-                        {#if sleepDay >= maxRidingDays}A trip can have up to {maxRidingDays} riding days. Choose an earlier day.
-                        {:else}{#if pinned}replaces {pinned.label}{:else if sleepDay === days.length}adds a night{/if}{#if preview}{pinned || sleepDay === days.length ? ' · ' : 'would be '}<b>{figures(preview)}</b>{/if}{/if}
+                        {#if pinned}replaces {pinned.label}{/if}{#if preview}{pinned ? ' · ' : 'would be '}<b>{figures(preview)}</b>{/if}
                     </span>
                 </div>
             {/if}
@@ -268,9 +270,9 @@
                 </div>
             {/if}
             <div class="dock">
-                {#if typed}{@render says(hint, { text: types.find(type => type.value === point.kind)?.note ?? '' })}{/if}
-                <div class="split">
-                    {#if typed}
+                {#if typed}
+                    {@render says(hint, { text: types.find(type => type.value === point.kind)?.note ?? '' })}
+                    <div class="split">
                         <div class="track" role="radiogroup" aria-label="Point type" style:--n={types.length}>
                             {#each types as type, i (type.value)}
                                 <button type="button" class="tile" role="radio" aria-checked={point.kind === type.value} tabindex={point.kind === type.value || (i === 0 && !types.some(t => t.value === point.kind)) ? 0 : -1}
@@ -280,9 +282,13 @@
                                 </button>
                             {/each}
                         </div>
-                    {:else}{@render says(hint, { text: 'Drag the pin to move this point.' })}{/if}
-                    {@render tile({ id: 'remove', label: 'Remove', name: 'Remove point', icon: 'trash', note: 'Removes this point.', key: 'Delete', danger: true, run: onRemove })}
-                </div>
+                        {@render tile(removeTile)}
+                    </div>
+                {:else}
+                    <!-- The one action of an end lies straight over its pin, where the pointer that opened the popup is. -->
+                    {@render says(hint, { text: 'Drag the pin to move this point.' })}
+                    <div class="tiles" style:--n={1}>{@render tile({ ...removeTile, aim: true })}</div>
+                {/if}
             </div>
         {/if}
     {/snippet}

@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use super::archive::Archive;
+use super::pace::{self, Pace};
 use crate::date;
 use crate::sources::{Keep, Source};
 use crate::store::{self, Lock, Store};
@@ -66,9 +67,6 @@ const SMALL: Duration = Duration::from_secs(15);
 /// The longest time for a listing request: a page of bucket keys or the headers of an archive file.
 /// Chosen, not measured.
 const LISTING: Duration = Duration::from_secs(120);
-/// The longest wait that a server `Retry-After` gets. A server that asks for more does not answer
-/// within the retries of one run, so the download fails sooner and the next run resumes its part.
-const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// How long a retry wait sleeps between checks of [`STOPPED`].
 const SLICE: Duration = Duration::from_millis(100);
 
@@ -79,15 +77,15 @@ pub fn not_found(error: &str) -> bool {
 }
 
 /// Whether an error of [`Http::modified`] or [`Http::text`] says that the connection failed or
-/// timed out: upstream could not be asked.
+/// timed out, or that the pace sent no request: upstream could not be asked.
 pub fn unreachable(error: &str) -> bool {
     error.contains(UNREACHABLE)
 }
 
 const UNREACHABLE: &str = ": unreachable: ";
 
-/// Whether an error of this module says that upstream did not serve: no connection, a timeout, or
-/// HTTP 404, 408, 429 or 5xx.
+/// Whether an error of this module says that upstream did not serve: no connection, a timeout, a
+/// request that the pace did not send, or HTTP 404, 408, 429 or 5xx.
 pub fn outage(error: &str) -> bool {
     let status = error.rsplit_once("HTTP ").and_then(|(_, status)| status.parse::<u16>().ok());
     unreachable(error) || status.is_some_and(|status| matches!(status, 404 | 408 | 429 | 500..=599))
@@ -157,13 +155,64 @@ pub fn shown_in(text: &str) -> String {
     out
 }
 
-/// The error of a request that got no answer, marked when no connection was made or it timed out.
+static PACE: Pace = Pace::new();
+
+/// The error of a request that the pace did not send, because its host asked to wait.
+#[derive(Debug)]
+struct Held(String);
+
+impl std::fmt::Display for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Held {}
+
+/// Send `request` at the pace of its host, and learn that pace from the answer. After redirects the
+/// answer is the last host's, and it sets the pace of the host that was asked: each request to it
+/// takes that way.
+fn paced(
+    request: ureq::http::Request<ureq::SendBody<'_>>,
+    next: ureq::middleware::MiddlewareNext<'_>,
+) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
+    let Some(host) = request.uri().authority().map(ToString::to_string) else { return next.handle(request) };
+    loop {
+        match PACE.wait(&host, Instant::now()) {
+            Ok(wait) if wait.is_zero() => break,
+            Ok(_) if stopped() => return Err(ureq::Error::Other("the run stopped".into())),
+            Ok(wait) => std::thread::sleep(wait.min(SLICE)),
+            Err(left) => {
+                let held = Held(format!("{host} asked to wait, {} s more", left.as_secs()));
+                return Err(ureq::Error::Other(Box::new(held)));
+            }
+        }
+    }
+    let result = next.handle(request);
+    let now = Instant::now();
+    let Ok(response) = &result else {
+        PACE.silent(&host, now);
+        return result;
+    };
+    let hold = header(response, "retry-after").and_then(|value| retry_after(&value)).unwrap_or_default();
+    if !hold.is_zero() {
+        eprintln!("obc data: {host} asks to wait {} s", hold.as_secs());
+    }
+    if let Some(gap) = PACE.heard(&host, now, pace::gap(|name| header(response, name)), hold) {
+        eprintln!("obc data: {host} states a rate limit: requests to it start {:.1} s apart", gap.as_secs_f64());
+    }
+    result
+}
+
+/// The error of a request that got no answer, marked when no connection was made, it timed out, or the
+/// pace did not send it.
 fn no_answer(method: &str, url: &str, error: ureq::Error) -> String {
-    use ureq::Error::{ConnectProxyFailed, ConnectionFailed, HostNotFound, Io, Timeout};
+    use ureq::Error::{ConnectProxyFailed, ConnectionFailed, HostNotFound, Io, Other, Timeout};
     match error {
         Io(_) | Timeout(_) | HostNotFound | ConnectionFailed | ConnectProxyFailed(_) => {
             format!("{method} {url}{UNREACHABLE}{error}")
         }
+        Other(held) if held.is::<Held>() => format!("{method} {url}{UNREACHABLE}{held}"),
         error => format!("{method} {url}: {error}"),
     }
 }
@@ -187,7 +236,6 @@ pub struct S3Keys {
 
 enum Failure {
     Retry(String),
-    Wait(String, Duration),
     /// Retry, after a try that added bytes to a resumed part.
     Grew(String),
     Final(String),
@@ -225,6 +273,7 @@ impl Http {
         let config = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .user_agent(concat!("OpenBikeComputer obc-data/", env!("CARGO_PKG_VERSION")))
+            .middleware(paced)
             .timeout_connect(Some(Duration::from_secs(30)))
             .timeout_recv_response(Some(Duration::from_secs(60)))
             .timeout_recv_body(Some(BODY))
@@ -297,22 +346,34 @@ impl Http {
 
     fn head_within(&self, url: &str, timeout: Duration) -> Result<Head, String> {
         use ureq::ResponseExt;
-        let headers = |method, request| {
-            self.authorize(method, url, request)
-                .header("accept-encoding", "identity")
-                .config()
-                .timeout_global(Some(timeout))
-                .build()
-                .call()
-                .map_err(|e| no_answer(method, url, e))
+        // A 429 is tried again like a download: the pace of the host holds the next try back.
+        let headers = |method: &'static str| -> Result<_, String> {
+            let mut failures = 0;
+            loop {
+                let request = if method == "HEAD" { self.agent.head(url) } else { self.agent.get(url) };
+                let response = self
+                    .authorize(method, url, request)
+                    .header("accept-encoding", "identity")
+                    .config()
+                    .timeout_global(Some(timeout))
+                    .build()
+                    .call()
+                    .map_err(|e| no_answer(method, url, e))?;
+                failures += 1;
+                if response.status().as_u16() != 429 || failures == ATTEMPTS {
+                    return Ok(response);
+                }
+                eprintln!("obc data: {method} {}: HTTP 429 — retrying", shown(url));
+                pause(url, self.backoff * 2u32.pow(failures - 1))?;
+            }
         };
-        let response = headers("HEAD", self.agent.head(url))?;
+        let response = headers("HEAD")?;
         if response.status().as_u16() == 405 {
             return Ok(Head::default());
         }
         // A public download can redirect to a URL signed for GET. Read only the headers on that path.
         let (method, response) = if response.status().as_u16() == 403 && response.get_uri() != url {
-            ("GET", headers("GET", self.agent.get(url))?)
+            ("GET", headers("GET")?)
         } else {
             ("HEAD", response)
         };
@@ -496,19 +557,18 @@ impl Http {
         fs::create_dir_all(partial).map_err(|e| format!("{}: {e}", partial.display()))?;
         let mut failures = 0;
         loop {
-            let (why, grew, delay) = match self.attempt(url, part, validator, expect) {
+            let (why, grew) = match self.attempt(url, part, validator, expect) {
                 Ok(()) => break,
                 Err(Failure::Final(why)) => return Err(why),
-                Err(Failure::Retry(why)) => (why, false, Duration::ZERO),
-                Err(Failure::Wait(why, delay)) => (why, false, delay),
-                Err(Failure::Grew(why)) => (why, true, Duration::ZERO),
+                Err(Failure::Retry(why)) => (why, false),
+                Err(Failure::Grew(why)) => (why, true),
             };
             failures = if grew { 1 } else { failures + 1 };
             if failures == ATTEMPTS {
                 return Err(why);
             }
             eprintln!("obc data: {} — retrying", shown_in(&why));
-            pause(url, delay.min(RETRY_AFTER).max(self.backoff * 2u32.pow(failures - 1)))?;
+            pause(url, self.backoff * 2u32.pow(failures - 1))?;
         }
         let _ = fs::remove_file(validator);
         let (sha256, size) = match expect.md5 {
@@ -601,13 +661,7 @@ impl Http {
                 let _ = fs::remove_file(part);
                 return Err(Failure::Retry(format!("GET {url}: HTTP 416 to a resume at {have}")));
             }
-            408 | 429 | 500..=599 => {
-                let why = format!("GET {url}: HTTP {status}");
-                return Err(match header(&response, "retry-after").and_then(|value| retry_after(&value)) {
-                    Some(delay) => Failure::Wait(why, delay),
-                    None => Failure::Retry(why),
-                });
-            }
+            408 | 429 | 500..=599 => return Err(Failure::Retry(format!("GET {url}: HTTP {status}"))),
             _ => return Err(Failure::Final(format!("GET {url}: HTTP {status}"))),
         };
         if expect.bytes.is_some_and(|want| total.is_some_and(|total| total != want)) {
