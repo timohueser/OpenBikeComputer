@@ -2450,6 +2450,56 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "bedrock-mt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of the Maltese Islands, bedrock at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://data.europa.eu/api/hub/search/datasets/d77e0103-1e8d-4b9b-a0f8-76efaf249996"
+attribution = "Geological Map of the Maltese Islands, Continental Shelf Department and British Geological Survey, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://haleconnect.com/ows/services/org.1261.b67296ce-b2e4-4a5b-8ca5-be7b28ad7c0f_wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=ge:MappedFeature&sortBy=gml:identifier&count=1000&startIndex={part}" }
+extent = [14.18, 35.78, 14.58, 36.09]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "deposits-mt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of the Maltese Islands, superficial deposits at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://data.europa.eu/api/hub/search/datasets/46ccb3ca-2b51-4ff5-884f-f4b95c098365"
+attribution = "Geological Map of the Maltese Islands, Continental Shelf Department and British Geological Survey, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://haleconnect.com/ows/services/org.1261.a04d7574-5686-4878-a892-401d42b622ee_wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=ge:MappedFeature&count=1000" }
+extent = [14.19, 35.80, 14.57, 36.07]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "land-use-mt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Arable fields from Malta’s 10 m Land Use Attribute map 2021"
+licence = "CC-BY-4.0"
+licence_url = "https://data.europa.eu/api/hub/search/datasets/7f547b2b-147a-4242-bb20-23db3278aa16"
+attribution = "Land Use Attribute map 2021, Malta Planning Authority, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://malta.coverage.wetransform.eu/lua/ows?service=WCS&version=2.0.1&request=GetCoverage&coverageId=lua&format=image%2Ftiff" }
+extent = [14.15, 35.74, 14.63, 36.11]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "deposits-lv"
 kind = "data"
 group = "Land cover and imagery"

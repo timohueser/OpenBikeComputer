@@ -1367,6 +1367,21 @@
         }
       },
       {
+        "source": "land-use-mt",
+        "protocol": "raster",
+        "combine": "authority",
+        "on": ["grassland", "heath", "sparse"],
+        "legend": {"match": "code", "classes": [["2", "arable"]]}
+      },
+      {
+        "source": "deposits-mt",
+        "protocol": "vector",
+        "layer": "MappedFeature",
+        "field": "unit",
+        "combine": "refine",
+        "legend": {"match": "code", "classes": [["TALU-XVB", "scree"], ["BSA-S", "sand"], ["MBD-XSVZ", "beach"]]}
+      },
+      {
         "source": "deposits-lv",
         "protocol": "vector",
         "field": "litologija",
@@ -6310,6 +6325,25 @@
             ["e_Qp3_l", "unknown"]
           ]
         }
+      },
+      {
+        "source": "bedrock-mt",
+        "protocol": "vector",
+        "layer": "MappedFeature",
+        "field": "unit",
+        "combine": "authority",
+        "about": "Page bounds enclose the survey polygons sorted by gml:identifier. The nested unit distinguishes limestone with marly beds from the Blue Clay Formation.",
+        "parts": {
+          "0": [14.18, 35.80, 14.58, 36.09],
+          "1000": [14.18, 35.78, 14.56, 36.09]
+        },
+        "legend": {"match": "code", "classes": [
+          ["BC-MDSI", "marl-clay"], ["Gl-LMST", "limestone"], ["Gm-CMLS", "marl-clay"],
+          ["Gu-LMCM", "limestone-marl"], ["GS-CSLM", "sandstone"], ["LCa-LMST", "limestone"],
+          ["LCim-LMST", "limestone"], ["LCm-CMLS", "limestone-marl"], ["LCx-LMST", "limestone"],
+          ["SL-CMLS", "limestone"], ["UCgi-LMCM", "limestone-marl"], ["UCgm-SLMST", "limestone"],
+          ["UCm-LMST", "limestone"], ["UCtm-LMST", "limestone"], ["UCtp-LMST", "limestone"]
+        ]}
       },
       {
         "source": "geology-no-250k",
