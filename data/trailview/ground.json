@@ -1057,6 +1057,26 @@
         }
       },
       {
+        "source": "state-land-rs-kraljevo",
+        "protocol": "vector",
+        "field": "Kultura",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "Cadastral use precedes the parcel grade. The land designation can differ from its use.",
+        "legend": {"match": "prefix", "classes": [
+          ["PASNJAK ", "pasture"], ["VOCNJAK ", "orchard"], ["VINOGRAD ", "vineyard"]
+        ]}
+      },
+      {
+        "source": "orchards-rs-nis",
+        "protocol": "vector",
+        "field": "maticnibrojko",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "Every polygon in the orchard layer is an orchard parcel. Its cadastral municipality identifier begins with 7.",
+        "legend": {"match": "prefix", "classes": [["7", "orchard"]]}
+      },
+      {
         "source": "vineyards-me",
         "protocol": "vector",
         "layer": "Vineyards",
@@ -4276,6 +4296,32 @@
             ["ashBrecciaBombOrBlockTephra", "cinder-scoria"]
           ]
         }
+      },
+      {
+        "source": "geology-rs",
+        "protocol": "vector",
+        "layer": "GeoloskaJedinica",
+        "field": "OBJECTID",
+        "combine": "authority",
+        "about": "The polygon's principal constituents must resolve to one lithology. Where none dominates, all named constituents must agree.",
+        "legend": {"match": "code", "classes": [
+          ["krečnjak", "limestone"], ["granit", "granite"], ["granodiorit", "granite"],
+          ["kvarc_diorit", "granite"], ["monconit", "granite"], ["gabro", "dolerite"],
+          ["peridotit", "dolerite"], ["serpentinit", "dolerite"], ["ultramafitske magmatske stene", "dolerite"],
+          ["andezit", "basalt-lava"], ["rioliti", "felsic-lava"], ["uškriljena_metamorfna stena", "schist-slate-shale"]
+        ]}
+      },
+      {
+        "source": "soils-rs-kraljevo",
+        "protocol": "vector",
+        "field": "NAZIV_ZEML",
+        "combine": "authority",
+        "about": "Only soil names identifying the parent rock refine the lithology.",
+        "legend": {"match": "word", "classes": [
+          ["na dijabazu", "dolerite"], ["na dacitu", "felsic-lava"], ["na krecnjaku", "limestone"],
+          ["na granitu", "granite"], ["na serpentinu", "dolerite"], ["na andezitu", "basalt-lava"],
+          ["na filitima", "schist-slate-shale"], ["na skriljcima", "schist-slate-shale"]
+        ]}
       },
       {
         "source": "egt-bedrock-ee-200k",

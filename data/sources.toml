@@ -2184,6 +2184,74 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-rs"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Constituent lithology of national geological units at 1:500,000"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Geology of Serbia 1:500,000, OneGeology, Ministry of Mining and Energy of the Republic of Serbia. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/geologija-srbije-1-500000-projekat-jedna-geologija-onegeology/20170213-135308/SRB_OpenData_Geology_xml_i_json.zip, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/geologija-srbije-1-500000-projekat-jedna-geologija-onegeology/20170213-135308/SRB_OpenData_Geology_xml_i_json.zip" }
+extent = [18.8149, 41.8525, 23.0065, 46.1901]
+version = "digest"
+start = "5bfcd8db3102761e4092384ccda91140f63724472792ef8b289fac06a2c3748b"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "state-land-rs-kraljevo"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Cadastral pasture, orchard and vineyard use on state land"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Kraljevo state land parcels, City of Kraljevo. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/zemljishte/20220207-033615/kraljevo-drzavnozemljiste-poli.geojson, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/zemljishte/20220207-033615/kraljevo-drzavnozemljiste-poli.geojson" }
+extent = [20.3405, 43.3912, 20.9536, 43.879]
+version = "digest"
+start = "4a4fae00176bed0b7780661828507453ea6e663241509bfa97eb25240b25db9b"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "orchards-rs-nis"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Cadastral orchard polygons for TrailView ground material"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Niš orchards, City of Niš. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/poljoprivreda/20210421-031439/votshnjatsi.geojson, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/poljoprivreda/20210421-031439/votshnjatsi.geojson" }
+extent = [21.7316, 43.2657, 22.1442, 43.4794]
+version = "digest"
+start = "1d553f33975de0b8c4eb58f0b151859f3cb98fabff00ae55fd14b3435ffae5e4"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "soils-rs-kraljevo"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Soil survey parent rock for local TrailView lithology"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Kraljevo pedology, City of Kraljevo. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/zemljishte/20220207-033635/kraljevo-pedologija-poli.geojson, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/zemljishte/20220207-033635/kraljevo-pedologija-poli.geojson" }
+extent = [20.3243, 43.3883, 20.9618, 43.8813]
+version = "digest"
+start = "1e4164d26e255190f8a333de5834187a05cfb71304aae7fee4e075adc51a884f"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "vineyards-me"
 kind = "data"
 group = "Land cover and imagery"
