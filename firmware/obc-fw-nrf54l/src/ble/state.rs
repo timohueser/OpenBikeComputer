@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embassy_sync::signal::Signal;
-use obc_ble::radio_policy::{RadioPolicy, SensorActivity};
+use obc_ble::radio_policy::{RadioPolicy, SensorActivity, UsbEvent};
 
 #[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
 pub(crate) enum LinkState {
@@ -110,12 +110,10 @@ pub fn app_ble_status() -> obc_app::BleStatus {
     obc_app::BleStatus { link, passkey: s.passkey, paired: s.paired }
 }
 
-/// Cable-level radio interlock. Active BLE radio work and the nRF54L sEMMC card engine have been
-/// seen to corrupt card commands when they overlap, so USB map transfers own the radio for the whole
-/// time J3 has VBUS. Starts inhibited, so a cable present at boot cannot race the first
-/// advertisement; the USB task releases it once it has sampled VBUS low.
+/// The rider's switch, the sensor discovery intent, and the USB host interlock: the radio parks
+/// while an awake computer has configured the device over J3. Power alone changes nothing.
 static RADIO_POLICY: BlockingMutex<CriticalSectionRawMutex, Cell<RadioPolicy>> =
-    BlockingMutex::new(Cell::new(RadioPolicy::new(true, true)));
+    BlockingMutex::new(Cell::new(RadioPolicy::new(true)));
 
 /// Edge for the lifecycle loop, signalled whenever effective radio permission changes, so advertise and
 /// serve phases can wake, re-check the level, and wind the radio up or down. The level is the
@@ -147,10 +145,10 @@ pub(crate) fn seed_radio_enabled(enabled: bool) {
     });
 }
 
-/// Inhibit active phone advertising/connections and sensor scanning while USB has VBUS. This does
-/// not overwrite the rider's persisted switch: removing the cable restores its effective level.
-pub(crate) fn set_usb_radio_inhibited(inhibited: bool) {
-    update_radio(|policy| policy.set_usb_inhibited(inhibited));
+/// Feed the USB host's state to the interlock. It does not overwrite the rider's persisted switch:
+/// when the host goes, the switch's level returns.
+pub(crate) fn usb_host_event(event: UsbEvent) {
+    update_radio(|policy| policy.on_usb(event));
 }
 
 /// The effective radio level after applying the rider switch and USB interlock.
