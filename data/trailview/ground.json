@@ -2080,6 +2080,30 @@
         }
       },
       {
+        "source": "habitats-be-bru",
+        "protocol": "vector",
+        "field": "eu_hab_fr",
+        "combine": "authority",
+        "about": "Only the wet tall-herb subtype of 6430 is wet grassland. The forest-edge subtype leaves cover intact.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["6430 Mégaphorbiaies sous-type humide", "wet-grassland"],
+            ["HIR Prairie à Populage", "wet-grassland"],
+            ["HIR Prairie à Potentille", "wet-grassland"],
+            ["6510", "rough-grass"],
+            ["HIR Prairie à Agrostis", "rough-grass"],
+            ["9120", "broadleaf-forest"],
+            ["9130", "broadleaf-forest"],
+            ["9160", "broadleaf-forest"],
+            ["9190", "broadleaf-forest"],
+            ["91E0", "broadleaf-forest"],
+            ["HIR Roselières", "marsh"],
+            ["HIR Magnocariçaie", "marsh"]
+          ]
+        }
+      },
+      {
         "source": "carhab-fr",
         "protocol": "vector",
         "layer": "habitats_carhab",
@@ -3985,6 +4009,43 @@
             ["schiste", "schist-slate-shale"],
             ["tuf volcanique", "tuff"],
             ["tufs volcaniques", "tuff"]
+          ]
+        }
+      },
+      {
+        "source": "geology-be-wal",
+        "protocol": "arcgis-features",
+        "field": "FORM_MOTS_CLES",
+        "combine": "authority",
+        "about": "The polygon service joins each sheet formation to its descriptive rock keywords. Only single rock families replace the coarser geology. Alluvium, unconsolidated deposits and mixed formations retain the fallback.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["calcaires", "limestone"],
+            ["calcaires ", "limestone"],
+            ["calcaires à cherts", "limestone"],
+            ["calcaires, calcaires à cherts", "limestone"],
+            ["travertin", "limestone"],
+            ["dolomies", "dolomite"],
+            ["dolomies oolithiques", "dolomite"],
+            ["dolomies à cherts", "dolomite"],
+            ["craies", "chalk"],
+            ["grès", "sandstone"],
+            ["grès dolomitiques", "sandstone"],
+            ["arkoses", "sandstone"],
+            ["quartzites", "quartzite"],
+            ["conglomérats", "conglomerate"],
+            ["phyllades", "schist-slate-shale"],
+            ["schistes", "schist-slate-shale"],
+            ["phyllades, schistes", "schist-slate-shale"],
+            ["quartzophyllades, phyllades", "schist-slate-shale"],
+            ["phyllades, quartzophyllades", "schist-slate-shale"],
+            ["rhyolites", "felsic-lava"],
+            ["dacites", "felsic-lava"],
+            ["marnes", "marl-clay"],
+            ["siltites", "marl-clay"],
+            ["argilites, siltites", "marl-clay"],
+            ["argilites, marnes", "marl-clay"]
           ]
         }
       },

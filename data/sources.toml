@@ -2932,3 +2932,36 @@ extent = [2.75, 49.45, 6.5, 50.85]
 version = "digest"
 keep = "archive"
 redistribute = true
+
+[[source]]
+id = "geology-be-wal"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Walloon geological sheets at 1:25 000 for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Carte géologique de Wallonie © Service public de Wallonie (SPW), adapted for TrailView"
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://geoservices.wallonie.be/arcgis/rest/services/SOL_SOUS_SOL/CARTE_GEOLOGIQUE_SIMPLE/MapServer/13" }
+extent = [2.75, 49.45, 6.5, 50.85]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "habitats-be-bru"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Brussels Natura 2000 habitat polygons for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Habitats Natura 2000 © Bruxelles Environnement, adapted for TrailView"
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geoservices-others.irisnet.be/geoserver/BELBSecured/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=BELBSecured:natura_2000_habitat&outputFormat=application%2Fjson&srsName=EPSG%3A4326" }
+extent = [4.24, 50.75, 4.49, 50.92]
+version = "digest"
+keep = "store"
+redistribute = true
