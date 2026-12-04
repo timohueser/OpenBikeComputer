@@ -18,13 +18,18 @@ use embassy_time::{Duration, Instant};
 const REPEAT_THRESHOLD: u8 = 21;
 const PROPORTION_CUTOFF: u16 = 311;
 
+/// Nordic's `RNG_CLKDIV`; the reset value 0xFFF samples 17 times slower. Nordic's other writes
+/// (initial wait 512, switch-off timer 0, FIFO threshold 3) equal the reset values, so the fill
+/// writes exactly what Nordic's driver writes.
+const SAMPLING_PERIOD: u16 = 241;
+
 /// 128-bit blocks per conditioning run, Nordic's `RNG_NB_128BIT_BLOCKS`. The field must not be 0.
 const NB_128BIT_BLOCKS: u8 = 4;
 
-/// The whole fill, restarts included. Chosen: the controller's callback asks for at most 255
-/// bytes, and on the DK a start-up test plus one 16-byte block took at most about 32 ms (measured
-/// on 6f78d5b), so the largest healthy fill is about 0.5 s; this is twice that. Past it the noise
-/// source counts as dead, and a panic beats spinning until the watchdog.
+/// The whole fill, restarts included. Chosen: on the DK a fill of up to 12 bytes, start-up test
+/// included, took about 2 ms (measured on 954df3192 plus this divider, debug-uart), so even the
+/// callback's largest request of 255 bytes stays far below a second. Past it the noise source
+/// counts as dead, and a panic beats spinning until the watchdog.
 const FILL_DEADLINE: Duration = Duration::from_secs(1);
 
 pub struct Trng {
@@ -51,8 +56,7 @@ impl Trng {
         pac::CRACEN.enable().write(|w| w.set_rng(true));
         rng.repeatthreshold().write(|w| w.set_repeatthreshold(REPEAT_THRESHOLD));
         rng.proptestcutoff().write(|w| w.set_proptestcutoff(PROPORTION_CUTOFF));
-        // SAMPLINGPERIOD stays at its reset 0xFFF: slower than Nordic's 241, never less entropy per
-        // sample, so the 1-bit cut-offs above stay valid.
+        rng.samplingperiod().write(|w| w.set_samplingperiod(SAMPLING_PERIOD));
         control(true, false);
         for chunk in dest.chunks_mut(4) {
             let word = loop {
