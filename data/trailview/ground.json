@@ -1884,6 +1884,59 @@
         }
       },
       {
+        "source": "bdot-pl-wood",
+        "protocol": "vector",
+        "field": "KATEGORIA",
+        "combine": "authority",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["iglasty", "needleleaf-forest"],
+            ["liściasty", "broadleaf-forest"],
+            ["mieszany", "mixed-forest"]
+          ]
+        }
+      },
+      {
+        "source": "bdot-pl-orchard",
+        "protocol": "vector",
+        "field": "RODZAJ",
+        "combine": "authority",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["sad", "orchard"]
+          ]
+        }
+      },
+      {
+        "source": "bdot-pl-scrub",
+        "protocol": "vector",
+        "field": "RODZAJ",
+        "combine": "authority",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["kosodrzewina", "scrub"],
+            ["krzewy", "scrub"]
+          ]
+        }
+      },
+      {
+        "source": "bdot-pl-scree",
+        "protocol": "vector",
+        "field": "RODZAJ",
+        "combine": "authority",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["piarg, usypisko lub rumowisko skalne", "scree"],
+            ["teren kamienisty", "sparse"],
+            ["teren piaszczysty lub żwirowy", "sparse"]
+          ]
+        }
+      },
+      {
         "source": "land-cover-be",
         "protocol": "archive-features",
         "layer": "LC_landcoverzone",
