@@ -2498,6 +2498,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "wetlands-fi"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Finnish open peatbogs, shore wetlands and reeds at 10 m for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://ckan.ymparisto.fi/dataset/maanpeite-soilla-ja-rantakosteikoilla"
+attribution = "Land Cover on Wetlands © Syke, National Land Survey of Finland and Luke, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://wwwd3.ymparisto.fi/d3/gis_data/spesific/kosteikot.zip" }
+extent = [19, 59.5, 31.7, 70.2]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-se-2018"
 kind = "data"
 group = "Land cover and imagery"
