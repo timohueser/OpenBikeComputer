@@ -53,15 +53,20 @@ pub(crate) async fn show_boot_fault(display: &mut MapDisplay, fault: obc_app::Bo
     let _ = display.present_frame(None).await;
 }
 
-/// Keep the recovery UI and its restart control live while USB replaces an unreadable map.
+/// Keep the recovery UI and its restart control live while USB replaces an unreadable map. It
+/// feeds `wdt` when given one; `main` withholds it on an update trial, so the dog rolls it back.
 pub(crate) async fn run_map_recovery(
     display: &mut MapDisplay,
     led: &mut Output<'static>,
+    mut wdt: Option<&mut embassy_nrf::wdt::WatchdogHandle>,
     fault: obc_app::BootFault,
 ) -> ! {
     let mut recovery = obc_app::fault::BootRecovery::new(fault);
     let mut redraw = true;
     loop {
+        if let Some(h) = wdt.as_mut() {
+            h.pet();
+        }
         let transfer = crate::link::map_transfer_state();
         // A queued press cannot accept a success page that has not reached the display.
         let changed = recovery.update(transfer);

@@ -21,6 +21,7 @@ import time
 import urllib.parse
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -246,7 +247,7 @@ class Units(Burn):
     file is a GeoPackage or a zipped Shapefile by its name, else GeoJSON, as the answer of a WFS whose
     name is its query; a store object has no extension."""
 
-    def __init__(self, files, entry, bounds, legend, path):
+    def __init__(self, files, entry, bounds, legend, path, *, where=None):
         import pyogrio
         import shapely
         from pyproj import Transformer
@@ -274,7 +275,7 @@ class Units(Burn):
                                          Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
                 box, to_tiles = transformers[crs]
                 for skip in itertools.count(0, UNITS_CHUNK):
-                    _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box,
+                    _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box, where=where,
                                                             skip_features=skip, max_features=UNITS_CHUNK, **options)
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
                     geometries = shapely.from_wkb(wkb)
@@ -312,6 +313,15 @@ def guek250_codes(archive, legend):
 
 def vector_files(files, entry, scratch):
     """Keep an unpacked part beside the output only while it is being read."""
+    if entry["source"] == "habitats-be-vlg":
+        # The store holds the Shapefile components by digest. OGR needs their original sibling names.
+        with tempfile.TemporaryDirectory(dir=scratch) as work:
+            for part in entry["parts"]:
+                (Path(work) / part).symlink_to(Path(files[part]).resolve())
+            dataset = Path(work) / "bwk.vrt"
+            dataset.write_bytes(Path(__file__).with_name("bwk.vrt").read_bytes())
+            yield dataset.name, dataset
+        return
     for name, source in sorted(files.items()):
         with open(source, "rb") as head:
             # By its signature: a store file's name is the last part of its URL, which may have no suffix.
@@ -394,7 +404,7 @@ class Raster:
     value is the native class that `values` names for it. With `member`, a zip's GeoTIFF is the one whose
     name it matches. A 16-bit raster is read as 16 bits, as its classes run past 255."""
 
-    def __init__(self, entry, files, legend, vocabulary, scratch):
+    def __init__(self, entry, files, legend, vocabulary, scratch, mask=None):
         import shutil
 
         import rasterio
@@ -416,10 +426,17 @@ class Raster:
                 widths.append(np.dtype(src.dtypes[0]))
         self.dtype = np.result_type(np.uint8, *widths)
         self.table = legend.table(entry.get("values"), np.iinfo(self.dtype).max + 1)
+        self.native = partial(raster, self.paths, dtype=self.dtype)
+        self.mask = mask
+        self.accepted = entry.get("mask", {}).get("values", [])
 
     def __call__(self, tile):
-        codes = self.table[raster(self.paths, tile.transform, dtype=self.dtype)]
-        return self.vocabulary.round_shores(codes, self.px_m, tile.texel) if self.px_m else codes
+        codes = self.table[self.native(tile.transform)]
+        if self.px_m:
+            codes = self.vocabulary.round_shores(codes, self.px_m, tile.texel)
+        if self.mask is not None:
+            codes[~np.isin(self.mask.native(tile.transform), self.accepted)] = 0
+        return codes
 
 
 class Map:
@@ -459,6 +476,21 @@ class Heath:
         return out
 
 
+class CzechBedrock:
+    """The national map omits superficial deposits that EGDI maps above the same bedrock.
+    Both maps use the Czech legend key: n_leg_id 112 in GEOČR500 is GU112 in EGDI."""
+
+    def __init__(self, bedrock, egdi, bounds, legend, path):
+        self.bedrock = bedrock
+        entry = {"source": "egdi-geology", "layer": "GeologicUnitView", "field": "geolunitid"}
+        units = {f"GU{int(native):03}": rock for native, rock in legend.classes}
+        self.surface = Units(egdi, entry, bounds, lambda value: units.get(value, 0), path, where="country = 'CZ-CGS'")
+
+    def __call__(self, tile):
+        rock = self.bedrock(tile)
+        return np.where(rock == self.surface(tile), rock, 0)
+
+
 class Survey:
     """The sources of one `survey`, coarsest first: at each texel the finest that names a class proposes."""
 
@@ -485,6 +517,8 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
     burnt = iter(osm_polygons(osm, on_osm) if on_osm else [])
     steps, scratch = [], tempfile.mkdtemp(prefix="ground-")
     surveys = {}
+    masks = {}
+    needed_masks = {entry["mask"]["source"] for entry in entries if "mask" in entry}
     for index, entry in enumerate(entries):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
@@ -493,15 +527,34 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if protocol == "osm":
             propose = next(burnt)
         elif protocol == "raster":
-            propose = Raster(entry, found, legend, vocabulary, Path(scratch))
+            mask = entry.get("mask")
+            if mask and mask["source"] not in masks:
+                continue
+            propose = Raster(entry, found, legend, vocabulary, Path(scratch), masks[mask["source"]] if mask else None)
+            if entry["source"] in needed_masks:
+                # The survey and its dependent map sample the same native pixels on this tile.
+                propose.native = lru_cache(maxsize=1)(propose.native)
+                masks[entry["source"]] = propose
         else:
             propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg")
+        if entry["source"] == "geology-cz":
+            propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
         if (name := entry.get("survey")) in surveys:
             surveys[name].sources.append(propose)
             continue
         if name:
             propose = surveys[name] = Survey(propose)
-        steps.append(Map(propose, entry["combine"], fine, keep, entry.get("reach_m", 0)))
+        protected = keep
+        if "on" in entry:
+            protected = keep + [code for name, code in codes.items() if name not in entry["on"]]
+        compatible = fine
+        if entry["source"] == "walous-be-wal":
+            # Tall crowns identify leaf type within woodland, including mixed stands. Herb cover
+            # can correct a field edge but does not displace a surveyed orchard, pasture or habitat.
+            woodland = ["forest", "mixed-forest", "broadleaf-forest", "needleleaf-forest"]
+            compatible = refinements({"broadleaf-forest": woodland, "needleleaf-forest": woodland,
+                                      "grassland": [*woodland, "arable"], "arable": [*woodland, "grassland"]}, codes)
+        steps.append(Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0)))
     return steps
 
 

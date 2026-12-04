@@ -356,6 +356,67 @@
         }
       },
       {
+        "source": "outcrops-fi",
+        "protocol": "vector",
+        "layer": "kallioalue",
+        "field": "kohdeluokka",
+        "combine": "refine",
+        "about": "The mapped polygon refines exposed ground before CORINE.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["34100", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "sand-stone-fields-fi",
+        "protocol": "vector",
+        "layer": "hietikko",
+        "field": "kohdeluokka",
+        "combine": "refine",
+        "about": "The mapped polygon refines exposed ground before CORINE.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["34300", "sand"]
+          ]
+        }
+      },
+      {
+        "source": "sand-stone-fields-fi",
+        "protocol": "vector",
+        "layer": "kivikko",
+        "field": "kohdeluokka",
+        "combine": "refine",
+        "about": "The mapped polygon refines exposed ground before CORINE.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["34700", "scree"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-fi-fells",
+        "protocol": "vector",
+        "layer": "LuTU2018_tunturiluontotyypit_alue",
+        "field": "LuTUkoodi",
+        "combine": "refine",
+        "about": "Only surveyed polygons name the habitat. The T01 woods type existing woodland and the scree types distinguish talus from bedrock.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["T01.", "broadleaf-forest"],
+            ["T04.", "heath"],
+            ["T06.01", "rough-grass"],
+            ["T06.02", "rough-grass"],
+            ["T11.07.01", "scree"],
+            ["T11.07.02", "scree"]
+          ]
+        }
+      },
+      {
         "source": "corine-land-cover",
         "survey": "corine",
         "protocol": "raster",
@@ -417,6 +478,58 @@
             ["42", "marsh"],
             ["43", "bog"],
             ["44", "bare-soil"]
+          ]
+        }
+      },
+      {
+        "source": "wetlands-fi",
+        "protocol": "raster",
+        "on": ["marsh", "bog", "salt-marsh"],
+        "mask": {"source": "land-cover-fi", "values": [41, 42, 43, 45, 46]},
+        "combine": "authority",
+        "about": "Older reed and shore mapping distinguishes marsh from open peatbog only inside a Finnish CORINE wetland on current wet ground. Wooded wetlands and open water keep their cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1", "bog"],
+            ["11", "marsh"],
+            ["12", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-fi-inventory",
+        "protocol": "raster",
+        "combine": "authority",
+        "on": ["scrub", "grassland", "sparse", "heath", "moss-lichen", "marsh", "bog"],
+        "about": "Field-layer observations refine open terrain. Woodland retains its tree cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["101", "bare-rock"],
+            ["104", "bare-rock"],
+            ["231", "moss-lichen"],
+            ["232", "heath"],
+            ["241", "heath"],
+            ["271", "moss-lichen"],
+            ["331", "marsh"],
+            ["332", "marsh"],
+            ["333", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-fi-natura",
+        "protocol": "raster",
+        "combine": "authority",
+        "on": ["scrub", "grassland", "heath", "rough-grass", "sparse"],
+        "about": "The mapped habitat distinguishes fell heath, fell meadow and flood meadow on open ground.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["4060", "heath"],
+            ["6150", "rough-grass"],
+            ["6450", "wet-grassland"]
           ]
         }
       },
@@ -1167,6 +1280,25 @@
         }
       },
       {
+        "source": "lpis-cz",
+        "protocol": "vector",
+        "layer": "DPB_VEREJNY_GUI_2026-08-01_epsg5514",
+        "field": "KULTURAKOD",
+        "combine": "refine",
+        "about": "Declared permanent and temporary grass, orchards and vineyards refine compatible cover. Arable land and hop yards can correct a coarse orchard. Fallow, nurseries and unspecified permanent cultures retain their cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["C", "arable"],
+            ["G", "pasture"],
+            ["R", "arable"],
+            ["S", "orchard"],
+            ["T", "pasture"],
+            ["V", "vineyard"]
+          ]
+        }
+      },
+      {
         "source": "living-england",
         "protocol": "archive-features",
         "layer": "main_LE2223_BGZ",
@@ -1774,6 +1906,184 @@
         }
       },
       {
+        "source": "walous-be-wal",
+        "protocol": "raster",
+        "member": "WAL_OCS_IA__2023.tif",
+        "combine": "refine",
+        "about": "The tall canopy types refine woodland. Rotating and year-round herb cover resolve field edges. An orchard remains an orchard, and perennial herb cover alone does not establish pasture.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["6", "arable"],
+            ["7", "grassland"],
+            ["8", "needleleaf-forest"],
+            ["9", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-be-vlg",
+        "protocol": "vector",
+        "field": "native",
+        "parts": {
+          "habitatmap.shp": [2.5, 50.67, 5.93, 51.52],
+          "habitatmap.shx": [2.5, 50.67, 5.93, 51.52],
+          "habitatmap.dbf": [2.5, 50.67, 5.93, 51.52],
+          "habitatmap.prj": [2.5, 50.67, 5.93, 51.52]
+        },
+        "combine": "authority",
+        "about": "A habitat must occupy over half the polygon. For a single ecotope, use the field survey label. Complexes and small landscape elements have no ecotope fallback.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1310", "salt-marsh"],
+            ["1320", "salt-marsh"],
+            ["1330", "salt-marsh"],
+            ["da", "salt-marsh"],
+            ["2110", "sand"],
+            ["2120", "sand"],
+            ["dm", "sand"],
+            ["2130", "rough-grass"],
+            ["6230", "rough-grass"],
+            ["6510", "rough-grass"],
+            ["2150", "heath"],
+            ["2310", "heath"],
+            ["4010", "heath"],
+            ["4030", "heath"],
+            ["ce", "heath"],
+            ["cg", "heath"],
+            ["2160", "scrub"],
+            ["2170", "scrub"],
+            ["2180", "broadleaf-forest"],
+            ["9110", "broadleaf-forest"],
+            ["9120", "broadleaf-forest"],
+            ["9130", "broadleaf-forest"],
+            ["9160", "broadleaf-forest"],
+            ["9190", "broadleaf-forest"],
+            ["91E0", "broadleaf-forest"],
+            ["91F0", "broadleaf-forest"],
+            ["6410", "wet-grassland"],
+            ["rbbhc", "wet-grassland"],
+            ["hc", "wet-grassland"],
+            ["7110", "bog"],
+            ["7120", "bog"],
+            ["7140", "bog"],
+            ["7210", "marsh"],
+            ["7230", "marsh"],
+            ["rbbmr", "marsh"],
+            ["mr", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-be-wal",
+        "protocol": "archive-features",
+        "layer": "NATURA_HN__HABITATS",
+        "field": "labelpourcent",
+        "combine": "authority",
+        "about": "Only a single EUNIS habitat covering the whole survey polygon replaces the material. Mosaics and superimposed habitats retain the underlying cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["D1.11(100)", "bog"],
+            ["D1.12(100)", "bog"],
+            ["D1.121(100)", "bog"],
+            ["D1.121a(100)", "bog"],
+            ["D1.121b(100)", "bog"],
+            ["D1.121c(100)", "bog"],
+            ["D2.38(100)", "bog"],
+            ["F4.1(100)", "heath"],
+            ["F4.11(100)", "heath"],
+            ["F4.11b(100)", "heath"],
+            ["F4.11c(100)", "heath"],
+            ["F4.13(100)", "heath"],
+            ["F4.1a(100)", "heath"],
+            ["F4.2(100)", "heath"],
+            ["F4.21(100)", "heath"],
+            ["F4.22(100)", "heath"],
+            ["F4.22a(100)", "heath"],
+            ["F4.22b(100)", "heath"],
+            ["F4.23(100)", "heath"],
+            ["F4.2b(100)", "heath"],
+            ["F4.2c(100)", "heath"],
+            ["E3.4(100)", "wet-grassland"],
+            ["E3.41(100)", "wet-grassland"],
+            ["E3.42(100)", "wet-grassland"],
+            ["E3.44(100)", "wet-grassland"],
+            ["E3.5(100)", "wet-grassland"],
+            ["E3.51(100)", "wet-grassland"],
+            ["E3.52(100)", "wet-grassland"],
+            ["E3.52a(100)", "wet-grassland"],
+            ["E3.52b(100)", "wet-grassland"],
+            ["D2.22(100)", "marsh"],
+            ["D5.1(100)", "marsh"],
+            ["D5.11(100)", "marsh"],
+            ["D5.2(100)", "marsh"],
+            ["D5.21(100)", "marsh"],
+            ["D5.21a(100)", "marsh"],
+            ["D5.21b(100)", "marsh"],
+            ["D5.21c(100)", "marsh"],
+            ["D5.21d(100)", "marsh"],
+            ["D5.21e(100)", "marsh"],
+            ["D5.21f(100)", "marsh"],
+            ["D5.21g(100)", "marsh"],
+            ["D5.3(100)", "marsh"],
+            ["G1.111(100)", "broadleaf-forest"],
+            ["G1.21(100)", "broadleaf-forest"],
+            ["G1.211(100)", "broadleaf-forest"],
+            ["G1.212(100)", "broadleaf-forest"],
+            ["G1.213(100)", "broadleaf-forest"],
+            ["G1.41(100)", "broadleaf-forest"],
+            ["G1.41b(100)", "broadleaf-forest"],
+            ["G1.51(100)", "broadleaf-forest"],
+            ["G1.61(100)", "broadleaf-forest"],
+            ["G1.62(100)", "broadleaf-forest"],
+            ["G1.62a(100)", "broadleaf-forest"],
+            ["G1.63b(100)", "broadleaf-forest"],
+            ["G1.71(100)", "broadleaf-forest"],
+            ["G1.8(100)", "broadleaf-forest"],
+            ["G1.82(100)", "broadleaf-forest"],
+            ["G1.911b(100)", "broadleaf-forest"],
+            ["G1.A15(100)", "broadleaf-forest"],
+            ["G1.A17(100)", "broadleaf-forest"],
+            ["G1.A27(100)", "broadleaf-forest"],
+            ["G1.A3(100)", "broadleaf-forest"],
+            ["G1.A41a(100)", "broadleaf-forest"],
+            ["G3.Fba(a)(100)", "needleleaf-forest"],
+            ["G3.Fcc(a)(100)", "needleleaf-forest"],
+            ["G3.Fbc(a)(100)", "needleleaf-forest"],
+            ["G3.Fcb(a)(100)", "needleleaf-forest"],
+            ["E2.23(100)", "rough-grass"],
+            ["E2.3b(100)", "rough-grass"],
+            ["E5.3(100)", "bracken"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-be-bru",
+        "protocol": "vector",
+        "field": "eu_hab_fr",
+        "combine": "authority",
+        "about": "Only the wet tall-herb subtype of 6430 is wet grassland. The forest-edge subtype leaves cover intact.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["6430 Mégaphorbiaies sous-type humide", "wet-grassland"],
+            ["HIR Prairie à Populage", "wet-grassland"],
+            ["HIR Prairie à Potentille", "wet-grassland"],
+            ["6510", "rough-grass"],
+            ["HIR Prairie à Agrostis", "rough-grass"],
+            ["9120", "broadleaf-forest"],
+            ["9130", "broadleaf-forest"],
+            ["9160", "broadleaf-forest"],
+            ["9190", "broadleaf-forest"],
+            ["91E0", "broadleaf-forest"],
+            ["HIR Roselières", "marsh"],
+            ["HIR Magnocariçaie", "marsh"]
+          ]
+        }
+      },
+      {
         "source": "carhab-fr",
         "protocol": "vector",
         "layer": "habitats_carhab",
@@ -2283,6 +2593,59 @@
             ["pyroclasticRock", "tuff"],
             ["pyroclasticMaterial", "cinder-scoria"],
             ["ashBrecciaBombOrBlockTephra", "cinder-scoria"]
+          ]
+        }
+      },
+      {
+        "source": "geology-cz",
+        "protocol": "vector",
+        "field": "n_leg_id",
+        "combine": "authority",
+        "about": "Czech Geological Survey legend keys distinguish calcareous sandstone, claystone and marl, quartz diorite and migmatite. Apply them where the Czech unit in EGDI confirms the same rock at the surface.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["109", "marl-clay"],
+            ["110", "marl-clay"],
+            ["112", "sandstone"],
+            ["115", "marl-clay"],
+            ["140", "marl-clay"],
+            ["389", "granite"],
+            ["414", "granite"]
+          ]
+        }
+      },
+      {
+        "source": "geology-fi",
+        "protocol": "arcgis-features",
+        "field": "ROCK_NAME_",
+        "combine": "authority",
+        "about": "The English lithological unit names type the underlying rock. An unclassified or unresolved unit keeps the European fallback.",
+        "legend": {
+          "match": "word",
+          "classes": [
+            ["granite", "granite"],
+            ["granitic", "granite"],
+            ["gneiss", "granite"],
+            ["granodiorite", "granite"],
+            ["tonalite", "granite"],
+            ["tonalitic", "granite"],
+            ["migmatite", "granite"],
+            ["diorite", "granite"],
+            ["gabbro", "dolerite"],
+            ["dolerite", "dolerite"],
+            ["amphibolite", "dolerite"],
+            ["quartzite", "quartzite"],
+            ["schist", "schist-slate-shale"],
+            ["phyllite", "schist-slate-shale"],
+            ["calcitic carbonate rock", "limestone"],
+            ["limestone", "limestone"],
+            ["dolomitic", "dolomite"],
+            ["basalt", "basalt-lava"],
+            ["rhyolite", "felsic-lava"],
+            ["dacite", "felsic-lava"],
+            ["sandstone", "sandstone"],
+            ["conglomerate", "conglomerate"]
           ]
         }
       },
@@ -3626,6 +3989,43 @@
             ["schiste", "schist-slate-shale"],
             ["tuf volcanique", "tuff"],
             ["tufs volcaniques", "tuff"]
+          ]
+        }
+      },
+      {
+        "source": "geology-be-wal",
+        "protocol": "arcgis-features",
+        "field": "FORM_MOTS_CLES",
+        "combine": "authority",
+        "about": "The polygon service joins each sheet formation to its descriptive rock keywords. Only single rock families replace the coarser geology. Alluvium, unconsolidated deposits and mixed formations retain the fallback.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["calcaires", "limestone"],
+            ["calcaires ", "limestone"],
+            ["calcaires à cherts", "limestone"],
+            ["calcaires, calcaires à cherts", "limestone"],
+            ["travertin", "limestone"],
+            ["dolomies", "dolomite"],
+            ["dolomies oolithiques", "dolomite"],
+            ["dolomies à cherts", "dolomite"],
+            ["craies", "chalk"],
+            ["grès", "sandstone"],
+            ["grès dolomitiques", "sandstone"],
+            ["arkoses", "sandstone"],
+            ["quartzites", "quartzite"],
+            ["conglomérats", "conglomerate"],
+            ["phyllades", "schist-slate-shale"],
+            ["schistes", "schist-slate-shale"],
+            ["phyllades, schistes", "schist-slate-shale"],
+            ["quartzophyllades, phyllades", "schist-slate-shale"],
+            ["phyllades, quartzophyllades", "schist-slate-shale"],
+            ["rhyolites", "felsic-lava"],
+            ["dacites", "felsic-lava"],
+            ["marnes", "marl-clay"],
+            ["siltites", "marl-clay"],
+            ["argilites, siltites", "marl-clay"],
+            ["argilites, marnes", "marl-clay"]
           ]
         }
       },

@@ -26,7 +26,6 @@
 //! - `store-census` — print one line per catalog entry, the count and free extents, and the
 //!   archive proof the card metadata holds: its store identity and every row with its stamp.
 //! - `dfu-install` — post the same install request the UI posts. Each armer phase streams back.
-//! - `rram-tear <lines>` — reset the chip after that many lines of the board's next RRAM write.
 //!
 //! Device to host: `T …` carries the last map frame's render stats (see [`Telemetry`]) at a low
 //! fixed rate, so the link never floods, and `D <text>` is one free-form DFU status line.
@@ -79,8 +78,6 @@ pub enum Msg {
     StoreCensus,
     /// Play one sound family at the chosen level, independent of rider settings.
     Sound(Cue, Volume),
-    /// Reset after this many lines of the next RRAM write, as a power cut would.
-    RramTear(u8),
 }
 
 /// Which of the two logical recovery refusals a `ride-damage` command fabricates. The third cause,
@@ -147,7 +144,6 @@ pub fn parse_line(line: &str) -> Option<Msg> {
         },
         "ride-repair-fail" => Some(Msg::RideRepairFail),
         "store-census" => Some(Msg::StoreCensus),
-        "rram-tear" => Some(Msg::RramTear(it.next()?.parse::<u8>().ok().filter(|&lines| lines > 0)?)),
         _ => None,
     }
 }
@@ -389,7 +385,6 @@ mod handoff {
     static RIDE_REPAIR_FAIL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
     static STORE_CENSUS: Signal<CriticalSectionRawMutex, ()> = Signal::new();
     static SOUND: Signal<CriticalSectionRawMutex, (obc_ports::Cue, obc_ports::Volume)> = Signal::new();
-    static RRAM_TEAR: Signal<CriticalSectionRawMutex, u8> = Signal::new();
     /// DFU status lines device-to-host, queued in order: a `Channel`, not a latch, because one arm
     /// emits several phase lines and each must reach the host. An overflowing push is dropped.
     static DFU_STATUS: Channel<CriticalSectionRawMutex, heapless::String<{ super::DFU_STATUS_MAX }>, 4> =
@@ -471,7 +466,6 @@ mod handoff {
                 SOUND.signal((cue, volume));
                 EVENT.signal(());
             }
-            Msg::RramTear(lines) => RRAM_TEAR.signal(lines),
             // Drop on the unreachable overflow rather than block the RX task. No `EVENT` pulse:
             // injected input wakes the loop through the gesture channel.
             Msg::Input(ev) => {
@@ -559,11 +553,6 @@ mod handoff {
         STORE_CENSUS.try_take().is_some()
     }
 
-    /// Take a pending `rram-tear` line count, `try_take`-once. Drained by the board's next RRAM write.
-    pub fn take_rram_tear() -> Option<u8> {
-        RRAM_TEAR.try_take()
-    }
-
     /// Take a pending direct sound audition.
     pub fn take_sound() -> Option<(obc_ports::Cue, obc_ports::Volume)> {
         SOUND.try_take()
@@ -601,8 +590,8 @@ mod handoff {
 #[cfg(feature = "debug-link")]
 pub use handoff::{
     dfu_status, dispatch, feed_bytes, set_telemetry, take_dfu_install, take_nav, take_ride_damage,
-    take_ride_repair_fail, take_rram_tear, take_sound, take_store_census, take_zoom, wait_dfu_status, wait_event,
-    wait_telemetry, DebugAltimeter, DebugCompass, DebugInput, DebugLocation,
+    take_ride_repair_fail, take_sound, take_store_census, take_zoom, wait_dfu_status, wait_event, wait_telemetry,
+    DebugAltimeter, DebugCompass, DebugInput, DebugLocation,
 };
 
 #[cfg(test)]
@@ -731,8 +720,6 @@ mod tests {
         assert_eq!(parse_line("ride-repair-fail"), Some(Msg::RideRepairFail));
         assert_eq!(parse_line("store-census"), Some(Msg::StoreCensus));
         assert_eq!(parse_line("store-censusx"), None, "tags match exactly, like every other one");
-        assert_eq!(parse_line("rram-tear 15"), Some(Msg::RramTear(15)));
-        assert_eq!(parse_line("rram-tear 0"), None, "a tear before the first line writes nothing");
     }
 
     #[test]

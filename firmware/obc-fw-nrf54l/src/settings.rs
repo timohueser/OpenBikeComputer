@@ -52,6 +52,20 @@ fn boot_state_base() -> u32 {
     core::ptr::addr_of!(__boot_state_base) as u32
 }
 
+fn decode_boot_state() -> obc_dfu::BootState {
+    // SAFETY: the linker reserves the 4 KB BOOT_STATE region; RRAM is memory-mapped and always
+    // readable, and its one writer is the settings store, on the one thread-mode executor.
+    let page = unsafe { core::slice::from_raw_parts(boot_state_base() as *const u8, obc_dfu::PAGE_LEN) };
+    obc_dfu::BootState::decode(page)
+}
+
+/// Whether the running image is an unconfirmed update trial. It needs no store: the page is read in
+/// place. `#[inline(never)]` keeps the decoded state out of the caller's frame.
+#[inline(never)]
+pub(crate) fn trial_boot() -> bool {
+    matches!(decode_boot_state(), obc_dfu::BootState::Trial { .. })
+}
+
 /// Base address of the blob-stage carve, from the `__semmc_stage_base` linker symbol.
 fn semmc_stage_base() -> u32 {
     extern "C" {
@@ -123,7 +137,7 @@ impl RramSettingsStore {
     /// bytes. Every RRAM write of this store goes through here.
     fn write(&mut self, off: u32, bytes: &[u8]) -> Result<(), rramc::Error> {
         #[cfg(feature = "debug-uart")]
-        let tear_after = obc_platform::debug_link::take_rram_tear().map(usize::from);
+        let tear_after = crate::fault_inject::take_tear();
         for (i, line) in bytes.chunks(RRAM_WRITE_LINE).enumerate() {
             let at = off + (i * RRAM_WRITE_LINE) as u32;
             let mut stored = [0u8; RRAM_WRITE_LINE];
@@ -133,7 +147,7 @@ impl RramSettingsStore {
             }
             #[cfg(feature = "debug-uart")]
             if tear_after == Some(i + 1) {
-                defmt::warn!("settings: rram-tear reset after line {=usize} @ {=u32:#010x}", i + 1, at);
+                defmt::warn!("settings: fault tear reset after line {=usize} @ {=u32:#010x}", i + 1, at);
                 cortex_m::peripheral::SCB::sys_reset();
             }
         }
@@ -143,10 +157,7 @@ impl RramSettingsStore {
     /// Decode the DFU boot-state page: a plain memory-mapped read, because RRAM is XIP-readable.
     /// Anything torn, blank or foreign decodes to `Idle { installed: None }`.
     pub fn read_boot_state(&mut self) -> obc_dfu::BootState {
-        // SAFETY: the linker reserves the 4 KB BOOT_STATE region; RRAM is memory-mapped and always
-        // readable, and this store is the sole writer, on the one thread-mode executor.
-        let page = unsafe { core::slice::from_raw_parts(boot_state_base() as *const u8, obc_dfu::PAGE_LEN) };
-        obc_dfu::BootState::decode(page)
+        decode_boot_state()
     }
 
     /// Zero every settings record but the newest, so no earlier settings stay readable: a factory

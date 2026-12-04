@@ -1,0 +1,4 @@
+name = "Czech LPIS production blocks and agricultural land use, August 2026"
+sources = ["lpis-cz"]
+coverage = "Czechia"
+urls = ["https://agrigis.gov.cz/download/lpis/dpb/2026/DPB_VEREJNY_GUI_2026-08-01_epsg5514.zip"]
