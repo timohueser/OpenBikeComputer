@@ -144,6 +144,8 @@ USBHS needs AHB ≥ 30 MHz; this board uses 128 MHz. VBUS gates core access; VRE
 wake the task when J3 is empty. `BULK_OUT_BURST_PACKETS` in `src/usb/mod.rs` sets the bulk OUT
 burst and so the RAM use.
 Prototype VID/PID is `1209:0001`. MS OS 2.0 descriptors bind WinUSB on Windows.
+Bluetooth parks while an awake host has configured the device; VBUS alone, such as a power bank,
+changes nothing.
 
 ### Bring-up
 
