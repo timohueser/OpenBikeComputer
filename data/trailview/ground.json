@@ -131,6 +131,15 @@
         "legend": {"match": "code", "classes": [["Feld- und Ufergehoelze", "hedge"]]}
       },
       {
+        "source": "swisstlm3d-li",
+        "protocol": "archive-features",
+        "layer": "tlm_bb_bodenbedeckung",
+        "field": "objektart",
+        "combine": "refine",
+        "about": "Within the cadastral boundary, shrub woodland types woody cover and dense boulder fields refine open rock. Partly vegetated rock and undifferentiated loose sediment keep their cover.",
+        "legend": {"match": "code", "classes": [["Gebueschwald", "scrub"], ["Fels", "bare-rock"], ["Felsbloecke", "scree"]]}
+      },
+      {
         "source": "physical-blocks-bg",
         "protocol": "vector",
         "layer": "Physical_blocks_13032026_*",
