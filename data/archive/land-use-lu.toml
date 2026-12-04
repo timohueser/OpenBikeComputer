@@ -1,0 +1,4 @@
+name = "LIS-L Land Use 2024, national master polygons"
+sources = ["land-use-lu"]
+coverage = "Luxembourg"
+urls = ["https://download.data.public.lu/resources/lis-l-land-use-2007-2015-2018-2021-2024/20260928-070937/landuse-luxembourg-07-15-18-21-24.gdb.zip"]
