@@ -1,0 +1,4 @@
+name = "Vistgerðir á Íslandi – land, third edition, 5 m GeoTIFF"
+sources = ["habitats-is"]
+coverage = "Iceland"
+urls = ["https://atlas.lmi.is/heikir/downloadData/natt_vg25r_3_utg_epsg_3057.zip"]
