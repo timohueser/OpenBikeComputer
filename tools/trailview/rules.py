@@ -42,6 +42,8 @@ MAX_PLANT_SLOTS = 16
 MAX_STYLES = 63
 # The materials planted in rows that the plantings hold (CROPS of vegetation/rows.ts).
 MAX_CROPS = 4
+# The boxes of the regions with a bedding that the terrain holds (MAX_BEDDINGS of terrain/terrain.ts).
+MAX_BEDDINGS = 8
 MODELS = ROOT / "builder/web/src/lib/trailview/models"
 
 
@@ -127,9 +129,13 @@ def point(v, p):
     return [] if isinstance(v, list) and len(v) == 2 and all(map(is_number, v)) else wrong(p, f"{said(v)} is not a [lon, lat]")
 
 
+def is_box(v):
+    return isinstance(v, list) and len(v) == 4 and all(map(is_number, v))
+
+
 def area(v, p):
     """A box [west, south, east, north] or a ring of three or more [lon, lat]."""
-    if isinstance(v, list) and len(v) == 4 and all(map(is_number, v)):
+    if is_box(v):
         w, s, e, n = v
         return [] if w < e and s < n else wrong(p, f"{said(v)}: west is not below east, or south below north")
     if isinstance(v, list) and len(v) >= 3 and all(isinstance(x, list) for x in v):
@@ -461,7 +467,7 @@ def model_problems(regions, packs, models=MODELS):
 
 
 def look_problems(regions):
-    """Check the patches and road markings of each region after inheritance."""
+    """Check the patches, the road markings and the bedding of each region after inheritance."""
     out = []
     for name in sorted(regions):
         file = f"regions/{name}.json"
@@ -470,13 +476,25 @@ def look_problems(regions):
         if len(found) > MAX_PATCHES:
             out.append(f"{file}: look.patches: {len(found)} patches, more than the {MAX_PATCHES} that the ground draws")
         out += [f"{file}: {problem}" for key, value in found.items() for problem in patch(value, f"look.patches.{key}")]
+        if "bedding" in look and not all(map(is_box, regions[name].get("where") or [None])):
+            out.append(f"{file}: look.bedding: the terrain reads a bedding by box, so where holds boxes only")
         # Place selection takes one whole entry, including when it falls back to the country or "*".
         for marking, keys in (("dashes", ("line", "lane")), ("giveWay", ("dash_m", "triangle"))):
             for place, rule in look.get(marking, {}).items():
                 for key in keys:
                     if key not in rule:
                         out.append(f"{file}: look.{marking}.{place}: has no {key}")
+    if len(boxes := beddings(regions)) > MAX_BEDDINGS:
+        out.append(f"regions/: {len(boxes)} boxes with a bedding, more than the {MAX_BEDDINGS} that the terrain holds")
     return out
+
+
+def beddings(regions):
+    """Each box of a region whose look names a bedding, its own or inherited, smallest first: the terrain takes the
+    bedding of the smallest box that holds a point."""
+    out = [{"box": box, **bedding} for name in sorted(regions)
+           if (bedding := merged(regions, name).get("look", {}).get("bedding")) for box in regions[name].get("where", []) if is_box(box)]
+    return sorted(out, key=lambda b: (b["box"][2] - b["box"][0]) * (b["box"][3] - b["box"][1]))
 
 
 def merged(table, name):
@@ -521,6 +539,7 @@ def bundle(ruleset):
         "regions": {name: plain(data) for name, data in ruleset["regions"].items()},
         "packs": {name: plain(data) for name, data in ruleset["packs"].items()},
         "styles": {name: plain(data) for name, data in ruleset["styles"].items()},
+        "beddings": beddings(ruleset["regions"]),
     }
     regions = {
         "format": FORMAT, "ids": ids,

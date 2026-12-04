@@ -26,11 +26,13 @@ const STAY = 0.8;
  */
 const summit = (level: number) => Math.PI * EARTH_RADIUS / 2 ** level / PAGE;
 /**
- * How far the relief of steep rock can cut below the stored ground in a page of a level, in metres at the equator:
- * each band from RELIEF_FROM to the level, RELIEF_DEPTH of its lattice of 2^(26 − band) units on the steepest slope
- * (relief.wgsl).
+ * How far the relief of steep rock can cut below the stored ground in a page of a level, in metres at the equator
+ * (relief.wgsl): the gullies of each band from RELIEF_FROM to the level, RELIEF_DEPTH of its lattice of 2^(26 − band)
+ * units on the steepest slope, and the blocks of each band from BLOCKS_FROM, BLOCK_DEPTH of its bed of 2^(26 − band)
+ * units on BLOCK_STEEPEST.
  */
-const reliefCut = (level: number) => (level < 15 ? 0 : 0.14 * 3 * (2 ** 12 - 2 ** (26 - level)) * 2 * Math.PI * EARTH_RADIUS / UNITS);
+const reliefCut = (level: number) =>
+    ((level < 15 ? 0 : 0.14 * 3 * (2 ** 12 - 2 ** (26 - level))) + (level < 16 ? 0 : 0.5 * 2 * (2 ** 11 - 2 ** (26 - level)))) * 2 * Math.PI * EARTH_RADIUS / UNITS;
 /** Units about a point within which a bicubic reads the pages of a level: two texels. */
 const reach = (level: number) => 2 * size(level) / PAGE;
 
@@ -305,6 +307,8 @@ export class Pages {
         }
         // The masks of drawn pages wait for the copies, which a stored page needs to draw at all.
         this.lateMasks(holders, work);
+        // The copies' heights go to `out` after every synthesis, also after those of the late masks.
+        copies(work).forEach((stamp, k) => (stamp.out = work.syntheses.length + k));
         if (fresh.length) this.dirty = true;
         if (this.dirty) work.map = this.map();
         if (this.dirty || this.masksDirty) work.masks = this.masks();
@@ -370,16 +374,9 @@ export class Pages {
         if (ancestor === 'wait') return;
         // The features load while the inputs do.
         const stamps = this.stamps.get(node);
-        // The synthesis reads the ancestor and its neighbours: no allocation of this frame takes them.
-        const inputs = this.around(ancestor).map(near => {
-            const page = this.pages.get(key(near));
-            if (page) page.used = this.frame;
-            return { near, page };
-        });
-        const missing = inputs.filter(({ near, page }) => !page?.ready && this.stored(near) !== 'no');
-        for (const { near, page } of missing) if (!page) this.load(near);
+        const ready = this.inputs(ancestor);
         const ways = this.ways(node);
-        if (missing.length || !stamps || this.busy(work, stamps.data?.length) || this.strokesFull(work, ways)) return;
+        if (!ready || !stamps || this.busy(work, stamps.data?.length) || this.strokesFull(work, ways)) return;
         const [lowest, highest] = this.range(ancestor)!;
         const synth = this.allocate(node, 'synth', [lowest - reliefCut(node.level), highest], true);
         if (!synth) return;
@@ -390,6 +387,22 @@ export class Pages {
             if (mode) work.stamps.push({ page: synth, out: work.syntheses.length, target: synth.slot, data: stamps.data, mode, ways, tile: this.tile(work, ways) });
         }
         work.syntheses.push({ page: synth, stored: ancestor.level });
+    }
+
+    /**
+     * Whether the pages that a synthesis from a stored ancestor reads, it and its neighbours, are ready. No allocation of
+     * this frame takes them, and those that have not come load.
+     */
+    private inputs(ancestor: Node): boolean {
+        let ready = true;
+        for (const near of this.around(ancestor)) {
+            const page = this.pages.get(key(near));
+            if (page) page.used = this.frame;
+            if (page?.ready || this.stored(near) === 'no') continue;
+            if (!page) this.load(near);
+            ready = false;
+        }
+        return ready;
     }
 
     /** Counts a wanted page that does not draw yet. */
@@ -415,20 +428,28 @@ export class Pages {
     }
 
     /**
-     * A mask-only job for each holder without a mask, nearest first, as the frame has room: a page synthesized
-     * while the pool was full gets its mask later. A page synthesized in this frame gets it in the next: its
-     * heights are in `out` until the quantize.
+     * A mask job for each holder without a mask, nearest first, as the frame has room: a page synthesized while the
+     * pool was full gets its mask later. The mask tells how far the stamped heights moved the plain ground, so a page
+     * with stamped heights is made again, its synthesis and then its stamps; it comes out as it was, so it is not
+     * fresh. A page synthesized in this frame gets its mask in the next: its heights are in `out` until the quantize.
      */
     private lateMasks(holders: Map<string, Node>, work: Work): void {
         const synthesized = new Set(work.syntheses.map(({ page }) => page));
         for (const node of holders.values()) {
-            const page = this.pages.get(key(node)), data = this.stamps.get(node)?.data;
+            const page = this.pages.get(key(node)), stamps = this.stamps.get(node), data = stamps?.data;
             if (!page || !data || page.kind !== 'synth' || page.drawn === undefined || page.mask !== undefined || synthesized.has(page)) continue;
             if (this.busy(work, data.length)) return;
+            let stored: number | undefined;
+            if (stamps.heights) {
+                const ancestor = this.storedAncestor(node);
+                if (!ancestor || ancestor === 'wait' || !this.inputs(ancestor)) continue;
+                stored = ancestor.level;
+            }
             const ways = this.ways(node);
             if (this.strokesFull(work, ways) || !this.mask(page, holders, work)) continue;
             page.ways = ways.kind;
-            work.stamps.push({ page, out: 0, target: page.slot, data, mode: MODE.MASK, ways, tile: this.tile(work, ways) });
+            const out = stored === undefined ? undefined : work.syntheses.push({ page, stored }) - 1;
+            work.stamps.push({ page, out: out ?? 0, target: page.slot, data, mode: out === undefined ? MODE.MASK : MODE.HEIGHTS | MODE.MASK, ways, tile: this.tile(work, ways) });
         }
     }
 
@@ -470,7 +491,7 @@ export class Pages {
             return false;
         }
         page.copy = page.drawn = copy;
-        work.stamps.push({ page, out: work.syntheses.length + copies(work).length, target: copy, data: stamps.data, mode: MODE.HEIGHTS });
+        work.stamps.push({ page, out: 0, target: copy, data: stamps.data, mode: MODE.HEIGHTS });
         return true;
     }
 

@@ -223,6 +223,7 @@ the ground bake.
 | `ids` | Each region id as `[region, place]`: per region by name, `"*"` and then each country or subdivision that a value by place of the region names, by code. The index is the region id |
 | `regions` | The files of `regions/` by name |
 | `packs`, `styles` | The files of `packs/` and `styles/` by name |
+| `beddings` | Each box of a region whose look names a `bedding`, its own or inherited, as `{"box": [west, south, east, north], "strike", "dip"}`, smallest first. The terrain takes the bedding of the smallest box that holds a point. Absent is none |
 
 The bundle keeps each file as it is, without `about` and `where`. The engine resolves a region id
 with these rules:
