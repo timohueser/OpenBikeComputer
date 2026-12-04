@@ -18,9 +18,8 @@ const USAGE = `obc tune COMMAND
   verdict UNIT approved|changes|owner [--notes FILE]   end the check of a country's round; owner hands it to the owner
   block UNIT --reason TEXT            stop: the unit needs a model, a source, an engine change or a decision
   scope [BASE]                        check that a region branch changes only the files of its region
-  land UNIT                           close an approved unit; its renders become golden shots
-  open --title TEXT [--brief TEXT]    start a task of your own, such as golden shots that moved
-  regress [--submit]                  render every golden view and name those that moved
+  land UNIT                           close an approved unit
+  open --title TEXT [--brief TEXT]    start a task of your own
   catalog                             build the catalog from the repository and upload it
   dispatch [--slots N] [--light N]    start a session for each unit that waits, until stopped: N regions and tasks, N countries
 
@@ -148,7 +147,6 @@ const commands = {
     },
 
     shoot: async args => (await import('./shoot.mjs')).shoot(args),
-    regress: async args => (await import('./regress.mjs')).regress(args),
     dispatch: async args => (await import('./dispatch.mjs')).dispatch(args),
 };
 
