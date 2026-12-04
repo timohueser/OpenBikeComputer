@@ -37,11 +37,11 @@ use crate::corridor::Corridor;
 use crate::reader::MAX_WAYPOINTS;
 use obc_elevation::{ElevationSource, ELE_DEADBAND_M};
 use obc_formats::bike::BikeType;
-use obc_formats::io::{ByteSink, Error};
+use obc_formats::io::{ByteSink, ByteSource, Error};
 use obc_formats::obcr::NAME_CAP;
 use obc_map_scene::{cos_lat, ground_dist_m};
 use obc_map_scene::{BBox, M_PER_DEG};
-use obc_reader::{NavEdgeCandidate, NavEdgePosition, NavEdgeSnap, NavTileCache, Reader};
+use obc_reader::{MapCache, MapTables, NavEdgeCandidate, NavEdgePosition, NavEdgeSnap, NavTileCache, Reader};
 
 /// Maximum accepted distance from the requested position to the winning road polyline. The wider
 /// [`SNAP_LOOKUP_RADIUS_M`] only finds candidate edge ids; it does not weaken this limit.
@@ -755,6 +755,31 @@ impl NavPlanner {
         scratch.entries[si].came_from = si as u16;
         scratch.heap_push(si);
         Ok(())
+    }
+
+    /// Run [`step`](NavPlanner::step)s over `map` until one has something for the host, the plan
+    /// enters its next phase, or `again` closes the burst. `again` sees the sink after each step
+    /// that left the plan running, so a host that stages one step's output closes on staged bytes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn burst<S: ByteSink, const N: usize>(
+        &mut self,
+        map: &dyn ByteSource,
+        tables: &MapTables,
+        cache: &MapCache,
+        scratch: &mut NavScratch<N>,
+        tiles: &mut NavTileCache,
+        elev: &mut dyn ElevationSource,
+        sink: &mut S,
+        mut again: impl FnMut(&S) -> bool,
+    ) -> Step {
+        let reader = Reader::new(map, tables, cache);
+        let phase = self.phase();
+        loop {
+            let step = self.step(&reader, scratch, tiles, elev, sink);
+            if !matches!(step, Step::Running) || self.phase() != phase || !again(sink) {
+                return step;
+            }
+        }
     }
 
     /// Run one bounded unit of planning: one endpoint lookup window, a miss-budgeted burst of

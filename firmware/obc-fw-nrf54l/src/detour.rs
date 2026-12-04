@@ -10,7 +10,7 @@ use obc_formats::{
     io::ByteSource,
     obcr::{CHUNK_META_LEN, HEADER_FULL_LEN, POINT_RECORD_LEN, WAYPOINT_LEN},
 };
-use obc_reader::{MapCache, MapTables, Reader};
+use obc_reader::{MapCache, MapTables};
 use obc_route::{RouteReader, SpliceStep, Step, TrimStep};
 use obc_storage::flat::{Allocation, FlatStore, ObjectId, Revision, SealedAllocation, StoreError, StoreSource};
 const RESERVE: u64 = (HEADER_FULL_LEN
@@ -338,7 +338,8 @@ impl Executor {
                         return self.fail(NavigatorError::Workspace);
                     };
                     let mut sink = crate::ride::NavStageSink { stage: output, appended: 0, patch_len: 0 };
-                    let result = match planner.step(&Reader::new(map, tables, cache), scratch, tiles, elev, &mut sink) {
+                    let gate = crate::ride::nav_burst_gate();
+                    let result = match planner.burst(map, tables, cache, scratch, tiles, elev, &mut sink, gate) {
                         Step::Running => Ok(None),
                         Step::Done(stats) => Ok(Some(stats)),
                         Step::Failed(e) => Err(NavigatorError::Plan(e)),
