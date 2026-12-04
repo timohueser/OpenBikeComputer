@@ -1,4 +1,5 @@
 export type Units = 'km' | 'mi';
+export type Photos = 'ask' | 'always';
 
 /** A value of the rider. `at` is in Unix seconds: the start of the ride that brought it, or the time of the edit. */
 export interface RiderValue {
@@ -10,6 +11,8 @@ export interface RiderValue {
 /** The look is not here: it stays in the key `obc-theme`, which the project site shares (`lib/theme.svelte.ts`). */
 export interface Settings {
     units: Units;
+    /** A place photo comes from Wikimedia: `ask` sends nothing there before the rider asks for the photo. */
+    photos: Photos;
     maxHr: RiderValue | null;
     ftp: RiderValue | null;
 }
@@ -32,6 +35,7 @@ export function readSettings(value: unknown): Settings {
     const fields = typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
     return {
         units: fields.units === 'mi' ? 'mi' : 'km',
+        photos: fields.photos === 'always' ? 'always' : 'ask',
         maxHr: riderValue(fields.maxHr, MAX_HR),
         ftp: riderValue(fields.ftp, FTP),
     };
