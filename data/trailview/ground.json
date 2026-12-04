@@ -356,6 +356,40 @@
         }
       },
       {
+        "source": "habitats-fi-inventory",
+        "protocol": "raster",
+        "combine": "refine",
+        "about": "Field-layer observations refine open terrain. Woodland retains its tree cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["101", "bare-rock"],
+            ["104", "bare-rock"],
+            ["231", "moss-lichen"],
+            ["232", "heath"],
+            ["241", "heath"],
+            ["271", "moss-lichen"],
+            ["331", "marsh"],
+            ["332", "marsh"],
+            ["333", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-fi-natura",
+        "protocol": "raster",
+        "combine": "refine",
+        "about": "The mapped habitat distinguishes fell heath, fell meadow and flood meadow on open ground.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["4060", "heath"],
+            ["6150", "rough-grass"],
+            ["6450", "wet-grassland"]
+          ]
+        }
+      },
+      {
         "source": "outcrops-fi",
         "protocol": "vector",
         "layer": "kallioalue",
@@ -394,6 +428,25 @@
           "match": "code",
           "classes": [
             ["34700", "scree"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-fi-fells",
+        "protocol": "vector",
+        "layer": "LuTU2018_tunturiluontotyypit_alue",
+        "field": "LuTUkoodi",
+        "combine": "refine",
+        "about": "Only surveyed polygons name the habitat. The T01 woods type existing woodland and the scree types distinguish talus from bedrock.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["T01.", "broadleaf-forest"],
+            ["T04.", "heath"],
+            ["T06.01", "rough-grass"],
+            ["T06.02", "rough-grass"],
+            ["T11.07.01", "scree"],
+            ["T11.07.02", "scree"]
           ]
         }
       },
