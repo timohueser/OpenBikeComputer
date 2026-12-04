@@ -5,6 +5,7 @@
 use core::fmt::Write;
 use core::mem::MaybeUninit;
 use core::ptr::addr_of_mut;
+use core::sync::atomic::{AtomicU8, Ordering};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
@@ -72,8 +73,17 @@ async fn command(arg: &str) {
         },
         // SAFETY: see `boot`.
         "early" => unsafe { addr_of_mut!(EARLY).cast::<u32>().write_volatile(EARLY_SET) },
+        "tear" => TEAR.store(k.clamp(1, 255) as u8, Ordering::Relaxed),
         _ => say(format_args!("L fault unknown")),
     }
+}
+
+/// Set by `fault tear K`: the lines the settings store may still write before it resets.
+static TEAR: AtomicU8 = AtomicU8::new(0);
+
+/// Count one line of an RRAM write against a pending `fault tear`; true for the line that ends it.
+pub(crate) fn tear_line() -> bool {
+    TEAR.try_update(Ordering::Relaxed, Ordering::Relaxed, |k| k.checked_sub(1)) == Ok(1)
 }
 
 #[inline(never)]

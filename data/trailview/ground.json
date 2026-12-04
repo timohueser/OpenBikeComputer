@@ -77,6 +77,56 @@
         }
       },
       {
+        "source": "physical-blocks-bg",
+        "protocol": "vector",
+        "layer": "Physical_blocks_13032026_*",
+        "field": "USAGECODE",
+        "combine": "refine",
+        "about": "Final 2025 physical land use. Each district extent comes from its Shapefile bounds in UTM zone 35N, rounded out to hundredths of a degree.",
+        "parts": {
+          "01_BLG/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_BLG.zip": [22.85, 41.3, 24.13, 42.2],
+          "02_BGS/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_BGS.zip": [26.57, 41.9, 28.06, 42.99],
+          "03_VAR/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VAR.zip": [27.06, 42.82, 28.07, 43.61],
+          "04_VTR/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VTR.zip": [25.06, 42.76, 26.18, 43.67],
+          "05_VID/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VID.zip": [22.32, 43.37, 23.1, 44.23],
+          "06_VRC/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_VRC.zip": [23.28, 42.98, 24.36, 43.83],
+          "07_GAB/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_GAB.zip": [24.84, 42.72, 25.64, 43.22],
+          "08_KRZ/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_KRZ.zip": [24.98, 41.23, 25.96, 41.92],
+          "09_KNL/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_KNL.zip": [22.33, 42.0, 23.54, 42.69],
+          "10_LOV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_LOV.zip": [23.94, 42.69, 25.17, 43.39],
+          "11_MON/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_MON.zip": [22.71, 43.09, 23.68, 43.86],
+          "12_PAZ/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PAZ.zip": [23.72, 41.66, 24.57, 42.64],
+          "13_PER/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PER.zip": [22.43, 42.33, 23.32, 42.92],
+          "14_PVN/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PVN.zip": [23.92, 43.18, 25.31, 43.78],
+          "15_PDV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_PDV.zip": [24.35, 41.67, 25.37, 42.81],
+          "16_RAZ/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_RAZ.zip": [26.14, 43.32, 27.04, 43.97],
+          "17_RSE/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_RSE.zip": [25.44, 43.3, 26.47, 44.04],
+          "18_SLS/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SLS.zip": [26.35, 43.64, 27.7, 44.15],
+          "19_SLV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SLV.zip": [25.8, 42.24, 26.73, 43.05],
+          "20_SML/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SML.zip": [24.03, 41.28, 25.19, 41.96],
+          "21_SOF/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SOF.zip": [23.03, 42.39, 23.72, 42.91],
+          "22_SFO/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SFO.zip": [22.72, 42.05, 24.52, 43.24],
+          "23_SZR/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SZR.zip": [24.97, 42.0, 26.2, 42.82],
+          "24_DOB/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_DOB.zip": [27.19, 43.3, 28.62, 44.02],
+          "25_TGV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_TGV.zip": [25.94, 42.94, 26.81, 43.56],
+          "26_HKV/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_HKV.zip": [25.2, 41.3, 26.59, 42.22],
+          "27_SHU/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_SHU.zip": [26.54, 42.89, 27.45, 43.73],
+          "28_JAM/2025/FINAL_KAM_2025/FB_Physical_blocks/Physical_blocks_13032026_JAM.zip": [26.13, 41.92, 27.07, 42.7]
+        },
+        "legend": {
+          "match": "code",
+          "classes": [["012", "rice"], ["021", "vineyard"], ["022", "orchard"], ["040", "pasture"]]
+        }
+      },
+      {
+        "source": "soils-bg",
+        "protocol": "vector",
+        "field": "S_LAT",
+        "combine": "refine",
+        "about": "Only the Sands unit refines sparse cover. Soil texture alone does not identify exposed sand.",
+        "legend": {"match": "code", "classes": [["36.Sands", "sand"]]}
+      },
+      {
         "source": "land-cover-ie",
         "protocol": "archive-features",
         "layer": "NATIONAL_LAND_COVER_MAP_ITM",
@@ -3515,6 +3565,16 @@
         "legend": {"match": "code", "classes": [
           ["170", "alluvium-colluvium"], ["150", "alluvium-colluvium"]
         ]}
+      },
+      {
+        "source": "soils-bg",
+        "protocol": "vector",
+        "field": "S_LAT",
+        "combine": "authority",
+        "legend": {
+          "match": "prefix",
+          "classes": [["30.", "alluvium-colluvium"], ["31.", "alluvium-colluvium"], ["32.", "alluvium-colluvium"]]
+        }
       },
       {
         "source": "pyrenees-geology-ad",

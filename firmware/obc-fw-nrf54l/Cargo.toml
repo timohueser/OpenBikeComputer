@@ -29,9 +29,8 @@ description = "nRF54LM20-DK board firmware for OpenBikeComputer — the real har
 # `--features debug-uart`.
 #
 # **There is one build**: map + ride loop + on-device router + the full BLE stack + the USB device
-# plane in one image (`firmware/tools/resource_baseline.json` holds the margins). The
-# critical-section impl therefore comes from MPSL on every build, and the radio crates below are
-# plain dependencies. There is no `default` list: the features below are all opt-in overlays on
+# plane in one image (`firmware/tools/resource_baseline.json` holds the margins). The radio
+# crates below are plain dependencies. There is no `default` list: the features below are all opt-in overlays on
 # the one shape.
 
 # Factory station only: write the marked demo ride, then halt until normal firmware is flashed.
@@ -92,8 +91,8 @@ defmt-rtt = { version = "1.0", features = ["disable-blocking-mode"] }
 panic-probe = { version = "1.0", features = ["print-defmt"] }
 
 # defmt + embassy need a critical-section 1.0 impl; embassy-nrf does not bundle one. Ours is
-# MPSL's (`nrf-mpsl/critical-section-impl`) and the only one in the tree, which is one of the
-# reasons the radio is not optional.
+# `src/cs_impl.rs`, MPSL's with a correct reserved mask, and the only one in the tree.
+critical-section = { version = "1.2", features = ["restore-state-bool"] }
 # `inline-asm` for cortex-m 0.7's asm.
 cortex-m = { version = "0.7", features = ["inline-asm"] }
 cortex-m-rt = "0.7"
@@ -156,9 +155,9 @@ heapless = "0.9"
 # exports that symbol — `peripheral` alone is a link error. Costs flash, not RAM (the Builder
 # never enables central roles, so the controller's memory stays peripheral-sized).
 nrf-sdc = { version = "0.4", features = ["defmt", "peripheral", "central", "nrf54lm20-app-s"] }
-# `critical-section-impl` must live on nrf-mpsl (it *provides* the critical-section impl on
-# nRF54L, and it is the only one this crate has — see the cortex-m dep note above).
-nrf-mpsl = { version = "0.4", features = ["defmt", "critical-section-impl"] }
+# Without `critical-section-impl`: its reserved mask drops `RADIO_0` on the nRF54L
+# (`src/cs_impl.rs`).
+nrf-mpsl = { version = "0.4", features = ["defmt"] }
 # The RNG traits nrf-sdc's builder takes; `ble::trng` implements them over CRACEN.
 rand_core = { version = "0.9", default-features = false }
 # The HCI types nrf-sdc's controller trait + trouble-host speak; same ^0.10 both resolve.
