@@ -974,8 +974,8 @@
     :global(.planner-map-pin:is(.start, .finish)) { color: var(--ink, #1c1b14); background: var(--panel, #fff); border: 1.5px solid var(--ink-soft, #5c5a2e); }
     :global(.planner-map-pin.finish) { border-radius: 7px; }
     :global(.planner-map-pin:is(.start, .finish) svg) { width: 16px; height: 16px; }
-    :global(.planner-map-pin.via) { width: 20px; height: 20px; background: var(--route, #cc2a93); }
-    :global(.planner-map-pin.pass) { width: 22px; height: 22px; background: var(--panel, #fff); border: 3px solid var(--route, #cc2a93); }
+    :global(.planner-map-pin.via) { width: 20px; height: 20px; background: var(--pin-color, var(--route, #cc2a93)); }
+    :global(.planner-map-pin.pass) { width: 22px; height: 22px; background: var(--panel, #fff); border: 3px solid var(--pin-color, var(--route, #cc2a93)); }
     :global(.planner-map-pin.marker) { width: 24px; height: 24px; background: #e7ecdf; border-color: var(--ink-soft, #5c5a2e); color: #1c1b14; }
     :global(.planner-map-pin.marker:empty)::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
     :global(.planner-map-pin.place) { width: 32px; height: 32px; color: var(--ink-soft, #5c5a2e); background: var(--panel, #fff); border-color: var(--line-strong, rgba(92, 90, 46, .32)); }
