@@ -206,7 +206,10 @@ mod tests {
         first.catalog.try_put(CatalogEffect::ReadCatalog { token: catalog_ops.issue() }).unwrap();
         first.recorder.try_put(RecorderEffect::Checkpoint { token: recorder_ops.issue() }).unwrap();
         first.navigator.try_put(NavigatorEffect::Step { token: navigator_ops.issue() }).unwrap();
-        first.settings.try_put(SettingsEffect::PersistRevision { token: settings_ops.issue(), revision: 3 }).unwrap();
+        first
+            .settings
+            .try_put(SettingsEffect::PersistRevision { token: settings_ops.issue(), revision: 3, erase: false })
+            .unwrap();
 
         first.dfu.try_put(DfuEffect::Scan { token: dfu_ops.issue() }).unwrap();
         first.bond.try_put(BondEffect::Forget { token: bond_ops.issue() }).unwrap();
@@ -231,7 +234,10 @@ mod tests {
             leg: obc_route::Leg::Detour,
         });
         second.navigator.try_put(NavigatorEffect::Acquire { token: navigator_ops.issue(), work }).unwrap();
-        second.settings.try_put(SettingsEffect::PersistRevision { token: settings_ops.issue(), revision: 4 }).unwrap();
+        second
+            .settings
+            .try_put(SettingsEffect::PersistRevision { token: settings_ops.issue(), revision: 4, erase: false })
+            .unwrap();
 
         second.dfu.try_put(DfuEffect::ArmInstall { token: dfu_ops.issue() }).unwrap();
         second.bond.try_put(BondEffect::Forget { token: bond_ops.issue() }).unwrap();

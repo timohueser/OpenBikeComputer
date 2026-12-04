@@ -1,0 +1,4 @@
+name = "Occupation du sol en Wallonie, WALOUS 2023"
+sources = ["walous-be-wal"]
+coverage = "Wallonia"
+urls = ["https://geoservices.wallonie.be/geotraitement/spwdatadownload/results/4e780ba1-463c-478e-95df-d2f1963a150d/WAL_OCS_IA__2023_GEOTIFF_3812.zip"]

@@ -37,7 +37,6 @@ use embassy_sync::waitqueue::AtomicWaker;
 use embassy_usb::msos::{self, windows_version};
 use embassy_usb::{Builder, Config, UsbDevice};
 
-use crate::ble::set_usb_radio_inhibited;
 use crate::init_static;
 use crate::link::identity;
 use obc_link::flat::USB_BINDING_MAJOR;
@@ -442,14 +441,11 @@ pub async fn run(usb_p: Peri<'static, peripherals::USBHS>) -> ! {
     info!("usb: arming VBUS detect (VREGUSB); no USBHS access until a cable is present");
     let _vbus_armed = HardwareVbusDetect::new(crate::board::UsbIrqs);
 
-    let cable_present = vbus_present();
-    set_usb_radio_inhibited(cable_present);
-    if !cable_present {
+    if !vbus_present() {
         info!("usb: no VBUS on J3 — device plane parked; it comes up when a cable is plugged in");
         wait_for_vbus().await;
-        set_usb_radio_inhibited(true);
     }
-    info!("usb: VBUS present — BLE radio parked; bringing the device plane up");
+    info!("usb: VBUS present — bringing the device plane up");
 
     let UsbPlane { mut device, ctrl_in, ctrl_out, bulk_in, bulk_out } = build_plane(usb_p);
     info!(
@@ -485,7 +481,6 @@ pub async fn run(usb_p: Peri<'static, peripherals::USBHS>) -> ! {
             // Reached when the cable goes. If a wake were missed, the failure mode is a plane that
             // stays parked, never one that reads a powered-down core.
             warn!("usb: VBUS removed — device plane parked, endpoints idle until a cable returns");
-            set_usb_radio_inhibited(false);
             // The adapter is parked here, not dropped, so it is not what tells the engine the link
             // is gone: it stays suspended inside a record read and resumes when a cable returns.
             // What settles a half-landed transfer is the endpoint disable the host controller
@@ -497,8 +492,7 @@ pub async fn run(usb_p: Peri<'static, peripherals::USBHS>) -> ! {
             // `Bus::poll` reads the VBUS level through `BoardVbusDetect` and waits on no state
             // private to embassy.
             wait_for_vbus().await;
-            set_usb_radio_inhibited(true);
-            info!("usb: VBUS back — BLE radio parked; device plane serving again");
+            info!("usb: VBUS back — device plane serving again");
         }
     })
     .await;
