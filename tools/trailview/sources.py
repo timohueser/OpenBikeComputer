@@ -299,6 +299,9 @@ class Units(Burn):
                     _, _, _, (ids, units) = pyogrio.raw.read(source, layer="GeologicUnit", columns=["gml_id", "name"],
                                                               read_geometry=False, **options)
                     names = {"#" + unit_id: legend(unit) for unit_id, unit in zip(ids, units)}
+                elif entry["source"] in ("bedrock-mt", "deposits-mt"):
+                    source, layer_of = str(source), layer
+                    options = {"GFS_TEMPLATE": str(Path(__file__).with_name("malta.gfs")), "DOWNLOAD_SCHEMA": "NO"}
                 elif name.endswith(".zip") or (layer and zipfile.is_zipfile(source)):
                     source, layer_of = opened.enter_context(zipped_vector(source, layer, path.parent))
                 else:

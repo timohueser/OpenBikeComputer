@@ -1,5 +1,6 @@
 // Per-page compute: the heights of synthesized pages.
 // #include drawn-height.wgsl
+// #include relief.wgsl
 
 struct Job {
     // The node's first texel at its level.
@@ -27,13 +28,13 @@ fn ordered(h: f32) -> u32 {
     return select(b | 0x80000000u, ~b, (b & 0x80000000u) != 0u);
 }
 
-// A synthesized page: bicubic from the stored ancestor, never from a synthesized level.
+// A synthesized page: the plain ground from the stored ancestor, never from a synthesized level.
 @compute @workgroup_size(8, 8)
 fn synthesize(@builtin(global_invocation_id) id: vec3u) {
     let job = jobs[id.z];
     let shift = 22u - job.level;
     let u = ((job.texel + vec2i(id.xy)) << vec2u(shift)) + vec2i(1 << (shift - 1u));
-    let h = stored_base(u, job.stored);
+    let h = plain_ground(u, job.stored, job.level);
     let at = id.z * 65536u + id.y * 256u + id.x;
     if (!known(h)) {
         out[at] = UNKNOWN32;
