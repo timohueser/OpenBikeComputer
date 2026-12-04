@@ -1,0 +1,4 @@
+name = "EGT Geological base map, Quaternary deposits, 1:50 000"
+sources = ["egt-deposits-ee-50k"]
+coverage = "Estonia"
+urls = ["https://gis.egt.ee/geoportaal/ruumiandmed/Pinnakate_50T_SHP_261029.zip"]

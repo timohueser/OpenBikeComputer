@@ -496,7 +496,7 @@ class SurfaceLithology:
 
     def __call__(self, out, tile):
         surface = self.propose(tile)
-        return np.where(surface != 0, surface - 1, out)
+        return np.where((surface != 0) & (surface != CODES - 1), surface - 1, out)
 
 
 class Heath:
@@ -571,9 +571,13 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
             continue
-        surface = layer == "lithology" and any(name == "unknown" for _, name in entry["legend"]["classes"])
+        survey = entry.get("survey")
+        surface = survey == "egt-surface" or (layer == "lithology" and any(name == "unknown" for _, name in entry["legend"]["classes"]))
         encoding = {name: code + 1 for name, code in codes.items()} if surface else codes
         legend, protocol, found = Legend(entry["legend"], encoding), entry["protocol"], files(entry["source"])
+        if survey == "egt-surface" and entry["field"] in ("lito200", "litoloogia"):
+            # Thin drift and outcrops supersede coarser deposits while keeping the bedrock palette.
+            legend.exact.update({"20000": CODES - 1, "30000": CODES - 1})
         if entry["source"] == "arkod-hr":
             # An active parcel with an unrendered use (such as cleared vines) still masks the
             # older survey. The reserved byte matches no material refinement.
@@ -592,16 +596,16 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
                 masks[entry["source"]] = propose
         else:
             propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg")
+        if entry["source"] == "geology-cz":
+            propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
+        if survey in surveys:
+            surveys[survey].sources.append(propose)
+            continue
+        if survey:
+            propose = surveys[survey] = Survey(propose)
         if surface:
             steps.append(SurfaceLithology(propose))
             continue
-        if entry["source"] == "geology-cz":
-            propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
-        if (name := entry.get("survey")) in surveys:
-            surveys[name].sources.append(propose)
-            continue
-        if name:
-            propose = surveys[name] = Survey(propose)
         protected = keep
         if "on" in entry:
             protected = keep + [code for name, code in codes.items() if name not in entry["on"]]
