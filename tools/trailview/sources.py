@@ -257,6 +257,8 @@ class Units(Burn):
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
         columns = [field]
+        if entry["source"] == "natura-crete-gr":
+            columns.append("habitatmix")
         if entry["source"] == "etak-ee" and layer != "E_304_lage_a":
             # The Shapefile driver evaluates its filter on the selected fields.
             columns.append("puis")
@@ -296,11 +298,14 @@ class Units(Burn):
                                          Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
                 box, to_tiles = transformers[crs]
                 for skip in itertools.count(0, UNITS_CHUNK):
-                    _, _, wkb, (values, *_) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
+                    _, _, wkb, (values, *extra) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
                                                             skip_features=skip, max_features=UNITS_CHUNK, **options)
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
                     geometries = shapely.from_wkb(wkb)
                     keep = (codes > 0) & ~shapely.is_missing(geometries)
+                    if entry["source"] == "natura-crete-gr":
+                        # A mosaic locates neither habitat separately.
+                        keep &= np.array([not mix or legend(mix) == code for mix, code in zip(extra[0], codes)], bool)
                     if keep.any():
                         kept = shapely.transform(geometries[keep], lambda xy: np.stack(to_tiles.transform(xy[:, 0], xy[:, 1]), axis=-1))
                         selected = codes[keep]
