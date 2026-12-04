@@ -4,6 +4,9 @@
 //!
 //! - The water side of `natural=coastline` (the land is on its left) is at sea level, up to
 //!   [`COAST_REACH_M`] from the line.
+//! - The land side rises from the line no steeper than [`COAST_RISE`], up to [`COAST_FACE_M`] from
+//!   it. GLO-30 holds a sea cliff as a ramp that stands tens of metres high at the line; sea level
+//!   beside it would leave a vertical step, which a grid of heights draws as a staircase.
 //! - At `natural=peak` or `natural=volcano` with an `ele`, where GLO-30 has its top at the node, the
 //!   flanks continued inward from [`PEAK_REACH_M`] and twice that give a cone. Its top is the mean of
 //!   the continued flanks. The cone only rises and never above `ele`, so a summit node on a slope, a
@@ -22,6 +25,13 @@ use serde_json::Value;
 
 /// How far the sea beside a coastline is at sea level: one and a half posts.
 pub const COAST_REACH_M: f64 = 45.0;
+/// How steep the land rises from a coastline, in metres per metre: 63°. Chosen by the owner on
+/// TrailView pictures of faces at 1.5, 2 and 3: a terrain of heights draws a steeper face smeared
+/// down its fall line, and a gentler one is no cliff.
+pub const COAST_RISE: f64 = 2.0;
+/// How far from a coastline the rise bounds the land. It holds whole to half of this, a cliff of
+/// 135 m, and lets go from there to the end, so that a higher cliff has no step at the end.
+pub const COAST_FACE_M: f64 = 135.0;
 /// How far GLO-30 rounds a summit: one and a half posts. Chosen against the LiDAR of Glen Coe and
 /// Lofoten.
 pub const PEAK_REACH_M: f64 = 45.0;
@@ -57,7 +67,7 @@ struct Cell {
     peaks: Vec<u32>,
 }
 
-/// The coastlines within [`COAST_REACH_M`] of each cell, and the summits near it.
+/// The coastlines within [`COAST_FACE_M`] of each cell, and the summits near it.
 #[derive(Default)]
 pub struct Shapes {
     lines: Vec<Line>,
@@ -90,7 +100,7 @@ impl Shapes {
         let mut cells = BTreeMap::<(i32, i32), Cell>::new();
         for (l, line) in lines.iter().enumerate() {
             for (i, pair) in line.windows(2).enumerate() {
-                for key in cells_of(bounds(pair[0], pair[1]), COAST_REACH_M) {
+                for key in cells_of(bounds(pair[0], pair[1]), COAST_FACE_M) {
                     cells.entry(key).or_default().coast.push((l as u32, i as u32));
                 }
             }
@@ -115,8 +125,12 @@ impl Shapes {
         let Some(cell) = self.cells.get(&cell(lat, lon)) else { return Some(g) };
         let frame = Frame { lat, lon, mx: M_PER_DEG * lat.to_radians().cos() };
         let sample = |at: [f64; 2]| glo30(lat + at[1] / M_PER_DEG, lon + at[0] / frame.mx);
-        if self.nearest(&cell.coast, &frame).is_some_and(|near| !self.left(&near, &frame)) {
-            return Some(0.0);
+        let near = self.nearest(&cell.coast, &frame);
+        let land = near.as_ref().map(|near| self.left(near, &frame));
+        if let (Some(near), Some(false)) = (&near, land) {
+            if near.d < COAST_REACH_M {
+                return Some(0.0);
+            }
         }
         let mut h = g;
         for &p in &cell.peaks {
@@ -124,10 +138,13 @@ impl Shapes {
                 h = h.max(cone);
             }
         }
-        Some(h)
+        match (near, land) {
+            (Some(near), Some(true)) => Some(h.min(face(near.d))),
+            _ => Some(h),
+        }
     }
 
-    /// The nearest of `segments` closer than [`COAST_REACH_M`].
+    /// The nearest of `segments` closer than [`COAST_FACE_M`].
     fn nearest(&self, segments: &[(u32, u32)], frame: &Frame) -> Option<Near> {
         let mut best: Option<Near> = None;
         for &(l, i) in segments {
@@ -138,7 +155,7 @@ impl Shapes {
             let t = if length2 > 0.0 { (-(a[0] * v[0] + a[1] * v[1]) / length2).clamp(0.0, 1.0) } else { 0.0 };
             let q = [a[0] + t * v[0], a[1] + t * v[1]];
             let d = q[0].hypot(q[1]);
-            if d < COAST_REACH_M && best.as_ref().is_none_or(|near| d < near.d) {
+            if d < COAST_FACE_M && best.as_ref().is_none_or(|near| d < near.d) {
                 best = Some(Near { line: l, segment: i, t, d });
             }
         }
@@ -177,6 +194,18 @@ impl Shapes {
             }
             None => left_of(i),
         }
+    }
+}
+
+/// The highest that land `d` metres from a coastline stands: [`COAST_RISE`] times `d` to half of
+/// [`COAST_FACE_M`], then ever higher, without bound at the end.
+fn face(d: f64) -> f64 {
+    let t = ((d - COAST_FACE_M / 2.0) / (COAST_FACE_M / 2.0)).clamp(0.0, 1.0);
+    let let_go = t * t * (3.0 - 2.0 * t);
+    if let_go >= 1.0 {
+        f64::INFINITY
+    } else {
+        COAST_RISE * d / (1.0 - let_go)
     }
 }
 
@@ -304,7 +333,7 @@ fn split(points: &[[f64; 2]]) -> Vec<Vec<[f64; 2]>> {
 /// How far past the bounds of a bake the features are kept: farther than a summit node or a
 /// coastline can stand from a point that it changes.
 pub const CLIP_M: f64 = 300.0;
-const _: () = assert!(PEAK_REACH_M + SNAP_M < CLIP_M && COAST_REACH_M < CLIP_M);
+const _: () = assert!(PEAK_REACH_M + SNAP_M < CLIP_M && COAST_REACH_M < COAST_FACE_M && COAST_FACE_M < CLIP_M);
 
 /// The features of the OSM PBF file `pbf` within [`CLIP_M`] of `bounds` (west, south, east, north
 /// in degrees), by `osmium`. The filtered files go to `work`.
@@ -429,6 +458,28 @@ mod tests {
         for (x, y) in [(500.0, 20.0), (20.0, 20.0), (980.0, 980.0), (500.0, 500.0), (500.0, -200.0)] {
             assert_near(height(&shapes, x, y, glo30), 7.0, &format!("GLO-30 at {x}, {y}"));
         }
+    }
+
+    /// A straight coast along x with the land north of it and GLO-30 at 100 m: the land rises from
+    /// the line at COAST_RISE, lets go past half of the face, and keeps GLO-30 from where the rise
+    /// passes it. Low land beside the same coast keeps GLO-30.
+    #[test]
+    fn the_land_rises_from_a_coastline_no_steeper_than_the_rise() {
+        let shapes = Shapes::new(vec![line(&[(-1000.0, 0.0), (1000.0, 0.0)])], Vec::new());
+        let cliff = |_: f64, _: f64| 100.0;
+        for d in [0.5, 10.0, 30.0, 49.0] {
+            assert_near(height(&shapes, 0.0, d, cliff), COAST_RISE * d, &format!("the face {d} m from the line"));
+        }
+        for d in [51.0, 100.0, 140.0, 500.0] {
+            assert_near(height(&shapes, 0.0, d, cliff), 100.0, &format!("GLO-30 {d} m from the line"));
+        }
+        let high = |_: f64, _: f64| 1000.0;
+        let heights: Vec<f64> = (1..=140).map(|d| height(&shapes, 0.0, f64::from(d), high)).collect();
+        assert!(heights.windows(2).all(|pair| pair[1] >= pair[0]), "the face of a high cliff never falls inland");
+        assert_near(heights[59], COAST_RISE * 60.0, "a high cliff 60 m from the line");
+        assert_near(heights[138], 1000.0, "a high cliff past the face");
+        assert_near(height(&shapes, 0.0, 3.0, |_, _| 4.0), 4.0, "low land beside the line");
+        assert_near(height(&shapes, 0.0, -20.0, cliff), 0.0, "the sea beside the line");
     }
 
     /// GLO-30 rounds a cone of slope 1 with its top at 1000 m into a dome 20 m lower. A summit node
