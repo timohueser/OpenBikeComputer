@@ -254,6 +254,8 @@ class Units(Burn):
 
         self.path, self.count = str(path), 0
         field, layer, transformers = entry["field"], entry.get("layer"), {}
+        if entry["source"] == "habitats-nl":
+            where = "bedekkingsPercentage = 100"
         for name, source in vector_files(files, entry, path.parent):
             names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
             options = {}
