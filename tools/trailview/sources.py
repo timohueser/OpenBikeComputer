@@ -21,6 +21,7 @@ import time
 import urllib.parse
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -403,7 +404,7 @@ class Raster:
     value is the native class that `values` names for it. With `member`, a zip's GeoTIFF is the one whose
     name it matches. A 16-bit raster is read as 16 bits, as its classes run past 255."""
 
-    def __init__(self, entry, files, legend, vocabulary, scratch):
+    def __init__(self, entry, files, legend, vocabulary, scratch, mask=None):
         import shutil
 
         import rasterio
@@ -425,10 +426,17 @@ class Raster:
                 widths.append(np.dtype(src.dtypes[0]))
         self.dtype = np.result_type(np.uint8, *widths)
         self.table = legend.table(entry.get("values"), np.iinfo(self.dtype).max + 1)
+        self.native = partial(raster, self.paths, dtype=self.dtype)
+        self.mask = mask
+        self.accepted = entry.get("mask", {}).get("values", [])
 
     def __call__(self, tile):
-        codes = self.table[raster(self.paths, tile.transform, dtype=self.dtype)]
-        return self.vocabulary.round_shores(codes, self.px_m, tile.texel) if self.px_m else codes
+        codes = self.table[self.native(tile.transform)]
+        if self.px_m:
+            codes = self.vocabulary.round_shores(codes, self.px_m, tile.texel)
+        if self.mask is not None:
+            codes[~np.isin(self.mask.native(tile.transform), self.accepted)] = 0
+        return codes
 
 
 class Map:
@@ -509,6 +517,8 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
     burnt = iter(osm_polygons(osm, on_osm) if on_osm else [])
     steps, scratch = [], tempfile.mkdtemp(prefix="ground-")
     surveys = {}
+    masks = {}
+    needed_masks = {entry["mask"]["source"] for entry in entries if "mask" in entry}
     for index, entry in enumerate(entries):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
@@ -517,7 +527,14 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if protocol == "osm":
             propose = next(burnt)
         elif protocol == "raster":
-            propose = Raster(entry, found, legend, vocabulary, Path(scratch))
+            mask = entry.get("mask")
+            if mask and mask["source"] not in masks:
+                continue
+            propose = Raster(entry, found, legend, vocabulary, Path(scratch), masks[mask["source"]] if mask else None)
+            if entry["source"] in needed_masks:
+                # The survey and its dependent map sample the same native pixels on this tile.
+                propose.native = lru_cache(maxsize=1)(propose.native)
+                masks[entry["source"]] = propose
         else:
             propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg")
         if entry["source"] == "geology-cz":
@@ -527,6 +544,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             continue
         if name:
             propose = surveys[name] = Survey(propose)
+        protected = keep
+        if "on" in entry:
+            protected = keep + [code for name, code in codes.items() if name not in entry["on"]]
         compatible = fine
         if entry["source"] == "walous-be-wal":
             # Tall crowns identify leaf type within woodland, including mixed stands. Herb cover
@@ -534,7 +554,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             woodland = ["forest", "mixed-forest", "broadleaf-forest", "needleleaf-forest"]
             compatible = refinements({"broadleaf-forest": woodland, "needleleaf-forest": woodland,
                                       "grassland": [*woodland, "arable"], "arable": [*woodland, "grassland"]}, codes)
-        steps.append(Map(propose, entry["combine"], compatible, keep, entry.get("reach_m", 0)))
+        steps.append(Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0)))
     return steps
 
 
