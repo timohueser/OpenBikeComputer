@@ -63,6 +63,7 @@ pub mod screen;
 pub mod sensors;
 pub mod settings;
 mod settings_enum;
+pub mod settings_ring;
 mod settings_table;
 mod settlements;
 pub mod stat_fields;
