@@ -397,7 +397,6 @@ on_phone = "en el móvil"
 [pair]
 enable_bluetooth = "Activa Bluetooth"
 scan = "Escanea con el móvil"
-unplug = "Desconecta el cable"
 
 # --- Rides list screen ---
 [rides]

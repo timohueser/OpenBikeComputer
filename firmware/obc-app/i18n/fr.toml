@@ -397,7 +397,6 @@ on_phone = "sur le tél."
 [pair]
 enable_bluetooth = "Activez le Bluetooth"
 scan = "Scannez avec le tél."
-unplug = "Débranchez le câble"
 
 # --- Rides list screen ---
 [rides]

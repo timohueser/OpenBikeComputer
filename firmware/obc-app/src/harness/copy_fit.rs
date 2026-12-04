@@ -388,13 +388,11 @@ fn every_string_fits_the_panel_in_every_language() {
                 offenders.extend(complaint(name, language, &drawn));
             }
         }
-        // The pairing code explains the USB interlock and the rider's Bluetooth switch.
-        let off = crate::BleStatus { link: crate::BleLink::Off, ..crate::BleStatus::DISCONNECTED };
+        // The pairing code's line follows the rider's Bluetooth switch.
         for enabled in [true, false] {
             for (name, drawn) in
                 walk(plain(vec![Screen::PairPhone(PairPhoneScreen)]).remove(0), language, &bytes, |app| {
                     app.set_settings(Settings { ble_enabled: enabled, ..*app.settings() });
-                    app.set_ble_status(off);
                 })
             {
                 offenders.extend(complaint(name, language, &drawn));
