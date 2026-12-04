@@ -100,7 +100,7 @@ pub struct RouteSummary {
 
 /// Metres to the nearest kilometre, for every `u32`: a header may state any distance.
 fn rounded_km(metres: u32) -> u32 {
-    metres / 1000 + (metres % 1000 + 500) / 1000
+    ((u64::from(metres) + 500) / 1000) as u32
 }
 
 impl RouteSummary {
