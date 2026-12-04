@@ -1,6 +1,7 @@
 import type { ExpressionSpecification, FilterSpecification, LineLayerSpecification, Map, MapGeoJSONFeature, MapMouseEvent, VectorSourceSpecification } from 'maplibre-gl';
 import { PMTiles } from 'pmtiles';
 import type { Legend } from './layers/data-layer';
+import { underPlannerLines } from './map-style';
 import type { Coordinate } from './map-types';
 import { releaseFetch, releaseUrl } from './release';
 
@@ -89,8 +90,9 @@ const restMs = 450;
 // A network is a band at every zoom: it lies under the lines of the basemap and is wider than its roads and paths, so
 // they stay visible on it, and a planned route stays the strongest line. Where the basemap draws few roads, the band is
 // narrow.
-/** The share of the network colour in a band; a dark map needs more of it for the same contrast. */
-export const bandShare = { light: 0.4, dark: 0.5 };
+/** The share of the network colour in a band. On the light map a band needs more of it to stand out from the green of
+ * the forests and meadows under it. */
+export const bandShare = { light: 0.6, dark: 0.5 };
 /** The legend of a shown network: the band of each level. */
 export function networkLegend(theme: 'light' | 'dark'): Legend {
     return { swatches: networkLevels.map(level => ({
@@ -162,7 +164,7 @@ export class RouteOverlays {
             layout: { 'symbol-placement': 'line', 'symbol-spacing': 500, 'icon-image': ['concat', 'trail:', ['get', 'marker']],
                 'icon-size': 0.72, 'icon-rotation-alignment': 'viewport', 'icon-padding': 24 } }, before);
         this.map.addLayer({ id: 'access-lines', type: 'line', source, 'source-layer': 'access',
-            paint: { 'line-color': theme === 'dark' ? '#727367' : '#aaa99e', 'line-width': 0.8 } }, before);
+            paint: { 'line-color': theme === 'dark' ? '#727367' : '#aaa99e', 'line-width': 0.8 } }, underPlannerLines(this.map));
         this.map.addLayer({ id: 'access-symbols', type: 'symbol', source, 'source-layer': 'access', minzoom: 12,
             layout: { 'symbol-placement': 'line', 'symbol-spacing': 450, 'icon-size': 0.7, 'icon-padding': 8,
                 'icon-rotation-alignment': 'viewport' } }, before);

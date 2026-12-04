@@ -257,6 +257,9 @@ class Units(Burn):
         if entry["source"] == "habitats-nl":
             where = "bedekkingsPercentage = 100"
         columns = [field]
+        western_lava = entry["source"] == "geology-is-west" and field == "jardmLandm"
+        if western_lava:
+            columns.append("magnKisilo")
         if entry["source"] == "natura-crete-gr":
             columns.append("habitatmix")
         if entry["source"] == "etak-ee" and layer != "E_304_lage_a":
@@ -267,10 +270,10 @@ class Units(Burn):
             elif layer == "E_303_haritav_maa_a":
                 where = "tyyp = 10 OR (tyyp = 20 AND puis = 10)"
         clip = None
-        if entry["source"] in ("pyrenees-geology-ad", "pyrenees-quaternary-ad"):
-            # Both maps span the Pyrenees. Only the Andorran portion enters this survey.
+        territory = {"pyrenees-geology-ad": "ad", "pyrenees-quaternary-ad": "ad", "gum-by": "by"}.get(entry["source"])
+        if territory:
             places = json.loads(GROUND.with_name("countries.json").read_bytes())["countries"]
-            ring = next(place["rings"][0] for place in places if place["iso"] == "ad")
+            ring = next(place["rings"][0] for place in places if place["iso"] == territory)
             window = shapely.intersection(shapely.box(*bounds), shapely.Polygon(ring))
             if window.area == 0:
                 return
@@ -300,6 +303,8 @@ class Units(Burn):
                 for skip in itertools.count(0, UNITS_CHUNK):
                     _, _, wkb, (values, *extra) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
                                                             skip_features=skip, max_features=UNITS_CHUNK, **options)
+                    if western_lava:
+                        values = [f"{formation}/{silica or ''}" for formation, silica in zip(values, extra[0])]
                     codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
                     geometries = shapely.from_wkb(wkb)
                     keep = (codes > 0) & ~shapely.is_missing(geometries)
@@ -805,6 +810,10 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
         from .croatia import topographic_cover
 
         path = topographic_cover(archive, work)
+    elif entry["source"] == "gum-by":
+        from . import gum
+
+        path = gum.unpack(archive, work)
     elif entry["source"] == "land-cover-it-52":
         from .italy import tuscany_shape
 

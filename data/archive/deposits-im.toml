@@ -1,0 +1,4 @@
+name = "BGS Geology 625K superficial deposits, Isle of Man GeoJSON"
+sources = ["deposits-im"]
+coverage = "Isle of Man"
+urls = ["https://ogcapi.bgs.ac.uk/collections/bgsgeology625ksuperficial/items?f=json&bbox=-4.85,54.03,-4.29,54.43&limit=100"]

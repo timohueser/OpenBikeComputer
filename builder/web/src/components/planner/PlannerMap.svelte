@@ -8,7 +8,7 @@
     import { regionPlace } from "../../lib/planner/config";
     import { terrainRetry } from "../../lib/planner/map-terrain";
     import "maplibre-gl/dist/maplibre-gl.css";
-    import { mapStyle, type Relief } from "../../lib/planner/map-style";
+    import { firstSymbol, mapStyle, PLANNER_LINES, type Relief } from "../../lib/planner/map-style";
     import { mapIcon } from "../../lib/planner/map-icons";
     import { placeCategories, type PlaceCategory } from "../../lib/planner/poi-kinds";
     import { poiPlace } from "../../lib/planner/place-index";
@@ -329,10 +329,11 @@
         const dark = theme === "dark", ink = dark ? "#f2efe3" : "#1c1b14";
         const warm: maplibregl.ExpressionSpecification = ["get", "lit"], round = { "line-cap": "round", "line-join": "round" } as const;
         map.addSource("towns", { type: "geojson", data: lineData([]) });
-        map.addLayer({ id: "towns-fill", type: "fill", source: "towns", paint: { "fill-color": ["case", warm, dark ? "#5a4622" : "#fff2d1", dark ? "#201f17" : "#ffffff"], "fill-opacity": ["case", warm, .82, .45] } });
+        const labels = firstSymbol(map);
+        map.addLayer({ id: PLANNER_LINES, type: "fill", source: "towns", paint: { "fill-color": ["case", warm, dark ? "#5a4622" : "#fff2d1", dark ? "#201f17" : "#ffffff"], "fill-opacity": ["case", warm, .82, .45] } }, labels);
         // MapLibre measures a dash in line widths, and a round cap adds half a width to each end.
-        map.addLayer({ id: "towns-edge", type: "line", source: "towns", filter: ["!", warm], layout: round, paint: { "line-color": ink, "line-width": 2, "line-dasharray": [1.75, 3.25] } });
-        map.addLayer({ id: "towns-edge-lit", type: "line", source: "towns", filter: warm, layout: round, paint: { "line-color": ink, "line-width": 2.5 } });
+        map.addLayer({ id: "towns-edge", type: "line", source: "towns", filter: ["!", warm], layout: round, paint: { "line-color": ink, "line-width": 2, "line-dasharray": [1.75, 3.25] } }, labels);
+        map.addLayer({ id: "towns-edge-lit", type: "line", source: "towns", filter: warm, layout: round, paint: { "line-color": ink, "line-width": 2.5 } }, labels);
     }
 
     /** Draws each town as the hull of its places on the screen, grown by a fixed number of pixels, so the areas are drawn
@@ -389,22 +390,23 @@
         // A feature state changes the paint of the loaded tiles; a new paint expression would load the whole line again.
         const look = (colour: unknown, quiet: unknown, lit = colour) => ["match", ["feature-state", "look"], "quiet", quiet, "lit", lit, colour] as maplibregl.ExpressionSpecification;
         const casingWidth = look(8, 5.5, 9);
+        const labels = firstSymbol(map);
         map.addSource("trip-highlight", { type: "geojson", data: highlightData() });
-        map.addLayer({ id: "trip-highlight", type: "line", source: "trip-highlight", layout: round, paint: { "line-color": dark ? "#5a4622" : "#fbe6b8", "line-width": 14 } });
+        map.addLayer({ id: "trip-highlight", type: "line", source: "trip-highlight", layout: round, paint: { "line-color": dark ? "#5a4622" : "#fbe6b8", "line-width": 14 } }, labels);
         map.addSource("trip", { type: "geojson", data: tripData(), promoteId: "day" });
         looks.clear();
-        map.addLayer({ id: "trip-casing", type: "line", source: "trip", filter: ["==", ["get", "leg"], "routed"], layout: round, paint: { "line-color": casing, "line-width": casingWidth } });
-        map.addLayer({ id: "trip-casing-drawn", type: "line", source: "trip", filter: ["==", ["get", "leg"], "drawn"], layout: { "line-join": "round" }, paint: { "line-color": look(dark ? "#bdb47e" : "#5c5a2e", casing), "line-width": casingWidth, "line-dasharray": [1, 0.8] } });
-        map.addLayer({ id: "trip-gap", type: "line", source: "trip", filter: ["==", ["get", "leg"], "gap"], paint: { "line-color": dark ? "#bdb47e" : "#5c5a2e", "line-width": 3, "line-dasharray": [1, 0.8] } });
-        map.addLayer({ id: "trip-line", type: "line", source: "trip", filter: ["!=", ["get", "leg"], "gap"], layout: round, paint: { "line-color": look(["get", "color"], dark ? "#6f6a55" : "#a9a593"), "line-width": look(4, 2.5, 6) } });
+        map.addLayer({ id: "trip-casing", type: "line", source: "trip", filter: ["==", ["get", "leg"], "routed"], layout: round, paint: { "line-color": casing, "line-width": casingWidth } }, labels);
+        map.addLayer({ id: "trip-casing-drawn", type: "line", source: "trip", filter: ["==", ["get", "leg"], "drawn"], layout: { "line-join": "round" }, paint: { "line-color": look(dark ? "#bdb47e" : "#5c5a2e", casing), "line-width": casingWidth, "line-dasharray": [1, 0.8] } }, labels);
+        map.addLayer({ id: "trip-gap", type: "line", source: "trip", filter: ["==", ["get", "leg"], "gap"], paint: { "line-color": dark ? "#bdb47e" : "#5c5a2e", "line-width": 3, "line-dasharray": [1, 0.8] } }, labels);
+        map.addLayer({ id: "trip-line", type: "line", source: "trip", filter: ["!=", ["get", "leg"], "gap"], layout: round, paint: { "line-color": look(["get", "color"], dark ? "#6f6a55" : "#a9a593"), "line-width": look(4, 2.5, 6) } }, labels);
         map.addSource("trip-rest", { type: "geojson", data: restData() });
-        map.addLayer({ id: "trip-rest", type: "line", source: "trip-rest", layout: round, paint: { "line-color": casing, "line-width": 5, "line-opacity": .65 } });
+        map.addLayer({ id: "trip-rest", type: "line", source: "trip-rest", layout: round, paint: { "line-color": casing, "line-width": 5, "line-opacity": .65 } }, labels);
         map.addSource("lines", { type: "geojson", data: linesData() });
         const sorted: maplibregl.LineLayerSpecification["layout"] = { ...round, "line-sort-key": ["get", "order"] };
-        map.addLayer({ id: "lines-casing", type: "line", source: "lines", layout: sorted, paint: { "line-color": casing, "line-width": ["+", ["get", "width"], 3] } });
-        map.addLayer({ id: "lines", type: "line", source: "lines", layout: sorted, paint: { "line-color": ["get", "color"], "line-width": ["get", "width"] } });
+        map.addLayer({ id: "lines-casing", type: "line", source: "lines", layout: sorted, paint: { "line-color": casing, "line-width": ["+", ["get", "width"], 3] } }, labels);
+        map.addLayer({ id: "lines", type: "line", source: "lines", layout: sorted, paint: { "line-color": ["get", "color"], "line-width": ["get", "width"] } }, labels);
         map.addSource("planner-sketch", { type: "geojson", data: lineData([]) });
-        map.addLayer({ id: "planner-sketch", type: "line", source: "planner-sketch", layout: round, paint: { "line-color": dark ? "#f175c5" : "#cc2a93", "line-width": 3, "line-dasharray": [1.5, 1.5] } });
+        map.addLayer({ id: "planner-sketch", type: "line", source: "planner-sketch", layout: round, paint: { "line-color": dark ? "#f175c5" : "#cc2a93", "line-width": 3, "line-dasharray": [1.5, 1.5] } }, labels);
         syncRouteVisibility();
     }
 
@@ -974,8 +976,8 @@
     :global(.planner-map-pin:is(.start, .finish)) { color: var(--ink, #1c1b14); background: var(--panel, #fff); border: 1.5px solid var(--ink-soft, #5c5a2e); }
     :global(.planner-map-pin.finish) { border-radius: 7px; }
     :global(.planner-map-pin:is(.start, .finish) svg) { width: 16px; height: 16px; }
-    :global(.planner-map-pin.via) { width: 20px; height: 20px; background: var(--route, #cc2a93); }
-    :global(.planner-map-pin.pass) { width: 22px; height: 22px; background: var(--panel, #fff); border: 3px solid var(--route, #cc2a93); }
+    :global(.planner-map-pin.via) { width: 20px; height: 20px; background: var(--pin-color, var(--route, #cc2a93)); }
+    :global(.planner-map-pin.pass) { width: 22px; height: 22px; background: var(--panel, #fff); border: 3px solid var(--pin-color, var(--route, #cc2a93)); }
     :global(.planner-map-pin.marker) { width: 24px; height: 24px; background: #e7ecdf; border-color: var(--ink-soft, #5c5a2e); color: #1c1b14; }
     :global(.planner-map-pin.marker:empty)::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
     :global(.planner-map-pin.place) { width: 32px; height: 32px; color: var(--ink-soft, #5c5a2e); background: var(--panel, #fff); border-color: var(--line-strong, rgba(92, 90, 46, .32)); }
