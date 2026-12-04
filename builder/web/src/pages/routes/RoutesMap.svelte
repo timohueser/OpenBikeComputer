@@ -87,7 +87,7 @@
     let styled: typeof theme, styledLook: typeof look, fitted = 0, relief: Relief;
     /** The credits of the terrain and `credits`, which open with the credit of the map. */
     let moreCredits: HTMLElement;
-    const more = $derived([...new Set([styleConfig.terrain_attribution, ...credits])]);
+    const more = $derived([...new Set([styleConfig.terrain_attribution, ...credits].filter(Boolean))]);
 
     const pairs = (line: number[]) => Array.from({ length: line.length / 2 }, (_, i) => [line[2 * i], line[2 * i + 1]]);
     // All lines are in one source; a filter of the layers shows the shown ones, so a chip change sets no data.
