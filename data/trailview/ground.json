@@ -828,6 +828,17 @@
         ]}
       },
       {
+        "source": "land-cover-mk-sar",
+        "protocol": "raster",
+        "px_m": 10,
+        "combine": "refine",
+        "about": "Beech and thermophilous woodland share the broadleaf material. The alpine pasture class includes heath and spring wetlands, and the rock class includes scree and sparse vegetation.",
+        "legend": {"match": "code", "classes": [
+          ["4", "needleleaf-forest"], ["5", "broadleaf-forest"], ["6", "broadleaf-forest"],
+          ["7", "scrub"], ["8", "rough-grass"]
+        ]}
+      },
+      {
         "source": "corine-land-cover",
         "survey": "corine",
         "protocol": "raster",
