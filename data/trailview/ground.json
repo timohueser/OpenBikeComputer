@@ -1888,6 +1888,22 @@
         }
       },
       {
+        "source": "walous-be-wal",
+        "protocol": "raster",
+        "member": "WAL_OCS_IA__2023.tif",
+        "combine": "refine",
+        "about": "The tall canopy types refine woodland. Rotating and year-round herb cover resolve field edges. An orchard remains an orchard, and perennial herb cover alone does not establish pasture.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["6", "arable"],
+            ["7", "grassland"],
+            ["8", "needleleaf-forest"],
+            ["9", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
         "source": "habitats-be-vlg",
         "protocol": "vector",
         "field": "native",

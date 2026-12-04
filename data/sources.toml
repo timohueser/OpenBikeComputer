@@ -2884,3 +2884,19 @@ version = "date"
 refresh = "manual"
 keep = "archive"
 redistribute = true
+
+[[source]]
+id = "walous-be-wal"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Walloon 1 m physical cover for woodland leaf type and field boundaries"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Occupation du sol en Wallonie – WALOUS 2023 © Service public de Wallonie (SPW), Aerospacelab S.A., adapted for TrailView"
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://geoservices.wallonie.be/geotraitement/spwdatadownload/results/4e780ba1-463c-478e-95df-d2f1963a150d/WAL_OCS_IA__2023_GEOTIFF_3812.zip" }
+extent = [2.75, 49.45, 6.5, 50.85]
+version = "digest"
+keep = "archive"
+redistribute = true
