@@ -1,6 +1,7 @@
 import type { ExpressionSpecification, FilterSpecification, LineLayerSpecification, Map, MapGeoJSONFeature, MapMouseEvent, VectorSourceSpecification } from 'maplibre-gl';
 import { PMTiles } from 'pmtiles';
 import type { Legend } from './layers/data-layer';
+import { underPlannerLines } from './map-style';
 import type { Coordinate } from './map-types';
 import { releaseFetch, releaseUrl } from './release';
 
@@ -159,12 +160,11 @@ export class RouteOverlays {
                 paint: { 'text-color': color, 'text-halo-color': theme === 'dark' ? '#181d19' : '#ffffff', 'text-halo-width': 2 },
             }, before);
         }
-        // The blazes lie over every layer, so the lines of a planned route that follows a trail do not cover them.
         this.map.addLayer({ id: 'hiking-markers', type: 'symbol', source, 'source-layer': 'hiking', minzoom: 14, filter: ['has', 'marker'],
             layout: { 'symbol-placement': 'line', 'symbol-spacing': 500, 'icon-image': ['concat', 'trail:', ['get', 'marker']],
-                'icon-size': 0.72, 'icon-rotation-alignment': 'viewport', 'icon-padding': 24 } });
+                'icon-size': 0.72, 'icon-rotation-alignment': 'viewport', 'icon-padding': 24 } }, before);
         this.map.addLayer({ id: 'access-lines', type: 'line', source, 'source-layer': 'access',
-            paint: { 'line-color': theme === 'dark' ? '#727367' : '#aaa99e', 'line-width': 0.8 } }, before);
+            paint: { 'line-color': theme === 'dark' ? '#727367' : '#aaa99e', 'line-width': 0.8 } }, underPlannerLines(this.map));
         this.map.addLayer({ id: 'access-symbols', type: 'symbol', source, 'source-layer': 'access', minzoom: 12,
             layout: { 'symbol-placement': 'line', 'symbol-spacing': 450, 'icon-size': 0.7, 'icon-padding': 8,
                 'icon-rotation-alignment': 'viewport' } }, before);

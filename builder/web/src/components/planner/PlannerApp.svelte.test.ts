@@ -870,6 +870,20 @@ describe('planner app transitions', () => {
         expect(JSON.parse(written()!).points).toContainEqual(expect.objectContaining({ kind: 'night', night: 1, label: tilePlace.label }));
     });
 
+    it('offers no night while the line of the trip is calculated', async () => {
+        const measured = vi.mocked(routing.calculateLine).getMockImplementation()!;
+        vi.mocked(routing.calculateLine).mockImplementationOnce(measured).mockImplementation(() => new Promise(() => {}));
+        stored.set('trip', JSON.stringify({ ...testTrip(), days: 2 }));
+        await startApp();
+        dayButton(2).click(); await tick();
+        await search('campsites day 2');
+        button('Move start').click(); await tick();
+        button(`Map place: ${tilePlace.label}`).click(); await tick();
+        // Where the place lies on the trip is unknown until the new line arrives.
+        expect(button('Add visit', document.querySelector('[role="dialog"]')!)).toBeTruthy();
+        expect(document.querySelector('[role="dialog"] .stepper')).toBeNull();
+    });
+
     it('keeps the week when the rider opens the night before it, at the left edge of the profile', async () => {
         stored.set('trip', JSON.stringify({ ...testTrip(), days: 20 }));
         await startApp();

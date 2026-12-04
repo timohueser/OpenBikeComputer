@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
 import { networkScope, RouteOverlays, routeWebsite } from './route-overlays';
 import { trailMarker } from './trail-markers';
-import { mapStyle } from './map-style';
+import { mapStyle, PLANNER_LINES } from './map-style';
 import { createPropertyExpression, v8, type StylePropertySpecification } from '@maplibre/maplibre-gl-style-spec';
 import { testConfig } from '../../../test-support/planner/config';
 
@@ -19,7 +19,7 @@ function overlays(style: { id: string; type: string }[] = []) {
         on: vi.fn(), off: vi.fn(), getZoom: () => zoom,
         getBounds: () => ({ getWest: () => 7.9, getSouth: () => 48, getEast: () => 8, getNorth: () => 48.1 }),
         getSource: (id: string) => sources.get(id), addSource: vi.fn((id: string, spec: unknown) => sources.set(id, spec)),
-        getStyle: () => ({ layers: style }), getLayer: (id: string) => definitions.get(id),
+        getStyle: () => ({ layers: style }), getLayer: (id: string) => definitions.get(id) ?? style.find(layer => layer.id === id),
         addLayer: (layer: { id: string; layout?: Record<string, unknown> }, before?: string) => definitions.set(layer.id, { ...layer, layout: { ...layer.layout }, before }),
         setLayoutProperty: (id: string, key: string, value: unknown) => { definitions.get(id)!.layout[key] = value; },
         getLayoutProperty: (id: string, key: string) => definitions.get(id)?.layout[key],
@@ -57,9 +57,10 @@ it('loads the archive when an overlay is first shown, then draws the network and
     view.layer.destroy();
 });
 
-it('puts the bands over the water and its structures and under the lines of the planner style, and the blazes over every layer', async () => {
+it('puts the bands over the water and its structures and under the lines of the planner style, the access lines under the lines of the planner, and the blazes over them', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => tilejson }));
     const style = mapStyle('light', testConfig, { dem: '' }).layers;
+    style.splice(style.findIndex(layer => layer.type === 'symbol'), 0, { id: PLANNER_LINES, type: 'fill', source: 'towns' });
     const view = overlays(style);
     view.layer.set({ network: 'cycling', access: false });
     await view.layer.install('light');
@@ -67,8 +68,8 @@ it('puts the bands over the water and its structures and under the lines of the 
     const band = at(view.definitions.get('network-cycling')!.before as string);
     for (const under of ['water', 'land-structure']) expect(band).toBeGreaterThan(at(under));
     for (const over of ['land-protected', 'water_stream', 'water_river', 'cliffs', 'ferries', 'roads_other', 'roads_minor', 'roads_bridges_other']) expect(band).toBeLessThanOrEqual(at(over));
-    // On top, the lines of a planned route on a trail do not cover its blazes.
-    expect(view.definitions.get('hiking-markers')!.before).toBeUndefined();
+    expect(view.definitions.get('access-lines')!.before).toBe(PLANNER_LINES);
+    expect(at(view.definitions.get('hiking-markers')!.before as string)).toBeGreaterThan(at(PLANNER_LINES));
     view.layer.destroy();
 });
 

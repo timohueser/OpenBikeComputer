@@ -2,6 +2,7 @@
 import type { DataDrivenPropertyValueSpecification, ExpressionSpecification, LineLayerSpecification, Map } from 'maplibre-gl';
 import { gradeBands, gradeThresholds } from './grade-data';
 import type { Legend, Swatch, Theme } from './layers/data-layer';
+import { underPlannerLines } from './map-style';
 import { releaseUrl } from './release';
 
 export type WayLayer = 'steepness' | 'trail-grade';
@@ -74,7 +75,7 @@ export function syncWays(map: Map, url: string, shown: { layer: WayLayer; hiking
         layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': value },
         paint,
     });
-    const before = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
+    const before = underPlannerLines(map);
     // A grade line has 1 px of the map background on each side, so it stays readable on a band of the signed routes.
     if (trails) map.addLayer(layer(CASING, { 'line-color': map.getPaintProperty('background', 'background-color') as string, 'line-width': width(2) }), before);
     map.addLayer(layer(LINE, {
