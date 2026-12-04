@@ -2333,6 +2333,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "geology-fi"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Finnish 1:200 000 lithological units for TrailView bedrock"
+licence = "CC-BY-4.0"
+licence_url = "https://www.gtk.fi/en/open-licence/"
+attribution = "GTK Open Licence CC BY 4.0, includes modified Bedrock of Finland 1:200 000 v2.3 (2022), accessed 4 December 2026: https://hakku.gtk.fi/en/locations?id=2"
+obligations = "Credit GTK, identify the dataset, version, date of access and modifications, and link the original and the licence"
+fetch = { kind = "capture", url = "https://gtkdata.gtk.fi/arcgis/rest/services/Rajapinnat/GTK_Kalliopera_WFS/MapServer/65" }
+extent = [19, 59.5, 31.7, 70.2]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "land-cover-se-2018"
 kind = "data"
 group = "Land cover and imagery"
