@@ -4,5 +4,26 @@
  "extends": "world",
  "about": "The granite and rhyolite spine of Corsica from Monte Cinto to Bavella: roads climb from holm oak and tree heath maquis and chestnut groves round tall stone villages into tall Corsican pine and maritime pine, with beech and silver fir in the cool valleys, to passes with old pines on bare slabs and open pastures; above the trees grow green alder, dwarf juniper and spiny broom cushions below grey crags, pink granite needles and late snow on the highest peaks. No split: the belts from maquis and chestnut to pine, beech and fir, then alder scrub and bare rock, follow height and come with the tree elevation bands, the barren rule and the snowline; the dry Niolo basin and the wetter western valleys differ in Sentinel-2 colour and NDVI; and the region is one small massif with the sea in view on both sides, so one haze, weather and grade serve all of it.",
  "leaf": "mixed",
- "pack": "corsica"
+ "pack": "corsica",
+ "look": {
+  "snap": 0.55,
+  "hazeKm": 24,
+  "weather": { "sunny": {"cover": 0.16, "grey": 0.4, "horizon": "#c6d3df"} },
+  "ramps": {
+   "grass": {
+    "spring": ["#b8aa6a", "#a4a25e", "#8a9a52"],
+    "summer": ["#bcaa6e", "#a8a262", "#8a9452"]
+   },
+   "broad": { "summer": ["#4a6434", "#445f32", "#3e5a2e"] },
+   "needle": { "summer": ["#334630", "#31472f", "#2e452c"] },
+   "shrub": ["#6a6a44", "#5c663e", "#4e5e38"]
+  },
+  "rock": "#a89a8c",
+  "lithology": {
+   "granite": { "colour": "#aea394" },
+   "felsic-lava": { "colour": "#a48e80" },
+   "schist-slate-shale": { "colour": "#77746c" },
+   "alluvium-colluvium": { "colour": "#a89c86" }
+  }
+ }
 }
