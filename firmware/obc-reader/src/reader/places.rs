@@ -100,6 +100,8 @@ pub struct PlaceQuery {
     category_search: Option<BBox>,
     encounter: EncounterScan,
     stack: Vec<Branch, 33>,
+    /// Node reads left in the category's walk, as in [`super::spend_node`].
+    budget: usize,
     leaf: Option<u32>,
     started: bool,
     more: bool,
@@ -126,6 +128,7 @@ impl PlaceQuery {
             category_search: None,
             encounter: EncounterScan::default(),
             stack: Vec::new(),
+            budget: 0,
             leaf: None,
             started: false,
             more: false,
@@ -363,6 +366,7 @@ impl PlaceQuery {
         };
         if !self.started {
             self.stack.push(Branch::new(0, 4)).map_err(|_| Error::BadOffset)?;
+            self.budget = entry.node_count;
             self.started = true;
         }
         if let Some(leaf) = self.leaf {
@@ -387,6 +391,7 @@ impl PlaceQuery {
             return Ok(());
         }
         let value = reader.read_node(entry, index).map_err(Error::from)?;
+        super::spend_node(&mut self.budget)?;
         if value & BRANCH_BIT == 0 {
             if value == EMPTY_LEAF {
                 self.next_node();
