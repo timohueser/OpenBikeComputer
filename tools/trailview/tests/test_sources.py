@@ -115,6 +115,26 @@ class HeathTest(unittest.TestCase):
 
 
 class LithologyTest(unittest.TestCase):
+    def test_pyrenean_rock_and_deposit_polygons_stop_at_the_country_border(self):
+        bounds = [1.4, 42.44, 1.75, 42.62]
+        # One formation spans the window. A lake deposit covers its southern half.
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work):
+            files = {}
+            for name, field, code, north in [("geology", "CODE_LEG", 63, 42.62), ("quaternary", "CODE_MAP", 20, 42.52)]:
+                path = Path(work) / f"{name}.geojson"
+                geom = shapely.box(bounds[0], bounds[1], bounds[2], north)
+                pyogrio.raw.write(path, geometry=shapely.to_wkb([geom]), fields=[field], field_data=[np.array([code])],
+                                  geometry_type="Polygon", crs="EPSG:4326", driver="GeoJSON")
+                files[f"pyrenees-{name}-ad"] = {path.name: path}
+            steps = sources.chain("lithology", GROUND, VOCABULARY, files.get, bounds)
+            for lon, lat, expected in [(1.55, 42.55, "granite"), (1.55, 42.49, "unknown"), (1.73, 42.49, "limestone")]:
+                x, y = geo.mercator(lon, lat, 12)
+                tile = sources.Tile(tiles.transform(12, int(x), int(y)), None, None, None, None)
+                rock = np.full((tiles.TILE, tiles.TILE), L["limestone"], np.uint8)
+                for step in steps:
+                    rock = step(rock, tile)
+                self.assertEqual(rock[int(y % 1 * tiles.TILE), int(x % 1 * tiles.TILE)], L[expected])
+
     def test_polish_till_masks_buried_rock_and_an_unmapped_sheet_keeps_the_fallback(self):
         maps = {"smgp-pl": ["Gliny zwalowe na wapieniach", "Granity", None, "Wapienie", "Wapienie"],
                 "mlp-pl": [None, None, None, 10230, 10120],
