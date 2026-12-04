@@ -33,7 +33,7 @@ works: <https://openbikecomputer.com/>.
 | Edges | `sensors`, `ble`, `dfu` |
 
 In `obc-fw-nrf54l`, the drivers are `vendor/` and, in `src/`, `ble/`, `usb/`, `flpr/`,
-`semmc.rs`, `ls021_flpr.rs`, `com.rs`, `sensors.rs`, `buzzer.rs`, `panel_power.rs`,
+`semmc.rs`, `ls021_flpr.rs`, `com.rs`, `sensors.rs`, `sensor_bus.rs`, `buzzer.rs`, `panel_power.rs`,
 `flpr_mux.rs`, `card_io.rs` and `board.rs`. The rest is glue: the tasks in `main.rs`, the shared RAM block
 (`arena.rs`), the one task that writes to the card, and the settings in RRAM.
 
