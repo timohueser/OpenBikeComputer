@@ -1,0 +1,4 @@
+name = "Cadastre des biotopes du milieu ouvert, situation 2025"
+sources = ["open-biotopes-lu"]
+coverage = "Luxembourg"
+urls = ["https://download.data.public.lu/resources/cadastre-des-biotopes-du-milieu-ouvert/20261126-161444/obk-situation-2025.zip"]

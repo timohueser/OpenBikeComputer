@@ -1,5 +1,5 @@
 import { layers, namedFlavor, type Flavor } from "@protomaps/basemaps";
-import type { ExpressionSpecification, StyleSpecification, LayerSpecification } from "maplibre-gl";
+import type { ExpressionSpecification, StyleSpecification, LayerSpecification, Map } from "maplibre-gl";
 import type { BasemapConfig } from "../map/basemap-config";
 import type { PlannerConfig } from "./config";
 
@@ -215,6 +215,15 @@ export function reliefPaint(dark: boolean, snow = false) {
         "hillshade-accent-color": snow ? (dark ? "#1f2d3a" : "#8297ad") : dark ? "#26392f" : "#99a58c",
     };
 }
+
+/** The first of the planner's own layers, the areas of the towns. The planner draws its lines over the lines of the map
+ * and under its symbols, so a label, a blaze or an access sign on a planned route keeps its place and stays readable. */
+export const PLANNER_LINES = "towns-fill";
+
+export const firstSymbol = (map: Map) => map.getStyle().layers.find((layer) => layer.type === "symbol")?.id;
+
+/** Where a line of the map data goes: under the planner's lines, or under the symbols before the planner draws any. */
+export const underPlannerLines = (map: Map) => (map.getLayer(PLANNER_LINES) ? PLANNER_LINES : firstSymbol(map));
 
 /** The basemap with the relief and the cycleways of the planner. */
 export function mapStyle(theme: "light" | "dark", config: PlannerConfig, relief: Relief): StyleSpecification {

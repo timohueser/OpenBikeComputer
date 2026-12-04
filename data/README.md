@@ -60,6 +60,11 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
 - Every host that code fetches from must be in the registry: the host of a `fetch.url`, one of
   the `hosts` of a source, or a `NOT_SOURCES` entry of `tools/check_data_sources.py`. The guard
   also refuses a source with no `used_by`, `use` or `keep`.
+- `obc data` keeps the rate limit that a server states. It reads `x-ratelimit-limit-second`,
+  `-minute` and `-hour` from each answer and starts the requests to that host that far apart. It
+  waits for a `Retry-After` of up to a minute; a host that asks for more gets no request until
+  then, and the fetch fails as an outage. The pace holds for one process: two runs that fetch
+  from one host at the same time can pass its limit together.
 - A `data` or `asset` source with no `licence` is blocked. The licence is an SPDX expression.
   The text a rider sees is `attribution`, never the SPDX id.
 - `attribution` is the one home of a credit. Some places cannot generate their text and keep a

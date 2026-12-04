@@ -1,0 +1,13 @@
+<GMLFeatureClassList>
+  <GMLFeatureClass>
+    <Name>MappedFeature</Name>
+    <ElementPath>MappedFeature</ElementPath>
+    <GeometryElementPath>shape</GeometryElementPath>
+    <SRSName>http://www.opengis.net/def/crs/EPSG/0/4258</SRSName>
+    <PropertyDefn>
+      <Name>unit</Name>
+      <ElementPath>specification|GeologicUnit|identifier</ElementPath>
+      <Type>String</Type>
+    </PropertyDefn>
+  </GMLFeatureClass>
+</GMLFeatureClassList>

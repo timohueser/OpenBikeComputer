@@ -1,0 +1,4 @@
+name = "Jarðfræðikort af Vesturgosbelti, first edition"
+sources = ["geology-is-west"]
+coverage = "Iceland, Western Volcanic Zone"
+urls = ["https://atlas.lmi.is/heikir/downloadData/natt_j100v_vesturgosbelti_1_utg_epsg_3057.zip"]
