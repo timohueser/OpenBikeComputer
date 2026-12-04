@@ -55,6 +55,10 @@ source per stage, and the stack; the third the CRC-32 of the panorama, of the la
 each drawn frame, which is how two builds are shown to draw the same picture. `--out` writes
 those bytes.
 
-The stack is given twice: the deepest of a stage, and the deepest at a read of the source, where
-the device adds the card driver's own. `--chain` lists the calls that were open at both, with
-the bytes each one holds.
+Instructions of the harness's marks and of its source's own `read_at` are in no count. The stack
+is given in a stage and from the entry. In a stage it is what the stage's calls add below the
+harness's frame, at the stage's deepest point and at a read of the source, where the device adds
+the card driver's own. From the entry it is the deepest point of the run with the harness's
+frame, which also holds what the compiler inlined into the harness: compare two builds by that
+figure. `--chain` lists what was open at each stage's deepest point and at its deepest read, with
+the bytes each holds: the harness, then the calls since the stage's start.
