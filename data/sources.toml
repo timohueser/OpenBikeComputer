@@ -1522,6 +1522,23 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "habitats-cz"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed Czech habitat segments at 1:10 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://data.aopk.gov.cz/ds/21"
+attribution = "Updated habitat mapping © AOPK ČR, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://gis.nature.cz/arcgis/rest/services/Biotopy/PrirBiotopHabitat/MapServer/1" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-no"
 kind = "data"
 group = "Land cover and imagery"

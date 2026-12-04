@@ -1074,6 +1074,31 @@
         }
       },
       {
+        "source": "habitats-cz",
+        "protocol": "arcgis-features",
+        "field": "BIOTOP_SEZ",
+        "combine": "authority",
+        "about": "Only a habitat occupying the whole surveyed polygon has a known footprint. Open raised bog and bog hollows differ from fen. Wooded peat, partial shares and mosaics keep their cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["R2.1 (100)", "marsh"],
+            ["R2.2 (100)", "marsh"],
+            ["R2.4 (100)", "marsh"],
+            ["R3.1 (100)", "bog"],
+            ["R3.3 (100)", "bog"],
+            ["S1.1 (100)", "bare-rock"],
+            ["S1.2 (100)", "bare-rock"],
+            ["S2.1 (100)", "scree"],
+            ["S2.2 (100)", "scree"],
+            ["T1.5 (100)", "wet-grassland"],
+            ["T1.6 (100)", "wet-grassland"],
+            ["T1.7 (100)", "wet-grassland"],
+            ["T1.8 (100)", "wet-grassland"]
+          ]
+        }
+      },
+      {
         "source": "living-england",
         "protocol": "archive-features",
         "layer": "main_LE2223_BGZ",
