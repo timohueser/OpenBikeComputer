@@ -795,6 +795,26 @@
         }
       },
       {
+        "source": "rocam-ad",
+        "protocol": "arcgis-features",
+        "field": "ElementLevelName",
+        "combine": "refine",
+        "legend": {
+          "match": "prefix",
+          "classes": [["RL_COB02_rocam_pp", "bare-rock"]]
+        }
+      },
+      {
+        "source": "tartera-ad",
+        "protocol": "arcgis-features",
+        "field": "ElementLevelName",
+        "combine": "refine",
+        "legend": {
+          "match": "prefix",
+          "classes": [["RL_COB05_tartera_pp", "scree"]]
+        }
+      },
+      {
         "source": "osm-planet",
         "protocol": "osm",
         "combine": "refine",
@@ -829,6 +849,18 @@
             [{"landuse": "orchard", "produce": "gooseberry"}, "arable"],
             [{"landuse": "orchard"}, "orchard"]
           ]
+        }
+      },
+      {
+        "source": "wetlands-ad",
+        "protocol": "arcgis-features",
+        "field": "biodiversi",
+        "combine": "authority",
+        "on": ["grassland", "heath"],
+        "about": "Every biodiversity score identifies a surveyed wetland footprint. Only open grass and heath take the generic marsh material.",
+        "legend": {
+          "match": "code",
+          "classes": [["1", "marsh"], ["2", "marsh"], ["3", "marsh"], ["4", "marsh"]]
         }
       },
       {
@@ -3155,6 +3187,43 @@
             ["pyroclasticRock", "tuff"],
             ["pyroclasticMaterial", "cinder-scoria"],
             ["ashBrecciaBombOrBlockTephra", "cinder-scoria"]
+          ]
+        }
+      },
+      {
+        "source": "pyrenees-geology-ad",
+        "protocol": "vector",
+        "layer": "PYR400K_S_FGEOL_L2E",
+        "field": "CODE_LEG",
+        "combine": "authority",
+        "about": "Inside the TrailView boundary of Andorra, granitoids and orthogneiss take the granite palette, and the predominantly schist unit takes slate. Mixed formations keep the coarser map.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["62", "granite"],
+            ["63", "granite"],
+            ["75", "granite"],
+            ["70", "schist-slate-shale"]
+          ]
+        }
+      },
+      {
+        "source": "pyrenees-quaternary-ad",
+        "protocol": "vector",
+        "layer": "PYR400K_QUAT_S_FGEOL_L2E",
+        "field": "CODE_MAP",
+        "combine": "authority",
+        "about": "Continuous moraine and lake deposits hide bedrock. Discontinuous till, isolated erratics, cirques and ridges leave the underlying lithology in place.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["4", "alluvium-colluvium"],
+            ["8", "alluvium-colluvium"],
+            ["17", "unknown"],
+            ["20", "unknown"],
+            ["22", "unknown"],
+            ["24", "unknown"],
+            ["25", "unknown"]
           ]
         }
       },
