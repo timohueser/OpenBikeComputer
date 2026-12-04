@@ -501,8 +501,8 @@ impl Info {
                     BondStatus::Failed(_) => rx.t(Msg::BluetoothRemoveFailed),
                     BondStatus::RestartRequired => rx.t(Msg::BluetoothRestart),
                     // The switch decides `Off`, so the line flips with it and does not wait for
-                    // the radio to wind down.
-                    _ if !s.ble_enabled || device.ble_link == BleLink::Off => rx.t(Msg::BluetoothOff),
+                    // the radio to wind down or up.
+                    _ if !s.ble_enabled => rx.t(Msg::BluetoothOff),
                     _ if !device.ble_paired => rx.t(Msg::ConnectionsNotPaired),
                     _ if device.ble_link == BleLink::Connected => rx.t(Msg::BluetoothConnected),
                     _ => rx.t(Msg::BluetoothWaiting),

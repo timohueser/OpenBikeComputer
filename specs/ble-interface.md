@@ -460,7 +460,7 @@ stores its modules and does not encode at run time.
 - The device shows the code only while its bond slot is empty (§8). A bonded device refuses every
   new pairing, so its code would be of no use.
 - Advertising carries the OBC Control service UUID (§3.3) and the scan response carries the name.
-  With Bluetooth disabled or the USB interlock active, the code stays visible with instructions.
+  With Bluetooth disabled, the code stays visible with instructions.
 - The device shows its name under the code. The advertised name fits at most 29 UTF-8 bytes. With no
   stored name, this is the factory name `OBC-XXXX`, where `XXXX` is the last four digits of the Serial Number String (§3.1).
   First-use setup follows a factory reset, which clears the name that the rider set, so setup shows

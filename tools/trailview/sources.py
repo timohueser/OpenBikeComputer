@@ -577,7 +577,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             steps.append(Heath(entry, vocabulary))
             continue
         survey = entry.get("survey")
-        surface = survey == "egt-surface" or entry["source"] in ("smgp-pl", "mlp-pl", "smgt-pl", "pyrenees-quaternary-ad")
+        surface = survey == "egt-surface" or (layer == "lithology" and any(name == "unknown" for _, name in entry["legend"]["classes"]))
         encoding = {name: code + 1 for name, code in codes.items()} if surface else codes
         legend, protocol, found = Legend(entry["legend"], encoding), entry["protocol"], files(entry["source"])
         if survey == "egt-surface" and entry["field"] in ("lito200", "litoloogia"):
