@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embassy_sync::signal::Signal;
-use obc_ble::radio_policy::{RadioPolicy, SensorActivity};
+use obc_ble::SensorActivity;
 
 #[derive(Clone, Copy, PartialEq, Eq, defmt::Format)]
 pub(crate) enum LinkState {
@@ -110,12 +110,24 @@ pub fn app_ble_status() -> obc_app::BleStatus {
     obc_app::BleStatus { link, passkey: s.passkey, paired: s.paired }
 }
 
-/// The rider's switch and the sensor discovery intent. USB never parks the radio: the link engine
-/// serves the cable and the phone at once.
-static RADIO_POLICY: BlockingMutex<CriticalSectionRawMutex, Cell<RadioPolicy>> =
-    BlockingMutex::new(Cell::new(RadioPolicy::new(true)));
+#[derive(Clone, Copy)]
+struct Radio {
+    /// The rider's Bluetooth switch.
+    enabled: bool,
+    /// The sensor scan list is open.
+    discovery: bool,
+}
 
-/// Edge for the lifecycle loop, signalled whenever effective radio permission changes, so advertise and
+impl Radio {
+    fn sensor_activity(self) -> SensorActivity {
+        SensorActivity::of(self.enabled, self.discovery)
+    }
+}
+
+static RADIO: BlockingMutex<CriticalSectionRawMutex, Cell<Radio>> =
+    BlockingMutex::new(Cell::new(Radio { enabled: true, discovery: false }));
+
+/// Edge for the lifecycle loop, signalled whenever the rider's switch changes, so advertise and
 /// serve phases can wake, re-check the level, and wind the radio up or down. The level is the
 /// authority, so a toggle bounced off and on between polls degrades to a harmless re-advertise,
 /// never a stuck state.
@@ -132,38 +144,34 @@ pub(crate) static FORGET_BOND: Signal<CriticalSectionRawMutex, ()> = Signal::new
 /// central role winds sensor links up and down with the phone link and never contends on
 /// `RADIO_EDGE`'s single waiter.
 pub fn set_radio_enabled(enabled: bool) {
-    update_radio(|policy| policy.set_enabled(enabled));
+    update_radio(|radio| radio.enabled = enabled);
 }
 
 /// Boot seed from the persisted settings. No edge: the lifecycle loop has not
 /// started, and it reads the level at its first pass.
 pub(crate) fn seed_radio_enabled(enabled: bool) {
-    RADIO_POLICY.lock(|c| {
-        let mut policy = c.get();
-        policy.set_enabled(enabled);
-        c.set(policy);
-    });
+    RADIO.lock(|c| c.set(Radio { enabled, ..c.get() }));
 }
 
 pub(crate) fn radio_enabled() -> bool {
-    RADIO_POLICY.lock(|c| c.get().enabled())
+    RADIO.lock(|c| c.get().enabled)
 }
 
 pub fn set_sensor_discovery(requested: bool) {
-    update_radio(|policy| policy.set_discovery(requested));
+    update_radio(|radio| radio.discovery = requested);
 }
 
 pub(crate) fn sensor_activity() -> SensorActivity {
-    RADIO_POLICY.lock(|c| c.get().sensor_activity())
+    RADIO.lock(|c| c.get().sensor_activity())
 }
 
-fn update_radio(update: impl FnOnce(&mut RadioPolicy)) {
-    let (radio_changed, sensors_changed) = RADIO_POLICY.lock(|c| {
+fn update_radio(update: impl FnOnce(&mut Radio)) {
+    let (radio_changed, sensors_changed) = RADIO.lock(|c| {
         let before = c.get();
         let mut after = before;
         update(&mut after);
         c.set(after);
-        (before.enabled() != after.enabled(), before.sensor_activity() != after.sensor_activity())
+        (before.enabled != after.enabled, before.sensor_activity() != after.sensor_activity())
     });
     if radio_changed {
         RADIO_EDGE.signal(());

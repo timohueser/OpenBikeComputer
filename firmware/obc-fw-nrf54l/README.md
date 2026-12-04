@@ -51,7 +51,7 @@ obc debug                             # flash and open the feeder
 ```
 
 The feeder sends buttons and sensor values, and displays telemetry.
-`--list` shows serial ports. BLE runs with J3 connected.
+`--list` shows serial ports.
 On macOS, use `cu.usbmodem*133`, not `*131` or `tty.*`. Use pyserial;
 `stty` with `printf` or `cat` loses termios settings across opens.
 
@@ -144,8 +144,8 @@ USBHS needs AHB ≥ 30 MHz; this board uses 128 MHz. VBUS gates core access; VRE
 wake the task when J3 is empty. `BULK_OUT_BURST_PACKETS` in `src/usb/mod.rs` sets the bulk OUT
 burst and so the RAM use.
 Prototype VID/PID is `1209:0001`. MS OS 2.0 descriptors bind WinUSB on Windows.
-USB never turns Bluetooth off: the link engine serves the cable and the phone at once, and a
-second transfer on either link gets `busy`.
+BLE and USB run at once: the link engine serves both, and a second transfer on either link gets
+`busy`.
 
 ### Bring-up
 
