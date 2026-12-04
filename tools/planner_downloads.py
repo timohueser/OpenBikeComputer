@@ -1,4 +1,4 @@
-"""Select published map blocks and serve their immutable resumable objects."""
+"""Select published map blocks and serve the manifests of each selection. The object pool of the release has the bytes."""
 
 import argparse
 import gzip
@@ -45,7 +45,7 @@ def address(host):
 
 
 class Downloads:
-    def __init__(self, source, cache, max_cache_bytes, objects_url=None, public_url=None):
+    def __init__(self, source, cache, max_cache_bytes, objects_url, public_url):
         self.source, self.cache = source.resolve(), cache.resolve()
         body = (self.source / "catalog.json").read_bytes()
         self.publication = json.loads(body)
@@ -54,8 +54,8 @@ class Downloads:
             raise ValueError("Unsupported offline publication")
         self.identity, self.manifest = hashlib.sha256(body).hexdigest(), self.publication["release"]
         self.cells = set(self.publication["cells"])
-        self.objects_url = objects_url.rstrip("/") if objects_url else None
-        origin = urlsplit(public_url or "")
+        self.objects_url = objects_url.rstrip("/")
+        origin = urlsplit(public_url)
         pinned = origin.scheme == "https" or origin.scheme == "http" and address(origin.hostname)
         if not pinned or not origin.netloc or origin.query or origin.fragment or origin.username or origin.password:
             raise ValueError("Configure the pinned download service URL: HTTPS, or HTTP at an IP address")
@@ -80,7 +80,7 @@ class Downloads:
             digests.append(hashlib.sha256(body).hexdigest())
         actual = [min(c["bounds"][0] for c in cells), min(c["bounds"][1] for c in cells),
                   max(c["bounds"][2] for c in cells), max(c["bounds"][3] for c in cells)]
-        identity = hashlib.sha256(planner_runtime.encoded({"format": 7, "source": self.identity, "bounds": actual,
+        identity = hashlib.sha256(planner_runtime.encoded({"format": 8, "source": self.identity, "bounds": actual,
                                                            "cells": digests, "objects_url": self.objects_url})).hexdigest()
         destination = self.cache / identity
         if not (destination / "bundle.json").exists():
@@ -98,7 +98,9 @@ class Downloads:
         def metadata(name, document):
             data = planner_runtime.encoded(document)
             wire = gzip.compress(data, compresslevel=6, mtime=0)
-            transport = {"bytes": len(wire), "sha256": hashlib.sha256(wire).hexdigest(), "encoding": "gzip"}
+            # The pool has each other object. `service` marks one that only this service has.
+            transport = {"bytes": len(wire), "sha256": hashlib.sha256(wire).hexdigest(), "encoding": "gzip",
+                         "service": True}
             generated[transport["sha256"]] = wire
             files[name] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "transport": transport}
         for kind, minzoom, maxzoom in (("basemap", 0, 14), ("places", 11, 11), ("overlays", 6, 14), ("terrain", 0, 12)):
@@ -111,10 +113,9 @@ class Downloads:
                                "cells": [{"id": c["id"], "bounds": c["bounds"], "files": list(c["files"])} for c in cells]},
                    "files": {name: {k: item[k] for k in ("bytes", "sha256")} for name, item in files.items()}}
         encoded = planner_runtime.encoded(release)
-        bundle = planner_runtime.encoded({"format": 1, "release": {"bytes": len(encoded),
-            "sha256": hashlib.sha256(encoded).hexdigest()}, "files": files})
-        origin = planner_runtime.encoded({"source": str(self.source), "objects_url": self.objects_url})
-        needed = len(encoded) + len(bundle) + len(origin) + sum(map(len, generated.values()))
+        bundle = planner_runtime.encoded({"format": 2, "release": {"bytes": len(encoded),
+            "sha256": hashlib.sha256(encoded).hexdigest()}, "objects_url": self.objects_url, "files": files})
+        needed = len(encoded) + len(bundle) + sum(map(len, generated.values()))
         if needed > self.max_cache_bytes:
             raise ValueError("The download service has no space for a new selection.")
         # Only cache writes take the lock; a reader answers 404 for a selection evicted under it.
@@ -137,7 +138,6 @@ class Downloads:
                 for sha, data in generated.items(): (temporary / "objects" / sha).write_bytes(data)
                 (temporary / "release.json").write_bytes(encoded)
                 (temporary / "bundle.json").write_bytes(bundle)
-                (temporary / "origin.json").write_bytes(origin)
                 temporary.rename(destination)
             finally:
                 shutil.rmtree(temporary, ignore_errors=True)
@@ -190,15 +190,6 @@ def handler(downloads):
             try:
                 if not directory: raise FileNotFoundError
                 file = directory / match[2]
-                if not file.is_file() and match[2].startswith("objects/"):
-                    origin = json.loads((directory / "origin.json").read_bytes())
-                    if origin["objects_url"]:
-                        self.send_response(307)
-                        self.send_header("Location", origin["objects_url"] + "/" + file.name)
-                        self.send_header("Content-Length", "0")
-                        self.end_headers()
-                        return
-                    file = Path(origin["source"]) / match[2]
                 stream = file.open("rb")
             except FileNotFoundError:
                 return self.json({"message": "Download not found. Prepare the map again."}, 404)
@@ -251,7 +242,7 @@ def main():
     parser.add_argument("--max-cache-bytes", type=int, required=True)
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--public-url", required=True, help="Pinned public URL of this download service")
-    parser.add_argument("--objects-url", help="Public URL of the release's immutable object pool")
+    parser.add_argument("--objects-url", required=True, help="Public URL of the release's immutable object pool")
     args = parser.parse_args()
     if args.max_cache_bytes <= 0:
         parser.error("--max-cache-bytes must be positive")

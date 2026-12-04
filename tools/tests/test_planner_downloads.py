@@ -45,13 +45,14 @@ class PlannerDownloads(unittest.TestCase):
         (self.source / "catalog.json").write_bytes(runtime.encoded(publication))
         self.left, self.packs = [7.9, 48.1, 8.3, 48.3], packs
         self.public = "https://releases.test/planner-api/services/" + "f" * 64 + "/downloads"
-        self.service = downloads.Downloads(self.source, self.root / "cache", 1000000, public_url=self.public)
+        self.pool = "https://pool.test/planner/objects"
+        self.service = downloads.Downloads(self.source, self.root / "cache", 1000000, self.pool, self.public)
 
     def test_only_an_ip_address_serves_over_http(self):
         for host in ("192.168.1.5", "127.0.0.1", "100.64.1.2", "203.0.113.5", "[::1]"):
-            downloads.Downloads(self.source, self.root / "cache", 1000000, public_url=f"http://{host}:8710/downloads")
+            downloads.Downloads(self.source, self.root / "cache", 1000000, self.pool, f"http://{host}:8710/downloads")
         with self.assertRaisesRegex(ValueError, "HTTP at an IP address"):
-            downloads.Downloads(self.source, self.root / "cache", 1000000, public_url="http://releases.test/downloads")
+            downloads.Downloads(self.source, self.root / "cache", 1000000, self.pool, "http://releases.test/downloads")
 
     def request(self, bounds=None):
         return {"bounds": bounds or [7.8, 48, 9, 48.4]}
@@ -82,10 +83,14 @@ class PlannerDownloads(unittest.TestCase):
         tilejson = json.loads(gzip.decompress((directory / "objects" / overlays).read_bytes()))
         self.assertEqual((tilejson["tiles"], tilejson["minzoom"]),
                          ([f"https://offline.openbikecomputer.invalid/{first['id']}/overlays/{{z}}/{{x}}/{{y}}"], 6))
-        static = bundle["files"]["routing/directory.bin"]["transport"]["sha256"]
-        self.assertFalse((directory / "objects" / static).exists())
+        # The pool has each published object: the service keeps and marks only the files that it writes.
+        self.assertEqual((bundle["format"], bundle["objects_url"]), (2, self.pool))
+        self.assertIs(bundle["files"]["maps/overlays.json"]["transport"]["service"], True)
+        static = bundle["files"]["routing/directory.bin"]["transport"]
+        self.assertNotIn("service", static)
+        self.assertFalse((directory / "objects" / static["sha256"]).exists())
         self.assertEqual(before, {p.name: p.read_bytes() for p in (self.source / "objects").iterdir()})
-        restarted = downloads.Downloads(self.source, self.service.cache, 1000000, public_url=self.public)
+        restarted = downloads.Downloads(self.source, self.service.cache, 1000000, self.pool, self.public)
         self.assertEqual(first, restarted.prepare(request))
 
     def test_a_selection_takes_the_packs_of_each_of_its_cells_and_reads_only_their_files(self):
@@ -138,7 +143,7 @@ class PlannerDownloads(unittest.TestCase):
         publication = json.loads(path.read_bytes())
         publication["zoom"] = 10
         path.write_bytes(runtime.encoded(publication))
-        newer = downloads.Downloads(self.source, self.service.cache, 1000000, public_url=self.public)
+        newer = downloads.Downloads(self.source, self.service.cache, 1000000, self.pool, self.public)
         self.assertNotEqual(first["id"], newer.prepare(self.request())["id"])
 
     def test_a_selection_carries_the_routing_directory_and_no_routing_pack(self):
@@ -159,19 +164,17 @@ class PlannerDownloads(unittest.TestCase):
         old_directory = self.service.cache / old["id"]
         before = {path.name: path.read_bytes() for path in old_directory.iterdir() if path.is_file()}
         newer = downloads.Downloads(self.source, self.service.cache, 1000000,
-                                    objects_url="https://new-pool.test/planner/objects", public_url=self.public)
+                                    "https://new-pool.test/planner/objects", self.public)
         current = newer.prepare(self.request())
         self.assertNotEqual(old["id"], current["id"])
         self.assertEqual(before, {path.name: path.read_bytes() for path in old_directory.iterdir() if path.is_file()})
         self.assertIsNotNone(self.service.selection(old["id"]))
-        origin = json.loads((newer.cache / current["id"] / "origin.json").read_bytes())
-        self.assertEqual(origin["objects_url"], newer.objects_url)
+        bundle = json.loads((newer.cache / current["id"] / "bundle.json").read_bytes())
+        self.assertEqual(bundle["objects_url"], newer.objects_url)
 
-    def test_metadata_cache_evicts_the_oldest_selection_and_keeps_origin(self):
+    def test_metadata_cache_evicts_the_oldest_selection(self):
         first = self.service.prepare(self.request(self.left))
         directory = self.service.cache / first["id"]
-        origin = json.loads((directory / "origin.json").read_bytes())
-        self.assertEqual(origin, {"source": str(self.source.resolve()), "objects_url": None})
         second = self.service.prepare(self.request([8.5, 48.1, 8.9, 48.3]))
         third = self.service.prepare(self.request())
         size = lambda identity: sum(p.stat().st_size for p in (self.service.cache / identity).rglob("*") if p.is_file())
@@ -203,31 +206,7 @@ class PlannerDownloads(unittest.TestCase):
         self.assertEqual((len(data), hashlib.sha256(data).hexdigest()), (entry["bytes"], entry["sha256"]))
         self.assertEqual(json.loads(data)["bounds"], [7.8, 48, 9, 48.4])
 
-    def test_published_payload_redirects_to_the_shared_pool_and_keeps_its_identity(self):
-        from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-        from functools import partial
-        pool = self.root / 'pool'
-        objects = pool / 'planner/objects'
-        objects.mkdir(parents=True)
-        for path in (self.source / 'objects').iterdir():
-            os.link(path, objects / path.name)
-        server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory=pool))
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        def close():
-            server.shutdown(); server.server_close(); thread.join()
-        self.addCleanup(close)
-        self.service.objects_url = f'http://127.0.0.1:{server.server_port}/planner/objects'
-        job = self.service.prepare(self.request())
-        bundle = json.loads((self.service.cache / job['id'] / 'bundle.json').read_bytes())
-        entry = bundle['files']['routing/directory.bin']['transport']
-        url = f"{self.serve()}/bundles/{job['id']}/objects/{entry['sha256']}"
-        with urlopen(url) as response:
-            self.assertEqual(response.url, self.service.objects_url + '/' + entry['sha256'])
-            payload = response.read()
-        self.assertEqual((len(payload), hashlib.sha256(payload).hexdigest()), (entry['bytes'], entry['sha256']))
-
-    def test_http_supports_exact_ranges_and_rejects_traversal(self):
+    def test_http_supports_exact_ranges_and_serves_no_pool_object_or_traversal(self):
         base = self.serve()
         with urlopen(Request(base + '/jobs', data=runtime.encoded(self.request()), headers={"Content-Type": "application/json"})) as response:
             job = json.load(response)
@@ -236,19 +215,22 @@ class PlannerDownloads(unittest.TestCase):
             catalog = json.load(response)
             self.assertEqual((catalog['format'], catalog['sha256']), (2, runtime.digest(self.source / 'catalog.json')))
         bundle = json.loads((self.service.cache / job["id"] / "bundle.json").read_bytes())
-        digest = bundle["files"]["routing/directory.bin"]["transport"]["sha256"]
+        digest = bundle["files"]["maps/basemap.json"]["transport"]["sha256"]
+        wire = (self.service.cache / job["id"] / "objects" / digest).read_bytes()
         url = f"{base}/bundles/{job['id']}/objects/{digest}"
         # A selection being built holds the cache lock; object reads never wait for it.
         with self.service.lock, urlopen(Request(url, headers={"Range": "bytes=2-4"}), timeout=5) as response:
             self.assertEqual(response.status, 206)
-            self.assertEqual(response.headers["Content-Range"], "bytes 2-4/6")
-            self.assertEqual(response.read(), b"cde")
+            self.assertEqual(response.headers["Content-Range"], f"bytes 2-4/{len(wire)}")
+            self.assertEqual(response.read(), wire[2:5])
         with urlopen(Request(url, method="HEAD")) as response:
-            self.assertEqual(response.headers["Content-Length"], "6")
+            self.assertEqual(response.headers["Content-Length"], str(len(wire)))
             self.assertEqual(response.read(), b"")
         with self.assertRaises(HTTPError) as failure:
-            urlopen(Request(url, headers={"Range": "bytes=9-"}))
+            urlopen(Request(url, headers={"Range": f"bytes={len(wire)}-"}))
         self.assertEqual(failure.exception.code, 416)
-        with self.assertRaises(HTTPError) as failure:
-            urlopen(f"{base}/bundles/{job['id']}/%2e%2e/release.json")
-        self.assertEqual(failure.exception.code, 404)
+        published = bundle["files"]["routing/directory.bin"]["transport"]["sha256"]
+        for path in (f"objects/{published}", "%2e%2e/release.json"):
+            with self.subTest(path=path), self.assertRaises(HTTPError) as failure:
+                urlopen(f"{base}/bundles/{job['id']}/{path}")
+            self.assertEqual(failure.exception.code, 404)
