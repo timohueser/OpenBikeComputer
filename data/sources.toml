@@ -720,6 +720,89 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "rocam-ad"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Base topogràfica 2003: Exposed rock polygons at 1:5 000"
+licence = "CC-BY-4.0"
+licence_url = "https://sig.govern.ad/portal/sharing/rest/content/items/991ba5ce45d041c0bad29090e5f9e28f?f=pjson"
+attribution = "Base topogràfica 2003 © Govern d’Andorra, Àrea de Cartografia (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the Àrea de Cartografia, link https://creativecommons.org/licenses/by/4.0/ and identify the adaptation"
+fetch = { kind = "capture", url = "https://sig.govern.ad/server/rest/services/IDE/bta5m2003/MapServer/96" }
+extent = [1.38, 42.43, 1.8, 42.66]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "tartera-ad"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Base topogràfica 2003: Talus polygons at 1:5 000"
+licence = "CC-BY-4.0"
+licence_url = "https://sig.govern.ad/portal/sharing/rest/content/items/991ba5ce45d041c0bad29090e5f9e28f?f=pjson"
+attribution = "Base topogràfica 2003 © Govern d’Andorra, Àrea de Cartografia (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the Àrea de Cartografia, link https://creativecommons.org/licenses/by/4.0/ and identify the adaptation"
+fetch = { kind = "capture", url = "https://sig.govern.ad/server/rest/services/IDE/bta5m2003/MapServer/98" }
+extent = [1.4, 42.44, 1.79, 42.66]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "wetlands-ad"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Zones humides d’Andorra: Surveyed wetland footprints on open grass and heath"
+licence = "LicenseRef-Andorra-no-conditions"
+licence_url = "https://sig.govern.ad/portal/sharing/rest/content/items/4f968fdce1eb4ff4a2691bcf134c09c1?f=pjson"
+attribution = "Zones humides d’Andorra, Govern d’Andorra, 2026 biodiversity inventory"
+obligations = "The government record states “no conditions apply to access and use”"
+fetch = { kind = "capture", url = "https://sig.govern.ad/server/rest/services/IDE/Zones_humides/MapServer/5" }
+extent = [1.41, 42.44, 1.79, 42.66]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "pyrenees-geology-ad"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mapa geológico de los Pirineos at 1:400 000 for TrailView lithology in Andorra"
+licence = "LicenseRef-IGME-reuse"
+licence_url = "https://info.igme.es/media/Pdfs/LicUsoIGME_GENERICA_EN_2022.pdf"
+attribution = "Y. Ternet, T. Baudin, B. Laumonier, A. Barnolas, I. Gil Peña and S. Martín Alfageme (2009), Mapa geológico de los Pirineos 1:400 000. Source: © NC Geological Survey of Spain (IGME) and BRGM. Clipped and reclassified for TrailView."
+obligations = "Credit the authors, edition and source, preserve update and reuse metadata, and avoid implying endorsement. Map: https://info.igme.es/cartografiadigital/geologica/mapa.aspx?Id=14&language=es"
+fetch = { kind = "http", url = "https://info.igme.es/cartografiadigital/datos/tematicos/shapes/GeologicoPirineos400.zip" }
+extent = [1.38, 42.42, 1.80, 42.66]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "pyrenees-quaternary-ad"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mapa geológico del Cuaternario de los Pirineos at 1:400 000 for TrailView lithology in Andorra"
+licence = "LicenseRef-IGME-reuse"
+licence_url = "https://info.igme.es/media/Pdfs/LicUsoIGME_GENERICA_EN_2022.pdf"
+attribution = "P. Barrère, M. Calvet, S. Courbouleix, I. Gil Peña and S. Martín Alfageme (2009), Mapa geológico del Cuaternario de los Pirineos 1:400 000. Source: © NC Geological Survey of Spain (IGME) and BRGM. Clipped and reclassified for TrailView."
+obligations = "Credit the authors, edition and source, preserve update and reuse metadata, and avoid implying endorsement. Map: https://info.igme.es/cartografiadigital/geologica/mapa.aspx?Id=14&language=es"
+fetch = { kind = "http", url = "https://info.igme.es/cartografiadigital/datos/tematicos/shapes/CuaternarioPirineos400.zip" }
+extent = [1.38, 42.42, 1.80, 42.66]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "smgp-pl"
 kind = "data"
 group = "Land cover and imagery"
