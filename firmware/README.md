@@ -18,6 +18,7 @@ works: <https://openbikecomputer.com/>.
 | Platform | `obc-display` (draw targets, the LS021 row diff and wire bits), `obc-platform` (board adapters, sound), `obc-sensors` (chip decoders), `obc-storage` (the flat store on the raw card) |
 | App | `obc-app`: the device core. `build.rs` generates the texts from `i18n/*.toml`. |
 | Standalone roots | [`obc-fw-nrf54l`](obc-fw-nrf54l/README.md) (the board image), [`obc-boot`](obc-boot/README.md), [`obc-sensor-sim`](obc-sensor-sim/README.md) |
+| Fuzzing | [`fuzz`](fuzz/README.md): one target for each parser of outside bytes. A standalone root on nightly that `obc fmt`, `obc check` and CI leave out. |
 
 `obc-app/src` is one crate with several subsystems. The file names do not show the grouping:
 

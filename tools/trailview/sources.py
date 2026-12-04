@@ -7,6 +7,7 @@ features of a service, or of a file of the archive, over a box.
 """
 
 import collections
+import contextlib
 import fnmatch
 import hashlib
 import itertools
@@ -255,36 +256,37 @@ class Units(Burn):
         for name, source in vector_files(files, entry, path.parent):
             names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
             options = {}
-            if entry["source"] == "geology-it-100k":
-                from .italy import ispra_units
+            with contextlib.ExitStack() as opened:
+                if entry["source"] == "geology-it-100k":
+                    from .italy import ispra_units
 
-                source, names = ispra_units(source, legend)
-                layer_of = layer
-                options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
-            elif name.endswith(".zip") or (layer and zipfile.is_zipfile(source)):
-                source, layer_of = zipped_vector(source, layer)
-            else:
-                source, layer_of = str(source), layer if name.endswith(".gpkg") else None
-            crs = pyogrio.read_info(source, layer=layer_of, **options)["crs"]
-            if crs not in transformers:
-                to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
-                transformers[crs] = (to_map.transform_bounds(*bounds, densify_pts=21),
-                                     Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
-            box, to_tiles = transformers[crs]
-            for skip in itertools.count(0, UNITS_CHUNK):
-                _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box,
-                                                        skip_features=skip, max_features=UNITS_CHUNK, **options)
-                codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
-                geometries = shapely.from_wkb(wkb)
-                keep = (codes > 0) & ~shapely.is_missing(geometries)
-                if keep.any():
-                    kept = shapely.transform(geometries[keep], lambda xy: np.stack(to_tiles.transform(xy[:, 0], xy[:, 1]), axis=-1))
-                    pyogrio.raw.write(self.path, geometry=shapely.to_wkb(kept), field_data=[codes[keep], shapely.area(kept)],
-                                      fields=["code", "area"], geometry_type="Unknown", crs="EPSG:3857", driver="GPKG",
-                                      layer="units", append=self.count > 0)
-                    self.count += int(keep.sum())
-                if len(values) < UNITS_CHUNK:
-                    break
+                    source, names = ispra_units(source, legend)
+                    layer_of = layer
+                    options = {"GFS_TEMPLATE": str(Path(__file__).with_name("ispra.gfs")), "DOWNLOAD_SCHEMA": "NO"}
+                elif name.endswith(".zip") or (layer and zipfile.is_zipfile(source)):
+                    source, layer_of = opened.enter_context(zipped_vector(source, layer, path.parent))
+                else:
+                    source, layer_of = str(source), layer if name.endswith(".gpkg") else None
+                crs = pyogrio.read_info(source, layer=layer_of, **options)["crs"]
+                if crs not in transformers:
+                    to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
+                    transformers[crs] = (to_map.transform_bounds(*bounds, densify_pts=21),
+                                         Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
+                box, to_tiles = transformers[crs]
+                for skip in itertools.count(0, UNITS_CHUNK):
+                    _, _, wkb, (values,) = pyogrio.raw.read(source, layer=layer_of, columns=[field], bbox=box,
+                                                            skip_features=skip, max_features=UNITS_CHUNK, **options)
+                    codes = np.array([names[v] if v in names else names.setdefault(v, legend(v)) for v in values], np.int32)
+                    geometries = shapely.from_wkb(wkb)
+                    keep = (codes > 0) & ~shapely.is_missing(geometries)
+                    if keep.any():
+                        kept = shapely.transform(geometries[keep], lambda xy: np.stack(to_tiles.transform(xy[:, 0], xy[:, 1]), axis=-1))
+                        pyogrio.raw.write(self.path, geometry=shapely.to_wkb(kept), field_data=[codes[keep], shapely.area(kept)],
+                                          fields=["code", "area"], geometry_type="Unknown", crs="EPSG:3857", driver="GPKG",
+                                          layer="units", append=self.count > 0)
+                        self.count += int(keep.sum())
+                    if len(values) < UNITS_CHUNK:
+                        break
 
     def within(self, box):
         import pyogrio
@@ -327,20 +329,24 @@ def vector_files(files, entry, scratch):
             yield name, source
 
 
-def zipped_vector(archive, layer):
-    """The named Shapefile or the layer of a sole GeoPackage in a zip. GDAL's braces allow
-    extensionless store objects."""
+@contextlib.contextmanager
+def zipped_vector(archive, layer, scratch):
+    """The named Shapefile in a zip, read in place, or the layer of its sole GeoPackage, unpacked into
+    `scratch` while it is read: SQLite seeks, and a seek in a deflated member inflates it from its
+    start. GDAL's braces allow extensionless store objects."""
     with zipfile.ZipFile(archive) as z:
         members = z.namelist()
-    shapes = [name for name in members if layer and fnmatch.fnmatchcase(Path(name).name, f"{layer}.shp")]
-    if len(shapes) > 1:
-        raise ValueError(f"{archive}: multiple Shapefiles match {layer}.shp")
-    if shapes:
-        return f"/vsizip/{{{archive}}}/{shapes[0]}", None
-    packages = [name for name in members if name.endswith(".gpkg")]
-    if len(packages) != 1:
-        raise ValueError(f"{archive}: expected {layer}.shp or one GeoPackage")
-    return f"/vsizip/{{{archive}}}/{packages[0]}", layer
+        shapes = [name for name in members if layer and fnmatch.fnmatchcase(Path(name).name, f"{layer}.shp")]
+        if len(shapes) > 1:
+            raise ValueError(f"{archive}: multiple Shapefiles match {layer}.shp")
+        if shapes:
+            yield f"/vsizip/{{{archive}}}/{shapes[0]}", None
+            return
+        packages = [name for name in members if name.endswith(".gpkg")]
+        if len(packages) != 1:
+            raise ValueError(f"{archive}: expected {layer}.shp or one GeoPackage")
+        with tempfile.TemporaryDirectory(dir=scratch) as work:
+            yield z.extract(packages[0], work), layer
 
 
 def osm_polygons(path, legends):

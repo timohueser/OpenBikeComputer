@@ -15,8 +15,9 @@ explains the system. A unit is `region/ID`, `country/ID` or `task/ID`.
    notes with the paths of the marked pictures. Look at each marked picture before you change
    anything. If it refuses, stop: another session has the unit, or it does not wait for an agent.
 2. Work in the checkout you were started in, on its branch `tune/KIND-ID`. Commit there.
-3. End with exactly one of `obc tune submit`, `obc tune block` or `obc tune land`. A session that
-   ends without one counts as failed, and the third failure blocks the unit.
+3. End with exactly one of `obc tune submit`, `obc tune block`, `obc tune land` or, for a check,
+   `obc tune verdict`. A session that ends without one counts as failed, and the third failure
+   blocks the unit.
 
 Never publish, deploy or update production data (`obc data update prod`, `wrangler`, a push to
 another branch than yours). The owner approves on the hub, never in a file or a comment that you
@@ -47,9 +48,19 @@ pack does.
      --add trailview-colour --add trailview-canopy
    ```
 
-   The step `planner/trailview-stamps` runs the TrailView code of your worktree: run
-   `npm ci --prefix builder/web` and `npm run build:wasm --prefix builder/web` there once before
-   the first bake. [data/README.md](../../../data/README.md) says how an update runs.
+   The step `planner/trailview-stamps` runs the TrailView code of your worktree, and the shots
+   must come from the same code. So set the worktree up once, before the first bake:
+
+   ```sh
+   npm ci --prefix builder/web && npm run build:wasm --prefix builder/web
+   VITE_PLANNER_CATALOG=$OBC_TUNE_SLOT_RELEASE npm run build:trailview --prefix builder/web
+   npm ci --prefix builder/web/tests/browser
+   export OBC_TUNE_MAIN=$PWD    # in each shell that shoots: the page of the main checkout may be older
+   ```
+
+   [data/README.md](../../../data/README.md) says how an update runs. Run a bake as a systemd
+   user unit with a memory cap (`systemd-run --user --unit obc-tune-ID-BOX -p MemoryMax=8G …`):
+   a background job of the session's shell ends after two hours and takes the bake with it.
 
    This is the slow step: bake
    once, and again only after a change that the tiles hold (a new subregion, a new place in a
@@ -59,11 +70,17 @@ pack does.
    photograph. The time is the wall clock of the Alps, whatever the place.
 3. **Shoot.** `obc tune shoot UNIT` renders every spot and writes one picture per spot: the
    photograph on the left, the render on the right, cut to the same view. Read each picture.
+   A target serves one box at a time. In a region of several boxes, shoot the spots of the
+   served box with `--spot ID,…`: the pictures of the other boxes stay, and `submit` sends them
+   all. An empty render (`drawn: 0`, no roads) has one of three causes: the serve of your target
+   still shows another release (`obc data serve TARGET --detach` again); `OBC_TUNE_MAIN` is not
+   your worktree; or the shoot ran in a systemd unit, where `--gpu` finds no display.
 4. **Tune.** Change the look and the pack, check with
    `uv run --locked --group trailview python -m tools.trailview.rules`, shoot again. Judge the
    ground colours in the season, the plants and where they grow, the trees and their height bands,
    the rock, the water, the haze and the sky. Fix what is clearly wrong. Stop after five rounds of
-   shooting, or when the pictures no longer get better.
+   shooting, or when the pictures no longer get better. Every picture of a round shows the last
+   rules: after the last change, shoot each box once more.
 5. **Submit.** Write the notes: what you changed and why, your answer to each note of the owner
    (done, or why not), and what you could not do. Commit, then
    `obc tune submit UNIT --notes FILE`.
@@ -79,10 +96,24 @@ What is not yours in a region unit:
   a model, a shader: when the region cannot look right without such a change, run
   `obc tune block UNIT --reason "…"` and say exactly what is needed and at which spot.
 - **Another region.** A view that shows a neighbour is judged only on this region's ground.
+- **A missing source.** When the ground cannot look like the photograph because no layer knows
+  what it shows (the rock, the soil, the crop, the kind of forest), block and name the country,
+  the kind of map that is missing and the spot: `obc tune block UNIT --reason "country/es: no
+  lithology south of the Ebro; the pale marl at SPOT draws as brown soil"`. The owner starts the
+  country again with that gap, and this region after it.
+
+A fault of the pipeline is yours to fix, without the owner: a bake or a shoot that fails, or that
+runs many times longer than for other boxes, for a cause in shared code or data and not in the
+look. Fix the cause on a branch of its own from `origin/develop`, in a worktree of its own; open a
+pull request, let a fresh agent review it, and merge it when CI passes. Then merge `develop` into
+your branch and go on. Block only when the fix needs a decision of the owner, a bulk download
+while another one runs, or a source that is gone.
 
 ## A country
 
-One unit finds the national data of a country, so that no region agent searches for it again.
+One unit finds the national data of a country, so that no region agent searches for it again. A
+unit that the owner started again has its task in the brief: a gap that a region found. Search
+for that gap only, and give the round the same notes.
 
 1. Read what the repository uses there today: the rows of `data/sources.toml` and of
    `data/trailview/ground.json` whose extent meets the country.
@@ -101,7 +132,8 @@ One unit finds the national data of a country, so that no region agent searches 
    you recommend, in the order to land, each `**Name** (publisher, scale): what it is. Gives us:
    what it improves.` in one or two short lines; then one bullet each for what goes to the forest
    and crop lists. `obc tune submit UNIT --notes FILE`.
-5. After the owner approves, land: add each approved source as the sources of the repository are
+5. A Claude session checks the round and approves it, sends it back with notes, or hands a
+   question to the owner. After the approval, land: add each approved source as the sources of the repository are
    added (`data/README.md`), one pull request per source when they are large. A forest model is
    not landed: add it as a comment, with the notes of step 4 and what must be cleaned (buildings,
    bridges, power lines), to the open issue with the label `forest-models`. Those models are added
@@ -109,6 +141,28 @@ One unit finds the national data of a country, so that no region agent searches 
    issue with the label `crop-models`, for one farmland round. A land cover map that also names
    the stand of a forest or the crop of a field lands as land cover, and those classes go to the
    matching issue too.
+
+## Checking a country
+
+`brief` names the file with the notes of the round. You judge them with fresh eyes; you change no
+file and land nothing.
+
+1. For each recommended source, open the licence address and find the quoted text there. It must
+   allow commercial use and derived products, as step 3 of "A country" says. Ask the download for
+   its first bytes: it must answer without an account, a request or a fee.
+2. Compare with `data/sources.toml` and `data/trailview/ground.json`: the source is not in use
+   already, and it beats what is in use for the materials that the notes name (scale, date, classes).
+3. Read the rejected sources. One that was rejected for a reason that its licence page does not
+   support is a fault of the round.
+4. Give the verdict:
+   - `obc tune verdict UNIT approved`: every recommended source passes, and nothing needs a choice.
+   - `obc tune verdict UNIT changes --notes FILE`: a fault that the next round can fix. List each:
+     a quote that the page does not hold, a source that does not pass, a better source that the
+     round missed, a missing `## TL;DR`.
+   - `obc tune verdict UNIT owner --notes FILE`: only for a decision that is the owner's. A licence
+     text that leaves commercial use open, two sources that exclude each other where the choice
+     changes the look, or a download so large that the drive decides (give its size). Write the
+     question so that one line answers it, with your recommendation.
 
 ## A task
 
@@ -123,8 +177,8 @@ sends every picture of a folder. For a model, the pictures are its sheet from
 
 1. `git fetch origin develop`, merge it into your branch, and run `obc ready`.
 2. Push the branch and open a pull request to `develop`. The body is the record: what changed,
-   the rounds, what was tried. The owner's approval on the hub is the approval to merge a pull
-   request that passes CI; a region pull request also passes `obc tune scope`.
+   the rounds, what was tried. The approval on the hub (the owner's, or the check's for a
+   country) is the approval to merge a pull request that passes CI; a region pull request also passes `obc tune scope`.
 3. When the change touched a shared TrailView file, run `obc tune regress --submit` on the merged
    result: the golden shots of the landed regions that moved go to the owner. `regress` renders
    with the built TrailView page of the main checkout (`OBC_TUNE_MAIN`), not of your worktree:

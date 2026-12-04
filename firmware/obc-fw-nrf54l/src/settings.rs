@@ -11,6 +11,9 @@
 //! [`Settings::default`], and settings change only while the user is in the Settings menu, never
 //! mid-ride, so a torn write can lose at most the in-flight edit. The reserved page is sized for a
 //! future two-slot plus sequence-counter upgrade.
+//!
+//! Writes need no cache maintenance. The instruction cache also serves data reads of RRAM, but it
+//! sees every RRAM write on its bus, and a read right after a write returns the new bytes.
 
 use embassy_nrf::peripherals::RRAMC;
 use embassy_nrf::rramc::{Rramc, Unbuffered};
@@ -196,7 +199,7 @@ impl RramSettingsStore {
             return true;
         }
         let Some(header) = obc_dfu::encode_stage_header(blob) else {
-            defmt::warn!("dfu: sEMMC blob ({=usize} B) cannot be staged (empty/oversize)", blob.len());
+            defmt::warn!("dfu: sEMMC blob ({=usize} B) is not the image the bootloader runs", blob.len());
             return false;
         };
         // Blob body first, in whole 16-byte lines; the tail line is zero-padded.

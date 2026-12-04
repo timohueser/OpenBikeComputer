@@ -404,7 +404,9 @@ The header remains 32 bytes. `Version` MUST be `3`, flag bit 0 MUST be set, and 
 MUST be zero. Flag bit 1 indicates the cross-cell maximum index in section 8.3. Other flag bits
 MUST be zero, so `Flags` is `1` or `3`. Producers MUST set both bits (`Flags = 3`); readers also
 accept `Flags = 1` without that index. The directory retains one little-endian `uint32` offset per
-geographic cell. Zero means absent. Every present cell MUST start at a multiple of 512 bytes
+geographic cell. Zero means absent. `Directory Offset` MUST be a multiple of four, and a reader of
+the surface index MUST refuse any other value: it takes directory entries as aligned words. Every
+present cell MUST start at a multiple of 512 bytes
 relative to the container. The producer MUST pad the header and directory to that boundary with
 zero bytes. When flag bit 1 is set, the cross-cell index starts at that boundary and precedes all
 cell blocks. The complete container MUST fit within `uint32` byte addressing.

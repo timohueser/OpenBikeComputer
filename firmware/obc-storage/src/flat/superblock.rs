@@ -11,7 +11,7 @@ use super::FORMAT_VERSION;
 
 pub const MAGIC: [u8; 4] = *b"FSSB";
 /// The CRC covers bytes `0..504`.
-const CRC_OFFSET: usize = 504;
+pub(super) const CRC_OFFSET: usize = 504;
 /// The recorded extent size, as a base-2 logarithm of bytes. It sits right after the block count
 /// because the two together are the card's geometry, and inside the CRC's range because it is the one
 /// field an address depends on.

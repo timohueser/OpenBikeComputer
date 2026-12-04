@@ -3,10 +3,18 @@
 use obc_formats::geo::M_PER_UDEG;
 
 /// An owned UTF-8 summit name with a fixed memory bound.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq)]
 pub struct PeakName {
     bytes: [u8; 24],
     len: u8,
+}
+
+impl PartialEq for PeakName {
+    /// The length first: a summit scan compares each name with every candidate, and most names
+    /// differ there. The bytes past the length are zero in both.
+    fn eq(&self, other: &Self) -> bool {
+        self.len == other.len && self.bytes == other.bytes
+    }
 }
 
 impl PeakName {
@@ -179,6 +187,7 @@ pub fn eye_ground(ground: f32, cell_top: f32, measured: Option<f32>) -> f32 {
 }
 
 pub const MAX_PEAKS: usize = 64;
+const _: () = assert!(MAX_PEAKS <= u64::BITS as usize, "collect_summits keeps one bit per candidate");
 pub type Candidates = heapless::Vec<PeakViewPeak, MAX_PEAKS>;
 
 /// Apparent elevation above the observer, with a positive offset for unsigned ranking.
@@ -200,26 +209,50 @@ pub fn collect_summits(
     tested: &[PeakName],
     out: &mut Candidates,
 ) -> Result<(), obc_reader::Error> {
-    let mut landmarks = [None::<PeakViewPeak>; 16];
-    reader.visit_summits_within((position.1, position.0), 100_000, |summit| {
+    select_summits(reader, position, observer_height, tested, out)?;
+    out.sort_unstable_by_key(|peak| peak.azimuth_q4);
+    Ok(())
+}
+
+/// The candidates of [`collect_summits`], unsorted. Never inlined: the scans and the sort each
+/// need a deep stack, and this way one follows the other.
+#[inline(never)]
+fn select_summits(
+    reader: &obc_reader::Reader<'_>,
+    position: (i32, i32),
+    observer_height: i16,
+    tested: &[PeakName],
+    out: &mut Candidates,
+) -> Result<(), obc_reader::Error> {
+    // A summit in range, ranked. The name is not set: most summits lose on rank, and a name costs
+    // a comparison with every candidate.
+    let ranked = |summit: &obc_reader::Summit| {
         let mut peak = PeakViewPeak {
             source: summit.source,
-            name: PeakName::new(summit.name.as_str()),
             lat: summit.lat,
             lon: summit.lon,
             elevation_m: summit.elevation_m,
             ..PeakViewPeak::EMPTY
         };
-        if tested.contains(&peak.name) || out.iter().any(|old| old.name == peak.name) {
-            return;
-        }
         peak.project(position.0, position.1);
         if !(30..=100_000).contains(&peak.distance_m) {
-            return;
+            return None;
         }
         peak.score = apparent_size(&peak, observer_height);
+        Some(peak)
+    };
+    // Names `peak`, and says whether the name is new.
+    let name = |peak: &mut PeakViewPeak, summit: &obc_reader::Summit, out: &Candidates| {
+        peak.name = PeakName::new(summit.name.as_str());
+        !tested.contains(&peak.name) && !out.iter().any(|old| old.name == peak.name)
+    };
+    let mut landmarks = [None::<PeakViewPeak>; 16];
+    reader.visit_summits_within((position.1, position.0), 100_000, |summit| {
+        let Some(mut peak) = ranked(&summit) else { return };
         let slot = &mut landmarks[usize::from(peak.azimuth_q4 / 90)];
-        if slot.is_none_or(|old| (peak.elevation_m, rank(&peak)) > (old.elevation_m, rank(&old))) {
+        if slot.is_none_or(|old| (peak.elevation_m, rank(&peak)) > (old.elevation_m, rank(&old)))
+            && name(&mut peak, &summit, out)
+        {
             *slot = Some(peak);
         }
     })?;
@@ -228,42 +261,35 @@ pub fn collect_summits(
             let _ = out.push(*peak);
         }
     }
-    // A second bounded scan fills all remaining slots, regardless of sector density.
+    // A second bounded scan fills all remaining slots, regardless of sector density. Once the list
+    // is full, a summit replaces the weakest candidate that is neither visible nor a landmark. Who
+    // stays, and who is weakest, changes only with a replacement.
+    let stays =
+        |peak: &PeakViewPeak| peak.visible || landmarks.iter().flatten().any(|landmark| landmark.name == peak.name);
+    let mut staying = None::<u64>;
+    let mut weakest = None;
     reader.visit_summits_within((position.1, position.0), 100_000, |summit| {
-        let mut peak = PeakViewPeak {
-            source: summit.source,
-            name: PeakName::new(summit.name.as_str()),
-            lat: summit.lat,
-            lon: summit.lon,
-            elevation_m: summit.elevation_m,
-            ..PeakViewPeak::EMPTY
-        };
-        if tested.contains(&peak.name) || out.iter().any(|old| old.name == peak.name) {
-            return;
-        }
-        peak.project(position.0, position.1);
-        if !(30..=100_000).contains(&peak.distance_m) {
-            return;
-        }
-        peak.score = apparent_size(&peak, observer_height);
+        let Some(mut peak) = ranked(&summit) else { return };
         if !out.is_full() {
-            let _ = out.push(peak);
+            if name(&mut peak, &summit, out) {
+                let _ = out.push(peak);
+            }
             return;
         }
-        let replace = out
-            .iter()
-            .enumerate()
-            .filter(|(_, old)| !old.visible && !landmarks.iter().flatten().any(|landmark| landmark.name == old.name))
-            .min_by_key(|(_, old)| rank(old))
-            .map(|(i, _)| i);
-        if let Some(i) = replace {
-            if rank(&peak) > rank(&out[i]) {
-                out[i] = peak;
+        let staying = staying.get_or_insert_with(|| {
+            out.iter().enumerate().filter(|(_, old)| stays(old)).fold(0, |mask, (i, _)| mask | 1 << i)
+        });
+        let slot = *weakest
+            .get_or_insert_with(|| (0..out.len()).filter(|i| *staying & (1 << i) == 0).min_by_key(|&i| rank(&out[i])));
+        let Some(i) = slot else { return };
+        if rank(&peak) > rank(&out[i]) && name(&mut peak, &summit, out) {
+            if stays(&peak) {
+                *staying |= 1 << i;
             }
+            out[i] = peak;
+            weakest = None;
         }
-    })?;
-    out.sort_unstable_by_key(|peak| peak.azimuth_q4);
-    Ok(())
+    })
 }
 
 fn rank(peak: &PeakViewPeak) -> (u32, core::cmp::Reverse<u32>, i32, i32) {
