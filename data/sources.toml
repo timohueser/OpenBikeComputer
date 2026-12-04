@@ -2332,6 +2332,40 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "deposits-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Latvian Quaternary deposits at 1:200 000 for surface lithology and exposed sand"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/kvartra-q-karte"
+attribution = "LVĢMC, Latvijas ģeoloģiskā karte. Kvartāra nogulumi (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://geodata.lvgmc.lv/server/rest/services/Public/KvartaraKarte/MapServer/{part}/query?where=litologija%20IN%20%28%27Aluvi%C4%81lie%20nogulumi%27%2C%27Aluvi%C4%81lie%20deltas%20nogulumi%27%2C%27Eolie%20nogulumi%27%2C%27Eolie%20%20nogulumi%27%29%20OR%20sastavs%3D%27M%C4%81ls%27&outFields=litologija%2Csastavs&outSR=4326&geometryPrecision=6&maxAllowableOffset=4e-05&f=geojson" }
+extent = [20.65, 55.65, 28.25, 58.1]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "bedrock-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Latvian pre-Quaternary formations at 1:200 000 for TrailView lithology"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/latvijas-eoloisk-karte-pirmskvartra-nogulumu-karte-mrog-1-200000"
+attribution = "LVĢMC, Latvijas ģeoloģiskā karte. Pirmskvartāra nogulumi (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "capture", url = "https://geodata.lvgmc.lv/server/rest/services/Public/PamatiezuKarte200tk/MapServer/4" }
+extent = [20.9, 55.65, 28.25, 58.1]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-is"
 kind = "data"
 group = "Land cover and imagery"
