@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { ROOT } from './catalog.mjs';
 
 /** The statuses in which a unit waits for an agent, and what the session that claims it does. */
-export const WAITING = { queued: 'tune', changes: 'fix', approved: 'land' };
+export const WAITING = { queued: 'tune', changes: 'fix', approved: 'land', check: 'check' };
 
 /** What a command tells the person or the agent that ran it; no stack trace. */
 export class Failure extends Error {}
