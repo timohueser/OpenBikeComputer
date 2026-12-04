@@ -194,7 +194,9 @@ pub fn visit_anchor(original: &RouteReader, progress_m: u32, target: (i32, i32))
                     let (t, _) = crate::geo::project_to_segment(a, b, target, cl);
                     let at = (along + t as f64 * length).clamp(progress_m as f64, end as f64);
                     let t = ((at - along) / length).clamp(0.0, 1.0);
-                    let point = (a.0 + ((b.0 - a.0) as f64 * t) as i32, a.1 + ((b.1 - a.1) as f64 * t) as i32);
+                    // The steps between a chunk's vertices wrap at the ends of `i32`.
+                    let axis = |a: i32, b: i32| a.wrapping_add((b.wrapping_sub(a) as f64 * t) as i32);
+                    let point = (axis(a.0, b.0), axis(a.1, b.1));
                     let distance = (obc_map_scene::ground_dist_m(point, target) + 0.5) as u32;
                     if distance < best.0 {
                         best = (distance, at as u32);
