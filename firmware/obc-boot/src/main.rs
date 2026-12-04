@@ -129,17 +129,11 @@ fn boot(p: embassy_nrf::Peripherals) {
     }
 
     // The DWT cycle counter paces the panel's COM wave, times every sEMMC wait, and feeds the rtt
-    // throughput meter. The card transport's waits also end on a counter that stands still (see
-    // `semmc::Deadline`), so the card needs only that the counter could be switched on. Without
-    // the core peripherals the decision takes the same abandon-or-park path as an unvalidatable
-    // blob.
-    let cyccnt_ok = if let Some(mut cp) = cortex_m::Peripherals::take() {
+    // throughput meter. No wait of the card transport needs it to run (see `semmc::Deadline`).
+    if let Some(mut cp) = cortex_m::Peripherals::take() {
         cp.DCB.enable_trace();
         cp.DWT.enable_cycle_counter();
-        true
-    } else {
-        false
-    };
+    }
 
     // Panel keep-alive for everything past the fast path (see `com.rs`): park the LS021's gate
     // and source lines driven-low so nothing floats into the glass while the app slot is
@@ -200,23 +194,20 @@ fn boot(p: embassy_nrf::Peripherals) {
     // carve is not a retryable card wobble, so it skips the backoff loop: an untouched `Armed`
     // arm is abandoned, and a touched slot or a `Rollback` parks on SOS.
     let mut card = match decision {
-        BootDecision::Install { .. } | BootDecision::Rollback { .. } => {
-            match semmc::staged_blob().filter(|_| cyccnt_ok) {
-                Some((blob, geom)) => Some(semmc::BootSemmc::new(blob, geom)),
-                None => {
-                    #[cfg(feature = "rtt")]
-                    defmt::warn!("obc-boot: no valid staged sEMMC blob — storage is unreachable");
-                    if retries.can_abandon(&state) {
-                        let mut io =
-                            install::BootIo::new(None, &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
-                        let outcome = engine::abandon_arm(&state, &mut io);
-                        finish(outcome, install_decision, &mut led, &mut com, &mut dog);
-                        return;
-                    }
-                    led.sos_forever(&mut com, || dog.pet())
+        BootDecision::Install { .. } | BootDecision::Rollback { .. } => match semmc::staged_blob() {
+            Some((blob, geom)) => Some(semmc::BootSemmc::new(blob, geom)),
+            None => {
+                #[cfg(feature = "rtt")]
+                defmt::warn!("obc-boot: no valid staged sEMMC blob — storage is unreachable");
+                if retries.can_abandon(&state) {
+                    let mut io = install::BootIo::new(None, &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
+                    let outcome = engine::abandon_arm(&state, &mut io);
+                    finish(outcome, install_decision, &mut led, &mut com, &mut dog);
+                    return;
                 }
+                led.sos_forever(&mut com, || dog.pet())
             }
-        }
+        },
         _ => None,
     };
 

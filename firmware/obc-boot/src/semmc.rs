@@ -14,10 +14,11 @@
 //! lose are inherited verbatim and are not repeated here). So are its three checks, none of which
 //! depends on timing: a start the firmware did not take is issued again after a re-boot, a
 //! status answer the firmware flags is asked again, and a data phase the firmware flags as
-//! failed is an error and the read runs again. Two checks go further than the app's, because a
-//! wrong block here is a wrong firmware image: any flag on a status answer counts, not only the
-//! CRC flag, and the answer to the stop command is read as the card's verdict on a multi-block
-//! read. Every other difference is a subtraction:
+//! failed is an error and the read runs again. Three checks go further than the app's, because
+//! a wrong block here is a wrong firmware image: any flag on a status answer counts, not only
+//! the CRC flag; the answer to the stop command is read as the card's verdict on a multi-block
+//! read; and after a read a flagged status answer is not asked again, the whole read runs
+//! again, because the card gives a verdict once. Every other difference is a subtraction:
 //!
 //! - No `embassy_time`. Deadlines and waits are DWT `CYCCNT` arithmetic at the 64 MHz boot
 //!   clock, and each also ends on a count of polls, so no wait needs the counter to run (see
@@ -140,7 +141,7 @@ const CLK_DS_HZ: u32 = 21_333_333;
 const READ_ABORT_RETRIES: usize = 2;
 /// Attempts at one command while the firmware does not take its start.
 const START_ATTEMPTS: usize = 3;
-/// Attempts at one status command (CMD13) while the firmware flags a CRC error on the answer.
+/// Attempts at one status command (CMD13) during bring-up while the firmware flags the answer.
 const STATUS_ATTEMPTS: usize = 3;
 
 // Deadlines, on the 64 MHz DWT clock. They are generous on purpose: their job is to turn a wedge
@@ -198,7 +199,7 @@ pub enum SemmcError {
     Timeout,
     /// `EVENTS_ABORTED`, a failed data phase on a completed transfer, a status answer the
     /// firmware flagged, or a stop the card did not answer cleanly; payload = the firmware's
-    /// `STATUS` word.
+    /// `STATUS` word after the last command.
     Aborted(u32),
     /// The card's R1 carries error bits.
     CardStatus(u32),
@@ -589,12 +590,13 @@ impl BootSemmc {
     /// reads run `PROC_IGNORE`.
     ///
     /// An answer that the firmware flags (see [`STATUS_ANSWER_BAD`]) is not the card's status,
-    /// so the command is asked again, [`STATUS_ATTEMPTS`] times in all. The card clears its
-    /// error bits when it sends them, so a repeat cannot show a bit that went out with a flagged
-    /// answer. A flagged answer that shows an error bit therefore ends the command as aborted:
-    /// the bit may be true, and nothing can read it again.
-    fn card_status(&mut self) -> Result<(u32, u8), SemmcError> {
-        for _ in 0..STATUS_ATTEMPTS {
+    /// so the command is asked again, `attempts` times in all. The card clears its error bits
+    /// when it sends them, so a repeat cannot show a bit that went out with a flagged answer. A
+    /// flagged answer that shows an error bit therefore ends the command as aborted: the bit may
+    /// be true, and nothing can read it again. A flagged answer can also hide such a bit, so only
+    /// bring-up asks again. A read asks once and runs again as a whole.
+    fn card_status(&mut self, attempts: usize) -> Result<(u32, u8), SemmcError> {
+        for _ in 0..attempts {
             let r = self.cmd(13, self.rca << 16, RESP_R1, PROC_PROCESS, None, STATUS_MS)?;
             if self.completion_status & STATUS_ANSWER_BAD == 0 {
                 return Ok((r[0], ((r[0] >> 9) & 0xF) as u8));
@@ -648,7 +650,7 @@ impl BootSemmc {
         let r = self.plain(3, 0, RESP_R6)?; // RCA
         self.rca = (r[0] >> 16) & 0xFFFF;
         self.plain(7, self.rca << 16, RESP_R1B)?; // select
-        if self.card_status()?.1 != CARD_STATE_TRAN {
+        if self.card_status(STATUS_ATTEMPTS)?.1 != CARD_STATE_TRAN {
             return Err(SemmcError::CardBusy);
         }
 
@@ -660,7 +662,6 @@ impl BootSemmc {
     }
 
     /// STOP_TRANSMISSION. The host recovery path cannot repair a card left streaming in `data`.
-    ///
     ///
     /// `Ok(true)` when the answer is the card's and shows no error. The answer is the card's
     /// verdict on the multi-block read it ends: the card reports an error of that read, or a read
@@ -689,12 +690,13 @@ impl BootSemmc {
             let mut stop_clean = true;
             if n != 1 || transfer.is_err() {
                 // The card can still be streaming after a failed read. An aborted stop is tried
-                // again before another read; resetting the host does not stop the card.
+                // again before another read; resetting the host does not stop the card. The card
+                // gives its verdict once, so the answer to a second stop is not a clean one.
                 for attempt in 0..=READ_ABORT_RETRIES {
                     match self.stop_transmission() {
                         Err(SemmcError::Aborted(_)) if attempt < READ_ABORT_RETRIES => {}
                         result => {
-                            stop_clean = result?;
+                            stop_clean = result? && attempt == 0;
                             break;
                         }
                     }
@@ -725,8 +727,9 @@ impl BootSemmc {
     }
 
     /// The card's own verdict on the transfer that just ran (reads ignore the in-band response).
+    /// It is asked once: a flagged answer fails the read, see [`Self::card_status`].
     fn check_after_transfer(&mut self) -> Result<(), SemmcError> {
-        let (r1, _) = self.card_status()?;
+        let (r1, _) = self.card_status(1)?;
         if r1 & R1_ERROR_MASK != 0 {
             return Err(SemmcError::CardStatus(r1));
         }
