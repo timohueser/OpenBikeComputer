@@ -2,7 +2,7 @@
 specs/trailview-tiles.md defines it. A source is read by the reader of its protocol, its native classes
 become codes through its legend, and its combine rule joins them into the layer.
 
-`fetch` is the capture of a source whose protocol is `arcgis-features` or `archive-features`: the
+`fetch` is the capture of a source with a captured vector protocol: the
 features of a service, or of a file of the archive, over a box.
 """
 
@@ -31,8 +31,8 @@ from . import colour, tiles
 
 GROUND = Path(__file__).resolve().parents[2] / "data/trailview/ground.json"
 # The readers of the steps. A capture writes vector files over a box.
-PROTOCOLS = ("raster", "vector", "arcgis-features", "archive-features", "osm")
-CAPTURED = ("arcgis-features", "archive-features")
+PROTOCOLS = ("raster", "vector", "arcgis-features", "bgt-features", "archive-features", "osm")
+CAPTURED = ("arcgis-features", "bgt-features", "archive-features")
 VECTOR = ("vector", *CAPTURED)
 MATCHES = ("code", "prefix", "word", "tags")
 COMBINES = ("authority", "refine")
@@ -596,6 +596,10 @@ def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
     tolerance = 360 / ((1 << zoom) * tiles.TILE) / 4
     if entry["protocol"] == "archive-features":
         fetch_archive(archive, work, entry, bounds, out, tolerance)
+    elif entry["protocol"] == "bgt-features":
+        from .bgt import fetch_bgt
+
+        fetch_bgt(data_registry.SOURCES[source]["fetch"]["url"], entry, bounds, out)
     else:
         url = data_registry.SOURCES[source]["fetch"]["url"]
         fetch_features(url, entry, bounds, out, tolerance, Legend(entry["legend"], collections.defaultdict(int)))

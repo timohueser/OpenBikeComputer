@@ -1430,6 +1430,44 @@
         }
       },
       {
+        "source": "bgt-nl-vegetation",
+        "protocol": "bgt-features",
+        "field": "fysiek_voorkomen",
+        "datetime": "2026-12-01T00:00:00Z",
+        "combine": "authority",
+        "about": "BGT physical cover. Generic terrain and vegetated dunes keep the underlying cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["gemengd bos", "mixed-forest"],
+            ["loofbos", "broadleaf-forest"],
+            ["naaldbos", "needleleaf-forest"],
+            ["houtwal", "hedge"],
+            ["heide", "heath"],
+            ["rietland", "marsh"],
+            ["moeras", "marsh"],
+            ["kwelder", "salt-marsh"],
+            ["struiken", "scrub"],
+            ["grasland agrarisch", "pasture"],
+            ["bouwland", "arable"]
+          ]
+        }
+      },
+      {
+        "source": "bgt-nl-bare",
+        "protocol": "bgt-features",
+        "field": "fysiek_voorkomen",
+        "datetime": "2026-12-01T00:00:00Z",
+        "combine": "authority",
+        "about": "BGT physical cover. Generic terrain and vegetated dunes keep the underlying cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["zand", "sand"]
+          ]
+        }
+      },
+      {
         "source": "habitats-cz",
         "protocol": "arcgis-features",
         "field": "BIOTOP_SEZ",
