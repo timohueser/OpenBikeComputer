@@ -1042,6 +1042,38 @@
         }
       },
       {
+        "source": "kves-cz",
+        "protocol": "arcgis-features",
+        "field": "KOD",
+        "combine": "authority",
+        "about": "KVES distinguishes natural and managed stands, alpine and dry grass, wet meadows and dwarf pine. Combined orchard/garden, rock/scree and peat/spring classes leave the finer material in place.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["B111", "arable"],
+            ["B221", "arable"],
+            ["B231", "vineyard"],
+            ["C111", "wet-grassland"],
+            ["C112", "rough-grass"],
+            ["C114", "rough-grass"],
+            ["C115", "heath"],
+            ["D111", "needleleaf-forest"],
+            ["D112", "broadleaf-forest"],
+            ["D113", "broadleaf-forest"],
+            ["D116", "needleleaf-forest"],
+            ["D122", "broadleaf-forest"],
+            ["D124", "broadleaf-forest"],
+            ["D125", "needleleaf-forest"],
+            ["D126", "needleleaf-forest"],
+            ["D211", "scrub"],
+            ["D212", "scrub"],
+            ["D221", "scrub"],
+            ["D222", "scrub"],
+            ["E131", "marsh"]
+          ]
+        }
+      },
+      {
         "source": "living-england",
         "protocol": "archive-features",
         "layer": "main_LE2223_BGZ",
