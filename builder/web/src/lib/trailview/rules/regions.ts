@@ -38,7 +38,7 @@ export interface Look {
     rock: string;
     cliff?: string;
     bare_luma?: number | [number, number, number, number];
-    bedding?: { strike: number; dip: number };
+    bedding?: BeddingPlane;
     roads?: string[];
     roadLine?: string;
     concrete?: string;
@@ -170,7 +170,19 @@ export function bits(codes: number[]): [number, number] {
     return words;
 }
 
-export interface Rules { vocabulary: Vocabulary; regions: Region[]; styles: HouseStyle[] }
+/** The rock layers of a region: the compass bearing of their strike and their dip, in degrees. */
+export interface BeddingPlane { strike: number; dip: number }
+/** A box [west, south, east, north] of a region that names its bedding. */
+export interface Bedding extends BeddingPlane { box: [number, number, number, number] }
+
+/** The unit normal of a bedding plane, east, north and up: up, tipped by the dip toward the dip direction, 90° right of the strike. */
+export function bedNormal({ strike, dip }: BeddingPlane): [number, number, number] {
+    const toward = (strike + 90) * Math.PI / 180, tilt = dip * Math.PI / 180;
+    return [Math.sin(toward) * Math.sin(tilt), Math.cos(toward) * Math.sin(tilt), Math.cos(tilt)];
+}
+
+/** `beddings` holds the boxes of the regions that name a bedding, smallest first. */
+export interface Rules { vocabulary: Vocabulary; regions: Region[]; styles: HouseStyle[]; beddings: Bedding[] }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -213,7 +225,7 @@ function entriesOf<T extends { model: string }>(packs: Record<string, Record<str
 /** The resolved regions of a `rules.json`; a chain that misses a file or loops throws. */
 export function rulesOf(json: {
     format: number; materials: Vocabulary; ids: [string, string][]; regions: Record<string, Record<string, unknown> & { extends?: string }>;
-    packs?: Record<string, Record<string, unknown>>; styles?: Record<string, Record<string, unknown>>;
+    packs?: Record<string, Record<string, unknown>>; styles?: Record<string, Record<string, unknown>>; beddings?: Bedding[];
 }): Rules {
     if (json.format !== 3) throw new Error(`rules.json has format ${json.format}, not 3.`);
     const table = json.regions;
@@ -239,5 +251,5 @@ export function rulesOf(json: {
             trees: entriesOf<TreeRule>(json.packs, resolved.pack, 'trees'), herds: entriesOf<HerdRule>(json.packs, resolved.pack, 'herds'),
             ground: entriesOf<GroundRule>(json.packs, resolved.pack, 'ground'), rows: rowsOf(json.packs, resolved.pack) };
     });
-    return { vocabulary: json.materials, regions, styles };
+    return { vocabulary: json.materials, regions, styles, beddings: json.beddings ?? [] };
 }

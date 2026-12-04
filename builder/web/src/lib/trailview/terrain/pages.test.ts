@@ -6,7 +6,7 @@ import { pageData, PAGE } from '../stream/heights';
 import type { TerrainSource } from '../stream/terrain';
 import { cdlod, CELL_LEVEL, distances, EYE_M, FINEST, key, MAP, select, size, type Node } from './lod';
 import type { Source } from './model';
-import { ARRIVALS, MODE, Pages, touches, type StampSource, type Work } from './pages';
+import { ARRIVALS, copies, MODE, Pages, touches, type StampSource, type Work } from './pages';
 
 const { least, morph } = BUDGETS.desktop.lod;
 
@@ -339,9 +339,16 @@ describe('the stamps', () => {
         await settle(pages, wanted, 100);
         known = true;
         const works = await settle(pages, wanted);
-        expect(works.some(work => work.stamps.some(({ mode }) => mode === MODE.MASK))).toBe(true);
+        // A late mask makes its page again: a synthesis that draws no new heights.
+        expect(works.some(work => work.syntheses.some(({ page }) => !work.fresh.includes(page)))).toBe(true);
         expect(works.some(work => work.stamps.some(({ page }) => page.kind === 'stored'))).toBe(true);
         expect(Math.max(...works.map(work => work.stamps.length))).toBeLessThanOrEqual(ARRIVALS);
+        // Each job writes its own page of `out`: the syntheses', then the copies'.
+        for (const work of works) {
+            const outs = work.stamps.filter(({ mode }) => mode & MODE.HEIGHTS).map(({ out }) => out);
+            expect(new Set(outs).size).toBe(outs.length);
+            expect(copies(work).map(({ out }) => out)).toEqual(copies(work).map((_, k) => work.syntheses.length + k));
+        }
     });
 
     it('stamp a page with the ways of its source, no more stroke pages in a frame than the atlas has tiles, and a page again only when its source changes kind', async () => {

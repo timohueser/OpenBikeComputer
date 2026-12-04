@@ -26,6 +26,8 @@ CASES = [
     ("regions/alps", ["look", "dashes"], {"*": {"line": [9, 9]}}, 'regions/alps.json: look.dashes.*.line: [9,9]: its metres on are not less than its period'),
     ("regions/alps", ["look", "giveWay"], {"*": {"dash_m": 0.5, "triangle": "yes"}}, 'regions/alps.json: look.giveWay.*.triangle: \"yes\" is not one of true, false'),
     ("regions/alps", ["look", "setts"], "#fff", 'regions/alps.json: look.setts: "#fff" is not a #rrggbb colour'),
+    ("regions/alps.insubric", ["look", "bedding"], {"strike": 0, "dip": 30},
+     "regions/alps.insubric.json: look.bedding: the terrain reads a bedding by box, so where holds boxes only"),
     ("regions/alps.insubric", ["where"], [[[8, 46], [9, 46]]],
      "regions/alps.insubric.json: where[0]: [[8,46],[9,46]] is not a box [west, south, east, north] or a ring of 3 or more [lon, lat]"),
     ("regions/alps", ["look", "ramps"], {"grass": ["#fff", "#000000", "#000000"]},
@@ -137,6 +139,13 @@ class RulesetTest(unittest.TestCase):
         problems = rules.validate(ruleset)
         for kind in ("shrubs", "ground plants"):
             self.assertTrue(any(p.startswith("regions/alps.json: pack alps has ") and p.endswith(f"{kind}, more than the 16 that the plants hold") for p in problems), problems)
+
+    def test_the_bundle_lists_each_box_of_a_region_with_a_bedding_smallest_first(self):
+        ruleset = edited("regions/canaries.lee", ["look"], {"bedding": {"strike": 10, "dip": 20}})
+        boxes = [b["box"] for b in rules.bundle(ruleset)[0]["beddings"] if b["strike"] == 10]
+        area = lambda b: (b[2] - b[0]) * (b[3] - b[1])
+        self.assertCountEqual(boxes, ruleset["regions"]["canaries.lee"]["where"])
+        self.assertEqual([area(b) for b in boxes], sorted(map(area, boxes)))
 
     def test_a_number_that_json_does_not_have_is_a_problem(self):
         with tempfile.TemporaryDirectory() as temporary:
