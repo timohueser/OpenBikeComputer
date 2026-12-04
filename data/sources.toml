@@ -2654,3 +2654,20 @@ version = "date"
 refresh = "manual"
 keep = "archive"
 redistribute = true
+
+[[source]]
+id = "habitats-be-wal"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Field-surveyed Walloon Natura 2000 habitat polygons at 1:10 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Habitats naturels dans les sites Natura 2000 © Service public de Wallonie (SPW), adapted for TrailView"
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://geoservices.wallonie.be/geotraitement/spwdatadownload/results/3c35881c-dde1-4d85-8873-b60229afea9b/NATURA_HN_GEOPACKAGE_3812.zip" }
+extent = [2.75, 49.45, 6.5, 50.85]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
