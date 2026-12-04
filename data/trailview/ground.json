@@ -77,6 +77,14 @@
         }
       },
       {
+        "source": "grpk-lt",
+        "protocol": "vector",
+        "layer": "PLOTAI",
+        "field": "GKODAS",
+        "combine": "refine",
+        "legend": {"match": "code", "classes": [["sd42", "sand"], ["hd6", "marsh"]]}
+      },
+      {
         "source": "cadastre-li",
         "protocol": "vector",
         "layer": "BO_Bodenbedeckung",
