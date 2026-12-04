@@ -99,6 +99,22 @@ class CombineTest(unittest.TestCase):
         self.assertEqual(cover.tolist(), [M[k] for k in ("bare-rock", "scree", "bare-rock", "sparse", "forest", "sparse")])
 
 
+    def test_active_croatian_parcels_mask_older_crops_but_keep_rock_in_karst_pasture(self):
+        surveys = {"land-cover-hr": ["221", "222", "332", "321", "223"],
+                   "arkod-hr": [411.0, 421.0, 321.0, 321.0, None]}
+
+        def units(files, entry, bounds, legend, path):
+            return lambda tile: np.array([0 if v is None else legend(v) for v in files], np.uint8)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
+                mock.patch.object(sources, "Units", side_effect=units):
+            steps = sources.chain("material", GROUND, VOCABULARY, surveys.get, [15, 44, 16, 45])
+        cover = np.array([M[name] for name in ("arable", "arable", "sparse", "grassland", "arable")], np.uint8)
+        for step in steps:
+            cover = step(cover, None)
+        self.assertEqual(cover.tolist(), [M[k] for k in ("arable", "olive-grove", "bare-rock", "pasture", "olive-grove")])
+
+
 class HeathTest(unittest.TestCase):
     def test_ground_that_greens_in_spring_is_heath_only_off_calcareous_rock(self):
         entry = next(entry for entry in GROUND["material"]["sources"] if entry.get("rule") == "satellite-heath")

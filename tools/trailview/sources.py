@@ -280,7 +280,8 @@ class Units(Burn):
                     source, layer_of = opened.enter_context(zipped_vector(source, layer, path.parent))
                 else:
                     source, layer_of = str(source), layer if name.endswith(".gpkg") else None
-                crs = pyogrio.read_info(source, layer=layer_of, **options)["crs"]
+                # ARKOD's 2025 GeoPackage declares SRS 0; its edition metadata specifies HTRS96/TM.
+                crs = "EPSG:3765" if entry["source"] == "arkod-hr" else pyogrio.read_info(source, layer=layer_of, **options)["crs"]
                 if crs not in transformers:
                     to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
                     transformers[crs] = (to_map.transform_bounds(*bounds, densify_pts=21),
@@ -556,6 +557,11 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         surface = entry["source"] in ("smgp-pl", "mlp-pl", "smgt-pl", "pyrenees-quaternary-ad")
         encoding = {name: code + 1 for name, code in codes.items()} if surface else codes
         legend, protocol, found = Legend(entry["legend"], encoding), entry["protocol"], files(entry["source"])
+        if entry["source"] == "arkod-hr":
+            # An active parcel with an unrendered use (such as cleared vines) still masks the
+            # older survey. The reserved byte matches no material refinement.
+            identify = legend
+            legend = lambda value, identify=identify: identify(value) or CODES - 1
         if protocol == "osm":
             propose = next(burnt)
         elif protocol == "raster":

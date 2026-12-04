@@ -2204,6 +2204,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "arkod-hr"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Active agricultural parcels in Croatia's ARKOD register, 31 December 2025 edition, for TrailView ground"
+licence = "LicenseRef-ARKOD-2025-no-conditions"
+licence_url = "https://geoportal.nipp.hr/geonetwork/srv/api/records/47254895-41de-40b8-8563-cd22908c563e/formatters/xml"
+attribution = "Agencija za plaćanja u poljoprivredi, ribarstvu i ruralnom razvoju, ARKOD 31.12.2025, reclassified for TrailView."
+obligations = "The 2025 archive record states no conditions apply to access and use."
+fetch = { kind = "http", url = "https://www.apprrr.hr/wp-content/uploads/nipp/arkod_31_12_2025.gpkg" }
+extent = [13.35, 42.37, 19.46, 46.56]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "sigpac-es"
 kind = "data"
 group = "Land cover and imagery"
