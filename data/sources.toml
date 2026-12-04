@@ -1522,6 +1522,38 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "bgt-nl-vegetation"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BGT begroeidterreindeel terrain polygons at 1:500 to 1:5 000"
+licence = "CC0-1.0"
+licence_url = "https://api.pdok.nl/kadaster/bgt/ogc/v1?f=html"
+attribution = "Basisregistratie Grootschalige Topografie, bronhouders BGT and Kadaster (PDOK)"
+fetch = { kind = "capture", url = "https://api.pdok.nl/kadaster/bgt/ogc/v1/collections/begroeidterreindeel/items" }
+extent = [3.2, 50.72, 7.24, 53.57]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "bgt-nl-bare"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "BGT onbegroeidterreindeel terrain polygons at 1:500 to 1:5 000"
+licence = "CC0-1.0"
+licence_url = "https://api.pdok.nl/kadaster/bgt/ogc/v1?f=html"
+attribution = "Basisregistratie Grootschalige Topografie, bronhouders BGT and Kadaster (PDOK)"
+fetch = { kind = "capture", url = "https://api.pdok.nl/kadaster/bgt/ogc/v1/collections/onbegroeidterreindeel/items" }
+extent = [3.2, 50.72, 7.24, 53.57]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-cz"
 kind = "data"
 group = "Land cover and imagery"
