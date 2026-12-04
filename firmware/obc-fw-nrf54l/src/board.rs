@@ -107,6 +107,21 @@ pub(crate) fn reset() -> ! {
     cortex_m::peripheral::SCB::sys_reset()
 }
 
+/// Turn on the M33's instruction cache in front of RRAM. Nothing else does: it resets to off, and
+/// `obc-boot` runs without it. Without it every instruction fetch waits for RRAM, and code runs
+/// about three times slower.
+///
+/// The invalidate comes first because the bootloader may have rewritten the app slot since the
+/// cache last held lines. `cortex_m::asm::delay` passes take fewer real cycles with the cache on;
+/// each still lasts at least its nominal cycle count.
+pub(crate) fn enable_icache() {
+    let icache = embassy_nrf::pac::ICACHE_S;
+    icache.tasks_invalidatecache().write_value(1);
+    // STATUS reads 1 while the invalidate runs (CACHE_STATUS_READY_Busy).
+    while icache.status().read().ready() {}
+    icache.enable().write(|w| w.set_enable(true));
+}
+
 /// Run the M33 at 128 MHz: embassy's CK64 default materially regresses the CPU-bound map render.
 /// MPSL radio timing requires the external HF crystal. LFCLK deliberately remains on the calibrated
 /// internal RC because the unprogrammed LFXO load caps put its crystal off-frequency and cause HCI
