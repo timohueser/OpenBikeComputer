@@ -356,6 +356,48 @@
         }
       },
       {
+        "source": "outcrops-fi",
+        "protocol": "vector",
+        "layer": "kallioalue",
+        "field": "kohdeluokka",
+        "combine": "refine",
+        "about": "The mapped polygon refines exposed ground before CORINE.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["34100", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "sand-stone-fields-fi",
+        "protocol": "vector",
+        "layer": "hietikko",
+        "field": "kohdeluokka",
+        "combine": "refine",
+        "about": "The mapped polygon refines exposed ground before CORINE.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["34300", "sand"]
+          ]
+        }
+      },
+      {
+        "source": "sand-stone-fields-fi",
+        "protocol": "vector",
+        "layer": "kivikko",
+        "field": "kohdeluokka",
+        "combine": "refine",
+        "about": "The mapped polygon refines exposed ground before CORINE.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["34700", "scree"]
+          ]
+        }
+      },
+      {
         "source": "corine-land-cover",
         "survey": "corine",
         "protocol": "raster",
@@ -1767,6 +1809,82 @@
             ["322", "beach"],
             ["324", "bare-rock"],
             ["411", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-be",
+        "protocol": "archive-features",
+        "layer": "LC_landcoverzone",
+        "field": "landcover",
+        "combine": "authority",
+        "about": "Sand includes inland pits. Heath includes heathy peat. Neither class alone identifies beach or bog.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["3", "mixed-forest"],
+            ["8", "orchard"],
+            ["9", "scrub"],
+            ["17", "pasture"],
+            ["21", "sand"],
+            ["22", "bare-rock"],
+            ["51", "needleleaf-forest"],
+            ["52", "broadleaf-forest"],
+            ["53", "heath"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-be-vlg",
+        "protocol": "vector",
+        "field": "native",
+        "parts": {
+          "habitatmap.shp": [2.5, 50.67, 5.93, 51.52],
+          "habitatmap.shx": [2.5, 50.67, 5.93, 51.52],
+          "habitatmap.dbf": [2.5, 50.67, 5.93, 51.52],
+          "habitatmap.prj": [2.5, 50.67, 5.93, 51.52]
+        },
+        "combine": "authority",
+        "about": "A habitat must occupy over half the polygon. For a single ecotope, use the field survey label. Complexes and small landscape elements have no ecotope fallback.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1310", "salt-marsh"],
+            ["1320", "salt-marsh"],
+            ["1330", "salt-marsh"],
+            ["da", "salt-marsh"],
+            ["2110", "sand"],
+            ["2120", "sand"],
+            ["dm", "sand"],
+            ["2130", "rough-grass"],
+            ["6230", "rough-grass"],
+            ["6510", "rough-grass"],
+            ["2150", "heath"],
+            ["2310", "heath"],
+            ["4010", "heath"],
+            ["4030", "heath"],
+            ["ce", "heath"],
+            ["cg", "heath"],
+            ["2160", "scrub"],
+            ["2170", "scrub"],
+            ["2180", "broadleaf-forest"],
+            ["9110", "broadleaf-forest"],
+            ["9120", "broadleaf-forest"],
+            ["9130", "broadleaf-forest"],
+            ["9160", "broadleaf-forest"],
+            ["9190", "broadleaf-forest"],
+            ["91E0", "broadleaf-forest"],
+            ["91F0", "broadleaf-forest"],
+            ["6410", "wet-grassland"],
+            ["rbbhc", "wet-grassland"],
+            ["hc", "wet-grassland"],
+            ["7110", "bog"],
+            ["7120", "bog"],
+            ["7140", "bog"],
+            ["7210", "marsh"],
+            ["7230", "marsh"],
+            ["rbbmr", "marsh"],
+            ["mr", "marsh"]
           ]
         }
       },

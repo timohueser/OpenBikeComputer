@@ -312,6 +312,15 @@ def guek250_codes(archive, legend):
 
 def vector_files(files, entry, scratch):
     """Keep an unpacked part beside the output only while it is being read."""
+    if entry["source"] == "habitats-be-vlg":
+        # The store holds the Shapefile components by digest. OGR needs their original sibling names.
+        with tempfile.TemporaryDirectory(dir=scratch) as work:
+            for part in entry["parts"]:
+                (Path(work) / part).symlink_to(Path(files[part]).resolve())
+            dataset = Path(work) / "bwk.vrt"
+            dataset.write_bytes(Path(__file__).with_name("bwk.vrt").read_bytes())
+            yield dataset.name, dataset
+        return
     for name, source in sorted(files.items()):
         with open(source, "rb") as head:
             # By its signature: a store file's name is the last part of its URL, which may have no suffix.
