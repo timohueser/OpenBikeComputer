@@ -229,7 +229,7 @@ fn the_install_engine_flashes_a_signed_container_unchanged() {
 /// A minimal `InstallIo` over an in-memory card and app slot: enough to run the real engine and
 /// see what it wrote. The failure matrix lives in the engine tests.
 mod mock_engine {
-    use obc_dfu::engine::{run, InstallIo, InstallRetries, IoError, Slot, RRAM_LINE_LEN};
+    use obc_dfu::engine::{run, InstallIo, IoError, Slot};
     use obc_dfu::{BootState, Outcome, StagedRef, PAGE_LEN, SD_BLOCK_LEN};
 
     /// The container sits from this block in one contiguous run, as a freshly copied file does.
@@ -260,8 +260,8 @@ mod mock_engine {
             buf.copy_from_slice(&self.flash[off..off + buf.len()]);
             Ok(())
         }
-        fn mark_flash_started(&mut self, offset: u32) -> Result<(), IoError> {
-            self.state_page[offset as usize..][..RRAM_LINE_LEN].fill(0xFF);
+        fn write_page_lines(&mut self, offset: u32, data: &[u8]) -> Result<(), IoError> {
+            self.state_page[offset as usize..][..data.len()].copy_from_slice(data);
             Ok(())
         }
         fn write_state(&mut self, state: &BootState) -> Result<(), IoError> {
@@ -281,13 +281,8 @@ mod mock_engine {
 
         let state = BootState::Armed { generation: 1, update: *staged, rollback: None };
         io.write_state(&state).unwrap();
-        let mut retries = InstallRetries::from_page(&state, &io.state_page, 1);
-        let mut buf = [0u8; 4096];
-        assert_eq!(
-            run(&state, &SLOT, &mut io, &mut buf, &mut retries),
-            Outcome::Installed,
-            "a signed container installs"
-        );
+        let page = io.state_page.clone();
+        assert_eq!(run(&page, 1, &SLOT, &mut io, &mut [0u8; 4096]), Outcome::Installed, "a signed container installs");
         io.flash[..staged.len as usize].to_vec()
     }
 }
