@@ -265,10 +265,10 @@ class Units(Burn):
             elif layer == "E_303_haritav_maa_a":
                 where = "tyyp = 10 OR (tyyp = 20 AND puis = 10)"
         clip = None
-        if entry["source"] in ("pyrenees-geology-ad", "pyrenees-quaternary-ad"):
-            # Both maps span the Pyrenees. Only the Andorran portion enters this survey.
+        territory = {"pyrenees-geology-ad": "ad", "pyrenees-quaternary-ad": "ad", "gum-by": "by"}.get(entry["source"])
+        if territory:
             places = json.loads(GROUND.with_name("countries.json").read_bytes())["countries"]
-            ring = next(place["rings"][0] for place in places if place["iso"] == "ad")
+            ring = next(place["rings"][0] for place in places if place["iso"] == territory)
             window = shapely.intersection(shapely.box(*bounds), shapely.Polygon(ring))
             if window.area == 0:
                 return
@@ -800,6 +800,10 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
         from .croatia import topographic_cover
 
         path = topographic_cover(archive, work)
+    elif entry["source"] == "gum-by":
+        from . import gum
+
+        path = gum.unpack(archive, work)
     elif entry["source"] == "land-cover-it-52":
         from .italy import tuscany_shape
 

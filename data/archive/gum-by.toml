@@ -1,0 +1,4 @@
+name = "Global Unconsolidated Sediments Map v1.0"
+sources = ["gum-by"]
+coverage = "World, used in Belarus"
+urls = ["https://hs.pangaea.de/Maps/Boerker-etal_2018/Boerker_et_al_GUM_v1.0.zip"]
