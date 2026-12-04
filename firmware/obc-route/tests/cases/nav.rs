@@ -570,6 +570,117 @@ fn stepped_plan_matches_one_shot_and_respects_budgets() {
     assert_eq!(stepped.buf.len(), len, "a terminal step writes nothing");
 }
 
+/// A burst with an open gate runs each phase to its end, one with a closed gate takes one step,
+/// and both write the route that single steps write.
+#[test]
+fn a_burst_ends_at_a_phase_change_or_its_gate_and_writes_the_same_route() {
+    let bytes = map_with(&line_graph(120, 135, 15));
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let cache = MapCache::new();
+    let from = BASE;
+    let to = (BASE.0 + 119 * 135, BASE.1);
+    let mut scratch = Box::new(NavScratch::<1536>::new());
+
+    let mut plan = |gate: bool| {
+        let mut planner = NavPlanner::new(from, to, "Burst", BikeType::Road);
+        let mut tiles = NavTileCache::new();
+        let mut sink = VecSink::default();
+        let mut phases = Vec::new();
+        loop {
+            phases.push(planner.phase());
+            let step =
+                planner.burst(&src, &tables, &cache, &mut scratch, &mut tiles, &mut NullElevation, &mut sink, |_| gate);
+            match step {
+                obc_route::Step::Running => {}
+                obc_route::Step::Done(_) => return (phases, sink.buf),
+                obc_route::Step::Failed(e) => panic!("the plan failed: {e:?}"),
+            }
+        }
+    };
+    let (open, route) = plan(true);
+    assert_eq!(open, [NavPhase::Snap, NavPhase::Search, NavPhase::Emit]);
+    let (closed, stepped) = plan(false);
+    assert!(closed.len() > 2 * open.len(), "a closed gate hands back after every step (got {})", closed.len());
+    assert_eq!(route, stepped);
+
+    let r = Reader::new(&src, &tables, &cache);
+    let mut one_shot = VecSink::default();
+    let mut tiles = NavTileCache::new();
+    plan_route(&r, from, to, "Burst", BikeType::Road, &mut scratch, &mut tiles, &mut NullElevation, &mut one_shot)
+        .expect("the line plans one-shot");
+    assert_eq!(route, one_shot.buf);
+}
+
+/// A map read that fails under a burst ends the plan as a read failure, in whichever phase it
+/// falls, and the outcome stays.
+#[test]
+fn a_failed_map_read_under_a_burst_ends_the_plan_as_a_read_failure() {
+    use obc_formats::io::{ByteSource, Error};
+    use std::cell::Cell;
+
+    /// Fails the read that `left` counts down to; 0 never fails.
+    struct FailsAt<'a>(SliceSource<'a>, Cell<u32>);
+    impl ByteSource for FailsAt<'_> {
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), Error> {
+            let left = self.1.get();
+            self.1.set(left.saturating_sub(1));
+            if left == 1 {
+                return Err(Error::Io);
+            }
+            self.0.read_at(offset, buf)
+        }
+        fn len(&self) -> u64 {
+            self.0.len()
+        }
+    }
+
+    let bytes = map_with(&line_graph(120, 135, 15));
+    let tables = MapTables::parse(&SliceSource(&bytes)).unwrap();
+    let from = BASE;
+    let to = (BASE.0 + 119 * 135, BASE.1);
+    let mut scratch = Box::new(NavScratch::<1536>::new());
+
+    // The plan that reads everything, to count its reads per phase.
+    let mut plan = |fail_at: u32| {
+        let src = FailsAt(SliceSource(&bytes), Cell::new(fail_at));
+        let cache = MapCache::new();
+        let mut planner = NavPlanner::new(from, to, "Read", BikeType::Road);
+        let mut tiles = NavTileCache::new();
+        let mut sink = VecSink::default();
+        let mut reads_at_phase = Vec::new();
+        loop {
+            reads_at_phase.push((planner.phase(), fail_at.wrapping_sub(src.1.get())));
+            let step =
+                planner.burst(&src, &tables, &cache, &mut scratch, &mut tiles, &mut NullElevation, &mut sink, |_| true);
+            if step != obc_route::Step::Running {
+                let again = planner.burst(
+                    &src,
+                    &tables,
+                    &cache,
+                    &mut scratch,
+                    &mut tiles,
+                    &mut NullElevation,
+                    &mut sink,
+                    |_| true,
+                );
+                assert_eq!(again, step, "a terminal outcome stays");
+                reads_at_phase.push((NavPhase::Done, fail_at.wrapping_sub(src.1.get())));
+                return (step, reads_at_phase);
+            }
+        }
+    };
+    let (whole, phases) = plan(u32::MAX);
+    assert!(matches!(whole, obc_route::Step::Done(_)));
+    assert_eq!(phases.len(), 4, "snap, search, emit and the end");
+    for window in phases.windows(2) {
+        let ((phase, first), (_, end)) = (window[0], window[1]);
+        assert!(end > first, "{phase:?} reads the map");
+        let (step, _) = plan(first + 1);
+        assert_eq!(step, obc_route::Step::Failed(NavError::Read), "the first read of {phase:?} fails");
+    }
+}
+
 /// The step budget at both ends, on a graph that fits inside the tile cache. Cold, a search step
 /// reads no more than the miss budget. Warm, a step settles far more, because only the settle cap
 /// paces it.

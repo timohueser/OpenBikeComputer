@@ -37,11 +37,11 @@ use crate::corridor::Corridor;
 use crate::reader::MAX_WAYPOINTS;
 use obc_elevation::{ElevationSource, ELE_DEADBAND_M};
 use obc_formats::bike::BikeType;
-use obc_formats::io::{ByteSink, Error};
+use obc_formats::io::{ByteSink, ByteSource, Error};
 use obc_formats::obcr::NAME_CAP;
 use obc_map_scene::{cos_lat, ground_dist_m};
 use obc_map_scene::{BBox, M_PER_DEG};
-use obc_reader::{NavEdgeCandidate, NavEdgePosition, NavEdgeSnap, NavTileCache, Reader};
+use obc_reader::{MapCache, MapTables, NavEdgeCandidate, NavEdgePosition, NavEdgeSnap, NavTileCache, Reader};
 
 /// Maximum accepted distance from the requested position to the winning road polyline. The wider
 /// [`SNAP_LOOKUP_RADIUS_M`] only finds candidate edge ids; it does not weaken this limit.
@@ -101,12 +101,32 @@ pub(crate) const NAV_EMIT_HOPS_PER_STEP: u16 = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavError {
     /// An endpoint did not snap, the frontier emptied short of the goal, or a read or write
-    /// failed. Every non-range failure lands here. A rider cancel is not an error: the host stops
-    /// stepping.
+    /// failed. Every failure without a tier of its own lands here. A rider cancel is not an error:
+    /// the host stops stepping.
     NoPath,
     /// The table filled before the goal popped: without the goal in it, or with a frontier that
     /// then drained.
     Exhausted,
+    /// The map failed a read under [`NavPlanner::burst`].
+    Read,
+}
+
+/// A map source that notes a failed read.
+struct Noted<'a> {
+    map: &'a dyn ByteSource,
+    failed: core::cell::Cell<bool>,
+}
+
+impl ByteSource for Noted<'_> {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), obc_formats::io::Error> {
+        let read = self.map.read_at(offset, buf);
+        self.failed.set(self.failed.get() || read.is_err());
+        read
+    }
+
+    fn len(&self) -> u64 {
+        self.map.len()
+    }
 }
 
 /// Nodes the fixed A\* scratch tracks, open and closed together. One 24-byte [`NavEntry`] plus one
@@ -755,6 +775,37 @@ impl NavPlanner {
         scratch.entries[si].came_from = si as u16;
         scratch.heap_push(si);
         Ok(())
+    }
+
+    /// Run [`step`](NavPlanner::step)s over `map` until one has something for the host, the plan
+    /// enters its next phase, or `again` closes the burst. `again` sees the sink after each step
+    /// that left the plan running, so a host that stages one step's output closes on staged bytes.
+    ///
+    /// A read that `map` fails ends the plan as [`NavError::Read`], whatever the step made of it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn burst<S: ByteSink, const N: usize>(
+        &mut self,
+        map: &dyn ByteSource,
+        tables: &MapTables,
+        cache: &MapCache,
+        scratch: &mut NavScratch<N>,
+        tiles: &mut NavTileCache,
+        elev: &mut dyn ElevationSource,
+        sink: &mut S,
+        mut again: impl FnMut(&S) -> bool,
+    ) -> Step {
+        let map = Noted { map, failed: core::cell::Cell::new(false) };
+        let reader = Reader::new(&map, tables, cache);
+        let phase = self.phase();
+        loop {
+            let step = self.step(&reader, scratch, tiles, elev, sink);
+            if map.failed.get() {
+                return self.fail(NavError::Read);
+            }
+            if !matches!(step, Step::Running) || self.phase() != phase || !again(sink) {
+                return step;
+            }
+        }
     }
 
     /// Run one bounded unit of planning: one endpoint lookup window, a miss-budgeted burst of
