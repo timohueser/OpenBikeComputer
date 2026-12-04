@@ -1,0 +1,4 @@
+name = "National High Resolution Land Cover 2024, 10 m"
+sources = ["nhrl-hu"]
+coverage = "Hungary"
+urls = ["https://inspire.lechnerkozpont.hu/inspire/atom/data/NHRL/NHRL_2024.zip"]
