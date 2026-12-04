@@ -326,10 +326,10 @@ The pointer names routing, search and downloads under
 Worker on Cloudflare.
 
 The [download service](planner-offline.md#download-service) returns a ready quote with an
-absolute pinned `source` URL. The client reads the bundle, release and objects through that
-source. The job ID hashes the URL of the object pool as well as the catalog and the bounds. A
-quote stays valid while its bundle exists; a missing bundle requires a new quote. Job creation
-completes synchronously; there is no polling path.
+absolute pinned `source` URL. The client reads the bundle and the release through that source,
+and the objects from the pool that the bundle names. The job ID hashes the URL of the object pool
+as well as the catalog and the bounds. A quote stays valid while its bundle exists; a missing
+bundle requires a new quote. Job creation completes synchronously; there is no polling path.
 
 A grid cell is a zoom 9 Web Mercator tile that the bounds of the region overlap, clipped to the
 bounds, that overlaps a box of the reach with a positive area, with the id `9-<x>-<y>`. The JSON objects that `planner/routing` writes have their keys in

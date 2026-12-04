@@ -1505,6 +1505,90 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "kves-cz"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "KVES 2025 national ecosystem polygons at 1:10 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://data.aopk.gov.cz/ds/145"
+attribution = "KVES 2025 © AOPK ČR, 2025, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://gis.nature.cz/arcgis/rest/services/PrirodniPomery/KVES/MapServer/4" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "habitats-cz"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed Czech habitat segments at 1:10 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://data.aopk.gov.cz/ds/21"
+attribution = "Updated habitat mapping © AOPK ČR, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://gis.nature.cz/arcgis/rest/services/Biotopy/PrirBiotopHabitat/MapServer/1" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "zabaged-cz-rock"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Mapped rock formations in the Czech ZABAGED planimetry at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.cuzk.gov.cz/Default.aspx?lng=EN&menu=24&mode=TextMeta&side=zabaged&text=dSady_zabaged"
+attribution = "ZABAGED® © ČÚZK, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://ags.cuzk.gov.cz/arcgis/rest/services/ZABAGED_POLOHOPIS/MapServer/130" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "zabaged-cz-wood"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Categorised woodland in the Czech ZABAGED planimetry at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://geoportal.cuzk.gov.cz/Default.aspx?lng=EN&menu=24&mode=TextMeta&side=zabaged&text=dSady_zabaged"
+attribution = "ZABAGED® © ČÚZK, adapted for TrailView"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://ags.cuzk.gov.cz/arcgis/rest/services/ZABAGED_POLOHOPIS/MapServer/144" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "lpis-cz"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Czech LPIS production blocks and agricultural land use, August 2026"
+licence = "LicenseRef-CZ-LPIS-unprotected"
+licence_url = "https://data.gov.cz/datová-sada?iri=https%3A%2F%2Fdata.gov.cz%2Fzdroj%2Fdatov%C3%A9-sady%2F00020478%2Fcfeefeb9ad2e0156b6ae6260c69c7340"
+attribution = "LPIS Ministerstvo zemědělství ČR, adapted for TrailView"
+obligations = "The published distribution contains no protected work or database and has no database-maker rights"
+fetch = { kind = "http", url = "https://agrigis.gov.cz/download/lpis/dpb/2026/DPB_VEREJNY_GUI_2026-08-01_epsg5514.zip" }
+extent = [12.08, 48.54, 18.87, 51.06]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-no"
 kind = "data"
 group = "Land cover and imagery"
@@ -2285,6 +2369,54 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "land-cover-fi"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Finnish national CORINE 2024 land cover at 20 m for TrailView ground material"
+licence = "CC-BY-4.0"
+licence_url = "https://ckan.ymparisto.fi/dataset/corine-maanpeite-2024"
+attribution = "CORINE Land Cover 2024 © Syke, Luke, Ruokavirasto, Väylävirasto, DVV, EU and MML Maastotietokanta 01/2024, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://wwwd3.ymparisto.fi/d3/Static_rs/spesific/Clc2024_FI20m.zip" }
+extent = [19, 59.5, 31.7, 70.2]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "outcrops-fi"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Topographic Database polygons at 1:10 000 for Finnish exposed rock"
+licence = "CC-BY-4.0"
+licence_url = "https://www.maanmittauslaitos.fi/en/maps-and-spatial-data/datasets-and-interfaces/product-descriptions/topographic-database"
+attribution = "Contains data from the National Land Survey of Finland Topographic Database 04/2025, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://www.nic.funet.fi/pub/sci/geo/geodata/mml/maastotietokanta/2025/gpkg/MTK-kallio_25-04-03.gpkg" }
+extent = [19, 59.5, 31.7, 70.2]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "sand-stone-fields-fi"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Topographic Database polygons at 1:10 000 for Finnish sand and stone fields"
+licence = "CC-BY-4.0"
+licence_url = "https://www.maanmittauslaitos.fi/en/maps-and-spatial-data/datasets-and-interfaces/product-descriptions/topographic-database"
+attribution = "Contains data from the National Land Survey of Finland Topographic Database 04/2025, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://www.nic.funet.fi/pub/sci/geo/geodata/mml/maastotietokanta/2025/gpkg/MTK-muut_25-04-03.gpkg" }
+extent = [19, 59.5, 31.7, 70.2]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "land-cover-se-2018"
 kind = "data"
 group = "Land cover and imagery"
@@ -2620,3 +2752,37 @@ version = "release"
 start = "5.3.2"
 keep = "archive"
 redistribute = false
+
+[[source]]
+id = "land-cover-be"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Belgian topographic land cover at 1:10 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Top10Vector © National Geographic Institute, Belgium (CC BY 4.0), adapted for TrailView"
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://ac.ngi.be/remoteclient-open/ngi-standard-open/Vectordata/Top10Vector/Top10Vector-Landcover/a71223fd-0bef-44b5-afe4-e3cb3e58b2dc_geopackage+sqlite3_3812.zip" }
+extent = [2.5, 49.49, 6.42, 51.52]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-be-vlg"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Flemish ecotopes and majority Natura habitats at 1:3 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://zenodo.org/records/18484399"
+attribution = "Biologische Waarderingskaart en Natura 2000 Habitatkaart 2025 © INBO, De Saeger et al. Adapted for TrailView."
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://zenodo.org/records/18484399/files/{part}" }
+extent = [2.5, 50.67, 5.93, 51.52]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
