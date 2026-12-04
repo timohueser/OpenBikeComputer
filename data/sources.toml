@@ -2663,6 +2663,23 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "bare-ground-ax"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Åland windows of Land Cover 2 m 2022 for exposed unconsolidated ground"
+licence = "CC-BY-4.0"
+licence_url = "https://ckan.ymparisto.fi/dataset/maanpeite-2-m-2022-ja-jatkojaloste-kasvillisuuden-korkeudella"
+attribution = "Land Cover 2 m 2022 © Scalgo and Syke, partly MML, Metsäkeskus and Väylävirasto. Bare ground selected and adapted for TrailView (CC BY 4.0)."
+obligations = "Credit the producers, link https://creativecommons.org/licenses/by/4.0/ and identify modifications"
+fetch = { kind = "capture", url = "https://paikkatiedot.ymparisto.fi/geoserver/syke_maanpeitescalgo/wcs" }
+extent = [19.1, 59.5, 21.35, 60.66]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "land-cover-fi"
 kind = "data"
 group = "Land cover and imagery"
