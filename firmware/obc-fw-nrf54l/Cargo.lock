@@ -1170,7 +1170,6 @@ checksum = "61c3fae25579f57d60d5cbc9b1838bc0c7f13539a5ede1667dc2e27fc0f539d2"
 dependencies = [
  "cfg-if",
  "cortex-m",
- "critical-section",
  "defmt 1.1.0",
  "embassy-nrf",
  "embassy-sync",
@@ -1312,6 +1311,7 @@ dependencies = [
  "bt-hci",
  "cortex-m",
  "cortex-m-rt",
+ "critical-section",
  "defmt 1.1.0",
  "defmt-rtt",
  "embassy-executor",

@@ -46,9 +46,9 @@ use obc_storage::flat::{
     PutSource, Revision, RideCheckpoint, RideRecovery, Store as _, StoreId,
 };
 
-// The critical-section impl comes from linking nrf-mpsl. MPSL is never initialised here, and its
-// implementation works from reset.
-use nrf_mpsl as _;
+// MPSL is never initialised here; the critical-section implementation works from reset.
+#[path = "../critical_section.rs"]
+mod critical_section;
 use {defmt_rtt as _, panic_probe as _};
 
 #[allow(dead_code)]
