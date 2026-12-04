@@ -40,6 +40,9 @@ cd firmware/obc-boot
 cargo run --release        # or, from the repo root: obc flash-boot
 ```
 
+The board runner (`obc board run|download`) writes the failed-boot word with count 0 before each
+flash, so a flashed image boots at entry 1; a bare `probe-rs` flash counts on.
+
 A power cycle then shows one short LED0 blink, and the app boots. If a flash fails, keep the
 output and run `obc board doctor` before the next attempt; see the
 [board connection guide](../obc-fw-nrf54l/README.md#board-connection-and-recovery).
@@ -108,8 +111,8 @@ last frame, and `src/com.rs` keeps the memory-in-pixel glass alive with a softwa
 
 - The image must fit **32 KB** of flash. `firmware/tools/resource_guard.py boot` gates it in CI,
   against the default shape. The `rtt` feature must never be load-bearing for the budget.
-- There is no executor, no timer, no interrupt and no FAT here: blocking HAL plus polled MMIO.
-  The card driver waits on DWT-cycle deadlines.
+- There is no executor, no interrupt and no FAT here: blocking HAL plus polled MMIO. Every wait
+  runs on SysTick (`src/clock.rs`), which counts with debug locked.
 - Every wait must end. The card retries are counted; the park ends when the unfed watchdog
   resets. A fault or a panic resets through `reset()`, and the next entry counts it.
 - RAM links from `0x2000_0010`: the first 16 bytes are the failed-boot word, which no image may

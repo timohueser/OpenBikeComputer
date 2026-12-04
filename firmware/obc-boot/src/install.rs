@@ -140,9 +140,8 @@ impl InstallIo for BootIo<'_> {
     }
 }
 
-/// Per-phase wall time and throughput over the DWT cycle counter (`rtt` builds only). Chunks are
-/// ≤4 KB, far inside the 32-bit counter's ~67 s wrap at 64 MHz, so accumulating per-tick
-/// `wrapping_sub` deltas into a u64 is exact.
+/// Per-phase wall time and throughput on the [`crate::clock`] time base (`rtt` builds only).
+/// Chunks of ≤4 KB land well inside one 262 ms wrap, so the per-tick deltas add up exactly.
 #[cfg(feature = "rtt")]
 struct Meter {
     phase: Option<Phase>,
@@ -158,13 +157,13 @@ impl Meter {
     }
 
     fn tick(&mut self, phase: Phase, done: u32, total: u32) {
-        let now = cortex_m::peripheral::DWT::cycle_count();
+        let now = crate::clock::now();
         if self.phase != Some(phase) {
             self.report();
             self.phase = Some(phase);
             self.accum = 0;
         } else {
-            self.accum += u64::from(now.wrapping_sub(self.last));
+            self.accum += u64::from(crate::clock::ticks(self.last, now));
         }
         self.last = now;
         self.bytes = total;
