@@ -31,8 +31,8 @@ from . import colour, tiles
 
 GROUND = Path(__file__).resolve().parents[2] / "data/trailview/ground.json"
 # The readers of the steps. A capture writes vector files over a box.
-PROTOCOLS = ("raster", "vector", "arcgis-features", "bgt-features", "archive-features", "osm")
-CAPTURED = ("arcgis-features", "bgt-features", "archive-features")
+PROTOCOLS = ("raster", "vector", "arcgis-features", "asig-kml", "bgt-features", "archive-features", "osm")
+CAPTURED = ("arcgis-features", "asig-kml", "bgt-features", "archive-features")
 VECTOR = ("vector", *CAPTURED)
 MATCHES = ("code", "prefix", "word", "tags")
 COMBINES = ("authority", "refine")
@@ -621,6 +621,10 @@ def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
         fetch_windows(data_registry.SOURCES[source], entry, bounds, out)
     elif entry["protocol"] == "archive-features":
         fetch_archive(archive, work, entry, bounds, out, tolerance)
+    elif entry["protocol"] == "asig-kml":
+        from . import asig
+
+        asig.fetch(data_registry.SOURCES[source], entry, bounds, out, tolerance)
     elif entry["protocol"] == "bgt-features":
         from .bgt import fetch_bgt
 
@@ -634,7 +638,7 @@ class Refused(Exception):
     """An answer that no try changes, as an ArcGIS error with a 4xx code."""
 
 
-def get(url, params=None, data=None, check=None, timeout=300):
+def get(url, params=None, data=None, check=None, timeout=300, retry_429=True):
     """The body of the answer to a GET with `params`, or to a POST of the form `data`. A failed or cut
     try, a 5xx or 429 answer or a body that `check` refuses with ValueError is tried again, TRIES in
     all, after 2, 4, 8 … seconds. Another 4xx answer, or `Refused` from `check`, fails at once."""
@@ -654,7 +658,7 @@ def get(url, params=None, data=None, check=None, timeout=300):
                 check(answer)
             return answer
         except (OSError, http.client.HTTPException, ValueError) as error:
-            final = isinstance(error, HTTPError) and error.code < 500 and error.code != 429
+            final = isinstance(error, HTTPError) and error.code < 500 and (error.code != 429 or not retry_429)
             if final or attempt == TRIES - 1:
                 raise
             print(f"{url}: {error}; again in {2 << attempt} s", file=sys.stderr, flush=True)
