@@ -71,10 +71,11 @@ nothing and RTT has no `dfu:` line, power-cycle the DK to clear the CDC bridge.
 ### Fault injection
 
 A panic or a CPU fault writes a record to RAM and resets at once (`src/fault.rs`). To test that
-path again, send `fault panic`, `fault udf`, `fault bus`, `fault spin` (a hang: the watchdog
-resets), `fault stack [K]` or `fault hpstack K` (a stack overflow in thread mode or on the SWI01
-executor, K from 0 to 19 shifts it by 8·K bytes), or `fault early` (the next boot panics right
-after its boot line) on VCOM. Each boot sends `D L boot` with the reset reason and the record.
+path again, send `fault panic`, `fault defmt` (a `defmt::panic!`), `fault udf`, `fault bus`,
+`fault spin` (a hang: the watchdog resets), `fault stack [K]` or `fault hpstack K` (a stack
+overflow in thread mode or on the SWI01 executor, K from 0 to 19 shifts it by 8·K bytes), or
+`fault early` (the next boot panics right after its boot line) on VCOM. Each boot sends
+`D L boot` with the reset reason and the record.
 Run these with the probe detached: an attached debugger catches the fault before the handler runs.
 
 ## Flat store bench

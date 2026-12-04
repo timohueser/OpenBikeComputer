@@ -1,7 +1,7 @@
 //! What the device does on a fault. A panic, a HardFault (the other fault exceptions are not
 //! enabled, so they escalate to it), an NMI or an unbound interrupt writes a [`Record`] and resets
 //! at once through [`crate::board::reset`]. The next boot calls [`take`], which logs why the device
-//! restarted and keeps the answer for [`restart`].
+//! restarted and returns it.
 //!
 //! The record lives in the `.fault_record` section, which the startup code does not zero and which
 //! lies below the stack, out of reach of the bootloader's stack at the top of RAM.
@@ -10,18 +10,13 @@
 //! initialised. The fault entry never needs room below it: it moves the stack pointer to the top
 //! of the stack before anything is pushed, so a stack overflow cannot become a lockup.
 
-use core::cell::Cell;
 use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
 use core::ptr::{addr_of, addr_of_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::blocking_mutex::Mutex;
-
 /// Why this boot happened.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(feature = "debug-uart"), allow(dead_code))]
 pub(crate) struct Restart {
     pub(crate) reset: Reset,
     /// The raw RESETREAS value.
@@ -52,16 +47,17 @@ impl Reset {
             _ if v & 1 != 0 => Reset::Pin,
             // CTRL-AP soft, hard and pin resets, and the debug interface.
             _ if v & (0b111 << 3 | 1 << 10) != 0 => Reset::Debugger,
-            // GPIO, LPCOMP, GRTC and NFC wakeups.
-            _ if v & (0b11 << 8 | 0b11 << 11) != 0 => Reset::WakeFromOff,
+            // GPIO, LPCOMP, GRTC, NFC and VBUS wakeups.
+            _ if v & (0b11 << 8 | 0b11 << 11 | 1 << 14) != 0 => Reset::WakeFromOff,
             _ => Reset::Other,
         }
     }
 }
 
 /// What a fault left behind. For a fault, `pc` and `lr` are the stacked registers, 0 when the
-/// stacked frame cannot be trusted. For a panic, `pc` is the address of the source file name in
-/// the ELF and `lr` the line.
+/// stacked frame cannot be trusted. For a core panic, `pc` is the address of the source file name
+/// in the ELF and `lr` the line. For a defmt panic, `pc` is the address of the call into defmt's
+/// panic, which addr2line resolves to the call site.
 #[derive(Clone, Copy)]
 pub(crate) struct Record {
     pub(crate) kind: Kind,
@@ -76,6 +72,8 @@ pub(crate) struct Record {
 #[derive(Clone, Copy, Debug, PartialEq, defmt::Format)]
 pub(crate) enum Kind {
     Panic,
+    /// `defmt::panic!`, `defmt::unwrap!`, `defmt::assert!` and the like.
+    DefmtPanic,
     Fault,
     StackOverflow,
     /// An NMI or an interrupt with no handler, by exception number.
@@ -89,6 +87,7 @@ impl Kind {
             Kind::Fault => 2,
             Kind::StackOverflow => 3,
             Kind::Interrupt(n) => 4 | (n as u32) << 16,
+            Kind::DefmtPanic => 5,
         }
     }
     fn decode(v: u32) -> Option<Self> {
@@ -97,6 +96,7 @@ impl Kind {
             2 => Some(Kind::Fault),
             3 => Some(Kind::StackOverflow),
             4 => Some(Kind::Interrupt((v >> 16) as u16)),
+            5 => Some(Kind::DefmtPanic),
             _ => None,
         }
     }
@@ -130,11 +130,9 @@ fn store(r: Record) {
     unsafe { addr_of_mut!(SLOT).cast::<Slot>().write_volatile(slot) };
 }
 
-static RESTART: Mutex<CriticalSectionRawMutex, Cell<Option<Restart>>> = Mutex::new(Cell::new(None));
-
 /// Take the record (read it, then invalidate it, so each record is reported once), combine it with
-/// the reset reason, log one line and keep the result for [`restart`]. Call once, early in `main`.
-pub(crate) fn take(resetreas: u32) {
+/// the reset reason and log one line. Call once, early in `main`.
+pub(crate) fn take(resetreas: u32) -> Restart {
     // SAFETY: any bit pattern is a `Slot`; nothing else touches the slot while `main` boots.
     let slot = unsafe { addr_of!(SLOT).cast::<Slot>().read_volatile() };
     unsafe { addr_of_mut!(SLOT).cast::<u32>().write_volatile(0) };
@@ -142,20 +140,14 @@ pub(crate) fn take(resetreas: u32) {
     let [kind, pc, lr, cfsr, hfsr, far] = slot.words;
     let record = Kind::decode(kind).filter(|_| valid).map(|kind| Record { kind, pc, lr, cfsr, hfsr, far });
     let restart = Restart { reset: Reset::from_resetreas(resetreas), resetreas, record };
-    match record {
+    match restart.record {
         Some(r) => defmt::error!(
             "boot: {} reset (RESETREAS=0x{=u32:08x}) after {}: pc=0x{=u32:08x} lr=0x{=u32:08x} cfsr=0x{=u32:08x} hfsr=0x{=u32:08x} far=0x{=u32:08x}",
-            restart.reset, resetreas, r.kind, r.pc, r.lr, r.cfsr, r.hfsr, r.far
+            restart.reset, restart.resetreas, r.kind, r.pc, r.lr, r.cfsr, r.hfsr, r.far
         ),
-        None => defmt::info!("boot: {} reset (RESETREAS=0x{=u32:08x})", restart.reset, resetreas),
+        None => defmt::info!("boot: {} reset (RESETREAS=0x{=u32:08x})", restart.reset, restart.resetreas),
     }
-    RESTART.lock(|c| c.set(Some(restart)));
-}
-
-/// Why this boot happened; `None` before [`take`].
-#[cfg_attr(not(feature = "debug-uart"), allow(dead_code))]
-pub(crate) fn restart() -> Option<Restart> {
-    RESTART.lock(Cell::get)
+    restart
 }
 
 #[panic_handler]
@@ -172,9 +164,21 @@ fn panic(info: &PanicInfo) -> ! {
     crate::board::reset()
 }
 
-// The fault entry is HardFault, NMI and the default handler. Before anything touches the stack it
+/// Runs after defmt has printed the panic message. `ret` is the return address of the `bl` into
+/// `_defmt_panic`; the call itself sits 4 bytes before it.
+extern "C" fn on_defmt_panic(ret: u32) -> ! {
+    let pc = (ret & !1).wrapping_sub(4);
+    store(Record { kind: Kind::DefmtPanic, pc, lr: 0, cfsr: 0, hfsr: 0, far: 0 });
+    crate::board::reset()
+}
+
+// The fault entry is HardFault, NMI and the default handler. It masks interrupts first, so a stray
+// interrupt's handler cannot be preempted before the reset. Before anything touches the stack it
 // loads MSP with the top of the stack: it never returns, so the old stack is not needed, and a
 // push at or below MSPLIM would fault again inside HardFault and lock the core up.
+//
+// `_defmt_panic` replaces defmt's default, which calls `panic!` from inside defmt and so would
+// record defmt's own source line. It passes its return address on before anything is pushed.
 //
 // `__pre_init` runs before RAM is initialised: the earliest point the stack limit can be armed.
 core::arch::global_asm!(
@@ -183,6 +187,7 @@ core::arch::global_asm!(
     ".type HardFault, %function",
     ".thumb_func",
     "HardFault:",
+    "cpsid i",
     "mrs r0, msp",
     "mov r1, lr",
     "ldr r2, =_stack_start",
@@ -192,6 +197,14 @@ core::arch::global_asm!(
     ".thumb_set NonMaskableInt, HardFault",
     ".global DefaultHandler",
     ".thumb_set DefaultHandler, HardFault",
+    ".section .text.obc_defmt_panic, \"ax\"",
+    ".global _defmt_panic",
+    ".type _defmt_panic, %function",
+    ".thumb_func",
+    "_defmt_panic:",
+    "cpsid i",
+    "mov r0, lr",
+    "b {on_defmt_panic}",
     ".section .text.obc_pre_init, \"ax\"",
     ".global __pre_init",
     ".type __pre_init, %function",
@@ -201,6 +214,7 @@ core::arch::global_asm!(
     "msr msplim, r0",
     "bx lr",
     on_fault = sym on_fault,
+    on_defmt_panic = sym on_defmt_panic,
 );
 
 const SCB_ICSR: *const u32 = 0xE000_ED04 as *const u32;
