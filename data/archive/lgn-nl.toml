@@ -1,0 +1,7 @@
+name = "Landelijk Grondgebruik Nederland 2022, Schimmelradar redistribution"
+sources = ["lgn-nl"]
+coverage = "European Netherlands"
+version = "2453bf164b59fef37808db0625aaa29c75dab481c02ccdce36da5eca57859102"
+bytes_estimate = 350254642
+notes = "Zenodo 14851615, LGN2022.tif, publisher MD5 b8fecab729fe509a81a4d61890e16798."
+urls = ["https://zenodo.org/records/14851615/files/LGN2022.tif"]
