@@ -626,8 +626,12 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
                 propose.native = lru_cache(maxsize=1)(propose.native)
                 masks[entry["source"]] = propose
         else:
-            clip = municipal_boundary_li(files("cadastre-li") or {}, scratch) if entry["source"] == "swisstlm3d-li" else None
-            propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg", clip=clip)
+            path = Path(scratch) / f"units-{index}.gpkg"
+            if entry["source"] == "swisstlm3d-li":
+                boundary = municipal_boundary_li(files("cadastre-li") or {}, scratch)
+                propose = Units(found, entry, bounds, legend, path, clip=boundary)
+            else:
+                propose = Units(found, entry, bounds, legend, path)
         if entry["source"] == "geology-cz":
             propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
         if survey in surveys:
