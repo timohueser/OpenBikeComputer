@@ -36,6 +36,10 @@ description = "nRF54LM20-DK board firmware for OpenBikeComputer — the real har
 # Factory station only: write the marked demo ride, then halt until normal firmware is flashed.
 factory-demo-ride = []
 
+# Board-test builds only: an undefined instruction `OBC_LAB_CRASH_MS` (a build-time variable) after
+# `main` starts, or first in `main` when it is 0 or unset. Never in a shipped image.
+lab-crash = []
+
 # Stream fake GPS / altimeter / compass from a host over the **VCOM UART**. The debug-sensor /
 # telemetry stream rides the DK's onboard J-Link USB-CDC **VCOM** (UARTE20, TX P1_16 / RX P1_17);
 # defmt logs share the same cable over RTT. Brings up a `BufferedUarte` (interrupt-fed RX ring so a

@@ -13,6 +13,14 @@ use crate::ladder::LAST_PARK;
 
 pub const WORD_LEN: usize = 16;
 
+/// The count after the bootloader installs an image: the trial's first boot.
+pub const AFTER_INSTALL: u32 = 1;
+/// The count after a rollback or a restore, so the older firmware opens in safe mode.
+pub const AFTER_RESTORE: u32 = 4;
+/// The count the app writes when the firmware proved itself, on a requested restart and at
+/// power-off.
+pub const CLEAR: u32 = 0;
+
 const MAGIC: [u8; 4] = *b"OBCC";
 
 pub fn encode(attempts: u32) -> [u8; WORD_LEN] {

@@ -13,7 +13,8 @@
 //! ```
 //!
 //! RAM is here for the same reason: the initial-SP plausibility check
-//! ([`crate::image::looks_like_vector_table`]) needs the part's bounds, not an image's.
+//! ([`crate::image::looks_like_vector_table`]) needs the part's bounds, not an image's. Both
+//! images link RAM from one past the failed-boot word.
 
 use crate::blobstage::STAGE_LEN;
 use crate::state::PAGE_LEN;
@@ -37,6 +38,13 @@ pub const SETTINGS_BASE: u32 = BOOT_STATE_BASE + PAGE_LEN as u32;
 
 /// Base of the SRAM the M33 sees.
 pub const RAM_START: u32 = 0x2000_0000;
+
+/// The failed-boot word ([`crate::count`]): the first bytes of SRAM, which neither image links, so
+/// no startup code zeroes them.
+pub const COUNT_WORD: u32 = RAM_START;
+
+/// Where both images' linked `RAM` region starts: one past the word.
+pub const LINKED_RAM_START: u32 = COUNT_WORD + crate::count::WORD_LEN as u32;
 
 /// One past the end of the nRF54LM20's 512 KB SRAM. An image links less than all of it — the top
 /// pages are the coprocessor carve — so this is the part's bound, not any image's.
