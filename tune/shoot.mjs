@@ -45,7 +45,7 @@ async function rulesOf(unit, catalog) {
  * The shoot script's arguments that draw the served release of this session's slot, else of
  * OBC_TUNE_RELEASE, with the rules of this checkout; none without either.
  */
-export async function servedOf(unit) {
+async function servedOf(unit) {
     const catalog = process.env.OBC_TUNE_SLOT_RELEASE || process.env.OBC_TUNE_RELEASE;
     return catalog ? ['--catalog', catalog, '--rules', await rulesOf(unit, catalog)] : [];
 }
@@ -60,7 +60,7 @@ async function photographOf(spot) {
 }
 
 /** Renders `views` (`{name, view}`) into `dir` with the shoot script; `extra` are more of its arguments. */
-export function render(views, dir, extra = []) {
+function render(views, dir, extra = []) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'views.json'), JSON.stringify(views));
     const args = [join(main(), 'builder/web/tests/browser/trailview/shoot.mjs'), '--views', join(dir, 'views.json'), '--out', dir,
@@ -87,8 +87,7 @@ export async function shoot({ positionals: [text], values, extra }) {
     try {
         for (const spot of spots) {
             const drawn = readFileSync(join(renders, `${spot.id}.png`));
-            const image = { file: `${spot.id}.webp`, render: `${spot.id}.render.webp`, name: spot.name, golden: `${region}/${spot.id}`, view: viewOf(spot) };
-            write(join(out, image.render), await pictures.webp(drawn));
+            const image = { file: `${spot.id}.webp`, name: spot.name, golden: `${region}/${spot.id}`, view: viewOf(spot) };
             if (spot.photo) {
                 const photograph = await photographOf(spot), { width, height } = await pictures.size(photograph);
                 const frame = frames(width / height, spot.photo.vfov);

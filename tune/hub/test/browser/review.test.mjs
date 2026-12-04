@@ -28,7 +28,7 @@ test('the owner marks a picture and asks for changes', async () => {
         return response.json();
     };
     await call('agent', 'PUT', '/api/catalog', { regions: [], countries: [] });
-    await call('owner', 'POST', '/api/units/task/shots/start', { title: 'Golden shots that moved', brief: 'Look at them.' });
+    await call('owner', 'POST', '/api/units/task/shots/start', { title: 'A new pine model', brief: 'Look at them.' });
     await call('agent', 'POST', '/api/units/task/shots/claim', { by: 'claude' });
     await call('agent', 'PUT', '/api/units/task/shots/rounds/1/one.webp', PIXEL);
     await call('agent', 'POST', '/api/units/task/shots/rounds', { by: 'claude', notes: 'One view moved.', images: [{ file: 'one.webp', name: 'Sedlo pass' }] });

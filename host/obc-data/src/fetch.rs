@@ -433,6 +433,12 @@ pub(crate) fn merge(
             ));
         }
         if let Some(url) = by_name.get(&file.name).filter(|url| **url != file.url) {
+            // The same bytes at a new address are the recorded file: a prepared version that
+            // moved from the legacy `sources/` to its home `prepared/` keeps its old record.
+            let same = by_url.get(url).map(|&at| &snapshot.files[at]);
+            if same.is_some_and(|same| same.sha256 == file.sha256 && same.size == file.size) {
+                continue;
+            }
             return Err(format!("{source}@{version}: the name {} is of {url} and {}", file.name, file.url));
         }
         if let Some(old) = old.filter(|old| old.name != file.name || old.size != file.size) {
@@ -715,6 +721,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_pinned_download_can_verify_the_bytes_when_get_omits_the_listed_day() {
+        let scratch = Scratch::new("pinned-undated");
+        let (url, _) = serve(|_, _| {
+            let mut reply = whole(b"raster");
+            reply.headers.clear();
+            reply
+        });
+        let path = scratch.0.join("raster");
+        let date_only = Expect { modified_by: Some("2000-01-01"), ..Expect::default() };
+        assert!(quick().download_to(&path, &url, &date_only).unwrap_err().contains("after the version"));
+        let wrong = Expect { sha256: Some("wrong"), ..date_only };
+        assert!(quick().download_to(&path, &url, &wrong).unwrap_err().contains("SHA-256"));
+        let digest = sha256_hex(b"raster");
+        let pinned = Expect { sha256: Some(&digest), ..date_only };
+        assert_eq!(quick().download_to(&path, &url, &pinned).unwrap().sha256, digest);
+    }
+
+    #[test]
     fn an_archive_resumes_a_stopped_run_and_enforces_its_reviewed_identity() {
         let scratch = Scratch::new("archive-download");
         let path = scratch.0.join("wiki.json.gz");
@@ -960,13 +984,16 @@ pub(crate) mod tests {
             archive: None,
         };
         record(&store, "land", "v1", &[file("https://h/1/a.tif", "aa")]).unwrap();
-        let err = record(&store, "land", "v1", &[file("https://h/2/a.tif", "aa")]).unwrap_err();
+        let err = record(&store, "land", "v1", &[file("https://h/2/a.tif", "bb")]).unwrap_err();
         assert!(err.contains("the name a.tif is of https://h/1/a.tif and https://h/2/a.tif"), "{err}");
+        // The same bytes at a new address are the recorded file.
+        record(&store, "land", "v1", &[file("https://h/2/a.tif", "aa")]).unwrap();
+        assert_eq!(store.snapshot("land", "v1").unwrap().unwrap().files, vec![file("https://h/1/a.tif", "aa")]);
 
         // An older build could record a name twice: the first file of the name counts.
-        let files = vec![file("https://h/1/a.tif", "aa"), file("https://h/2/a.tif", "aa")];
+        let files = vec![file("https://h/1/a.tif", "aa"), file("https://h/2/a.tif", "bb")];
         store.put_snapshot(&Snapshot { source: "land".into(), version: "v2".into(), files }).unwrap();
-        let err = record(&store, "land", "v2", &[file("https://h/2/a.tif", "aa")]).unwrap_err();
+        let err = record(&store, "land", "v2", &[file("https://h/2/a.tif", "bb")]).unwrap_err();
         assert!(err.contains("the name a.tif is of https://h/1/a.tif and https://h/2/a.tif"), "{err}");
     }
 

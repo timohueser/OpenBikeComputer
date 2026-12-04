@@ -115,6 +115,61 @@ class HeathTest(unittest.TestCase):
 
 
 class LithologyTest(unittest.TestCase):
+    def test_pyrenean_rock_and_deposit_polygons_stop_at_the_country_border(self):
+        bounds = [1.4, 42.44, 1.75, 42.62]
+        # One formation spans the window. A lake deposit covers its southern half.
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work):
+            files = {}
+            for name, field, code, north in [("geology", "CODE_LEG", 63, 42.62), ("quaternary", "CODE_MAP", 20, 42.52)]:
+                path = Path(work) / f"{name}.geojson"
+                geom = shapely.box(bounds[0], bounds[1], bounds[2], north)
+                pyogrio.raw.write(path, geometry=shapely.to_wkb([geom]), fields=[field], field_data=[np.array([code])],
+                                  geometry_type="Polygon", crs="EPSG:4326", driver="GeoJSON")
+                files[f"pyrenees-{name}-ad"] = {path.name: path}
+            steps = sources.chain("lithology", GROUND, VOCABULARY, files.get, bounds)
+            for lon, lat, expected in [(1.55, 42.55, "granite"), (1.55, 42.49, "unknown"), (1.73, 42.49, "limestone")]:
+                x, y = geo.mercator(lon, lat, 12)
+                tile = sources.Tile(tiles.transform(12, int(x), int(y)), None, None, None, None)
+                rock = np.full((tiles.TILE, tiles.TILE), L["limestone"], np.uint8)
+                for step in steps:
+                    rock = step(rock, tile)
+                self.assertEqual(rock[int(y % 1 * tiles.TILE), int(x % 1 * tiles.TILE)], L[expected])
+
+    def test_polish_till_masks_buried_rock_and_an_unmapped_sheet_keeps_the_fallback(self):
+        maps = {"smgp-pl": ["Gliny zwalowe na wapieniach", "Granity", None, "Wapienie", "Wapienie"],
+                "mlp-pl": [None, None, None, 10230, 10120],
+                "smgt-pl": [None, None, None, None, "Dolomity ławicowe, ciemne"]}
+
+        def units(values, entry, bounds, legend, path):
+            return lambda tile: np.array([legend(value) for value in values], np.uint8)
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
+                mock.patch.object(sources, "Units", side_effect=units):
+            steps = sources.chain("lithology", GROUND, VOCABULARY, maps.get, [19, 49, 20, 50])
+        rock = np.full(5, L["sandstone"], np.uint8)
+        for step in steps:
+            rock = step(rock, None)
+        self.assertEqual(rock.tolist(), [0, L["granite"], L["sandstone"], L["chalk"], L["dolomite"]])
+
+    def test_czech_bedrock_requires_the_national_rock_at_the_surface(self):
+        z, x, y = 12, *map(int, geo.mercator(14.813, 50.561, 12))
+        bounds = geo.tile_bounds(z, x, y)
+        west, south, east, north = bounds
+        quarter = (east - west) / 4
+        polygons = [shapely.box(west + i * quarter, south, west + (i + 1) * quarter, north) for i in range(4)]
+        legend = sources.Legend({"match": "code", "classes": [["112", "sandstone"], ["110", "marl-clay"]]}, L)
+        bedrock = lambda tile: np.full((tiles.TILE, tiles.TILE), L["sandstone"], np.uint8)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "egdi.gpkg"
+            pyogrio.raw.write(path, layer="GeologicUnitView", driver="GPKG", crs="EPSG:4326", geometry_type="Polygon",
+                              geometry=shapely.to_wkb(polygons), fields=["geolunitid", "country"],
+                              field_data=[np.array(["GU112", "GU426", "GU110", "GU112"]),
+                                          np.array(["CZ-CGS", "CZ-CGS", "CZ-CGS", "other"])])
+            both = sources.CzechBedrock(bedrock, {path.name: path}, bounds, legend, Path(tmp) / "surface.gpkg")
+            rock = both(sources.Tile(tiles.transform(z, x, y), tiles.texel_m(z, y), None, None, None))
+        centres = np.arange(4) * tiles.TILE // 4 + tiles.TILE // 8
+        self.assertEqual(rock[tiles.TILE // 2, centres].tolist(), [L["sandstone"], 0, 0, 0])
+
     def test_ispra_only_replaces_the_coarser_map_when_named_constituents_agree(self):
         from tools.trailview.italy import ispra_units
 

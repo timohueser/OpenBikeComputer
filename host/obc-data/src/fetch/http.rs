@@ -20,7 +20,7 @@ pub struct Expect<'a> {
     /// The SHA-256 of the bytes.
     pub sha256: Option<&'a str>,
     /// The latest `Last-Modified` day, `YYYY-MM-DD`. A response without the header counts as
-    /// modified today.
+    /// modified today unless the expected SHA-256 identifies its bytes.
     pub modified_by: Option<&'a str>,
     pub etag: Option<&'a str>,
     pub bytes: Option<u64>,
@@ -63,7 +63,7 @@ const ATTEMPTS: u32 = 4;
 const BODY: Duration = Duration::from_secs(15 * 60);
 /// The longest time a HEAD request or a small document may take.
 const SMALL: Duration = Duration::from_secs(15);
-/// The longest time a page of a bucket listing may take: a page of 1,000 keys of a busy service.
+/// The longest time for a listing request: a page of bucket keys or the headers of an archive file.
 /// Chosen, not measured.
 const LISTING: Duration = Duration::from_secs(120);
 /// The longest wait that a server `Retry-After` gets. A server that asks for more does not answer
@@ -287,12 +287,21 @@ impl Http {
     /// What a `HEAD` request of `url` tells, after redirects. A 404 is an error that [`not_found`]
     /// knows. A server that does not answer `HEAD` (405) tells nothing: a [`Head::bare`] head.
     pub fn head(&self, url: &str) -> Result<Head, String> {
+        self.head_within(url, SMALL)
+    }
+
+    /// Some archive exporters generate the whole file before returning its headers.
+    pub(crate) fn archive_head(&self, url: &str) -> Result<Head, String> {
+        self.head_within(url, LISTING)
+    }
+
+    fn head_within(&self, url: &str, timeout: Duration) -> Result<Head, String> {
         use ureq::ResponseExt;
         let headers = |method, request| {
             self.authorize(method, url, request)
                 .header("accept-encoding", "identity")
                 .config()
-                .timeout_global(Some(SMALL))
+                .timeout_global(Some(timeout))
                 .build()
                 .call()
                 .map_err(|e| no_answer(method, url, e))
@@ -556,6 +565,9 @@ impl Http {
         }
         let modified_by = |response: &ureq::http::Response<_>| {
             let modified = header(response, "last-modified").and_then(|value| date::from_http(&value));
+            if modified.is_none() && expect.sha256.is_some() {
+                return Ok(());
+            }
             let modified = modified.unwrap_or_else(|| date::format(date::today()));
             match expect.modified_by.filter(|by| modified.as_str() > *by) {
                 Some(by) => Err(Failure::Final(format!("{url} changed on {modified}, after the version {by}"))),
