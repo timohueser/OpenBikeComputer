@@ -467,6 +467,25 @@
         }
       },
       {
+        "source": "epm-farmland-gr",
+        "protocol": "vector",
+        "field": "NAME",
+        "combine": "refine",
+        "about": "Only single perennial crop labels identify a field. Annual declarations have no recorded crop year.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Ελαιώνες πιστοποιημένης ελαιοκαλλιέργειας", "olive-grove"],
+            ["Λοιποί αμπελώνες για παραγωγή οίνου", "vineyard"],
+            ["Λοιποί αμπελώνες για επιτραπέζια χρήση", "vineyard"],
+            ["Πυρηνόκαρπα", "orchard"],
+            ["Ροδακινιές μεταποίησης", "orchard"],
+            ["Καρποί με κέλυφος", "orchard"],
+            ["Μηλοειδή", "orchard"]
+          ]
+        }
+      },
+      {
         "source": "epm-habitats-gr",
         "protocol": "vector",
         "field": "HABITAT4",
@@ -583,6 +602,93 @@
             ["9380", "broadleaf-forest"],
             ["G91K", "broadleaf-forest"],
             ["G91L", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
+        "source": "natura-crete-gr",
+        "protocol": "vector",
+        "field": "habitat4",
+        "combine": "authority",
+        "on": ["forest", "scrub", "grassland", "sparse", "arable", "moss-lichen"],
+        "about": "Single-habitat polygons fill broad cover left by EPM. The extract lacks a reliable orchard name for code 1066.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["1060", "vineyard"],
+            ["1068", "olive-grove"],
+            ["1070", "pasture"],
+            ["1310", "salt-marsh"],
+            ["1410", "salt-marsh"],
+            ["1420", "salt-marsh"],
+            ["2110", "sand"],
+            ["2120", "sand"],
+            ["21B0", "beach"],
+            ["4090", "heath"],
+            ["2260", "sclerophyllous-scrub"],
+            ["5210", "sclerophyllous-scrub"],
+            ["5230", "sclerophyllous-scrub"],
+            ["5330", "sclerophyllous-scrub"],
+            ["5340", "sclerophyllous-scrub"],
+            ["5420", "sclerophyllous-scrub"],
+            ["5430", "sclerophyllous-scrub"],
+            ["6220", "rough-grass"],
+            ["6420", "wet-grassland"],
+            ["7210", "marsh"],
+            ["72A0", "marsh"],
+            ["8140", "scree"],
+            ["1240", "bare-rock"],
+            ["8210", "bare-rock"],
+            ["8250", "bare-rock"],
+            ["9290", "needleleaf-forest"],
+            ["9540", "needleleaf-forest"],
+            ["9260", "broadleaf-forest"],
+            ["92C0", "broadleaf-forest"],
+            ["9310", "broadleaf-forest"],
+            ["9320", "broadleaf-forest"],
+            ["9340", "broadleaf-forest"],
+            ["934A", "broadleaf-forest"],
+            ["9370", "broadleaf-forest"]
+          ]
+        }
+      },
+      {
+        "source": "vegetation-crete-gr",
+        "protocol": "vector",
+        "field": "poly_label",
+        "combine": "refine",
+        "about": "Primary and secondary stand codes precede closure and volume in the polygon label. Only compatible current cover takes a vegetation type.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["ΠΧΑ", "needleleaf-forest"],
+            ["ΚΠΡ", "needleleaf-forest"],
+            ["ΔΡΥ", "broadleaf-forest"],
+            ["ΚΑΣ", "broadleaf-forest"],
+            ["ΦΟΙ", "broadleaf-forest"],
+            ["ΕΥΚ", "broadleaf-forest"],
+            ["ΚΠΡ ΔΡΥ", "mixed-forest"],
+            ["ΔΡΥ ΕΛΑ", "mixed-forest"],
+            ["ΔΡΥ ΚΠΡ", "mixed-forest"],
+            ["ΔΡΥ ΠΧΑ", "mixed-forest"],
+            ["ΠΧΑ ΔΡΥ", "mixed-forest"],
+            ["ΠΧΑ ΣΦΕ", "mixed-forest"],
+            ["ΕΥΚ ΠΧΑ", "mixed-forest"]
+          ]
+        }
+      },
+      {
+        "source": "vegetation-south-aegean-gr",
+        "protocol": "vector",
+        "field": "poly_label",
+        "combine": "refine",
+        "about": "Primary and secondary stand codes precede closure and volume in the polygon label. Only compatible current cover takes a vegetation type.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["ΠΧΑ", "needleleaf-forest"],
+            ["ΚΠΡ", "needleleaf-forest"],
+            ["ΛΙΒ", "rough-grass"]
           ]
         }
       },
@@ -3710,6 +3816,26 @@
         "legend": {
           "match": "prefix",
           "classes": [["30.", "alluvium-colluvium"], ["31.", "alluvium-colluvium"], ["32.", "alluvium-colluvium"]]
+        }
+      },
+      {
+        "source": "emeric-geology-gr",
+        "protocol": "vector",
+        "field": "formation",
+        "combine": "authority",
+        "parts": {
+          "14": [24.27, 35.0, 24.93, 35.43],
+          "15": [23.51, 34.8, 24.34, 35.7],
+          "16": [24.71, 34.91, 25.55, 35.47],
+          "17": [25.32, 34.86, 25.91, 35.35],
+          "18": [25.86, 34.91, 26.36, 35.39]
+        },
+        "about": "The five formation layers map Plattenkalk limestone. Age-only units and mixed formations retain EGDI; the EPM studies supply finer mapped formations.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["ΕΝΟΤΗΤΑ ΠΛΑΚΩΔΩΝ ΑΣΒΕΣΤΟΛΙΘΩΝ", "limestone"]
+          ]
         }
       },
       {
