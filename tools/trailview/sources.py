@@ -662,6 +662,8 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             grass = ["grassland", "rough-grass"]
             compatible = refinements({"pasture": grass, "marsh": [*grass, "heath"], "heath": [*grass, "scrub"],
                                       "bare-rock": ["sparse"]}, codes)
+        elif entry["source"] == "grpk-lt":
+            compatible = refinements({"sand": ["sparse"], "marsh": ["grassland", "wet-grassland"]}, codes)
         elif entry["source"] == "protected-biotopes-ax":
             compatible = refinements({"broadleaf-forest": ["forest", "mixed-forest", "needleleaf-forest"],
                                       "marsh": ["bog"], "scree": ["sparse"]}, codes)
