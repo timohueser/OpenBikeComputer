@@ -1042,6 +1042,21 @@
         }
       },
       {
+        "source": "zabaged-cz-wood",
+        "protocol": "arcgis-features",
+        "field": "druh_k",
+        "combine": "authority",
+        "about": "The categorised woodland polygons name the leaf type, including mixed stands. KVES follows with its named stands.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["J", "needleleaf-forest"],
+            ["L", "broadleaf-forest"],
+            ["S", "mixed-forest"]
+          ]
+        }
+      },
+      {
         "source": "kves-cz",
         "protocol": "arcgis-features",
         "field": "KOD",
@@ -1070,6 +1085,28 @@
             ["D221", "scrub"],
             ["D222", "scrub"],
             ["E131", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "zabaged-cz-rock",
+        "protocol": "arcgis-features",
+        "field": "fid_zbg",
+        "combine": "authority",
+        "about": "Every polygon in the rock-formation layer represents an outcrop. The numeric feature identifier also covers unnamed formations.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["0", "bare-rock"],
+            ["1", "bare-rock"],
+            ["2", "bare-rock"],
+            ["3", "bare-rock"],
+            ["4", "bare-rock"],
+            ["5", "bare-rock"],
+            ["6", "bare-rock"],
+            ["7", "bare-rock"],
+            ["8", "bare-rock"],
+            ["9", "bare-rock"]
           ]
         }
       },
