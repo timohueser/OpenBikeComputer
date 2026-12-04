@@ -1,13 +1,12 @@
 // The tune service: the only code that reads and writes the tune bucket and the GitHub issues of
 // the units. The hub page and `obc tune` are its clients.
 //
-// Bucket: `state.json` (the units), `catalog.json`, `golden.json`, and under
+// Bucket: `state.json` (the units), `catalog.json`, and under
 // `units/KIND/ID/rounds/N/`: the images, `round-ATTEMPT.json`, `feedback-ATTEMPT.json` and
 // `marked-ATTEMPT/`. A request writes its files under a name of its own before its state write,
 // and `files` of the unit names, per round, those of the request that won: a request that loses
 // changes nothing that a reader sees.
 // An image of a round is one picture; the tool that makes the round composes a pair into it.
-// `render` names a second file, the render alone, which becomes the golden shot `golden`.
 
 import { Refused, step, unitKey } from './units.mjs';
 
@@ -54,18 +53,18 @@ const readJson = async (env, key) => (await env.BUCKET.get(key))?.json();
 const readState = async env => (await readJson(env, STATE)) ?? { units: {} };
 
 /**
- * Runs `change` on the JSON at `key` and stores the result, or runs it again on the newer value
- * when another request stored first. So of two requests that claim one unit, the second sees
+ * Runs `change` on the state and stores the result, or runs it again on the newer state when
+ * another request stored first. So of two requests that claim one unit, the second sees
  * `working`. The first write needs the key to be free, so of two first writes one loses too.
  */
-async function transact(env, change, key = STATE, empty = { units: {} }) {
+async function transact(env, change) {
     for (let attempt = 0; attempt < 5; attempt++) {
-        const object = await env.BUCKET.get(key);
-        const value = object ? await object.json() : structuredClone(empty);
-        const result = await change(value);
-        if (await env.BUCKET.put(key, JSON.stringify(value), { onlyIf: object ? { etagMatches: object.etag } : { etagDoesNotMatch: '*' } })) return result;
+        const object = await env.BUCKET.get(STATE);
+        const state = object ? await object.json() : { units: {} };
+        const result = await change(state);
+        if (await env.BUCKET.put(STATE, JSON.stringify(state), { onlyIf: object ? { etagMatches: object.etag } : { etagDoesNotMatch: '*' } })) return result;
     }
-    throw new Refused(503, `${key} changed while this request ran; try again`);
+    throw new Refused(503, 'the state changed while this request ran; try again');
 }
 
 /** A name that no other request gives its files. */
@@ -180,7 +179,7 @@ export function checkCatalog(catalog) {
 function checkImages(images) {
     if (!Array.isArray(images) || images.length > 400) throw new Refused(400, 'a round has at most 400 images');
     for (const image of images) {
-        if (!FILE.test(image.file ?? '') || (image.render !== undefined && !FILE.test(image.render))) throw new Refused(400, `not an image file name: ${image.file}`);
+        if (!FILE.test(image.file ?? '')) throw new Refused(400, `not an image file name: ${image.file}`);
         if (typeof image.name !== 'string' || !image.name.trim()) throw new Refused(400, `image ${image.file} has no name`);
     }
 }
@@ -223,13 +222,13 @@ async function api(request, env, role, url, origin) {
             sessions: Object.fromEntries(reported.filter(([unit]) => Object.hasOwn(state.units, unit))) }));
         return json({ ok: true });
     }
-    if ((parts[0] === 'catalog' || parts[0] === 'golden') && parts.length === 1) {
-        const key = `${parts[0]}.json`;
+    if (parts[0] === 'catalog' && parts.length === 1) {
+        const key = 'catalog.json';
         if (method === 'GET') {
             const object = await env.BUCKET.get(key);
-            return object ? new Response(object.body, { headers: JSON_TYPE }) : json(parts[0] === 'golden' ? {} : { regions: [], countries: [] });
+            return object ? new Response(object.body, { headers: JSON_TYPE }) : json({ regions: [], countries: [] });
         }
-        if (method === 'PUT' && parts[0] === 'catalog') {
+        if (method === 'PUT') {
             if (role !== 'agent') throw new Refused(403, 'only the agent may write the catalog');
             const catalog = await body();
             checkCatalog(catalog);
@@ -267,10 +266,8 @@ async function api(request, env, role, url, origin) {
         const unit = await transact(env, async state => {
             const moved = step(key, state.units[key], 'submit', role, input, now);
             const round = { n: moved.unit.round, at: now, by: moved.unit.by, notes: String(input.notes ?? ''), commit: input.commit, images: input.images };
-            for (const image of round.images) {
-                for (const name of [image.file, image.render]) {
-                    if (name && !(await env.BUCKET.get(roundPrefix(key, round.n) + name))) throw new Refused(400, `image ${name} was not uploaded`);
-                }
+            for (const { file } of round.images) {
+                if (!(await env.BUCKET.get(roundPrefix(key, round.n) + file))) throw new Refused(400, `image ${file} was not uploaded`);
             }
             await env.BUCKET.put(roundPrefix(key, round.n) + file, JSON.stringify(round));
             moved.unit.files = [...(moved.unit.files ?? []), { round: file }];
@@ -327,21 +324,9 @@ async function api(request, env, role, url, origin) {
             if (moved.comment) comment(moved.unit, moved.comment);
             return (state.units[key] = moved.unit);
         });
-        // After the state write: a land that lost changes no golden shot.
-        if (section === 'land') await landGolden(env, key, unit, now);
         return json({ key, unit });
     }
     throw new Refused(404, 'no such path');
-}
-
-/** Each image of the last round that names a golden shot becomes that shot. */
-async function landGolden(env, key, unit, now) {
-    const round = await roundOf(env, key, unit, unit.round);
-    const shots = (round?.images ?? []).filter(image => image.golden);
-    if (!shots.length) return;
-    await transact(env, golden => {
-        for (const image of shots) golden[image.golden] = { key: roundPrefix(key, unit.round) + (image.render ?? image.file), view: image.view, clip: image.clip, at: now };
-    }, 'golden.json', {});
 }
 
 export async function handle(request, env, context) {
