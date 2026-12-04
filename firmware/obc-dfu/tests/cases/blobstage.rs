@@ -3,7 +3,7 @@
 //! `None`, over any input.
 
 use obc_dfu::blobstage::{
-    encode_stage_header, sp_geometry, validate_stage, MAX_BLOB_LEN, STAGE_HEADER_LEN, STAGE_LEN, STAGE_VERSION,
+    encode_stage_header, sp_geometry, validate_stage, STAGE_HEADER_LEN, STAGE_LEN, STAGE_VERSION,
 };
 
 /// A synthetic soft-peripheral image whose metadata header declares the shipped blob's geometry,
@@ -21,42 +21,60 @@ fn synthetic_sp_image(len: usize) -> Vec<u8> {
 /// The RAM carve the shipped geometry fits.
 const RAM_CARVE: usize = 20_480;
 
-#[test]
-fn stage_roundtrip() {
-    let blob: Vec<u8> = (0..13_636u32).map(|i| (i % 253) as u8).collect();
-    let header = encode_stage_header(&blob).expect("a shipped-size blob stages");
+/// The image the board crate ships and the armer stages.
+fn vendored_image() -> Vec<u8> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../obc-fw-nrf54l/vendor/semmc/semmc_firmware_v1.0.0.bin");
+    std::fs::read(path).expect("the vendored sEMMC image is in the board crate")
+}
 
-    let mut carve = vec![0xFFu8; STAGE_LEN]; // blank-RRAM fill around the payload
-    carve[..STAGE_HEADER_LEN].copy_from_slice(&header);
-    carve[STAGE_HEADER_LEN..STAGE_HEADER_LEN + blob.len()].copy_from_slice(&blob);
+/// A carve as the armer leaves it: blank RRAM around the header line and the blob.
+fn staged(header: &[u8; STAGE_HEADER_LEN], blob: &[u8]) -> Vec<u8> {
+    let mut carve = vec![0xFFu8; STAGE_LEN];
+    carve[..STAGE_HEADER_LEN].copy_from_slice(header);
+    carve[STAGE_HEADER_LEN..STAGE_HEADER_LEN + blob.len()].copy_from_slice(blob);
+    carve
+}
 
-    assert_eq!(validate_stage(&carve), Some(blob.as_slice()));
+/// A header whose length and CRC are right for `blob`, whatever the blob is.
+fn consistent_header(blob: &[u8]) -> [u8; STAGE_HEADER_LEN] {
+    let mut h = [0u8; STAGE_HEADER_LEN];
+    h[..4].copy_from_slice(b"OBSB");
+    h[4..6].copy_from_slice(&STAGE_VERSION.to_le_bytes());
+    h[6..10].copy_from_slice(&(blob.len() as u32).to_le_bytes());
+    h[10..14].copy_from_slice(&obc_crc::crc32(blob).to_le_bytes());
+    h
 }
 
 #[test]
-fn stage_rejects_the_empty_and_the_oversized() {
-    assert_eq!(encode_stage_header(&[]), None);
-    assert_eq!(encode_stage_header(&vec![0u8; MAX_BLOB_LEN + 1]), None);
-    // At exactly the cap it must round-trip — the cap is a fit, not a fence-post.
-    let blob = vec![7u8; MAX_BLOB_LEN];
-    let header = encode_stage_header(&blob).expect("a cap-sized blob stages");
-    let mut carve = vec![0u8; STAGE_LEN];
-    carve[..STAGE_HEADER_LEN].copy_from_slice(&header);
-    carve[STAGE_HEADER_LEN..].copy_from_slice(&blob);
-    assert_eq!(validate_stage(&carve), Some(blob.as_slice()));
+fn stage_roundtrips_the_vendored_image() {
+    let blob = vendored_image();
+    let header = encode_stage_header(&blob).expect("the vendored image is the staged image");
+    assert_eq!(header, consistent_header(&blob));
+    assert_eq!(validate_stage(&staged(&header, &blob)), Some(blob.as_slice()));
+}
+
+#[test]
+fn stage_refuses_any_other_image() {
+    // The same length with one bit changed, and the image of another length that the bootloaders
+    // before this pin drove: neither can be staged, and a carve that frames one correctly does
+    // not validate.
+    let mut flipped = vendored_image();
+    flipped[9_000] ^= 1;
+    let older = synthetic_sp_image(13_636);
+    for other in [flipped, older, Vec::new()] {
+        assert_eq!(encode_stage_header(&other), None);
+        assert_eq!(validate_stage(&staged(&consistent_header(&other), &other)), None);
+    }
 }
 
 #[test]
 fn stage_rejects_tears_and_foreign_bytes() {
-    let blob = vec![3u8; 4_000];
-    let header = encode_stage_header(&blob).unwrap();
-    let mut carve = vec![0u8; STAGE_LEN];
-    carve[..STAGE_HEADER_LEN].copy_from_slice(&header);
-    carve[STAGE_HEADER_LEN..STAGE_HEADER_LEN + blob.len()].copy_from_slice(&blob);
+    let blob = vendored_image();
+    let carve = staged(&encode_stage_header(&blob).unwrap(), &blob);
     assert!(validate_stage(&carve).is_some(), "baseline must validate");
 
-    // A blank page (never staged), a torn blob byte, a torn header byte, a foreign version, a
-    // length pointing past the carve — every one reads as "no blob staged".
+    // A blank page (never staged), a torn blob byte, a torn header byte, a foreign version, the
+    // version of the bootloaders before the pin: every one reads as "no blob staged".
     assert_eq!(validate_stage(&vec![0u8; STAGE_LEN]), None, "blank");
     assert_eq!(validate_stage(&vec![0xFFu8; STAGE_LEN]), None, "erased");
     let mut torn = carve.clone();
@@ -65,15 +83,14 @@ fn stage_rejects_tears_and_foreign_bytes() {
     let mut torn = carve.clone();
     torn[0] ^= 1;
     assert_eq!(validate_stage(&torn), None, "torn magic");
-    let mut torn = carve.clone();
-    torn[4..6].copy_from_slice(&(STAGE_VERSION + 1).to_le_bytes());
-    assert_eq!(validate_stage(&torn), None, "foreign version");
-    let mut torn = carve.clone();
-    torn[6..10].copy_from_slice(&(STAGE_LEN as u32).to_le_bytes());
-    assert_eq!(validate_stage(&torn), None, "length past the carve");
+    for version in [STAGE_VERSION + 1, 1] {
+        let mut torn = carve.clone();
+        torn[4..6].copy_from_slice(&version.to_le_bytes());
+        assert_eq!(validate_stage(&torn), None, "foreign version");
+    }
     // Truncated mappings (a short slice) must not panic and must reject.
     assert_eq!(validate_stage(&carve[..STAGE_HEADER_LEN - 1]), None, "short slice");
-    assert_eq!(validate_stage(&carve[..STAGE_HEADER_LEN + 10]), None, "carve shorter than the length");
+    assert_eq!(validate_stage(&carve[..STAGE_HEADER_LEN + blob.len() - 1]), None, "carve shorter than the image");
 }
 
 #[test]
@@ -88,21 +105,11 @@ fn sp_geometry_derives_the_shipped_layout() {
 
 #[test]
 fn sp_geometry_accepts_the_vendored_image() {
-    // The real blob the board crate ships — the same bytes `build.rs` asserts over. Skipped only
-    // if the vendored file moves; then this path (and the armer's include) must move with it.
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../obc-fw-nrf54l/vendor/semmc/semmc_firmware_v0.1.1.bin");
-    let blob = std::fs::read(path).expect("the vendored sEMMC image is in the board crate");
+    // The same bytes `build.rs` asserts over.
+    let blob = vendored_image();
     let g = sp_geometry(&blob, RAM_CARVE).expect("the vendored image validates at runtime");
     assert_eq!(g.image_bytes, 17_408, "the shipped image's runtime footprint");
     assert!(blob.len() <= g.code_bytes);
-
-    // And the full armer-side round trip: stage frame + metadata, exactly what obc-boot checks.
-    let header = encode_stage_header(&blob).expect("the vendored image fits the carve");
-    let mut carve = vec![0u8; STAGE_LEN];
-    carve[..STAGE_HEADER_LEN].copy_from_slice(&header);
-    carve[STAGE_HEADER_LEN..STAGE_HEADER_LEN + blob.len()].copy_from_slice(&blob);
-    let staged = validate_stage(&carve).expect("the staged frame validates");
-    assert!(sp_geometry(staged, RAM_CARVE).is_some());
 }
 
 #[test]

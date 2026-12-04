@@ -196,7 +196,7 @@ impl RramSettingsStore {
             return true;
         }
         let Some(header) = obc_dfu::encode_stage_header(blob) else {
-            defmt::warn!("dfu: sEMMC blob ({=usize} B) cannot be staged (empty/oversize)", blob.len());
+            defmt::warn!("dfu: sEMMC blob ({=usize} B) is not the image the bootloader runs", blob.len());
             return false;
         };
         // Blob body first, in whole 16-byte lines; the tail line is zero-padded.
