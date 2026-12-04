@@ -1717,6 +1717,22 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "lgn-nl"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "LGN2022 natural land cover on the national 5 m grid"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "LGN2022 © Wageningen Environmental Research (doi:10.4121/688363cc-8c79-439f-bb0e-fe5d0deb3161), Schimmelradar redistribution (Zenodo 14851615), recoded for TrailView (CC BY 4.0)"
+obligations = "Credit the original and redistribution, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://zenodo.org/records/14851615/files/LGN2022.tif" }
+extent = [3.2, 50.72, 7.24, 53.57]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-cz"
 kind = "data"
 group = "Land cover and imagery"
