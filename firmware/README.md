@@ -131,7 +131,8 @@ and resets into `obc-boot` ([its README](obc-boot/README.md) has the LED codes).
   has the rotation that is owed before the first real release.
 - The settings blob in RRAM (`obc-app/src/settings.rs`) is the one format with users in the
   field. Its versioned codec stays; it may become simpler, never go. Its layout is the row
-  order of `settings_table.rs`.
+  order of `settings_table.rs`. The record ring that holds it (`obc-app/src/settings_ring.rs`)
+  belongs to the same format: a change to the ring loses every device's settings once.
 - The Bluetooth host (`trouble-host`) gets no logging feature: its logs would hold bond keys.
   cargo-deny holds this (`tools/licenses/board-features.toml`).
 - A new workspace crate goes in one group of `tools/dependency_rules.json`, or

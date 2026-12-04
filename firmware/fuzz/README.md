@@ -33,6 +33,7 @@ the root of the enclosing Cargo workspace only.
 | `map`, `map_render`, `map_nav`, `app_frame` | OBCM through the reader, the renderer, the navigation queries and a whole app frame |
 | `terrain` | OBCT elevation tiles |
 | `route`, `ride_trip` | OBCR routes with their consumers; ride and trip files |
+| `att` | The ATT decoder of the BLE host, which every PDU of a connected peer reaches |
 
 ## How a target is built
 

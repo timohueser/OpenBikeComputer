@@ -1,0 +1,9 @@
+name = "Biologische Waarderingskaart en Natura 2000 Habitatkaart, 2025"
+sources = ["habitats-be-vlg"]
+coverage = "Flanders"
+urls = [
+  "https://zenodo.org/records/18484399/files/habitatmap.shp",
+  "https://zenodo.org/records/18484399/files/habitatmap.shx",
+  "https://zenodo.org/records/18484399/files/habitatmap.dbf",
+  "https://zenodo.org/records/18484399/files/habitatmap.prj",
+]
