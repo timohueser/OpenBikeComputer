@@ -533,6 +533,8 @@ too_far = "Too far to route here."
 too_far_hint = "Try a closer destination."
 not_found = "Couldn't find a route."
 not_found_hint = "No rideable way nearby - try from a road."
+map_read = "Couldn't read the map."
+map_read_hint = "Check the memory card and try again."
 
 # --- Start away from the route start: Ride to start or Join at. A hint is a distance and `away`:
 # "3.2 km" + `away`. Join at is `join_at` + "km 3". ---

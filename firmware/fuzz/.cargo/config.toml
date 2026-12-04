@@ -1,0 +1,5 @@
+# The 32-bit build shape: ARM Linux under the user-mode emulator, which has the data layout of
+# the device's core.
+[target.armv7-unknown-linux-gnueabihf]
+linker = "arm-linux-gnueabihf-gcc"
+runner = "qemu-arm -L /usr/arm-linux-gnueabihf"

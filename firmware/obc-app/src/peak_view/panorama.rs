@@ -44,9 +44,30 @@ impl Panorama {
         self.incomplete[column / 8] |= 1 << (column % 8);
     }
 
-    /// Nearest panorama sample for a compass bearing expressed in quarter degrees.
-    pub fn tone_at_bearing_q4(&self, bearing: u16, row: usize) -> u8 {
-        self.tone(column_of(bearing), row)
+    /// The nearest column to a compass bearing in quarter degrees, as runs of one tone from the
+    /// top: the row each run ends before, and its tone.
+    pub fn runs_at_bearing_q4(&self, bearing: u16) -> impl Iterator<Item = (usize, u8)> + '_ {
+        let first = column_of(bearing) * ROWS;
+        let tone = move |row: usize| (self.pixels[(first + row) / 4] >> ((first + row) % 4 * 2)) & 3;
+        let mut row = 0;
+        core::iter::from_fn(move || {
+            if row == ROWS {
+                return None;
+            }
+            let run = tone(row);
+            row += 1;
+            loop {
+                // A byte holds four rows, and most of a column is sky or one face.
+                if (first + row).is_multiple_of(4) && row + 4 <= ROWS && self.pixels[(first + row) / 4] == run * 0x55 {
+                    row += 4;
+                } else if row < ROWS && tone(row) == run {
+                    row += 1;
+                } else {
+                    break;
+                }
+            }
+            Some((row, run))
+        })
     }
 
     pub fn tone(&self, column: usize, row: usize) -> u8 {
@@ -89,11 +110,34 @@ mod tests {
         assert_eq!(image.tone(1, 0), 2);
         assert_eq!(image.tone(1, 1), 0);
         assert_eq!(image.tone(COLUMNS, ROWS - 1), 3);
-        assert_eq!(image.tone_at_bearing_q4(1440, ROWS - 1), 3);
+        assert_eq!(image.tone(column_of(1440), ROWS - 1), 3);
         image.set(COLUMNS / 4, 10, 2);
-        assert_eq!(image.tone_at_bearing_q4(360, 10), 2);
-        assert_eq!(image.tone_at_bearing_q4(359, 10), 0);
-        assert_eq!(image.tone_at_bearing_q4(361, 10), 0);
+        assert_eq!(image.tone(column_of(360), 10), 2);
+        assert_eq!(image.tone(column_of(359), 10), 0);
+        assert_eq!(image.tone(column_of(361), 10), 0);
+    }
+
+    #[test]
+    fn a_column_reads_as_runs_of_one_tone() {
+        let mut image = std::boxed::Box::new(Panorama::default());
+        // Column 1 starts in the middle of a byte; bearing 2 is its nearest.
+        for (column, bearing) in [(0, 0), (1, 2)] {
+            for row in 5..ROWS {
+                image.set(
+                    column,
+                    row,
+                    if row < 14 {
+                        2
+                    } else if row == 14 {
+                        3
+                    } else {
+                        1
+                    },
+                );
+            }
+            let runs: std::vec::Vec<_> = image.runs_at_bearing_q4(bearing).collect();
+            assert_eq!(runs, [(5, 0), (14, 2), (15, 3), (ROWS, 1)]);
+        }
     }
 
     #[test]
@@ -106,7 +150,7 @@ mod tests {
         assert!(image.ready_at_bearing_q4(1439));
         assert!(image.incomplete_at_bearing_q4(0));
         assert!(!image.ready_at_bearing_q4(24));
-        assert_eq!(image.tone_at_bearing_q4(24, 0), 0);
+        assert_eq!(image.tone(column_of(24), 0), 0);
         assert!(!image.view_ready(0, 240));
         image.finished = u64::MAX;
         assert!(image.view_ready(0, 240));

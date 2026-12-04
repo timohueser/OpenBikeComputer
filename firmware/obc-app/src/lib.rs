@@ -28,7 +28,7 @@ pub mod breadcrumb;
 pub(crate) mod card_scheduler;
 pub mod catalog_state;
 pub mod corridor;
-mod crc16;
+pub mod crc16;
 mod cues;
 pub mod device_core;
 mod device_status;

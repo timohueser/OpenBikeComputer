@@ -19,6 +19,10 @@ const SPIN_DPS: f32 = 240.0;
 /// a full render and push, which starves the work the spinner decorates.
 const SPIN_FRAME_MS: u32 = 66;
 
+/// Frame cadence of a screen whose wait is the device computing: each repaint is time taken from
+/// that work.
+const WORKING_FRAME_MS: u32 = 166;
+
 /// One tick's largest credited `dt`, in seconds. A host that was away longer advances the needle
 /// by this much and no more, so the sweep never jumps many turns after a stall.
 const MAX_TICK_S: f32 = 0.25;
@@ -67,8 +71,12 @@ impl Spinner {
         self.tick_at_cadence(now_ms, w, h, SPIN_FRAME_MS)
     }
 
-    /// Keep the same sweep speed while a compute-heavy screen reserves more time for its work.
-    pub(crate) fn tick_at_cadence(&mut self, now_ms: u32, w: i32, h: i32, frame_ms: u32) -> ScreenTick {
+    /// [`tick`](Spinner::tick) at [`WORKING_FRAME_MS`]: the same sweep speed in fewer frames.
+    pub(crate) fn tick_working(&mut self, now_ms: u32, w: i32, h: i32) -> ScreenTick {
+        self.tick_at_cadence(now_ms, w, h, WORKING_FRAME_MS)
+    }
+
+    fn tick_at_cadence(&mut self, now_ms: u32, w: i32, h: i32, frame_ms: u32) -> ScreenTick {
         let dt = self.last_ms.map_or(0.0, |last| now_ms.wrapping_sub(last) as f32 / 1000.0);
         self.last_ms = Some(now_ms);
         self.needle_deg = (self.needle_deg + SPIN_DPS * dt.min(MAX_TICK_S)) % 360.0;

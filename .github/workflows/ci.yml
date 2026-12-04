@@ -1078,6 +1078,9 @@ jobs:
       - name: Tune hub service, command and dispatcher
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'tune.hub')
         run: node --test tune/hub/test/*.test.mjs tune/test/*.test.mjs
+      - name: Contact form Worker
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'docs.contact')
+        run: node --test docs/contact/test/*.test.mjs
 
   # Single aggregate gate: make THIS the required status check on main/develop. It reports every
   # planned suite against the jobs the plan routed it to, so a job the plan never selected is

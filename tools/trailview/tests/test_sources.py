@@ -230,6 +230,24 @@ class CaptureTest(unittest.TestCase):
             self.assertEqual(pages(), first, "a later capture reads the unpacked copy without the zip")
             return self.units(source, bounds, out)
 
+    def test_the_units_of_a_zipped_geopackage_are_read_from_a_copy_that_does_not_stay(self):
+        entry, bounds = next(e for e in GROUND["material"]["sources"] if e["source"] == "sigpac-es"), (-0.6, 38.4, -0.5, 38.5)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pyogrio.raw.write(str(tmp / "recinto.gpkg"), geometry=shapely.to_wkb(np.array([shapely.box(*bounds)])), field_data=[np.array(["OV"], object)],
+                              fields=[entry["field"]], layer=entry["layer"], driver="GPKG", geometry_type="Polygon", crs="EPSG:4326")
+            # The store names a part by its digest, without an extension.
+            with zipfile.ZipFile(tmp / "0a1b", "w", zipfile.ZIP_DEFLATED) as z:
+                z.write(tmp / "recinto.gpkg", "03_ALICANTE/recinto.gpkg")
+            (tmp / "recinto.gpkg").unlink()
+            out = tmp / "out"
+            out.mkdir()
+            with mock.patch.object(pyogrio.raw, "read", wraps=pyogrio.raw.read) as read:
+                units = sources.Units({"03_ALICANTE_rec_2026_20251215_gpkg.zip": tmp / "0a1b"}, entry, bounds, sources.Legend(entry["legend"], M), out / "units.gpkg")
+            self.assertEqual(units.within((-2e7, -2e7, 2e7, 2e7))[1].tolist(), [M["olive-grove"]])
+            self.assertFalse(any("/vsizip/" in str(call.args[0]) for call in read.call_args_list), "SQLite never reads through the zip")
+            self.assertEqual([p.name for p in out.iterdir()], ["units.gpkg"])
+
     def test_ireland_names_exposed_rock_and_wet_grassland(self):
         codes = self.archived("land-cover-ie", [-9.744, 51.998, -9.742, 51.999], "features.geojson", "LEVEL_2_VALUE",
                               "Buildings", "EPSG:2157", "map.gdb", "OpenFileGDB")
