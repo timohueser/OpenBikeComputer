@@ -482,6 +482,24 @@
         }
       },
       {
+        "source": "protected-biotopes-ax",
+        "protocol": "arcgis-features",
+        "field": "Detaljtyp",
+        "combine": "refine",
+        "about": "Named habitats type compatible cover after CORINE. The tree-poor bog or mire class cannot distinguish a fen from a bog.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Klibbalskärr", "broadleaf-forest"],
+            ["Almbestånd", "broadleaf-forest"],
+            ["Dunge av alm eller lind", "broadleaf-forest"],
+            ["Naturbestånd av ädla lövträd mellan 0,1-2 ha", "broadleaf-forest"],
+            ["Rikkärr", "marsh"],
+            ["Stenåker större än 0,5 ha", "scree"]
+          ]
+        }
+      },
+      {
         "source": "wetlands-fi",
         "protocol": "raster",
         "on": ["marsh", "bog", "salt-marsh"],
