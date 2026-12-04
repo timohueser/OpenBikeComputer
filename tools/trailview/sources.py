@@ -645,7 +645,7 @@ def entry_of(source, ground):
     """The entry of `source` with a captured protocol."""
     for layer in ("material", "lithology"):
         for entry in ground[layer]["sources"]:
-            if entry["source"] == source and (source in ("bare-ground-ax", "cadastre-hr", "mires-by") or entry.get("protocol") in CAPTURED):
+            if entry["source"] == source and (source in ("bare-ground-ax", "cadastre-hr", "mires-by", "glc-fcs30d-by") or entry.get("protocol") in CAPTURED):
                 return entry
     raise ValueError(f"{source} is no captured source of {GROUND.name}")
 
@@ -664,6 +664,10 @@ def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
         from .scalgo import fetch_windows
 
         fetch_windows(data_registry.SOURCES[source], entry, bounds, out)
+    elif source == "glc-fcs30d-by":
+        from . import glc_fcs30d
+
+        glc_fcs30d.capture(data_registry.SOURCES[source]["fetch"]["url"], bounds, out)
     elif source == "mires-by":
         from . import peatlands_by
 
