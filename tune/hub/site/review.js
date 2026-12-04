@@ -63,7 +63,7 @@ export async function review(view, key, n, { api, esc, web, titleOf, image, fail
     const round = rounds.find(r => r.n === n);
     if (!round) throw new Error(`${titleOf(key, unit)} has no round ${n}`);
     const given = round.feedback;
-    const open = !given && unit.status === 'review' && unit.round === n;
+    const open = !given && ['review', 'check'].includes(unit.status) && unit.round === n;
     const draftKey = `tune.draft.${key}.${n}`;
     const draft = (open && JSON.parse(localStorage.getItem(draftKey) ?? 'null')) || { note: '', items: {} };
     if (given) {
@@ -144,8 +144,9 @@ export async function review(view, key, n, { api, esc, web, titleOf, image, fail
         view.innerHTML = `
             <div class="small soft"><a href="#/">Home</a> / <a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a> / Round ${n}</div>
             <h1>${esc(titleOf(key, unit))}</h1>
+            ${open && unit.reason ? `<p class="notice notes"><strong>Claude asks:</strong> ${esc(unit.reason)}</p>` : ''}
             <section class="panel pad"><div class="prose">${markdown(round.notes)}</div></section>
-            <section><h2><label for="round-note">Your answer</label></h2>
+            <section><h2><label for="round-note">${given?.by ? 'The answer of Claude\'s check' : 'Your answer'}</label></h2>
                 ${open ? `<textarea id="round-note" rows="4" placeholder="What should change?">${esc(draft.note)}</textarea>` : `<p class="notes">${esc(draft.note) || '<span class="soft">None</span>'}</p>`}</section>
             <div class="send" data-send>${sendBar()}</div>`;
     }

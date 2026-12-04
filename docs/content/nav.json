@@ -39,7 +39,8 @@
       "pages": [
         { "path": "impressum", "title": "Impressum" },
         { "path": "datenschutz", "title": "Datenschutzerklärung" },
-        { "path": "privacy", "title": "Privacy notice (English)" }
+        { "path": "privacy", "title": "Privacy notice (English)" },
+        { "path": "contact", "title": "Contact" }
       ]
     }
   ]

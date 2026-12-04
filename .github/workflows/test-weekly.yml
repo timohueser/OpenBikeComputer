@@ -133,3 +133,56 @@ jobs:
           name: storage-weekly-${{ github.run_attempt }}
           path: .artifacts/storage-weekly.log
           if-no-files-found: error
+
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache: false
+          # The action's default denies warnings, and a new nightly brings new ones.
+          rustflags: ''
+      - name: Install the fuzzer
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo install cargo-fuzz --locked
+      # Each week starts from the corpus of the last run on develop that kept one. An artifact
+      # holds it: a cache entry is dropped after seven days without a read, which a weekly schedule
+      # only just meets. Only someone with write access starts a run on develop.
+      - name: Fetch the corpus of the last run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/test-weekly.yml/runs?branch=develop&status=completed&per_page=5"
+          for run in $(gh api "$runs" --jq '.workflow_runs[].id'); do
+            if gh run download "$run" --repo "$GITHUB_REPOSITORY" --name fuzz-corpus --dir firmware/fuzz/corpus; then
+              break
+            fi
+          done
+      - name: Fuzz every target for five minutes
+        id: fuzz
+        run: firmware/fuzz/campaign.sh 300
+      - name: Upload the logs and the inputs of findings
+        if: ${{ !cancelled() && (steps.fuzz.outcome == 'success' || steps.fuzz.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-weekly-${{ github.run_attempt }}
+          path: |
+            firmware/fuzz/logs
+            firmware/fuzz/artifacts
+          if-no-files-found: error
+      - name: Keep the corpus for the next run
+        if: ${{ !cancelled() && (steps.fuzz.outcome == 'success' || steps.fuzz.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-corpus
+          path: firmware/fuzz/corpus
+          overwrite: true
+          if-no-files-found: error

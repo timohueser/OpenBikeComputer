@@ -4,7 +4,10 @@ mod cache;
 
 pub use cache::{NavCacheStats, NavTileCache};
 
-use super::{aligned_index_end, fixed_chunk_range, resolve, MapReadError, QuadIndex, Reader, MAX_QUADTREE_DEPTH};
+use super::{
+    aligned_index_end, fixed_chunk_range, quadrants, resolve, spend_node, MapReadError, QuadIndex, Reader,
+    MAX_QUADTREE_DEPTH,
+};
 use crate::Error;
 use heapless::Vec;
 use obc_formats::io::{rd_i32, rd_u16, rd_u32, ByteSource, Error as IoError};
@@ -233,13 +236,15 @@ pub struct NavEdgeSnap {
     pub ascent_ba: u16,
 }
 
+/// The differences wrap, as in [`obc_formats::geo::delta_m`]: an edge record may state a vertex
+/// anywhere in `i32`.
 #[inline]
 fn project_to_nav_segment(a: (i32, i32), b: (i32, i32), p: (i32, i32), cl: f32) -> (f32, f32) {
     let scale = M_PER_DEG as f32 / 1_000_000.0;
-    let bx = (b.0 - a.0) as f32 * scale * cl;
-    let by = (b.1 - a.1) as f32 * scale;
-    let px = (p.0 - a.0) as f32 * scale * cl;
-    let py = (p.1 - a.1) as f32 * scale;
+    let bx = b.0.wrapping_sub(a.0) as f32 * scale * cl;
+    let by = b.1.wrapping_sub(a.1) as f32 * scale;
+    let px = p.0.wrapping_sub(a.0) as f32 * scale * cl;
+    let py = p.1.wrapping_sub(a.1) as f32 * scale;
     let len2 = bx * bx + by * by;
     if len2 <= 1e-9 {
         return (0.0, libm::sqrtf(px * px + py * py));
@@ -332,7 +337,8 @@ impl<'a> Reader<'a> {
         if dir.is_empty() {
             return Ok(());
         }
-        self.walk_leaves(&dir, 0, self.bbox, view, 0, &mut |cid, _node| visit(cid)).map_err(Error::from)
+        let mut budget = dir.node_count();
+        self.walk_leaves(&dir, 0, self.bbox, view, 0, &mut budget, &mut |cid, _node| visit(cid)).map_err(Error::from)
     }
 
     /// Visit every junction record of node chunk `chunk_id`, in record order. `scratch` is as for
@@ -462,14 +468,16 @@ impl<'a> Reader<'a> {
             (view.min_lon == view.max_lon && view.min_lat == view.max_lat).then_some((view.min_lon, view.min_lat));
         match point.and_then(|p| tiles.leaf_at(p)) {
             Some(cid) => visit_chunk(tiles, cid),
-            None => self
-                .walk_nav_leaves(&dir, 0, self.bbox, view, 0, tiles, &mut |tiles, cid, leaf| {
+            None => {
+                let mut budget = dir.node_count();
+                self.walk_nav_leaves(&dir, 0, self.bbox, view, 0, &mut budget, tiles, &mut |tiles, cid, leaf| {
                     if let Some(p) = point {
                         tiles.note_leaf(leaf, cid, p);
                     }
                     visit_chunk(tiles, cid);
                 })
-                .map_err(Error::from)?,
+                .map_err(Error::from)?;
+            }
         }
         if let Some(error) = read_error {
             return Err(Error::Source(error));
@@ -522,7 +530,8 @@ impl<'a> Reader<'a> {
 
         // First the ordinary node tree, which supplies every short edge. Copy each chunk before
         // edge-pool reads can evict its cache slot.
-        self.walk_nav_leaves(&dir, 0, self.bbox, view, 0, tiles, &mut |tiles, cid, _node| {
+        let mut budget = dir.node_count();
+        self.walk_nav_leaves(&dir, 0, self.bbox, view, 0, &mut budget, tiles, &mut |tiles, cid, _node| {
             if read_error.is_some() {
                 return;
             }
@@ -578,7 +587,8 @@ impl<'a> Reader<'a> {
         // record coordinate.
         if dir.snap_node_count > 0 && read_error.is_none() {
             let index = NavSnapIndex { index_offset: dir.snap_index_offset, node_count: dir.snap_node_count };
-            self.walk_nav_leaves(&index, 0, self.bbox, view, 0, tiles, &mut |tiles, cid, _node| {
+            let mut budget = index.node_count();
+            self.walk_nav_leaves(&index, 0, self.bbox, view, 0, &mut budget, tiles, &mut |tiles, cid, _node| {
                 if read_error.is_some() {
                     return;
                 }
@@ -737,8 +747,8 @@ impl<'a> Reader<'a> {
             if distance < best_distance {
                 best_distance = distance;
                 best_along = along + t * segment_m;
-                let lon = a.0.saturating_add(libm::roundf((b.0 - a.0) as f32 * t) as i32);
-                let lat = a.1.saturating_add(libm::roundf((b.1 - a.1) as f32 * t) as i32);
+                let lon = a.0.saturating_add(libm::roundf(b.0.wrapping_sub(a.0) as f32 * t) as i32);
+                let lat = a.1.saturating_add(libm::roundf(b.1.wrapping_sub(a.1) as f32 * t) as i32);
                 best_position = NavEdgePosition {
                     segment: i as u16,
                     fraction: libm::roundf(t * u16::MAX as f32) as u16,
@@ -778,12 +788,14 @@ impl<'a> Reader<'a> {
         node: BBox,
         view: &BBox,
         depth: u32,
+        budget: &mut usize,
         tiles: &mut NavTileCache,
         visit: &mut dyn FnMut(&mut NavTileCache, u32, BBox),
     ) -> Result<(), MapReadError> {
         if idx >= index.node_count() || depth > MAX_QUADTREE_DEPTH || !node.intersects(view) {
             return Ok(());
         }
+        spend_node(budget)?;
         let val = tiles.index_node(self.src, index, idx).map_err(MapReadError::Source)?;
         if val & BRANCH_BIT == 0 {
             if val != EMPTY_LEAF {
@@ -795,18 +807,10 @@ impl<'a> Reader<'a> {
         if child <= idx {
             return Err(MapReadError::Malformed);
         }
-        let mid_lon = (node.min_lon + node.max_lon).div_euclid(2);
-        let mid_lat = (node.min_lat + node.max_lat).div_euclid(2);
-        let kids = [
-            BBox { min_lon: node.min_lon, min_lat: mid_lat, max_lon: mid_lon, max_lat: node.max_lat },
-            BBox { min_lon: mid_lon, min_lat: mid_lat, max_lon: node.max_lon, max_lat: node.max_lat },
-            BBox { min_lon: node.min_lon, min_lat: node.min_lat, max_lon: mid_lon, max_lat: mid_lat },
-            BBox { min_lon: mid_lon, min_lat: node.min_lat, max_lon: node.max_lon, max_lat: mid_lat },
-        ];
-        for (i, child_bbox) in kids.iter().enumerate() {
+        for (i, child_bbox) in quadrants(node).iter().enumerate() {
             // A point walk leaves three of four children here, without the call.
             if child_bbox.intersects(view) {
-                self.walk_nav_leaves(index, child + i, *child_bbox, view, depth + 1, tiles, visit)?;
+                self.walk_nav_leaves(index, child + i, *child_bbox, view, depth + 1, budget, tiles, visit)?;
             }
         }
         Ok(())

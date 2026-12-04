@@ -87,7 +87,7 @@ impl PeakViewScreen {
 
     pub fn tick_timers(&mut self, now_ms: u32, w: i32, h: i32) -> super::ScreenTick {
         if matches!(self.status, Status::Waiting | Status::Unavailable) {
-            self.spin.tick_at_cadence(now_ms, w, h, 166)
+            self.spin.tick_working(now_ms, w, h)
         } else {
             super::ScreenTick::idle()
         }

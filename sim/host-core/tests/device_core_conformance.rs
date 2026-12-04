@@ -1473,7 +1473,7 @@ fn a_detour_without_a_path_is_a_failure_and_not_an_absent_capability() {
     harness.pass();
     match harness.state.app.top_screen() {
         Screen::NavFail(card) => {
-            assert!(!card.shows_too_far(), "NoPath is the generic tier — the range tier is Exhausted");
+            assert_eq!(card.error(), NavError::NoPath, "NoPath is the generic tier, the range tier is Exhausted");
         }
         other => panic!("the planner's failure must reach the rider, not {}", other.name()),
     }

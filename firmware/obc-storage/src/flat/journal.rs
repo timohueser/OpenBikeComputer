@@ -19,7 +19,7 @@ pub const MAGIC: [u8; 4] = *b"FSRJ";
 /// Tail bytes one slot carries: one whole media program page.
 pub const TAIL_CAPACITY: usize = PROGRAM_PAGE;
 /// The slot CRC field, inside the range it covers.
-const CRC_OFFSET: usize = 504;
+pub(super) const CRC_OFFSET: usize = 504;
 const RESUME_OFFSET: usize = 96;
 const FLAGS_OFFSET: usize = RESUME_OFFSET + RIDE_RESUME_LEN;
 const PROOF_SEQUENCE_OFFSET: usize = 200;

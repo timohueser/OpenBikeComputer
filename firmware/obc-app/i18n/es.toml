@@ -509,6 +509,8 @@ too_far = "Muy lejos para rutar."
 too_far_hint = "Prueba un destino más cercano."
 not_found = "No se encontró la ruta."
 not_found_hint = "No hay camino cerca - prueba desde una carretera."
+map_read = "No se pudo leer el mapa."
+map_read_hint = "Comprueba la tarjeta y reintenta."
 
 # --- Start away from the route start: Ride to start or Join at ---
 [start_away]

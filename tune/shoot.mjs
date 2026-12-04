@@ -77,8 +77,10 @@ export async function shoot({ positionals: [text], values, extra }) {
     const wanted = values.spot?.split(',');
     const spots = spotsOf(ROOT, region).filter(spot => !wanted || wanted.includes(spot.id));
     if (!spots.length) throw new Failure(`no spot of ${region}${wanted ? ` is named ${values.spot}` : ''}: see tune/spots/${region}.json`);
-    const out = scratch(unit, 'shoot'), renders = join(out, 'renders');
-    rmSync(out, { recursive: true, force: true });
+    const out = scratch(unit, 'shoot'), renders = join(out, 'renders'), list = join(out, 'images.json');
+    // A target serves one box: a region of several boxes is shot box by box, each with `--spot`, and keeps the pictures of the other boxes.
+    const kept = wanted && existsSync(list) ? JSON.parse(readFileSync(list, 'utf8')).filter(image => !spots.some(spot => image.golden === `${region}/${spot.id}`)) : [];
+    if (!kept.length) rmSync(out, { recursive: true, force: true });
     render(spots.map(spot => ({ name: spot.id, view: viewOf(spot) })), renders, [...await servedOf(unit), ...extra]);
 
     const pictures = await studio(), images = [];
@@ -100,7 +102,10 @@ export async function shoot({ positionals: [text], values, extra }) {
     } finally {
         await pictures.close();
     }
-    write(join(out, 'images.json'), JSON.stringify(images, null, 1));
+    const order = spotsOf(ROOT, region).map(spot => `${region}/${spot.id}`);
+    const all = [...kept, ...images].filter(image => order.includes(image.golden)).sort((a, b) => order.indexOf(a.golden) - order.indexOf(b.golden));
+    write(list, JSON.stringify(all, null, 1));
     console.log(`${images.length} pictures of ${region}, the photograph on the left and the render on the right. Look at each:`);
     for (const image of images) console.log(`  ${join(out, image.file)}`);
+    if (all.length < order.length) console.log(`The round still lacks ${order.length - all.length} of ${order.length} spots: ${order.filter(golden => !all.some(image => image.golden === golden)).map(golden => golden.split('/')[1]).join(', ')}`);
 }

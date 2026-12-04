@@ -32,6 +32,8 @@ export const LINKS = {
      */
     impressum: `${SITE_BASE}docs/impressum/`,
     datenschutz: `${SITE_BASE}docs/datenschutz/`,
+    /** The English translation of the Datenschutzerklärung. */
+    privacy: `${SITE_BASE}docs/privacy/`,
     github: "https://github.com/timohueser/OpenBikeComputer",
     /**
      * The bundle's own third-party notices, emitted beside it at build time by

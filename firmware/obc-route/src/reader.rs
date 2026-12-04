@@ -98,6 +98,11 @@ pub struct RouteSummary {
     pub start_lat: i32,
 }
 
+/// Metres to the nearest kilometre, for every `u32`: a header may state any distance.
+fn rounded_km(metres: u32) -> u32 {
+    ((u64::from(metres) + 500) / 1000) as u32
+}
+
 impl RouteSummary {
     pub fn read(src: &dyn ByteSource) -> Result<RouteSummary, Error> {
         Self::read_with_flags(src).map(|(summary, _)| summary)
@@ -108,7 +113,7 @@ impl RouteSummary {
         Ok((
             RouteSummary {
                 name: h.name,
-                distance_km: (h.total_distance_m + 500) / 1000,
+                distance_km: rounded_km(h.total_distance_m),
                 climb_m: h.total_ascent_m,
                 bbox: h.bbox,
                 start_lon: h.start_lon,
@@ -406,7 +411,7 @@ impl RouteIndex {
     pub fn summary(&self) -> RouteSummary {
         RouteSummary {
             name: self.name.clone(),
-            distance_km: (self.total_distance_m + 500) / 1000,
+            distance_km: rounded_km(self.total_distance_m),
             climb_m: self.total_ascent_m,
             bbox: self.bbox,
             start_lon: self.start_lon,
