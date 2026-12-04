@@ -1,0 +1,5 @@
+name = "Dirv_DR10LT soil survey"
+sources = ["soils-lt"]
+coverage = "Lithuania"
+bytes_estimate = 681799314
+urls = ["https://www.geoportal.lt/download/opendata/Dirv_DR10LT/Dirv_DR10LT.zip"]

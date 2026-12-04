@@ -1,0 +1,5 @@
+name = "swissTLM3D 2.4, national GeoPackage"
+sources = ["swisstlm3d-li"]
+coverage = "Switzerland and Liechtenstein"
+bytes_estimate = 4795840706
+urls = ["https://data.geo.admin.ch/ch.swisstopo.swisstlm3d/swisstlm3d_2026-02/swisstlm3d_2026-02_2056_5728.gpkg.zip"]
