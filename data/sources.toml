@@ -1750,6 +1750,40 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "cadastre-li"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed vineyards and exposed rock in Liechtenstein"
+licence = "LicenseRef-LLV-OGD"
+licence_url = "https://service.geo.llv.li/download/ogd.txt"
+attribution = "Amtliche Vermessung, Bodenbedeckung, Amt für Tiefbau und Geoinformation, Liechtensteinische Landesverwaltung, reclassified for TrailView"
+obligations = "Credit the source and distribute original and modified data under the same LLV OGD conditions"
+fetch = { kind = "http", url = "https://service.geo.llv.li/download/getfile.php?theme=av_{part}" }
+extent = [9.47, 47.04, 9.64, 47.28]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-li"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Dry grassland, wet grassland and field and riparian woody strips in Liechtenstein"
+licence = "LicenseRef-LLV-OGD"
+licence_url = "https://service.geo.llv.li/download/ogd.txt"
+attribution = "Naturinventar, Amt für Umwelt, Liechtensteinische Landesverwaltung, reclassified for TrailView"
+obligations = "Credit the source and distribute original and modified data under the same LLV OGD conditions"
+fetch = { kind = "http", url = "https://service.geo.llv.li/download/getfile.php?theme=NaturLandschaft_LI_V1" }
+extent = [9.47, 47.04, 9.64, 47.28]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "physical-blocks-bg"
 kind = "data"
 group = "Land cover and imagery"
