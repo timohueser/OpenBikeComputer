@@ -2067,6 +2067,38 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "etak-ee"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "ETAK 1:10 000 land-use polygons for Estonian wetlands, sandy ground and orchards"
+licence = "LicenseRef-EE-ETAK"
+licence_url = "https://geoportaal.maaruum.ee/docs/Avaandmed/ETAK_open_data_licence.pdf"
+attribution = "Estonian Land and Spatial Development Board, Estonian Topographic Database (ETAK), {month} {year}, adapted for TrailView"
+obligations = "Give the vintage or extraction date and link the licence. Keep the original terms on the source data and remove the source reference on written request."
+fetch = { kind = "http", url = "https://geoportaal.maaruum.ee/index.php?lang_id=2&plugin_act=otsing&andmetyyp=ETAK&dl=1&f=ETAK_Eesti_SHP_kolvikud.zip&page_id=618" }
+extent = [21.66, 57.47, 28.31, 59.85]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-ee"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "EELIS Natura habitat inventories for Estonian meadows, alvars and mires"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "EELIS (Estonian Nature Information System), Estonian Environment Agency, adapted for TrailView"
+obligations = "Credit EELIS and the Environment Agency, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://gsavalik.envir.ee/geoserver/eelis/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=eelis:natura_elupaik&outputFormat=shape-zip&propertyName=shape,pohityyp,invent_kpv&CQL_FILTER=invent_kpv%20IS%20NOT%20NULL%20AND%20pohityyp%20IN%20%28%271630%27%2C%276210%27%2C%276280%27%2C%276410%27%2C%276510%27%2C%277110%27%2C%277140%27%2C%277230%27%29" }
+extent = [20.10, 57.44, 28.51, 60.07]
+version = "digest"
+keep = "store"
+redistribute = true
+
+[[source]]
 id = "habitats-fo"
 kind = "data"
 group = "Land cover and imagery"

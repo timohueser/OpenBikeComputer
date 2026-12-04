@@ -1020,6 +1020,47 @@
         }
       },
       {
+        "source": "etak-ee",
+        "protocol": "vector",
+        "layer": "E_303_haritav_maa_a",
+        "field": "tyyp",
+        "combine": "refine",
+        "about": "Fields can correct a coarse orchard. Only horticultural polygons marked as having trees can introduce orchard rows.",
+        "legend": {"match": "code", "classes": [["10", "arable"], ["20", "orchard"]]}
+      },
+      {
+        "source": "etak-ee",
+        "protocol": "vector",
+        "layer": "E_304_lage_a",
+        "field": "tyyp",
+        "combine": "refine",
+        "about": "The sandy open-area class refines sparse ground. Pebbly flats can occur away from both slopes and beaches.",
+        "legend": {"match": "code", "classes": [["20", "sand"]]}
+      },
+      {
+        "source": "etak-ee",
+        "protocol": "vector",
+        "layer": "E_306_margala_a",
+        "field": "tyyp",
+        "combine": "authority",
+        "on": ["marsh", "bog", "grassland", "wet-grassland", "rough-grass", "heath", "moss-lichen", "sparse"],
+        "about": "Treeless mire, bog, quaking bog and marshy grassland distinguish open wetlands. Industrial peat fields are a separate layer.",
+        "legend": {"match": "code", "classes": [["10", "marsh"], ["20", "bog"], ["30", "bog"], ["40", "wet-grassland"]]}
+      },
+      {
+        "source": "habitats-ee",
+        "protocol": "vector",
+        "layer": "natura_elupaikPolygon",
+        "field": "pohityyp",
+        "combine": "authority",
+        "on": ["grassland", "pasture", "rough-grass", "wet-grassland", "marsh", "bog", "heath", "moss-lichen", "sparse"],
+        "about": "The primary habitat of a dated inventory distinguishes coastal and Molinia meadows, dry grasslands and alvars, hay meadows, raised bogs, transition mires and alkaline fens on open ground.",
+        "legend": {"match": "code", "classes": [
+          ["1630", "wet-grassland"], ["6410", "wet-grassland"], ["6210", "rough-grass"], ["6280", "rough-grass"],
+          ["6510", "rough-grass"], ["7110", "bog"], ["7140", "marsh"], ["7230", "marsh"]
+        ]}
+      },
+      {
         "source": "habitats-fo",
         "protocol": "arcgis-features",
         "field": "ground_type",
