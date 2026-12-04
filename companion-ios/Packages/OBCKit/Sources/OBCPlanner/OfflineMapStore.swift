@@ -113,10 +113,12 @@ public actor OfflineMapStore {
         status(0.1, "Checking map coverage")
         struct Job: Decodable { let id: String; let state: String; let message: String?; let source: URL }
         let job = try JSONDecoder().decode(Job.self, from: await send(request))
-        guard OfflineFile.validHash(job.id), job.state == "ready",
-              job.source.scheme == entry.scheme, job.source.host != nil,
-              job.source.user == nil, job.source.password == nil,
-              job.source.query == nil, job.source.fragment == nil,
+        // A URL of the answer has the scheme of the service, and no credentials, query or fragment.
+        func plain(_ url: URL) -> Bool {
+            url.scheme == entry.scheme && url.host != nil
+                && [url.user, url.password, url.query, url.fragment].allSatisfy { $0 == nil }
+        }
+        guard OfflineFile.validHash(job.id), job.state == "ready", plain(job.source),
               Array(job.source.pathComponents.suffix(2)) == ["bundles", job.id] else {
             throw OfflineMapFailure.unavailable(job.message ?? "The map size could not be checked. Try again.")
         }
@@ -124,6 +126,7 @@ public actor OfflineMapStore {
         let source = job.source
         let bytes = try await get(source.appending(path: "bundle.json"))
         let bundle = try JSONDecoder().decode(OfflineBundle.self, from: bytes)
+        guard plain(bundle.objects_url) else { throw PlannerFailure.invalidData }
         let release = try await get(source.appending(path: "release.json"))
         let manifest = try bundle.validate(release: release)
         status(0.8, "Loading routes…")
@@ -155,7 +158,7 @@ public actor OfflineMapStore {
             guard let entry = bundle.files[path] else { throw PlannerFailure.invalidData }
             return entry
         }.filter { !hasObject($0) }
-        let transfer = OfflineTransfer(root: root, source: source.appending(path: "objects"),
+        let transfer = OfflineTransfer(root: root, service: source.appending(path: "objects"), pool: bundle.objects_url,
             total: try sum(entries.map(\.transport.bytes)), session: session) { _, _, _ in }
         for entry in entries { try await transfer.install(entry) }
     }
@@ -201,8 +204,8 @@ public actor OfflineMapStore {
             routing: objects)
         try JSONEncoder().encode(pending).write(to: root.appending(path: "pending.json"), options: .atomic)
         let total = try missingBytes(quote.bundle, objects)
-        let transfer = OfflineTransfer(root: root, source: quote.source.appending(path: "objects"),
-            total: total, session: session, progress: progress)
+        let transfer = OfflineTransfer(root: root, service: quote.source.appending(path: "objects"),
+            pool: quote.bundle.objects_url, total: total, session: session, progress: progress)
         let missing = quote.bundle.objects.filter { !hasObject($0) } + unique(objects).filter { !hasObject($0) }.map { Self.entry($0) }
         try await withThrowingTaskGroup(of: Void.self) { group in
             var next = missing.makeIterator()
