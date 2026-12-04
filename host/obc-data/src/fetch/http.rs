@@ -174,7 +174,8 @@ fn paced(
             break;
         }
         if wait > RETRY_AFTER || stopped() {
-            let why = if stopped() { "the run stopped".into() } else { format!("{host} asks to wait {} s", wait.as_secs()) };
+            let why =
+                if stopped() { "the run stopped".into() } else { format!("{host} asks to wait {} s", wait.as_secs()) };
             return Err(ureq::Error::Other(why.into()));
         }
         std::thread::sleep(wait.min(SLICE));
