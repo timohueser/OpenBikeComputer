@@ -247,7 +247,7 @@ class Units(Burn):
     file is a GeoPackage or a zipped Shapefile by its name, else GeoJSON, as the answer of a WFS whose
     name is its query; a store object has no extension."""
 
-    def __init__(self, files, entry, bounds, legend, path, *, where=None):
+    def __init__(self, files, entry, bounds, legend, path, *, where=None, clip=None):
         import pyogrio
         import shapely
         from pyproj import Transformer
@@ -269,7 +269,6 @@ class Units(Burn):
                 where = "puis = 20"
             elif layer == "E_303_haritav_maa_a":
                 where = "tyyp = 10 OR (tyyp = 20 AND puis = 10)"
-        clip = None
         territory = {"pyrenees-geology-ad": "ad", "pyrenees-quaternary-ad": "ad", "gum-by": "by"}.get(entry["source"])
         if territory:
             places = json.loads(GROUND.with_name("countries.json").read_bytes())["countries"]
@@ -410,6 +409,21 @@ def zipped_vector(archive, layer, scratch):
             raise ValueError(f"{archive}: expected {layer}.shp or one GeoPackage")
         with tempfile.TemporaryDirectory(dir=scratch) as work:
             yield z.extract(packages[0], work), layer
+
+
+def municipal_boundary_li(files, scratch):
+    """The surveyed territory of the LI municipalities in the bake, in tile metres."""
+    import pyogrio
+    import shapely
+    from pyproj import Transformer
+
+    polygons = []
+    for archive in files.values():
+        with zipped_vector(archive, "HG_Gemeindegrenze", scratch) as (source, layer):
+            _, _, wkb, _ = pyogrio.raw.read(source, layer=layer, columns=[])
+            polygons.extend(shapely.from_wkb(wkb))
+    to_tiles = Transformer.from_crs(2056, 3857, always_xy=True)
+    return shapely.transform(shapely.union_all(shapely.make_valid(polygons)), to_tiles.transform, interleaved=False)
 
 
 def osm_polygons(path, legends):
@@ -612,7 +626,8 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
                 propose.native = lru_cache(maxsize=1)(propose.native)
                 masks[entry["source"]] = propose
         else:
-            propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg")
+            clip = municipal_boundary_li(files("cadastre-li") or {}, scratch) if entry["source"] == "swisstlm3d-li" else None
+            propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg", clip=clip)
         if entry["source"] == "geology-cz":
             propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
         if survey in surveys:
@@ -631,6 +646,10 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             # A single orchard block can include woodland.
             compatible = fine.copy()
             compatible[codes["orchard"], codes["forest"]] = False
+        elif entry["source"] == "swisstlm3d-li":
+            compatible = fine.copy()
+            woody_or_open = ["forest", "mixed-forest", "needleleaf-forest", "broadleaf-forest", "grassland", "heath"]
+            compatible[codes["scrub"], [codes[name] for name in woody_or_open]] = True
         elif entry["source"] == "walous-be-wal":
             # Tall crowns identify leaf type within woodland, including mixed stands. Herb cover
             # can correct a field edge but does not displace a surveyed orchard, pasture or habitat.
@@ -688,6 +707,10 @@ def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
 
         fetch_cadastre(data_registry.SOURCES[source]["fetch"]["url"], entry, bounds, out)
     elif entry["protocol"] == "archive-features":
+        if source == "swisstlm3d-li":
+            # A large bake can include Switzerland. Capture only the LI window of the shared package.
+            west, south, east, north = data_registry.SOURCES[source]["extent"]
+            bounds = [max(west, bounds[0]), max(south, bounds[1]), min(east, bounds[2]), min(north, bounds[3])]
         fetch_archive(archive, work, entry, bounds, out, tolerance)
     elif entry["protocol"] == "asig-kml":
         from . import asig

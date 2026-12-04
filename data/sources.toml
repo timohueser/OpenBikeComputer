@@ -1784,6 +1784,23 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "swisstlm3d-li"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "swissTLM3D alpine shrub woodland, exposed rock and boulder fields in Liechtenstein"
+licence = "LicenseRef-swisstopo-open-data"
+licence_url = "https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices"
+attribution = "© swisstopo"
+obligations = "Credit swisstopo"
+fetch = { kind = "capture", url = "https://data.geo.admin.ch/ch.swisstopo.swisstlm3d/swisstlm3d_2026-02/swisstlm3d_2026-02_2056_5728.gpkg.zip" }
+extent = [9.47, 47.04, 9.64, 47.28]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "physical-blocks-bg"
 kind = "data"
 group = "Land cover and imagery"
