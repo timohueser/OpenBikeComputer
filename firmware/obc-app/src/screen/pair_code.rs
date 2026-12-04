@@ -10,7 +10,7 @@ use obc_render::{
 };
 
 use crate::input::Gesture;
-use crate::{BleLink, Msg};
+use crate::Msg;
 
 use super::vocab::art::{bike_computer, OBC_ICON};
 use super::vocab::chrome::{cap_at, copy_w, fit_font, title_frame, LIST_TOP};
@@ -106,19 +106,11 @@ fn code_page(cv: &mut impl Surface, rx: &Render) {
 /// The gap between the bike computer and its name.
 const NAME_DX: i32 = 15;
 
-/// The name the OBC advertises (BLE spec §9.3), and the line that says to scan the code. With the
-/// rider's switch on, the radio is off only under the board's USB interlock, so that line then says
-/// to unplug the cable.
+/// The name the OBC advertises (BLE spec §9.3), and the line that says to scan the code.
 pub(crate) fn pairing_words<'a>(rx: &Render<'a>) -> (&'a str, Msg) {
     let rename = rx.settings.device_name.as_str();
     let name = if rename.is_empty() { rx.factory_name } else { rename };
-    let line = if !rx.settings.ble_enabled {
-        Msg::PairEnableBluetooth
-    } else if rx.state.device.ble_link == BleLink::Off {
-        Msg::PairUnplug
-    } else {
-        Msg::PairScan
-    };
+    let line = if rx.settings.ble_enabled { Msg::PairScan } else { Msg::PairEnableBluetooth };
     (name, line)
 }
 

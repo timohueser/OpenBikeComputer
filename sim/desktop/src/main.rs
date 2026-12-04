@@ -409,8 +409,6 @@ fn parse_ble(s: &str) -> Result<BleSeed, String> {
     for part in s.split('+') {
         match part {
             "connected" => seed.link = obc_app::BleLink::Connected,
-            // The radio parked with the rider's switch on: a computer connected over USB.
-            "off" => seed.link = obc_app::BleLink::Off,
             "paired" => seed.paired = true,
             _ if part.starts_with("passkey=") && seed.passkey.is_none() => {
                 seed.passkey = Some(
@@ -422,7 +420,7 @@ fn parse_ble(s: &str) -> Result<BleSeed, String> {
             }
             _ => {
                 return Err(
-                    "--ble needs connected or off, paired, and/or passkey=N joined by + (N is 0..=999999)".into()
+                    "--ble needs connected, paired, and/or passkey=N joined by + (N is 0..=999999)".into()
                 )
             }
         }
@@ -1058,7 +1056,7 @@ Device state:
   --lang LANG             UI language: en|de|fr|es
   --stat-fields LIST      Comma-separated Statistics field ids
   --physical              Use saved physical-size calibration in the GUI
-  --ble STATE             connected|off|paired|passkey=N (join independent facts with +)
+  --ble STATE             connected|paired|passkey=N (join independent facts with +)
   --sensors MODE          demo|screen
 
 Scripted snapshots:
