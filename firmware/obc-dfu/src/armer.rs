@@ -206,13 +206,14 @@ pub fn arm(
     Ok(ArmTicket { generation, rollback: kind })
 }
 
-/// The trial confirm: a healthy app turns a `Trial` page into an `Idle` that records `Installed`.
-/// Any other state confirms nothing. Returns the state to write and the confirmed image's header.
+/// The trial confirm: a healthy app turns a `Trial` page into an `Idle` that records `Installed`
+/// and keeps the trial's snapshot as `previous`. Any other state confirms nothing. Returns the
+/// state to write and the confirmed image's header.
 pub fn confirm_trial(current: &BootState) -> Option<(BootState, ImageHeader)> {
     match current {
-        BootState::Trial { installed, generation, .. } => {
+        BootState::Trial { installed, generation, rollback } => {
             let last_outcome = Some(LastOutcome { kind: OutcomeKind::Installed, generation: *generation });
-            Some((BootState::Idle { installed: Some(*installed), last_outcome }, *installed))
+            Some((BootState::Idle { installed: Some(*installed), previous: *rollback, last_outcome }, *installed))
         }
         _ => None,
     }

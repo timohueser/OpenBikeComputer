@@ -638,7 +638,7 @@ pub(crate) fn reconcile_boot_outcome(
                 BootState::Armed { update, rollback, .. } => (rollback.map(|r| r.header), Some(update.header)),
                 _ => (None, None),
             };
-            settings.write_boot_state(&BootState::Idle { installed, last_outcome: None });
+            settings.write_boot_state(&BootState::Idle { installed, previous: None, last_outcome: None });
             settings.clear_arm_marker();
             report(UpdateResult::Failed {
                 why: obc_app::DfuFailure::NotStarted,
