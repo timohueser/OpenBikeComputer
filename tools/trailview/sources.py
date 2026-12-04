@@ -877,6 +877,7 @@ def fetch_archive(archive, work, entry, bounds, out, tolerance):
         "geology-nl": "GKNederlandGeolVlak.gpkg",
         "geology-ch": "GC-V-CH/de/GeoCover_CH.gpkg",
         "land-cover-de": "lbm-de_2024/LBMDE.gpkg",
+        "land-cover-lu": "LandCover_vector_2018_2021_2024_gdb/LandCover_Luxembourg_2018_2021_2024.gdb",
         "soils-lt": "Dirv_DR10LT/DIRV_DB10LT.gdb",
         "topo50-lv": "Topo50_2_izd_ArcGis_File_Db/Topo50_cikls_2.gdb",
     }.get(entry["source"])
