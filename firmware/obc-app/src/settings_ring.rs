@@ -5,7 +5,7 @@
 //! zero-padded, then one commit line: a magic, a sequence number, four zero bytes, and last a CRC-32
 //! over the sequence and the padded blob. A save writes the next record of the ring, line by line in
 //! address order, so its commit line lands last; until it does, the record fails its check and the
-//! newest record is still the previous save. An area of zeros holds no record. The record length leaves the codec room to grow, so an update that appends a
+//! newest record is still the previous save. A record of zeros is not valid. The record length leaves the codec room to grow, so an update that appends a
 //! setting finds the records where it left them. Sequence numbers compare with wrap-around.
 
 use crate::settings::{self, Settings, ENCODED_LEN};
@@ -39,6 +39,13 @@ pub fn newest(area: &[u8; AREA_LEN]) -> Option<(usize, u32)> {
 /// The settings of the newest valid record, or `None` when there is none or its blob does not decode.
 pub fn load(area: &[u8; AREA_LEN]) -> Option<Settings> {
     newest(area).and_then(|(index, _)| record_settings(area, index))
+}
+
+/// The byte offsets of every record but the newest: a factory reset zeros them after its save,
+/// so a cut at any point still loads the factory record.
+pub fn stale_records(area: &[u8; AREA_LEN]) -> impl Iterator<Item = usize> {
+    let newest = newest(area).map(|(index, _)| index);
+    (0..RECORDS).filter(move |&index| Some(index) != newest).map(|index| index * RECORD_LEN)
 }
 
 /// The settings record `index` holds, or `None` when its blob does not decode.
@@ -133,17 +140,22 @@ mod tests {
         }
     }
 
-    /// A factory reset zeros the area before it saves, so no earlier record stays readable.
+    /// A factory reset saves, then zeros every stale record: a cut after any of them loads the
+    /// factory record, and at the end no earlier record stays readable.
     #[test]
-    fn a_save_into_a_zeroed_area_leaves_only_that_record() {
+    fn a_factory_reset_leaves_only_its_record() {
         let mut area = BLANK;
         for n in 0..RECORDS as u8 {
             commit(&mut area, &saved(n));
         }
-        area.fill(0);
         commit(&mut area, &Settings::FACTORY);
+        assert_eq!(load(&area), Some(Settings::FACTORY));
+        for at in stale_records(&area.clone()) {
+            area[at..at + RECORD_LEN].fill(0);
+            assert_eq!(load(&area), Some(Settings::FACTORY), "cut after zeroing @ {at}");
+        }
         let valid = (0..RECORDS).filter(|&index| sequence(record(&area, index)).is_some()).count();
-        assert_eq!((valid, load(&area)), (1, Some(Settings::FACTORY)));
+        assert_eq!(valid, 1);
     }
 
     #[test]

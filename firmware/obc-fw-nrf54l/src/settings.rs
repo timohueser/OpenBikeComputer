@@ -149,16 +149,16 @@ impl RramSettingsStore {
         obc_dfu::BootState::decode(page)
     }
 
-    /// Zero the whole settings area, so no earlier settings stay readable: a factory reset does it
-    /// before its save. A tear leaves no valid record, which boots factory settings too.
-    pub fn erase_settings(&mut self) -> Result<(), obc_ports::SettingsSaveError> {
-        for at in (0..AREA_LEN).step_by(RRAM_WRITE_LINE) {
-            if let Err(e) = self.write(region_offset() + at as u32, &[0; RRAM_WRITE_LINE]) {
+    /// Zero every settings record but the newest, so no earlier settings stay readable: a factory
+    /// reset does it after its save.
+    pub fn erase_stale_settings(&mut self) -> Result<(), obc_ports::SettingsSaveError> {
+        for at in settings_ring::stale_records(settings_area()) {
+            if let Err(e) = self.write(region_offset() + at as u32, &[0; settings_ring::RECORD_LEN]) {
                 defmt::warn!("settings: RRAM erase failed: {}", e);
                 return Err(obc_ports::SettingsSaveError::Backend);
             }
         }
-        defmt::info!("settings: erased the settings area");
+        defmt::info!("settings: erased the stale settings records");
         Ok(())
     }
 
