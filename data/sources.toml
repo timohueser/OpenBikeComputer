@@ -2753,3 +2753,20 @@ version = "date"
 refresh = "manual"
 keep = "archive"
 redistribute = true
+
+[[source]]
+id = "habitats-be-vlg"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Flemish ecotopes and majority Natura habitats at 1:3 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://zenodo.org/records/18484399"
+attribution = "Biologische Waarderingskaart en Natura 2000 Habitatkaart 2025 © INBO, De Saeger et al. Adapted for TrailView."
+obligations = "Credit the source, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://zenodo.org/records/18484399/files/{part}" }
+extent = [2.5, 50.67, 5.93, 51.52]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
