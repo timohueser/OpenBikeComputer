@@ -2,7 +2,7 @@
 specs/trailview-tiles.md defines it. A source is read by the reader of its protocol, its native classes
 become codes through its legend, and its combine rule joins them into the layer.
 
-`fetch` is the capture of a source whose protocol is `arcgis-features` or `archive-features`: the
+`fetch` is the capture of a source with a captured vector protocol: the
 features of a service, or of a file of the archive, over a box.
 """
 
@@ -21,6 +21,7 @@ import time
 import urllib.parse
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -30,8 +31,8 @@ from . import colour, tiles
 
 GROUND = Path(__file__).resolve().parents[2] / "data/trailview/ground.json"
 # The readers of the steps. A capture writes vector files over a box.
-PROTOCOLS = ("raster", "vector", "arcgis-features", "archive-features", "osm")
-CAPTURED = ("arcgis-features", "archive-features")
+PROTOCOLS = ("raster", "vector", "arcgis-features", "bgt-features", "archive-features", "osm")
+CAPTURED = ("arcgis-features", "bgt-features", "archive-features")
 VECTOR = ("vector", *CAPTURED)
 MATCHES = ("code", "prefix", "word", "tags")
 COMBINES = ("authority", "refine")
@@ -253,6 +254,8 @@ class Units(Burn):
 
         self.path, self.count = str(path), 0
         field, layer, transformers = entry["field"], entry.get("layer"), {}
+        if entry["source"] == "habitats-nl":
+            where = "bedekkingsPercentage = 100"
         for name, source in vector_files(files, entry, path.parent):
             names = guek250_codes(source, legend) if entry["source"] == "geology-de" else {}
             options = {}
@@ -403,7 +406,7 @@ class Raster:
     value is the native class that `values` names for it. With `member`, a zip's GeoTIFF is the one whose
     name it matches. A 16-bit raster is read as 16 bits, as its classes run past 255."""
 
-    def __init__(self, entry, files, legend, vocabulary, scratch):
+    def __init__(self, entry, files, legend, vocabulary, scratch, mask=None):
         import shutil
 
         import rasterio
@@ -425,10 +428,17 @@ class Raster:
                 widths.append(np.dtype(src.dtypes[0]))
         self.dtype = np.result_type(np.uint8, *widths)
         self.table = legend.table(entry.get("values"), np.iinfo(self.dtype).max + 1)
+        self.native = partial(raster, self.paths, dtype=self.dtype)
+        self.mask = mask
+        self.accepted = entry.get("mask", {}).get("values", [])
 
     def __call__(self, tile):
-        codes = self.table[raster(self.paths, tile.transform, dtype=self.dtype)]
-        return self.vocabulary.round_shores(codes, self.px_m, tile.texel) if self.px_m else codes
+        codes = self.table[self.native(tile.transform)]
+        if self.px_m:
+            codes = self.vocabulary.round_shores(codes, self.px_m, tile.texel)
+        if self.mask is not None:
+            codes[~np.isin(self.mask.native(tile.transform), self.accepted)] = 0
+        return codes
 
 
 class Map:
@@ -441,6 +451,18 @@ class Map:
     def __call__(self, out, tile):
         out = combine(out, self.propose(tile), self.rule, self.fine, self.keep)
         return combine(out, self.propose.near(tile, self.reach_m), "refine", self.fine) if self.reach_m else out
+
+
+class SurfaceLithology:
+    """An explicit unknown surface hides buried rock. Its mapped codes are offset by one so that
+    unknown and ground outside the mapped polygons remain distinct during rasterization."""
+
+    def __init__(self, propose):
+        self.propose = propose
+
+    def __call__(self, out, tile):
+        surface = self.propose(tile)
+        return np.where(surface != 0, surface - 1, out)
 
 
 class Heath:
@@ -509,17 +531,31 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
     burnt = iter(osm_polygons(osm, on_osm) if on_osm else [])
     steps, scratch = [], tempfile.mkdtemp(prefix="ground-")
     surveys = {}
+    masks = {}
+    needed_masks = {entry["mask"]["source"] for entry in entries if "mask" in entry}
     for index, entry in enumerate(entries):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
             continue
-        legend, protocol, found = Legend(entry["legend"], codes), entry["protocol"], files(entry["source"])
+        surface = entry["source"] in ("smgp-pl", "mlp-pl", "smgt-pl")
+        encoding = {name: code + 1 for name, code in codes.items()} if surface else codes
+        legend, protocol, found = Legend(entry["legend"], encoding), entry["protocol"], files(entry["source"])
         if protocol == "osm":
             propose = next(burnt)
         elif protocol == "raster":
-            propose = Raster(entry, found, legend, vocabulary, Path(scratch))
+            mask = entry.get("mask")
+            if mask and mask["source"] not in masks:
+                continue
+            propose = Raster(entry, found, legend, vocabulary, Path(scratch), masks[mask["source"]] if mask else None)
+            if entry["source"] in needed_masks:
+                # The survey and its dependent map sample the same native pixels on this tile.
+                propose.native = lru_cache(maxsize=1)(propose.native)
+                masks[entry["source"]] = propose
         else:
             propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg")
+        if surface:
+            steps.append(SurfaceLithology(propose))
+            continue
         if entry["source"] == "geology-cz":
             propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
         if (name := entry.get("survey")) in surveys:
@@ -527,6 +563,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             continue
         if name:
             propose = surveys[name] = Survey(propose)
+        protected = keep
+        if "on" in entry:
+            protected = keep + [code for name, code in codes.items() if name not in entry["on"]]
         compatible = fine
         if entry["source"] == "walous-be-wal":
             # Tall crowns identify leaf type within woodland, including mixed stands. Herb cover
@@ -534,7 +573,10 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             woodland = ["forest", "mixed-forest", "broadleaf-forest", "needleleaf-forest"]
             compatible = refinements({"broadleaf-forest": woodland, "needleleaf-forest": woodland,
                                       "grassland": [*woodland, "arable"], "arable": [*woodland, "grassland"]}, codes)
-        steps.append(Map(propose, entry["combine"], compatible, keep, entry.get("reach_m", 0)))
+        elif entry["source"] == "protected-biotopes-ax":
+            compatible = refinements({"broadleaf-forest": ["forest", "mixed-forest", "needleleaf-forest"],
+                                      "marsh": ["bog"], "scree": ["sparse"]}, codes)
+        steps.append(Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0)))
     return steps
 
 
@@ -559,6 +601,10 @@ def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
     tolerance = 360 / ((1 << zoom) * tiles.TILE) / 4
     if entry["protocol"] == "archive-features":
         fetch_archive(archive, work, entry, bounds, out, tolerance)
+    elif entry["protocol"] == "bgt-features":
+        from .bgt import fetch_bgt
+
+        fetch_bgt(data_registry.SOURCES[source]["fetch"]["url"], entry, bounds, out)
     else:
         url = data_registry.SOURCES[source]["fetch"]["url"]
         fetch_features(url, entry, bounds, out, tolerance, Legend(entry["legend"], collections.defaultdict(int)))
@@ -632,8 +678,16 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
     three requests at a time. A batch that lacks ids, as past the service's transfer limit, asks again
     for those. An id that the service no longer has is left out, up to VANISHED of the ids."""
     west, south, east, north = bounds
+    if entry.get("source") == "mlp-pl":
+        # The MLP material is an ArcGIS small integer. LIKE on a number is invalid.
+        where = f"{entry['field']} IN ({','.join(str(int(code)) for code, _ in legend.classes)})"
+    elif entry.get("source") == "protected-biotopes-ax":
+        # The provincial service accepts a spatial query for its whole small layer.
+        where = "1=1"
+    else:
+        where = legend.where(entry["field"])
     found = arcgis(get(f"{url}/query", data={
-        "where": legend.where(entry["field"]), "geometry": f"{west},{south},{east},{north}",
+        "where": where, "geometry": f"{west},{south},{east},{north}",
         "geometryType": "esriGeometryEnvelope", "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
         "returnIdsOnly": "true", "f": "json"}, check=arcgis))
     key, ids = found["objectIdFieldName"], sorted(found["objectIds"] or [])

@@ -80,7 +80,8 @@ class BootChain:
 class BoardMeasurement:
     bss: int
     data: int
-    # NOLOAD residents are gated separately from `.bss + .data` and reduce residual stack.
+    # NOLOAD residents (`.uninit` and the board's `.fault_record`) are gated separately from
+    # `.bss + .data` and reduce residual stack.
     uninit: int
     flash: int
     framebuffer_symbols: tuple[Symbol, ...]
@@ -658,7 +659,7 @@ def measure_board(
     return BoardMeasurement(
         bss=sections[".bss"],
         data=sections[".data"],
-        uninit=sections[".uninit"],
+        uninit=sections[".uninit"] + sections.get(".fault_record", 0),
         flash=sum(sections[name] for name in FLASH_SECTIONS),
         framebuffer_symbols=framebuffer_symbols,
         full_frame_sized_writable=full_frame_sized,

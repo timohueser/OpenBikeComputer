@@ -19,6 +19,10 @@
 
 mod board;
 mod buzzer;
+// The panic and fault handlers, the record they leave for the next boot, and the stack limit.
+mod fault;
+#[cfg(feature = "debug-uart")]
+mod fault_inject;
 // The raw-card flat store and the board adapter that binds it to sEMMC.
 #[cfg(feature = "factory-demo-ride")]
 mod factory_demo_ride;
@@ -75,12 +79,13 @@ mod link_control;
 // composes with it.
 
 use defmt::info;
+use defmt_rtt as _;
 use embassy_executor::Spawner;
 use embassy_nrf::gpio::{Level, Output, OutputDrive};
 #[cfg(feature = "debug-uart")]
 use embassy_nrf::peripherals;
+use embassy_nrf::wdt::WatchdogHandle;
 use embassy_time::Timer;
-use {defmt_rtt as _, panic_probe as _};
 
 use core::cell::RefCell;
 use core::mem::MaybeUninit;
@@ -438,12 +443,23 @@ const INIT_MPP: f32 = 2.0;
 
 /// Heartbeat-only idle for an unrecoverable bring-up failure: blink the LED forever rather than
 /// panic — a missing or bad card must never fault. Storage faults paint a [`show_boot_fault`]
-/// screen first; a bare heartbeat is for a failure with no panel to draw on. Diverges.
-async fn idle_blink(led: &mut Output<'static>) -> ! {
+/// screen first; a bare heartbeat is for a failure with no panel to draw on. It feeds `wdt` when
+/// given one (see [`fault_feed`]). Diverges.
+async fn idle_blink(led: &mut Output<'static>, mut wdt: Option<&mut WatchdogHandle>) -> ! {
     loop {
+        if let Some(h) = wdt.as_mut() {
+            h.pet();
+        }
         led.toggle();
         Timer::after_millis(500).await;
     }
+}
+
+/// The watchdog handle a boot fault state feeds. Fed, a fault state stays up, because a restart
+/// would come back to it. On an unconfirmed update trial it gets none: the dog then resets the image
+/// and the bootloader rolls it back.
+fn fault_feed(wdt: &mut Option<WatchdogHandle>, trial: bool) -> Option<&mut WatchdogHandle> {
+    wdt.as_mut().filter(|_| !trial)
 }
 
 /// Stack high-water guard. [`paint`] fills the free stack with a sentinel early in `main`, and
@@ -509,19 +525,6 @@ mod stackmeter {
         top() - bottom()
     }
 
-    /// Arm the ARMv8-M MSPLIM hardware stack-limit register: a push or `sp` move below the limit
-    /// raises a STKOF UsageFault at the moment of overflow, instead of silently smashing the static
-    /// that tops `.bss`. The limit sits [`HANDLER_MARGIN`] above the true bottom so the fault
-    /// handler and the panic output have stack to run on. The core suppresses exception-entry
-    /// writes below MSPLIM, so even that margin never corrupts the statics below `_stack_end`.
-    pub fn arm_limit() {
-        /// Room below the limit for the STKOF exception frame and the panic path.
-        const HANDLER_MARGIN: usize = 512;
-        // SAFETY: raising a fault on genuine overflow is strictly safer than the silent
-        // corruption it replaces; nothing legitimately moves MSP below `_stack_end`.
-        unsafe { cortex_m::register::msplim::write((bottom() + HANDLER_MARGIN) as u32) };
-    }
-
     /// [`used`], but forcing a fresh full scan instead of obeying the [`SCAN_INTERVAL_MS`]
     /// throttle — for a caller that has just finished a stack-notable operation and wants the peak
     /// including it now.
@@ -543,9 +546,13 @@ async fn vcom_rx_task(
 ) {
     let mut buf = [0u8; 64];
     let mut reader = obc_platform::debug_link::LineReader::new();
+    let mut fault_line = heapless::Vec::new();
     loop {
         match rx.read(&mut buf).await {
-            Ok(n) => obc_platform::debug_link::feed_bytes(&mut reader, &buf[..n], injector),
+            Ok(n) => {
+                fault_inject::feed(&mut fault_line, &buf[..n]).await;
+                obc_platform::debug_link::feed_bytes(&mut reader, &buf[..n], injector)
+            }
             Err(e) => defmt::warn!("VCOM RX error: {}", defmt::Debug2Format(&e)),
         }
     }
@@ -594,25 +601,30 @@ async fn main(_spawner: Spawner) {
     board::enable_icache();
     let p = board::init!();
 
-    // Arm the hardware stack limit first, so an overflow is an immediate fault and never silent
-    // corruption, then paint the stack while it is still shallow.
-    stackmeter::arm_limit();
+    // INVARIANT: the watchdog counts from here on every boot, so a fault or a hang anywhere after
+    // this line ends in a reset. The ride loop feeds it; the idle heartbeat and the map recovery
+    // screen feed it except on an update trial (`fault_feed`). Each step between two feeds must
+    // finish well inside one WDT period (24 s): on a trial boot an unfed dog makes the bootloader
+    // roll back.
+    let mut wdt = match board::watchdog!(p.WDT0, ride::WDT_TIMEOUT_TICKS) {
+        Ok((_wdt, [handle])) => Some(handle),
+        Err(_) => {
+            defmt::warn!("WDT: already running with a foreign config — cannot feed it; expect one reset");
+            None
+        }
+    };
+
+    // Paint the stack while it is still shallow.
     stackmeter::paint();
 
     // The boot banner. The DFU on-glass gate reads this line to prove the device came back as the
     // staged version after an install.
     info!("obc-fw-nrf54l {=str}+{=str}", env!("CARGO_PKG_VERSION"), env!("OBC_FW_GIT"));
 
-    let reset_reas = {
-        let v = board::take_reset_reason!();
-        if v & 0x6 != 0 {
-            // Bits 1 and 2 are the two watchdogs. The WDT0 instance used here reports as bit 2.
-            defmt::error!("boot: WATCHDOG reset (RESETREAS=0x{=u32:08x})", v);
-        } else {
-            defmt::info!("boot: RESETREAS=0x{=u32:08x}", v);
-        }
-        v
-    };
+    let reset_reas = board::take_reset_reason!();
+    #[cfg_attr(not(feature = "debug-uart"), allow(unused_variables))]
+    let restart = fault::take(reset_reas);
+    let trial = settings::trial_boot();
 
     // LED1 heartbeat — a liveness blink visible before looking at the panel. (LED0's pin carries
     // VCOM, so its buffered LED shimmers at 60 Hz: a free COM-alive light.)
@@ -649,6 +661,7 @@ async fn main(_spawner: Spawner) {
             _spawner.spawn(defmt::unwrap!(vcom_rx_task(rx, SENSOR_HUB.injector())));
             _spawner.spawn(defmt::unwrap!(vcom_tx_task(tx)));
             info!("VCOM debug sensors up on UARTE20 (J-Link VCOM 'UART1', TX P1_16 / RX P1_17) @ 115200");
+            fault_inject::boot(restart).await;
         }
 
         // The board owns active-low/pull-up pin order; the input plane owns gesture semantics.
@@ -726,11 +739,11 @@ async fn main(_spawner: Spawner) {
                 Ok(()) => info!("obc-fw-nrf54l: FLPR alive — LS021 panel backend up; init-black then COM"),
                 Err(FlprError::BadMagic) => {
                     defmt::error!("FLPR: control-block magic mismatch (memory-map drift) — idling with a heartbeat");
-                    idle_blink(&mut led).await
+                    idle_blink(&mut led, fault_feed(&mut wdt, trial)).await
                 }
                 Err(FlprError::NoBoot) => {
                     defmt::error!("FLPR: no alive stamp (didn't boot / can't reach shared RAM) — idling");
-                    idle_blink(&mut led).await
+                    idle_blink(&mut led, fault_feed(&mut wdt, trial)).await
                 }
             }
 
@@ -762,6 +775,8 @@ async fn main(_spawner: Spawner) {
             // push.
             hp.spawn(defmt::unwrap!(com_task(vcom, vb, va)));
             hp.spawn(defmt::unwrap!(input_task(buttons, input_plane, GESTURES.sender(), CHORDS.sender())));
+            #[cfg(feature = "debug-uart")]
+            hp.spawn(defmt::unwrap!(fault_inject::hp_task()));
             info!("FLPR LS021: gesture/bulge plane on SWI01 @ P3; map plane: thread mode (event-driven)");
             let display = MapDisplay {
                 frame,
@@ -806,7 +821,7 @@ async fn main(_spawner: Spawner) {
                 fault.copy().0
             );
             show_boot_fault(&mut display, fault).await;
-            idle_blink(&mut led).await
+            idle_blink(&mut led, fault_feed(&mut wdt, trial)).await
         }
 
         // The flat store owns the raw card from LBA 0, and FAT is a filesystem on a card, so a card
@@ -816,8 +831,8 @@ async fn main(_spawner: Spawner) {
         //
         // `mount_at_boot` is `#[inline(never)]` into a `.bss` slot: a 10.5 KB store must not become a
         // permanent slot in this task's poll frame, and `mount`'s own 14 KB constructor frame must
-        // stay a transient step of the boot chain. It is well inside the watchdog invariant below: a
-        // mount is bounded by the catalog it reads.
+        // stay a transient step of the boot chain. It keeps the watchdog invariant at the top of `main`:
+        // a mount is bounded by the catalog it reads.
         let flat_started = embassy_time::Instant::now();
         let flat = flat_store::mount_at_boot();
         #[cfg(feature = "factory-demo-ride")]
@@ -827,14 +842,7 @@ async fn main(_spawner: Spawner) {
                 Err(error) => defmt::error!("factory demo ride: refused: {:?}", defmt::Debug2Format(&error)),
             }
             if cfg!(feature = "factory-demo-ride") {
-                let mut watchdog = board::watchdog!(p.WDT0, ride::WDT_TIMEOUT_TICKS).ok().map(|(_, [handle])| handle);
-                loop {
-                    if let Some(handle) = &mut watchdog {
-                        handle.pet();
-                    }
-                    led.toggle();
-                    Timer::after_millis(500).await;
-                }
+                idle_blink(&mut led, wdt.as_mut()).await
             }
         }
         let flat_catalog = flat_store::report(flat, flat_started.elapsed().as_micros());
@@ -860,17 +868,18 @@ async fn main(_spawner: Spawner) {
                         fault.copy().0
                     );
                     let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC).await;
-                    run_map_recovery(&mut display, &mut led, fault).await
+                    run_map_recovery(&mut display, &mut led, fault_feed(&mut wdt, trial), fault).await
                 }
             },
             flat_store::Card::FlatBroken(fault) => {
                 let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC).await;
-                run_map_recovery(&mut display, &mut led, fault).await
+                run_map_recovery(&mut display, &mut led, fault_feed(&mut wdt, trial), fault).await
             }
             flat_store::Card::NotFlat => {
                 defmt::error!("flat: card is not formatted as a flat store — FAT compatibility is retired");
                 let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC).await;
-                run_map_recovery(&mut display, &mut led, obc_app::BootFault::StorageFault).await
+                run_map_recovery(&mut display, &mut led, fault_feed(&mut wdt, trial), obc_app::BootFault::StorageFault)
+                    .await
             }
         };
 
@@ -895,7 +904,8 @@ async fn main(_spawner: Spawner) {
                     // USB map recovery speaks protocol v4 against the flat store, so a replacement
                     // can still be uploaded when the current map will not parse.
                     let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, p.RRAMC).await;
-                    run_map_recovery(&mut display, &mut led, obc_app::BootFault::BadMap).await
+                    run_map_recovery(&mut display, &mut led, fault_feed(&mut wdt, trial), obc_app::BootFault::BadMap)
+                        .await
                 }
             }
         };
@@ -971,21 +981,6 @@ async fn main(_spawner: Spawner) {
         // both planes are spawned below.
         dfu::seed_firmware_revision(&mut settings_store);
 
-        // INVARIANT: every trial boot enters with the watchdog already counting, so everything
-        // between app entry and this line must complete well inside one WDT period (24 s). If it
-        // does not, the dog resets a healthy trial image and the bootloader rolls it back. Never move
-        // a blocking or open-ended retry loop above this point.
-        #[cfg(not(feature = "factory-demo-ride"))]
-        let wdt_handle = match board::watchdog!(p.WDT0, ride::WDT_TIMEOUT_TICKS) {
-            Ok((_wdt, [handle])) => Some(handle),
-            Err(_) => {
-                defmt::warn!("WDT: already running with a foreign config — cannot feed it; expect one reset");
-                None
-            }
-        };
-        #[cfg(feature = "factory-demo-ride")]
-        let wdt_handle: Option<embassy_nrf::wdt::WatchdogHandle> = None;
-
         // The settings store moves behind one async mutex, so the ride loop and both link planes can
         // lock it per operation. The flat store owns the card through its separate command seam.
         let shared_settings: &'static SharedSettingsMutex = unsafe {
@@ -1044,7 +1039,7 @@ async fn main(_spawner: Spawner) {
             &mut led,
             backlight,
             buzzer,
-            wdt_handle,
+            wdt,
             // The hub's consumer and control handles: ownership is visible here at composition.
             SENSOR_HUB.consumer(),
             #[cfg(not(feature = "debug-uart"))]
