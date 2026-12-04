@@ -285,6 +285,12 @@ Each node value:
 - **Branch** — high bit set: `0x80000000 | first_child_index`. The four children
   are stored sequentially in the order **NW, NE, SW, SE**.
 
+The index is a tree. A branch's `first_child_index` MUST be greater than the branch's own index,
+all four children MUST lie inside the array, and each block of four children MUST be named by
+exactly one branch. A reader MUST NOT trust this. It refuses a branch
+that points at or before itself, and it bounds its walk by depth and by the nodes it reads against
+`Index Node Count`, so that branches which share their children cannot multiply the work.
+
 Children bboxes are derived by splitting the parent bbox at its **floor-division
 midpoints** (`mid = (min + max) // 2` for both axes), matching the packer:
 
@@ -294,6 +300,9 @@ NE = (mid_lon, mid_lat, max_lon, max_lat)
 SW = (min_lon, min_lat, mid_lon, mid_lat)
 SE = (mid_lon, min_lat, max_lon, mid_lat)
 ```
+
+The header does not limit the bbox to the globe, and `min + max` of two `int32` bounds needs 33
+bits: a reader computes the midpoint in a wider type.
 
 To query a viewport: start at node 0 with the global bbox, recurse into children
 whose bbox intersects the view, and collect `(chunk_id, node_bbox)` for every

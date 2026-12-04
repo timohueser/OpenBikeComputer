@@ -50,6 +50,25 @@ test('a session takes a unit from the brief to the review, and a fresh one reads
     }
 });
 
+test('a session checks the round of a country and sends it on to land', async () => {
+    const hub = { ...(await service()), scratch: folder() };
+    try {
+        const unit = 'country/ch', notes = join(folder(), 'notes.md');
+        writeFileSync(notes, 'swissTLM3D: open, no conditions.\n');
+        await hub.owner('POST', `/api/units/${unit}/start`, {});
+        await tune(hub, 'astra', 'brief', unit);
+        assert.match(await tune(hub, 'astra', 'submit', unit, '--notes', notes), /Round 1 of country\/ch waits for its check/);
+        const brief = await tune(hub, 'claude', 'brief', unit);
+        assert.match(brief, /Phase: check[\s\S]*Check round 1, written by astra: .+notes\.md[\s\S]*obc tune verdict country\/ch/);
+        assert.equal(readFileSync(/written by astra: (.+)/.exec(brief)[1], 'utf8'), 'swissTLM3D: open, no conditions.');
+        assert.match(await tune(hub, 'claude', 'verdict', unit, 'changes'), /--notes FILE/);
+        assert.match(await tune(hub, 'claude', 'verdict', unit, 'approved'), /Round 1 of country\/ch: approved/);
+        assert.match(await tune(hub, 'astra', 'brief', unit), /Phase: land[\s\S]*The check approved round 1/);
+    } finally {
+        await hub.close();
+    }
+});
+
 test('the dispatcher fills its slots, and rests after a session that ends without a result', async () => {
     const hub = await service();
     process.env.OBC_TUNE_HUB = hub.origin;
@@ -109,6 +128,36 @@ test('the dispatcher starts a waiting region before an older unit of another kin
         const { tick, running } = dispatcher({ slots: 1, agents: { claude: { run: ['node', '-e', '0'] } }, worktree: () => folder() });
         await tick();
         assert.deepEqual([...running.keys()], ['region/alps']);
+    } finally {
+        await hub.close();
+    }
+});
+
+test('countries run in the light slots beside the regions, and Claude checks the round that Codex wrote', async () => {
+    const hub = await service();
+    process.env.OBC_TUNE_HUB = hub.origin;
+    process.env.OBC_TUNE_TOKEN = 'agent';
+    try {
+        for (const unit of ['region/alps', 'region/taiga', 'country/ch', 'country/at', 'country/it']) await hub.owner('POST', `/api/units/${unit}/start`, {});
+        const never = { run: () => ({ log: '', ended: new Promise(() => {}) }) };
+        const first = dispatcher({ slots: 1, light: 2, agents: { claude: { run: [] }, 'astra-high': { run: [] } }, worktree: () => folder(), ...never });
+        await first.tick();
+        assert.deepEqual([...first.running].map(([unit, session]) => [unit, session.agent, session.slot]),
+            [['region/alps', 'claude', 1], ['country/ch', 'astra-high', 2], ['country/at', 'astra-high', 3]], 'one region in its slot, and two countries beside it');
+        assert.equal((await hub.owner('GET', '/api/state')).units['region/taiga'].status, 'queued', 'a free light slot takes no region: it has no data target');
+
+        const by = first.running.get('country/ch').by;
+        await hub.agent('POST', '/api/units/country/ch/rounds', { by, notes: 'swissTLM3D, open.', images: [] });
+        const second = dispatcher({ slots: 0, light: 1, agents: { claude: { run: [] }, 'astra-high': { run: [] } }, worktree: () => folder(), alive: () => undefined, ...never });
+        await second.tick();
+        assert.deepEqual([...second.running].map(([unit, session]) => [unit, session.by]), [['country/ch', 'check by claude in slot 1 of the dispatcher']]);
+
+        // A dispatcher that starts with other slot counts keeps each session's number, and still counts each kind.
+        const third = dispatcher({ slots: 2, light: 1, agents: { claude: { run: [] }, 'astra-high': { run: [] } }, worktree: () => folder(), alive: () => 4242, adopt: () => ({ log: '', ended: new Promise(() => {}) }), ...never });
+        await third.tick();
+        assert.deepEqual([...third.running].map(([unit, session]) => [unit, session.agent, session.slot]).sort(),
+            [['country/ch', 'claude', 1], ['region/taiga', 'claude', 2]], 'the check keeps number 1 and fills the one light slot; a region takes the number that is free, and no second one shares a number');
+        assert.equal((await hub.owner('GET', '/api/state')).units['country/ch'].phase, 'check');
     } finally {
         await hub.close();
     }

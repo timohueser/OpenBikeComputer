@@ -140,6 +140,10 @@ impl<'a> SurfaceReader<'a> {
         if header.flags & obct::SURFACE_FLAG == 0 {
             return Err(Error::BadVersion);
         }
+        // `cell` takes an entry as two aligned words of one directory sector.
+        if !header.directory_offset.is_multiple_of(4) {
+            return Err(Error::BadOffset);
+        }
         let cell_index = if header.flags & obct::CELL_INDEX_FLAG != 0 {
             Some(
                 CellIndexLayout::new(header.cell_rows, header.cell_cols, header.directory_offset)
@@ -558,6 +562,15 @@ mod tests {
             }
         }
         Source { bytes, fail_next: Cell::new(false) }
+    }
+
+    #[test]
+    fn a_directory_off_the_word_grid_is_refused() {
+        let mut terrain = source(true);
+        for offset in [33u32, 34, 35] {
+            terrain.bytes[20..24].copy_from_slice(&offset.to_le_bytes());
+            assert_eq!(SurfaceReader::parse(&terrain).err(), Some(Error::BadOffset));
+        }
     }
 
     #[test]

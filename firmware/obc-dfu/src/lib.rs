@@ -17,8 +17,8 @@ pub mod state;
 
 pub use armer::{ArmError, ArmIo, ArmTicket, Rollback, ScanError, StageIo};
 pub use blobstage::{
-    encode_stage_header, sp_geometry, validate_stage, SpImageGeometry, MAX_BLOB_LEN, SP_ID_SEMMC, STAGE_HEADER_LEN,
-    STAGE_LEN, STAGE_MAGIC, STAGE_VERSION,
+    encode_stage_header, sp_geometry, validate_stage, SpImageGeometry, SP_ID_SEMMC, STAGED_IMAGE_CRC32,
+    STAGED_IMAGE_LEN, STAGE_HEADER_LEN, STAGE_LEN, STAGE_MAGIC, STAGE_VERSION,
 };
 pub use crc32::{crc32, Crc32};
 pub use engine::{InstallIo, IoError, Outcome, Phase, Slot, FLASH_RETRIES, PAD_BYTE, SD_BLOCK_LEN};

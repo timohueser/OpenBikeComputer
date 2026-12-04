@@ -3,9 +3,9 @@
 import { esc, markdown } from './markdown.js';
 import { review } from './review.js';
 
-const STATUS = { queued: 'Queued', working: 'Working', review: 'Your review', changes: 'Changes requested', approved: 'Approved', blocked: 'Blocked', done: 'Done' };
+const STATUS = { queued: 'Queued', working: 'Working', check: 'Check', review: 'Your review', changes: 'Changes requested', approved: 'Approved', blocked: 'Blocked', done: 'Done' };
 const OWNERS = ['review', 'blocked'];
-const AGENTS = ['working', 'changes', 'approved', 'queued'];
+const AGENTS = ['working', 'check', 'changes', 'approved', 'queued'];
 /** The order of the progress bar and of the legend; `none` is a region that has not started. */
 const ORDER = ['done', 'approved', 'review', 'changes', 'working', 'queued', 'blocked', 'none'];
 const POLL_MS = 20_000;
@@ -62,8 +62,9 @@ function step(key) {
 }
 
 function now(key, unit) {
-    if (unit.status === 'working') return `${{ tune: 'Tuning', fix: 'Working on your notes', land: 'Landing' }[unit.phase]}, round ${unit.round + (unit.phase === 'land' ? 0 : 1)}${step(key) ? `. ${step(key)}` : ''}`;
-    if (unit.status === 'changes') return `Your notes on round ${unit.round}; waits for a free slot`;
+    if (unit.status === 'working') return `${{ tune: 'Tuning', fix: 'Working on the notes', land: 'Landing', check: 'Checking' }[unit.phase]}, round ${unit.round + (unit.phase === 'tune' || unit.phase === 'fix' ? 1 : 0)}${step(key) ? `. ${step(key)}` : ''}`;
+    if (unit.status === 'check') return `Round ${unit.round} waits for Claude's check`;
+    if (unit.status === 'changes') return `Notes on round ${unit.round}; waits for a free slot`;
     if (unit.status === 'approved') return `Round ${unit.round} approved; waits to land`;
     return 'Waits for a free slot';
 }
@@ -103,7 +104,7 @@ function home() {
         }
         return `<div class="row lead">
             <div class="grow"><div class="row">${chip('review')}<span class="soft small">${kind}, round ${unit.round}, sent ${ago(unit.updated)} ago by ${esc(unit.by)}</span></div>
-                <h3><a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a></h3><p class="soft" data-notes="${esc(key)}"></p>
+                <h3><a href="#/${esc(key)}">${esc(titleOf(key, unit))}</a></h3>${unit.reason ? `<p class="notes"><strong>Claude asks:</strong> ${esc(unit.reason)}</p>` : ''}<p class="soft" data-notes="${esc(key)}"></p>
                 <div class="row"><a class="btn primary" href="#/${esc(key)}/round/${unit.round}">Review round ${unit.round}</a></div></div>
             <div class="thumbs" data-thumbs="${esc(key)}"></div></div>`;
     });
@@ -165,8 +166,9 @@ function countries() {
         return `<tr><td class="name"><a href="#/${esc(key)}">${esc(c.name)}</a></td><td class="soft">${esc(c.regions.map(id => region(id)?.name ?? id).join(', '))}</td>
             <td>${unit ? chip(unit.status) : '<span class="soft">Not started</span>'}</td><td class="act">${unit ? '' : startButton(key)}</td></tr>`;
     });
-    view.innerHTML = `${notice()}<section><h1>National sources by country</h1>
-        <p class="soft">One unit per country finds the land cover, habitat, geology and forest maps and judges their licences, before the regions of that country are tuned.</p>
+    const fresh = catalog.countries.filter(c => !state.units[`country/${c.id}`]).length;
+    view.innerHTML = `${notice()}<section><div class="row baseline"><h1>National sources by country</h1>${fresh ? `<button class="btn dark" data-start-all>Start all ${fresh}</button>` : ''}</div>
+        <p class="soft">One unit per country finds the land cover, habitat, geology and forest maps and judges their licences, before the regions of that country are tuned. Claude checks each round and asks you only for a decision.</p>
         <div class="panel scroll"><table><thead><tr><th>Country</th><th>Regions</th><th>Status</th><th><span class="hidden">Action</span></th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`;
 }
 
@@ -179,10 +181,12 @@ function tasks() {
         <section><h2>New task</h2><form class="task" data-task>
             <label>Title <input type="text" name="title" required maxlength="200" placeholder="Model: Bosnian pine"></label>
             <label>What the agent should do <textarea name="brief" rows="4" required></textarea></label>
-            <div class="row">${sessionSelect()}<button class="btn dark">Start the task</button></div></form></section>`;
+            <div class="row">${sessionSelect('claude')}<button class="btn dark">Start the task</button></div></form></section>`;
 }
 
-const sessionSelect = (model = '') => `<label class="small soft">Session <select name="model"><option value="">Claude</option><option value="astra-high"${model === 'astra-high' ? ' selected' : ''}>Codex Astra</option></select></label>`;
+/** The session of a unit, as `sessionOf` of the service's units.mjs chooses it: Codex for a country, Claude for the rest. */
+const sessionOf = (key, unit) => unit?.model ?? (key.startsWith('country/') ? 'astra-high' : 'claude');
+const sessionSelect = model => `<label class="small soft">Session <select name="model">${[['claude', 'Claude'], ['astra-high', 'Codex Astra']].map(([value, name]) => `<option value="${value}"${model === value ? ' selected' : ''}>${name}</option>`).join('')}</select></label>`;
 
 async function unitPage(key) {
     const [kind, id] = key.split('/');
@@ -195,7 +199,7 @@ async function unitPage(key) {
     const roundList = rounds.toReversed().map(round => {
         const f = round.feedback;
         const pins = f ? Object.values(f.images).reduce((sum, i) => sum + i.pins.length, 0) : 0;
-        const verdict = f ? `<p><strong>${f.verdict === 'approved' ? 'You approved it.' : 'You asked for changes.'}</strong> ${pins ? `${pins} ${pins === 1 ? 'note' : 'notes'} on ${Object.keys(f.images).length} of ${round.images.length} pictures.` : ''} ${f.note ? `<span class="notes">${esc(f.note)}</span>` : ''}</p>` : '';
+        const verdict = f ? `<p><strong>${f.by ? `Claude's check ${f.verdict === 'approved' ? 'approved it' : 'asked for changes'}.` : f.verdict === 'approved' ? 'You approved it.' : 'You asked for changes.'}</strong> ${pins ? `${pins} ${pins === 1 ? 'note' : 'notes'} on ${Object.keys(f.images).length} of ${round.images.length} pictures.` : ''} ${f.note ? `<span class="notes">${esc(f.note)}</span>` : ''}</p>` : '';
         return `<article class="panel pad" style="display: flex; flex-direction: column; gap: 14px">
             <div class="row baseline"><h3>Round ${round.n}</h3><span class="soft small">${esc(round.by)}, ${ago(round.at)} ago</span>
                 <a href="#/${esc(key)}/round/${round.n}">${f ? 'See the review' : inReview ? 'Review' : 'See the pictures'}</a></div>
@@ -214,9 +218,12 @@ async function unitPage(key) {
             ${meta.length ? `<div class="soft">${meta.join(' · ')}</div>` : ''}
             ${unit?.status === 'working' ? `<p class="soft">${esc(now(key, unit))}</p>` : ''}
             ${unit?.status === 'blocked' ? `<p class="notice notes">${esc(unit.reason)}</p>` : ''}
+            ${inReview && unit.reason ? `<p class="notice notes"><strong>Claude asks:</strong> ${esc(unit.reason)}</p>` : ''}
             <div class="row">${inReview ? `<a class="btn primary" href="#/${esc(key)}/round/${unit.round}">Review round ${unit.round}</a>` : ''}
-                ${unit && ['queued', 'changes', 'approved'].includes(unit.status) ? `<span class="row" data-modelbox>${sessionSelect(unit.model)}<button class="btn small" data-model="${esc(key)}">Use this session</button></span>` : ''}
-                ${!unit || unit.status === 'done' || unit.status === 'blocked' ? `<span class="row" data-startbox>${sessionSelect()}<button class="btn dark" data-start="${esc(key)}">${unit ? 'Start again' : r && waitsFor(r).length ? 'Start anyway' : 'Start'}</button></span>` : ''}</div>
+                ${unit && ['queued', 'changes', 'approved'].includes(unit.status) ? `<span class="row" data-modelbox>${sessionSelect(sessionOf(key, unit))}<button class="btn small" data-model="${esc(key)}">Use this session</button></span>` : ''}</div>
+            ${!unit || unit.status === 'done' || unit.status === 'blocked' ? `<div class="task" data-startbox>
+                <label>What this run should do <textarea name="brief" rows="2" placeholder="${kind === 'country' ? 'Optional. A gap to fill, such as a geology map that allows commercial use.' : 'Optional. What to look at this time.'}">${esc(unit?.brief ?? '')}</textarea></label>
+                <div class="row">${sessionSelect(sessionOf(key, unit))}<button class="btn dark" data-start="${esc(key)}">${unit ? 'Start again' : r && waitsFor(r).length ? 'Start anyway' : 'Start'}</button></div></div>` : ''}
         </div>
         <div class="unit"><div>
             ${unit?.brief ? `<section><h2>The task</h2><p class="notes">${esc(unit.brief)}</p></section>` : ''}
@@ -278,8 +285,12 @@ view.addEventListener('click', async event => {
             await api(`units/${model.dataset.model}/model`, { model: model.closest('[data-modelbox]').querySelector('select').value });
             await refresh(true);
         } else if (start) {
-            const model = start.closest('[data-startbox]')?.querySelector('select')?.value;
-            await api(`units/${start.dataset.start}/start`, { model });
+            const box = start.closest('[data-startbox]');
+            await api(`units/${start.dataset.start}/start`, { model: box?.querySelector('select').value, brief: box?.querySelector('textarea').value });
+            await refresh(true);
+        } else if (event.target.closest('[data-start-all]')) {
+            // A country that started in the meantime refuses; the others still start.
+            for (const c of catalog.countries) if (!state.units[`country/${c.id}`]) await api(`units/country/${c.id}/start`, {}).catch(() => {});
             await refresh(true);
         } else if (copy) {
             await navigator.clipboard.writeText(copy.dataset.copy);

@@ -1,11 +1,14 @@
 // `obc tune dispatch`: a loop without a model. It claims each unit that waits for an agent and
 // starts a headless session for it, one per free slot, each in a git worktree of its unit.
+// A region or a task takes a slot with a data target of its own, where it bakes and renders. A
+// country bakes nothing, so it takes a light slot: more of them run beside the bakes.
 
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './catalog.mjs';
 import { Failure, WAITING, call, post } from './client.mjs';
+import { sessionOf } from './hub/src/units.mjs';
 
 const TICK_MS = 60_000;
 /** After a session ends early, no session starts for this long, and twice as long after each further early end: a subscription limit ends every session at once. */
@@ -60,7 +63,7 @@ function start(command, { unit, by, dir, env: place }) {
 }
 
 /** The process of a unit's session that still runs, found by its prompt; undefined without one. */
-function sessionOf(unit) {
+function processOf(unit) {
     try {
         return Number(execFileSync('pgrep', ['-o', '-f', promptOf(unit).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')], { encoding: 'utf8' })) || undefined;
     } catch (error) {
@@ -148,9 +151,20 @@ const tail = log => {
  * it ends what finished, reports, and fills the free slots. The clock and the two functions that
  * touch the machine can be replaced.
  */
-export function dispatcher({ slots = 4, places = [], agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly, alive = sessionOf, adopt = follow }) {
+export function dispatcher({ slots = 2, light = 3, places = [], agents, now = Date.now, worktree = worktreeOf, run = start, usage = weekly, alive = processOf, adopt = follow }) {
     if (places.length && places.length < slots) throw new Error(`OBC_TUNE_SLOTS names ${places.length} slot(s), not ${slots}`);
     const running = new Map();
+    const isLight = unit => unit.startsWith('country/');
+    /**
+     * The lowest free slot for a unit; the light slots are numbered after the others. A session of
+     * an earlier dispatcher keeps its number, so the sessions of a kind are counted too: one that
+     * holds a number of the other kind must not make room for one more bake.
+     */
+    const slotFor = unit => {
+        const [from, count] = isLight(unit) ? [slots, light] : [0, slots];
+        if ([...running.keys()].filter(other => isLight(other) === isLight(unit)).length >= count) return undefined;
+        return [...Array(count).keys()].map(n => from + n + 1).find(n => ![...running.values()].some(session => session.slot === n));
+    };
     let pause = 0, until = 0, first = true;
     return {
         running,
@@ -164,7 +178,7 @@ export function dispatcher({ slots = 4, places = [], agents, now = Date.now, wor
             // A session of an earlier dispatcher keeps its slot while its process runs; a unit whose session is gone waits again.
             if (first) for (const [unit, { status, by }] of Object.entries(units)) {
                 if (status !== 'working' || !by.endsWith(TAG)) continue;
-                const pid = alive(unit), [, agent, slot] = /^(.+) in slot (\d+) /.exec(by) ?? [];
+                const pid = alive(unit), [, agent, slot] = /(\S+) in slot (\d+) /.exec(by) ?? [];
                 if (!pid) {
                     await requeue(unit, 'The dispatcher stopped while this session ran.');
                     continue;
@@ -198,17 +212,19 @@ export function dispatcher({ slots = 4, places = [], agents, now = Date.now, wor
             if (requeued) ({ units } = await call('GET', '/api/state'));
             if (mirrorError) await call('POST', '/api/mirror', {});
             if (now() >= until) {
-                // Regions first: their bakes are the long work, and the owner reviews them. Then the oldest.
-                const region = unit => (unit.startsWith('region/') ? 0 : 1);
+                // Regions first: their bakes are the long work, and the owner reviews them. Then the work that has a round before a new start, then the oldest.
+                const region = unit => (unit.startsWith('region/') ? 0 : 1), fresh = ({ status }) => (status === 'queued' ? 1 : 0);
                 const waiting = Object.entries(units).filter(([unit, { status }]) => status in WAITING && !running.has(unit))
-                    .sort((a, b) => region(a[0]) - region(b[0]) || a[1].updated.localeCompare(b[1].updated));
-                for (const [unit, { model }] of waiting) {
-                    if (running.size >= slots) break;
-                    const agent = agents[model] ? model : 'claude';
-                    const slot = [...Array(slots).keys()].map(n => n + 1).find(n => ![...running.values()].some(session => session.slot === n));
-                    const by = `${agent} in slot ${slot} ${TAG}`;
+                    .sort((a, b) => region(a[0]) - region(b[0]) || fresh(a[1]) - fresh(b[1]) || a[1].updated.localeCompare(b[1].updated));
+                for (const [unit, waits] of waiting) {
+                    const slot = slotFor(unit);
+                    if (!slot) continue;
+                    // Claude checks the round of a country, whichever session wrote it.
+                    const check = waits.status === 'check', label = check ? 'claude' : sessionOf(unit, waits), agent = agents[label] ? label : 'claude';
+                    // The check has a name of its own: the hub refuses the session that wrote the round.
+                    const by = `${check ? 'check by ' : ''}${agent} in slot ${slot} ${TAG}`;
                     try {
-                        await post(unit, 'claim', { by });
+                        await post(unit, 'claim', { by, from: waits.status });
                     } catch (error) {
                         if (error instanceof Failure) continue;
                         throw error;
@@ -220,7 +236,7 @@ export function dispatcher({ slots = 4, places = [], agents, now = Date.now, wor
                         await post(unit, 'block', { by, reason: `The dispatcher could not make the worktree of this unit:\n\n${String(error.message).slice(0, 3000)}` });
                         continue;
                     }
-                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(agents[agent].run.map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir, env: places[slot - 1] }) };
+                    const session = { slot, by, agent, started: now(), weekly: usage(agents[agent].usage), ...run(agents[agent].run.map(part => part.replace('{prompt}', promptOf(unit)).replace('{unit}', unit)), { unit, by, dir, env: slot <= slots ? places[slot - 1] : undefined }) };
                     session.ended.then(() => (session.done = true));
                     running.set(unit, session);
                 }
@@ -232,13 +248,13 @@ export function dispatcher({ slots = 4, places = [], agents, now = Date.now, wor
                 if (step) session.step = step;
                 sessions[unit] = { started: new Date(session.started).toISOString(), last: last ?? null, step: session.step ?? '' };
             }
-            await call('POST', '/api/dispatcher', { slots, busy: running.size, sessions });
+            await call('POST', '/api/dispatcher', { slots: slots + light, busy: running.size, sessions });
         },
     };
 }
 
 export async function dispatch({ values }) {
-    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 4), places: placesOf(process.env.OBC_TUNE_SLOTS), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
+    const { tick, running } = dispatcher({ slots: Number(values.slots ?? 2), light: Number(values.light ?? 3), places: placesOf(process.env.OBC_TUNE_SLOTS), agents: JSON.parse(readFileSync(new URL('./agents.json', import.meta.url), 'utf8')) });
     for (;;) {
         try {
             await tick();
