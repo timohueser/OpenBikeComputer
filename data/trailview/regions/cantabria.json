@@ -3,10 +3,11 @@
  "ecoregion": 648,
  "extends": "world",
  "leaf": "mixed",
- "about": "Green Atlantic hills from the Minho and Galicia to the Basque coast: hay meadows and hedges, oak, chestnut and eucalyptus woods, gorse and heather on the hills, high cliffs and rías, grey limestone in the Picos de Europa, and flat maritime pine forest behind the Landes dunes. No split: one Atlantic haze, weather and grade fit the whole region, and the tree bands, the snowline, the barren rule, the NDVI ramps, rock colour by lithology and culture by country carry the change from coast to mountain.",
+ "about": "Green Atlantic hills from the Minho and Galicia to the Basque coast: hay meadows and hedges, oak, chestnut and eucalyptus woods, gorse and heather on the hills, high cliffs and rías, grey limestone in the Picos de Europa, and flat maritime pine forest behind the Landes dunes. One split, the Landes dune belt, draws its bare dunes as sand; otherwise one Atlantic haze, weather and grade fit the whole region, and the tree bands, the snowline, the barren rule, the NDVI ramps, rock colour by lithology and culture by country carry the change from coast to mountain.",
  "pack": "cantabria",
  "look": {
   "hazeKm": 28,
+  "weather": { "cloudy": { "cover": 0.9, "grey": 0.8, "zenith": "#c2c8ce", "horizon": "#e2e5e8", "base": 900 } },
   "ramps": {
    "grass": {
     "winter": ["#7c7c54", "#6e784a", "#607244"],
