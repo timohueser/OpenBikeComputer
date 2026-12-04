@@ -2402,6 +2402,40 @@
         }
       },
       {
+        "source": "geology-fi",
+        "protocol": "arcgis-features",
+        "field": "ROCK_NAME_",
+        "combine": "authority",
+        "about": "The English lithological unit names type the underlying rock. An unclassified or unresolved unit keeps the European fallback.",
+        "legend": {
+          "match": "word",
+          "classes": [
+            ["granite", "granite"],
+            ["granitic", "granite"],
+            ["gneiss", "granite"],
+            ["granodiorite", "granite"],
+            ["tonalite", "granite"],
+            ["tonalitic", "granite"],
+            ["migmatite", "granite"],
+            ["diorite", "granite"],
+            ["gabbro", "dolerite"],
+            ["dolerite", "dolerite"],
+            ["amphibolite", "dolerite"],
+            ["quartzite", "quartzite"],
+            ["schist", "schist-slate-shale"],
+            ["phyllite", "schist-slate-shale"],
+            ["calcitic carbonate rock", "limestone"],
+            ["limestone", "limestone"],
+            ["dolomitic", "dolomite"],
+            ["basalt", "basalt-lava"],
+            ["rhyolite", "felsic-lava"],
+            ["dacite", "felsic-lava"],
+            ["sandstone", "sandstone"],
+            ["conglomerate", "conglomerate"]
+          ]
+        }
+      },
+      {
         "source": "geology-de",
         "protocol": "vector",
         "layer": "guek250_Basislayer_poly_v03",
