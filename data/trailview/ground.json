@@ -417,32 +417,6 @@
         }
       },
       {
-        "source": "land-cover-hr",
-        "protocol": "archive-features",
-        "layer": "LandCoverUnit",
-        "field": "cover",
-        "combine": "refine",
-        "about": "DGU's topographic polygons type compatible WorldCover pixels before CORINE. The capture keeps marshes for the wetland pass.",
-        "legend": {
-          "match": "code",
-          "classes": [
-            ["221", "vineyard"], ["222", "orchard"], ["223", "olive-grove"],
-            ["311", "broadleaf-forest"], ["312", "needleleaf-forest"], ["313", "mixed-forest"],
-            ["321", "rough-grass"], ["323", "sclerophyllous-scrub"],
-            ["331", "sand"], ["332", "bare-rock"], ["411", "marsh"]
-          ]
-        }
-      },
-      {
-        "source": "land-cover-hr",
-        "protocol": "archive-features",
-        "layer": "LandCoverUnit",
-        "field": "cover",
-        "combine": "authority",
-        "on": ["grassland", "sparse", "marsh"],
-        "legend": {"match": "code", "classes": [["411", "marsh"]]}
-      },
-      {
         "source": "corine-land-cover",
         "survey": "corine",
         "protocol": "raster",
@@ -476,6 +450,64 @@
             ["421", "salt-marsh"]
           ]
         }
+      },
+      {
+        "source": "land-cover-hr",
+        "protocol": "archive-features",
+        "layer": "LandCoverUnit",
+        "field": "cover",
+        "combine": "refine",
+        "survey": "corine",
+        "about": "DGU's topographic polygons take precedence over CORINE. The capture retains the physical cover for use within agricultural parcels.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["221", "vineyard"], ["222", "orchard"], ["223", "olive-grove"],
+            ["311", "broadleaf-forest"], ["312", "needleleaf-forest"], ["313", "mixed-forest"],
+            ["321", "rough-grass"], ["323", "sclerophyllous-scrub"],
+            ["331", "sand"], ["332", "bare-rock"], ["411", "marsh"]
+          ]
+        }
+      },
+      {
+        "source": "arkod-hr",
+        "protocol": "vector",
+        "layer": "ows_data.arkod_31_12_2025",
+        "field": "land_use_id",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "The GeoPackage stores use codes as real numbers. Karst pasture types grassy ground within the parcel. The grubbed-up vineyard class (411) has no standing vines.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["200.0", "arable"], ["310.0", "pasture"], ["320.0", "pasture"], ["321.0", "pasture"],
+            ["410.0", "vineyard"], ["421.0", "olive-grove"], ["422.0", "orchard"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-hr",
+        "protocol": "archive-features",
+        "layer": "LandCoverUnit",
+        "field": "cover",
+        "combine": "refine",
+        "about": "Inside a farm parcel, the topographic survey can still type trees, scrub or exposed ground where the declared use does not fit the cover.",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["311", "broadleaf-forest"], ["312", "needleleaf-forest"], ["313", "mixed-forest"],
+            ["321", "rough-grass"], ["323", "sclerophyllous-scrub"], ["331", "sand"], ["332", "bare-rock"]
+          ]
+        }
+      },
+      {
+        "source": "land-cover-hr",
+        "protocol": "archive-features",
+        "layer": "LandCoverUnit",
+        "field": "cover",
+        "combine": "authority",
+        "on": ["grassland", "sparse", "marsh"],
+        "legend": {"match": "code", "classes": [["411", "marsh"]]}
       },
       {
         "source": "land-use-al",
