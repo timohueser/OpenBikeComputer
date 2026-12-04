@@ -409,7 +409,7 @@ fn parse_ble(s: &str) -> Result<BleSeed, String> {
     for part in s.split('+') {
         match part {
             "connected" => seed.link = obc_app::BleLink::Connected,
-            // The radio parked with the rider's switch on: the board's USB cable interlock.
+            // The radio parked with the rider's switch on: a computer connected over USB.
             "off" => seed.link = obc_app::BleLink::Off,
             "paired" => seed.paired = true,
             _ if part.starts_with("passkey=") && seed.passkey.is_none() => {
