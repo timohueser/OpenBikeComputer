@@ -149,6 +149,19 @@ impl RramSettingsStore {
         obc_dfu::BootState::decode(page)
     }
 
+    /// Zero the whole settings area, so no earlier settings stay readable: a factory reset does it
+    /// before its save. A tear leaves no valid record, which boots factory settings too.
+    pub fn erase_settings(&mut self) -> Result<(), obc_ports::SettingsSaveError> {
+        for at in (0..AREA_LEN).step_by(RRAM_WRITE_LINE) {
+            if let Err(e) = self.write(region_offset() + at as u32, &[0; RRAM_WRITE_LINE]) {
+                defmt::warn!("settings: RRAM erase failed: {}", e);
+                return Err(obc_ports::SettingsSaveError::Backend);
+            }
+        }
+        defmt::info!("settings: erased the settings area");
+        Ok(())
+    }
+
     /// Persist a DFU boot state to the BOOT_STATE page, through the same line-write path as the
     /// settings. Returns `false` on a controller error, and the caller must then not
     /// proceed to the reset: an unwritten arm must never reboot the device into the bootloader.
@@ -373,10 +386,14 @@ impl SettingsStore for RramSettingsStore {
     type Value = Settings;
 
     fn load(&mut self) -> Option<Settings> {
-        let settings = settings_ring::load(settings_area());
-        match (settings_ring::newest(settings_area()), settings.is_some()) {
-            (Some((record, seq)), true) => defmt::info!("settings: loaded record {=usize} seq {=u32}", record, seq),
-            _ => defmt::info!("settings: no valid record → booting factory settings"),
+        let Some((record, seq)) = settings_ring::newest(settings_area()) else {
+            defmt::info!("settings: no valid record → booting factory settings");
+            return None;
+        };
+        let settings = settings_ring::record_settings(settings_area(), record);
+        match settings {
+            Some(_) => defmt::info!("settings: loaded record {=usize} seq {=u32}", record, seq),
+            None => defmt::warn!("settings: record {=usize} seq {=u32} does not decode → factory settings", record, seq),
         }
         settings
     }

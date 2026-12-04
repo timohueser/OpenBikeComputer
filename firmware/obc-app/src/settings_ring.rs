@@ -3,9 +3,9 @@
 //!
 //! The area holds [`RECORDS`] records of [`RECORD_LEN`] bytes. A record is the codec blob,
 //! zero-padded, then one commit line: a magic, a sequence number, four zero bytes, and last a CRC-32
-//! over the sequence and the padded blob. A save writes the record after the newest one in address order, so its
-//! commit line lands last; until it does, the record fails its check and the newest record is still
-//! the previous save. The record length leaves the codec room to grow, so an update that appends a
+//! over the sequence and the padded blob. A save writes the next record of the ring, line by line in
+//! address order, so its commit line lands last; until it does, the record fails its check and the
+//! newest record is still the previous save. An area of zeros holds no record. The record length leaves the codec room to grow, so an update that appends a
 //! setting finds the records where it left them. Sequence numbers compare with wrap-around.
 
 use crate::settings::{self, Settings, ENCODED_LEN};
@@ -38,7 +38,11 @@ pub fn newest(area: &[u8; AREA_LEN]) -> Option<(usize, u32)> {
 
 /// The settings of the newest valid record, or `None` when there is none or its blob does not decode.
 pub fn load(area: &[u8; AREA_LEN]) -> Option<Settings> {
-    let (index, _) = newest(area)?;
+    newest(area).and_then(|(index, _)| record_settings(area, index))
+}
+
+/// The settings record `index` holds, or `None` when its blob does not decode.
+pub fn record_settings(area: &[u8; AREA_LEN], index: usize) -> Option<Settings> {
     settings::decode(&record(area, index)[..BLOB_LEN])
 }
 
@@ -127,6 +131,19 @@ mod tests {
             area[at..at + RECORD_LEN].copy_from_slice(&record);
             assert_eq!(load(&area), Some(saved(n + 1)));
         }
+    }
+
+    /// A factory reset zeros the area before it saves, so no earlier record stays readable.
+    #[test]
+    fn a_save_into_a_zeroed_area_leaves_only_that_record() {
+        let mut area = BLANK;
+        for n in 0..RECORDS as u8 {
+            commit(&mut area, &saved(n));
+        }
+        area.fill(0);
+        commit(&mut area, &Settings::FACTORY);
+        let valid = (0..RECORDS).filter(|&index| sequence(record(&area, index)).is_some()).count();
+        assert_eq!((valid, load(&area)), (1, Some(Settings::FACTORY)));
     }
 
     #[test]

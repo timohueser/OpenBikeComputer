@@ -2121,24 +2121,27 @@ pub(crate) async fn run_app(
                 app.merge_ble_settings(&settings_store.load().unwrap_or_default());
             }
 
-            // Persist settings the moment an edited value leaves the settings subtree: one in-place
-            // RRAM line, skipped when nothing is owed. The write is acknowledged back by revision, so
+            // Persist settings the moment an edited value leaves the settings subtree: one RRAM
+            // record, skipped when nothing is owed. The write is acknowledged back by revision, so
             // a failed one stays retryable and surfaces the advisory warning card.
             if let Some(effect) = exec.effects.settings.take() {
                 use obc_app::settings::{SettingsEffect, SettingsOutcome};
                 let outcome = match effect {
-                    SettingsEffect::PersistRevision { token, revision } => match settings_store.save(app.settings()) {
-                        Ok(()) => {
-                            // Push a changed GPS fix interval to the sensor task → it re-VALSETs the M10's rate.
-                            #[cfg(not(feature = "debug-uart"))]
-                            if app.settings().fix_interval_s != prev_interval {
-                                prev_interval = app.settings().fix_interval_s;
-                                control.set_rate(prev_interval);
+                    SettingsEffect::PersistRevision { token, revision, erase } => {
+                        let erased = if erase { settings_store.erase_settings() } else { Ok(()) };
+                        match erased.and_then(|()| settings_store.save(app.settings())) {
+                            Ok(()) => {
+                                // Push a changed GPS fix interval to the sensor task → it re-VALSETs the M10's rate.
+                                #[cfg(not(feature = "debug-uart"))]
+                                if app.settings().fix_interval_s != prev_interval {
+                                    prev_interval = app.settings().fix_interval_s;
+                                    control.set_rate(prev_interval);
+                                }
+                                SettingsOutcome::Persisted { token, revision }
                             }
-                            SettingsOutcome::Persisted { token, revision }
+                            Err(error) => SettingsOutcome::PersistFailed { token, revision, error },
                         }
-                        Err(error) => SettingsOutcome::PersistFailed { token, revision, error },
-                    },
+                    }
                 };
                 RideExec::deliver(&mut exec.outcomes.settings, outcome, "settings");
             }
