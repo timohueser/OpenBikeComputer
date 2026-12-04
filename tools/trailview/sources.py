@@ -451,6 +451,18 @@ class Map:
         return combine(out, self.propose.near(tile, self.reach_m), "refine", self.fine) if self.reach_m else out
 
 
+class SurfaceLithology:
+    """An explicit unknown surface hides buried rock. Its mapped codes are offset by one so that
+    unknown and ground outside the mapped polygons remain distinct during rasterization."""
+
+    def __init__(self, propose):
+        self.propose = propose
+
+    def __call__(self, out, tile):
+        surface = self.propose(tile)
+        return np.where(surface != 0, surface - 1, out)
+
+
 class Heath:
     """The rule `satellite-heath`: heath where, in summer's quarter or spring's where summer saw nothing,
     the ground reflects as much red as green while its NDVI is high and near the year's highest; on
@@ -523,7 +535,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
             continue
-        legend, protocol, found = Legend(entry["legend"], codes), entry["protocol"], files(entry["source"])
+        surface = entry["source"] in ("smgp-pl", "mlp-pl", "smgt-pl")
+        encoding = {name: code + 1 for name, code in codes.items()} if surface else codes
+        legend, protocol, found = Legend(entry["legend"], encoding), entry["protocol"], files(entry["source"])
         if protocol == "osm":
             propose = next(burnt)
         elif protocol == "raster":
@@ -537,6 +551,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
                 masks[entry["source"]] = propose
         else:
             propose = Units(found, entry, bounds, legend, Path(scratch) / f"units-{index}.gpkg")
+        if surface:
+            steps.append(SurfaceLithology(propose))
+            continue
         if entry["source"] == "geology-cz":
             propose = CzechBedrock(propose, files("egdi-geology") or {}, bounds, legend, Path(scratch) / "cz-surface.gpkg")
         if (name := entry.get("survey")) in surveys:
@@ -656,8 +673,11 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
     three requests at a time. A batch that lacks ids, as past the service's transfer limit, asks again
     for those. An id that the service no longer has is left out, up to VANISHED of the ids."""
     west, south, east, north = bounds
+    # The MLP material is an ArcGIS small integer. LIKE on a number is invalid.
+    where = (f"{entry['field']} IN ({','.join(str(int(code)) for code, _ in legend.classes)})"
+             if entry.get("source") == "mlp-pl" else legend.where(entry["field"]))
     found = arcgis(get(f"{url}/query", data={
-        "where": legend.where(entry["field"]), "geometry": f"{west},{south},{east},{north}",
+        "where": where, "geometry": f"{west},{south},{east},{north}",
         "geometryType": "esriGeometryEnvelope", "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
         "returnIdsOnly": "true", "f": "json"}, check=arcgis))
     key, ids = found["objectIdFieldName"], sorted(found["objectIds"] or [])
