@@ -524,7 +524,11 @@ class Raster:
 
         self.paths, self.px_m, self.vocabulary = [], entry.get("px_m"), vocabulary
         for i, (name, path) in enumerate(sorted(files.items())):
-            if name.lower().endswith(".zip"):
+            if entry["source"] == "land-cover-mk-sar":
+                from . import sar_planina
+
+                path = sar_planina.unpack(path, scratch / f"sar-planina-{i}.tif")
+            elif name.lower().endswith(".zip"):
                 # Reproject many tiles from the same TIFF. Seeking inside a deflated member reinflates it.
                 with zipfile.ZipFile(path) as archive:
                     member, = [m for m in archive.namelist() if m.lower().endswith((".tif", ".tiff"))
@@ -699,6 +703,10 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
         elif entry["source"] == "cross-border-cover-ro":
             compatible = fine.copy()
             compatible[codes["marsh"], [codes["grassland"], codes["sparse"]]] = True
+        elif entry["source"] == "land-cover-mk-sar":
+            # Transitional scrub includes meadows undergoing succession.
+            compatible = fine.copy()
+            compatible[codes["scrub"], codes["grassland"]] = True
         elif entry["source"] == "topo50-lv":
             compatible = refinements({"sand": ["sparse"], "marsh": ["bog", "wet-grassland"]}, codes)
         elif entry["source"] == "forest-register-lv":
