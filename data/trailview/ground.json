@@ -1319,6 +1319,25 @@
         }
       },
       {
+        "source": "deposits-lv",
+        "protocol": "vector",
+        "field": "litologija",
+        "combine": "refine",
+        "about": "The nine sheet windows enclose the selected units. Windblown sand refines sparse ground only.",
+        "parts": {
+          "0": [20.97, 56.06, 22.38, 56.84],
+          "1": [22.36, 56.33, 24.01, 56.85],
+          "2": [23.99, 56.18, 25.64, 56.85],
+          "3": [25.61, 55.71, 27.28, 56.83],
+          "4": [27.19, 55.78, 28.19, 56.81],
+          "5": [20.65, 56.8, 22.37, 57.73],
+          "6": [22.32, 56.83, 24.0, 57.83],
+          "7": [24.0, 56.83, 25.69, 58.08],
+          "8": [25.64, 56.78, 27.98, 57.92]
+        },
+        "legend": {"match": "code", "classes": [["Eolie nogulumi", "sand"], ["Eolie  nogulumi", "sand"]]}
+      },
+      {
         "source": "deposits-im",
         "protocol": "vector",
         "field": "lex_d",
@@ -4044,6 +4063,57 @@
           "match": "prefix",
           "classes": [["30.", "alluvium-colluvium"], ["31.", "alluvium-colluvium"], ["32.", "alluvium-colluvium"]]
         }
+      },
+      {
+        "source": "bedrock-lv",
+        "protocol": "arcgis-features",
+        "field": "geol_ind",
+        "combine": "authority",
+        "on": ["limestone", "dolomite", "sandstone", "limestone-marl", "conglomerate", "schist-slate-shale"],
+        "about": "The Ogre sheet legend gives the dominant rock of these formations. Refine existing rock only where superficial cover is unresolved by the national surveys. Composite formations keep the coarser lithology.",
+        "legend": {"match": "code", "classes": [
+          ["D2ar", "sandstone"], ["D2br", "sandstone"], ["D3gj", "sandstone"], ["D3am", "sandstone"],
+          ["D3og", "sandstone"], ["D3pl", "dolomite"], ["D3dg", "dolomite"], ["D3stp", "dolomite"],
+          ["D3kt", "marl-clay"], ["D3aml", "marl-clay"]
+        ]}
+      },
+      {
+        "source": "deposits-lv",
+        "protocol": "vector",
+        "field": "sastavs",
+        "combine": "authority",
+        "about": "Only unmixed clay has a clay lithology.",
+        "parts": {
+          "0": [20.97, 56.06, 22.38, 56.84],
+          "1": [22.36, 56.33, 24.01, 56.85],
+          "2": [23.99, 56.18, 25.64, 56.85],
+          "3": [25.61, 55.71, 27.28, 56.83],
+          "4": [27.19, 55.78, 28.19, 56.81],
+          "5": [20.65, 56.8, 22.37, 57.73],
+          "6": [22.32, 56.83, 24.0, 57.83],
+          "7": [24.0, 56.83, 25.69, 58.08],
+          "8": [25.64, 56.78, 27.98, 57.92]
+        },
+        "legend": {"match": "code", "classes": [["Māls", "marl-clay"]]}
+      },
+      {
+        "source": "deposits-lv",
+        "protocol": "vector",
+        "field": "litologija",
+        "combine": "authority",
+        "about": "Mapped river and delta deposits override bedrock. Windblown sand masks the buried rock.",
+        "parts": {
+          "0": [20.97, 56.06, 22.38, 56.84],
+          "1": [22.36, 56.33, 24.01, 56.85],
+          "2": [23.99, 56.18, 25.64, 56.85],
+          "3": [25.61, 55.71, 27.28, 56.83],
+          "4": [27.19, 55.78, 28.19, 56.81],
+          "5": [20.65, 56.8, 22.37, 57.73],
+          "6": [22.32, 56.83, 24.0, 57.83],
+          "7": [24.0, 56.83, 25.69, 58.08],
+          "8": [25.64, 56.78, 27.98, 57.92]
+        },
+        "legend": {"match": "code", "classes": [["Aluviālie nogulumi", "alluvium-colluvium"], ["Aluviālie deltas nogulumi", "alluvium-colluvium"], ["Eolie nogulumi", "unknown"], ["Eolie  nogulumi", "unknown"]]}
       },
       {
         "source": "habitats-lv",
