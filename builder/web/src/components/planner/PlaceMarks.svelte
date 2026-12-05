@@ -109,11 +109,16 @@
         const discs = active && highlight ? trees.discs ??= group(true) : undefined;
         const rows = active && zoom >= ROW_LEVEL ? trees.rows ??= group(false) : undefined;
         const marks: Shown[] = [discs, rows].flatMap(tree => tree ? marksAt(tree, zoom, bounds) : []).sort((a, b) => b.lat - a.lat || a.lon - b.lon);
-        if (discs === drawn.discs && rows === drawn.rows && zoom !== drawn.zoom) {
+        // A mark that leaves slides only where this render finds its partner.
+        for (const mark of shown) delete mark.partner;
+        if (zoom !== drawn.zoom) {
             const before = new Set(shown.map(mark => mark.key)), after = new Set(marks.map(mark => mark.key));
-            // The mark at `at` that holds the seat of `mark`, when `mark` shows at `at` and that mark is among `keys`.
+            // The mark at `at` that holds the seat of `mark`, when its groups are those drawn, `mark` shows at `at` and
+            // that mark is among `keys`.
             const join = (mark: Shown, at: number, keys: Set<string>) => {
-                const tree = (mark.disc ? discs : rows)!, seat = tree.places[seatAt(tree, mark.seat, at)];
+                const tree = mark.disc ? discs : rows;
+                if (!tree || tree !== (mark.disc ? drawn.discs : drawn.rows)) return;
+                const seat = tree.places[seatAt(tree, mark.seat, at)];
                 if (tree.first[mark.seat] <= Math.floor(at) && keys.has(`${mark.key[0]}${seat.id}`)) mark.partner = [seat.lon, seat.lat];
             };
             for (const mark of marks) if (!before.has(mark.key)) join(mark, drawn.zoom, before);

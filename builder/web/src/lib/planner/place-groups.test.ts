@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CELL, DISC, FIRST_LEVEL, LINE, PER_LINE, groupPlaces, marksAt, opens, type Mark, type TilePlace } from './place-groups';
+import { CELL, DISC, FIRST_LEVEL, LINE, PER_LINE, groupPlaces, marksAt, opens, type Mark, type TilePlace, type Tree } from './place-groups';
 import { tileColumn, tileRow } from './place-index';
 import { categoryIds, poiKinds, type PlaceCategory } from './poi-kinds';
 
@@ -31,12 +31,17 @@ const icons = (mark: Mark, z: number) => {
     });
 };
 const ids = (marks: Mark[]) => marks.map(mark => mark.icons.flatMap(icon => icon.places.map(p => p.id)).sort((a, b) => a - b));
+/** The point `x` px east and `y` px south of the point 0° 0° at zoom `z`. */
+const offset = (x: number, y: number, z: number): [number, number] =>
+    [x * 360 / (512 * 2 ** z), -Math.atan(Math.sinh(y * 2 * Math.PI / (512 * 2 ** z))) * 180 / Math.PI];
+/** Just above each zoom where a join starts, and each level: the marks of a tree lie closest there. */
+const edges = (tree: Tree) => [...new Set(tree.below.filter((_, index) => tree.joins[index] >= 0))].map(z => z + 1e-9)
+    .concat(Array.from({ length: 10 }, (_, i) => FIRST_LEVEL + i));
 
 describe('place groups', () => {
     it('joins two discs at the zoom where they would touch, and not before', () => {
-        // 25 px apart at zoom 14.3 on the equator.
-        const apart = DISC * 360 / (512 * 2 ** 14.3), pair = [place(1, 'drinking_water', 0, 0), place(2, 'drinking_water', apart, 0)];
-        const tree = groupPlaces(pair, true);
+        // 25 px apart at zoom 14.3.
+        const tree = groupPlaces([place(1, 'drinking_water', 0, 0), place(2, 'drinking_water', ...offset(DISC, 0, 14.3))], true);
         expect(ids(marksAt(tree, 14.31))).toEqual([[1], [2]]);
         expect(ids(marksAt(tree, 14.29))).toEqual([[1, 2]]);
         expect(marksAt(tree, 12)).toEqual([expect.objectContaining({ key: 'd1', lon: 0, lat: 0 })]);
@@ -44,20 +49,40 @@ describe('place groups', () => {
 
     it('reaches further sideways with a row of more kinds', () => {
         // Two kinds on one point make a row of two icons; a third place 20 px right of the point or 20 px under it.
-        const step = 20 * 360 / (512 * 2 ** 17), lat = -Math.atan(Math.sinh(20 * 2 * Math.PI / (512 * 2 ** 17))) * 180 / Math.PI;
-        const rows = (lon: number, lat: number) => ids(marksAt(groupPlaces([place(1, 'viewpoint', 0, 0), place(2, 'cafe', 0, 0), place(3, 'toilets', lon, lat)], false), 17));
-        expect(rows(step, 0)).toEqual([[1, 2, 3]]);
-        expect(rows(0, lat)).toEqual([[1, 2], [3]]);
+        const rows = ([lon, lat]: number[]) => ids(marksAt(groupPlaces([place(1, 'viewpoint', 0, 0), place(2, 'cafe', 0, 0), place(3, 'toilets', lon, lat)], false), 17));
+        expect(rows(offset(20, 0, 17))).toEqual([[1, 2, 3]]);
+        expect(rows(offset(0, 20, 17))).toEqual([[1, 2], [3]]);
+    });
+
+    it('joins a row by the icons it has at that zoom', () => {
+        // A row of two icons at ±8 px gets its third kind at zoom 17, and its icons move to -16, 0 and 16 px. The
+        // supermarket under the icon at 8 px would touch the row of two at zoom 16.59, and touches the row of three at 16.41.
+        const tree = groupPlaces([place(1, 'viewpoint', 0, 0), place(2, 'cafe', 0, 0), place(3, 'toilets', ...offset(24, 0, 17)),
+            place(4, 'supermarket', ...offset(8, 15, 16.5))], false);
+        expect(ids(marksAt(tree, 16.5))).toEqual([[1, 2, 3], [4]]);
+        expect(ids(marksAt(tree, 16.4))).toEqual([[1, 2, 3, 4]]);
+        // A viewpoint gets a café 16 px to its right at zoom 17, and its row grows to the left too. The toilets 20 px to
+        // its left would touch that row from zoom 17.26, but the row starts at 17.
+        const grown = groupPlaces([place(1, 'viewpoint', 0, 0), place(2, 'cafe', ...offset(16, 0, 17)), place(3, 'toilets', ...offset(-20, 0, 17))], false);
+        expect(ids(marksAt(grown, 17.1))).toEqual([[1], [2], [3]]);
+        expect(ids(marksAt(grown, 16.9))).toEqual([[1, 2, 3]]);
+    });
+
+    it('reaches further with the count badge of a disc, up and to the right', () => {
+        // Two places on one point make a disc with a badge; a third place 30 px from that point at zoom 15.
+        const discs = ([lon, lat]: number[]) => ids(marksAt(groupPlaces([1, 2].map(id => place(id, 'drinking_water', 0, 0)).concat(place(3, 'drinking_water', lon, lat)), true), 15));
+        expect(discs(offset(21.2, -21.2, 15))).toEqual([[1, 2, 3]]);
+        expect(discs(offset(-21.2, 21.2, 15))).toEqual([[1, 2], [3]]);
     });
 
     it('keeps the marks of every zoom apart', () => {
-        for (const z of zooms) {
+        for (const z of edges(discs)) {
             const centres = marksAt(discs, z).map(mark => pixels(mark, z));
             const close = centres.flatMap((a, i) => centres.slice(i + 1).filter(b => Math.hypot(a[0] - b[0], a[1] - b[1]) < DISC - 1e-6));
             expect(centres.length).toBeGreaterThan(1);
             expect(close).toEqual([]);
         }
-        for (const z of zooms.filter(z => z >= 16)) {
+        for (const z of edges(rows).filter(z => z >= 16)) {
             const cells = marksAt(rows, z).map(mark => icons(mark, z));
             const close = cells.flatMap((a, i) => cells.slice(i + 1).filter(b => a.some(p => b.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) < CELL - 1e-6))));
             expect(close).toEqual([]);

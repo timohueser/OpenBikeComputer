@@ -22,6 +22,9 @@ export const ROW_LEVEL = 16;
 export const FIT_LEVEL = 17;
 /** The sizes in pixels of a disc with its ring (`PlaceDisc`), and of a cell and a line of a row. A line holds four cells. */
 export const DISC = 25, CELL = 16, LINE = 18, PER_LINE = 4;
+/** The count badge of a disc (`PlaceDisc`) is 14 px high, with its left end centred 10 px right of and 10 px above the
+ * centre of the disc. Its widths for one digit, two digits and "99+" leave room for a wider font. */
+const BADGE = [14, 17, 22];
 const PEAKS = new Set(['summit', 'pass']);
 
 /** A circle that a mark covers: its centre in pixels from the point of the mark, and its radius. */
@@ -37,8 +40,8 @@ export function groupPlaces(all: TilePlace[], disc: boolean): Tree {
     // Positions in pixels of a world 512 px wide at zoom 0, as MapLibre draws it: at zoom z a distance is 2^z as long.
     const x = places.map(place => tileColumn(place.lon, 0) * 512), y = places.map(place => tileRow(place.lat, 0) * 512);
     const joins = new Int32Array(count).fill(-1), below = new Float64Array(count);
-    const kinds = places.map(place => 1 << categoryIds.indexOf(place.category)), icons = new Array<number>(count).fill(1);
-    const shapes = places.map(() => footprint(disc, 1)), reaches = shapes.map(reach);
+    const kinds = places.map(place => 1 << categoryIds.indexOf(place.category)), counts = new Uint32Array(count).fill(1);
+    const sizes = new Uint8Array(count).fill(disc ? 0 : 1), shapes = places.map((_, index) => footprint(disc, sizes[index])), reaches = shapes.map(reach);
     // A group's version counts the changes of its footprint, so a pair offered before one is stale.
     const versions = new Uint32Array(count);
     let live = places.map((_, index) => index);
@@ -85,10 +88,11 @@ export function groupPlaces(all: TilePlace[], disc: boolean): Tree {
             joins[b] = a;
             below[b] = zoom;
             kinds[a] |= kinds[b];
-            // A row grows with each new kind; a disc keeps its size.
-            const size = disc ? 1 : bits(kinds[a]);
-            if (size === icons[a]) continue;
-            icons[a] = size;
+            counts[a] += counts[b];
+            // A row grows with each new kind, and a disc with each digit of its count.
+            const size = disc ? Math.min(3, String(counts[a]).length) : bits(kinds[a]);
+            if (size === sizes[a]) continue;
+            sizes[a] = size;
             shapes[a] = footprint(disc, size);
             reaches[a] = reach(shapes[a]);
             widest = Math.max(widest, reaches[a]);
@@ -135,13 +139,13 @@ export function opens(places: TilePlace[], level: number): 'place' | 'list' | 'z
     return places.length === 1 ? 'place' : places.length <= 8 || level >= FIT_LEVEL ? 'list' : 'zoom';
 }
 
-/** The circles that a mark covers: a disc, or one circle for each icon of a row, in lines of four, the block and a shorter
- * last line centred on the point. */
-function footprint(disc: boolean, icons: number): Circle[] {
-    if (disc) return [[0, 0, DISC / 2]];
-    const lines = Math.ceil(icons / PER_LINE);
-    return Array.from({ length: icons }, (_, index): Circle => {
-        const line = Math.floor(index / PER_LINE), across = Math.min(PER_LINE, icons - line * PER_LINE);
+/** The circles that a mark covers: a disc with the two ends of the badge of a count of `size` digits, or one circle for
+ * each of the `size` icons of a row, in lines of four, the block and a shorter last line centred on the point. */
+function footprint(disc: boolean, size: number): Circle[] {
+    if (disc) return size ? [[0, 0, DISC / 2], [10, -10, 7], [BADGE[size - 1] - 4, -10, 7]] : [[0, 0, DISC / 2]];
+    const lines = Math.ceil(size / PER_LINE);
+    return Array.from({ length: size }, (_, index): Circle => {
+        const line = Math.floor(index / PER_LINE), across = Math.min(PER_LINE, size - line * PER_LINE);
         return [(index % PER_LINE - (across - 1) / 2) * CELL, (line - (lines - 1) / 2) * LINE, CELL / 2];
     });
 }

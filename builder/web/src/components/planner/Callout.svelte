@@ -7,13 +7,13 @@
     import { onMount, type Snippet } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
 
-    /** The frame of a map popup: a palette on the panel colour of the theme, with a close button, Escape, and the focus, which it takes on mount
-     * unless `takeFocus` is false and gives back to the opener on close. It never takes the focus from a control that
-     * the rider chose before its first frame. Its style gives the parts of each popup one look: a `header` with a
-     * `.glyph`, the title and a `.meta` line, `.facts`, `.subs` of second actions, and a `.dock` at the bottom with the
-     * `.hint` line and the `.tiles`. The part marked `data-aim` is straight over the point of the popup. A part with
-     * `data-hint` gives its text to `children` while the pointer or the focus is on it, and one with `data-key` takes
-     * that key; Enter takes the `.go` tile. */
+    /** The frame of a map popup: a palette on the panel colour of the theme, with a close button, Escape, and the focus,
+     * which it takes on mount unless `takeFocus` is false and gives back to the opener on close, or to its map when the
+     * opener has gone. It never takes the focus from a control that the rider chose before its first frame. Its style
+     * gives the parts of each popup one look: a `header` with a `.glyph`, the title and a `.meta` line, `.facts`,
+     * `.subs` of second actions, and a `.dock` at the bottom with the `.hint` line and the `.tiles`. The part marked
+     * `data-aim` is straight over the point of the popup. A part with `data-hint` gives its text to `children` while
+     * the pointer or the focus is on it, and one with `data-key` takes that key; Enter takes the `.go` tile. */
     let { label, onClose, takeFocus = true, children }: {
         label: string;
         onClose: () => void;
@@ -26,7 +26,7 @@
     let hint = $state<Hint | null>(null);
 
     onMount(() => {
-        opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
         // The map moves this content into its popup after mounting.
         // MapLibre can focus the close button as it adds the popup.
         const frame = requestAnimationFrame(() => {
@@ -38,8 +38,10 @@
     });
 
     function close() {
+        // An opener can leave before the popup mounts or while it is open, such as the mark of a place that its pin now shows.
+        const back = opener?.isConnected ? opener : root.closest('.maplibregl-map')?.querySelector<HTMLElement>('.maplibregl-canvas');
         onClose();
-        if (opener?.isConnected) opener.focus({ preventScroll: true });
+        back?.focus({ preventScroll: true });
     }
 
     function key(event: KeyboardEvent) {
