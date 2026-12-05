@@ -1101,6 +1101,7 @@ search-training = [
 ]
 terrain-reference = [
     { name = "numpy" },
+    { name = "osmium" },
     { name = "pyproj" },
     { name = "rasterio" },
 ]
@@ -1234,6 +1235,7 @@ search-training = [
 ]
 terrain-reference = [
     { name = "numpy", specifier = "==2.5.3" },
+    { name = "osmium", specifier = "==4.3.2" },
     { name = "pyproj", specifier = "==3.8.0" },
     { name = "rasterio", specifier = "==1.5.2" },
 ]

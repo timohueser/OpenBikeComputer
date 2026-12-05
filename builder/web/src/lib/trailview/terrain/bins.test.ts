@@ -712,7 +712,7 @@ describe('the cross-section table of the ground plan', () => {
     };
 
     it('gives the half-width and the shoulder of the viewer for every class', () => {
-        const variants: Record<string, string>[] = [{}, { surface: 'asphalt' }, { surface: 'gravel' }, { surface: 'dirt' }, { surface: 'grass' }, { tracktype: 'grade1' }, { tracktype: 'grade2' }, { tracktype: 'grade3' }];
+        const variants: Record<string, string>[] = [{}, { surface: 'asphalt' }, { surface: 'gravel' }, { surface: 'dirt' }, { surface: 'grass' }, { tracktype: 'grade1' }, { tracktype: 'grade2' }, { tracktype: 'grade3' }, { width: '4.5 m' }, { width: '13500' }];
         for (const name of Object.keys(CLASS_RULES)) for (const variant of variants) for (const town of [false, true]) {
             const base: Record<string, string> = name === 'rack' ? { railway: 'rail', rack: 'yes' } : TRACKS.includes(name) ? { railway: name } : { highway: name };
             const tags = { ...base, ...variant }, track = !tags.highway, path = PATHS.includes(name);

@@ -2,6 +2,9 @@
 
 The coverage is geographic (ETRS89), so its subsets carry the `long` and `lat` axis labels
 the capabilities document names, and not `x` and `y`.
+
+The coverage declares no nodata and answers 0 for the sea and for the gaps of its flights, such as
+below the cliff tops of the Galician coast, so 0 is the row's void.
 """
 
 from .protocols import Wcs20Source
@@ -18,4 +21,5 @@ ES = Wcs20Source(
     coverage="Elevacion4258_5",
     epsg=4326,
     axes=("long", "lat"),
+    void=0.0,
 )
