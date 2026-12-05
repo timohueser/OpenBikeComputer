@@ -134,9 +134,8 @@ A feature starts at the lower mode minimum zoom of its overlay index feature, at
 planner shows access from the `MODE_minzoom` of its travel mode. A line names only the routes that
 start at or below the tile zoom. Lines with equal properties join where exactly two of them meet.
 At zoom 14 a point of a line within a unit of a point of the basemap's line of the road under it
-moves onto that point. Between two such points that are neighbours on the basemap's line, the line
-keeps only its points farther than 3 tile units from their segment; elsewhere it is simplified by a
-unit.
+moves onto that point. Between two such points where one lies on a segment of the basemap's lines
+from the other, the line is simplified by 3 tile units; elsewhere by a unit.
 The `routes` layer of a tile holds each route that its lines name. A tile with no features is
 absent.
 

@@ -110,18 +110,22 @@ class OverlayArchive(unittest.TestCase):
         # The point of a tile unit, from the corner of its tile at zoom 14 + 12.
         place = lambda x, y: tuple(geo.tile_bounds(26, tile[0] * mvt.EXTENT + x, tile[1] * mvt.EXTENT + y)[::3])
         # The basemap drops the route's points before the corner, up to 2.6 units beside its line, though a crossing road
-        # keeps a point there. It rounds the corner a unit east of the route's rounding.
-        route = [(1000, 1000), (1500, 1498), (1501, 1499), (1700, 1703), (2000, 2000), (3000, 2000)]
-        road, crossing = [(1000, 1000), (2001, 2000), (3000, 2000)], [(1000, 2000), (1500, 1498), (2000, 1000)]
+        # keeps a point there. It rounds the corner a unit east of the route's rounding, and drops the point where the
+        # route turns onto a side road. Past the side road the route keeps its own points.
+        route = [(1000, 1000), (1500, 1498), (1501, 1499), (1700, 1703), (2000, 2000), (2500, 2002), (3000, 2000),
+                 (3000, 2500), (3000, 3000), (3002, 3250), (3000, 3500)]
+        road, crossing = [(1000, 1000), (2001, 2000), (4000, 2000)], [(1000, 2000), (1500, 1498), (2000, 1000)]
+        side = [(3000, 2000), (3000, 3000)]
         with tempfile.TemporaryDirectory() as directory:
             target, base = Path(directory) / "overlays.pmtiles", Path(directory) / "basemap.pmtiles"
             index(Path(directory) / "overlays.sqlite", {1: {"id": 1, "kind": "cycling", "rank": 4, "ref": "EV6", "symbol": ""}},
                   [(1, 10, [place(*point) for point in route])], {1: {"rank": 4, "ref": "EV6", "road": "", "routes": [1]}},
                   [("cycling", 14, 14, 1, 1)])
-            basemap(base, tile, [road, crossing])
+            basemap(base, tile, [road, crossing, side])
             overlays.derive(Path(directory) / "overlays.sqlite", base, target, "© OpenStreetMap contributors")
             with target.open("rb") as stream:
-                self.assertEqual(list(mvt.lines(gzip.decompress(Reader(MmapSource(stream)).get(14, *tile)), "cycling")), [road])
+                self.assertEqual(list(mvt.lines(gzip.decompress(Reader(MmapSource(stream)).get(14, *tile)), "cycling")),
+                                 [[(1000, 1000), (2001, 2000), (3000, 2000), (3000, 3000), (3002, 3250), (3000, 3500)]])
 
 
 if __name__ == "__main__":
