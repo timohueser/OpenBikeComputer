@@ -21,6 +21,7 @@ BLOCK_PX = BLOCK_TILES * TILE_PX
 NODATA = -32768
 MEAN_NODATA = -(1 << 31)  # the nodata of a mean tile, `int32` decimetres
 DEGREE = 1_000_000  # µdeg per degree
+METRES_PER_DEGREE = 111_320.0  # metres of one degree of latitude
 
 # The world box, in µdeg. A tile outside it is a bug in the caller, not a coverage edge.
 WORLD = (-180 * DEGREE, -90 * DEGREE, 180 * DEGREE, 90 * DEGREE)

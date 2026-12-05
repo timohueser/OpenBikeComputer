@@ -2,6 +2,7 @@
     import type { Snippet } from 'svelte';
     import Card from '../../lib/ui/Card.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
+    import ClimbShape from './ClimbShape.svelte';
     import { townName } from '../../lib/planner/point-names';
     import type { RouteSummary } from '../../lib/library/records';
     import { distanceIn, formatAlong, formatDistance, formatHeight, formatPercent } from '../../lib/settings/format';
@@ -13,9 +14,9 @@
     import { kindLabel } from '../../lib/planner/search/presentation';
 
     /** The left card of the Route page: the numbers of the stored summary, then the days, the climbs and the waypoints
-     * of the calculated line, or the routing error. The opened climb is the selected part of the page. A summary with no
-     * time shows "–" for it. */
-    let { summary, trip, line, facts, error, changed, opened, onopen, lead, more, foot }: {
+     * of the calculated line, or the routing error. A climb that is the selected part of the page is open. A summary with
+     * no time shows "–" for it. */
+    let { summary, trip, line, facts, error, changed, part, onpart, hover = $bindable(null), lead, more, foot }: {
         summary: RouteSummary | null;
         trip: Trip;
         /** The calculated line, which `facts` belongs to. */
@@ -24,8 +25,11 @@
         error?: string;
         /** The calculated line differs from the stored summary. */
         changed: boolean;
-        opened?: Climb;
-        onopen: (climb: Climb | undefined) => void;
+        /** The selected part, as shares of the line. */
+        part: [number, number] | null;
+        onpart: (part: [number, number] | null) => void;
+        /** The stretch of the climb under the pointer, here or in the elevation row. */
+        hover?: [number, number] | null;
         /** A line over the numbers. */
         lead?: string;
         /** After the numbers. */
@@ -34,8 +38,12 @@
         foot?: Snippet;
     } = $props();
 
-    // A climb of an earlier line or route does not stay open.
-    const shownClimb = $derived(opened && facts?.climbs.includes(opened) ? opened : undefined);
+    const total = $derived(line ? planView(trip, line).total : 0);
+    const stretch = (climb: Climb): [number, number] => [climb.from / total, climb.to / total];
+    const climbIn = (wanted: [number, number] | null) =>
+        wanted ? facts?.climbs.find(climb => stretch(climb).every((end, i) => Math.abs(end - wanted[i]) < 1e-9)) : undefined;
+    const shownClimb = $derived(climbIn(part));
+    const litClimb = $derived(climbIn(hover));
     const days = $derived(facts && facts.days.length > 1 ? facts.days : undefined);
     const ends = $derived(orderedRoutePoints(trip));
     const finish = $derived(trip.loop ? ends[0] : ends.at(-1));
@@ -56,25 +64,33 @@
 {/snippet}
 
 {#snippet climbRow(climb: Climb)}
-    {@const numbers = `${at(climb.from)} · ${formatDistance((climb.to - climb.from) * 1000)} · ${grade(climb)}`}
-    <li class="climb">
-        <button type="button" onclick={() => onopen(climb)}>
-            <span>
-                {#await townName(climb.top)}
-                    <strong>{numbers}</strong>
-                {:then name}
-                    {#if name}<strong>To {name}</strong><small>{numbers}</small>{:else}<strong>{numbers}</strong>{/if}
-                {/await}
+    {@const [from, to] = stretch(climb)}
+    {@const unlight = () => { if (hover?.[0] === from && hover[1] === to) hover = null; }}
+    <!-- A row that goes under the pointer, such as when Escape closes the climb, gets no `pointerleave`. -->
+    <li class="climb" class:lit={climb === litClimb}>
+        <button type="button" aria-current={climb === shownClimb || undefined}
+            onpointerenter={() => hover = [from, to]} onpointerleave={unlight}
+            onclick={() => { unlight(); onpart([from, to]); }} {@attach () => unlight}>
+            <span class="shape">{#if line}<ClimbShape {line} {from} {to} />{/if}</span>
+            <span class="about">
+                <span class="head">
+                    <strong>{#await townName(climb.top)}Climb{:then name}{name ? `To ${name}` : 'Climb'}{/await}</strong>
+                    <span class="grade">{grade(climb)}</span>
+                </span>
+                <small>{at(climb.from)} · {formatDistance((climb.to - climb.from) * 1000)} · {formatHeight(climb.ascent)} up</small>
             </span>
-            <Icon name="chevron" size={14} />
         </button>
     </li>
 {/snippet}
 
+{#snippet climbList(climbs: Climb[])}
+    <h3>Climbs</h3>
+    <ul class="climbs">{#each climbs as climb (climb.from)}{@render climbRow(climb)}{/each}</ul>
+{/snippet}
+
 {#snippet climbCard(climb: Climb, line: RoutingLine)}
-    {@const total = planView(trip, line).total}
     {@const top = profileHeightAt(climb.to / total, profileSamples(line))}
-    <button type="button" class="back" onclick={() => onopen(undefined)}>‹ Climbs</button>
+    <button type="button" class="back" onclick={() => onpart(null)}>‹ Climbs</button>
     {#await townName(climb.top)}
         <h3 class="climb-name">Climb</h3>
     {:then name}
@@ -88,10 +104,7 @@
         {@render number(`Steepest ${formatDistance(STEEPEST_KM * 1000)}`, formatPercent(climb.steepest))}
         {@render number('Top', top === null ? '–' : formatHeight(top))}
     </dl>
-    {#if facts && facts.climbs.length > 1}
-        <h3>Other climbs</h3>
-        <ul class="rows">{#each facts.climbs.filter(other => other !== climb) as other (other.from)}{@render climbRow(other)}{/each}</ul>
-    {/if}
+    {#if facts && facts.climbs.length > 1}{@render climbList(facts.climbs)}{/if}
 {/snippet}
 
 <div class="facts">
@@ -134,15 +147,9 @@
                         {/if}
                     {/each}
                 </ol>
-                {#if facts.climbs.length}
-                    <h3>Climbs</h3>
-                    <ul class="rows">{#each facts.climbs as climb (climb.from)}{@render climbRow(climb)}{/each}</ul>
-                {/if}
+                {#if facts.climbs.length}{@render climbList(facts.climbs)}{/if}
             {:else}
-                {#if facts.climbs.length}
-                    <h3>Climbs</h3>
-                    <ul class="rows">{#each facts.climbs as climb (climb.from)}{@render climbRow(climb)}{/each}</ul>
-                {/if}
+                {#if facts.climbs.length}{@render climbList(facts.climbs)}{/if}
                 {#if facts.stops.length}
                     <h3>Waypoints</h3>
                     <ol class="rows">{#each facts.stops as stop (stop.point.id)}{@render pin(stop, [about(stop.point), at(stop.km)].filter(Boolean).join(' · '))}{/each}</ol>
@@ -235,6 +242,10 @@
     .rows .lead {
         min-width: 0;
     }
+    /* The light of a climb reaches past the text, into the padding of the card. */
+    .climbs {
+        margin: 4px -8px 0;
+    }
     .climb {
         padding: 0;
     }
@@ -246,19 +257,45 @@
     }
     .climb button {
         display: flex;
+        gap: 12px;
         align-items: center;
-        justify-content: space-between;
-        gap: 8px;
         width: 100%;
-        padding: 9px 0;
+        padding: 7px 8px;
+        border-radius: 8px;
     }
-    .climb button > span {
+    /* As a place of the planner's results: one light for the pointer, the profile and the open climb. */
+    .climb button:hover, .climb.lit button, .climb button[aria-current] {
+        background: var(--parchment-2);
+    }
+    .shape {
+        flex: none;
+        width: 52px;
+        height: 34px;
+        overflow: hidden;
+        border-radius: 6px;
+        background: color-mix(in srgb, var(--ink) 4%, var(--panel));
+    }
+    .about {
         display: flex;
+        flex: 1;
         flex-direction: column;
         gap: 2px;
+        min-width: 0;
     }
-    .climb button:hover strong {
-        text-decoration: underline;
+    .head {
+        display: flex;
+        gap: 8px;
+        align-items: baseline;
+        justify-content: space-between;
+    }
+    .head strong {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+    .grade {
+        flex: none;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
     }
     .back {
         align-self: flex-start;

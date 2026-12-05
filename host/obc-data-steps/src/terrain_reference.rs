@@ -6,8 +6,9 @@
 //! the GLO-30 bias of each model (`crate::terrain_bias`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use obc_bake::coverage::Coverage;
@@ -18,10 +19,8 @@ use obc_data::sources::Source;
 use obc_dem::reference::TILE_LOG2;
 use obc_map_core::grid::{cells_intersecting, CellId, GRID_ORIGIN};
 
-use crate::device::box_poly;
-use crate::prepared_tiles::{
-    self, outline, outlines, pinned, poly, read_on_day, regions, reuse, Tile, IN_A_ROW, RUNNING,
-};
+use crate::device::{box_poly, EXTRACTS};
+use crate::prepared_tiles::{self, held, outlines, pinned, poly, read_on_day, regions, reuse, Tile, IN_A_ROW, RUNNING};
 use crate::terrain_bias::Made;
 
 /// The id of the prepared source.
@@ -74,7 +73,7 @@ impl Prepared for TerrainReference {
     }
 
     fn revision(&self) -> u32 {
-        1
+        2
     }
 
     fn reads(&self, source: &Source) -> bool {
@@ -82,8 +81,8 @@ impl Prepared for TerrainReference {
     }
 
     /// The models with a tile in a block that the boxes of the region meet, else those of its
-    /// countries and each model whose `extent` meets one of theirs, the polygons of their areas
-    /// and the land polygons.
+    /// countries and each model whose `extent` meets one of theirs, the polygons of their areas,
+    /// the extracts that hold the borders of their countries, and the land polygons.
     /// The two pools of the blocks that the boxes meet, and `index.json`, are the files at most.
     fn plan(
         &self,
@@ -107,7 +106,7 @@ impl Prepared for TerrainReference {
             .filter(|model| countries.contains(&country(model)))
             .filter_map(|model| model.extent)
             .collect();
-        let (mut inputs, mut blocks) = (Vec::new(), BTreeSet::new());
+        let (mut inputs, mut blocks, mut bordered) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
         for model in models(planning.sources) {
             if met.is_some() {
                 let tiles = model_tiles(model, met.as_ref())?;
@@ -119,7 +118,17 @@ impl Prepared for TerrainReference {
                 continue;
             }
             inputs.push(Wanted { source: model.id.clone(), version: None, params: Vec::new() });
-            inputs.extend(model.areas.iter().map(|area| poly(area, None)));
+            for area in &model.areas {
+                inputs.push(held(planning.store, poly(area, None))?);
+            }
+            if !model.areas.is_empty() {
+                bordered.insert(prefix(model));
+            }
+        }
+        for country in bordered {
+            for area in border_areas(planning.sources, country) {
+                inputs.push(held(planning.store, extract(&area, None))?);
+            }
         }
         if !inputs.is_empty() {
             inputs.push(Wanted { source: obc_bake::step::LAND.into(), version: None, params: Vec::new() });
@@ -137,8 +146,10 @@ impl Prepared for TerrainReference {
         // The blocks that the outlines of the region meet; every block for a version of everything.
         let met: Option<BTreeSet<CellId>> =
             outlines(job)?.map(|outlines| outlines.iter().flat_map(|outline| outline.cells(BLOCK_LOG2)).collect());
-        // The models of each tile of those blocks, in the order of `data/sources.toml`.
+        // The models of each tile of those blocks, in the order of `data/sources.toml`, and the
+        // polygon files of the areas of each model, which the fetch cuts the model to.
         let mut keys: BTreeMap<CellId, Vec<String>> = BTreeMap::new();
+        let mut polygons: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
         for model in models(job.sources()) {
             let mut tiles = model_tiles(model, met.as_ref())?;
             if tiles.is_empty() {
@@ -147,7 +158,10 @@ impl Prepared for TerrainReference {
             if !model.areas.is_empty() {
                 let mut inside = BTreeSet::new();
                 for area in &model.areas {
-                    inside.extend(outline(job, area)?.cells(TILE_LOG2.into()));
+                    let path = pinned(job, area, |version| poly(area, version))?;
+                    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                    inside.extend(Coverage::parse_poly(&text)?.cells(TILE_LOG2.into()));
+                    polygons.entry(key(model).into()).or_default().push(path);
                 }
                 tiles.retain(|tile| inside.contains(tile));
             }
@@ -162,6 +176,14 @@ impl Prepared for TerrainReference {
             let marks = job.state.join("tiles");
             let made = |tile: &CellId| marks.join(format!("{}.tiles", name(&block(tile)))).exists();
             keys.retain(|tile, _| near.contains(tile) || made(tile));
+        }
+        // The border of the country of each model with areas, made once per prepare.
+        let mut borders: BTreeMap<&str, PathBuf> = BTreeMap::new();
+        for model in keys.values().flatten().filter(|model| polygons.contains_key(*model)) {
+            let country = model.split('-').next().unwrap_or_default();
+            if !borders.contains_key(country) {
+                borders.insert(country, border(job, self.ingest, country)?);
+            }
         }
         let region: BTreeSet<CellId> = keys.keys().map(block).collect();
         let mut limits = limits(job.sources(), &keys);
@@ -178,8 +200,10 @@ impl Prepared for TerrainReference {
             })
             .collect();
         let mut of: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut models_of: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
         for (tile, models) in &keys {
             of.entry(name(&block(tile))).or_default().push(format!("{:04}-{:04}={}", tile.i, tile.j, models.join(",")));
+            models_of.entry(name(&block(tile))).or_default().extend(models.iter().map(String::as_str));
         }
         let digests = prepared_tiles::make(job, &tiles, RUNNING, IN_A_ROW, |job, name| {
             let mut command = (self.ingest)(job.root)?;
@@ -188,6 +212,20 @@ impl Prepared for TerrainReference {
             command.arg(job.state.join("raw").join(name)).arg("--out").arg(&job.work);
             // The summit check of each model, once per prepare, and a file a whole region is in.
             command.arg("--shared").arg(job.state.join("shared"));
+            let mut countries = BTreeSet::new();
+            for &model in &models_of[name] {
+                for path in polygons.get(model).into_iter().flatten() {
+                    let mut outline = OsString::from(format!("{model}="));
+                    outline.push(path);
+                    command.arg("--outline").arg(outline);
+                    countries.insert(model.split('-').next().unwrap_or_default());
+                }
+            }
+            for country in countries {
+                let mut border = OsString::from(format!("{country}="));
+                border.push(&borders[country]);
+                command.arg("--border").arg(border);
+            }
             Ok(command)
         })?;
         // A block outside the region is the block of the version before.
@@ -357,7 +395,44 @@ fn model_tiles(model: &Source, met: Option<&BTreeSet<CellId>>) -> Result<BTreeSe
 /// The country of a national model: the first part of its key is the ISO 3166-1 code, so
 /// `dtm-de-by` is of `DE`.
 fn country(model: &Source) -> String {
-    key(model).split('-').next().unwrap_or_default().to_uppercase()
+    prefix(model).to_uppercase()
+}
+
+/// The first part of the key of a national model: `dtm-de-by` gives `de`.
+fn prefix(model: &Source) -> &str {
+    key(model).split('-').next().unwrap_or_default()
+}
+
+/// The fetch of the Geofabrik extract of `area`.
+fn extract(area: &str, version: Option<String>) -> Wanted {
+    Wanted { source: EXTRACTS.into(), version, params: vec![("area".into(), area.into())] }
+}
+
+/// The Geofabrik areas whose extracts hold the border of `country` (`de`): the country level of the
+/// areas of its models, so `europe/germany/bayern` is read as `europe/germany`.
+fn border_areas(sources: &[Source], country: &str) -> BTreeSet<String> {
+    models(sources)
+        .filter(|model| prefix(model) == country)
+        .flat_map(|model| &model.areas)
+        .map(|area| area.split('/').take(2).collect::<Vec<_>>().join("/"))
+        .collect()
+}
+
+/// The border of `country` (`de`), which `ingest.py border` writes once per prepare into the state
+/// from the extracts of [`border_areas`]: the blocks read it and never an extract.
+fn border(job: &mut Job, ingest: fn(&Path) -> Result<Command, String>, country: &str) -> Result<PathBuf, String> {
+    let path = job.state.join("borders").join(format!("{country}.poly"));
+    if path.exists() {
+        return Ok(path);
+    }
+    let mut command = ingest(job.root)?;
+    command.args(["border", "--country", &country.to_uppercase(), "--out"]).arg(&path);
+    for area in border_areas(job.sources(), country) {
+        let file = pinned(job, &format!("{EXTRACTS} {area}"), |version| extract(&area, version))?;
+        command.arg("--extract").arg(file);
+    }
+    job.program(&mut command)?;
+    Ok(path)
 }
 
 /// The key of a national model: `dtm-ch` is `ch`.
@@ -422,13 +497,16 @@ mod tests {
     /// `works` once it holds a raw file there. A block with a file `none-<block>` has no height, one
     /// with `fail-<block>` fails, and one with `once-<block>` fails once. One with `wait-<block>` waits until `works` has as many lines
     /// as that file says, and one with `hold-<block>` runs until a signal stops it. Each tile of a
-    /// block gets its models as sources. `index-terrain` writes the sources that it gets and a bias of
-    /// `xx`, and logs `over` with a `--base`, unless `fail-index` exists.
+    /// block gets its models as sources, and a fetch with a `--border` logs them to `borders`. `border`
+    /// writes its `--out`. `index-terrain` writes the sources that it gets and a bias of `xx`, and logs
+    /// `over` with a `--base`, unless `fail-index` exists.
     const INGEST: &str = r#"case "$1" in
 fetch)
     shift; tiles=""; while [ "$1" != --block ]; do tiles="$tiles $1"; shift; done
     b="$2"; work="$4"; out="$6"
     echo "fetch $b$tiles" >> calls
+    borders="$(printf ' %s' "$@" | grep -o -- ' --border [^ ]*' | tr -d '\n')"
+    [ -n "$borders" ] && echo "$b$borders" >> borders
     # As `ingest.py fetch` does, it removes its `--work` when it ends, also on SIGTERM.
     trap 'rm -rf "$work"' EXIT && trap 'exit 143' TERM
     mkdir -p "$work" && touch "$work/raw.tif" && echo "$work" >> works
@@ -449,6 +527,10 @@ fetch)
     done
     echo '}' >> "$out/$b.tiles"
     echo "mean of $b" > "$out/$b.mean.sha256" && echo "pixels of $b" > "$out/$b.sha256" ;;
+border)
+    echo "border $3" >> calls
+    while [ $# -gt 0 ]; do case "$1" in --out) out="$2" ;; esac; shift; done
+    mkdir -p "$(dirname "$out")" && echo border > "$out" ;;
 index-terrain)
     over=""; case " $* " in *" --base "*) over=" over" ;; esac
     echo "$1$over" >> calls
@@ -944,7 +1026,7 @@ esac
     "#;
 
     #[test]
-    fn the_review_names_the_models_of_the_blocks_of_the_boxes_with_the_polygons_of_their_areas_and_of_land() {
+    fn the_review_names_the_models_of_the_blocks_of_the_boxes_the_polygons_and_extracts_of_their_areas_and_land() {
         let fixture = Fixture::with("terrain-plan", &format!("{EAST}\n{MORE}"));
         let (store, http) = (Store::at(fixture.temp.0.join("plan-store")), Http::new());
         let planning = obc_data::prepared::Planning { store: &store, http: &http, sources: &fixture.sources };
@@ -961,12 +1043,63 @@ esac
                 [input.wanted.source.clone(), params.join(",")].join(" ").trim().to_string()
             })
             .collect();
-        assert_eq!(named, ["dtm-xx", "dtm-yy", "dtm-zz", "geofabrik-poly area=europe/zz", "land-polygons"]);
+        assert_eq!(
+            named,
+            [
+                "dtm-xx",
+                "dtm-yy",
+                "dtm-zz",
+                "geofabrik-poly area=europe/zz",
+                "geofabrik-extracts area=europe/zz",
+                "land-polygons"
+            ]
+        );
         assert_eq!(plan.files, Some(3), "the two pools of one block and the index");
         // Without boxes, the run reads the polygons of the region: the review cannot count the files.
         let geofabrik = "name = \"G\"\nkind = \"geofabrik\"\nareas = [\"europe/zz\"]\n".to_string();
         let scope = Scope { region: "g".into(), definitions: [("g".to_string(), geofabrik)].into() };
         assert_eq!(producer.plan(&planning, terrain, Some(&scope), &[]).unwrap().files, None);
+    }
+
+    #[test]
+    fn a_country_border_is_made_once_from_its_stored_extract_and_given_to_each_block_of_its_models() {
+        let geofabrik = ["poly", "extracts"].map(|kind| {
+            format!(
+                "[[source]]\nid = \"geofabrik-{kind}\"\nkind = \"data\"\nlicence = \"ODbL-1.0\"\n\
+                 attribution = \"Test\"\nversion = \"date\"\nkeep = \"store\"\nredistribute = true\n\
+                 fetch = {{ kind = \"geofabrik\", url = \"https://example.org/{{area}}.{kind}\" }}\n"
+            )
+        });
+        let fixture = Fixture::with("terrain-border", &format!("{EAST}\n{MORE}\n{}", geofabrik.join("\n")));
+        let area = [("area".to_string(), "europe/zz".to_string())];
+        let poly = box_poly(&Bbox { west: 9.15, south: 46.2, east: 9.3, north: 46.3 });
+        let stored = |source: &str, version: &str, name: &str, bytes: &str| {
+            crate::device::tests::fetched(&fixture.store, source, version, &area, &[(name.into(), bytes.into())])
+        };
+        stored(crate::device::POLY, "2026-09-30", "zz.poly", &poly);
+        stored(EXTRACTS, "2026-09-29", "zz.osm.pbf", "pbf");
+        // A newer record whose file was cleaned out: the run reads the older one and asks no server.
+        stored(EXTRACTS, "2026-09-30", "zz.osm.pbf", "cleaned");
+        let cleaned = fixture.store.snapshot(EXTRACTS, "2026-09-30").unwrap().unwrap();
+        fs::remove_file(fixture.store.object(&cleaned.files[0].sha256)).unwrap();
+        let (done, calls, _, _) = fixture.version("2026-10-01", boxed(8.9, 46.1, 9.4, 46.5));
+        done.unwrap();
+        let pins = fs::read_to_string(fixture.state().join("polygons.json")).unwrap();
+        assert!(pins.contains(r#""geofabrik-extracts europe/zz":"2026-09-29""#), "{pins}");
+        assert_eq!(calls.iter().filter(|call| call.starts_with("border")).collect::<Vec<_>>(), ["border ZZ"]);
+        let with_zz: BTreeSet<&str> = calls
+            .iter()
+            .filter(|call| call.starts_with("fetch ") && call.contains("zz"))
+            .map(|call| call.split(' ').nth(1).unwrap())
+            .collect();
+        let path = fixture.state().join("borders/zz.poly");
+        let logged = fs::read_to_string(fixture.root().join("borders")).unwrap();
+        let given: BTreeSet<&str> = logged
+            .lines()
+            .map(|line| line.strip_suffix(&format!(" --border zz={}", path.display())).expect(line))
+            .collect();
+        assert!(!with_zz.is_empty() && calls.iter().any(|call| call.starts_with("fetch ") && !call.contains("zz")));
+        assert_eq!(given, with_zz, "the blocks of `zz` and no other get its border");
     }
 
     #[test]

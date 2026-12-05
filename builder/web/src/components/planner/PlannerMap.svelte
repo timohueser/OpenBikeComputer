@@ -12,7 +12,7 @@
     import { mapIcon } from "../../lib/planner/map-icons";
     import { placeCategories, type PlaceCategory } from "../../lib/planner/poi-kinds";
     import { poiPlace } from "../../lib/planner/place-index";
-    import { FIT_LEVEL, LAST_LEVEL, opens, type TilePlace } from "../../lib/planner/place-groups";
+    import { FIT_LEVEL, opens, type TilePlace } from "../../lib/planner/place-groups";
     import type { Place } from "../../lib/planner/editor";
     import { coordinateAt, kilometres, nearestOnScreen, nearestProgress, routeSlice } from "../../lib/planner/geo";
     import type { Coordinate, MapPoint, MapSegment, MapTown } from "../../lib/planner/map-types";
@@ -451,7 +451,7 @@
         return { legEndId: best.line.legEndId, day: best.line.day, coordinate: [at.lng, at.lat] };
     }
 
-    const level = () => Math.min(LAST_LEVEL, Math.floor(map!.getZoom()));
+    const level = () => Math.floor(map!.getZoom());
     const asPlace = (place: TilePlace) => poiPlace(place.id, place.kind, place.name, [place.lon, place.lat])!;
 
     /** A click on the places of a mark opens the place, lists the places in the callout, or fits the map to them. */
@@ -822,10 +822,16 @@
         return nearestProgress(coordinates, [at.lng, at.lat]);
     }
 
+    // The route points have pins only while the route shows.
+    const pinPoints = $derived(points.filter((point) => showRoute || point.kind === "place" || point.kind === "marker"));
+    // A place that a shown pin stands for, such as a visit, has no mark, so no group counts it.
+    const pinnedPlaces = $derived(pinPoints.filter(point => point.id === selectedId || pinLook(week, point) !== "hidden")
+        .flatMap(point => point.placeId ?? (point.kind === "place" ? [point.id] : [])));
+
     // Keep unchanged marker elements mounted through searches and day selection.
     $effect(() => {
         if (!map || draggingPin) return;
-        const shown = points.filter((point) => showRoute || point.kind === "place" || point.kind === "marker");
+        const shown = pinPoints;
         const ids = new Set(shown.map(point => point.id));
         for (const [id, pin] of pins) if (!ids.has(id)) { pin.marker.remove(); pins.delete(id); }
         let nightNumber = 0;
@@ -930,7 +936,7 @@
 <div class="map-frame" data-map-theme={theme} bind:clientWidth={frameWidth} bind:clientHeight={frameHeight}>
     <div class="map-canvas" bind:this={container} aria-label="Route map" aria-busy={loading && !failure}></div>
     {#if map}
-        <PlaceMarks {map} {ready} {theme} url={config.places} kinds={placeKinds} highlight={highlightedKind} still={!!drawing || !!onPick} onOpen={openMark} />
+        <PlaceMarks {map} {ready} {theme} url={config.places} kinds={placeKinds} highlight={highlightedKind} pinned={pinnedPlaces} still={!!drawing || !!onPick} onOpen={openMark} />
     {/if}
     <div class="popup-storage"><div bind:this={popupContent}>
         {#if placeList}
