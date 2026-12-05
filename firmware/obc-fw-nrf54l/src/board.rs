@@ -115,19 +115,19 @@ pub(crate) fn restart() -> ! {
     reset()
 }
 
-/// The failed-boot count the bootloader wrote at this entry; 0 when the word fails its check, as
-/// after a probe flash without the bootloader.
-pub(crate) fn read_count() -> u32 {
+/// The failed-boot count and report the bootloader left for this boot; 0 and nothing to report
+/// when the word fails its check, as after a probe flash without the bootloader.
+pub(crate) fn read_count() -> (u32, obc_dfu::count::Report) {
     let word = obc_dfu::COUNT_WORD as *const [u8; obc_dfu::count::WORD_LEN];
     // SAFETY: as in `write_count`.
-    obc_dfu::count::decode(&unsafe { word.read_volatile() }).unwrap_or(0)
+    obc_dfu::count::decode(&unsafe { word.read_volatile() }).unwrap_or((0, obc_dfu::count::Report::Plain))
 }
 
 /// Writes the failed-boot word, which the bootloader reads at its next entry.
 pub(crate) fn write_count(attempts: u32) {
     let word = obc_dfu::COUNT_WORD as *mut [u8; obc_dfu::count::WORD_LEN];
     // SAFETY: the word is the first bytes of SRAM, which neither image links (`build.rs`).
-    unsafe { word.write_volatile(obc_dfu::count::encode(attempts)) }
+    unsafe { word.write_volatile(obc_dfu::count::encode(attempts, obc_dfu::count::Report::Plain)) }
 }
 
 /// Turn on the M33's instruction cache in front of RRAM. Nothing else does: it resets to off, and

@@ -1,8 +1,8 @@
 //! The ladder over every count: the band 1–155, the counts on either side of it, and the largest.
 
 use obc_dfu::{
-    ladder, may_fall_back, previous, safe_mode, AttemptLines, BootState, LastOutcome, OutcomeKind, Rung, SafeCause,
-    ATTEMPT_LINES, LAST_PARK,
+    count::Report, ladder, may_fall_back, previous, safe_mode, AttemptLines, BootState, Rung, SafeCause, ATTEMPT_LINES,
+    LAST_PARK,
 };
 
 use crate::boot_state::{header, page_with_lines, staged};
@@ -178,21 +178,14 @@ fn a_failure_falls_back_only_before_any_line_write() {
 /// Safe mode opens from 4 on, or below it when Back was held. A 4 right after a rollback is the
 /// rollback's own count; any later count is a crash loop.
 #[test]
-fn safe_mode_opens_at_four_or_by_back() {
-    let reverted = BootState::Idle {
-        installed: Some(header("v1", 2)),
-        previous: None,
-        last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, generation: 0 }),
-    };
-    for state in [idle(true), trial(true), reverted.clone()] {
-        for n in 0..=LAST_PARK {
-            let crash = match n {
-                0..=3 => None,
-                4 if state == reverted => Some(SafeCause::Reverted),
-                _ => Some(SafeCause::Crashed),
-            };
-            assert_eq!(safe_mode(&state, n, false), crash, "count {n}, {state:?}");
-            assert_eq!(safe_mode(&state, n, true), crash.or(Some(SafeCause::BackHeld)), "count {n}, Back held");
+fn safe_mode_opens_at_four_on_a_report_or_by_back() {
+    for n in 0..=LAST_PARK {
+        let crash = (n >= 4).then_some(SafeCause::Crashed);
+        assert_eq!(safe_mode(n, Report::Plain, false), crash, "count {n}");
+        assert_eq!(safe_mode(n, Report::Plain, true), crash.or(Some(SafeCause::BackHeld)), "count {n}, Back held");
+        for back_held in [false, true] {
+            assert_eq!(safe_mode(n, Report::Reverted, back_held), Some(SafeCause::Reverted));
+            assert_eq!(safe_mode(n, Report::RevertFailed, back_held), Some(SafeCause::RevertFailed));
         }
     }
 }

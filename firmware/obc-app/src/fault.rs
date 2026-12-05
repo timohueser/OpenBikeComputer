@@ -112,6 +112,7 @@ impl BootRecovery {
 pub enum SafeCause {
     Crashed,
     Reverted,
+    RevertFailed,
     BackHeld,
 }
 
@@ -132,8 +133,8 @@ pub enum SafeAction {
 }
 
 /// Safe mode: the cause, the ways out as rows, and the computer as a row of the same list. It is
-/// drawn before settings are read, in English like the boot faults. While a map is received the
-/// ways out are greyed out.
+/// drawn before settings are read, in English like the boot faults. While the store takes a
+/// transfer the ways out are greyed out.
 #[derive(Debug)]
 pub struct SafeMode {
     cause: SafeCause,
@@ -142,6 +143,8 @@ pub struct SafeMode {
     running: crate::dfu::Version,
     previous: Option<crate::dfu::Version>,
     computer: Computer,
+    /// The store takes a transfer.
+    busy: bool,
     on_previous: bool,
     hold: f32,
 }
@@ -149,27 +152,32 @@ pub struct SafeMode {
 impl SafeMode {
     pub fn new(cause: SafeCause, attempts: u32, running: &str, previous: Option<&str>, computer: Computer) -> Self {
         let previous = previous.map(crate::dfu::clamp);
-        SafeMode {
+        let mut safe = SafeMode {
             cause,
             attempts,
             running: crate::dfu::clamp(running),
             previous,
             computer,
+            busy: false,
             on_previous: false,
             hold: 0.0,
-        }
+        };
+        safe.update(computer, false, 0.0);
+        safe
     }
 
-    /// Return whether the visible state changed. `hold` is the Select hold's progress.
-    pub fn update(&mut self, computer: Computer, hold: f32) -> bool {
-        let hold = if self.on_previous { hold } else { 0.0 };
-        let changed = self.computer != computer || self.hold != hold;
-        (self.computer, self.hold) = (computer, hold);
+    /// Return whether the visible state changed. `busy` says the store takes a transfer; `hold` is
+    /// the Select hold's progress.
+    pub fn update(&mut self, computer: Computer, busy: bool, hold: f32) -> bool {
+        let busy = busy || matches!(computer, Computer::Map(t) if t.is_receiving());
+        let hold = if self.on_previous && !busy { hold } else { 0.0 };
+        let changed = self.computer != computer || self.busy != busy || self.hold != hold;
+        (self.computer, self.busy, self.hold) = (computer, busy, hold);
         changed
     }
 
     fn live(&self) -> bool {
-        !matches!(self.computer, Computer::Map(t) if t.is_receiving())
+        !self.busy
     }
 
     /// A step moves between Restart and Previous; a press restarts, and only a hold takes the older
@@ -205,11 +213,13 @@ impl SafeMode {
         let letter = match self.cause {
             SafeCause::Crashed => 'C',
             SafeCause::Reverted => 'R',
+            SafeCause::RevertFailed => 'P',
             SafeCause::BackHeld => 'B',
         };
         let _ = match self.cause {
             SafeCause::Crashed => write!(head, "Crashed {} times", self.attempts.saturating_sub(1)),
             SafeCause::Reverted => write!(head, "Update reverted"),
+            SafeCause::RevertFailed => write!(head, "Previous failed"),
             SafeCause::BackHeld => write!(head, "Opened by Back"),
         };
         let _ = write!(line, "{} \u{b7} code {letter}{}", self.running, self.attempts);
@@ -246,8 +256,8 @@ impl SafeMode {
         }
     }
 
-    /// A way out: a raised row with what it does under its label, or a greyed one while a map is
-    /// received.
+    /// A way out: a raised row with what it does under its label, or a greyed one during a
+    /// transfer.
     fn action(&self, cv: &mut impl Surface, area: Rectangle, label: &str, hint: &str, selected: bool, guard: Guard) {
         use crate::screen::vocab::rows;
         if !self.live() {
@@ -410,9 +420,14 @@ mod tests {
         assert_eq!(safe.handle(Gesture::Press), None, "Previous needs a hold");
         assert_eq!(safe.handle(Gesture::Hold), Some(SafeAction::Previous));
 
-        assert!(safe.update(Computer::Map(MapTransfer::Receiving { received_kib: 1, total_kib: 2 }), 0.0));
-        for gesture in [Gesture::Press, Gesture::Hold, Gesture::Step(1)] {
-            assert_eq!(safe.handle(gesture), None, "a map transfer greys the ways out");
+        let receiving = Computer::Map(MapTransfer::Receiving { received_kib: 1, total_kib: 2 });
+        for (computer, busy) in [(receiving, false), (Computer::Connected, true)] {
+            assert!(safe.update(computer, busy, 0.5));
+            assert_eq!(safe.hold, 0.0, "no dial fills during a transfer");
+            for gesture in [Gesture::Press, Gesture::Hold, Gesture::Step(1)] {
+                assert_eq!(safe.handle(gesture), None, "a transfer greys the ways out");
+            }
+            safe.update(Computer::Connected, false, 0.0);
         }
 
         let mut alone = SafeMode::new(SafeCause::Reverted, 4, "v1.3.2", None, Computer::NoCable);

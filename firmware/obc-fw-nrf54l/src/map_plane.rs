@@ -119,11 +119,10 @@ pub(crate) async fn run_safe_mode(
             None if crate::usb::vbus_present() => Computer::Connected,
             None => Computer::NoCable,
         };
-        let changed = safe.update(computer, display.hold_progress().0);
+        let changed = safe.update(computer, crate::flat_store::transfer_active(), display.hold_progress().0);
         while let Ok(gesture) = crate::input_plane::GESTURES.try_receive() {
             redraw = true;
             match safe.handle(gesture) {
-                _ if crate::flat_store::transfer_active() => {}
                 Some(SafeAction::Restart) => crate::board::restart(),
                 Some(SafeAction::Previous) => {
                     if let Some(count) = previous {

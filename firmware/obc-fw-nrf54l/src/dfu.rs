@@ -646,15 +646,16 @@ fn register_image(settings: &mut RramSettingsStore) -> bool {
     written
 }
 
-/// Whether this boot opens safe mode, from the count at entry and Back held at start.
-///
-/// `#[inline(never)]`: the decoded [`BootState`] must not live in `main`'s frame.
-#[inline(never)]
-pub(crate) fn safe_mode(attempts: u32, back_held: bool) -> Option<obc_app::fault::SafeCause> {
+/// Whether this boot opens safe mode, from the failed-boot word at entry and Back held at start.
+pub(crate) fn safe_mode(
+    (attempts, report): (u32, obc_dfu::count::Report),
+    back_held: bool,
+) -> Option<obc_app::fault::SafeCause> {
     use obc_app::fault::SafeCause as Cause;
-    Some(match obc_dfu::safe_mode(&crate::settings::decode_boot_state(), attempts, back_held)? {
+    Some(match obc_dfu::safe_mode(attempts, report, back_held)? {
         obc_dfu::SafeCause::Crashed => Cause::Crashed,
         obc_dfu::SafeCause::Reverted => Cause::Reverted,
+        obc_dfu::SafeCause::RevertFailed => Cause::RevertFailed,
         obc_dfu::SafeCause::BackHeld => Cause::BackHeld,
     })
 }

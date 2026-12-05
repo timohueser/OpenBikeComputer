@@ -392,22 +392,36 @@ app links them.
 | :-- | :-- | :-- | :-- | :-- |
 | 0 | Magic | 4 | `char[4]` | Must be `b"OBCC"` |
 | 4 | Attempts | 4 | `uint32` | The count |
-| 8 | Reserved | 4 | — | `0` |
+| 8 | Report | 4 | `uint32` | What the entry that wrote the word did, for the app |
 | 12 | CRC-32 | 4 | `uint32` | CRC-32/IEEE over bytes `0..12` |
 
+Report values (`count::Report`):
+
+| Value | Name | Meaning |
+| :-- | :-- | :-- |
+| `0` | `Plain` | Nothing to report |
+| `1` | `Reverted` | A Rollback or a Restore put the older firmware in the slot |
+| `2` | `RevertFailed` | The entry's rung was a Rollback or a Restore, and it jumps to the slot as it is: the card failed, the older image failed its check, or the give-up rule took over |
+
+A reader takes any other value as `Plain`, and the count counts whatever the report holds.
+
 At every entry the bootloader takes the count of this entry, **`count::at_entry(word, power_on)`**,
-and writes it back:
+and writes it back with report `0`:
 
 - after a power-on (`RESETREAS` reads `0`; the bootloader never clears it), or a word that fails
   its magic or CRC: `1`;
 - else the stored count plus one; a result outside `1..=155` is `1`.
+
+Before a jump it writes the word once more, **`count::before_jump(attempts, rung, outcome)`**. Every
+other write carries report `0`, so a report lives for one boot.
 
 Other writes:
 
 | Writer | When | Count |
 | :-- | :-- | :-- |
 | bootloader | after it installs an image | `1` |
-| bootloader | after a rollback or a restore | `4` |
+| bootloader | after a rollback or a restore, with report `1` | `4` |
+| bootloader | a Rollback or a Restore that falls back to a jump, with report `2` | unchanged |
 | app | the firmware proved itself: 10 minutes after its first frame on glass | `0` |
 | app | a restart the rider or the host asked for, power-off | `0` |
 | app | safe mode's Previous (§4.5) on an `Idle` page, so the next entry restores | `4` |
@@ -483,18 +497,18 @@ A touched record is never given up.
 
 ### 4.5 Safe mode
 
-The app opens safe mode instead of its normal start when the count at entry is `4` or more, or
-when Back is held as it starts: **`safe_mode(state, attempts, back_held) -> Option<SafeCause>`**.
-The cause is `Reverted` at a count of `4` on an `Idle` page whose Last Outcome is `RolledBack`,
-the count a rollback or a restore leaves; `Crashed` at any other count from `4`; `BackHeld` below
-`4`. The device shows the cause and a code: the cause's letter (`C`, `R`, `B`) and the count.
+The app reads the word once at start and opens safe mode instead of its normal start on a report,
+at a count of `4` or more, or when Back is held as it starts:
+**`safe_mode(attempts, report, back_held) -> Option<SafeCause>`**. The cause is `Reverted` on
+report `1`, `RevertFailed` on report `2`, else `Crashed` from a count of `4` and `BackHeld` below
+it. The device shows the cause and a code: the cause's letter (`C`, `R`, `P`, `B`) and the count.
 
 Safe mode starts the panel, mounts the card and parses nothing on it, and starts the storage task
-and USB, so a computer can replace the map. It writes no count, confirms no trial and names no
-image, so a crash in it counts on. It offers two ways out:
+and USB, so a computer can replace the map. It writes no count, confirms no trial, names no image
+and forgets no Previous, so a crash in it counts on. It offers two ways out:
 
 - **Restart** writes `0` and resets.
-- **Previous**, a hold, is offered when the page names an older image:
+- **Previous**, a hold, is offered when the page names an older image and the card is mounted:
   **`previous(state)`** gives Previous of an `Idle` page or Rollback of a `Trial` page, and the
   count it writes, so the next entry flashes that image back: `4` on `Idle` (the entry at `5`
   restores), `3` on `Trial` (the entry at `4` rolls back).
