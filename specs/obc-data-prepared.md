@@ -228,19 +228,36 @@ format.
   within one tile height (about 7 km) of a bounding box from `land-polygons`.
 - A box or a `geofabrik-poly` polygon of a leaf of the region selects each block it meets that
   contains a model tile. A version of everything selects every block with a model tile.
-  A run keeps the version of each polygon source that its first run read. A version makes each
-  block of its region from each model with a tile in it, also from a model of
-  a country that the region does not name. So the pixels of a block do not depend on the region.
+  A run keeps the version of each polygon source and extract that its first run read: the newest
+  version whose files the store holds, else the newest upstream. A version makes each block of its
+  region from each model with a tile in it, also from a model of a country that the region does not
+  name. So the pixels of a block do not depend on the region.
   Each other block of the version before stays in `reused`; the manifest names the scopes of the
   versions before in `extends`. The review counts the two pools of the blocks that the boxes of the
   region meet, and `index.json`; for a region with a `geofabrik` leaf, `files` is `null`. The review
   names the models with a tile in a block that the boxes meet; for a region without boxes, the
   models of its countries and each model whose `extent` meets the `extent` of one of them, or every
   model when the region names no countries.
+- For each country (the first part of a key) of a model with `areas` and a tile in the region, the
+  run writes `state/borders/<country>.poly` once: `host/obc-dem/reference/ingest.py border --country
+  <ISO> --extract <pbf> … --out <file>` reads the OSM relation with `type=boundary`,
+  `boundary=administrative`, `admin_level=2` and `ISO3166-1:alpha2=<ISO>` from the
+  `geofabrik-extracts` of the country level of the areas of the country's models (`europe/germany`
+  for `europe/germany/bayern`), and writes its rings as an Osmosis polygon file whose first line
+  names the relation and its version. A point is inside the border when an odd number of rings hold
+  it. The program refuses no such relation or several, a node of a member way that the extracts
+  lack, and an end of a member way that meets no other: a ring that the extracts hold in part. A
+  ring that they do not reach is absent.
 - For each block, `host/obc-dem/reference/ingest.py fetch --block <bi:04>-<bj:04>
-  <ti:04>-<tj:04>=<keys> …` pools the rasters of each model of each tile of the block onto the
-  lattice in one pass, and folds the models of the tile worst first by `PRIORITY`: a model keeps
-  each pixel where it has a height. Before it
+  <ti:04>-<tj:04>=<keys> … --outline <key>=<polygon file> … --border <country>=<border file> …`
+  pools the rasters of each model of each tile of the block onto the lattice in one pass, and folds
+  the models of the tile by `PRIORITY`: the best model with a height holds each pixel. A model with
+  `areas` holds no pixel outside the `geofabrik-poly` polygons of its areas. A country claims the
+  pixels inside its border that a polygon of one of its models of the tile holds; a model holds a
+  pixel that its country claims or that no country claims, and where two claims overlap, the models
+  of both hold it. The program refuses such a model without its
+  `--outline` or its country's `--border`. For a row with `blend_m`, a height within that distance
+  of a value outside −500 m to 9 000 m that the raster does not declare as nodata is void. Before it
   uses a model whose row has a `summit`, the program pools the tiles near that summit and refuses
   the model when the highest height within about 1 km of it is more than 10 m from the surveyed
   height, and names a check that finds no height. `--shared`, one directory for the blocks of a
