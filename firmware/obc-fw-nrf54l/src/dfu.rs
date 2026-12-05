@@ -143,8 +143,10 @@ struct ArmReport {
     extent_count: usize,
 }
 
-/// Why the two RRAM writes failed. The boot-state page is untouched in both cases.
+/// Why the arm wrote nothing: a refusal, or one of the two RRAM writes failed. The boot-state page
+/// is untouched in each case.
 enum ArmFailure {
+    NotKept,
     BlobStage,
     StateWrite,
 }
@@ -411,7 +413,8 @@ fn commit_arm(
     let mut io = BoardArmIo { settings };
     let ticket = armer::arm(&mut io, current, staged, rollback).map_err(|e| match e {
         ArmError::BlobStage => ArmFailure::BlobStage,
-        ArmError::StateWrite | ArmError::NotKept => ArmFailure::StateWrite,
+        ArmError::StateWrite => ArmFailure::StateWrite,
+        ArmError::NotKept => ArmFailure::NotKept,
     })?;
     Ok(ArmReport { generation: ticket.generation, rollback: ticket.rollback, staged_version, staged_len, extent_count })
 }
@@ -470,7 +473,10 @@ pub(crate) async fn run_install(
 
     // A page that names no image, as on a factory device before its first keep, names it now, so
     // this update has a rollback.
-    register_image(settings);
+    if !register_image(settings) {
+        status("install failed: registering the running image failed -- nothing armed");
+        return Some(obc_app::DfuInstallError::StateWriteFailed);
+    }
     let current = settings.read_boot_state();
     let rollback = match rollback_source(&current).and_then(|installed| Some((installed, running_image(&installed)?))) {
         Some((installed, image)) => match write_rollback(store, writer, &installed, image).await {
@@ -510,6 +516,10 @@ pub(crate) async fn run_install(
             // The beat: nothing else may run between here and the reset except this flush.
             embassy_time::Timer::after_millis(400).await;
             crate::board::restart();
+        }
+        Err(ArmFailure::NotKept) => {
+            status("refused (unkept): the running update is kept after ten minutes of use");
+            Some(obc_app::DfuInstallError::NotKept)
         }
         // The blob stage and the page write are both RRAM writes with the same user story, so they
         // share one app bucket; the `D`-line breadcrumb keeps them apart for diagnostics.
@@ -594,7 +604,7 @@ fn report_scan_error(phase: &str, e: ScanError) {
 /// Returns the confirmed trial's header. The ride loop then clears the failed-boot count.
 pub(crate) fn keep(settings: &mut RramSettingsStore) -> Option<ImageHeader> {
     let confirmed = confirm_trial(settings);
-    register_image(settings);
+    let _ = register_image(settings);
     confirmed
 }
 
@@ -617,18 +627,45 @@ fn confirm_trial(settings: &mut RramSettingsStore) -> Option<ImageHeader> {
 }
 
 /// Names the slot's image in an `Idle` page that does not: an unsigned header over the linked
-/// image, with this build's version. An arm can then snapshot it for a rollback.
+/// image, with this build's version. An arm can then snapshot it for a rollback. `false` when the
+/// page write failed.
 #[inline(never)]
-fn register_image(settings: &mut RramSettingsStore) {
-    let BootState::Idle { installed, previous, last_outcome } = settings.read_boot_state() else { return };
+fn register_image(settings: &mut RramSettingsStore) -> bool {
+    let BootState::Idle { installed, previous, last_outcome } = settings.read_boot_state() else { return true };
     if obc_dfu::matching_image(installed.as_ref(), app_slot()).is_some() {
-        return;
+        return true;
     }
     let version = concat!(env!("CARGO_PKG_VERSION"), "+", env!("OBC_FW_GIT"));
     let installed = Some(ImageHeader::new(linked_image(), version));
-    if settings.write_boot_state(&BootState::Idle { installed, previous, last_outcome }) {
+    let written = settings.write_boot_state(&BootState::Idle { installed, previous, last_outcome });
+    if written {
         defmt::info!("dfu: registered the running image");
+    } else {
+        defmt::error!("dfu: registering the running image failed");
     }
+    written
+}
+
+/// Whether this boot opens safe mode, from the failed-boot word at entry and Back held at start.
+pub(crate) fn safe_mode(
+    (attempts, report): (u32, obc_dfu::count::Report),
+    back_held: bool,
+) -> Option<obc_app::fault::SafeCause> {
+    use obc_app::fault::SafeCause as Cause;
+    Some(match obc_dfu::safe_mode(attempts, report, back_held)? {
+        obc_dfu::SafeCause::Crashed => Cause::Crashed,
+        obc_dfu::SafeCause::Reverted => Cause::Reverted,
+        obc_dfu::SafeCause::RevertFailed => Cause::RevertFailed,
+        obc_dfu::SafeCause::BackHeld => Cause::BackHeld,
+    })
+}
+
+/// The count safe mode's Previous writes, and the version of the older firmware it starts.
+#[inline(never)]
+pub(crate) fn previous_firmware() -> Option<(u32, obc_app::dfu::Version)> {
+    let state = crate::settings::decode_boot_state();
+    let (count, older) = obc_dfu::previous(&state)?;
+    Some((count, obc_app::dfu::clamp(older.header.fw_version_str())))
 }
 
 /// A FORMAT removes the rollback reserve, so an `Idle` page whose card holds none forgets

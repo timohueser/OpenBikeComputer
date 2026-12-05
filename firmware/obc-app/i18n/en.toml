@@ -720,6 +720,7 @@ install_recording = "Finish and save your ride before installing an update."
 install_no_card = "The card is not ready. Try again."
 install_snapshot_failed = "Could not save a rollback copy to the card. Update not installed."
 install_state_write = "Could not prepare the update. Nothing was changed."
+install_not_kept = "Last update is still being checked. Try again in a few minutes."
 
 # --- The map-transfer card (map_transfer.rs): what the glass shows while a map
 # is written to the card over USB, and what it says when the write ends ---

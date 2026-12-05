@@ -1,8 +1,9 @@
 //! The ladder (`obcu-update.md` §4): what the bootloader does on an entry, from the boot-state
 //! page, its attempt lines, the failed-boot count and whether the slot's vector table looks
-//! bootable.
+//! bootable; and the app's side of it, safe mode.
 
-use crate::state::{AttemptLines, BootState};
+use crate::count::Report;
+use crate::state::{AttemptLines, BootState, StagedRef};
 
 /// The count at which an unconfirmed trial rolls back.
 const ROLLBACK_AT: u32 = 4;
@@ -62,6 +63,39 @@ pub fn ladder(state: &BootState, attempts: u32, lines: AttemptLines, vectors_ok:
             _ => Rung::Park { rewind: false },
         },
         rung => rung,
+    }
+}
+
+/// Why the app opens safe mode instead of its normal start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SafeCause {
+    /// Three boots failed within ten minutes of a start.
+    Crashed,
+    /// The bootloader just rolled an update back or restored the older firmware.
+    Reverted,
+    /// The bootloader wanted the older firmware back and could not.
+    RevertFailed,
+    /// The rider held Back as the app started.
+    BackHeld,
+}
+
+/// Whether the app opens safe mode, from the failed-boot word at entry and Back held at start.
+pub fn safe_mode(attempts: u32, report: Report, back_held: bool) -> Option<SafeCause> {
+    match report {
+        Report::Reverted => Some(SafeCause::Reverted),
+        Report::RevertFailed => Some(SafeCause::RevertFailed),
+        Report::Plain if attempts >= ROLLBACK_AT => Some(SafeCause::Crashed),
+        Report::Plain => back_held.then_some(SafeCause::BackHeld),
+    }
+}
+
+/// The older image safe mode offers as Previous, and the count Previous writes so the next entry
+/// flashes it back: a restore from `Idle`, a rollback from `Trial`.
+pub fn previous(state: &BootState) -> Option<(u32, &StagedRef)> {
+    match state {
+        BootState::Idle { previous: Some(older), .. } => Some((RESTORE_AT - 1, older)),
+        BootState::Trial { rollback: Some(older), .. } => Some((ROLLBACK_AT - 1, older)),
+        _ => None,
     }
 }
 
