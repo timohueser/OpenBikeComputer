@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
+import type { LineLayerSpecification, Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
 import { networkScope, RouteOverlays, routeWebsite } from './route-overlays';
 import { trailMarker } from './trail-markers';
 import { mapStyle, PLANNER_LINES } from './map-style';
@@ -39,25 +39,25 @@ it('loads the archive when an overlay is first shown, then draws the network and
     await view.layer.install('light');
     expect(fetcher).not.toHaveBeenCalled();
     view.layer.set({ network: 'cycling', access: true });
-    await vi.waitFor(() => expect(view.visible()).toEqual(['network-cycling', 'network-cycling-labels', 'access-lines', 'access-symbols']));
+    await vi.waitFor(() => expect(view.visible()).toEqual(['network-cycling', 'network-cycling-line', 'network-cycling-labels', 'access-lines', 'access-symbols']));
     expect(view.sources.get('route-overlays')).toEqual({ type: 'vector', tiles: tilejson.tiles, minzoom: 6, maxzoom: 14, bounds: tilejson.bounds, attribution: 'OSM' });
     expect(JSON.stringify(view.definitions.get('access-symbols')!.filter)).toContain('cycling_minzoom');
     view.layer.set({ network: 'hiking', access: true }, 'walking');
-    expect(view.visible()).toEqual(['network-hiking', 'network-hiking-labels', 'hiking-markers', 'access-lines', 'access-symbols']);
+    expect(view.visible()).toEqual(['network-hiking', 'network-hiking-line', 'network-hiking-labels', 'hiking-markers', 'access-lines', 'access-symbols']);
     expect(JSON.stringify(view.definitions.get('access-symbols')!.filter)).toContain('walking_minzoom');
     view.layer.set({ network: 'mtb', access: false });
-    expect(view.visible()).toEqual(['network-mtb', 'network-mtb-labels']);
+    expect(view.visible()).toEqual(['network-mtb', 'network-mtb-line', 'network-mtb-labels']);
     // A new style after a theme change reuses the archive's TileJSON.
     view.sources.clear(); view.definitions.clear();
     await view.layer.install('dark');
-    expect(view.definitions.size).toBe(9);
+    expect(view.definitions.size).toBe(12);
     view.layer.set({ network: 'none', access: false });
     expect(view.visible()).toEqual([]);
     expect(fetcher).toHaveBeenCalledTimes(1);
     view.layer.destroy();
 });
 
-it('puts the bands over the water and its structures and under the lines of the planner style, the access lines under the lines of the planner, and the blazes over them', async () => {
+it('puts the bands over the water and its structures and under the lines of the planner style, the lines farther out over the casings of the main roads and under their fill, the access lines under the lines of the planner, and the blazes over them', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => tilejson }));
     const style = mapStyle('light', testConfig, { dem: '' }).layers;
     style.splice(style.findIndex(layer => layer.type === 'symbol'), 0, { id: PLANNER_LINES, type: 'fill', source: 'towns' });
@@ -68,22 +68,37 @@ it('puts the bands over the water and its structures and under the lines of the 
     const band = at(view.definitions.get('network-cycling')!.before as string);
     for (const under of ['water', 'land-structure']) expect(band).toBeGreaterThan(at(under));
     for (const over of ['land-protected', 'water_stream', 'water_river', 'cliffs', 'ferries', 'roads_other', 'roads_minor', 'roads_bridges_other']) expect(band).toBeLessThanOrEqual(at(over));
+    const line = at(view.definitions.get('network-cycling-line')!.before as string);
+    expect(line).toBeGreaterThan(at('roads_major_casing_early'));
+    expect(line).toBe(at('roads_major'));
     expect(view.definitions.get('access-lines')!.before).toBe(PLANNER_LINES);
     expect(at(view.definitions.get('hiking-markers')!.before as string)).toBeGreaterThan(at(PLANNER_LINES));
     view.layer.destroy();
 });
 
-it('draws a wider band for a wider road, and the width of a path for a tile that names no road', async () => {
+it('shows a network at least a pixel beside each side of the road under it, at every zoom', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => tilejson }));
     const view = overlays();
     view.layer.set({ network: 'cycling', access: false });
     await view.layer.install('light');
-    const band = view.definitions.get('network-cycling') as unknown as { paint: Record<string, unknown> };
-    const width = createPropertyExpression(band.paint['line-width'], 'line-width', v8.paint_line['line-width'] as StylePropertySpecification);
-    if (width.result === 'error') throw new Error(width.value[0].message);
-    const at = (zoom: number, properties: Record<string, string>) => width.value.evaluate({ zoom }, { type: 2, properties });
-    expect(['', 'minor', 'major'].map(road => at(15, road ? { road } : {}))).toEqual([10, 13, 14]);
-    expect(at(18, {})).toBe(22);
+    const network = (view.definitions.get('network-cycling') as unknown as LineLayerSpecification).paint!['line-width'];
+    const lines = mapStyle('light', testConfig, { dem: '' }).layers.filter((layer): layer is LineLayerSpecification => layer.type === 'line');
+    const width = (value: unknown, zoom: number, properties: Record<string, string> = {}): number => {
+        if (value === undefined) return 0;
+        const expression = createPropertyExpression(value, 'line-width', v8.paint_line['line-width'] as StylePropertySpecification);
+        if (expression.result === 'error') throw new Error(expression.value[0].message);
+        return expression.value.evaluate({ zoom }, { type: 2, properties } as never);
+    };
+    // A casing draws its width on each side of a gap as wide as its road.
+    const road = (ids: string[], zoom: number) => Math.max(...lines.filter(layer => ids.includes(layer.id) && zoom >= (layer.minzoom ?? 0) && zoom < (layer.maxzoom ?? 24))
+        .map(({ paint }) => paint?.['line-gap-width'] === undefined ? width(paint?.['line-width'], zoom) : width(paint['line-gap-width'], zoom) + 2 * width(paint['line-width'], zoom)));
+    const cased = (kind: string) => [`roads_${kind}`, `roads_${kind}_casing`, `roads_${kind}_casing_late`];
+    for (let zoom = 6; zoom <= 18; zoom += 0.25) {
+        // Farther out than zoom 12 the tiles name no road, and the line covers the casing of a main road.
+        const under: [string[], Record<string, string>][] = zoom < 12 ? [[['roads_major'], {}]]
+            : [[cased('major'), { road: 'major' }], [cased('minor'), { road: 'minor' }], [['roads_other'], {}]];
+        for (const [ids, properties] of under) expect(width(network, zoom, properties) - road(ids, zoom), `${ids[0]} at zoom ${zoom}`).toBeGreaterThanOrEqual(2);
+    }
     view.layer.destroy();
 });
 
@@ -93,7 +108,7 @@ it('hides every overlay when the route comes from another routing package', asyn
     view.layer.set({ network: 'cycling', access: true });
     await view.layer.install('light');
     view.layer.verify('package-a');
-    expect(view.visible()).toHaveLength(4);
+    expect(view.visible()).toHaveLength(5);
     view.layer.verify('package-b');
     expect(view.visible()).toEqual([]);
     expect(view.status).toHaveBeenLastCalledWith(expect.stringContaining('other map data than the router'));
@@ -111,7 +126,7 @@ it('offers a retry when the overlay archive cannot load', async () => {
     await view.layer.install('light');
     expect(view.status).toHaveBeenLastCalledWith('Route networks and access could not load.', true);
     view.layer.retry();
-    await vi.waitFor(() => expect(view.visible()).toEqual(['network-cycling', 'network-cycling-labels']));
+    await vi.waitFor(() => expect(view.visible()).toEqual(['network-cycling', 'network-cycling-line', 'network-cycling-labels']));
     expect(view.status).toHaveBeenLastCalledWith('');
     view.layer.destroy();
 });
