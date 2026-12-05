@@ -161,6 +161,7 @@ struct FirmwareUpdateModelTests {
 
     @Test(arguments: [
         (FirmwareInstallResult.busy, "ride"),
+        (.unkept, "last update"),
         (.unacknowledged, "confirmation"),
         (.noStaged, "send it again"),
         (.rejected, "rejected"),
