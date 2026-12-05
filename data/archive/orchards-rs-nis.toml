@@ -1,0 +1,6 @@
+name = "Niš orchards"
+sources = ["orchards-rs-nis"]
+coverage = "Niš, Serbia"
+version = "1d553f33975de0b8c4eb58f0b151859f3cb98fabff00ae55fd14b3435ffae5e4"
+bytes_estimate = 208935
+urls = ["https://data.gov.rs/s/resources/poljoprivreda/20210421-031439/votshnjatsi.geojson"]

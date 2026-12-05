@@ -1,0 +1,4 @@
+name = "Land Use Attribute map 2021"
+sources = ["land-use-mt"]
+coverage = "Malta"
+urls = ["https://malta.coverage.wetransform.eu/lua/ows?service=WCS&version=2.0.1&request=GetCoverage&coverageId=lua&format=image%2Ftiff"]

@@ -26,5 +26,5 @@
   "goat": { "groups": 2, "size": [3, 10], "on": ["rough-grass", "wet-grassland", "grassland", "scrub", "sclerophyllous-scrub", "bare-rock", "scree", "sparse"] }
  },
  "rows": { "orchard": "hawthorn" },
- "style": "village-house"
+ "style": { "es-ga": "galician-granite-house", "pt-03": "galician-granite-house", "pt-16": "galician-granite-house", "es-pv": "basque-house", "es-na": "basque-house", "*": "village-house" }
 }
