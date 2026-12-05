@@ -120,8 +120,8 @@ pub fn run(data: &[u8]) {
     let installed = Some(update.header);
     let _ = matching_image(installed.as_ref(), &container[HEADER_LEN.min(container.len())..]);
     for current in [
-        BootState::Idle { installed: None, last_outcome: None },
-        BootState::Idle { installed, last_outcome: None },
+        BootState::Idle { installed: None, previous: None, last_outcome: None },
+        BootState::Idle { installed, previous: None, last_outcome: None },
         BootState::Trial { generation: u32::MAX, installed: update.header, rollback: Some(update) },
     ] {
         let mut io = Arm(None);

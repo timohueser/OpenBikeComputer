@@ -6,8 +6,8 @@ use obc_dfu::engine::{
     abandon_arm, run, InstallIo, InstallRetries, IoError, Outcome, Phase, Slot, FLASH_RETRIES, PAD_BYTE, RRAM_LINE_LEN,
 };
 use obc_dfu::{
-    BootState, Extent, ImageHeader, LastOutcome, OutcomeKind, StagedRef, APP_SLOT_BASE, MAX_EXTENTS, MAX_IMAGE_LEN,
-    PAGE_LEN,
+    AttemptLines, BootState, Extent, ImageHeader, LastOutcome, OutcomeKind, StagedRef, APP_SLOT_BASE, ATTEMPT_LINES,
+    MAX_EXTENTS, MAX_IMAGE_LEN, PAGE_LEN,
 };
 use std::collections::BTreeMap;
 
@@ -331,7 +331,7 @@ fn verify_crc_fail_writes_nothing() {
     assert_eq!(io.count_write_lines(), 0, "verify failure must not touch the app slot");
     assert!(io.flash.iter().all(|&b| b == FLASH_BLANK));
     match io.state() {
-        BootState::Idle { installed, last_outcome } => {
+        BootState::Idle { installed, last_outcome, .. } => {
             assert!(installed.is_some(), "outgoing header carried into Idle");
             assert_eq!(last_outcome, Some(LastOutcome { kind: OutcomeKind::StageRejected, generation: 7 }));
         }
@@ -355,6 +355,7 @@ fn verify_foreign_header_rejected() {
         io.state(),
         BootState::Idle {
             installed: None,
+            previous: None,
             last_outcome: Some(LastOutcome { kind: OutcomeKind::StageRejected, generation: 7 })
         },
         "no rollback ⇒ Idle carries no header, but records the reject"
@@ -380,6 +381,7 @@ fn verify_truncated_chain_rejected() {
         io.state(),
         BootState::Idle {
             installed: None,
+            previous: None,
             last_outcome: Some(LastOutcome { kind: OutcomeKind::StageRejected, generation: 1 })
         }
     );
@@ -483,7 +485,7 @@ fn abandon_arm_clears_to_idle_and_boots_old_app() {
             _ => unreachable!(),
         };
         match io.state() {
-            BootState::Idle { installed, last_outcome } => {
+            BootState::Idle { installed, last_outcome, .. } => {
                 assert_eq!(installed, expected_installed, "installed = the outgoing image's header");
                 assert_eq!(
                     last_outcome,
@@ -499,7 +501,7 @@ fn abandon_arm_clears_to_idle_and_boots_old_app() {
 /// A non-`Armed` abandon is a caller bug, and must stay total: no write, no panic.
 #[test]
 fn abandon_arm_on_non_armed_is_a_noop_jump() {
-    let state = BootState::Idle { installed: None, last_outcome: None };
+    let state = BootState::Idle { installed: None, previous: None, last_outcome: None };
     let mut io = MockIo::new(&state, SLOT.len);
     assert_eq!(abandon_arm(&state, &mut io), Outcome::Jump);
     assert!(io.ops.is_empty(), "no writes on a non-Armed abandon");
@@ -520,8 +522,8 @@ fn power_loss_converges() {
         let first = run_engine(&mut io, &state);
         assert_ne!(first, Outcome::Installed, "kill at write {kill} cannot complete");
         if kill == 1 {
-            assert_eq!(io.count_write_lines(), 0, "marker failure must precede all slot writes");
-            assert_eq!(io.state(), state, "a torn marker preserves the pending record");
+            assert_eq!(io.count_write_lines(), 0, "the attempt line precedes all slot writes");
+            assert_eq!(io.state(), state, "a torn attempt line preserves the pending record");
             assert!(!InstallRetries::from_page(&state, &io.state_page, 1).can_abandon(&state));
         }
 
@@ -556,6 +558,36 @@ fn readback_fail_retries_then_halts() {
     assert_eq!(io.state(), state, "state must still be Armed so the next boot retries");
 }
 
+/// Each entry that writes the slot sets the next attempt line, until all eight are set.
+#[test]
+fn each_flash_sets_one_attempt_line() {
+    let (mut io, state, _img, _update) = armed(9001, false);
+    io.corrupt_writes = true;
+    let first = AttemptLines::read(&state, &io.state_page).next().expect("a fresh record");
+    for entry in 0..ATTEMPT_LINES as u32 {
+        assert_eq!(AttemptLines::read(&state, &io.state_page).next(), Some(first + 16 * entry));
+        assert_eq!(run_engine(&mut io, &state), Outcome::FlashError, "entry {entry}");
+    }
+    assert!(AttemptLines::read(&state, &io.state_page).exhausted());
+}
+
+/// The bootloader retries a card error inside one entry with the same budget; each retry that
+/// flashes the slot again sets its own line.
+#[test]
+fn a_card_retry_inside_one_entry_sets_another_line() {
+    let (mut io, state, img, _update) = armed(9001, false);
+    let mut retries = InstallRetries::from_page(&state, &io.state_page, 1);
+    let mut buf = [0; BUF_LEN];
+    let first = AttemptLines::read(&state, &io.state_page).next().unwrap();
+    io.fail_read_after_write = true;
+    assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::SdError);
+    assert_eq!(AttemptLines::read(&state, &io.state_page).next(), Some(first + 16));
+    io.fail_read_after_write = false;
+    assert_eq!(run(&state, &SLOT, &mut io, &mut buf, &mut retries), Outcome::Installed);
+    assert_flash_is(&io, &img);
+    assert_eq!(AttemptLines::read(&state, &io.state_page).next(), Some(first + 32), "two flashes, two lines");
+}
+
 /// A rollback ends in `Idle`: the known-good image gets no second trial.
 #[test]
 fn rollback_path() {
@@ -573,7 +605,7 @@ fn rollback_path() {
     assert_flash_is(&io, &rb_img);
     assert_eq!(io.ops.last(), Some(&Op::WriteState("idle")));
     match io.state() {
-        BootState::Idle { installed, last_outcome } => {
+        BootState::Idle { installed, last_outcome, .. } => {
             assert_eq!(installed, Some(snapshot.header));
             assert_eq!(last_outcome, Some(LastOutcome { kind: OutcomeKind::RolledBack, generation: 4 }));
         }
@@ -597,7 +629,7 @@ fn rollback_bad_snapshot_keeps_trial_image() {
     assert_eq!(run_engine(&mut io, &state), Outcome::StageRejected);
     assert_eq!(io.count_write_lines(), 0, "a bad snapshot must not overwrite the running image");
     match io.state() {
-        BootState::Idle { installed, last_outcome } => {
+        BootState::Idle { installed, last_outcome, .. } => {
             assert_eq!(installed, Some(trial_hdr), "the trial image is accepted");
             assert_eq!(last_outcome, Some(LastOutcome { kind: OutcomeKind::Installed, generation: 4 }));
         }
@@ -618,6 +650,7 @@ fn accept_and_clear() {
         io.state(),
         BootState::Idle {
             installed: Some(installed),
+            previous: None,
             last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation: 1 })
         }
     );
@@ -625,7 +658,7 @@ fn accept_and_clear() {
 
 #[test]
 fn idle_jumps_untouched() {
-    let state = BootState::Idle { installed: None, last_outcome: None };
+    let state = BootState::Idle { installed: None, previous: None, last_outcome: None };
     let mut io = MockIo::new(&state, SLOT.len);
     assert_eq!(run_engine(&mut io, &state), Outcome::Jump);
     assert!(io.ops.is_empty());
