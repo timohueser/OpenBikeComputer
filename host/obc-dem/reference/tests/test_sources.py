@@ -1325,8 +1325,9 @@ class FrenchBil(unittest.TestCase):
                 self.assertEqual(src.read(1)[0, 0], heights[0, 0])
 
             # IGN blends its void into the heights at the edge of its coverage: −400 m passes the
-            # plausible range, so the tail voids every height within 10 m of an implausible value.
-            values, _, _, _, voided = ingest.read_source(path, None, self.source.void, self.source.resolution_m)
+            # plausible range, so the row voids every height within 10 m of an implausible value.
+            blend = round(self.source.blend_m / self.source.resolution_m)
+            values, _, _, _, voided = ingest.read_source(path, None, self.source.void, blend)
             self.assertEqual(values[100, 103], ingest.VOID)
             self.assertTrue((values[90:111, 90:113] == ingest.VOID).all())
             self.assertAlmostEqual(voided, 21 * 23 / (self.px * self.py), places=9)
@@ -1342,6 +1343,20 @@ class FrenchBil(unittest.TestCase):
         message = str(refusal.exception)
         self.assertIn(f"{self.px}x{self.py} float32", message)
         self.assertIn("LayerNotDefined", message)
+
+    def test_the_requests_of_all_blocks_start_a_second_apart(self):
+        """IGN states 1 request per second, and the blocks of a prepare are processes that share a folder."""
+
+        self.answer(np.zeros((self.py, self.px), "<f4").tobytes())
+        waits = []
+        self.addCleanup(setattr, self.source, "shared", None)
+        sleep = unittest.mock.patch.object(ingest.sources.base.time, "sleep", waits.append)
+        with TemporaryDirectory() as directory, sleep:
+            self.source.shared = Path(directory)
+            self.source.request(BOX)
+            self.source.request(BOX)
+        self.assertEqual(len(waits), 1)
+        self.assertGreater(waits[0], 0.9)
 
     def test_the_request_asks_for_bil_with_the_box_latitude_first(self):
         """WMS 1.3.0 on a geographic CRS states the box latitude first, and a swapped box

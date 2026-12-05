@@ -241,11 +241,12 @@ format.
   <ti:04>-<tj:04>=<keys> … --outline <key>=<polygon file> …` pools the rasters of each model of
   each tile of the block onto the lattice in one pass, and folds the models of the tile by
   `PRIORITY`: the best model with a height holds each pixel. A model with `areas` holds no pixel
-  outside the `geofabrik-poly` polygons of its areas. A pixel inside the polygons of models of two
-  countries (the first part of a key) belongs to the country whose polygon edge is farther from it;
-  a model of another country holds it only where no model of its country has a height. A height
-  within 10 m of a value outside −500 m to 9 000 m that the raster does not declare as nodata is
-  void. Before it
+  outside the `geofabrik-poly` polygons of its areas, and the program refuses such a model without
+  its `--outline`. A pixel inside the polygons of models of two countries (the first part of a key)
+  belongs to the country whose polygon edge is farther from it, the better-ranked one on a tie; a
+  model of another country holds it only where no model of its country has a height. For a row with
+  `blend_m`, a height within that distance of a value outside −500 m to 9 000 m that the raster does
+  not declare as nodata is void. Before it
   uses a model whose row has a `summit`, the program pools the tiles near that summit and refuses
   the model when the highest height within about 1 km of it is more than 10 m from the surveyed
   height, and names a check that finds no height. `--shared`, one directory for the blocks of a

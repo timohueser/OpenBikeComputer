@@ -39,17 +39,21 @@ uv run --group terrain-reference python3 host/obc-dem/reference/ingest.py \
 
 An adapter has one job: `fetch(bbox, workdir) -> list[Path]`, rasters in any CRS and dtype.
 The shared tail turns voids, the row's `void` and heights outside −500 m to 9 000 m into
-absence, and pools pixel centres onto the lattice tile. An undeclared value outside that range
-also voids the heights within 10 m of it: a server that resamples, such as IGN's WMS, blends its
-void into the heights at the edge of its coverage, and the end of that ramp is plausible.
+absence, and pools pixel centres onto the lattice tile. A row's `blend_m` is for a server that
+resamples, such as IGN's WMS: it blends its void into the heights at the edge of its coverage, and
+the end of that ramp is plausible, so an undeclared value outside the range also voids the heights
+within `blend_m` of it. A plain sentinel, such as Madeira's −999 sea, voids nothing beside it.
 
 `PRIORITY` in `ingest/archive.py` orders the sources, finest and best-maintained first. The fold
 is per pixel: a better source keeps its own pixels and leaves the others' pixels in its gaps.
 A service can answer heights abroad that are not its survey, such as IGN's over Spain, a hundred
 metres off. So a model with `areas` holds no pixel outside their `geofabrik-poly` polygons, which
-the prepare passes as `--outline`. Those polygons reach about a kilometre past a border, so
-neighbours overlap; there a pixel belongs to the country whose polygon it lies deeper in, and a
-model abroad only fills where the models of that country have no height.
+the prepare passes as `--outline`. Those polygons reach past a border by under 100 m to over 2 km,
+each country by its own margin, so neighbours overlap by up to about 6 km. There a pixel belongs to
+the country whose polygon it lies deeper in, and a model abroad only fills where the models of that
+country have no height. Where one polygon reaches much farther, that line lies inside the
+neighbour: up to about 1 km inside Spain in the Pyrenees, where IGN's wrong heights remain on
+the steepest slopes.
 
 Refused by name: a box at the antimeridian or outside the world box, a scaled band, an ESRI ASCII
 or XYZ grid whose row names no `grid_epsg`, and a vertical datum `ORTHOMETRIC` in `sources/base.py`

@@ -5,7 +5,6 @@ convention, placed by the contract's rule, then `int16` metres for the maximum a
 decimetres for the mean.
 """
 
-import math
 from pathlib import Path
 
 import numpy as np
@@ -26,10 +25,6 @@ POOL_BLOCK = 256  # source rows per coordinate transform
 # The range a real orthometric height is in. A value outside it is a sentinel that the
 # source did not declare — −9999 is the common one — and not ground.
 PLAUSIBLE_M = (-500.0, 9000.0)
-# How far a server that resamples spreads its void into the heights beside it. IGN's WMS answers
-# the edge of its coverage with a ramp from its −99999 to the ground: the values at the end of the
-# ramp are plausible, as deep as −478 m, and lie up to 4 m from the last implausible one.
-BLEND_M = 10.0
 
 def open_raster(path: Path):
     """`rasterio.open`, with a refusal that names the file and where to delete it from."""
@@ -56,17 +51,16 @@ def source_envelope(transform: Affine, width: int, height: int):
     return float(x.min()), float(y.min()), float(x.max()), float(y.max())
 
 
-def read_source(path: Path, crs=None, sentinel=None, step_m=None):
+def read_source(path: Path, crs=None, sentinel=None, blend=0):
     """One raster as float32 heights with voids marked, plus its CRS, transform and box.
 
     `crs` is the row's grid, for a format that carries none of its own, `sentinel` the row's
-    undeclared void inside the plausible range, and `step_m` the row's step.
+    undeclared void inside the plausible range, and `blend` the pixels around an undeclared void
+    that the row's server blends it into (`Source.blend_m`).
 
     A void arrives as a declared sentinel, as a non-finite value, or undeclared. All three
     become `VOID` here, so the pooling below has one convention and no adapter has to know
-    what its service sends. Anything outside `PLAUSIBLE_M` is an undeclared sentinel, or a
-    void that a server blended into the heights beside it: so a height within `BLEND_M` of one
-    is void too.
+    what its service sends. Anything outside `PLAUSIBLE_M` is an undeclared sentinel.
 
     The fraction of the raster that is void comes back with it, because that number is how a
     source that answered with a mostly empty raster is noticed.
@@ -89,8 +83,8 @@ def read_source(path: Path, crs=None, sentinel=None, step_m=None):
             declared |= values == np.float32(sentinel)
         implausible = ~declared & ((values < PLAUSIBLE_M[0]) | (values > PLAUSIBLE_M[1]))
         void = declared | implausible
-        if step_m and implausible.any():
-            void |= grow(implausible, math.ceil(BLEND_M / step_m))
+        if blend and implausible.any():
+            void |= grow(implausible, blend)
         values[void] = VOID
         envelope = source_envelope(src.transform, src.width, src.height)
         bounds = transform_bounds(src_crs, WGS84, *envelope)
