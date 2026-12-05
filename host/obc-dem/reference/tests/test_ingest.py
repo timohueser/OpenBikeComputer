@@ -294,7 +294,7 @@ class Pool(ArchiveCase):
         values[:, :100] = 0.0
         raster = source_raster(self.root / "source.tif", values)
         ti, tj, _, _ = archive_pixel(grid(), TOWER_ROW, TOWER_COL)
-        for key, zeros in (("ch", True), ("pl", False)):
+        for key, zeros in (("ch", True), ("pl", False), ("es", False)):
             with self.subTest(key):
                 maximum, _ = ingest.pool_tile([raster], ingest.SOURCES[key], ti, tj)
                 self.assertEqual(bool((maximum == 0).any()), zeros)
@@ -672,6 +672,35 @@ class Fold(unittest.TestCase):
                 self.assertEqual(src.read(1)[window(4812, 4223)][0, :4].tolist(), [1, 2, 3, nodata])
             marks = json.loads((out / "1203-1055.tiles").read_text(encoding="utf-8"))
             self.assertEqual(marks["4812/4223"]["sources"], ["fr", "it-21", "it"])
+
+    def test_a_model_holds_its_own_country_and_fills_only_inside_its_outline(self):
+        """IGN answers heights over Spain that are not its survey, and `fr` outranks `es`. The two
+        outlines overlap from 8.346° to 8.366° east, so each holds its side of 8.356°, and `fr` fills
+        a hole of `es` inside its own outline only."""
+
+        nodata = ingest.NODATA
+
+        def pooled(source, ti, tj, work, shared):
+            heights = np.full((ingest.TILE_PX, ingest.TILE_PX), {"fr": 1, "es": 2}[source.key], dtype="int16")
+            if source.key == "es":
+                heights[:10, 590:611] = heights[:10, 890:911] = nodata
+            return heights, np.where(heights == nodata, ingest.MEAN_NODATA, heights.astype("int32") * 10)
+
+        with TemporaryDirectory() as directory, unittest.mock.patch.object(ingest.cli, "pool_model", pooled):
+            outlines = []
+            for key, west, east in (("fr", 8.0, 8.366), ("es", 8.346, 8.7)):
+                corners = [(west, 46.0), (east, 46.0), (east, 47.5), (west, 47.5), (west, 46.0)]
+                path = Path(directory) / f"{key}.poly"
+                path.write_text("\n".join([key, "1", *(f"   {x} {y}" for x, y in corners), "END", "END"]) + "\n")
+                outlines += ["--outline", f"{key}={path}"]
+            out = Path(directory) / "out"
+            self.assertEqual(ingest.main(["fetch", "4812-4223=fr,es", "--block", "1203-1055", *outlines,
+                                          "--work", str(Path(directory) / "work"), "--out", str(out)]), 0)
+            with rasterio.open(ingest.block_path(out, 1203, 1055)) as src:
+                tile = src.read(1)[window(4812, 4223)]
+        # The columns 100, 440, 600 and 900 are at 8.330°, 8.351°, 8.362° and 8.381°.
+        self.assertEqual(tile[500, [100, 440, 600, 900]].tolist(), [1, 1, 2, 2])
+        self.assertEqual(tile[5, [600, 900]].tolist(), [1, nodata])
 
 
 class Summit(unittest.TestCase):

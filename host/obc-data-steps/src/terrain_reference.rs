@@ -6,8 +6,9 @@
 //! the GLO-30 bias of each model (`crate::terrain_bias`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use obc_bake::coverage::Coverage;
@@ -19,9 +20,7 @@ use obc_dem::reference::TILE_LOG2;
 use obc_map_core::grid::{cells_intersecting, CellId, GRID_ORIGIN};
 
 use crate::device::box_poly;
-use crate::prepared_tiles::{
-    self, outline, outlines, pinned, poly, read_on_day, regions, reuse, Tile, IN_A_ROW, RUNNING,
-};
+use crate::prepared_tiles::{self, outlines, pinned, poly, read_on_day, regions, reuse, Tile, IN_A_ROW, RUNNING};
 use crate::terrain_bias::Made;
 
 /// The id of the prepared source.
@@ -74,7 +73,7 @@ impl Prepared for TerrainReference {
     }
 
     fn revision(&self) -> u32 {
-        1
+        2
     }
 
     fn reads(&self, source: &Source) -> bool {
@@ -137,8 +136,10 @@ impl Prepared for TerrainReference {
         // The blocks that the outlines of the region meet; every block for a version of everything.
         let met: Option<BTreeSet<CellId>> =
             outlines(job)?.map(|outlines| outlines.iter().flat_map(|outline| outline.cells(BLOCK_LOG2)).collect());
-        // The models of each tile of those blocks, in the order of `data/sources.toml`.
+        // The models of each tile of those blocks, in the order of `data/sources.toml`, and the
+        // polygon files of the areas of each model, which the fetch cuts the model to.
         let mut keys: BTreeMap<CellId, Vec<String>> = BTreeMap::new();
+        let mut polygons: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
         for model in models(job.sources()) {
             let mut tiles = model_tiles(model, met.as_ref())?;
             if tiles.is_empty() {
@@ -147,7 +148,10 @@ impl Prepared for TerrainReference {
             if !model.areas.is_empty() {
                 let mut inside = BTreeSet::new();
                 for area in &model.areas {
-                    inside.extend(outline(job, area)?.cells(TILE_LOG2.into()));
+                    let path = pinned(job, area, |version| poly(area, version))?;
+                    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                    inside.extend(Coverage::parse_poly(&text)?.cells(TILE_LOG2.into()));
+                    polygons.entry(key(model).into()).or_default().push(path);
                 }
                 tiles.retain(|tile| inside.contains(tile));
             }
@@ -178,8 +182,10 @@ impl Prepared for TerrainReference {
             })
             .collect();
         let mut of: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut models_of: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
         for (tile, models) in &keys {
             of.entry(name(&block(tile))).or_default().push(format!("{:04}-{:04}={}", tile.i, tile.j, models.join(",")));
+            models_of.entry(name(&block(tile))).or_default().extend(models.iter().map(String::as_str));
         }
         let digests = prepared_tiles::make(job, &tiles, RUNNING, IN_A_ROW, |job, name| {
             let mut command = (self.ingest)(job.root)?;
@@ -188,6 +194,13 @@ impl Prepared for TerrainReference {
             command.arg(job.state.join("raw").join(name)).arg("--out").arg(&job.work);
             // The summit check of each model, once per prepare, and a file a whole region is in.
             command.arg("--shared").arg(job.state.join("shared"));
+            for &model in &models_of[name] {
+                for path in polygons.get(model).into_iter().flatten() {
+                    let mut outline = OsString::from(format!("{model}="));
+                    outline.push(path);
+                    command.arg("--outline").arg(outline);
+                }
+            }
             Ok(command)
         })?;
         // A block outside the region is the block of the version before.

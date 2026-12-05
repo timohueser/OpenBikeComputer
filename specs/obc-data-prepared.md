@@ -238,9 +238,14 @@ format.
   models of its countries and each model whose `extent` meets the `extent` of one of them, or every
   model when the region names no countries.
 - For each block, `host/obc-dem/reference/ingest.py fetch --block <bi:04>-<bj:04>
-  <ti:04>-<tj:04>=<keys> …` pools the rasters of each model of each tile of the block onto the
-  lattice in one pass, and folds the models of the tile worst first by `PRIORITY`: a model keeps
-  each pixel where it has a height. Before it
+  <ti:04>-<tj:04>=<keys> … --outline <key>=<polygon file> …` pools the rasters of each model of
+  each tile of the block onto the lattice in one pass, and folds the models of the tile by
+  `PRIORITY`: the best model with a height holds each pixel. A model with `areas` holds no pixel
+  outside the `geofabrik-poly` polygons of its areas. A pixel inside the polygons of models of two
+  countries (the first part of a key) belongs to the country whose polygon edge is farther from it;
+  a model of another country holds it only where no model of its country has a height. A height
+  within 10 m of a value outside −500 m to 9 000 m that the raster does not declare as nodata is
+  void. Before it
   uses a model whose row has a `summit`, the program pools the tiles near that summit and refuses
   the model when the highest height within about 1 km of it is more than 10 m from the surveyed
   height, and names a check that finds no height. `--shared`, one directory for the blocks of a
