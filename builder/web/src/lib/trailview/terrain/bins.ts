@@ -156,10 +156,13 @@ export function trackSurface(tags: Record<string, string>): Surface {
     return narrow ? (rack ? 'narrow-rack' : 'narrow') : rack ? 'rack' : 'rail';
 }
 
+/** The widest half-width of a way, HALF_MAX_M of host/obc-ground-plan/src/sections.rs: a mistyped `width` (13500) would spread its bed over kilometres. */
+const HALF_MAX_M = 15;
+
 /** The half-width of a road: OSM's `width` where it has one (`road_width` in the prototype). */
 export function halfWidth(tags: Record<string, string>, surface: Surface): number {
     const width = parseFloat(tags.width ?? '');
-    if (Number.isFinite(width)) return Math.max(width / 2, 0.4);
+    if (Number.isFinite(width)) return Math.min(Math.max(width / 2, 0.4), HALF_MAX_M);
     const half = ['main', 'oneway', 'road'].includes(surface) && PAVED[tags.highway] ? PAVED[tags.highway] : SURFACES[surface];
     return Math.min(half, PATH_HALF[tags.highway] ?? half);
 }
