@@ -793,11 +793,12 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     // The ground is mottled at every scale a pixel can show: patches tens of metres across, tussocks
     // and bare patches, and near the eye the sward's blades. Each scale fades to its mean once a pixel spans it.
     let r = length(relative.xy);
+    let traits = rule(region, slot_traits() + i32(g.material));
     // The share of the sward in tussocks and low shrubs that its material gives. Within about 50 m the
     // plant models stand instead.
     var clumped = 0.0;
     if (g.blades > 0.0 && r > 25.0 && road.cover < 1.0) {
-        clumped = rule(region, slot_traits() + i32(g.material)).y * g.blades * (1.0 - road.cover) * smoothstep(25.0, 50.0, r);
+        clumped = traits.y * g.blades * (1.0 - road.cover) * smoothstep(25.0, 50.0, r);
     }
     var n15 = 0.5;
     var n25 = 0.5;
@@ -816,7 +817,6 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     // The grain of loose ground, as strong as its stones share: specks of 3 and 12 cm at the feet, and of 25 and 80 cm
     // where a pixel spans less than GRAIN_M. Each fades to its mean once a pixel spans it on the surface: on a bank the
     // map's noise runs down the slope in streaks.
-    let traits = rule(region, slot_traits() + i32(g.material));
     if (traits.a > 0.0 && surface_size < GRAIN_M) {
         let stony = min(1.7 * traits.a, 1.0) * (1.0 - road.cover);
         var grain = 0.3 * (noise(world / 0.25) - 0.5) * (1.0 - smoothstep(0.08, 0.3, surface_size)) + 0.2 * (n08 - 0.5) * (1.0 - smoothstep(0.2, GRAIN_M, surface_size));
@@ -897,7 +897,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
         let w = vec2f(abs(dot(ex, f.along)) + abs(dot(ey, f.along)), abs(dot(ex, across)) + abs(dot(ey, across))) / f.pitch;
         let p = vec2f(dot(d, f.along), dot(d, across)) / f.pitch;
         // A plant covers ROW_SHARE of the pitch across the rows and as many metres along them, all of a hedge.
-        let hedge = rule(region, slot_traits() + i32(g.material)).z > 0.5;
+        let hedge = traits.z > 0.5;
         let lengthwise = select(min(1.0, ROW_SHARE * f.pitch.y / f.pitch.x), 1.0, hedge);
         // The headland is bare, and the rows' mean where a pixel spans half a row, as the rows are.
         let headland = clamp((field.edge * f.unit - HEADLAND_M) / max(lateral, 0.1) + 0.5, 0.0, 1.0);

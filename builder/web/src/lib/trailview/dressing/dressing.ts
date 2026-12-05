@@ -3,7 +3,7 @@ import { anchorAt, UNITS } from '../frame/space';
 import type { Gpu } from '../gpu/device';
 import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
-import { Instances, VIEWS, type ModelSpec, type Producer, type Surfaces } from '../instances/instances';
+import { EYE, Instances, VIEWS, type ModelSpec, type Producer, type Surfaces } from '../instances/instances';
 import type { ModelFiles } from '../instances/model-files';
 import type { Packed } from '../models/model-file';
 import { bits, named, seasonOf, SEASONS, type Rules, type Season } from '../rules/regions';
@@ -231,6 +231,8 @@ export class Dressing implements Producer {
         if (this.rockModel === undefined) return;
         pass.setPipeline(r.rocks);
         pass.dispatchWorkgroups(Math.ceil(this.rockSide / 8), Math.ceil(this.rockSide / 8));
+        // The stones are too small to cast a shadow that shows.
+        if (view !== EYE) return;
         pass.setPipeline(r.stones);
         pass.dispatchWorkgroups(Math.ceil(this.stoneSide / 8), Math.ceil(this.stoneSide / 8));
     }
