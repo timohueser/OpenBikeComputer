@@ -4,5 +4,52 @@
  "extends": "world",
  "leaf": "mixed",
  "pack": "baltic",
- "about": "Low moraine country around the western Baltic, from eastern Jutland, the Danish isles and Scania over Holstein and Mecklenburg to Pomerania and Kashubia: wide fields of grain and rape with hedgerows, beech woods on the hills, many lakes, whitewashed and red-brick villages, and a coast of bays, lagoons, white chalk cliffs and pine-backed dunes. No split: the land stays below 330 m and has no massif or island side that needs its own haze, weather or grade; the change from beech to pine and from field to heath and dune is carried by Sentinel-2 colour, the barren rule and the tree bands, and the change from Danish to German and Polish houses by the house style by country."
+ "about": "Low moraine country around the western Baltic, from eastern Jutland, the Danish isles and Scania over Holstein and Mecklenburg to Pomerania and Kashubia: wide fields of grain and rape with hedgerows, beech woods on the hills, many lakes, whitewashed and red-brick villages, and a coast of bays, lagoons, white chalk cliffs and pine-backed dunes. No split: the land stays below 330 m and has no massif or island side that needs its own haze, weather or grade; the change from beech to pine and from field to heath and dune is carried by Sentinel-2 colour, the barren rule and the tree bands, and the change from Danish to German and Polish houses by the house style by country.",
+ "look": {
+  "lithology": {
+   "limestone": {
+    "colour": "#e4e1d8"
+   }
+  },
+  "sea": {
+   "deep": "#2f6f8c",
+   "shallow": "#4aa39a"
+  },
+  "ramps": {
+   "grass": {
+    "summer": [
+     "#a49658",
+     "#8a8a4a",
+     "#6e8040"
+    ],
+    "autumn": [
+     "#aa9a5c",
+     "#908c4e",
+     "#74823f"
+    ]
+   },
+   "crop": {
+    "summer": [
+     "#c2a25a",
+     "#a89a58",
+     "#7e8a48"
+    ],
+    "autumn": [
+     "#b89c62",
+     "#9c8c5a",
+     "#7c8248"
+    ]
+   }
+  },
+  "materials": {
+   "sand": {
+    "colour": "#dccfb4",
+    "satellite": 0.2
+   },
+   "beach": {
+    "colour": "#dccfb4",
+    "satellite": 0.2
+   }
+  }
+ }
 }

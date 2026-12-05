@@ -25,7 +25,7 @@
   "heather": {},
   "heather-bloom": {},
   "common-reed": { "on": ["wetland"], "height": [1.5, 2.5], "share": 0.5, "clumped": true },
-  "marram-grass": { "model": "esparto", "latin": "Ammophila arenaria", "on": ["bare"], "height": [0.5, 1.0], "share": 0.3 }
+  "marram-grass": { "model": "esparto", "latin": "Ammophila arenaria", "on": ["sand"], "height": [0.5, 1.0], "share": 0.1 }
  },
  "herds": {
   "dairy-cattle": { "groups": 2, "size": [5, 20], "on": ["pasture", "grassland", "arable"] },

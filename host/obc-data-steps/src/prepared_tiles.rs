@@ -13,6 +13,8 @@ use obc_data::prepared::{day, Job, Manifest, Program, Scope};
 use obc_data::product::Wanted;
 use obc_data::regions::{Area, Regions};
 use obc_data::settings::Settings;
+use obc_data::sources::compare_versions;
+use obc_data::store::Store;
 
 use crate::device::{box_poly, POLY};
 
@@ -43,7 +45,8 @@ pub struct Tile {
 /// Make each tile that the version lacks, `running_at_most` at a time, and move its files into the
 /// home in batches. A free slot takes the first tile, in order, whose every limit has fewer programs
 /// running than its number, so a slow source does not hold every slot. A tile whose program fails is
-/// set aside, and the run goes on; once no other tile waits, each set-aside tile runs once more. A
+/// set aside, and the run goes on; once no other tile waits, each set-aside tile runs once more, one
+/// at a time, since a tile that ran out of memory beside others may fit alone. A
 /// tile that fails again ends the run with an error that names it, and the version stays incomplete,
 /// so a resume makes only the tiles without marks. `in_a_row_at_most` failures in a row end the run
 /// at once. `state/set-aside` names the set-aside tiles, so a run that was stopped and started again
@@ -106,7 +109,8 @@ pub fn make(
 
 /// Run the program of each tile of `queue` (indices into `tiles`), `most.0` at a time, and keep in
 /// `aside`, which starts with the tiles that an earlier run set aside, each tile whose program failed
-/// and has not ended well since. A first pass runs `queue`, then a second runs `aside` once;
+/// and has not ended well since. A first pass runs `queue`, then a second runs `aside` once, one
+/// tile at a time;
 /// `most.1` failures in a row end the first pass.
 fn run(
     job: &mut Job,
@@ -154,7 +158,8 @@ fn run(
             }
         }
         let mut started = false;
-        while running.len() < running_at_most {
+        let most = if again { 1 } else { running_at_most };
+        while running.len() < most {
             let held = |source: &str| {
                 running.iter().filter(|(k, _)| tiles[*k].limits.iter().any(|(other, _)| other == source)).count()
             };
@@ -312,8 +317,9 @@ pub(crate) fn outline(job: &mut Job, area: &str) -> Result<Coverage, String> {
     Coverage::parse_poly(&fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?)
 }
 
-/// The one file of `wanted`. The first run of a version keeps the version of each `key` in
-/// `state/polygons.json`, so each run of the version reads the polygons of the first.
+/// The one file of `wanted`. The first run of a version reads the version that [`held`] gives and
+/// keeps it for each `key` in `state/polygons.json`, so each run of the version reads the files of
+/// the first.
 pub(crate) fn pinned(job: &mut Job, key: &str, wanted: impl Fn(Option<String>) -> Wanted) -> Result<PathBuf, String> {
     let pins = job.state.join("polygons.json");
     let mut versions: BTreeMap<String, String> = match fs::read(&pins) {
@@ -321,7 +327,11 @@ pub(crate) fn pinned(job: &mut Job, key: &str, wanted: impl Fn(Option<String>) -
         Err(_) => BTreeMap::new(),
     };
     let pinned = versions.get(key).cloned();
-    let (version, files) = job.fetch(&wanted(pinned.clone())).map_err(|e| match pinned {
+    let asked = match &pinned {
+        Some(_) => wanted(pinned.clone()),
+        None => held(job.planning().store, wanted(None))?,
+    };
+    let (version, files) = job.fetch(&asked).map_err(|e| match pinned {
         Some(_) => format!(
             "{e}. Fix: the version of `{key}` of the first run is gone: delete {}; the next run starts a new version",
             job.state.parent().unwrap_or(&job.state).display()
@@ -336,6 +346,21 @@ pub(crate) fn pinned(job: &mut Job, key: &str, wanted: impl Fn(Option<String>) -
         return Err(format!("a fetch of `{key}` gives {} files, not one", files.len()));
     };
     Ok(path.clone())
+}
+
+/// `wanted` at the newest version, by the order of its source, whose files the store holds for its
+/// params; at no version, the newest upstream, when the store holds none. A record whose file was
+/// cleaned out does not count, so no fetch asks upstream for a day that it no longer keeps.
+pub(crate) fn held(store: &Store, mut wanted: Wanted) -> Result<Wanted, String> {
+    let mut versions = Vec::new();
+    for request in store.requests(&wanted.source, &wanted.params)? {
+        let files = obc_data::engine::snapshot_files(store, &wanted.source, &request.version, &wanted.params, &[])?;
+        if files.is_some_and(|files| !files.is_empty()) {
+            versions.push(request.version);
+        }
+    }
+    wanted.version = versions.into_iter().max_by(|a, b| compare_versions(a, b));
+    Ok(wanted)
 }
 
 /// Keep each file of the version before for which `keep` holds, without a copy.

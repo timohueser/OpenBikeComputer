@@ -424,6 +424,7 @@ impl App {
         if let Some(upload) = facts.take_trip_upload() {
             self.on_trip_uploaded(upload.id, upload.replaced);
         }
+        self.clear_alerts(facts.take_cleared_alerts());
         self.pass.connections.alerts.raise(facts.take_alerts());
         if let Some(result) = facts.take_update_result() {
             let update = match result {
@@ -1141,6 +1142,39 @@ mod tests {
             "both notices reached one card"
         );
     }
+
+    /// A sensor that answers again leaves the card, an emptied card closes, and a later loss shows
+    /// again.
+    #[test]
+    fn a_cleared_alert_leaves_the_card_and_a_new_loss_shows_again() {
+        let mut app = App::new(AppState::new(0, 0, 1.0));
+        let mut pass = |ms, note: &dyn Fn(&mut ExternalFacts)| {
+            let mut facts = ExternalFacts::NONE;
+            note(&mut facts);
+            pass_with(&mut app, ms, &[], &mut OutcomeSlots::new(), &mut facts);
+            match app.top_screen() {
+                crate::Screen::Warning(w) => Some(w.alerts()),
+                _ => None,
+            }
+        };
+        let shown = pass(10, &|f| {
+            f.raise_alerts(Alert::NoGps);
+            f.raise_alerts(Alert::NoCompass);
+        });
+        assert!(shown.is_some_and(|a| a.contains(Alert::NoGps) && a.contains(Alert::NoCompass)));
+
+        let shown = pass(20, &|f| f.clear_alerts(Alert::NoGps));
+        assert!(shown.is_some_and(|a| !a.contains(Alert::NoGps) && a.contains(Alert::NoCompass)), "GPS left the card");
+
+        assert_eq!(pass(30, &|f| f.clear_alerts(Alert::NoCompass)), None, "the emptied card closed");
+
+        let shown = pass(40, &|f| {
+            f.clear_alerts(Alert::NoGps);
+            f.raise_alerts(Alert::NoGps);
+        });
+        assert!(shown.is_some_and(|a| a.contains(Alert::NoGps)), "the later word wins, and the loss shows again");
+    }
+
     #[test]
     fn the_riders_save_becomes_a_finalize_effect_in_the_same_pass() {
         let mut app = App::new(AppState::new(0, 0, 1.0));

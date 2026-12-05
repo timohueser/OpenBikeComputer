@@ -9,13 +9,14 @@
 //!
 //! The streams, one [`Signal`] mailbox each:
 //!
-//! - GPS fix, barometric altitude and temperature, published coherently by the sensor task on
-//!   each valid fix, so altitude and temperature share the fix's instant. Fresh-fix mailbox:
+//! - GPS fix, barometric altitude and temperature. The sensor task publishes altitude and
+//!   temperature on each fix cycle, just before that cycle's fix if there is one. Fresh-fix mailbox:
 //!   `try_take` yields once, so a source's `poll` returns `Some` only on the tick a sample
 //!   arrived. That is no I²C at the frame rate and no teleport on a stale fix.
 //! - GPS time, published on any NAV-PVT whose time the receiver resolved, independent of the
 //!   position fix, so the clock can set during acquisition.
-//! - Heading, on its own cadence while the rider is stopped, independent of the GPS course.
+//! - Heading, on its own cadence while the rider is stopped and once per fix cycle otherwise,
+//!   independent of the GPS course.
 //! - Heart rate, power and cadence. Two producers, one mailbox each: the board's BLE central
 //!   manager and the `debug-uart` injection path both publish through the same
 //!   [`SampleInjector`], last-writer-wins, and the app cannot tell them apart.
@@ -23,8 +24,9 @@
 //! - Event, one payload-less "a datapoint arrived" wake pulsed by every publish above, so the
 //!   ride loop needs one await for the whole set. It is a separate signal, so waiting on it never
 //!   steals a value from the source polls.
-//! - Presence, the boot I²C probe result, published once and drained once into an on-glass
-//!   warning for any absent module.
+//! - Presence, which chips answer on the I²C bus, published after startup and on each change. It
+//!   drives an on-glass warning that shows for an absent module and clears once it has answered
+//!   again for a settle time, or when the device parks.
 //!
 //! The handles, all wired in board composition: [`SensorTaskLink`] goes to the I²C sensor task,
 //! [`SampleInjector`] to the BLE central manager and the debug-uart RX task, and
@@ -44,16 +46,16 @@ use obc_ports::{
 /// because the producers and the consumer run on different executors and priorities on the board.
 type Sig<T> = Signal<CriticalSectionRawMutex, T>;
 
-/// Which sensors answered during startup, carried to the app so a missing module surfaces as a
+/// Which sensors answer on the bus, carried to the app so a missing module surfaces as a
 /// dismissable warning rather than only an RTT line. A missing GPS module is a different thing
 /// from "no fix yet".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SensorPresence {
-    /// The SAM-M10Q GPS answered its probe.
+    /// The SAM-M10Q GPS answers.
     pub gps: bool,
-    /// The BMP581 barometric altimeter answered its probe.
+    /// The BMP581 barometric altimeter answers.
     pub altimeter: bool,
-    /// The ICM-20948 (compass / IMU) answered its probe.
+    /// The ICM-20948 (compass / IMU) answers.
     pub compass: bool,
 }
 
@@ -150,7 +152,8 @@ pub struct SensorHub {
     /// Latest GPS fix, fresh-fix. Stored as the niche-free [`FixStore`], which is what keeps the
     /// whole hub zero-initialized.
     fix: Sig<FixStore>,
-    /// Latest barometric altitude in metres, coherent with [`SensorHub::fix`].
+    /// Latest barometric altitude in metres, read on each fix cycle just before the fix, with or
+    /// without one.
     alt: Sig<f32>,
     /// Latest ambient temperature in °C, from the BMP581's per-fix reading.
     temp: Sig<f32>,
@@ -261,8 +264,8 @@ impl SensorTaskLink<'_> {
         self.0.publish(&self.0.heading, deg);
     }
 
-    /// Publish the startup probe result once, after GPS responds or its acquisition deadline
-    /// passes. The pulse wakes the ride loop to drain it.
+    /// Publish which sensors answer: first after GPS responds or its acquisition deadline
+    /// passes, then on every change. The pulse wakes the ride loop to drain it.
     pub fn dispatch_presence(&self, p: SensorPresence) {
         self.0.publish(&self.0.presence, p);
     }
@@ -321,7 +324,7 @@ impl SensorControl<'_> {
     }
 }
 
-/// The ride loop's consumer handle: the app-facing `*Source` drains, the boot presence drain, and
+/// The ride loop's consumer handle: the app-facing `*Source` drains, the presence drain, and
 /// the single event wake the loop selects on. The `*Source` accessors return handles bound to the
 /// hub's lifetime, so the sources the `Sensors` set holds outlive this transient handle.
 #[derive(Clone, Copy)]
@@ -360,8 +363,8 @@ impl<'a> SensorConsumer<'a> {
         SensorCadence(&self.0.cadence)
     }
 
-    /// Drain the startup probe result: `Some` exactly once, on the pass after the task publishes
-    /// it, then `None`. The ride loop maps any absent sensor to a warning flag.
+    /// Drain the newest presence: `Some` once, on the pass after the task publishes it, then
+    /// `None`. The ride loop raises the warning of an absent sensor and clears a present one's.
     pub fn take_presence(&self) -> Option<SensorPresence> {
         self.0.presence.try_take()
     }

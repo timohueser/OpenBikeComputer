@@ -31,7 +31,7 @@ export interface Look {
     patches?: Partial<Record<string, Patch | null>>;
     /** The material whose paint a ledge of turf on exposed rock takes. */
     turf?: string;
-    materials?: Partial<Record<string, { colour?: string | Partial<Record<Season, string>>; satellite?: number; clumps?: number }>>;
+    materials?: Partial<Record<string, { colour?: string | Partial<Record<Season, string>>; satellite?: number; clumps?: number; stones?: number }>>;
     lithology?: Partial<Record<string, { colour: string; banded?: true }>>;
     outcrops: number;
     turf_deg: number;
@@ -149,8 +149,8 @@ export interface Rows { model?: string; across_m: [number, number]; along_m: [nu
 
 /** The ground vocabulary of `materials.json`: a material or lithology code is its index. */
 export interface Vocabulary {
-    /** `clumps`: the share of ground in tussocks and low shrubs, 0 by default; `shrubs`: the share of its cover's shrubs that stand on it, 1 by default. */
-    materials: { id: string; cover: string; clumps?: number; shrubs?: number; tags?: string[]; rows?: Rows }[];
+    /** `clumps`: the share of ground in tussocks and low shrubs, 0 by default; `stones`: the share strewn with loose stones, 0 by default; `shrubs`: the share of its cover's shrubs that stand on it, 1 by default. */
+    materials: { id: string; cover: string; clumps?: number; stones?: number; shrubs?: number; tags?: string[]; rows?: Rows }[];
     lithologies: { id: string; hardness: number }[];
 }
 

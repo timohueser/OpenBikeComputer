@@ -1,0 +1,4 @@
+name = "Cadastre des biotopes du milieu forestier, situation 2025"
+sources = ["forest-biotopes-lu"]
+coverage = "Luxembourg"
+urls = ["https://download.data.public.lu/resources/cadastre-des-biotopes-du-milieu-forestier/20261127-102941/wbk-situation-2025.zip"]
