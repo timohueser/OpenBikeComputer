@@ -51,7 +51,8 @@ impl Default for Census {
 impl Census {
     /// Counts the vertices of `parts` with a height, a known terrain and a `top`. The offset of a vertex is how far
     /// it lies past the terrain across its way, at it and at ± `half` square to the way, and up to its top: the band
-    /// of the road solver.
+    /// of the road solver. The way runs along the tangent of its alignment, as the tiles draw it, else along the
+    /// chord of its neighbours: at the end of a tight bend the last chord can turn tens of degrees off the road.
     pub fn add(
         &mut self,
         kind: &str,
@@ -63,10 +64,12 @@ impl Census {
         for part in parts {
             let Some(z) = &part.z else { continue };
             let p = &part.points;
-            let edges: Vec<[f64; 2]> = (0..p.len())
-                .filter(|_| half > 0.0)
-                .flat_map(|j| abreast(p[j], [p[j.saturating_sub(1)], p[(j + 1).min(p.len() - 1)]], half))
-                .collect();
+            let line = |j: usize| match part.plan.as_ref().and_then(|plan| plan.get(j)) {
+                Some(plan) => [[0.0; 2], [plan.tangent.cos(), plan.tangent.sin()]],
+                None => [p[j.saturating_sub(1)], p[(j + 1).min(p.len() - 1)]],
+            };
+            let edges: Vec<[f64; 2]> =
+                (0..p.len()).filter(|_| half > 0.0).flat_map(|j| abreast(p[j], line(j), half)).collect();
             let sides = terrain.heights(&edges);
             for (j, ((&point, &z), ground)) in p.iter().zip(z).zip(terrain.heights(p)).enumerate() {
                 let Some(top) = top(point).filter(|_| (z - ground).is_finite()) else { continue };
@@ -174,5 +177,25 @@ mod tests {
         let mut pit = Census::default();
         pit.add("road", &[road()], 0.0, &flat, &top(503.0));
         assert_eq!((pit.over(), pit.under()), (0, 1));
+    }
+
+    #[test]
+    fn the_census_measures_across_the_tangent_of_the_alignment() {
+        // On terrain that rises 1:1 to the east, a road ends heading east after a last chord that runs north. Across
+        // the chord, the low side lies its half-width down the slope; across the road, it is the terrain at the end.
+        let east = |x: f64, y: f64| 500.0 + (x - 0.53) * crate::metres(y);
+        let end = |plan: Option<Vec<crate::Plan>>| Part {
+            outer: false,
+            points: vec![[0.53, 0.36 + 1e-6], [0.53, 0.36]],
+            z: Some(vec![500.0, 489.5]),
+            plan,
+        };
+        let under = |part: Part| {
+            let mut census = Census::default();
+            census.add("road", &[part], 3.0, &east, &|_| Some(f64::NEG_INFINITY));
+            census.under()
+        };
+        assert_eq!(under(end(None)), 0);
+        assert_eq!(under(end(Some(vec![crate::Plan::default(); 2]))), 1);
     }
 }
