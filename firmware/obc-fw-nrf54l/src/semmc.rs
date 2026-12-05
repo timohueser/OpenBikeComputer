@@ -59,7 +59,7 @@
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use defmt::warn;
+use defmt::{info, warn};
 use embassy_nrf::pac;
 use embassy_nrf::pac::gpio::vals::{Ctrlsel, Dir, Drive, Input, Pull};
 use embassy_time::{block_for, Duration, Instant};
@@ -191,8 +191,18 @@ const READ_DEADLINE: Duration = Duration::from_millis(2000);
 const WRITE_DEADLINE: Duration = Duration::from_millis(4000);
 /// How long the card may stay in `prg` after a write before we call it stuck.
 const PROGRAM_DEADLINE: Duration = Duration::from_millis(1000);
-/// ACMD41 power-up poll window.
-const POWERUP_DEADLINE: Duration = Duration::from_millis(1500);
+/// Card identification ends as [`SemmcError::NoCard`] once this has passed since it began, which is
+/// how long an absent card takes to show. It holds one [`FIRST_POWERUP_WINDOW`] attempt and one
+/// attempt with the full [`POWERUP_WINDOW`], with margin.
+const IDENTIFY_DEADLINE: Duration = Duration::from_millis(1500);
+/// ACMD41 window of the first attempt. Measured on the DK: a card that took CMD8 on a cold start
+/// was ready 32 ms after its first ACMD41, so a card still busy after 8 times that most likely
+/// missed CMD0 or CMD8 while its supply came up, and then it never reports ready. Its OCR does not
+/// say so earlier: CCS is valid only once the busy bit is set.
+const FIRST_POWERUP_WINDOW: Duration = Duration::from_millis(250);
+/// ACMD41 window of every later attempt: the SD specification gives the card 1 s from its first
+/// ACMD41 to finish powering up.
+const POWERUP_WINDOW: Duration = Duration::from_millis(1000);
 /// Card power-up settle before the first CMD0. The SD spec wants at least 1 ms of stable supply
 /// plus 74 clocks. This runs only at [`Semmc::start`], and is deliberately absent from the
 /// per-switch [`Semmc::enter_storage_mode`] path, where the card needs nothing.
@@ -200,8 +210,9 @@ const CARD_SETTLE: Duration = Duration::from_millis(10);
 
 /// Conservative command-ladder bound for Default-Speed card re-identification.
 ///
-/// The deadline path is 0.56 s boot/enable/settle + 1.95 s for two CMD0 commands and CMD8 + 2.8 s
-/// for ACMD41's permitted final poll + 2.6 s for CMD2/3/9/7 + 0.7 s status + 1.3 s bus-width
+/// The deadline path is the 1.5 s identification deadline, which holds every attempt that starts
+/// over, then for the last attempt 0.56 s boot/enable/settle + 1.95 s for two CMD0 commands and
+/// CMD8 + 1.3 s for its final ACMD41 poll + 2.6 s for CMD2/3/9/7 + 0.7 s status + 1.3 s bus-width
 /// switch. A command failure can replace its 0.65 s success with 1.7 s including full recovery:
 /// 10.96 s, rounded up here.
 ///
@@ -555,10 +566,7 @@ impl Semmc {
     pub fn start(&mut self) -> Result<CardInfo, SemmcError> {
         park_hart();
         configure_storage_pads();
-        self.cold_boot()?;
-        self.enable()?;
-        block_for(CARD_SETTLE);
-        self.init_card(true)
+        self.identify(true, true)
     }
 
     /// Re-identify a card after the transport breaker admits its recovery probe.
@@ -572,15 +580,46 @@ impl Semmc {
         self.pending_write_blocks = 0;
         park_hart();
         configure_storage_pads();
-        self.warm_boot()?;
-        self.enable()?;
-        block_for(CARD_SETTLE);
-        self.init_card(false)
+        self.identify(false, false)
     }
 
-    /// Cold boot: copy the vendored image into the carve and start it. About 47 µs.
-    fn cold_boot(&mut self) -> Result<(), SemmcError> {
-        self.boot_firmware(true)
+    /// Boot the firmware (a cold boot copies the image, about 47 µs), power it on, let the card's
+    /// supply settle and identify the card. A card that misses CMD0 or CMD8 while its supply comes
+    /// up never reports ready, so while the card does not echo CMD8 or stays busy, all of it starts
+    /// again from the boot, until [`IDENTIFY_DEADLINE`].
+    fn identify(&mut self, copy_image: bool, try_high_speed: bool) -> Result<CardInfo, SemmcError> {
+        let started = Instant::now();
+        let deadline = started + IDENTIFY_DEADLINE;
+        let mut window = FIRST_POWERUP_WINDOW;
+        let mut attempt = 1u32;
+        loop {
+            self.boot_firmware(copy_image)?;
+            self.enable()?;
+            block_for(CARD_SETTLE);
+            let took_cmd8 = self.go_idle()?;
+            let ocr = if took_cmd8 { self.wait_ready(window, deadline)? } else { None };
+            if let Some(ocr) = ocr {
+                if attempt > 1 {
+                    info!(
+                        "sEMMC: card ready on identification attempt {=u32}, {=u64} ms after the first",
+                        attempt,
+                        started.elapsed().as_millis()
+                    );
+                }
+                return self.init_card(ocr, try_high_speed);
+            }
+            if Instant::now() >= deadline {
+                return Err(SemmcError::NoCard);
+            }
+            if took_cmd8 {
+                info!(
+                    "sEMMC: card not ready {=u64} ms after its first ACMD41, identifying it again",
+                    window.as_millis()
+                );
+                window = POWERUP_WINDOW;
+            }
+            attempt += 1;
+        }
     }
 
     /// Warm boot: the image is already resident, so this is park, `INITPC`, `CPURUN`, ready stamp.
@@ -958,14 +997,8 @@ impl Semmc {
         Ok(status.0[16] & 0xF == 1)
     }
 
-    /// Bring the card from power-on to ready: 4-bit, High Speed if it takes, 32 MHz reads.
-    ///
-    /// The ladder is CMD0 twice at 400 kHz, CMD8, CMD55 and ACMD41, CMD2, CMD3, CMD9, CMD7, ACMD6
-    /// with `CONFIG.BUSWIDTH = 4`, CMD6, then 32 MHz, verified against a Default-Speed golden read
-    /// of sector 0 before it is trusted.
-    ///
-    /// It runs once per power-on, not per mode switch: the card keeps its state across a park.
-    fn init_card(&mut self, try_high_speed: bool) -> Result<CardInfo, SemmcError> {
+    /// CMD0 twice at 400 kHz, then CMD8. Returns whether the card took CMD8.
+    fn go_idle(&mut self) -> Result<bool, SemmcError> {
         self.card = None;
         self.rca = 0;
         self.bus_width = 1;
@@ -981,25 +1014,40 @@ impl Semmc {
             return Err(SemmcError::NoCard);
         }
 
-        // CMD8 SEND_IF_COND: 2.7 to 3.6 V and a check pattern. It is what makes the card honour HCS
-        // in ACMD41. The answer is not checked. A card that gives none cannot be block-addressed:
-        // it ends bring-up here, or at ACMD41 below.
-        self.cmd(8, 0x1AA, RESP_R7, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE)?;
+        // CMD8 SEND_IF_COND: 2.7 to 3.6 V and the check pattern 0xAA, which the card echoes. It is
+        // what makes the card honour HCS in ACMD41. No echo is an absent card, one still powering
+        // up, or an SD 1.x card, which cannot be block-addressed either.
+        match self.cmd(8, 0x1AA, RESP_R7, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE) {
+            Ok(r) => Ok(r[0] & 0xFFF == 0x1AA),
+            Err(SemmcError::Aborted(_)) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
 
-        // ACMD41 until the card reports powered up. HCS asks for block addressing, and 0xFF8000 is
-        // the full 2.7 to 3.6 V window.
-        let deadline = Instant::now() + POWERUP_DEADLINE;
-        let ocr = loop {
-            match self.acmd(41, 0x4030_0000 | 0x00FF_8000, RESP_R3, CMD_DEADLINE) {
-                Ok(r) if r[0] & 0x8000_0000 != 0 => break r[0],
-                Ok(_) => {}
-                Err(e) => return Err(e),
+    /// ACMD41 until the card reports powered up, for `window` from the first one and never past
+    /// `deadline`. `None` when it stays busy.
+    fn wait_ready(&mut self, window: Duration, deadline: Instant) -> Result<Option<u32>, SemmcError> {
+        let until = (Instant::now() + window).min(deadline);
+        loop {
+            // HCS asks for block addressing, and 0xFF8000 is the full 2.7 to 3.6 V window.
+            let r = self.acmd(41, 0x4030_0000 | 0x00FF_8000, RESP_R3, CMD_DEADLINE)?;
+            if r[0] & 0x8000_0000 != 0 {
+                return Ok(Some(r[0]));
             }
-            if Instant::now() >= deadline {
-                return Err(SemmcError::NoCard);
+            if Instant::now() >= until {
+                return Ok(None);
             }
-            block_for(POWERUP_POLL); // a poll interval
-        };
+            block_for(POWERUP_POLL);
+        }
+    }
+
+    /// Bring a card that reports powered up to ready: 4-bit, High Speed if it takes, 32 MHz reads.
+    ///
+    /// The ladder is CMD2, CMD3, CMD9, CMD7, ACMD6 with `CONFIG.BUSWIDTH = 4`, CMD6, then 32 MHz,
+    /// verified against a Default-Speed golden read of sector 0 before it is trusted.
+    ///
+    /// It runs once per power-on, not per mode switch: the card keeps its state across a park.
+    fn init_card(&mut self, ocr: u32, try_high_speed: bool) -> Result<CardInfo, SemmcError> {
         if ocr & 0x4000_0000 == 0 {
             // CCS = 0 is a byte-addressed SDSC card. Rejected; see `UnsupportedCard`.
             return Err(SemmcError::UnsupportedCard);
