@@ -59,6 +59,8 @@ mod dfu;
 // Real GPS (SAM-M10Q) and altimeter (BMP581) on the shared TWIM22 bus. Built only for the
 // real-sensor build, because `debug-uart` supplies the location source instead.
 #[cfg(not(feature = "debug-uart"))]
+mod sensor_bus;
+#[cfg(not(feature = "debug-uart"))]
 mod sensors;
 // The BLE stack: MPSL, SDC and TrouBLE, the advertise loop, and the link-status plumbing.
 mod ble;

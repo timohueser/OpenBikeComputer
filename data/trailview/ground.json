@@ -49,6 +49,36 @@
         }
       },
       {
+        "source": "land-cover-lu",
+        "protocol": "archive-features",
+        "layer": "LandCover_Luxembourg_status_2024",
+        "field": "LC2024",
+        "combine": "authority",
+        "about": "The tree class includes isolated crowns and orchards. Herbaceous cover includes managed and natural vegetation. Land use and habitat surveys distinguish these materials.",
+        "legend": {"match": "code", "classes": [
+          ["10", "built-up"],
+          ["20", "built-up"],
+          ["30", "bare-soil"],
+          ["60", "inland-water"],
+          ["80", "scrub"],
+          ["93", "vineyard"]
+        ]}
+      },
+      {
+        "source": "habitats-ro",
+        "protocol": "vector",
+        "layer": "habitats",
+        "field": "id_localId",
+        "combine": "refine",
+        "about": "Management plans locate Annex I habitats. Scree and cliff habitats type exposed ground only, so wooded and grassy parts keep their vegetation.",
+        "legend": {"match": "code", "classes": [
+          ["8110", "scree"], ["8120", "scree"], ["8160", "scree"],
+          ["8210", "bare-rock"], ["8220", "bare-rock"],
+          ["6240", "rough-grass"], ["6250", "rough-grass"], ["6440", "wet-grassland"],
+          ["9130", "broadleaf-forest"], ["9530", "needleleaf-forest"]
+        ]}
+      },
+      {
         "source": "colour",
         "rule": "satellite-heath",
         "material": "heath",
@@ -75,6 +105,91 @@
             [{"natural": "wood", "leaf_type": "mixed"}, "mixed-forest"]
           ]
         }
+      },
+      {
+        "source": "grpk-lt",
+        "protocol": "archive-features",
+        "layer": "PLOTAI_[0-9]*",
+        "field": "GKODAS",
+        "combine": "refine",
+        "legend": {"match": "code", "classes": [["sd42", "sand"], ["hd6", "marsh"]]}
+      },
+      {
+        "source": "land-use-lt",
+        "protocol": "vector",
+        "layer": "LU_ExistingLandUseObjectPolygon",
+        "field": "specificla",
+        "combine": "authority",
+        "on": ["grassland"],
+        "about": "The Shapefile shortens specificlanduse_title to specificla. Group IV declares pasture or meadow under five years.",
+        "legend": {"match": "code", "classes": [["IV group", "pasture"]]}
+      },
+      {
+        "source": "natura-lt",
+        "protocol": "arcgis-features",
+        "field": "MAES_4_12",
+        "combine": "refine",
+        "about": "The 2012 mapped cover identifies treeless semi-natural grassland and unexploited peat bog. GRASSTYPE can also be present under other cover.",
+        "legend": {"match": "code", "classes": [
+          ["4212", "rough-grass"], ["7212", "bog"],
+          ["3121", "broadleaf-forest"], ["3131", "broadleaf-forest"], ["3231", "needleleaf-forest"],
+          ["3321", "mixed-forest"], ["3331", "mixed-forest"]
+        ]}
+      },
+      {
+        "source": "cadastre-li",
+        "protocol": "vector",
+        "layer": "BO_Bodenbedeckung",
+        "field": "Art",
+        "combine": "refine",
+        "about": "Bounds enclose each municipality’s surveyed cover, including detached parcels. Mixed agricultural and sediment classes leave the base cover in place.",
+        "parts": {
+          "Balzers": [9.47, 47.04, 9.64, 47.17],
+          "Eschen": [9.48, 47.18, 9.59, 47.24],
+          "Gamprin": [9.49, 47.18, 9.57, 47.24],
+          "Mauren": [9.52, 47.19, 9.59, 47.24],
+          "Planken": [9.52, 47.15, 9.6, 47.2],
+          "Ruggell": [9.51, 47.22, 9.56, 47.28],
+          "Schaan": [9.48, 47.06, 9.63, 47.2],
+          "Schellenberg": [9.52, 47.22, 9.57, 47.26],
+          "Triesen": [9.51, 47.04, 9.61, 47.13],
+          "Triesenberg": [9.52, 47.07, 9.64, 47.17],
+          "Vaduz": [9.49, 47.08, 9.62, 47.2]
+        },
+        "legend": {"match": "code", "classes": [["humusiert.Intensivkultur.Reben", "vineyard"], ["vegetationslos.Fels", "bare-rock"]]}
+      },
+      {
+        "source": "habitats-li",
+        "protocol": "vector",
+        "layer": "nl_schuetzenswertelebensraeume",
+        "field": "Typ_Lebensraum",
+        "combine": "refine",
+        "legend": {
+          "match": "code",
+          "classes": [
+            ["Trockenwiese oder -weide im Berggebiet", "rough-grass"], ["Trockenwiese oder -weide im Talraum", "rough-grass"],
+            ["Feuchtfläche im Berggebiet", "wet-grassland"], ["Feuchtfläche im Talraum", "wet-grassland"]
+          ]
+        }
+      },
+      {
+        "source": "habitats-li",
+        "protocol": "vector",
+        "layer": "nl_feldufergehoelze",
+        "field": "Typ",
+        "combine": "authority",
+        "on": ["arable", "grassland", "rough-grass", "wet-grassland", "pasture", "scrub"],
+        "about": "Only narrow strips in open ground draw as hedges.",
+        "legend": {"match": "code", "classes": [["Feld- und Ufergehoelze", "hedge"]]}
+      },
+      {
+        "source": "swisstlm3d-li",
+        "protocol": "archive-features",
+        "layer": "tlm_bb_bodenbedeckung",
+        "field": "objektart",
+        "combine": "refine",
+        "about": "Within the cadastral boundary, shrub woodland types woody cover and dense boulder fields refine open rock. Partly vegetated rock and undifferentiated loose sediment keep their cover.",
+        "legend": {"match": "code", "classes": [["Gebueschwald", "scrub"], ["Fels", "bare-rock"], ["Felsbloecke", "scree"]]}
       },
       {
         "source": "physical-blocks-bg",
@@ -693,6 +808,52 @@
         }
       },
       {
+        "source": "geology-sk-sand",
+        "protocol": "arcgis-features", "field": "idt", "combine": "refine",
+        "about": "GM50 unit q33 identifies windblown sand on exposed ground.",
+        "legend": {"match": "code", "classes": [["q33", "sand"]]}
+      },
+      {
+        "source": "topo50-md",
+        "protocol": "vector",
+        "field": "layer_code",
+        "combine": "refine",
+        "about": "Surveyed stands type current woodland. Sand and outcrops only refine exposed ground. The two steppe windows keep each WFS response below its feature limit.",
+        "parts": {
+          "Landuse_polygon&CQL_FILTER=layer_code+IN+(4002,4003,4004)": [26.60, 45.44, 30.25, 48.50],
+          "Landuse_polygon&CQL_FILTER=layer_code+IN+(4028,4031)": [26.60, 45.44, 30.25, 48.50],
+          "Landuse_polygon&CQL_FILTER=layer_code=4029": [26.60, 45.44, 30.25, 48.50],
+          "Landuse_polygon&CQL_FILTER=layer_code+IN+(4036,4047)": [26.60, 45.44, 30.25, 48.50],
+          "Landuse_polygon&CQL_FILTER=layer_code=4037+AND+BBOX(shape,26.6,45.44,30.25,47.2,'CRS:84')": [26.60, 45.44, 30.25, 47.20],
+          "Landuse_polygon&CQL_FILTER=layer_code=4037+AND+BBOX(shape,26.6,47.2,30.25,48.5,'CRS:84')": [26.60, 47.20, 30.25, 48.50],
+          "terrain_poly&CQL_FILTER=layer_code+IN+(2038,2040)": [26.97, 45.67, 30.09, 48.37]
+        },
+        "legend": {"match": "code", "classes": [
+          ["4002", "needleleaf-forest"], ["4003", "broadleaf-forest"], ["4004", "mixed-forest"],
+          ["2038", "bare-rock"], ["2040", "sand"]
+        ]}
+      },
+      {
+        "source": "agricultural-use-ro",
+        "protocol": "vector",
+        "layer": "categorii__de_folosinta_2026",
+        "field": "categ_fol",
+        "combine": "refine",
+        "about": "PP identifies permanent grazing or mowing. Prior habitat surveys keep their steppe and flood-meadow classes.",
+        "legend": {"match": "code", "classes": [["PP", "pasture"]]}
+      },
+      {
+        "source": "land-cover-mk-sar",
+        "protocol": "raster",
+        "px_m": 10,
+        "combine": "refine",
+        "about": "Beech and thermophilous woodland share the broadleaf material. The alpine pasture class includes heath and spring wetlands, and the rock class includes scree and sparse vegetation.",
+        "legend": {"match": "code", "classes": [
+          ["4", "needleleaf-forest"], ["5", "broadleaf-forest"], ["6", "broadleaf-forest"],
+          ["7", "scrub"], ["8", "rough-grass"]
+        ]}
+      },
+      {
         "source": "corine-land-cover",
         "survey": "corine",
         "protocol": "raster",
@@ -726,6 +887,122 @@
             ["421", "salt-marsh"]
           ]
         }
+      },
+      {
+        "source": "land-cover-sk",
+        "protocol": "vector", "field": "code_24", "survey": "corine", "combine": "refine",
+        "about": "CLC 2024 replaces the 2018 proposal within its polygons. Each WFS box fits within the 2,000-feature response limit.",
+        "parts": {
+          "16.8,47.7,17.8,48.2": [16.8, 47.7, 17.8, 48.2],
+          "16.8,48.2,17.8,48.7": [16.8, 48.2, 17.8, 48.7],
+          "17.8,47.7,18.8,48.2": [17.8, 47.7, 18.8, 48.2],
+          "17.8,48.2,18.8,48.7": [17.8, 48.2, 18.8, 48.7],
+          "16.8,48.7,17.8,49.7": [16.8, 48.7, 17.8, 49.7],
+          "17.8,48.7,18.3,49.2": [17.8, 48.7, 18.3, 49.2],
+          "18.3,48.7,18.8,49.2": [18.3, 48.7, 18.8, 49.2],
+          "17.8,49.2,18.8,49.7": [17.8, 49.2, 18.8, 49.7],
+          "18.8,47.7,19.8,48.2": [18.8, 47.7, 19.8, 48.2],
+          "18.8,48.2,19.3,48.7": [18.8, 48.2, 19.3, 48.7],
+          "19.3,48.2,19.8,48.7": [19.3, 48.2, 19.8, 48.7],
+          "19.8,47.7,20.8,48.7": [19.8, 47.7, 20.8, 48.7],
+          "18.8,48.7,19.3,49.2": [18.8, 48.7, 19.3, 49.2],
+          "19.3,48.7,19.8,49.2": [19.3, 48.7, 19.8, 49.2],
+          "18.8,49.2,19.8,49.7": [18.8, 49.2, 19.8, 49.7],
+          "19.8,48.7,20.3,49.2": [19.8, 48.7, 20.3, 49.2],
+          "20.3,48.7,20.8,49.2": [20.3, 48.7, 20.8, 49.2],
+          "19.8,49.2,20.8,49.7": [19.8, 49.2, 20.8, 49.7],
+          "20.8,47.7,22.6,48.7": [20.8, 47.7, 22.6, 48.7],
+          "20.8,48.7,21.25,49.2": [20.8, 48.7, 21.25, 49.2],
+          "21.25,48.7,21.7,49.2": [21.25, 48.7, 21.7, 49.2],
+          "20.8,49.2,21.7,49.7": [20.8, 49.2, 21.7, 49.7],
+          "21.7,48.7,22.6,49.7": [21.7, 48.7, 22.6, 49.7]
+        },
+        "legend": {"match": "code", "classes": [
+          ["131", "bare-soil"], ["132", "bare-soil"], ["213", "rice"], ["221", "vineyard"],
+          ["222", "orchard"], ["223", "olive-grove"], ["231", "pasture"], ["311", "broadleaf-forest"],
+          ["312", "needleleaf-forest"], ["313", "mixed-forest"], ["321", "rough-grass"], ["322", "heath"],
+          ["323", "sclerophyllous-scrub"], ["331", "sand"], ["332", "bare-rock"], ["412", "bog"],
+          ["421", "salt-marsh"]
+        ]}
+      },
+      {
+        "source": "topo50-md",
+        "protocol": "vector",
+        "field": "layer_code",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "These smaller perennial plantings fill gaps where the newer national survey leaves agricultural use unresolved.",
+        "legend": {"match": "code", "classes": [["4028", "orchard"], ["4029", "vineyard"]]}
+      },
+      {
+        "source": "land-cover-md",
+        "protocol": "vector",
+        "field": "code",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "A specific 2023 farming class supersedes an older planting. Mixed agricultural mosaics leave the smaller mapped plantings in place.",
+        "parts": {
+          "26.6,45.45,30.24,46.4": [26.60, 45.45, 30.24, 46.40],
+          "26.6,46.4,30.24,46.9": [26.60, 46.40, 30.24, 46.90],
+          "26.6,46.9,30.24,47.4": [26.60, 46.90, 30.24, 47.40],
+          "26.6,47.4,30.24,47.9": [26.60, 47.40, 30.24, 47.90],
+          "26.6,47.9,30.24,48.5": [26.60, 47.90, 30.24, 48.50]
+        },
+        "legend": {"match": "code", "classes": [
+          ["211", "arable"], ["221", "vineyard"], ["222", "orchard"], ["231", "pasture"],
+          ["311", "broadleaf-forest"], ["312", "needleleaf-forest"], ["313", "mixed-forest"],
+          ["411", "marsh"]
+        ]}
+      },
+      {
+        "source": "land-cover-md",
+        "protocol": "vector",
+        "field": "code",
+        "combine": "authority",
+        "on": ["grassland", "sparse"],
+        "legend": {"match": "code", "classes": [["411", "marsh"]]}
+      },
+      {
+        "source": "topo50-md",
+        "protocol": "vector",
+        "field": "layer_code",
+        "combine": "authority",
+        "on": ["grassland", "sparse"],
+        "legend": {"match": "code", "classes": [["4036", "marsh"], ["4047", "marsh"]]}
+      },
+      {
+        "source": "topo50-md",
+        "protocol": "vector",
+        "field": "layer_code",
+        "combine": "refine",
+        "about": "Steppe hay meadows type remaining grassland. Mapped berry beds resolve CORINE’s combined fruit-tree and berry class.",
+        "legend": {"match": "code", "classes": [["4037", "rough-grass"], ["4031", "arable"]]}
+      },
+      {
+        "source": "cross-border-cover-ro",
+        "protocol": "vector",
+        "field": "LC_MAPCODE",
+        "parts": {
+          "fa81d12b-bb18-4f32-aaa7-b0d42a10e075/download/rolclccs.shp": [21.95, 43.51, 29.02, 45.20],
+          "bce64fbe-8f65-4813-b6d2-7cb5d0ad25f6/download/rolclccs.shx": [21.95, 43.51, 29.02, 45.20],
+          "e6ac6cdf-72fb-4b3e-a846-f1a9adabc3fc/download/rolclccs.dbf": [21.95, 43.51, 29.02, 45.20],
+          "82c67b0b-d583-4841-b22a-c1539a800d3c/download/rolclccs.prj": [21.95, 43.51, 29.02, 45.20],
+          "1d33cae8-d398-4195-b8d6-0c336267ee6b/download/rolclccs.cpg": [21.95, 43.51, 29.02, 45.20]
+        },
+        "combine": "refine",
+        "about": "Historical paddy footprints refine arable ground. The open waterlogged vegetation class excludes waterlogged forest.",
+        "legend": {"match": "code", "classes": [
+          ["R", "rice"], ["N", "rough-grass"], ["G", "pasture"], ["BDF", "broadleaf-forest"], ["WV", "marsh"]
+        ]}
+      },
+      {
+        "source": "soils-lt",
+        "protocol": "archive-features",
+        "layer": "konturas",
+        "field": "TEX_F_P",
+        "combine": "refine",
+        "about": "Only surface sand refines remaining sparse ground. Deeper parent material and peat under crops do not identify exposed cover.",
+        "legend": {"match": "code", "classes": [["s", "sand"]]}
       },
       {
         "source": "nhrl-hu",
@@ -789,6 +1066,13 @@
         }
       },
       {
+        "source": "lpis-sk",
+        "protocol": "vector", "layer": "DPB2026_20261125", "field": "KULTURA_NA",
+        "survey": "corine", "combine": "refine",
+        "about": "Declared vineyard and fruit-orchard blocks take precedence over CORINE. Permanent grassland includes both pastures and meadows.",
+        "legend": {"match": "code", "classes": [["vinica", "vineyard"], ["ovocný sad", "orchard"]]}
+      },
+      {
         "source": "arkod-hr",
         "protocol": "vector",
         "layer": "ows_data.arkod_31_12_2025",
@@ -847,6 +1131,35 @@
             ["PEMETORE", "orchard"]
           ]
         }
+      },
+      {
+        "source": "state-land-rs-kraljevo",
+        "protocol": "vector",
+        "field": "Kultura",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "Cadastral use precedes the parcel grade. The land designation can differ from its use.",
+        "legend": {"match": "prefix", "classes": [
+          ["PASNJAK ", "pasture"], ["VOCNJAK ", "orchard"], ["VINOGRAD ", "vineyard"]
+        ]}
+      },
+      {
+        "source": "orchards-rs-nis",
+        "protocol": "vector",
+        "field": "maticnibrojko",
+        "survey": "corine",
+        "combine": "refine",
+        "about": "Every polygon in the orchard layer is an orchard parcel. Its cadastral municipality identifier begins with 7.",
+        "legend": {"match": "prefix", "classes": [["7", "orchard"]]}
+      },
+      {
+        "source": "vineyards-me",
+        "protocol": "vector",
+        "layer": "Vineyards",
+        "field": "cover",
+        "survey": "corine",
+        "combine": "refine",
+        "legend": {"match": "code", "classes": [["vineyard", "vineyard"]]}
       },
       {
         "source": "vineyards-al",
@@ -1273,6 +1586,40 @@
         }
       },
       {
+        "source": "land-use-mt",
+        "protocol": "raster",
+        "combine": "authority",
+        "on": ["grassland", "heath", "sparse"],
+        "legend": {"match": "code", "classes": [["2", "arable"]]}
+      },
+      {
+        "source": "deposits-mt",
+        "protocol": "vector",
+        "layer": "MappedFeature",
+        "field": "unit",
+        "combine": "refine",
+        "legend": {"match": "code", "classes": [["TALU-XVB", "scree"], ["BSA-S", "sand"], ["MBD-XSVZ", "beach"]]}
+      },
+      {
+        "source": "deposits-lv",
+        "protocol": "vector",
+        "field": "litologija",
+        "combine": "refine",
+        "about": "The nine sheet windows enclose the selected units. Windblown sand refines sparse ground only.",
+        "parts": {
+          "0": [20.97, 56.06, 22.38, 56.84],
+          "1": [22.36, 56.33, 24.01, 56.85],
+          "2": [23.99, 56.18, 25.64, 56.85],
+          "3": [25.61, 55.71, 27.28, 56.83],
+          "4": [27.19, 55.78, 28.19, 56.81],
+          "5": [20.65, 56.8, 22.37, 57.73],
+          "6": [22.32, 56.83, 24.0, 57.83],
+          "7": [24.0, 56.83, 25.69, 58.08],
+          "8": [25.64, 56.78, 27.98, 57.92]
+        },
+        "legend": {"match": "code", "classes": [["Eolie nogulumi", "sand"], ["Eolie  nogulumi", "sand"]]}
+      },
+      {
         "source": "deposits-im",
         "protocol": "vector",
         "field": "lex_d",
@@ -1338,6 +1685,37 @@
         "legend": {"match": "code", "classes": [["10", "marsh"], ["20", "bog"], ["30", "bog"], ["40", "wet-grassland"]]}
       },
       {
+        "source": "vegetation-is",
+        "protocol": "archive-features",
+        "layer": "ni_g25v_2utg_ISN93_fl",
+        "field": "grodurfelag",
+        "combine": "refine",
+        "about": "The field survey types compatible open ground before the national habitat grid. A single community with high plant cover identifies vegetation. Below 10% cover, the survey identifies the exposed substrate.",
+        "legend": {
+          "match": "prefix",
+          "classes": [
+            ["A", "moss-lichen"],
+            ["D6", "moss-lichen"],
+            ["B", "heath"],
+            ["C1", "heath"],
+            ["J", "heath"],
+            ["D1", "heath"],
+            ["D2", "heath"],
+            ["D3", "heath"],
+            ["G", "heath"],
+            ["U", "marsh"],
+            ["V", "marsh"],
+            ["H5", "salt-marsh"],
+            ["hr", "bare-rock"],
+            ["kl", "bare-rock"],
+            ["hvl", "bare-soil"],
+            ["mo", "bare-soil"],
+            ["sa", "sand"],
+            ["sk", "scree"]
+          ]
+        }
+      },
+      {
         "source": "habitats-is",
         "protocol": "raster",
         "combine": "authority",
@@ -1389,6 +1767,48 @@
             ["F2.1", "beach"]
           ]
         }
+      },
+      {
+        "source": "topo50-lv",
+        "protocol": "archive-features",
+        "layer": "landus",
+        "field": "CODE",
+        "combine": "refine",
+        "about": "The second-edition landus_polygon.lyr and the landus descriptions identify open sand and reedbeds. Wooded sand and sand with young trees have separate codes.",
+        "legend": {"match": "code", "classes": [
+          ["1516002", "sand"], ["1501004", "marsh"]
+        ]}
+      },
+      {
+        "source": "forest-register-lv",
+        "protocol": "vector",
+        "field": "zkat",
+        "combine": "refine",
+        "about": "Open land uses the register's land category. On forest land (10), first-storey composition in tenths distinguishes leaf types at CORINE's 75% threshold. Clearcuts have their own category.",
+        "parts": {
+          "584ce572-e3f9-4fb4-94a6-7fc8c4c34330/download/austrumu.7z": [25.98, 56.13, 28.31, 57.65],
+          "392dfb67-eeeb-43c2-b082-35f9cf986128/download/centra.7z": [22.42, 56.24, 25.56, 57.42],
+          "bbf4820e-4b77-4563-bc12-dc95df1cec60/download/dienvidu.7z": [24.88, 55.66, 28.1, 56.84],
+          "5019d0a9-cf54-4509-8753-d4c159a872a8/download/kurzemes.7z": [20.92, 56.06, 23.16, 57.77],
+          "9a755463-7271-41a1-9ee6-fce76e68e146/download/vidzemes.7z": [24.33, 56.52, 27.01, 58.09]
+        },
+        "legend": {"match": "code", "classes": [
+          ["21", "bog"], ["22", "marsh"], ["33", "heath"], ["34", "sand"],
+          ["broadleaf", "broadleaf-forest"], ["needleleaf", "needleleaf-forest"], ["mixed", "mixed-forest"]
+        ]}
+      },
+      {
+        "source": "habitats-lv",
+        "protocol": "arcgis-features",
+        "field": "CODE_EC",
+        "combine": "authority",
+        "on": ["grassland", "pasture", "rough-grass", "wet-grassland", "marsh", "bog", "heath", "scrub", "moss-lichen", "sparse", "sand", "beach", "bare-soil", "bare-rock"],
+        "about": "Ozols survey polygons distinguish open habitats. The asterisk is part of the stored code for a priority habitat. Wooded dunes and bog woodland have separate codes.",
+        "legend": {"match": "code", "classes": [
+          ["1640", "beach"], ["2320", "heath"], ["4010", "heath"], ["4030", "heath"],
+          ["6410", "wet-grassland"], ["6450", "wet-grassland"], ["7110*", "bog"], ["7120", "bog"],
+          ["7210*", "marsh"], ["7230", "marsh"], ["8220", "bare-rock"]
+        ]}
       },
       {
         "source": "habitats-ee",
@@ -3595,6 +4015,121 @@
         "legend": {"match": "code", "classes": [["raised", "bog"]]}
       },
       {
+        "source": "land-use-lu",
+        "protocol": "archive-features",
+        "layer": "LandUse_07_15_18_21_24_master_dataset",
+        "field": "LU1_2024",
+        "combine": "refine",
+        "about": "Primary use names a stand only on wooded cover. Regeneration, clearcuts and forest damage do not establish mature canopy.",
+        "legend": {"match": "code", "classes": [
+          ["210", "arable"],
+          ["220", "pasture"],
+          ["231", "vineyard"],
+          ["232", "orchard"],
+          ["311", "needleleaf-forest"],
+          ["312", "mixed-forest"],
+          ["313", "broadleaf-forest"],
+          ["420", "bare-rock"],
+          ["430", "rough-grass"],
+          ["440", "heath"]
+        ]}
+      },
+      {
+        "source": "open-biotopes-lu",
+        "protocol": "vector",
+        "layer": "OBK_F",
+        "field": "code",
+        "combine": "refine",
+        "legend": {"match": "code", "classes": [
+          ["4030", "heath"],
+          ["6210", "rough-grass"],
+          ["6230", "rough-grass"],
+          ["BK10", "wet-grassland"],
+          ["BK06", "marsh"],
+          ["BK11", "marsh"],
+          ["8150", "scree"],
+          ["8160", "scree"],
+          ["8210", "bare-rock"],
+          ["8220", "bare-rock"],
+          ["6410", "wet-grassland"],
+          ["7140", "bog"]
+        ]}
+      },
+      {
+        "source": "open-biotopes-lu",
+        "protocol": "vector",
+        "layer": "OBK_S",
+        "field": "code",
+        "combine": "authority",
+        "on": ["grassland", "pasture", "rough-grass", "arable", "forest", "broadleaf-forest", "orchard"],
+        "legend": {"match": "code", "classes": [
+          ["BK09", "orchard"]
+        ]}
+      },
+      {
+        "source": "forest-biotopes-lu",
+        "protocol": "vector",
+        "layer": "WBK_F",
+        "field": "E_BTYP1_CO",
+        "combine": "refine",
+        "about": "Broadleaf communities type existing woodland. Rock and wet habitats in openings only refine compatible open cover.",
+        "legend": {"match": "code", "classes": [
+          ["4030", "heath"],
+          ["6210", "rough-grass"],
+          ["6230", "rough-grass"],
+          ["BK10", "wet-grassland"],
+          ["BK06", "marsh"],
+          ["BK11", "marsh"],
+          ["8150", "scree"],
+          ["8160", "scree"],
+          ["8210", "bare-rock"],
+          ["8220", "bare-rock"],
+          ["9110", "broadleaf-forest"],
+          ["9130", "broadleaf-forest"],
+          ["9150", "broadleaf-forest"],
+          ["9160", "broadleaf-forest"],
+          ["9180", "broadleaf-forest"],
+          ["91E0", "broadleaf-forest"]
+        ]}
+      },
+      {
+        "source": "landscape-elements-lu",
+        "protocol": "vector",
+        "layer": "LANDSCAPE_LINE",
+        "field": "type",
+        "combine": "authority",
+        "on": ["scrub", "grassland", "rough-grass", "wet-grassland", "pasture", "arable", "vineyard", "orchard"],
+        "about": "HA marks a hedge centreline. RA marks a tree row and supplies no continuous hedge footprint.",
+        "legend": {"match": "code", "classes": [
+          ["HA", "hedge"]
+        ]}
+      },
+      {
+        "source": "landscape-elements-lu",
+        "protocol": "vector",
+        "layer": "LANDSCAPE_POLYGON",
+        "field": "type",
+        "combine": "authority",
+        "on": ["grassland", "scrub", "rough-grass", "wet-grassland", "pasture", "arable", "vineyard", "orchard", "marsh", "bare-soil"],
+        "legend": {"match": "code", "classes": [
+          ["BR", "forest"],
+          ["ET", "inland-water"],
+          ["SF", "marsh"]
+        ]}
+      },
+      {
+        "source": "flik-lu",
+        "protocol": "vector",
+        "layer": "20260106-parcellesreference",
+        "field": "CODE_ELEM",
+        "combine": "authority",
+        "on": ["arable", "grassland", "pasture"],
+        "about": "V locates an eligible vineyard. Other parcel codes do not identify a crop.",
+        "legend": {"match": "code", "classes": [
+          ["V", "vineyard"]
+        ]}
+      },
+      {
         "source": "bare-ground-ax",
         "protocol": "raster",
         "layer": "Maanpeite2022Scalgo",
@@ -3839,6 +4374,84 @@
         }
       },
       {
+        "source": "geology-ua",
+        "protocol": "vector",
+        "layer": "Geological_map",
+        "field": "CHAR",
+        "combine": "authority",
+        "legend": {"match": "code", "classes": [
+          ["Неоген. Товща строкатих глин", "marl-clay"],
+          ["Неоген. Товща червоно-бурих глин", "marl-clay"],
+          ["Неоархей. Граніти", "granite"],
+          ["Неоархей. Пегматоїдні граніти", "granite"],
+          ["Нижня частина палеопротерозою. Граніти", "granite"],
+          ["Нижня частина палеопротерозою. Пегматоїдні граніти", "granite"],
+          ["Нижня частина палеопротерозою Діорити", "granite"],
+          ["Верхня частина палеопротерозою. Граніти, гранодіорити", "granite"],
+          ["Верхня частина палеопротерозою. Граніти-рапаківі", "granite"],
+          ["Верхня частина палеопротерозою. Лужні граніти", "granite"],
+          ["Верхня частина палеопротерозою. Сублужні граніти", "granite"],
+          ["Верхня частина палеопротерозою. Діорити", "granite"],
+          ["Нижня частина палеопротерозою. Габро", "dolerite"],
+          ["Верхня частина палеопротерозою. Габро, габро-норити", "dolerite"],
+          ["Верхня частина палеопротерозою. Лужні габроїди", "dolerite"]
+        ]}
+      },
+      {
+        "source": "geology-sk",
+        "protocol": "arcgis-features", "field": "idt", "combine": "authority",
+        "about": "Polygon idt matches idsrf in GM50 legend table 52. Mixed formations and peat leave the regional lithology in place.",
+        "legend": {"match": "code", "classes": [
+          ["mt19", "limestone"], ["mt20", "limestone"], ["mt23", "limestone"], ["mt26", "limestone"],
+          ["mt38", "limestone"], ["mt43", "limestone"], ["mt45", "limestone"], ["mt49", "limestone"],
+          ["mt84", "limestone"], ["mt17", "dolomite"], ["mt22", "dolomite"], ["mt47", "dolomite"],
+          ["mt51", "dolomite"], ["mt68", "dolomite"], ["mt86", "dolomite"], ["kr2", "granite"],
+          ["kr5", "granite"], ["kr9", "granite"], ["kr10", "granite"], ["kr11", "granite"],
+          ["kr12", "granite"], ["kr15", "granite"], ["kr16", "granite"], ["kr21", "granite"],
+          ["kr22", "granite"], ["kr27", "granite"], ["kr31", "granite"], ["kr32", "granite"],
+          ["kr33", "granite"], ["kr37", "granite"], ["kr38", "granite"], ["kr39", "granite"],
+          ["kr41", "granite"], ["kr53", "granite"], ["kr54", "granite"], ["kr55", "granite"],
+          ["kr58", "granite"], ["kr59", "granite"], ["kr60", "granite"], ["kr63", "granite"],
+          ["kr74", "granite"], ["q2", "alluvium-colluvium"], ["q3", "alluvium-colluvium"],
+          ["q4", "alluvium-colluvium"], ["q5", "alluvium-colluvium"], ["q7", "alluvium-colluvium"],
+          ["q8", "alluvium-colluvium"], ["q12", "alluvium-colluvium"], ["q14", "alluvium-colluvium"],
+          ["q16", "alluvium-colluvium"], ["q19", "alluvium-colluvium"], ["q20", "alluvium-colluvium"],
+          ["q24", "alluvium-colluvium"], ["q25", "alluvium-colluvium"], ["q26", "alluvium-colluvium"],
+          ["q27", "alluvium-colluvium"], ["q36", "alluvium-colluvium"], ["q38", "alluvium-colluvium"],
+          ["q43", "alluvium-colluvium"], ["q48", "alluvium-colluvium"], ["q50", "alluvium-colluvium"],
+          ["q51", "alluvium-colluvium"], ["q55", "alluvium-colluvium"], ["q58", "alluvium-colluvium"],
+          ["q60", "alluvium-colluvium"], ["q77", "alluvium-colluvium"], ["q79a", "alluvium-colluvium"],
+          ["mt59", "limestone-marl"], ["n11o23", "basalt-lava"], ["n9o23", "basalt-lava"],
+          ["n6e10", "basalt-lava"]
+        ]}
+      },
+      {
+        "source": "geology-rs",
+        "protocol": "vector",
+        "layer": "GeoloskaJedinica",
+        "field": "OBJECTID",
+        "combine": "authority",
+        "about": "The polygon's principal constituents must resolve to one lithology. Where none dominates, all named constituents must agree.",
+        "legend": {"match": "code", "classes": [
+          ["krečnjak", "limestone"], ["granit", "granite"], ["granodiorit", "granite"],
+          ["kvarc_diorit", "granite"], ["monconit", "granite"], ["gabro", "dolerite"],
+          ["peridotit", "dolerite"], ["serpentinit", "dolerite"], ["ultramafitske magmatske stene", "dolerite"],
+          ["andezit", "basalt-lava"], ["rioliti", "felsic-lava"], ["uškriljena_metamorfna stena", "schist-slate-shale"]
+        ]}
+      },
+      {
+        "source": "soils-rs-kraljevo",
+        "protocol": "vector",
+        "field": "NAZIV_ZEML",
+        "combine": "authority",
+        "about": "Only soil names identifying the parent rock refine the lithology.",
+        "legend": {"match": "word", "classes": [
+          ["na dijabazu", "dolerite"], ["na dacitu", "felsic-lava"], ["na krecnjaku", "limestone"],
+          ["na granitu", "granite"], ["na serpentinu", "dolerite"], ["na andezitu", "basalt-lava"],
+          ["na filitima", "schist-slate-shale"], ["na skriljcima", "schist-slate-shale"]
+        ]}
+      },
+      {
         "source": "egt-bedrock-ee-200k",
         "protocol": "vector",
         "layer": "AP_Avamus_a_200T",
@@ -3936,6 +4549,64 @@
           "match": "prefix",
           "classes": [["30.", "alluvium-colluvium"], ["31.", "alluvium-colluvium"], ["32.", "alluvium-colluvium"]]
         }
+      },
+      {
+        "source": "bedrock-lv",
+        "protocol": "arcgis-features",
+        "field": "geol_ind",
+        "combine": "authority",
+        "on": ["limestone", "dolomite", "sandstone", "limestone-marl", "conglomerate", "schist-slate-shale"],
+        "about": "The Ogre sheet legend gives the dominant rock of these formations. Refine existing rock only where superficial cover is unresolved by the national surveys. Composite formations keep the coarser lithology.",
+        "legend": {"match": "code", "classes": [
+          ["D2ar", "sandstone"], ["D2br", "sandstone"], ["D3gj", "sandstone"], ["D3am", "sandstone"],
+          ["D3og", "sandstone"], ["D3pl", "dolomite"], ["D3dg", "dolomite"], ["D3stp", "dolomite"],
+          ["D3kt", "marl-clay"], ["D3aml", "marl-clay"]
+        ]}
+      },
+      {
+        "source": "deposits-lv",
+        "protocol": "vector",
+        "field": "sastavs",
+        "combine": "authority",
+        "about": "Only unmixed clay has a clay lithology.",
+        "parts": {
+          "0": [20.97, 56.06, 22.38, 56.84],
+          "1": [22.36, 56.33, 24.01, 56.85],
+          "2": [23.99, 56.18, 25.64, 56.85],
+          "3": [25.61, 55.71, 27.28, 56.83],
+          "4": [27.19, 55.78, 28.19, 56.81],
+          "5": [20.65, 56.8, 22.37, 57.73],
+          "6": [22.32, 56.83, 24.0, 57.83],
+          "7": [24.0, 56.83, 25.69, 58.08],
+          "8": [25.64, 56.78, 27.98, 57.92]
+        },
+        "legend": {"match": "code", "classes": [["Māls", "marl-clay"]]}
+      },
+      {
+        "source": "deposits-lv",
+        "protocol": "vector",
+        "field": "litologija",
+        "combine": "authority",
+        "about": "Mapped river and delta deposits override bedrock. Windblown sand masks the buried rock.",
+        "parts": {
+          "0": [20.97, 56.06, 22.38, 56.84],
+          "1": [22.36, 56.33, 24.01, 56.85],
+          "2": [23.99, 56.18, 25.64, 56.85],
+          "3": [25.61, 55.71, 27.28, 56.83],
+          "4": [27.19, 55.78, 28.19, 56.81],
+          "5": [20.65, 56.8, 22.37, 57.73],
+          "6": [22.32, 56.83, 24.0, 57.83],
+          "7": [24.0, 56.83, 25.69, 58.08],
+          "8": [25.64, 56.78, 27.98, 57.92]
+        },
+        "legend": {"match": "code", "classes": [["Aluviālie nogulumi", "alluvium-colluvium"], ["Aluviālie deltas nogulumi", "alluvium-colluvium"], ["Eolie nogulumi", "unknown"], ["Eolie  nogulumi", "unknown"]]}
+      },
+      {
+        "source": "habitats-lv",
+        "protocol": "arcgis-features",
+        "field": "CODE_EC",
+        "combine": "authority",
+        "legend": {"match": "code", "classes": [["8220", "sandstone"]]}
       },
       {
         "source": "geology-is",
@@ -4338,6 +5009,29 @@
             ["conglomerate", "conglomerate"]
           ]
         }
+      },
+      {
+        "source": "geology-lu",
+        "protocol": "vector",
+        "layer": "MappedFeature",
+        "field": "specification_href",
+        "combine": "authority",
+        "about": "The polygon references a named surface unit. Unit identity and predominant material take precedence over accessory constituents.",
+        "legend": {"match": "code", "classes": [
+          ["Alluvial deposits", "alluvium-colluvium"],
+          ["Berlé Quartzite", "quartzite"],
+          ["Buntsandstein", "sandstone"],
+          ["Elvange Marls", "limestone-marl"],
+          ["Grès médioliasiques", "sandstone"],
+          ["Lower and Middle Emsian", "schist-slate-shale"],
+          ["Lower and Middle Keuper", "marl-clay"],
+          ["Luxembourg Sandstone", "sandstone"],
+          ["Marnes et Calcaires de Strassen & Marnes pauvres en fossiles indifférenciés", "limestone-marl"],
+          ["Middel Dogger", "limestone-marl"],
+          ["Middle Liassic", "marl-clay"],
+          ["Siegenian", "schist-slate-shale"],
+          ["Upper Liassic", "marl-clay"]
+        ]}
       },
       {
         "source": "geology-de",
@@ -6066,6 +6760,25 @@
             ["e_Qp3_l", "unknown"]
           ]
         }
+      },
+      {
+        "source": "bedrock-mt",
+        "protocol": "vector",
+        "layer": "MappedFeature",
+        "field": "unit",
+        "combine": "authority",
+        "about": "Page bounds enclose the survey polygons sorted by gml:identifier. The nested unit distinguishes limestone with marly beds from the Blue Clay Formation.",
+        "parts": {
+          "0": [14.18, 35.80, 14.58, 36.09],
+          "1000": [14.18, 35.78, 14.56, 36.09]
+        },
+        "legend": {"match": "code", "classes": [
+          ["BC-MDSI", "marl-clay"], ["Gl-LMST", "limestone"], ["Gm-CMLS", "marl-clay"],
+          ["Gu-LMCM", "limestone-marl"], ["GS-CSLM", "sandstone"], ["LCa-LMST", "limestone"],
+          ["LCim-LMST", "limestone"], ["LCm-CMLS", "limestone-marl"], ["LCx-LMST", "limestone"],
+          ["SL-CMLS", "limestone"], ["UCgi-LMCM", "limestone-marl"], ["UCgm-SLMST", "limestone"],
+          ["UCm-LMST", "limestone"], ["UCtm-LMST", "limestone"], ["UCtp-LMST", "limestone"]
+        ]}
       },
       {
         "source": "geology-no-250k",

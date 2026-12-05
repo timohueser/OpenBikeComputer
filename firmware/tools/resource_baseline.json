@@ -14,7 +14,7 @@
       "compile_time_allocations": {
         "framebuffer": 76800,
         "row_diff": 1284,
-        "app": 63360,
+        "app": 63368,
         "map_cache": 37084,
         "map_tables": 7600,
         "route_cache": 5396,
@@ -49,7 +49,7 @@
         "flat_engine": 768,
         "ble_v4_adapter": 763
       },
-      "_app_note": "58,032 B on head 21c6f2ecd, measured with the resource-report build on rustc 1.96.0, aarch64-apple-darwin. The ride detail keeps the viewed ride's descent and its 60-bucket HR and power series beside the ride profile, 124 B, power in 4 W steps. RAM, stack and flash ceilings stay unchanged.",
+      "_app_note": "63,368 B on head cd2664ccc, measured with the resource-report build on rustc 1.100.0, aarch64-apple-darwin. The warning card keeps the alerts whose fault ended, in the card scheduler and the shared facts. The ride detail keeps the viewed ride's descent and its 60-bucket HR and power series beside the ride profile, 124 B, power in 4 W steps. RAM, stack and flash ceilings stay unchanged.",
       "_flat_catalog_uploads_note": "The entry measures `size_of::<Mutex<CS, RefCell<UploadFacts>>>()`. It was 737 B while the loss bit was a separate 1-byte `AtomicBool` beside a 736 B queue container. The bit now lives inside `UploadFacts`, so it pays the queue's alignment instead of packing beside it: 740 B, measured on the head `--features resource-report` link. The 3 B buys the eviction that raises the bit and the drain that clears it one owner, which a host test can reach.",
       "full_frame_sized_writable_count": 2,
       "task_frame_limit": 8192,

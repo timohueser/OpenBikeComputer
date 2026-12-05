@@ -19,11 +19,11 @@
   "tamarisk": { "model": "hawthorn", "latin": "Tamarix canariensis", "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 400], "weight": 0.5 }
  },
  "ground": {
-  "esparto": {},
-  "albardin": { "model": "esparto", "latin": "Lygeum spartum", "on": ["bare"], "height": [0.3, 0.6], "share": 0.2 },
-  "garrigue": {},
-  "fan-palm": {},
-  "albaida": { "model": "tabaiba", "latin": "Anthyllis cytisoides", "on": ["shrub", "bare"], "height": [0.4, 1.0], "share": 0.12 },
+  "esparto": { "share": 0.18 },
+  "albardin": { "model": "esparto", "latin": "Lygeum spartum", "on": ["bare"], "height": [0.3, 0.6], "share": 0.08 },
+  "garrigue": { "share": 0.08 },
+  "fan-palm": { "share": 0.03 },
+  "albaida": { "model": "tabaiba", "latin": "Anthyllis cytisoides", "on": ["shrub", "bare"], "height": [0.4, 1.0], "share": 0.08 },
   "prickly-pear": { "latin": "Opuntia ficus-indica", "on": ["shrub", "bare"], "height": [1, 2.5], "share": 0.02, "clumped": true },
   "century-plant": { "model": "agave", "latin": "Agave americana", "on": ["shrub", "bare"], "share": 0.01 }
  },
@@ -32,5 +32,5 @@
   "sheep": { "groups": 1, "size": [20, 80], "on": ["pasture", "grassland", "arable", "rough-grass", "wet-grassland"] }
  },
  "rows": { "orchard": "holm-oak" },
- "style": "canarian-house"
+ "style": "mediterranean-cube-house"
 }

@@ -3,6 +3,30 @@
  "ecoregion": 648,
  "extends": "world",
  "leaf": "mixed",
- "about": "Green Atlantic hills from the Minho and Galicia to the Basque coast: hay meadows and hedges, oak, chestnut and eucalyptus woods, gorse and heather on the hills, high cliffs and rías, grey limestone in the Picos de Europa, and flat maritime pine forest behind the Landes dunes. No split: one Atlantic haze, weather and grade fit the whole region, and the tree bands, the snowline, the barren rule, the NDVI ramps, rock colour by lithology and culture by country carry the change from coast to mountain.",
- "pack": "cantabria"
+ "about": "Green Atlantic hills from the Minho and Galicia to the Basque coast: hay meadows and hedges, oak, chestnut and eucalyptus woods, gorse and heather on the hills, high cliffs and rías, grey limestone in the Picos de Europa, and flat maritime pine forest behind the Landes dunes. One split, the Landes dune belt, draws its bare dunes as sand; otherwise one Atlantic haze, weather and grade fit the whole region, and the tree bands, the snowline, the barren rule, the NDVI ramps, rock colour by lithology and culture by country carry the change from coast to mountain.",
+ "pack": "cantabria",
+ "look": {
+  "hazeKm": 28,
+  "weather": { "cloudy": { "cover": 0.9, "grey": 0.8, "zenith": "#c2c8ce", "horizon": "#e2e5e8", "base": 900 } },
+  "ramps": {
+   "grass": {
+    "winter": ["#7c7c54", "#6e784a", "#607244"],
+    "spring": ["#86904e", "#6e8c44", "#5a843a"],
+    "summer": ["#84884e", "#6a8442", "#567c38"],
+    "autumn": ["#8a8852", "#768446", "#627c3c"]
+   }
+  },
+  "materials": {
+   "grassland": { "colour": { "winter": "#72704a", "spring": "#6c843e", "summer": "#807a3c", "autumn": "#84783e" }, "satellite": 0.5 },
+   "pasture": { "colour": { "winter": "#647648", "spring": "#5e8c3c", "summer": "#62883c", "autumn": "#6a843c" }, "satellite": 0.5 },
+   "rough-grass": { "colour": { "winter": "#7c704a", "spring": "#767c44", "summer": "#88763a", "autumn": "#8a723c" }, "satellite": 0.5 },
+   "sand": { "colour": "#c4ab86" },
+   "beach": { "colour": "#c4ab86" }
+  },
+  "outcrops": 0.25,
+  "turf_deg": 36,
+  "rock": "#9a978e",
+  "sea": { "deep": "#244f78", "shallow": "#3a8a94" },
+  "lithology": { "limestone": { "colour": "#9c9488" } }
+ }
 }

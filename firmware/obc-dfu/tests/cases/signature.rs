@@ -4,7 +4,7 @@
 //! The armer vectors take one signed container and apply one mutation per attack, always through
 //! the production `scan`.
 
-use obc_dfu::armer::{scan, ScanError, StageIo};
+use obc_dfu::armer::{ScanError, StageIo};
 use obc_dfu::engine::IoError;
 use obc_dfu::sig::test_key;
 use obc_dfu::{
@@ -55,9 +55,7 @@ fn scan_bytes(bytes: Vec<u8>) -> Result<obc_dfu::StagedRef, ScanError> {
 }
 
 fn scan_bytes_with(bytes: Vec<u8>, key: &PublicKey) -> Result<obc_dfu::StagedRef, ScanError> {
-    // An awkward chunk size on purpose: the signature hash and the CRC must agree about the tail.
-    let mut chunk = [0u8; 96];
-    scan(&mut Stage { bytes }, &mut chunk, key)
+    crate::scan_both(&mut Stage { bytes }, key)
 }
 
 /// Recomputes the header CRC after a mutation, so the mutation reaches the signature check instead

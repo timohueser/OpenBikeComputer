@@ -11,6 +11,8 @@ export interface MapPoint {
     appearance?: "suggested" | "moved" | "option";
     /** The place category a `place` or `night` pin shows. */
     category?: PlaceCategory;
+    /** The search id of the mapped place that a route point was made from. */
+    placeId?: string;
     color?: string;
     markerLabel?: string;
     /** A fixed point never moves by drag. Places are always fixed. */

@@ -275,7 +275,7 @@ class Credentials(unittest.TestCase):
         sent = []
         real = ingest.sources.protocols.raster_bytes
         self.addCleanup(setattr, ingest.sources.protocols, "raster_bytes", real)
-        ingest.sources.protocols.raster_bytes = lambda url, what: sent.append(url) or b"II*\x00"
+        ingest.sources.protocols.raster_bytes = lambda url, what, turn=None: sent.append(url) or b"II*\x00"
         finland.request(box)
         self.assertEqual(sent[0], finland.url(box) + "&api-key=uuid-shaped")
         self.assertIn("coverageId=korkeusmalli_2m", sent[0])
