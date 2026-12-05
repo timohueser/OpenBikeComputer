@@ -53,6 +53,25 @@ def encode(number, value):
     return varint(number << 3 | 2) + varint(len(value)) + value
 
 
+def lines(tile, name):
+    """Each part of each line string of the layer `name` of a decoded tile, as points in tile units."""
+    for number, layer in fields(tile):
+        content = list(fields(layer)) if number == 3 else []
+        if (1, name.encode()) not in content: continue
+        for number, feature in content:
+            feature = dict(fields(feature)) if number == 2 else {}
+            if feature.get(3) != LINESTRING: continue
+            values, parts, x, y, i = packed(feature[4]), [], 0, 0, 0
+            while i < len(values):
+                command, count = values[i] & 7, values[i] >> 3
+                if command == 1: parts.append([])
+                for k in range(i + 1, i + 1 + 2 * count, 2):
+                    x, y = x + (values[k] >> 1 ^ -(values[k] & 1)), y + (values[k + 1] >> 1 ^ -(values[k + 1] & 1))
+                    parts[-1].append((x, y))
+                i += 1 + 2 * count
+            yield from parts
+
+
 def line(parts):
     """The geometry commands of a (multi) line string in tile coordinates."""
     commands, x, y = [], 0, 0
