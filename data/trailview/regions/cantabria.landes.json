@@ -1,0 +1,13 @@
+{
+ "name": "Landes coast",
+ "extends": "cantabria",
+ "where": [
+  [-1.6, 43.55, -1.0, 45.6]
+ ],
+ "about": "The dune belt of the Landes from the Arcachon basin to the Adour: bare pale sand on the dunes, maritime pine behind them.",
+ "look": {
+  "materials": {
+   "sparse": { "colour": "#d8c49c", "satellite": 0, "clumps": 0 }
+  }
+ }
+}
