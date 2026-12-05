@@ -13,7 +13,8 @@
     const FOOT = .3, HEAD = 10;
     const all = $derived(profileSamples(line));
     const samples = $derived(sampleSlice(all, from, to));
-    // The slice keeps the distances of the whole line, so a grade is the one that the elevation row draws.
+    // The slice keeps the distances of the whole line, so its grades are the elevation row's, but within 50 m of its ends,
+    // where it cuts their window.
     const grades = $derived(profileGrades(samples, cumulative(line.coordinates).at(-1) ?? 0));
     const paths = $derived.by(() => {
         const foot = profileHeightAt(from, all), top = profileHeightAt(to, all);
