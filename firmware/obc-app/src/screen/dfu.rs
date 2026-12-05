@@ -372,6 +372,7 @@ impl DfuErrorScreen {
             DfuErrorReason::Install(DfuInstallError::NoCard) => Msg::DfuInstallNoCard,
             DfuErrorReason::Install(DfuInstallError::SnapshotFailed) => Msg::DfuInstallSnapshotFailed,
             DfuErrorReason::Install(DfuInstallError::StateWriteFailed) => Msg::DfuInstallStateWrite,
+            DfuErrorReason::Install(DfuInstallError::NotKept) => Msg::DfuInstallNotKept,
         };
         let text = rx.t(key);
         let w = rx.w;

@@ -410,13 +410,16 @@ Other writes:
 | bootloader | after a rollback or a restore | `4` |
 | app | the firmware proved itself: 10 minutes after its first frame on glass | `0` |
 | app | a restart the rider or the host asked for, power-off | `0` |
+| app | safe mode's Previous (§4.5) on an `Idle` page, so the next entry restores | `4` |
+| app | safe mode's Previous on a `Trial` page, so the next entry rolls back | `3` |
 
 At the 10 minutes the app also confirms a trial (§2.2) and names an image the page does not: an
 unsigned header over the linked image (the slot up to the end of `.data`'s load copy), with the
 version `<package version>+<git hash>`, so an arm can snapshot it. An arm names it the same way
 first, so a factory image has a rollback. Only an `Idle` page arms: until the keep confirms a
 trial, its snapshot is the only one in reserve, so an arm is refused (`ArmError::NotKept`) and an
-install request is answered `busy`. A fault, a panic, a watchdog reset
+install request is answered `busy` with detail `unkept`. An arm whose naming write fails is refused
+too, so no update is armed without a rollback. A fault, a panic, a watchdog reset
 and a reset for a failure the app cannot recover from write nothing, so the next entry counts them.
 
 ### 4.2 Watchdog
@@ -477,6 +480,26 @@ jumps:
 | `Trial` | its Installed Header | absent | `Installed` |
 
 A touched record is never given up.
+
+### 4.5 Safe mode
+
+The app opens safe mode instead of its normal start when the count at entry is `4` or more, or
+when Back is held as it starts: **`safe_mode(state, attempts, back_held) -> Option<SafeCause>`**.
+The cause is `Reverted` at a count of `4` on an `Idle` page whose Last Outcome is `RolledBack`,
+the count a rollback or a restore leaves; `Crashed` at any other count from `4`; `BackHeld` below
+`4`. The device shows the cause and a code: the cause's letter (`C`, `R`, `B`) and the count.
+
+Safe mode starts the panel, mounts the card and parses nothing on it, and starts the storage task
+and USB, so a computer can replace the map. It writes no count, confirms no trial and names no
+image, so a crash in it counts on. It offers two ways out:
+
+- **Restart** writes `0` and resets.
+- **Previous**, a hold, is offered when the page names an older image:
+  **`previous(state)`** gives Previous of an `Idle` page or Rollback of a `Trial` page, and the
+  count it writes, so the next entry flashes that image back: `4` on `Idle` (the entry at `5`
+  restores), `3` on `Trial` (the entry at `4` rolls back).
+
+Neither acts while the store takes a transfer.
 
 ---
 

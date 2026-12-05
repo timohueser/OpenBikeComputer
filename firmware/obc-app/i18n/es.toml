@@ -680,6 +680,7 @@ install_recording = "Termina y guarda tu ruta antes de instalar una actualizaci�
 install_no_card = "La tarjeta no está lista. Inténtalo de nuevo."
 install_snapshot_failed = "No se pudo guardar una copia de seguridad en la tarjeta. Actualización no instalada."
 install_state_write = "No se pudo preparar la actualización. No se cambió nada."
+install_not_kept = "La última actualización aún se está comprobando. Vuelve a intentarlo en unos minutos."
 
 [map_transfer]
 title = "MAPA"

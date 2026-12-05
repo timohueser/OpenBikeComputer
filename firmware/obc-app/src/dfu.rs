@@ -85,6 +85,8 @@ pub enum DfuInstallError {
     /// running the old image, so all such failures share one bucket; the board's breadcrumb tells
     /// them apart.
     StateWriteFailed,
+    /// Refused: the last update is not kept yet, and its rollback is the only one in reserve.
+    NotKept,
 }
 
 /// Why the staging scan rejected the staged package, phrased for the app's error card. The board

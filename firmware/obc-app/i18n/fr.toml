@@ -680,6 +680,7 @@ install_recording = "Terminez et enregistrez votre sortie avant d'installer une 
 install_no_card = "La carte n'est pas prête. Réessayez."
 install_snapshot_failed = "Impossible d'écrire une copie de secours sur la carte. Mise à jour non installée."
 install_state_write = "Impossible de préparer la mise à jour. Rien n'a été modifié."
+install_not_kept = "La dernière mise à jour est encore en cours de vérification. Réessayez dans quelques minutes."
 
 [map_transfer]
 title = "CARTE"

@@ -115,6 +115,14 @@ pub(crate) fn restart() -> ! {
     reset()
 }
 
+/// The failed-boot count the bootloader wrote at this entry; 0 when the word fails its check, as
+/// after a probe flash without the bootloader.
+pub(crate) fn read_count() -> u32 {
+    let word = obc_dfu::COUNT_WORD as *const [u8; obc_dfu::count::WORD_LEN];
+    // SAFETY: as in `write_count`.
+    obc_dfu::count::decode(&unsafe { word.read_volatile() }).unwrap_or(0)
+}
+
 /// Writes the failed-boot word, which the bootloader reads at its next entry.
 pub(crate) fn write_count(attempts: u32) {
     let word = obc_dfu::COUNT_WORD as *mut [u8; obc_dfu::count::WORD_LEN];
@@ -186,16 +194,20 @@ pub(crate) use watchdog;
 // The move-only HAL values stay constructed at their original call sites: this macro is only the
 // board-owned input assignment and electrical policy, with no call frame or reordered init.
 macro_rules! input_hardware {
+    // The buttons, and whether Back is held now. The pull-up settles within microseconds.
     (buttons $p:ident) => {{
         use embassy_nrf::interrupt::InterruptExt as _;
+        let back = embassy_nrf::gpio::Input::new($p.P1_08, embassy_nrf::gpio::Pull::Up);
+        embassy_time::block_for(embassy_time::Duration::from_micros(100));
+        let back_held = back.is_low();
         let buttons = obc_platform::ButtonInput::new(
             embassy_nrf::gpio::Input::new($p.P1_26, embassy_nrf::gpio::Pull::Up),
             embassy_nrf::gpio::Input::new($p.P1_09, embassy_nrf::gpio::Pull::Up),
             embassy_nrf::gpio::Input::new($p.P0_05, embassy_nrf::gpio::Pull::Up),
-            embassy_nrf::gpio::Input::new($p.P1_08, embassy_nrf::gpio::Pull::Up),
+            back,
         );
         embassy_nrf::interrupt::SWI01.set_priority(embassy_nrf::interrupt::Priority::P3);
-        buttons
+        (buttons, back_held)
     }};
     (uart $p:ident, $rx_buf:expr, $tx_buf:expr) => {
         embassy_nrf::buffered_uarte::BufferedUarte::new(

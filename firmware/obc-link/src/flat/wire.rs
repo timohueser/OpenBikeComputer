@@ -218,6 +218,8 @@ pub mod detail {
         /// Every hold row is taken by a reader that has not closed yet. It names no request and
         /// carries no context, unlike [`TRANSFER`].
         pub const HOLDS: u16 = 2;
+        /// An install request waits until the running update is kept. It carries no context.
+        pub const UNKEPT: u16 = 3;
     }
     pub mod cancelled {
         pub const BY_CLIENT: u16 = 1;

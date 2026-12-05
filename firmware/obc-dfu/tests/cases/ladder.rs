@@ -1,6 +1,9 @@
 //! The ladder over every count: the band 1–155, the counts on either side of it, and the largest.
 
-use obc_dfu::{ladder, may_fall_back, AttemptLines, BootState, Rung, ATTEMPT_LINES, LAST_PARK};
+use obc_dfu::{
+    ladder, may_fall_back, previous, safe_mode, AttemptLines, BootState, LastOutcome, OutcomeKind, Rung, SafeCause,
+    ATTEMPT_LINES, LAST_PARK,
+};
 
 use crate::boot_state::{header, page_with_lines, staged};
 
@@ -169,5 +172,40 @@ fn a_failure_falls_back_only_before_any_line_write() {
         [Rung::Install { may_jump: false }, Rung::Rollback { may_jump: false }, Rung::Restore { may_jump: false }, PARK]
     {
         assert!(!may_fall_back(rung, lines(0)), "{rung:?}");
+    }
+}
+
+/// Safe mode opens from 4 on, or below it when Back was held. A 4 right after a rollback is the
+/// rollback's own count; any later count is a crash loop.
+#[test]
+fn safe_mode_opens_at_four_or_by_back() {
+    let reverted = BootState::Idle {
+        installed: Some(header("v1", 2)),
+        previous: None,
+        last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, generation: 0 }),
+    };
+    for state in [idle(true), trial(true), reverted.clone()] {
+        for n in 0..=LAST_PARK {
+            let crash = match n {
+                0..=3 => None,
+                4 if state == reverted => Some(SafeCause::Reverted),
+                _ => Some(SafeCause::Crashed),
+            };
+            assert_eq!(safe_mode(&state, n, false), crash, "count {n}, {state:?}");
+            assert_eq!(safe_mode(&state, n, true), crash.or(Some(SafeCause::BackHeld)), "count {n}, Back held");
+        }
+    }
+}
+
+/// Previous writes the count after which the next entry flashes the older image back.
+#[test]
+fn previous_leads_the_next_entry_to_the_older_image() {
+    for (state, flash) in [(idle(true), RESTORE), (trial(true), ROLLBACK)] {
+        let (count, older) = previous(&state).expect("the page names an older image");
+        assert_eq!(older, &staged("v1", 2));
+        assert_eq!(rung(&state, 0, count + 1, true), flash, "{state:?}");
+    }
+    for state in [idle(false), trial(false), armed(true)] {
+        assert_eq!(previous(&state), None, "{state:?}");
     }
 }
