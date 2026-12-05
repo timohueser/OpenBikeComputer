@@ -4,11 +4,11 @@
 /// A device failure the rider must know about. The device stays usable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Alert {
-    /// The GPS module did not answer the boot probe.
+    /// The GPS module is not answering on the sensor bus.
     NoGps,
-    /// The barometric altimeter did not answer the boot probe.
+    /// The barometric altimeter is not answering on the sensor bus.
     NoAltimeter,
-    /// The compass / IMU did not answer the boot probe.
+    /// The compass / IMU is not answering on the sensor bus.
     NoCompass,
     /// A ride-log write did not happen while a ride records, so this ride's log is incomplete.
     RecordingFailed,

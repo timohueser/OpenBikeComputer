@@ -46,14 +46,18 @@ fn height_at(level: u32, t: vec2i) -> f32 {
     return units_height((t << vec2u(shift)) + vec2i(1 << (shift - 1u)), level - 1u);
 }
 
-// How open the ground is about a centre height and four heights `reach` metres away: a crease is
-// darker and a crest lighter, like ink in a gully. The prototype's deriveFragment, as (open − 0.6) / 0.55.
+// How much of the sky the ground sees about a centre height and four heights `reach` metres away, 1 on even
+// ground and on a plane: a crease sees less and a crest more, so a gully is darker than the rib beside it. As
+// look.wgsl stores it.
 fn openness(centre: f32, around: vec4f, reach: f32) -> f32 {
     if (!(known(centre) && known(min(min(around.x, around.y), min(around.z, around.w))))) {
-        return (1.0 - 0.6) / 0.55;
+        return (1.0 - OPEN_LOW) / OPEN_SPAN;
     }
-    return (clamp(1.0 - 1.5 * (0.25 * dot(around, vec4f(1.0)) - centre) / reach, 0.6, 1.15) - 0.6) / 0.55;
+    return (clamp(1.0 - OPEN_GAIN * (0.25 * dot(around, vec4f(1.0)) - centre) / reach, OPEN_LOW, OPEN_LOW + OPEN_SPAN) - OPEN_LOW) / OPEN_SPAN;
 }
+
+// The openness lost per unit of a crease's depth over `reach`: a wall's gullies show in shade and under cloud.
+const OPEN_GAIN: f32 = 3.75;
 
 // Texels across which the relief measures the openness.
 const WIDE: i32 = 3;

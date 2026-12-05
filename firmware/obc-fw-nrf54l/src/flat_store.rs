@@ -76,7 +76,8 @@ pub(crate) fn recover_media(store: &FlatStore<FlatCard>) -> Result<(), SemmcErro
 
 /// Bring the card host up before the flat store reads its first block.
 ///
-/// Card identification is bounded at 1.5 seconds. The call is synchronous so its transient state
+/// Card identification ends after about 1.5 s for an absent card, and after about 2.6 s for a card
+/// that echoes CMD8 but never reports ready. The call is synchronous so its transient state
 /// does not become a permanent slot in the boot task's poll frame.
 pub(crate) fn bring_up_card() -> Result<(), obc_app::BootFault> {
     let info = crate::flpr_mux::bring_up_storage().map_err(bring_up_fault)?;

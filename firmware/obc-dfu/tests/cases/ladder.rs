@@ -175,8 +175,8 @@ fn a_failure_falls_back_only_before_any_line_write() {
     }
 }
 
-/// Safe mode opens from 4 on, or below it when Back was held. A 4 right after a rollback is the
-/// rollback's own count; any later count is a crash loop.
+/// Safe mode opens on a bootloader report at any count, else from 4 on as a crash loop, or below it
+/// when Back was held.
 #[test]
 fn safe_mode_opens_at_four_on_a_report_or_by_back() {
     for n in 0..=LAST_PARK {

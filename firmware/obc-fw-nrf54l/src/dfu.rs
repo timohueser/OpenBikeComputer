@@ -9,7 +9,8 @@
 //!
 //! 1. Scan and validate the staged package: header decode, full CRC-32 pass, signature, size gate,
 //!    whole-object extent chain. Read-only, so a failure costs nothing. In the normal scan, confirm,
-//!    install flow this pass already ran at [`run_scan`] and its [`StagedRef`] is carried in.
+//!    install flow this pass already ran step by step in [`step_scan`] and its [`StagedRef`] is
+//!    carried in.
 //! 2. Write the rollback: the running image, read memory-mapped out of the app slot, re-wrapped as
 //!    an unsigned OBCU container into a fresh rollback reserve, and extent-resolved the same way.
 //!    A page that does not name the running image is made to name it first. Only an `Idle` page
@@ -33,6 +34,7 @@ use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use embassy_nrf::wdt;
+use obc_app::device_core::{DfuTag, OperationToken};
 use obc_dfu::armer::{self, ArmError, Rollback, ScanError, StageIo};
 use obc_dfu::{BootState, Extent, ImageHeader, StagedRef, HEADER_LEN, MAX_EXTENTS};
 use obc_formats::io::ByteSource;
@@ -40,7 +42,7 @@ use obc_link::flat::{self as wire, wire::PackageRef};
 use obc_storage::flat::source::StoreSource;
 use obc_storage::flat::{
     BlockRun, DisplayName, EntryFlags, EntryMeta, FlatStore, Mutation, ObjectId, ObjectKind, PutSource, Revision,
-    Store as _, MAX_RANGES,
+    Store as _, StoreError, MAX_RANGES,
 };
 
 use crate::flat_store::{FlatCard, Outcome, Reply, Request, Writer};
@@ -245,39 +247,109 @@ impl StageIo for FlatStage<'_> {
     }
 }
 
-/// Read and validate the staged package end to end: OBCU header, size gate, one streaming pass for
-/// the CRC-32 and the Ed25519 verification, then the extent chain the arm records.
+/// Image bytes one ride-loop pass feeds to the scan: sized so that a step stays within the 100 ms
+/// a press may wait for the loop (`NAV_BURST_MS` in `ride.rs`), and the per-step reopen of the
+/// package stays a small share of the step.
+const SCAN_STEP_BYTES: u32 = 24 * 1024;
+
+/// The package a scan reads: the one a remote request named, or the newest staged one.
+fn resolve_package(store: &Flat, requested: Option<PackageRef>) -> Result<PackageRef, ScanError> {
+    match requested {
+        Some(package) => {
+            check_package(store, package)?;
+            Ok(package)
+        }
+        None => {
+            let meta = staged_package(store)?;
+            Ok(PackageRef {
+                store: wire::StoreId(store.store_id().0),
+                id: wire::ObjectId(meta.id.0),
+                revision: wire::Revision(meta.revision.0),
+            })
+        }
+    }
+}
+
+/// Runs `body` over the package's open source, and closes the source when it returns.
+fn with_stage<R>(
+    store: &Flat,
+    package: PackageRef,
+    body: impl FnOnce(&mut FlatStage<'_>) -> Result<R, ScanError>,
+) -> Result<R, ScanError> {
+    let (id, revision) = (ObjectId(package.id.0), Revision(package.revision.0));
+    store.with_source(id, Some(revision), |source| body(&mut FlatStage { store, source, id, revision })).map_err(
+        |error| match error {
+            // Removed or replaced since the scan began: the store's writer runs on another task.
+            StoreError::NotFound => ScanError::Missing,
+            _ => ScanError::Io,
+        },
+    )?
+}
+
+/// Read and validate the staged package end to end in one call: an install with no preceding scan.
 ///
-/// The trusted key is [`obc_dfu::RELEASE_PUBKEY`], and this is the only place the firmware names it.
-/// `obc_dfu::armer::scan` takes the key as a parameter, so tests inject their own.
+/// The trusted key is [`obc_dfu::RELEASE_PUBKEY`], and this file is the only place the firmware
+/// names it. The armer takes the key as a parameter, so tests inject their own.
 ///
 /// `#[inline(never)]`: the staging buffer and the returned `StagedRef` belong in a frame that pops.
 #[inline(never)]
 fn scan_package(store: &Flat, requested: Option<PackageRef>) -> Result<ScannedPackage, ScanError> {
-    let package = match requested {
-        Some(package) => {
-            check_package(store, package)?;
-            package
-        }
-        None => {
-            let meta = staged_package(store)?;
-            PackageRef {
-                store: wire::StoreId(store.store_id().0),
-                id: wire::ObjectId(meta.id.0),
-                revision: wire::Revision(meta.revision.0),
-            }
-        }
-    };
-    let id = ObjectId(package.id.0);
-    let revision = Revision(package.revision.0);
-    let scanned = store.with_source(id, Some(revision), |source| {
-        let mut stage = FlatStage { store, source, id, revision };
-        // The CRC and signature staging buffer is a stack chunk: no new resident statics, and the
-        // frame pops with the scan, verifier state included.
+    let package = resolve_package(store, requested)?;
+    let image = with_stage(store, package, |stage| {
+        // A stack chunk: no new resident statics, and the frame pops with the scan.
         let mut chunk = [0u8; 512];
-        armer::scan(&mut stage, &mut chunk, &obc_dfu::RELEASE_PUBKEY)
-    });
-    Ok(ScannedPackage { package, image: scanned.map_err(|_| ScanError::Io)?? })
+        armer::scan(stage, &mut chunk, &obc_dfu::RELEASE_PUBKEY)
+    })?;
+    Ok(ScannedPackage { package, image })
+}
+
+/// A scan the ride loop runs one [`step_scan`] per pass, parked in a ride-loop local. The package's
+/// source is opened for each step and closed after it, so dropping this between passes cancels the
+/// scan with nothing open.
+pub(crate) struct Scanning {
+    pub(crate) token: OperationToken<DfuTag>,
+    package: PackageRef,
+    scan: armer::Scan,
+}
+
+/// Start a scan in `slot`, replacing any scan there, or say why the package refuses before any bulk
+/// read.
+///
+/// `#[inline(never)]`: the scan state is built in this frame and written into the slot, so no copy
+/// of it lands in the ride loop's poll frame.
+#[inline(never)]
+pub(crate) fn begin_scan(
+    store: &Flat,
+    requested: Option<PackageRef>,
+    token: OperationToken<DfuTag>,
+    slot: &mut Option<Scanning>,
+) -> Result<(), obc_app::DfuScanError> {
+    *slot = None;
+    let package = resolve_package(store, requested).map_err(map_scan_error)?;
+    let scan = with_stage(store, package, |stage| armer::Scan::begin(stage, &obc_dfu::RELEASE_PUBKEY))
+        .map_err(map_scan_error)?;
+    *slot = Some(Scanning { token, package, scan });
+    Ok(())
+}
+
+/// One bounded step of the scan in `slot`: `None` while image bytes remain. The verdict empties the
+/// slot.
+///
+/// `#[inline(never)]`: the 512-byte chunk and the verifier's temporaries pop with this frame.
+#[inline(never)]
+pub(crate) fn step_scan(
+    store: &Flat,
+    slot: &mut Option<Scanning>,
+) -> Option<Result<ScannedPackage, obc_app::DfuScanError>> {
+    let scanning = slot.as_mut()?;
+    let package = scanning.package;
+    let verdict = with_stage(store, package, |stage| {
+        let mut chunk = [0u8; 512];
+        Ok(scanning.scan.step(stage, &mut chunk, SCAN_STEP_BYTES))
+    })
+    .unwrap_or_else(|e| Some(Err(e)))?;
+    *slot = None;
+    Some(verdict.map(|image| ScannedPackage { package, image }).map_err(map_scan_error))
 }
 
 pub(crate) struct ScannedPackage {
@@ -460,7 +532,7 @@ pub(crate) async fn run_install(
         // Fallback: an install with no preceding scan. Read and CRC the package now.
         None => match scan_package(store, None) {
             Ok(staged) => {
-                // The CRC pass over a 900 KB package takes seconds; pet before the reserve.
+                // The CRC pass over the package takes seconds; pet before the reserve.
                 pet(wdt);
                 staged
             }
@@ -541,22 +613,9 @@ fn pet(wdt: &mut Option<wdt::WatchdogHandle>) {
     }
 }
 
-/// The scan-only phase: the UI's read-only "Checking card" step. Validates the staged package
-/// exactly as the arm's first step does, but touches nothing, and reads the boot-state page for the
-/// pre-arm no-rollback fact. Returns the report the confirm screen shows, or a mapped
-/// [`DfuScanError`](obc_app::DfuScanError) for the error card.
-///
-/// The [`StagedRef`] comes back beside the report, so the caller can park it and hand it to
-/// [`run_install`]; the confirm then arms with no second full read and CRC pass over the package.
-pub(crate) fn run_scan(
-    store: &Flat,
-    requested: Option<PackageRef>,
-    settings: &mut RramSettingsStore,
-    wdt: &mut Option<wdt::WatchdogHandle>,
-) -> Result<(obc_app::DfuScanReport, ScannedPackage), obc_app::DfuScanError> {
-    let staged = scan_package(store, requested).map_err(map_scan_error)?;
-    // The full CRC pass over a 900 KB package takes seconds; feed the dog before returning.
-    pet(wdt);
+/// The report the confirm screen shows for a validated package. Reads the boot-state page for the
+/// pre-arm no-rollback fact.
+pub(crate) fn scan_report(settings: &mut RramSettingsStore, staged: &ScannedPackage) -> obc_app::DfuScanReport {
     // The no-rollback fact is knowable before the arm from the boot-state page: `Idle` with no
     // installed record, a non-`Idle` page that names no running image, or a record that does not
     // match the slot. Each arms with no rollback, so an unconfirmed trial is accepted rather than
@@ -570,14 +629,7 @@ pub(crate) fn run_scan(
     // assembler is shared and cannot drift. The record read here is the live page, not identity's
     // boot snapshot, because a confirm screen must show what the page says now.
     let installed_version = obc_app::dfu::clamp(crate::link::identity::revision_from(installed.as_ref()).as_str());
-    Ok((
-        obc_app::DfuScanReport {
-            installed: installed_version,
-            staged: staged_version,
-            first_install: installed.is_none(),
-        },
-        staged,
-    ))
+    obc_app::DfuScanReport { installed: installed_version, staged: staged_version, first_install: installed.is_none() }
 }
 
 /// Fold `obc_dfu`'s finer [`ScanError`] variants into the user-facing

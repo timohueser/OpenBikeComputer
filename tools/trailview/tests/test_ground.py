@@ -166,6 +166,20 @@ def corine(path, bounds, classes):
 
 
 class MaterialTest(unittest.TestCase):
+    def test_sar_planina_keeps_native_classes_and_masks_both_ascii_background_values(self):
+        from tools.trailview import sar_planina
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / "object"
+            with zipfile.ZipFile(archive, "w") as package:
+                package.writestr("survey/sharas2lc.txt", "ncols 4\nnrows 1\nxllcorner 470000\nyllcorner 4620000\n"
+                                 "cellsize 10\nNODATA_value -9999\n-9999 -32768 5 6\n")
+            with rasterio.open(sar_planina.unpack(archive, root / "survey.tif")) as src:
+                self.assertEqual(src.crs.to_epsg(), 32634)
+                self.assertEqual(src.transform, Affine(10, 0, 470000, 0, -10, 4620010))
+                self.assertEqual(src.read(1, masked=True).tolist(), [[None, None, 5, 6]])
+
     def test_finnish_wetlands_require_national_wetland_and_compatible_cover(self):
         tile = sources.Tile(Affine(10, 0, 1000, 0, -10, 2000), 10, None, None, None)
         classes = {"land-cover-fi": [43, 41, 44, 65535, 45, 42, 41],

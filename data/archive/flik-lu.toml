@@ -1,0 +1,4 @@
+name = "Référentiel des parcelles FLIK 2026"
+sources = ["flik-lu"]
+coverage = "Luxembourg"
+urls = ["https://download.data.public.lu/resources/referentiel-des-parcelles-flik/20260112-132141/20260106-parcellesreference.zip"]

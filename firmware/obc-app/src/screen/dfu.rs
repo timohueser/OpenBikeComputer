@@ -60,8 +60,9 @@ impl DfuCheckScreen {
         }
     }
 
+    /// The working cadence: the check reads the card between frames.
     pub fn tick_timers(&mut self, now_ms: u32, w: i32, h: i32) -> ScreenTick {
-        self.spin.tick(now_ms, w, h)
+        self.spin.tick_working(now_ms, w, h)
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
@@ -435,11 +436,12 @@ impl DfuFailedScreen {
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         let w = rx.w;
-        let msg = rx.t(match self.why {
-            DfuFailure::NotStarted => Msg::DfuFailedNotStarted,
-            DfuFailure::Reverted => Msg::DfuFailedReverted,
-        });
-        let top = notice(cv, rx, Msg::DfuFailedTitle, false, failed_h(w, msg, self.staged.as_deref()));
+        let (title, msg) = match self.why {
+            DfuFailure::NotStarted => (Msg::DfuFailedTitle, Msg::DfuFailedNotStarted),
+            DfuFailure::Reverted => (Msg::DfuRevertedTitle, Msg::DfuFailedReverted),
+        };
+        let msg = rx.t(msg);
+        let top = notice(cv, rx, title, false, failed_h(w, msg, self.staged.as_deref()));
         let end = lines(cv, w, msg, top);
         if let Some(v) = &self.staged {
             let at = Point::new(w / 2, end + PACKAGE_GAP);

@@ -2,7 +2,27 @@
  "name": "Scandinavian coastal conifer forests",
  "ecoregion": 708,
  "extends": "world",
- "about": "Steep green fjord sides under downy birch, Scots pine and dark planted spruce, from the bare anorthosite of Dalane past Hardanger, the skerries of Møre and Hitra to Lofoten and Vesterålen: heather heath, bog and bare rock on the outer islands, small hayfields with white wooden houses and red barns and boathouses by the shore, and narrow roads that follow the water from bridge to ferry. No split: haze, weather and light stay wet, grey and maritime along the whole strip, with no island side, massif or coast strip that needs its own look; WorldCover's tree pixels with the mixed leaf place birch, pine and spruce, Sentinel-2 colour with the NDVI ramps tells heath, bog, hayfield and rock apart, windswept_m keeps the outer skerries bare, and the mountains above the fjords are fjell. Snow lies on the Lofoten and Vesterålen peaks into June but leaves the Rogaland hills in April: that is the snowline that falls with latitude, which fjell already asked for, not a split.",
+ "about": "Steep green fjord sides under downy birch, Scots pine and dark planted spruce, from the bare anorthosite of Dalane past Hardanger, the skerries of Møre and Hitra to Lofoten and Vesterålen: heather heath, bog and bare rock on the outer islands, small hayfields with white wooden houses and red barns and boathouses by the shore, and narrow roads that follow the water from bridge to ferry. No split: haze, weather and light stay wet, grey and maritime along the whole strip, with no island side, massif or coast strip that needs its own look; WorldCover's tree pixels with the mixed leaf place birch, pine and spruce, Sentinel-2 colour with the NDVI ramps tells heath, bog, hayfield and rock apart, and the mountains above the fjords are fjell. Snow lies on the Lofoten and Vesterålen peaks into June but leaves the Rogaland hills in April: that is the snowline that falls with latitude, which fjell already asked for, not a split.",
  "leaf": "mixed",
- "pack": "norway-coast"
+ "pack": "norway-coast",
+ "look": {
+  "ramps": {
+   "grass": {
+    "spring": ["#8e9a58", "#7c944c", "#6a8a44"],
+    "summer": ["#8a9452", "#76904a", "#628642"],
+    "autumn": ["#9a9052", "#8c8a4c", "#7a8446"]
+   },
+   "broad": {"summer": ["#40602f", "#3c622e", "#38602c"]},
+   "needle": {"summer": ["#2a4229", "#284428", "#264427"]}
+  },
+  "grade": {"shadow": [-0.004, 0, 0.012], "light": [0.002, 0.002, -0.002], "saturation": 0.95},
+  "weather": {
+   "sunny": {"cover": 0.35, "base": 1200, "towers": 0.3},
+   "cloudy": {"grey": 0.8, "zenith": "#b9c0c8", "horizon": "#dde2e6", "base": 1000, "cover": 0.75}
+  },
+  "outcrops": 0.08,
+  "turf_deg": 38,
+  "rock": "#8a8780",
+  "sea": {"deep": "#26485e", "shallow": "#3f6a78"}
+ }
 }
