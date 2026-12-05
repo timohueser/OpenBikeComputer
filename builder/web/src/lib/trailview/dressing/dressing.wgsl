@@ -158,7 +158,8 @@ fn rocks_of(@builtin(global_invocation_id) id: vec3u) {
     let n = drawn_normal(s);
     let slope = sqrt(max(1.0 - n.z * n.z, 0.0)) / max(n.z, 0.1);
     let scale = rock_kept(pick, rock_densities(cell, slope));
-    if (scale <= 0.0 || kept_off(s, ROAD_CLEAR_M)) {
+    // Snow covers the loose stones as it does the low plants; the outcrop rocks stand out of it.
+    if (scale <= 0.0 || kept_off(s, ROAD_CLEAR_M) || (scale < 1.0 && unit_float(mix_bits(h + 11u)) < snow_at(s))) {
         return;
     }
     let ground = stand_height(s, at);
@@ -177,21 +178,17 @@ fn rocks_of(@builtin(global_invocation_id) id: vec3u) {
     stand_rock(shape, s, cell, ground, tall, rock_yaw(h), 0.85 + 0.3 * unit_float(mix_bits(h + 9u)));
 }
 
-// Emits a rock model of `shape` (SLABS slabs, then boulders) on ground of `cell`, tied to the colour of the ground
-// under it (rock_colour). Where the finest ground page is not resident, the rock takes the rock of its lithology.
+// Emits a rock model of `shape` (SLABS slabs, then boulders) on ground of `cell` (cell_at at the level of `s`), tied
+// to the colour of the ground under it (rock_colour) in the same page as `cell`.
 fn stand_rock(shape: u32, s: vec2f, cell: vec4u, z: f32, tall: f32, yaw: f32, tint: f32) {
-    let t = finest_texel(s);
-    var colour = rule(cell.b, slot_lithologies() + i32(cell.g)).rgb;
-    if (t.z >= 0) {
-        colour = rock_colour(cell, ground_albedo(t));
-    }
+    let colour = rock_colour(cell, albedo_held(held_at(s, u32(ceil(lod(s))))));
     emit_tree(dressing.rock_model + shape, s, z, tall, yaw, 1.0, tint, 1.0, 0.0, 0.0, pick_of(yaw, tall), 0.0, colour, 0.0);
 }
 
 // Stones: a point of a grid of STONE_SHIFT keeps a stone by the stones share of its material, in stretches of more and
 // fewer stones. Most are pebbles: the number of stones taller than t falls with t³, from STONE_MIN_M to STONE_MAX_M,
 // one in four a flat stone. A stone stands within STONE_SIGHT times its height of the eye and STONE_REACH_M at most,
-// as dressing.ts sizes the window.
+// as dressing.ts sizes the window, and shrinks away over the outer quarter of that.
 const STONE_SHIFT: u32 = 3u;
 const STONE_REACH_M: f32 = 45.0;
 const STONE_SIGHT: f32 = 150.0;
@@ -213,14 +210,15 @@ fn stones_of(@builtin(global_invocation_id) id: vec3u) {
     let at = (point << vec2u(STONE_SHIFT)) + vec2i(vec2f(unit_float(mix_bits(h + 1u)), unit_float(mix_bits(h + 2u))) * f32(1 << STONE_SHIFT));
     let s = lod_space(vec2f(at - surface.anchor));
     let d = length(s);
-    if (d > min(STONE_REACH_M, STONE_SIGHT * tall) * params.detail || d < 0.4) {
+    let end = min(STONE_REACH_M, STONE_SIGHT * tall) * params.detail;
+    if (d > end || d < 0.4) {
         return;
     }
     let cell = cell_at(s, u32(ceil(lod(s))));
     // A stone point's cell, as rock_side gives a rock point's.
     let side = rock_side(point.y >> (ROCK_SHIFT - STONE_SHIFT)) / f32(1 << (ROCK_SHIFT - STONE_SHIFT));
     let share = rule(cell.b, slot_traits() + i32(cell.r)).a * (0.45 + 1.1 * stone_stretch(s)) * STONES_M2 * side * side;
-    if (unit_float(mix_bits(h + 3u)) > share) {
+    if (unit_float(mix_bits(h + 3u)) > share || unit_float(mix_bits(h + 11u)) < snow_at(s)) {
         return;
     }
     let coarse = units_height(at, u32(ceil(lod(s))));
@@ -233,7 +231,8 @@ fn stones_of(@builtin(global_invocation_id) id: vec3u) {
     }
     let slab = unit_float(mix_bits(h + 6u)) < 0.25;
     let shape = select(SLABS + mix_bits(h + 4u) % SLABS, mix_bits(h + 5u) % SLABS, slab);
-    stand_rock(shape, s, cell, ground, select(tall, 0.45 * tall, slab), rock_yaw(h), 0.7 + 0.6 * unit_float(mix_bits(h + 9u)));
+    let size = tall * smoothstep(end, 0.75 * end, d) * select(1.0, 0.45, slab);
+    stand_rock(shape, s, cell, ground, size, rock_yaw(h), 0.75 + 0.5 * unit_float(mix_bits(h + 9u)));
 }
 
 // Stretches of more and fewer stones about 2^11 units across (52 m at 47° N), 0 to 1: the bilinear of hashes of whole
