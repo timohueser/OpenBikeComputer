@@ -1,4 +1,5 @@
-"""The two steps of `obc data source prepare terrain`: one block of 4 x 4 archive tiles, and the index.
+"""The steps of `obc data source prepare terrain`: a country's border, one block of 4 x 4 archive tiles,
+and the index.
 
 The archive is one format: pooled bare-earth height on the OBCT lattice at 2^6 µdeg, in tiles of
 2^16 µdeg: the maximum in `int16` metres, and the mean in `int32` decimetres. A prepared version
@@ -29,7 +30,10 @@ from .archive import (MEAN, coarse, local_rasters, padded, pixel_digest, pool_ti
                       write_raster)
 from .lattice import (BLOCK_PX, BLOCK_TILES, MEAN_NODATA, NODATA, TILE_PX, Refuse, block_path, block_window,
                       check_world, covering_window, in_block, tile_bounds, tile_window)
+from . import border
+from .outline import held
 from .sources import SOURCES, ManualSource
+from .sources.base import registry
 
 
 def registered(key: str):
@@ -40,12 +44,13 @@ def registered(key: str):
 
 def command_fetch(args) -> int:
     """One block of a version of `terrain`, for `obc data source prepare`: each tile `<ti>-<tj>=<keys>`
-    of `--block`, its models (keys joined by commas) pooled onto the lattice and folded worst first,
-    so that the best model with a height holds each pixel. It writes `18/<bi>/<bj>.tif`, the maximum,
-    and `mean/18/<bi>/<bj>.tif`, the mean; then `<bi>-<bj>.tiles`, the sources of each tile with a
-    height, best first, its bias samples (`samples`) and the files its models lack (`missing`); then
-    `<bi>-<bj>.mean.sha256` and `<bi>-<bj>.sha256`, the digests of their pixels. Where no model has a height in the block it
-    writes only the empty `<bi>-<bj>.none`.
+    of `--block`, its models (keys joined by commas) pooled onto the lattice and folded, so that the
+    best model with a height holds each pixel. A model whose row has `areas` needs the polygon file of
+    each as `--outline <key>=<polygon file>`, and its country's border as `--border <country>=<file>`
+    (`outline.held`). It writes `18/<bi>/<bj>.tif`, the maximum, and `mean/18/<bi>/<bj>.tif`, the
+    mean; then `<bi>-<bj>.tiles`, the sources of each tile with a height, best first, its bias samples
+    (`samples`) and the files its models lack (`missing`); then `<bi>-<bj>.mean.sha256` and
+    `<bi>-<bj>.sha256`, the digests of their pixels. Where no model has a height in the block it writes only the empty `<bi>-<bj>.none`.
 
     The raw rasters of a tile go to `--work` and go when the tile is pooled; `--work` is removed at
     the end whatever happens, so disk holds only the rasters of the tiles that run and the store
@@ -72,6 +77,24 @@ def command_fetch(args) -> int:
             raise Refuse(f"{text} is not <ti>-<tj>=<keys> of a tile of block {args.block}")
         check_world(tile_bounds(ti, tj), text)
         tiles[ti, tj] = keys.split(",")
+    outlines = {}
+    for text in args.outline:
+        key, _, path = text.partition("=")
+        if not key or not path:
+            raise Refuse(f"--outline {text} is not <key>=<polygon file>")
+        outlines.setdefault(key, []).append(path)
+    borders = {}
+    for text in args.border:
+        country, _, path = text.partition("=")
+        if not country or not path:
+            raise Refuse(f"--border {text} is not <country>=<border file>")
+        borders[country] = path
+    bounded = {key for keys in tiles.values() for key in keys if key in SOURCES and registry(key).get("areas")}
+    unbounded = sorted(key for key in bounded if key not in outlines or key.split("-")[0] not in borders)
+    if unbounded:
+        raise Refuse(f"{', '.join(unbounded)}: a model with `areas` holds only their polygons in its country; "
+                     "give each polygon file as --outline <key>=<file> and its country's border as "
+                     "--border <country>=<file>")
     blocks = {MEAN: np.full((BLOCK_PX, BLOCK_PX), MEAN_NODATA, "int32"),
               "": np.full((BLOCK_PX, BLOCK_PX), NODATA, "int16")}
     made = {}
@@ -81,17 +104,17 @@ def command_fetch(args) -> int:
             source = np.full((TILE_PX, TILE_PX), -1, "int8")
             missing = []
             ranked = sorted(set(keys), key=priority_rank)
-            for rank in reversed(range(len(ranked))):
-                model = registered(ranked[rank])
-                pooled = pool_model(model, ti, tj, work / f"{ti:04}-{tj:04}" / ranked[rank], shared)
+            held_by = held(outlines, borders, ranked, ti, tj)
+            for rank, key in enumerate(ranked):
+                model = registered(key)
+                pooled = pool_model(model, ti, tj, work / f"{ti:04}-{tj:04}" / key, shared)
                 missing += [f"{model.key} {name}" for name in model.missing]
                 if pooled is None:
                     continue
-                for root, tile, nodata in (("", pooled[0], NODATA), (MEAN, pooled[1], MEAN_NODATA)):
-                    held = tile != nodata
-                    blocks[root][into][held] = tile[held]
-                    if root == "":
-                        source[held] = rank
+                taken = (pooled[0] != NODATA) & held_by[key] & (source < 0)
+                source[taken] = rank
+                for root, tile in (("", pooled[0]), (MEAN, pooled[1])):
+                    blocks[root][into][taken] = tile[taken]
             if (source >= 0).any() or missing:
                 made[f"{ti:04}/{tj:04}"] = {"sources": [key for k, key in enumerate(ranked) if (source == k).any()],
                                             "samples": samples(blocks[MEAN][into]),
@@ -214,6 +237,18 @@ def rasters(source, box, work: Path):
     return source.fetch(box, work) if box[0] < box[2] and box[1] < box[3] else []
 
 
+def command_border(args) -> int:
+    """The border of `--country` in its extracts, as a polygon file at `--out`, whole or not at all."""
+
+    name, rings = border.build(args.country, args.extract)
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    part = out.with_name(out.name + ".part")
+    border.write(part, name, rings)
+    os.replace(part, out)
+    return 0
+
+
 def command_index_terrain(args) -> int:
     """`index.json` of a version of `terrain`: the index of the version before (`--base`), where the
     tiles of `--keys` (tile id to its sources, best first) replace the tiles of the blocks of
@@ -290,7 +325,17 @@ def main(argv=None) -> int:
     fetch.add_argument("--work", required=True, help="where the raw rasters go; removed at the end")
     fetch.add_argument("--out", required=True, help="where the pooled block goes")
     fetch.add_argument("--shared", help="what the blocks of one prepare share; default: inside --work")
+    fetch.add_argument("--outline", action="append", default=[], metavar="KEY=POLY",
+                       help="a polygon file of the areas of a model, once per area")
+    fetch.add_argument("--border", action="append", default=[], metavar="COUNTRY=POLY",
+                       help="the border of the country of a model with areas, from `border`")
     fetch.set_defaults(run=command_fetch)
+
+    edge = commands.add_parser("border", help="a country's OSM border as a polygon file, for obc data")
+    edge.add_argument("--country", required=True, help="the ISO 3166-1 alpha-2 code, such as FR")
+    edge.add_argument("--extract", action="append", required=True, help="an OSM extract that holds the border")
+    edge.add_argument("--out", required=True, help="the polygon file to write")
+    edge.set_defaults(run=command_border)
 
     tiles = commands.add_parser("index-terrain", help="index.json of a version of terrain, for obc data")
     tiles.add_argument("--base", help="index.json of the version before")

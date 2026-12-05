@@ -51,11 +51,12 @@ def source_envelope(transform: Affine, width: int, height: int):
     return float(x.min()), float(y.min()), float(x.max()), float(y.max())
 
 
-def read_source(path: Path, crs=None, sentinel=None):
+def read_source(path: Path, crs=None, sentinel=None, blend=0):
     """One raster as float32 heights with voids marked, plus its CRS, transform and box.
 
-    `crs` is the row's grid, for a format that carries none of its own, and `sentinel` the row's
-    undeclared void inside the plausible range.
+    `crs` is the row's grid, for a format that carries none of its own, `sentinel` the row's
+    undeclared void inside the plausible range, and `blend` the pixels around an undeclared void
+    that the row's server blends it into (`Source.blend_m`).
 
     A void arrives as a declared sentinel, as a non-finite value, or undeclared. All three
     become `VOID` here, so the pooling below has one convention and no adapter has to know
@@ -75,15 +76,31 @@ def read_source(path: Path, crs=None, sentinel=None):
                 "reads raw metres; undo them with `gdal_translate -unscale` first"
             )
         values = src.read(1).astype("float32")
-        void = ~np.isfinite(values) | (values < PLAUSIBLE_M[0]) | (values > PLAUSIBLE_M[1])
+        declared = ~np.isfinite(values)
         if src.nodata is not None and np.isfinite(src.nodata):
-            void |= values == np.float32(src.nodata)
+            declared |= values == np.float32(src.nodata)
         if sentinel is not None:
-            void |= values == np.float32(sentinel)
+            declared |= values == np.float32(sentinel)
+        implausible = ~declared & ((values < PLAUSIBLE_M[0]) | (values > PLAUSIBLE_M[1]))
+        void = declared | implausible
+        if blend and implausible.any():
+            void |= grow(implausible, blend)
         values[void] = VOID
         envelope = source_envelope(src.transform, src.width, src.height)
         bounds = transform_bounds(src_crs, WGS84, *envelope)
         return values, src.transform, src_crs, bounds, float(void.mean())
+
+
+def grow(mask, reach: int):
+    """`mask` and every pixel within `reach` rows and columns of it."""
+
+    for _ in range(2):
+        grown = mask.copy()
+        for shift in range(1, reach + 1):
+            grown[shift:] |= mask[:-shift]
+            grown[:-shift] |= mask[shift:]
+        mask = grown.T
+    return mask
 
 
 def lattice_indices(transform: Affine, src_crs, rows, cols, to_wgs84):
