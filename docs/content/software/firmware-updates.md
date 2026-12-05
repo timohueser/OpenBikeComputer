@@ -66,9 +66,9 @@ ways out:
 
 The last row shows the computer: no cable, connected, or a map arriving, with its progress. Safe
 mode starts only the display, the card and USB, so a computer can replace a map that crashes the
-device. While a computer sends anything the two ways out are greyed out. Safe mode itself never counts as a
-proven boot: a crash in it counts on, and a new firmware that is never kept is still rolled back.
-To open it on purpose, hold Back while the device starts.
+device. While a computer sends anything the two ways out are greyed out. Safe mode itself never
+counts as a proven boot: a crash in it counts on, and a new firmware that is never kept is still
+rolled back. To open it on purpose, hold Back while the device starts.
 
 ## Package validation
 
