@@ -41,8 +41,7 @@ class BilWmsSource(TiledService):
 
     def request(self, box) -> bytes:
         px, py = output_size(box, self.resolution_m, f"{self.key} {box}")
-        self.wait_turn()
-        raw = http_get(self.url(box), what=f"{self.key} {box}")
+        raw = http_get(self.url(box), what=f"{self.key} {box}", turn=self.wait_turn)
         if len(raw) != px * py * 4:
             text = raw[:400].decode("utf-8", "replace").replace("\n", " ").strip()
             raise Refuse(redact(f"{self.key} {box}: asked for {px}x{py} float32 and got "
@@ -66,6 +65,7 @@ FR = BilWmsSource(
     url="https://data.geopf.fr/wms-r/wms",
     layer="ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES",
     blend_m=10.0,
-    # IGN states 1 request per second (`x-ratelimit-limit-second`); the gap holds it across blocks.
-    gap=1.0,
+    # IGN states 1 request per second (`x-ratelimit-limit-second`); the gap holds it across blocks,
+    # and its margin keeps two starts out of one second of IGN's clock.
+    gap=1.2,
 )

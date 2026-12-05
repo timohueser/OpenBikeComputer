@@ -20,7 +20,7 @@ use obc_dem::reference::TILE_LOG2;
 use obc_map_core::grid::{cells_intersecting, CellId, GRID_ORIGIN};
 
 use crate::device::{box_poly, EXTRACTS};
-use crate::prepared_tiles::{self, outlines, pinned, poly, read_on_day, regions, reuse, Tile, IN_A_ROW, RUNNING};
+use crate::prepared_tiles::{self, held, outlines, pinned, poly, read_on_day, regions, reuse, Tile, IN_A_ROW, RUNNING};
 use crate::terrain_bias::Made;
 
 /// The id of the prepared source.
@@ -118,13 +118,17 @@ impl Prepared for TerrainReference {
                 continue;
             }
             inputs.push(Wanted { source: model.id.clone(), version: None, params: Vec::new() });
-            inputs.extend(model.areas.iter().map(|area| poly(area, None)));
+            for area in &model.areas {
+                inputs.push(held(planning.store, poly(area, None))?);
+            }
             if !model.areas.is_empty() {
                 bordered.insert(prefix(model));
             }
         }
         for country in bordered {
-            inputs.extend(border_areas(planning.sources, country).iter().map(|area| extract(area, None)));
+            for area in border_areas(planning.sources, country) {
+                inputs.push(held(planning.store, extract(&area, None))?);
+            }
         }
         if !inputs.is_empty() {
             inputs.push(Wanted { source: obc_bake::step::LAND.into(), version: None, params: Vec::new() });
@@ -1058,7 +1062,7 @@ esac
     }
 
     #[test]
-    fn a_country_border_is_made_once_from_its_extract_and_given_to_each_block_of_its_models() {
+    fn a_country_border_is_made_once_from_its_stored_extract_and_given_to_each_block_of_its_models() {
         let geofabrik = ["poly", "extracts"].map(|kind| {
             format!(
                 "[[source]]\nid = \"geofabrik-{kind}\"\nkind = \"data\"\nlicence = \"ODbL-1.0\"\n\
@@ -1069,17 +1073,19 @@ esac
         let fixture = Fixture::with("terrain-border", &format!("{EAST}\n{MORE}\n{}", geofabrik.join("\n")));
         let area = [("area".to_string(), "europe/zz".to_string())];
         let poly = box_poly(&Bbox { west: 9.15, south: 46.2, east: 9.3, north: 46.3 });
-        let stored = |source: &str, name: &str, bytes: String| {
-            crate::device::tests::fetched(&fixture.store, source, "2026-09-30", &area, &[(name.into(), bytes)])
+        let stored = |source: &str, version: &str, name: &str, bytes: &str| {
+            crate::device::tests::fetched(&fixture.store, source, version, &area, &[(name.into(), bytes.into())])
         };
-        stored(crate::device::POLY, "zz.poly", poly);
-        stored(EXTRACTS, "zz.osm.pbf", "pbf".into());
-        // Pinned to the stored versions, so the run asks no server for the newest.
-        fs::create_dir_all(fixture.state()).unwrap();
-        let pins = r#"{"europe/zz": "2026-09-30", "geofabrik-extracts europe/zz": "2026-09-30"}"#;
-        fs::write(fixture.state().join("polygons.json"), pins).unwrap();
+        stored(crate::device::POLY, "2026-09-30", "zz.poly", &poly);
+        stored(EXTRACTS, "2026-09-29", "zz.osm.pbf", "pbf");
+        // A newer record whose file was cleaned out: the run reads the older one and asks no server.
+        stored(EXTRACTS, "2026-09-30", "zz.osm.pbf", "cleaned");
+        let cleaned = fixture.store.snapshot(EXTRACTS, "2026-09-30").unwrap().unwrap();
+        fs::remove_file(fixture.store.object(&cleaned.files[0].sha256)).unwrap();
         let (done, calls, _, _) = fixture.version("2026-10-01", boxed(8.9, 46.1, 9.4, 46.5));
         done.unwrap();
+        let pins = fs::read_to_string(fixture.state().join("polygons.json")).unwrap();
+        assert!(pins.contains(r#""geofabrik-extracts europe/zz":"2026-09-29""#), "{pins}");
         assert_eq!(calls.iter().filter(|call| call.starts_with("border")).collect::<Vec<_>>(), ["border ZZ"]);
         let with_zz: BTreeSet<&str> = calls
             .iter()

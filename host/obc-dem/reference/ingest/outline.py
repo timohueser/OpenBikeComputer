@@ -3,9 +3,10 @@
 A service can answer heights for ground that its agency did not survey: IGN's WMS answers over
 Spain with heights a hundred metres off. So a model with an outline holds no pixel outside it. The
 polygons reach past a border by under 100 m to over 2 km, so the country's OSM border
-(`border.py`) decides between the models of two countries: a model holds a pixel inside its
-country's border, or inside no border of the countries of the tile's models, such as in Belgium or
-at sea. Where two borders overlap, as at Mont Blanc, the models of both hold the pixel. The country
+(`border.py`) decides between the models of two countries. A country claims the pixels inside its
+border that the polygons of one of its models hold; a model holds a pixel that its country claims,
+or that no country claims, such as in Belgium, at sea, or in Saarland, which no German model
+covers. Where two claims overlap, as at Mont Blanc, the models of both hold the pixel. The country
 of a model is the first part of its key: `de-by` is of `de`.
 """
 
@@ -49,18 +50,19 @@ def inside(path: str, ti: int, tj: int):
 
 
 def held(outlines: dict[str, list[str]], borders: dict[str, str], keys, ti: int, tj: int) -> dict:
-    """For each model of `keys`, the pixels of tile `ti`, `tj` that it may hold. A model without an
-    outline may hold every pixel."""
+    """For each model of `keys`, the pixels of tile `ti`, `tj` that it may hold. A country claims
+    the pixels inside its border that the polygons of one of its models hold, so whether a pixel is
+    claimed does not depend on which tiles a regional model reaches. A model without an outline may
+    hold every pixel."""
 
     everywhere = np.ones((TILE_PX, TILE_PX), bool)
-    countries = {key.split("-")[0] for key in keys if outlines.get(key)}
-    country = {name: inside(borders[name], ti, tj) for name in countries}
-    nowhere = ~np.any(list(country.values()), axis=0) if country else everywhere
-    result = {}
-    for key in keys:
-        if outlines.get(key):
-            within = np.any([inside(path, ti, tj) for path in outlines[key]], axis=0)
-            result[key] = within & (country[key.split("-")[0]] | nowhere)
-        else:
-            result[key] = everywhere
-    return result
+    within = {key: np.any([inside(path, ti, tj) for path in outlines[key]], axis=0)
+              for key in keys if outlines.get(key)}
+    reach = {}
+    for key, mask in within.items():
+        country = key.split("-")[0]
+        reach[country] = reach.get(country, mask) | mask
+    claimed = {country: inside(borders[country], ti, tj) & mask for country, mask in reach.items()}
+    nowhere = ~np.any(list(claimed.values()), axis=0) if claimed else everywhere
+    return {key: within[key] & (claimed[key.split("-")[0]] | nowhere) if key in within else everywhere
+            for key in keys}
