@@ -40,6 +40,7 @@ const NEUTRAL: Rules = {
         ground: [], rows: {},
     }],
     styles: [],
+    beddings: [],
 };
 
 export interface GroundStats { resident: number; capacity: number; wanted: number; shortage: number; colour: string; requests: number; bytes: number; failed: number }

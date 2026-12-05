@@ -2,13 +2,14 @@ import type { Bounds } from '../../planner/config';
 import type { Budget } from '../budget';
 import { worldPixel } from '../../planner/layers/mercator';
 import { VFOV } from '../frame/camera';
-import { CURVATURE, type Frame } from '../frame/frame';
+import { CURVATURE, EARTH_RADIUS, type Frame } from '../frame/frame';
 import { anchorAt, cubic, lodSpace, renderMap, UNITS, type Anchor } from '../frame/space';
 import type { Gpu } from '../gpu/device';
 import { hashBytes, hashRegions, type Region } from '../gpu/hashes';
 import { CLIP_DISTANCES } from '../gpu/include';
 import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
+import { bedNormal, type Bedding } from '../rules/regions';
 import { PAGE } from '../stream/heights';
 import type { TerrainSource } from '../stream/terrain';
 import { DEPTH, sceneFormat } from '../resolve/targets';
@@ -74,6 +75,8 @@ const READBACKS = 3;
 const RAD = Math.PI / 180;
 /** Bytes of `Surface` and `Job` in the WGSL, and of a node instance. */
 const SURFACE_BYTES = 432, JOB_BYTES = 24, STAMP_JOB_BYTES = 32, NODE_BYTES = 16;
+/** Boxes of bedding that the synthesis holds, as in pages.wgsl, and their bytes; the metres over which a bedding fades in from a box's edge. */
+const MAX_BEDDINGS = 8, BEDDINGS_BYTES = 16 + 32 * MAX_BEDDINGS, BEDDING_FADE_M = 200;
 /** A stamp job whose base is the synthesized page in `out`, as SYNTHESIZED in stamp.wgsl. */
 export const SYNTHESIZED = 0xffffffff;
 /** Audit samples per run at most, words per sample, and words of results, as in audit.wgsl. */
@@ -163,6 +166,7 @@ interface Resources extends Pipelines {
     synthOut: GPUBuffer;
     extent: GPUBuffer;
     codes: GPUBuffer;
+    beddings: GPUBuffer;
     indices: GPUBuffer;
     points: GPUBuffer;
     probed: GPUBuffer;
@@ -267,7 +271,7 @@ export class Terrain {
      * the tiles and the versions of the stamp code and of the plan's input preparation, under which the nodes' stamps and the
      * plan's cells are cached on the device.
      */
-    constructor(private readonly frame: Frame, source: TerrainSource, features: FeatureTiles | undefined, bounds: Bounds, private readonly changed: () => void, stop: AbortSignal, budget: Budget, private readonly finest = FINEST, baked?: BakedNodes, cache?: { release: string; version: string; plan: string }) {
+    constructor(private readonly frame: Frame, source: TerrainSource, features: FeatureTiles | undefined, bounds: Bounds, private readonly changed: () => void, stop: AbortSignal, budget: Budget, private readonly finest = FINEST, baked?: BakedNodes, cache?: { release: string; version: string; plan: string }, private readonly beddings: readonly Bedding[] = []) {
         const [west, north] = worldPixel([bounds[0], bounds[3]], UNITS), [east, south] = worldPixel([bounds[2], bounds[1]], UNITS);
         this.bounds = [west, north, east, south];
         this.lod = budget.lod;
@@ -443,6 +447,7 @@ export class Terrain {
             synthOut: buffer('compute', ARRIVALS * texels * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC),
             extent: buffer('compute', ARRIVALS * 8, storage),
             codes: buffer('compute', ARRIVALS * texels * 2, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC),
+            beddings: buffer('compute', BEDDINGS_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST),
             indices: buffer('terrain', GRID_INDICES.byteLength, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST),
             // The eye and four points about it, for the slope.
             points: buffer('probe', 40, storage),
@@ -451,6 +456,7 @@ export class Terrain {
         };
         device.queue.writeBuffer(r.indices, 0, GRID_INDICES);
         device.queue.writeBuffer(r.profiles, 0, this.profileTable);
+        device.queue.writeBuffer(r.beddings, 0, beddingBoxes(this.beddings));
         device.queue.writeBuffer(r.scales, 0, new Float32Array(2 * pages).fill(1));
 
         const L = gpu.once(terrainLayouts), { surface: surfaceLayout, features: featureLayout } = gpu.once(layouts), pipelines = await gpu.once(terrainPipelines), strokes = this.strokes.attach(gpu, model, pipelines.strokes);
@@ -474,7 +480,7 @@ export class Terrain {
             emptyGroup: group(L.empty, []),
             surfaceGroup: group(surfaceLayout, [{ buffer: r.surface }, { buffer: r.map }, heights.createView({ dimension: '2d-array' }), { buffer: r.scales }, device.createSampler()]),
             meshGroup: group(L.mesh, [{ buffer: frameUniform }, { buffer: r.nodes }, { buffer: r.holes }, { buffer: r.cells }]),
-            synthGroup: group(L.job, [{ buffer: r.synthJobs }, { buffer: r.synthOut }, { buffer: r.extent }]),
+            synthGroup: group(L.job, [{ buffer: r.synthJobs }, { buffer: r.synthOut }, { buffer: r.extent }, { buffer: r.beddings }]),
             quantizeGroup: group(L.quantize, [{ buffer: r.synthJobs }, { buffer: r.synthOut }, { buffer: r.extent }, { buffer: r.codes }, { buffer: r.scales }]),
             probeGroup: group(L.probe, [{ buffer: r.points }, { buffer: r.probed }]),
             eyeGroup: device.createBindGroup({ layout: L.eye, entries: [{ binding: 2, resource: { buffer: frameUniform } }] }),
@@ -575,8 +581,8 @@ export class Terrain {
         this.above = view.above;
         this.lonLat = view.lonLat;
         this.seen = view.z === undefined ? undefined : { viewProj: view.viewProj, z: view.z, forward };
-        const level = { anchor, above: 0 }, pages = [...work.uploads, ...work.syntheses, ...work.stamps.filter(({ mode }) => mode & MODE.HEIGHTS)];
-        this.reshaped = structures ? 0 : Math.min(...pages.map(({ page }) => distances(level, page.node)[0]));
+        const level = { anchor, above: 0 }, pages = [...work.uploads.map(({ page }) => page), ...work.fresh];
+        this.reshaped = structures ? 0 : Math.min(...pages.map(page => distances(level, page.node)[0]));
         this.newContent = this.write(r, anchor, rule, forward, work, view.above) || water || structures || planned || meshed || !!(work.map || work.masks || work.uploads.length || work.syntheses.length || work.stamps.length);
         this.sendStamps(resting ? [] : meshes, eye, forward, view);
     }
@@ -1099,7 +1105,7 @@ function terrainLayouts({ device }: Gpu) {
     return {
         // The plan cells (binding 3) also in the fragment stage, for the debug view `owned`.
         mesh: layout([[GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, { buffer: { type: 'uniform' } }], [GPUShaderStage.VERTEX, { buffer: read }], [GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, { buffer: read }], [GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, { buffer: read }]]),
-        job: layout([[C, { buffer: read }], [C, { buffer: write }], [C, { buffer: write }]]),
+        job: layout([[C, { buffer: read }], [C, { buffer: write }], [C, { buffer: write }], [C, { buffer: { type: 'uniform' } }]]),
         quantize: layout([[C, { buffer: read }], [C, { buffer: read }], [C, { buffer: read }], [C, { buffer: write }], [C, { buffer: write }]]),
         probe: layout([[C, { buffer: read }], [C, { buffer: write }]]),
         eye: device.createBindGroupLayout({ entries: [{ binding: 2, visibility: C, buffer: write }] }),
@@ -1264,6 +1270,19 @@ export function stampJobs(stamps: Stamp[], synthesized: Set<Page>): { jobs: Arra
         }
     });
     return { jobs, data };
+}
+
+/** `Beddings` of pages.wgsl: the boxes in world units, each with its bed normal and the units of its fade at its middle. */
+export function beddingBoxes(beddings: readonly Bedding[]): ArrayBuffer {
+    const out = new ArrayBuffer(BEDDINGS_BYTES), ints = new Int32Array(out), floats = new Float32Array(out), kept = beddings.slice(0, MAX_BEDDINGS);
+    ints[0] = kept.length;
+    kept.forEach(({ box: [west, south, east, north], ...plane }, i) => {
+        const [x0, y0] = worldPixel([west, north], UNITS), [x1, y1] = worldPixel([east, south], UNITS);
+        const metres = 2 * Math.PI * EARTH_RADIUS * Math.cos((south + north) * RAD / 2) / UNITS;
+        ints.set([Math.round(x0), Math.round(y0), Math.round(x1), Math.round(y1)], 4 + 8 * i);
+        floats.set([...bedNormal(plane), BEDDING_FADE_M / metres], 8 + 8 * i);
+    });
+    return out;
 }
 
 /**

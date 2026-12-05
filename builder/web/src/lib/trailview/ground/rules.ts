@@ -4,7 +4,7 @@
  * `palette.ts` and the mosaic calendar of `calendar.ts`. Colours are linear RGB.
  */
 
-import { named, SEASONS, type Patch, type Ramp, type Region, type Season, type Vocabulary } from '../rules/regions';
+import { bedNormal, named, SEASONS, type Patch, type Ramp, type Region, type Season, type Vocabulary } from '../rules/regions';
 import { KERB } from '../terrain/town';
 
 /** WorldCover's groups in the order of the ramps; `COVER_*` in look.wgsl. */
@@ -139,10 +139,8 @@ export function packRules(regions: Region[], vocabulary: Vocabulary, season: num
         set(SLOT.shapes, [...shape(0), shape(1)[0]], shape(1)[1]);
         set(SLOT.turf, ...paint(inSeason(look.turf ? look.materials?.[look.turf]?.colour : undefined, season), 1));
         set(SLOT.terrain, [look.outcrops, Math.cos(look.turf_deg * Math.PI / 180), 0], 0);
-        // The bedding plane's normal: up, tipped by the dip toward the dip direction, 90° right of the strike.
-        const { strike, dip } = look.bedding ?? { strike: 0, dip: 0 }, toward = (strike + 90) * Math.PI / 180, tilt = dip * Math.PI / 180;
         const bare = Array.isArray(look.bare_luma) ? look.bare_luma[season] : look.bare_luma;
-        set(SLOT.bedding, [Math.sin(toward) * Math.sin(tilt), Math.cos(toward) * Math.sin(tilt), Math.cos(tilt)], bare ?? 0);
+        set(SLOT.bedding, bedNormal(look.bedding ?? { strike: 0, dip: 0 }), bare ?? 0);
         set(SLOT.snap, [look.snap, 0, 0], 0);
         set(SLOT.sea, linear(look.sea.deep), 1);
         set(SLOT.sea + 1, linear(look.sea.shallow), 1);
