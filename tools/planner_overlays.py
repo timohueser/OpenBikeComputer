@@ -3,6 +3,7 @@
 import argparse
 from array import array
 from contextlib import closing
+import functools
 import gzip
 import json
 import math
@@ -19,11 +20,14 @@ MAX_ZOOM = 14
 ROAD_ZOOM = 12
 # Tile units around each tile: line joins and caps at the edge draw without a seam.
 BUFFER = 64
-# Half a screen pixel of a 512 pixel tile.
+# Half a screen pixel of a 512 pixel tile; the deepest zoom keeps the full precision for overzoom.
 TOLERANCE = 4
-# The basemap simplifies each road by 0.1 pixel of a 256 pixel tile, 1.6 units, also at the deepest zoom (`Roads` of
-# Protomaps). The margin covers the rounding of both archives.
-ROAD_TOLERANCE = 2
+# The offsets of a tile unit's neighbourhood, nearest first.
+NEAREST = sorted(((dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)), key=lambda d: d[0] ** 2 + d[1] ** 2)
+# At the deepest zoom Planetiler simplifies each way by a unit, then Protomaps each merged road by 0.1 pixel of a 256
+# pixel tile, 1.6 units (`Roads`). So each point of a way lies this close to the basemap's line of its road, with the
+# rounding of both archives.
+ROAD_TOLERANCE = 3
 
 
 def coordinates(blob):
@@ -65,12 +69,17 @@ def gap(point, a, b):
     return (x - dx * t) ** 2 + (y - dy * t) ** 2
 
 
-def simplify(points, tolerance, keep=None):
-    """Douglas-Peucker on the units of one zoom, rounded. It keeps the end points and each point that `keep` marks."""
-    keep = list(keep or [False] * len(points))
+def rounded(points):
+    """The points in whole units, without repeats."""
+    line = [(round(x), round(y)) for x, y in points]
+    return [p for i, p in enumerate(line) if not i or p != line[i - 1]]
+
+
+def simplify(points, tolerance):
+    """Douglas-Peucker on the units of one zoom, rounded. It keeps the end points."""
+    keep = [False] * len(points)
     keep[0] = keep[-1] = True
-    anchors = [i for i, kept in enumerate(keep) if kept]
-    pending = list(zip(anchors, anchors[1:]))
+    pending = [(0, len(points) - 1)]
     while pending:
         first, last = pending.pop()
         furthest, distance = None, tolerance * tolerance
@@ -79,8 +88,7 @@ def simplify(points, tolerance, keep=None):
         if furthest is not None:
             keep[furthest] = True
             pending += [(first, furthest), (furthest, last)]
-    line = [(round(x), round(y)) for (x, y), kept in zip(points, keep) if kept]
-    return [p for i, p in enumerate(line) if not i or p != line[i - 1]]
+    return rounded(p for p, kept in zip(points, keep) if kept)
 
 
 def follow(run, roads):
@@ -90,22 +98,28 @@ def follow(run, roads):
     run keeps each point that is a point of the line of its road, moved onto it, and drops what the basemap dropped.
     `roads` maps each point of the roads of the basemap tile to the points next to it on their lines."""
     points, keep = list(run), [False] * len(run)
-    for i, (x, y) in enumerate(run):
-        beside = run[max(i - 1, 0):i] + run[i + 1:i + 2]
-        for point in ((x + dx, y + dy) for dx in (0, -1, 1) for dy in (0, -1, 1)):
-            # A road that only crosses the run has a point there too, but its line leaves the run.
-            if any(gap(q, point, other) <= ROAD_TOLERANCE ** 2 for other in roads.get(point, ()) for q in beside):
+    keep[0] = keep[-1] = True
+    for i, here in enumerate(run):
+        # A road that crosses the run at more than 30 degrees passes farther than ROAD_TOLERANCE from the run's next
+        # points beyond twice that distance.
+        sides = [next((run[j] for j in steps if math.dist(run[j], here) > 2 * ROAD_TOLERANCE), None)
+                 for steps in (range(i + 1, len(run)), range(i - 1, -1, -1))]
+        for dx, dy in NEAREST:
+            point = (here[0] + dx, here[1] + dy)
+            if any(gap(q, point, other) <= ROAD_TOLERANCE ** 2 for other in roads.get(point, ()) for q in sides if q):
                 points[i], keep[i] = point, True
                 break
-    return simplify(points, ROAD_TOLERANCE, keep)
+    pins, line = [i for i, kept in enumerate(keep) if kept], []
+    for a, b in zip(pins, pins[1:]):
+        # Between the two points of a segment of the basemap road the basemap dropped each point of the way; elsewhere the
+        # run keeps the unit of the deepest zoom.
+        tolerance = ROAD_TOLERANCE if points[b] in roads.get(points[a], ()) else 1
+        line += simplify(points[a:b + 1], tolerance)[1 if line else 0:]
+    return line
 
 
-def road_points(basemap, x, y):
-    """Each point of the `roads` of the basemap archive's tile of the deepest zoom, with the points next to it on their
-    lines."""
-    from pmtiles.reader import MmapSource, Reader
-    with basemap.open("rb") as file:
-        tile = Reader(MmapSource(file)).get(MAX_ZOOM, x, y)
+def road_points(tile):
+    """Each point of the `roads` of a basemap tile, with the points next to it on their lines."""
     points = {}
     for line in mvt.lines(gzip.decompress(tile) if tile[:2] == b"\x1f\x8b" else tile, "roads") if tile else ():
         for i, point in enumerate(line):
@@ -113,12 +127,12 @@ def road_points(basemap, x, y):
     return points
 
 
-def tiles_of(points, zoom):
-    """Each tile of the zoom that the line crosses, with its runs in tile units. Each segment is clipped alone. The
-    deepest zoom keeps every point for `follow`."""
+def tiles_of(points, zoom, every=False):
+    """Each tile of the zoom that the line crosses, with its runs in tile units. Each segment is clipped alone. With
+    `every` the line keeps each point."""
     scale = (1 << zoom) * mvt.EXTENT
     line = [(x * scale, y * scale) for x, y in zip(points[0::2], points[1::2])]
-    line = simplify(line, TOLERANCE, [True] * len(line) if zoom == MAX_ZOOM else None)
+    line = rounded(line) if every else simplify(line, 1 if zoom == MAX_ZOOM else TOLERANCE)
     tiles = {}
     for (x0, y0), (x1, y1) in zip(line, line[1:]):
         for tx in range((min(x0, x1) - BUFFER) // mvt.EXTENT, (max(x0, x1) + BUFFER) // mvt.EXTENT + 1):
@@ -174,9 +188,12 @@ def merge(lines):
 def derive(index, basemap, destination, credit):
     """Write one vector tile pyramid with the `cycling`, `hiking`, `mtb`, `access` and `routes` layers of the overlay index.
     Its deepest lines follow the roads of the `basemap` archive. `credit` is the attribution of the OSM data."""
+    from pmtiles.reader import MmapSource, Reader
     from pmtiles.tile import Compression, TileType, zxy_to_tileid
     from pmtiles.writer import write
 
+    with basemap.open("rb") as file: reader = Reader(MmapSource(file))
+    roads = functools.lru_cache(maxsize=64)(lambda x, y: road_points(reader.get(MAX_ZOOM, x, y)))
     with closing(sqlite3.connect(f"{index.resolve().as_uri()}?mode=ro", uri=True)) as db:
         package, coverage = db.execute("SELECT package, coverage FROM metadata").fetchone()
         routes = {identity: json.loads(value) for identity, value in db.execute("SELECT id, properties FROM routes")}
@@ -208,17 +225,15 @@ def derive(index, basemap, destination, credit):
         # A route line has no way details, so one feature draws a whole stretch of equal routes.
         for (kind, _), (tags, members, group) in groups.items():
             lines += [(kind, identity, tags, members, points) for identity, points in merge(group)]
-        runs, layers, named = {}, {}, {}
+        # In the order of the tiles of their first points, the lines read each basemap tile about once.
+        lines.sort(key=lambda line: zxy_to_tileid(MAX_ZOOM, *(int(v * (1 << MAX_ZOOM)) for v in line[4][:2])))
+        layers, named = {}, {}
         for kind, identity, tags, members, points in lines:
-            for tile, parts in tiles_of(points, zoom).items():
-                runs.setdefault(tile, []).append((kind, identity, tags, members, parts))
-        for (x, y), content in runs.items():
-            roads = road_points(basemap, x, y) if zoom == MAX_ZOOM else None
-            for kind, identity, tags, members, parts in content:
-                if roads is not None: parts = [line for line in (follow(part, roads) for part in parts) if len(line) > 1]
-                if not parts: continue
-                layers.setdefault((x, y), {}).setdefault(kind, mvt.Layer(kind)).add(identity, tags, mvt.LINESTRING, mvt.line(parts))
-                named.setdefault((x, y), set()).update(members)
+            for tile, runs in tiles_of(points, zoom, every=zoom == MAX_ZOOM).items():
+                if zoom == MAX_ZOOM: runs = [line for line in (follow(run, roads(*tile)) for run in runs) if len(line) > 1]
+                if not runs: continue
+                layers.setdefault(tile, {}).setdefault(kind, mvt.Layer(kind)).add(identity, tags, mvt.LINESTRING, mvt.line(runs))
+                named.setdefault(tile, set()).update(members)
         for tile, identities in named.items():
             catalogue = layers[tile]["routes"] = mvt.Layer("routes")
             for identity in sorted(identities):
