@@ -25,7 +25,7 @@
   "carpathian-rhododendron": { "model": "alpenrose", "latin": "Rhododendron myrtifolium", "leaf": "broadleaved", "cover": "shrub", "elevation": [1700, 2300], "weight": 1, "evergreen": true }
  },
  "ground": {
-  "bilberry": { "on": ["tree", "shrub"] },
+  "bilberry": { "share": 0.1 },
   "fern": {},
   "alpine-flowers": { "share": 0.08 },
   "mat-grass": { "on": ["grassland", "rough-grass", "heath"], "height": [0.15, 0.35], "share": 0.3 }
