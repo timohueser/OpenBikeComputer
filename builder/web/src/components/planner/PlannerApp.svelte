@@ -32,7 +32,7 @@
     import { WAYS_ZOOM, wayLegend, type WayLayer } from '../../lib/planner/way-layers';
     import { fineTerrain } from '../../lib/trailview/stream/terrain';
     import { addDays, type DataLayer } from '../../lib/planner/layers/data-layer';
-    import { bandShare, networkLegend, routeKindTitles, type OverlayOptions } from '../../lib/planner/route-overlays';
+    import { networkShare, networkLegend, routeKindTitles, type OverlayOptions } from '../../lib/planner/route-overlays';
     import type { BikeType } from '../../lib/planner/riding-profiles';
     import type { RoutePlan, StageEnd } from '../../lib/planner/signed-route-plan';
     import type { CatalogRecord } from '../../lib/planner/signed-routes';
@@ -1410,7 +1410,7 @@
                     {/if}
                 </div>
                 {#if legends.length}
-                    <div class="map-legends" bind:clientHeight={legendsHeight} style:--band-share={`${bandShare[theme] * 100}%`}>
+                    <div class="map-legends" bind:clientHeight={legendsHeight} style:--line-share={`${networkShare.line * 100}%`} style:--band-share={`${networkShare.band * 100}%`}>
                         <MapLegends {legends} />
                         {#if dataLayer && layerYear}<LayerDateBar date={shownDate} year={layerYear} variable={dataLayer.variable} onDate={(date) => layerDate = date} />{/if}
                     </div>
