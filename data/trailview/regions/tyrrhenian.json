@@ -4,5 +4,33 @@
  "extends": "world",
  "leaf": "mixed",
  "pack": "tyrrhenian",
- "about": "The coasts and lowlands of Sardinia, Sicily, Calabria, Apulia and Campania, the coast of Corsica, the Croatian islands from Krk to Mljet, and Malta: holm and cork oak woods and maquis of lentisk, myrtle and strawberry tree on granite, limestone and volcanic hills, Aleppo and stone pine on the coasts, olive groves, vineyards and wheat hills that turn to straw by June, dry stone walls, prickly pears and dwarf fan palms, and stone or rendered villages with low tile or flat roofs, trulli in the Valle d'Itria. No split: the region is many islands and coast strips with one dry-summer climate, so one haze, weather and grade serve all of it; the straw summer and the green winter come from Sentinel-2 colour and seasonal NDVI ramps, the bare karst of the Croatian islands and Malta from the barren rule, the oak, chestnut and juniper belts of the Sardinian mountains from the tree elevation bands, and the houses from culture by country and subdivision. The one candidate for a subregion is the dark volcanic ground of Vesuvius, Ischia and Pantelleria, if a spot there shows that the limestone rock colour is wrong."
+ "about": "The coasts and lowlands of Sardinia, Sicily, Calabria, Apulia and Campania, the coast of Corsica, the Croatian islands from Krk to Mljet, and Malta: holm and cork oak woods and maquis of lentisk, myrtle and strawberry tree on granite, limestone and volcanic hills, Aleppo and stone pine on the coasts, olive groves, vineyards and wheat hills that turn to straw by June, dry stone walls, prickly pears and dwarf fan palms, and stone or rendered villages with low tile or flat roofs, trulli in the Valle d'Itria. No split: the region is many islands and coast strips with one dry-summer climate, so one haze, weather and grade serve all of it; the straw summer and the green winter come from Sentinel-2 colour and seasonal NDVI ramps, the bare karst of the Croatian islands and Malta from the barren rule, the oak, chestnut and juniper belts of the Sardinian mountains from the tree elevation bands, and the houses from culture by country and subdivision. The one candidate for a subregion is the dark volcanic ground of Vesuvius, Ischia and Pantelleria, if a spot there shows that the limestone rock colour is wrong.",
+ "look": {
+  "snap": 0.8,
+  "outcrops": 0.45,
+  "ramps": {
+   "grass": {
+    "spring": ["#b8a868", "#9c9c58", "#7e904c"],
+    "summer": ["#a88c64", "#907c5a", "#747050"],
+    "autumn": ["#b4a070", "#9a9060", "#7c8050"]
+   },
+   "crop": {
+    "spring": ["#ceb07a", "#b6a066", "#949050"],
+    "summer": ["#c4a674", "#ac9464", "#868052"],
+    "autumn": ["#a88c6a", "#9a8a60", "#808254"]
+   },
+   "broad": {
+    "winter": ["#4a5236", "#444e32", "#3e482e"],
+    "spring": ["#4c5636", "#465232", "#404c2e"],
+    "summer": ["#4c5034", "#464a32", "#3e442e"],
+    "autumn": ["#4c5236", "#464e32", "#40482e"]
+   },
+   "needle": { "summer": ["#3c4634", "#3a4532", "#364230"] },
+   "shrub": ["#6a6646", "#5c5e40", "#4e5438"]
+  },
+  "rock": "#b2aa9c",
+  "sea": { "deep": "#0c5498", "shallow": "#1e90c4" },
+  "grade": { "shadow": [0.009, -0.004, 0.007], "light": [0.012, 0.006, -0.008], "saturation": 0.9 },
+  "weather": { "sunny": { "zenith": "#1c56c0", "horizon": "#8ab6e8", "grey": 0.6 } }
+ }
 }
