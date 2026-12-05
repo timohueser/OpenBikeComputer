@@ -1048,9 +1048,10 @@ pub(crate) async fn run_app(
             }
         }
         // One lexical block owns the store guard. The settings save, the card reconcile, the
-        // per-frame sources and the map render all run under it, and the block's close is the
-        // guard's death — before the present phase below, so a BLE object operation waits behind at
-        // most the render and never the panel scan on top of it. The render runs while the reader
+        // per-frame sources, an update scan's step and the map render all run under it, and the
+        // block's close is the guard's death — before the present phase below, so a BLE object
+        // operation waits behind at most one scan step and the render, and never the panel scan on
+        // top of them. The render runs while the reader
         // borrows of the open handles are live, which is what keeps an upload or delete from
         // invalidating a reader mid-render.
         let (rendered, dirty_map, hold_p, next_wake_ms, immediate, store_held_us) = {
