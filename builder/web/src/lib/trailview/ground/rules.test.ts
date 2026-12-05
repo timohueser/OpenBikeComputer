@@ -100,4 +100,10 @@ describe('the rules of the ground', () => {
         const named = { ...region.look, materials: { heath: { clumps: 0.25, stones: 0.125 } } };
         expect([clumps(named, rough), stones(named, rough)]).toEqual([0.25, 0.125]);
     });
+
+    it("gives a material the region's share of the mosaic's own colour, none where it names none", () => {
+        const SLOT = slots(vocabulary), mosaic = (look: Region['look']) => packRulesOn([{ ...region, look }], vocabulary, 180)[4 * (SLOT.mosaic + 1)];
+        expect(mosaic(region.look)).toBe(0);
+        expect(mosaic({ ...region.look, materials: { heath: { mosaic: 1 } } })).toBe(1);
+    });
 });
