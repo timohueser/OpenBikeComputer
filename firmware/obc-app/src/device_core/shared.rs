@@ -360,6 +360,8 @@ pub struct ExternalFacts {
     link: Option<BleStatus>,
 
     alerts: Alerts,
+    /// Alerts whose fault ended. Never overlaps `alerts`: the later word on an alert wins.
+    cleared: Alerts,
     route_upload: Option<RouteUpload>,
     trip_upload: Option<TripUpload>,
     update_result: Option<UpdateResult>,
@@ -372,6 +374,7 @@ impl ExternalFacts {
         link: None,
 
         alerts: Alerts::NONE,
+        cleared: Alerts::NONE,
         route_upload: None,
         trip_upload: None,
         update_result: None,
@@ -391,6 +394,7 @@ impl ExternalFacts {
             self.note_link(status);
         }
 
+        self.clear_alerts(incoming.cleared);
         self.raise_alerts(incoming.alerts);
         if let Some(upload) = incoming.route_upload {
             self.note_route_upload(upload);
@@ -428,9 +432,20 @@ impl ExternalFacts {
         self.link = Some(status);
     }
 
-    /// Raise alerts. They accumulate: nothing clears until DeviceCore takes them.
+    /// Raise alerts. They accumulate until DeviceCore takes them, unless a later clear withdraws
+    /// them.
     pub fn raise_alerts(&mut self, alerts: impl Into<Alerts>) {
+        let alerts = alerts.into();
         self.alerts.raise(alerts);
+        self.cleared = self.cleared.without(alerts);
+    }
+
+    /// Clear alerts whose fault ended: the warning card drops them, and a later raise shows them
+    /// again.
+    pub fn clear_alerts(&mut self, alerts: impl Into<Alerts>) {
+        let alerts = alerts.into();
+        self.cleared.raise(alerts);
+        self.alerts = self.alerts.without(alerts);
     }
 
     /// A route upload committed; the most recent commit is the one worth announcing.
@@ -464,6 +479,10 @@ impl ExternalFacts {
 
     pub fn link(&self) -> Option<BleStatus> {
         self.link
+    }
+
+    pub fn take_cleared_alerts(&mut self) -> Alerts {
+        self.cleared.take()
     }
 
     pub fn take_alerts(&mut self) -> Alerts {

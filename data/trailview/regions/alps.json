@@ -19,8 +19,8 @@
    }
   },
   "lithology": {
-   "limestone": { "colour": "#9d9a91" },
-   "dolomite": { "colour": "#aca696" },
+   "limestone": { "colour": "#b6b3ab" },
+   "dolomite": { "colour": "#b0aa9c" },
    "marl-clay": { "colour": "#8f887a" },
    "gypsum": { "colour": "#d8d2c4" },
    "sandstone": { "colour": "#857c6e" },

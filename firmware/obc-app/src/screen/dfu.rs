@@ -60,8 +60,9 @@ impl DfuCheckScreen {
         }
     }
 
+    /// The working cadence: the check reads the card between frames.
     pub fn tick_timers(&mut self, now_ms: u32, w: i32, h: i32) -> ScreenTick {
-        self.spin.tick(now_ms, w, h)
+        self.spin.tick_working(now_ms, w, h)
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {

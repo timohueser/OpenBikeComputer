@@ -39,11 +39,12 @@ export function networkScope({ network }: Pick<NetworkRoute, 'network'>): string
 const source = 'route-overlays';
 const labelZoom = 11;
 const activities = ['cycling', 'hiking', 'mtb'] as const;
-const interactiveLayers = [...activities.map(activity => `network-${activity}`), 'hiking-markers', 'access-symbols'];
+const networkLines = activities.flatMap(activity => [`network-${activity}`, `network-${activity}-line`]);
+const interactiveLayers = [...networkLines, 'hiking-markers', 'access-symbols'];
 const layers = {
-    cycling: ['network-cycling', 'network-cycling-labels'],
-    hiking: ['network-hiking', 'network-hiking-labels', 'hiking-markers'],
-    mtb: ['network-mtb', 'network-mtb-labels'],
+    cycling: ['network-cycling', 'network-cycling-line', 'network-cycling-labels'],
+    hiking: ['network-hiking', 'network-hiking-line', 'network-hiking-labels', 'hiking-markers'],
+    mtb: ['network-mtb', 'network-mtb-line', 'network-mtb-labels'],
     access: ['access-lines', 'access-symbols'],
 } as const;
 
@@ -87,22 +88,26 @@ export function routeWebsite(value?: string | null): string | null {
 export interface RouteHint { point: { x: number; y: number }; name: string }
 const restMs = 450;
 
-// A network is a band at every zoom: it lies under the lines of the basemap and is wider than its roads and paths, so
-// they stay visible on it, and a planned route stays the strongest line. Where the basemap draws few roads, the band is
-// narrow.
-/** The share of the network colour in a band. On the light map a band needs more of it to stand out from the green of
- * the forests and meadows under it. */
-export const bandShare = { light: 0.6, dark: 0.5 };
+// From zoom 12 a network is a band: it lies under the lines of the basemap and is wider than its roads and paths, so
+// they stay visible on it, and a planned route stays the strongest line. Farther out the basemap draws a main road with a
+// casing as wide as a line, and the tiles name no road, so a band would have to clear a main road everywhere and would
+// bury the region under a dense network. There a network is a thin line over the casing and under the fill of a main
+// road.
+/** The share of the network colour in the line far out and in the band from zoom 14; the colour fades from one to the
+ * other from zoom 12. With less of it a line sinks into the forests on either map, and on the dark map into the water. */
+export const networkShare = { line: 0.8, band: 0.6 };
 /** The legend of a shown network: the band of each level. */
 export function networkLegend(theme: 'light' | 'dark'): Legend {
     return { swatches: networkLevels.map(level => ({
         label: level.rank === 3 ? 'National / intl.' : level.rank === 0 ? 'Unspecified' : level.label, color: theme === 'dark' ? level.dark : level.color, shape: 'band',
     })) };
 }
-// The basemap draws a main road wider than a side road, and a side road wider than a path. The tiles name the class of
-// the road of a line in `road`, so the band shows about as far beside each of them. A line with no class is on a path.
+// The basemap draws a main road wider than a side road, and a side road wider than a path. From zoom 12 the tiles name
+// the class of the road of a line in `road`, so the band shows about as far beside each of them. A line with no class
+// is on a path.
 const byRoad = (path: number, minor: number, major: number): ExpressionSpecification => ['match', ['get', 'road'], 'major', major, 'minor', minor, path];
-const bandWidth: ExpressionSpecification = ['interpolate', ['exponential', 1.6], ['zoom'], 6, 1.6, 10, 2.6, 12, 3.4, 13, byRoad(7, 7, 10), 15, byRoad(10, 13, 14), 18, byRoad(22, 24, 26)];
+const bandWidth: ExpressionSpecification = ['interpolate', ['exponential', 1.6], ['zoom'], 6, 2, 10, 2.8, 12, byRoad(3.8, 3.8, 5.8),
+    13, byRoad(7, 7, 10), 15, byRoad(10, 13, 14), 18, byRoad(22, 24, 26)];
 
 const accessStatus = (mode: AccessMode): ExpressionSpecification => ['get', `${mode}_status`];
 
@@ -146,12 +151,15 @@ export class RouteOverlays {
         // The bands lie over the land, the water and the structures on it, and under every line of the basemap: the
         // boundaries of protected areas come first, then streams, cliffs, ferries, roads and paths.
         const underLines = style.find(layer => layer.id === 'land-protected')?.id ?? before;
+        const underRoads = style.find(layer => layer.id === 'roads_major')?.id ?? before;
         const color = this.color;
         const layout: LineLayerSpecification['layout'] = { 'line-join': 'round', 'line-sort-key': ['get', 'rank'] };
         for (const activity of activities) {
             // Round ends close the step where a line of one road class meets a line of another.
-            this.map.addLayer({ id: `network-${activity}`, type: 'line', source, 'source-layer': activity, layout: { ...layout, 'line-cap': 'round' },
-                paint: { 'line-color': this.bandColor, 'line-width': bandWidth } }, underLines);
+            const line: Omit<LineLayerSpecification, 'id'> = { type: 'line', source, 'source-layer': activity, layout: { ...layout, 'line-cap': 'round' },
+                paint: { 'line-color': this.bandColor, 'line-width': bandWidth } };
+            this.map.addLayer({ ...line, id: `network-${activity}`, minzoom: 12 }, underLines);
+            this.map.addLayer({ ...line, id: `network-${activity}-line`, maxzoom: 12 }, underRoads);
             this.map.addLayer({
                 id: `network-${activity}-labels`, type: 'symbol', source, 'source-layer': activity, minzoom: labelZoom,
                 filter: ['!=', ['get', 'ref'], ''],
@@ -194,12 +202,12 @@ export class RouteOverlays {
         return ['step', ['get', 'rank'], shade(3), 1, shade(2), 2, shade(1), 3, shade(0)];
     }
 
-    // The band is the network colour mixed into the background colour of the basemap, not a transparent line: a wide
+    // A network is its colour mixed into the background colour of the basemap, not a transparent line: a wide
     // transparent line darkens where a hairpin makes it cross itself.
     private get bandColor(): ExpressionSpecification {
         const paper = this.map.getPaintProperty('background', 'background-color') as string;
-        const share = bandShare[this.theme];
-        return ['interpolate', ['linear'], share, 0, paper, 1, this.color];
+        const mixed = (share: number): ExpressionSpecification => ['interpolate', ['linear'], share, 0, paper, 1, this.color];
+        return ['interpolate', ['linear'], ['zoom'], 12, mixed(networkShare.line), 14, mixed(networkShare.band)];
     }
 
     private get mismatch() {
@@ -212,7 +220,7 @@ export class RouteOverlays {
             const shown = !this.mismatch && (kind === 'access' ? this.options.access : this.options.network === kind);
             for (const id of ids) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', shown ? 'visible' : 'none');
         }
-        for (const activity of this.map.getLayer('network-cycling') ? activities : []) this.map.setPaintProperty(`network-${activity}`, 'line-color', this.bandColor);
+        for (const id of this.map.getLayer('network-cycling') ? networkLines : []) this.map.setPaintProperty(id, 'line-color', this.bandColor);
         if (this.map.getLayer('access-lines')) {
             const status = accessStatus(this.accessMode);
             const filter: FilterSpecification = ['>=', ['zoom'], ['coalesce', ['get', `${this.accessMode}_minzoom`], 99]];

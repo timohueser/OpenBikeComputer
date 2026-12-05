@@ -729,6 +729,7 @@ pub(crate) async fn run_app(
     let mut kept = false;
     let mut requested_package = None;
     let mut cached_staged = None;
+    let mut dfu_scan = None;
 
     // The saved-sensor addresses last pushed to the central manager, so the reconcile below drives a
     // save or forget only on an actual change and a steady state never interrupts a live link. It
@@ -848,21 +849,20 @@ pub(crate) async fn run_app(
             exec.facts.raise_alerts(obc_app::Alert::StorageLost);
         }
 
-        // The sensor task publishes once GPS responds or its startup deadline passes. Map chips that
-        // are absent at that point to a dismissable warning; this is not a live-availability stream.
+        // The sensor task publishes once GPS responds or its startup deadline passes, then on every
+        // change. An absent chip raises its dismissable warning; a chip that answers clears it.
         #[cfg(not(feature = "debug-uart"))]
         if let Some(p) = consumer.take_presence() {
-            let mut w = obc_app::Alerts::NONE;
-            if !p.gps {
-                w.raise(obc_app::Alert::NoGps);
+            use obc_app::Alert;
+            for (present, alert) in
+                [(p.gps, Alert::NoGps), (p.altimeter, Alert::NoAltimeter), (p.compass, Alert::NoCompass)]
+            {
+                if present {
+                    exec.facts.clear_alerts(alert);
+                } else {
+                    exec.facts.raise_alerts(alert);
+                }
             }
-            if !p.altimeter {
-                w.raise(obc_app::Alert::NoAltimeter);
-            }
-            if !p.compass {
-                w.raise(obc_app::Alert::NoCompass);
-            }
-            exec.facts.raise_alerts(w);
         }
 
         // The BLE feeding half: everything that hands the app a value the pass below reads. The half
@@ -1032,39 +1032,50 @@ pub(crate) async fn run_app(
                         ScanTarget::Card => None,
                         ScanTarget::Package(package) => Some(package),
                     };
-                    let result = {
-                        let mut store_guard = shared.lock().await;
-                        let SharedSettings { settings: settings_store, .. } = &mut *store_guard;
-                        crate::dfu::run_scan(flat, package, settings_store, &mut wdt)
-                    };
-                    // Park the validated ref for the confirm's install and answer the app with just
-                    // the report. A failed scan clears any prior ref, because the catalog may have
+                    // A new scan voids the ref an older one validated, because the catalog may have
                     // changed.
-                    let outcome = match result {
-                        Ok((report, staged)) => {
-                            cached_staged = Some(staged);
-                            DfuOutcome::ScanFinished { token, report }
-                        }
-                        Err(error) => {
-                            cached_staged = None;
-                            DfuOutcome::ScanFailed { token, error }
-                        }
-                    };
-                    RideExec::deliver(&mut exec.outcomes.dfu, outcome, "dfu");
+                    cached_staged = None;
+                    if let Err(error) = crate::dfu::begin_scan(flat, package, token, &mut dfu_scan) {
+                        RideExec::deliver(&mut exec.outcomes.dfu, DfuOutcome::ScanFailed { token, error }, "dfu");
+                    }
                 }
             }
         }
-
         // One lexical block owns the store guard. The settings save, the card reconcile, the
-        // per-frame sources and the map render all run under it, and the block's close is the
-        // guard's death — before the present phase below, so a BLE object operation waits behind at
-        // most the render and never the panel scan on top of it. The render runs while the reader
+        // per-frame sources, an update scan's step and the map render all run under it, and the
+        // block's close is the guard's death — before the present phase below, so a BLE object
+        // operation waits behind at most one scan step and the render, and never the panel scan on
+        // top of them. The render runs while the reader
         // borrows of the open handles are live, which is what keeps an upload or delete from
         // invalidating a reader mid-render.
         let (rendered, dirty_map, hold_p, next_wake_ms, immediate, store_held_us) = {
             let mut store_guard = shared.lock().await;
             let t_store = Instant::now();
             let SharedSettings { settings: settings_store } = &mut *store_guard;
+
+            // The update scan reads one bounded step per pass, so the spinner turns, Back reaches
+            // the app, and the dog is fed between steps. A scan the rider left is dropped here with
+            // nothing open.
+            if let Some(token) = dfu_scan.as_ref().map(|scanning| scanning.token) {
+                use obc_app::dfu::DfuOutcome;
+                if !app.dfu_scan_wanted(token) {
+                    dfu_scan = None;
+                } else if map_uploading {
+                    // The upload owns the card; the scan goes on when it ends.
+                } else if let Some(verdict) = crate::dfu::step_scan(flat, &mut dfu_scan) {
+                    // Park the validated ref for the confirm's install and answer the app with
+                    // just the report.
+                    let outcome = match verdict {
+                        Ok(staged) => {
+                            let report = crate::dfu::scan_report(settings_store, &staged);
+                            cached_staged = Some(staged);
+                            DfuOutcome::ScanFinished { token, report }
+                        }
+                        Err(error) => DfuOutcome::ScanFailed { token, error },
+                    };
+                    RideExec::deliver(&mut exec.outcomes.dfu, outcome, "dfu");
+                }
+            }
 
             // The bounded operations the previous pass decided. They run at the top of the store
             // phase because that is where the work they name lives: a catalog re-read must precede
@@ -3039,11 +3050,11 @@ pub(crate) async fn run_app(
             || (pending_map_redraw && !ahead_loading_painted)
             || display.overlay_owed()
             || overlay_span.is_some();
-        // The app's deadline, plus the reasons to come straight back: the plan's `immediate`, and the
-        // executor's own `owed`. An outstanding store round trip takes the short animation cadence
-        // instead, because spinning at full speed against a commit that runs for hundreds of
-        // milliseconds would starve the task answering it.
-        let immediate = immediate || peak_view.busy();
+        // The app's deadline, plus the reasons to come straight back: the plan's `immediate`, the
+        // update scan's next step, and the executor's own `owed`. An outstanding store round trip
+        // takes the short animation cadence instead, because spinning at full speed against a
+        // commit that runs for hundreds of milliseconds would starve the task answering it.
+        let immediate = immediate || peak_view.busy() || dfu_scan.is_some();
         let visit_immediate = visit.immediate(&NAV_STORE_REPLY, immediate || exec.owed());
         let next_ms = if visit_immediate {
             Some(0)

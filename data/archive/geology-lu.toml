@@ -1,0 +1,4 @@
+name = "INSPIRE GeologicUnit surfaceGeology at 1:350 000"
+sources = ["geology-lu"]
+coverage = "Luxembourg"
+urls = ["https://download.data.public.lu/resources/inspire-annex-ii-theme-geology-geologicunit-surfacegeology-1/20261014-142839/ge.surfacegeology.gml"]

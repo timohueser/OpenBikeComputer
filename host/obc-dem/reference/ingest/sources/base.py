@@ -324,15 +324,18 @@ def pace(folder: Path, gap: float) -> None:
 
 
 def http_get(url: str, headers=None, what: str | None = None, data: bytes | None = None,
-             check=None) -> bytes:
+             check=None, turn=None) -> bytes:
     """One response body, whole; a POST of `data` when it is given.
 
     `what` is what a refusal calls this request. A keyed service reads its token out of
-    the URL, so the URL is not it. `check` runs on the body inside the retry. The request
+    the URL, so the URL is not it. `check` runs on the body inside the retry. `turn` runs before
+    each attempt, a retry too, so a paced server gets no request between two turns. The request
     asks for gzip, which some WCS servers apply to a raster too.
     """
 
     def once():
+        if turn:
+            turn()
         asked = {"Accept-Encoding": "gzip", **(headers or {})}
         request = urllib.request.Request(url, data=data, headers=asked)
         with OPENER.open(request, timeout=HTTP_TIMEOUT) as response:
@@ -595,6 +598,9 @@ class Source:
     `void` is a height inside the plausible range that the service answers for land it does
     not hold and does not declare as nodata, such as GUGiK's 0 abroad.
 
+    `blend_m` is how far a service that resamples blends an undeclared void into the heights beside
+    it: each height that near a value outside the plausible range is void too.
+
     `summit` is `(name, lon, lat, metres)`, a surveyed summit, the highest point within a kilometre,
     that the model must read before a prepare uses it: an ellipsoidal or wrongly referenced model
     misses it by tens of metres. A row with a summit may give `None` as its datum, which then says
@@ -614,7 +620,7 @@ class Source:
 
     def __init__(self, key, country, product, resolution_m, licence, vertical_datum,
                  credential=None, credential_hosts=(), grid_epsg=None, confirm_datum=None,
-                 void=None, summit=None):
+                 void=None, blend_m=None, summit=None):
         if vertical_datum is None and summit is not None:
             name, _, _, metres = summit
             vertical_datum = f"orthometric, checked at {name} ({metres} m)"
@@ -631,6 +637,7 @@ class Source:
         self.grid_epsg = grid_epsg
         self.confirm_datum = confirm_datum
         self.void = void
+        self.blend_m = blend_m
         self.summit = summit
         # The files of the last fetch that the catalogue names and the server does not hold, and
         # the boxes that a server cannot read while it reads others.
