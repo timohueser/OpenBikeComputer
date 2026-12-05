@@ -20,6 +20,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
+import osmium
 import rasterio
 from rasterio.crs import CRS
 from rasterio.transform import Affine
@@ -145,13 +146,30 @@ def block_problems(path, bi, bj, pool="max"):
     return problems + [line for line in rest if not line.startswith(("size", "transform"))]
 
 
-def outline(directory, key, west=-180.0, east=180.0, south=-85.0, north=85.0):
-    """The `--outline` of `key`: a polygon file of one box, the whole world unless a test narrows it."""
+WORLD = (-180.0, 180.0, -85.0, 85.0)
 
-    corners = [(west, south), (east, south), (east, north), (west, north), (west, south)]
-    path = Path(directory) / f"{key}.poly"
-    path.write_text("\n".join([key, "1", *(f"   {x} {y}" for x, y in corners), "END", "END"]) + "\n")
-    return ["--outline", f"{key}={path}"]
+
+def boxes(path, *rings):
+    """A polygon file at `path` of rings that are boxes (west, east, south, north)."""
+
+    lines = [path.stem]
+    for k, (west, east, south, north) in enumerate(rings, 1):
+        corners = [(west, south), (east, south), (east, north), (west, north), (west, south)]
+        lines += [str(k), *(f"   {x} {y}" for x, y in corners), "END"]
+    path.write_text("\n".join([*lines, "END"]) + "\n")
+    return path
+
+
+def outline(directory, key, *rings):
+    """The `--outline` of `key`: the whole world unless a test narrows it."""
+
+    return ["--outline", f"{key}={boxes(Path(directory) / f'{key}.poly', *(rings or [WORLD]))}"]
+
+
+def border(directory, country, *rings):
+    """The `--border` of `country`: the whole world unless a test narrows it."""
+
+    return ["--border", f"{country}={boxes(Path(directory) / f'{country}.border', *(rings or [WORLD]))}"]
 
 
 class ArchiveCase(unittest.TestCase):
@@ -488,7 +506,8 @@ class Fetch(ArchiveCase):
             ti, tj = (int(part) for part in tiles[0].split("-"))
             block = f"{ti // 4:04}-{tj // 4:04}"
         code = ingest.main(["fetch", *(f"{tile}={key}" for tile in tiles), "--block", block,
-                            *outline(self.root, key), "--work", str(self.root / "work"), "--out", str(out)])
+                            *outline(self.root, key), *border(self.root, key.split("-")[0]),
+                            "--work", str(self.root / "work"), "--out", str(out)])
         return code, sorted(str(path.relative_to(out)) for path in out.rglob("*") if path.is_file())
 
     def serve(self, service):
@@ -694,8 +713,9 @@ class Fold(unittest.TestCase):
 
         with TemporaryDirectory() as directory, unittest.mock.patch.object(ingest.cli, "pool_model", pooled):
             out = Path(directory) / "out"
-            # One polygon for all: every pixel is in every outline, so rank decides it, as before outlines.
+            # The world for all: every pixel is in every outline and border, so rank decides it.
             outlines = [arg for key in ("fr", "it", "es", "it-21") for arg in outline(directory, key)]
+            outlines += [arg for country in ("fr", "it", "es") for arg in border(directory, country)]
             self.assertEqual(ingest.main(["fetch", "4812-4223=fr,it,es,it-21", "--block", "1203-1055", *outlines,
                                           "--work", str(Path(directory) / "work"), "--out", str(out)]), 0)
             with rasterio.open(ingest.block_path(out, 1203, 1055)) as src:
@@ -703,39 +723,94 @@ class Fold(unittest.TestCase):
             marks = json.loads((out / "1203-1055.tiles").read_text(encoding="utf-8"))
             self.assertEqual(marks["4812/4223"]["sources"], ["fr", "it-21", "it"])
 
-    def test_a_model_holds_its_own_country_and_fills_only_inside_its_outline(self):
-        """IGN answers heights over Spain that are not its survey, and `fr` outranks `es`. The two
-        outlines overlap from 8.346° to 8.366° east, so each holds its side of 8.356°, and `fr` fills
-        a hole of `es` inside its own outline only."""
+    def test_a_model_holds_its_own_country_and_by_rank_a_place_in_no_country(self):
+        """IGN answers heights over Spain that are not its survey, and `fr` outranks `es`. Both
+        outlines cover the tile. France's border runs to 8.356° east and Spain's from 8.360°, and a
+        French enclave lies in Spain: a ring of both borders."""
 
         nodata = ingest.NODATA
+        west, south, _, _ = ingest.tile_bounds(4812, 4223)
+        enclave = (west + 0.054, west + 0.061, south + 0.020, south + 0.040)
 
         def pooled(source, ti, tj, work, shared):
             heights = np.full((ingest.TILE_PX, ingest.TILE_PX), {"fr": 1, "es": 2}[source.key], dtype="int16")
             if source.key == "es":
-                heights[:10, 590:611] = heights[:10, 890:911] = nodata
+                heights[:10, 690:711] = nodata
             return heights, np.where(heights == nodata, ingest.MEAN_NODATA, heights.astype("int32") * 10)
 
         with TemporaryDirectory() as directory, unittest.mock.patch.object(ingest.cli, "pool_model", pooled):
-            outlines = [*outline(directory, "fr", 8.0, 8.366, 46.0, 47.5),
-                        *outline(directory, "es", 8.346, 8.7, 46.0, 47.5)]
+            places = [*outline(directory, "fr"), *outline(directory, "es"),
+                      *border(directory, "fr", (8.0, 8.356, 46.0, 47.5), enclave),
+                      *border(directory, "es", (8.360, 8.7, 46.0, 47.5), enclave)]
             out = Path(directory) / "out"
-            self.assertEqual(ingest.main(["fetch", "4812-4223=fr,es", "--block", "1203-1055", *outlines,
+            self.assertEqual(ingest.main(["fetch", "4812-4223=fr,es", "--block", "1203-1055", *places,
                                           "--work", str(Path(directory) / "work"), "--out", str(out)]), 0)
             with rasterio.open(ingest.block_path(out, 1203, 1055)) as src:
                 tile = src.read(1)[window(4812, 4223)]
-        # The columns 100, 440, 600 and 900 are at 8.330°, 8.351°, 8.362° and 8.381°.
-        self.assertEqual(tile[500, [100, 440, 600, 900]].tolist(), [1, 1, 2, 2])
-        self.assertEqual(tile[5, [600, 900]].tolist(), [1, nodata])
+        # The columns 100, 540, 700 and 880 are at 8.330°, 8.358°, 8.368° and 8.379°; the enclave
+        # holds the rows 399 to 711 of column 880.
+        self.assertEqual(tile[500, [100, 540, 700, 880]].tolist(), [1, 1, 2, 1])
+        self.assertEqual(tile[200, 880], 2)
+        self.assertEqual(tile[5, 700], nodata, "`fr` fills no hole of `es` in Spain")
 
-    def test_a_model_with_areas_and_no_outline_is_refused(self):
-        """Without its polygons such a model would hold every pixel of its tiles, abroad too."""
+    def test_a_model_with_areas_and_no_outline_or_border_is_refused(self):
+        """Without them such a model would hold every pixel of its tiles, abroad too."""
 
         with TemporaryDirectory() as directory, unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as said:
             code = ingest.main(["fetch", "4812-4223=fr,es", "--block", "1203-1055", *outline(directory, "es"),
+                                *outline(directory, "fr"), *border(directory, "es"),
                                 "--work", str(Path(directory) / "work"), "--out", str(Path(directory) / "out")])
         self.assertEqual(code, 1)
         self.assertIn("ingest: fr: a model with `areas`", said.getvalue())
+
+
+class Border(unittest.TestCase):
+    """`ingest.py border`: a country's boundary relation from OSM extracts."""
+
+    WEST, SOUTH, _, NORTH = ingest.tile_bounds(4812, 4223)
+
+    def extract(self, path, ways):
+        """An extract of a 4 x 4 grid of nodes 0.01° apart in tile 4812/4223, from node 1 in the
+        south-west to 16 in the north-east, `ways` of their ids, and the relation of `XX` over them."""
+
+        writer = osmium.SimpleWriter(str(path))
+        for k in range(16):
+            place = (self.WEST + 0.01 + k % 4 * 0.01, self.SOUTH + 0.01 + k // 4 * 0.01)
+            writer.add_node(osmium.osm.mutable.Node(id=k + 1, version=1, location=place))
+        for k, nodes in enumerate(ways, 1):
+            writer.add_way(osmium.osm.mutable.Way(id=k, version=1, nodes=nodes))
+        tags = {"type": "boundary", "boundary": "administrative", "admin_level": "2", "ISO3166-1:alpha2": "XX"}
+        writer.add_relation(osmium.osm.mutable.Relation(id=1, version=1, tags=tags,
+                                                        members=[("w", k, "outer") for k in range(1, len(ways) + 1)]))
+        writer.close()
+        return path
+
+    def test_the_rings_close_and_an_enclave_is_one_more_ring(self):
+        with TemporaryDirectory() as directory:
+            # The outer square in two ways, and the enclave of nodes 6, 7, 11, 10 in one closed way.
+            extract = self.extract(Path(directory) / "xx.osm.pbf", [[1, 2, 3, 4, 8, 12, 16], [16, 15, 14, 13, 9, 5, 1],
+                                                                     [6, 7, 11, 10, 6]])
+            out = Path(directory) / "xx.poly"
+            command = ["border", "--country", "XX", "--extract", str(extract), "--out", str(out)]
+            self.assertEqual(ingest.main(command), 0)
+            self.assertEqual(out.read_text(encoding="utf-8").splitlines()[0], "XX relation 1 version 1")
+            inside = ingest.outline.inside(str(out), 4812, 4223)
+
+        def pixel(east, north):
+            step = ingest.STEP / ingest.DEGREE
+            return inside[int((self.NORTH - self.SOUTH - north) / step), int(east / step)]
+
+        # Degrees east and north of the tile's south-west corner: in the ring, in the enclave, outside.
+        self.assertEqual([pixel(0.015, 0.015), pixel(0.025, 0.025), pixel(0.05, 0.05)], [True, False, False])
+
+    def test_a_ring_that_an_extract_holds_only_in_part_is_refused(self):
+        with TemporaryDirectory() as directory, unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as said:
+            extract = self.extract(Path(directory) / "xx.osm.pbf", [[1, 2, 3, 4, 8, 12, 16]])
+            code = ingest.main(["border", "--country", "XX", "--extract", str(extract),
+                                "--out", str(Path(directory) / "xx.poly")])
+            self.assertFalse((Path(directory) / "xx.poly").exists())
+        self.assertEqual(code, 1)
+        self.assertIn("2 ends of its ways meet no other way, at 8.33307 46.93378, 8.36307 46.96378", said.getvalue())
 
 
 class Summit(unittest.TestCase):

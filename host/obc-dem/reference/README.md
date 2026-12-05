@@ -33,9 +33,10 @@ uv run --group terrain-reference python3 host/obc-dem/reference/ingest.py \
 | `lattice.py` | Integer microdegrees: the grid, `Window`, tile ids, and the refusals for a box the lattice cannot hold. |
 | `pool.py` | One source raster in, the lattice maximum and mean out: voids, the pooling rule and the fill of a coarse source. |
 | `archive.py` | Tiles, `PRIORITY`, the pooling of one tile, and the deliveries on disk. |
-| `outline.py` | The polygons of a model's areas, and the pixels of a tile that each model holds in the fold. |
+| `outline.py` | The pixels of a tile that each model holds in the fold: inside its areas' polygons and its country's border. |
+| `border.py` | A country's OSM border from Geofabrik extracts, as rings. |
 | `sources/` | One module per country, one row per product. `base.py` is what an adapter is; `__init__.py` is the `SOURCES` registry. |
-| `cli.py` | The `fetch` and `index-terrain` steps. |
+| `cli.py` | The `border`, `fetch` and `index-terrain` steps. |
 
 An adapter has one job: `fetch(bbox, workdir) -> list[Path]`, rasters in any CRS and dtype.
 The shared tail turns voids, the row's `void` and heights outside −500 m to 9 000 m into
@@ -49,11 +50,14 @@ is per pixel: a better source keeps its own pixels and leaves the others' pixels
 A service can answer heights abroad that are not its survey, such as IGN's over Spain, a hundred
 metres off. So a model with `areas` holds no pixel outside their `geofabrik-poly` polygons, which
 the prepare passes as `--outline`. Those polygons reach past a border by under 100 m to over 2 km,
-each country by its own margin, so neighbours overlap by up to about 6 km. There a pixel belongs to
-the country whose polygon it lies deeper in, and a model abroad only fills where the models of that
-country have no height. Where one polygon reaches much farther, that line lies inside the
-neighbour: up to about 1 km inside Spain in the Pyrenees, where IGN's wrong heights remain on
-the steepest slopes.
+so the country's OSM border decides between neighbours: a model holds a pixel inside its country's
+border, or inside no border of the countries of the tile's models, such as in Belgium, Andorra or
+at sea. A country counts only through a model of the tile: in Saarland and Schleswig-Holstein,
+which no German model covers, France and Denmark keep their polygons' strip by rank.
+`ingest.py border` reads the `admin_level=2` relation from the Geofabrik extracts of the country,
+once per prepare, and the blocks get the file as `--border`. It refuses a ring that the extracts
+hold in part. OSM keeps both claims on the summit of Mont Blanc, so there the models of France and
+Italy both hold, by rank.
 
 Refused by name: a box at the antimeridian or outside the world box, a scaled band, an ESRI ASCII
 or XYZ grid whose row names no `grid_epsg`, and a vertical datum `ORTHOMETRIC` in `sources/base.py`
