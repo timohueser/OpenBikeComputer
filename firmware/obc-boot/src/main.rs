@@ -109,12 +109,9 @@ fn main() -> ! {
 
     // Everything with a Drop (the LED pin, the parked panel pins) lives inside `boot`, so the
     // drops restore the pins to their reset state before the jump.
-    let (outcome, mut dog) = boot(p, attempts);
-    match outcome {
-        Outcome::Installed => write_count(count::AFTER_INSTALL),
-        Outcome::Restored => write_count(count::AFTER_RESTORE),
-        _ => {}
-    }
+    let (rung, outcome, mut dog) = boot(p, attempts);
+    let (attempts, report) = count::before_jump(attempts, rung, outcome);
+    write_word(attempts, report);
     pet(&mut dog);
     jump_to_app()
 }
@@ -130,13 +127,13 @@ fn count_at_entry() -> u32 {
     // The lab's short band: the park ends at the fifth entry of the band, not at the 150th.
     #[cfg(feature = "lab-short-band")]
     let attempts = if attempts >= 10 { obc_dfu::LAST_PARK } else { attempts };
-    write_count(attempts);
+    write_word(attempts, count::Report::Plain);
     attempts
 }
 
-fn write_count(attempts: u32) {
+fn write_word(attempts: u32, report: count::Report) {
     // SAFETY: as in `count_at_entry`.
-    unsafe { (obc_dfu::COUNT_WORD as *mut [u8; count::WORD_LEN]).write_volatile(count::encode(attempts)) }
+    unsafe { (obc_dfu::COUNT_WORD as *mut [u8; count::WORD_LEN]).write_volatile(count::encode(attempts, report)) }
 }
 
 /// The slot's first eight bytes: the initial SP and the reset vector.
@@ -145,9 +142,9 @@ fn vector_table(slot: &Slot) -> [u8; 8] {
     unsafe { (slot.base as *const [u8; 8]).read_volatile() }
 }
 
-/// Starts the watchdog, runs this entry's rung and returns the outcome to jump on. It returns only
-/// when the slot holds a vector table to jump through; the park does not return.
-fn boot(p: embassy_nrf::Peripherals, attempts: u32) -> (Outcome, Option<WatchdogHandle>) {
+/// Starts the watchdog, runs this entry's rung and returns it with the outcome to jump on. It
+/// returns only when the slot holds a vector table to jump through; the park does not return.
+fn boot(p: embassy_nrf::Peripherals, attempts: u32) -> (Rung, Outcome, Option<WatchdogHandle>) {
     let mut dog = wdt::start(p.WDT0);
     let dog = &mut dog;
     // One short blink: visible proof the bootloader ran, even with nothing else working. In the
@@ -163,7 +160,7 @@ fn boot(p: embassy_nrf::Peripherals, attempts: u32) -> (Outcome, Option<Watchdog
 
     // Fast path: a jump the ladder took with a good vector table, with no FLPR or RRAMC.
     if rung == Rung::Jump {
-        return (Outcome::Jump, dog.take());
+        return (rung, Outcome::Jump, dog.take());
     }
 
     // Panel keep-alive for everything past the fast path (see `com.rs`): park the LS021's gate
@@ -253,7 +250,7 @@ fn boot(p: embassy_nrf::Peripherals, attempts: u32) -> (Outcome, Option<Watchdog
     if outcome == Outcome::GaveUp {
         led.blink_code(2, &mut com);
     }
-    (outcome, dog.take())
+    (rung, outcome, dog.take())
 }
 
 fn pet(dog: &mut Option<WatchdogHandle>) {

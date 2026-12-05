@@ -2,7 +2,8 @@
 //! page, its attempt lines, the failed-boot count and whether the slot's vector table looks
 //! bootable; and the app's side of it, safe mode.
 
-use crate::state::{AttemptLines, BootState, LastOutcome, OutcomeKind, StagedRef};
+use crate::count::Report;
+use crate::state::{AttemptLines, BootState, StagedRef};
 
 /// The count at which an unconfirmed trial rolls back.
 const ROLLBACK_AT: u32 = 4;
@@ -72,19 +73,20 @@ pub enum SafeCause {
     Crashed,
     /// The bootloader just rolled an update back or restored the older firmware.
     Reverted,
+    /// The bootloader wanted the older firmware back and could not.
+    RevertFailed,
     /// The rider held Back as the app started.
     BackHeld,
 }
 
-/// Whether the app opens safe mode, from the count at entry, the page, and Back held at start.
-/// A count of 4 after a rollback or a restore is that rollback's own (`count::AFTER_RESTORE`).
-pub fn safe_mode(state: &BootState, attempts: u32, back_held: bool) -> Option<SafeCause> {
-    if attempts < ROLLBACK_AT {
-        return back_held.then_some(SafeCause::BackHeld);
+/// Whether the app opens safe mode, from the failed-boot word at entry and Back held at start.
+pub fn safe_mode(attempts: u32, report: Report, back_held: bool) -> Option<SafeCause> {
+    match report {
+        Report::Reverted => Some(SafeCause::Reverted),
+        Report::RevertFailed => Some(SafeCause::RevertFailed),
+        Report::Plain if attempts >= ROLLBACK_AT => Some(SafeCause::Crashed),
+        Report::Plain => back_held.then_some(SafeCause::BackHeld),
     }
-    let rolled_back =
-        matches!(state, BootState::Idle { last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, .. }), .. });
-    Some(if rolled_back && attempts == crate::count::AFTER_RESTORE { SafeCause::Reverted } else { SafeCause::Crashed })
 }
 
 /// The older image safe mode offers as Previous, and the count Previous writes so the next entry

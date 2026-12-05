@@ -196,6 +196,7 @@ struct Args {
 enum SafeSeed {
     Crash,
     Reverted,
+    Unread,
     Connected,
     Usb,
 }
@@ -207,6 +208,7 @@ impl SafeSeed {
         match self {
             SafeSeed::Crash => SafeMode::new(SafeCause::Crashed, 4, "v1.4.0", Some("v1.3.2"), Computer::NoCable),
             SafeSeed::Reverted => SafeMode::new(SafeCause::Reverted, 4, "v1.3.2", None, Computer::NoCable),
+            SafeSeed::Unread => SafeMode::new(SafeCause::RevertFailed, 5, "v1.4.0", None, Computer::NoCable),
             SafeSeed::Connected => SafeMode::new(SafeCause::BackHeld, 1, "v1.4.0", Some("v1.3.2"), Computer::Connected),
             SafeSeed::Usb => SafeMode::new(SafeCause::Crashed, 4, "v1.4.0", Some("v1.3.2"), Computer::Map(receiving)),
         }
@@ -455,7 +457,7 @@ const INJECT_FORMS: &str = "--inject needs nav-fail=KIND|detour-fail=KIND|upload
      trip-upload=N|map-transfer=receiving:RECEIVED/TOTAL|map-transfer=installed|map-transfer=failed:KIND|\
      warning=LIST|bond-clear=confirmed|restart|failed";
 
-const SAFE_FORMS: &str = "--safe-mode needs crash|reverted|connected|usb";
+const SAFE_FORMS: &str = "--safe-mode needs crash|reverted|unread|connected|usb";
 
 /// The `--inject map-transfer` forms, stated once.
 const MAP_TRANSFER_FORMS: &str =
@@ -657,6 +659,7 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<Args, Strin
                 a.safe_mode = Some(match it.next().ok_or(SAFE_FORMS)?.as_str() {
                     "crash" => SafeSeed::Crash,
                     "reverted" => SafeSeed::Reverted,
+                    "unread" => SafeSeed::Unread,
                     "connected" => SafeSeed::Connected,
                     "usb" => SafeSeed::Usb,
                     _ => return Err(SAFE_FORMS.into()),
@@ -1111,7 +1114,7 @@ Scripted snapshots:
   --dfu STATE             scan=KIND|progress=KIND|installing=KIND|
                           error=ERR|confirmed=VERSION|failed=WHY[:VERSION]
   --freeze                Show the live recalculation freeze over the map
-  --safe-mode STATE       Draw safe mode: crash|reverted|connected|usb
+  --safe-mode STATE       Draw safe mode: crash|reverted|unread|connected|usb
 
 Other:
   -h, --help              Print this help

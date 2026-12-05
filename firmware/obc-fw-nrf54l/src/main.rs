@@ -418,15 +418,18 @@ async fn spawn_usb_stack(spawner: Spawner, usb_p: embassy_nrf::Peri<'static, emb
 /// can still initialize it over this link.
 ///
 /// It must seed the firmware revision, because the EP0 device-info request serves it and "an
-/// update is available" compares against it.
+/// update is available" compares against it. With `forget_on`, a card without a rollback reserve
+/// forgets `previous`; safe mode passes none, so it never takes Previous away.
 async fn spawn_map_recovery_usb(
     spawner: Spawner,
     usb_p: embassy_nrf::Peri<'static, embassy_nrf::peripherals::USBHS>,
     settings_store: &mut settings::RramSettingsStore,
-    flat: &'static obc_storage::flat::FlatStore<flat_store::FlatCard>,
+    forget_on: Option<&'static obc_storage::flat::FlatStore<flat_store::FlatCard>>,
 ) -> Option<arena::UsbGuard> {
     dfu::seed_firmware_revision(settings_store);
-    dfu::forget_previous_without_reserve(settings_store, flat);
+    if let Some(flat) = forget_on {
+        dfu::forget_previous_without_reserve(settings_store, flat);
+    }
     // No ride loop, map render or route search exists on this boot path. Pre-grant the arena guard
     // so the first post-FORMAT map upload gets the same double-buffer DMA path as a mounted boot.
     let stage = arena::claim_usb(obc_app::TransferReady::recovery_boot()).ok();
@@ -437,8 +440,9 @@ async fn spawn_map_recovery_usb(
 }
 
 /// Safe mode: the panel, the card mounted and parsed no further, the storage task and USB, as map
-/// recovery has them, and nothing else. It never writes the count, confirms a trial or registers
-/// an image. Without a card it has no USB.
+/// recovery has them, and nothing else. It never writes the count, confirms a trial, registers an
+/// image or forgets `previous`. Without a card it has no USB and no Previous: the bootloader
+/// restores from the card.
 #[allow(clippy::too_many_arguments)] // the peripherals and the boot facts it starts from
 async fn run_safe_mode(
     spawner: Spawner,
@@ -453,13 +457,13 @@ async fn run_safe_mode(
     defmt::warn!("safe mode: {} at count {=u32}", defmt::Debug2Format(&cause), attempts);
     let mut settings_store = settings::RramSettingsStore::new(rramc);
     let _stage = match flat {
-        Some(flat) => spawn_map_recovery_usb(spawner, usb_p, &mut settings_store, flat).await,
+        Some(_) => spawn_map_recovery_usb(spawner, usb_p, &mut settings_store, None).await,
         None => {
             dfu::seed_firmware_revision(&mut settings_store);
             None
         }
     };
-    let previous = dfu::previous_firmware();
+    let previous = flat.and_then(|_| dfu::previous_firmware());
     let screen = obc_app::fault::SafeMode::new(
         cause,
         attempts,
@@ -646,7 +650,7 @@ async fn main(_spawner: Spawner) {
     if crash_ms == 0 {
         cortex_m::asm::udf();
     }
-    let attempts = board::read_count();
+    let word = board::read_count();
     board::enable_icache();
     let p = board::init!();
 
@@ -714,7 +718,7 @@ async fn main(_spawner: Spawner) {
         // The board owns active-low/pull-up pin order; the input plane owns gesture semantics.
         let (buttons, back_held) = board::input_hardware!(buttons p);
         // Safe mode starts no sensors and no ride code.
-        let safe = dfu::safe_mode(attempts, back_held).map(|cause| (cause, attempts));
+        let safe = dfu::safe_mode(word, back_held).map(|cause| (cause, word.0));
         #[cfg(feature = "lab-crash")]
         if safe.is_none() {
             _spawner.spawn(defmt::unwrap!(lab_crash::task(crash_ms)));
@@ -924,19 +928,19 @@ async fn main(_spawner: Spawner) {
                         fault.copy().0
                     );
                     let settings_store = &mut settings::RramSettingsStore::new(p.RRAMC);
-                    let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, settings_store, flat).await;
+                    let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, settings_store, Some(flat)).await;
                     run_map_recovery(&mut display, &mut led, wdt.as_mut(), fault).await
                 }
             },
             flat_store::Card::FlatBroken(fault) => {
                 let settings_store = &mut settings::RramSettingsStore::new(p.RRAMC);
-                let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, settings_store, flat).await;
+                let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, settings_store, Some(flat)).await;
                 run_map_recovery(&mut display, &mut led, wdt.as_mut(), fault).await
             }
             flat_store::Card::NotFlat => {
                 defmt::error!("flat: card is not formatted as a flat store — FAT compatibility is retired");
                 let settings_store = &mut settings::RramSettingsStore::new(p.RRAMC);
-                let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, settings_store, flat).await;
+                let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, settings_store, Some(flat)).await;
                 run_map_recovery(&mut display, &mut led, wdt.as_mut(), obc_app::BootFault::StorageFault).await
             }
         };
@@ -962,7 +966,7 @@ async fn main(_spawner: Spawner) {
                     // USB map recovery speaks protocol v4 against the flat store, so a replacement
                     // can still be uploaded when the current map will not parse.
                     let settings_store = &mut settings::RramSettingsStore::new(p.RRAMC);
-                    let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, settings_store, flat).await;
+                    let _recovery_stage = spawn_map_recovery_usb(_spawner, p.USBHS, settings_store, Some(flat)).await;
                     run_map_recovery(&mut display, &mut led, wdt.as_mut(), obc_app::BootFault::BadMap).await
                 }
             }

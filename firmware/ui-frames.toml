@@ -3437,7 +3437,8 @@ expect = "Help"
 args = ["--gpx", "{gpx}", "--at", "10"]
 
 # Safe mode, drawn by the board before the app exists: three crashes, an update reverted by the
-# bootloader, opened by Back with a cable in, and a map received over USB.
+# bootloader, a Previous it could not read, opened by Back with a cable in, and a map received over
+# USB.
 [[frame]]
 name = "safe-mode-crash"
 map = "{grimsel}"
@@ -3449,6 +3450,12 @@ name = "safe-mode-reverted"
 map = "{grimsel}"
 expect = "Home"
 args = ["--safe-mode", "reverted"]
+
+[[frame]]
+name = "safe-mode-unread"
+map = "{grimsel}"
+expect = "Home"
+args = ["--safe-mode", "unread"]
 
 [[frame]]
 name = "safe-mode-connected"

@@ -559,8 +559,9 @@ request and carries no context. `unkept 3` is only for `REQUEST_INSTALL` (§3.14
 update is not kept yet, which takes up to 10 minutes of use; it carries no context. Detail `0` is
 every other `Busy`: a store table or object is in use now, for example a full reservation table or
 a route that the active journey uses, and a refused install request while a ride records or
-another request waits. It carries no context. A client retries later. None of the three is `invalidRequest`: the
-request is well formed and can succeed against the same device a moment later.
+another request waits. It carries no context. A client retries later. None of the four is
+`invalidRequest`: the request is well formed and can succeed against the same device a moment
+later.
 
 `readOnly` is the wire face of a store that cannot be written: no usable catalog, an exhausted
 revision space, or a card §5.6 step 1 classified as **not a flat store**
