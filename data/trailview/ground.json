@@ -4614,13 +4614,13 @@
         "layer": "j600v_jardlog_2utg_fl",
         "field": "FLOKKUR",
         "combine": "authority",
-        "about": "The map classes combine formation, composition and age. Basic to intermediate lavas and acidic lavas have separate palettes. Outwash plains carry loose sediment. Mixed lava and hyaloclastite retain the continental lithology.",
+        "about": "The map classes combine formation, composition and age. Basic to intermediate lavas and acidic lavas have separate palettes; the young basic flows (bnew, hraun) are a lava flow. Outwash plains carry loose sediment. Mixed lava and hyaloclastite retain the continental lithology.",
         "legend": {
           "match": "code",
           "classes": [
             ["bold", "basalt-lava"],
-            ["bnew", "basalt-lava"],
-            ["hraun", "basalt-lava"],
+            ["bnew", "lava-flow"],
+            ["hraun", "lava-flow"],
             ["sold", "felsic-lava"],
             ["snew", "felsic-lava"],
             ["sn", "alluvium-colluvium"]
@@ -4633,14 +4633,14 @@
         "layer": "j100v_vesturgosbelti_berggrunnur_1utg_fl",
         "field": "jardmLandm",
         "combine": "authority",
-        "about": "Lava takes its silica class, including the Hallmundarhraun flow. Tuff takes its formation regardless of composition. Unclassified subglacial units keep the earlier rock.",
+        "about": "A young basalt flow (hra), such as Hallmundarhraun, is a lava flow; other lava takes its silica class. Tuff takes its formation regardless of composition. Unclassified subglacial units keep the earlier rock.",
         "legend": {
           "match": "code",
           "classes": [
-            ["hra/bas", "basalt-lava"],
-            ["hra02/bas", "basalt-lava"],
-            ["hra08/bas", "basalt-lava"],
-            ["hra12/bas", "basalt-lava"],
+            ["hra/bas", "lava-flow"],
+            ["hra02/bas", "lava-flow"],
+            ["hra08/bas", "lava-flow"],
+            ["hra12/bas", "lava-flow"],
             ["hra/sur", "felsic-lava"],
             ["tuff/sur", "tuff"],
             ["tuff/", "tuff"]

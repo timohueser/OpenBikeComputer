@@ -209,7 +209,7 @@ def tables(materials):
     })
     ground = obj({
         "model": text, "latin": text, "on": ground_names(materials), "off": ground_names(materials), "height": listed(number(0, 50), 2),
-        "share": number(0, 1), "own": one_of(True), "clumped": one_of(True, False),
+        "share": number(0, 1), "own": one_of(True, False), "clumped": one_of(True, False),
     })
     herd = obj({"model": text, "latin": text, "groups": number(1, 100), "size": listed(number(1, 1000), 2),
                 "on": ground_names(materials)})
@@ -282,6 +282,9 @@ def vocabulary_problems(vocabulary, models=MODELS):
         if "tags" in entry:
             tag = lambda v, p: [] if isinstance(v, str) and re.fullmatch(r"[a-z]+(-[a-z]+)*", v) else wrong(p, f"{said(v)} is not a tag")
             out += [f"materials.json: {problem}" for problem in listed(tag)(entry["tags"], f"materials[{i}].tags")]
+    for i, entry in enumerate(vocabulary["lithologies"]):
+        out += [f"materials.json: {problem}" for share in ("hardness", "shows") if share in entry
+                for problem in number(0, 1)(entry[share], f"lithologies[{i}].{share}")]
     for key in ("materials", "lithologies"):
         ids = [entry["id"] for entry in vocabulary[key]]
         out += [f"materials.json: {key}[{i}].id: {id_} is also {key}[{ids.index(id_)}]" for i, id_ in enumerate(ids) if ids.index(id_) != i]
