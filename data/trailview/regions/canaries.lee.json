@@ -9,5 +9,6 @@
  ],
  "about": "The lee sides and summits of the other high islands, one box per island under canaries.windward: tabaiba and cardón on the dry coasts and in ravines such as Fataga, palms, junipers and almonds in the thermophilous belt, open Canary pine on black lapilli on the Cumbre Vieja, in the Caldera de Taburiente and round the Tejeda basin, codeso and retama on the summit of La Palma, ochre and rust slopes under a dusty haze. canaries.tenerife-south is the same side of Tenerife. La Palma's summit above the trade-wind inversion stays here: its clear air is a height question for the haze and the weather, as for Las Cañadas, not an area.",
  "leaf": "needleleaved",
- "pack": "canaries.lee"
+ "pack": "canaries.lee",
+ "look": { "snap": 0.25 }
 }
