@@ -2355,15 +2355,17 @@ mod tests {
             "eighteen operator layers, the OSM of the region and the work layers of the routing: {named:?}"
         );
 
-        // A target holds only client files: a step reads only those of a step of another layer
-        // that a program reads, so another machine can bake it without baking that step again. A
-        // read of an internal layer is exempt: a machine without it makes it from its sources, as
-        // the map leaves split `device/osm` again. A read of the own layer is exempt: a new version
-        // of the layer bakes both steps. The reads below bake their step again on such a machine:
-        // the POI database is large, and its grid holds it in another form; the landmark and
-        // peak content is compiled again from the `wiki` shards, which the target holds; the TrailView
-        // ruleset step reads only the repository; the routing grid holds the catalog cells of the
-        // route facts in another form, and the snow grid the snow archive of the route facts.
+        // A target holds only client files: a step reads only those of a step of another layer that
+        // a program reads, so another machine can bake it without baking that step again. A read of
+        // an internal layer is exempt: a machine without it makes it from its sources, as the map
+        // leaves split `device/osm` again. A read of the own layer is exempt: a new version of the
+        // layer bakes both steps. The reads below bake their step again on such a machine: the
+        // basemap grid holds the basemap whose roads the overlays follow in another form, and a new
+        // OSM bakes both; the POI database is large, and its grid holds it in another form; the
+        // landmark and peak content is compiled again from the `wiki` shards, which the target
+        // holds; the TrailView ruleset step reads only the repository; the routing grid holds the
+        // catalog cells of the route facts in another form, and the snow grid the snow archive of
+        // the route facts.
         let mut unheld = Vec::new();
         for step in &steps {
             for input in &step.inputs {
@@ -2379,6 +2381,7 @@ mod tests {
             }
         }
         let exempt = [
+            ("planner/overlays", "planner/basemap"),
             ("planner/search/pois", "device/landmark-content"),
             ("planner/search/pois", "device/peak-content"),
             ("planner/places", "planner/search/pois"),
