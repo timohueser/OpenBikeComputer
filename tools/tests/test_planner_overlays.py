@@ -48,10 +48,6 @@ def basemap(path, tile=(0, 0), roads=()):
         writer.finalize({"tile_type": TileType.MVT, "tile_compression": Compression.GZIP}, {})
 
 
-def lines(tile, name):
-    return list(mvt.lines(gzip.decompress(tile), name))
-
-
 def layers(tile):
     """Each layer of a tile as {feature ID: properties}."""
     result = {}
@@ -113,9 +109,9 @@ class OverlayArchive(unittest.TestCase):
         tile = tuple(map(int, geo.mercator(7.85, 47.95, 14)))
         # The point of a tile unit, from the corner of its tile at zoom 14 + 12.
         place = lambda x, y: tuple(geo.tile_bounds(26, tile[0] * mvt.EXTENT + x, tile[1] * mvt.EXTENT + y)[::3])
-        # The basemap drops the middle point of the route, which lies 1.4 units beside its line, though a crossing
-        # road keeps a point there. It rounds the corner a unit east of the route's rounding.
-        route = [(1000, 1000), (1500, 1498), (2000, 2000), (3000, 2000)]
+        # The basemap drops the route's points before the corner, up to 2.6 units beside its line, though a crossing road
+        # keeps a point there. It rounds the corner a unit east of the route's rounding.
+        route = [(1000, 1000), (1500, 1498), (1501, 1499), (1700, 1703), (2000, 2000), (3000, 2000)]
         road, crossing = [(1000, 1000), (2001, 2000), (3000, 2000)], [(1000, 2000), (1500, 1498), (2000, 1000)]
         with tempfile.TemporaryDirectory() as directory:
             target, base = Path(directory) / "overlays.pmtiles", Path(directory) / "basemap.pmtiles"
@@ -125,7 +121,7 @@ class OverlayArchive(unittest.TestCase):
             basemap(base, tile, [road, crossing])
             overlays.derive(Path(directory) / "overlays.sqlite", base, target, "© OpenStreetMap contributors")
             with target.open("rb") as stream:
-                self.assertEqual(lines(Reader(MmapSource(stream)).get(14, *tile), "cycling"), [road])
+                self.assertEqual(list(mvt.lines(gzip.decompress(Reader(MmapSource(stream)).get(14, *tile)), "cycling")), [road])
 
 
 if __name__ == "__main__":
