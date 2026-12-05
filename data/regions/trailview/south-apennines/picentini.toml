@@ -1,0 +1,6 @@
+name = "TrailView south-apennines: Picentini"
+kind = "box"
+# west, south, east, north
+box = [14.82, 40.6, 15.37, 41.0]
+countries = ["IT"]
+time_zone = "Europe/Rome"
