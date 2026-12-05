@@ -27,6 +27,9 @@
 // the normal two levels coarser (xy as 0.5 + 0.5 n) and its openness.
 @group(2) @binding(11) var relief_open: texture_2d_array<f32>;
 @group(2) @binding(12) var relief_coarse: texture_2d_array<f32>;
+// An openness is stored as its share of the way from OPEN_LOW to OPEN_LOW + OPEN_SPAN (openness of ground.wgsl).
+const OPEN_LOW: f32 = 0.15;
+const OPEN_SPAN: f32 = 1.225;
 
 // A node coarser than level 16 that its distance keeps from splitting (terrain.ts) draws without the
 // road paint, the blades and the bushes' dots: the compiler drops them, and with them the registers
@@ -513,7 +516,7 @@ fn ground_at(level: u32, s: vec2f, world: vec2f, footprint: f32) -> Ground {
     g.barren = planes[2].g;
     g.blades = planes[2].b;
     g.banded = planes[2].a;
-    g.open = 0.6 + 0.55 * planes[3].a;
+    g.open = OPEN_LOW + OPEN_SPAN * planes[3].a;
     g.level = k;
     g.base = base;
     g.p = p;
@@ -536,7 +539,7 @@ fn coarse_at(g: Ground) -> vec4f {
 // The coarse normal and openness of a texel of `relief_coarse`.
 fn coarse_texel(r: vec3f) -> vec4f {
     let m = r.xy * 2.0 - 1.0;
-    return vec4f(render_normal(vec3f(m, sqrt(max(1.0 - dot(m, m), 1e-4)))), 0.6 + 0.55 * r.z);
+    return vec4f(render_normal(vec3f(m, sqrt(max(1.0 - dot(m, m), 1e-4)))), OPEN_LOW + OPEN_SPAN * r.z);
 }
 
 // The z of the coarse normal at a point of a node of `level`, as coarse_at reads it for the ground there but for the
