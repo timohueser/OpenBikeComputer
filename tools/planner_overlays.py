@@ -97,23 +97,24 @@ def follow(run, roads):
     The planner draws zooms far past the deepest tiles, where two lines that were simplified apart lie pixels apart. The
     run keeps each point that is a point of the line of its road, moved onto it, and drops what the basemap dropped.
     `roads` maps each point of the roads of the basemap tile to the points next to it on their lines."""
+    on = lambda p, q: any(gap(q, p, other) <= ROAD_TOLERANCE ** 2 for other in roads.get(p, ()))
     points, keep = list(run), [False] * len(run)
     keep[0] = keep[-1] = True
     for i, here in enumerate(run):
-        # A road that crosses the run at more than 30 degrees passes farther than ROAD_TOLERANCE from the run's next
+        # A road that crosses the run at more than 45 degrees passes farther than ROAD_TOLERANCE from the run's next
         # points beyond twice that distance.
         sides = [next((run[j] for j in steps if math.dist(run[j], here) > 2 * ROAD_TOLERANCE), None)
                  for steps in (range(i + 1, len(run)), range(i - 1, -1, -1))]
         for dx, dy in NEAREST:
             point = (here[0] + dx, here[1] + dy)
-            if any(gap(q, point, other) <= ROAD_TOLERANCE ** 2 for other in roads.get(point, ()) for q in sides if q):
+            if any(on(point, q) for q in sides if q):
                 points[i], keep[i] = point, True
                 break
     pins, line = [i for i, kept in enumerate(keep) if kept], []
     for a, b in zip(pins, pins[1:]):
-        # Between the two points of a segment of the basemap road the basemap dropped each point of the way; elsewhere the
-        # run keeps the unit of the deepest zoom.
-        tolerance = ROAD_TOLERANCE if points[b] in roads.get(points[a], ()) else 1
+        # Along a segment of a basemap road the basemap dropped each point of the way, also where the run turns off at a
+        # point that the road dropped. Elsewhere the run keeps the unit of the deepest zoom.
+        tolerance = ROAD_TOLERANCE if on(points[a], points[b]) or on(points[b], points[a]) else 1
         line += simplify(points[a:b + 1], tolerance)[1 if line else 0:]
     return line
 
@@ -226,7 +227,7 @@ def derive(index, basemap, destination, credit):
         for (kind, _), (tags, members, group) in groups.items():
             lines += [(kind, identity, tags, members, points) for identity, points in merge(group)]
         # In the order of the tiles of their first points, the lines read each basemap tile about once.
-        lines.sort(key=lambda line: zxy_to_tileid(MAX_ZOOM, *(int(v * (1 << MAX_ZOOM)) for v in line[4][:2])))
+        if zoom == MAX_ZOOM: lines.sort(key=lambda line: zxy_to_tileid(MAX_ZOOM, *(int(v * (1 << MAX_ZOOM)) for v in line[4][:2])))
         layers, named = {}, {}
         for kind, identity, tags, members, points in lines:
             for tile, runs in tiles_of(points, zoom, every=zoom == MAX_ZOOM).items():
