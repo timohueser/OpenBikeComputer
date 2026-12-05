@@ -1,6 +1,6 @@
 //! The ladder over every count: the band 1–155, the counts on either side of it, and the largest.
 
-use obc_dfu::{ladder, AttemptLines, BootState, Rung, ATTEMPT_LINES, LAST_PARK};
+use obc_dfu::{ladder, may_fall_back, AttemptLines, BootState, Rung, ATTEMPT_LINES, LAST_PARK};
 
 use crate::boot_state::{header, page_with_lines, staged};
 
@@ -152,5 +152,22 @@ fn a_bad_vector_table_restores_or_parks() {
         assert_eq!(rung(&trial(false), 0, n, false), PARK, "count {n}");
         let arm = if entry(n) == 1 { Rung::Install { may_jump: false } } else { PARK };
         assert_eq!(rung(&armed(true), 0, n, false), arm, "count {n}: an install replaces the image");
+    }
+}
+
+/// A failed flash may jump only when the entry allowed it and no attempt line has been set since:
+/// a failure after a line write parks, whatever `may_jump` said at entry.
+#[test]
+fn a_failure_falls_back_only_before_any_line_write() {
+    let state = armed(true);
+    let lines = |set| AttemptLines::read(&state, &page_with_lines(&state, set));
+    for rung in [INSTALL, ROLLBACK, RESTORE, Rung::GiveUp] {
+        assert!(may_fall_back(rung, lines(0)), "{rung:?}, untouched");
+        assert!(!may_fall_back(rung, lines(1)), "{rung:?}, a line set");
+    }
+    for rung in
+        [Rung::Install { may_jump: false }, Rung::Rollback { may_jump: false }, Rung::Restore { may_jump: false }, PARK]
+    {
+        assert!(!may_fall_back(rung, lines(0)), "{rung:?}");
     }
 }

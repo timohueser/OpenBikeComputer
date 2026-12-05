@@ -1,4 +1,4 @@
-//! The boot-state RRAM handoff page and the bootloader's decision logic (`obcu-update.md`).
+//! The boot-state RRAM handoff page (`obcu-update.md` §2).
 //!
 //! One CRC-framed blob in a dedicated 4 KB RRAM page, the only channel from the app (the armer) to
 //! the bootloader (the installer). Anything that does not decode cleanly is [`BootState::Idle`], so
@@ -15,13 +15,10 @@ use crate::image::{ImageHeader, HEADER_LEN};
 /// A reader can pass the whole page to [`BootState::decode`].
 pub const PAGE_LEN: usize = 4096;
 
-/// The watchdog period shared across the DFU boot chain: 24 s of 32768 Hz LFCLK ticks.
-///
-/// The app resets into the bootloader with its watchdog live (a started watchdog cannot be
-/// stopped), so the bootloader must adopt and pet that same one. `Watchdog::try_new` re-adopts a
-/// running watchdog only when the whole hardware config matches. Keep the two construction sites,
-/// `obc-fw-nrf54l/src/main.rs` and `obc-boot/src/wdt.rs`, identical to this value, with
-/// pause-under-debug-halt, run-through-sleep, and one pet handle (RREN bit 0).
+/// The watchdog period: 24 s of 32768 Hz LFCLK ticks. The bootloader starts WDT0 with it on every
+/// boot that finds the dog stopped, running through sleep, paused under a debug halt, with one
+/// reload register; a started dog cannot be stopped, so both images adopt the live configuration
+/// as it is. A released bootloader fixes these settings for the device's life.
 pub const WDT_TIMEOUT_TICKS: u32 = 24 * 32768;
 
 const MAGIC: [u8; 4] = *b"OBCB";
@@ -69,7 +66,7 @@ const fn staged_wire_len(n: usize) -> usize {
 }
 
 /// A staged image on the SD card, resolved to raw block extents. Fixed capacity and `Copy`, so it
-/// nests inside [`BootState`] and [`BootDecision`] without borrowing.
+/// nests inside [`BootState`] without borrowing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StagedRef {
     pub header: ImageHeader,
@@ -158,15 +155,14 @@ impl StagedRef {
 /// leaves the same `installed` header whether it was installed, rolled back or rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutcomeKind {
-    /// The staged image is now the running image: a trial accepted with no rollback, or a rollback
-    /// that could not restore its snapshot and therefore kept the flashed image.
+    /// The staged image is now the running image: a confirmed trial, or a trial given up.
     Installed,
     /// An unconfirmed trial was rolled back to its snapshot.
     RolledBack,
     /// The staged image failed verification before the app slot was erased; the old app is intact.
     StageRejected,
-    /// The bootloader gave up on an `Armed` card it could not read and booted the intact app.
-    /// [`abandon_arm`](crate::engine::abandon_arm) writes it.
+    /// The bootloader gave up on an untouched `Armed` record (the give-up rule) and booted the
+    /// intact app.
     ArmAbandoned,
 }
 
@@ -285,6 +281,11 @@ impl AttemptLines {
             Some(bank) if i < ATTEMPT_LINES as u32 => Some(bank + i * RRAM_LINE_LEN as u32),
             _ => None,
         }
+    }
+
+    /// The lines of a record just published: [`BootState::write_to`] zeroed them.
+    pub(crate) fn cleared(state: &BootState) -> AttemptLines {
+        AttemptLines { bank: state.bank().map(|b| b as u32), set: 0 }
     }
 
     /// Records the write of the line [`next`](Self::next) named.
@@ -555,51 +556,6 @@ impl BootState {
             }
             _ => None,
         }
-    }
-}
-
-/// What the bootloader must do this boot. Each variant carries everything
-/// [`engine::run`](crate::engine::run) needs to execute it, so the engine never re-reads the source
-/// [`BootState`] to recover a `generation` or a `rollback`.
-#[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BootDecision {
-    Jump,
-    /// Flash the staged `update`, then write `Trial` and jump into it. Idempotent: a power loss
-    /// during the flash re-enters here on the next boot.
-    Install {
-        update: StagedRef,
-        generation: u32,
-        rollback: Option<StagedRef>,
-    },
-    /// The trial boot was not confirmed and a `snapshot` exists: flash the snapshot back.
-    Rollback {
-        snapshot: StagedRef,
-        installed: ImageHeader,
-        generation: u32,
-    },
-    /// The trial boot was not confirmed and there is no snapshot (a first install): accept the
-    /// running image and clear the state to `Idle`.
-    AcceptAndClear {
-        installed: ImageHeader,
-        generation: u32,
-    },
-}
-
-/// The bootloader's decision function. A healthy app confirms by writing `Idle` mid-run, so a
-/// `Trial` page that reaches the bootloader means the trial failed and must roll back. The install
-/// path must therefore jump into the new image, never reset: a reset would re-enter the bootloader
-/// with the fresh `Trial` and roll the image back before it ever ran.
-pub fn decide(state: &BootState) -> BootDecision {
-    match state {
-        BootState::Idle { .. } => BootDecision::Jump,
-        BootState::Armed { generation, update, rollback } => {
-            BootDecision::Install { update: *update, generation: *generation, rollback: *rollback }
-        }
-        BootState::Trial { generation, installed, rollback } => match rollback {
-            Some(r) => BootDecision::Rollback { snapshot: *r, installed: *installed, generation: *generation },
-            None => BootDecision::AcceptAndClear { installed: *installed, generation: *generation },
-        },
     }
 }
 

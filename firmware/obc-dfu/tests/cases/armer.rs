@@ -236,24 +236,32 @@ fn arm_stages_the_blob_before_the_page_write_and_bumps_the_generation() {
 }
 
 #[test]
-fn arm_generation_is_old_plus_one_even_from_a_stale_armed_page() {
-    // A non-Idle page cannot be live mid-run, but `arm` must stay total: no snapshot, and the
-    // generation still bumps past the stale record.
-    let update = staged(1);
-    let current = BootState::Armed { generation: 7, update: staged(3), rollback: None };
-    let mut io = FakeArmIo::new();
-    let ticket = arm(&mut io, &current, update, Some(staged(2))).expect("arm stays total");
-    assert_eq!(ticket.generation, 8);
-    assert_eq!(ticket.rollback, Rollback::FirstInstall);
-    assert_eq!(io.calls.len(), 2);
-    assert_eq!(io.calls[0], Call::StageBlob, "the blob stage still runs — the install needs the card");
-    match &io.calls[1] {
-        Call::WriteState(s) => assert!(
-            matches!(**s, BootState::Armed { rollback: None, .. }),
-            "a rollback the page never implied is dropped rather than recorded"
-        ),
-        other => panic!("expected the page write last, got {other:?}"),
+fn arm_is_refused_until_the_running_update_is_kept() {
+    for current in [
+        BootState::Trial { generation: 7, installed: installed_header(), rollback: Some(staged(3)) },
+        BootState::Armed { generation: 7, update: staged(3), rollback: None },
+    ] {
+        let mut io = FakeArmIo::new();
+        assert_eq!(arm(&mut io, &current, staged(1), Some(staged(2))), Err(ArmError::NotKept));
+        assert!(io.calls.is_empty(), "a refused arm touches nothing");
     }
+}
+
+#[test]
+fn arm_right_after_the_keep_names_the_kept_image_as_rollback() {
+    let kept = installed_header();
+    let trial = BootState::Trial { generation: 4, installed: kept, rollback: Some(staged(3)) };
+    let (idle, _) = confirm_trial(&trial).expect("the keep confirms the trial");
+    let snapshot =
+        StagedRef::new(kept.unsigned(), kept.image_len, kept.image_crc32, &[Extent { start_block: 40, blocks: 2 }])
+            .unwrap();
+    let mut io = FakeArmIo::new();
+    let ticket = arm(&mut io, &idle, staged(1), Some(snapshot)).expect("arm succeeds");
+    assert_eq!(ticket, ArmTicket { generation: 1, rollback: Rollback::Snapshot });
+    assert_eq!(
+        io.calls[1],
+        Call::WriteState(Box::new(BootState::Armed { generation: 1, update: staged(1), rollback: Some(snapshot) }))
+    );
 }
 
 #[test]

@@ -197,10 +197,13 @@ pub struct ArmTicket {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArmError {
     /// The storage-blob stage could not be written or verified. The arm aborts: an `Armed` page
-    /// whose carve the bootloader cannot validate would only be abandoned on the next boot.
+    /// whose carve the bootloader cannot validate would only be given up on the next boot.
     BlobStage,
     /// The boot-state page write failed. Nothing was armed; a torn page decodes to `Idle`.
     StateWrite,
+    /// The page is not `Idle`: the running update is not kept yet, and its trial still holds the
+    /// only rollback. Nothing was touched; the arm can run after the keep.
+    NotKept,
 }
 
 /// The board-side effects [`arm`] sequences.
@@ -218,9 +221,12 @@ pub trait ArmIo {
 /// nothing happened, because the snapshot and the staged blob are both inert without the record that
 /// points at them. The order also means a valid `Armed` page implies a valid blob carve.
 ///
+/// Only an `Idle` page arms. A `Trial` page refuses until the keep, so one proven image is always
+/// in reserve.
+///
 /// `rollback` is the snapshot of the outgoing image the caller already wrote and resolved. It is
-/// absent on a fresh device, defensively on a non-`Idle` page, and when the app slot no longer holds
-/// the bytes the installed record describes. The snapshot is an unsigned container: the device
+/// absent on a fresh device and when the app slot no longer holds the bytes the installed record
+/// describes. The snapshot is an unsigned container: the device
 /// cannot re-create the original signature from slot bytes, and nothing verifies one, because the
 /// bootloader's rollback path checks it by CRC.
 pub fn arm(
@@ -229,12 +235,7 @@ pub fn arm(
     update: StagedRef,
     rollback: Option<StagedRef>,
 ) -> Result<ArmTicket, ArmError> {
-    let installed = match current {
-        BootState::Idle { installed, .. } => *installed,
-        // Armed and Trial cannot be live mid-run, so treat them like a fresh device rather than
-        // guess at a rollback.
-        _ => None,
-    };
+    let BootState::Idle { installed, .. } = *current else { return Err(ArmError::NotKept) };
     let kind = match (installed, rollback) {
         (None, _) => Rollback::FirstInstall,
         (Some(_), Some(_)) => Rollback::Snapshot,

@@ -29,19 +29,27 @@ The chain is built so that every failure has one safe answer:
 
 - The device verifies the package structure, the image CRC, the signature, and the version before
   it arms anything.
-- It refuses to install while a ride is recording or when the battery is too low.
-- When the running image matches its installed record, the device saves it before it writes the boot handoff.
+- It refuses to install while a ride is recording, when the battery is too low, or until a new
+  firmware has proved itself.
+- The device saves the running image before it writes the boot handoff.
 - The bootloader verifies the whole staged image before it erases the application.
-- A power loss during installation leaves the state armed, and the next boot repeats the whole
-  install.
-- The new image gets one trial boot under a watchdog. If it fails to confirm itself, the bootloader restores a valid snapshot.
-  Without one, it keeps the installed image.
+- A power loss during installation leaves the state armed, and the next boot finishes the install.
+- The bootloader counts the boots since the firmware last proved itself, and a watchdog runs on
+  every boot. Firmware proves itself after ten minutes on screen; a restart the rider asks for
+  does not count.
+- A new image that fails three boots in a row is rolled back to its snapshot. Without one, the
+  bootloader keeps the installed image.
+- After a fourth failed boot in a row of any firmware, the bootloader restores the previous
+  firmware if the card still holds it. After that it waits, blinking its light every 24 seconds,
+  and tries again after about an hour.
+- Every write of the application is counted in the boot-state page. After eight, the bootloader
+  waits instead of writing again.
 - A blank or invalid boot-state page means idle, and the bootloader starts the current
   application.
 
-If the card cannot be read before the erase, the bootloader retries for about a minute and then
-starts the old image. After the erase has started there is no old image to fall back to, so it
-retries until it can finish the install or the rollback.
+If the card cannot be read before the bootloader writes the application, it retries for about a
+minute and then starts the old image. After a write has started there is no old image to fall back
+to, so it waits and tries again at the next boot.
 
 ## Package validation
 
@@ -92,7 +100,7 @@ the running and the staged version side by side, and refuses to arm while a ride
 | Signature | device application | authenticates the package |
 | Version monotonicity | device application | prevents downgrade and reinstall |
 | Image CRC | application and bootloader | detects storage or transfer corruption |
-| Trial confirmation | new application | proves the new image can start |
+| Ten minutes running | new application | proves the new image works |
 
 The signature is the load-bearing check, and it does not depend on the download server: a
 compromised server cannot produce an accepted package without the signing key. The manifest digest
@@ -111,8 +119,8 @@ service.
 
 The bootloader has no filesystem, no radio, no display driver, and no asynchronous executor. It
 uses blocking storage and RRAM operations, because everything it must do has to work when the
-application does not exist. It does keep the display's polarity waveform and the watchdog running
-during an install.
+application does not exist. It does keep the display's polarity waveform running during an
+install, and the watchdog on every boot.
 
 ## Implementation
 
