@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 import unittest
 
+from tools import planner_geo as geo
 from tools import planner_mvt as mvt
 from tools import planner_overlays as overlays
 
@@ -19,6 +20,36 @@ def blob(points):
         values += [round(point[0] * 1e6) - previous[0], round(point[1] * 1e6) - previous[1]]
         previous = (round(point[0] * 1e6), round(point[1] * 1e6))
     return mvt.varint(len(points)) + b"".join(mvt.varint(mvt.zigzag(v)) for v in values)
+
+
+def index(path, routes, geometries, attributes, features):
+    """An overlay index with the rows of each table."""
+    with sqlite3.connect(path) as db:
+        db.executescript("""CREATE TABLE metadata(package TEXT, coverage TEXT); CREATE TABLE routes(id INTEGER PRIMARY KEY, properties TEXT);
+            CREATE TABLE geometries(id INTEGER PRIMARY KEY, way INTEGER, points INTEGER, coordinates BLOB);
+            CREATE TABLE attributes(id INTEGER PRIMARY KEY, properties TEXT);
+            CREATE TABLE features(id INTEGER PRIMARY KEY, kind TEXT, cycling_minzoom REAL, walking_minzoom REAL, geometry INTEGER, attributes INTEGER);""")
+        db.execute("INSERT INTO metadata VALUES (?, ?)", ("a" * 64, "[7.8,47.9,7.9,48.0]"))
+        db.executemany("INSERT INTO routes VALUES (?, ?)", [(k, json.dumps(v)) for k, v in routes.items()])
+        db.executemany("INSERT INTO geometries VALUES (?, ?, ?, ?)", [(i, way, len(points), blob(points)) for i, way, points in geometries])
+        db.executemany("INSERT INTO attributes VALUES (?, ?)", [(k, json.dumps(v)) for k, v in attributes.items()])
+        db.executemany("INSERT INTO features(kind, cycling_minzoom, walking_minzoom, geometry, attributes) VALUES (?, ?, ?, ?, ?)", features)
+
+
+def basemap(path, tile=(0, 0), roads=()):
+    """A basemap archive whose zoom 14 `tile` has the lines of `roads` in tile units."""
+    from pmtiles.tile import Compression, TileType, zxy_to_tileid
+    from pmtiles.writer import write
+    layer = mvt.Layer("roads")
+    for identity, road in enumerate(roads):
+        layer.add(identity, {}, mvt.LINESTRING, mvt.line([road]))
+    with write(path) as writer:
+        writer.write_tile(zxy_to_tileid(14, *tile), gzip.compress(layer.encode()))
+        writer.finalize({"tile_type": TileType.MVT, "tile_compression": Compression.GZIP}, {})
+
+
+def lines(tile, name):
+    return list(mvt.lines(gzip.decompress(tile), name))
 
 
 def layers(tile):
@@ -47,24 +78,16 @@ class OverlayArchive(unittest.TestCase):
         access = {"conditional": 0, "cycling_status": "push", "walking_status": "", "name": "Steg", "ref": "",
                   "riding": [False, False], "walking": [True, True], "pushing": [True, True], "tags": {"bicycle": "dismount"}}
         with tempfile.TemporaryDirectory() as directory:
-            index, target = Path(directory) / "overlays.sqlite", Path(directory) / "overlays.pmtiles"
-            with sqlite3.connect(index) as db:
-                db.executescript("""CREATE TABLE metadata(package TEXT, coverage TEXT); CREATE TABLE routes(id INTEGER PRIMARY KEY, properties TEXT);
-                    CREATE TABLE geometries(id INTEGER PRIMARY KEY, way INTEGER, points INTEGER, coordinates BLOB);
-                    CREATE TABLE attributes(id INTEGER PRIMARY KEY, properties TEXT);
-                    CREATE TABLE features(id INTEGER PRIMARY KEY, kind TEXT, cycling_minzoom REAL, walking_minzoom REAL, geometry INTEGER, attributes INTEGER);""")
-                db.execute("INSERT INTO metadata VALUES (?, ?)", ("a" * 64, "[7.8,47.9,7.9,48.0]"))
-                db.executemany("INSERT INTO routes VALUES (?, ?)", [(k, json.dumps(v)) for k, v in routes.items()])
-                # Two ways of both routes meet at one node, a path and a main road; a third way carries only the local route.
-                db.executemany("INSERT INTO geometries VALUES (?, ?, 2, ?)", [
-                    (1, 10, blob([(7.85, 47.95), (7.852, 47.95)])), (2, 11, blob([(7.852, 47.95), (7.854, 47.951)])),
-                    (3, 12, blob([(7.86, 47.96), (7.861, 47.96)])), (4, 13, blob([(7.854, 47.951), (7.856, 47.952)]))])
-                db.executemany("INSERT INTO attributes VALUES (?, ?)", [(1, json.dumps({"rank": 4, "ref": "EV6", "road": "", "routes": [1, 2]})),
-                    (2, json.dumps(access)), (3, json.dumps({"rank": 1, "ref": "L1", "road": "", "routes": [2]})),
-                    (4, json.dumps({"rank": 4, "ref": "EV6", "road": "major", "routes": [1, 2]}))])
-                db.executemany("INSERT INTO features(kind, cycling_minzoom, walking_minzoom, geometry, attributes) VALUES (?, ?, ?, ?, ?)", [
-                    ("cycling", 6, 6, 1, 1), ("cycling", 6, 6, 2, 4), ("access", 15, None, 3, 2), ("cycling", 11, 11, 4, 3)])
-            overlays.derive(index, target, "© OpenStreetMap contributors")
+            target, base = Path(directory) / "overlays.pmtiles", Path(directory) / "basemap.pmtiles"
+            # Two ways of both routes meet at one node, a path and a main road; a third way carries only the local route.
+            index(Path(directory) / "overlays.sqlite", routes,
+                  [(1, 10, [(7.85, 47.95), (7.852, 47.95)]), (2, 11, [(7.852, 47.95), (7.854, 47.951)]),
+                   (3, 12, [(7.86, 47.96), (7.861, 47.96)]), (4, 13, [(7.854, 47.951), (7.856, 47.952)])],
+                  {1: {"rank": 4, "ref": "EV6", "road": "", "routes": [1, 2]}, 2: access,
+                   3: {"rank": 1, "ref": "L1", "road": "", "routes": [2]}, 4: {"rank": 4, "ref": "EV6", "road": "major", "routes": [1, 2]}},
+                  [("cycling", 6, 6, 1, 1), ("cycling", 6, 6, 2, 4), ("access", 15, None, 3, 2), ("cycling", 11, 11, 4, 3)])
+            basemap(base)
+            overlays.derive(Path(directory) / "overlays.sqlite", base, target, "© OpenStreetMap contributors")
             with target.open("rb") as stream:
                 reader = Reader(MmapSource(stream))
                 metadata = reader.metadata()
@@ -84,6 +107,25 @@ class OverlayArchive(unittest.TestCase):
         self.assertEqual(high["access"][12], {**access, "riding": "[false,false]", "walking": "[true,true]", "pushing": "[true,true]",
                                               "tags": '{"bicycle":"dismount"}', "cycling_minzoom": 15})
         self.assertEqual(set(low), {"cycling", "routes"})
+
+    def test_the_deepest_lines_have_the_points_of_the_basemap_road_under_them(self):
+        from pmtiles.reader import MmapSource, Reader
+        tile = tuple(map(int, geo.mercator(7.85, 47.95, 14)))
+        # The point of a tile unit, from the corner of its tile at zoom 14 + 12.
+        place = lambda x, y: tuple(geo.tile_bounds(26, tile[0] * mvt.EXTENT + x, tile[1] * mvt.EXTENT + y)[::3])
+        # The basemap drops the middle point of the route, which lies 1.4 units beside its line, though a crossing
+        # road keeps a point there. It rounds the corner a unit east of the route's rounding.
+        route = [(1000, 1000), (1500, 1498), (2000, 2000), (3000, 2000)]
+        road, crossing = [(1000, 1000), (2001, 2000), (3000, 2000)], [(1000, 2000), (1500, 1498), (2000, 1000)]
+        with tempfile.TemporaryDirectory() as directory:
+            target, base = Path(directory) / "overlays.pmtiles", Path(directory) / "basemap.pmtiles"
+            index(Path(directory) / "overlays.sqlite", {1: {"id": 1, "kind": "cycling", "rank": 4, "ref": "EV6", "symbol": ""}},
+                  [(1, 10, [place(*point) for point in route])], {1: {"rank": 4, "ref": "EV6", "road": "", "routes": [1]}},
+                  [("cycling", 14, 14, 1, 1)])
+            basemap(base, tile, [road, crossing])
+            overlays.derive(Path(directory) / "overlays.sqlite", base, target, "© OpenStreetMap contributors")
+            with target.open("rb") as stream:
+                self.assertEqual(lines(Reader(MmapSource(stream)).get(14, *tile), "cycling"), [road])
 
 
 if __name__ == "__main__":

@@ -511,7 +511,7 @@ impl Planner {
         let overlays = python(
             &PLANNER_ROUTING,
             "planner/overlays",
-            vec![Input::step(routing.name.clone())],
+            vec![Input::step(routing.name.clone()), Input::step(basemap.name.clone())],
             json!({"attribution": attribution("osm-planet")}),
             ("tools.planner_overlays", Some("planner-maps")),
             &["overlays.pmtiles"],
