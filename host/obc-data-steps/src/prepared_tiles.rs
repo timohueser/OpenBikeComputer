@@ -45,7 +45,8 @@ pub struct Tile {
 /// Make each tile that the version lacks, `running_at_most` at a time, and move its files into the
 /// home in batches. A free slot takes the first tile, in order, whose every limit has fewer programs
 /// running than its number, so a slow source does not hold every slot. A tile whose program fails is
-/// set aside, and the run goes on; once no other tile waits, each set-aside tile runs once more. A
+/// set aside, and the run goes on; once no other tile waits, each set-aside tile runs once more, one
+/// at a time, since a tile that ran out of memory beside others may fit alone. A
 /// tile that fails again ends the run with an error that names it, and the version stays incomplete,
 /// so a resume makes only the tiles without marks. `in_a_row_at_most` failures in a row end the run
 /// at once. `state/set-aside` names the set-aside tiles, so a run that was stopped and started again
@@ -108,7 +109,8 @@ pub fn make(
 
 /// Run the program of each tile of `queue` (indices into `tiles`), `most.0` at a time, and keep in
 /// `aside`, which starts with the tiles that an earlier run set aside, each tile whose program failed
-/// and has not ended well since. A first pass runs `queue`, then a second runs `aside` once;
+/// and has not ended well since. A first pass runs `queue`, then a second runs `aside` once, one
+/// tile at a time;
 /// `most.1` failures in a row end the first pass.
 fn run(
     job: &mut Job,
@@ -156,7 +158,8 @@ fn run(
             }
         }
         let mut started = false;
-        while running.len() < running_at_most {
+        let most = if again { 1 } else { running_at_most };
+        while running.len() < most {
             let held = |source: &str| {
                 running.iter().filter(|(k, _)| tiles[*k].limits.iter().any(|(other, _)| other == source)).count()
             };

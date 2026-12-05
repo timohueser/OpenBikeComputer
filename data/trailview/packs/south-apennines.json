@@ -3,10 +3,10 @@
  "extends": "base",
  "about": "Beech forest from about 900 m to the treeline at 2100 m, with silver fir, Italian maple, sycamore and holly; Calabrian pine forests on the Sila, the Aspromonte and Etna; Bosnian pines on the limestone ridges of the Pollino; Turkey, Hungarian, downy and sessile oak, sweet chestnut, Italian alder, hop hornbeam and manna ash below the beech, holm oak on rocky slopes and cork oak low in Sicily; tree heath, Spanish and common broom, hawthorn, hazel and prickly juniper in the clearings, common juniper on the pastures and dwarf juniper above the trees; bracken in the open woods, ferns, asphodel on the grazed ground, mat-grass on the Sila pastures, rush-leaved moor-grass on the limestone summits and alpine flowers; flocks of sheep and goats, grey Podolica cattle, free-ranging horses and black pigs; stone villages with low tile roofs.",
  "trees": {
-  "european-beech": { "leaf": "broadleaved", "cover": "tree", "elevation": [900, 2150], "weight": 8 },
+  "european-beech": { "leaf": "broadleaved", "cover": "tree", "elevation": [900, 1950], "weight": 8 },
   "silver-fir": { "leaf": "needleleaved", "cover": "tree", "elevation": [800, 1800], "weight": 2 },
   "corsican-pine": { "model": "scots-pine", "latin": "Pinus nigra subsp. laricio", "leaf": "needleleaved", "cover": "tree", "elevation": [800, 1950], "weight": 4 },
-  "bosnian-pine": { "model": "scots-pine", "latin": "Pinus heldreichii", "leaf": "needleleaved", "cover": "tree", "elevation": [1400, 2250], "weight": 1.5 },
+  "bosnian-pine": { "model": "scots-pine", "latin": "Pinus heldreichii", "leaf": "needleleaved", "cover": "tree", "elevation": [1400, 2250], "weight": 3 },
   "turkey-oak": { "leaf": "broadleaved", "cover": "tree", "elevation": [200, 1300], "weight": 3 },
   "hungarian-oak": { "model": "european-beech", "latin": "Quercus frainetto", "leaf": "broadleaved", "cover": "tree", "elevation": [200, 1100], "weight": 1 },
   "downy-oak": { "leaf": "broadleaved", "cover": "tree", "elevation": [100, 1200], "weight": 1.5 },
