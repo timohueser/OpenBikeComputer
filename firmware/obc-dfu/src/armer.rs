@@ -78,56 +78,99 @@ pub trait StageIo {
 /// `key` is a plain parameter, never swapped behind a `cfg` or a feature, so the tests exercise the
 /// path that ships. The board passes [`RELEASE_PUBKEY`](crate::sig::RELEASE_PUBKEY).
 pub fn scan(io: &mut impl StageIo, chunk: &mut [u8], key: &PublicKey) -> Result<StagedRef, ScanError> {
-    debug_assert!(!chunk.is_empty(), "scan needs a non-empty staging buffer");
-    let file_len = io.stage_len().ok_or(ScanError::Missing)?;
-    if (file_len as usize) < HEADER_LEN {
-        return Err(ScanError::Truncated);
+    let mut scan = Scan::begin(io, key)?;
+    loop {
+        if let Some(verdict) = scan.step(io, chunk, u32::MAX) {
+            return verdict;
+        }
+    }
+}
+
+/// [`scan`] in bounded steps, so a caller can keep its loop running between them. It holds no IO
+/// resource and writes nothing, so dropping it mid-scan cancels the scan with nothing to undo.
+pub struct Scan {
+    header: ImageHeader,
+    crc: Crc32,
+    verifier: Verifier,
+    /// Image bytes absorbed so far.
+    done: u32,
+}
+
+impl Scan {
+    /// Every check that needs no bulk read: the header, the size and signature-scheme gates, the
+    /// container length, and the signature and key.
+    pub fn begin(io: &mut impl StageIo, key: &PublicKey) -> Result<Scan, ScanError> {
+        let file_len = io.stage_len().ok_or(ScanError::Missing)?;
+        if (file_len as usize) < HEADER_LEN {
+            return Err(ScanError::Truncated);
+        }
+
+        let mut hdr = [0u8; HEADER_LEN];
+        io.read_stage(0, &mut hdr).map_err(|_| ScanError::Io)?;
+        let header = ImageHeader::decode(&hdr).ok_or(ScanError::BadHeader)?;
+
+        if header.image_len == 0 || header.image_len > MAX_IMAGE_LEN {
+            return Err(ScanError::Oversize);
+        }
+        // The signature gate, before any bulk read: only the scheme this device verifies, at the
+        // length it must have. An unsigned container and a future scheme both land here.
+        if header.sig_scheme != SIG_SCHEME_ED25519 || header.sig_len as usize != SIG_LEN {
+            return Err(ScanError::Unsigned);
+        }
+        // `container_len` counts the signature trailer, so a file that stops before it is truncated.
+        if (file_len as u64) < header.container_len() {
+            return Err(ScanError::Truncated);
+        }
+
+        // Read the trailer before the streaming pass, so a malformed signature or key costs nothing.
+        let mut signature = [0u8; SIG_LEN];
+        io.read_stage(header.sig_offset() as u32, &mut signature).map_err(|_| ScanError::Io)?;
+        let verifier = Verifier::new(key, &header, &signature).map_err(|_| ScanError::BadSignature)?;
+        Ok(Scan { header, crc: Crc32::new(), verifier, done: 0 })
     }
 
-    let mut hdr = [0u8; HEADER_LEN];
-    io.read_stage(0, &mut hdr).map_err(|_| ScanError::Io)?;
-    let header = ImageHeader::decode(&hdr).ok_or(ScanError::BadHeader)?;
+    /// Feeds at most `budget` more image bytes, read through `chunk`, to the CRC and the verifier.
+    /// `None` while image bytes remain. The step that absorbs the last byte returns the verdict of
+    /// [`scan`].
+    pub fn step(
+        &mut self,
+        io: &mut impl StageIo,
+        chunk: &mut [u8],
+        budget: u32,
+    ) -> Option<Result<StagedRef, ScanError>> {
+        debug_assert!(!chunk.is_empty(), "scan needs a non-empty staging buffer");
+        let header = self.header;
+        let end = header.image_len.min(self.done.saturating_add(budget));
+        while self.done < end {
+            let n = chunk.len().min((end - self.done) as usize);
+            if io.read_stage(HEADER_LEN as u32 + self.done, &mut chunk[..n]).is_err() {
+                return Some(Err(ScanError::Io));
+            }
+            self.crc.update(&chunk[..n]);
+            self.verifier.absorb(&chunk[..n]);
+            self.done += n as u32;
+        }
+        if self.done < header.image_len {
+            return None;
+        }
+        // Corruption first: it is the likelier failure and the more actionable message.
+        if self.crc.finalize() != header.image_crc32 {
+            return Some(Err(ScanError::BadCrc));
+        }
+        if self.verifier.finish().is_err() {
+            return Some(Err(ScanError::BadSignature));
+        }
 
-    if header.image_len == 0 || header.image_len > MAX_IMAGE_LEN {
-        return Err(ScanError::Oversize);
+        let mut extents = [Extent::default(); MAX_EXTENTS];
+        let Ok(count) = io.stage_extents(&mut extents) else { return Some(Err(ScanError::Io)) };
+        // A count past the table is a resolver bug; refuse it rather than slice past the end.
+        Some(
+            extents
+                .get(..count)
+                .and_then(|extents| StagedRef::new(header, header.image_len, header.image_crc32, extents))
+                .ok_or(ScanError::Io),
+        )
     }
-    // The signature gate, before any bulk read: only the scheme this device verifies, at the
-    // length it must have. An unsigned container and a future scheme both land here.
-    if header.sig_scheme != SIG_SCHEME_ED25519 || header.sig_len as usize != SIG_LEN {
-        return Err(ScanError::Unsigned);
-    }
-    // `container_len` counts the signature trailer, so a file that stops before it is truncated.
-    if (file_len as u64) < header.container_len() {
-        return Err(ScanError::Truncated);
-    }
-
-    // Read the trailer before the streaming pass, so a malformed signature or key costs nothing.
-    let mut signature = [0u8; SIG_LEN];
-    io.read_stage(header.sig_offset() as u32, &mut signature).map_err(|_| ScanError::Io)?;
-    let mut verifier = Verifier::new(key, &header, &signature).map_err(|_| ScanError::BadSignature)?;
-
-    let mut crc = Crc32::new();
-    let mut done = 0u32;
-    while done < header.image_len {
-        let n = chunk.len().min((header.image_len - done) as usize);
-        io.read_stage(HEADER_LEN as u32 + done, &mut chunk[..n]).map_err(|_| ScanError::Io)?;
-        crc.update(&chunk[..n]);
-        verifier.absorb(&chunk[..n]);
-        done += n as u32;
-    }
-    // Corruption first: it is the likelier failure and the more actionable message.
-    if crc.finalize() != header.image_crc32 {
-        return Err(ScanError::BadCrc);
-    }
-    verifier.finish().map_err(|_| ScanError::BadSignature)?;
-
-    let mut extents = [Extent::default(); MAX_EXTENTS];
-    let count = io.stage_extents(&mut extents).map_err(|_| ScanError::Io)?;
-    // A count past the table is a resolver bug; refuse it rather than slice past the end.
-    extents
-        .get(..count)
-        .and_then(|extents| StagedRef::new(header, header.image_len, header.image_crc32, extents))
-        .ok_or(ScanError::Io)
 }
 
 /// What the arm recorded as its rollback, so the caller can warn on the paths without one.
