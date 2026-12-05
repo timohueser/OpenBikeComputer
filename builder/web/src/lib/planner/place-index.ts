@@ -13,12 +13,15 @@ export function placeSource(id: string | number | undefined): string | undefined
     return Number.isSafeInteger(value) && type >= 1 && type <= 4 && identity > 0 ? `${'nwrQ'[type - 1]}${identity}` : undefined;
 }
 
+/** The planner id of a place of the search or of the place tiles. */
+export const placeId = (id: string | number | undefined) => placeSource(id) ?? `poi-${id}`;
+
 /** A searchable place as a planner place, or null when the planner does not show its kind. */
 export function poiPlace(id: string | number | undefined, kind: string, name: unknown, coordinate: Coordinate): Place | null {
     const known = poiKinds[kind];
     if (!known) return null;
     return {
-        id: placeSource(id) ?? `poi-${id}`, kind: 'place', placeKind: kind, label: String(name ?? known.label), coordinate,
+        id: placeId(id), kind: 'place', placeKind: kind, label: String(name ?? known.label), coordinate,
         category: known.category, description: known.label,
     };
 }
