@@ -1,14 +1,17 @@
 <script lang="ts">
     import { onMount, untrack } from 'svelte';
+    import { cubicOut } from 'svelte/easing';
+    import type { TransitionConfig } from 'svelte/transition';
     import type { GeoJSONSource, Map as MapLibre } from 'maplibre-gl';
     import type { FeatureCollection, Point } from 'geojson';
-    import { FIRST_LEVEL, LAST_LEVEL, ROW_LEVEL, discMarks, rowMarks, type Mark, type TilePlace } from '../../lib/planner/place-groups';
-    import { placeTile, placeTileKeys } from '../../lib/planner/place-index';
+    import { CELL, DISC, FIRST_LEVEL, LINE, PER_LINE, ROW_LEVEL, groupPlaces, joined, marksAt, seatAt, type Mark, type TilePlace, type Tree } from '../../lib/planner/place-groups';
+    import { placeId, placeTile, placeTileKeys } from '../../lib/planner/place-index';
     import { placeCategories, poiKinds, type PlaceCategory } from '../../lib/planner/poi-kinds';
     import type { Coordinate } from '../../lib/planner/map-types';
+    import { still as reducedMotion } from '../../lib/ui/search-bar/motion';
     import PlaceDisc from './PlaceDisc.svelte';
 
-    let { map, ready, theme, url, kinds, highlight, still, onOpen }: {
+    let { map, ready, theme, url, kinds, highlight, pinned, still, onOpen }: {
         map: MapLibre;
         /** The style is loaded. */
         ready: boolean;
@@ -18,29 +21,39 @@
         /** The kinds that are on, with the highlighted kind. */
         kinds: PlaceCategory[];
         highlight: PlaceCategory | null;
+        /** The ids of the places that a pin of the map shows, such as a visit: no mark draws or counts them. */
+        pinned: string[];
         /** While true, the marks take no pointer events. */
         still: boolean;
         onOpen: (coordinate: Coordinate, places: TilePlace[], opener: HTMLButtonElement) => void;
     } = $props();
 
-    const CELL = 16, LINE = 18, PER_LINE = 4, DISC = 25;
-    const levelOf = () => Math.min(LAST_LEVEL, Math.floor(map.getZoom()));
+    const levelOf = () => Math.floor(map.getZoom());
+
+    /** A mark that splits off or joins another at a change of the zoom, with the place of that other mark. */
+    type Shown = Mark & { partner?: Coordinate };
 
     let root: HTMLDivElement;
     let level = $state(untrack(levelOf));
-    let shown = $state.raw<Mark[]>([]);
+    let shown = $state.raw<Shown[]>([]);
     // The keys of the shown marks inside the map itself, without the margin: only these take the keyboard focus.
     let inView = $state.raw(new Set<string>());
     let focused = $state('');
     const quiet = $derived(kinds.filter(kind => kind !== highlight));
+    // A new list of the same ids keeps the groups.
+    const pins = $derived([...pinned].sort().join(' '));
+    const skipped = $derived(new Set(pins.split(' ')));
     const active = $derived(kinds.length > 0 && (level >= ROW_LEVEL || (!!highlight && level >= FIRST_LEVEL)));
     const ids = $derived(shown.filter(mark => inView.has(mark.key)).flatMap(mark => mark.icons.map((_, index) => `${mark.key}/${index}`)));
     // All marks in the map are one stop of the Tab key: the last focused button, or the first.
     const stop = $derived(ids.includes(focused) ? focused : ids[0]);
 
-    /** The loaded tiles of the view with its margin, and their marks once asked for. */
-    type Tile = { places: TilePlace[]; discs?: Mark[][]; rows?: Mark[][] };
-    const tiles = new Map<string, Tile>();
+    /** The places of the loaded tiles of the view with its margin. */
+    const tiles = new Map<string, TilePlace[]>();
+    /** The groups of all loaded places, made once asked for: a border of tiles parts no marks that overlap. */
+    let trees: { discs?: Tree; rows?: Tree } = {};
+    /** The groups and the zoom of the shown marks, and the number of joins in force at that zoom. */
+    let drawn: { discs?: Tree; rows?: Tree; zoom: number; joins: number } = { zoom: 0, joins: 0 };
     let wanted = new Set<string>();
     let refreshes = 0;
     const placed = new Map<HTMLElement, Mark>();
@@ -56,6 +69,7 @@
         const run = ++refreshes;
         if (!active) {
             tiles.clear();
+            trees = {};
             wanted = new Set();
             render();
             return;
@@ -63,33 +77,74 @@
         const keys = await placeTileKeys(url, viewBounds()).catch(() => []);
         if (run !== refreshes) return;
         wanted = new Set(keys);
-        for (const key of tiles.keys()) if (!wanted.has(key)) tiles.delete(key);
+        for (const key of tiles.keys()) {
+            if (wanted.has(key)) continue;
+            tiles.delete(key);
+            trees = {};
+        }
         render();
         for (const key of keys) {
             if (tiles.has(key)) continue;
             // A tile that fails shows nothing; the next refresh asks for it again.
             placeTile(url, key).then(places => {
                 if (!wanted.has(key) || tiles.has(key)) return;
-                tiles.set(key, { places });
+                tiles.set(key, places);
+                trees = {};
                 render();
             }, () => {});
         }
     }
 
+    /** The groups of the highlighted kind, or of the quiet kinds, without the places that a pin shows. */
+    function group(disc: boolean): Tree {
+        const places = [...tiles.values()].flat().filter(place => (disc ? place.category === highlight : quiet.includes(place.category))
+            && !skipped.has(placeId(place.id)));
+        return groupPlaces(places, disc);
+    }
+
+    const joins = (zoom: number, ...groups: (Tree | undefined)[]) => groups.reduce((sum, tree) => sum + (tree ? joined(tree, zoom) : 0), 0);
+
     function render() {
-        const marks: Mark[] = [];
-        if (active) {
-            const at = level - FIRST_LEVEL, [west, south, east, north] = viewBounds();
-            for (const tile of tiles.values()) {
-                if (highlight) marks.push(...(tile.discs ??= discMarks(tile.places, highlight))[at]);
-                if (level >= ROW_LEVEL) marks.push(...(tile.rows ??= rowMarks(tile.places, quiet))[at]);
-            }
-            shown = marks.filter(mark => mark.lon >= west && mark.lon <= east && mark.lat >= south && mark.lat <= north)
-                .sort((a, b) => b.lat - a.lat || a.lon - b.lon);
-        } else shown = marks;
+        const zoom = map.getZoom(), bounds = viewBounds();
+        const discs = active && highlight ? trees.discs ??= group(true) : undefined;
+        const rows = active && zoom >= ROW_LEVEL ? trees.rows ??= group(false) : undefined;
+        const marks: Shown[] = [discs, rows].flatMap(tree => tree ? marksAt(tree, zoom, bounds) : []).sort((a, b) => b.lat - a.lat || a.lon - b.lon);
+        // A mark that leaves slides only where this render finds its partner.
+        for (const mark of shown) delete mark.partner;
+        if (zoom !== drawn.zoom) {
+            const before = new Set(shown.map(mark => mark.key)), after = new Set(marks.map(mark => mark.key));
+            // The mark at `at` that holds the seat of `mark`, when its groups are those drawn, `mark` shows at `at` and
+            // that mark is among `keys`.
+            const join = (mark: Shown, at: number, keys: Set<string>) => {
+                const tree = mark.disc ? discs : rows;
+                if (!tree || tree !== (mark.disc ? drawn.discs : drawn.rows)) return;
+                const seat = tree.places[seatAt(tree, mark.seat, at)];
+                if (tree.first[mark.seat] <= Math.floor(at) && keys.has(`${mark.key[0]}${seat.id}`)) mark.partner = [seat.lon, seat.lat];
+            };
+            for (const mark of marks) if (!before.has(mark.key)) join(mark, drawn.zoom, before);
+            // A mark that goes keeps its object until it has left, so the partner of its way out goes on it.
+            for (const mark of shown) if (!after.has(mark.key)) join(mark, zoom, after);
+        }
+        drawn = { discs, rows, zoom, joins: joins(zoom, discs, rows) };
+        shown = marks;
         const view = map.getBounds();
         inView = new Set(shown.filter(mark => view.contains([mark.lon, mark.lat])).map(mark => mark.key));
         (map.getSource('place-marks') as GeoJSONSource | undefined)?.setData(names());
+    }
+
+    /** A zoom changes the marks only where it crosses a join or a level. */
+    function zoomed() {
+        const zoom = map.getZoom();
+        level = levelOf();
+        if (Math.floor(zoom) !== Math.floor(drawn.zoom) || joins(zoom, drawn.discs, drawn.rows) !== drawn.joins) render();
+    }
+
+    /** A mark that splits off slides out of the mark that it leaves, and a mark that joins another slides into it; both
+     * fade. With reduced motion they only fade. */
+    function slide(_node: Element, mark: Shown): TransitionConfig {
+        if (!mark.partner) return {};
+        const from = map.project([mark.lon, mark.lat]), to = map.project(mark.partner), [x, y] = reducedMotion() ? [0, 0] : [to.x - from.x, to.y - from.y];
+        return { duration: 200, easing: cubicOut, css: (t, u) => `opacity: ${t}; translate: ${x * u}px ${y * u}px` };
     }
 
     const lines = (mark: Mark) => Math.ceil(mark.icons.length / PER_LINE);
@@ -122,9 +177,10 @@
         map.addLayer({ id: 'planner-place-boxes', type: 'symbol', source: 'place-marks', layout: { 'icon-image': ['get', 'box'], 'icon-allow-overlap': true, 'icon-padding': 0 } }, before);
     }
 
+    /** Centres the mark on its point. The `translate` property stays free for its slide. */
     function position(element: HTMLElement, mark: Mark) {
         const { x, y } = map.project([mark.lon, mark.lat]), ratio = devicePixelRatio;
-        element.style.transform = `translate(${Math.round(x * ratio) / ratio}px, ${Math.round(y * ratio) / ratio}px)`;
+        element.style.transform = `translate(${Math.round(x * ratio) / ratio}px, ${Math.round(y * ratio) / ratio}px) translate(-50%, -50%)`;
     }
 
     const track = (mark: Mark) => (element: HTMLElement) => {
@@ -172,13 +228,12 @@
         // A double click on a mark does not zoom the map.
         root.addEventListener('dblclick', event => event.stopPropagation());
         const move = () => placed.forEach((mark, element) => position(element, mark));
-        const zoom = () => level = levelOf();
         map.on('move', move);
-        map.on('zoom', zoom);
+        map.on('zoom', zoomed);
         map.on('moveend', refresh);
         return () => {
             map.off('move', move);
-            map.off('zoom', zoom);
+            map.off('zoom', zoomed);
             map.off('moveend', refresh);
             // A load in flight starts no more requests and draws nothing.
             refreshes++;
@@ -188,8 +243,11 @@
     });
 
     $effect(() => {
-        void [kinds, highlight];
-        untrack(() => { for (const tile of tiles.values()) tile.discs = tile.rows = undefined; });
+        void [quiet, highlight, skipped];
+        untrack(() => {
+            trees = {};
+            render();
+        });
     });
     $effect(() => { void [kinds, highlight, level]; untrack(refresh); });
     $effect(() => { if (ready) untrack(installNames); });
@@ -202,11 +260,11 @@
             {@const { category, places } = mark.icons[0]}
             {@const id = `${mark.key}/0`}
             <button type="button" class="disc" data-id={id} tabindex={!still && id === stop ? 0 : -1} aria-label={label(places, category)}
-                {@attach track(mark)}>
+                {@attach track(mark)} transition:slide|global={mark}>
                 <PlaceDisc icon={placeCategories[category].icon} count={places.length} />
             </button>
         {:else}
-            <div class="row" style:width={`${Math.min(mark.icons.length, PER_LINE) * CELL}px`} {@attach track(mark)}>
+            <div class="row" style:width={`${Math.min(mark.icons.length, PER_LINE) * CELL}px`} {@attach track(mark)} transition:slide|global={mark}>
                 {#each mark.icons as { category, places }, index (category)}
                     {@const id = `${mark.key}/${index}`}
                     <button type="button" data-id={id} tabindex={!still && id === stop ? 0 : -1} aria-label={label(places, category)}>
@@ -231,8 +289,8 @@
     button:focus { outline: none; }
     svg { display: block; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
 
-    /* A row: lines of up to four cells, the block and a shorter last line centred on the spot. */
-    .row { position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; justify-content: center; translate: -50% -50%; }
+    /* A row: lines of up to four cells, the block and a shorter last line centred on the point. */
+    .row { position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; justify-content: center; }
     .row button { position: relative; display: grid; place-items: center; width: 16px; height: 18px; color: var(--quiet); }
     .row svg { position: relative; stroke-width: 1.9; transition: transform 120ms var(--ease); }
     /* The hover disc ends where the icon of the next cell starts, and does not grow with the icon. */
@@ -245,7 +303,7 @@
     .row button:focus-visible::before { opacity: 1; box-shadow: 0 0 0 2px var(--amber, #f4a81d); }
 
     /* A disc of the highlighted kind draws over the rows. */
-    .disc { position: absolute; left: 0; top: 0; z-index: 1; translate: -50% -50%; }
+    .disc { position: absolute; left: 0; top: 0; z-index: 1; }
     .disc:active :global(.place-disc) { transform: scale(0.95); }
     .disc:focus-visible :global(.place-disc) { box-shadow: 0 0 0 1.5px var(--paper), 0 0 0 3.5px var(--amber, #f4a81d); }
 
