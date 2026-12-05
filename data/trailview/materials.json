@@ -59,6 +59,6 @@
   { "id": "dolerite", "about": "Dark intrusive rock of dykes and sills: dolerite, gabbro.", "hardness": 1.0 },
   { "id": "felsic-lava", "about": "Light lava: phonolite, trachyte, rhyolite, dacite.", "hardness": 0.9 },
   { "id": "chalk", "about": "Chalk: soft white limestone, bare only in sea cliffs and quarries.", "hardness": 0.35 },
-  { "id": "lava-flow", "about": "Young rough lava flows: Icelandic hraun, malpaís.", "hardness": 0.85, "shows": 0.3 }
+  { "id": "lava-flow", "about": "Young rough lava flows: Icelandic hraun.", "hardness": 0.85, "shows": 0.3 }
  ]
 }

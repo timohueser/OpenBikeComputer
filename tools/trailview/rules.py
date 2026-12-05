@@ -283,6 +283,8 @@ def vocabulary_problems(vocabulary, models=MODELS):
             tag = lambda v, p: [] if isinstance(v, str) and re.fullmatch(r"[a-z]+(-[a-z]+)*", v) else wrong(p, f"{said(v)} is not a tag")
             out += [f"materials.json: {problem}" for problem in listed(tag)(entry["tags"], f"materials[{i}].tags")]
     for i, entry in enumerate(vocabulary["lithologies"]):
+        if "hardness" not in entry:
+            out.append(f"materials.json: lithologies[{i}] has no hardness")
         out += [f"materials.json: {problem}" for share in ("hardness", "shows") if share in entry
                 for problem in number(0, 1)(entry[share], f"lithologies[{i}].{share}")]
     for key in ("materials", "lithologies"):
