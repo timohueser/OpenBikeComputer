@@ -14,13 +14,13 @@
     import { holdCover, type RouteCover } from '../lib/covers/route-pictures';
     import type { Library } from '../lib/library/store';
     import { lineCoordinates } from '../lib/library/summary';
-    import { emptyTrip, planView } from '../lib/planner/editor';
+    import { emptyTrip } from '../lib/planner/editor';
     import { planSummary } from '../lib/planner/library';
     import { config, coversCell } from '../lib/planner/map-data';
     import type { RoutePlace } from '../lib/planner/place-index';
     import { catalog } from '../lib/planner/route-catalog';
     import { routeColor } from '../lib/planner/route-colors';
-    import { routeFacts, routePins, type Climb } from '../lib/planner/route-facts';
+    import { routeFacts, routePins } from '../lib/planner/route-facts';
     import { LegCache } from '../lib/planner/route-legs';
     import { routeWebsite } from '../lib/planner/route-overlays';
     import { calculateLine, type RoutingLine } from '../lib/planner/routing';
@@ -74,11 +74,6 @@
     const facts = $derived(trip && line ? routeFacts(trip, line) : undefined);
     const pins = $derived(trip && summary ? routePins(trip, lineCoordinates(summary), line) : []);
     const focus = $derived(part ?? day);
-    const climbShare = (climb: Climb): [number, number] => {
-        const total = planView(trip!, line!).total;
-        return [climb.from / total, climb.to / total];
-    };
-    const opened = $derived(part && line ? facts?.climbs.find(climb => climbShare(climb).every((end, i) => Math.abs(end - part![i]) < 1e-9)) : undefined);
 
     const stage = $derived(record ? stagePart(record, recordOf) : undefined);
     /** The trail of a stage or a section, whose strip the page shows and whose name opens its page. */
@@ -205,8 +200,8 @@
         {/snippet}
         {#snippet left()}
             {#if trip && summary}
-                <Facts {summary} {trip} {line} {facts} {error} changed={false} {opened} {lead} more={about} {foot}
-                    onopen={climb => part = climb ? climbShare(climb) : null} />
+                <Facts {summary} {trip} {line} {facts} {error} changed={false} {part} {lead} more={about} {foot}
+                    onpart={next => part = next} bind:hover />
             {/if}
         {/snippet}
         {#snippet picture()}
@@ -219,7 +214,7 @@
         {/snippet}
         {#if trip && summary}
             {#key record}<Rows {summary} {trip} {line} failed={!!error} {facts} {pins} mark={share} onpoint={next => share = next ?? undefined}
-                {part} onpart={next => part = next} onhover={next => hover = next} onday={next => day = next}
+                {part} onpart={next => part = next} bind:hover onday={next => day = next}
                 bind:routePlaces bind:litPlaces bind:openPlaceId />{/key}
         {/if}
     </Detail>

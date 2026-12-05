@@ -1,6 +1,6 @@
 name = "TrailView cantabria: Jaizkibel"
 kind = "box"
 # west, south, east, north
-box = [-2.13, 43.15, -1.59, 43.55]
-countries = ["ES", "FR"]
+box = [-2.38, 43.17, -1.85, 43.52]
+countries = ["ES"]
 time_zone = "Europe/Madrid"

@@ -122,6 +122,14 @@ TWIM22 connects these devices. Only magnetometer axes are used; accel and gyro s
 | Bosch BMP581 | `0x47`, or `0x46` with SDO low |
 | TDK ICM-20948 | `0x68` / `0x69`; bypass exposes AK09916 at `0x0C` |
 
+Every transfer has a deadline. A chip that holds SDA low gets nine clocks and a STOP; a chip
+that holds SCL low is waited out, because disabling the TWIM then hits anomaly 105 and only a
+reset recovers it. A chip that stops answering raises its warning; its readings are used again
+as soon as it answers, and the warning clears after it has answered for 10 s, or at once while
+the device is parked. During a ride the altimeter and the compass are read every fix cycle, with
+or without a GPS answer. Parked, absent chips are probed every 2 s, and a receiver that answers
+gets its STOP.
+
 GPS TX-Ready is optional. The SparkFun GPS-21834 breakout omits it;
 the task falls back to DDC polling at about 1 Hz.
 Wire `V_BCKP` to an always-on rail, supercap or coin cell to preserve RTC and

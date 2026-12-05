@@ -1441,6 +1441,12 @@ impl App {
         }
     }
 
+    /// Whether the scan under `token` is still wanted: it is the current operation and its wait is
+    /// on the stack. Back, an escape that rewinds past the wait, and a newer request each end it.
+    pub fn dfu_scan_wanted(&self, token: crate::device_core::OperationToken<crate::device_core::DfuTag>) -> bool {
+        self.dfu.is_current(token) && self.ui.stack.iter().any(|s| matches!(s, Screen::DfuCheck(_)))
+    }
+
     /// Debug bench: start a route plan from `from` to `to` (both `(lon, lat)` µdeg) exactly as
     /// the POI create-route confirm does, so the host steps the resumable router with the same
     /// spinner and render cadence the rider sees. Only the `debug-uart` build wires it; no UI
@@ -2113,7 +2119,8 @@ impl App {
         self.sweep_cards();
     }
 
-    /// Raised alerts: the cues hear them now, and the warning card shows each one once per boot.
+    /// Raised alerts: the cues hear them now, and the warning card shows each one once until it is
+    /// cleared.
     pub(crate) fn on_alerts(&mut self, alerts: impl Into<Alerts>) {
         let alerts = alerts.into();
         if alerts.is_empty() {
@@ -2121,6 +2128,15 @@ impl App {
         }
         self.cues.alerts(alerts, self.ui.now_ms);
         self.ui.cards.post_warning(alerts);
+        self.sweep_cards();
+    }
+
+    /// Alerts whose fault ended leave the warning card, and a later raise shows them again.
+    pub(crate) fn clear_alerts(&mut self, alerts: Alerts) {
+        if alerts.is_empty() {
+            return;
+        }
+        self.ui.cards.clear_warning(alerts);
         self.sweep_cards();
     }
 
@@ -6181,6 +6197,34 @@ mod tests {
             app.dfu_scan_target(second.token(), &mut package),
             crate::dfu::ScanTarget::Package("second upload")
         ));
+    }
+
+    #[test]
+    fn a_scan_is_wanted_only_while_its_wait_is_up() {
+        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+        let open = |app: &mut App| {
+            let token = app.open_remote_dfu_check().unwrap();
+            app.dfu.next_effect().unwrap();
+            token
+        };
+        let token = open(&mut app);
+        assert!(app.dfu_scan_wanted(token));
+        let _ = app.ui.stack.push(Screen::Passkey(crate::screen::PasskeyScreen::new(PERMIT, 123_456)));
+        assert!(app.dfu_scan_wanted(token), "a card over the wait keeps it");
+        app.ui.stack.pop();
+        app.apply_gesture(Gesture::Back);
+        assert!(!app.dfu_scan_wanted(token), "Back ends it");
+
+        // From the System menu, the escape rewinds to the Menu under the wait.
+        let _ = app.ui.stack.push(Screen::Menu(MenuScreen::new()));
+        let token = open(&mut app);
+        app.apply_gesture(Gesture::BackHold);
+        assert!(!app.dfu_scan_wanted(token), "the global escape ends it");
+
+        let token = open(&mut app);
+        let newer = app.dfu.admit_intent(crate::dfu::DfuIntent::ScanRequested);
+        assert!(!app.dfu_scan_wanted(token), "a newer request ends it");
+        assert!(app.dfu_scan_wanted(newer));
     }
 
     #[test]

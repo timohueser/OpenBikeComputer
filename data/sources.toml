@@ -1012,6 +1012,74 @@ keep = "prepared"
 redistribute = true
 
 [[source]]
+id = "geology-sk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GM50 geological units at 1:50,000 for TrailView lithology"
+licence = "CC-BY-4.0"
+licence_url = "https://www.geology.sk/licencie-a-citacie-2/"
+attribution = "Geologická mapa SR M 1:50 000 © Štátny geologický ústav Dionýza Štúra, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://ags.geology.sk/arcgis/rest/services/GeologickeMapy/GM50/MapServer/49" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "geology-sk-sand"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "GM50 geological units at 1:50,000 for TrailView exposed sand"
+licence = "CC-BY-4.0"
+licence_url = "https://www.geology.sk/licencie-a-citacie-2/"
+attribution = "Geologická mapa SR M 1:50 000 © Štátny geologický ústav Dionýza Štúra, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://ags.geology.sk/arcgis/rest/services/GeologickeMapy/GM50/MapServer/49" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "land-cover-sk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "CORINE Slovakia 2024 status polygons for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://rpi.gov.sk/metadata/e1da7c67-7566-42bd-8835-ec0db5dcfff8"
+attribution = "CORINE Land Cover 2024, Slovenská agentúra životného prostredia and Copernicus, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://geos.sazp.sk/geoserver/corine/clc2024/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=corine:clc2024&outputFormat=application%2Fjson&srsName=CRS:84&propertyName=geom,code_24&bbox={part},CRS:84" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "lpis-sk"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "LPIS 2026 reference blocks for TrailView vineyards and orchards"
+licence = "CC-BY-4.0"
+licence_url = "https://data.slovensko.sk/datasety/cd7bf7e8-3ad3-4e6b-80ac-9398e642d841"
+attribution = "LPIS 2026, Pôdohospodárska platobná agentúra, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "http", url = "https://data.slovensko.sk/download?id=de20c30e-284c-43d9-9462-92dfd03ce5ab" }
+extent = [16.8, 47.7, 22.6, 49.7]
+version = "digest"
+start = "0e4af158c7d42d9141f4718b02b151f7b94f6b1d379f7cfef5b82b90e5d6480c"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "dtm-sk"
 kind = "data"
 group = "Elevation"
@@ -1750,6 +1818,238 @@ keep = "store"
 redistribute = true
 
 [[source]]
+id = "land-cover-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Physical cover boundaries, bare soil, scrub, water and vines in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/lis-l-land-cover-2018-2021-2024/"
+attribution = "LIS-L Land Cover, DAT and MECB, Luxembourg (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "capture", url = "https://download.data.public.lu/resources/lis-l-land-cover-2018-2021-2024/20261117-092119/landcover-vector-2018-2021-2024-gdb.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-use-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Fields, permanent crops, forest stands and open habitats in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/lis-l-land-use-2007-2015-2018-2021-2024/"
+attribution = "LIS-L Land Use, DAT and MECB, Luxembourg (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "capture", url = "https://download.data.public.lu/resources/lis-l-land-use-2007-2015-2018-2021-2024/20260928-070937/landuse-luxembourg-07-15-18-21-24.gdb.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "open-biotopes-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed open-land habitats and traditional orchard meadows in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/cadastre-des-biotopes-du-milieu-ouvert/"
+attribution = "Administration de la nature et des forêts, Luxembourg, OBK (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://download.data.public.lu/resources/cadastre-des-biotopes-du-milieu-ouvert/20261126-161444/obk-situation-2025.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "forest-biotopes-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed broadleaf stands, alluvial woods and woodland openings in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/cadastre-des-biotopes-du-milieu-forestier/"
+attribution = "Administration de la nature et des forêts, Luxembourg, WBK (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://download.data.public.lu/resources/cadastre-des-biotopes-du-milieu-forestier/20261127-102941/wbk-situation-2025.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surface lithology and alluvial deposits at 1:350 000 in Luxembourg"
+licence = "CC-BY-4.0"
+licence_url = "https://data.public.lu/fr/datasets/inspire-annex-ii-theme-geology-geologicunit-surfacegeology-1/"
+attribution = "Service géologique du Luxembourg, Géoportail, INSPIRE surfaceGeology, reclassified for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://download.data.public.lu/resources/inspire-annex-ii-theme-geology-geologicunit-surfacegeology-1/20261014-142839/ge.surfacegeology.gml" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "landscape-elements-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Agricultural hedges, copses, reed beds and ponds in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/elements-de-structures-du-paysage/"
+attribution = "Administration des services techniques de l’agriculture, Luxembourg, Éléments de structures du paysage (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://download.data.public.lu/resources/elements-de-structures-du-paysage/20260323-134259/elements-de-structures-du-paysage.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "flik-lu"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Eligible vineyard parcels in Luxembourg"
+licence = "CC0-1.0"
+licence_url = "https://data.public.lu/fr/datasets/referentiel-des-parcelles-flik/"
+attribution = "Administration des services techniques de l’agriculture, Luxembourg, FLIK 2026 (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://download.data.public.lu/resources/referentiel-des-parcelles-flik/20260112-132141/20260106-parcellesreference.zip" }
+extent = [5.72, 49.44, 6.54, 50.19]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "grpk-lt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed bare sand and open wetlands in Lithuania"
+licence = "CC-BY-4.0"
+licence_url = "https://www.geoportal.lt/geoportal/en/web/en/open-data#GRPK"
+attribution = "GRPK open reference cadastre, Construction Sector Development Agency (SSVA), adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://www.geoportal.lt/download/opendata/GRPK/GRPK_Open_SHP.zip" }
+extent = [20.9, 53.88, 26.84, 56.46]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "land-use-lt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Lithuanian temporary pasture and meadow parcels at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://www.geoportal.lt/metadata-catalog/catalog/search/resource/details.page?uuid=%7B5018BCFA-63F3-4504-82E9-8F65EE488A70%7D"
+attribution = "INSPIRE Existing Land Use, 2026 crop declarations, Agricultural Data Centre (ŽŪDC) and Construction Sector Development Agency (SSVA), adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://www.inspire-geoportal.lt/geoserver/lu/ows?service=WFS&version=2.0.0&request=GetFeature&typeNames=lu:LU.ExistingLandUseObject&outputFormat=SHAPE-ZIP&srsName=EPSG:3346&propertyName=geometry,versionid,specificlanduse_title&CQL_FILTER=specificlanduse_title%3D%27IV%20group%27%20AND%20versionid%20%3E%3D%20%272026-01-01%27%20AND%20versionid%20%3C%20%272027-01-01%27" }
+extent = [20.9, 53.88, 26.84, 56.46]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "natura-lt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Open semi-natural grassland, bog and woodland types in selected Lithuanian Natura sites"
+licence = "LicenseRef-Copernicus-CLMS"
+licence_url = "https://land.copernicus.eu/en/data-policy"
+attribution = "Natura 2000 land cover/use 2012 © European Union, Copernicus Land Monitoring Service, European Environment Agency, distributed by SSVA, adapted for TrailView (CLMS)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://www.geoportal.lt/mapproxy/rest/services/copernicus_Natura_2000/MapServer/1" }
+extent = [21.96, 54.22, 24.54, 56.40]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "soils-lt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Lithuanian surface sand texture on exposed ground at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.lt/datasets/2965/resource/16527"
+attribution = "Dirv_DR10LT soil survey, Agricultural Data Centre (ŽŪDC), distributed by Construction Sector Development Agency (SSVA), adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the producers, link the licence and identify modifications"
+fetch = { kind = "capture", url = "https://www.geoportal.lt/download/opendata/Dirv_DR10LT/Dirv_DR10LT.zip" }
+extent = [20.9, 53.88, 26.84, 56.46]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "cadastre-li"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed vineyards and exposed rock in Liechtenstein"
+licence = "LicenseRef-LLV-OGD"
+licence_url = "https://service.geo.llv.li/download/ogd.txt"
+attribution = "Amtliche Vermessung, Bodenbedeckung, Amt für Tiefbau und Geoinformation, Liechtensteinische Landesverwaltung, reclassified for TrailView"
+obligations = "Credit the source and distribute original and modified data under the same LLV OGD conditions"
+fetch = { kind = "http", url = "https://service.geo.llv.li/download/getfile.php?theme=av_{part}" }
+extent = [9.47, 47.04, 9.64, 47.28]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "habitats-li"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Dry grassland, wet grassland and field and riparian woody strips in Liechtenstein"
+licence = "LicenseRef-LLV-OGD"
+licence_url = "https://service.geo.llv.li/download/ogd.txt"
+attribution = "Naturinventar, Amt für Umwelt, Liechtensteinische Landesverwaltung, reclassified for TrailView"
+obligations = "Credit the source and distribute original and modified data under the same LLV OGD conditions"
+fetch = { kind = "http", url = "https://service.geo.llv.li/download/getfile.php?theme=NaturLandschaft_LI_V1" }
+extent = [9.47, 47.04, 9.64, 47.28]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "swisstlm3d-li"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "swissTLM3D alpine shrub woodland, exposed rock and boulder fields in Liechtenstein"
+licence = "LicenseRef-swisstopo-open-data"
+licence_url = "https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices"
+attribution = "© swisstopo"
+obligations = "Credit swisstopo"
+fetch = { kind = "capture", url = "https://data.geo.admin.ch/ch.swisstopo.swisstlm3d/swisstlm3d_2026-02/swisstlm3d_2026-02_2056_5728.gpkg.zip" }
+extent = [9.47, 47.04, 9.64, 47.28]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "physical-blocks-bg"
 kind = "data"
 group = "Land cover and imagery"
@@ -1882,6 +2182,208 @@ extent = [19.238, 39.64, 21.091, 42.662]
 version = "date"
 refresh = "manual"
 keep = "store"
+redistribute = true
+
+[[source]]
+id = "habitats-ro"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Romanian protected-area management plan polygons for scree, rock faces, grasslands and forest types"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ro/dataset/habitate-si-biotopuri"
+attribution = "Habitate și biotopuri, Ministerul Mediului, Apelor și Pădurilor, Romania, reclassified for TrailView"
+obligations = "Credit the ministry, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.ro/dataset/3b8ef28c-080a-4dee-b603-c6e7e37fa1f0/resource/132c406a-36c5-4262-9ada-140e7bacd7c9/download/habitatebiotopuri.gpkg" }
+extent = [20.50, 43.69, 28.88, 48.00]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "agricultural-use-ro"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Romanian LPIS 2026 use subdivisions for permanent pasture and hay ground"
+licence = "CC-BY-4.0"
+licence_url = "https://data.gov.ro/dataset/cat_fol_apia_2026"
+attribution = "Categorii de folosință teren agricol 2026, Agenția de Plăți și Intervenție pentru Agricultură, Romania, reclassified for TrailView"
+obligations = "Credit APIA, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.ro/dataset/cf97bdf9-9550-4e69-b47c-9ecef8f092d2/resource/efff110d-20f8-42cf-8860-408127a9ef1e/download/categorii_de_folosinta_2026.zip" }
+extent = [20.07, 43.53, 29.96, 48.28]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "cross-border-cover-ro"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "SPATIAL land-cover polygons in seven Romanian counties along the Bulgarian border, interpreted from 2011–13 imagery"
+licence = "LicenseRef-OGL-ROU-1.0"
+licence_url = "https://data.gov.ro/pages/licence"
+attribution = "Acoperirea terenurilor în aria transfrontalieră România–Bulgaria, Ministerul Dezvoltării Regionale și Administrației Publice, proiectul SPATIAL, reclassified for TrailView. Conține informații publice în baza Licenței pentru Guvernare Deschisă v1.0. https://data.gov.ro/dataset/acoperirea-terenurilor-aria-transfro-bg"
+obligations = "Give the source, OGL notice and dataset address, identify modifications and avoid suggesting official status"
+fetch = { kind = "http", url = "https://data.gov.ro/dataset/092425a1-90c6-4461-b1a6-6f5b0f72748f/resource/{part}" }
+extent = [21.95, 43.51, 29.02, 45.20]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "land-cover-md"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Moldova’s 2023 CORINE land cover at 1:100 000 for TrailView ground"
+licence = "LicenseRef-Copernicus-CLMS"
+licence_url = "https://data.europa.eu/api/hub/repo/datasets/19c64423-5996-4fd4-8237-993d6a31531c.rdf"
+attribution = "CORINE Land Cover 2023, Moldova, INGEOCAD and the Ministry of Environment, EU-funded EU4Environment Water & Data, © European Union, EEA, reclassified for TrailView"
+obligations = "Credit the source and EU funding, acknowledge EU ownership, identify modifications and avoid suggesting endorsement"
+fetch = { kind = "http", url = "https://geodata.gov.md/geoserver/corine/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=corine:clc_2023_aggregate&outputFormat=application%2Fjson&srsName=CRS:84&propertyName=geom,code&bbox={part},CRS:84" }
+extent = [26.60, 45.45, 30.24, 48.50]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "topo50-md"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed vegetation and exposed terrain in Moldova’s 1:50 000 digital base map"
+licence = "LicenseRef-MD-AGCC-no-conditions"
+licence_url = "https://geoportalinds.gov.md/geonetwork/srv/api/records/0dd09bd5-4a55-482f-9315-bdac307c506f/formatters/xml"
+attribution = "Harta digitală de bază 1:50 000, AGCC and INGEOCAD, Moldova, reclassified for TrailView"
+obligations = "The dataset record states “no conditions to access and use”"
+fetch = { kind = "http", url = "https://geodata.gov.md/geoserver/maps/wfs?service=WFS&version=2.0.0&request=GetFeature&outputFormat=application%2Fjson&srsName=CRS:84&propertyName=shape,layer_code&typeNames=maps:{part}" }
+extent = [26.60, 45.44, 30.25, 48.50]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "land-cover-mk-sar"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Forest groups, transitional scrub and dry grassland on Šar Planina in North Macedonia at 10 m"
+licence = "CC-BY-4.0"
+licence_url = "https://data.mendeley.com/datasets/3628s8bpff/2"
+attribution = "Šar Planina land cover v2 © Daniela Jovanovska, Staffordshire University (CC BY 4.0), reclassified for TrailView"
+obligations = "Credit Daniela Jovanovska, link the dataset and CC BY 4.0, and identify modifications"
+fetch = { kind = "http", url = "https://data.mendeley.com/public-api/zip/3628s8bpff/download/2" }
+extent = [20.6070, 41.6872, 21.2007, 42.2192]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-ua"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Named clay and igneous rock units in the national 1:1,000,000 geological survey"
+licence = "CC-BY-4.0"
+licence_url = "https://creativecommons.org/licenses/by/4.0/"
+attribution = "Overview geological maps of Ukraine, State Service of Geology and Subsoil of Ukraine (CC BY 4.0), reclassified and rasterized for TrailView."
+obligations = "Credit the geological service, link the licence and indicate modifications"
+fetch = { kind = "http", url = "https://data.gov.ua/dataset/a0bfef42-e614-44aa-9219-6a4af55081d6/resource/76d1cdd8-b9b3-4f98-817b-f88a634bf4a9/download/ogliadovi-geologichni-karti.zip" }
+extent = [22.1342, 44.3863, 40.2350, 52.3780]
+version = "digest"
+start = "51225e152bb5f7b70f6c28c7261cec73b26667b52d13c3c47e65a9597520dde6"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "geology-rs"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Constituent lithology of national geological units at 1:500,000"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Geology of Serbia 1:500,000, OneGeology, Ministry of Mining and Energy of the Republic of Serbia. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/geologija-srbije-1-500000-projekat-jedna-geologija-onegeology/20170213-135308/SRB_OpenData_Geology_xml_i_json.zip, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/geologija-srbije-1-500000-projekat-jedna-geologija-onegeology/20170213-135308/SRB_OpenData_Geology_xml_i_json.zip" }
+extent = [18.8149, 41.8525, 23.0065, 46.1901]
+version = "digest"
+start = "5bfcd8db3102761e4092384ccda91140f63724472792ef8b289fac06a2c3748b"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "state-land-rs-kraljevo"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Cadastral pasture, orchard and vineyard use on state land"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Kraljevo state land parcels, City of Kraljevo. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/zemljishte/20220207-033615/kraljevo-drzavnozemljiste-poli.geojson, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/zemljishte/20220207-033615/kraljevo-drzavnozemljiste-poli.geojson" }
+extent = [20.3405, 43.3912, 20.9536, 43.879]
+version = "digest"
+start = "4a4fae00176bed0b7780661828507453ea6e663241509bfa97eb25240b25db9b"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "orchards-rs-nis"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Cadastral orchard polygons for TrailView ground material"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Niš orchards, City of Niš. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/poljoprivreda/20210421-031439/votshnjatsi.geojson, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/poljoprivreda/20210421-031439/votshnjatsi.geojson" }
+extent = [21.7316, 43.2657, 22.1442, 43.4794]
+version = "digest"
+start = "1d553f33975de0b8c4eb58f0b151859f3cb98fabff00ae55fd14b3435ffae5e4"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "soils-rs-kraljevo"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Soil survey parent rock for local TrailView lithology"
+licence = "LicenseRef-Serbian-Open-Data"
+licence_url = "https://data.gov.rs/sr/terms/"
+attribution = "Kraljevo pedology, City of Kraljevo. Downloaded 2026-12-04 from https://data.gov.rs/s/resources/zemljishte/20220207-033635/kraljevo-pedologija-poli.geojson, reclassified and rasterized for TrailView."
+obligations = "Credit the publishing body, state the download date and URL, and identify modifications"
+fetch = { kind = "http", url = "https://data.gov.rs/s/resources/zemljishte/20220207-033635/kraljevo-pedologija-poli.geojson" }
+extent = [20.3243, 43.3883, 20.9618, 43.8813]
+version = "digest"
+start = "1e4164d26e255190f8a333de5834187a05cfb71304aae7fee4e075adc51a884f"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "vineyards-me"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Registered vineyard parcel footprints in Montenegro"
+licence = "CC-BY-4.0"
+licence_url = "https://zenodo.org/records/20748636"
+attribution = "MONTEVITIS Georeferenced Vineyard Parcel Dataset for Montenegro, University of Donja Gorica, University of Trás-os-Montes and Alto Douro, Racković et al. (CC BY 4.0), dissolved and reclassified for TrailView"
+obligations = "Credit the authors, link the dataset and CC BY 4.0, and identify modifications"
+fetch = { kind = "http", url = "https://zenodo.org/records/20748636/files/vector_files.zip" }
+extent = [18.5018, 41.9302, 20.0132, 43.4245]
+version = "digest"
+keep = "archive"
 redistribute = true
 
 [[source]]
@@ -2298,6 +2800,141 @@ keep = "archive"
 redistribute = true
 
 [[source]]
+id = "habitats-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Surveyed Ozols habitat polygons in Latvia for TrailView ground and sandstone exposures"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/aizsargajamas-dzivotnes-biotopi"
+attribution = "Dabas aizsardzības pārvalde, Ozols protected habitats (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "capture", url = "https://ozols.gov.lv/arcgis/rest/services/OZOLS_DABASDATI_PUB_DATU_APMAINA/MapServer/15" }
+extent = [20.9, 55.65, 28.25, 58.1]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "forest-register-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Latvian forest inventory subcompartments for TrailView forest type and open forest land"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/meza-valsts-registra-meza-dati"
+attribution = "Valsts meža dienests, Meža valsts reģistrs (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://data.gov.lv/dati/dataset/40014c0a-90f5-42be-afb2-fe3c4b8adf92/resource/{part}" }
+extent = [20.9, 55.65, 28.31, 58.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "bedrock-mt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of the Maltese Islands, bedrock at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://data.europa.eu/api/hub/search/datasets/d77e0103-1e8d-4b9b-a0f8-76efaf249996"
+attribution = "Geological Map of the Maltese Islands, Continental Shelf Department and British Geological Survey, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://haleconnect.com/ows/services/org.1261.b67296ce-b2e4-4a5b-8ca5-be7b28ad7c0f_wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=ge:MappedFeature&sortBy=gml:identifier&count=1000&startIndex={part}" }
+extent = [14.18, 35.78, 14.58, 36.09]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "deposits-mt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Geological Map of the Maltese Islands, superficial deposits at 1:10 000"
+licence = "CC-BY-4.0"
+licence_url = "https://data.europa.eu/api/hub/search/datasets/46ccb3ca-2b51-4ff5-884f-f4b95c098365"
+attribution = "Geological Map of the Maltese Islands, Continental Shelf Department and British Geological Survey, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://haleconnect.com/ows/services/org.1261.a04d7574-5686-4878-a892-401d42b622ee_wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=ge:MappedFeature&count=1000" }
+extent = [14.19, 35.80, 14.57, 36.07]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "land-use-mt"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Arable fields from Malta’s 10 m Land Use Attribute map 2021"
+licence = "CC-BY-4.0"
+licence_url = "https://data.europa.eu/api/hub/search/datasets/7f547b2b-147a-4242-bb20-23db3278aa16"
+attribution = "Land Use Attribute map 2021, Malta Planning Authority, adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the publisher, link the licence and identify modifications"
+fetch = { kind = "http", url = "https://malta.coverage.wetransform.eu/lua/ows?service=WCS&version=2.0.1&request=GetCoverage&coverageId=lua&format=image%2Ftiff" }
+extent = [14.15, 35.74, 14.63, 36.11]
+version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "deposits-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Latvian Quaternary deposits at 1:200 000 for surface lithology and exposed sand"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/kvartra-q-karte"
+attribution = "LVĢMC, Latvijas ģeoloģiskā karte. Kvartāra nogulumi (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "http", url = "https://geodata.lvgmc.lv/server/rest/services/Public/KvartaraKarte/MapServer/{part}/query?where=litologija%20IN%20%28%27Aluvi%C4%81lie%20nogulumi%27%2C%27Aluvi%C4%81lie%20deltas%20nogulumi%27%2C%27Eolie%20nogulumi%27%2C%27Eolie%20%20nogulumi%27%29%20OR%20sastavs%3D%27M%C4%81ls%27&outFields=litologija%2Csastavs&outSR=4326&geometryPrecision=6&maxAllowableOffset=4e-05&f=geojson" }
+extent = [20.65, 55.65, 28.25, 58.1]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "bedrock-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Latvian pre-Quaternary formations at 1:200 000 for TrailView lithology"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/latvijas-eoloisk-karte-pirmskvartra-nogulumu-karte-mrog-1-200000"
+attribution = "LVĢMC, Latvijas ģeoloģiskā karte. Pirmskvartāra nogulumi (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "capture", url = "https://geodata.lvgmc.lv/server/rest/services/Public/PamatiezuKarte200tk/MapServer/4" }
+extent = [20.9, 55.65, 28.25, 58.1]
+version = "date"
+refresh = "manual"
+keep = "store"
+redistribute = true
+
+[[source]]
+id = "topo50-lv"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Latvia’s second-edition 1:50 000 topographic land-use polygons for open sand and reedbeds"
+licence = "CC0-1.0"
+licence_url = "https://data.gov.lv/dati/dataset/topogrfisk-karte-mrog-1-50-000-2-izdevums1"
+attribution = "Latvijas Ģeotelpiskās informācijas aģentūra, Topogrāfiskā karte 1:50 000, 2. izdevums (CC0)"
+obligations = "None under CC0"
+fetch = { kind = "capture", url = "https://s3.storage.pub.lvdc.gov.lv/lgia-opendata/citi/1_50000_v2/1_50000_v2_arcgis_file_db.zip" }
+extent = [20.9, 55.65, 28.25, 58.1]
+version = "date"
+refresh = "manual"
+keep = "archive"
+redistribute = true
+
+[[source]]
 id = "habitats-is"
 kind = "data"
 group = "Land cover and imagery"
@@ -2374,6 +3011,23 @@ obligations = "Credit the authors and publisher, link CC BY 4.0 and identify mod
 fetch = { kind = "http", url = "https://atlas.lmi.is/heikir/downloadData/natt_j100v_austurland_1_utg_epsg_3057.zip" }
 extent = [-14.78, 64.58, -13.43, 65.41]
 version = "digest"
+keep = "archive"
+redistribute = true
+
+[[source]]
+id = "vegetation-is"
+kind = "data"
+group = "Land cover and imagery"
+used_by = ["trailview"]
+use = "Field-surveyed plant communities and bare substrates at 1:25 000 for TrailView ground"
+licence = "CC-BY-4.0"
+licence_url = "https://www.natt.is/en/resources/open-data"
+attribution = "Náttúrufræðistofnun Íslands, Gróðurkort, 2. útgáfa (2023), adapted for TrailView (CC BY 4.0)"
+obligations = "Credit the authors and publisher, link CC BY 4.0 and identify modifications"
+fetch = { kind = "capture", url = "https://atlas.lmi.is/heikir/downloadData/natt_g25v_2_utg_epsg_3057.zip" }
+extent = [-24.37, 63.31, -13.81, 66.57]
+version = "date"
+refresh = "manual"
 keep = "archive"
 redistribute = true
 

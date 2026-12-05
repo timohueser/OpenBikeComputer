@@ -1,0 +1,6 @@
+name = "TrailView south-apennines: Etna and the Nebrodi"
+kind = "box"
+# west, south, east, north
+box = [14.5, 37.65, 15.25, 38.1]
+countries = ["IT"]
+time_zone = "Europe/Rome"
