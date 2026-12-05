@@ -152,9 +152,10 @@ fn a_fill_that_meets_the_terrain_near_its_band_edge_fades_its_lift_with_no_creas
 
 #[test]
 fn a_guest_meets_its_host_at_the_host_core_edge_and_keeps_its_own_height_past_its_ramp() {
+    // The guest ends at a vertex of its host, as the bake joins every end that meets a way at grade.
     let mut guest = road(&[[0.0, 0.0], [0.0, -200.0]]);
     guest.z = vec![500.4; 2];
-    let c = ways(&[road(&[[-300.0, 0.0], [300.0, 0.0]]), guest], &|_, _| 500.0);
+    let c = ways(&[road(&[[-300.0, 0.0], [0.0, 0.0], [300.0, 0.0]]), guest], &|_, _| 500.0);
     assert!((c.h([-60.0, 0.0]).h - 500.0).abs() < 1e-9);
     // The records hold heights in f32.
     assert!((c.h([0.0, -60.0]).h - f64::from(500.4f32)).abs() < 1e-9);
@@ -803,4 +804,34 @@ fn a_rivers_water_ends_on_a_water_area_whose_ground_is_the_terrain() {
     }
     let steps: Vec<_> = c.scan().steps.into_iter().filter(|st| st.class != Class::Inside).collect();
     assert!(!steps.is_empty() && steps.iter().all(|st| st.class == Class::Named(Step::Area)), "{steps:?}");
+}
+
+#[test]
+fn a_footway_on_a_bed_with_a_road_blends_where_their_carriageways_overlap_and_steps_off_the_bed() {
+    // A footway 2.8 m beside a road, 3 cm above it: their carriageways overlap by 0.3 m. Both lie on one bed from
+    // x = -100 to 100 m.
+    let xs = [-300.0, -100.0, 100.0, 300.0];
+    let bed = vec![false, true, true, false];
+    let mut street = road(&xs.map(|x| [x, 0.0]));
+    street.level = bed.clone();
+    let mut walk = line("path", &[("highway", "footway")], &xs.map(|x| [x, 2.8]));
+    (walk.z, walk.level) = (vec![500.03; 4], bed);
+    let c = ways(&[street, walk], &|_, _| 500.0);
+    // The overlap on the bed is one blend face of the two lines, between their heights.
+    let q = c.q([0.0, 2.35]);
+    let id = find(&c.words, q).unwrap();
+    assert_eq!(records::label(&c.words, id)[0] >> 24, 3, "a blend face");
+    assert!((500.0..=500.03).contains(&c.h([0.0, 2.35]).h));
+    // Steps between the two lines stand off the bed only.
+    let s = c.scan();
+    let east = |p: [f64; 2]| (p[0] - c.q([0.0, 0.0])[0]) * mpu();
+    let between = |on_bed: bool| {
+        (s.steps.iter())
+            .filter(|st| st.class == Class::Named(Step::Unrelated) && (st.dh.abs() - 0.03).abs() < 0.005)
+            .filter(|st| (east(st.a).abs() < 90.0) == on_bed && east(st.a).abs() < 200.0)
+            .count()
+    };
+    assert_eq!(between(true), 0);
+    assert!(between(false) > 0);
+    assert_eq!(count(&s, Class::Unnamed), 0);
 }

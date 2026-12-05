@@ -289,6 +289,8 @@ pub struct Alignment {
     pub side: Vec<u8>,
     /// The sides of the segment from the vertex on with a sidewalk: 1 left, 2 right. 0 at the last vertex.
     pub walk: Vec<u8>,
+    /// Whether the vertex lies on a bed: a segment whose two ends have it lies at grade with the way beside it.
+    pub level: Vec<bool>,
 }
 
 /// The features of a zoom-13 tile's bytes after gzip, in the tile's order, with no vertex changed.
@@ -331,6 +333,7 @@ fn alignment(plan: RawPlan) -> Alignment {
         widen: plan.widen.iter().map(|&cm| cm as f64 / 100.0).collect(),
         side: plan.side,
         walk,
+        level: plan.level,
     }
 }
 

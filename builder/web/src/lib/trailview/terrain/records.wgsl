@@ -44,6 +44,7 @@ const M_BUILD_SHIFT: u32 = 21u;
 const M_BAND: u32 = 3u;
 const M_FILL: u32 = 4u;
 const M_SURFACE_SLOPE: u32 = 1u;
+const M_SURFACE_CARRIAGEWAY: u32 = 2u;
 const M_SURFACE_WATER: u32 = 9u;
 const M_SURFACE_BANK: u32 = 10u;
 const M_SURFACE_ZONE: u32 = 11u;
