@@ -39,7 +39,8 @@ test('the route page shows a stored route, renames, sends, opens in the planner,
   for (const [label, value] of [['Length', '22.2 km'], ['Climb', '400 m'], ['Time', '1h 7m'], ['Highest point', '700 m']]) {
     await expect(facts.locator('dl > div').filter({ hasText: label })).toContainText(value);
   }
-  await expect(facts).toContainText('km 0 · 11.1 km · 4 %');
+  await expect(facts.locator('.climb')).toContainText('km 0 · 11.1 km · 400 m up');
+  await expect(facts.locator('.climb .grade')).toHaveText('4 %');
   await expect(facts.locator('.stop')).toContainText('Viewpoint');
   await expect(facts.locator('.stop')).toContainText('km 11');
   await expect(facts).not.toContainText('Changed since the last save');

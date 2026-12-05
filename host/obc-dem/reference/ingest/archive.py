@@ -8,8 +8,8 @@ import numpy as np
 import rasterio
 from rasterio.warp import transform_bounds
 
-from .lattice import (DEGREE, MEAN_NODATA, NODATA, STEP, Refuse, TILE_PX, WGS84, Window, check_world,
-                      covering_window, tile_bounds, tile_window)
+from .lattice import (DEGREE, MEAN_NODATA, METRES_PER_DEGREE, NODATA, STEP, Refuse, TILE_PX, WGS84, Window,
+                      check_world, covering_window, tile_bounds, tile_window)
 from .pool import VOID, fill_gaps, open_raster, pool_onto_lattice, read_source, to_decimetres, to_int16
 from .sources.base import READABLE, Source, digest_of, placed, unpack
 
@@ -33,8 +33,6 @@ def priority_rank(key: str) -> int:
     return PRIORITY.index(key) if key in PRIORITY else len(PRIORITY)
 
 
-# Metres of one degree of latitude.
-METRES_PER_DEGREE = 111_320.0
 # The pixels of a tile at the rows and columns `SAMPLE` modulo `SAMPLES`, counted from the south and
 # the west: the bias samples of `obc_dem::planner::samples`.
 SAMPLE, SAMPLES = 32, 64
@@ -115,8 +113,10 @@ def pool_tile(rasters: list[Path], source: Source, ti: int, tj: int):
     total = np.zeros((TILE_PX, TILE_PX), dtype="float64")
     count = np.zeros((TILE_PX, TILE_PX), dtype="int64")
     covered = []
+    blend = math.ceil(source.blend_m / source.resolution_m) if source.blend_m else 0
+    facts = (source.grid_crs(), source.void, blend)
     for path in rasters:
-        values, src_transform, src_crs, bounds, _ = read_source(path, source.grid_crs(), source.void)
+        values, src_transform, src_crs, bounds, _ = read_source(path, *facts)
         check_world(bounds, str(path))
         window = covering_window(bounds, pad=1)
         row0, row1 = max(window.row0, tile.row0), min(window.row0 + window.rows, top)
@@ -133,7 +133,7 @@ def pool_tile(rasters: list[Path], source: Source, ti: int, tj: int):
         covered.append((path, into))
     for path, into in covered:
         if (count[into] == 0).any():
-            values, src_transform, src_crs, _, _ = read_source(path, source.grid_crs(), source.void)
+            values, src_transform, src_crs, _, _ = read_source(path, *facts)
             fill_gaps(maximum[into], total[into], count[into], (values, src_transform, src_crs),
                       lattice_part(tile, into))
     if not count.any():
