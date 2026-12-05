@@ -1047,27 +1047,6 @@ pub(crate) async fn run_app(
                 }
             }
         }
-        // The scan reads one bounded step per pass, so the spinner turns, Back reaches the app, and
-        // the dog is fed between steps. A scan the rider left is dropped here with nothing open.
-        if let Some(token) = dfu_scan.as_ref().map(|scanning| scanning.token) {
-            use obc_app::dfu::DfuOutcome;
-            if !app.dfu_scan_wanted(token) {
-                dfu_scan = None;
-            } else if let Some(verdict) = crate::dfu::step_scan(flat, &mut dfu_scan) {
-                // Park the validated ref for the confirm's install and answer the app with just the
-                // report.
-                let outcome = match verdict {
-                    Ok(staged) => {
-                        let report = crate::dfu::scan_report(&mut shared.lock().await.settings, &staged);
-                        cached_staged = Some(staged);
-                        DfuOutcome::ScanFinished { token, report }
-                    }
-                    Err(error) => DfuOutcome::ScanFailed { token, error },
-                };
-                RideExec::deliver(&mut exec.outcomes.dfu, outcome, "dfu");
-            }
-        }
-
         // One lexical block owns the store guard. The settings save, the card reconcile, the
         // per-frame sources and the map render all run under it, and the block's close is the
         // guard's death — before the present phase below, so a BLE object operation waits behind at
@@ -1078,6 +1057,30 @@ pub(crate) async fn run_app(
             let mut store_guard = shared.lock().await;
             let t_store = Instant::now();
             let SharedSettings { settings: settings_store } = &mut *store_guard;
+
+            // The update scan reads one bounded step per pass, so the spinner turns, Back reaches
+            // the app, and the dog is fed between steps. A scan the rider left is dropped here with
+            // nothing open.
+            if let Some(token) = dfu_scan.as_ref().map(|scanning| scanning.token) {
+                use obc_app::dfu::DfuOutcome;
+                if !app.dfu_scan_wanted(token) {
+                    dfu_scan = None;
+                } else if map_uploading {
+                    // The upload owns the card; the scan goes on when it ends.
+                } else if let Some(verdict) = crate::dfu::step_scan(flat, &mut dfu_scan) {
+                    // Park the validated ref for the confirm's install and answer the app with
+                    // just the report.
+                    let outcome = match verdict {
+                        Ok(staged) => {
+                            let report = crate::dfu::scan_report(settings_store, &staged);
+                            cached_staged = Some(staged);
+                            DfuOutcome::ScanFinished { token, report }
+                        }
+                        Err(error) => DfuOutcome::ScanFailed { token, error },
+                    };
+                    RideExec::deliver(&mut exec.outcomes.dfu, outcome, "dfu");
+                }
+            }
 
             // The bounded operations the previous pass decided. They run at the top of the store
             // phase because that is where the work they name lives: a catalog re-read must precede
@@ -3050,9 +3053,9 @@ pub(crate) async fn run_app(
             || display.overlay_owed()
             || overlay_span.is_some();
         // The app's deadline, plus the reasons to come straight back: the plan's `immediate`, the
-        // update scan's next step, and the executor's own `owed`. An outstanding store round trip takes the short animation cadence
-        // instead, because spinning at full speed against a commit that runs for hundreds of
-        // milliseconds would starve the task answering it.
+        // update scan's next step, and the executor's own `owed`. An outstanding store round trip
+        // takes the short animation cadence instead, because spinning at full speed against a
+        // commit that runs for hundreds of milliseconds would starve the task answering it.
         let immediate = immediate || peak_view.busy() || dfu_scan.is_some();
         let visit_immediate = visit.immediate(&NAV_STORE_REPLY, immediate || exec.owed());
         let next_ms = if visit_immediate {

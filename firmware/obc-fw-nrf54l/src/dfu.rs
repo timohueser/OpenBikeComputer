@@ -40,7 +40,7 @@ use obc_link::flat::{self as wire, wire::PackageRef};
 use obc_storage::flat::source::StoreSource;
 use obc_storage::flat::{
     BlockRun, DisplayName, EntryFlags, EntryMeta, FlatStore, Mutation, ObjectId, ObjectKind, PutSource, Revision,
-    Store as _, MAX_RANGES,
+    Store as _, StoreError, MAX_RANGES,
 };
 
 use crate::flat_store::{FlatCard, Outcome, Reply, Request, Writer};
@@ -220,10 +220,10 @@ impl StageIo for FlatStage<'_> {
     }
 }
 
-/// Image bytes one ride-loop pass feeds to the scan. The app scans at about 240 KiB/s on the board,
-/// so a step costs about 33 ms: half a spinner frame, which keeps the needle near its cadence and
-/// answers Back within a step.
-const SCAN_STEP_BYTES: u32 = 8 * 1024;
+/// Image bytes one ride-loop pass feeds to the scan: sized so that a step stays within the 100 ms
+/// a press may wait for the loop (`NAV_BURST_MS` in `ride.rs`), and the per-step reopen of the
+/// package stays a small share of the step.
+const SCAN_STEP_BYTES: u32 = 24 * 1024;
 
 /// The package a scan reads: the one a remote request named, or the newest staged one.
 fn resolve_package(store: &Flat, requested: Option<PackageRef>) -> Result<PackageRef, ScanError> {
@@ -250,9 +250,13 @@ fn with_stage<R>(
     body: impl FnOnce(&mut FlatStage<'_>) -> Result<R, ScanError>,
 ) -> Result<R, ScanError> {
     let (id, revision) = (ObjectId(package.id.0), Revision(package.revision.0));
-    store
-        .with_source(id, Some(revision), |source| body(&mut FlatStage { store, source, id, revision }))
-        .map_err(|_| ScanError::Io)?
+    store.with_source(id, Some(revision), |source| body(&mut FlatStage { store, source, id, revision })).map_err(
+        |error| match error {
+            // Removed or replaced since the scan began: the store's writer runs on another task.
+            StoreError::NotFound => ScanError::Missing,
+            _ => ScanError::Io,
+        },
+    )?
 }
 
 /// Read and validate the staged package end to end in one call: an install with no preceding scan.
@@ -504,7 +508,7 @@ pub(crate) async fn run_install(
         // Fallback: an install with no preceding scan. Read and CRC the package now.
         None => match scan_package(store, None) {
             Ok(staged) => {
-                // The CRC pass over a 900 KB package takes seconds; pet before the reserve.
+                // The CRC pass over the package takes seconds; pet before the reserve.
                 pet(wdt);
                 staged
             }

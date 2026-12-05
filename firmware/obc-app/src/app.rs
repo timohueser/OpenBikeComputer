@@ -6209,6 +6209,9 @@ mod tests {
         };
         let token = open(&mut app);
         assert!(app.dfu_scan_wanted(token));
+        let _ = app.ui.stack.push(Screen::Passkey(crate::screen::PasskeyScreen::new(PERMIT, 123_456)));
+        assert!(app.dfu_scan_wanted(token), "a card over the wait keeps it");
+        app.ui.stack.pop();
         app.apply_gesture(Gesture::Back);
         assert!(!app.dfu_scan_wanted(token), "Back ends it");
 

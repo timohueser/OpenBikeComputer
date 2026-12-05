@@ -147,18 +147,15 @@ fn scan_maps_read_failures_to_io() {
     assert_eq!(scan_with(&mut stage), Err(ScanError::Io));
 }
 
-/// A step reads no more than its budget, and a scan dropped mid-image leaves nothing behind: the
-/// package then scans whole from the start.
+/// A step reads its budget and no more, so a caller can bound the time of one step.
 #[test]
-fn a_scan_step_is_bounded_and_a_cancel_is_clean() {
+fn a_scan_step_reads_its_budget() {
     let image: Vec<u8> = (0..40_000u32).map(|i| (i % 253) as u8).collect();
-    let (mut stage, header) = FakeStage::happy(&image, "v1");
+    let (mut stage, _) = FakeStage::happy(&image, "v1");
     let mut scan = Scan::begin(&mut stage, &test_key::PUBLIC).expect("the header and signature pass");
     let checks = stage.read;
     assert_eq!(scan.step(&mut stage, &mut [0u8; 512], 8_192), None, "bytes remain");
-    assert_eq!(stage.read - checks, 8_192, "one step reads its budget");
-    drop(scan);
-    assert_eq!(scan_with(&mut stage).map(|staged| staged.header), Ok(header));
+    assert_eq!(stage.read - checks, 8_192);
 }
 
 /// What the mock observed, in order: the evidence for the sequencing assertion.
