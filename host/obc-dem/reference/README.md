@@ -32,16 +32,24 @@ uv run --group terrain-reference python3 host/obc-dem/reference/ingest.py \
 | --- | --- |
 | `lattice.py` | Integer microdegrees: the grid, `Window`, tile ids, and the refusals for a box the lattice cannot hold. |
 | `pool.py` | One source raster in, the lattice maximum and mean out: voids, the pooling rule and the fill of a coarse source. |
-| `archive.py` | Tiles, `PRIORITY`, the per-pixel fold, the pooling of one tile, and the deliveries on disk. |
+| `archive.py` | Tiles, `PRIORITY`, the pooling of one tile, and the deliveries on disk. |
+| `outline.py` | The polygons of a model's areas, and the pixels of a tile that each model holds in the fold. |
 | `sources/` | One module per country, one row per product. `base.py` is what an adapter is; `__init__.py` is the `SOURCES` registry. |
 | `cli.py` | The `fetch` and `index-terrain` steps. |
 
 An adapter has one job: `fetch(bbox, workdir) -> list[Path]`, rasters in any CRS and dtype.
 The shared tail turns voids, the row's `void` and heights outside −500 m to 9 000 m into
-absence, and pools pixel centres onto the lattice tile.
+absence, and pools pixel centres onto the lattice tile. An undeclared value outside that range
+also voids the heights within 10 m of it: a server that resamples, such as IGN's WMS, blends its
+void into the heights at the edge of its coverage, and the end of that ramp is plausible.
 
 `PRIORITY` in `ingest/archive.py` orders the sources, finest and best-maintained first. The fold
 is per pixel: a better source keeps its own pixels and leaves the others' pixels in its gaps.
+A service can answer heights abroad that are not its survey, such as IGN's over Spain, a hundred
+metres off. So a model with `areas` holds no pixel outside their `geofabrik-poly` polygons, which
+the prepare passes as `--outline`. Those polygons reach about a kilometre past a border, so
+neighbours overlap; there a pixel belongs to the country whose polygon it lies deeper in, and a
+model abroad only fills where the models of that country have no height.
 
 Refused by name: a box at the antimeridian or outside the world box, a scaled band, an ESRI ASCII
 or XYZ grid whose row names no `grid_epsg`, and a vertical datum `ORTHOMETRIC` in `sources/base.py`

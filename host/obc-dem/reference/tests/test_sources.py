@@ -1304,10 +1304,10 @@ class FrenchBil(unittest.TestCase):
     def test_the_raw_float32_band_becomes_a_placed_geotiff(self):
         """The bytes carry no header, so the size and the box the request stated place them."""
 
-        # A plausible alpine range, so the only void in the raster is the sentinel.
+        # A plausible alpine range, so the only void in the raster is IGN's.
         ramp = np.arange(self.py * self.px, dtype="<f4") % 250_000 / 100.0
         heights = ramp.reshape(self.py, self.px).astype("<f4")
-        heights[7, 11] = fr_module.IGN_VOID
+        heights[100, 100:104] = (-99999.0, -72311.1, -4712.3, -400.0)
         self.answer(heights.tobytes())
 
         with TemporaryDirectory() as directory:
@@ -1315,7 +1315,7 @@ class FrenchBil(unittest.TestCase):
             with rasterio.open(path) as src:
                 self.assertEqual((src.width, src.height), (self.px, self.py))
                 self.assertEqual(src.crs, ingest.WGS84)
-                self.assertEqual(src.nodata, fr_module.IGN_VOID)
+                self.assertIsNone(src.nodata)
                 west, south, east, north = src.bounds
                 self.assertAlmostEqual(west, BOX[0], places=9)
                 self.assertAlmostEqual(north, BOX[3], places=9)
@@ -1323,12 +1323,13 @@ class FrenchBil(unittest.TestCase):
                 self.assertAlmostEqual(south, BOX[1], places=9)
                 # Row 0 of the answer is the north edge, which is where a GeoTIFF wants it.
                 self.assertEqual(src.read(1)[0, 0], heights[0, 0])
-                self.assertEqual(src.read(1)[7, 11], fr_module.IGN_VOID)
 
-            # And the tail turns that sentinel into absence, like any other void.
-            values, _, _, _, voided = ingest.read_source(path)
-            self.assertEqual(values[7, 11], ingest.VOID)
-            self.assertAlmostEqual(voided, 1 / (self.px * self.py), places=9)
+            # IGN blends its void into the heights at the edge of its coverage: −400 m passes the
+            # plausible range, so the tail voids every height within 10 m of an implausible value.
+            values, _, _, _, voided = ingest.read_source(path, None, self.source.void, self.source.resolution_m)
+            self.assertEqual(values[100, 103], ingest.VOID)
+            self.assertTrue((values[90:111, 90:113] == ingest.VOID).all())
+            self.assertAlmostEqual(voided, 21 * 23 / (self.px * self.py), places=9)
 
     def test_an_answer_that_is_not_the_band_is_refused_with_what_came_back(self):
         """A WMS answers an error as XML with a 200, so the length is the only tell."""

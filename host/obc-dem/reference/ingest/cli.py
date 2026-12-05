@@ -29,6 +29,7 @@ from .archive import (MEAN, coarse, local_rasters, padded, pixel_digest, pool_ti
                       write_raster)
 from .lattice import (BLOCK_PX, BLOCK_TILES, MEAN_NODATA, NODATA, TILE_PX, Refuse, block_path, block_window,
                       check_world, covering_window, in_block, tile_bounds, tile_window)
+from .outline import shares
 from .sources import SOURCES, ManualSource
 
 
@@ -40,8 +41,10 @@ def registered(key: str):
 
 def command_fetch(args) -> int:
     """One block of a version of `terrain`, for `obc data source prepare`: each tile `<ti>-<tj>=<keys>`
-    of `--block`, its models (keys joined by commas) pooled onto the lattice and folded worst first,
-    so that the best model with a height holds each pixel. It writes `18/<bi>/<bj>.tif`, the maximum,
+    of `--block`, its models (keys joined by commas) pooled onto the lattice and folded, so that the
+    best model with a height holds each pixel. A model with an `--outline <key>=<polygon file>` holds
+    no pixel outside it, and of a pixel of another country only where no model of that country has a
+    height (`outline.shares`). It writes `18/<bi>/<bj>.tif`, the maximum,
     and `mean/18/<bi>/<bj>.tif`, the mean; then `<bi>-<bj>.tiles`, the sources of each tile with a
     height, best first, its bias samples (`samples`) and the files its models lack (`missing`); then
     `<bi>-<bj>.mean.sha256` and `<bi>-<bj>.sha256`, the digests of their pixels. Where no model has a height in the block it
@@ -72,6 +75,12 @@ def command_fetch(args) -> int:
             raise Refuse(f"{text} is not <ti>-<tj>=<keys> of a tile of block {args.block}")
         check_world(tile_bounds(ti, tj), text)
         tiles[ti, tj] = keys.split(",")
+    outlines = {}
+    for text in args.outline:
+        key, _, path = text.partition("=")
+        if not key or not path:
+            raise Refuse(f"--outline {text} is not <key>=<polygon file>")
+        outlines.setdefault(key, []).append(path)
     blocks = {MEAN: np.full((BLOCK_PX, BLOCK_PX), MEAN_NODATA, "int32"),
               "": np.full((BLOCK_PX, BLOCK_PX), NODATA, "int16")}
     made = {}
@@ -81,17 +90,23 @@ def command_fetch(args) -> int:
             source = np.full((TILE_PX, TILE_PX), -1, "int8")
             missing = []
             ranked = sorted(set(keys), key=priority_rank)
-            for rank in reversed(range(len(ranked))):
-                model = registered(ranked[rank])
-                pooled = pool_model(model, ti, tj, work / f"{ti:04}-{tj:04}" / ranked[rank], shared)
+            # Each pixel takes the model with the lowest order that has a height there: its rank where
+            # the pixel is of its country, its rank after every model of that country elsewhere.
+            order = np.full((TILE_PX, TILE_PX), 2 * len(ranked), "int16")
+            held_by = shares(outlines, ranked, ti, tj)
+            for rank, key in enumerate(ranked):
+                model = registered(key)
+                pooled = pool_model(model, ti, tj, work / f"{ti:04}-{tj:04}" / key, shared)
                 missing += [f"{model.key} {name}" for name in model.missing]
                 if pooled is None:
                     continue
-                for root, tile, nodata in (("", pooled[0], NODATA), (MEAN, pooled[1], MEAN_NODATA)):
-                    held = tile != nodata
+                first, anywhere = held_by[key]
+                ours = np.where(first, rank, rank + len(ranked))
+                held = (pooled[0] != NODATA) & anywhere & (ours < order)
+                order[held] = ours[held]
+                source[held] = rank
+                for root, tile in (("", pooled[0]), (MEAN, pooled[1])):
                     blocks[root][into][held] = tile[held]
-                    if root == "":
-                        source[held] = rank
             if (source >= 0).any() or missing:
                 made[f"{ti:04}/{tj:04}"] = {"sources": [key for k, key in enumerate(ranked) if (source == k).any()],
                                             "samples": samples(blocks[MEAN][into]),
@@ -290,6 +305,8 @@ def main(argv=None) -> int:
     fetch.add_argument("--work", required=True, help="where the raw rasters go; removed at the end")
     fetch.add_argument("--out", required=True, help="where the pooled block goes")
     fetch.add_argument("--shared", help="what the blocks of one prepare share; default: inside --work")
+    fetch.add_argument("--outline", action="append", default=[], metavar="KEY=POLY",
+                       help="a polygon file of the areas of a model, once per area")
     fetch.set_defaults(run=command_fetch)
 
     tiles = commands.add_parser("index-terrain", help="index.json of a version of terrain, for obc data")

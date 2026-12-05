@@ -3,6 +3,10 @@
 IGN publishes the high-resolution elevation grid through `image/x-bil;bits=32`, which is
 the band and nothing else: no header, no CRS, no nodata. So this is the one adapter that
 assembles its own GeoTIFF, from the size and the box it asked for.
+
+The GeoTIFF declares no nodata either. IGN's void is −99999, and the WMS resamples it into the
+heights at the edge of its coverage, so it stays an undeclared implausible value: the tail voids
+the heights beside one (`pool.BLEND_M`).
 """
 
 import urllib.parse
@@ -14,10 +18,6 @@ from rasterio.io import MemoryFile
 from ..lattice import Refuse
 from .protocols import TiledService, output_size
 from .base import http_get, redact
-
-# The sentinel IGN puts where RGE ALTI has no ground. The tail drops anything below
-# −500 m anyway; this is here so the assembled raster declares a nodata of its own.
-IGN_VOID = -99999.0
 
 
 class BilWmsSource(TiledService):
@@ -49,7 +49,7 @@ class BilWmsSource(TiledService):
         west, south, east, north = box
         profile = {
             "driver": "GTiff", "height": py, "width": px, "count": 1, "dtype": "float32",
-            "crs": "EPSG:4326", "nodata": IGN_VOID,
+            "crs": "EPSG:4326",
             "transform": rasterio.transform.from_bounds(west, south, east, north, px, py),
         }
         with MemoryFile() as memory:
