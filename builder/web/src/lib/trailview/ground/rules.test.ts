@@ -91,11 +91,13 @@ describe('the rules of the ground', () => {
         expect(slot(SLOT.shapes)).toEqual([1.5, 1, 4, 0]);
     });
 
-    it("gives each material its clumps, the region's where it names them", () => {
-        const SLOT = slots(vocabulary), clumps = (look: Region['look'], v = vocabulary) => packRulesOn([{ ...region, look }], v, 180)[4 * (SLOT.traits + 1) + 1];
-        expect(clumps(region.look)).toBe(0);
-        const rough = { ...vocabulary, materials: vocabulary.materials.map(m => (m.id === 'heath' ? { ...m, clumps: 0.75 } : m)) };
-        expect(clumps(region.look, rough)).toBe(0.75);
-        expect(clumps({ ...region.look, materials: { heath: { clumps: 0.25 } } }, rough)).toBe(0.25);
+    it("gives each material its clumps and stones, the region's where it names them", () => {
+        const SLOT = slots(vocabulary), trait = (k: number) => (look: Region['look'], v = vocabulary) => packRulesOn([{ ...region, look }], v, 180)[4 * (SLOT.traits + 1) + k];
+        const clumps = trait(1), stones = trait(3);
+        expect([clumps(region.look), stones(region.look)]).toEqual([0, 0]);
+        const rough = { ...vocabulary, materials: vocabulary.materials.map(m => (m.id === 'heath' ? { ...m, clumps: 0.75, stones: 0.5 } : m)) };
+        expect([clumps(region.look, rough), stones(region.look, rough)]).toEqual([0.75, 0.5]);
+        const named = { ...region.look, materials: { heath: { clumps: 0.25, stones: 0.125 } } };
+        expect([clumps(named, rough), stones(named, rough)]).toEqual([0.25, 0.125]);
     });
 });
