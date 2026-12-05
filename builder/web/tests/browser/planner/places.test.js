@@ -40,6 +40,13 @@ test('a mark opens the popup of its place, or a list of its places, under the pi
   const centre = async locator => { const { x, y, width, height } = await locator.boundingBox(); return [x + width / 2, y + height / 2]; };
   const over = ([x, y], selector) => page.evaluate(([x, y, selector]) => !!document.elementFromPoint(x, y)?.closest(selector), [x, y, selector]);
 
+  // A pin takes the place of the mark that opened its popup, so Escape gives the focus to the map.
+  await page.keyboard.press('Enter');
+  await expect(popup).toContainText('Town fountain');
+  await expect(fountain).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.maplibregl-canvas')).toBeFocused();
+
   await fountain.click();
   await expect(popup).toContainText('Town fountain');
   const order = await marks.evaluate(root => ({
