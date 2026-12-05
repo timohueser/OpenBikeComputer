@@ -159,7 +159,7 @@ def projected_box(box, epsg: int):
 BUSY = (b"[Interceptor]",)
 
 
-def raster_bytes(url: str, what: str) -> bytes:
+def raster_bytes(url: str, what: str, turn=None) -> bytes:
     """One raster from a service, or a refusal that quotes what came back instead.
 
     Every service here answers an error as an XML document with a 200, so the only way to
@@ -173,7 +173,7 @@ def raster_bytes(url: str, what: str) -> bytes:
             raise OSError(f"the service asks to wait: {body[:300].decode('utf-8', 'replace')}")
         decode_tiff(body)
 
-    body = http_get(url, what=what, check=check)
+    body = http_get(url, what=what, check=check, turn=turn)
     if body[:4] not in TIFF_MAGIC:
         # These services answer an error with a 200 and an XML document that quotes the
         # request, token and all, so the body is redacted like any other message.
@@ -200,7 +200,7 @@ class TiledService(Source):
     """A service that answers one box at a time, cached per request in the work directory.
 
     `gap` is the least time between the starts of two requests of the whole prepare, for a server
-    that refuses a burst; a retry waits its own, longer delay. It needs the shared directory, which
+    that refuses a burst; a retry waits its own, longer delay, and then its turn. It needs the shared directory, which
     every block of a prepare has. `cap` is the largest request side in pixels, below
     `MAX_PIXELS` for a gateway that times out a large request.
     """
@@ -313,9 +313,8 @@ class TiledService(Source):
         url = self.url(box)
         if url is None:
             return None
-        self.wait_turn()
         credential = self.credential.query() if self.credential else ""
-        return raster_bytes(url + credential, f"{self.key} {box}")
+        return raster_bytes(url + credential, f"{self.key} {box}", self.wait_turn)
 
     def wait_turn(self) -> None:
         """Wait until `gap` has passed since any block of the prepare started a request of this row."""

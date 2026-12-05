@@ -753,6 +753,25 @@ class Fold(unittest.TestCase):
         self.assertEqual(tile[200, 880], 2)
         self.assertEqual(tile[5, 700], nodata, "`fr` fills no hole of `es` in Spain")
 
+    def test_a_regional_model_in_one_of_two_tiles_changes_no_owner_at_their_edge(self):
+        """Perl: Germany's border runs on east from 8.01°, and the polygon of `de-rp` reaches only a
+        patch of the western tile. Germany claims only that patch, so `fr`, whose polygon covers
+        both tiles, holds the rest of Germany on both sides of the edge."""
+
+        west, south, _, north = ingest.tile_bounds(4812, 4223)
+        with TemporaryDirectory() as directory:
+            directory = Path(directory)
+            patch = (west + 0.02, west + 0.04, south + 0.033, north)
+            outlines = {"fr": [str(boxes(directory / "fr.poly", WORLD))],
+                        "de-rp": [str(boxes(directory / "de-rp.poly", patch))]}
+            borders = {"fr": str(boxes(directory / "fr.border", (west - 1, west + 0.01, south - 1, north + 1))),
+                       "de": str(boxes(directory / "de.border", (west + 0.01, west + 1, south - 1, north + 1)))}
+            one = ingest.outline.held(outlines, borders, ["fr", "de-rp"], 4812, 4223)
+            two = ingest.outline.held(outlines, borders, ["fr"], 4812, 4224)
+        self.assertEqual([one["fr"][900, 1023], two["fr"][900, 0]], [True, True])
+        # Column 469 is 0.030° east of the tile's west edge, inside the patch.
+        self.assertEqual([one["de-rp"][200, 469], one["fr"][200, 469]], [True, False])
+
     def test_a_model_with_areas_and_no_outline_or_border_is_refused(self):
         """Without them such a model would hold every pixel of its tiles, abroad too."""
 

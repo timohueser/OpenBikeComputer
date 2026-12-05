@@ -228,9 +228,10 @@ format.
   within one tile height (about 7 km) of a bounding box from `land-polygons`.
 - A box or a `geofabrik-poly` polygon of a leaf of the region selects each block it meets that
   contains a model tile. A version of everything selects every block with a model tile.
-  A run keeps the version of each polygon source and extract that its first run read. A version
-  makes each block of its region from each model with a tile in it, also from a model of a country
-  that the region does not name. So the pixels of a block do not depend on the region.
+  A run keeps the version of each polygon source and extract that its first run read: the newest
+  version whose files the store holds, else the newest upstream. A version makes each block of its
+  region from each model with a tile in it, also from a model of a country that the region does not
+  name. So the pixels of a block do not depend on the region.
   Each other block of the version before stays in `reused`; the manifest names the scopes of the
   versions before in `extends`. The review counts the two pools of the blocks that the boxes of the
   region meet, and `index.json`; for a region with a `geofabrik` leaf, `files` is `null`. The review
@@ -251,9 +252,10 @@ format.
   <ti:04>-<tj:04>=<keys> … --outline <key>=<polygon file> … --border <country>=<border file> …`
   pools the rasters of each model of each tile of the block onto the lattice in one pass, and folds
   the models of the tile by `PRIORITY`: the best model with a height holds each pixel. A model with
-  `areas` holds no pixel outside the `geofabrik-poly` polygons of its areas, and inside them holds
-  a pixel inside its country's border or inside no border of the countries of the tile's models;
-  inside two borders, the models of both hold it. The program refuses such a model without its
+  `areas` holds no pixel outside the `geofabrik-poly` polygons of its areas. A country claims the
+  pixels inside its border that a polygon of one of its models of the tile holds; a model holds a
+  pixel that its country claims or that no country claims, and where two claims overlap, the models
+  of both hold it. The program refuses such a model without its
   `--outline` or its country's `--border`. For a row with `blend_m`, a height within that distance
   of a value outside −500 m to 9 000 m that the raster does not declare as nodata is void. Before it
   uses a model whose row has a `summit`, the program pools the tiles near that summit and refuses

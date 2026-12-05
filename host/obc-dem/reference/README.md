@@ -50,14 +50,17 @@ is per pixel: a better source keeps its own pixels and leaves the others' pixels
 A service can answer heights abroad that are not its survey, such as IGN's over Spain, a hundred
 metres off. So a model with `areas` holds no pixel outside their `geofabrik-poly` polygons, which
 the prepare passes as `--outline`. Those polygons reach past a border by under 100 m to over 2 km,
-so the country's OSM border decides between neighbours: a model holds a pixel inside its country's
-border, or inside no border of the countries of the tile's models, such as in Belgium, Andorra or
-at sea. A country counts only through a model of the tile: in Saarland and Schleswig-Holstein,
-which no German model covers, France and Denmark keep their polygons' strip by rank.
-`ingest.py border` reads the `admin_level=2` relation from the Geofabrik extracts of the country,
-once per prepare, and the blocks get the file as `--border`. It refuses a ring that the extracts
-hold in part. OSM keeps both claims on the summit of Mont Blanc, so there the models of France and
-Italy both hold, by rank.
+so the country's OSM border decides between neighbours. A country claims the pixels inside its
+border that the polygon of one of its models holds; a model holds a pixel that its country claims,
+or that no country claims, such as in Belgium, Andorra or at sea. No German model covers Saarland,
+Schleswig-Holstein, Brandenburg, Berlin, Hamburg or Bremen, so France, Denmark and Poland keep the
+strip of their polygons in the first three by rank. A model counts only in the tiles that meet its
+`extent` box, so where its polygon reaches past the box, the owner can change at a tile edge; in
+the borders built so far that is only at sea. `ingest.py border` reads the `admin_level=2`
+relation from the Geofabrik extracts of the country, the newest that the store holds, once per
+prepare, and the blocks get the file as `--border`. It refuses a ring that the extracts hold in
+part. OSM keeps both claims on the summit of Mont Blanc, so there the models of France and Italy
+both hold, by rank.
 
 Refused by name: a box at the antimeridian or outside the world box, a scaled band, an ESRI ASCII
 or XYZ grid whose row names no `grid_epsg`, and a vertical datum `ORTHOMETRIC` in `sources/base.py`

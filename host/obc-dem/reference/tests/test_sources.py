@@ -10,6 +10,7 @@ import gzip
 import http.client
 import io
 import json
+import math
 import os
 import sys
 import time
@@ -1299,7 +1300,12 @@ class FrenchBil(unittest.TestCase):
         self.addCleanup(lambda: setattr(fr_module, "http_get", real))
 
     def answer(self, body):
-        fr_module.http_get = lambda url, what=None: body
+        def get(url, what=None, turn=None):
+            if turn:
+                turn()
+            return body
+
+        fr_module.http_get = get
 
     def test_the_raw_float32_band_becomes_a_placed_geotiff(self):
         """The bytes carry no header, so the size and the box the request stated place them."""
@@ -1326,7 +1332,7 @@ class FrenchBil(unittest.TestCase):
 
             # IGN blends its void into the heights at the edge of its coverage: −400 m passes the
             # plausible range, so the row voids every height within 10 m of an implausible value.
-            blend = round(self.source.blend_m / self.source.resolution_m)
+            blend = math.ceil(self.source.blend_m / self.source.resolution_m)
             values, _, _, _, voided = ingest.read_source(path, None, self.source.void, blend)
             self.assertEqual(values[100, 103], ingest.VOID)
             self.assertTrue((values[90:111, 90:113] == ingest.VOID).all())
@@ -1344,7 +1350,7 @@ class FrenchBil(unittest.TestCase):
         self.assertIn(f"{self.px}x{self.py} float32", message)
         self.assertIn("LayerNotDefined", message)
 
-    def test_the_requests_of_all_blocks_start_a_second_apart(self):
+    def test_the_requests_of_all_blocks_start_more_than_a_second_apart(self):
         """IGN states 1 request per second, and the blocks of a prepare are processes that share a folder."""
 
         self.answer(np.zeros((self.py, self.px), "<f4").tobytes())
@@ -1356,7 +1362,7 @@ class FrenchBil(unittest.TestCase):
             self.source.request(BOX)
             self.source.request(BOX)
         self.assertEqual(len(waits), 1)
-        self.assertGreater(waits[0], 0.9)
+        self.assertGreater(waits[0], 1.1)
 
     def test_the_request_asks_for_bil_with_the_box_latitude_first(self):
         """WMS 1.3.0 on a geographic CRS states the box latitude first, and a swapped box
@@ -1568,9 +1574,12 @@ class Registry(unittest.TestCase):
         ingest.sources.base.RETRY_DELAYS = (0,)
         self.addCleanup(setattr, ingest.sources.base, "RETRY_DELAYS", real)
 
-        body = ingest.sources.base.http_get(f"http://127.0.0.1:{flaky.server_address[1]}/x", what="flaky")
+        turns = []
+        body = ingest.sources.base.http_get(f"http://127.0.0.1:{flaky.server_address[1]}/x", what="flaky",
+                                            turn=lambda: turns.append(len(calls)))
         self.assertEqual(body, b"II*\x00ok")
         self.assertEqual(calls, ["gzip", "gzip"])
+        self.assertEqual(turns, [0, 1], "the retry waits its turn too")
 
     def test_a_body_the_server_cuts_short_is_retried(self):
         attempts = []
