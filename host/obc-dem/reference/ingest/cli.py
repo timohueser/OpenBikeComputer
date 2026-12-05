@@ -31,6 +31,7 @@ from .lattice import (BLOCK_PX, BLOCK_TILES, MEAN_NODATA, NODATA, TILE_PX, Refus
                       check_world, covering_window, in_block, tile_bounds, tile_window)
 from .outline import shares
 from .sources import SOURCES, ManualSource
+from .sources.base import registry
 
 
 def registered(key: str):
@@ -42,13 +43,13 @@ def registered(key: str):
 def command_fetch(args) -> int:
     """One block of a version of `terrain`, for `obc data source prepare`: each tile `<ti>-<tj>=<keys>`
     of `--block`, its models (keys joined by commas) pooled onto the lattice and folded, so that the
-    best model with a height holds each pixel. A model with an `--outline <key>=<polygon file>` holds
-    no pixel outside it, and of a pixel of another country only where no model of that country has a
-    height (`outline.shares`). It writes `18/<bi>/<bj>.tif`, the maximum,
-    and `mean/18/<bi>/<bj>.tif`, the mean; then `<bi>-<bj>.tiles`, the sources of each tile with a
-    height, best first, its bias samples (`samples`) and the files its models lack (`missing`); then
-    `<bi>-<bj>.mean.sha256` and `<bi>-<bj>.sha256`, the digests of their pixels. Where no model has a height in the block it
-    writes only the empty `<bi>-<bj>.none`.
+    best model with a height holds each pixel. A model whose row has `areas` needs the polygon file of
+    each as `--outline <key>=<polygon file>`: it holds no pixel outside them, and of a pixel of
+    another country only where no model of that country has a height (`outline.shares`). It writes
+    `18/<bi>/<bj>.tif`, the maximum, and `mean/18/<bi>/<bj>.tif`, the mean; then `<bi>-<bj>.tiles`,
+    the sources of each tile with a height, best first, its bias samples (`samples`) and the files its
+    models lack (`missing`); then `<bi>-<bj>.mean.sha256` and `<bi>-<bj>.sha256`, the digests of
+    their pixels. Where no model has a height in the block it writes only the empty `<bi>-<bj>.none`.
 
     The raw rasters of a tile go to `--work` and go when the tile is pooled; `--work` is removed at
     the end whatever happens, so disk holds only the rasters of the tiles that run and the store
@@ -81,6 +82,11 @@ def command_fetch(args) -> int:
         if not key or not path:
             raise Refuse(f"--outline {text} is not <key>=<polygon file>")
         outlines.setdefault(key, []).append(path)
+    unbounded = sorted({key for keys in tiles.values() for key in keys
+                        if key in SOURCES and key not in outlines and registry(key).get("areas")})
+    if unbounded:
+        raise Refuse(f"{', '.join(unbounded)}: a model with `areas` holds only their polygons; give each "
+                     "polygon file as --outline <key>=<file>")
     blocks = {MEAN: np.full((BLOCK_PX, BLOCK_PX), MEAN_NODATA, "int32"),
               "": np.full((BLOCK_PX, BLOCK_PX), NODATA, "int16")}
     made = {}

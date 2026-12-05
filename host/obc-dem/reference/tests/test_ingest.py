@@ -8,6 +8,7 @@ carry a one-pixel rock tower without spreading it over its neighbours.
 """
 
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -142,6 +143,15 @@ def block_problems(path, bi, bj, pool="max"):
     problems += [f"transform is {moved} degrees off the lattice"] if moved > 1e-9 else []
     rest = tile_problems(path, 4 * bi, 4 * bj, pool)
     return problems + [line for line in rest if not line.startswith(("size", "transform"))]
+
+
+def outline(directory, key, west=-180.0, east=180.0, south=-85.0, north=85.0):
+    """The `--outline` of `key`: a polygon file of one box, the whole world unless a test narrows it."""
+
+    corners = [(west, south), (east, south), (east, north), (west, north), (west, south)]
+    path = Path(directory) / f"{key}.poly"
+    path.write_text("\n".join([key, "1", *(f"   {x} {y}" for x, y in corners), "END", "END"]) + "\n")
+    return ["--outline", f"{key}={path}"]
 
 
 class ArchiveCase(unittest.TestCase):
@@ -299,6 +309,24 @@ class Pool(ArchiveCase):
                 maximum, _ = ingest.pool_tile([raster], ingest.SOURCES[key], ti, tj)
                 self.assertEqual(bool((maximum == 0).any()), zeros)
                 self.assertIn(round(PLATEAU), set(np.unique(maximum).tolist()))
+
+    def test_only_a_row_that_blends_voids_the_heights_beside_an_undeclared_void(self):
+        """Madeira's sea is a plain −999 beside real cliffs; IGN's WMS blends its void into the
+        heights beside it, so only its row voids them, here the 10 source columns next to it."""
+
+        values = plateau_with_tower()
+        values[:, :100] = -999.0
+        raster = source_raster(self.root / "source.tif", values)
+        ti, tj, _, _ = archive_pixel(grid(), TOWER_ROW, TOWER_COL)
+        held = {}
+        for key in ("pt-30", "fr"):
+            maximum, _ = ingest.pool_tile([raster], ingest.SOURCES[key], ti, tj)
+            held[key] = int((maximum != ingest.NODATA).sum())
+        values[:, :110] = np.nan
+        maximum, _ = ingest.pool_tile([source_raster(self.root / "narrower.tif", values, nodata=np.nan)],
+                                      ingest.SOURCES["pt-30"], ti, tj)
+        self.assertEqual(held["fr"], int((maximum != ingest.NODATA).sum()))
+        self.assertGreater(held["pt-30"], held["fr"])
 
     def test_a_scaled_band_is_refused_by_name(self):
         """A band with a scale or an offset is centimetres or worse, not metres."""
@@ -460,7 +488,7 @@ class Fetch(ArchiveCase):
             ti, tj = (int(part) for part in tiles[0].split("-"))
             block = f"{ti // 4:04}-{tj // 4:04}"
         code = ingest.main(["fetch", *(f"{tile}={key}" for tile in tiles), "--block", block,
-                            "--work", str(self.root / "work"), "--out", str(out)])
+                            *outline(self.root, key), "--work", str(self.root / "work"), "--out", str(out)])
         return code, sorted(str(path.relative_to(out)) for path in out.rglob("*") if path.is_file())
 
     def serve(self, service):
@@ -666,7 +694,9 @@ class Fold(unittest.TestCase):
 
         with TemporaryDirectory() as directory, unittest.mock.patch.object(ingest.cli, "pool_model", pooled):
             out = Path(directory) / "out"
-            self.assertEqual(ingest.main(["fetch", "4812-4223=fr,it,es,it-21", "--block", "1203-1055",
+            # One polygon for all: every pixel is in every outline, so rank decides it, as before outlines.
+            outlines = [arg for key in ("fr", "it", "es", "it-21") for arg in outline(directory, key)]
+            self.assertEqual(ingest.main(["fetch", "4812-4223=fr,it,es,it-21", "--block", "1203-1055", *outlines,
                                           "--work", str(Path(directory) / "work"), "--out", str(out)]), 0)
             with rasterio.open(ingest.block_path(out, 1203, 1055)) as src:
                 self.assertEqual(src.read(1)[window(4812, 4223)][0, :4].tolist(), [1, 2, 3, nodata])
@@ -687,12 +717,8 @@ class Fold(unittest.TestCase):
             return heights, np.where(heights == nodata, ingest.MEAN_NODATA, heights.astype("int32") * 10)
 
         with TemporaryDirectory() as directory, unittest.mock.patch.object(ingest.cli, "pool_model", pooled):
-            outlines = []
-            for key, west, east in (("fr", 8.0, 8.366), ("es", 8.346, 8.7)):
-                corners = [(west, 46.0), (east, 46.0), (east, 47.5), (west, 47.5), (west, 46.0)]
-                path = Path(directory) / f"{key}.poly"
-                path.write_text("\n".join([key, "1", *(f"   {x} {y}" for x, y in corners), "END", "END"]) + "\n")
-                outlines += ["--outline", f"{key}={path}"]
+            outlines = [*outline(directory, "fr", 8.0, 8.366, 46.0, 47.5),
+                        *outline(directory, "es", 8.346, 8.7, 46.0, 47.5)]
             out = Path(directory) / "out"
             self.assertEqual(ingest.main(["fetch", "4812-4223=fr,es", "--block", "1203-1055", *outlines,
                                           "--work", str(Path(directory) / "work"), "--out", str(out)]), 0)
@@ -701,6 +727,15 @@ class Fold(unittest.TestCase):
         # The columns 100, 440, 600 and 900 are at 8.330°, 8.351°, 8.362° and 8.381°.
         self.assertEqual(tile[500, [100, 440, 600, 900]].tolist(), [1, 1, 2, 2])
         self.assertEqual(tile[5, [600, 900]].tolist(), [1, nodata])
+
+    def test_a_model_with_areas_and_no_outline_is_refused(self):
+        """Without its polygons such a model would hold every pixel of its tiles, abroad too."""
+
+        with TemporaryDirectory() as directory, unittest.mock.patch("sys.stderr", new_callable=io.StringIO) as said:
+            code = ingest.main(["fetch", "4812-4223=fr,es", "--block", "1203-1055", *outline(directory, "es"),
+                                "--work", str(Path(directory) / "work"), "--out", str(Path(directory) / "out")])
+        self.assertEqual(code, 1)
+        self.assertIn("ingest: fr: a model with `areas`", said.getvalue())
 
 
 class Summit(unittest.TestCase):

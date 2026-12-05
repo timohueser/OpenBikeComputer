@@ -20,17 +20,13 @@ import rasterio
 from rasterio.crs import CRS
 from rasterio.warp import transform_bounds
 
-from ..lattice import Refuse, WGS84
+from ..lattice import METRES_PER_DEGREE, Refuse, WGS84
 from ..pool import read_source
 from .base import MOST_MISSING, TIFF_MAGIC, Source, decode_tiff, each, http_get, pace, redact
 
 # One request per sub-box. A failed 4000 x 4000 request wastes far more time than four
 # 2000 x 2000 ones, and every service here caps the pixels it will answer with.
 MAX_PIXELS = 2000
-
-# Metres per degree of latitude. The longitude span is this times the cosine of the
-# latitude, which is only used to size a request, never to place a pixel.
-METRES_PER_DEGREE = 111320.0
 
 # Requests of one block in flight at once, chosen by the owner after the Environment Agency blocked
 # a prepare that ran 4: Defra asks bulk downloads for one at a time. A server sees this times the
@@ -317,10 +313,15 @@ class TiledService(Source):
         url = self.url(box)
         if url is None:
             return None
-        if self.gap and self.shared is not None:
-            pace(self.shared / "pace" / self.key, self.gap)
+        self.wait_turn()
         credential = self.credential.query() if self.credential else ""
         return raster_bytes(url + credential, f"{self.key} {box}")
+
+    def wait_turn(self) -> None:
+        """Wait until `gap` has passed since any block of the prepare started a request of this row."""
+
+        if self.gap and self.shared is not None:
+            pace(self.shared / "pace" / self.key, self.gap)
 
     def url(self, box) -> str | None:
         raise NotImplementedError

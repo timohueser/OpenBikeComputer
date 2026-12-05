@@ -5,8 +5,9 @@ the band and nothing else: no header, no CRS, no nodata. So this is the one adap
 assembles its own GeoTIFF, from the size and the box it asked for.
 
 The GeoTIFF declares no nodata either. IGN's void is −99999, and the WMS resamples it into the
-heights at the edge of its coverage, so it stays an undeclared implausible value: the tail voids
-the heights beside one (`pool.BLEND_M`).
+heights at the edge of its coverage: the end of that ramp is plausible, as deep as −478 m, and lies
+up to 4 m from the last implausible value. So −99999 stays an undeclared implausible value, and the
+row voids the heights within `blend_m` of one.
 """
 
 import urllib.parse
@@ -40,6 +41,7 @@ class BilWmsSource(TiledService):
 
     def request(self, box) -> bytes:
         px, py = output_size(box, self.resolution_m, f"{self.key} {box}")
+        self.wait_turn()
         raw = http_get(self.url(box), what=f"{self.key} {box}")
         if len(raw) != px * py * 4:
             text = raw[:400].decode("utf-8", "replace").replace("\n", " ").strip()
@@ -63,4 +65,7 @@ FR = BilWmsSource(
     "Licence Ouverte / Open Licence", "NGF-IGN69",
     url="https://data.geopf.fr/wms-r/wms",
     layer="ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES",
+    blend_m=10.0,
+    # IGN states 1 request per second (`x-ratelimit-limit-second`); the gap holds it across blocks.
+    gap=1.0,
 )
