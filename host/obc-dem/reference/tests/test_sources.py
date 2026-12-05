@@ -10,6 +10,7 @@ import gzip
 import http.client
 import io
 import json
+import math
 import os
 import sys
 import time
@@ -1299,15 +1300,20 @@ class FrenchBil(unittest.TestCase):
         self.addCleanup(lambda: setattr(fr_module, "http_get", real))
 
     def answer(self, body):
-        fr_module.http_get = lambda url, what=None: body
+        def get(url, what=None, turn=None):
+            if turn:
+                turn()
+            return body
+
+        fr_module.http_get = get
 
     def test_the_raw_float32_band_becomes_a_placed_geotiff(self):
         """The bytes carry no header, so the size and the box the request stated place them."""
 
-        # A plausible alpine range, so the only void in the raster is the sentinel.
+        # A plausible alpine range, so the only void in the raster is IGN's.
         ramp = np.arange(self.py * self.px, dtype="<f4") % 250_000 / 100.0
         heights = ramp.reshape(self.py, self.px).astype("<f4")
-        heights[7, 11] = fr_module.IGN_VOID
+        heights[100, 100:104] = (-99999.0, -72311.1, -4712.3, -400.0)
         self.answer(heights.tobytes())
 
         with TemporaryDirectory() as directory:
@@ -1315,7 +1321,7 @@ class FrenchBil(unittest.TestCase):
             with rasterio.open(path) as src:
                 self.assertEqual((src.width, src.height), (self.px, self.py))
                 self.assertEqual(src.crs, ingest.WGS84)
-                self.assertEqual(src.nodata, fr_module.IGN_VOID)
+                self.assertIsNone(src.nodata)
                 west, south, east, north = src.bounds
                 self.assertAlmostEqual(west, BOX[0], places=9)
                 self.assertAlmostEqual(north, BOX[3], places=9)
@@ -1323,12 +1329,14 @@ class FrenchBil(unittest.TestCase):
                 self.assertAlmostEqual(south, BOX[1], places=9)
                 # Row 0 of the answer is the north edge, which is where a GeoTIFF wants it.
                 self.assertEqual(src.read(1)[0, 0], heights[0, 0])
-                self.assertEqual(src.read(1)[7, 11], fr_module.IGN_VOID)
 
-            # And the tail turns that sentinel into absence, like any other void.
-            values, _, _, _, voided = ingest.read_source(path)
-            self.assertEqual(values[7, 11], ingest.VOID)
-            self.assertAlmostEqual(voided, 1 / (self.px * self.py), places=9)
+            # IGN blends its void into the heights at the edge of its coverage: −400 m passes the
+            # plausible range, so the row voids every height within 10 m of an implausible value.
+            blend = math.ceil(self.source.blend_m / self.source.resolution_m)
+            values, _, _, _, voided = ingest.read_source(path, None, self.source.void, blend)
+            self.assertEqual(values[100, 103], ingest.VOID)
+            self.assertTrue((values[90:111, 90:113] == ingest.VOID).all())
+            self.assertAlmostEqual(voided, 21 * 23 / (self.px * self.py), places=9)
 
     def test_an_answer_that_is_not_the_band_is_refused_with_what_came_back(self):
         """A WMS answers an error as XML with a 200, so the length is the only tell."""
@@ -1341,6 +1349,20 @@ class FrenchBil(unittest.TestCase):
         message = str(refusal.exception)
         self.assertIn(f"{self.px}x{self.py} float32", message)
         self.assertIn("LayerNotDefined", message)
+
+    def test_the_requests_of_all_blocks_start_more_than_a_second_apart(self):
+        """IGN states 1 request per second, and the blocks of a prepare are processes that share a folder."""
+
+        self.answer(np.zeros((self.py, self.px), "<f4").tobytes())
+        waits = []
+        self.addCleanup(setattr, self.source, "shared", None)
+        sleep = unittest.mock.patch.object(ingest.sources.base.time, "sleep", waits.append)
+        with TemporaryDirectory() as directory, sleep:
+            self.source.shared = Path(directory)
+            self.source.request(BOX)
+            self.source.request(BOX)
+        self.assertEqual(len(waits), 1)
+        self.assertGreater(waits[0], 1.1)
 
     def test_the_request_asks_for_bil_with_the_box_latitude_first(self):
         """WMS 1.3.0 on a geographic CRS states the box latitude first, and a swapped box
@@ -1552,9 +1574,12 @@ class Registry(unittest.TestCase):
         ingest.sources.base.RETRY_DELAYS = (0,)
         self.addCleanup(setattr, ingest.sources.base, "RETRY_DELAYS", real)
 
-        body = ingest.sources.base.http_get(f"http://127.0.0.1:{flaky.server_address[1]}/x", what="flaky")
+        turns = []
+        body = ingest.sources.base.http_get(f"http://127.0.0.1:{flaky.server_address[1]}/x", what="flaky",
+                                            turn=lambda: turns.append(len(calls)))
         self.assertEqual(body, b"II*\x00ok")
         self.assertEqual(calls, ["gzip", "gzip"])
+        self.assertEqual(turns, [0, 1], "the retry waits its turn too")
 
     def test_a_body_the_server_cuts_short_is_retried(self):
         attempts = []

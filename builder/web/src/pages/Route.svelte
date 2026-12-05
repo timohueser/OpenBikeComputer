@@ -17,7 +17,7 @@
     import { hasEndpoints, planTitle, planView } from '../lib/planner/editor';
     import { downloadPlan, isPlan, newPlan } from '../lib/planner/library';
     import type { RoutePlace } from '../lib/planner/place-index';
-    import { routeFacts, routePins, type Climb } from '../lib/planner/route-facts';
+    import { routeFacts, routePins } from '../lib/planner/route-facts';
     import { LegCache } from '../lib/planner/route-legs';
     import { calculateLine, routingKey, type RoutingLine } from '../lib/planner/routing';
     import { router } from '../lib/router.svelte';
@@ -56,12 +56,6 @@
     const pins = $derived(plan && summary ? routePins(plan.trip, lineCoordinates(summary), line) : []);
     const changed = $derived(!!plan && !!line && (!summary || Math.abs(planView(plan.trip, line).summary.distance * 1000 - summary.lengthM) > summary.lengthM / 100));
     const focus = $derived(part ?? day);
-    const climbShare = (climb: Climb): [number, number] => {
-        const total = planView(plan!.trip, line!).total;
-        return [climb.from / total, climb.to / total];
-    };
-    /** The climb that is the selected part. */
-    const opened = $derived(part && line ? facts?.climbs.find(climb => climbShare(climb).every((end, i) => Math.abs(end - part![i]) < 1e-9)) : undefined);
 
     $effect(() => {
         const target = id;
@@ -149,8 +143,8 @@
     {/snippet}
     {#snippet left()}
         {#if plan}
-            <Facts {summary} trip={plan.trip} {line} {facts} {error} {changed} {opened}
-                onopen={climb => part = climb ? climbShare(climb) : null} />
+            <Facts {summary} trip={plan.trip} {line} {facts} {error} {changed} {part}
+                onpart={next => part = next} bind:hover />
         {:else}
             <Card>
                 <p>This route cannot be read.</p>
@@ -164,7 +158,7 @@
     {/snippet}
     {#if plan && summary}
         {#key id}<Rows {summary} trip={plan.trip} {line} failed={!!error} {facts} {pins} mark={share} onpoint={next => share = next ?? undefined}
-            {part} onpart={next => part = next} onhover={next => hover = next} onday={next => day = next}
+            {part} onpart={next => part = next} bind:hover onday={next => day = next}
             bind:routePlaces bind:litPlaces bind:openPlaceId />{/key}
     {/if}
     {#if sharing && summary}<Share {library} {id} {name} {summary} onClose={() => sharing = false} />{/if}
