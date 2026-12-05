@@ -133,6 +133,8 @@ of the route package, also in `maps/overlays.json`.
 A feature starts at the lower mode minimum zoom of its overlay index feature, at most zoom 14. The
 planner shows access from the `MODE_minzoom` of its travel mode. A line names only the routes that
 start at or below the tile zoom. Lines with equal properties join where exactly two of them meet.
+At zoom 14 a line on a road of the basemap has the points of the basemap's line of that road, and no
+point that the basemap left out, so the two lines meet at every zoom of the planner.
 The `routes` layer of a tile holds each route that its lines name. A tile with no features is
 absent.
 
