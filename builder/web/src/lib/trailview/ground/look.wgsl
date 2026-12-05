@@ -79,6 +79,8 @@ const COVER_SNOW: u32 = 6u;
 const COVER_WATER: u32 = 7u;
 const COVER_WETLAND: u32 = 8u;
 const COVER_MOSS: u32 = 10u;
+// The pixel size in metres past which loose ground shows no grain: there its stones carry it.
+const GRAIN_M: f32 = 0.5;
 
 // Pages per layer side of the ground textures.
 const GROUND_SIDE: i32 = 4;
@@ -811,6 +813,18 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     }
     let mottle = 0.14 * (n15 - 0.5) * (1.0 - smoothstep(4.0, 16.0, footprint)) + (0.22 * n25 + 0.12 * n08 - 0.17) * (1.0 - smoothstep(0.3, 2.0, footprint));
     var albedo = g.albedo * (1.0 + mottle);
+    // The grain of loose ground, as strong as its stones share: specks of 3 and 12 cm at the feet, and of 25 and 80 cm
+    // where a pixel spans less than GRAIN_M. Each fades to its mean once a pixel spans it on the surface: on a bank the
+    // map's noise runs down the slope in streaks.
+    let traits = rule(region, slot_traits() + i32(g.material));
+    if (traits.a > 0.0 && surface_size < GRAIN_M) {
+        let stony = min(1.7 * traits.a, 1.0) * (1.0 - road.cover);
+        var grain = 0.3 * (noise(world / 0.25) - 0.5) * (1.0 - smoothstep(0.08, 0.3, surface_size)) + 0.2 * (n08 - 0.5) * (1.0 - smoothstep(0.2, GRAIN_M, surface_size));
+        if (DETAIL && surface_size < 0.12) {
+            grain += 0.5 * (noise(world / 0.03) - 0.5) * (1.0 - smoothstep(0.01, 0.03, surface_size)) + 0.45 * (noise(world / 0.11 + 3.0) - 0.5) * (1.0 - smoothstep(0.04, 0.12, surface_size));
+        }
+        albedo *= 1.0 + stony * grain;
+    }
     // Tussocks and low shrubs, more in some stretches about 60 m across than in others: tufts about 1 m,
     // shrubs about 3 m and thickets about 15 m across on the mottle's highs, and bushes 1 to 5 m long,
     // each darker and more olive than the sward. Each fades to its mean once a pixel spans it. The ground
@@ -900,7 +914,8 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     let end = ROCK_REACH_M * look.screen.w;
     if (far > (1.0 - ROCK_HANDOFF) * end) {
         let rise = sqrt(max(1.0 - drawn.z * drawn.z, 0.0)) / max(drawn.z, 0.1);
-        albedo = mix(albedo, rock_seen(relative / far, n), rocks_painted(s, vec4u(g.material, g.lithology, region, 0u), rise, far, end, footprint));
+        let cell = vec4u(g.material, g.lithology, region, 0u);
+        albedo = mix(albedo, rock_seen(relative / far, n, rock_colour(cell, g.albedo)), rocks_painted(s, cell, rise, far, end, footprint));
     }
     albedo = mix(albedo, road.colour, road.cover * (1.0 - road.share));
     let cut_rock = road.shaped * coarse_steep * (1.0 - spread_step(CUT_ROCK_ALL, CUT_ROCK_NONE, fine_z, drawn.w));
