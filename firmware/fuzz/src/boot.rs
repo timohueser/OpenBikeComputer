@@ -2,7 +2,7 @@
 //! boot-state page, decide, and run the install engine until it stops asking for the card again.
 //!
 //! The bootloader is never updated in the field, so this target also holds the engine to what it
-//! promises about the app slot: it writes only inside the slot, only after the flash marker, and
+//! promises about the app slot: it writes only inside the slot, only after an attempt line, and
 //! an outcome that boots the old app leaves the slot untouched.
 
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use obc_dfu::engine::{self, InstallRetries, RRAM_LINE_LEN};
 use obc_dfu::{
     crc32, decide, encode_stage_header, sp_geometry, validate_stage, verdict, BootDecision, BootState, Extent,
     ImageHeader, InstallIo, IoError, LastOutcome, Outcome, OutcomeKind, Slot, StagedRef, APP_SLOT_BASE, APP_SLOT_LEN,
-    HEADER_LEN, MAX_EXTENTS, PAD_BYTE, PAGE_LEN, SD_BLOCK_LEN, STAGE_HEADER_LEN, STAGE_LEN,
+    ATTEMPT_LINES, HEADER_LEN, MAX_EXTENTS, PAD_BYTE, PAGE_LEN, SD_BLOCK_LEN, STAGE_HEADER_LEN, STAGE_LEN,
 };
 
 use crate::Input;
@@ -23,10 +23,11 @@ const ARM_ABANDON_ROUNDS: u32 = 10;
 const RAM_CARVE: usize = 20_480;
 /// The bootloader retries a touched slot for ever; the harness stops after this many rounds.
 const ROUNDS: u32 = 16;
-/// The CRC frame of the page and the two marker lines behind it.
+/// The CRC frame of the page, and the two banks of attempt lines at its end.
 const FRAME: usize = 512;
-const INSTALL_MARKER: usize = PAGE_LEN - 2 * RRAM_LINE_LEN;
-const ROLLBACK_MARKER: usize = PAGE_LEN - RRAM_LINE_LEN;
+const BANK_LEN: usize = ATTEMPT_LINES * RRAM_LINE_LEN;
+const INSTALL_BANK: usize = PAGE_LEN - 2 * BANK_LEN;
+const ROLLBACK_BANK: usize = PAGE_LEN - BANK_LEN;
 
 pub fn run(data: &[u8]) {
     let mut input = Input(data);
@@ -48,7 +49,7 @@ struct Io<'a> {
     placed: BTreeMap<u32, [u8; SD_BLOCK_LEN]>,
     flash: Vec<u8>,
     state: Option<BootState>,
-    /// The slot must not be written before the marker when the page's marker line was clear.
+    /// The slot must not be written before an attempt line when the page's lines were clear.
     must_mark: bool,
     marked: bool,
     slot_writes: u32,
@@ -116,7 +117,7 @@ impl InstallIo for Io<'_> {
         assert!(addr.is_multiple_of(RRAM_LINE_LEN as u32), "a slot write at {addr:#x}");
         assert!(!data.is_empty() && data.len().is_multiple_of(RRAM_LINE_LEN), "a slot write of {} bytes", data.len());
         let offset = Self::in_slot(addr, data.len());
-        assert!(self.marked || !self.must_mark, "the slot was written before the flash marker");
+        assert!(self.marked || !self.must_mark, "the slot was written before an attempt line");
         self.slot_writes += 1;
         self.op()?;
         if self.flash.len() < offset + data.len() {
@@ -136,7 +137,8 @@ impl InstallIo for Io<'_> {
     }
 
     fn mark_flash_started(&mut self, offset: u32) -> Result<(), IoError> {
-        assert!(offset as usize == INSTALL_MARKER || offset as usize == ROLLBACK_MARKER, "a marker at {offset}");
+        let offset = offset as usize;
+        assert!(offset >= INSTALL_BANK && offset.is_multiple_of(RRAM_LINE_LEN), "an attempt line at {offset}");
         self.op()?;
         self.marked = true;
         Ok(())
@@ -178,15 +180,13 @@ fn boot(page: &[u8; PAGE_LEN], io: &mut Io<'_>) -> (BootState, Outcome) {
     (state, outcome)
 }
 
-fn blank_page(frame: &[u8], markers: u8) -> [u8; PAGE_LEN] {
+/// `lines` sets as many install lines as its low nibble says and rollback lines as its high one.
+fn blank_page(frame: &[u8], lines: u8) -> [u8; PAGE_LEN] {
     let mut page = [0u8; PAGE_LEN];
     let n = frame.len().min(FRAME);
     page[..n].copy_from_slice(&frame[..n]);
-    if markers & 1 != 0 {
-        page[INSTALL_MARKER..INSTALL_MARKER + RRAM_LINE_LEN].fill(0xFF);
-    }
-    if markers & 2 != 0 {
-        page[ROLLBACK_MARKER..].fill(0xFF);
+    for (bank, set) in [(INSTALL_BANK, lines & 0x0F), (ROLLBACK_BANK, lines >> 4)] {
+        page[bank..bank + (set as usize).min(ATTEMPT_LINES) * RRAM_LINE_LEN].fill(0xFF);
     }
     page
 }
@@ -194,10 +194,10 @@ fn blank_page(frame: &[u8], markers: u8) -> [u8; PAGE_LEN] {
 /// The page as the input gives it, over a card as the input gives it. `sealed` re-stamps the
 /// page's CRC, so the mutation reaches the tags, flags and counts behind it.
 fn page(input: &mut Input<'_>, sealed: bool) {
-    let markers = input.u8();
+    let lines = input.u8();
     let fault = input.u16();
     let frame_len = input.u16() as usize % (FRAME + 1);
-    let mut page = blank_page(input.take(frame_len), markers);
+    let mut page = blank_page(input.take(frame_len), lines);
     if sealed {
         let blob_len = u32::from_le_bytes([page[8], page[9], page[10], page[11]]) as usize;
         if (4..=FRAME).contains(&blob_len) {
@@ -235,7 +235,7 @@ fn staged(input: &mut Input<'_>) -> StagedRef {
 /// Any state the encoder can express, over a card as the input gives it: the lengths, the extent
 /// chains and the header fields are the input's, and every CRC of the page is right.
 fn encoded(input: &mut Input<'_>) {
-    let markers = input.u8();
+    let lines = input.u8();
     let fault = input.u16();
     let kind = input.u8();
     let generation = input.u32();
@@ -243,12 +243,13 @@ fn encoded(input: &mut Input<'_>) {
     let state = match kind % 3 {
         0 => BootState::Idle {
             installed: (kind & 0x20 != 0).then(|| header(input)),
+            previous: (kind & 0x80 != 0).then(|| staged(input)),
             last_outcome: (kind & 0x40 != 0).then_some(LastOutcome { kind: OutcomeKind::RolledBack, generation }),
         },
         1 => BootState::Armed { generation, update: staged(input), rollback },
         _ => BootState::Trial { generation, installed: header(input), rollback },
     };
-    let page = blank_page(state.encode().as_bytes(), markers);
+    let page = blank_page(state.encode().as_bytes(), lines);
     assert_eq!(BootState::decode(&page), state, "the page does not decode to the state it encodes");
     let mut io = Io::new(input.rest(), fault);
     boot(&page, &mut io);
@@ -360,9 +361,10 @@ pub fn seeds() -> Vec<Vec<u8>> {
     debug_assert!(container.len() > HEADER_LEN);
 
     let states = [
-        BootState::Idle { installed: None, last_outcome: None },
+        BootState::Idle { installed: None, previous: None, last_outcome: None },
         BootState::Idle {
             installed: Some(installed),
+            previous: Some(update),
             last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation: 3 }),
         },
         BootState::Armed { generation: 4, update, rollback: None },
@@ -374,7 +376,7 @@ pub fn seeds() -> Vec<Vec<u8>> {
     for state in states {
         let frame = state.encode();
         for mode in [0u8, 1] {
-            // mode, markers, fault, frame length, frame, card.
+            // mode, lines, fault, frame length, frame, card.
             let mut seed = vec![mode, 0, 0, 0];
             seed.extend_from_slice(&(frame.len() as u16).to_le_bytes());
             seed.extend_from_slice(frame.as_bytes());
@@ -382,7 +384,7 @@ pub fn seeds() -> Vec<Vec<u8>> {
             seeds.push(seed);
         }
     }
-    // mode, markers, fault, kind, generation, then the fields `encoded` reads, then the card.
+    // mode, lines, fault, kind, generation, then the fields `encoded` reads, then the card.
     for kind in [0x60u8, 0x01, 0x11, 0x02, 0x12] {
         let mut seed = vec![2, 0, 0, 0, kind, 9, 0, 0, 0];
         seed.extend_from_slice(&[0; 64]);

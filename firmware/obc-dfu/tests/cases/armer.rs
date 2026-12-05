@@ -199,7 +199,7 @@ fn arm_stages_the_blob_before_the_page_write_and_bumps_the_generation() {
     let rollback = staged(2);
     let old = installed_header();
     let mut io = FakeArmIo::new();
-    let current = BootState::Idle { installed: Some(old), last_outcome: None };
+    let current = BootState::Idle { installed: Some(old), previous: None, last_outcome: None };
 
     let ticket = arm(&mut io, &current, update, Some(rollback)).expect("arm succeeds");
     assert_eq!(ticket, ArmTicket { generation: 1, rollback: Rollback::Snapshot }, "Idle carries generation 0 → 1");
@@ -246,8 +246,8 @@ fn arm_generation_is_old_plus_one_even_from_a_stale_armed_page() {
 fn arm_first_install_records_no_rollback() {
     let update = staged(1);
     let mut io = FakeArmIo::new();
-    let ticket =
-        arm(&mut io, &BootState::Idle { installed: None, last_outcome: None }, update, None).expect("arm succeeds");
+    let ticket = arm(&mut io, &BootState::Idle { installed: None, previous: None, last_outcome: None }, update, None)
+        .expect("arm succeeds");
     assert_eq!(ticket, ArmTicket { generation: 1, rollback: Rollback::FirstInstall });
     assert_eq!(io.calls.len(), 2);
     assert_eq!(io.calls[0], Call::StageBlob);
@@ -265,9 +265,13 @@ fn arm_running_mismatch_arms_without_a_rollback_and_says_so() {
     // flags it for the caller.
     let update = staged(1);
     let mut io = FakeArmIo::new();
-    let ticket =
-        arm(&mut io, &BootState::Idle { installed: Some(installed_header()), last_outcome: None }, update, None)
-            .expect("arm succeeds");
+    let ticket = arm(
+        &mut io,
+        &BootState::Idle { installed: Some(installed_header()), previous: None, last_outcome: None },
+        update,
+        None,
+    )
+    .expect("arm succeeds");
     assert_eq!(ticket.rollback, Rollback::RunningMismatch);
     match &io.calls[1] {
         Call::WriteState(s) => assert!(matches!(**s, BootState::Armed { rollback: None, .. })),
@@ -284,7 +288,7 @@ fn arm_aborts_on_a_failed_blob_stage_without_touching_the_page() {
     io.stage_fails = true;
     let err = arm(
         &mut io,
-        &BootState::Idle { installed: Some(installed_header()), last_outcome: None },
+        &BootState::Idle { installed: Some(installed_header()), previous: None, last_outcome: None },
         update,
         Some(staged(2)),
     )
@@ -301,7 +305,7 @@ fn arm_reports_a_failed_page_write() {
     io.write_fails = true;
     let err = arm(
         &mut io,
-        &BootState::Idle { installed: Some(installed_header()), last_outcome: None },
+        &BootState::Idle { installed: Some(installed_header()), previous: None, last_outcome: None },
         update,
         Some(staged(2)),
     )
@@ -310,7 +314,7 @@ fn arm_reports_a_failed_page_write() {
 }
 
 #[test]
-fn confirm_trial_writes_idle_with_the_installed_header() {
+fn confirm_trial_writes_idle_with_the_installed_header_and_the_snapshot() {
     let installed = installed_header();
     let trial = BootState::Trial { generation: 4, installed, rollback: Some(staged(2)) };
     let (next, hdr) = confirm_trial(&trial).expect("a trial confirms");
@@ -318,6 +322,7 @@ fn confirm_trial_writes_idle_with_the_installed_header() {
         next,
         BootState::Idle {
             installed: Some(installed),
+            previous: Some(staged(2)),
             last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation: 4 })
         }
     );
@@ -330,7 +335,10 @@ fn confirm_trial_writes_idle_with_the_installed_header() {
 
 #[test]
 fn confirm_trial_is_a_noop_for_idle_and_armed() {
-    assert_eq!(confirm_trial(&BootState::Idle { installed: None, last_outcome: None }), None);
-    assert_eq!(confirm_trial(&BootState::Idle { installed: Some(installed_header()), last_outcome: None }), None);
+    assert_eq!(confirm_trial(&BootState::Idle { installed: None, previous: None, last_outcome: None }), None);
+    assert_eq!(
+        confirm_trial(&BootState::Idle { installed: Some(installed_header()), previous: None, last_outcome: None }),
+        None
+    );
     assert_eq!(confirm_trial(&BootState::Armed { generation: 1, update: staged(1), rollback: None }), None);
 }
