@@ -28,7 +28,7 @@
   "bilberry": { "on": ["tree", "shrub"] },
   "fern": {},
   "alpine-flowers": { "share": 0.08 },
-  "mat-grass": { "on": ["grass"], "height": [0.15, 0.35], "share": 0.3 }
+  "mat-grass": { "on": ["grassland", "rough-grass", "heath"], "height": [0.15, 0.35], "share": 0.3 }
  },
  "herds": {
   "zackel-sheep": { "model": "sheep", "latin": "Ovis aries (Zackel)", "groups": 2, "size": [20, 80], "on": ["pasture", "grassland", "arable", "rough-grass", "wet-grassland", "heath"] },
