@@ -93,10 +93,9 @@ const restMs = 450;
 // casing as wide as a line, and the tiles name no road, so a band would have to clear a main road everywhere and would
 // bury the region under a dense network. There a network is a thin line over the casing and under the fill of a main
 // road.
-/** The share of the network colour in a band from zoom 14. The line farther out is the full colour, and the band fades
- * to this share from zoom 12. With less of it a band sinks into the forests on either map, and on the dark map into the
- * water. */
-export const bandShare = { light: 0.6, dark: 0.7 };
+/** The share of the network colour in the line far out and in the band from zoom 14; the colour fades from one to the
+ * other from zoom 12. With less of it a line sinks into the forests on either map, and on the dark map into the water. */
+export const networkShare = { line: 0.8, band: 0.6 };
 /** The legend of a shown network: the band of each level. */
 export function networkLegend(theme: 'light' | 'dark'): Legend {
     return { swatches: networkLevels.map(level => ({
@@ -203,12 +202,12 @@ export class RouteOverlays {
         return ['step', ['get', 'rank'], shade(3), 1, shade(2), 2, shade(1), 3, shade(0)];
     }
 
-    // A band is the network colour mixed into the background colour of the basemap, not a transparent line: a wide
-    // transparent line darkens where a hairpin makes it cross itself. A thin line needs the full colour to be seen.
+    // A network is its colour mixed into the background colour of the basemap, not a transparent line: a wide
+    // transparent line darkens where a hairpin makes it cross itself.
     private get bandColor(): ExpressionSpecification {
         const paper = this.map.getPaintProperty('background', 'background-color') as string;
-        const share = bandShare[this.theme];
-        return ['interpolate', ['linear'], ['zoom'], 12, this.color, 14, ['interpolate', ['linear'], share, 0, paper, 1, this.color]];
+        const mixed = (share: number): ExpressionSpecification => ['interpolate', ['linear'], share, 0, paper, 1, this.color];
+        return ['interpolate', ['linear'], ['zoom'], 12, mixed(networkShare.line), 14, mixed(networkShare.band)];
     }
 
     private get mismatch() {
