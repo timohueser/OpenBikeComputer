@@ -65,10 +65,12 @@
 
 {#snippet climbRow(climb: Climb)}
     {@const [from, to] = stretch(climb)}
+    {@const unlight = () => { if (hover?.[0] === from && hover[1] === to) hover = null; }}
+    <!-- A row that goes under the pointer, such as when Escape closes the climb, gets no `pointerleave`. -->
     <li class="climb" class:lit={climb === litClimb}>
         <button type="button" aria-current={climb === shownClimb || undefined}
-            onpointerenter={() => hover = [from, to]} onpointerleave={() => hover = null}
-            onclick={() => { hover = null; onpart([from, to]); }}>
+            onpointerenter={() => hover = [from, to]} onpointerleave={unlight}
+            onclick={() => { unlight(); onpart([from, to]); }} {@attach () => unlight}>
             <span class="shape">{#if line}<ClimbShape {line} {from} {to} />{/if}</span>
             <span class="about">
                 <span class="head">
