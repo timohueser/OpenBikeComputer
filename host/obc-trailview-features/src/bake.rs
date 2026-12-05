@@ -349,6 +349,10 @@ pub fn bake(
             // The vertices of the decks: a way on the ground that meets a deck there takes its height.
             let on_deck: HashSet<[u64; 2]> =
                 decks.iter().flat_map(|&n| ways[n].2.iter().flat_map(|p| p.points.iter().map(|&q| key(q)))).collect();
+            // The gate judges what the tiles draw: a way that runs on past them counts only on them.
+            let n_tiles = (1u64 << MAX_ZOOM) as f64;
+            let [c0, r0, c1, r1] = placer.tiles.span(MAX_ZOOM).map(|v| v as f64 / n_tiles);
+            let on_tiles = |[x, y]: [f64; 2]| x >= c0 && x <= c1 + 1.0 / n_tiles && y >= r0 && y <= r1 + 1.0 / n_tiles;
             for (n, (e, tags, parts)) in ways.iter().enumerate() {
                 let (mut entry, mut parts) = (&kinds[*e], parts.clone());
                 if entry.kind == "gallery" && parts[0].z.is_some() {
@@ -379,7 +383,7 @@ pub fn bake(
                 }
                 if entry.kind != "tunnel" && tags.get("bridge").is_none_or(|b| GROUND.contains(&b.as_str())) {
                     let half = options.widths.way(&kinds[*e].kind, tags, false).half_m;
-                    let skip = |p: [f64; 2]| on_deck.contains(&key(p)) || on_bed.contains(&key(p));
+                    let skip = |p: [f64; 2]| on_deck.contains(&key(p)) || on_bed.contains(&key(p)) || !on_tiles(p);
                     let top = |p: [f64; 2]| rims.get(&key(p)).copied().filter(|_| !skip(p));
                     ground_census.add(&entry.kind, &parts, half, terrain, &top);
                 }
