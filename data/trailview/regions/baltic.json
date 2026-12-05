@@ -40,6 +40,16 @@
      "#7c8248"
     ]
    }
+  },
+  "materials": {
+   "sand": {
+    "colour": "#dccfb4",
+    "satellite": 0.2
+   },
+   "beach": {
+    "colour": "#dccfb4",
+    "satellite": 0.2
+   }
   }
  }
 }
