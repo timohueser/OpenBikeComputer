@@ -16,8 +16,8 @@ const CACHE_SLOT_BYTES: usize = 4096;
 
 /// Dedicated geometry-chunk buffers. The first 4 KiB of the oversized decode scratch doubles as a
 /// fifth slot, so the common riding views stay resident without growing [`MapCache`]. Replacement
-/// is scan-resistant RRIP, so a view just over capacity retains protected chunks instead of
-/// missing every one. Coarse overview zooms stay intentionally streaming.
+/// is scan-resistant RRIP, so a view over capacity keeps four chunks resident and streams the
+/// rest instead of missing every one.
 pub(crate) const MAP_CHUNK_SLOTS: usize = 4;
 
 /// Windows of the shared [`IndexBlockCache`] the render walk gets. The leaf walk reads 4-byte
@@ -30,6 +30,10 @@ const INDEX_BLOCKS: usize = 7;
 /// Two 260-byte records exactly replace one tagged index block, so there is no net RAM.
 const WALK_CACHE_SLOTS: usize = 2;
 pub(in crate::reader) const WALK_CACHE_ENTRIES: usize = 12;
+
+/// The card's block. The store serves a block that a read covers only in part with a card
+/// command of its own, so [`read_chunk`] reads whole blocks.
+const SOURCE_BLOCK: u64 = 512;
 
 // A slot must fit any chunk it caches, and the scratch any chunk the reader accepts.
 const _: () = assert!(CACHE_SLOT_BYTES <= MAX_CHUNK_BYTES, "a cached chunk must fit the scratch");
@@ -254,14 +258,15 @@ impl MapCache {
     }
 }
 
-/// The cache's mutable interior. `tick` counts geometry fills and supplies the occasional
-/// protected RRIP insertion that resists a repeated scan just over capacity.
+/// The cache's mutable interior.
 pub(in crate::reader) struct MapCacheInner {
     /// The parse generation the resident slots belong to; 0 means unowned. Written only by
     /// [`MapCache::adopt`], and deliberately not reset by `clear`, which empties the slots and so
     /// is safe under any generation.
     pub(in crate::reader) generation: u32,
-    tick: u32,
+    /// Geometry fills since the last chunk hit: the input of the bimodal insertion in
+    /// `load_chunk`.
+    fill_run: u32,
     pub(in crate::reader) chunks: [ChunkSlot; MAP_CHUNK_SLOTS],
     /// The shared index-block driver, seven windows wide. Its hit and miss counters are not
     /// reported: `sd_reads` already counts every fill this cache makes.
@@ -298,7 +303,7 @@ impl MapCacheInner {
         for walk in &mut self.walks {
             walk.valid = false;
         }
-        self.tick = 0;
+        self.fill_run = 0;
         self.chunk_hits = 0;
         self.chunk_misses = 0;
         self.sd_reads = 0;
@@ -365,20 +370,22 @@ impl MapCacheInner {
     ) -> Result<ChunkLoc, IoError> {
         if len > CACHE_SLOT_BYTES {
             self.scratch_slot.meta = 0;
-            src.read_at(start, &mut self.scratch[..len])?;
+            let read = read_chunk(src, start, len, &mut self.scratch)?;
             self.chunk_misses = self.chunk_misses.saturating_add(1);
-            self.count_read(len);
+            self.count_read(read);
             return Ok(ChunkLoc::Scratch);
         }
         if let Some(i) =
             self.chunks.iter().position(|s| s.valid() && s.lod() == lod && s.cid == cid && s.len as usize == len)
         {
             self.chunk_hits = self.chunk_hits.saturating_add(1);
+            self.fill_run = 0;
             self.chunks[i].used = 0;
             return Ok(ChunkLoc::Slot(i));
         }
         if self.scratch_slot.valid() && self.scratch_slot.lod() == lod && self.scratch_slot.cid == cid {
             self.chunk_hits = self.chunk_hits.saturating_add(1);
+            self.fill_run = 0;
             self.scratch_slot.set_rrpv(0);
             return Ok(ChunkLoc::Scratch);
         }
@@ -389,32 +396,37 @@ impl MapCacheInner {
         } else {
             (chunk_rrip_victim(&mut self.chunks, &mut self.scratch_slot), false)
         };
+        // Bimodal insertion. The first fill after a hit is a new chunk among resident ones, as
+        // when the view moves, and enters protected. Further fills in a row are a walk larger
+        // than the cache, and only every 32nd enters protected: each protected fill makes the
+        // next miss age every slot, so a denser rate flushes the protected chunks before the
+        // frame's walk comes back to them.
+        self.fill_run = self.fill_run.wrapping_add(1);
+        let rrpv = if empty || self.fill_run == 1 || self.fill_run.is_multiple_of(32) { 2 } else { 3 };
         // Invalidate before the read: a flaky source can fail partway. Committing the key only
         // after the read succeeds leaves a failed read with an empty slot rather than one
         // poisoned with the old key, which would serve as a corrupt hit.
-        self.tick = self.tick.wrapping_add(1);
-        let rrpv = if empty || self.tick.is_multiple_of(5) { 2 } else { 3 };
-        let loc = match victim {
+        let (loc, read) = match victim {
             ChunkVictim::Slot(i) => {
                 self.chunks[i].meta = 0;
-                src.read_at(start, &mut self.chunks[i].buf[..len])?;
+                let read = read_chunk(src, start, len, &mut self.chunks[i].buf)?;
                 self.chunks[i].cid = cid;
                 self.chunks[i].len = len as u16;
                 self.chunks[i].node = *node;
                 self.chunks[i].used = rrpv;
                 self.chunks[i].commit(lod);
-                ChunkLoc::Slot(i)
+                (ChunkLoc::Slot(i), read)
             }
             ChunkVictim::Scratch => {
                 self.scratch_slot.meta = 0;
-                src.read_at(start, &mut self.scratch[..len])?;
+                let read = read_chunk(src, start, len, &mut self.scratch)?;
                 self.scratch_slot.cid = cid;
                 self.scratch_slot.commit(lod, rrpv as u8);
-                ChunkLoc::Scratch
+                (ChunkLoc::Scratch, read)
             }
         };
         self.chunk_misses = self.chunk_misses.saturating_add(1);
-        self.count_read(len);
+        self.count_read(read);
         Ok(loc)
     }
 
@@ -446,6 +458,26 @@ impl MapCacheInner {
 fn count_source_read(sd_reads: &mut u32, bytes_read: &mut u32, bytes: usize) {
     *sd_reads = sd_reads.saturating_add(1);
     *bytes_read = bytes_read.saturating_add(bytes as u32);
+}
+
+/// Read the `len` bytes at `start` to the front of `buf`, and return the bytes read from `src`.
+/// When the whole blocks that cover the chunk fit `buf`, read them in one call and move the chunk
+/// to the front.
+fn read_chunk(src: &dyn ByteSource, start: u64, len: usize, buf: &mut [u8]) -> Result<usize, IoError> {
+    let first = start - start % SOURCE_BLOCK;
+    let end = start
+        .checked_add(len as u64)
+        .and_then(|end| end.checked_next_multiple_of(SOURCE_BLOCK))
+        .map_or(0, |end| end.min(src.len()));
+    let span = end.saturating_sub(first) as usize;
+    let skip = (start - first) as usize;
+    if span > buf.len() || span < skip + len {
+        src.read_at(start, &mut buf[..len])?;
+        return Ok(len);
+    }
+    src.read_at(first, &mut buf[..span])?;
+    buf.copy_within(skip..skip + len, 0);
+    Ok(span)
 }
 
 fn chunk_rrip_victim(slots: &mut [ChunkSlot], scratch: &mut ScratchSlot) -> ChunkVictim {

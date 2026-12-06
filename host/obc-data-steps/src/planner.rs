@@ -64,7 +64,7 @@ pub static PLANNER_ROUTING: Layer = Layer {
 pub static PLANNER_ROUTE_FACTS: Layer = whole(step::FACTS, planner_router_build::facts::FORMAT, &[&WEB_PLANNER]);
 /// The search databases and the query model. Its format is the search schema of
 /// `specs/planner-release.md`.
-pub static PLANNER_SEARCH: Layer = Layer { revision: 3, ..whole("planner/search", 7, &[&SEARCH_SERVICE, &IOS]) };
+pub static PLANNER_SEARCH: Layer = Layer { revision: 4, ..whole("planner/search", 7, &[&SEARCH_SERVICE, &IOS]) };
 /// The rider places of the search.
 pub static PLANNER_PLACES: Layer = Layer { revision: 2, ..whole("planner/places", 1, &[&WEB_PLANNER]) };
 /// The steepness and the trail grades of the ways. Its format is `ways_format` of
@@ -77,7 +77,7 @@ pub static PLANNER_SNOW: Layer = whole("planner/snow", 2, &[&WEB_PLANNER]);
 /// holds what the stamp worker makes of the tiles; `stamp_version` of `specs/trailview-tiles.md` says
 /// which stamp code made it.
 pub static PLANNER_TRAILVIEW_FEATURES: Layer =
-    Layer { revision: 50, ..whole("planner/trailview-features", 5, &[&WEB_PLANNER]) };
+    Layer { revision: 51, ..whole("planner/trailview-features", 5, &[&WEB_PLANNER]) };
 /// The TrailView ruleset, `rules.json` of `specs/trailview-tiles.md`. Its format is `format` of
 /// `rules.json`, `FORMAT` of `tools/trailview/rules.py`.
 pub static PLANNER_TRAILVIEW_RULES: Layer =
@@ -511,7 +511,7 @@ impl Planner {
         let overlays = python(
             &PLANNER_ROUTING,
             "planner/overlays",
-            vec![Input::step(routing.name.clone())],
+            vec![Input::step(routing.name.clone()), Input::step(basemap.name.clone())],
             json!({"attribution": attribution("osm-planet")}),
             ("tools.planner_overlays", Some("planner-maps")),
             &["overlays.pmtiles"],
@@ -2355,15 +2355,17 @@ mod tests {
             "eighteen operator layers, the OSM of the region and the work layers of the routing: {named:?}"
         );
 
-        // A target holds only client files: a step reads only those of a step of another layer
-        // that a program reads, so another machine can bake it without baking that step again. A
-        // read of an internal layer is exempt: a machine without it makes it from its sources, as
-        // the map leaves split `device/osm` again. A read of the own layer is exempt: a new version
-        // of the layer bakes both steps. The reads below bake their step again on such a machine:
-        // the POI database is large, and its grid holds it in another form; the landmark and
-        // peak content is compiled again from the `wiki` shards, which the target holds; the TrailView
-        // ruleset step reads only the repository; the routing grid holds the catalog cells of the
-        // route facts in another form, and the snow grid the snow archive of the route facts.
+        // A target holds only client files: a step reads only those of a step of another layer that
+        // a program reads, so another machine can bake it without baking that step again. A read of
+        // an internal layer is exempt: a machine without it makes it from its sources, as the map
+        // leaves split `device/osm` again. A read of the own layer is exempt: a new version of the
+        // layer bakes both steps. The reads below bake their step again on such a machine: the
+        // basemap grid holds the basemap whose roads the overlays follow in another form, and a new
+        // OSM bakes both; the POI database is large, and its grid holds it in another form; the
+        // landmark and peak content is compiled again from the `wiki` shards, which the target
+        // holds; the TrailView ruleset step reads only the repository; the routing grid holds the
+        // catalog cells of the route facts in another form, and the snow grid the snow archive of
+        // the route facts.
         let mut unheld = Vec::new();
         for step in &steps {
             for input in &step.inputs {
@@ -2379,6 +2381,7 @@ mod tests {
             }
         }
         let exempt = [
+            ("planner/overlays", "planner/basemap"),
             ("planner/search/pois", "device/landmark-content"),
             ("planner/search/pois", "device/peak-content"),
             ("planner/places", "planner/search/pois"),

@@ -105,12 +105,12 @@ MV = Wcs20Source(
 )
 
 # Saxony-Anhalt answers WCS 2.0.1 as `multipart/related`, with the TIFF a couple of
-# kilobytes into the body, so this one takes the 1.0.0 request. Its coverage is named `1`.
+# kilobytes into the body, so this one takes the 1.0.0 request.
 ST = Wcs10Source(
     "de-st", "Germany, Saxony-Anhalt", "DGM1 1 m", 1.0,
     "dl-de/by-2-0", DHHN,
     url="https://geodatenportal.sachsen-anhalt.de/ows_INSPIRE_LVermGeo_ATKIS_EL_DGM_WCS",
-    coverage="1",
+    coverage="INSPIRE_LVermGeo_EL_DGM1",
     epsg=25832,
 )
 

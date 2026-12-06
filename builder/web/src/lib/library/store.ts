@@ -167,14 +167,14 @@ export class Library {
         return isDraftRecord(draft) ? draft : undefined;
     }
 
-    /** The newest draft of a route that is not stored whose trip is `usable`, other than the draft of `except`. */
-    async newestUnstoredDraft(usable: (trip: unknown) => boolean, except?: string): Promise<DraftRecord | undefined> {
+    /** The drafts of routes that are not stored whose trip is `usable`, newest first. */
+    async unstoredDrafts(usable: (trip: unknown) => boolean): Promise<DraftRecord[]> {
         await this.pending;
         return this.run(['routes', 'drafts'], 'readonly', tx => {
             const routes = tx.objectStore('routes').getAllKeys(), drafts = tx.objectStore('drafts').getAll();
             return () => (drafts.result as unknown[]).filter(isDraftRecord)
-                .filter(draft => draft.id !== except && !(routes.result as IDBValidKey[]).includes(draft.id) && usable(draft.trip))
-                .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+                .filter(draft => !(routes.result as IDBValidKey[]).includes(draft.id) && usable(draft.trip))
+                .sort((a, b) => b.updatedAt - a.updatedAt);
         });
     }
 
