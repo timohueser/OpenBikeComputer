@@ -16,11 +16,11 @@
  "ground": {
   "grass": { "off": ["heath", "moss-lichen"] },
   "woolly-fringe-moss": { "latin": "Racomitrium lanuginosum", "on": ["moss"], "height": [0.08, 0.22], "share": 0.7, "own": false },
-  "crowberry": { "on": ["#moor", "shrub"], "share": 0.2 },
-  "bog-bilberry": { "model": "bilberry", "latin": "Vaccinium uliginosum", "on": ["shrub", "heath"], "height": [0.1, 0.35], "share": 0.1 },
+  "crowberry": { "on": ["#moor", "shrub"], "share": 0.2, "own": false },
+  "bog-bilberry": { "model": "bilberry", "latin": "Vaccinium uliginosum", "on": ["shrub", "heath"], "height": [0.1, 0.35], "share": 0.1, "own": false },
   "heather": { "share": 0.1 },
-  "arctic-thyme": { "model": "alpine-flowers", "latin": "Thymus praecox subsp. arcticus", "on": ["moss", "grass"], "height": [0.03, 0.08], "share": 0.02 },
-  "mountain-avens": { "model": "alpine-flowers", "latin": "Dryas octopetala", "on": ["grass", "moss"], "share": 0.02 },
+  "arctic-thyme": { "model": "alpine-flowers", "latin": "Thymus praecox subsp. arcticus", "on": ["moss", "grass"], "height": [0.03, 0.08], "share": 0.01 },
+  "mountain-avens": { "model": "alpine-flowers", "latin": "Dryas octopetala", "on": ["grass", "moss"], "share": 0.01 },
   "lyme-grass": { "latin": "Leymus arenarius", "on": ["sand", "beach"], "height": [0.5, 1.0], "share": 0.03, "clumped": true },
   "nootka-lupin": { "model": "nootka-lupine", "latin": "Lupinus nootkatensis", "on": ["pasture", "rough-grass", "grassland"], "height": [0.4, 0.8], "share": 0.05, "clumped": true },
   "bog-cotton": {}
