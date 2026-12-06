@@ -925,6 +925,13 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     let shapes = rule(region, slot_cliff() + 8);
     albedo = patched(albedo, rule(region, slot_cliff() + 1), shapes.xy, g.patches.x, world, n.y, r, surface_size);
     albedo = patched(albedo, rule(region, slot_cliff() + 2), shapes.zw, g.patches.y, world, n.y, r, surface_size);
+    // Rough ground shows the share of its rock that the lithology says, such as a young lava flow under thin moss: at
+    // every distance, as the patches, so it moves the mean colour of a whole lava field too.
+    let shows = rule(region, slot_hardness() + i32(g.lithology)).y;
+    if (shows > 0.0) {
+        let rough = rule(region, slot_kinds() + i32(g.material)).a;
+        albedo = mix(albedo, rule(region, slot_lithologies() + i32(g.lithology)).rgb, shows * rough * (1.0 - road.cover));
+    }
     // The strewn rocks that their instances no longer show (rocks.wgsl).
     let far = length(relative);
     let end = ROCK_REACH_M * look.screen.w;

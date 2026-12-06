@@ -100,7 +100,8 @@ export interface GroundRule {
     off?: string[];
     height?: [number, number];
     share?: number;
-    own?: true;
+    /** False ties a model that keeps its own colour to the ground's. */
+    own?: boolean;
     clumped?: boolean;
 }
 
@@ -152,7 +153,8 @@ export interface Rows { model?: string; across_m: [number, number]; along_m: [nu
 export interface Vocabulary {
     /** `clumps`: the share of ground in tussocks and low shrubs, 0 by default; `stones`: the share strewn with loose stones, 0 by default; `shrubs`: the share of its cover's shrubs that stand on it, 1 by default. */
     materials: { id: string; cover: string; clumps?: number; stones?: number; shrubs?: number; tags?: string[]; rows?: Rows }[];
-    lithologies: { id: string; hardness: number }[];
+    /** `shows`: the share of its colour that rough ground over it shows (ground/look.wgsl), 0 by default. */
+    lithologies: { id: string; hardness: number; shows?: number }[];
 }
 
 /** The codes of the materials that a list names, each entry a cover, a material or `#tag`. */
