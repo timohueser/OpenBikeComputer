@@ -4,5 +4,89 @@
  "extends": "world",
  "leaf": "broadleaved",
  "pack": "apennines",
- "about": "The high beech belt of the Apennines, from the Tuscan-Emilian ridge and the Casentino forests to the Monti Sibillini, the Gran Sasso, the Maiella and the Abruzzo national park: dense beech forest from about 900 to 1800 m with patches of silver fir, Turkey oak, hop hornbeam and chestnut below it and black pine plantings on the slopes; above the trees, wide grass and dwarf juniper pastures with horses, white cattle and large sheep flocks below pale limestone peaks and scree in the centre, and bilberry heath and mat-grass on the sandstone ridge in the north; karst basins such as Campo Imperatore and the Piano Grande with their lentil and poppy fields, lakes such as Barrea, and stone villages with low terracotta roofs. No split: the whole region has one mountain climate with wet autumns, snowy winters and summer storms; the belts from oak to beech, juniper and bare rock come from the tree elevation bands, the barren rule and the snowline, the green spring and the straw-coloured late-summer pastures come from Sentinel-2 colour and seasonal NDVI ramps, and the houses come from culture by subdivision. The one candidate for a subregion is the sandstone ridge west of 12.1° E (the Tuscan-Emilian and Casentino pieces), if the Ventasso and Burraia shots show that the pale limestone rock and outcrops of the centre are wrong there."
+ "about": "The high beech belt of the Apennines, from the Tuscan-Emilian ridge and the Casentino forests to the Monti Sibillini, the Gran Sasso, the Maiella and the Abruzzo national park: dense beech forest from about 900 to 1800 m with patches of silver fir, Turkey oak, hop hornbeam and chestnut below it and black pine plantings on the slopes; above the trees, wide grass and dwarf juniper pastures with horses, white cattle and large sheep flocks below pale limestone peaks and scree in the centre, and bilberry heath and mat-grass on the sandstone ridge in the north; karst basins such as Campo Imperatore and the Piano Grande with their lentil and poppy fields, lakes such as Barrea, and stone villages with low terracotta roofs. No split: the whole region has one mountain climate with wet autumns, snowy winters and summer storms; the belts from oak to beech, juniper and bare rock come from the tree elevation bands, the barren rule and the snowline, the green spring and the straw-coloured late-summer pastures come from Sentinel-2 colour and seasonal NDVI ramps, and the houses come from culture by subdivision. The one candidate for a subregion is the sandstone ridge west of 12.1° E (the Tuscan-Emilian and Casentino pieces), if the Ventasso and Burraia shots show that the pale limestone rock and outcrops of the centre are wrong there.",
+ "look": {
+  "snap": 0.7,
+  "hazeKm": 18,
+  "weather": {
+   "sunny": {
+    "zenith": "#2a5cb0",
+    "horizon": "#a4bad2",
+    "grey": 0.85
+   },
+   "cloudy": {
+    "zenith": "#d6dce2",
+    "horizon": "#eef0f2",
+    "grey": 0.75
+   }
+  },
+  "grade": {
+   "shadow": [0.016, -0.008, 0.008],
+   "light": [0.01, 0.004, -0.008],
+   "saturation": 0.88
+  },
+  "ramps": {
+   "grass": {
+    "spring": ["#8a8c56", "#768648", "#607c3c"],
+    "summer": ["#94824e", "#7e7646", "#686c3e"],
+    "autumn": ["#a8946a", "#928a5c", "#7c7e4c"]
+   },
+   "broad": {
+    "summer": ["#3e4426", "#44482a", "#4a4c2e"]
+   }
+  },
+  "materials": {
+   "rough-grass": {
+    "colour": {
+     "winter": "#7a7252",
+     "spring": "#848a50",
+     "summer": "#90804c",
+     "autumn": "#9c8a5a"
+    },
+    "satellite": 0.25
+   },
+   "grassland": {
+    "colour": {
+     "winter": "#72704c",
+     "spring": "#78864a",
+     "summer": "#807a48",
+     "autumn": "#948454"
+    },
+    "satellite": 0.25
+   },
+   "wet-grassland": {
+    "colour": {
+     "winter": "#6c6e4a",
+     "spring": "#6e8244",
+     "summer": "#727442",
+     "autumn": "#88804e"
+    },
+    "satellite": 0.35
+   },
+   "pasture": {
+    "colour": {
+     "winter": "#6e6c4a",
+     "spring": "#748446",
+     "summer": "#887a48",
+     "autumn": "#948250"
+    },
+    "satellite": 0.25,
+    "mosaic": 1
+   },
+   "heath": {
+    "colour": {
+     "winter": "#665a48",
+     "spring": "#6c8040",
+     "summer": "#7a6e48",
+     "autumn": "#86704c"
+    },
+    "satellite": 0.35
+   }
+  },
+  "rock": "#b4ada0",
+  "lithology": {
+   "limestone": { "colour": "#cdc6b8" },
+   "dolomite": { "colour": "#d2cbbd" }
+  }
+ }
 }
