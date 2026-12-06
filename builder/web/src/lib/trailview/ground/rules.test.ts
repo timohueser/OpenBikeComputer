@@ -91,11 +91,25 @@ describe('the rules of the ground', () => {
         expect(slot(SLOT.shapes)).toEqual([1.5, 1, 4, 0]);
     });
 
-    it("gives each material its clumps, the region's where it names them", () => {
-        const SLOT = slots(vocabulary), clumps = (look: Region['look'], v = vocabulary) => packRulesOn([{ ...region, look }], v, 180)[4 * (SLOT.traits + 1) + 1];
-        expect(clumps(region.look)).toBe(0);
-        const rough = { ...vocabulary, materials: vocabulary.materials.map(m => (m.id === 'heath' ? { ...m, clumps: 0.75 } : m)) };
-        expect(clumps(region.look, rough)).toBe(0.75);
-        expect(clumps({ ...region.look, materials: { heath: { clumps: 0.25 } } }, rough)).toBe(0.25);
+    it("gives each material its clumps and stones, the region's where it names them", () => {
+        const SLOT = slots(vocabulary), trait = (k: number) => (look: Region['look'], v = vocabulary) => packRulesOn([{ ...region, look }], v, 180)[4 * (SLOT.traits + 1) + k];
+        const clumps = trait(1), stones = trait(3);
+        expect([clumps(region.look), stones(region.look)]).toEqual([0, 0]);
+        const rough = { ...vocabulary, materials: vocabulary.materials.map(m => (m.id === 'heath' ? { ...m, clumps: 0.75, stones: 0.5 } : m)) };
+        expect([clumps(region.look, rough), stones(region.look, rough)]).toEqual([0.75, 0.5]);
+        const named = { ...region.look, materials: { heath: { clumps: 0.25, stones: 0.125 } } };
+        expect([clumps(named, rough), stones(named, rough)]).toEqual([0.25, 0.125]);
+    });
+
+    it('gives each lithology its hardness and the share of it that rough ground shows', () => {
+        const lava = { ...vocabulary, lithologies: [...vocabulary.lithologies, { id: 'lava-flow', hardness: 0.75, shows: 0.5 }] }, SLOT = slots(lava);
+        const packed = packRulesOn([region], lava, 180), at = (i: number) => Array.from(packed.slice(4 * (SLOT.hardness + i), 4 * (SLOT.hardness + i) + 2));
+        expect([at(1), at(2)]).toEqual([[1, 0], [0.75, 0.5]]);
+    });
+
+    it("gives a material the region's share of the mosaic's own colour, none where it names none", () => {
+        const SLOT = slots(vocabulary), mosaic = (look: Region['look']) => packRulesOn([{ ...region, look }], vocabulary, 180)[4 * (SLOT.mosaic + 1)];
+        expect(mosaic(region.look)).toBe(0);
+        expect(mosaic({ ...region.look, materials: { heath: { mosaic: 1 } } })).toBe(1);
     });
 });

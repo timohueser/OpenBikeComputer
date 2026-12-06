@@ -256,10 +256,11 @@ fn bearing_x(bearing: u16, center: u16, w: i32, fov: i32) -> Option<i32> {
 fn visible_indices(profile: &PeakViewProfile, heading: u16) -> heapless::Vec<usize, 64> {
     let mut indices: heapless::Vec<_, 64> =
         (0..profile.peaks.len()).filter(|i| peak_is_visible(profile, *i, heading)).collect();
-    indices.sort_unstable_by_key(|i| {
-        let peak = &profile.peaks[*i];
+    let key = |i: usize| {
+        let peak = &profile.peaks[i];
         (bearing_delta_q4(peak.azimuth_q4, heading), peak.distance_m, peak.lat, peak.lon)
-    });
+    };
+    crate::sort::sort_unstable_dyn(&mut indices, &|a, b| key(*a).cmp(&key(*b)));
     indices
 }
 
@@ -314,10 +315,11 @@ fn angle_y(profile: &PeakViewProfile, angle_q4: i16, bottom: i32) -> i32 {
 /// Show every name that fits. Apparent elevation breaks collisions; selection does not rearrange labels.
 fn annotation_indices(profile: &PeakViewProfile, heading: u16, w: i32) -> heapless::Vec<usize, 64> {
     let mut indices = visible_indices(profile, heading);
-    indices.sort_unstable_by_key(|i| {
-        let peak = &profile.peaks[*i];
+    let key = |i: usize| {
+        let peak = &profile.peaks[i];
         (core::cmp::Reverse(peak.score), peak.distance_m, peak.lat, peak.lon)
-    });
+    };
+    crate::sort::sort_unstable_dyn(&mut indices, &|a, b| key(*a).cmp(&key(*b)));
     let x = |i: usize| {
         bearing_x(profile.peaks[i].azimuth_q4, heading, w, profile.horizontal_fov_q4())
             .unwrap_or(0)

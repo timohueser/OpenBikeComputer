@@ -15,6 +15,8 @@
   "patches": { "scrub": { "on": ["#rough"], "colour": "#6f7350", "share": 0.3, "size_m": 1.5, "form": "dots" } },
   "hazeKm": 40,
   "outcrops": 0.3,
+  "turf_deg": 55,
+  "lithology": { "basalt-lava": { "colour": "#58544f" } },
   "snap": 0.35
  },
  "leaf": "needleleaved"
