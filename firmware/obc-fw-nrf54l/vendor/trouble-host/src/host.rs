@@ -2003,28 +2003,25 @@ impl<'d, C: Controller, P: PacketPool> ControlRunner<'d, C, P> {
                     CancelledCommandState::Advertise(ext) => {
                         trace!("[host] disabling advertising");
                         #[cfg(feature = "extended-advertising")]
-                        let res = if ext {
-                            host.command(LeSetExtAdvEnable::new(false, &[])).await
+                        if ext {
+                            host.command(LeSetExtAdvEnable::new(false, &[])).await?
                         } else {
-                            host.command(LeSetAdvEnable::new(false)).await
-                        };
+                            host.command(LeSetAdvEnable::new(false)).await?
+                        }
                         #[cfg(not(feature = "extended-advertising"))]
-                        let res = {
+                        {
                             // Extended advertising cannot have been started
                             // (`advertise_ext` is compiled out), so `ext` is
                             // always false here.
                             let _ = ext;
-                            host.command(LeSetAdvEnable::new(false)).await
-                        };
-                        if let Err(err) = res {
-                            warn!("[host] error disabling advertising: {:?}", err);
+                            host.command(LeSetAdvEnable::new(false)).await?
                         }
                         host.state.advertise_command_state.canceled();
                     }
                     #[cfg(feature = "scan")]
                     CancelledCommandState::Scan(ext) => {
                         trace!("[host] disabling scanning");
-                        let res = if ext {
+                        if ext {
                             // TODO: A bit opinionated but not more than before
                             host.command(LeSetExtScanEnable::new(
                                 false,
@@ -2032,12 +2029,9 @@ impl<'d, C: Controller, P: PacketPool> ControlRunner<'d, C, P> {
                                 bt_hci::param::Duration::from_secs(0),
                                 bt_hci::param::Duration::from_secs(0),
                             ))
-                            .await
+                            .await?;
                         } else {
-                            host.command(LeSetScanEnable::new(false, false)).await
-                        };
-                        if let Err(err) = res {
-                            warn!("[host] error disabling scanning: {:?}", err);
+                            host.command(LeSetScanEnable::new(false, false)).await?;
                         }
                         host.state.scan_command_state.canceled();
                     }
