@@ -26,8 +26,8 @@ values, or `obc data deploy credential tiles` from standard input. `wrangler dep
 of the checkout, so the deploy refuses changes in `planner/tiles` that the commit does not hold.
 
 Only `npm run deploy` applies `wrangler.toml`. It turns off `workers.dev` and preview URLs and
-adds the `LIMITER` binding. The Worker answers `429` to a client address that exceeds the limit
-on cache misses. Cache hits are never counted. Counters are per data centre. Raise the limit when
+adds the `LIMITER` binding. The Worker answers `429` with `Retry-After: 60`, which a page can
+read, to a client address that exceeds the limit on cache misses. Cache hits are never counted. Counters are per data centre. Raise the limit when
 many riders share one address.
 
 For dashboard deployment, create the `obc-planner-tiles` Worker. Paste `dist/worker.js` into its
