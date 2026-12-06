@@ -8,7 +8,7 @@
  "look": {
   "hazeKm": 45,
   "ramps": {
-   "moss": ["#4e401a", "#50421c", "#52441e"],
+   "moss": ["#747050", "#767252", "#787454"],
    "bare": ["#7a6c58", "#766854", "#726450"],
    "broad": {
     "summer": ["#5a8634", "#548832", "#4e842e"]
@@ -18,10 +18,10 @@
   "turf_deg": 32,
   "outcrops": 0.05,
   "materials": {
-   "moss-lichen": {"colour": "#4e401a", "satellite": 0.2},
-   "heath": {"colour": {"spring": "#4e4a2c", "summer": "#5c6434", "autumn": "#5e5430"}, "satellite": 0.3},
-   "grassland": {"colour": "#647038", "satellite": 0.3},
-   "rough-grass": {"colour": "#647038", "satellite": 0.3},
+   "moss-lichen": {"colour": "#767050", "satellite": 0.3},
+   "heath": {"colour": {"spring": "#4e4a2c", "summer": "#565c34", "autumn": "#5e5430"}, "satellite": 0.3},
+   "grassland": {"colour": "#5c6438", "satellite": 0.3},
+   "rough-grass": {"colour": "#5c6438", "satellite": 0.3},
    "broadleaf-forest": {"colour": "#8a9e34", "satellite": 0.3},
    "beach": {"colour": "#3a342c", "satellite": 0.3, "clumps": 0.35},
    "sparse": {"clumps": 0.45},
