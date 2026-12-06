@@ -102,19 +102,22 @@ describe('the stamped-node cache', () => {
         const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, undefined, undefined, budget);
         const row = (y: number) => Array.from({ length: 5 }, (_, i) => ({ level: L12.level, x: L12.x + i, y }));
         const nodes = row(L12.y), others = row(L12.y + 1);
-        const frame = async (view: Node[]) => {
+        // `after` is read after the frame's `send`, before its arrivals, as the probe reads the water under the eye.
+        const frame = async (view: Node[], after?: Node) => {
             const known = view.filter(node => stamps.get(node)).length;
             stamps.send(() => 0);
+            if (after) stamps.known(after);
             await settle();
             return known;
         };
         for (let i = 0; i < 6; i++) await frame(nodes);
         expect([await frame(nodes), await frame(nodes)]).toEqual([nodes.length, nodes.length]);
         expect(jobs).toEqual(nodes.map(node => `stamps ${name(node)}`));
-        // A turn to the others and back: the others' arrivals evict the first five, which come again.
-        for (let i = 0; i < 6; i++) await frame(others);
+        // A turn to the others and back: the others' arrivals evict the first five but the one read after the send.
+        await frame(others, nodes[0]);
+        for (let i = 0; i < 5; i++) await frame(others);
         for (let i = 0; i < 6; i++) await frame(nodes);
-        expect(jobs).toEqual([...nodes, ...others, ...nodes].map(node => `stamps ${name(node)}`));
+        expect(jobs).toEqual([...nodes, ...others, ...nodes.slice(1)].map(node => `stamps ${name(node)}`));
     });
 });
 
