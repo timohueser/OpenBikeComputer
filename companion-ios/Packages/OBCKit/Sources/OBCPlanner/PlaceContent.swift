@@ -8,7 +8,7 @@ public struct PlaceContent: Decodable, Equatable, Sendable {
     }
     public struct Variant: Decodable, Equatable, Sendable {
         public let language: String
-        public let text_pages: [String]
+        public let text: String
         public let attribution: Attribution
     }
     public struct FileIdentity: Decodable, Hashable, Sendable {

@@ -30,7 +30,7 @@
         <p class="meta kind">{[place.placeKind ? kindLabel(place.placeKind) : placeCategories[place.category].label, place.locality, aside].filter(Boolean).join(' · ')}</p>
     </div>
 </header>
-{#if place.description && place.description !== placeCategories[place.category].label}<p class="place-note">{place.description}</p>{/if}
+{#if place.description}<p class="place-note">{place.description}</p>{/if}
 {#if place.openingHours || website || place.website || phones.length || ['shop','food','pharmacy','hotel','bike'].includes(place.category)}
     <ul class="facts">
         {#if place.openingHours}
