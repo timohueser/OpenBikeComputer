@@ -78,7 +78,7 @@ pub struct Version {
 pub const COMMIT: Option<&str> = option_env!("OBC_DATA_COMMIT");
 
 /// The [`Gate`]s of each service that answers, by its port, its place in [`SERVICES`] and whether
-/// they take its shape requests. The gates of a service go when it stops.
+/// they take its reads. The gates of a service go when it stops.
 struct Gates {
     /// The requests that each of the [`SERVICES`] takes at once.
     slots: [usize; SERVICES.len()],
@@ -86,32 +86,27 @@ struct Gates {
 }
 
 impl Gates {
-    /// The gates that a request of `method` to `path` of the service `service` at `port` passes, in
-    /// order. A GET reads and works for no slot. A routing request other than a route, a shape
-    /// request also in another spelling, first passes a gate of half the workers: the service gives
-    /// shape requests no more. The gates of services that `view` names no more go.
-    fn of(&self, view: &View, service: usize, port: u16, method: &Method, path: &str) -> Vec<Arc<Gate>> {
-        if method == Method::GET || method == Method::HEAD {
-            return Vec::new();
-        }
+    /// The gate that a request of `method` to `path` of the service `service` at `port` passes, and
+    /// whether it is a shape request: a routing request other than a route, also in another
+    /// spelling, which gets at most half the workers. A GET or HEAD reads: it has a gate of its own,
+    /// so it never waits behind work. The gates of services that `view` names no more go.
+    fn of(&self, view: &View, service: usize, port: u16, method: &Method, path: &str) -> (Arc<Gate>, bool) {
         let mut open = self.open.lock().unwrap();
         let live = |port, service: usize| view.planners.values().any(|planner| planner.ports[service] == Some(port));
         open.retain(|(port, service, _), _| live(*port, *service));
         let slots = self.slots[service];
-        let route = path.split('?').next() == Some("/v1/route");
-        let shape = SERVICES[service].name == "routing" && !route;
-        let mut gate = |shape: bool| {
-            let slots = if shape { (slots / 2).max(1) } else { slots };
-            open.entry((port, service, shape)).or_insert_with(|| Gate::new(slots)).clone()
-        };
-        shape.then(|| gate(true)).into_iter().chain([gate(false)]).collect()
+        let read = method == Method::GET || method == Method::HEAD;
+        let shape = !read && SERVICES[service].name == "routing" && path.split('?').next() != Some("/v1/route");
+        let gate = open.entry((port, service, read)).or_insert_with(|| Gate::new(slots, (slots / 2).max(1)));
+        (gate.clone(), shape)
     }
 }
 
 /// Whether each planner release is ready at `/planner-api/releases/<id>/ready`, its API at
 /// `/planner-api/releases/<id>/<service>/`, the downloads of the current release at
 /// `/planner-offline/`, and `version` at `/planner-api/version`. Each service takes at most
-/// `slots` requests at once, its [`SERVICES`] in order, in turns of the clients that wait. With
+/// `slots` requests at once, its [`SERVICES`] in order, and as many reads, in the turns of
+/// [`Gate`]. With
 /// `files`, a dir target and the port of its tile server on this machine: also the pointers of
 /// the current release and the files of the target, and a path that names no file goes to the
 /// tile server. Any origin may read it. Serve it with `ConnectInfo<SocketAddr>`.
@@ -179,8 +174,8 @@ async fn api(
     let prefix = format!("/planner-api/releases/{id}/{name}");
     let rest = request.uri().path_and_query().map_or("", |path| path.as_str()).strip_prefix(&prefix).unwrap_or("/");
     let path = format!("{}{rest}", SERVICES[service].path);
-    let gates = gates.of(&shared.read().unwrap(), service, port, request.method(), &path);
-    pass(gates, service, port, request, path).await
+    let gate = gates.of(&shared.read().unwrap(), service, port, request.method(), &path);
+    pass(gate, service, port, request, path).await
 }
 
 /// The downloads service of the current release, for apps that know no planner release.
@@ -193,33 +188,28 @@ async fn offline(State(shared): State<Shared>, Extension(gates): Extension<Arc<G
         let port = view.current.as_ref().and_then(|current| port(&view, &current.planner, "downloads"));
         port.map(|port| (port, gates.of(&view, service, port, request.method(), &path)))
     };
-    let Some((port, gates)) = found else {
+    let Some((port, gate)) = found else {
         return (StatusCode::SERVICE_UNAVAILABLE, "The downloads of the current release do not run.").into_response();
     };
-    pass(gates, service, port, request, path).await
+    pass(gate, service, port, request, path).await
 }
 
-/// Forward `request` to `path` of the service `service` at `port` once it has a slot of each of
-/// `gates`; 429 when its client already has [`gate::QUEUE`] requests waiting at one of them.
-async fn pass(gates: Vec<Arc<Gate>>, service: usize, port: u16, request: Request, path: String) -> Response {
-    let client = client(&request);
-    let mut slots = Vec::new();
-    for gate in &gates {
-        let Some(slot) = gate.enter(client).await else {
-            let message = "This address has too many requests waiting. Try again shortly.";
-            let headers = [(header::RETRY_AFTER, "1")];
-            return (StatusCode::TOO_MANY_REQUESTS, headers, Json(json!({"code": "busy", "message": message})))
-                .into_response();
-        };
-        slots.push(slot);
-    }
+/// Forward `request` to `path` of the service `service` at `port` once it has a slot of `gate`, as a
+/// shape request when `shape`; 429 when its client already has [`gate::QUEUE`] requests waiting.
+async fn pass((gate, shape): (Arc<Gate>, bool), service: usize, port: u16, request: Request, path: String) -> Response {
+    let Some(slot) = gate.enter(client(&request), shape).await else {
+        let message = "This address has too many requests waiting. Try again shortly.";
+        let headers = [(header::RETRY_AFTER, "1")];
+        return (StatusCode::TOO_MANY_REQUESTS, headers, Json(json!({"code": "busy", "message": message})))
+            .into_response();
+    };
     let answer = match SERVICES[service].cancels {
         true => forward(port, request, &path).await,
         // The service works on after its client leaves, so its slots stay taken until it starts its
         // answer.
         false => tokio::spawn(async move {
             let answer = forward(port, request, &path).await;
-            drop(slots);
+            drop(slot);
             answer
         })
         .await
@@ -414,15 +404,19 @@ mod tests {
     }
 
     #[test]
-    fn riders_keep_their_answers_while_two_clients_flood_the_routing_service_with_shape_requests() {
+    fn riders_keep_their_answers_while_fifty_addresses_flood_the_routing_service_with_heavy_requests() {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
         use std::time::{Duration, Instant};
 
+        // A flooding request holds a worker for `HEAVY`, a rider's for 1 ms.
+        const HEAVY: Duration = Duration::from_millis(30);
+        const ADDRESSES: u8 = 50;
         let runtime = tokio::runtime::Runtime::new().unwrap();
         // The rules of the routing service with 2 workers: a request waits up to 1 s for a worker,
-        // and a call other than a route, a shape, gets at most half of them.
+        // and a call other than a route, a shape, gets at most half of them. The body names the
+        // milliseconds of the work.
         let (workers, shapes) = (Arc::new(tokio::sync::Semaphore::new(2)), Arc::new(tokio::sync::Semaphore::new(1)));
-        let service = Router::new().fallback(move |uri: Uri| {
+        let service = Router::new().fallback(move |uri: Uri, body: String| {
             let (workers, shapes) = (workers.clone(), shapes.clone());
             async move {
                 let work = async {
@@ -431,7 +425,7 @@ mod tests {
                         false => Some(shapes.acquire().await.unwrap()),
                     };
                     let _worker = workers.acquire().await.unwrap();
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    tokio::time::sleep(Duration::from_millis(body.parse().unwrap())).await;
                 };
                 match tokio::time::timeout(Duration::from_secs(1), work).await {
                     Ok(()) => StatusCode::OK,
@@ -450,50 +444,72 @@ mod tests {
             let config = ureq::Agent::config_builder().proxy(None).http_status_as_error(false);
             config.timeout_global(Some(Duration::from_secs(10))).build().into()
         };
-        let send = |agent: &ureq::Agent, call: &str, client: &str| -> (u16, Duration) {
+        // The status of a call, or 0 when its connection failed.
+        let send = |agent: &ureq::Agent, call: &str, client: &str, work: Duration| -> (u16, Duration) {
             let start = Instant::now();
             let request =
                 agent.post(format!("{api}/{call}")).header("X-Forwarded-For", format!("198.51.100.7, {client}"));
-            (request.send("{}").unwrap().status().as_u16(), start.elapsed())
+            (request.send(work.as_millis().to_string()).map_or(0, |answer| answer.status().as_u16()), start.elapsed())
         };
 
-        let (stop, over) = (AtomicBool::new(false), AtomicUsize::new(0));
-        let (send, stop, over) = (&send, &stop, &over);
-        let answers = std::thread::scope(|scope| {
-            // The second spells the shape call so that a match on `shape` misses it.
-            for (call, flood) in [("shape", "192.0.2.1"), ("%73hape", "192.0.2.2")] {
-                for _ in 0..gate::QUEUE + 4 {
+        let (stop, over, served) = (AtomicBool::new(false), AtomicUsize::new(0), AtomicUsize::new(0));
+        let (send, stop, over, served) = (&send, &stop, &over, &served);
+        let (worked, answers) = std::thread::scope(|scope| {
+            // The first address keeps more requests waiting than it may; every other one keeps one.
+            // Half send routes, half shapes, spelled so that a match on `shape` misses them.
+            for address in 1..=ADDRESSES {
+                let call = if address % 2 == 0 { "route" } else { "%73hape" };
+                let threads = if address == 1 { gate::QUEUE + 4 } else { 1 };
+                for _ in 0..threads {
                     scope.spawn(move || {
-                        let agent = agent();
+                        let (agent, client) = (agent(), format!("192.0.2.{address}"));
+                        let mut rounds = if address > 1 { 2 } else { 0 };
                         while !stop.load(Ordering::Relaxed) {
-                            if send(&agent, call, flood).0 == 429 {
-                                over.fetch_add(1, Ordering::Relaxed);
-                                std::thread::sleep(Duration::from_millis(10));
+                            match send(&agent, call, &client, HEAVY).0 {
+                                429 => {
+                                    over.fetch_add(1, Ordering::Relaxed);
+                                    std::thread::sleep(Duration::from_millis(10));
+                                }
+                                // The follower closes a connection whose request it refuses unread.
+                                0 => {}
+                                _ if rounds > 0 => {
+                                    rounds -= 1;
+                                    served.fetch_add(usize::from(rounds == 0), Ordering::Relaxed);
+                                }
+                                _ => {}
                             }
                         }
                     });
                 }
             }
-            std::thread::sleep(Duration::from_millis(300));
+            // Each flooding address has worked twice, longer than a rider will, so the flood holds
+            // every turn of the clients that worked less.
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while served.load(Ordering::Relaxed) < usize::from(ADDRESSES) - 1 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let worked = served.load(Ordering::Relaxed) == usize::from(ADDRESSES) - 1;
             let riders: Vec<_> = (1..=3)
                 .map(|rider| {
                     scope.spawn(move || {
                         let (agent, client) = (agent(), format!("203.0.113.{rider}"));
                         let calls = ["route", "shape"].into_iter().cycle().take(6);
-                        calls.map(|call| send(&agent, call, &client)).collect::<Vec<_>>()
+                        calls.map(|call| send(&agent, call, &client, Duration::from_millis(1))).collect::<Vec<_>>()
                     })
                 })
                 .collect();
             let answers: Vec<_> = riders.into_iter().map(|rider| rider.join()).collect();
             stop.store(true, Ordering::Relaxed);
-            answers
+            (worked, answers)
         });
+        assert!(worked, "each flooding address works twice before the riders come");
         let answers: Vec<(u16, Duration)> = answers.into_iter().flat_map(|rider| rider.unwrap()).collect();
         assert_eq!(answers.iter().map(|answer| answer.0).collect::<Vec<_>>(), [200; 18], "each rider request answers");
-        // In the order of arrival, a rider's shape request would wait behind about 30 of the floods:
-        // 3 s. In turns, it waits behind about one of each client.
+        // In turns of requests, a rider's shape would wait behind one of each address that sends shapes:
+        // 0.75 s.
+        // In turns of work, it waits for one heavy request to end, here with room for a slow machine.
         let slowest = answers.iter().map(|answer| answer.1).max().unwrap();
-        assert!(slowest < Duration::from_secs(1), "a rider waits {slowest:?}");
-        assert!(over.load(Ordering::Relaxed) > 0, "a client with a full queue is over its limit");
+        assert!(slowest < 10 * HEAVY, "a rider waits {slowest:?}");
+        assert!(over.load(Ordering::Relaxed) > 0, "an address with a full queue is over its limit");
     }
 }
