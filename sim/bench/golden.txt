@@ -2,9 +2,9 @@ riding hash=0x56d9a197e3d0cfe7 chunks_visited=4 map_chunk_hits=4 map_chunk_misse
 riding-rot hash=0x8351ed68501a0af6 chunks_visited=4 map_chunk_hits=4 map_chunk_misses=0 map_sd_reads=0 map_bytes_read=0
 mid hash=0x3071f09bdcd8bbe5 chunks_visited=4 map_chunk_hits=4 map_chunk_misses=0 map_sd_reads=0 map_bytes_read=0
 mid-rot hash=0x8b3421f22d2e8ef5 chunks_visited=4 map_chunk_hits=4 map_chunk_misses=0 map_sd_reads=0 map_bytes_read=0
-overview hash=0xf953e5888b2ec1da chunks_visited=32 map_chunk_hits=3064 map_chunk_misses=40 map_sd_reads=40 map_bytes_read=121344
-overview-rot hash=0x0523871bee60349f chunks_visited=32 map_chunk_hits=3064 map_chunk_misses=40 map_sd_reads=40 map_bytes_read=121344
-overview-cold hash=0xf953e5888b2ec1da chunks_visited=32 map_chunk_hits=3062 map_chunk_misses=42 map_sd_reads=43 map_bytes_read=128000
+overview hash=0xf953e5888b2ec1da chunks_visited=32 map_chunk_hits=3066 map_chunk_misses=38 map_sd_reads=38 map_bytes_read=115200
+overview-rot hash=0x0523871bee60349f chunks_visited=32 map_chunk_hits=3066 map_chunk_misses=38 map_sd_reads=38 map_bytes_read=115200
+overview-cold hash=0xf953e5888b2ec1da chunks_visited=32 map_chunk_hits=3064 map_chunk_misses=40 map_sd_reads=41 map_bytes_read=121856
 route hash=0xe26019c8e500f2c0 chunks_visited=4 map_chunk_hits=4 map_chunk_misses=0 map_sd_reads=0 map_bytes_read=0
 corridor/thin/all/cold rows=6 map_reads=44 map_bytes=22528 route_reads=6 route_bytes=9219
 corridor/thin/all/full-walk rows=6 map_reads=38 map_bytes=19456 route_reads=6 route_bytes=9219

@@ -816,6 +816,57 @@ mod tests {
         assert_eq!(src.last.get(), (1324, 4000), "the covering blocks do not fit the slot");
     }
 
+    /// Misses of one walk over chunks `cids`, each chunk `LEN` bytes at `cid * LEN`.
+    fn walk_misses(inner: &mut cache::MapCacheInner, src: &SliceSource, cids: core::ops::Range<u32>) -> u32 {
+        const LEN: usize = 64;
+        let node = BBox { min_lon: 0, min_lat: 0, max_lon: 1, max_lat: 1 };
+        let before = inner.stats().chunk_misses;
+        for cid in cids {
+            inner.load_chunk(src, 0, cid, u64::from(cid) * LEN as u64, LEN, &node).unwrap();
+        }
+        inner.stats().chunk_misses - before
+    }
+
+    /// A view over capacity, as the map view at 10 m/px over Altdorf with 24 chunks a frame, must
+    /// hit four chunks every frame. A protected fill makes the next miss age every slot, so a rule
+    /// that protects fills of a long walk often flushes them before the next frame returns.
+    #[test]
+    fn chunk_cache_keeps_four_chunks_of_a_repeated_walk_larger_than_capacity() {
+        const WALK: u32 = 24;
+        let data = [0u8; WALK as usize * 64];
+        let src = SliceSource(&data);
+        let cache = MapCache::new();
+        let mut inner = cache.inner.borrow_mut();
+
+        assert_eq!(walk_misses(&mut inner, &src, 0..WALK), WALK, "the cold walk fills from the source");
+        for frame in 1..4 {
+            assert_eq!(
+                walk_misses(&mut inner, &src, 0..WALK),
+                WALK - MAP_CHUNK_SLOTS as u32,
+                "frame {frame}: the four dedicated slots stay resident and the fifth takes the walk"
+            );
+        }
+    }
+
+    /// A view that fits the cache and moves by one chunk must settle back to all hits. A rule that
+    /// protects only a rare fill of a run never protects the one new chunk, and ages the slots
+    /// until two chunks of the view take turns evicting each other.
+    #[test]
+    fn chunk_cache_settles_after_a_view_that_fits_moves() {
+        const VIEW: u32 = MAP_CHUNK_SLOTS as u32 + 1;
+        let data = [0u8; 2 * VIEW as usize * 64];
+        let src = SliceSource(&data);
+        let cache = MapCache::new();
+        let mut inner = cache.inner.borrow_mut();
+
+        for first in 0..VIEW {
+            let view = first..first + VIEW;
+            walk_misses(&mut inner, &src, view.clone());
+            walk_misses(&mut inner, &src, view.clone());
+            assert_eq!(walk_misses(&mut inner, &src, view), 0, "the view from chunk {first} must be resident");
+        }
+    }
+
     /// A read that fails partway must leave the evicted slot empty, not poisoned with the old key
     /// over a half-overwritten buffer, which a later request would be served as a corrupt hit.
     #[test]
