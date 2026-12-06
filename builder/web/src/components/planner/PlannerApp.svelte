@@ -609,8 +609,8 @@
     }
 
     /** Asks before another route replaces a route with changes: "Save" saves it, "Discard" deletes its draft, which
-     * would open with the route again. A new route with no points has nothing to save. False at "Cancel", or when the
-     * save or the delete fails. */
+     * would open with the route again. A new route with no points has nothing to save. False at "Cancel" or a failed
+     * save. */
     async function leave(): Promise<boolean> {
         // A save that fails makes the route changed again.
         await session.whenSaved();
@@ -618,7 +618,7 @@
         const answer = session.canSave ? await ask('leave') : false;
         if (answer === false) {
             await session.discard();
-            return session.saved();
+            return true;
         }
         // An edit or an Undo during the save leaves the route changed, so it asks again.
         return answer !== null && await session.save(answer) && leave();

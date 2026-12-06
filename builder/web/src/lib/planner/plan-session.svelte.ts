@@ -44,10 +44,10 @@ const DRAFT_KEY = 'obc-draft';
  * alone. The browser releases it with the tab. */
 const DRAFT_LOCK = 'obc-draft:';
 /** Takes the lock of the draft of route `id` when no open tab holds it, in one step, so two tabs never both take it:
- * its release, or null. Without Web Locks no draft is free. */
+ * its release, or null. Without Web Locks, as on a page that is not served over HTTPS, every draft is free. */
 function claim(id: string): Promise<(() => void) | null> {
     const locks = globalThis.navigator?.locks;
-    if (!locks) return Promise.resolve(null);
+    if (!locks) return Promise.resolve(() => {});
     return new Promise(granted => {
         locks.request(DRAFT_LOCK + id, { ifAvailable: true }, lock => lock ? new Promise<void>(release => granted(release)) : granted(null))
             .catch(() => granted(null));
