@@ -345,7 +345,6 @@ impl Http {
     }
 
     fn head_within(&self, url: &str, timeout: Duration) -> Result<Head, String> {
-        use ureq::ResponseExt;
         // A 429 is tried again like a download: the pace of the host holds the next try back.
         let headers = |method: &'static str| -> Result<_, String> {
             let mut failures = 0;
@@ -371,12 +370,10 @@ impl Http {
         if response.status().as_u16() == 405 {
             return Ok(Head::default());
         }
-        // A public download can redirect to a URL signed for GET. Read only the headers on that path.
-        let (method, response) = if response.status().as_u16() == 403 && response.get_uri() != url {
-            ("GET", headers("GET")?)
-        } else {
-            ("HEAD", response)
-        };
+        // A URL signed for GET, or a firewall that blocks HEAD, refuses HEAD alone. Read only the
+        // headers of a GET then.
+        let (method, response) =
+            if response.status().as_u16() == 403 { ("GET", headers("GET")?) } else { ("HEAD", response) };
         if !response.status().is_success() {
             return Err(format!("{method} {}: HTTP {}", shown(url), response.status().as_u16()));
         }
