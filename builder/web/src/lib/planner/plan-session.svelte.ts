@@ -2,7 +2,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { anchorMarker, emptyTrip, endpointLabel, guessedTrip, hasEndpoints, pinNight, planTitle, routeLegsAround, type RoutePoint, type Trip } from './editor';
 import type { Coordinate } from './geo';
 import { importedTrip, planOnRoads, readTracks, type ImportedLine } from './gpx-import';
-import type { DraftRecord, RouteSummary } from '../library/records';
+import type { RouteSummary } from '../library/records';
 import { OUTDATED, type Library } from '../library/store';
 import { downloadPlan, importPlan, isPlan, newPlan, planSummary, type Plan } from './library';
 import { coordinateName, visitName } from './point-names';
@@ -24,6 +24,8 @@ type Step = {
     before?: true;
 };
 type PlaceName = (coordinate: Coordinate) => string | undefined;
+/** A draft to open, with the lock that `claim` took for it. */
+type Draft = { trip: Trip; release?: () => void };
 
 const historyLimit = 50;
 /** Undo and redo show these recent lines at once; the leg cache calculates older lines again without a request. */
@@ -41,10 +43,15 @@ const DRAFT_KEY = 'obc-draft';
 /** The prefix of the Web Lock that a tab holds while it writes the draft of a route, so another tab leaves that draft
  * alone. The browser releases it with the tab. */
 const DRAFT_LOCK = 'obc-draft:';
-/** The ids of the drafts that an open tab writes. */
-async function heldDrafts(): Promise<Set<string>> {
-    const held = (await globalThis.navigator?.locks?.query())?.held ?? [];
-    return new Set(held.flatMap(lock => lock.name?.startsWith(DRAFT_LOCK) ? [lock.name.slice(DRAFT_LOCK.length)] : []));
+/** Takes the lock of the draft of route `id` when no open tab holds it, in one step, so two tabs never both take it:
+ * its release, or null. Without Web Locks no draft is free. */
+function claim(id: string): Promise<(() => void) | null> {
+    const locks = globalThis.navigator?.locks;
+    if (!locks) return Promise.resolve(null);
+    return new Promise(granted => {
+        locks.request(DRAFT_LOCK + id, { ifAvailable: true }, lock => lock ? new Promise<void>(release => granted(release)) : granted(null))
+            .catch(() => granted(null));
+    });
 }
 function ownDraft(): string | null {
     try { return sessionStorage.getItem(DRAFT_KEY); } catch { return null; }
@@ -154,19 +161,18 @@ export class PlanSession {
         this.library = library;
         this.stopFollowing = library.onChange((store, key) => { if (store === 'routes' && key === this.plan.id) void this.follow(key); });
         try {
-            const own = ownDraft(), held = await heldDrafts();
-            const mine = own ? await library.draft(own) : undefined;
-            const draft = mine && isTrip(mine.trip) ? mine as DraftRecord & { trip: Trip } : await library.newestUnstoredDraft(isTrip, held);
-            if (draft) {
-                const route = await this.get(library, draft.id);
-                if (!this.closed) this.install(route ?? { ...unstored(draft.trip), id: draft.id }, !!route, draft.trip);
-                return;
-            }
+            const own = ownDraft(), mine = own ? await library.draft(own) : undefined;
+            if (mine && isTrip(mine.trip)) return await this.resume(library, mine.id, { trip: mine.trip });
             if (own) setOwnDraft(null);
+            for (const { id } of await library.unstoredDrafts(isTrip)) {
+                const draft = await this.claimDraft(library, id);
+                if (draft) return await this.resume(library, id, draft);
+            }
             const id = await library.state('active');
             const plan = id ? await this.get(library, id) : undefined;
-            const trip = plan && !held.has(plan.id) ? await this.draftOf(library, plan.id) : undefined;
-            if (plan && !this.closed) this.install(plan, true, trip);
+            const draft = plan && await this.claimDraft(library, plan.id);
+            if (plan && !this.closed) this.install(plan, true, draft);
+            else draft?.release?.();
         } catch (error) { this.saveError = storageError(error); }
         finally { this.ready = true; }
     }
@@ -314,9 +320,8 @@ export class PlanSession {
         return this.act(async library => {
             const latest = await this.get(library, id);
             if (!latest) throw new Error('This route was deleted. Open another with “Open route…” in “More”.');
-            const draft = await this.draftOf(library, id);
             await library.setState('active', latest.id);
-            this.install(latest, true, draft);
+            this.install(latest, true, await this.claimDraft(library, id));
         });
     }
 
@@ -409,20 +414,32 @@ export class PlanSession {
         });
     }
 
-    private async draftOf(library: Library, id: string): Promise<Trip | undefined> {
-        const draft = await library.draft(id);
-        return draft && isTrip(draft.trip) ? draft.trip : undefined;
+    /** The draft of route `id` with its lock, when no open tab writes it. */
+    private async claimDraft(library: Library, id: string): Promise<Draft | undefined> {
+        const release = await claim(id);
+        if (!release) return undefined;
+        const draft = await library.draft(id).catch(() => undefined);
+        if (draft && isTrip(draft.trip)) return { trip: draft.trip, release };
+        release();
     }
 
-    /** Makes `id` the route whose draft this tab writes, with its lock, or none. */
-    private own(id: string | null): void {
+    /** Opens the draft of route `id`, stored or not. */
+    private async resume(library: Library, id: string, draft: Draft): Promise<void> {
+        const route = await this.get(library, id).catch(error => { draft.release?.(); throw error; });
+        if (this.closed) draft.release?.();
+        else this.install(route ?? { ...unstored(draft.trip), id }, !!route, draft);
+    }
+
+    /** Makes `id` the route whose draft this tab writes, with its lock, or none. `release` is a lock that `claim` took. */
+    private own(id: string | null, release?: () => void): void {
         setOwnDraft(id);
-        if (id === this.owned) return;
+        if (id === this.owned) return release?.();
         this.release();
         this.owned = id;
-        if (!id) return;
+        this.release = release ?? (() => {});
+        if (!id || release) return;
         const held = new Promise<void>(resolve => this.release = resolve);
-        void globalThis.navigator?.locks?.request(DRAFT_LOCK + id, () => held);
+        void globalThis.navigator?.locks?.request(DRAFT_LOCK + id, () => held).catch(() => {});
     }
 
     /** The open state as a record. With no calculated line, the summary is null, so no page shows the numbers of another
@@ -558,13 +575,14 @@ export class PlanSession {
     /** Opens `plan` as one clean step, and `draft` as the Undo step after it. A route that is not stored has no state
      * to go back to, so its draft is the only step: an Undo would delete the only copy. The tab then writes the draft of
      * `plan` only. */
-    private install(plan: Plan, stored: boolean, draft?: Trip): void {
+    private install(plan: Plan, stored: boolean, opened?: Draft): void {
+        const draft = opened?.trip;
         this.cancelPreview();
         this.plan = plan;
         this.stored = stored;
         this.last = null;
         this.saveError = '';
-        this.own(draft ? plan.id : null);
+        this.own(draft ? plan.id : null, opened?.release);
         const steps: Step[] = draft && !stored ? [{ trip: draft }] : [{ trip: plan.trip, clean: true }, ...draft ? [{ trip: draft }] : []];
         this.show(steps, steps.length - 1);
         this.opened(plan);

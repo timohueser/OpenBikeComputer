@@ -38,12 +38,17 @@ function tab(items = new Map<string, string>()) {
     return items;
 }
 
-/** The Web Locks of the origin, which all tabs share. A query answers after the releases that are under way. */
+/** The Web Locks of the origin, which all tabs share. */
 function locks() {
     const held: string[] = [];
+    type Work = (lock: object | null) => unknown;
     vi.stubGlobal('navigator', { locks: {
-        request: (name: string, work: () => Promise<void>) => { held.push(name); return work().finally(() => held.splice(held.indexOf(name), 1)); },
-        query: () => new Promise(resolve => setTimeout(() => resolve({ held: held.map(name => ({ name })) }))),
+        async request(name: string, ...args: [Work] | [{ ifAvailable: boolean }, Work]) {
+            const work = args.at(-1) as Work;
+            if (args.length > 1 && held.includes(name)) return work(null);
+            held.push(name);
+            try { return await work({ name }); } finally { held.splice(held.indexOf(name), 1); }
+        },
     } });
 }
 
@@ -719,6 +724,9 @@ describe('save and draft', () => {
         tab();
         const a = await open(factory);
         expect([a.session.plan.id, a.session.trip, a.session.changed]).toEqual([stored, plan, false]);
+        await a.session.newPlan();
+        await a.session.open(stored);
+        expect([a.session.trip, a.session.changed]).toEqual([plan, false]);
         b.session.close();
         c.session.close();
         tab();
