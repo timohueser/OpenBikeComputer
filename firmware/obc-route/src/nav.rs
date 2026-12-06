@@ -958,7 +958,10 @@ impl NavPlanner {
                         );
                         if let Some(goal) = self.goal_edge.filter(|goal| goal.edge_id == start.edge_id) {
                             let raw = start.from_a_m.abs_diff(goal.from_a_m);
-                            let ascent = if goal.from_a_m >= start.from_a_m {
+                            // A zero-length link has no direction for a one-way rule to close.
+                            let ascent = if raw == 0 {
+                                Some(0)
+                            } else if goal.from_a_m > start.from_a_m {
                                 partial_ascent(start.ascent_ab, raw, start.length_m)
                             } else {
                                 partial_ascent(start.ascent_ba, raw, start.length_m)

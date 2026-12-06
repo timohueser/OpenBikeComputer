@@ -206,6 +206,7 @@ fn a_closed_direction_also_binds_partial_edges_from_snapped_endpoints() {
     let (west, east) = ((BASE.0 + 2_000, BASE.1), (BASE.0 + 6_000, BASE.1));
     assert_eq!(plan(&bytes, west, east, "With").0, Err(NavError::NoPath));
     assert_eq!(plan(&bytes, east, west, "Against").0.unwrap().total_distance_m, 445);
+    assert_eq!(plan(&bytes, west, west, "Here").0.unwrap().total_distance_m, 0, "a zero-length link has no direction");
 }
 
 /// A goal discovered before the table fills is still reached when a later insert fails. The start
