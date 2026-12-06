@@ -1,16 +1,19 @@
 //! SD-staged field updates: the OBCU byte formats and the pure update logic.
 //!
 //! `no_std` and `core`-only (no `alloc`, no `heapless`) so the 32 KB `obc-boot` bootloader links it
-//! cheaply. Everything is little-endian. Both codecs are CRC-framed: a valid CRC decodes, anything
-//! else is rejected (the image header to `None`, the boot-state page to [`BootState::Idle`]).
+//! cheaply. Everything is little-endian. Every codec is CRC-framed: a valid CRC decodes, anything
+//! else is rejected (the image header to `None`, the boot-state page to [`BootState::Idle`], the
+//! failed-boot word to a count of 1).
 
 #![cfg_attr(not(test), no_std)]
 
 pub mod armer;
 pub mod blobstage;
+pub mod count;
 pub mod crc32;
 pub mod engine;
 pub mod image;
+pub mod ladder;
 pub mod layout;
 pub mod sig;
 pub mod state;
@@ -26,12 +29,13 @@ pub use image::{
     looks_like_vector_table, matching_image, ImageHeader, FW_VERSION_LEN, HEADER_LEN, MAGIC, MAX_CONTAINER_LEN,
     MAX_IMAGE_LEN,
 };
+pub use ladder::{ladder, Rung, LAST_PARK};
 pub use layout::{APP_SLOT_BASE, APP_SLOT_LEN, BOOT_STATE_BASE, RAM_END, RAM_START, SEMMC_STAGE_BASE, SETTINGS_BASE};
 pub use sig::{
     public_key_of, sign_image, signing_prefix, verify_image, PublicKey, PUBKEY_LEN, RELEASE_PUBKEY, SEED_LEN,
     SIG_CONTEXT, SIG_LEN, SIG_PREFIX_LEN, SIG_SCHEME_ED25519, SIG_SCHEME_NONE,
 };
 pub use state::{
-    decide, verdict, BootDecision, BootState, EncodedPage, Extent, LastOutcome, OutcomeKind, StagedRef, Verdict,
-    MAX_ENCODED_LEN, MAX_EXTENTS, PAGE_LEN, WDT_TIMEOUT_TICKS,
+    decide, verdict, AttemptLines, BootDecision, BootState, EncodedPage, Extent, LastOutcome, OutcomeKind, StagedRef,
+    Verdict, ATTEMPT_LINES, MAX_ENCODED_LEN, MAX_EXTENTS, PAGE_LEN, WDT_TIMEOUT_TICKS,
 };

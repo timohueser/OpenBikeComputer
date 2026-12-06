@@ -9,8 +9,12 @@ mod armer;
 mod blobstage;
 #[path = "cases/boot_state.rs"]
 mod boot_state;
+#[path = "cases/count.rs"]
+mod count;
 #[path = "cases/engine.rs"]
 mod engine;
+#[path = "cases/ladder.rs"]
+mod ladder;
 #[path = "cases/layout.rs"]
 mod layout;
 #[path = "cases/signature.rs"]
