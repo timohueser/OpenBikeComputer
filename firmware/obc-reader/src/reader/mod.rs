@@ -777,19 +777,111 @@ mod tests {
         assert_eq!(stats.chunk_hits, CHUNKS as u32, "the second five-chunk scan must be entirely RAM-only");
     }
 
+    /// A chunk read covers the whole card blocks around the chunk in one call, so the store sends
+    /// no extra command for a partial block. The slot still holds exactly the chunk.
+    #[test]
+    fn chunk_reads_cover_whole_blocks() {
+        struct LastRead<'a> {
+            data: &'a [u8],
+            last: core::cell::Cell<(u64, usize)>,
+        }
+        impl ByteSource for LastRead<'_> {
+            fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), IoError> {
+                self.last.set((offset, buf.len()));
+                SliceSource(self.data).read_at(offset, buf)
+            }
+            fn len(&self) -> u64 {
+                self.data.len() as u64
+            }
+        }
+        let mut data = [0u8; 12 * 512 + 100];
+        for (k, b) in data.iter_mut().enumerate() {
+            *b = (k as u8).wrapping_mul(31).wrapping_add(7);
+        }
+        let src = LastRead { data: &data, last: Default::default() };
+        let cache = MapCache::new();
+        let mut inner = cache.inner.borrow_mut();
+        let node = BBox { min_lon: 0, min_lat: 0, max_lon: 1, max_lat: 1 };
+        let mut load =
+            |cid: u32, start: usize, len: usize| match inner.load_chunk(&src, 0, cid, start as u64, len, &node) {
+                Ok(ChunkLoc::Slot(i)) => inner.chunks[i].buf[..len] == data[start..start + len],
+                _ => panic!("a slot-sized chunk should land in a slot"),
+            };
+
+        assert!(load(1, 300, 700));
+        assert_eq!(src.last.get(), (0, 1024), "the two blocks that cover the chunk");
+        assert!(load(2, 6164, 50));
+        assert_eq!(src.last.get(), (6144, 100), "the source ends inside the last block");
+        assert!(load(3, 1324, 4000));
+        assert_eq!(src.last.get(), (1324, 4000), "the covering blocks do not fit the slot");
+    }
+
+    /// Misses of one walk over chunks `cids`, each chunk `LEN` bytes at `cid * LEN`.
+    fn walk_misses(inner: &mut cache::MapCacheInner, src: &SliceSource, cids: core::ops::Range<u32>) -> u32 {
+        const LEN: usize = 64;
+        let node = BBox { min_lon: 0, min_lat: 0, max_lon: 1, max_lat: 1 };
+        let before = inner.stats().chunk_misses;
+        for cid in cids {
+            inner.load_chunk(src, 0, cid, u64::from(cid) * LEN as u64, LEN, &node).unwrap();
+        }
+        inner.stats().chunk_misses - before
+    }
+
+    /// A view over capacity, as the map view at 10 m/px over Altdorf with 24 chunks a frame, must
+    /// hit four chunks every frame. A protected fill makes the next miss age every slot, so a rule
+    /// that protects fills of a long walk often flushes them before the next frame returns.
+    #[test]
+    fn chunk_cache_keeps_four_chunks_of_a_repeated_walk_larger_than_capacity() {
+        const WALK: u32 = 24;
+        let data = [0u8; WALK as usize * 64];
+        let src = SliceSource(&data);
+        let cache = MapCache::new();
+        let mut inner = cache.inner.borrow_mut();
+
+        assert_eq!(walk_misses(&mut inner, &src, 0..WALK), WALK, "the cold walk fills from the source");
+        for frame in 1..4 {
+            assert_eq!(
+                walk_misses(&mut inner, &src, 0..WALK),
+                WALK - MAP_CHUNK_SLOTS as u32,
+                "frame {frame}: the four dedicated slots stay resident and the fifth takes the walk"
+            );
+        }
+    }
+
+    /// A view that fits the cache and moves by one chunk must settle back to all hits. A rule that
+    /// protects only a rare fill of a run never protects the one new chunk, and ages the slots
+    /// until two chunks of the view take turns evicting each other.
+    #[test]
+    fn chunk_cache_settles_after_a_view_that_fits_moves() {
+        const VIEW: u32 = MAP_CHUNK_SLOTS as u32 + 1;
+        let data = [0u8; 2 * VIEW as usize * 64];
+        let src = SliceSource(&data);
+        let cache = MapCache::new();
+        let mut inner = cache.inner.borrow_mut();
+
+        for first in 0..VIEW {
+            let view = first..first + VIEW;
+            walk_misses(&mut inner, &src, view.clone());
+            walk_misses(&mut inner, &src, view.clone());
+            assert_eq!(walk_misses(&mut inner, &src, view), 0, "the view from chunk {first} must be resident");
+        }
+    }
+
     /// A read that fails partway must leave the evicted slot empty, not poisoned with the old key
     /// over a half-overwritten buffer, which a later request would be served as a corrupt hit.
     #[test]
     fn partial_read_failure_does_not_poison_evicted_slot() {
         const LEN: usize = 64;
+        // One block apart, so that each chunk read is one read at the chunk's own offset.
+        const STRIDE: usize = 512;
         const CACHE_SLOTS: usize = MAP_CHUNK_SLOTS + 1; // four dedicated buffers + decode scratch
-                                                        // One LEN-chunk per slot, plus one more past them for the failing eviction read.
-        let mut data = [0u8; (CACHE_SLOTS + 1) * LEN];
+                                                        // One chunk per slot, plus one more past them for the failing eviction read.
+        let mut data = [0u8; (CACHE_SLOTS + 1) * STRIDE];
         for (k, b) in data.iter_mut().enumerate() {
             *b = (k as u8).wrapping_mul(31).wrapping_add(7); // distinct, offset-derived bytes
         }
         // The eviction read lives past the primed chunks and fails partway.
-        let fail_at = (CACHE_SLOTS * LEN) as u64;
+        let fail_at = (CACHE_SLOTS * STRIDE) as u64;
         let src = FlakySource { data: &data, fail_at, partial: 8 };
 
         let cache = MapCache::new();
@@ -798,7 +890,7 @@ mod tests {
 
         // Prime all five slots; RRIP's first victim of the next miss is slot 0.
         for cid in 0..CACHE_SLOTS as u32 {
-            let loc = inner.load_chunk(&src, 0, cid, u64::from(cid) * LEN as u64, LEN, &node).unwrap();
+            let loc = inner.load_chunk(&src, 0, cid, u64::from(cid) * STRIDE as u64, LEN, &node).unwrap();
             if cid < MAP_CHUNK_SLOTS as u32 {
                 assert!(matches!(loc, ChunkLoc::Slot(_)));
             } else {

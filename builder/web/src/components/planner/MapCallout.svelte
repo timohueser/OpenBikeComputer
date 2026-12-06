@@ -102,12 +102,13 @@
 
     const startTile = (short: boolean): Tile => ({ id: 'start', label: short ? 'Start' : 'Start here', name: 'Start here', path: START, note: 'The route starts here.', run: () => onEndpoint?.('start') });
     const finishTile = (short: boolean): Tile => ({ id: 'finish', label: short ? 'Finish' : 'Finish here', name: 'Finish here', icon: 'flag', note: 'The route ends here.', run: () => onEndpoint?.('finish') });
+    const over = $derived(place?.category === 'peak' || place?.category === 'pass');
     /** The tiles of a place in their fixed order: Visit, Sleep, Start, Finish. Before the route has its two ends, only the ends. */
     const placeTiles = $derived.by((): Tile[] => {
         const ends = place && onEndpoint ? [startTile(true), finishTile(true)] : [];
         if (!hasEndpoints) return ends;
         return [
-            ...place ? [{ id: 'visit', label: place.category === 'peak' ? 'Ride over it' : 'Visit', name: place.category === 'peak' ? undefined : 'Add visit', icon: 'flag', note: 'A stop on the route.', key: 'V', run: () => onAddVisit(place) }] : [],
+            ...place ? [{ id: 'visit', label: over ? 'Ride over it' : 'Visit', name: over ? undefined : 'Add visit', icon: 'flag', note: 'A stop on the route.', key: 'V', run: () => onAddVisit(place) }] : [],
             ...sleeps ? [{ id: 'sleep', label: 'Sleep', name: 'Sleep here', icon: 'camp', note: `Day ${sleepDay} ends here.`, key: 'N', run: () => onStay(sleepDay) }] : [],
             ...ends,
         ];

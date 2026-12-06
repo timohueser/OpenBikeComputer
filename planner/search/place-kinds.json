@@ -59,7 +59,9 @@
     "viewpoint"
   ],
   "peak": [
-    "summit",
+    "summit"
+  ],
+  "pass": [
     "pass"
   ]
 }

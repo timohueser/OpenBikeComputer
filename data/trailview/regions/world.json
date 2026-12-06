@@ -11,6 +11,10 @@
   "hazeKm": 35, "hazeHeight": 2500, "mistTop": 0,
   "softness": 0.08, "gradient": 0.35,
   "turf": "heath",
+  "materials": {
+   "arable": { "mosaic": 1 }, "rice": { "mosaic": 1 }, "vineyard": { "mosaic": 1 }, "orchard": { "mosaic": 1 },
+   "olive-grove": { "mosaic": 1 }, "pasture": { "mosaic": 1 }
+  },
   "outcrops": 0, "turf_deg": 42,
   "rock": "#8c877d",
   "lithology": { "chalk": { "colour": "#efece3" } },

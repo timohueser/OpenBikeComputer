@@ -37,7 +37,7 @@
     import type { RoutePlan, StageEnd } from '../../lib/planner/signed-route-plan';
     import type { CatalogRecord } from '../../lib/planner/signed-routes';
     import LibraryPanel from './PlanLibrary.svelte';
-    import { savedWhen, type Plan } from '../../lib/planner/library';
+    import type { Plan } from '../../lib/planner/library';
     import type { Library } from '../../lib/library/store';
     import { PlanSession } from '../../lib/planner/plan-session.svelte';
     import { router } from '../../lib/router.svelte';
@@ -608,14 +608,18 @@
         return new Promise(answer => asking = { mode, answer });
     }
 
-    /** Asks before another route replaces a route with changes: "Save" saves it, "Discard" leaves its draft. False at
-     * "Cancel" or a failed save. */
+    /** Asks before another route replaces a route with changes: "Save" saves it, "Discard" deletes its draft, which
+     * would open with the route again. A new route with no points has nothing to save. False at "Cancel" or a failed
+     * save. */
     async function leave(): Promise<boolean> {
         // A save that fails makes the route changed again.
         await session.whenSaved();
-        if (!session.changed || !session.canSave) return true;
-        const answer = await ask('leave');
-        if (answer === false) return true;
+        if (!session.changed) return true;
+        const answer = session.canSave ? await ask('leave') : false;
+        if (answer === false) {
+            await session.discard();
+            return true;
+        }
         // An edit or an Undo during the save leaves the route changed, so it asks again.
         return answer !== null && await session.save(answer) && leave();
     }
@@ -642,15 +646,6 @@
         if (!await session.discard()) return;
         afterHistory('Changes discarded');
         statusUndo = undo;
-    }
-
-    async function restoreDraft() {
-        if (await session.restore()) afterHistory('Unsaved changes restored');
-    }
-
-    function dismissDraft() {
-        void session.dismiss();
-        statusUndo = null;
     }
 
     async function openPlan(id: string) {
@@ -1451,15 +1446,7 @@
             <div class="status-line" role="status">
                 <span class:save-error={!!session.saveError}>{session.saveError || [message, routingMessage].filter(Boolean).join(' · ')}</span>
                 {#if session.saveError}<button type="button" class="planner-action" onclick={() => session.download()}>Download plan file</button>
-                {:else if statusUndo}<span>·</span><button type="button" class="planner-action" onclick={statusUndo}>Undo</button>
-                {:else if session.earlier}<span>· Earlier unsaved changes discarded ·</span><button type="button" class="planner-action" onclick={restoreDraft}>Undo</button>{/if}
-                {#if session.offer}
-                    <span class="reminder">
-                        <span>Unsaved changes from {savedWhen(session.offer.updatedAt)}</span>
-                        <button type="button" class="planner-action quiet" onclick={restoreDraft}>Restore</button>
-                        <button type="button" class="planner-action quiet" aria-label="Dismiss" onclick={dismissDraft}><Icon name="close" size={14} /></button>
-                    </span>
-                {/if}
+                {:else if statusUndo}<span>·</span><button type="button" class="planner-action" onclick={statusUndo}>Undo</button>{/if}
             </div>
         </section>
     </main>
@@ -1656,11 +1643,6 @@
         color: var(--ink-soft);
     }
     .save-error { color: var(--coral); }
-    .reminder {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-    }
     @media (max-width: 760px) {
         .planner-shell { min-width: 0; height: auto; min-height: 100%; }
         main { grid-template-columns: minmax(0, 1fr); }

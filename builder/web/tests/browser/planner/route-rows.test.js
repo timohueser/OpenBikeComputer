@@ -347,11 +347,12 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await lanes.locator('.list button').first().click();
   await expect(page.getByRole('button', { name: 'Show the picture large' })).toBeVisible();
   await expect(popup).toContainText('Stube 1');
-  // Once the map stops, the popup is inside it and clear of the small cover, beside it at the full height of the map.
+  // Once the map stops, the popup is inside it and clear of the small cover, beside it with the height of the map as its room.
   await expect.poll(async () => {
     const [map, box, cover] = await Promise.all(['.slot.map', '.route-map .map-callout', '.slot.cover'].map(selector => page.locator(selector).boundingBox()));
+    const room = await popup.locator('.callout').evaluate(node => parseFloat(getComputedStyle(node).getPropertyValue('--callout-room')));
     const inside = box.x >= map.x && box.y >= map.y && box.x + box.width <= map.x + map.width && box.y + box.height <= map.y + map.height;
-    return inside && (box.y + box.height <= cover.y || box.x + box.width <= cover.x) && box.height > map.height * .7;
+    return inside && (box.y + box.height <= cover.y || box.x + box.width <= cover.x) && room > map.height * .7;
   }).toBe(true);
   await page.getByRole('button', { name: 'Show the picture large' }).click();
   await expect(popup).toHaveCount(0);

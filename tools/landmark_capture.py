@@ -447,6 +447,17 @@ def image_metadata_url(filename: str) -> str:
     return api("commons.wikimedia.org", action="query", titles="File:" + filename, prop="imageinfo|categories", iiprop="url|timestamp|sha1|extmetadata|mime|size", iilimit=1, cllimit="max", uselang="en", iiurlwidth=500)
 
 
+def commons_thumbnail(thumburl: str | None) -> str | None:
+    """The canonical form of a Commons `thumburl`: the API names either media host and may add a
+    tracking query, and both hosts serve the same path."""
+    path = re.split(r"[?#]", thumburl or "", maxsplit=1)[0]
+    for host in ("upload.wikimedia.org", "thumb.wikimedia.org"):
+        prefix = f"https://{host}/wikipedia/commons/thumb/"
+        if path.startswith(prefix) and len(path) > len(prefix):
+            return "https://upload.wikimedia.org/wikipedia/commons/thumb/" + path[len(prefix):]
+    return None
+
+
 def captured_image_metadata(capture: Capture, filename: str, path: str | None = None) -> dict | None:
     path = path or f"images/{digest(filename.encode())}.json"
     outcome_path = capture.root / "outcomes" / (digest(path.encode()) + ".json")
@@ -469,7 +480,7 @@ def photo_metadata(capture: Capture, filename: str) -> tuple[dict | None, str]:
     info = pages[0]["imageinfo"][0]
     if info.get("mime") not in IMAGE_EXTENSIONS:
         return None, "unsupported-format"
-    if not info.get("thumburl") and info.get("size", 0) > MAX_SOURCE:
+    if not commons_thumbnail(info.get("thumburl")) and info.get("size", 0) > MAX_SOURCE:
         return None, "oversized"
     record = dict(metadata_path=metadata, filename=filename)
     # Structured data lives in the file's own MediaInfo entity, which `imageinfo` never carries.
@@ -513,7 +524,8 @@ def photo_bytes(capture: Capture, filename: str, image: dict | None = None) -> t
     if info.get("mime") not in IMAGE_EXTENSIONS:
         return None, "unsupported-format"
     original_path = f"images/{key}{IMAGE_EXTENSIONS[info['mime']]}"
-    if (capture.root / "outcomes" / (digest(original_path.encode()) + ".json")).exists() or not info.get("thumburl"):
+    thumbnail = commons_thumbnail(info.get("thumburl"))
+    if (capture.root / "outcomes" / (digest(original_path.encode()) + ".json")).exists() or not thumbnail:
         result = capture.fetch(original_path, info["url"])
         return (original_path, "captured") if result["status"] == "ok" else (None, result["status"])
     mime = info.get("thumbmime", info["mime"])
@@ -532,7 +544,7 @@ def photo_bytes(capture: Capture, filename: str, image: dict | None = None) -> t
             image["metadata_path"] = before_path
         return None, "metadata-changed"
     path = prefix + IMAGE_EXTENSIONS[mime]
-    result = capture.fetch(path, info["thumburl"])
+    result = capture.fetch(path, thumbnail)
     if result["status"] != "ok":
         return None, result["status"]
     after = revision_info(capture.json(after_path, image_metadata_url(expected[0])))

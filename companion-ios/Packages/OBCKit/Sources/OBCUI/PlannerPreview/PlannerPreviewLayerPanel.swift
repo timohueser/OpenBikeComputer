@@ -11,7 +11,7 @@ enum PlannerPreviewNetwork: String, CaseIterable {
 
 // The groups and names match builder/web/src/lib/planner/poi-kinds.json.
 enum PlannerPreviewPlaceCategory: String, CaseIterable, Identifiable {
-    case hotel, camp, shelter, rest, shop, food, water, toilets, bike, pharmacy, station, viewpoint, peak
+    case hotel, camp, shelter, rest, shop, food, water, toilets, bike, pharmacy, station, viewpoint, peak, pass
 
     var id: String { rawValue }
     var title: String {
@@ -28,7 +28,8 @@ enum PlannerPreviewPlaceCategory: String, CaseIterable, Identifiable {
         case .pharmacy: "Pharmacy & hospital"
         case .station: "Stations"
         case .viewpoint: "Viewpoints"
-        case .peak: "Peaks and passes"
+        case .peak: "Peaks"
+        case .pass: "Passes"
         }
     }
     var symbol: String {
@@ -45,7 +46,8 @@ enum PlannerPreviewPlaceCategory: String, CaseIterable, Identifiable {
         case .pharmacy: "cross.case"
         case .station: "tram"
         case .viewpoint: "eye"
-        case .peak: "mountain.2"
+        case .peak: "triangle"
+        case .pass: "mountain.2"
         }
     }
 
@@ -54,7 +56,7 @@ enum PlannerPreviewPlaceCategory: String, CaseIterable, Identifiable {
         ("Eat & drink", [.shop, .food, .rest]),
         ("Water", [.water, .toilets]),
         ("Fix & go", [.bike, .pharmacy, .station]),
-        ("See", [.viewpoint, .peak]),
+        ("See", [.viewpoint, .peak, .pass]),
     ]
 
     static func category(for place: PlannerPreviewPlace) -> Self? {

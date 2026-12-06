@@ -27,18 +27,22 @@ enum NativePlaceKind {
               let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(T.self, from: data)
     }
-    /// The map category of a search-data kind or a basemap kind.
+    /// The map category of a basemap kind or a search-data kind; the map's own category wins, as in the web planner.
     static func category(of kind: String) -> String {
+        if let category = entries[kind]?.category { return category }
         if let owner = contract?.data[kind], let category = contract?.kinds[owner]?.category { return category }
-        return entries[kind]?.category ?? kind
+        return kind
     }
     static func kind(for value: String) -> PlannerPreviewPlace.Kind {
         if value == "cafe" { return .cafe }
         let name = category(of: value)
         return PlannerPreviewPlace.Kind(rawValue: name == "camp" ? "camping" : name) ?? .town
     }
+    /// The query kinds of the map categories; a query kind takes the map category of the same basemap kind.
     static func searchKinds(in categories: Set<String>) -> [String] {
-        categories.sorted().flatMap { contract?.categories[$0] ?? [] }
+        Set(contract?.categories.values.flatMap { $0 } ?? []).filter { kind in
+            (entries[kind]?.category ?? contract?.kinds[kind]?.category).map { categories.contains($0) } ?? false
+        }.sorted()
     }
     nonisolated static func geoJSON(_ places: [PlannerPlace]) throws -> Data {
         let features: [[String: Any]] = places.map { place in

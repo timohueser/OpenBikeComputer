@@ -22,7 +22,7 @@ export function poiPlace(id: string | number | undefined, kind: string, name: un
     if (!known) return null;
     return {
         id: placeId(id), kind: 'place', placeKind: kind, label: String(name ?? known.label), coordinate,
-        category: known.category, description: known.label,
+        category: known.category, description: '',
     };
 }
 

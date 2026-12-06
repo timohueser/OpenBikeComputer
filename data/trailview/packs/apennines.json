@@ -27,7 +27,7 @@
   "alpine-flowers": {},
   "bilberry": {},
   "fern": {},
-  "bracken": {},
+  "bracken": { "on": ["shrub"] },
   "rush-leaved-moor-grass": { "model": "moor-grass", "latin": "Sesleria juncifolia", "on": ["grass", "bare"], "height": [0.15, 0.35], "share": 0.25 },
   "mat-grass": { "on": ["grass"], "height": [0.15, 0.35], "share": 0.15 }
  },

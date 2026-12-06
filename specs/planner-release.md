@@ -86,16 +86,20 @@ validated Wikipedia title redirects. Search results deduplicate their `landmark_
 without a match uses its Wikidata identity and prepared coordinate. Peak articles join by OSM node
 id. Distinct summits that share an article stay distinct places.
 
-Content contains `default_language` and `variants`. Each variant contains `language`, `text_pages`,
-and `attribution` (`source_url`, string `revision`, `license_url`). Optional `photo` contains
-`online_url`, four complete `credit` strings, those attribution fields, `file_identity` (`filename`,
-`page_id`), `page_revision`, and `file_revision` (`timestamp`, `sha1`). Missing photo identity
-fields are null. Content excludes original notice envelopes, device paths, hashes, byte counts, and
-image payloads. Grid shards retain the content of their selected places.
+Content contains `default_language` and `variants`. Each variant contains `language`, `text`,
+and `attribution` (`source_url`, string `revision`, `license_url`). `text` is the article text of
+the device as one paragraph: its one or two complete sentences, with single spaces and no line or
+page break. Optional `photo` contains `online_url`, four complete `credit` strings, those
+attribution fields, `file_identity` (`filename`, `page_id`), `page_revision`, and `file_revision`
+(`timestamp`, `sha1`). `online_url` is the canonical 500 px thumbnail URL of
+[wikimedia-content.md](wikimedia-content.md). Missing photo identity fields are null. Content
+excludes original notice envelopes, device pages, device paths, hashes, byte counts, and image
+payloads. Grid shards retain the content of their selected places.
 
 Planner details select English, then the prepared default language. Photo details make one bounded
 Commons metadata request when opened. A photo appears only when its page identity, description
-revision, file revision, and 500 px thumbnail URL match the prepared reference. A failed request or
+revision and file revision match the prepared reference, and the canonical form of the current
+500 px `thumburl` equals `online_url`; the image loads from `online_url`. A failed request or
 mismatch retains the article and source links. A missing online URL never falls back to an original
 image.
 
@@ -133,6 +137,10 @@ of the route package, also in `maps/overlays.json`.
 A feature starts at the lower mode minimum zoom of its overlay index feature, at most zoom 14. The
 planner shows access from the `MODE_minzoom` of its travel mode. A line names only the routes that
 start at or below the tile zoom. Lines with equal properties join where exactly two of them meet.
+At zoom 14 a point of a line within a unit of a point of the basemap's line of the road under it
+moves onto that point. These points and the line's ends in the tile split the line: a piece where
+one end lies on a segment of the basemap's lines from the other is simplified by 3 tile units, any
+other piece by a unit.
 The `routes` layer of a tile holds each route that its lines name. A tile with no features is
 absent.
 
