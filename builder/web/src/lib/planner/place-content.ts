@@ -1,7 +1,8 @@
 export interface ContentAttribution { source_url: string; revision: string; license_url: string }
 export interface ArticleVariant {
     language: string;
-    text_pages: string[];
+    /** The article text as one paragraph. */
+    text: string;
     attribution: ContentAttribution;
 }
 export interface PlaceContent {
@@ -33,8 +34,17 @@ export async function onlinePhoto(photo: NonNullable<PlaceContent['photo']>, sig
     const filename = photo.file_identity.filename.replace(/^File:/, '').replaceAll('_', ' ');
     if (result.error || page?.pageid !== photo.file_identity.page_id || page?.lastrevid !== photo.page_revision
         || page?.title !== `File:${filename}` || image?.timestamp !== photo.file_revision.timestamp
-        || image?.sha1 !== photo.file_revision.sha1 || image?.thumburl !== photo.online_url) return;
-    const thumbnail = new URL(image.thumburl);
-    if (thumbnail.protocol !== 'https:' || thumbnail.hostname !== 'upload.wikimedia.org' || !thumbnail.pathname.includes('/thumb/')) return;
-    return thumbnail.href;
+        || image?.sha1 !== photo.file_revision.sha1 || commonsThumbnail(image?.thumburl) !== photo.online_url) return;
+    return photo.online_url;
+}
+
+/** The canonical form of a Commons `thumburl` (`specs/wikimedia-content.md`): the API names either
+ *  media host and may add a tracking query, and both hosts serve the same path. */
+function commonsThumbnail(thumburl: unknown): string | undefined {
+    const path = typeof thumburl === 'string' ? thumburl.split(/[?#]/, 1)[0] : '';
+    for (const host of ['upload.wikimedia.org', 'thumb.wikimedia.org']) {
+        const prefix = `https://${host}/wikipedia/commons/thumb/`;
+        if (path.startsWith(prefix) && path.length > prefix.length)
+            return `https://upload.wikimedia.org/wikipedia/commons/thumb/${path.slice(prefix.length)}`;
+    }
 }

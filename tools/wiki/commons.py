@@ -14,11 +14,10 @@ import os
 from pathlib import Path
 import time
 
-from ..landmark_capture import Capture, batches, digest
+from ..landmark_capture import Capture, batches, commons_thumbnail, digest
 from . import catalog
 from .facts import category_members, commons_metadata, encoded, mediainfo
 
-THUMBNAIL = "https://upload.wikimedia.org/wikipedia/commons/thumb/"
 FIELDS = (("category", "categories", "Category:"), ("commons", "commons", "File:"), ("file", "files", "File:"))
 
 
@@ -84,8 +83,7 @@ def same(one, other) -> bool:
 
 def thumbnail(value: dict) -> str | None:
     info = value.get("imageinfo") or {}
-    url = info.get("thumburl") or ""
-    return url if value.get("status") == "present" and url.startswith(THUMBNAIL) and info.get("thumbwidth") == 500 else None
+    return commons_thumbnail(info.get("thumburl")) if value.get("status") == "present" and info.get("thumbwidth") == 500 else None
 
 
 def witness(value: dict) -> dict:

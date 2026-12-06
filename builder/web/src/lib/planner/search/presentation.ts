@@ -29,7 +29,7 @@ export const stayIcon = (stay?: Stay) => ({ camp: 'camp', hut: 'hotel', hostel: 
 export const sleepIcon = (placeKind?: string) => stayIcon(stayKind(placeKind));
 export function asPlace(p: SearchPlace): Place {
     return { id: p.source, placeKind: p.kind, label: p.name, kind: 'place', category: category(p.kind), coordinate: [p.lon, p.lat],
-        locality: p.city, openingHours: p.opening_hours, hoursStatus: p.hoursStatus, website: p.website, phone: p.phone, content: p.content,
+        locality: p.city, openingHours: p.opening_hours, hoursStatus: p.hoursStatus, website: p.website, phone: p.phone, content: p.content, ele: p.ele ?? undefined,
         description: p.precision === 'street' ? 'Street location only' : p.description ?? '' };
 }
 export function pointLabel(p: QueryPoint): string {

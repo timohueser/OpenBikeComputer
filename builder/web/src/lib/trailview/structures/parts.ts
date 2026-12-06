@@ -5,7 +5,7 @@
 import wasm from './pkg/obc_trailview_parts_bridge_bg.wasm?url&inline';
 import { built as builtKinds, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
 import type { Feature } from '../stream/features';
-import { classPaint, metresPerUnit, TUNNEL, worldPoint, type Line, type PartStamps } from '../terrain/bins';
+import { classPaint, headWays, metresPerUnit, TUNNEL, worldPoint, type Line, type PartStamps } from '../terrain/bins';
 import type { Node } from '../terrain/lod';
 import type { StructureMesh } from './mesh';
 
@@ -144,12 +144,10 @@ export function partStamps(list: Feature[], tile: Node, lines: Line[]): PartStam
     for (const { kind, tags } of list) {
         // A seam has no way that enters it.
         if (kind !== 'tunnel-end' || !tags.way) continue;
-        // Per way that enters the head its end vertex (`x y` in the frame of the ground plan, 16 units to a world unit)
-        // and its shift; the longest collar of the head's holes.
-        const ways = tags.way.split(' ').map(Number), shifts = tags.shift.split(' ').map(Number);
-        const collar = Math.max(...tags.collar.split(' ').map(Number));
-        shifts.forEach((shift, w) => {
-            for (const [line, end] of at.get(`${ways[2 * w] / 16},${ways[2 * w + 1] / 16}`) ?? []) stop(line, end, shift + collar + COVER_START_M);
+        // Per way that enters the head its shift; the longest collar of the head's holes.
+        const shifts = tags.shift.split(' ').map(Number), collar = Math.max(...tags.collar.split(' ').map(Number));
+        headWays(tags.way).forEach((key, w) => {
+            for (const [line, end] of at.get(key) ?? []) stop(line, end, shifts[w] + collar + COVER_START_M);
         });
     }
     return out;

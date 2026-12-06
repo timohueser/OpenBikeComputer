@@ -237,7 +237,8 @@ pub(super) fn photo(
     let attribution = photo_attribution(info)?;
     let input_path = string(capture, "path")?;
     let source = sources.get(input_path).ok_or("photo_source_missing")?;
-    let thumbnail = info.get("thumburl").and_then(Value::as_str).is_some_and(|url| source.url == url);
+    let online_url = info["thumburl"].as_str().and_then(commons_thumbnail);
+    let thumbnail = online_url.as_deref() == Some(source.url.as_str());
     if source.url != string(info, "url")? && !thumbnail {
         return Err("photo_identity_mismatch".into());
     }
@@ -269,7 +270,7 @@ pub(super) fn photo(
                 timestamp: string(info, "timestamp")?.into(),
                 sha1: string(info, "sha1")?.into(),
             }),
-            online_url: info["thumburl"].as_str().map(str::to_owned),
+            online_url,
             path,
             sha256: hash(&pixels),
             bytes: pixels.len(),
@@ -277,6 +278,17 @@ pub(super) fn photo(
         },
         pixels,
     ))
+}
+
+/// The canonical form of a Commons `thumburl`, as `specs/wikimedia-content.md` states it: the API
+/// names either media host and may add a tracking query, and both hosts serve the same path.
+fn commons_thumbnail(thumburl: &str) -> Option<String> {
+    let path = thumburl.split(['?', '#']).next()?;
+    ["upload.wikimedia.org", "thumb.wikimedia.org"]
+        .iter()
+        .find_map(|host| path.strip_prefix(&format!("https://{host}/wikipedia/commons/thumb/")))
+        .filter(|rest| !rest.is_empty())
+        .map(|rest| format!("https://upload.wikimedia.org/wikipedia/commons/thumb/{rest}"))
 }
 
 fn revision_matches(expected: &Value, current: &Value) -> bool {
