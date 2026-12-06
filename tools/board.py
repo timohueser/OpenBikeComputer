@@ -14,10 +14,14 @@ import shlex
 import shutil
 import subprocess
 import sys
+import zlib
 
 
 CHIP = "nRF54LM20A"
 FLASH_FLAGS = ["--verify", "--disable-double-buffering"]
+# The failed-boot word (obc-dfu `count`) at the start of SRAM. The bootloader counts every entry in
+# it and a flash resets the core, so repeated flashes would walk into its restore and park rungs.
+COUNT_WORD = 0x2000_0000
 
 
 def lock_path():
@@ -55,6 +59,24 @@ def probe_command(action, elf=None, probe=None, log=None, preverify=False):
     if elf:
         command.append(str(elf))
     return command
+
+
+def clear_count(probe, lock_fd):
+    """Writes the word with count 0, so the flashed image boots at entry 1. The core keeps running,
+    so the write goes only over a word that holds the magic: an older image that links RAM from
+    0x2000_0000 keeps its data. A failed read or write only warns; the flash goes ahead."""
+    head = b"OBCC" + bytes(8)
+    word = head + zlib.crc32(head).to_bytes(4, "little")
+    values = [hex(int.from_bytes(word[i : i + 4], "little")) for i in range(0, 16, 4)]
+    read = probe_command("read", probe=probe) + ["b32", hex(COUNT_WORD), "1"]
+    found = subprocess.run(read, pass_fds=(lock_fd,), capture_output=True, text=True)
+    if found.returncode or found.stdout.split()[:1] != [values[0][2:]]:
+        print("board: no failed-boot word at 0x20000000; the count is left as it is", file=sys.stderr)
+        return
+    write = probe_command("write", probe=probe) + ["b32", hex(COUNT_WORD)] + values
+    print(shlex.join(write), flush=True)
+    if subprocess.run(write, pass_fds=(lock_fd,)).returncode:
+        print("board: could not clear the failed-boot word; flashing anyway", file=sys.stderr)
 
 
 def inspect(command):
@@ -148,8 +170,10 @@ def main(argv=None):
         args.elf = args.elf.resolve(strict=True)
         print(f"ELF: {args.elf}\nSHA-256: {hashlib.sha256(args.elf.read_bytes()).hexdigest()}", flush=True)
     command = probe_command(args.action, args.elf, args.probe, args.log, args.preverify)
-    print(shlex.join(command), flush=True)
     with board_lock(lock_path(), command) as lock_fd:
+        if args.action in ("run", "download"):
+            clear_count(args.probe, lock_fd)
+        print(shlex.join(command), flush=True)
         # The child retains the lock if the wrapper is terminated during a flash or RTT session.
         result = subprocess.run(command, pass_fds=(lock_fd,))
     if result.returncode:

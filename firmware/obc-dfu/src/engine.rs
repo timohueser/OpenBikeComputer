@@ -1,8 +1,8 @@
-//! The bootloader's install engine: verify, flash, readback, then the state transition.
+//! The bootloader's engine: one entry's rung (`obcu-update.md` §4), run over [`InstallIo`].
 //!
-//! All install sequencing lives here as a pure driver over [`InstallIo`], so `obc-boot` only wires
-//! real SPI block reads and RRAMC line writes into it and maps the returned [`Outcome`] to an LED
-//! pattern and a jump, reset or halt.
+//! All sequencing lives here as a pure driver, so `obc-boot` only wires real card block reads and
+//! RRAMC line writes into it and maps the returned [`Outcome`] to an LED pattern, the count, and a
+//! jump or a park.
 //!
 //! The armer resolves the whole staged object, so the extent chain reads as `64-byte OBCU
 //! header ‖ raw image` (`obcu-update.md`). Both passes skip the first [`HEADER_LEN`] bytes: the
@@ -11,8 +11,9 @@
 //! The attempt lines live outside the CRC frame, so setting one preserves the pending record.
 
 use crate::crc32::Crc32;
-use crate::image::{ImageHeader, HEADER_LEN, MAX_IMAGE_LEN};
-use crate::state::{decide, AttemptLines, BootDecision, BootState, Extent, LastOutcome, OutcomeKind, StagedRef};
+use crate::image::{looks_like_vector_table, ImageHeader, HEADER_LEN, MAX_IMAGE_LEN};
+use crate::ladder::{ladder, may_fall_back, Rung};
+use crate::state::{AttemptLines, BootState, Extent, LastOutcome, OutcomeKind, StagedRef};
 
 pub const SD_BLOCK_LEN: usize = 512;
 
@@ -21,7 +22,7 @@ pub const SD_BLOCK_LEN: usize = 512;
 pub const RRAM_LINE_LEN: usize = 16;
 
 /// Retries of the flash pass after a failed readback or RRAM write: `1 + FLASH_RETRIES` passes in
-/// total, then [`Outcome::FlashError`].
+/// total, then [`Outcome::Park`].
 pub const FLASH_RETRIES: u32 = 3;
 
 /// The byte that pads the image tail up to a whole RRAM line; it matches erased RRAM.
@@ -34,6 +35,15 @@ pub struct Slot {
     /// First byte of the slot; 16-byte-line aligned.
     pub base: u32,
     pub len: u32,
+}
+
+impl Slot {
+    /// Whether the slot's first two words make a vector table the bootloader may jump through:
+    /// the initial SP in RAM, and a reset vector that is a Thumb address inside the slot.
+    pub fn boots(&self, table: [u8; 8]) -> bool {
+        let reset = u32::from_le_bytes([table[4], table[5], table[6], table[7]]);
+        looks_like_vector_table(&table[..4]) && reset & 1 == 1 && reset.wrapping_sub(self.base) < self.len
+    }
 }
 
 /// An IO operation failed. The engine maps a failure by which call failed, so the driver keeps the
@@ -63,9 +73,9 @@ pub trait InstallIo {
     /// [`write_lines`](Self::write_lines) wrote.
     fn read_flash(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), IoError>;
 
-    /// Sets the attempt line at this offset in the boot-state page to all ones and reads it back,
-    /// before a flash of the slot.
-    fn mark_flash_started(&mut self, offset: u32) -> Result<(), IoError>;
+    /// Writes whole lines at `offset` in the boot-state page, outside its CRC frame (the attempt
+    /// lines), and reads them back.
+    fn write_page_lines(&mut self, offset: u32, data: &[u8]) -> Result<(), IoError>;
 
     fn write_state(&mut self, state: &BootState) -> Result<(), IoError>;
 
@@ -73,56 +83,41 @@ pub trait InstallIo {
     fn progress(&mut self, _phase: Phase, _done: u32, _total: u32) {}
 }
 
-/// The record's attempt lines and one entry's card budget. The abandonment budget exists only
-/// while no attempt line of the record is set.
-pub struct InstallRetries {
-    lines: AttemptLines,
-    remaining: u32,
-}
-
-impl InstallRetries {
-    /// Resume from the same boot-state page used to decode the decision.
-    pub fn from_page(state: &BootState, page: &[u8], pre_flash_budget: u32) -> Self {
-        Self { lines: AttemptLines::read(state, page), remaining: pre_flash_budget }
-    }
-
-    fn untouched(&self) -> bool {
-        !self.lines.touched()
-    }
-
-    pub fn can_abandon(&self, state: &BootState) -> bool {
-        self.untouched() && matches!(state, BootState::Armed { .. })
-    }
-
-    /// Applies equally to a failed card initialization and a failed card read.
-    pub fn should_abandon_after_card_error(&mut self, state: &BootState) -> bool {
-        self.remaining = self.remaining.saturating_sub(1);
-        self.remaining == 0 && self.can_abandon(state)
-    }
-}
-
-/// What the bootloader must do after an install attempt.
+/// What the bootloader does after [`run`] or [`card_lost`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
-    /// Boot the app in the slot: nothing was pending, or an unconfirmed first-install trial was
-    /// accepted and cleared.
+    /// Boot the image in the slot.
     Jump,
-    /// The staged image failed verification before anything was erased. The arm is cleared and the
-    /// old app is intact, so the caller shows an error code and jumps.
-    StageRejected,
-    /// The caller gave up on an `Armed` card it could not read, before the flash pass began, and
-    /// the arm is cleared. The old app is intact, so the caller shows an error code and jumps.
-    /// Only [`abandon_arm`] returns it.
-    ArmAbandoned,
-    /// The image was flashed, readback-verified, and the follow-up state written. The caller must
-    /// jump straight to the app slot, never reset: a reset would re-enter the bootloader with the
-    /// just-written `Trial` and roll it back before the trial image ever ran.
+    /// The give-up rule wrote its `Idle`: show it, then boot the image in the slot.
+    GaveUp,
+    /// An update is in the slot and its `Trial` is written: set the count to
+    /// [`AFTER_INSTALL`](crate::count::AFTER_INSTALL) and jump straight into it.
     Installed,
-    /// Back off, bring the card up again and retry with the same [`InstallRetries`].
+    /// A snapshot is back in the slot and its `Idle` is written: set the count to
+    /// [`AFTER_RESTORE`](crate::count::AFTER_RESTORE) and jump.
+    Restored,
+    /// A card read failed: back off, bring the card up again and [`run`] again, or give the card
+    /// up with [`card_lost`].
     SdError,
-    /// The readback never matched, an RRAM write failed after all the retries, or the follow-up
-    /// state write failed. The state page still holds the `Armed`/`Trial` record. The caller parks.
-    FlashError,
+    /// Wait for the watchdog without feeding it.
+    Park,
+}
+
+/// This entry's decision from the page as it is now and the slot's first eight bytes.
+pub fn entry(page: &[u8], attempts: u32, slot: &Slot, table: [u8; 8]) -> (BootState, AttemptLines, Rung) {
+    let state = BootState::decode(page);
+    let lines = AttemptLines::read(&state, page);
+    let rung = ladder(&state, attempts, lines, slot.boots(table));
+    (state, lines, rung)
+}
+
+/// [`entry`] with the vector table read through `io`; an unreadable table is a bad one.
+fn decide(page: &[u8], attempts: u32, slot: &Slot, io: &mut impl InstallIo) -> (BootState, AttemptLines, Rung) {
+    let mut table = [0u8; 8];
+    if io.read_flash(slot.base, &mut table).is_err() {
+        table = [0; 8];
+    }
+    entry(page, attempts, slot, table)
 }
 
 enum StreamError {
@@ -322,111 +317,153 @@ fn padded_len(len: u32) -> u32 {
 // An image at `MAX_IMAGE_LEN` fills the slot, so its padded length must not spill past the end.
 const _: () = assert!(crate::layout::APP_SLOT_LEN.is_multiple_of(RRAM_LINE_LEN as u32));
 
-/// The shared pipeline behind an `Install` and a `Rollback`, so the two safety paths cannot
-/// diverge. Only an untouched slot can boot after a mismatch. Every flash of the slot, of up to
-/// `1 +` [`FLASH_RETRIES`] passes, first sets the record's next attempt line.
-fn install_pipeline(
+/// A failure before this run wrote the slot: the give-up `idle` and a jump while
+/// [`may_fall_back`] allows it, else a park. A failed write of `idle` still jumps: the slot is
+/// untouched, and the next entry decides again.
+fn fall_back(rung: Rung, lines: AttemptLines, io: &mut impl InstallIo, idle: &BootState) -> Outcome {
+    if !may_fall_back(rung, lines) {
+        return Outcome::Park;
+    }
+    let _ = io.write_state(idle);
+    Outcome::GaveUp
+}
+
+/// Sets the record's next attempt line, flashes `source`, then writes `done`. `lines` are the
+/// record's attempt lines, and `undo` is what [`fall_back`] writes when the line does not take.
+#[allow(clippy::too_many_arguments)]
+fn flash(
     io: &mut impl InstallIo,
     source: &StagedRef,
     slot: &Slot,
     buf: &mut [u8],
-    retries: &mut InstallRetries,
-    mismatch_state: &BootState,
-    success_state: &BootState,
+    rung: Rung,
+    mut lines: AttemptLines,
+    undo: &BootState,
+    done: &BootState,
 ) -> Outcome {
-    match verify(io, source, slot, buf) {
-        // Bad stage, old app never touched: clear the arm and boot the old app. If even the clear
-        // fails, still jump; the next boot repeats this same safe path.
-        Err(VerifyError::Mismatch) if retries.untouched() => {
-            let _ = io.write_state(mismatch_state);
-            return Outcome::StageRejected;
-        }
-        Err(_) => return Outcome::SdError,
-        Ok(()) => {}
+    // With every line set the record may write the slot no more.
+    let Some(offset) = lines.next() else { return Outcome::Park };
+    if io.write_page_lines(offset, &[0xFF; RRAM_LINE_LEN]).is_err() {
+        return fall_back(rung, lines, io, undo);
     }
-    // A record with every line set is the ladder's to park; the engine marks while one is clear.
-    if let Some(offset) = retries.lines.next() {
-        if io.mark_flash_started(offset).is_err() {
-            return Outcome::FlashError;
-        }
-        retries.lines.set_next();
-    }
+    lines.set_next();
     match flash_verified(io, source, slot, buf) {
         Err(PassError::Sd) => Outcome::SdError,
-        Err(PassError::Flash) => Outcome::FlashError,
-        Ok(()) => match io.write_state(success_state) {
-            Ok(()) => Outcome::Installed,
-            Err(_) => Outcome::FlashError,
-        },
+        Err(PassError::Flash) => Outcome::Park,
+        Ok(()) if io.write_state(done).is_err() => Outcome::Park,
+        Ok(()) if matches!(rung, Rung::Install { .. }) => Outcome::Installed,
+        Ok(()) => Outcome::Restored,
     }
 }
 
-/// Decides from the [`BootState`], then runs that decision over `io`. `buf` is the staging buffer
-/// and must be a non-zero multiple of [`SD_BLOCK_LEN`]. It never panics on any state content.
-pub fn run(
-    state: &BootState,
-    slot: &Slot,
-    io: &mut impl InstallIo,
-    buf: &mut [u8],
-    retries: &mut InstallRetries,
-) -> Outcome {
+/// Runs this entry's rung over `io`, decided from `page` as it is now: the bootloader calls it
+/// again after every [`Outcome::SdError`], and the retry sees the lines the last run set.
+/// `attempts` is the entry's count and `buf` the staging buffer, a non-zero multiple of
+/// [`SD_BLOCK_LEN`]. It never panics on any page content.
+pub fn run(page: &[u8], attempts: u32, slot: &Slot, io: &mut impl InstallIo, buf: &mut [u8]) -> Outcome {
     debug_assert!(!buf.is_empty() && buf.len().is_multiple_of(SD_BLOCK_LEN), "buffer must be whole SD blocks");
-    // Clamp to whole blocks; an unusable buffer halts instead of corrupting the arithmetic below.
+    // Clamp to whole blocks; an unusable buffer parks instead of corrupting the arithmetic below.
     let whole = buf.len() - buf.len() % SD_BLOCK_LEN;
     if whole == 0 {
-        return Outcome::FlashError;
+        return Outcome::Park;
     }
     let buf = &mut buf[..whole];
+    let (state, lines, rung) = decide(page, attempts, slot, io);
 
-    match decide(state) {
-        BootDecision::Jump => Outcome::Jump,
-
-        // A failed clear changes nothing: the next boot accepts the image again.
-        BootDecision::AcceptAndClear { .. } => {
-            let _ = io.write_state(&state.give_up());
-            Outcome::Jump
+    match (rung, &state) {
+        (Rung::Jump, _) => Outcome::Jump,
+        (Rung::GiveUp, _) => fall_back(rung, lines, io, &state.give_up()),
+        (Rung::Park { rewind }, _) => {
+            if rewind {
+                let _ = lines.rewind(|offset, data| io.write_page_lines(offset, data));
+            }
+            Outcome::Park
         }
 
-        BootDecision::Install { update, generation, rollback } => {
-            // Bad stage: clear the arm, carry the outgoing image's header forward from the
-            // snapshot, and boot the old app. A bad stage must never cost the running firmware.
-            let mismatch = BootState::Idle {
-                installed: rollback.map(|r| r.header),
-                previous: None,
-                last_outcome: Some(LastOutcome { kind: OutcomeKind::StageRejected, generation }),
-            };
-            // The snapshot rides into the Trial record: an unconfirmed Trial rolls back next boot.
-            let success = BootState::Trial { generation, installed: update.header, rollback };
-            install_pipeline(io, &update, slot, buf, retries, &mismatch, &success)
+        (Rung::Install { .. }, BootState::Armed { generation, update, rollback }) => {
+            match verify(io, update, slot, buf) {
+                Err(VerifyError::Io) => return Outcome::SdError,
+                // A bad stage never costs the running firmware.
+                Err(VerifyError::Mismatch) => {
+                    let rejected = BootState::Idle {
+                        installed: rollback.map(|r| r.header),
+                        previous: None,
+                        last_outcome: Some(LastOutcome { kind: OutcomeKind::StageRejected, generation: *generation }),
+                    };
+                    return fall_back(rung, lines, io, &rejected);
+                }
+                Ok(()) => {}
+            }
+            // The snapshot rides into the Trial record, for a rollback.
+            let trial = BootState::Trial { generation: *generation, installed: update.header, rollback: *rollback };
+            flash(io, update, slot, buf, rung, lines, &state.give_up(), &trial)
         }
 
-        BootDecision::Rollback { snapshot, generation, .. } => {
-            // The snapshot on card is bad, and the trial image in the slot is the only bootable
-            // thing. Accept it instead of flashing garbage over it.
-            let mismatch = state.give_up();
-            // The restored image is known good, so it gets no trial boot.
-            let success = BootState::Idle {
+        (Rung::Rollback { .. }, BootState::Trial { generation, rollback: Some(snapshot), .. }) => {
+            match verify(io, snapshot, slot, buf) {
+                Err(VerifyError::Io) => return Outcome::SdError,
+                // Never flash a bad snapshot over the trial image.
+                Err(VerifyError::Mismatch) => return fall_back(rung, lines, io, &state.give_up()),
+                Ok(()) => {}
+            }
+            let restored = BootState::Idle {
                 installed: Some(snapshot.header),
                 previous: None,
-                last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, generation }),
+                last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, generation: *generation }),
             };
-            install_pipeline(io, &snapshot, slot, buf, retries, &mismatch, &success)
+            flash(io, snapshot, slot, buf, rung, lines, &state.give_up(), &restored)
         }
+
+        // A restore writes nothing until it can finish. `previous` can name freed card blocks, so
+        // this header and CRC check is what makes the restore safe.
+        (Rung::Restore { .. }, BootState::Idle { installed, previous: Some(previous), last_outcome }) => {
+            let checked = match installed {
+                Some(_) => verify(io, previous, slot, buf),
+                None => Err(VerifyError::Mismatch),
+            };
+            match (checked, installed) {
+                (Err(VerifyError::Io), _) => Outcome::SdError,
+                (Ok(()), Some(installed)) => {
+                    // From here it is a rollback, so a power cut resumes it.
+                    let trial = BootState::Trial { generation: 0, installed: *installed, rollback: Some(*previous) };
+                    // A failed write, here or of the attempt line, puts the page back as it was.
+                    if io.write_state(&trial).is_err() {
+                        return fall_back(rung, lines, io, &state);
+                    }
+                    let restored = BootState::Idle {
+                        installed: Some(previous.header),
+                        previous: None,
+                        last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, generation: 0 }),
+                    };
+                    flash(io, previous, slot, buf, rung, AttemptLines::cleared(&trial), &state, &restored)
+                }
+                _ => {
+                    let dropped =
+                        BootState::Idle { installed: *installed, previous: None, last_outcome: *last_outcome };
+                    let _ = io.write_state(&dropped);
+                    if may_fall_back(rung, lines) {
+                        Outcome::Jump
+                    } else {
+                        Outcome::Park
+                    }
+                }
+            }
+        }
+
+        // The ladder never pairs a rung with a page that lacks its source.
+        _ => Outcome::Park,
     }
 }
 
-/// Abandons an `Armed` arm the bootloader could not bring the card up for: clears the state to
-/// `Idle` and records [`OutcomeKind::ArmAbandoned`] against the arm's `generation`.
-///
-/// Only safe before any flash pass has started. A non-`Armed` state writes nothing and returns [`Outcome::Jump`].
-pub fn abandon_arm(state: &BootState, io: &mut impl InstallIo) -> Outcome {
-    match state {
-        BootState::Armed { .. } => {
-            // The app slot is never touched. If even this clear fails, the caller still boots the
-            // intact old app.
-            let _ = io.write_state(&state.give_up());
-            Outcome::ArmAbandoned
-        }
-        _ => Outcome::Jump,
+/// The card cannot serve this entry's rung: the staged card driver is invalid, or the card stayed
+/// dead past the bootloader's budget. Decided from `page` as it is now, like [`run`]: while
+/// [`may_fall_back`] allows it, the give-up rule and a jump (a restore leaves the page unchanged);
+/// else a park.
+pub fn card_lost(page: &[u8], attempts: u32, slot: &Slot, io: &mut impl InstallIo) -> Outcome {
+    let (state, lines, rung) = decide(page, attempts, slot, io);
+    match rung {
+        Rung::Install { .. } | Rung::Rollback { .. } | Rung::GiveUp => fall_back(rung, lines, io, &state.give_up()),
+        _ if may_fall_back(rung, lines) => Outcome::Jump,
+        _ => Outcome::Park,
     }
 }

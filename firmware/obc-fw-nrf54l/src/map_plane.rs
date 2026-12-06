@@ -53,8 +53,8 @@ pub(crate) async fn show_boot_fault(display: &mut MapDisplay, fault: obc_app::Bo
     let _ = display.present_frame(None).await;
 }
 
-/// Keep the recovery UI and its restart control live while USB replaces an unreadable map. It
-/// feeds `wdt` when given one; `main` withholds it on an update trial, so the dog rolls it back.
+/// Keep the recovery UI and its restart control live while USB replaces an unreadable map, and feed
+/// the watchdog.
 pub(crate) async fn run_map_recovery(
     display: &mut MapDisplay,
     led: &mut Output<'static>,
@@ -72,7 +72,7 @@ pub(crate) async fn run_map_recovery(
         let changed = recovery.update(transfer);
         while let Ok(gesture) = crate::input_plane::GESTURES.try_receive() {
             if !redraw && !changed && recovery.restart_requested(gesture) && !crate::flat_store::transfer_active() {
-                crate::board::reset();
+                crate::board::restart();
             }
         }
         while crate::input_plane::CHORDS.try_receive().is_ok() {}
