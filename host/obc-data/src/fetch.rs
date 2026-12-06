@@ -743,7 +743,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_pinned_download_can_verify_the_bytes_when_get_omits_the_listed_day() {
+    fn a_pinned_or_sized_download_can_verify_the_bytes_when_get_omits_the_listed_day() {
         let scratch = Scratch::new("pinned-undated");
         let (url, _) = serve(|_, _| {
             let mut reply = whole(b"raster");
@@ -758,6 +758,10 @@ pub(crate) mod tests {
         let digest = sha256_hex(b"raster");
         let pinned = Expect { sha256: Some(&digest), ..date_only };
         assert_eq!(quick().download_to(&path, &url, &pinned).unwrap().sha256, digest);
+        let sized = Expect { bytes: Some(6), ..date_only };
+        assert_eq!(quick().download_to(&scratch.0.join("sized"), &url, &sized).unwrap().sha256, digest);
+        let resized = Expect { bytes: Some(5), ..date_only };
+        assert!(quick().download_to(&scratch.0.join("resized"), &url, &resized).unwrap_err().contains("size changed"));
     }
 
     #[test]
@@ -1081,7 +1085,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn public_download_metadata_follows_a_redirect_signed_for_get() {
+    fn a_head_refused_with_403_reads_the_headers_of_a_get() {
         let (url, _) = serve(|_, headers| match header(headers, ":path") {
             Some("/data/file.bin") => {
                 Reply { status: 302, headers: vec![("Location", "/signed".into())], ..not_found() }
@@ -1093,9 +1097,15 @@ pub(crate) mod tests {
         let head = quick().head(&url).unwrap();
         assert_eq!((head.bytes, head.etag.as_deref()), (Some(3), Some("\"v1\"")));
 
+        let (url, _) = serve(|_, headers| match header(headers, ":method") {
+            Some("GET") => whole(b"map"),
+            _ => Reply { status: 403, ..not_found() },
+        });
+        assert_eq!(quick().head(&url).unwrap().bytes, Some(3));
+
         let (url, log) = serve(|_, _| Reply { status: 403, ..not_found() });
-        assert!(quick().head(&url).unwrap_err().contains("HTTP 403"));
-        assert_eq!(log.lock().unwrap().len(), 1);
+        assert!(quick().head(&url).unwrap_err().contains("GET"));
+        assert_eq!(log.lock().unwrap().len(), 2, "HEAD, then GET");
     }
 
     /// A request that gets no connection is unreachable; an answer, also a 500, is not.

@@ -137,7 +137,7 @@ Which version a fetch gets:
   version, the fetch takes the latest day across its URLs, using each URL’s archive day when available
   and otherwise the `Last-Modified` day from `HEAD`. With `--refresh`, it uses `HEAD` for every URL. A failed `HEAD` gets one retry except on 404.
   A date version accepts a file that changed on or before that day. A later file fails the fetch
-  before its body is read. A response without `Last-Modified` counts as changed today unless its expected SHA-256 identifies the bytes. A `HEAD`
+  before its body is read. A response without `Last-Modified` counts as changed today unless its expected SHA-256 or size identifies the bytes. A `HEAD`
   that returns 405 gives no size, `ETag` or day. If the unversioned fetch of a `keep = "archive"`
   file uses `HEAD` and gets neither a strong `ETag` nor a day, the fetch refuses
   and names `obc data archive get` with the dataset that lists the source.

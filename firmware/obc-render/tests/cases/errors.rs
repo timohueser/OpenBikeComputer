@@ -101,22 +101,29 @@ fn truncated_feature_is_dropped_whole_with_malformed_stat() {
     assert_eq!(stats, RenderStatsView { drawn: 0, capacity: 0, malformed: 1, structure: 0, reads: 0 });
     assert_eq!(buf.count(Rgb888::new(255, 0, 0)), 0, "malformed geometry must not reach the painter");
 }
-/// Absolute file offset of a LOD's first chunk byte: past the quadtree index, past the offset
-/// table, and past the one rounding step, because chunks are addressed by scaled offsets and the
-/// bytes in between are filler. The failure fixtures arm on that offset, so they must not confuse
-/// the table, or the gap behind it, with the data.
-fn chunk_data_offset(lod: &obc_reader::Lod) -> u64 {
-    align_up(lod.index_offset as usize + lod.node_count * 4 + (lod.chunk_count + 1) * 4) as u64
+/// The file bytes of a one-chunk LOD's chunk: past the quadtree index, past the offset table, and
+/// past the one rounding step, because chunks are addressed by scaled offsets and the bytes in
+/// between are filler.
+fn chunk_extent(lod: &obc_reader::Lod) -> (u64, u64) {
+    let start = align_up(lod.index_offset as usize + lod.node_count * 4 + (lod.chunk_count + 1) * 4) as u64;
+    (start, start + lod.scale.offset(lod.chunk_units_total).bytes())
+}
+
+/// Whether a read of `len` bytes at `offset` holds all of `extent`. The failure fixtures find the
+/// chunk read this way: the chunk cache reads the whole blocks around a chunk, so the read can
+/// start before the chunk. An index read of the same block also holds a chunk that ends in it.
+fn holds(offset: u64, len: usize, extent: (u64, u64)) -> bool {
+    offset <= extent.0 && extent.1 <= offset + len as u64
 }
 
 struct FailAfterParse<'a> {
     bytes: &'a [u8],
-    fail_at: Cell<Option<u64>>,
+    fail_on: Cell<Option<(u64, u64)>>,
 }
 
 impl ByteSource for FailAfterParse<'_> {
     fn read_at(&self, offset: u64, out: &mut [u8]) -> Result<(), IoError> {
-        if self.fail_at.get() == Some(offset) {
+        if self.fail_on.get().is_some_and(|chunk| holds(offset, out.len(), chunk)) {
             return Err(IoError::Io);
         }
         let start = offset as usize;
@@ -134,27 +141,27 @@ impl ByteSource for FailAfterParse<'_> {
 fn medium_failure_is_distinct_from_decode_failures() {
     let chunk = pack_line_decl(1, 100, 100, 2, &[(1, 0)]);
     let bytes = file(chunk, 64);
-    let src = FailAfterParse { bytes: &bytes, fail_at: Cell::new(None) };
+    let src = FailAfterParse { bytes: &bytes, fail_on: Cell::new(None) };
     let tables = MapTables::parse(&src).unwrap();
     let cache = MapCache::new();
     let reader = Reader::new(&src, &tables, &cache);
     let lod = &reader.lods()[0];
-    src.fail_at.set(Some(chunk_data_offset(lod)));
+    src.fail_on.set(Some(chunk_extent(lod)));
 
     let (stats, _) = render(&reader);
     assert_eq!(stats, RenderStatsView { drawn: 0, capacity: 0, malformed: 0, structure: 0, reads: 1 });
 }
 
-struct FailNthReadAt<'a> {
+struct FailNthChunkRead<'a> {
     bytes: &'a [u8],
-    offset: u64,
+    chunk: (u64, u64),
     fail_on: u8,
     reads: Cell<u8>,
 }
 
-impl ByteSource for FailNthReadAt<'_> {
+impl ByteSource for FailNthChunkRead<'_> {
     fn read_at(&self, offset: u64, out: &mut [u8]) -> Result<(), IoError> {
-        if offset == self.offset {
+        if holds(offset, out.len(), self.chunk) {
             let reads = self.reads.get().saturating_add(1);
             self.reads.set(reads);
             if reads == self.fail_on {
@@ -201,13 +208,13 @@ fn unsaturated_cased_feature_needs_no_failure_prone_refetch() {
     let layout_cache = MapCache::new();
     let layout_reader = Reader::new(&layout_src, &layout, &layout_cache);
     let lod = layout_reader.lods()[0];
-    let chunk_offset = chunk_data_offset(&lod);
-    let src = FailNthReadAt { bytes: &bytes, offset: chunk_offset, fail_on: 2, reads: Cell::new(0) };
+    let src = FailNthChunkRead { bytes: &bytes, chunk: chunk_extent(&lod), fail_on: 2, reads: Cell::new(0) };
     let tables = MapTables::parse(&src).unwrap();
     let cache = MapCache::new();
     let reader = Reader::new(&src, &tables, &cache);
 
     let (stats, buf) = render(&reader);
+    assert_eq!(src.reads.get(), 1, "the fixture must see the one chunk read");
     assert_eq!(stats, RenderStatsView { drawn: 1, capacity: 0, malformed: 0, structure: 0, reads: 0 });
     assert!(buf.count(Rgb888::new(255, 0, 0)) > 0);
     assert!(buf.count(Rgb888::new(0, 255, 0)) > 0);
@@ -215,7 +222,7 @@ fn unsaturated_cased_feature_needs_no_failure_prone_refetch() {
 
 struct FailSecondIndexWalk<'a> {
     bytes: &'a [u8],
-    arm_after: u64,
+    arm_after: (u64, u64),
     fail_block: u64,
     armed: Cell<bool>,
 }
@@ -228,7 +235,7 @@ impl ByteSource for FailSecondIndexWalk<'_> {
         let start = offset as usize;
         let end = start.checked_add(out.len()).ok_or(IoError::BadOffset)?;
         out.copy_from_slice(self.bytes.get(start..end).ok_or(IoError::BadOffset)?);
-        if offset == self.arm_after {
+        if holds(offset, out.len(), self.arm_after) {
             // The only geometry chunk is read at the deepest pass-A leaf. The recursive unwind may
             // reload child blocks, but never the root node itself. Arm after serving the chunk; the
             // next source read of the evicted root block is therefore precisely pass B.
@@ -275,11 +282,10 @@ fn resident_winner_skips_the_second_index_walk() {
     let layout_reader = Reader::new(&layout_src, &layout, &layout_cache);
     let lod = layout_reader.lods()[0];
     let index_offset = lod.index_offset;
-    let chunk_offset = chunk_data_offset(&lod);
     let block = |offset: u64| offset - offset % 512;
     let src = FailSecondIndexWalk {
         bytes: &bytes,
-        arm_after: chunk_offset,
+        arm_after: chunk_extent(&lod),
         fail_block: block(index_offset),
         armed: Cell::new(false),
     };
@@ -320,11 +326,10 @@ fn cached_leaf_list_skips_second_index_walk_for_uncached_geometry() {
     let layout_reader = Reader::new(&layout_src, &layout, &layout_cache);
     let lod = layout_reader.lods()[0];
     let index_offset = lod.index_offset;
-    let chunk_offset = chunk_data_offset(&lod);
     let block = |offset: u64| offset - offset % 512;
     let src = FailSecondIndexWalk {
         bytes: &bytes,
-        arm_after: chunk_offset,
+        arm_after: chunk_extent(&lod),
         fail_block: block(index_offset),
         armed: Cell::new(false),
     };

@@ -63,10 +63,14 @@ and supplies the revision of the retained lead.
 
 Each image candidate retains its source claim or eligible article identity, Commons identity,
 metadata/file pins, thumbnail URL, dimensions, relevant subject metadata and required licence/credit
-fields. Device conversion uses the standard 500 px thumbnail. The `wiki` source publishes the
-thumbnail of each photo that the compilers choose; other thumbnails are not published content. Full
-API envelopes, rejected image payloads and request logs are not permanent shared content. Required
-proofs and notices must survive compaction.
+fields. Device conversion uses the standard 500 px thumbnail. Commons names it in `thumburl` on
+`upload.wikimedia.org` or `thumb.wikimedia.org`, under `/wikipedia/commons/thumb/`, and may add a
+query. Its canonical URL is `https://upload.wikimedia.org` with that path and no query or fragment;
+a `thumburl` of another form names no thumbnail. The producer fetches the canonical URL, and every
+reader compares canonical URLs. The `wiki` source publishes the thumbnail of each photo that the
+compilers choose; other thumbnails are not published content. Full API envelopes, rejected image
+payloads and request logs are not permanent shared content. Required proofs and notices must
+survive compaction.
 
 The producer of `wiki` resolves explicit links to canonical subjects and retains the identity
 proofs. It acquires the entity, dependency, article and image inputs of the subjects that the
@@ -99,9 +103,9 @@ metadata pagination must finish; a bounded category response may retain continua
 following it.
 
 An image asset has relative `path`, `sha256`, `bytes`, `url` and `input` fields. The producer
-writes `thumbnail500`. The compiler also accepts original bytes that match the source URL and SHA-1.
-The shards hold the JSON facts and every asset that they reference. Request envelopes stay in the
-work directory of the producer.
+writes `thumbnail500` with the canonical thumbnail URL. The compiler also accepts original bytes
+that match the source URL and SHA-1. The shards hold the JSON facts and every asset that they
+reference. Request envelopes stay in the work directory of the producer.
 
 An article pin records the resolved page's actual Wikidata item and alias proof. A redirect to
 another subject is a present source fact. Compilation rejects that article for the requested subject
@@ -133,9 +137,12 @@ remain separate from peak node ids and summit coordinates. Peak records never en
 service-place query collection. Regional clipping selects associations without changing the subject
 identity.
 
-The device projection contains bounded short text, required attribution and 216 × 240 RGB222 images
-under the OBCM contracts. It works offline. The planner projection contains selected subject
-identity, location, category, article text and provenance, online image references and required
+The article text is the first sentence of the lead, and the second sentence when both fit the
+device pages. The device projection contains this text as at most four pages, wrapped between
+words to the device line, required attribution and 216 × 240 RGB222 images under the OBCM
+contracts. It works offline. The planner projection contains selected subject identity, location,
+category, the same text as one paragraph without the device line and page breaks
+([planner-release.md](planner-release.md)), provenance, online image references and required
 credits. Routing data and downloaded iOS routing maps contain no image payload. Offline planner
 detail retains useful text and explains an unavailable photo. Both projections derive from the same
 selected inputs and policy.

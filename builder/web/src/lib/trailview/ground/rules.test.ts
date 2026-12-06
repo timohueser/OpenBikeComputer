@@ -100,4 +100,16 @@ describe('the rules of the ground', () => {
         const named = { ...region.look, materials: { heath: { clumps: 0.25, stones: 0.125 } } };
         expect([clumps(named, rough), stones(named, rough)]).toEqual([0.25, 0.125]);
     });
+
+    it('gives each lithology its hardness and the share of it that rough ground shows', () => {
+        const lava = { ...vocabulary, lithologies: [...vocabulary.lithologies, { id: 'lava-flow', hardness: 0.75, shows: 0.5 }] }, SLOT = slots(lava);
+        const packed = packRulesOn([region], lava, 180), at = (i: number) => Array.from(packed.slice(4 * (SLOT.hardness + i), 4 * (SLOT.hardness + i) + 2));
+        expect([at(1), at(2)]).toEqual([[1, 0], [0.75, 0.5]]);
+    });
+
+    it("gives a material the region's share of the mosaic's own colour, none where it names none", () => {
+        const SLOT = slots(vocabulary), mosaic = (look: Region['look']) => packRulesOn([{ ...region, look }], vocabulary, 180)[4 * (SLOT.mosaic + 1)];
+        expect(mosaic(region.look)).toBe(0);
+        expect(mosaic({ ...region.look, materials: { heath: { mosaic: 1 } } })).toBe(1);
+    });
 });

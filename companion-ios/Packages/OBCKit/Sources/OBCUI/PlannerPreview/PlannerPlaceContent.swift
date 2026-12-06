@@ -10,9 +10,7 @@ struct PlannerPlaceContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let article = content.article {
-                ForEach(Array(article.text_pages.enumerated()), id: \.offset) { _, page in
-                    Text(verbatim: page).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                }
+                Text(verbatim: article.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     if let url = URL(string: article.attribution.source_url) { Link("Wikipedia contributors", destination: url) }
                     if let url = URL(string: article.attribution.license_url) { Link("Article licence", destination: url) }
