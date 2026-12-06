@@ -68,14 +68,16 @@ default) is upstream.
 Details, including why `read` publishes per packet rather than per completed transfer, are in the
 `// ===== OpenBikeComputer fork =====` comments in `src/lib.rs`.
 
-## The local fork: a cleared halt resets the data toggle
+## The local fork: the data toggle resets to DATA0
 
-`Bus::endpoint_set_stalled(ep, false)` also sets `SD0PID` on a bulk or interrupt endpoint, as
-USB 2.0 §9.4.5 requires and as upstream's later `set_endpoint_stalled` does. Without it a host
-that clears a halt after a failed exchange, as both hosts do, loses one packet on every endpoint
-whose toggle was DATA1.
+Backported from [embassy#6687](https://github.com/embassy-rs/embassy/pull/6687), which
+landed after 0.4.0. On a bulk or interrupt endpoint, `Bus::endpoint_set_stalled(ep, false)` and
+`Bus::endpoint_set_enabled(ep, true)` set `SD0PID`. USB 2.0 §9.4.5 requires this for a cleared
+halt and §9.1.1.5 for a new configuration or alternate setting. Both hosts clear the halts after
+a failed exchange. Without the reset, every endpoint whose toggle was DATA1 loses one packet.
 
 ## Upstreaming
 
-The shape is deliberately upstreamable: a `Config` field, no API break, no behaviour change at the
-default. If it goes to embassy, this directory and the `[patch.crates-io]` entry both go away.
+This concerns the burst change only. The toggle fix is already upstream. The burst's shape is
+deliberately upstreamable: a `Config` field, no API break, no behaviour change at the default. If
+it goes to embassy, this directory and the `[patch.crates-io]` entry both go away.
