@@ -4,15 +4,15 @@
  "extends": "world",
  "leaf": "mixed",
  "pack": "catalan-med",
- "about": "The Mediterranean hills from the Ebro to the Esterel, with the Balearic Islands, the Valencian coast, the Rhône valley almost to Lyon and the hinterland of Nice to the Roya: holm oak woods and maquis, Aleppo pine on the coastal hills, downy oak inland and to the north, cork oak, maritime pine and chestnut on the siliceous Albera, Gavarres, Maures and Esterel, kermes oak garrigue with rosemary, lavender and rockrose on the limestone; pale limestone cliffs and karst on the Montsant, the Sainte-Victoire, the Ardèche gorges and the Serra de Tramuntana, the conglomerate needles of Montserrat and the red porphyry of the Esterel; vineyards, olive and almond terraces, cypresses by the farms, and stone or rendered villages under low tile roofs. No split beyond the Valencian coast: one dry, clear summer with a sea haze covers the whole region, and the Balearic Islands share the climate of the Catalan coast, so one haze, weather and grade serve it; the greener, more deciduous Rhône valley and Ardèche, the summer straw of the garrigues and the green vineyards differ in Sentinel-2 colour and the seasonal NDVI ramps, the belts from Aleppo pine and holm oak through downy oak to black and Scots pine and beech on the Montseny, the Ports and the Ventoux take the tree elevation bands and the snowline, the bare karst takes the barren rule, rock colour by lithology carries the limestone and conglomerate, and the houses go by country. The one candidate for a subregion is the Esterel, whose red porphyry crags may need their own rock colour if the Anthéor shots show them grey.",
+ "about": "The Mediterranean hills from the Ebro to the Esterel, with the Balearic Islands, the Valencian coast, the Rhône valley almost to Lyon and the hinterland of Nice to the Roya: holm oak woods and maquis, Aleppo pine on the coastal hills, downy oak inland and to the north, cork oak, maritime pine and chestnut on the siliceous Albera, Gavarres, Maures and Esterel, kermes oak garrigue with rosemary, lavender and rockrose on the limestone; pale limestone cliffs and karst on the Montsant, the Sainte-Victoire, the Ardèche gorges and the Serra de Tramuntana, the conglomerate needles of Montserrat and the red porphyry of the Esterel; vineyards, olive and almond terraces, cypresses by the farms, and stone or rendered villages under low tile roofs. No split beyond the Valencian coast: one dry, clear summer with a sea haze covers the whole region, and the Balearic Islands share the climate of the Catalan coast, so one haze, weather and grade serve it; the greener, more deciduous Rhône valley and Ardèche, the summer straw of the garrigues and the green vineyards differ in Sentinel-2 colour and the seasonal NDVI ramps, the belts from Aleppo pine and holm oak through downy oak to black and Scots pine and beech on the Montseny, the Ports and the Ventoux take the tree elevation bands and the snowline, the bare karst takes the barren rule, rock colour by lithology carries the limestone and conglomerate, and the houses go by country. The Esterel is a subregion: its red porphyry crags take a red cliff colour that the grey limestone elsewhere must not take.",
  "look": {
   "lithology": {
-   "limestone": { "colour": "#d3c6a6" },
-   "dolomite": { "colour": "#b2a894" },
+   "limestone": { "colour": "#a8a49c" },
+   "dolomite": { "colour": "#9e998e" },
    "marl-clay": { "colour": "#cbbd98" },
    "gypsum": { "colour": "#e2dccd" },
    "sandstone": { "colour": "#c3a06c" },
-   "conglomerate": { "colour": "#a99878" },
+   "conglomerate": { "colour": "#a39d94" },
    "quartzite": { "colour": "#bfb9ae" },
    "granite": { "colour": "#b5aba0" },
    "schist-slate-shale": { "colour": "#6e6a66" },
@@ -22,9 +22,40 @@
    "tuff": { "colour": "#b39a74" },
    "alluvium-colluvium": { "colour": "#c2ad88" },
    "variegated-marl": { "colour": "#a8604e", "banded": true },
-   "limestone-marl": { "colour": "#d3c6a6" },
+   "limestone-marl": { "colour": "#a8a49c" },
    "dolerite": { "colour": "#6f675d" },
-   "felsic-lava": { "colour": "#5e554b" }
-  }
+   "felsic-lava": { "colour": "#b0664a" }
+  },
+  "weather": {
+   "sunny": { "cover": 0.06, "zenith": "#2c6ed0", "horizon": "#a2c6ec", "grey": 0.6 }
+  },
+  "snap": 0.6,
+  "ramps": {
+   "grass": {
+    "winter": ["#9c9868", "#848a58", "#6a7a48"],
+    "spring": ["#b4a86c", "#949656", "#728446"],
+    "summer": ["#b8a070", "#9a8a60", "#787650"],
+    "autumn": ["#b0a070", "#948c5e", "#767a4e"]
+   },
+   "shrub": {
+    "winter": ["#6a6c46", "#5a6040", "#4a5436"],
+    "spring": ["#6a6c46", "#5a6040", "#4a5436"],
+    "summer": ["#76704c", "#5e603e", "#4a5236"],
+    "autumn": ["#72704c", "#5c603e", "#4a5236"]
+   },
+   "needle": {
+    "summer": ["#8c7e5a", "#78704e", "#606042"],
+    "autumn": ["#887c58", "#74704e", "#5e6042"],
+    "spring": ["#7e7a52", "#6a6e48", "#56603e"],
+    "winter": ["#7a7652", "#666a46", "#525c3c"]
+   },
+   "broad": {
+    "summer": ["#7e7654", "#686a48", "#525a3c"],
+    "autumn": ["#7e7454", "#686848", "#525a3c"],
+    "spring": ["#6e7048", "#5a6840", "#4a5c38"],
+    "winter": ["#6e6c4c", "#5c6242", "#4c5838"]
+   }
+  },
+  "cliff": "#928c82"
  }
 }
