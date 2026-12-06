@@ -731,7 +731,7 @@ pub(crate) async fn run_app(
     // gets there leaves its failed-boot count standing.
     let mut keep_due: Option<Instant> = None;
     let mut kept = false;
-    // A panel lost at boot already had its say there; one lost here plays the cue once.
+    // A panel lost at boot gets no restart: the boot decided for it.
     let panel_lost_at_boot = display.degraded();
     let mut panel_cued = false;
     // Since when the card transport has been latched off without a break.
@@ -804,21 +804,23 @@ pub(crate) async fn run_app(
             defmt::info!("stack high-water {=usize} / {=usize} B (new peak)", hw, stackmeter::total());
         }
 
-        // The panel is gone. Warn once, then try the one restart that may bring it back; the ride
-        // journal brings the ride back with it. When the restart may not run, the ride goes on
-        // without the panel: every present is a no-op now, and recording continues.
-        if display.degraded() && !panel_cued {
-            panel_cued = true;
-            if let Some(volume) = app.settings().sound.volume() {
-                let notes = obc_platform::sound::pattern(obc_ports::Cue::PanelLost);
-                obc_ports::Sounder::play(&mut buzzer, notes, volume);
-                Timer::after_millis(notes.iter().map(|n| u64::from(n.ms)).sum()).await;
+        // The panel is gone. Warn once, then try the one restart that may bring it back, never
+        // under a transfer; the ride journal brings the ride back with it. Until then, or when the
+        // restart may not run, the ride goes on without the panel: every present is a no-op, and
+        // recording continues.
+        if display.degraded() {
+            if !panel_cued {
+                panel_cued = true;
+                defmt::error!("display degraded — riding on without the panel");
+                if let Some(volume) = app.settings().sound.volume() {
+                    let notes = obc_platform::sound::pattern(obc_ports::Cue::PanelLost);
+                    obc_ports::Sounder::play(&mut buzzer, notes, volume);
+                    Timer::after_millis(notes.iter().map(|n| u64::from(n.ms)).sum()).await;
+                }
             }
-            if !panel_lost_at_boot {
-                defmt::error!("display degraded — one restart, if no failed boot came before this one");
-                crate::board::restart_once();
+            if !panel_lost_at_boot && !crate::flat_store::transfer_active() {
+                crate::board::restart_once("the panel is lost");
             }
-            defmt::error!("display degraded — riding on without the panel");
         }
         // Feed the watchdog, gated on the input plane's heartbeat: this pass proves thread mode
         // alive and the stamp proves the recognizer alive, so either plane wedging stops the feed.
@@ -869,12 +871,7 @@ pub(crate) async fn run_app(
             exec.facts.raise_alerts(obc_app::Alert::StorageLost);
             let since = *storage_lost_since.get_or_insert_with(Instant::now);
             if since.elapsed().as_secs() >= STORAGE_RESTART_AFTER_S {
-                defmt::error!(
-                    "SD: lost for {=u64} s — one restart, if no failed boot came before this one",
-                    since.elapsed().as_secs()
-                );
-                crate::board::restart_once();
-                storage_lost_since = Some(Instant::now());
+                crate::board::restart_once("the card is lost");
             }
         } else {
             storage_lost_since = None;
