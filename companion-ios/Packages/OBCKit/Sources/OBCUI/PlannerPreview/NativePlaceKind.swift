@@ -40,7 +40,7 @@ enum NativePlaceKind {
     }
     /// The query kinds of the map categories; a query kind takes the map category of the same basemap kind.
     static func searchKinds(in categories: Set<String>) -> [String] {
-        Set(contract?.categories.values.joined() ?? []).filter { kind in
+        Set(contract?.categories.values.flatMap { $0 } ?? []).filter { kind in
             (entries[kind]?.category ?? contract?.kinds[kind]?.category).map { categories.contains($0) } ?? false
         }.sorted()
     }
