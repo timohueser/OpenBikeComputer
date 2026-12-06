@@ -40,7 +40,7 @@ class LandmarkCaptureTests(unittest.TestCase):
                 capture = Capture(Path(directory), interval=0)
                 filename = "Example.jpg"
                 key = digest(filename.encode())
-                info = {"mime":"image/jpeg", "url":"https://example.test/original.jpg", "thumburl":"https://example.test/500.jpg", "timestamp":"2026-01-01T00:00:00Z", "sha1":"a" * 40}
+                info = {"mime":"image/jpeg", "url":"https://example.test/original.jpg", "thumburl":"https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a1/Example.jpg/500px-Example.jpg?utm_source=commons.wikimedia.org", "timestamp":"2026-01-01T00:00:00Z", "sha1":"a" * 40}
                 metadata = json.dumps({"query":{"pages":{"1":{"title":"File:Example.jpg", "imageinfo":[info]}}}}).encode()
                 old_url = image_metadata_url(filename).replace("&iiurlwidth=500", "")
                 with patch("tools.landmark_capture.urlopen", return_value=Response(metadata)):
@@ -56,7 +56,7 @@ class LandmarkCaptureTests(unittest.TestCase):
                 if retained:
                     request.assert_not_called()
                 else:
-                    self.assertEqual(request.call_args_list[1].args[0].full_url, info["thumburl"])
+                    self.assertEqual(request.call_args_list[1].args[0].full_url, "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Example.jpg/500px-Example.jpg")
                     self.assertEqual(request.call_count, 3)
                     self.assertIn("revision_before_path", image)
                     self.assertIn("revision_after_path", image)
@@ -68,13 +68,13 @@ class LandmarkCaptureTests(unittest.TestCase):
             filename, key = "Example.jpg", digest(b"Example.jpg")
             def metadata(sha):
                 return json.dumps({"query":{"pages":{"1":{"title":"File:Example.jpg", "imageinfo":[{
-                    "mime":"image/jpeg", "url":"https://example.test/original.jpg", "thumburl":"https://example.test/500.jpg",
+                    "mime":"image/jpeg", "url":"https://example.test/original.jpg", "thumburl":"https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Example.jpg/500px-Example.jpg",
                     "timestamp":"2026-01-01T00:00:00Z", "sha1":sha}]}}}}).encode()
             original, changed = metadata("a" * 40), metadata("b" * 40)
             with patch("tools.landmark_capture.urlopen", side_effect=[Response(original), Response(original), Response(b"orphan")]):
                 capture.fetch(f"images/{key}.json", image_metadata_url(filename))
                 capture.fetch(f"images/{key}-500-1-before.json", image_metadata_url(filename))
-                capture.fetch(f"images/{key}-500-1.jpg", "https://example.test/500.jpg")
+                capture.fetch(f"images/{key}-500-1.jpg", "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Example.jpg/500px-Example.jpg")
             image = {"metadata_path":f"images/{key}.json"}
             with patch("tools.landmark_capture.urlopen", return_value=Response(changed)) as request:
                 self.assertEqual(photo_bytes(capture, filename, image), (None, "metadata-changed"))
@@ -95,7 +95,7 @@ class LandmarkCaptureTests(unittest.TestCase):
             with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
                 capture = Capture(Path(directory), interval=0)
                 filename, key = "Example.jpg", digest(b"Example.jpg")
-                info = {"mime":"image/jpeg", "url":"https://example.test/original.jpg", "thumburl":"https://example.test/500.jpg",
+                info = {"mime":"image/jpeg", "url":"https://example.test/original.jpg", "thumburl":"https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Example.jpg/500px-Example.jpg",
                         "timestamp":"2026-01-01T00:00:00Z", "sha1":"a" * 40}
                 metadata = {"query":{"pages":{"1":{"title":"File:Example.jpg", "imageinfo":[info]}}}}
                 raw = json.dumps(metadata).encode()
