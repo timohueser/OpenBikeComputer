@@ -542,7 +542,7 @@ There is no diagnostic text.
 | 6 | `noSpace` | bytes required | extents `1`, catalogFull `2`, tooFragmented `3` |
 | 7 | `checksumFailure` | declared payload CRC | payload `1` |
 | 8 | `mediaIo` | — | read `1`, write `2`, sync `3` |
-| 9 | `busy` | `RequestId` of the live transfer, when there is one | transfer `1`, holds `2` |
+| 9 | `busy` | `RequestId` of the live transfer, when there is one | transfer `1`, holds `2`, unkept `3` |
 | 10 | `cancelled` | — | byClient `1`, byDevice `2`, linkLost `3` |
 | 11 | `rejected` | kind-specific | the kind's validator owns the detail space |
 | 12 | `internal` | — | — |
@@ -552,13 +552,16 @@ There is no diagnostic text.
 Code `0` is invalid and is treated as a malformed body. A receiver reads a code it does not know as a
 failure it cannot classify; it never treats an unknown code as success.
 
-`busy` has **three** answers. `transfer 1` is the one-at-a-time rule of §3.2: another `PUT` or
+`busy` has **four** answers. `transfer 1` is the one-at-a-time rule of §3.2: another `PUT` or
 `GET` is live, and its `RequestId` is the context. `holds 2` is only for a `GET` whose `open` finds
 every row of the store's open-object table taken by a reader that has not closed yet; it names no
-request and carries no context. Detail `0` is every other `Busy` from the store (§2): a store table
-or object is in use now, for example a full reservation table or a route that the active journey
-uses. It carries no context. A client retries later. None of the three is `invalidRequest`: the
-request is well formed and can succeed against the same device a moment later.
+request and carries no context. `unkept 3` is only for `REQUEST_INSTALL` (§3.14) while the last
+update is not kept yet, which takes up to 10 minutes of use; it carries no context. Detail `0` is
+every other `Busy`: a store table or object is in use now, for example a full reservation table or
+a route that the active journey uses, and a refused install request while a ride records or
+another request waits. It carries no context. A client retries later. None of the four is
+`invalidRequest`: the request is well formed and can succeed against the same device a moment
+later.
 
 `readOnly` is the wire face of a store that cannot be written: no usable catalog, an exhausted
 revision space, or a card §5.6 step 1 classified as **not a flat store**
@@ -739,8 +742,8 @@ and zero context indicates that the peer does not implement this query (§3.2).
 The 32-byte request contains the 16-byte `StoreId`, followed by the update package's
 `ObjectId u64` and `Revision u64`. Each field must be nonzero. A successful response has an
 empty body. It acknowledges a request for the device to check this exact package and ask the
-rider to confirm. A recording, a queued request or an update not yet kept
-([`obcu-update.md`](obcu-update.md) §4.1) returns `busy`. A stale receipt cannot arm an
+rider to confirm. A recording or a queued request returns `busy`; an update not yet kept
+([`obcu-update.md`](obcu-update.md) §4.1) returns `busy / unkept 3`. A stale receipt cannot arm an
 install. The device checks the mounted store, update kind, head revision and eligibility when
 scanning and again before committing the boot handoff. A different package is never substituted.
 

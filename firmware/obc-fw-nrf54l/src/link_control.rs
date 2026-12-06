@@ -28,8 +28,12 @@ use obc_link::flat::wire::PackageRef;
 static INSTALL_REQUEST: Signal<CriticalSectionRawMutex, PackageRef> = Signal::new();
 
 pub(crate) fn request_install(package: PackageRef) -> Result<(), obc_link::flat::Refusal> {
-    if crate::link::recording() || crate::dfu::unkept() || INSTALL_REQUEST.signaled() {
-        return Err(obc_link::flat::Refusal::plain(obc_link::flat::ErrorCode::Busy));
+    use obc_link::flat::{wire::detail, ErrorCode, Refusal};
+    if crate::dfu::unkept() {
+        return Err(Refusal::new(ErrorCode::Busy, detail::busy::UNKEPT));
+    }
+    if crate::link::recording() || INSTALL_REQUEST.signaled() {
+        return Err(Refusal::plain(ErrorCode::Busy));
     }
     INSTALL_REQUEST.signal(package);
     CONTROL_WAKE.signal(());

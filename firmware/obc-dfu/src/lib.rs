@@ -31,7 +31,7 @@ pub use image::{
     looks_like_vector_table, matching_image, ImageHeader, FW_VERSION_LEN, HEADER_LEN, MAGIC, MAX_CONTAINER_LEN,
     MAX_IMAGE_LEN,
 };
-pub use ladder::{ladder, may_fall_back, Rung, LAST_PARK};
+pub use ladder::{ladder, may_fall_back, previous, safe_mode, Rung, SafeCause, LAST_PARK};
 pub use layout::{
     APP_SLOT_BASE, APP_SLOT_LEN, BOOT_STATE_BASE, COUNT_WORD, LINKED_RAM_START, RAM_END, RAM_START, SEMMC_STAGE_BASE,
     SETTINGS_BASE,

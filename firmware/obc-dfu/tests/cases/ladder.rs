@@ -1,6 +1,9 @@
 //! The ladder over every count: the band 1–155, the counts on either side of it, and the largest.
 
-use obc_dfu::{ladder, may_fall_back, AttemptLines, BootState, Rung, ATTEMPT_LINES, LAST_PARK};
+use obc_dfu::{
+    count::Report, ladder, may_fall_back, previous, safe_mode, AttemptLines, BootState, Rung, SafeCause, ATTEMPT_LINES,
+    LAST_PARK,
+};
 
 use crate::boot_state::{header, page_with_lines, staged};
 
@@ -169,5 +172,33 @@ fn a_failure_falls_back_only_before_any_line_write() {
         [Rung::Install { may_jump: false }, Rung::Rollback { may_jump: false }, Rung::Restore { may_jump: false }, PARK]
     {
         assert!(!may_fall_back(rung, lines(0)), "{rung:?}");
+    }
+}
+
+/// Safe mode opens on a bootloader report at any count, else from 4 on as a crash loop, or below it
+/// when Back was held.
+#[test]
+fn safe_mode_opens_at_four_on_a_report_or_by_back() {
+    for n in 0..=LAST_PARK {
+        let crash = (n >= 4).then_some(SafeCause::Crashed);
+        assert_eq!(safe_mode(n, Report::Plain, false), crash, "count {n}");
+        assert_eq!(safe_mode(n, Report::Plain, true), crash.or(Some(SafeCause::BackHeld)), "count {n}, Back held");
+        for back_held in [false, true] {
+            assert_eq!(safe_mode(n, Report::Reverted, back_held), Some(SafeCause::Reverted));
+            assert_eq!(safe_mode(n, Report::RevertFailed, back_held), Some(SafeCause::RevertFailed));
+        }
+    }
+}
+
+/// Previous writes the count after which the next entry flashes the older image back.
+#[test]
+fn previous_leads_the_next_entry_to_the_older_image() {
+    for (state, flash) in [(idle(true), RESTORE), (trial(true), ROLLBACK)] {
+        let (count, older) = previous(&state).expect("the page names an older image");
+        assert_eq!(older, &staged("v1", 2));
+        assert_eq!(rung(&state, 0, count + 1, true), flash, "{state:?}");
+    }
+    for state in [idle(false), trial(false), armed(true)] {
+        assert_eq!(previous(&state), None, "{state:?}");
     }
 }

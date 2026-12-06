@@ -37,11 +37,12 @@ The chain is built so that every failure has one safe answer:
 - The bootloader counts the boots since the firmware last proved itself, and a watchdog runs on
   every boot. Firmware proves itself after ten minutes on screen; a restart the rider asks for
   does not count.
-- A new image that fails three boots in a row is rolled back to its snapshot. Without one, the
-  bootloader keeps the installed image.
-- After a fourth failed boot in a row of any firmware, the bootloader restores the previous
-  firmware if the card still holds it. After that it waits, blinking its light every 24 seconds,
-  and tries again after about an hour.
+- A new image that fails three boots in a row is rolled back to its snapshot, which starts in safe
+  mode. Without one, the bootloader keeps the installed image.
+- After three failed boots in a row the application opens safe mode. After a fourth, the
+  bootloader restores the previous firmware if the card still holds it, and that firmware starts
+  in safe mode too. After that it waits, blinking its light every 24 seconds, and tries again
+  after about an hour.
 - Every write of the application is counted in the boot-state page. After eight, the bootloader
   waits instead of writing again.
 - A blank or invalid boot-state page means idle, and the bootloader starts the current
@@ -50,6 +51,24 @@ The chain is built so that every failure has one safe answer:
 If the card cannot be read before the bootloader writes the application, it retries for about a
 minute and then starts the old image. After a write has started there is no old image to fall back
 to, so it waits and tries again at the next boot.
+
+## Safe mode
+
+Safe mode is a short list on the device. At the top it names the cause (three crashes, an update
+reverted, an older firmware that could not be read, or Back held while the device started), a code
+such as `C4` and the running firmware. The code is the cause's letter and the number of boots
+counted. The bootloader tells the application what it just did, so the cause is never a guess.
+Below are the ways out:
+
+- **Restart** starts the running firmware again in normal mode.
+- **Previous**, held, starts the older firmware the device still keeps, when there is one and the
+  card is in.
+
+The last row shows the computer: no cable, connected, or a map arriving, with its progress. Safe
+mode starts only the display, the card and USB, so a computer can replace a map that crashes the
+device. While a computer sends anything the two ways out are greyed out. Safe mode itself never
+counts as a proven boot: a crash in it counts on, and a new firmware that is never kept is still
+rolled back. To open it on purpose, hold Back while the device starts.
 
 ## Package validation
 
