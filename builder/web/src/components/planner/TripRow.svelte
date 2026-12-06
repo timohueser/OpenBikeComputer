@@ -10,11 +10,11 @@
 
     let { trip, line, onChange, onShape, onDays, onLimit }: {
         trip: Trip; line: RoutingLine | undefined;
-        onChange: (next: Trip, description: string) => void;
+        onChange: (next: Trip) => void;
         /** A change of the shape, which adds or removes route points. */
-        onShape: (next: Trip, description: string) => void;
+        onShape: (next: Trip) => void;
         /** A change of the day count, which can change the type of the route. */
-        onDays: (next: Trip, description: string) => void;
+        onDays: (next: Trip) => void;
         /** A press of + at the most days. */
         onLimit: () => void;
     } = $props();
@@ -26,9 +26,9 @@
     // The first shape is the route as planned, and its word names what the route is: a loop is no third choice.
     const shapes = $derived([
         { icon: loop ? 'loop' : 'one-way', label: loop ? 'Loop' : 'One way', chosen: !back,
-            choose: () => onShape(oneWay(trip), 'One way · the route ends at the far point') },
+            choose: () => onShape(oneWay(trip)) },
         { icon: 'back', label: 'There and back', chosen: back,
-            choose: () => onShape(thereAndBack(trip), 'There and back · the route returns the same way') },
+            choose: () => onShape(thereAndBack(trip)) },
     ]);
     const last = $derived(trip.startDate && addDays(trip.startDate, multiDay(trip) ? trip.days - 1 : 0));
     const range = $derived(!trip.startDate || !last ? 'Any date' : last === trip.startDate ? weekdayLabel(last, true)
@@ -74,11 +74,11 @@
                 <label>First day
                     <input type="date" value={trip.startDate ?? ''} onchange={(event) => {
                         const date = event.currentTarget.value;
-                        onChange({ ...trip, startDate: date || undefined }, date ? 'Dates set' : 'Dates cleared');
+                        onChange({ ...trip, startDate: date || undefined });
                     }} />
                 </label>
                 <div class="popover-buttons">
-                    {#if trip.startDate}<button type="button" class="clear" onclick={() => { onChange({ ...trip, startDate: undefined }, 'Dates cleared'); close(); }}>Clear dates</button>{/if}
+                    {#if trip.startDate}<button type="button" class="clear" onclick={() => { onChange({ ...trip, startDate: undefined }); close(); }}>Clear dates</button>{/if}
                     <button type="button" class="done" onclick={close}>Done</button>
                 </div>
             </div>

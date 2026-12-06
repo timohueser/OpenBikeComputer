@@ -137,7 +137,7 @@ test('invalid imports and failed writes preserve the open plan and offer a downl
   });
   await toTrip(page);
   await expect(page.getByRole('button', { name: 'Download plan file', exact: true })).toBeVisible();
-  await expect(page.locator('.status-line')).toContainText('Browser storage is full. Delete routes you do not need, then save again.');
+  await expect(page.locator('.map-note')).toContainText('Browser storage is full. Delete routes you do not need, then save again.');
   await saveButton(page).click();
   await expect(page.getByRole('button', { name: 'Download plan file', exact: true })).toBeVisible();
   await expect(saveButton(page)).toHaveText('Save');
@@ -251,8 +251,7 @@ test('"Save a copy…" stores the changes as a new route, and "Discard changes" 
   await more(page, 'Discard changes');
   await expect(page.getByRole('group', { name: 'Number of days' })).toContainText('days');
   await expect(saveButton(page)).toHaveText('Saved');
-  await expect(page.locator('.status-line')).toContainText('Changes discarded');
-  await page.locator('.status-line').getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
   await expect(saveButton(page)).toHaveText('Save');
 });

@@ -560,7 +560,7 @@ describe('trip pace', () => {
         await tick();
         [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(option => option.textContent?.includes('Fast'))!.click();
         await tick();
-        expect(onChange).toHaveBeenCalledExactlyOnceWith({ pace: 'fast' }, 'Pace changed');
+        expect(onChange).toHaveBeenCalledExactlyOnceWith({ pace: 'fast' });
         expect(firstDay()).not.toBe(moderate);
         const fast = firstDay();
         onChange({ bike: 'hiking' });
