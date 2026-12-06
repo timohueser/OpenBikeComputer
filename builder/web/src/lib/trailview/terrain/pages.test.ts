@@ -299,6 +299,26 @@ describe('the page pools', () => {
         expect(works.flatMap(work => work.syntheses).map(({ page }) => key(page.node))).toEqual([key(at(14))]);
         expect(pages.idle).toBe(true);
     });
+
+    it('map a stored page in the frame that it arrives in, while its features are still unknown', async () => {
+        const unit = size(14), node = { level: 14, x: Math.floor((anchor.whole[0] + anchor.part[0]) / unit), y: Math.floor((anchor.whole[1] + anchor.part[1]) / unit) };
+        const box: [number, number, number, number] = [node.x * unit, node.y * unit, (node.x + 1) * unit, (node.y + 1) * unit];
+        // No page draws or is made, so only the arrivals change what the box reads.
+        const pages = new Pages(source(), { stored: 10, synth: 1 }, BOUNDS, () => {}, { get: () => undefined, known: () => undefined });
+        let read = pages.reads(box, FINEST, true), changes = 0;
+        for (let i = 0; i < 20; i++) {
+            const work = pages.update([node], anchor);
+            const now = pages.reads(box, FINEST, true);
+            // A ground-plan mesh in the box makes its corners again in this frame, from the LOD map of this frame.
+            if (now !== read) {
+                changes++;
+                expect(work.map).toBeDefined();
+            }
+            read = now;
+            await new Promise(resolve => setTimeout(resolve));
+        }
+        expect(changes).toBeGreaterThan(0);
+    });
 });
 
 describe('the stamps', () => {
