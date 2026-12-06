@@ -14,11 +14,11 @@ export interface Budget {
     /** Loads in flight at most: terrain tiles, ground tiles, house tiles, stamp jobs of each stamp worker, canopy tiles, tree model files. */
     loads: { terrain: number; ground: number; houses: number; stamps: number; canopy: number; models: number };
     /**
-     * Byte caps in MiB. They are not hard limits: a decode in flight stays, and a stamp worker keeps the tiles that a
-     * view wants past its cap. Worker caps: the decoded images of each ground worker, the feature tiles of each stamp worker
-     * and of the house worker, and the heap of a plan worker, past which it starts again. Main page caps: the stamped nodes, the
-     * records of the plan's debug draw (`plan=faces`), and the encoded bodies of the terrain tiles, of the feature tiles
-     * and of each ground archive.
+     * Byte caps in MiB. They are not hard limits: a decode in flight stays, a stamp worker keeps the tiles that a
+     * view wants past its cap, and the page keeps the stamped nodes that the last frame read. Worker caps: the decoded
+     * images of each ground worker, the feature tiles of each stamp worker and of the house worker, and the heap of a plan
+     * worker, past which it starts again. Main page caps: the stamped nodes, the records of the plan's debug draw
+     * (`plan=faces`), and the encoded bodies of the terrain tiles, of the feature tiles and of each ground archive.
      */
     caps: {
         groundDecode: number; stamp: number; house: number; planHeap: number;
@@ -68,6 +68,7 @@ export const BUDGETS: Record<Tier, Budget> = {
 /**
  * The phone's byte caps added up, in MiB. The owner chose the phone's caps so that the page stays under 896 MiB on an
  * iPhone 13: iOS ends a page there at about 1,408 MiB, and a load keeps 512 MiB of headroom. A change that raises a cap
- * raises this sum and says why; the phone runs measure the memory that the caps leave.
+ * raises this sum and says why; the phone runs measure the memory that the caps leave. The stamped nodes can pass their
+ * cap (`nodes`) by the nodes that one frame reads (terrain/stamps.ts).
  */
 export const PHONE_CAPS = 188;
