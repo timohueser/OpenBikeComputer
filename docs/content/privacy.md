@@ -174,8 +174,10 @@ The server receives:
 - with every request: your IP address.
 
 The application keeps no log of requests. To give each client a fair share of the server, it
-orders the waiting requests by IP address in memory, for as long as they wait. The web server
-Caddy keeps no access log. Three cases write to the system log, each without the IP address.
+orders the waiting requests by IP address in memory, for as long as they wait. For this it also
+counts in memory how long the requests of each IP address used the server, and forgets the time
+of a request one minute after the request ends. The web server Caddy keeps no access log. Three
+cases write to the system log, each without the IP address.
 If a service behind Caddy does not respond, for example during an update, Caddy writes the
 time and the error message, and no requested address. When a service fails on a request, it
 writes the error. When the search reads a sentence as a request that it does not support, it
@@ -337,4 +339,4 @@ change.
 
 ---
 
-*Version: 3 December 2026*
+*Version: 6 December 2026*
