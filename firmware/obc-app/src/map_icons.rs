@@ -16,6 +16,7 @@ use crate::Settings;
 const CAPACITY: usize = 64;
 pub(crate) const DRAW_LIMIT: usize = 24;
 const GLYPH_SCALE: i32 = 2;
+/// Half the square a bitmap mark owns in placement, and the radius of a summit's white disc.
 const HALO_RADIUS: i32 = 14;
 // The shipped map schema adds non-index contours at LOD 10 (10 metres per pixel).
 const FULL_CONTOURS_MAX_MPP: f32 = 10.0;
@@ -383,13 +384,14 @@ impl MapIcons {
         let margin = if mpp > 20.0 { 12 } else { 2 };
         // Sort only small indices, leaving the persistent geographic cache untouched.
         let mut order: Vec<u8, CAPACITY> = (0..self.marks.len() as u8).collect();
-        order.sort_unstable_by_key(|&i| {
+        let key = |i: u8| {
             let mark = self.marks[i as usize];
             let (x, y) = vp.to_screen(mark.position.0, mark.position.1);
             let dx = i64::from(x) - vp.w as i64 / 2;
             let dy = i64::from(y) - vp.h as i64 / 2;
             (dx * dx + dy * dy, mark.id, mark.kind as u8, mark.position)
-        });
+        };
+        crate::sort::sort_unstable_dyn(&mut order, &|a, b| key(*a).cmp(&key(*b)));
         let mut placed = Vec::<(Point, Kind), DRAW_LIMIT>::new();
         let mut counts = [0u8; 12];
         let mut rejected = 0u64;
@@ -410,7 +412,7 @@ impl MapIcons {
                 if x - radius < 0 || x + radius >= vp.w as i32 || y - radius < 0 || y + radius >= vp.h as i32 {
                     continue;
                 }
-                // The glyph inks the whole square from `-radius` to `+radius`, both ends.
+                // The mark owns the whole square from `-radius` to `+radius`, both ends.
                 let side = 2 * radius + 1;
                 if !place.try_place(rect(x - radius, y - radius, side, side), margin) {
                     continue;
@@ -582,19 +584,30 @@ fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
             0,
         ],
     };
-    cv.disc(p, HALO_RADIUS as u32, 0x8410);
-    cv.disc(p, (HALO_RADIUS - 1) as u32, 0xffff);
     let ink = if kind == Kind::Water { 0x0015 } else { 0x2104 };
-    for (y, bits) in rows.into_iter().enumerate() {
-        for x in 0..11 {
-            if bits & (1 << (10 - x)) != 0 {
-                cv.fill(
-                    rect(p.x + x * GLYPH_SCALE - 11, p.y + y as i32 * GLYPH_SCALE - 11, GLYPH_SCALE, GLYPH_SCALE),
-                    ink,
-                );
-            }
+    let (left, top) = (p.x - 11, p.y - 11);
+    // A one-pixel white outline follows the glyph, drawn whole before the ink. Band `k` is the two
+    // device rows either side of glyph row `k`'s top edge: the cells of rows `k - 1` and `k` both
+    // reach into it, and each run of them grows by a pixel to either side.
+    for k in 0..=rows.len() {
+        let touched = rows.get(k).copied().unwrap_or(0) | k.checked_sub(1).map_or(0, |above| rows[above]);
+        for (x, n) in runs(touched) {
+            let band =
+                rect(left + x * GLYPH_SCALE - 1, top + k as i32 * GLYPH_SCALE - 1, n * GLYPH_SCALE + 2, GLYPH_SCALE);
+            cv.fill(band, 0xffff);
         }
     }
+    for (y, bits) in rows.into_iter().enumerate() {
+        for (x, n) in runs(bits) {
+            cv.fill(rect(left + x * GLYPH_SCALE, top + y as i32 * GLYPH_SCALE, n * GLYPH_SCALE, GLYPH_SCALE), ink);
+        }
+    }
+}
+
+/// The runs of set cells in an 11-cell glyph row, as (first cell, length). Cell 0 is bit 10.
+fn runs(bits: u16) -> impl Iterator<Item = (i32, i32)> {
+    let on = move |x: i32| (0..11).contains(&x) && bits & (1 << (10 - x)) != 0;
+    (0..11).filter(move |&x| on(x) && !on(x - 1)).map(move |x| (x, (x..).take_while(|&e| on(e)).count() as i32))
 }
 
 #[cfg(test)]
@@ -867,6 +880,45 @@ mod tests {
             DRAW_LIMIT,
             "one category may fill all free slots"
         );
+    }
+
+    /// A bitmap glyph is its ink inside exactly one pixel of white outline, all around, and touches
+    /// nothing further out, so the ground beside it stays visible.
+    #[test]
+    fn a_bitmap_glyph_is_ink_inside_a_one_pixel_white_outline() {
+        use embedded_graphics::pixelcolor::Rgb888;
+        let ground = Rgb888::new(1, 2, 3);
+        let colour = |c: u16| Rgb888::new((c >> 8) as u8, c as u8, 7);
+        let white = colour(0xffff);
+        for kind in [
+            Kind::Landmark,
+            Kind::Water,
+            Kind::Campsite,
+            Kind::Accommodation,
+            Kind::Resupply,
+            Kind::Pharmacy,
+            Kind::BikeShop,
+            Kind::Train,
+            Kind::Restaurant,
+            Kind::Cafe,
+            Kind::Fuel,
+        ] {
+            let mut buf = crate::harness::support::Buf::new(40, 40);
+            buf.px.fill(ground);
+            draw_glyph(&mut obc_render::Canvas::new(&mut buf, &colour), Point::new(20, 20), kind);
+            let inked = |x: i32, y: i32| {
+                (0..40).contains(&x) && (0..40).contains(&y) && ![white, ground].contains(&buf.get(x, y))
+            };
+            assert!(buf.px.iter().any(|&c| ![white, ground].contains(&c)), "{kind:?} inks");
+            for y in 0..40 {
+                for x in 0..40 {
+                    let near = (-1..=1).any(|dy| (-1..=1).any(|dx| inked(x + dx, y + dy)));
+                    if !inked(x, y) {
+                        assert_eq!(buf.get(x, y), if near { white } else { ground }, "{kind:?} at ({x}, {y})");
+                    }
+                }
+            }
+        }
     }
 
     /// A waypoint diamond comes in as reserved chrome, because it inks over the glyphs. The mark it

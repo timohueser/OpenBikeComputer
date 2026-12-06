@@ -2,10 +2,40 @@
  "name": "Iceland boreal birch forests and alpine tundra",
  "ecoregion": 711,
  "extends": "world",
- "about": "Green hayfields and white farms under a wide, often grey sky; grey-green moss on black lava, black sand plains below the ice caps, steep basalt fjords in the north-west and east, low birch woods only in sheltered valleys, and grey gravel desert along the highland F-roads. No split: Sentinel-2 colour with the barren rule tells black sand, grey gravel, moss and hayfield apart, the tree bands keep birch below about 550 m, and haze, weather and light change gradually around the island, with no island side, massif or coast strip that needs its own look. Outlet glaciers reach down to about 100 m and Breiðamerkurjökull to the sea, so the snowline must lie near sea level, or a rule must keep glacier ice white below it: a question for the coordinator, not a split.",
+ "about": "Green hayfields and white farms under a wide, often grey sky; grey-green moss on black lava, black sand plains below the ice caps, steep basalt fjords in the north-west and east, low birch woods only in sheltered valleys, and grey gravel desert along the highland F-roads. One split, iceland.skafta: the wet golden moss of the Skaftá lava fields, which one moss colour cannot share with the grey-green moss heaths elsewhere. Otherwise Sentinel-2 colour with the barren rule tells black sand, grey gravel, moss and hayfield apart, the tree bands keep birch below about 550 m, and haze, weather and light change gradually around the island, with no other island side, massif or coast strip that needs its own look. Outlet glaciers reach down to about 100 m and Breiðamerkurjökull to the sea, so the snowline must lie near sea level, or a rule must keep glacier ice white below it: a question for the coordinator, not a split.",
  "leaf": "broadleaved",
  "pack": "iceland",
  "look": {
-  "lithology": { "lava-flow": { "colour": "#2b2925" } }
+  "hazeKm": 45,
+  "ramps": {
+   "moss": ["#686034", "#6a6236", "#6c6438"],
+   "bare": ["#7a6c58", "#766854", "#726450"],
+   "broad": {
+    "summer": ["#5a8634", "#548832", "#4e842e"]
+   }
+  },
+  "bare_luma": 0.1,
+  "turf_deg": 32,
+  "outcrops": 0.05,
+  "materials": {
+   "moss-lichen": {"colour": "#686034", "satellite": 0.3},
+   "heath": {"colour": {"spring": "#4e4a2c", "summer": "#565c34", "autumn": "#5e5430"}, "satellite": 0.3},
+   "grassland": {"colour": "#5c6438", "satellite": 0.3},
+   "rough-grass": {"colour": "#5c6438", "satellite": 0.3},
+   "broadleaf-forest": {"colour": "#8a9e34", "satellite": 0.3},
+   "beach": {"colour": "#3a342c", "satellite": 0.3, "clumps": 0.35},
+   "sparse": {"clumps": 0.45},
+   "bare-soil": {"clumps": 0.3}
+  },
+  "patches": {
+   "moss": {"on": ["beach", "sparse", "bare-soil"], "colour": "#5e5e3e", "share": 0.3, "size_m": 3, "form": "dots"}
+  },
+  "weather": {
+   "sunny": {"cover": 0.4, "base": 1300},
+   "cloudy": {"grey": 0.85, "zenith": "#b4b9be", "horizon": "#dcdfe2", "cover": 0.95, "base": 900}
+  },
+  "rock": "#4c463c",
+  "lithology": { "lava-flow": { "colour": "#2a2214" } },
+  "roads": ["#58585a", "#646464", "#877c6e", "#7a6c5a", "#8c9a62", "#8a7e6c"]
  }
 }
