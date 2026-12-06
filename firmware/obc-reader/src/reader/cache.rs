@@ -16,8 +16,8 @@ const CACHE_SLOT_BYTES: usize = 4096;
 
 /// Dedicated geometry-chunk buffers. The first 4 KiB of the oversized decode scratch doubles as a
 /// fifth slot, so the common riding views stay resident without growing [`MapCache`]. Replacement
-/// is scan-resistant RRIP, so a view just over capacity retains protected chunks instead of
-/// missing every one. Coarse overview zooms stay intentionally streaming.
+/// is scan-resistant RRIP, so a view over capacity keeps four chunks resident and streams the
+/// rest instead of missing every one.
 pub(crate) const MAP_CHUNK_SLOTS: usize = 4;
 
 /// Windows of the shared [`IndexBlockCache`] the render walk gets. The leaf walk reads 4-byte
@@ -254,14 +254,15 @@ impl MapCache {
     }
 }
 
-/// The cache's mutable interior. `tick` counts geometry fills and supplies the occasional
-/// protected RRIP insertion that resists a repeated scan just over capacity.
+/// The cache's mutable interior.
 pub(in crate::reader) struct MapCacheInner {
     /// The parse generation the resident slots belong to; 0 means unowned. Written only by
     /// [`MapCache::adopt`], and deliberately not reset by `clear`, which empties the slots and so
     /// is safe under any generation.
     pub(in crate::reader) generation: u32,
-    tick: u32,
+    /// Geometry fills since the last chunk hit: the input of the bimodal insertion in
+    /// `load_chunk`.
+    fill_run: u32,
     pub(in crate::reader) chunks: [ChunkSlot; MAP_CHUNK_SLOTS],
     /// The shared index-block driver, seven windows wide. Its hit and miss counters are not
     /// reported: `sd_reads` already counts every fill this cache makes.
@@ -298,7 +299,7 @@ impl MapCacheInner {
         for walk in &mut self.walks {
             walk.valid = false;
         }
-        self.tick = 0;
+        self.fill_run = 0;
         self.chunk_hits = 0;
         self.chunk_misses = 0;
         self.sd_reads = 0;
@@ -374,11 +375,13 @@ impl MapCacheInner {
             self.chunks.iter().position(|s| s.valid() && s.lod() == lod && s.cid == cid && s.len as usize == len)
         {
             self.chunk_hits = self.chunk_hits.saturating_add(1);
+            self.fill_run = 0;
             self.chunks[i].used = 0;
             return Ok(ChunkLoc::Slot(i));
         }
         if self.scratch_slot.valid() && self.scratch_slot.lod() == lod && self.scratch_slot.cid == cid {
             self.chunk_hits = self.chunk_hits.saturating_add(1);
+            self.fill_run = 0;
             self.scratch_slot.set_rrpv(0);
             return Ok(ChunkLoc::Scratch);
         }
@@ -389,11 +392,16 @@ impl MapCacheInner {
         } else {
             (chunk_rrip_victim(&mut self.chunks, &mut self.scratch_slot), false)
         };
+        // Bimodal insertion. The first fill after a hit is a new chunk among resident ones, as
+        // when the view moves, and enters protected. Further fills in a row are a walk larger
+        // than the cache, and only every 32nd enters protected: each protected fill makes the
+        // next miss age every slot, so a denser rate flushes the protected chunks before the
+        // frame's walk comes back to them.
+        self.fill_run = self.fill_run.wrapping_add(1);
+        let rrpv = if empty || self.fill_run == 1 || self.fill_run.is_multiple_of(32) { 2 } else { 3 };
         // Invalidate before the read: a flaky source can fail partway. Committing the key only
         // after the read succeeds leaves a failed read with an empty slot rather than one
         // poisoned with the old key, which would serve as a corrupt hit.
-        self.tick = self.tick.wrapping_add(1);
-        let rrpv = if empty || self.tick.is_multiple_of(5) { 2 } else { 3 };
         let loc = match victim {
             ChunkVictim::Slot(i) => {
                 self.chunks[i].meta = 0;
