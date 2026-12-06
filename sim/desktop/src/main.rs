@@ -1759,17 +1759,45 @@ fn main() {
         }
 
         peak_runtime.finish(&mut app);
-        let panorama = peak_runtime.panorama();
-        let t0 = std::time::Instant::now();
+        let size = (args.width as f32, args.height as f32);
+        let mut t0 = std::time::Instant::now();
         let mut stats = map_file::render_frame(
             &mut app,
             &mut scratch,
             &mut fb,
             scene,
-            panorama,
-            (args.width as f32, args.height as f32),
+            peak_runtime.panorama(),
+            size,
             device_rgb888,
         );
+        // A frame states the panel size, and only then may a pass step the map's bounded icon
+        // query. Close it as the device's next passes would, and draw the frame again.
+        if app.map_icons_pending() {
+            let clock = obc_app::device_core::PassClock { ride: replay_clock, ui: InputClock(script_now) };
+            settle_at(
+                &mut host,
+                &mut session,
+                &mut app,
+                &mut stores,
+                map.planner_map(),
+                &mut *elev,
+                &mut platform,
+                clock,
+            );
+            session.sync(&app, stores.routes);
+            let route = obc_host_core::frame::active_route(&session, stores.routes);
+            let scene = obc_host_core::frame::Scene { reader: &reader, route: route.as_ref() };
+            t0 = std::time::Instant::now();
+            stats = map_file::render_frame(
+                &mut app,
+                &mut scratch,
+                &mut fb,
+                scene,
+                peak_runtime.panorama(),
+                size,
+                device_rgb888,
+            );
+        }
         stats.render_us = t0.elapsed().as_micros() as u32;
         peak_runtime.note_frame_presented(&app);
         if diagnostics.enabled() {
