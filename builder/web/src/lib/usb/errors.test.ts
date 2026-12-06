@@ -7,7 +7,7 @@ describe("a busy install request", () => {
         const busy = (detail: number) =>
             refusalError({ code: ErrorCode.Busy, detail, context: 0n }, Opcode.RequestInstall).message;
         expect(busy(Detail.busy.unkept)).toBe(
-            "The device is still checking its last update. Try again in a few minutes.",
+            "The device is still trying out its last update. Leave it on for 10 minutes, then try again.",
         );
         expect(busy(0)).toBe("The device is using that right now. Try again in a moment.");
     });

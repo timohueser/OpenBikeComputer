@@ -116,7 +116,7 @@ export function refusalError(refusal: Refusal, opcode: number): DeviceError {
                     : refusal.detail === Detail.busy.holds
                       ? "The device is holding too many objects open. Try again in a moment."
                       : refusal.detail === Detail.busy.unkept
-                        ? "The device is still checking its last update. Try again in a few minutes."
+                        ? "The device is still trying out its last update. Leave it on for 10 minutes, then try again."
                         : "The device is using that right now. Try again in a moment.",
                 { refusal },
             );

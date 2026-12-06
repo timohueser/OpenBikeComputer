@@ -528,7 +528,7 @@ public final class FirmwareUpdateModel {
         case .busy:
             return "Finish or discard the current ride on \(deviceName) first, then send it again."
         case .unkept:
-            return "\(deviceName) is still checking its last update. Try again in a few minutes."
+            return "\(deviceName) is still trying out its last update. Leave it on for 10 minutes, then try again."
         case .unacknowledged:
             return "Check \(deviceName) for an update confirmation before sending again."
         case .noStaged:
