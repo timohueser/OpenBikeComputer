@@ -3,7 +3,7 @@
         "id": "default",
         "name": "Default",
         "description": "The shipped look: cream paper, warm through-roads, indigo cycleways, green vegetation.",
-        "version": 4,
+        "version": 5,
         "swatch": [
             "#FF5500",
             "#FFAA00",
@@ -31,7 +31,7 @@
             "living_street": {"color": "0xFFFF", "z_index": 29, "weight": 1, "priority": 3, "color2": "0x52AA"},
             "service": {"color": "0xFFFF", "z_index": 28, "weight": 1, "priority": 3, "color2": "0x52AA"},
             "pedestrian": {"color": "0xFFFF", "z_index": 28, "weight": 1, "priority": 3, "color2": "0x52AA"},
-            "track": {"color": "0xAAA0", "z_index": 24, "weight": 1, "priority": 3, "fixed_width": true},
+            "track": {"color": "0x5000", "z_index": 24, "weight": 1, "priority": 3, "fixed_width": true},
             "path": {"color": "0x52A0", "z_index": 24, "weight": 1, "priority": 3, "fixed_width": true},
             "footway": {"color": "0x52A0", "z_index": 24, "weight": 1, "priority": 3, "line_style": "dashed", "fixed_width": true},
             "cycleway": {"color": "0x501F", "z_index": 26, "weight": 2, "priority": 3},
