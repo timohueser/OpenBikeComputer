@@ -542,7 +542,7 @@ There is no diagnostic text.
 | 6 | `noSpace` | bytes required | extents `1`, catalogFull `2`, tooFragmented `3` |
 | 7 | `checksumFailure` | declared payload CRC | payload `1` |
 | 8 | `mediaIo` | — | read `1`, write `2`, sync `3` |
-| 9 | `busy` | `RequestId` of the live transfer, when there is one | transfer `1`, holds `2`, unkept `3` |
+| 9 | `busy` | `RequestId` of the live transfer, when there is one | transfer `1`, holds `2`, unkept `3`, safeMode `4`, mapRecovery `5` |
 | 10 | `cancelled` | — | byClient `1`, byDevice `2`, linkLost `3` |
 | 11 | `rejected` | kind-specific | the kind's validator owns the detail space |
 | 12 | `internal` | — | — |
@@ -552,16 +552,19 @@ There is no diagnostic text.
 Code `0` is invalid and is treated as a malformed body. A receiver reads a code it does not know as a
 failure it cannot classify; it never treats an unknown code as success.
 
-`busy` has **four** answers. `transfer 1` is the one-at-a-time rule of §3.2: another `PUT` or
+`busy` has **six** answers. `transfer 1` is the one-at-a-time rule of §3.2: another `PUT` or
 `GET` is live, and its `RequestId` is the context. `holds 2` is only for a `GET` whose `open` finds
 every row of the store's open-object table taken by a reader that has not closed yet; it names no
-request and carries no context. `unkept 3` is only for `REQUEST_INSTALL` (§3.14) while the last
-update is not kept yet, which takes up to 10 minutes of use; it carries no context. Detail `0` is
+request and carries no context. `unkept 3`, `safeMode 4` and `mapRecovery 5` are only for
+`REQUEST_INSTALL` (§3.14) and carry no context. `unkept 3`: the last update is not kept yet, which
+takes up to 10 minutes of use. `safeMode 4`: the device shows safe mode
+([`obcu-update.md`](obcu-update.md) §4.5). `mapRecovery 5`: the device shows a map fault (no map,
+an unreadable map, or a card the store cannot use) and serves only the link that replaces the map.
+In both, nothing takes an install request until the device restarts. Detail `0` is
 every other `Busy`: a store table or object is in use now, for example a full reservation table or
 a route that the active journey uses, and a refused install request while a ride records or
-another request waits. It carries no context. A client retries later. None of the four is
-`invalidRequest`: the request is well formed and can succeed against the same device a moment
-later.
+another request waits. It carries no context. A client retries later. None of the six is
+`invalidRequest`: the request is well formed and can succeed against the same device later.
 
 `readOnly` is the wire face of a store that cannot be written: no usable catalog, an exhausted
 revision space, or a card §5.6 step 1 classified as **not a flat store**
@@ -743,7 +746,8 @@ The 32-byte request contains the 16-byte `StoreId`, followed by the update packa
 `ObjectId u64` and `Revision u64`. Each field must be nonzero. A successful response has an
 empty body. It acknowledges a request for the device to check this exact package and ask the
 rider to confirm. A recording or a queued request returns `busy`; an update not yet kept
-([`obcu-update.md`](obcu-update.md) §4.1) returns `busy / unkept 3`. A stale receipt cannot arm an
+([`obcu-update.md`](obcu-update.md) §4.1) returns `busy / unkept 3`, safe mode (§4.5 there)
+`busy / safeMode 4`, and map recovery (§3.9) `busy / mapRecovery 5`. A stale receipt cannot arm an
 install. The device checks the mounted store, update kind, head revision and eligibility when
 scanning and again before committing the boot handoff. A different package is never substituted.
 
