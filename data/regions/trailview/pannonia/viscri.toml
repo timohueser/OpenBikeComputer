@@ -1,0 +1,6 @@
+name = "TrailView pannonia: Viscri"
+kind = "box"
+# west, south, east, north
+box = [24.8, 45.86, 25.38, 46.26]
+countries = ["RO"]
+time_zone = "Europe/Bucharest"
