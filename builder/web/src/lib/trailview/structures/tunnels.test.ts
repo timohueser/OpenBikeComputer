@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { decodeFeatures, type Feature } from '../stream/features';
-import { features, metresPerUnit, TUNNEL, type Line } from '../terrain/bins';
-import { portalBox } from './tunnels';
+import { features, metresPerUnit, TUNNEL, worldPoint, type Line } from '../terrain/bins';
+import { MeshBuilder, rgb, STRUCTURE_VERTEX } from './mesh';
+import { portalBox, tunnels } from './tunnels';
 
 /** A zoom 13 tile at Engelberg: its footway tunnel steepens inside the boxes of its portals. About 0.2 m per tile unit. */
 const TILE = { level: 13, x: 4287, y: 2887 };
@@ -35,5 +36,31 @@ describe('the box of a portal', () => {
         expectAroundBore(both);
         expect(portalBox(both, 0, 2)[0]).toBeCloseTo(length, 6);
         expect(portalBox(one, 0, 2)[0]).toBeGreaterThan(length + 1);
+    });
+});
+
+/** The faces in the dark of a bore's end that always draw, of the tunnels of a list: per face its corners in world units east and north, and metres up. */
+function shut(list: Feature[]): number[][][] {
+    const b = new MeshBuilder();
+    tunnels(b, features(list, TILE).lines, () => true);
+    const { vertices, indices } = b.mesh()!, ints = new Int32Array(vertices), words = new Uint32Array(vertices), floats = new Float32Array(vertices);
+    const corner = (i: number) => [ints[STRUCTURE_VERTEX * i], -ints[STRUCTURE_VERTEX * i + 1], floats[STRUCTURE_VERTEX * i + 2]];
+    const faces = Array.from({ length: indices.length / 3 }, (_, k) => [...indices.slice(3 * k, 3 * k + 3)]);
+    return faces.filter(face => face.every(i => words[STRUCTURE_VERTEX * i + 3] === rgb('#0a0a0b'))).map(face => face.map(corner));
+}
+
+describe('the end of a tunnel', () => {
+    it('is shut by a dark face seen from inside where it meets no way and no other tunnel', () => {
+        // East from a path, 10 m; then on as a second tunnel.
+        const bore = way('tunnel', { highway: 'footway', tunnel: 'yes' }, [8000, 8000, 8049, 8000], [1000, 1000]);
+        const before = way('path', { highway: 'footway' }, [7950, 8000, 8000, 8000], [1000, 1000]);
+        const onward = way('tunnel', { highway: 'footway', tunnel: 'yes' }, [8049, 8000, 8100, 8000], [1000, 1000]);
+        const east = (x: number) => worldPoint(TILE, [x, 8000], 0)[0];
+        const places = (faces: number[][][]) => [...new Set(faces.flat().map(([x]) => x))];
+        const end = shut([bore, before]);
+        expect(places(end)).toEqual([east(8049)]);
+        // Each face turns to the west, into the bore: (b - a) × (c - a) points west.
+        for (const [a, b, c] of end) expect((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])).toBeLessThan(0);
+        expect(places(shut([bore, before, onward]))).toEqual([east(8100)]);
     });
 });
