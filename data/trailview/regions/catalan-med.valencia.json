@@ -35,6 +35,10 @@
   "grade": { "shadow": [-0.002, 0.0, 0.006], "light": [0.012, 0.006, -0.006], "saturation": 1.04 },
   "weather": {
    "sunny": { "cover": 0.06, "zenith": "#2a6cc4", "horizon": "#9cc3ea", "grey": 0.6 }
+  },
+  "materials": {
+   "rough-grass": { "colour": "#8c886c", "satellite": 0.4 },
+   "sclerophyllous-scrub": { "colour": "#62644a", "satellite": 0.4 }
   }
  }
 }
