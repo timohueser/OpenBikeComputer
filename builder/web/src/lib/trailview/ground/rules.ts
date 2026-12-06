@@ -76,14 +76,15 @@ const lerp = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] 
  * the turf (alpha 1 where it has one); the road surfaces with the kerb, the edge line of main roads, concrete,
  * setts, a zebra's paint and on setts, the give-way form and the dashes. Then the vocabulary: per material its cover, the patches over it as bits, rocky and rough;
  * per lithology its hardness; per material the metres across its rows and along them (fields.wgsl), 0 where it has none.
+ * Last, from the look again: per material the share of its ground that takes the mosaic's own colour.
  */
 export function slots(vocabulary: Vocabulary) {
     const materials = 3 * COVER_ORDER.length, m = vocabulary.materials.length, l = vocabulary.lithologies.length;
     const traits = materials + m, lithologies = traits + m, cliff = lithologies + l, roads = cliff + 10;
-    const roadLine = roads + ROAD_SLOTS, kinds = roadLine + 7, hardness = kinds + m, rows = hardness + l;
+    const roadLine = roads + ROAD_SLOTS, kinds = roadLine + 7, hardness = kinds + m, rows = hardness + l, mosaic = rows + m;
     return {
         materials, traits, lithologies, cliff, patches: cliff + 1, terrain: cliff + 3, bedding: cliff + 4, snap: cliff + 5,
-        sea: cliff + 6, shapes: cliff + 8, turf: cliff + 9, roads, roadLine, concrete: roadLine + 1, setts: roadLine + 2, zebra: roadLine + 3, zebraSetts: roadLine + 4, giveWay: roadLine + 5, dashes: roadLine + 6, kinds, hardness, rows, count: rows + m,
+        sea: cliff + 6, shapes: cliff + 8, turf: cliff + 9, roads, roadLine, concrete: roadLine + 1, setts: roadLine + 2, zebra: roadLine + 3, zebraSetts: roadLine + 4, giveWay: roadLine + 5, dashes: roadLine + 6, kinds, hardness, rows, mosaic, count: mosaic + m,
     };
 }
 
@@ -124,6 +125,7 @@ export function packRules(regions: Region[], vocabulary: Vocabulary, season: num
         vocabulary.materials.forEach(({ id, cover, clumps, stones, tags = [], rows }, i) => {
             set(SLOT.materials + i, ...paint(inSeason(look.materials?.[id]?.colour, season), 1));
             set(SLOT.traits + i, [look.materials?.[id]?.satellite ?? 0, look.materials?.[id]?.clumps ?? clumps ?? 0, +!!rows?.hedge], look.materials?.[id]?.stones ?? stones ?? 0);
+            set(SLOT.mosaic + i, [look.materials?.[id]?.mosaic ?? 0, 0, 0], 1);
             const patched = under.reduce((bits, codes, k) => bits | (codes.includes(i) ? 1 << k : 0), 0);
             set(SLOT.kinds + i, [COVER_ORDER.indexOf(cover as (typeof COVER_ORDER)[number]), patched, +tags.includes('rocky')], +tags.includes('rough'));
             set(SLOT.rows + i, [...(rows?.across_m ?? [0, 0]), rows?.along_m[0] ?? 0], rows?.along_m[1] ?? 0);

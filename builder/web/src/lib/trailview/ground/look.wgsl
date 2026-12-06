@@ -175,6 +175,7 @@ fn slot_dashes() -> i32 { return slot_cliff() + 25; }
 fn slot_kinds() -> i32 { return slot_cliff() + 26; }
 fn slot_hardness() -> i32 { return slot_kinds() + i32(look.codes.y); }
 fn slot_rows() -> i32 { return slot_hardness() + i32(look.codes.z); }
+fn slot_mosaic() -> i32 { return slot_rows() + i32(look.codes.y); }
 
 // The cover's ramp in the region, low NDVI to high.
 fn ramp(region: u32, cover: u32, t: f32) -> vec3f {
@@ -233,8 +234,13 @@ fn texel_parts(cell: vec4u, t: f32, ledge: f32, barren: f32, decided: bool) -> P
     return parts;
 }
 
-// The albedo of the parts, with the satellite's chroma rescaled to the palette's luma, bare_luma,
-// and the paint of the material.
+// The albedo that the mosaic's reflectance stands for beside the ramps, and the strength of its
+// colour: the owner chose both on renders of farmland.
+const MOSAIC_GAIN = 2.6;
+const MOSAIC_CHROMA = 1.5;
+
+// The albedo of the parts, with the satellite's chroma rescaled to the palette's luma, bare_luma, the
+// mosaic's own colour on the material's share of the ground, and the paint of the material.
 fn albedo_of(parts: Parts, region: u32, material: u32, sat: vec4f, barren: f32) -> vec3f {
     var albedo = parts.palette;
     var painted = parts.paint.rgb / max(parts.paint.a, 1e-4);
@@ -248,6 +254,13 @@ fn albedo_of(parts: Parts, region: u32, material: u32, sat: vec4f, barren: f32) 
         let bare_luma = rule(region, slot_cliff() + 4).a;
         if (bare_luma > 0.0) {
             albedo *= mix(1.0, clamp(luma(pow(sat.rgb, vec3f(2.2))) / bare_luma, 0.6, 1.6), barren);
+        }
+        // A field's colour is its crop and its state, which no ramp holds: the mosaic's own colour,
+        // already as light as the satellite saw it, shows it.
+        let mosaic = rule(region, slot_mosaic() + i32(material)).x;
+        if (mosaic > 0.0) {
+            let seen = pow(sat.rgb, vec3f(2.2)) * MOSAIC_GAIN;
+            albedo = mix(albedo, clamp(mix(vec3f(luma(seen)), seen, MOSAIC_CHROMA), vec3f(0.0), vec3f(1.0)), mosaic);
         }
         // The paint keeps its material's share of the satellite's hue, at its own brightness.
         let keep = select(0.0, rule(region, slot_traits() + i32(material)).x, parts.paint.a > 0.0);
