@@ -10,7 +10,7 @@ use planner_router_build::step;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{layer_files, snapshot, whole, Routing};
+use super::{layer_files, snapshot, whole, Routing, BOUNDED_OSM, PLANNER_BASEMAP};
 use crate::device::invalid;
 use crate::readers::{IOS_OFFLINE_ROUTER, ROUTER_SERVICE, WEB_PLANNER};
 use crate::{functions, python};
@@ -75,7 +75,7 @@ pub(super) fn steps(
 ) -> [Step; 5] {
     let routing_source = work_step(
         &PLANNER_ROUTING_SOURCE,
-        vec![Input::step("planner/osm/bounds")],
+        vec![Input::step(BOUNDED_OSM)],
         json!({"bounds": bounds}),
         &functions::ROUTING_SOURCE,
     );
@@ -113,7 +113,7 @@ pub(super) fn steps(
     let overlays = python(
         &PLANNER_ROUTING,
         "planner/overlays",
-        vec![Input::step(routing.name.clone()), Input::step("planner/basemap")],
+        vec![Input::step(routing.name.clone()), Input::step(PLANNER_BASEMAP.name)],
         json!({"attribution": attribution("osm-planet")}),
         ("tools.planner_overlays", Some("planner-maps")),
         &["overlays.pmtiles"],
@@ -222,7 +222,7 @@ pub(super) fn route_facts(
     glo30: Vec<Input>,
     [canopy, snow]: [bool; 2],
 ) -> [Step; 2] {
-    let reads = ["planner/osm/bounds", step::SOURCE, "planner/routing"].map(Input::step);
+    let reads = [BOUNDED_OSM, step::SOURCE, "planner/routing"].map(Input::step);
     let canopy = canopy.then(|| layer_files("planner/trailview-canopy", &["trailview-canopy.pmtiles"]));
     let snow = snow.then(|| layer_files("planner/snow", &["snow-seasons.pmtiles"]));
     let facts = Step {

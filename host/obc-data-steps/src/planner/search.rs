@@ -3,7 +3,7 @@ use obc_data::product::Steps;
 use obc_data::sources::attribution;
 use serde_json::json;
 
-use super::{layer_files, whole};
+use super::{layer_files, whole, BOUNDED_OSM};
 use crate::readers::{IOS, SEARCH_SERVICE, WEB_PLANNER};
 use crate::{functions, python};
 
@@ -38,7 +38,7 @@ pub(super) fn steps(
     let dump = Step {
         layer: &PLANNER_SEARCH,
         name: "planner/search/dump".into(),
-        inputs: vec![Input::step("planner/osm/bounds"), Input::step(policy.name.clone())],
+        inputs: vec![Input::step(BOUNDED_OSM), Input::step(policy.name.clone())],
         options: json!({"country": countries[0].to_lowercase()}),
         outputs: vec!["search.jsonl.zst".into()],
         run: Run::Rust(&functions::SEARCH),

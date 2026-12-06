@@ -56,6 +56,8 @@ pub use trailview::{
 /// The OSM extracts whose coastlines and summits shape the terrain. Its policy is `manual`, so a
 /// newer extract of `geofabrik-extracts` does not bake the terrain again.
 const TERRAIN_OSM: &str = "terrain-osm";
+const BOUNDED_OSM: &str = "planner/osm/bounds";
+
 /// The offline Protomaps map, with its fonts and sprites.
 pub static PLANNER_BASEMAP: Layer = whole("planner/basemap", 1, &[&WEB_PLANNER, &IOS]);
 
@@ -333,7 +335,7 @@ impl Planner {
         };
         let cut = Step {
             layer: &OSM,
-            name: "planner/osm/bounds".into(),
+            name: BOUNDED_OSM.into(),
             inputs: vec![Input::step(osm.name.clone())],
             options,
             outputs: vec!["osm.pbf".into()],
@@ -353,7 +355,7 @@ impl Planner {
         let credit = ["osm-planet", "natural-earth", "daylight-landcover"].map(attribution).join("; ");
         let basemap = python(
             &PLANNER_BASEMAP,
-            "planner/basemap",
+            PLANNER_BASEMAP.name,
             reads,
             json!({"bounds": bounds, "attribution": credit}),
             ("tools.planner_basemap", None),
