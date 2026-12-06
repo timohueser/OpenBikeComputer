@@ -305,7 +305,9 @@ export class Pages {
         }
         // The masks of drawn pages wait for the copies, which a stored page needs to draw at all.
         this.lateMasks(holders, work);
-        if (fresh.length) this.dirty = true;
+        // The LOD map holds every ready page from its first frame: `reads` counts ready pages, and a reader that a new page
+        // made read again against an older map would keep the coarser heights.
+        if (work.uploads.length || fresh.length) this.dirty = true;
         if (this.dirty) work.map = this.map();
         if (this.dirty || this.masksDirty) work.masks = this.masks();
         this.dirty = this.masksDirty = false;
