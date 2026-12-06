@@ -96,6 +96,44 @@ pub trait Surface {
     }
 }
 
+/// The target as the screens' fills and primitives see it: the same target, with one out-of-line
+/// copy of its span fill. A rounded rectangle, disc or triangle fills scanline spans, and each one
+/// would otherwise inline its own copy. The map renderer draws into the target directly and keeps
+/// the inlined fill for its many short spans.
+struct ScreenTarget<'a, D>(&'a mut D);
+
+impl<D: DrawTarget> Dimensions for ScreenTarget<'_, D> {
+    fn bounding_box(&self) -> Rectangle {
+        self.0.bounding_box()
+    }
+}
+
+impl<D: DrawTarget> DrawTarget for ScreenTarget<'_, D> {
+    type Color = D::Color;
+    type Error = D::Error;
+
+    fn draw_iter<I: IntoIterator<Item = Pixel<Self::Color>>>(&mut self, pixels: I) -> Result<(), Self::Error> {
+        self.0.draw_iter(pixels)
+    }
+
+    fn fill_contiguous<I: IntoIterator<Item = Self::Color>>(
+        &mut self,
+        area: &Rectangle,
+        colors: I,
+    ) -> Result<(), Self::Error> {
+        self.0.fill_contiguous(area, colors)
+    }
+
+    #[inline(never)]
+    fn fill_solid(&mut self, area: &Rectangle, color: Self::Color) -> Result<(), Self::Error> {
+        self.0.fill_solid(area, color)
+    }
+
+    fn clear(&mut self, color: Self::Color) -> Result<(), Self::Error> {
+        self.0.clear(color)
+    }
+}
+
 impl<D, F> Surface for Canvas<'_, D, F>
 where
     D: DrawTarget,
@@ -113,7 +151,7 @@ where
             return;
         }
         let (target, c) = self.split();
-        let _ = target.fill_solid(&area, c(color));
+        let _ = ScreenTarget(target).fill_solid(&area, c(color));
     }
 
     fn round(&mut self, area: Rectangle, radius: u32, color: u16) {
@@ -122,7 +160,9 @@ where
         }
         let (target, c) = self.split();
         let style = PrimitiveStyle::with_fill(c(color));
-        let _ = RoundedRectangle::with_equal_corners(area, Size::new(radius, radius)).into_styled(style).draw(target);
+        let _ = RoundedRectangle::with_equal_corners(area, Size::new(radius, radius))
+            .into_styled(style)
+            .draw(&mut ScreenTarget(target));
     }
 
     fn round_outline(&mut self, area: Rectangle, radius: u32, color: u16) {
@@ -141,7 +181,9 @@ where
         }
         let (target, c) = self.split();
         let style = PrimitiveStyle::with_stroke(c(color), 1);
-        let _ = RoundedRectangle::with_equal_corners(area, Size::new(radius, radius)).into_styled(style).draw(target);
+        let _ = RoundedRectangle::with_equal_corners(area, Size::new(radius, radius))
+            .into_styled(style)
+            .draw(&mut ScreenTarget(target));
     }
 
     /// Draws the bare Bresenham pixel stream, not a styled 1 px stroke: the Home contour emits
@@ -162,7 +204,7 @@ where
         }
         let (target, cf) = self.split();
         let style = PrimitiveStyle::with_fill(cf(color));
-        let _ = Triangle::new(a, b, c).into_styled(style).draw(target);
+        let _ = Triangle::new(a, b, c).into_styled(style).draw(&mut ScreenTarget(target));
     }
 
     fn disc(&mut self, center: Point, radius: u32, color: u16) {
@@ -173,7 +215,7 @@ where
         let (target, c) = self.split();
         let style = PrimitiveStyle::with_fill(c(color));
         let top_left = Point::new(center.x - radius as i32, center.y - radius as i32);
-        let _ = Circle::new(top_left, radius * 2 + 1).into_styled(style).draw(target);
+        let _ = Circle::new(top_left, radius * 2 + 1).into_styled(style).draw(&mut ScreenTarget(target));
     }
 
     fn text(&mut self, s: &str, at: Point, font: Font, align: TextAlign, color: u16) -> Point {
