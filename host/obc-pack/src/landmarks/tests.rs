@@ -173,8 +173,11 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
             assert_eq!(result.unwrap().0.bytes, 51_840);
         }
     }
+    // The API names either media host and adds a tracking query; the source is the canonical form.
+    let thumbnail = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Image.png/500px-Image.png";
     let mut metadata = json!({"query":{"pages":{"1":{"title":"File:Image.png","imageinfo":[{
-        "url":"https://upload.wikimedia.org/original.png", "thumburl":"https://upload.wikimedia.org/image.png",
+        "url":"https://upload.wikimedia.org/original.png",
+        "thumburl":"https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ab/Image.png/500px-Image.png?utm_source=commons.wikimedia.org",
         "descriptionurl":"https://commons.wikimedia.org/wiki/File:Image.png", "timestamp":"2026-01-01T00:00:00Z",
         "sha1":"0000000000000000000000000000000000000000", "extmetadata":{"Artist":{"value":"Example"},
             "LicenseUrl":{"value":"https://creativecommons.org/licenses/by/4.0/"}}}]}}}});
@@ -193,7 +196,7 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
         .collect();
     sources.push(Source {
         path: "image.png".into(),
-        url: "https://upload.wikimedia.org/image.png".into(),
+        url: thumbnail.into(),
         bytes: bytes.len() as u64,
         sha256: hash(&bytes),
     });
@@ -204,7 +207,8 @@ fn photo_revision_and_required_creator_come_from_captured_metadata() {
     );
     let proven = json!({"path":"image.png","metadata_path":"metadata.json",
         "revision_before_path":"before.json","revision_after_path":"after.json"});
-    assert!(assets::photo(&root, &sources, &proven, "Image.png", "Q1").is_ok());
+    let (photo, _) = assets::photo(&root, &sources, &proven, "Image.png", "Q1").unwrap();
+    assert_eq!(photo.online_url.as_deref(), Some(thumbnail));
     metadata["query"]["pages"]["1"]["imageinfo"][0]["sha1"] = json!("1111111111111111111111111111111111111111");
     let changed = serde_json::to_vec(&metadata).unwrap();
     fs::write(root.join("after.json"), &changed).unwrap();

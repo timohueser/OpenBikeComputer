@@ -4,5 +4,28 @@
  "extends": "world",
  "leaf": "mixed",
  "pack": "pyrenees",
- "about": "Steep valleys and high passes from the Basque hills to the Canigou: beech and silver fir on the wet Atlantic north side, Scots pine, downy oak and box on the drier south side, mountain pine and alpenrose up to the treeline, then wide grass and broom slopes with cattle, sheep and horses below grey granite and pale limestone peaks; hay meadows, ash trees and stone barns in the valleys, and stone villages with steep slate roofs. No split: the wet north and the sunny south meet at the crest, where most passes and views stand and look over both sides, so a line along the crest would change the haze and weather in the middle of a view, and from west to east the climate dries without a stable line; Sentinel-2 colour and seasonal NDVI ramps carry the summer-dry south and east, the tree elevation bands carry the belts from oak to beech, fir, pine and pasture, and the barren rule with rock colour by lithology carries the bare limestone."
+ "about": "Steep valleys and high passes from the Basque hills to the Canigou: beech and silver fir on the wet Atlantic north side, Scots pine, downy oak and box on the drier south side, mountain pine and alpenrose up to the treeline, then wide grass and broom slopes with cattle, sheep and horses below grey granite and pale limestone peaks; hay meadows, ash trees and stone barns in the valleys, and stone villages with steep slate roofs. No split: the wet north and the sunny south meet at the crest, where most passes and views stand and look over both sides, so a line along the crest would change the haze and weather in the middle of a view, and from west to east the climate dries without a stable line; Sentinel-2 colour and seasonal NDVI ramps carry the summer-dry south and east, the tree elevation bands carry the belts from oak to beech, fir, pine and pasture, and the barren rule with rock colour by lithology carries the bare limestone.",
+ "look": {
+  "snap": 0.6,
+  "hazeKm": 30,
+  "weather": {
+   "sunny": {"zenith": "#1f55b8", "horizon": "#94b8e2", "grey": 0.85},
+   "cloudy": {"zenith": "#d6dce2", "horizon": "#eef0f2", "grey": 0.75}
+  },
+  "ramps": {
+   "grass": {
+    "spring": ["#8a7e58", "#7a7e4a", "#687a40"],
+    "summer": ["#a2945c", "#8c8c4c", "#768440"],
+    "autumn": ["#a08a58", "#8c8650", "#787e44"]
+   }
+  },
+  "materials": {
+   "rough-grass": {"colour": {"winter": "#7a7050", "spring": "#7c7448", "summer": "#8e8650", "autumn": "#9c8452"}, "satellite": 0.5},
+   "grassland": {"colour": {"winter": "#72704a", "spring": "#747a46", "summer": "#88864c", "autumn": "#94824e"}, "satellite": 0.5},
+   "pasture": {"colour": {"winter": "#667048", "spring": "#6a7c40", "summer": "#7a8040", "autumn": "#7c7a44"}, "satellite": 0.5},
+   "scrub": {"colour": {"winter": "#6a604a", "spring": "#5e6a40", "summer": "#646a42", "autumn": "#76684a"}, "satellite": 0.4}
+  },
+  "rock": "#a4a096",
+  "lithology": {"limestone": {"colour": "#b6b2a8"}, "dolomite": {"colour": "#b0aa9c"}, "granite": {"colour": "#8e8b84"}, "schist-slate-shale": {"colour": "#716e68"}}
+ }
 }
