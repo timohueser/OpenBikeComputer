@@ -22,7 +22,7 @@ pub struct Expect<'a> {
     pub sha256: Option<&'a str>,
     /// The latest `Last-Modified` day, `YYYY-MM-DD`. A response without the header counts as
     /// modified today unless the expected SHA-256 or size identifies its bytes: some hosts
-    /// (Zenodo) send the day only to `HEAD`, which listed that size.
+    /// (Zenodo) send the day only to `HEAD`, and the listing that gave the day gave the size.
     pub modified_by: Option<&'a str>,
     pub etag: Option<&'a str>,
     pub bytes: Option<u64>,
