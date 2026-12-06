@@ -4967,6 +4967,7 @@ dependencies = [
  "obc-data",
  "obc-dem",
  "obc-formats",
+ "obc-places",
  "osmpbfreader",
  "planner-router",
  "postcard",

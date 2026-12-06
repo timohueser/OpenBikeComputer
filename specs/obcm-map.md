@@ -4,7 +4,7 @@ A map (OpenStreetMap Binary Chunked Map): light and dark style tables, geometry 
 detail, POIs, a routable navigation graph, optional landmark and peak content, and an optional
 embedded terrain region.
 
-- Version: 19 (`0x13`). A reader MUST check `Version` before it reads any later field and MUST
+- Version: 20 (`0x14`). A reader MUST check `Version` before it reads any later field and MUST
   refuse every other value. The header version applies to the whole file. Repack older maps.
   Style flag bits get new meanings without a version change (§2).
 - Writers: `host/obc-bake` (`serialize.rs`, `serialize_lods`) composes a complete map from the
@@ -58,7 +58,7 @@ Packed as `struct "<4sBiiiiIBIHIIBIIIIIIIH"`.
 | Offset | Field | Size | Type | Description |
 | :-- | :-- | :-- | :-- | :-- |
 | 0 | Magic | 4 | `char[4]` | Must be `b"OBCM"` |
-| 4 | Version | 1 | `uint8` | `0x13` |
+| 4 | Version | 1 | `uint8` | `0x14` |
 | 5 | Min Lat | 4 | `int32` | Global bbox min latitude (microdegrees) |
 | 9 | Min Lon | 4 | `int32` | Global bbox min longitude |
 | 13 | Max Lat | 4 | `int32` | Global bbox max latitude |
@@ -802,7 +802,7 @@ Per neighbor entry (17 bytes):
 | 8 | Edge Id | 4 | `uint32` | The connecting edge, §8.4 addressing |
 | 12 | Cost M | 2 | `uint16` | The edge's raw ground length in meters (the unweighted distance) |
 | 14 | Way Kind | 1 | `uint8` | The edge's packed class byte (§8.6) — the input to profile weighting |
-| 15 | Ascent M | 2 | `uint16` | **Directional**: the integrated climb, in metres, of riding this edge *from this record's node toward the neighbor*. Saturating; `0` on a map packed without terrain |
+| 15 | Ascent M | 2 | `uint16` | **Directional**. Bits 0–14: the integrated climb, in metres, of riding this edge *from this record's node toward the neighbor*; saturating at 32 767, `0` on a map packed without terrain. Bit 15, **No Ride**: a one-way rule closes this direction to a bike |
 
 The neighbor's absolute coordinate is `(Lat + dLat, Lon + dLon)`; the packer guarantees that both
 endpoints of every edge are within `int16` of each other (§8.4), so the delta never overflows.
@@ -829,9 +829,12 @@ Rules:
 - **Undirected, with one exception.** Every edge appears in both endpoints' records with the
   **same** `Edge Id`, `Cost M`, and `Way Kind`. **`Ascent M` MUST NOT be assumed equal**: the entry
   `a→b` carries `ascent(a→b)` and the entry `b→a` carries `ascent(b→a)`, which is the first
-  direction's *descent*. A consumer that verifies "both sides agree" must exclude this field. A
-  self-loop (`a == b`, e.g. a lollipop loop) appears **once** in its node's record, carrying its
-  forward direction's ascent.
+  direction's *descent*, and each carries its own direction's No Ride bit. A consumer that
+  verifies "both sides agree" must exclude this field. A self-loop (`a == b`, e.g. a lollipop
+  loop) appears **once** in its node's record, carrying its forward direction's ascent.
+- **No Ride.** A router MUST NOT relax an entry whose No Ride bit is set, and MUST NOT enter a
+  partial edge in that direction from a snapped endpoint. The entry stays in the record, so a
+  closed direction still names its edge and its endpoint.
 - **Seam determinism.** A producer that cuts one edge into pieces at a cell border
   (`obca-assembly.md` §3) integrates each piece over the **same global elevation
   lattice**, so two neighbouring cells' stubs are each the integral of their own
@@ -1067,7 +1070,7 @@ The weighted A\* cost of the edge is
 weighted = (Cost M × effective) >> 4  +  Ascent M × Climb Weight     # saturating
 ```
 
-The addition saturates into the `uint16` frontier cost.
+The router accumulates the sum in a `uint32` frontier cost.
 
 **Admissibility invariant (normative).** Every **non-zero** multiplier is `≥ 16` (that is,
 `≥ 1.0×`), which keeps the great-circle heuristic admissible. The packer **rejects** a config
@@ -1121,6 +1124,9 @@ their multipliers by these class names.
 `highway=motorway|motorway_link`; `highway=trunk|trunk_link` without `bicycle=yes`;
 `motorroad=yes`; `bicycle=no|use_sidepath`; or `access=no|private`. Ways with a listed highway class that pass these filters
 are kept, including `footway` and `steps` (legal to *walk* a bike). The profile weights the retained ways.
+A segment that touches a `barrier=stile|kissing_gate|turnstile` node is dropped. A one-way rule
+(`oneway`, `oneway:bicycle`, an implied roundabout, a contraflow cycle lane) sets the §8.3 No Ride
+bit on the closed direction; a way whose one-way value the producer does not know is dropped.
 
 ### 8.7 Sparse exact-edge snap index
 

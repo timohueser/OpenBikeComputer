@@ -2,23 +2,56 @@
 
 use crate::hours;
 use crate::metadata::{self as poi, Poi};
-use crate::routing::RoutableWay;
+use crate::routing::access::{self, Barrier};
+use crate::routing::{RoutableWay, NO_RIDE_BACKWARD, NO_RIDE_FORWARD};
 use obc_pbf::bbox::to_deg;
 use obc_pbf::scan::Keyed;
 use std::collections::HashMap;
 
-/// Capture a routable way's node-id sequence and µdeg coords for the nav graph. Routability is
+/// Capture a routable way's node-id sequences and µdeg coords for the nav graph. Routability is
 /// tag-based ([`crate::routing::classify`]) and independent of styling. `coords` is snapped here to
 /// the µdeg grid POIs and the serializer use, so edge lengths and later serialization agree.
-pub fn push_routable_way(id: i64, w: &osmpbf::Way, refs: &[i64], coords: &[(f64, f64)], out: &mut Keyed<RoutableWay>) {
-    if refs.len() < 2 {
-        return;
+pub fn push_routable_way(
+    id: i64,
+    w: &osmpbf::Way,
+    refs: &[i64],
+    coords: &[(f64, f64)],
+    nodes: &NodeCoords,
+    out: &mut Keyed<RoutableWay>,
+) {
+    // This is the only place tags exist, so the kind and the riding directions are captured here
+    // or never.
+    let tags: Vec<_> = w.tags().collect();
+    for way in routable_runs(&tags, refs, coords, nodes) {
+        out.push(id, way);
     }
-    // Classify once (routability plus the way-kind byte). This is the only place tags exist, so
-    // the kind is captured here or never.
-    let Some(kind) = crate::routing::classify(w.tags()) else { return };
-    let coords_udeg = coords.iter().map(|&(x, y)| (crate::to_udeg(x), crate::to_udeg(y))).collect();
-    out.push(id, RoutableWay { node_ids: refs.to_vec(), coords: coords_udeg, kind });
+}
+
+/// The routable pieces of one way. A segment that touches a [`Barrier::FootOnly`] node stays out
+/// of the graph, so the way splits into the runs of segments around it and no route passes the
+/// barrier.
+fn routable_runs(tags: &[(&str, &str)], refs: &[i64], coords: &[(f64, f64)], nodes: &NodeCoords) -> Vec<RoutableWay> {
+    let Some(kind) = crate::routing::classify(tags.iter().copied()) else { return Vec::new() };
+    let no_ride = crate::routing::no_ride(|key| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v));
+    if no_ride == NO_RIDE_FORWARD | NO_RIDE_BACKWARD {
+        return Vec::new();
+    }
+    let open = |i: usize| !nodes.is_foot_only(refs[i]) && !nodes.is_foot_only(refs[i + 1]);
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i + 1 < refs.len() {
+        if !open(i) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i + 1 < refs.len() && open(i) {
+            i += 1;
+        }
+        let coords = coords[start..=i].iter().map(|&(x, y)| (crate::to_udeg(x), crate::to_udeg(y))).collect();
+        runs.push(RoutableWay { node_ids: refs[start..=i].to_vec(), coords, kind, no_ride });
+    }
+    runs
 }
 
 /// Classify one node's tags against the POI table; push a candidate on match.
@@ -56,43 +89,68 @@ where
 /// The decimicro `(lon, lat)` of every node of a source, backed by a `Vec` sorted by id: 16 flat
 /// bytes per node and a binary search, because this store is the memory floor of a large ingest.
 /// A sorted PBF pushes ids in order, so [`NodeCoords::freeze`] sorts nothing there. Lookups on an
-/// unfrozen store would silently miss, so freezing is the type's one rule.
+/// unfrozen store would silently miss, so freezing is the type's one rule. The few nodes whose
+/// barrier a bike cannot pass ([`Barrier::FootOnly`]) are a second sorted list beside it.
 #[derive(Default)]
-pub struct NodeCoords(Vec<(i64, (i32, i32))>);
+pub struct NodeCoords {
+    coords: Vec<(i64, (i32, i32))>,
+    foot_only: Vec<i64>,
+}
 
 impl NodeCoords {
     #[inline]
-    pub fn push(&mut self, id: i64, decimicro_lon: i32, decimicro_lat: i32) {
-        self.0.push((id, (decimicro_lon, decimicro_lat)));
+    pub fn push<'a>(
+        &mut self,
+        id: i64,
+        decimicro_lon: i32,
+        decimicro_lat: i32,
+        tags: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) {
+        self.coords.push((id, (decimicro_lon, decimicro_lat)));
+        let barrier = tags.into_iter().find(|(k, _)| *k == "barrier").map(|(_, v)| v);
+        if access::barrier(barrier) == Barrier::FootOnly {
+            self.foot_only.push(id);
+        }
     }
 
     /// End the fill phase. On a duplicate id the first location wins.
     pub fn freeze(&mut self) {
-        if !self.0.is_sorted_by_key(|n| n.0) {
-            self.0.sort_by_key(|n| n.0);
+        if !self.coords.is_sorted_by_key(|n| n.0) {
+            self.coords.sort_by_key(|n| n.0);
         }
-        self.0.dedup_by_key(|n| n.0);
-        self.0.shrink_to_fit();
+        self.coords.dedup_by_key(|n| n.0);
+        self.coords.shrink_to_fit();
+        self.foot_only.sort_unstable();
+        self.foot_only.dedup();
     }
 
     #[inline]
     pub fn get(&self, id: i64) -> Option<(i32, i32)> {
-        self.0.binary_search_by_key(&id, |n| n.0).ok().map(|i| self.0[i].1)
+        self.coords.binary_search_by_key(&id, |n| n.0).ok().map(|i| self.coords[i].1)
     }
 
     pub fn contains(&self, id: i64) -> bool {
         self.get(id).is_some()
     }
 
-    /// Add a later frozen source's nodes that this one does not have, so the first source wins.
-    pub fn merge(&mut self, later: NodeCoords) {
-        if self.0.is_empty() {
-            self.0 = later.0;
+    /// Whether the node is a barrier that a bike cannot pass.
+    pub fn is_foot_only(&self, id: i64) -> bool {
+        self.foot_only.binary_search(&id).is_ok()
+    }
+
+    /// Add a later frozen source's nodes that this one does not have, so the first source wins,
+    /// barrier and all.
+    pub fn merge(&mut self, mut later: NodeCoords) {
+        later.foot_only.retain(|&id| !self.contains(id));
+        self.foot_only.extend(later.foot_only);
+        self.foot_only.sort_unstable();
+        if self.coords.is_empty() {
+            self.coords = later.coords;
             return;
         }
-        let earlier = std::mem::take(&mut self.0);
-        let mut merged = Vec::with_capacity(earlier.len() + later.0.len());
-        let (mut a, mut b) = (earlier.into_iter().peekable(), later.0.into_iter().peekable());
+        let earlier = std::mem::take(&mut self.coords);
+        let mut merged = Vec::with_capacity(earlier.len() + later.coords.len());
+        let (mut a, mut b) = (earlier.into_iter().peekable(), later.coords.into_iter().peekable());
         while let (Some(x), Some(y)) = (a.peek(), b.peek()) {
             match x.0.cmp(&y.0) {
                 std::cmp::Ordering::Less => merged.extend(a.next()),
@@ -101,7 +159,7 @@ impl NodeCoords {
             }
         }
         merged.extend(a.chain(b));
-        self.0 = merged;
+        self.coords = merged;
     }
 }
 
@@ -225,11 +283,11 @@ pub fn harvest(
         scan_blobs(path, None, progress, |el| {
             match el {
                 Element::Node(n) => {
-                    source_nodes.push(n.id(), n.decimicro_lon(), n.decimicro_lat());
+                    source_nodes.push(n.id(), n.decimicro_lon(), n.decimicro_lat(), n.tags());
                     push_node_poi(n.id(), n.tags(), n.decimicro_lon(), n.decimicro_lat(), &mut source_pois);
                 }
                 Element::DenseNode(n) => {
-                    source_nodes.push(n.id(), n.decimicro_lon(), n.decimicro_lat());
+                    source_nodes.push(n.id(), n.decimicro_lon(), n.decimicro_lat(), n.tags());
                     push_node_poi(n.id(), n.tags(), n.decimicro_lon(), n.decimicro_lat(), &mut source_pois);
                 }
                 Element::Relation(r) => {
@@ -287,7 +345,7 @@ pub fn harvest(
                     source_claimed.push(w.id());
                     let refs: Vec<_> = w.refs().collect();
                     if let Some(coords) = resolve_coords(&refs, &nodes) {
-                        push_routable_way(w.id(), &w, &refs, &coords, &mut routable);
+                        push_routable_way(w.id(), &w, &refs, &coords, &nodes, &mut routable);
                         push_way_poi(&w, &refs, &coords, &mut way_pois);
                         if needed.contains(&w.id()) {
                             member_geom.insert(w.id(), coords);
@@ -332,24 +390,66 @@ pub fn harvest(
 
 #[cfg(test)]
 mod tests {
-    use super::NodeCoords;
+    use super::*;
+
+    const STILE: [(&str, &str); 1] = [("barrier", "stile")];
 
     /// An unsorted source still resolves, and on a duplicate id the first location wins, within a
-    /// source and across a merge.
+    /// source and across a merge. A barrier belongs to the location that wins.
     #[test]
     fn node_coords_first_location_wins() {
         let mut first = NodeCoords::default();
         for (id, lon) in [(5, 50), (1, 10), (5, 51), (3, 30)] {
-            first.push(id, lon, 0);
+            first.push(id, lon, 0, []);
         }
+        first.push(4, 40, 0, STILE);
         first.freeze();
         let mut later = NodeCoords::default();
-        for (id, lon) in [(2, 20), (3, 31), (9, 90)] {
-            later.push(id, lon, 0);
+        for (id, lon) in [(2, 20), (9, 90)] {
+            later.push(id, lon, 0, []);
         }
+        later.push(3, 31, 0, STILE);
+        later.push(8, 80, 0, STILE);
         later.freeze();
         first.merge(later);
         let lons: Vec<_> = (0..10).map(|id| first.get(id).map(|c| c.0)).collect();
-        assert_eq!(lons, [None, Some(10), Some(20), Some(30), None, Some(50), None, None, None, Some(90)]);
+        assert_eq!(lons, [None, Some(10), Some(20), Some(30), Some(40), Some(50), None, None, Some(80), Some(90)]);
+        assert_eq!((0..10).filter(|&id| first.is_foot_only(id)).collect::<Vec<_>>(), [4, 8]);
+    }
+
+    fn runs(tags: &[(&str, &str)], stiles: &[i64]) -> Vec<(Vec<i64>, u8)> {
+        let mut nodes = NodeCoords::default();
+        for id in 0..5 {
+            let tags = if stiles.contains(&id) { &STILE[..] } else { &[] };
+            nodes.push(id, 80_000_000 + id as i32 * 10_000, 460_000_000, tags.iter().copied());
+        }
+        nodes.freeze();
+        let refs: Vec<i64> = (0..5).collect();
+        let coords = resolve_coords(&refs, &nodes).unwrap();
+        routable_runs(tags, &refs, &coords, &nodes).into_iter().map(|way| (way.node_ids, way.no_ride)).collect()
+    }
+
+    #[test]
+    fn one_way_rules_close_a_direction_and_an_unknown_rule_drops_the_way() {
+        let road = ("highway", "residential");
+        assert_eq!(runs(&[road], &[]), [((0..5).collect(), 0)]);
+        assert_eq!(runs(&[road, ("oneway", "yes")], &[]), [((0..5).collect(), NO_RIDE_BACKWARD)]);
+        assert_eq!(runs(&[road, ("oneway", "-1")], &[]), [((0..5).collect(), NO_RIDE_FORWARD)]);
+        assert_eq!(runs(&[road, ("oneway", "yes"), ("oneway:bicycle", "no")], &[]), [((0..5).collect(), 0)]);
+        assert!(runs(&[road, ("oneway", "sometimes")], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_foot_only_barrier_removes_the_segments_that_touch_it() {
+        let track = ("highway", "track");
+        assert_eq!(runs(&[track], &[2]), [(vec![0, 1], 0), (vec![3, 4], 0)]);
+        assert_eq!(runs(&[track], &[0]), [(vec![1, 2, 3, 4], 0)]);
+        assert_eq!(runs(&[track], &[1, 3]), []);
+        let mut nodes = NodeCoords::default();
+        for (id, value) in [(1, "kissing_gate"), (2, "gate"), (3, "something_new")] {
+            nodes.push(id, 0, 0, [("barrier", value)]);
+        }
+        nodes.freeze();
+        assert_eq!([1, 2, 3].map(|id| nodes.is_foot_only(id)), [true, false, false]);
     }
 }

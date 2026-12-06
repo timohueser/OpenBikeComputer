@@ -10,7 +10,7 @@ terrain, captured provider data and runnable scenarios, and
 
 ## Build
 
-`grimsel-demo.obcm` is an OBCM v19 file holding the Grimsel ride corridor, named OSM summits,
+`grimsel-demo.obcm` is an OBCM v20 file holding the Grimsel ride corridor, named OSM summits,
 routable roads, contours, three settlements, two landmark sites and embedded OBCT v3 surface
 terrain. The terrain covers 46.30–46.95° N, 7.90–8.75° E, wider than the ride corridor, at
 2^9-microdegree postings (about 57 m north–south) in 2^16-microdegree cells. Regenerate from the
@@ -24,7 +24,7 @@ The script packs roads and summits, samples ascent, traces contours and embeds t
 bakes no panorama. `OBC_DEMO_DEM_DIR` reuses downloaded Copernicus
 tiles. Set `OBC_DEMO_LANDMARKS` to the pinned `assistant-switzerland-content` `content.json`, and
 `OBC_DEMO_PEAKS` to the pinned `peak-content/peaks.json` for Mönch's separate peak article.
-[The build record](../../../fixtures/sources/ride-assistant/grimsel-demo-v19.json) pins the source
+[The build record](../../../fixtures/sources/ride-assistant/grimsel-demo-v20.json) pins the source
 packages, producer, terrain and output identities.
 
 Check with `obc test -p obc-web-demo`, and build the landing page with

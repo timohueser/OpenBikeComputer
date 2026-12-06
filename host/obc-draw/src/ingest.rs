@@ -415,11 +415,11 @@ fn read_nodes(
     scan_blobs(path, None, progress, |el| {
         match el {
             Element::Node(n) if keeps_node(n.id()) => {
-                nodes.push(n.id(), n.decimicro_lon(), n.decimicro_lat());
+                nodes.push(n.id(), n.decimicro_lon(), n.decimicro_lat(), n.tags());
                 push_node_poi(n.id(), n.tags(), n.decimicro_lon(), n.decimicro_lat(), &mut pois);
             }
             Element::DenseNode(n) if keeps_node(n.id()) => {
-                nodes.push(n.id(), n.decimicro_lon(), n.decimicro_lat());
+                nodes.push(n.id(), n.decimicro_lon(), n.decimicro_lat(), n.tags());
                 push_node_poi(n.id(), n.tags(), n.decimicro_lon(), n.decimicro_lat(), &mut pois);
             }
             Element::Relation(r) => {
@@ -502,7 +502,7 @@ fn read_ways(
                 let refs: Vec<i64> = w.refs().collect();
                 // A missing node aborts the whole way, as osmium's `InvalidLocationError` would.
                 if let Some(coords) = resolve_coords(&refs, nodes) {
-                    push_routable_way(w.id(), &w, &refs, &coords, &mut routable);
+                    push_routable_way(w.id(), &w, &refs, &coords, nodes, &mut routable);
                     process_way(&w, &refs, &coords, config, &mut features, &mut coastlines, &mut pois);
                     if needed_ways.contains(&w.id()) {
                         member_geom.insert(w.id(), coords);
