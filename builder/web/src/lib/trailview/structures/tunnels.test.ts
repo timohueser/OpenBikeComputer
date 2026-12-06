@@ -50,17 +50,26 @@ function shut(list: Feature[]): number[][][] {
 }
 
 describe('the end of a tunnel', () => {
-    it('is shut by a dark face seen from inside where it meets no way and no other tunnel', () => {
-        // East from a path, 10 m; then on as a second tunnel.
-        const bore = way('tunnel', { highway: 'footway', tunnel: 'yes' }, [8000, 8000, 8049, 8000], [1000, 1000]);
+    it('is shut by a dark face seen from inside where the bake closes it: a free part with no collar', () => {
+        // East from a path, 10 m, then on as a second tunnel.
+        const bore = way('tunnel', { highway: 'footway', tunnel: 'yes', parts: 'none free' }, [8000, 8000, 8049, 8000], [1000, 1000]);
         const before = way('path', { highway: 'footway' }, [7950, 8000, 8000, 8000], [1000, 1000]);
-        const onward = way('tunnel', { highway: 'footway', tunnel: 'yes' }, [8049, 8000, 8100, 8000], [1000, 1000]);
-        const east = (x: number) => worldPoint(TILE, [x, 8000], 0)[0];
+        const onward = way('tunnel', { highway: 'footway', tunnel: 'yes', parts: 'none free' }, [8049, 8000, 8100, 8000], [1000, 1000]);
+        const world = (x: number) => worldPoint(TILE, [x, 8000], 0);
+        // The bake's head of the way that ends at x, with its part and the collar of its hole.
+        const head = (x: number, part: string, collar: string): Feature => ({
+            kind: 'tunnel-end', tags: { part, collar, way: world(x).map(v => v * 16).join(' ') }, geometry: 'point',
+            parts: [{ outer: false, xy: Int32Array.from([x, 8000]), z: Float32Array.from([1000]) }],
+        });
         const places = (faces: number[][][]) => [...new Set(faces.flat().map(([x]) => x))];
-        const end = shut([bore, before]);
-        expect(places(end)).toEqual([east(8049)]);
+        const end = shut([bore, before, head(8049, 'free', '0')]);
+        expect(places(end)).toEqual([world(8049)[0]]);
         // Each face turns to the west, into the bore: (b - a) × (c - a) points west.
         for (const [a, b, c] of end) expect((b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])).toBeLessThan(0);
-        expect(places(shut([bore, before, onward]))).toEqual([east(8100)]);
+        // Its first covered metre 40 m out: the end stands out of the hill. No head: no verdict.
+        expect(shut([bore, before, head(8049, 'free', '40')])).toEqual([]);
+        expect(shut([bore, before, head(8049, 'rock', '0')])).toEqual([]);
+        expect(shut([bore, before])).toEqual([]);
+        expect(places(shut([bore, before, onward, head(8100, 'free', '0')]))).toEqual([world(8100)[0]]);
     });
 });

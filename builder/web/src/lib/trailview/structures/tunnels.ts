@@ -3,8 +3,9 @@
 // and a box of the bore into the hill. The stamps hold the road on the ground into the portal and the
 // hill over the bore behind it, and the terrain draws no ground in the box: the box hides the slope
 // between. Where the terrain draws coarser than level 17, that slope reaches past the box, and a dark
-// void fills the opening. An end that meets no way and no other tunnel ends in the hill: a dark face
-// that always draws closes the bore there, so the eye inside sees no sky past it.
+// void fills the opening. At an end that the bake's `tunnel-end` closes (`shut` of bins.ts: a free part with
+// no collar), a dark face that always draws closes the bore, as a part's closed end has, so the eye inside
+// sees no sky past it.
 import { LIFT_M, metresPerUnit, RAIL_CODE, RULES, TUNNEL, type Line } from '../terrain/bins';
 import { BORE, curveStops, LAMP, MeshBuilder, PAINT, paintOf, posts, rgb, VOID, type Corner, type Station } from './mesh';
 import type { Owns } from './node';
@@ -143,17 +144,13 @@ export function tunnels(b: MeshBuilder, lines: Line[], owns: Owns, keep: (line: 
             const pair = twin.get(line)?.[end];
             if (!owns(x, y)) continue;
             if (line.abut[end] && pair !== null) portal(b, line, from, to, size, road, pair);
-            if (!line.abut[end] && !joined(lines, line, from)) {
+            if (line.shut?.[end]) {
                 const w = from + Math.sign(to - from);
                 fan(b, along(line, from, to, 0), boreHalf(line), line.deck!, SHUT, [line.xy[2 * w] - x, y - line.xy[2 * w + 1], 0]);
             }
         }
     }
 }
-
-/** Whether vertex v of a tunnel line lies on another tunnel line, or on the line again. */
-const joined = (lines: Line[], line: Line, v: number) => lines.some(other => other.kind === TUNNEL && other.xy.some((x, i) =>
-    i % 2 === 0 && x === line.xy[2 * v] && other.xy[i + 1] === line.xy[2 * v + 1] && (other !== line || i !== 2 * v)));
 
 /** A fan over a bore's outline at station s, facing `out` (east, north, up). */
 function fan(b: MeshBuilder, s: Station, half: number, height: number, colour: number, out: [number, number, number]): void {
