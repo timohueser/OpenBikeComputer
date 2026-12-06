@@ -16,7 +16,7 @@ use crate::Settings;
 const CAPACITY: usize = 64;
 pub(crate) const DRAW_LIMIT: usize = 24;
 const GLYPH_SCALE: i32 = 2;
-/// The radius of a summit's white disc, and half the square a bitmap mark owns in placement.
+/// Half the square a bitmap mark owns in placement.
 const HALO_RADIUS: i32 = 14;
 // The shipped map schema adds non-index contours at LOD 10 (10 metres per pixel).
 const FULL_CONTOURS_MAX_MPP: f32 = 10.0;
