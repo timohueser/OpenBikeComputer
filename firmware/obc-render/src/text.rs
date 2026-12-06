@@ -107,7 +107,9 @@ pub enum TextAlign {
 }
 
 /// Pixel width `s` occupies in `font`. Exact for the monospace face.
-#[inline]
+// Out of line: the screens call it at many sites, and inlined, each one carries its own copy of
+// `core`'s word-at-a-time char count.
+#[inline(never)]
 pub fn text_width(s: &str, font: Font) -> u32 {
     font.char_width() * s.chars().count() as u32
 }
