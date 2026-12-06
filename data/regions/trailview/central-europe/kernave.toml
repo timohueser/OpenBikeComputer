@@ -1,0 +1,6 @@
+name = "TrailView central-europe: Kernavė"
+kind = "box"
+# west, south, east, north
+box = [24.52, 54.68, 25.19, 55.08]
+countries = ["LT"]
+time_zone = "Europe/Vilnius"
