@@ -5,5 +5,10 @@
   [6.72, 43.4, 6.98, 43.56]
  ],
  "about": "The Esterel massif between Saint-Raphaël and Théoule: red rhyolite porphyry crags and red earth under maritime and Aleppo pine, cork oak and maquis, falling to red rocky coves.",
- "look": { "cliff": "#a8705a" }
+ "look": {
+  "cliff": "#a8705a",
+  "materials": {
+   "sparse": { "colour": "#a46e56", "satellite": 0.3 }
+  }
+ }
 }
