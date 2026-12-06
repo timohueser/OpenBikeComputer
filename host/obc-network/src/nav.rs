@@ -14,6 +14,7 @@
 //! Coordinates are µdeg `(lon, lat)` — the grid POIs and the serializer live on — so edge lengths
 //! reuse [`ground_dist_m`] and cannot drift from the route format's own distances.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use obc_elevation::{ElevationSource, ProfileIntegrator};
@@ -36,7 +37,8 @@ const MAX_EDGE_LEN_M: u32 = 60_000;
 
 use obc_map_core::nav::{DEFAULT_MIN_COMPONENT_EDGES, HIGHWAY_CLASS_NAMES};
 
-use obc_places::routing::RoutableWay;
+use obc_places::routing::{reverse_no_ride, RoutableWay};
+pub use obc_places::routing::{NO_RIDE_BACKWARD, NO_RIDE_FORWARD};
 
 /// A junction node: a dense pack-local id (not the OSM id, and stable only within one pack run) and
 /// its µdeg `(lon, lat)` coordinate. Synthetic degree-2 nodes from the edge-split pass get ids past
@@ -47,10 +49,10 @@ pub struct Node {
     pub coord: (i32, i32),
 }
 
-/// An undirected edge between two junction nodes. `polyline` runs from `a` to `b` inclusive of both
+/// An edge between two junction nodes. `polyline` runs from `a` to `b` inclusive of both
 /// endpoints, and `length_m` is its summed great-circle length. `kind` is the parent way's
-/// [`obc_places::routing::classify`] byte, which every split piece inherits. `oneway` is deliberately ignored: bikes ride
-/// both ways.
+/// [`obc_places::routing::classify`] byte and `no_ride` the directions its one-way rule closes,
+/// with [`NO_RIDE_FORWARD`] meaning `a` to `b`. Every split piece inherits both.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edge {
     pub a: u32,
@@ -58,6 +60,7 @@ pub struct Edge {
     pub polyline: Vec<(i32, i32)>,
     pub length_m: u32,
     pub kind: u8,
+    pub no_ride: u8,
 }
 
 /// The assembled routable graph. Adjacency is derivable from `edges`, since each contributes both
@@ -104,13 +107,14 @@ pub(crate) fn polyline_len_m(pts: &[(i32, i32)]) -> u32 {
 /// its own node a junction. Each way is then split at every junction it passes through, so edge
 /// interiors hold only non-junction nodes, and each junction gets a dense `u32` id in
 /// first-appearance order. Edges with the same unordered `(a, b)`, identical geometry and the same
-/// [`Edge::kind`] collapse to one; keying on kind keeps a cycleway drawn over a road distinct.
+/// [`Edge::kind`] collapse to one, closed only in a direction every copy closes; keying on kind
+/// keeps a cycleway drawn over a road distinct.
 ///
 /// Island pruning keeps the largest component plus every component with at least
 /// [`DEFAULT_MIN_COMPONENT_EDGES`] edges, so a rider cannot snap onto an unroutable islet. Finally
-/// any edge over [`MAX_ENDPOINT_DELTA_UDEG`] or [`MAX_EDGE_LEN_M`] is split at a polyline vertex
-/// into pieces joined by synthetic degree-2 nodes, each piece's cost re-measured, so the serialized
-/// records are valid by construction.
+/// any edge over [`MAX_ENDPOINT_DELTA_UDEG`] or [`MAX_EDGE_LEN_M`], and any one-way self-loop, is
+/// split at a polyline vertex into pieces joined by synthetic degree-2 nodes, each piece's cost
+/// re-measured, so the serialized records are valid by construction.
 pub fn build_graph(ways: &[RoutableWay]) -> (NavGraph, NavStats) {
     build_graph_with(ways, DEFAULT_MIN_COMPONENT_EDGES)
 }
@@ -141,7 +145,7 @@ pub fn build_graph_with(ways: &[RoutableWay], min_component_edges: usize) -> (Na
     };
 
     // Pass B: split each way at its junctions into edges.
-    let mut seen: HashSet<EdgeKey> = HashSet::new();
+    let mut seen: HashMap<EdgeKey, usize> = HashMap::new();
     let mut edges: Vec<Edge> = Vec::new();
     for w in ways {
         let n = w.node_ids.len();
@@ -154,7 +158,7 @@ pub fn build_graph_with(ways: &[RoutableWay], min_component_edges: usize) -> (Na
             if !is_junction(w.node_ids[i], is_endpoint) {
                 continue;
             }
-            emit_edge(&w.node_ids, &w.coords, w.kind, start, i, &mut intern, &mut seen, &mut edges);
+            emit_edge(&w.node_ids, &w.coords, (w.kind, w.no_ride), start, i, &mut intern, &mut seen, &mut edges);
             start = i;
         }
     }
@@ -187,7 +191,7 @@ pub enum JunctionKey {
 }
 
 /// One routable way as a single cell sees it: the run of its polyline that this cell owns, with a
-/// junction key per vertex (parallel to `coords`) and the parent way's `kind`. The cutting itself is
+/// junction key per vertex (parallel to `coords`) and the parent way's `kind` and `no_ride`. The cutting itself is
 /// [`crate::cut`]'s job, because it is grid work, not graph work.
 #[derive(Clone, Debug)]
 pub struct CutRun {
@@ -195,6 +199,7 @@ pub struct CutRun {
     /// µdeg `(lon, lat)`, parallel to `keys`.
     pub coords: Vec<(i32, i32)>,
     pub kind: u8,
+    pub no_ride: u8,
 }
 
 /// Build a cell's routable graph from the runs the cutter carved out of the source ways.
@@ -222,7 +227,7 @@ pub fn build_graph_cut(
         })
     };
 
-    let mut seen: HashSet<EdgeKey> = HashSet::new();
+    let mut seen: HashMap<EdgeKey, usize> = HashMap::new();
     let mut edges: Vec<Edge> = Vec::new();
     for r in runs {
         debug_assert_eq!(r.keys.len(), r.coords.len(), "a run's keys are parallel to its coords");
@@ -236,7 +241,7 @@ pub fn build_graph_cut(
             if !is_endpoint && !is_junction(r.keys[i], r.coords[i]) {
                 continue;
             }
-            emit_edge(&r.keys, &r.coords, r.kind, start, i, &mut intern, &mut seen, &mut edges);
+            emit_edge(&r.keys, &r.coords, (r.kind, r.no_ride), start, i, &mut intern, &mut seen, &mut edges);
             start = i;
         }
     }
@@ -251,7 +256,8 @@ pub fn build_graph_cut(
 }
 
 /// Split out one edge `keys/coords[start..=end]` and push it, deduped. `start` and `end` are both
-/// junctions; the interior nodes between them are not. The edge inherits the parent way's `kind`.
+/// junctions; the interior nodes between them are not. The edge inherits the parent way's `kind`
+/// and `no_ride`.
 ///
 /// Generic over the junction-identity type, so the whole-extract build (OSM node ids) and the cell
 /// cutter ([`build_graph_cut`], whose boundary junctions are identified by coordinate) share one
@@ -260,11 +266,11 @@ pub fn build_graph_cut(
 fn emit_edge<K: Copy>(
     keys: &[K],
     coords: &[(i32, i32)],
-    kind: u8,
+    (kind, no_ride): (u8, u8),
     start: usize,
     end: usize,
     intern: &mut impl FnMut(K, (i32, i32)) -> u32,
-    seen: &mut HashSet<EdgeKey>,
+    seen: &mut HashMap<EdgeKey, usize>,
     edges: &mut Vec<Edge>,
 ) {
     let a = intern(keys[start], coords[start]);
@@ -273,20 +279,26 @@ fn emit_edge<K: Copy>(
 
     // Canonicalize for dedup: orient the key by (min, max) endpoint id, reversing the geometry to
     // match, so a way and its reverse-order duplicate hash equal. Kind is part of the key, so a
-    // same-geometry way of a different class is not collapsed.
-    let (ka, kb, kgeom) = if a <= b {
-        (a, b, polyline.clone())
+    // same-geometry way of a different class is not collapsed. Copies of one edge merge into the
+    // first, which stays closed only in a direction every copy closes.
+    let key = if a <= b {
+        (a, b, polyline.clone(), kind)
     } else {
         let mut rev = polyline.clone();
         rev.reverse();
-        (b, a, rev)
+        (b, a, rev, kind)
     };
-    if !seen.insert((ka, kb, kgeom, kind)) {
-        return; // exact duplicate (same pair + geometry + kind) — already have it.
+    match seen.entry(key) {
+        Entry::Occupied(kept) => {
+            let kept = &mut edges[*kept.get()];
+            kept.no_ride &= if kept.a == a { no_ride } else { reverse_no_ride(no_ride) };
+        }
+        Entry::Vacant(slot) => {
+            slot.insert(edges.len());
+            let length_m = polyline_len_m(&polyline);
+            edges.push(Edge { a, b, polyline, length_m, kind, no_ride });
+        }
     }
-
-    let length_m = polyline_len_m(&polyline);
-    edges.push(Edge { a, b, polyline, length_m, kind });
 }
 
 /// A minimal union-find (path halving + union by size) over the dense node ids.
@@ -400,7 +412,7 @@ fn prune_islands(
         if kept_roots.contains(&root) {
             let a = id_map[&e.a];
             let b = id_map[&e.b];
-            new_edges.push(Edge { a, b, polyline: e.polyline, length_m: e.length_m, kind: e.kind });
+            new_edges.push(Edge { a, b, ..e });
         } else {
             edges_dropped += 1;
         }
@@ -440,14 +452,17 @@ fn midpoint_index(polyline: &[(i32, i32)]) -> usize {
     best
 }
 
-/// Split one edge until every piece holds the bounds, pushing the pieces onto `out`. Each split cuts
+/// Split one edge until every piece holds the bounds and no piece is a one-way self-loop, pushing the
+/// pieces onto `out`. Each split cuts
 /// at [`midpoint_index`] and inserts a synthetic degree-2 junction there, and each piece's cost is
 /// re-measured, so the pieces sum to the original within rounding.
 ///
 /// A 2-point edge that still violates a bound — a single OSM segment longer than the bound with no
 /// shape node — gets one interpolated midpoint on the straight line between its endpoints first.
 fn split_edge(e: Edge, nodes: &mut Vec<Node>, out: &mut Vec<Edge>) {
-    if !edge_exceeds_bounds(&e.polyline, e.length_m) {
+    // A self-loop is written once (§8.3), so its one entry cannot carry a closed direction.
+    let one_way_loop = e.a == e.b && e.no_ride != 0;
+    if !one_way_loop && !edge_exceeds_bounds(&e.polyline, e.length_m) {
         out.push(e);
         return;
     }
@@ -467,8 +482,8 @@ fn split_edge(e: Edge, nodes: &mut Vec<Node>, out: &mut Vec<Edge>) {
     let synth = nodes.len() as u32;
     nodes.push(Node { id: synth, coord: poly[cut] });
 
-    let left = Edge { a: e.a, b: synth, length_m: polyline_len_m(&left_poly), polyline: left_poly, kind: e.kind };
-    let right = Edge { a: synth, b: e.b, length_m: polyline_len_m(&right_poly), polyline: right_poly, kind: e.kind };
+    let left = Edge { b: synth, length_m: polyline_len_m(&left_poly), polyline: left_poly, ..e };
+    let right = Edge { a: synth, length_m: polyline_len_m(&right_poly), polyline: right_poly, ..e };
     split_edge(left, nodes, out);
     split_edge(right, nodes, out);
 }
@@ -629,6 +644,7 @@ mod tests {
             node_ids: pts.iter().map(|&(id, ..)| id).collect(),
             coords: pts.iter().map(|&(_, x, y)| (x, y)).collect(),
             kind,
+            no_ride: 0,
         }
     }
 
@@ -780,6 +796,24 @@ mod tests {
         assert_eq!(g.edges.len(), 1, "a way and its reverse are the same undirected edge");
     }
 
+    /// Copies of one edge merge, compared in one orientation: the merged edge stays closed only in a
+    /// direction every copy closes.
+    #[test]
+    fn duplicate_one_ways_merge_by_physical_direction() {
+        let one_way = |pts: &[(i64, i32, i32)], no_ride| RoutableWay { no_ride, ..way(pts) };
+        let (p1, p2) = ((1, 7_800_000, 47_990_000), (2, 7_810_000, 47_990_000));
+        let east = one_way(&[p1, p2], NO_RIDE_BACKWARD);
+        for (copy, closed) in [
+            (one_way(&[p2, p1], NO_RIDE_FORWARD), NO_RIDE_BACKWARD),
+            (one_way(&[p2, p1], NO_RIDE_BACKWARD), 0),
+            (way(&[p1, p2]), 0),
+        ] {
+            let (g, _) = build_graph(&[east.clone(), copy]);
+            assert_eq!(g.edges.len(), 1, "copies of one edge merge");
+            assert_eq!(g.edges[0].no_ride, closed);
+        }
+    }
+
     /// Two distinct edges between the same node pair both survive: the dedup key includes geometry.
     #[test]
     fn distinct_parallel_geometry_kept() {
@@ -831,6 +865,26 @@ mod tests {
         let e = &g.edges[0];
         assert_eq!(e.a, e.b, "a self-loop: both endpoints are node 1");
         assert_eq!(e.polyline.len(), 4, "the loop keeps all four points");
+    }
+
+    /// A one-way loop cannot be one entry, so it splits into two edges that keep its direction.
+    #[test]
+    fn one_way_loop_splits() {
+        let loop_way = |no_ride| RoutableWay {
+            no_ride,
+            ..way(&[
+                (1, 7_800_000, 47_990_000),
+                (2, 7_802_000, 47_990_000),
+                (3, 7_802_000, 47_992_000),
+                (1, 7_800_000, 47_990_000),
+            ])
+        };
+        let (g, _) = build_graph(&[loop_way(NO_RIDE_BACKWARD)]);
+        assert_eq!(g.nodes.len(), 2, "a synthetic node cuts the loop");
+        assert_eq!(g.edges.len(), 2);
+        let (first, second) = (&g.edges[0], &g.edges[1]);
+        assert_eq!((first.b, second.a), (1, 1), "the pieces run 0 → 1 → 0, the way's direction");
+        assert!(g.edges.iter().all(|e| e.a != e.b && e.no_ride == NO_RIDE_BACKWARD));
     }
 
     #[test]
@@ -893,6 +947,7 @@ mod tests {
                     polyline: vec![(x0 + i as i32 * 1_000, 0), (x0 + (i as i32 + 1) * 1_000, 0)],
                     length_m: 100,
                     kind: 7,
+                    no_ride: 0,
                 });
             }
         };
@@ -927,6 +982,7 @@ mod tests {
                     polyline: vec![(x0 + i as i32 * 1_000, 0), (x0 + (i as i32 + 1) * 1_000, 0)],
                     length_m: 100,
                     kind: 7,
+                    no_ride: 0,
                 });
             }
         };
@@ -959,6 +1015,7 @@ mod tests {
             node_ids: (0..=70).map(|i| i as i64).collect(),
             coords: poly.clone(),
             kind: 42, // an arbitrary distinctive kind byte
+            no_ride: 0,
         }];
         // Interior vertices are touched once → the way is a single edge before split.
         let (g, _) = build_graph(&ways);
@@ -998,7 +1055,8 @@ mod tests {
         assert!((a.0 as i64 - b.0 as i64).abs() <= MAX_ENDPOINT_DELTA_UDEG);
         assert!((a.1 as i64 - b.1 as i64).abs() <= MAX_ENDPOINT_DELTA_UDEG);
 
-        let ways = [RoutableWay { node_ids: (0..poly.len() as i64).collect(), coords: poly.clone(), kind: 2 }];
+        let ways =
+            [RoutableWay { node_ids: (0..poly.len() as i64).collect(), coords: poly.clone(), kind: 2, no_ride: 0 }];
         let (g, _) = build_graph(&ways);
         assert!(g.edges.len() > 1, "the long edge was split");
         for e in &g.edges {
@@ -1016,7 +1074,7 @@ mod tests {
         // Single 90 000-µdeg lon segment, no shape node.
         let a = (100_000, 500_000);
         let b = (190_000, 500_000);
-        let ways = [RoutableWay { node_ids: vec![0, 1], coords: vec![a, b], kind: 9 }];
+        let ways = [RoutableWay { node_ids: vec![0, 1], coords: vec![a, b], kind: 9, no_ride: 0 }];
         let (g, _) = build_graph(&ways);
         assert!(g.edges.len() > 1, "the bare segment was split via interpolated midpoints");
         for e in &g.edges {
@@ -1113,7 +1171,7 @@ mod tests {
     fn summary_line_format() {
         let g = NavGraph {
             nodes: vec![Node { id: 0, coord: (0, 0) }, Node { id: 1, coord: (0, 0) }],
-            edges: vec![Edge { a: 0, b: 1, polyline: vec![(0, 0), (0, 0)], length_m: 2500, kind: 7 }],
+            edges: vec![Edge { a: 0, b: 1, polyline: vec![(0, 0), (0, 0)], length_m: 2500, kind: 7, no_ride: 0 }],
         };
         let stats = NavStats { components_found: 1, components_kept: 1, edges_dropped: 0 };
         assert_eq!(
