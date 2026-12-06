@@ -1,0 +1,6 @@
+name = "TrailView atlantic: Totengrund"
+kind = "box"
+# west, south, east, north
+box = [9.66, 52.97, 10.28, 53.34]
+countries = ["DE"]
+time_zone = "Europe/Berlin"
