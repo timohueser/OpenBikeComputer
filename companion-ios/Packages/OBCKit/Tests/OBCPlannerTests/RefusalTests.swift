@@ -26,9 +26,9 @@ struct RefusalTests {
         #expect(date.waits.count == 1 && (8 * 1.25...10 * 1.25).contains(date.waits[0]))
     }
 
-    @Test func withoutRetryAfterWaitsOneTwoFourSecondsThenGivesUp() async throws {
+    @Test func withoutRetryAfterWaitsOneTwoFourEightSecondsThenGivesUp() async throws {
         let result = try await run([503])
-        #expect(result.status == 503 && result.tries == 4 && result.waits == [1.25, 2.5, 5])
+        #expect(result.status == 503 && result.tries == 5 && result.waits == [1.25, 2.5, 5, 10])
     }
 
     @Test func aRetryAfterOverAMinuteGivesUpAtOnce() async throws {
