@@ -38,7 +38,16 @@ function tab(items = new Map<string, string>()) {
     return items;
 }
 
-beforeEach(() => { tab(); });
+/** The Web Locks of the origin, which all tabs share. A query answers after the releases that are under way. */
+function locks() {
+    const held: string[] = [];
+    vi.stubGlobal('navigator', { locks: {
+        request: (name: string, work: () => Promise<void>) => { held.push(name); return work().finally(() => held.splice(held.indexOf(name), 1)); },
+        query: () => new Promise(resolve => setTimeout(() => resolve({ held: held.map(name => ({ name })) }))),
+    } });
+}
+
+beforeEach(() => { tab(); locks(); });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const active = async (library: Library) => {
@@ -375,6 +384,7 @@ describe('save and draft', () => {
         expect([again.session.undo(), again.session.trip]).toEqual([false, plan]);
         again.session.close();
 
+        await first.library.removeDraft(fresh);
         sessionStorage.setItem('obc-draft', 'gone');
         await first.library.setState('active', stored);
         const cleared = await open(first.factory);
@@ -672,40 +682,51 @@ describe('save and draft', () => {
         session.close();
     });
 
-    it('continues the newest draft of a route that is not stored under a new id, and "New route" opens an empty plan', async () => {
+    it('continues the newest draft of a route that is not stored before the active route, and "New route" opens an empty plan', async () => {
         service();
         const library = new Library(new IDBFactory());
         for (const [id, updatedAt] of [['a', 1], ['b', 2], ['c', 3]] as const) await library.saveDraft({ id, updatedAt, trip: moved(plan, 8 + updatedAt / 10) });
         await library.saveRoute({ ...newPlan(plan, 'Stored'), id: 'stored' });
         await library.saveDraft({ id: 'stored', updatedAt: 4, trip: moved(plan, 8.4) });
         await library.saveDraft({ id: 'unreadable', updatedAt: 5, trip: {} });
+        await library.setState('active', 'stored');
         const session = new PlanSession();
         await session.start(library);
-        const id = session.plan.id;
         // A route that is not stored has nothing under its draft, so Ctrl+Z cannot delete it.
-        expect([id === 'c', session.stored, session.trip, session.changed, session.canUndo]).toEqual([false, false, moved(plan, 8.3), true, false]);
-        await settled(session);
-        expect([await library.draft('c'), await draftTrip(library, id), sessionStorage.getItem('obc-draft')]).toEqual([undefined, moved(plan, 8.3), id]);
+        expect([session.plan.id, session.stored, session.trip, session.changed, session.canUndo, sessionStorage.getItem('obc-draft')])
+            .toEqual(['c', false, moved(plan, 8.3), true, false, 'c']);
         await session.newPlan();
-        expect([session.trip.points, session.changed]).toEqual([[], false]);
+        expect([session.trip.points, session.changed, await draftTrip(library, 'c')]).toEqual([[], false, moved(plan, 8.3)]);
         session.close();
     });
 
-    it('keeps the new route of another tab whose draft a new tab continues', async () => {
+    it('leaves the drafts that another open tab writes, and continues them once that tab closes', async () => {
         service();
         const factory = new IDBFactory();
         tab();
+        const c = await open(factory);
+        c.session.commit(moved(plan, 8.3));
+        await settled(c.session);
+        const fresh = c.session.plan.id;
+        tab();
         const b = await open(factory);
+        expect(b.session.trip.points).toEqual([]);
         b.session.commit(plan);
+        await b.session.save('Lake loop');
+        const stored = b.session.plan.id;
+        b.session.commit(moved(plan, 8.2));
         await settled(b.session);
         tab();
         const a = await open(factory);
-        expect([a.session.plan.id === b.session.plan.id, a.session.trip, await a.library.draft(b.session.plan.id)]).toEqual([false, plan, undefined]);
-        a.session.commit(moved(plan, 8.3));
-        expect(await a.session.save('A route')).toBe(true);
-        expect(await b.session.save('B route')).toBe(true);
-        expect((await a.library.routes()).map(route => [route.name, route.trip]).sort()).toEqual([['A route', moved(plan, 8.3)], ['B route', plan]]);
-        a.session.close();
+        expect([a.session.plan.id, a.session.trip, a.session.changed]).toEqual([stored, plan, false]);
         b.session.close();
+        c.session.close();
+        tab();
+        const later = await open(factory);
+        expect([later.session.plan.id, later.session.trip]).toEqual([fresh, moved(plan, 8.3)]);
+        await later.session.open(stored);
+        expect(later.session.trip).toEqual(moved(plan, 8.2));
+        a.session.close();
+        later.session.close();
     });
 });

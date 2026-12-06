@@ -258,7 +258,7 @@ test('"Save a copy…" stores the changes as a new route, and "Discard changes" 
 });
 
 
-test('a new page continues the unsaved changes of another page on the stored route, and Undo goes back to the stored route', async ({ page, context }) => {
+test('a new page continues the unsaved changes of a closed page on the stored route, and Undo goes back to the stored route', async ({ page, context }) => {
   await start(page);
   await openLibrary(page);
   await importFile(page, planFile('First'));
@@ -268,6 +268,11 @@ test('a new page continues the unsaved changes of another page on the stored rou
 
   const next = await context.newPage();
   await start(next);
+  // The draft stays with the page that writes it while that page is open.
+  await expect(next.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
+  await page.close();
+  await next.reload();
+  await expect(next.locator('main')).toHaveAttribute('aria-busy', 'false');
   await expect(next.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
   await expect(next.getByRole('group', { name: 'Number of days' })).toContainText('days');
   await expect(saveButton(next)).toHaveText('Save');
