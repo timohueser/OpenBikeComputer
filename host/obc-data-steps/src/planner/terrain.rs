@@ -26,7 +26,7 @@ pub(super) fn shapes(
     store: &Store,
     selection: &Selection,
     wanted: &mut Vec<Wanted>,
-) -> Result<Vec<Step>, Unplanned> {
+) -> Result<(Vec<Step>, Option<Input>), Unplanned> {
     // One step per area, so that each area keeps its own version; more than one area merge as
     // `planner/osm` does.
     let mut shapes = Vec::new();
@@ -42,11 +42,17 @@ pub(super) fn shapes(
             client: Client::None,
         });
     }
-    if shapes.len() > 1 {
-        let merged = crate::region_sources::combined(&format!("planner/{TERRAIN_OSM}"), &shapes);
-        shapes.push(merged);
-    }
-    Ok(shapes)
+    let osm = match shapes.as_slice() {
+        [] => None,
+        [area] => Some(Input::step(&area.name)),
+        _ => {
+            let merged = crate::region_sources::combined(&format!("planner/{TERRAIN_OSM}"), &shapes);
+            let input = Input::step(&merged.name);
+            shapes.push(merged);
+            Some(input)
+        }
+    };
+    Ok((shapes, osm))
 }
 
 pub(super) fn step(
@@ -54,16 +60,12 @@ pub(super) fn step(
     terrain_areas: &[[f64; 4]],
     heights: Vec<Input>,
     reference: Option<&Step>,
-    shapes: &[Step],
+    osm: Option<Input>,
 ) -> Step {
     Step {
         layer: &PLANNER_TERRAIN,
         name: "planner/terrain".into(),
-        inputs: heights
-            .into_iter()
-            .chain(reference.map(|step| Input::step(&step.name)))
-            .chain(shapes.last().map(|step| Input::step(&step.name)))
-            .collect(),
+        inputs: heights.into_iter().chain(reference.map(|step| Input::step(&step.name))).chain(osm).collect(),
         options: json!({"bounds": coverage, "areas": terrain_areas, "attribution": attribution(GLO30), "osm_attribution": attribution("osm-planet")}),
         outputs: vec!["terrain.mbtiles".into()],
         run: Run::Rust(&functions::PLANNER_TERRAIN),

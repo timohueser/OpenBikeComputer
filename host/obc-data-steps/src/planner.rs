@@ -364,14 +364,14 @@ impl Planner {
 
         let terrain_areas: Vec<_> = areas.iter().map(|area| terrain::zoom_10_neighbourhood(*area)).collect();
         let reference = terrain::reference(inputs, store, &terrain_areas, &mut wanted)?;
-        let shapes = terrain::shapes(inputs, store, &selection, &mut wanted)?;
+        let (shapes, terrain_osm) = terrain::shapes(inputs, store, &selection, &mut wanted)?;
         let heights = |areas: &[[f64; 4]]| terrain::tiles(areas, &land, &glo30);
         let terrain = terrain::step(
             terrain::zoom_10_neighbourhood(bounds),
             &terrain_areas,
             heights(&terrain_areas),
             reference.as_ref(),
-            &shapes,
+            terrain_osm,
         );
         // The last part of the id: the old planner names its files after it.
         let name = region.id.rsplit('/').next();
