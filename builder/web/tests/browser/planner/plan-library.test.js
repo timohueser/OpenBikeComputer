@@ -193,7 +193,7 @@ test('a new route is stored only at Save, with the name of the window, and a rel
   await expect.poll(() => records(page, 'drafts')).toEqual([]);
 });
 
-test('before another route opens, the question keeps the route at Cancel, its draft at Discard, and stores it at Save', async ({ page }) => {
+test('before another route opens, the question keeps the route at Cancel, deletes its draft at Discard, and stores it at Save', async ({ page }) => {
   await start(page);
   await openLibrary(page);
   await importFile(page, planFile('First'));
@@ -219,7 +219,7 @@ test('before another route opens, the question keeps the route at Cancel, its dr
   await dialog(page).getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Second', exact: true })).toBeVisible();
   expect((await first()).trip.mode).toBe('route');
-  expect((await records(page, 'drafts')).map(draft => draft.trip.mode)).toEqual(['trip']);
+  await expect.poll(() => records(page, 'drafts')).toEqual([]);
 
   await openLibrary(page);
   await row(page, 'First').getByRole('button', { name: /^First/ }).click();
