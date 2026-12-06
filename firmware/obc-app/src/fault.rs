@@ -246,12 +246,12 @@ impl SafeMode {
             _ => write!(line, "Start {}", self.running),
         };
         area.top_left.y = 106;
-        self.action(cv, area, "Restart", &line, !self.on_previous, Guard::Press, &marquee);
+        self.action(cv, area, SafeAction::Restart, &line, &marquee);
         if let Some(previous) = &self.previous {
             area.top_left.y += ROW_TWO + ROW_GAP;
             line.clear();
             let _ = write!(line, "Firmware {previous}");
-            self.action(cv, area, "Previous", &line, self.on_previous, Guard::Hold, &marquee);
+            self.action(cv, area, SafeAction::Previous, &line, &marquee);
         }
         area.top_left.y += ROW_TWO + ROW_GAP;
         cv.hline(ROW_X, area.top_left.y + 3, w - 2 * ROW_X, palette::RULE);
@@ -270,27 +270,21 @@ impl SafeMode {
         self.marquee.adopt(marquee.request(), now_ms);
     }
 
-    /// A way out: a raised row with what it does under its label, or a greyed one during a
-    /// transfer.
-    #[allow(clippy::too_many_arguments)] // the row, its text and its state
-    fn action(
-        &self,
-        cv: &mut impl Surface,
-        area: Rectangle,
-        label: &str,
-        hint: &str,
-        selected: bool,
-        guard: Guard,
-        marquee: &MarqueeFrame,
-    ) {
+    /// A way out: a raised row with what it does under its label, or a greyed one, which never
+    /// scrolls, during a transfer.
+    fn action(&self, cv: &mut impl Surface, area: Rectangle, way: SafeAction, hint: &str, marquee: &MarqueeFrame) {
         use crate::screen::vocab::rows;
-        let marquee = selected.then_some(marquee);
+        let (label, guard) = match way {
+            SafeAction::Restart => ("Restart", Guard::Press),
+            SafeAction::Previous => ("Previous", Guard::Hold),
+        };
+        let selected = self.on_previous == (way == SafeAction::Previous);
         if !self.live() {
-            two_lines(cv, area, label, hint, palette::CONTOUR, marquee);
+            two_lines(cv, area, label, hint, palette::CONTOUR, None);
             return;
         }
         let ink = rows::raised(cv, area, selected, guard, self.hold);
-        two_lines(cv, area, label, hint, ink, marquee);
+        two_lines(cv, area, label, hint, ink, selected.then_some(marquee));
         if guard.needs_hold() {
             // Beside the label, so the version under it keeps the row's width.
             let y = area.top_left.y + 2 + Font::Body.line_height() as i32 / 2;
@@ -509,6 +503,9 @@ mod tests {
         let moved = lines(&mut long, HEAD_REST_MS);
         assert!(moved.iter().any(|l| l == "Firmware v0.0.4-"), "the focus takes the scroll: {moved:?}");
         assert!(moved.iter().any(|l| l == "Start v0.0.5-l.."), "and the other hint is cut: {moved:?}");
+        long.update(Computer::Connected, true, 0.0);
+        lines(&mut long, HEAD_REST_MS);
+        assert_eq!(long.tick(2 * HEAD_REST_MS), ScreenTick::idle(), "a transfer greys the hints and stills them");
     }
 
     /// The four shipped languages. Every catalogued fault line must fit in each, although the card

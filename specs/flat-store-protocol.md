@@ -558,9 +558,9 @@ every row of the store's open-object table taken by a reader that has not closed
 request and carries no context. `unkept 3`, `safeMode 4` and `mapRecovery 5` are only for
 `REQUEST_INSTALL` (§3.14) and carry no context. `unkept 3`: the last update is not kept yet, which
 takes up to 10 minutes of use. `safeMode 4`: the device shows safe mode
-([`obcu-update.md`](obcu-update.md) §4.5). `mapRecovery 5`: the device shows a map fault (no map,
-an unreadable map, or a card the store cannot use) and serves only the link that replaces the map.
-In both, nothing takes an install request until the device restarts. Detail `0` is
+([`obcu-update.md`](obcu-update.md) §4.5). `mapRecovery 5`: the device shows a map fault (no map
+or an unreadable map) and serves only the link that replaces the map. In both, nothing takes an
+install request until the device restarts. Detail `0` is
 every other `Busy`: a store table or object is in use now, for example a full reservation table or
 a route that the active journey uses, and a refused install request while a ride records or
 another request waits. It carries no context. A client retries later. None of the six is
@@ -746,9 +746,9 @@ The 32-byte request contains the 16-byte `StoreId`, followed by the update packa
 `ObjectId u64` and `Revision u64`. Each field must be nonzero. A successful response has an
 empty body. It acknowledges a request for the device to check this exact package and ask the
 rider to confirm. A recording or a queued request returns `busy`; an update not yet kept
-([`obcu-update.md`](obcu-update.md) §4.1) returns `busy / unkept 3`, safe mode (§4.5 there)
-`busy / safeMode 4`, and map recovery (§3.9) `busy / mapRecovery 5`. A stale receipt cannot arm an
-install. The device checks the mounted store, update kind, head revision and eligibility when
+([`obcu-update.md`](obcu-update.md) §4.1) returns `busy / unkept 3`. A device in safe mode (§4.5
+there) returns `busy / safeMode 4`, and one in map recovery returns `busy / mapRecovery 5` (§3.9).
+A stale receipt cannot arm an install. The device checks the mounted store, update kind, head revision and eligibility when
 scanning and again before committing the boot handoff. A different package is never substituted.
 
 Clients use the receipt from the acknowledged update-package PUT (§3.6) for the install request.
