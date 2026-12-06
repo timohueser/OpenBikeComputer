@@ -9,14 +9,16 @@
  *   0x001F_B000  BOOT_STATE page     4 KB   (the obc-dfu handoff page — read here)
  *   0x001F_C000  SETTINGS page       4 KB   (the app's persistent settings — never ours)
  *
- * RAM is 480 KB — the same extent the app links: the region above 0x2007_8000 is coprocessor
+ * RAM is the same extent the app links: the first 16 bytes are the failed-boot word, which no
+ * image links, so no startup code zeroes it; the region above 0x2007_8000 is coprocessor
  * territory this bootloader uses. On the Install/Rollback paths it copies the staged sEMMC image
  * into the SEMMC carve and runs the FLPR there to reach the card (semmc.rs), so the M33's stack
  * must never overlap it. The display FLPR's image/stack and the SHARED
  * handshake page above it stay untouched (the app owns the display blob's whole lifecycle), and
  * the top 4 KB VPR-context/ProtectedRAM reservation is never mapped by anyone:
  *
- *   0x2000_0000  M33 RAM           480 KB   (RAM below — .data/.bss/stack, boot runs alone)
+ *   0x2000_0000  failed-boot word   16 B    (obc_dfu::COUNT_WORD — never linked)
+ *   0x2000_0010  M33 RAM                    (RAM below — .data/.bss/stack, boot runs alone)
  *   0x2007_8000  SEMMC carve        20 KB   (sEMMC image + VRI — INITPC target, not linked)
  *   0x2007_D000  FLPR display        4 KB   (the app's display blob — never ours)
  *   0x2007_E000  SHARED page         4 KB   (cross-core handshake — never ours)
@@ -30,7 +32,7 @@ MEMORY
     FLASH       : ORIGIN = 0x00000000, LENGTH = 32K
     SEMMC_STAGE : ORIGIN = 0x001F6000, LENGTH = 20K  /* armer-staged sEMMC blob (obcu-update.md §3) */
     BOOT_STATE  : ORIGIN = 0x001FB000, LENGTH = 4K   /* boot-state handoff page (obcu-update.md §2) */
-    RAM         : ORIGIN = 0x20000000, LENGTH = 480K
+    RAM         : ORIGIN = 0x20000010, LENGTH = 0x77FF0  /* above the failed-boot word (obcu-update.md §4) */
 }
 
 /* Base of the boot-state page — same symbol convention as the app's `__settings_base`

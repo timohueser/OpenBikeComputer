@@ -89,7 +89,7 @@ test('the Explore page searches the day hikes of the map view, plans one and com
 
   await card.getByRole('button', { name: 'Plan this route' }).click();
   await expect(page).toHaveURL(/#\/planner$/);
-  await expect(page.getByText(/Westweg 2 planned/)).toBeVisible();
+  await expect(page.locator('.trip-bar h1')).toHaveText('Westweg 2');
   // The planned route is not stored until the rider saves it.
   await expect(page.locator('.trip-bar .save > button')).toHaveText('Save');
   expect(await page.evaluate(() => new Promise(resolve => {

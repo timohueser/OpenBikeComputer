@@ -1,4 +1,4 @@
-//! The boot-state RRAM handoff page and the bootloader's decision logic (`obcu-update.md`).
+//! The boot-state RRAM handoff page (`obcu-update.md` §2).
 //!
 //! One CRC-framed blob in a dedicated 4 KB RRAM page, the only channel from the app (the armer) to
 //! the bootloader (the installer). Anything that does not decode cleanly is [`BootState::Idle`], so
@@ -15,20 +15,17 @@ use crate::image::{ImageHeader, HEADER_LEN};
 /// A reader can pass the whole page to [`BootState::decode`].
 pub const PAGE_LEN: usize = 4096;
 
-/// The watchdog period shared across the DFU boot chain: 24 s of 32768 Hz LFCLK ticks.
-///
-/// The app resets into the bootloader with its watchdog live (a started watchdog cannot be
-/// stopped), so the bootloader must adopt and pet that same one. `Watchdog::try_new` re-adopts a
-/// running watchdog only when the whole hardware config matches. Keep the two construction sites,
-/// `obc-fw-nrf54l/src/main.rs` and `obc-boot/src/wdt.rs`, identical to this value, with
-/// pause-under-debug-halt, run-through-sleep, and one pet handle (RREN bit 0).
+/// The watchdog period: 24 s of 32768 Hz LFCLK ticks. The bootloader starts WDT0 with it on every
+/// boot that finds the dog stopped, running through sleep, paused under a debug halt, with one
+/// reload register; a started dog cannot be stopped, so both images adopt the live configuration
+/// as it is. A released bootloader fixes these settings for the device's life.
 pub const WDT_TIMEOUT_TICKS: u32 = 24 * 32768;
 
 const MAGIC: [u8; 4] = *b"OBCB";
 
 /// The layout this crate writes and reads. Bump it on any byte-layout change; an unknown version
 /// decodes to `Idle`, because a format skew must never read as a live install request.
-const FORMAT_VERSION: u16 = 2;
+const FORMAT_VERSION: u16 = 3;
 
 // Fixed header offsets (little-endian throughout).
 const OFF_MAGIC: usize = 0; //  4 : magic
@@ -69,7 +66,7 @@ const fn staged_wire_len(n: usize) -> usize {
 }
 
 /// A staged image on the SD card, resolved to raw block extents. Fixed capacity and `Copy`, so it
-/// nests inside [`BootState`] and [`BootDecision`] without borrowing.
+/// nests inside [`BootState`] without borrowing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StagedRef {
     pub header: ImageHeader,
@@ -158,15 +155,14 @@ impl StagedRef {
 /// leaves the same `installed` header whether it was installed, rolled back or rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutcomeKind {
-    /// The staged image is now the running image: a trial accepted with no rollback, or a rollback
-    /// that could not restore its snapshot and therefore kept the flashed image.
+    /// The staged image is now the running image: a confirmed trial, or a trial given up.
     Installed,
     /// An unconfirmed trial was rolled back to its snapshot.
     RolledBack,
     /// The staged image failed verification before the app slot was erased; the old app is intact.
     StageRejected,
-    /// The bootloader gave up on an `Armed` card it could not read and booted the intact app.
-    /// [`abandon_arm`](crate::engine::abandon_arm) writes it.
+    /// The bootloader gave up on an untouched `Armed` record (the give-up rule) and booted the
+    /// intact app.
     ArmAbandoned,
 }
 
@@ -206,13 +202,14 @@ pub struct LastOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BootState {
     /// Normal boot: no pending update. `installed` is the running image, or `None` on a device that
-    /// never installed an update. `last_outcome` is `None` unless this `Idle` ended an arm.
-    Idle { installed: Option<ImageHeader>, last_outcome: Option<LastOutcome> },
+    /// never installed an update. `previous` is the snapshot of the image before it, which a
+    /// restore flashes back. `last_outcome` is `None` unless this `Idle` ended an arm.
+    Idle { installed: Option<ImageHeader>, previous: Option<StagedRef>, last_outcome: Option<LastOutcome> },
     /// An update is staged and armed. `rollback` is the snapshot of the outgoing image, absent on a
     /// first install.
     Armed { generation: u32, update: StagedRef, rollback: Option<StagedRef> },
-    /// A freshly-installed image is on its single trial boot. The app confirms health by writing
-    /// `Idle`; if it does not, the next boot rolls back to `rollback`, or accepts when there is none.
+    /// A freshly-installed image is on trial. The app confirms it by writing `Idle`, which moves
+    /// `rollback` into `previous`; until then failed boots count towards its rollback.
     Trial { generation: u32, installed: ImageHeader, rollback: Option<StagedRef> },
 }
 
@@ -225,9 +222,90 @@ pub const MAX_ENCODED_LEN: usize = {
 };
 
 const _: () = assert!(MAX_ENCODED_LEN.is_multiple_of(16), "encoded blob must be 16-byte-line aligned for RRAMC");
-const INSTALL_MARKER: usize = PAGE_LEN - 2 * RRAM_LINE_LEN;
-const ROLLBACK_MARKER: usize = PAGE_LEN - RRAM_LINE_LEN;
-const _: () = assert!(MAX_ENCODED_LEN <= INSTALL_MARKER, "the CRC frame must fit before the flash markers");
+const _: () = assert!(
+    HDR_LEN + 1 + HEADER_LEN + 1 + staged_wire_len(MAX_EXTENTS) + 6 + CRC_LEN <= MAX_ENCODED_LEN,
+    "the largest Idle fits the frame"
+);
+
+/// The attempt lines of one record. Each flash of the app slot first sets one; the ladder parks a
+/// record with all of them set.
+pub const ATTEMPT_LINES: usize = 8;
+const BANK_LEN: usize = ATTEMPT_LINES * RRAM_LINE_LEN;
+/// `Armed` installs own the lower bank, `Trial` rollbacks the upper one, at the end of the page.
+const INSTALL_BANK: usize = PAGE_LEN - 2 * BANK_LEN;
+const ROLLBACK_BANK: usize = PAGE_LEN - BANK_LEN;
+const _: () = assert!(MAX_ENCODED_LEN <= INSTALL_BANK, "the CRC frame must fit before the attempt lines");
+
+/// Which attempt lines of the page's record are set. A line with any nonzero byte is set, so a
+/// torn line counts as a slot write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttemptLines {
+    /// Page offset of the record's first line; `None` for `Idle`, which writes no slot.
+    bank: Option<u32>,
+    /// Bit `i` is line `i`.
+    set: u8,
+}
+
+impl AttemptLines {
+    /// Reads the lines of `state` from the page it was decoded from.
+    pub fn read(state: &BootState, page: &[u8]) -> AttemptLines {
+        let bank = state.bank();
+        let mut set = 0u8;
+        if let Some(bank) = bank {
+            for i in 0..ATTEMPT_LINES {
+                let at = bank + i * RRAM_LINE_LEN;
+                // A short page reads as set lines: it never authorises a slot write.
+                let line = page.get(at..at + RRAM_LINE_LEN);
+                if line.is_none_or(|l| l.iter().any(|&b| b != 0)) {
+                    set |= 1 << i;
+                }
+            }
+        }
+        AttemptLines { bank: bank.map(|b| b as u32), set }
+    }
+
+    /// An earlier entry may have written the slot.
+    pub fn touched(&self) -> bool {
+        self.set != 0
+    }
+
+    /// Every line is set: the record may write the slot no more.
+    pub fn exhausted(&self) -> bool {
+        self.set == u8::MAX
+    }
+
+    /// Page offset of the line the next slot write sets: the first clear one.
+    pub fn next(&self) -> Option<u32> {
+        let i = self.set.trailing_ones();
+        match self.bank {
+            Some(bank) if i < ATTEMPT_LINES as u32 => Some(bank + i * RRAM_LINE_LEN as u32),
+            _ => None,
+        }
+    }
+
+    /// The lines of a record just published: [`BootState::write_to`] zeroed them.
+    pub(crate) fn cleared(state: &BootState) -> AttemptLines {
+        AttemptLines { bank: state.bank().map(|b| b as u32), set: 0 }
+    }
+
+    /// Records the write of the line [`next`](Self::next) named.
+    pub(crate) fn set_next(&mut self) {
+        self.set |= 1u8.checked_shl(self.set.trailing_ones()).unwrap_or(0);
+    }
+
+    /// Sets the first line and clears the others in one write, so a touched record stays touched
+    /// and gets seven more flashes. Writes nothing for an untouched record.
+    pub fn rewind<E>(&self, mut write: impl FnMut(u32, &[u8]) -> Result<(), E>) -> Result<(), E> {
+        match self.bank {
+            Some(bank) if self.touched() => {
+                let mut lines = [0; BANK_LEN];
+                lines[..RRAM_LINE_LEN].fill(0xFF);
+                write(bank, &lines)
+            }
+            _ => Ok(()),
+        }
+    }
+}
 
 pub struct EncodedPage {
     buf: [u8; MAX_ENCODED_LEN],
@@ -327,21 +405,40 @@ fn get_opt_staged(body: &[u8], off: usize) -> Option<(Option<StagedRef>, usize)>
 }
 
 impl BootState {
-    pub(crate) fn flash_marker_offset(&self) -> Option<usize> {
+    fn bank(&self) -> Option<usize> {
         match self {
-            Self::Armed { .. } => Some(INSTALL_MARKER),
-            Self::Trial { .. } => Some(ROLLBACK_MARKER),
+            Self::Armed { .. } => Some(INSTALL_BANK),
+            Self::Trial { .. } => Some(ROLLBACK_BANK),
             Self::Idle { .. } => None,
         }
     }
 
-    /// Initialize the next decision's marker before publishing its CRC frame. An interrupted
-    /// transition must preserve the marker of whichever record still decodes.
+    /// Zeroes the record's attempt lines, then publishes its CRC frame. An interrupted transition
+    /// keeps the lines of whichever record still decodes.
     pub fn write_to<E>(&self, mut write: impl FnMut(u32, &[u8]) -> Result<(), E>) -> Result<(), E> {
-        if let Some(offset) = self.flash_marker_offset() {
-            write(offset as u32, &[0; RRAM_LINE_LEN])?;
+        if let Some(bank) = self.bank() {
+            write(bank as u32, &[0; BANK_LEN])?;
         }
         write(0, self.encode().as_bytes())
+    }
+
+    /// The give-up rule: the `Idle` that names the image in the slot, for a record whose slot no
+    /// entry has written. An `Armed` record leaves the outgoing image and records `ArmAbandoned`;
+    /// a `Trial` keeps its image and records `Installed`. Neither keeps a snapshot.
+    pub fn give_up(&self) -> BootState {
+        match self {
+            BootState::Idle { .. } => self.clone(),
+            BootState::Armed { generation, rollback, .. } => BootState::Idle {
+                installed: rollback.map(|r| r.header),
+                previous: None,
+                last_outcome: Some(LastOutcome { kind: OutcomeKind::ArmAbandoned, generation: *generation }),
+            },
+            BootState::Trial { generation, installed, .. } => BootState::Idle {
+                installed: Some(*installed),
+                previous: None,
+                last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation: *generation }),
+            },
+        }
     }
 
     /// The `generation` of an `Armed` or `Trial` page, else `0`. It labels the in-flight arm so a
@@ -372,8 +469,9 @@ impl BootState {
         b[OFF_MAGIC..OFF_MAGIC + 4].copy_from_slice(&MAGIC);
         b[OFF_VERSION..OFF_VERSION + 2].copy_from_slice(&FORMAT_VERSION.to_le_bytes());
         let (tag, generation, end) = match self {
-            BootState::Idle { installed, last_outcome } => {
+            BootState::Idle { installed, previous, last_outcome } => {
                 let c = put_opt_header(&mut b, HDR_LEN, installed);
+                let c = put_opt_staged(&mut b, c, previous);
                 (TAG_IDLE, 0, put_opt_outcome(&mut b, c, last_outcome))
             }
             BootState::Armed { generation, update, rollback } => {
@@ -401,7 +499,7 @@ impl BootState {
     /// an unknown version, a bad `blob_len`, a failed CRC, or an inconsistent payload. The
     /// bootloader always gets a sane state and, at worst, jumps straight to the app.
     pub fn decode(bytes: &[u8]) -> BootState {
-        Self::decode_inner(bytes).unwrap_or(BootState::Idle { installed: None, last_outcome: None })
+        Self::decode_inner(bytes).unwrap_or(BootState::Idle { installed: None, previous: None, last_outcome: None })
     }
 
     fn decode_inner(bytes: &[u8]) -> Option<BootState> {
@@ -441,8 +539,9 @@ impl BootState {
         match bytes[OFF_TAG] {
             TAG_IDLE => {
                 let (installed, c) = get_opt_header(body, HDR_LEN)?;
+                let (previous, c) = get_opt_staged(body, c)?;
                 let (last_outcome, _) = get_opt_outcome(body, c)?;
-                Some(BootState::Idle { installed, last_outcome })
+                Some(BootState::Idle { installed, previous, last_outcome })
             }
             TAG_ARMED => {
                 let (update, c) = StagedRef::read(body, HDR_LEN)?;
@@ -457,51 +556,6 @@ impl BootState {
             }
             _ => None,
         }
-    }
-}
-
-/// What the bootloader must do this boot. Each variant carries everything
-/// [`engine::run`](crate::engine::run) needs to execute it, so the engine never re-reads the source
-/// [`BootState`] to recover a `generation` or a `rollback`.
-#[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BootDecision {
-    Jump,
-    /// Flash the staged `update`, then write `Trial` and jump into it. Idempotent: a power loss
-    /// during the flash re-enters here on the next boot.
-    Install {
-        update: StagedRef,
-        generation: u32,
-        rollback: Option<StagedRef>,
-    },
-    /// The trial boot was not confirmed and a `snapshot` exists: flash the snapshot back.
-    Rollback {
-        snapshot: StagedRef,
-        installed: ImageHeader,
-        generation: u32,
-    },
-    /// The trial boot was not confirmed and there is no snapshot (a first install): accept the
-    /// running image and clear the state to `Idle`.
-    AcceptAndClear {
-        installed: ImageHeader,
-        generation: u32,
-    },
-}
-
-/// The bootloader's decision function. A healthy app confirms by writing `Idle` mid-run, so a
-/// `Trial` page that reaches the bootloader means the trial failed and must roll back. The install
-/// path must therefore jump into the new image, never reset: a reset would re-enter the bootloader
-/// with the fresh `Trial` and roll the image back before it ever ran.
-pub fn decide(state: &BootState) -> BootDecision {
-    match state {
-        BootState::Idle { .. } => BootDecision::Jump,
-        BootState::Armed { generation, update, rollback } => {
-            BootDecision::Install { update: *update, generation: *generation, rollback: *rollback }
-        }
-        BootState::Trial { generation, installed, rollback } => match rollback {
-            Some(r) => BootDecision::Rollback { snapshot: *r, installed: *installed, generation: *generation },
-            None => BootDecision::AcceptAndClear { installed: *installed, generation: *generation },
-        },
     }
 }
 

@@ -9,7 +9,7 @@
     import { regionProfiles } from '../../lib/planner/routing';
     import { stayIcon, stayOptions } from '../../lib/planner/search/presentation';
 
-    let { trip, onChange }: { trip: Trip; onChange: (change: Partial<Trip>, description: string) => void } = $props();
+    let { trip, onChange }: { trip: Trip; onChange: (change: Partial<Trip>) => void } = $props();
 
     const id = $props.id();
     const bike = $derived(trip.bike ?? 'touring');
@@ -32,7 +32,7 @@
     // All kinds on is any place, which the plan stores as no choice.
     function toggleStay(kind: Stay) {
         const next = allStay.filter(other => (other === kind) !== stay.includes(other));
-        onChange({ stay: next.length === allStay.length ? undefined : next }, `Sleeping in ${stayLabels(next).toLowerCase()}`);
+        onChange({ stay: next.length === allStay.length ? undefined : next });
     }
 
     // The planner clears the map selection and closes a day on Escape, so this Escape stops here.
@@ -57,14 +57,14 @@
             <span>Activity</span>
             <Select label="Activity" value={bike} options={activities.map(([value, profile]) => ({ value, label: profile.label, icon: profile.icon }))} onChange={(value) => {
                 const next = value as BikeType;
-                onChange({ bike: next, preset: servedPresets(next, profiles)[0] }, 'Bike profile changed');
+                onChange({ bike: next, preset: servedPresets(next, profiles)[0] });
             }} />
             <span>Preset</span>
             <Select label="Preset" value={planPreset(bike, trip.preset)} options={servedPresets(bike, profiles).map(value => ({ value, label: value, icon: value === 'Less climbing' ? 'less-climbing' : 'sliders' }))}
-                onChange={(preset) => onChange({ preset }, 'Route preference changed')} />
+                onChange={(preset) => onChange({ preset })} />
             <span>Pace</span>
             <Select label="Pace" value={planPace(trip)} options={Object.entries(paces).map(([value, { label }]) => ({ value, label }))}
-                onChange={(value) => onChange({ pace: value as Trip['pace'] }, 'Pace changed')} />
+                onChange={(value) => onChange({ pace: value as Trip['pace'] })} />
             {#if sleeps}
                 <span class="stay-label">Sleep in</span>
                 <div class="stay" role="group" aria-label="Sleep in">

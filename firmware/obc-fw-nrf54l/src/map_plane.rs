@@ -42,19 +42,24 @@ const OVL_ROWS: u16 = 12;
 // map plane presents with the bulge's rows as `exclude`, which clips them out of the spans it
 // pushes and leaves them for `MapDisplay::present_bulge`.
 
+/// The board's one colour conversion. Every draw names this function rather than a closure of its
+/// own, so the generic draw code is built once for the panel and not once per screen.
+pub(crate) fn rgb565(c: u16) -> Rgb565 {
+    Rgb565::from(RawU16::new(c))
+}
+
 /// Draw a static boot fault when card bring-up fails before USB recovery is available.
 pub(crate) async fn show_boot_fault(display: &mut MapDisplay, fault: obc_app::BootFault) {
-    let color_fn = |c: u16| Rgb565::from(RawU16::new(c));
     display.render_frame(|f| {
         let mut fbdev = f.draw_target();
-        obc_app::draw_boot_fault(&mut fbdev, FRAME_W as i32, FRAME_H as i32, color_fn, fault);
+        obc_app::draw_boot_fault(&mut fbdev, FRAME_W as i32, FRAME_H as i32, rgb565, fault);
         RenderStats::default()
     });
     let _ = display.present_frame(None).await;
 }
 
-/// Keep the recovery UI and its restart control live while USB replaces an unreadable map. It
-/// feeds `wdt` when given one; `main` withholds it on an update trial, so the dog rolls it back.
+/// Keep the recovery UI and its restart control live while USB replaces an unreadable map, and feed
+/// the watchdog.
 pub(crate) async fn run_map_recovery(
     display: &mut MapDisplay,
     led: &mut Output<'static>,
@@ -72,20 +77,78 @@ pub(crate) async fn run_map_recovery(
         let changed = recovery.update(transfer);
         while let Ok(gesture) = crate::input_plane::GESTURES.try_receive() {
             if !redraw && !changed && recovery.restart_requested(gesture) && !crate::flat_store::transfer_active() {
-                crate::board::reset();
+                crate::board::restart();
             }
         }
         while crate::input_plane::CHORDS.try_receive().is_ok() {}
         if redraw || changed {
             display.render_frame(|f| {
                 let mut fbdev = f.draw_target();
-                recovery.draw(&mut fbdev, FRAME_W as i32, FRAME_H as i32, |c| Rgb565::from(RawU16::new(c)));
+                recovery.draw(&mut fbdev, FRAME_W as i32, FRAME_H as i32, rgb565);
                 RenderStats::default()
             });
             redraw = !display.present_frame(None).await.0;
         }
         led.toggle();
         embassy_time::Timer::after_millis(500).await;
+    }
+}
+
+/// Keep safe mode on glass and act on its two ways out, and feed the watchdog. Restart writes the
+/// count 0; Previous writes `previous`, so the next entry flashes the older firmware back. Neither
+/// runs while the store takes a transfer.
+pub(crate) async fn run_safe_mode(
+    display: &mut MapDisplay,
+    led: &mut Output<'static>,
+    mut wdt: Option<&mut embassy_nrf::wdt::WatchdogHandle>,
+    mut safe: obc_app::fault::SafeMode,
+    previous: Option<u32>,
+    card: bool,
+) -> ! {
+    use embassy_futures::select::select;
+    use obc_app::fault::{Computer, SafeAction};
+    let mut redraw = true;
+    let mut blink = Instant::now();
+    loop {
+        if let Some(h) = wdt.as_mut() {
+            h.pet();
+        }
+        let computer = match crate::link::map_transfer_state() {
+            Some(transfer) => Computer::Map(transfer),
+            None if !card => Computer::NoCard,
+            None if crate::usb::vbus_present() => Computer::Connected,
+            None => Computer::NoCable,
+        };
+        let changed = safe.update(computer, crate::flat_store::transfer_active(), display.hold_progress().0);
+        while let Ok(gesture) = crate::input_plane::GESTURES.try_receive() {
+            redraw = true;
+            match safe.handle(gesture) {
+                Some(SafeAction::Restart) => crate::board::restart(),
+                Some(SafeAction::Previous) => {
+                    if let Some(count) = previous {
+                        crate::board::write_count(count);
+                        crate::board::reset()
+                    }
+                }
+                None => {}
+            }
+        }
+        while crate::input_plane::CHORDS.try_receive().is_ok() {}
+        if redraw || changed {
+            display.render_frame(|f| {
+                let mut fbdev = f.draw_target();
+                safe.draw(&mut fbdev, FRAME_W as i32, FRAME_H as i32, rgb565);
+                RenderStats::default()
+            });
+            redraw = !display.present_frame(None).await.0;
+        }
+        if blink.elapsed().as_millis() >= 500 {
+            led.toggle();
+            blink = Instant::now();
+        }
+        // A charging hold fills Previous's dial, so it redraws at a frame rate.
+        let wait = if display.hold_charging() { 50 } else { 500 };
+        select(crate::input_plane::GESTURES.ready_to_receive(), embassy_time::Timer::after_millis(wait)).await;
     }
 }
 
@@ -262,7 +325,7 @@ impl MapDisplay {
         y0: u16,
         rows: u16,
     ) -> bool {
-        let color_fn = |c: u16| Rgb565::from(RawU16::new(c));
+        let color_fn = rgb565;
         let end = y0 + rows;
         let mut y = y0;
         while y < end {
