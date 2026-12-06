@@ -19,9 +19,9 @@
   "common-juniper": { "leaf": "needleleaved", "cover": "shrub", "elevation": [0, 700], "weight": 1 }
  },
  "ground": {
-  "bilberry": {},
+  "bilberry": { "on": ["tree"], "share": 0.15 },
   "fern": {},
-  "bracken": {},
+  "bracken": { "on": ["shrub"] },
   "common-reed": { "on": ["wetland"], "height": [1.5, 2.5], "share": 0.5, "clumped": true },
   "tussock-sedge": { "model": "moor-grass", "latin": "Carex elata", "on": ["wetland"], "height": [0.4, 0.8], "share": 0.4 },
   "feather-grass": { "model": "esparto", "latin": "Stipa capillata", "on": ["bare"], "height": [0.4, 0.8], "share": 0.3 }
