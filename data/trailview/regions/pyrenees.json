@@ -20,9 +20,10 @@
    }
   },
   "materials": {
-   "rough-grass": {"colour": {"winter": "#7a7050", "spring": "#7c7448", "summer": "#8e8650", "autumn": "#8e7c4a"}, "satellite": 0.5},
-   "grassland": {"colour": {"winter": "#72704a", "spring": "#747a46", "summer": "#88864c", "autumn": "#887c48"}, "satellite": 0.5},
-   "pasture": {"colour": {"winter": "#667048", "spring": "#6a7c40", "summer": "#7a8040", "autumn": "#7c7a44"}, "satellite": 0.5}
+   "rough-grass": {"colour": {"winter": "#7a7050", "spring": "#7c7448", "summer": "#8e8650", "autumn": "#9c8452"}, "satellite": 0.5},
+   "grassland": {"colour": {"winter": "#72704a", "spring": "#747a46", "summer": "#88864c", "autumn": "#94824e"}, "satellite": 0.5},
+   "pasture": {"colour": {"winter": "#667048", "spring": "#6a7c40", "summer": "#7a8040", "autumn": "#7c7a44"}, "satellite": 0.5},
+   "scrub": {"colour": {"winter": "#6a604a", "spring": "#5e6a40", "summer": "#646a42", "autumn": "#76684a"}, "satellite": 0.4}
   },
   "rock": "#a4a096",
   "lithology": {"limestone": {"colour": "#b6b2a8"}, "dolomite": {"colour": "#b0aa9c"}, "granite": {"colour": "#8e8b84"}, "schist-slate-shale": {"colour": "#716e68"}}
