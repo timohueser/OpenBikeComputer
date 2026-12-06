@@ -106,7 +106,7 @@ use obc_route::RouteCache;
 
 use com::com_task;
 use input_plane::{input_task, CHORDS, EXECUTOR_HP, GESTURES};
-use ls021_flpr::{launch_flpr, relaunch_flpr, FlprError, Frame64, Ls021Flpr};
+use ls021_flpr::{launch_flpr, relaunch_flpr, Frame64, Ls021Flpr};
 use map_plane::{run_map_recovery, show_boot_fault, MapDisplay};
 
 // The debug-sensor and telemetry stream behind `debug-uart`. `BufferedUarte` keeps RX DMA armed
@@ -785,7 +785,8 @@ async fn main(_spawner: Spawner) {
 
             // Launch the FLPR (copy the blob, arm the control block, wait for ALIVE), with one full
             // relaunch retry on failure, because a cold-boot race deserves a second attempt. A launch
-            // that still fails is a failed boot: there is no panel to paint a fault screen on.
+            // that still fails is a failed boot on an update under trial, so the ladder rolls a bad
+            // update back. Otherwise the device runs on without its panel, as after one lost in a ride.
             let launched = match launch_flpr().await {
                 Ok(()) => Ok(()),
                 Err(e) => {
@@ -793,17 +794,20 @@ async fn main(_spawner: Spawner) {
                     relaunch_flpr().await
                 }
             };
-            match launched {
-                Ok(()) => info!("obc-fw-nrf54l: FLPR alive — LS021 panel backend up; init-black then COM"),
-                Err(FlprError::BadMagic) => {
-                    defmt::error!("FLPR: control-block magic mismatch (memory-map drift) — resetting");
+            let degraded = match launched {
+                Ok(()) => {
+                    info!("obc-fw-nrf54l: FLPR alive — LS021 panel backend up; init-black then COM");
+                    false
+                }
+                Err(e) if dfu::on_trial() => {
+                    defmt::error!("FLPR: boot launch failed ({}) on an update under trial — resetting", e);
                     board::reset()
                 }
-                Err(FlprError::NoBoot) => {
-                    defmt::error!("FLPR: no alive stamp (didn't boot / can't reach shared RAM) — resetting");
-                    board::reset()
+                Err(e) => {
+                    defmt::error!("FLPR: boot launch failed ({}) — running without the panel", e);
+                    true
                 }
-            }
+            };
 
             // SAFETY: sole references to FB and ROW_DIFF. The map plane's frame and panel pair own
             // them for the rest of the program and never alias them.
@@ -813,8 +817,10 @@ async fn main(_spawner: Spawner) {
             let mut panel = Ls021Flpr::new(diff);
             // Datasheet Initial #0: an INTB-framed all-black frame (a zeroed FB is black) while COM
             // is still held `Lo`. Then wait T4 of at least 30 µs before COM starts.
-            panel.push_frame(&frame).await;
-            Timer::after_micros(50).await;
+            if !degraded {
+                panel.push_frame(&frame).await;
+                Timer::after_micros(50).await;
+            }
 
             // The shared `InputPlane`: `input_task` recognises and animates the bulge under this
             // lock, and the map plane composites it into a partial overlay push. Written in place,
@@ -844,7 +850,7 @@ async fn main(_spawner: Spawner) {
                 push_fails: 0,
                 consec_relaunches: 0,
                 relaunch_repaint: false,
-                degraded: false,
+                degraded,
                 _gate_bus: gate_bus,
                 _src_bus: src_bus,
             };

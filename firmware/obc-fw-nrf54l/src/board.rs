@@ -115,6 +115,17 @@ pub(crate) fn restart() -> ! {
     reset()
 }
 
+/// A restart the firmware asks for itself, to clear a fault only a reset of the SoC can: at most one
+/// in a row. It runs only when no failed boot came before this one (a count of 1 at power-on, 0
+/// after the keep), and it leaves the count at 1, so the next boot reads 2 and carries on with the
+/// fault instead. Returns when it may not restart.
+pub(crate) fn restart_once() {
+    if read_count().0 <= 1 {
+        write_count(1);
+        reset()
+    }
+}
+
 /// The failed-boot count and report the bootloader left for this boot; 0 and nothing to report
 /// when the word fails its check, as after a probe flash without the bootloader.
 pub(crate) fn read_count() -> (u32, obc_dfu::count::Report) {

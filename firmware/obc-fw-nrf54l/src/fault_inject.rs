@@ -16,6 +16,15 @@ use embassy_time::Timer;
 static mut EARLY: MaybeUninit<u32> = MaybeUninit::uninit();
 const EARLY_SET: u32 = 0xEA51_FA17;
 
+/// Set by `fault panel K`: the display blob no longer starts. It sits beside `EARLY`, so it outlives
+/// a soft reset and the next boot's launch fails too; a power-on clears it.
+#[link_section = ".fault_record"]
+static mut PANEL: MaybeUninit<u32> = MaybeUninit::uninit();
+/// `fault panel 1`: dead until the next restart.
+const PANEL_ONCE: u32 = 0x9A7E_0001;
+/// `fault panel 2`: dead across restarts, until `fault panel 0` or a power-on.
+const PANEL_HELD: u32 = 0x9A7E_0002;
+
 fn say(args: core::fmt::Arguments) {
     let mut s: heapless::String<96> = heapless::String::new();
     let _ = s.write_fmt(args);
@@ -32,7 +41,12 @@ pub(crate) async fn boot(restart: crate::fault::Restart) {
             r.pc, r.lr, r.cfsr, r.hfsr, r.far
         ));
     }
-    // SAFETY: only `boot` and `command` touch the flag, both on the thread executor.
+    // SAFETY: only `boot`, `command` and `panel_dead` touch the flags, all on the thread executor.
+    let panel = unsafe { addr_of_mut!(PANEL).cast::<u32>().read_volatile() };
+    if panel == PANEL_ONCE {
+        unsafe { addr_of_mut!(PANEL).cast::<u32>().write_volatile(0) };
+    }
+    // SAFETY: as above.
     let early = unsafe { addr_of_mut!(EARLY).cast::<u32>().read_volatile() } == EARLY_SET;
     if early {
         unsafe { addr_of_mut!(EARLY).cast::<u32>().write_volatile(0) };
@@ -74,8 +88,23 @@ async fn command(arg: &str) {
         // SAFETY: see `boot`.
         "early" => unsafe { addr_of_mut!(EARLY).cast::<u32>().write_volatile(EARLY_SET) },
         "tear" => TEAR.store(k.clamp(1, 255) as u8, Ordering::Relaxed),
+        "panel" => {
+            let flag = [0, PANEL_ONCE, PANEL_HELD].get(k as usize).copied().unwrap_or(0);
+            // SAFETY: see `boot`.
+            unsafe { addr_of_mut!(PANEL).cast::<u32>().write_volatile(flag) };
+            // Stop the running blob; every launch after this finds it dead.
+            if flag != 0 {
+                crate::semmc::park_hart();
+            }
+        }
         _ => say(format_args!("L fault unknown")),
     }
+}
+
+/// Whether `fault panel` has killed the display blob: `start_flpr` then leaves the core parked.
+pub(crate) fn panel_dead() -> bool {
+    // SAFETY: see `boot`.
+    matches!(unsafe { addr_of_mut!(PANEL).cast::<u32>().read_volatile() }, PANEL_ONCE | PANEL_HELD)
 }
 
 /// Set by `fault tear K`: the lines the settings store may still write before it resets.

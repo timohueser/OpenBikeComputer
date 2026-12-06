@@ -246,6 +246,10 @@ pub enum FlprError {
 /// The caller owns parking the hart first. Re-copying the blob under a live core is the one thing
 /// this must never do.
 fn start_flpr() {
+    #[cfg(feature = "debug-uart")]
+    if crate::fault_inject::panel_dead() {
+        return;
+    }
     unsafe {
         core::ptr::copy_nonoverlapping(FLPR_BLOB.as_ptr(), FLPR_RAM_BASE as *mut u8, FLPR_BLOB.len());
         // Make the blob + the control block visible to the other core before we release it.
