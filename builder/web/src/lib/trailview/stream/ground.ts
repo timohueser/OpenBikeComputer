@@ -4,6 +4,7 @@ import { releaseFetch } from '../../planner/release';
 import { MiB, type Budget } from '../budget';
 import type { GroundResult } from '../ground/pages';
 import { rulesOf, type Rules } from '../rules/regions';
+import { Failures } from './failures';
 import type { GroundDate } from './ground-pages';
 import type { Body, GroundJob } from './ground-worker';
 
@@ -56,6 +57,8 @@ export class GroundSource {
     private readonly archives: Partial<Record<Layer | Optional, Archive | null>>;
     /** The colour quarters and the snow whose archive opens. */
     private readonly opening = new Set<Optional>();
+    /** The colour quarters and the snow whose archive failed to open. The ground tiles that came without one wait too, and their waits ask for the frames. */
+    private readonly failures = new Failures(() => {});
     private readonly waiting = new Map<number, { worker: Worker; resolve: (data: GroundResult) => void; reject: (error: Error) => void }>();
     private next = 0;
 
@@ -145,12 +148,12 @@ export class GroundSource {
     async pages(z: number, x: number, y: number, quarters: [number, number], date: GroundDate, world: number): Promise<GroundResult> {
         let complete = true;
         const optional = (body: Promise<Body | undefined>) => body.catch(() => void (complete = false));
-        // An archive that failed to open opens again for later loads.
+        // An archive that failed to open opens again for a later load, once its wait ends.
         const open = (layer: Optional) => {
             const archive = this.archives[layer];
             if (archive !== undefined) return archive;
             complete = false;
-            if (!this.opening.has(layer)) void this.openLayer(layer);
+            if (!this.opening.has(layer) && !this.failures.waits(layer)) void this.openLayer(layer);
             return undefined;
         };
         const at = (name: string, archive: Archive | null | undefined, zoom: number, layer: Body['layer']) =>
@@ -202,7 +205,11 @@ export class GroundSource {
             const why = source && unread(source, layer === SNOW ? 'snow' : 'colour');
             if (why) leftOut(name)(why);
             this.archives[layer] = source && !why ? { source, tiles: this.kept(source) } : null;
-        }, leftOut(name)).finally(() => this.opening.delete(layer));
+            this.failures.arrived(layer);
+        }, error => {
+            leftOut(name)(error);
+            this.failures.failed(layer);
+        }).finally(() => this.opening.delete(layer));
     }
 
     /** The bodies of the tiles of an archive, counted in the requests, the bytes and the failures. */

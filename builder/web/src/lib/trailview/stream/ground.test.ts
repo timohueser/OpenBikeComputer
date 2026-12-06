@@ -44,7 +44,7 @@ describe('the snow of the ground', () => {
         expect(get).toHaveBeenCalledTimes(1);
     });
 
-    it('leaves out a snow archive that is not open, without a wait, and opens it again once for the later pages', async () => {
+    it('leaves out a snow archive that is not open, without a wait, and opens it again once after the wait of its failure', async () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const get = vi.fn(async () => new Uint8Array(512 * 512));
         let open!: (archive: Source) => void;
@@ -52,6 +52,10 @@ describe('the snow of the ground', () => {
             .mockRejectedValueOnce(new Error('timeout'))
             .mockReturnValueOnce(new Promise(resolve => (open = resolve)));
         const pages = await ground(snow);
+        expect((await pages()).complete).toBe(false);
+        expect(snow).toHaveBeenCalledTimes(1);
+        const start = Date.now();
+        vi.spyOn(Date, 'now').mockImplementation(() => start + 60_000);
         expect((await pages()).complete).toBe(false);
         expect((await pages()).complete).toBe(false);
         open(source(get, { snow_format: 1 }));

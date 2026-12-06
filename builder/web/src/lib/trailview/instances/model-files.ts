@@ -1,14 +1,15 @@
 // The model files of the build (models/model-file.ts): each read once, from the device cache or else from beside the bundle.
-import { patientFetch } from '../../download';
+import { HttpStatusError, withRetry } from '../../download';
 import { decodeModels, type Models, type Packed } from '../models/model-file';
 import { CAPS, DeviceCache } from '../terrain/device-cache';
 
 /**
  * The model files that the engine loads. A file's name changes with its content, so the device cache keeps each under its
- * address with no version. A load waits out a refusal (`patientFetch`). A file that still fails, that the server refuses
- * (such as one that a deploy removed) or that does not decode warns once: its models draw nothing until the page loads
- * again. What the network gave goes to the device cache once the view is idle (`save`), so a load does not wait for the
- * writes. Each caller's load asks for a frame (`wake`) when it settles.
+ * address with no version. A load, with its body, tries again after a failure that can pass (`withRetry`): the network, a
+ * server error, a rate limit. A file that still fails, that the server refuses (such as one that a deploy removed) or that
+ * does not decode warns once: its models draw nothing until the page loads again. What the network gave goes to the device
+ * cache once the view is idle (`save`), so a load does not wait for the writes. Each caller's load asks for a frame
+ * (`wake`) when it settles.
  */
 export class ModelFiles {
     private readonly cache: Promise<DeviceCache | undefined>;
@@ -67,9 +68,11 @@ export class ModelFiles {
             if (models) return models;
         }
         try {
-            const response = await patientFetch(url, { signal: this.stop });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const bytes = new Uint8Array(await response.arrayBuffer());
+            const bytes = await withRetry(async () => {
+                const response = await fetch(url, { signal: this.stop });
+                if (!response.ok) throw new HttpStatusError(url, response.status, response.statusText, response.headers.get('Retry-After'));
+                return new Uint8Array(await response.arrayBuffer());
+            }, { signal: this.stop });
             const models = await decodeModels(bytes);
             this.fetched.push([url, bytes]);
             return models;

@@ -28,9 +28,9 @@ const LEVELS = [13, 12, 11, 10, 9];
  * The packs of zoom 13 of a release: PMTiles archives (specs/planner-release.md), read with range requests through
  * their pointers in the block index of a zoom 7 square beside the manifest. Grid format 3 has a pack per zoom 11 tile.
  * Grid format 4 reads the deepest pack from zoom 13 back to zoom 9. The answer for tile x/y is the pack that can hold
- * it, undefined where the index names none.
+ * it, undefined where the index names none. An abort of `stop` ends the reads of the packs.
  */
-function terrainPacks(manifest: string, signal: () => AbortSignal): (x: number, y: number) => Promise<PMTiles | undefined> {
+function terrainPacks(manifest: string, signal: () => AbortSignal, stop?: AbortSignal): (x: number, y: number) => Promise<PMTiles | undefined> {
     type Pointer = { sha256: string; encoding: string };
     const files = new Map<string, Promise<unknown>>();
     // A public file of the release, undefined where it is absent: not `releaseFetch`, as an area without zoom
@@ -60,7 +60,7 @@ function terrainPacks(manifest: string, signal: () => AbortSignal): (x: number, 
         if (!entry) {
             const pointer = index![name];
             if (pointer.encoding !== 'identity') throw new Error(`Terrain pack ${name} is not stored for range requests.`);
-            const pack = entry = patientArchive(new URL(`../../objects/${pointer.sha256}`, manifest).href);
+            const pack = entry = patientArchive(new URL(`../../objects/${pointer.sha256}`, manifest).href, stop);
             packs.set(name, pack);
             pack.getHeader().catch(() => packs.get(name) === pack && packs.delete(name));
         }
@@ -74,7 +74,7 @@ function terrainPacks(manifest: string, signal: () => AbortSignal): (x: number, 
  */
 export function releaseTiles(config: PlannerConfig, stop = new AbortController().signal): TerrainSource['fetch'] {
     const signal = () => AbortSignal.any([requestSignal(), stop]);
-    const pack = config.manifest ? terrainPacks(config.manifest, signal) : undefined;
+    const pack = config.manifest ? terrainPacks(config.manifest, signal, stop) : undefined;
     return async (z, x, y) => {
         if (z === TILE_ZOOM && pack) return (await (await pack(x, y))?.getZxy(z, x, y, signal()))?.data;
         return fetchTile(config.terrain, z, x, y, signal());

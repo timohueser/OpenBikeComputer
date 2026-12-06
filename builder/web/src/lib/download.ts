@@ -166,8 +166,8 @@ export async function patientFetch(url: string | URL, init: RequestInit = {}, op
     let refused: Response | undefined;
     try {
         return await withRetry(async () => {
-            // A refusal that is tried again is not read.
-            void refused?.body?.cancel();
+            // A refusal that is tried again is not read; the cancel of a body that failed rejects.
+            void refused?.body?.cancel().catch(() => {});
             refused = undefined;
             const response = await (opts.fetchImpl ?? fetch)(url, init).catch((error: unknown) => {
                 throw globalThis.navigator?.onLine === false ? new Offline(error) : error;
