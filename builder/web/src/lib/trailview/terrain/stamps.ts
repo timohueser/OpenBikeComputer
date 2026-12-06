@@ -80,8 +80,8 @@ export class Stamps implements StampSource {
     private nearRead = new Set<string>();
     private nearTiles = new Set<string>();
     /**
-     * The nodes that the frame read, and the frame before: `keep` evicts none of them, so a still view whose nodes pass
-     * the cap keeps them, and does not ask for them again in turns.
+     * The nodes that the last frame read up to its `send`, which ends the terrain's update, and the nodes read since:
+     * `keep` evicts none of them, so a still view whose nodes pass the cap keeps them, and does not ask for them again in turns.
      */
     private reads = new Set<string>();
     private lastReads = new Set<string>();

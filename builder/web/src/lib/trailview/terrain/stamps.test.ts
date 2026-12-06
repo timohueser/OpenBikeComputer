@@ -92,22 +92,29 @@ describe('the stamp requests', () => {
         for (let i = 0; i < 40 && (stamps.loading || nodes.some(node => !stamps.known(node))); i++) await settle();
         expect(nodes.filter(node => !stamps.known(node)?.meshes)).toEqual([]);
     });
+});
 
-    it('keep the nodes of a still view past the cap, so that its frames ask for each node once and then know all', async () => {
+describe('the stamped-node cache', () => {
+    it('keeps the nodes of a still view past its cap, and evicts them once the view reads others', async () => {
         const { jobs } = fakeWorker();
-        // Room for three nodes of no bytes but their entry's 64; the view reads five.
+        // Room for three nodes of no bytes but their entry's 64; each view reads five.
         const budget = { ...BUDGETS.phone, caps: { ...BUDGETS.phone.caps, nodes: (3 * 64) / MiB } };
         const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, undefined, undefined, budget);
-        const nodes = Array.from({ length: 5 }, (_, i) => ({ level: L12.level, x: L12.x + i, y: L12.y }));
-        const frame = async () => {
-            const known = nodes.filter(node => stamps.get(node)).length;
+        const row = (y: number) => Array.from({ length: 5 }, (_, i) => ({ level: L12.level, x: L12.x + i, y }));
+        const nodes = row(L12.y), others = row(L12.y + 1);
+        const frame = async (view: Node[]) => {
+            const known = view.filter(node => stamps.get(node)).length;
             stamps.send(() => 0);
             await settle();
             return known;
         };
-        for (let i = 0; i < 6; i++) await frame();
-        expect([await frame(), await frame()]).toEqual([nodes.length, nodes.length]);
+        for (let i = 0; i < 6; i++) await frame(nodes);
+        expect([await frame(nodes), await frame(nodes)]).toEqual([nodes.length, nodes.length]);
         expect(jobs).toEqual(nodes.map(node => `stamps ${name(node)}`));
+        // A turn to the others and back: the others' arrivals evict the first five, which come again.
+        for (let i = 0; i < 6; i++) await frame(others);
+        for (let i = 0; i < 6; i++) await frame(nodes);
+        expect(jobs).toEqual([...nodes, ...others, ...nodes].map(node => `stamps ${name(node)}`));
     });
 });
 
