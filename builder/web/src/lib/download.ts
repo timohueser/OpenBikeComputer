@@ -76,6 +76,11 @@ const LONGEST_WAIT_MS = 60_000;
 /** A server that refuses for now. */
 const refusal = (status: number) => status === 429 || status === 503;
 
+/** A network error while the browser is offline: no wait mends it soon. */
+class Offline {
+    constructor(readonly error: unknown) {}
+}
+
 /**
  * Whether another attempt could plausibly answer differently.
  *
@@ -85,6 +90,7 @@ const refusal = (status: number) => status === 429 || status === 503;
  * blip, a reset — which is the whole point.
  */
 function worthRetrying(cause: unknown): boolean {
+    if (cause instanceof Offline) return false;
     if (cause instanceof BytesVerificationError) return cause.fault === "short";
     if (cause instanceof HttpStatusError) {
         return cause.status >= 500 || cause.status === 408 || cause.status === 429;
@@ -95,10 +101,15 @@ function worthRetrying(cause: unknown): boolean {
     return true;
 }
 
-/** The wait that a `Retry-After` header asks for, in delta-seconds or as an HTTP date; undefined without one. */
+/**
+ * The wait that a `Retry-After` header asks for: digits are seconds, and an HTTP date names a weekday or a month.
+ * Undefined for any other value, which `Date.parse` might still read, such as "1.5".
+ */
 function retryAfterMs(header: string | null): number | undefined {
-    if (!header) return undefined;
-    const ms = /^\s*\d+\s*$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+    const value = header?.trim() ?? "";
+    if (/^\d+$/.test(value)) return Number(value) * 1000;
+    if (!/Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec/i.test(value)) return undefined;
+    const ms = Date.parse(value) - Date.now();
     return Number.isNaN(ms) ? undefined : Math.max(0, ms);
 }
 
@@ -148,19 +159,25 @@ export async function withRetry<T>(attempt: () => Promise<T>, opts: RetryOptions
 /**
  * `fetch` that waits out a server that refuses for now: a 429 or a 503, or a network error, which is how the browser
  * shows a Cloudflare block (it comes without CORS headers). It tries again as `withRetry` does. After the last attempt
- * the answer is the last response or error. An abort of `init.signal` ends a wait and is never retried. No DOM use, so
- * a worker can call it.
+ * the answer is the last response or error. An abort of `init.signal` ends a wait and is never retried, nor is a
+ * network error while the browser is offline. No DOM use, so a worker can call it.
  */
 export async function patientFetch(url: string | URL, init: RequestInit = {}, opts: RetryOptions & { fetchImpl?: typeof fetch } = {}): Promise<Response> {
     let refused: Response | undefined;
     try {
         return await withRetry(async () => {
-            const response = await (opts.fetchImpl ?? fetch)(url, init);
+            // A refusal that is tried again is not read.
+            void refused?.body?.cancel();
+            refused = undefined;
+            const response = await (opts.fetchImpl ?? fetch)(url, init).catch((error: unknown) => {
+                throw globalThis.navigator?.onLine === false ? new Offline(error) : error;
+            });
             if (!refusal(response.status)) return response;
             refused = response;
             throw new HttpStatusError(String(url), response.status, response.statusText, response.headers.get("Retry-After"));
         }, { ...opts, signal: init.signal ?? undefined });
     } catch (error) {
+        if (error instanceof Offline) throw error.error;
         if (!(error instanceof HttpStatusError && refused)) throw error;
         init.signal?.throwIfAborted();
         return refused;

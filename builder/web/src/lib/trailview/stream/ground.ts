@@ -52,10 +52,10 @@ export class GroundSource {
     requests = 0;
     bytes = 0;
     failed = 0;
-    /** The open archives. */
-    private readonly archives: Partial<Record<Layer | Optional, Archive>>;
-    /** The colour quarters and the snow, open or opening; one that failed to open is not here, so that the next load opens it again. */
-    private readonly opening = new Map<Optional, Promise<Archive | undefined>>();
+    /** The open archives; null for a colour quarter or the snow that the release lacks or whose format TrailView does not read. */
+    private readonly archives: Partial<Record<Layer | Optional, Archive | null>>;
+    /** The colour quarters and the snow whose archive opens. */
+    private readonly opening = new Set<Optional>();
     private readonly waiting = new Map<number, { worker: Worker; resolve: (data: GroundResult) => void; reject: (error: Error) => void }>();
     private next = 0;
 
@@ -82,16 +82,16 @@ export class GroundSource {
 
     /**
      * The ground of a config; undefined when it has no ruleset or no ground archive. Only the rules
-     * and the ground fail it: a colour quarter or the snow that does not open fails only the loads that
-     * read it (`archive`). An abort of `stop` ends its requests and its workers. `caps` of the budget
+     * and the ground fail it: a colour quarter or the snow that does not open is left out of the loads
+     * until it opens (`pages`). An abort of `stop` ends its requests and its workers. `caps` of the budget
      * size the bodies and the decoded images kept.
      */
     static async open(config: PlannerConfig, caps: Budget['caps'], stop = new AbortController().signal): Promise<GroundSource | undefined> {
         const urls = config.layers as Partial<Record<string, string>>;
         if (!config.trailview_rules || !urls[NAMES.ground]) return undefined;
-        const opening = OPTIONAL.flatMap(layer => {
+        const opening = OPTIONAL.map(layer => {
             const url = urls[nameOf(layer)];
-            return url ? [[layer, openSource(url)] as const] : [];
+            return url ? openSource(url) : undefined;
         });
         // The ruleset, the archives and the workers' scripts load side by side.
         const workers = Array.from({ length: WORKERS }, () => new Worker(new URL('./ground-worker.ts', import.meta.url), { type: 'module' }));
@@ -103,12 +103,12 @@ export class GroundSource {
                     return rulesOf(await response.json());
                 }),
                 opened(urls[NAMES.ground]!, 'ground'),
-                Promise.all(opening.map(([, open]) => open.catch(() => undefined))),
+                Promise.all(opening.map(open => open?.catch(() => undefined))),
             ]);
             const ground = new GroundSource(rules, source, urls, workers, stop, caps);
             // A worker that cannot decode the ground fails it once, not every tile.
             await Promise.all(workers.map(worker => ground.post(worker)));
-            await Promise.all(opening.map(([layer, open]) => ground.archive(layer, open).catch(() => undefined)));
+            await Promise.all(OPTIONAL.map((layer, k) => ground.openLayer(layer, opening[k])));
             return ground;
         } catch (error) {
             for (const worker of workers) worker.terminate();
@@ -123,7 +123,7 @@ export class GroundSource {
 
     /** The credits of the layers. */
     get attribution(): string[] {
-        const credits = Object.values(this.archives).map(({ source }) => String(source.metadata.attribution ?? ''));
+        const credits = Object.values(this.archives).map(archive => String(archive?.source.metadata.attribution ?? ''));
         return [...new Set(credits.filter(Boolean))];
     }
 
@@ -139,22 +139,29 @@ export class GroundSource {
 
     /**
      * The four pages of ground tile z/x/y on a date, with the two quarters around it and the snow on
-     * the date's band; null where it has no ground. A failed ground tile fails them; a failed tile or
-     * open of another layer leaves that layer out, and the pages are not complete.
+     * the date's band; null where it has no ground. A failed ground tile fails them; a failed tile of
+     * another layer, or one whose archive is not open, leaves that layer out, and the pages are not complete.
      */
     async pages(z: number, x: number, y: number, quarters: [number, number], date: GroundDate, world: number): Promise<GroundResult> {
         let complete = true;
-        const optional = <T>(body: Promise<T>) => body.catch(() => void (complete = false));
-        const at = (name: string, archive: Archive | undefined, zoom: number, layer: Body['layer']) =>
+        const optional = (body: Promise<Body | undefined>) => body.catch(() => void (complete = false));
+        // An archive that failed to open opens again for later loads.
+        const open = (layer: Optional) => {
+            const archive = this.archives[layer];
+            if (archive !== undefined) return archive;
+            complete = false;
+            if (!this.opening.has(layer)) void this.openLayer(layer);
+            return undefined;
+        };
+        const at = (name: string, archive: Archive | null | undefined, zoom: number, layer: Body['layer']) =>
             this.body(name, archive, Math.min(zoom, archive?.source.maxZoom ?? -1), x, y, z, layer);
         // The first quarter gives the zooms of the colour.
-        const [q1, ...two] = await Promise.all([QUARTERS[0], ...quarters.map(q => QUARTERS[q])].map(layer => optional(this.archive(layer))));
-        const colour = q1?.source, zc = Math.min(z, colour?.maxZoom ?? -1);
+        const colour = open(QUARTERS[0])?.source, zc = Math.min(z, colour?.maxZoom ?? -1);
         const coloured = colour !== undefined && zc >= colour.minZoom;
         const [ground, a, b, snow] = await Promise.all([
             at('ground', this.archives.ground, z, 'ground'),
-            ...(coloured ? two.map((archive, k) => optional(at(QUARTERS[quarters[k]], archive, zc, 'colour'))) : [undefined, undefined]),
-            optional(this.archive(SNOW).then(archive => this.snowBody(archive, z, x, y))),
+            ...(coloured ? quarters.map(q => optional(at(QUARTERS[q], open(QUARTERS[q]), zc, 'colour'))) : [undefined, undefined]),
+            optional(this.snowBody(open(SNOW), z, x, y)),
         ]);
         const job: GroundJob = { z, x, y, ground, quarters: coloured ? [a, b] : undefined, snow, date, world, regionCount: this.rules.regions.length };
         const bodies = [ground, a, b, snow].flatMap(body => (body ? [body.body] : []));
@@ -172,7 +179,7 @@ export class GroundSource {
     }
 
     /** The body of the tile of an archive at a zoom that holds tile z/x/y of zoom `of`; undefined where the archive has none. */
-    private async body(name: string, archive: Archive | undefined, zoom: number, x: number, y: number, of: number, layer: Body['layer']): Promise<Body | undefined> {
+    private async body(name: string, archive: Archive | null | undefined, zoom: number, x: number, y: number, of: number, layer: Body['layer']): Promise<Body | undefined> {
         if (!archive || zoom < archive.source.minZoom || zoom > of) return undefined;
         const tx = x >> (of - zoom), ty = y >> (of - zoom), body = await archive.tiles.tile(zoom, tx, ty);
         // A copy for the worker to take: the bodies stay here.
@@ -180,35 +187,22 @@ export class GroundSource {
     }
 
     /** The snow body that covers ground tile z/x/y: a tile that the archive lacks reads its nearest ancestor down to SNOW_COARSE. */
-    private async snowBody(archive: Archive | undefined, z: number, x: number, y: number): Promise<Body | undefined> {
+    private async snowBody(archive: Archive | null | undefined, z: number, x: number, y: number): Promise<Body | undefined> {
         for (let zoom = Math.min(z, archive?.source.maxZoom ?? -1); ; zoom--) {
             const body = await this.body('snow', archive, zoom, x, y, z, 'snow');
             if (body || zoom <= SNOW_COARSE) return body;
         }
     }
 
-    /**
-     * The archive of a colour quarter or the snow, from `opening` or from a new open; undefined where
-     * the release has none or TrailView does not read its format. An archive that does not open fails
-     * the loads that wait for it, and the next load opens it again.
-     */
-    private archive(layer: Optional, opening?: Promise<Source>): Promise<Archive | undefined> {
-        let archive = this.opening.get(layer);
-        if (!archive) {
-            const name = nameOf(layer), url = this.urls[name];
-            const open = (opening ?? (url ? openSource(url) : Promise.resolve(undefined))).then(source => {
-                if (!source) return undefined;
-                const why = unread(source, layer === SNOW ? 'snow' : 'colour');
-                if (why) return void leftOut(name)(why);
-                return (this.archives[layer] = { source, tiles: this.kept(source) });
-            });
-            open.catch(error => {
-                leftOut(name)(error);
-                if (this.opening.get(layer) === open) this.opening.delete(layer);
-            });
-            this.opening.set(layer, (archive = open));
-        }
-        return archive;
+    /** Opens the archive of a colour quarter or the snow, from `opening` or from a new open; one that fails stays unopened. */
+    private openLayer(layer: Optional, opening?: Promise<Source>): Promise<void> {
+        const name = nameOf(layer), url = this.urls[name];
+        this.opening.add(layer);
+        return (opening ?? (url ? openSource(url) : Promise.resolve(undefined))).then(source => {
+            const why = source && unread(source, layer === SNOW ? 'snow' : 'colour');
+            if (why) leftOut(name)(why);
+            this.archives[layer] = source && !why ? { source, tiles: this.kept(source) } : null;
+        }, leftOut(name)).finally(() => this.opening.delete(layer));
     }
 
     /** The bodies of the tiles of an archive, counted in the requests, the bytes and the failures. */

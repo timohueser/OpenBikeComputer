@@ -3,7 +3,8 @@ const RETRY_MS = 2000, RETRY_MAX_MS = 60_000;
 
 /**
  * The parts, such as tiles, whose load failed, by name. A failed part waits, longer after each failure, then `wake`
- * asks for a frame, which loads it again if it still wants it. An absent part is no failure: it stays absent.
+ * asks for a frame, which loads it again if it still wants it. A failed request enters; an absent part and a load that
+ * the engine's stop ended do not.
  */
 export class Failures {
     private readonly parts = new Map<string, { count: number; until: number }>();
@@ -12,6 +13,8 @@ export class Failures {
 
     /** Whether a part waits after a failure. */
     waits(name: string): boolean {
+        // A frame asks this of every part that it wants.
+        if (!this.parts.size) return false;
         return (this.parts.get(name)?.until ?? 0) > Date.now();
     }
 
@@ -21,8 +24,8 @@ export class Failures {
         setTimeout(this.wake, wait);
     }
 
-    /** A part arrived, or is known absent. */
-    arrived(name: string): void {
-        this.parts.delete(name);
+    /** A part arrived, or is known absent; whether it had failed. */
+    arrived(name: string): boolean {
+        return this.parts.delete(name);
     }
 }

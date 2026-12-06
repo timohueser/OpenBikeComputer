@@ -330,7 +330,8 @@ export class GroundPages {
             if (!complete) this.failures.failed(`${z}/${x}/${y}`);
             else this.failures.arrived(`${z}/${x}/${y}`);
         }).catch(error => {
-            if (!stopped(error)) console.warn(`Ground tile ${z}/${x}/${y}: ${error instanceof Error ? error.message : error}`);
+            if (stopped(error)) return;
+            console.warn(`Ground tile ${z}/${x}/${y}: ${error instanceof Error ? error.message : error}`);
             this.failures.failed(`${z}/${x}/${y}`);
         }).finally(() => {
             this.loads--;

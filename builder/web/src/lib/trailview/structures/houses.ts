@@ -278,7 +278,8 @@ export class Houses {
                 this.keep(name, result);
                 this.failures.arrived(name);
             }, error => {
-                if (!stopped(error)) console.warn(`House tile ${name}: ${error instanceof Error ? error.message : error}`);
+                if (stopped(error)) return;
+                console.warn(`House tile ${name}: ${error instanceof Error ? error.message : error}`);
                 this.failures.failed(name);
             }).finally(() => {
                 this.pending.delete(name);

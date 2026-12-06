@@ -17,11 +17,19 @@ class PatientSource implements RangeSource {
     }
 
     async getBytes(offset: number, length: number, signal?: AbortSignal): Promise<RangeResponse> {
-        const response = await patientFetch(this.url, { signal, cache: NO_STORE ? 'no-store' : undefined, headers: { range: `bytes=${offset}-${offset + length - 1}` } });
+        const read = (last: number, cache: RequestCache | undefined) => patientFetch(this.url, { signal, cache, headers: { range: `bytes=${offset}-${last}` } });
+        let response = await read(offset + length - 1, NO_STORE ? 'no-store' : undefined);
+        // An archive shorter than the first read answers 416 with its size.
+        const size = /^bytes \*\/(\d+)$/.exec(response.headers.get('Content-Range') ?? '')?.[1];
+        if (offset === 0 && response.status === 416 && size) response = await read(Number(size) - 1, 'reload');
         if (!response.ok) throw new Error(`${this.url} answered ${response.status}.`);
-        const data = await response.arrayBuffer();
-        if (data.byteLength > length) throw new Error(`${this.url} does not serve byte ranges.`);
-        return { data };
+        // A server that ignores the range answers 200 with the whole archive: its body is not read.
+        const bytes = response.headers.get('Content-Length');
+        if (response.status === 200 && (!bytes || Number(bytes) > length)) {
+            void response.body?.cancel();
+            throw new Error(`${this.url} does not serve byte ranges.`);
+        }
+        return { data: await response.arrayBuffer() };
     }
 }
 

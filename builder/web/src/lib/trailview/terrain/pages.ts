@@ -64,6 +64,10 @@ export interface Page {
     made?: number;
     /** Where it took its ways from when it was stamped (`StampSource.ways`). */
     ways?: Source['kind'];
+    /** A synthesized page: the level of the stored ancestor that it was made from. */
+    from?: number;
+    /** A stored page that took the place of a synthesized one: that page's layer, which draws until the stored page's stamps are on. */
+    replaced?: number;
 }
 
 /**
@@ -274,8 +278,10 @@ export class Pages {
             const tile = `${node.level - 1}/${node.x >> 1}/${node.y >> 1}`, heights: [number, number] = [data.min - summit(node.level), data.max + summit(node.level)];
             this.queued.set(tile, this.queued.get(tile)! - 1);
             if (this.leftOut.has(key(node))) continue;
-            const page = this.pages.get(key(node)) ?? this.allocate(node, 'stored', heights, this.needs.has(key(node)));
+            const had = this.pages.get(key(node));
+            const page = had?.kind === 'stored' ? had : this.allocate(node, 'stored', heights, this.needs.has(key(node)));
             if (!page || page.ready) continue;
+            if (had?.kind === 'synth') Object.assign(page, { drawn: had.slot, replaced: had.slot, mask: had.mask, made: had.made });
             page.range = heights;
             page.complete = data.complete;
             page.ready = true;
@@ -287,7 +293,7 @@ export class Pages {
         fresh.push(...work.syntheses.map(({ page }) => page));
         for (const page of fresh) page.ready = true;
         for (const page of this.pages.values()) {
-            if (page.kind === 'stored' && page.ready && page.drawn === undefined && page.used === this.frame && this.resolve(page, work)) fresh.push(page);
+            if (page.kind === 'stored' && page.ready && (page.drawn === undefined || page.replaced !== undefined) && page.used === this.frame && this.resolve(page, work)) fresh.push(page);
         }
         for (const page of fresh) {
             page.made = ++this.writes;
@@ -347,7 +353,8 @@ export class Pages {
     private unstamp(name: string, page: Page): void {
         if (page.mask !== undefined) this.maskFree.push(page.mask);
         if (page.copy !== undefined) this.free.stored.push(page.copy);
-        page.mask = page.copy = page.drawn = undefined;
+        if (page.replaced !== undefined) this.free.synth.push(page.replaced);
+        page.mask = page.copy = page.replaced = page.drawn = undefined;
         if (page.kind === 'synth') {
             this.pages.delete(name);
             this.free.synth.push(page.slot);
@@ -356,23 +363,26 @@ export class Pages {
         this.touched.push(page.node);
     }
 
+    /**
+     * A synthesized page draws until what takes its place is ready: its stored page, which comes where the wait of its
+     * failed tile ended (`update` swaps them), or a synthesis in its own layer from a finer stored ancestor than its own.
+     */
     private want(node: Node, work: Work, holders: Map<string, Node>): void {
-        let page = this.pages.get(key(node));
-        // A synthesized page stands only where no stored page comes: it leaves once the wait of its failed tile ends.
-        if (page?.kind === 'synth' && this.stored(node) !== 'no') {
-            this.unstamp(key(node), page);
-            page = undefined;
+        const page = this.pages.get(key(node)), stored = this.stored(node);
+        if (page?.kind === 'synth' && stored !== 'no') {
+            this.miss(node);
+            this.load(node);
+            return;
         }
-        if (page) {
+        if (page && !this.finer(page)) {
             page.used = this.frame;
-            if (page.drawn === undefined) {
+            if (page.drawn === undefined || page.replaced !== undefined) {
                 this.miss(node);
                 // A ready stored page asks for its features in the frame's order: `resolve` puts them on.
                 this.stamps.get(node);
             }
             return;
         }
-        const stored = this.stored(node);
         if (stored !== 'no') {
             this.miss(node);
             this.load(node);
@@ -395,13 +405,12 @@ export class Pages {
         for (const { near, page } of missing) if (!page) this.load(near);
         const ways = this.ways(node);
         if (missing.length || !stamps || this.busy(work, stamps.data?.length) || this.strokesFull(work, ways)) return;
-        const [lowest, highest] = this.range(ancestor)!;
-        const synth = this.allocate(node, 'synth', [lowest - reliefCut(node.level), highest], true);
+        const [lowest, highest] = this.range(ancestor)!, heights: [number, number] = [lowest - reliefCut(node.level), highest];
+        const synth = page ?? this.allocate(node, 'synth', heights, true);
         if (!synth) return;
-        synth.drawn = synth.slot;
-        synth.ways = ways.kind;
+        Object.assign(synth, { range: heights, drawn: synth.slot, ways: ways.kind, from: ancestor.level });
         if (stamps.data) {
-            const mode = (stamps.heights ? MODE.HEIGHTS : 0) | (holders.has(key(node)) && this.mask(synth, holders, work) ? MODE.MASK : 0);
+            const mode = (stamps.heights ? MODE.HEIGHTS : 0) | (holders.has(key(node)) && (synth.mask !== undefined || this.mask(synth, holders, work)) ? MODE.MASK : 0);
             if (mode) work.stamps.push({ page: synth, out: work.syntheses.length, target: synth.slot, data: stamps.data, mode, ways, tile: this.tile(work, ways) });
         }
         work.syntheses.push({ page: synth, stored: ancestor.level });
@@ -474,18 +483,19 @@ export class Pages {
     private resolve(page: Page, work: Work): boolean {
         const stamps = this.stamps.get(page.node);
         if (!stamps) return false;
-        if (!stamps.data || !stamps.heights) {
-            page.drawn = page.slot;
-            return true;
+        if (stamps.data && stamps.heights) {
+            if (this.busy(work, stamps.data.length)) return false;
+            const copy = this.slot('stored');
+            if (copy === undefined) {
+                this.leave(page.node);
+                return false;
+            }
+            page.copy = copy;
+            work.stamps.push({ page, out: work.syntheses.length + copies(work).length, target: copy, data: stamps.data, mode: MODE.HEIGHTS });
         }
-        if (this.busy(work, stamps.data.length)) return false;
-        const copy = this.slot('stored');
-        if (copy === undefined) {
-            this.leave(page.node);
-            return false;
-        }
-        page.copy = page.drawn = copy;
-        work.stamps.push({ page, out: work.syntheses.length + copies(work).length, target: copy, data: stamps.data, mode: MODE.HEIGHTS });
+        page.drawn = page.copy ?? page.slot;
+        if (page.replaced !== undefined) this.free.synth.push(page.replaced);
+        page.replaced = undefined;
         return true;
     }
 
@@ -530,6 +540,11 @@ export class Pages {
         if (this.stored(parent) === 'yes' && page?.ready) return parent;
         this.load(parent);
         return 'wait';
+    }
+
+    /** Whether a synthesized page has a finer stored ancestor than the one that it was made from, since a failed tile's wait ended. */
+    private finer(page: Page): boolean {
+        return page.kind === 'synth' && (this.deepest(page.node)?.level ?? 0) > page.from!;
     }
 
     /** The deepest ancestor whose tile may hold a stored page, and none where no tile above knows a height. */
@@ -623,11 +638,13 @@ export class Pages {
         const body = this.bodies.get(name);
         this.loads++;
         this.tiles.set(name, { state: body ? 'decoding' : 'loading', empty: tile?.empty });
+        let came = !!body;
         (async () => {
             let data = body;
             if (!data) {
                 data = this.arrived(name, await (this.requested.get(name) ?? this.request(z, x, y)));
                 if (!data) return this.tiles.set(name, { state: 'absent' });
+                came = true;
             }
             const quadrants = await this.source.decode(data);
             this.tiles.set(name, { state: 'done', empty: quadrants.map(quadrant => !quadrant) });
@@ -636,10 +653,15 @@ export class Pages {
             });
             this.queued.set(name, quadrants.filter(Boolean).length);
         })().catch(error => {
-            if (!stopped(error)) console.warn(`Terrain tile ${name}: ${error instanceof Error ? error.message : error}`);
             this.failed++;
-            this.tiles.delete(name);
-            this.failures.failed(name);
+            if (stopped(error)) return;
+            console.warn(`Terrain tile ${name}: ${error instanceof Error ? error.message : error}`);
+            // A tile that came and does not decode stays out, as an absent one.
+            if (came) this.tiles.set(name, { state: 'absent' });
+            else {
+                this.tiles.delete(name);
+                this.failures.failed(name);
+            }
         }).finally(() => {
             this.loads--;
             this.changed();
@@ -714,6 +736,7 @@ export class Pages {
             this.touched.push(page.node);
         }
         if (page.copy !== undefined) this.free.stored.push(page.copy);
+        if (page.replaced !== undefined) this.free.synth.push(page.replaced);
         if (page.mask !== undefined) this.maskFree.push(page.mask);
         this.free[page.kind].push(page.slot);
     }
@@ -776,8 +799,8 @@ export class Pages {
             const far = Math.hypot((node.x + 0.5) * s - ex, (node.y + 0.5) * s - ey) * anchor.unit * (page ? stay : 1);
             const entry: Need = { node, name, kind: 'stored', slots: 1, inputs: [], wanted, far };
             if (page?.kind === 'synth' || (!page && this.stored(node) === 'no')) {
-                // A synthesized page that is not made yet needs its inputs.
-                const ancestor = page ? undefined : this.deepest(node);
+                // A synthesized page that is not made yet, or is made again from a finer ancestor, needs its inputs.
+                const ancestor = page && !this.finer(page) ? undefined : this.deepest(node);
                 if (!page && !ancestor) return;
                 entry.kind = 'synth';
                 if (ancestor) {

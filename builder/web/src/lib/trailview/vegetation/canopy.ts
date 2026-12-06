@@ -114,8 +114,11 @@ export class Canopy {
         const key = `${x}/${y}`, source = this.source;
         if (!source || this.loading.has(key) || this.absent.has(key) || this.failures.waits(key) || this.loading.size >= this.maxLoads || this.arrived.some(a => a.x === x && a.y === y)) return;
         this.loading.add(key);
+        let came = false;
         source.get(CANOPY_ZOOM, x, y, AbortSignal.any([requestSignal(), this.stop])).then(async body => {
+            came = true;
             this.requests++;
+            this.failures.arrived(key);
             if (!body) return void this.absent.add(key);
             this.bytes += body.byteLength;
             const { data, width } = await imagePixels(new Uint8Array(body));
@@ -123,11 +126,13 @@ export class Canopy {
             const codes = new Uint16Array(CELLS * CELLS);
             for (let i = 0; i < codes.length; i++) codes[i] = data[4 * i] | (data[4 * i + 1] << 8);
             this.arrived.push({ x, y, codes });
-            this.failures.arrived(key);
         }).catch(error => {
             this.failed++;
-            this.failures.failed(key);
-            if (!stopped(error)) console.warn(`Canopy tile ${key}: ${error instanceof Error ? error.message : error}`);
+            if (stopped(error)) return;
+            console.warn(`Canopy tile ${key}: ${error instanceof Error ? error.message : error}`);
+            // A tile that came and does not decode stays out, as an absent one.
+            if (came) this.absent.add(key);
+            else this.failures.failed(key);
         }).finally(() => {
             this.loading.delete(key);
             this.wake();
