@@ -1,0 +1,12 @@
+{
+ "name": "Skaftá lava fields",
+ "extends": "iceland",
+ "where": [
+  [[-18.75, 63.5], [-18.75, 64.05], [-17.45, 64.05], [-17.45, 63.5]]
+ ],
+ "about": "Eldhraun and the other young flows of the Skaftá fires between Mýrdalssandur and the Núpsvötn, in the wettest lowland of Iceland: the woolly fringe-moss lies thick and wet over the lava, a golden olive darker than the grey-green moss of the drier heaths. It keeps the rules and the pack of Iceland.",
+ "look": {
+  "ramps": { "moss": ["#4e401a", "#50421c", "#52441e"] },
+  "materials": { "moss-lichen": { "colour": "#4e401a", "satellite": 0.2 } }
+ }
+}

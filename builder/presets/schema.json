@@ -47,7 +47,7 @@
             "living_street": {"z_index": 29, "color": "0xFFFF", "weight": 1, "min_lod": 11, "priority": 3, "color2": "0x52AA"},
             "service": {"z_index": 28, "color": "0xFFFF", "weight": 1, "min_lod": 11, "priority": 3, "color2": "0x52AA"},
             "pedestrian": {"z_index": 28, "color": "0xFFFF", "weight": 1, "min_lod": 11, "priority": 3, "color2": "0x52AA"},
-            "track": {"z_index": 24, "color": "0xAAA0", "weight": 1, "min_lod": 11, "priority": 3, "fixed_width": true},
+            "track": {"z_index": 24, "color": "0x5000", "weight": 1, "min_lod": 11, "priority": 3, "fixed_width": true},
             "path": {"z_index": 24, "color": "0x52A0", "weight": 1, "min_lod": 11, "priority": 3, "fixed_width": true},
             "footway": {"z_index": 24, "color": "0x52A0", "weight": 1, "min_lod": 11, "priority": 3, "line_style": "dashed", "fixed_width": true},
             "cycleway": {"z_index": 26, "color": "0x501F", "weight": 2, "min_lod": 11, "priority": 3},

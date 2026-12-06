@@ -3,7 +3,9 @@
 // and a box of the bore into the hill. The stamps hold the road on the ground into the portal and the
 // hill over the bore behind it, and the terrain draws no ground in the box: the box hides the slope
 // between. Where the terrain draws coarser than level 17, that slope reaches past the box, and a dark
-// void fills the opening.
+// void fills the opening. At an end that the bake's `tunnel-end` closes (`shut` of bins.ts: a free part with
+// no collar), a dark face that always draws closes the bore, as a part's closed end has, so the eye inside
+// sees no sky past it.
 import { LIFT_M, metresPerUnit, RAIL_CODE, RULES, TUNNEL, type Line } from '../terrain/bins';
 import { BORE, curveStops, LAMP, MeshBuilder, PAINT, paintOf, posts, rgb, VOID, type Corner, type Station } from './mesh';
 import type { Owns } from './node';
@@ -29,7 +31,7 @@ const FACADE_M = 0.6, WALL_M = 0.6, SINK_M = 1;
 /** Segments of the arch. */
 const ARCH = 8;
 
-const FACADE = rgb('#a5a299'), BOX = rgb('#8f8c84'), DARK = rgb('#0a0a0b', VOID);
+const FACADE = rgb('#a5a299'), BOX = rgb('#8f8c84'), DARK = rgb('#0a0a0b', VOID), SHUT = rgb('#0a0a0b');
 const ROCK_FACADE = rgb('#77716a'), ROCK_BOX = rgb('#6a655e');
 const TILES = rgb('#dcdad3', BORE), ARCH_LINING = rgb('#7f7e7a', BORE), WALK = rgb('#a3a19b', BORE), LIGHT = rgb('#fff3d6', LAMP);
 const ROCK = rgb('#6f6a62', BORE), ROCK_FLOOR = rgb('#7d7262', BORE), LINING = rgb('#8a877f', BORE);
@@ -140,10 +142,21 @@ export function tunnels(b: MeshBuilder, lines: Line[], owns: Owns, keep: (line: 
         for (const [end, from, to] of [[0, 0, n - 1], [1, n - 1, 0]]) {
             const x = line.xy[2 * from], y = line.xy[2 * from + 1];
             const pair = twin.get(line)?.[end];
-            if (!line.abut[end] || !owns(x, y) || pair === null) continue;
-            portal(b, line, from, to, size, road, pair);
+            if (!owns(x, y)) continue;
+            if (line.abut[end] && pair !== null) portal(b, line, from, to, size, road, pair);
+            if (line.shut?.[end]) {
+                const w = from + Math.sign(to - from);
+                fan(b, along(line, from, to, 0), boreHalf(line), line.deck!, SHUT, [line.xy[2 * w] - x, y - line.xy[2 * w + 1], 0]);
+            }
         }
     }
+}
+
+/** A fan over a bore's outline at station s, facing `out` (east, north, up). */
+function fan(b: MeshBuilder, s: Station, half: number, height: number, colour: number, out: [number, number, number]): void {
+    const centre = b.at(s, [0, SPRING * height / 2], colour);
+    const rim = [[half, 0] as Corner, ...outline(half, height).reverse(), [-half, 0] as Corner].map(c => b.at(s, c, colour));
+    rim.forEach((v, k) => b.triangle(centre, v, rim[(k + 1) % rim.length], out));
 }
 
 function portal(b: MeshBuilder, line: Line, from: number, to: number, size: typeof ROAD_PORTAL, road: boolean, pair = { shift: 0, widen: 0 }): void {
@@ -152,7 +165,7 @@ function portal(b: MeshBuilder, line: Line, from: number, to: number, size: type
         return { ...st, x: st.x + st.ax * pair.shift, y: st.y + st.ay * pair.shift };
     };
     const front = at(0), face = at(FACADE_M), inside = at(VOID_M), back = at(boxDepth(line.xy[2 * from + 1]));
-    const half = boreHalf(line) + pair.widen, height = line.deck!, spring = SPRING * height, wing = half + size.wings, top = height + WALL_M;
+    const half = boreHalf(line) + pair.widen, height = line.deck!, wing = half + size.wings, top = height + WALL_M;
     const facade = road ? FACADE : ROCK_FACADE, body = road ? BOX : ROCK_BOX, arch = outline(half, height);
     // Out of the tunnel, east, north and up.
     const ex = front.x - inside.x, ey = front.y - inside.y, el = Math.hypot(ex, ey) || 1, away: [number, number, number] = [ex / el, -ey / el, 0];
@@ -164,10 +177,7 @@ function portal(b: MeshBuilder, line: Line, from: number, to: number, size: type
     }
     b.strip(front, face, [-wing, top], [wing, top], facade, [0, 1]);
     for (const side of [1, -1]) b.strip(front, face, [side * wing, top], [side * wing, -SINK_M], facade, [side, 0]);
-    // The void: a fan over the opening's outline, facing out.
-    const centre = b.at(inside, [0, spring / 2], DARK);
-    const rim = [[half, 0] as Corner, ...arch.slice().reverse(), [-half, 0] as Corner].map(c => b.at(inside, c, DARK));
-    rim.forEach((v, k) => b.triangle(centre, v, rim[(k + 1) % rim.length], away));
+    fan(b, inside, half, height, DARK, away);
     // The box of the bore behind the facade: its walls and its roof. The bore runs on through it.
     const outer = half + WALL_M;
     for (const side of [1, -1]) b.strip(face, back, [side * outer, -SINK_M], [side * outer, top], body, [side, 0]);
