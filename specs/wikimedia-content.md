@@ -137,9 +137,12 @@ remain separate from peak node ids and summit coordinates. Peak records never en
 service-place query collection. Regional clipping selects associations without changing the subject
 identity.
 
-The device projection contains bounded short text, required attribution and 216 × 240 RGB222 images
-under the OBCM contracts. It works offline. The planner projection contains selected subject
-identity, location, category, article text and provenance, online image references and required
+The article text is the first sentence of the lead, and the second sentence when both fit the
+device pages. The device projection contains this text as at most four pages, wrapped between
+words to the device line, required attribution and 216 × 240 RGB222 images under the OBCM
+contracts. It works offline. The planner projection contains selected subject identity, location,
+category, the same text as one paragraph without the device line and page breaks
+([planner-release.md](planner-release.md)), provenance, online image references and required
 credits. Routing data and downloaded iOS routing maps contain no image payload. Offline planner
 detail retains useful text and explains an unavailable photo. Both projections derive from the same
 selected inputs and policy.

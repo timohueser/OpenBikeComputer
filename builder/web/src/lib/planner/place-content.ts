@@ -1,7 +1,8 @@
 export interface ContentAttribution { source_url: string; revision: string; license_url: string }
 export interface ArticleVariant {
     language: string;
-    text_pages: string[];
+    /** The article text as one paragraph. */
+    text: string;
     attribution: ContentAttribution;
 }
 export interface PlaceContent {

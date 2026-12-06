@@ -14,7 +14,7 @@ use bt_hci::event::le::{LeEventKind, LeEventPacket, LeLongTermKeyRequest};
 use bt_hci::event::{EncryptionChangeV1, EncryptionKeyRefreshComplete, EventKind, EventPacket};
 #[cfg(feature = "central")]
 use bt_hci::param::BdAddr;
-use bt_hci::param::{ConnHandle, DisconnectReason, EncryptionEnabledLevel, LeConnRole};
+use bt_hci::param::{ConnHandle, EncryptionEnabledLevel, LeConnRole};
 use bt_hci::FromHciBytes;
 pub use crypto::{IdentityResolvingKey, LongTermKey};
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
@@ -1008,18 +1008,11 @@ impl<'d> SecurityManager<'d> {
         match event.kind {
             LeEventKind::LeLongTermKeyRequest => {
                 let event_data = LeLongTermKeyRequest::from_hci_bytes_complete(event.data)?;
-                let handle = event_data.handle;
-                let queued = self.try_send_event(SecurityEventData::SendLongTermKey(
-                    handle,
+                self.try_send_event(SecurityEventData::SendLongTermKey(
+                    event_data.handle,
                     event_data.encrypted_diversifier,
                     event_data.random_number,
-                ));
-                // An unanswered request would hold the link until it times out.
-                if queued.is_err() {
-                    warn!("[security manager] No room for the long term key request of {:?}", handle);
-                    let reason = DisconnectReason::RemoteDeviceTerminatedConnLowResources;
-                    connections.request_handle_disconnect(handle, reason);
-                }
+                ))?;
             }
             _ => (),
         }
@@ -1047,7 +1040,7 @@ impl<'d> SecurityManager<'d> {
         };
 
         if let Some((handle, status, encrypted)) = encryption_event {
-            let res = match status.to_result() {
+            match status.to_result() {
                 Ok(()) => {
                     trace!("[smp] Encryption event (encrypted={})", encrypted);
                     connections.with_connected_handle(handle, |storage| {
@@ -1060,7 +1053,7 @@ impl<'d> SecurityManager<'d> {
                         );
                         let _ = self.handle_security_error(connections, storage, &res);
                         res
-                    })
+                    })?;
                 }
                 Err(error) => {
                     error!("[security manager] Encryption event error {:?}", error);
@@ -1072,13 +1065,8 @@ impl<'d> SecurityManager<'d> {
                             storage,
                         );
                         Ok(())
-                    })
+                    })?;
                 }
-            };
-            // The error belongs to this link: it ends the link, not the host.
-            if let Err(e) = res {
-                warn!("[security manager] Encryption event for {:?} failed: {:?}", handle, e);
-                connections.request_handle_disconnect(handle, DisconnectReason::AuthenticationFailure);
             }
         }
         Ok(())

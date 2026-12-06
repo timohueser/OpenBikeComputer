@@ -10,7 +10,7 @@ import {openingHours} from '../hours.mjs';
 import {validateInput} from '../validation.mjs';
 
 const attribution={source_url:'https://en.wikipedia.org/?oldid=12',revision:'12',license_url:'https://creativecommons.org/licenses/by-sa/4.0/',original_notices:{large:'excluded'}};
-const article={default_language:'de',variants:[{language:'en',text_pages:['A short article.'],attribution}],
+const article={default_language:'de',variants:[{language:'en',text_pages:['A castle\nabove the','valley. It\nis old.'],attribution}],
   photo:{online_url:'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Castle.jpg/500px-Castle.jpg',
     credit:['Castle','A photographer','CC BY-SA 4.0','Commons'],attribution,
     file_identity:{filename:'Castle.jpg',page_id:5},page_revision:12,file_revision:{timestamp:'2025-01-01T00:00:00Z',sha1:'abc'},
@@ -65,7 +65,7 @@ search_shard(source,lookup,Path(sys.argv[2])/'shard.sqlite',[7,47,9,49],meta)
     assert.ok(!castles.results.some(p=>p.source==='Q3'));
     const selected=await answerQuery(db,{q:'',source:'Q2',view:[7,47,9,49]},never,hours);
     validateInput({q:'',source:'Q2',view:[7,47,9,49]});
-    assert.deepEqual(selected.results[0].content.variants[0].text_pages,['A short article.']);
+    assert.deepEqual(Object.keys(selected.results[0].content.variants[0]).sort(),['attribution','language','text']);
     assert.deepEqual(selected.results[0].content.photo.credit,article.photo.credit);
     assert.ok(!JSON.stringify(selected).includes('device-only'));
     assert.ok(!JSON.stringify(selected).includes('original_notices'));
@@ -73,7 +73,7 @@ search_shard(source,lookup,Path(sys.argv[2])/'shard.sqlite',[7,47,9,49],meta)
       const peak=(await answerQuery(db,{q:'',source:`n${id}`,view:[7,47,9,49]},never,hours)).results[0];
       assert.equal(peak.lon,id===4?8.03001:8+id/100);
       assert.equal(peak.lat,id===4?48.03001:48+id/100);
-      assert.equal(peak.content.variants[0].text_pages[0],'A short article.');
+      assert.equal(peak.content.variants[0].text,'A castle above the valley. It is old.');
     }
     assert.equal((await answerQuery(db,{q:'Peak',view:[7,47,9,49]},never,hours)).results.length,2);
   } finally {db?.close();rmSync(directory,{recursive:true,force:true});}

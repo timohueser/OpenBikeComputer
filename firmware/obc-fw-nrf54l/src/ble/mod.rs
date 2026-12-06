@@ -521,8 +521,8 @@ async fn link_control(
 /// manager's [`sensors::ScanEventHandler`] parses each report here. The handler is inert unless the
 /// manager has a scan armed.
 ///
-/// The runner returns only on an error of the whole stack: the vendored host ends a link for an
-/// error of that link. It cannot start again over its old state, so the device resets.
+/// The runner returns on any error, also one that concerns a single link. It cannot start again
+/// over its old state, so the device resets.
 async fn host_task<C: Controller, P: PacketPool>(mut runner: Runner<'_, C, P>) -> ! {
     let result = runner.run_with_handler(&sensors::ScanEventHandler).await;
     defmt::error!("ble: host runner ended: {:?}, resetting", defmt::Debug2Format(&result));
