@@ -4,7 +4,7 @@ import { Stamps, type BakedNodes } from './stamps';
 import { stampRank } from './terrain';
 import type { Node } from './lod';
 import type { Request } from './stamp-worker';
-import { BUDGETS } from '../budget';
+import { BUDGETS, MiB } from '../budget';
 
 const WORKER = { ...EMPTY_MESHES, anchors: new ArrayBuffer(4) };
 const name = ({ level, x, y }: Node) => `${level}/${x}/${y}`;
@@ -91,6 +91,23 @@ describe('the stamp requests', () => {
         stamps.send(node => node.x);
         for (let i = 0; i < 40 && (stamps.loading || nodes.some(node => !stamps.known(node))); i++) await settle();
         expect(nodes.filter(node => !stamps.known(node)?.meshes)).toEqual([]);
+    });
+
+    it('keep the nodes of a still view past the cap, so that its frames ask for each node once and then know all', async () => {
+        const { jobs } = fakeWorker();
+        // Room for three nodes of no bytes but their entry's 64; the view reads five.
+        const budget = { ...BUDGETS.phone, caps: { ...BUDGETS.phone.caps, nodes: (3 * 64) / MiB } };
+        const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, undefined, undefined, budget);
+        const nodes = Array.from({ length: 5 }, (_, i) => ({ level: L12.level, x: L12.x + i, y: L12.y }));
+        const frame = async () => {
+            const known = nodes.filter(node => stamps.get(node)).length;
+            stamps.send(() => 0);
+            await settle();
+            return known;
+        };
+        for (let i = 0; i < 6; i++) await frame();
+        expect([await frame(), await frame()]).toEqual([nodes.length, nodes.length]);
+        expect(jobs).toEqual(nodes.map(node => `stamps ${name(node)}`));
     });
 });
 
