@@ -1849,13 +1849,12 @@ fn the_shipped_dusk_skin_is_a_presentation_only_night_restyle() {
     assert_ne!(dusk.marker_color, default.marker_color, "red vanishes on a dark ground; dusk re-picks the marker");
     for (d, s) in dusk.styles.iter().zip(&default.styles) {
         assert_eq!(d.feature_type, s.feature_type);
-        // The skin split lets a skin restate every presentation value in the record, but this one
-        // deliberately recolors only: geometry-shaping stays visually identical to the day map, so a
-        // rider switching skins at dusk sees the same map, re-lit. The flag bits are in the tuple
-        // for that reason — a dusk contour that lost `fixed_width` would be a different drawing.
+        // A skin may restate every presentation value in the record. Dusk recolours and sets a few
+        // stroke widths, but keeps the day map's draw order, priorities, dashes and terrain layer,
+        // so a rider switching skins at dusk sees the same features stacked the same way.
         assert_eq!(
-            (d.weight, d.z_index, d.priority, d.line_style, d.fixed_width, d.terrain_layer),
-            (s.weight, s.z_index, s.priority, s.line_style, s.fixed_width, s.terrain_layer),
+            (d.z_index, d.priority, d.line_style, d.terrain_layer),
+            (s.z_index, s.priority, s.line_style, s.terrain_layer),
             "{}",
             d.feature_type
         );
