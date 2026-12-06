@@ -4,7 +4,7 @@ import { Stamps, type BakedNodes } from './stamps';
 import { stampRank } from './terrain';
 import type { Node } from './lod';
 import type { Request } from './stamp-worker';
-import { BUDGETS } from '../budget';
+import { BUDGETS, MiB } from '../budget';
 
 const WORKER = { ...EMPTY_MESHES, anchors: new ArrayBuffer(4) };
 const name = ({ level, x, y }: Node) => `${level}/${x}/${y}`;
@@ -91,6 +91,33 @@ describe('the stamp requests', () => {
         stamps.send(node => node.x);
         for (let i = 0; i < 40 && (stamps.loading || nodes.some(node => !stamps.known(node))); i++) await settle();
         expect(nodes.filter(node => !stamps.known(node)?.meshes)).toEqual([]);
+    });
+});
+
+describe('the stamped-node cache', () => {
+    it('keeps the nodes of a still view past its cap, and evicts them once the view reads others', async () => {
+        const { jobs } = fakeWorker();
+        // Room for three nodes of no bytes but their entry's 64; each view reads five.
+        const budget = { ...BUDGETS.phone, caps: { ...BUDGETS.phone.caps, nodes: (3 * 64) / MiB } };
+        const stamps = new Stamps(async () => new ArrayBuffer(8), () => {}, new AbortController().signal, undefined, undefined, budget);
+        const row = (y: number) => Array.from({ length: 5 }, (_, i) => ({ level: L12.level, x: L12.x + i, y }));
+        const nodes = row(L12.y), others = row(L12.y + 1);
+        // `after` is read after the frame's `send`, before its arrivals, as the probe reads the water under the eye.
+        const frame = async (view: Node[], after?: Node) => {
+            const known = view.filter(node => stamps.get(node)).length;
+            stamps.send(() => 0);
+            if (after) stamps.known(after);
+            await settle();
+            return known;
+        };
+        for (let i = 0; i < 6; i++) await frame(nodes);
+        expect([await frame(nodes), await frame(nodes)]).toEqual([nodes.length, nodes.length]);
+        expect(jobs).toEqual(nodes.map(node => `stamps ${name(node)}`));
+        // A turn to the others and back: the others' arrivals evict the first five but the one read after the send.
+        await frame(others, nodes[0]);
+        for (let i = 0; i < 5; i++) await frame(others);
+        for (let i = 0; i < 6; i++) await frame(nodes);
+        expect(jobs).toEqual([...nodes, ...others, ...nodes.slice(1)].map(node => `stamps ${name(node)}`));
     });
 });
 

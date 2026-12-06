@@ -204,7 +204,8 @@ fn placements(vp: &Viewport, cache: &SettlementCache, place: &mut PointPlacement
     let (w, h) = (vp.w as i32, vp.h as i32);
     // Sort small indices, so the held set keeps the order the query gave it.
     let mut order: Vec<u8, MAX_CANDIDATES> = (0..cache.items.len() as u8).collect();
-    order.sort_unstable_by_key(|&i| rank(&cache.items[usize::from(i)]));
+    let key = |i: u8| rank(&cache.items[usize::from(i)]);
+    crate::sort::sort_unstable_dyn(&mut order, &|a, b| key(*a).cmp(&key(*b)));
 
     let mut placed = Vec::new();
     for i in order {
