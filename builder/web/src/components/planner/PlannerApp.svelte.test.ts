@@ -40,7 +40,7 @@ vi.mock('../../lib/library/store', () => ({
             return savedPlan = plan;
         }
         async draft(id: string) { return stored.has('draft') ? { id, updatedAt: 0, trip: JSON.parse(stored.get('draft')!) } : undefined; }
-        async newestUnstoredDraft() { return undefined; }
+        async unstoredDrafts() { return []; }
         // The page writes the open state of the trip here at each change.
         async saveDraft(draft: { trip: unknown }) { stored.set('draft', JSON.stringify(draft.trip)); }
         async removeDraft() { stored.delete('draft'); }
@@ -364,6 +364,7 @@ describe('planner app transitions', () => {
         await vi.waitFor(() => expect(document.querySelector('dialog h2')?.textContent).toBe('Save changes to ‘To Finish’?'));
         button('Discard').click();
         await vi.waitFor(() => expect(document.body.textContent).toContain('Where would you like to ride?'));
+        expect(stored.has('draft')).toBe(false);
         expect(window.confirm).not.toHaveBeenCalled();
         expect(document.body.textContent).toContain('Where would you like to ride?');
         expect(button('Undo').disabled).toBe(true);
@@ -1088,7 +1089,7 @@ describe('planner side panel', () => {
     it('makes the side panel with the preferences line inert while the planner is busy', async () => {
         await startApp();
         let finish!: () => void;
-        vi.spyOn(Library.prototype, 'newestUnstoredDraft').mockReturnValue(new Promise(resolve => finish = () => resolve(undefined)));
+        vi.spyOn(Library.prototype, 'setState').mockReturnValue(new Promise(resolve => finish = () => resolve(undefined)));
         await chooseMore('New route');
         await vi.waitFor(() => expect(preferencesLine().closest('[inert]')?.getAttribute('aria-label')).toBe('Trip planning'));
         finish();

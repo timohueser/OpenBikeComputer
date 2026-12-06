@@ -3,7 +3,7 @@
     import Menu from '../../lib/ui/Menu.svelte';
     import { planTitle, type Trip } from '../../lib/planner/editor';
 
-    let { trip, name, stored, changed, canSave, canUndo, canRedo, onUndo, onRedo, onSave, onRename, more, ready }: {
+    let { trip, name, stored, changed, canSave, canUndo, canRedo, onUndo, onRedo, onSave, onRename, onDiscard, more, ready }: {
         trip: Trip;
         name: string;
         /** The route has a record in the library: its title renames it, and with no changes it is "Saved". */
@@ -17,6 +17,7 @@
         onRedo: () => void;
         onSave: () => void;
         onRename: () => void;
+        onDiscard: () => void;
         /** The items of the "More" menu. */
         more: { label: string; disabled?: boolean; rule?: boolean; run: () => void }[];
     } = $props();
@@ -26,7 +27,10 @@
 </script>
 
 <div class="trip-bar" inert={!ready}>
-    <h1>{#if stored}<button type="button" class="rename" {title} aria-haspopup="dialog" onclick={onRename}>{title}</button>{:else}<span {title}>{title}</span>{/if}</h1>
+    <div class="title">
+        <h1>{#if stored}<button type="button" class="rename" {title} aria-haspopup="dialog" onclick={onRename}>{title}</button>{:else}<span {title}>{title}</span>{/if}</h1>
+        {#if stored && changed}<p class="unsaved">Unsaved changes<span aria-hidden="true">·</span><button type="button" aria-label="Discard unsaved changes" onclick={onDiscard}>Discard</button></p>{/if}
+    </div>
     <div class="actions">
         <button type="button" class="icon" disabled={!canUndo} onclick={onUndo} aria-label="Undo" title="Undo"><Icon name="undo" /></button>
         <button type="button" class="icon" disabled={!canRedo} onclick={onRedo} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
@@ -77,6 +81,27 @@
         text-align: left;
     }
     .rename:hover { background: var(--parchment-2); }
+    .title { min-width: 0; }
+    .unsaved {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 1px 0 0;
+        font-size: 12px;
+        color: var(--ink-soft);
+    }
+    .unsaved button {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        cursor: pointer;
+    }
+    .unsaved button:hover { color: var(--ink); }
     .save {
         display: flex;
         align-items: center;
