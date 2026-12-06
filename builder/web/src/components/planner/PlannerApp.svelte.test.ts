@@ -40,7 +40,7 @@ vi.mock('../../lib/library/store', () => ({
             return savedPlan = plan;
         }
         async draft(id: string) { return stored.has('draft') ? { id, updatedAt: 0, trip: JSON.parse(stored.get('draft')!) } : undefined; }
-        async newestUnstoredDraft() { return undefined; }
+        async unstoredDrafts() { return []; }
         // The page writes the open state of the trip here at each change.
         async saveDraft(draft: { trip: unknown }) { stored.set('draft', JSON.stringify(draft.trip)); }
         async removeDraft() { stored.delete('draft'); }
@@ -53,7 +53,7 @@ vi.mock('../../lib/library/store', () => ({
 }));
 // The line of the stored plan, from its start to its finish with two bends.
 const routeLine: Coordinate[] = [[7.6, 47.56], [7.7, 47.36], [7.55, 47.06], [7.6, 46.76]];
-const tilePlace: Place = { id: 'poi-123', kind: 'place', label: 'Tile camp', category: 'camp', description: 'Campsite', coordinate: coordinateAt(routeLine, .25) };
+const tilePlace: Place = { id: 'poi-123', kind: 'place', label: 'Tile camp', category: 'camp', description: '', coordinate: coordinateAt(routeLine, .25) };
 
 beforeEach(() => {
     stored.clear();
@@ -320,20 +320,6 @@ describe('planner app transitions', () => {
         expect(document.querySelector('[data-slot="where"]')?.textContent).toContain('In this map view');
     });
 
-    it('says that a reorder cleared shapes only when it removed a shaping point', async () => {
-        const [start, finish] = testTrip().points;
-        const stop = (id: string, label: string, lat: number) => ({ id, kind: 'waypoint', label, coordinate: [7.6, lat] });
-        stored.set('trip', JSON.stringify({ ...emptyTrip('route'), routeOrder: ['a', 'b', 'c', 'shape'], points: [
-            start, stop('a', 'A', 47.4), stop('b', 'B', 47.2), stop('c', 'C', 47), { id: 'shape', kind: 'via', label: 'Shaping point', coordinate: [7.6, 46.9] }, finish,
-        ] }));
-        await startApp(); await tick();
-        const status = () => document.querySelector('.status-line')?.textContent;
-        button('Reorder A').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await tick();
-        expect(status()).toContain('Stops reordered');
-        button('Reorder C').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); await tick();
-        expect(status()).toContain('Shapes cleared on the changed legs');
-    });
-
     it.each(['route', 'trip'] as const)('creates and clears a %s without routing incomplete drafts', async mode => {
         stored.set('trip', JSON.stringify(emptyTrip(mode)));
         const calculate = vi.spyOn(routing, 'calculateLine').mockRejectedValue(new Error('Routing service offline'));
@@ -364,6 +350,7 @@ describe('planner app transitions', () => {
         await vi.waitFor(() => expect(document.querySelector('dialog h2')?.textContent).toBe('Save changes to ‘To Finish’?'));
         button('Discard').click();
         await vi.waitFor(() => expect(document.body.textContent).toContain('Where would you like to ride?'));
+        expect(stored.has('draft')).toBe(false);
         expect(window.confirm).not.toHaveBeenCalled();
         expect(document.body.textContent).toContain('Where would you like to ride?');
         expect(button('Undo').disabled).toBe(true);
@@ -849,9 +836,8 @@ describe('planner app transitions', () => {
         expect(document.querySelector('.trip-bar')).toBeNull();
         expect(document.activeElement?.textContent).toBe('Planner');
         button('Open in planner').click();
-        await vi.waitFor(() => expect(document.querySelector('.status-line')?.textContent).toContain('Route opened'));
+        await vi.waitFor(() => expect(document.querySelector('.trip-bar h1')?.textContent).toBe('Coast'));
         expect(document.querySelector('.compare')).toBeNull();
-        expect(document.querySelector('.trip-bar h1')?.textContent).toBe('Coast');
         expect(document.activeElement).toBe(document.querySelector('.trip-bar .menu > button'));
     });
 
@@ -942,7 +928,6 @@ describe('planner app transitions', () => {
         button('Campsites').click(); await tick();
         expect(openTitle()).not.toContain('Tile town');
         expect(JSON.parse(written()!).stay).toEqual(['hut', 'hostel', 'hotel', 'shelter']);
-        expect(document.querySelector('.status-line')?.textContent).toContain('Sleeping in huts, hostels, hotels, shelters');
         expect(preferencesLine().textContent?.trim()).toBe('Route preferences: Touring bike · Balanced · Moderate pace · Huts, Hostels, Hotels, Shelters');
         // All kinds on is any place: the plan stores no choice, and the line names none.
         button('Campsites').click(); await tick();
@@ -956,23 +941,20 @@ describe('planner app transitions', () => {
         const shapes = () => [...document.querySelectorAll('[aria-label="Route shape"] [role="radio"]')]
             .map(radio => [radio.getAttribute('aria-checked'), radio.textContent?.trim(), radio.getAttribute('aria-label')]);
         const route = () => { const trip = JSON.parse(written()!); return [trip.loop, ...trip.points.map((p: { kind: string; turnaround?: true }) => [p.kind, p.turnaround])]; };
-        const status = () => document.querySelector('.status-line')?.textContent;
         const open = route();
         expect(shapes()).toEqual([['true', 'One way', null], ['false', '', 'There and back']]);
         button('There and back').click(); await tick();
         expect(shapes()).toEqual([['false', '', 'One way'], ['true', 'There and back', null]]);
         expect(route()).toEqual([true, ['start', true], ['waypoint', true]]);
-        expect(status()).toContain('There and back · the route returns the same way');
         button('Undo').click(); await tick();
         expect(route()).toEqual(open);
         button('Redo').click(); await tick();
         button('One way').click(); await tick();
         expect(route()).toEqual(open);
-        expect(status()).toContain('One way · the route ends at the far point');
         // The chosen shape does nothing.
         const edits = vi.mocked(routing.calculateLine).mock.calls.length;
         button('One way').click(); await tick();
-        expect([status(), vi.mocked(routing.calculateLine).mock.calls.length]).toEqual([expect.stringContaining('One way · '), edits]);
+        expect(vi.mocked(routing.calculateLine).mock.calls.length).toBe(edits);
     });
 
     it('opens a night of the timeline in the day list and sets the start date in the trip row', async () => {
@@ -1088,7 +1070,7 @@ describe('planner side panel', () => {
     it('makes the side panel with the preferences line inert while the planner is busy', async () => {
         await startApp();
         let finish!: () => void;
-        vi.spyOn(Library.prototype, 'newestUnstoredDraft').mockReturnValue(new Promise(resolve => finish = () => resolve(undefined)));
+        vi.spyOn(Library.prototype, 'setState').mockReturnValue(new Promise(resolve => finish = () => resolve(undefined)));
         await chooseMore('New route');
         await vi.waitFor(() => expect(preferencesLine().closest('[inert]')?.getAttribute('aria-label')).toBe('Trip planning'));
         finish();

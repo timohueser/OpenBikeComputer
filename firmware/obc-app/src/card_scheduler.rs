@@ -253,6 +253,8 @@ pub(crate) struct CardCtx<'a> {
     /// First-use setup or a confirmed factory reset is running. The upload prompt, which opens
     /// routes and rides, waits for it to end.
     pub(crate) in_setup: bool,
+    /// A search holds the map still, so a notice on the map is not drawn yet.
+    pub(crate) map_frozen: bool,
 }
 
 /// The named pending slots plus the one sweep. One slot per family and no untyped queue, so what is
@@ -372,7 +374,7 @@ impl CardScheduler {
             changed |= self.deliver(row, stack, ctx);
         }
         if !ctx.hold_charging {
-            changed |= expire_upload(stack, ctx.now_ms);
+            changed |= expire_upload(stack, ctx);
         }
         changed
     }
@@ -632,10 +634,14 @@ fn on_riding_page(stack: &Stack, ctx: &CardCtx) -> bool {
 
 /// A timeout is a dismissal: an upload card past its deadline is removed exactly as Back would
 /// remove it, and nothing else changes. The deadline is the screen's, which is also what armed the
-/// timed wake that got a parked device to this line.
-fn expire_upload(stack: &mut Stack, now_ms: u32) -> bool {
+/// timed wake that got a parked device to this line. The route-updated notice draws on the map, so
+/// while a search freezes the map its window starts again each pass: the rider gets all of it.
+fn expire_upload(stack: &mut Stack, ctx: &CardCtx) -> bool {
     let Some(i) = find(stack, CardKind::Upload) else { return false };
-    if !upload_expired(&stack[i], now_ms) {
+    if let (true, Screen::RouteUpdated(s)) = (ctx.map_frozen, &mut stack[i]) {
+        s.restart(ctx.now_ms);
+    }
+    if !upload_expired(&stack[i], ctx.now_ms) {
         return false;
     }
     let _ = stack.remove(i);

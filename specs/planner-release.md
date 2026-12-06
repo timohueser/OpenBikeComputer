@@ -86,13 +86,15 @@ validated Wikipedia title redirects. Search results deduplicate their `landmark_
 without a match uses its Wikidata identity and prepared coordinate. Peak articles join by OSM node
 id. Distinct summits that share an article stay distinct places.
 
-Content contains `default_language` and `variants`. Each variant contains `language`, `text_pages`,
-and `attribution` (`source_url`, string `revision`, `license_url`). Optional `photo` contains
-`online_url`, four complete `credit` strings, those attribution fields, `file_identity` (`filename`,
-`page_id`), `page_revision`, and `file_revision` (`timestamp`, `sha1`). `online_url` is the canonical
-500 px thumbnail URL of [wikimedia-content.md](wikimedia-content.md). Missing photo identity
-fields are null. Content excludes original notice envelopes, device paths, hashes, byte counts, and
-image payloads. Grid shards retain the content of their selected places.
+Content contains `default_language` and `variants`. Each variant contains `language`, `text`,
+and `attribution` (`source_url`, string `revision`, `license_url`). `text` is the article text of
+the device as one paragraph: its one or two complete sentences, with single spaces and no line or
+page break. Optional `photo` contains `online_url`, four complete `credit` strings, those
+attribution fields, `file_identity` (`filename`, `page_id`), `page_revision`, and `file_revision`
+(`timestamp`, `sha1`). `online_url` is the canonical 500 px thumbnail URL of
+[wikimedia-content.md](wikimedia-content.md). Missing photo identity fields are null. Content
+excludes original notice envelopes, device pages, device paths, hashes, byte counts, and image
+payloads. Grid shards retain the content of their selected places.
 
 Planner details select English, then the prepared default language. Photo details make one bounded
 Commons metadata request when opened. A photo appears only when its page identity, description

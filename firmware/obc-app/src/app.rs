@@ -1989,7 +1989,9 @@ impl App {
         }
         let arrival = self.arrival_view();
         let in_setup = self.settings.in_setup() || self.factory_reset_pending();
-        self.ui.run_card_sweep(&self.catalogs, self.recorder.recording(), self.state.pan.is_some(), arrival, in_setup);
+        let frozen = self.reroute_freeze_active();
+        let pan = self.state.pan.is_some();
+        self.ui.run_card_sweep(&self.catalogs, self.recorder.recording(), pan, arrival, in_setup, frozen);
         if self.ui.stack.iter().any(|s| matches!(s, Screen::Journey(_))) || self.ui.find.resume_offer {
             self.ui.find.review = self.assistant_review_status();
             self.ui.find.resume_route = self
@@ -5217,6 +5219,28 @@ mod tests {
             }),
             "…and the identical route index re-queries against the new bytes"
         );
+    }
+
+    /// The route-updated notice draws on the map, so its 30 s start once a frozen map can show it.
+    #[test]
+    fn the_route_updated_window_starts_when_the_frozen_map_draws_again() {
+        let mut app = App::new(AppState::new(0, 0, 1.0));
+        app.test_start_ride();
+        app.set_routes_with_ids(&[summary("East")], &[10]);
+        app.activate_route(0);
+        app.on_route_uploaded(10, true, None);
+        assert!(matches!(app.top_screen(), Screen::RouteUpdated(_)));
+
+        app.debug_set_plan_live(true);
+        assert!(app.reroute_freeze_active());
+        app.advance_animations(InputClock(40_000));
+        assert!(matches!(app.top_screen(), Screen::RouteUpdated(_)), "an unseen notice does not expire");
+
+        app.debug_set_plan_live(false);
+        app.advance_animations(InputClock(69_000));
+        assert!(matches!(app.top_screen(), Screen::RouteUpdated(_)), "the window runs from the thaw");
+        app.advance_animations(InputClock(70_000));
+        assert!(!matches!(app.top_screen(), Screen::RouteUpdated(_)), "…and ends 30 s after it");
     }
 
     #[test]

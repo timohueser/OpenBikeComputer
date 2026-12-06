@@ -8,9 +8,9 @@
 //! When that removal fails, the card comes back in a terminal mode instead of repeating the
 //! attempt: Repair failed offers one more guarded Retry, and Card needs service offers none,
 //! because there is no safe object-level repair. Each terminal mode carries a labelled exit,
-//! Cancel or OK, because the rider must see a way out. The global escape stays refused and Back stays inert, so
-//! the card cannot be dismissed by accident. An unfinished first-use setup opens on its saved step
-//! once the card is answered.
+//! Cancel or OK, because the rider must see a way out, and Back does the same. The global escape
+//! stays refused, and on a card that asks for a decision Back stays inert. An unfinished first-use
+//! setup opens on its saved step once the card is answered.
 
 use core::fmt::Write;
 
@@ -186,15 +186,18 @@ impl RideRecoveryScreen {
                 cx.recorder.continue_recovered();
                 answered(Transition::Root(Screen::Map(MapScreen::new())), cx.settings)
             }
-            // The only way out of a terminal mode. The decision waits for the rider.
+            // The only way out of a terminal mode, and Back takes it too. The decision waits.
             (Gesture::Press, Row::Leave | Row::Ok) => answered(Transition::Home, cx.settings),
+            (Gesture::Back, _) if rows.iter().any(|r| matches!(r, Row::Leave | Row::Ok)) => {
+                answered(Transition::Home, cx.settings)
+            }
             (Gesture::Hold, Row::Discard | Row::Retry) => {
                 cx.recorder.request(RecorderIntent::Discard);
                 cx.activity.mode = crate::activity::Mode::Idle;
                 cx.navigator.suspend_for_recording_recovery();
                 answered(Transition::Home, cx.settings)
             }
-            // Press on a guarded row is deliberately inert, and Back cannot bypass the decision.
+            // Press on a guarded row is deliberately inert, and Back cannot skip a decision.
             _ => Transition::None,
         }
     }
@@ -367,6 +370,12 @@ mod tests {
             handle(&mut screen, &mut activity, &mut rec, &mut navigator, Gesture::Back),
             Transition::None
         ));
+        let mut failed = RideRecoveryScreen::new(RecoveryMode::RepairFailed);
+        assert!(matches!(
+            handle(&mut failed, &mut activity, &mut rec, &mut navigator, Gesture::Back),
+            Transition::Home
+        ));
+        assert_eq!(rec.test_take_intent(), None, "Back is Cancel: nothing is removed");
     }
 
     #[test]

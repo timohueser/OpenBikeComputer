@@ -37,7 +37,7 @@
     import type { RoutePlan, StageEnd } from '../../lib/planner/signed-route-plan';
     import type { CatalogRecord } from '../../lib/planner/signed-routes';
     import LibraryPanel from './PlanLibrary.svelte';
-    import { savedWhen, type Plan } from '../../lib/planner/library';
+    import type { Plan } from '../../lib/planner/library';
     import type { Library } from '../../lib/library/store';
     import { PlanSession } from '../../lib/planner/plan-session.svelte';
     import { router } from '../../lib/router.svelte';
@@ -47,7 +47,7 @@
         insertPoint, maxRidingDays, partDays, planTitle, nightOrderConflicts, dragPointOut,
         orderedRoutePoints, pinNight, pinNights, planView, daySegments, reorderPoint, replacePoint, startLoopHere,
         setDrawnLeg, setLegMode, setSplit, setEndpoint, removeRoutePoint, endpointLabel,
-        type Day, type LegMode, type Place, type PlaceRef, type PointKind, type RoutePoint, type Trip,
+        type Day, type LegMode, type Place, type PlaceRef, type RoutePoint, type Trip,
     } from '../../lib/planner/editor';
     import { coordinateAt, cumulative, nearestProgress, routeSlice, type Coordinate } from '../../lib/planner/geo';
     import { placeChoice } from '../../lib/planner/place-choice.svelte';
@@ -63,7 +63,7 @@
     import { containing, weekOf } from '../../lib/planner/week';
     import { placeDetails, withDetails, type QueryChange, type SearchPlace, type SearchState, type SearchContext, type Where } from '../../lib/planner/search/types';
     import { placeSource } from '../../lib/planner/place-index';
-    import { asPlace, category, sleepCategory, stayKind, stayOptions } from '../../lib/planner/search/presentation';
+    import { asPlace, category, sleepCategory, stayKind } from '../../lib/planner/search/presentation';
     import { applyQueryChanges, placeChange, placeCheck } from '../../lib/planner/search/actions';
     import type { MapPoint, MapSegment, MapTown } from '../../lib/planner/map-types';
     import { appearance } from '../../lib/theme.svelte';
@@ -112,7 +112,7 @@
     // The surface row shows the unknown surface and the pushing; only what no other part shows stands here.
     const routingMessage = $derived(session.dragging ? session.previewStatus : currentRoute
         ? [currentRoute.unroutedKm && `${distance(currentRoute.unroutedKm)} manual / access unverified`, currentRoute.unknownElevationKm && 'elevation incomplete'].filter(Boolean).join(' · ')
-        : routingStatus);
+        : '');
     // The compare screen of saved routes replaces the trip bar and the planner below it.
     let comparing = $state(false);
 
@@ -195,9 +195,8 @@
     /** What the last action on a place of the search changed, for the slots that listed the place, until the next edit,
      * and the way back to Explore and the shown week before it, which its "Undo" brings back. */
     let searchDone = $state.raw<{ text: string; slots: Slots; view: { exploreBack: unknown; weekStart: number; restedStart: number } } | null>(null);
-    let message = $state(`Plan a ride in ${config.name}`);
-    // The status line offers Undo after "Discard changes", until the next change.
-    let statusUndo = $state<(() => void) | null>(null);
+    // A failure, a limit or a slow import that the rider should know of, until the next edit.
+    let notice = $state('');
     // The open window of a save, a copy, a rename or the question before another route replaces the open one.
     let asking = $state<{ mode: SaveMode; answer: (answer: SaveAnswer) => void } | null>(null);
     let visibleRange = $state<[number, number] | null>(null);
@@ -384,11 +383,10 @@
         setKinds: (night, kinds) => {
             const { [night]: _, ...others } = trip.nightStay ?? {}, stay = trip.stay ?? allStay;
             const same = !kinds || (kinds.length === stay.length && kinds.every(kind => stay.includes(kind)));
-            commit({ ...trip, nightStay: same ? others : { ...others, [night]: kinds } }, same ? `Night ${night} follows the trip`
-                : `Night ${night}: ${stayOptions.filter(option => kinds.includes(option.kind)).map(option => option.label.toLowerCase()).join(', ')}`);
+            commit({ ...trip, nightStay: same ? others : { ...others, [night]: kinds } });
         },
-        release: night => { commit(releaseNight(trip, night), `Night ${night} is a suggestion again`); stopChoosing(); },
-        join: night => { commit(joinDays(trip, night), `Days ${night} and ${night + 1} joined`); stopChoosing(); },
+        release: night => { commit(releaseNight(trip, night)); stopChoosing(); },
+        join: night => { commit(joinDays(trip, night)); stopChoosing(); },
         around: night => {
             if (proposals.has(night)) return proposals.get(night);
             const end = days[night - 1].to * total, kinds = nightKinds(trip, night);
@@ -545,7 +543,6 @@
     /** Resets the view after another plan replaced the trip. */
     function opened() {
         exploreBack = undefined;
-        statusUndo = null;
         clearSelection();
         exitSearch();
         showRoute = true;
@@ -608,27 +605,30 @@
         return new Promise(answer => asking = { mode, answer });
     }
 
-    /** Asks before another route replaces a route with changes: "Save" saves it, "Discard" leaves its draft. False at
-     * "Cancel" or a failed save. */
+    /** Asks before another route replaces a route with changes: "Save" saves it, "Discard" deletes its draft, which
+     * would open with the route again. A new route with no points has nothing to save. False at "Cancel" or a failed
+     * save. */
     async function leave(): Promise<boolean> {
         // A save that fails makes the route changed again.
         await session.whenSaved();
-        if (!session.changed || !session.canSave) return true;
-        const answer = await ask('leave');
-        if (answer === false) return true;
+        if (!session.changed) return true;
+        const answer = session.canSave ? await ask('leave') : false;
+        if (answer === false) {
+            await session.discard();
+            return true;
+        }
         // An edit or an Undo during the save leaves the route changed, so it asks again.
         return answer !== null && await session.save(answer) && leave();
     }
 
     async function save() {
         const name = session.stored ? '' : await ask('save');
-        if (typeof name === 'string' && await session.save(name)) message = 'Route saved';
+        if (typeof name === 'string') await session.save(name);
     }
 
     async function saveCopy() {
         const name = await ask('copy');
         if (!name || !await session.saveCopy(name)) return;
-        message = 'Copy saved';
         // The trip bar of the copy is a new one.
         await focusMore();
     }
@@ -640,27 +640,16 @@
 
     async function discard() {
         if (!await session.discard()) return;
-        afterHistory('Changes discarded');
-        statusUndo = undo;
-    }
-
-    async function restoreDraft() {
-        if (await session.restore()) afterHistory('Unsaved changes restored');
-    }
-
-    function dismissDraft() {
-        void session.dismiss();
-        statusUndo = null;
+        afterHistory();
     }
 
     async function openPlan(id: string) {
         if (!await leave()) return;
         if (!await session.open(id)) {
-            if (session.libraryError) message = session.libraryError;
+            if (session.libraryError) notice = session.libraryError;
             return;
         }
         libraryOpen = false;
-        message = 'Route opened';
     }
 
     function deletePlan(plan: Plan) {
@@ -680,14 +669,11 @@
 
     async function importGpx(roads: boolean) {
         if (!await leave()) return;
-        const count = session.gpxLines!.length;
-        if (roads) message = 'Planning on roads…';
+        if (roads) notice = 'Planning on roads…';
         const failed = await session.importGpx(roads, coordinate => map?.placeName(coordinate));
-        if (!failed) return;
-        libraryOpen = false;
-        message = failed.length === 1 ? `${failed[0]} could not be planned on roads, so it keeps the file's line`
-            : failed.length ? `${failed.length} files could not be planned on roads, so they keep the file's line`
-            : count > 1 ? `Trip imported · ${count} days` : 'Route imported';
+        notice = failed?.length === 1 ? `${failed[0]} could not be planned on roads, so it keeps the file's line`
+            : failed?.length ? `${failed.length} files could not be planned on roads, so they keep the file's line` : '';
+        if (failed) libraryOpen = false;
     }
 
     function dragOver(event: DragEvent) {
@@ -703,20 +689,19 @@
         if (files.length) void importFiles(files);
     }
 
-    function commit(next: Trip, description: string) {
+    function commit(next: Trip) {
         session.commit(next);
-        afterEdit(description);
+        afterEdit();
     }
 
-    function afterEdit(description: string) {
+    function afterEdit() {
         if (!hasEndpoints) { expandedDay = null; hoverProgress = null; }
-        message = description;
-        statusUndo = null;
+        notice = '';
         searchDone = null;
     }
 
-    function edit(change: Partial<Trip>, description: string) {
-        commit({ ...trip, ...change }, description);
+    function edit(change: Partial<Trip>) {
+        commit({ ...trip, ...change });
     }
 
     /** Clears the selection and keeps the map mode: a search answer can arrive while the rider draws or picks. */
@@ -739,11 +724,10 @@
         if (expandedDay !== null) expandedDay = night;
     }
 
-    function afterHistory(description: string) {
+    function afterHistory() {
         clearSelection();
         clampNight();
-        message = description;
-        statusUndo = null;
+        notice = '';
         searchDone = null;
         nameVisits(trip);
     }
@@ -768,11 +752,11 @@
     }
 
     function undo() {
-        if (session.undo()) afterHistory('Change undone');
+        if (session.undo()) afterHistory();
     }
 
     function redo() {
-        if (session.redo()) afterHistory('Change restored');
+        if (session.redo()) afterHistory();
     }
 
     function exitSearch() {
@@ -905,33 +889,32 @@
             mapMode = { kind: 'draw', legEndId };
             return;
         }
-        commit(setLegMode(trip, legEndId, mode), mode === 'straight' ? 'Leg set to a straight line' : 'Leg set to routed');
+        commit(setLegMode(trip, legEndId, mode));
     }
 
     async function planSignedRoute(route: CatalogRecord, plan: RoutePlan, explore?: unknown, ends?: StageEnd[]) {
         if (!await leave()) return;
         if (!await session.planSignedRoute(route, plan, coordinate => map?.placeName(coordinate), ends)) {
-            message = `${route.name ?? route.ref} could not be planned. ${session.libraryError}`;
+            notice = `${route.name ?? route.ref} could not be planned. ${session.libraryError}`;
             return;
         }
         exploreBack = explore;
-        message = `${route.name ?? route.ref} planned`;
         map?.fitCoordinates(plan.points);
     }
 
     function closeToStart() {
         clearSelection();
-        commit(closeLoop(trip), 'Loop closed · the route returns to the start');
+        commit(closeLoop(trip));
     }
 
     function insert(legEndId: string, coordinate: Coordinate, dragged = false) {
         clearSelection();
-        commit((dragged ? dragPointOut : insertPoint)(trip, legEndId, coordinate), 'Shaping point inserted');
+        commit((dragged ? dragPointOut : insertPoint)(trip, legEndId, coordinate));
     }
 
     function drawn(legEndId: string, line: Coordinate[]) {
         mapMode = null;
-        commit(setDrawnLeg(trip, legEndId, line), 'Leg drawn');
+        commit(setDrawnLeg(trip, legEndId, line));
     }
 
     // A day end dropped within 2 km of a town with somewhere to sleep moves to that town.
@@ -939,7 +922,7 @@
         const km = progress * total;
         const kinds = nightKinds(trip, number);
         const town = readyStops(number).filter(stop => suits(stop, kinds) && Math.abs(stop.km - km) <= 2).sort((a, b) => Math.abs(a.km - km) - Math.abs(b.km - km))[0];
-        commit(setSplit(trip, session.line, number, town && total ? proposal(town, kinds, km).km / total : progress), town ? `Day ${number} ends in ${town.name}` : 'Day end moved');
+        commit(setSplit(trip, session.line, number, town && total ? proposal(town, kinds, km).km / total : progress));
     }
 
     // A kept night moves to the town and stays kept.
@@ -949,26 +932,25 @@
         const next = days[number - 1].pinned
             ? pinNight(trip, session.line, number, place?.coordinate ?? coordinateAt(coordinates, end.km / total), place?.label ?? stop.name, undefined, place ? placeRef(place) : {})
             : setSplit(trip, session.line, number, end.km / total);
-        commit(next, `Day ${number} ends in ${stop.name}`);
+        commit(next);
         stopChoosing();
         reveal(`night-${number}`, null);
     }
 
     function reorder(id: string, offset: number) {
         const next = reorderPoint(trip, id, offset);
-        const shapes = (plan: Trip) => plan.points.filter(p => p.kind === 'via').length;
-        if (next !== trip) commit(next, shapes(next) < shapes(trip) ? 'Shapes cleared on the changed legs' : 'Stops reordered · changed legs follow roads');
+        if (next !== trip) commit(next);
     }
 
     function keepCampsites() {
         const camps = campsites.map(({ night, place }) => ({ night, coordinate: place.coordinate, label: place.label, place: placeRef(place) }));
         const next = pinNights(trip, session.line, camps);
-        if (next !== trip) commit(next, camps.length === 1 ? `Night ${camps[0].night} at ${camps[0].label}` : 'Suggested campsites kept');
+        if (next !== trip) commit(next);
     }
 
     function splitDayAt(day: Day) {
-        if (evenDays.length >= maxRidingDays) message = `${maxRidingDays} riding days is the most a trip can have`;
-        else commit(splitDay(trip, session.line, day), `Day ${day.number} split in two`);
+        if (evenDays.length >= maxRidingDays) notice = `${maxRidingDays} riding days is the most a trip can have`;
+        else commit(splitDay(trip, session.line, day));
     }
 
     function stopChoosing() {
@@ -981,7 +963,7 @@
         const source = trip.points.find(p => p.kind !== 'night' && p.coordinate[0] === place.coordinate[0] && p.coordinate[1] === place.coordinate[1]);
         const next = pinNight(trip, session.line, sleepDay, place.coordinate, place.label, source?.id, placeRef(place));
         if (next === trip) return;
-        commit(next, `Night ${sleepDay} at ${place.label}`);
+        commit(next);
         stopChoosing();
         clearSelection();
         reveal(`night-${sleepDay}`, null);
@@ -1015,7 +997,7 @@
         const place = selectedPlace ? placeRef(selectedPlace) : { placeKind: source?.placeKind, placeId: source?.placeId };
         const next = pinNight(current, session.line, sleepDay, coordinate, label, pendingSource ?? undefined, place);
         if (next === current) return;
-        commit(next, 'Overnight pinned');
+        commit(next);
         clearSelection();
         reveal(`night-${sleepDay}`, sleepDay);
     }
@@ -1028,11 +1010,9 @@
             autoLabel: autoLabel || undefined, kind };
     }
 
-    const added: Partial<Record<PointKind, string>> = { via: 'Shaping point added', waypoint: 'Visit added', night: 'Overnight pinned', marker: 'Marker added', pass: 'Pass added' };
-
     function addPoint(coordinate: Coordinate, kind: EditableKind) {
         const point = newPoint(coordinate, kind);
-        commit(addClickedPoint(trip, session.line, point), added[kind]!);
+        commit(addClickedPoint(trip, session.line, point));
         clearSelection();
         selectedId = point.id;
         if (kind !== 'via') reveal(point.id, dayOf(point.coordinate));
@@ -1043,7 +1023,7 @@
      * after it. The stop stays lit until the pointer lights another one or the next click. */
     function addVisit(place: Place) {
         const point = { ...newPoint(place.coordinate, 'waypoint', place.label), ...placeRef(place) };
-        commit(addPointNear(trip, session.line, point), 'Visit added');
+        commit(addPointNear(trip, session.line, point));
         clearSelection();
         hoveredId = point.id;
         reveal(point.id, dayOf(point.coordinate));
@@ -1054,21 +1034,21 @@
 
     function movePoint(id: string, coordinate: Coordinate) {
         session.movePoint(id, coordinate);
-        afterEdit('Point moved');
+        afterEdit();
         const point = trip.points.find(p => p.id === id);
         if (point) { void session.nameVisit(point); void nameEndpoint(point); }
     }
 
     function removePoint() {
         if (!selectedPoint) return;
-        commit(removeRoutePoint(trip, selectedPoint.id, coordinate => map?.placeName(coordinate)), 'Point removed');
+        commit(removeRoutePoint(trip, selectedPoint.id, coordinate => map?.placeName(coordinate)));
         clearSelection();
     }
 
     function chooseEndpoint(kind: 'start' | 'finish') {
         const coordinate = spot?.coordinate ?? selectedPlace?.coordinate;
         if (!coordinate) return;
-        commit(setEndpoint(trip, kind, coordinate, selectedPlace?.label), kind === 'start' ? 'Start set' : 'Finish set');
+        commit(setEndpoint(trip, kind, coordinate, selectedPlace?.label));
         void nameEndpoint(trip.points.find(p => p.kind === kind)!);
         showRoute = true;
         clearSelection();
@@ -1077,7 +1057,6 @@
 
     async function newPlan() {
         if (!await leave() || !await session.newPlan()) return;
-        message = 'New route';
         libraryOpen = false;
     }
 
@@ -1085,7 +1064,7 @@
         if (!selectedPoint) return;
         const next = { ...trip };
         next.points = next.points.map(p => p.id === selectedId ? { ...p, label, autoLabel: undefined } : p);
-        commit(next, 'Point renamed');
+        commit(next);
     }
 
     function changeKind(kind: EditableKind) {
@@ -1103,20 +1082,20 @@
         const label = autoLabel ? coordinateName(point.coordinate) : point.label;
         const next = replacePoint(trip, session.line, point.id, { ...point, id, kind, stages: undefined, night: undefined, label, autoLabel: autoLabel || undefined,
             ...kind === 'via' && { placeId: undefined, placeKind: undefined } });
-        commit(next, 'Point type updated');
+        commit(next);
         selectedId = id;
         void session.nameVisit(next.points.find(p => p.id === id)!);
     }
 
-    function changePlan(next: Trip, description: string) {
-        commit(next, description);
+    function changePlan(next: Trip) {
+        commit(next);
         clampNight();
     }
 
     /** "One way" removes the points of the way back, and can make a shaping point the finish. */
-    function changeShape(next: Trip, description: string) {
+    function changeShape(next: Trip) {
         clearSelection();
-        changePlan(next, description);
+        changePlan(next);
         nameVisits(next);
     }
 
@@ -1144,7 +1123,7 @@
             if (changes.some(change => change.op === 'route')) { exploreBack = undefined; restedStart = weekStart = 1; fitWeek = false; }
             session.commit(next.trip, next.line);
             showInWeek(changes.find(change => change.day !== undefined)?.day);
-            afterEdit(description);
+            afterEdit();
             return description;
         } catch (error) { queryApplyError = (error as Error).message; }
         finally { applyingQuery = false; }
@@ -1190,7 +1169,7 @@
 
     async function compare() {
         if (!await session.listPlans()) {
-            message = session.libraryError;
+            notice = session.libraryError;
             return;
         }
         clearSelection();
@@ -1321,8 +1300,8 @@
                     <RouteNotes notes={routeNotes} shown={shownNote} onShow={showNote} />
                     <!-- The rider's trip, not `planned`: a change must not keep the suggested nights as day ends. -->
                     <div class="trip-settings"><TripRow {trip} line={session.line} onChange={changePlan} onShape={changeShape}
-                        onDays={(next, description) => { changePlan(next, description); if (!multiDay(next)) statusUndo = undo; map?.fitRoute(); }}
-                        onLimit={() => message = `${maxRidingDays} riding days is the most a trip can have`} />
+                        onDays={next => { changePlan(next); map?.fitRoute(); }}
+                        onLimit={() => notice = `${maxRidingDays} riding days is the most a trip can have`} />
                         {#if multi && trip.days > partDays}<p class="device-parts">Goes to the bike computer in 2 parts</p>{/if}</div>
                 {/if}
                 <div class="pane-scroll" inert={multi && !currentRoute && routingStatus === 'Calculating route…'}>
@@ -1372,7 +1351,7 @@
                                     onLegMode={setLeg}
                                     onInsert={() => insert(spot!.legEndId!, spot!.coordinate)}
                                     onLoop={closeToStart}
-                                    onLoopStart={() => { const { legEndId, coordinate } = spot!; clearSelection(); commit(startLoopHere(trip, legEndId!, coordinate, map?.placeName(coordinate)), 'Loop start moved'); }}
+                                    onLoopStart={() => { const { legEndId, coordinate } = spot!; clearSelection(); commit(startLoopHere(trip, legEndId!, coordinate, map?.placeName(coordinate))); }}
                                     onPick={pickOnMap}
                                     onChooseNight={() => nights.choose(night)}
                                     onStay={stayHere}
@@ -1418,13 +1397,21 @@
                 {#if dropping}
                     <div class="drop-frame"><strong>Drop to open</strong><span>One file is a route. Several files are a trip.</span></div>
                 {/if}
-                {#if mapMode}
-                    <div class="mode-chip" role="status">
-                        {mapMode.kind === 'night' ? `Click the route or the map to end day ${night} here · Esc`
-                            : mapMode.kind === 'draw' ? 'Drawing the leg · Esc cancels' : 'Click the map to open TrailView · Enter opens the map centre · Esc'}
-                        <button type="button" onclick={() => mapMode = null}>Cancel</button>
-                    </div>
-                {/if}
+                <div class="map-chips">
+                    {#if mapMode}
+                        <div class="mode-chip" role="status">
+                            {mapMode.kind === 'night' ? `Click the route or the map to end day ${night} here · Esc`
+                                : mapMode.kind === 'draw' ? 'Drawing the leg · Esc cancels' : 'Click the map to open TrailView · Enter opens the map centre · Esc'}
+                            <button type="button" onclick={() => mapMode = null}>Cancel</button>
+                        </div>
+                    {/if}
+                    {#if session.saveError || notice || routingMessage}
+                        <div class="map-note" class:save-error={!!session.saveError} role="status">
+                            {session.saveError || [notice, routingMessage].filter(Boolean).join(' · ')}
+                            {#if session.saveError}<button type="button" onclick={() => session.download()}>Download plan file</button>{/if}
+                        </div>
+                    {/if}
+                </div>
             </div>
             <Resize value={drawerHeight} min={DRAWER_CLOSED} max={maxProfile} axis="y" label="Elevation height" onResize={resizeProfile} />
             {#if !visualRoute}
@@ -1448,19 +1435,6 @@
                 {/snippet}
             </Profile>
             {/if}
-            <div class="status-line" role="status">
-                <span class:save-error={!!session.saveError}>{session.saveError || [message, routingMessage].filter(Boolean).join(' · ')}</span>
-                {#if session.saveError}<button type="button" class="planner-action" onclick={() => session.download()}>Download plan file</button>
-                {:else if statusUndo}<span>·</span><button type="button" class="planner-action" onclick={statusUndo}>Undo</button>
-                {:else if session.earlier}<span>· Earlier unsaved changes discarded ·</span><button type="button" class="planner-action" onclick={restoreDraft}>Undo</button>{/if}
-                {#if session.offer}
-                    <span class="reminder">
-                        <span>Unsaved changes from {savedWhen(session.offer.updatedAt)}</span>
-                        <button type="button" class="planner-action quiet" onclick={restoreDraft}>Restore</button>
-                        <button type="button" class="planner-action quiet" aria-label="Dismiss" onclick={dismissDraft}><Icon name="close" size={14} /></button>
-                    </span>
-                {/if}
-            </div>
         </section>
     </main>
     {/if}
@@ -1622,44 +1596,43 @@
     .control-group :global(.chosen) {
         color: var(--link);
     }
-    .mode-chip {
+    .map-chips {
         position: absolute;
         top: 16px;
         left: 16px;
+        right: 68px;
         z-index: 3;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        pointer-events: none;
+    }
+    .mode-chip, .map-note {
         display: flex;
         align-items: center;
         gap: 12px;
         padding: 6px 12px;
         border-radius: 6px;
+        box-shadow: var(--planner-shadow);
+        pointer-events: auto;
+    }
+    .mode-chip {
         background: var(--ink);
         color: var(--panel);
         font: 600 13px var(--sans);
-        box-shadow: var(--planner-shadow);
     }
-    .mode-chip button {
+    .map-note {
+        background: var(--panel);
+        color: var(--ink-soft);
+        font-size: 12px;
+    }
+    .map-note.save-error { color: var(--coral); }
+    .mode-chip button, .map-note button {
         color: inherit;
         font-weight: 600;
         text-decoration: underline;
         text-underline-offset: 3px;
-    }
-    .status-line {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        height: 38px;
-        flex: none;
-        padding: 0 16px;
-        border-top: 1px solid var(--line);
-        background: var(--panel);
-        font-size: 11px;
-        color: var(--ink-soft);
-    }
-    .save-error { color: var(--coral); }
-    .reminder {
-        display: flex;
-        align-items: center;
-        gap: 6px;
     }
     @media (max-width: 760px) {
         .planner-shell { min-width: 0; height: auto; min-height: 100%; }
@@ -1668,6 +1641,5 @@
         /* The open date popover of the trip row can be taller than the pane: the pane scrolls. */
         .planner-pane { max-height: 50dvh; overflow-y: auto; }
         .geography { height: 75dvh; }
-        .status-line { height: auto; min-height: 38px; flex-wrap: wrap; padding-block: 8px; }
     }
 </style>

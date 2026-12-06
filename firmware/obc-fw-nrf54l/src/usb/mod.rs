@@ -247,7 +247,7 @@ impl interrupt::typelevel::Handler<interrupt::typelevel::VREGUSB> for VbusEdge {
 /// interrupt keeps: a gate that must hold on every poll cannot depend on an interrupt having been
 /// serviced. `nrf-pac` does not model `STATUS`, so the offset is spelled out. The answer is
 /// meaningful only after `VREGUSB.TASKS_START`, which [`HardwareVbusDetect::new`] issues.
-fn vbus_present() -> bool {
+pub(crate) fn vbus_present() -> bool {
     const STATUS_OFFSET: usize = 0x400;
     const VBUS_DETECTED: u32 = 1 << 2;
     // SAFETY: an aligned volatile read of a peripheral register that embassy itself starts and

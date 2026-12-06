@@ -12,6 +12,8 @@ public enum FirmwareInstallResult: Equatable, Sendable {
     case unacknowledged
     /// A ride is recording, or an install request is already pending.
     case busy
+    /// The last update is still on trial, which takes up to 10 minutes of use.
+    case unkept
     /// The device refused this package.
     case rejected
     /// The device cannot be updated over this link.

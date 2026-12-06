@@ -54,6 +54,8 @@ export type Place = RoutePoint & {
     phone?: string;
     content?: import('./place-content').PlaceContent;
     hoursStatus?: import('./search/types').HoursStatus;
+    /** The height in metres that the place is mapped with. */
+    ele?: number;
 };
 export interface Trip {
     /** The name of a planned signed route; the title shows it. */
