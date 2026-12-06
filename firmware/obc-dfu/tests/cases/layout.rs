@@ -3,8 +3,8 @@
 //! drift on its own.
 
 use obc_dfu::{
-    looks_like_vector_table, APP_SLOT_BASE, APP_SLOT_LEN, BOOT_STATE_BASE, MAX_IMAGE_LEN, PAGE_LEN, RAM_END, RAM_START,
-    SEMMC_STAGE_BASE, STAGE_LEN,
+    looks_like_vector_table, APP_SLOT_BASE, APP_SLOT_LEN, BOOT_STATE_BASE, COUNT_WORD, LINKED_RAM_START, MAX_IMAGE_LEN,
+    PAGE_LEN, RAM_END, RAM_START, SEMMC_STAGE_BASE, STAGE_LEN,
 };
 
 const MEMORY_X: &str = include_str!("../../../obc-boot/memory.x");
@@ -53,7 +53,9 @@ fn the_app_slot_is_what_the_bootloader_links() {
 #[test]
 fn the_ram_bounds_hold_the_linked_ram_region() {
     let (ram_base, ram_len) = region("RAM");
-    assert_eq!(RAM_START, ram_base, "the initial-SP check starts where the part's RAM does");
+    assert_eq!(COUNT_WORD, RAM_START, "the failed-boot word is the first bytes of SRAM");
+    assert_eq!(LINKED_RAM_START, COUNT_WORD + obc_dfu::count::WORD_LEN as u32);
+    assert_eq!(ram_base, LINKED_RAM_START, "the bootloader links RAM from one past the word, as the app does");
     assert!(
         ram_base + ram_len <= RAM_END,
         "the part's RAM must hold the linked region; the coprocessor carve sits above it"

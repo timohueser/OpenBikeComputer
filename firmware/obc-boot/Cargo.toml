@@ -22,6 +22,20 @@ default = []
 # panic-probe's printing one.
 rtt = ["dep:defmt", "dep:defmt-rtt", "dep:panic-probe", "embassy-nrf/defmt"]
 
+# Board-test faults (README, Test). Never in a shipped build; the default shape compiles none.
+# The card never comes up.
+lab-cardfail = []
+# The staged sEMMC blob reads as invalid.
+lab-noblob = []
+# An undefined instruction in the verify pass, before any slot write.
+lab-udf-install = []
+# An undefined instruction after a record's first slot write.
+lab-udf-flash = []
+# Every slot write fails.
+lab-flashfail = []
+# The park band ends at the count of 10 instead of 155.
+lab-short-band = []
+
 [dependencies]
 # `SCB` (VTOR) + `NVIC` register access and `asm::{delay, bootload}` for the handoff jump.
 # `inline-asm` for the asm module; `critical-section-single-core` provides the

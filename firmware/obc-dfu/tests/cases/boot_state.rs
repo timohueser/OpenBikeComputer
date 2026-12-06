@@ -1,12 +1,12 @@
-//! Boot-state page codec and `decide()` contract tests. The byte layout they exercise is the
+//! Boot-state page codec tests. The byte layout they exercise is the
 //! handoff between the bootloader and the app; keep it in step with `obcu-update.md`.
 
 use obc_dfu::{
-    decide, verdict, BootDecision, BootState, Extent, ImageHeader, LastOutcome, OutcomeKind, StagedRef, Verdict,
+    verdict, AttemptLines, BootState, Extent, ImageHeader, LastOutcome, OutcomeKind, StagedRef, Verdict, ATTEMPT_LINES,
     MAX_ENCODED_LEN, MAX_EXTENTS, PAGE_LEN,
 };
 
-fn header(tag: &str, len: u32) -> ImageHeader {
+pub(crate) fn header(tag: &str, len: u32) -> ImageHeader {
     let mut h = ImageHeader::new(&[], tag);
     h.image_len = len;
     h.image_crc32 = 0xA5A5_1234 ^ len;
@@ -17,7 +17,7 @@ fn extents(n: usize) -> Vec<Extent> {
     (0..n).map(|i| Extent { start_block: 1000 + i as u32 * 8, blocks: (i as u32 % 5) + 1 }).collect()
 }
 
-fn staged(tag: &str, n_extents: usize) -> StagedRef {
+pub(crate) fn staged(tag: &str, n_extents: usize) -> StagedRef {
     let h = header(tag, 123_456);
     StagedRef::new(h, h.image_len, h.image_crc32, &extents(n_extents)).expect("consistent + within MAX_EXTENTS")
 }
@@ -25,15 +25,23 @@ fn staged(tag: &str, n_extents: usize) -> StagedRef {
 #[test]
 fn roundtrip_all_variants() {
     let cases = vec![
-        BootState::Idle { installed: None, last_outcome: None },
-        BootState::Idle { installed: Some(header("v1.0.0", 800_000)), last_outcome: None },
+        BootState::Idle { installed: None, previous: None, last_outcome: None },
+        BootState::Idle { installed: Some(header("v1.0.0", 800_000)), previous: None, last_outcome: None },
         BootState::Idle {
             installed: Some(header("v1.0.0", 800_000)),
+            previous: None,
             last_outcome: Some(LastOutcome { kind: OutcomeKind::RolledBack, generation: 12 }),
         },
         BootState::Idle {
             installed: None,
+            previous: None,
             last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation: 0xFFFF_FFFF }),
+        },
+        // The largest Idle: a snapshot full to MAX_EXTENTS.
+        BootState::Idle {
+            installed: Some(header("v2.0.0", 900_000)),
+            previous: Some(staged("v1.0.0", MAX_EXTENTS)),
+            last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation: 3 }),
         },
         BootState::Armed { generation: 1, update: staged("update", 0), rollback: None },
         BootState::Armed { generation: 7, update: staged("update", 3), rollback: Some(staged("rollback", 2)) },
@@ -62,17 +70,16 @@ fn roundtrip_all_variants() {
     }
 }
 
-/// A reset on either side of the CRC-frame commit must see the marker for that decision.
+/// A reset on either side of the CRC-frame commit sees the attempt lines of the record that
+/// decodes: publishing a record zeroes its own bank and leaves the other one set.
 #[test]
-fn publishing_a_record_clears_only_its_own_stale_flash_marker() {
-    use obc_dfu::engine::InstallRetries;
-
+fn publishing_a_record_clears_only_its_own_attempt_lines() {
     let update = staged("new", 1);
     let arm = BootState::Armed { generation: 1, update, rollback: None };
     let trial = BootState::Trial { generation: 1, installed: update.header, rollback: Some(staged("old", 2)) };
-    let idle = BootState::Idle { installed: None, last_outcome: None };
+    let idle = BootState::Idle { installed: None, previous: None, last_outcome: None };
 
-    for (old, next, marker) in [(&idle, &arm, 4064..4080), (&arm, &trial, 4080..4096)] {
+    for (old, next, bank) in [(&idle, &arm, 3840..3968), (&arm, &trial, 3968..4096), (&trial, &arm, 3840..3968)] {
         let mut page = [0xFF; PAGE_LEN];
         let frame = old.encode();
         page[..frame.len()].copy_from_slice(frame.as_bytes());
@@ -83,10 +90,11 @@ fn publishing_a_record_clears_only_its_own_stale_flash_marker() {
             writes += 1;
             if writes == 1 {
                 assert_eq!(BootState::decode(&page), *old);
-                assert!(!InstallRetries::from_page(old, &page, 1).can_abandon(old));
+                assert_eq!(AttemptLines::read(old, &page).touched(), !matches!(old, BootState::Idle { .. }));
             } else {
                 assert_eq!(BootState::decode(&page), *next);
-                assert_eq!(page[marker.clone()], [0; 16]);
+                assert!(page[bank.clone()].iter().all(|&b| b == 0));
+                assert!(!AttemptLines::read(next, &page).touched());
             }
             Ok::<(), ()>(())
         })
@@ -95,13 +103,119 @@ fn publishing_a_record_clears_only_its_own_stale_flash_marker() {
     }
 }
 
+/// The lines of a fresh record, with the first `set` of them written to all ones.
+pub(crate) fn page_with_lines(state: &BootState, set: usize) -> [u8; PAGE_LEN] {
+    let mut page = [0xFF; PAGE_LEN];
+    state
+        .write_to(|offset, bytes| {
+            page[offset as usize..offset as usize + bytes.len()].copy_from_slice(bytes);
+            Ok::<(), ()>(())
+        })
+        .unwrap();
+    for _ in 0..set {
+        let at = AttemptLines::read(state, &page).next().expect("a clear line") as usize;
+        page[at..at + 16].fill(0xFF);
+    }
+    page
+}
+
+#[test]
+fn attempt_lines_fill_in_order_and_eight_exhaust_the_record() {
+    let arm = BootState::Armed { generation: 1, update: staged("u", 1), rollback: None };
+    let first = AttemptLines::read(&arm, &page_with_lines(&arm, 0)).next().unwrap();
+    for set in 0..ATTEMPT_LINES {
+        let lines = AttemptLines::read(&arm, &page_with_lines(&arm, set));
+        assert_eq!(lines.touched(), set > 0, "{set} set");
+        assert!(!lines.exhausted(), "{set} set");
+        assert_eq!(lines.next(), Some(first + 16 * set as u32), "{set} set");
+    }
+    let full = AttemptLines::read(&arm, &page_with_lines(&arm, ATTEMPT_LINES));
+    assert!(full.touched() && full.exhausted());
+    assert_eq!(full.next(), None);
+
+    let idle = BootState::Idle { installed: None, previous: None, last_outcome: None };
+    let none = AttemptLines::read(&idle, &[0xFF; PAGE_LEN]);
+    assert!(!none.touched() && !none.exhausted());
+    assert_eq!(none.next(), None, "an Idle record writes no slot");
+}
+
+/// A line cut mid-write holds a few nonzero bytes: it counts as a slot write.
+#[test]
+fn a_torn_attempt_line_counts_as_set() {
+    let trial = BootState::Trial { generation: 2, installed: header("v", 1), rollback: Some(staged("r", 1)) };
+    let mut page = page_with_lines(&trial, 2);
+    let at = AttemptLines::read(&trial, &page).next().unwrap() as usize;
+    page[at + 5] = 0x0F;
+    let lines = AttemptLines::read(&trial, &page);
+    assert_eq!(lines.next(), Some(at as u32 + 16));
+}
+
+/// The band's end clears every line but the first: the record stays touched, so the retry
+/// finishes the slot instead of trusting it.
+#[test]
+fn rewinding_keeps_the_record_touched() {
+    let arm = BootState::Armed { generation: 1, update: staged("u", 1), rollback: None };
+    let first = AttemptLines::read(&arm, &page_with_lines(&arm, 0)).next().unwrap() as usize;
+    let all = page_with_lines(&arm, ATTEMPT_LINES);
+    // A first line that reads clear while later ones are set, as only a corrupt page holds.
+    let mut first_clear = all;
+    first_clear[first..first + 16].fill(0);
+    for mut page in [all, first_clear] {
+        AttemptLines::read(&arm, &page)
+            .rewind(|offset, bytes| {
+                page[offset as usize..offset as usize + bytes.len()].copy_from_slice(bytes);
+                Ok::<(), ()>(())
+            })
+            .unwrap();
+        let lines = AttemptLines::read(&arm, &page);
+        assert!(lines.touched() && !lines.exhausted());
+        assert_eq!(lines.next(), Some(first as u32 + 16));
+        assert_eq!(BootState::decode(&page), arm, "the rewind leaves the record");
+    }
+
+    let untouched = AttemptLines::read(&arm, &page_with_lines(&arm, 0));
+    untouched.rewind(|_, _| -> Result<(), ()> { panic!("an untouched record writes nothing") }).unwrap();
+}
+
+/// The give-up rule names the image in the slot and keeps no snapshot.
+#[test]
+fn give_up_names_the_slot_image() {
+    let old = staged("v1", 1);
+    let armed = BootState::Armed { generation: 5, update: staged("v2", 2), rollback: Some(old) };
+    assert_eq!(
+        armed.give_up(),
+        BootState::Idle {
+            installed: Some(old.header),
+            previous: None,
+            last_outcome: Some(LastOutcome { kind: OutcomeKind::ArmAbandoned, generation: 5 }),
+        }
+    );
+    let trial = BootState::Trial { generation: 6, installed: header("v2", 7), rollback: Some(old) };
+    assert_eq!(
+        trial.give_up(),
+        BootState::Idle {
+            installed: Some(header("v2", 7)),
+            previous: None,
+            last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation: 6 }),
+        }
+    );
+    let idle = BootState::Idle { installed: Some(header("v2", 7)), previous: Some(old), last_outcome: None };
+    assert_eq!(idle.give_up(), idle);
+}
+
 /// A blank or all-ones page decodes to `Idle`.
 #[test]
 fn blank_page_is_idle() {
-    assert_eq!(BootState::decode(&[0u8; PAGE_LEN]), BootState::Idle { installed: None, last_outcome: None });
-    assert_eq!(BootState::decode(&[0xFFu8; PAGE_LEN]), BootState::Idle { installed: None, last_outcome: None });
-    assert_eq!(BootState::decode(&[]), BootState::Idle { installed: None, last_outcome: None });
-    assert_eq!(BootState::decode(&[1, 2, 3]), BootState::Idle { installed: None, last_outcome: None });
+    assert_eq!(
+        BootState::decode(&[0u8; PAGE_LEN]),
+        BootState::Idle { installed: None, previous: None, last_outcome: None }
+    );
+    assert_eq!(
+        BootState::decode(&[0xFFu8; PAGE_LEN]),
+        BootState::Idle { installed: None, previous: None, last_outcome: None }
+    );
+    assert_eq!(BootState::decode(&[]), BootState::Idle { installed: None, previous: None, last_outcome: None });
+    assert_eq!(BootState::decode(&[1, 2, 3]), BootState::Idle { installed: None, previous: None, last_outcome: None });
 }
 
 /// A torn write must fall back to `Idle`, never to a partly decoded install request.
@@ -116,7 +230,7 @@ fn torn_blob_is_idle() {
     while off < good.len() {
         assert_eq!(
             BootState::decode(&good[..off]),
-            BootState::Idle { installed: None, last_outcome: None },
+            BootState::Idle { installed: None, previous: None, last_outcome: None },
             "truncated at {off}"
         );
         off += 16;
@@ -125,18 +239,26 @@ fn torn_blob_is_idle() {
     for off in [0usize, 4, 6, 8, 12, 20, 100, good.len() - 1] {
         let mut torn = good.clone();
         torn[off] ^= 0xFF;
-        assert_eq!(BootState::decode(&torn), BootState::Idle { installed: None, last_outcome: None }, "flip at {off}");
+        assert_eq!(
+            BootState::decode(&torn),
+            BootState::Idle { installed: None, previous: None, last_outcome: None },
+            "flip at {off}"
+        );
     }
 }
 
 /// A wild `blob_len` must never read out of bounds.
 #[test]
 fn bogus_blob_len_is_idle() {
-    let page = BootState::Idle { installed: Some(header("v", 10)), last_outcome: None }.encode();
+    let page = BootState::Idle { installed: Some(header("v", 10)), previous: None, last_outcome: None }.encode();
     for len in [0u32, 1, 15, 0xFFFF_FFFF, (PAGE_LEN as u32) + 16] {
         let mut b = page.as_bytes().to_vec();
         b[8..12].copy_from_slice(&len.to_le_bytes());
-        assert_eq!(BootState::decode(&b), BootState::Idle { installed: None, last_outcome: None }, "blob_len {len}");
+        assert_eq!(
+            BootState::decode(&b),
+            BootState::Idle { installed: None, previous: None, last_outcome: None },
+            "blob_len {len}"
+        );
     }
 }
 
@@ -152,7 +274,7 @@ fn overlong_extent_count_is_idle() {
     let blob_len = u32::from_le_bytes([b[8], b[9], b[10], b[11]]) as usize;
     let crc = obc_dfu::crc32(&b[..blob_len - 4]);
     b[blob_len - 4..blob_len].copy_from_slice(&crc.to_le_bytes());
-    assert_eq!(BootState::decode(&b), BootState::Idle { installed: None, last_outcome: None });
+    assert_eq!(BootState::decode(&b), BootState::Idle { installed: None, previous: None, last_outcome: None });
 }
 
 #[test]
@@ -185,39 +307,10 @@ fn inconsistent_staged_len_is_idle() {
     let blob_len = u32::from_le_bytes([b[8], b[9], b[10], b[11]]) as usize;
     let crc = obc_dfu::crc32(&b[..blob_len - 4]);
     b[blob_len - 4..blob_len].copy_from_slice(&crc.to_le_bytes());
-    assert_eq!(BootState::decode(&b), BootState::Idle { installed: None, last_outcome: None });
+    assert_eq!(BootState::decode(&b), BootState::Idle { installed: None, previous: None, last_outcome: None });
 }
 
-#[test]
-fn decide_matrix() {
-    assert_eq!(decide(&BootState::Idle { installed: None, last_outcome: None }), BootDecision::Jump);
-    assert_eq!(decide(&BootState::Idle { installed: Some(header("v", 1)), last_outcome: None }), BootDecision::Jump);
-
-    let up = staged("u", 3);
-    assert_eq!(
-        decide(&BootState::Armed { generation: 1, update: up, rollback: None }),
-        BootDecision::Install { update: up, generation: 1, rollback: None }
-    );
-    let rb1 = staged("r", 1);
-    assert_eq!(
-        decide(&BootState::Armed { generation: 1, update: up, rollback: Some(rb1) }),
-        BootDecision::Install { update: up, generation: 1, rollback: Some(rb1) }
-    );
-
-    let rb = staged("r", 2);
-    let installed = header("v", 1);
-    assert_eq!(
-        decide(&BootState::Trial { generation: 1, installed, rollback: Some(rb) }),
-        BootDecision::Rollback { snapshot: rb, installed, generation: 1 }
-    );
-    assert_eq!(
-        decide(&BootState::Trial { generation: 1, installed, rollback: None }),
-        BootDecision::AcceptAndClear { installed, generation: 1 }
-    );
-}
-
-/// The watchdog period is a cross-image contract, not a tunable: adoption needs an exact
-/// hardware-config match, so pin the raw value.
+/// The bootloader starts the watchdog with this period for the life of a released device.
 #[test]
 fn wdt_timeout_is_pinned() {
     assert_eq!(obc_dfu::WDT_TIMEOUT_TICKS, 786_432); // 24 s × 32768 Hz LFCLK
@@ -228,6 +321,7 @@ fn wdt_timeout_is_pinned() {
 fn idle_outcome(installed_ver: &str, kind: OutcomeKind, gen: u32) -> BootState {
     BootState::Idle {
         installed: Some(header(installed_ver, 100)),
+        previous: None,
         last_outcome: Some(LastOutcome { kind, generation: gen }),
     }
 }
@@ -239,7 +333,7 @@ fn verdict_idle_without_marker_is_none() {
     {
         assert_eq!(verdict(&idle_outcome("v1", kind, 5), None), Verdict::None, "{kind:?} + no marker");
     }
-    assert_eq!(verdict(&BootState::Idle { installed: None, last_outcome: None }, None), Verdict::None);
+    assert_eq!(verdict(&BootState::Idle { installed: None, previous: None, last_outcome: None }, None), Verdict::None);
 }
 
 /// With a marker whose generation matches, the recorded outcome decides, not a version string.
@@ -258,7 +352,7 @@ fn verdict_outcome_governs_with_matching_marker() {
 fn verdict_stale_or_missing_outcome_with_marker_is_reverted() {
     assert_eq!(verdict(&idle_outcome("v1", OutcomeKind::Installed, 4), Some(5)), Verdict::Reverted);
     // No recorded outcome at all, as a torn page decodes.
-    let empty = BootState::Idle { installed: None, last_outcome: None };
+    let empty = BootState::Idle { installed: None, previous: None, last_outcome: None };
     assert_eq!(verdict(&empty, Some(9)), Verdict::Reverted, "empty page + marker ⇒ conservative revert");
 }
 
@@ -283,7 +377,7 @@ fn verdict_armed_is_not_started() {
 #[test]
 fn running_image_per_state() {
     assert_eq!(
-        BootState::Idle { installed: None, last_outcome: None }.running_image(),
+        BootState::Idle { installed: None, previous: None, last_outcome: None }.running_image(),
         None,
         "a never-installed device names no image — the caller falls back to its build-time string"
     );
@@ -291,6 +385,7 @@ fn running_image_per_state() {
     assert_eq!(
         BootState::Idle {
             installed: Some(installed),
+            previous: None,
             last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation: 4 }),
         }
         .running_image(),
@@ -316,18 +411,19 @@ fn running_image_per_state() {
     );
 }
 
-/// Writers emit version 2, and any other version falls back to `Idle`.
+/// Writers emit version 3, and any other version falls back to `Idle`.
 #[test]
 fn version_field_bounds() {
     let state = BootState::Idle {
         installed: Some(header("v", 10)),
+        previous: None,
         last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation: 3 }),
     };
     let page = state.encode();
-    assert_eq!(u16::from_le_bytes([page.as_bytes()[4], page.as_bytes()[5]]), 2, "writers always emit version 2");
-    assert_eq!(BootState::decode(page.as_bytes()), state, "a version-2 page decodes");
+    assert_eq!(u16::from_le_bytes([page.as_bytes()[4], page.as_bytes()[5]]), 3, "writers always emit version 3");
+    assert_eq!(BootState::decode(page.as_bytes()), state, "a version-3 page decodes");
 
-    for v in [0u16, 1, 3, 0xFFFF] {
+    for v in [0u16, 1, 2, 4, 0xFFFF] {
         let mut b = page.as_bytes().to_vec();
         b[4..6].copy_from_slice(&v.to_le_bytes());
         let blob_len = u32::from_le_bytes(b[8..12].try_into().unwrap()) as usize;
@@ -335,7 +431,7 @@ fn version_field_bounds() {
         b[blob_len - 4..blob_len].copy_from_slice(&crc.to_le_bytes());
         assert_eq!(
             BootState::decode(&b),
-            BootState::Idle { installed: None, last_outcome: None },
+            BootState::Idle { installed: None, previous: None, last_outcome: None },
             "version {v} must fall back to Idle"
         );
     }

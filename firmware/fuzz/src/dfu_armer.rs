@@ -1,7 +1,7 @@
 //! The app's side of an update: the armer scans the uploaded container, which is the one place
 //! the signature is checked, and then arms the boot-state page.
 
-use obc_dfu::armer::{arm, confirm_trial, scan};
+use obc_dfu::armer::{arm, confirm_trial, scan, ArmError};
 use obc_dfu::sig::test_key;
 use obc_dfu::{
     crc32, matching_image, sign_image, ArmIo, BootState, Extent, ImageHeader, IoError, StageIo, HEADER_LEN, MAX_EXTENTS,
@@ -120,16 +120,21 @@ pub fn run(data: &[u8]) {
     let installed = Some(update.header);
     let _ = matching_image(installed.as_ref(), &container[HEADER_LEN.min(container.len())..]);
     for current in [
-        BootState::Idle { installed: None, last_outcome: None },
-        BootState::Idle { installed, last_outcome: None },
+        BootState::Idle { installed: None, previous: None, last_outcome: None },
+        BootState::Idle { installed, previous: None, last_outcome: None },
         BootState::Trial { generation: u32::MAX, installed: update.header, rollback: Some(update) },
     ] {
         let mut io = Arm(None);
+        let _ = confirm_trial(&current);
+        if matches!(current, BootState::Trial { .. }) {
+            assert_eq!(arm(&mut io, &current, update, Some(update)), Err(ArmError::NotKept));
+            assert!(io.0.is_none(), "a refused arm writes nothing");
+            continue;
+        }
         let ticket = arm(&mut io, &current, update, Some(update)).expect("an arm over working IO");
         let armed = io.0.expect("the armed state was written");
         assert_eq!(armed.generation(), ticket.generation);
         assert_eq!(BootState::decode(armed.encode().as_bytes()), armed);
-        let _ = confirm_trial(&current);
     }
 }
 

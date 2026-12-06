@@ -52,18 +52,11 @@ fn boot_state_base() -> u32 {
     core::ptr::addr_of!(__boot_state_base) as u32
 }
 
-fn decode_boot_state() -> obc_dfu::BootState {
+pub(crate) fn decode_boot_state() -> obc_dfu::BootState {
     // SAFETY: the linker reserves the 4 KB BOOT_STATE region; RRAM is memory-mapped and always
     // readable, and its one writer is the settings store, on the one thread-mode executor.
     let page = unsafe { core::slice::from_raw_parts(boot_state_base() as *const u8, obc_dfu::PAGE_LEN) };
     obc_dfu::BootState::decode(page)
-}
-
-/// Whether the running image is an unconfirmed update trial. It needs no store: the page is read in
-/// place. `#[inline(never)]` keeps the decoded state out of the caller's frame.
-#[inline(never)]
-pub(crate) fn trial_boot() -> bool {
-    matches!(decode_boot_state(), obc_dfu::BootState::Trial { .. })
 }
 
 /// Base address of the blob-stage carve, from the `__semmc_stage_base` linker symbol.
