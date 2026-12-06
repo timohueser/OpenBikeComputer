@@ -20,14 +20,18 @@ pub enum Alert {
     /// The card transport latched off: enough operations failed in a row that the device stopped
     /// attempting the card. It probes the card again on a cool-down.
     StorageLost,
+    /// A fault or a watchdog reset cut a recording ride, and the ride continued by itself.
+    Restarted,
+    /// The route the ride followed before the restart could not be selected again.
+    RouteNotRestored,
 }
 
-// `StorageLost` is the last variant, so this holds every alert inside the one byte of `Alerts`.
-const _: () = assert!((Alert::StorageLost as u8) < u8::BITS as u8, "every alert is one bit of `Alerts`");
+// `RouteNotRestored` is the last variant, so this holds every alert inside `Alerts`.
+const _: () = assert!((Alert::RouteNotRestored as u32) < u16::BITS, "every alert is one bit of `Alerts`");
 
 /// A set of alerts. A raise never displaces what is already raised.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Alerts(u8);
+pub struct Alerts(u16);
 
 impl Alerts {
     pub const NONE: Alerts = Alerts(0);

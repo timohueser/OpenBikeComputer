@@ -2167,6 +2167,23 @@ impl App {
         self.raise_ride_recovery()
     }
 
+    /// Continue a journaled ride that a fault restart cut, with no press: the rider did not choose
+    /// to stop, and a card that waits for a press records nothing on a descent. The warning card
+    /// names the restart, and the route the ride followed comes back once its checkpoint is read.
+    pub fn resume_recovered_ride(&mut self, continuation: crate::RideContinuation) -> bool {
+        if !self.recorder.offer_recovery(crate::recorder::RideRecoveryState::Resumable) {
+            return false;
+        }
+        self.recorder.restore_continuation(continuation);
+        let (lon, lat) = self.state.user_fix.map_or((self.state.cam_lon, self.state.cam_lat), |f| (f.lon, f.lat));
+        self.state.enter_riding_view(lon, lat);
+        self.activity.mode = Mode::Riding;
+        self.recorder.continue_recovered();
+        self.auto_resume_route();
+        self.on_alerts(crate::Alert::Restarted);
+        true
+    }
+
     /// Surface a durable recording an executor could not attach to a session, named by what is
     /// wrong with it. Logical damage on a readable catalog offers the one hold-guarded Discard;
     /// [`RideDamage::Catalog`](crate::RideDamage::Catalog) offers no action at all.
