@@ -15,7 +15,7 @@
  },
  "ground": {
   "grass": { "off": ["heath", "moss-lichen"] },
-  "woolly-fringe-moss": { "latin": "Racomitrium lanuginosum", "on": ["moss"], "height": [0.1, 0.3], "share": 0.7 },
+  "woolly-fringe-moss": { "latin": "Racomitrium lanuginosum", "on": ["moss"], "height": [0.08, 0.22], "share": 0.7, "own": false },
   "crowberry": { "on": ["#moor", "shrub"], "share": 0.2 },
   "bog-bilberry": { "model": "bilberry", "latin": "Vaccinium uliginosum", "on": ["shrub", "heath"], "height": [0.1, 0.35], "share": 0.1 },
   "heather": { "share": 0.1 },
