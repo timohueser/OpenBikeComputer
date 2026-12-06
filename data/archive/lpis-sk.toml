@@ -1,0 +1,6 @@
+name = "LPIS diely pôdnych blokov 2026"
+sources = ["lpis-sk"]
+coverage = "Slovakia"
+version = "0e4af158c7d42d9141f4718b02b151f7b94f6b1d379f7cfef5b82b90e5d6480c"
+bytes_estimate = 404436706
+urls = ["https://data.slovensko.sk/download?id=de20c30e-284c-43d9-9462-92dfd03ce5ab"]

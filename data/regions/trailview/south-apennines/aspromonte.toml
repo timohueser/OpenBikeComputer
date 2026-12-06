@@ -1,0 +1,6 @@
+name = "TrailView south-apennines: Aspromonte"
+kind = "box"
+# west, south, east, north
+box = [15.71, 37.95, 16.2, 38.35]
+countries = ["IT"]
+time_zone = "Europe/Rome"

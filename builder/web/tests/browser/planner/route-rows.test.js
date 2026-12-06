@@ -138,6 +138,16 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await part.getByRole('button', { name: 'Clear' }).click();
   await expect(part).toHaveCount(0);
 
+  // The pointer on a climb in the left card lights it in the profile, and the pointer on it in the profile lights its row.
+  const climbRow = page.locator('.facts .climb').first();
+  await climbRow.hover();
+  await expect(lanes.locator('.floor.lit')).toHaveCount(1);
+  await page.mouse.move(0, 0);
+  await expect(lanes.locator('.lit')).toHaveCount(0);
+  await page.mouse.move(elevation.x + elevation.width * 0.1, elevation.y + elevation.height / 2);
+  await expect(climbRow).toHaveClass(/\blit\b/);
+  await page.mouse.move(0, 0);
+
   // A click on the climb in the profile and a click on it in the left card give the same part.
   await page.mouse.click(elevation.x + elevation.width * 0.1, elevation.y + elevation.height / 2);
   await expect(page.getByRole('button', { name: '‹ Climbs' })).toBeVisible();
