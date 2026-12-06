@@ -1081,7 +1081,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn public_download_metadata_follows_a_redirect_signed_for_get() {
+    fn a_head_refused_with_403_reads_the_headers_of_a_get() {
         let (url, _) = serve(|_, headers| match header(headers, ":path") {
             Some("/data/file.bin") => {
                 Reply { status: 302, headers: vec![("Location", "/signed".into())], ..not_found() }
@@ -1093,9 +1093,15 @@ pub(crate) mod tests {
         let head = quick().head(&url).unwrap();
         assert_eq!((head.bytes, head.etag.as_deref()), (Some(3), Some("\"v1\"")));
 
+        let (url, _) = serve(|_, headers| match header(headers, ":method") {
+            Some("GET") => whole(b"map"),
+            _ => Reply { status: 403, ..not_found() },
+        });
+        assert_eq!(quick().head(&url).unwrap().bytes, Some(3));
+
         let (url, log) = serve(|_, _| Reply { status: 403, ..not_found() });
-        assert!(quick().head(&url).unwrap_err().contains("HTTP 403"));
-        assert_eq!(log.lock().unwrap().len(), 1);
+        assert!(quick().head(&url).unwrap_err().contains("GET"));
+        assert_eq!(log.lock().unwrap().len(), 2, "HEAD, then GET");
     }
 
     /// A request that gets no connection is unreachable; an answer, also a 500, is not.
