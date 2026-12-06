@@ -28,6 +28,8 @@ const NEXT_NO_CARD: u32 = 0x5DC0_0001;
 static PANEL_DEAD: AtomicBool = AtomicBool::new(false);
 /// This boot's card bring-up fails.
 static NO_CARD: AtomicBool = AtomicBool::new(false);
+/// `fault card 1`: every card operation fails as a dead card would, until the next restart.
+static CARD_DEAD: AtomicBool = AtomicBool::new(false);
 
 fn next() -> u32 {
     // SAFETY: only `boot` and `command` touch the word, both on the thread executor.
@@ -119,6 +121,7 @@ async fn command(arg: &str) {
                 crate::semmc::park_hart();
             }
         }
+        "card" => CARD_DEAD.store(k != 0, Ordering::Relaxed),
         "nocard" => {
             set_next(NEXT_NO_CARD);
             crate::board::restart()
@@ -135,6 +138,11 @@ pub(crate) fn checkpoint(stats: &obc_route::RideStats) {
 /// Whether `fault panel` has killed the display blob: `start_flpr` then leaves the core parked.
 pub(crate) fn panel_dead() -> bool {
     PANEL_DEAD.load(Ordering::Relaxed)
+}
+
+/// Whether `fault card` has killed the card for this boot.
+pub(crate) fn card_dead() -> bool {
+    CARD_DEAD.load(Ordering::Relaxed)
 }
 
 /// Whether `fault nocard` asked this boot to find no card.
