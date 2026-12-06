@@ -74,6 +74,14 @@ class CombineTest(unittest.TestCase):
             _, codes, _ = units.within((-2e7, -2e7, 2e7, 2e7))
             self.assertCountEqual(codes, [M["needleleaf-forest"], M["sclerophyllous-scrub"]])
 
+    def test_a_capture_without_features_proposes_nothing(self):
+        entry = next(row for row in GROUND["material"]["sources"] if row["source"] == "mires-by")
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "features-00000.geojson"
+            path.write_text('{"type": "FeatureCollection", "features": []}')
+            units = sources.Units({path.name: path}, entry, [27, 52, 27.1, 52.1], sources.Legend(entry["legend"], M), path.with_suffix(".gpkg"))
+            self.assertEqual(units.count, 0)
+
     def test_an_authority_takes_what_it_names_but_the_water_and_a_refinement_only_what_it_names_more_precisely(self):
         fine = sources.refinements(GROUND["material"]["refines"], M)
         out = np.array([M["grassland"], M["inland-water"], M["forest"], M["heath"]], np.uint8)

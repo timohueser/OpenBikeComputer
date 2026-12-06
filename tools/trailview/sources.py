@@ -326,8 +326,12 @@ class Units(Burn):
                                          Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
                 box, to_tiles = transformers[crs]
                 for skip in itertools.count(0, UNITS_CHUNK):
-                    _, fids, wkb, (values, *extra) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
+                    _, fids, wkb, fields = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
                                                             skip_features=skip, max_features=UNITS_CHUNK, return_fids=biotopes, **options)
+                    if not len(wkb):
+                        # A capture without features is a GeoJSON without fields.
+                        break
+                    values, *extra = fields
                     if entry["source"] == "forest-register-lv":
                         values = forest_lv.categories(values, extra[:5], extra[5:])
                     if western_lava:
