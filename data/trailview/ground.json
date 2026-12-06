@@ -808,6 +808,12 @@
         }
       },
       {
+        "source": "geology-sk-sand",
+        "protocol": "arcgis-features", "field": "idt", "combine": "refine",
+        "about": "GM50 unit q33 identifies windblown sand on exposed ground.",
+        "legend": {"match": "code", "classes": [["q33", "sand"]]}
+      },
+      {
         "source": "topo50-md",
         "protocol": "vector",
         "field": "layer_code",
@@ -881,6 +887,43 @@
             ["421", "salt-marsh"]
           ]
         }
+      },
+      {
+        "source": "land-cover-sk",
+        "protocol": "vector", "field": "code_24", "survey": "corine", "combine": "refine",
+        "about": "CLC 2024 replaces the 2018 proposal within its polygons. Each WFS box fits within the 2,000-feature response limit.",
+        "parts": {
+          "16.8,47.7,17.8,48.2": [16.8, 47.7, 17.8, 48.2],
+          "16.8,48.2,17.8,48.7": [16.8, 48.2, 17.8, 48.7],
+          "17.8,47.7,18.8,48.2": [17.8, 47.7, 18.8, 48.2],
+          "17.8,48.2,18.8,48.7": [17.8, 48.2, 18.8, 48.7],
+          "16.8,48.7,17.8,49.7": [16.8, 48.7, 17.8, 49.7],
+          "17.8,48.7,18.3,49.2": [17.8, 48.7, 18.3, 49.2],
+          "18.3,48.7,18.8,49.2": [18.3, 48.7, 18.8, 49.2],
+          "17.8,49.2,18.8,49.7": [17.8, 49.2, 18.8, 49.7],
+          "18.8,47.7,19.8,48.2": [18.8, 47.7, 19.8, 48.2],
+          "18.8,48.2,19.3,48.7": [18.8, 48.2, 19.3, 48.7],
+          "19.3,48.2,19.8,48.7": [19.3, 48.2, 19.8, 48.7],
+          "19.8,47.7,20.8,48.7": [19.8, 47.7, 20.8, 48.7],
+          "18.8,48.7,19.3,49.2": [18.8, 48.7, 19.3, 49.2],
+          "19.3,48.7,19.8,49.2": [19.3, 48.7, 19.8, 49.2],
+          "18.8,49.2,19.8,49.7": [18.8, 49.2, 19.8, 49.7],
+          "19.8,48.7,20.3,49.2": [19.8, 48.7, 20.3, 49.2],
+          "20.3,48.7,20.8,49.2": [20.3, 48.7, 20.8, 49.2],
+          "19.8,49.2,20.8,49.7": [19.8, 49.2, 20.8, 49.7],
+          "20.8,47.7,22.6,48.7": [20.8, 47.7, 22.6, 48.7],
+          "20.8,48.7,21.25,49.2": [20.8, 48.7, 21.25, 49.2],
+          "21.25,48.7,21.7,49.2": [21.25, 48.7, 21.7, 49.2],
+          "20.8,49.2,21.7,49.7": [20.8, 49.2, 21.7, 49.7],
+          "21.7,48.7,22.6,49.7": [21.7, 48.7, 22.6, 49.7]
+        },
+        "legend": {"match": "code", "classes": [
+          ["131", "bare-soil"], ["132", "bare-soil"], ["213", "rice"], ["221", "vineyard"],
+          ["222", "orchard"], ["223", "olive-grove"], ["231", "pasture"], ["311", "broadleaf-forest"],
+          ["312", "needleleaf-forest"], ["313", "mixed-forest"], ["321", "rough-grass"], ["322", "heath"],
+          ["323", "sclerophyllous-scrub"], ["331", "sand"], ["332", "bare-rock"], ["412", "bog"],
+          ["421", "salt-marsh"]
+        ]}
       },
       {
         "source": "topo50-md",
@@ -1021,6 +1064,13 @@
             ["331", "sand"], ["332", "bare-rock"], ["411", "marsh"]
           ]
         }
+      },
+      {
+        "source": "lpis-sk",
+        "protocol": "vector", "layer": "DPB2026_20261125", "field": "KULTURA_NA",
+        "survey": "corine", "combine": "refine",
+        "about": "Declared vineyard and fruit-orchard blocks take precedence over CORINE. Permanent grassland includes both pastures and meadows.",
+        "legend": {"match": "code", "classes": [["vinica", "vineyard"], ["ovocný sad", "orchard"]]}
       },
       {
         "source": "arkod-hr",
@@ -4324,6 +4374,58 @@
         }
       },
       {
+        "source": "geology-ua",
+        "protocol": "vector",
+        "layer": "Geological_map",
+        "field": "CHAR",
+        "combine": "authority",
+        "legend": {"match": "code", "classes": [
+          ["Неоген. Товща строкатих глин", "marl-clay"],
+          ["Неоген. Товща червоно-бурих глин", "marl-clay"],
+          ["Неоархей. Граніти", "granite"],
+          ["Неоархей. Пегматоїдні граніти", "granite"],
+          ["Нижня частина палеопротерозою. Граніти", "granite"],
+          ["Нижня частина палеопротерозою. Пегматоїдні граніти", "granite"],
+          ["Нижня частина палеопротерозою Діорити", "granite"],
+          ["Верхня частина палеопротерозою. Граніти, гранодіорити", "granite"],
+          ["Верхня частина палеопротерозою. Граніти-рапаківі", "granite"],
+          ["Верхня частина палеопротерозою. Лужні граніти", "granite"],
+          ["Верхня частина палеопротерозою. Сублужні граніти", "granite"],
+          ["Верхня частина палеопротерозою. Діорити", "granite"],
+          ["Нижня частина палеопротерозою. Габро", "dolerite"],
+          ["Верхня частина палеопротерозою. Габро, габро-норити", "dolerite"],
+          ["Верхня частина палеопротерозою. Лужні габроїди", "dolerite"]
+        ]}
+      },
+      {
+        "source": "geology-sk",
+        "protocol": "arcgis-features", "field": "idt", "combine": "authority",
+        "about": "Polygon idt matches idsrf in GM50 legend table 52. Mixed formations and peat leave the regional lithology in place.",
+        "legend": {"match": "code", "classes": [
+          ["mt19", "limestone"], ["mt20", "limestone"], ["mt23", "limestone"], ["mt26", "limestone"],
+          ["mt38", "limestone"], ["mt43", "limestone"], ["mt45", "limestone"], ["mt49", "limestone"],
+          ["mt84", "limestone"], ["mt17", "dolomite"], ["mt22", "dolomite"], ["mt47", "dolomite"],
+          ["mt51", "dolomite"], ["mt68", "dolomite"], ["mt86", "dolomite"], ["kr2", "granite"],
+          ["kr5", "granite"], ["kr9", "granite"], ["kr10", "granite"], ["kr11", "granite"],
+          ["kr12", "granite"], ["kr15", "granite"], ["kr16", "granite"], ["kr21", "granite"],
+          ["kr22", "granite"], ["kr27", "granite"], ["kr31", "granite"], ["kr32", "granite"],
+          ["kr33", "granite"], ["kr37", "granite"], ["kr38", "granite"], ["kr39", "granite"],
+          ["kr41", "granite"], ["kr53", "granite"], ["kr54", "granite"], ["kr55", "granite"],
+          ["kr58", "granite"], ["kr59", "granite"], ["kr60", "granite"], ["kr63", "granite"],
+          ["kr74", "granite"], ["q2", "alluvium-colluvium"], ["q3", "alluvium-colluvium"],
+          ["q4", "alluvium-colluvium"], ["q5", "alluvium-colluvium"], ["q7", "alluvium-colluvium"],
+          ["q8", "alluvium-colluvium"], ["q12", "alluvium-colluvium"], ["q14", "alluvium-colluvium"],
+          ["q16", "alluvium-colluvium"], ["q19", "alluvium-colluvium"], ["q20", "alluvium-colluvium"],
+          ["q24", "alluvium-colluvium"], ["q25", "alluvium-colluvium"], ["q26", "alluvium-colluvium"],
+          ["q27", "alluvium-colluvium"], ["q36", "alluvium-colluvium"], ["q38", "alluvium-colluvium"],
+          ["q43", "alluvium-colluvium"], ["q48", "alluvium-colluvium"], ["q50", "alluvium-colluvium"],
+          ["q51", "alluvium-colluvium"], ["q55", "alluvium-colluvium"], ["q58", "alluvium-colluvium"],
+          ["q60", "alluvium-colluvium"], ["q77", "alluvium-colluvium"], ["q79a", "alluvium-colluvium"],
+          ["mt59", "limestone-marl"], ["n11o23", "basalt-lava"], ["n9o23", "basalt-lava"],
+          ["n6e10", "basalt-lava"]
+        ]}
+      },
+      {
         "source": "geology-rs",
         "protocol": "vector",
         "layer": "GeoloskaJedinica",
@@ -4512,13 +4614,13 @@
         "layer": "j600v_jardlog_2utg_fl",
         "field": "FLOKKUR",
         "combine": "authority",
-        "about": "The map classes combine formation, composition and age. Basic to intermediate lavas and acidic lavas have separate palettes. Outwash plains carry loose sediment. Mixed lava and hyaloclastite retain the continental lithology.",
+        "about": "The map classes combine formation, composition and age. Basic to intermediate lavas and acidic lavas have separate palettes; the young basic flows (bnew, hraun) are a lava flow. Outwash plains carry loose sediment. Mixed lava and hyaloclastite retain the continental lithology.",
         "legend": {
           "match": "code",
           "classes": [
             ["bold", "basalt-lava"],
-            ["bnew", "basalt-lava"],
-            ["hraun", "basalt-lava"],
+            ["bnew", "lava-flow"],
+            ["hraun", "lava-flow"],
             ["sold", "felsic-lava"],
             ["snew", "felsic-lava"],
             ["sn", "alluvium-colluvium"]
@@ -4531,14 +4633,14 @@
         "layer": "j100v_vesturgosbelti_berggrunnur_1utg_fl",
         "field": "jardmLandm",
         "combine": "authority",
-        "about": "Lava takes its silica class, including the Hallmundarhraun flow. Tuff takes its formation regardless of composition. Unclassified subglacial units keep the earlier rock.",
+        "about": "A young basalt flow (hra), such as Hallmundarhraun, is a lava flow; other lava takes its silica class. Tuff takes its formation regardless of composition. Unclassified subglacial units keep the earlier rock.",
         "legend": {
           "match": "code",
           "classes": [
-            ["hra/bas", "basalt-lava"],
-            ["hra02/bas", "basalt-lava"],
-            ["hra08/bas", "basalt-lava"],
-            ["hra12/bas", "basalt-lava"],
+            ["hra/bas", "lava-flow"],
+            ["hra02/bas", "lava-flow"],
+            ["hra08/bas", "lava-flow"],
+            ["hra12/bas", "lava-flow"],
             ["hra/sur", "felsic-lava"],
             ["tuff/sur", "tuff"],
             ["tuff/", "tuff"]

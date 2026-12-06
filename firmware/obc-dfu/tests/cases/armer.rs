@@ -1,7 +1,7 @@
 //! Host tests for the armer: the scan validation matrix, the arm sequencing asserted on a mock's
 //! call log, the generation bump, the first-install path, and the trial confirm.
 
-use obc_dfu::armer::{arm, confirm_trial, scan, ArmError, ArmIo, ArmTicket, Rollback, ScanError, StageIo};
+use obc_dfu::armer::{arm, confirm_trial, ArmError, ArmIo, ArmTicket, Rollback, Scan, ScanError, StageIo};
 use obc_dfu::engine::IoError;
 use obc_dfu::sig::test_key;
 use obc_dfu::{
@@ -16,6 +16,8 @@ struct FakeStage {
     extents: Result<Vec<Extent>, IoError>,
     /// Fail every `read_stage` at or past this offset; `u32::MAX` never fails.
     fail_reads_from: u32,
+    /// Bytes read so far.
+    read: usize,
 }
 
 impl FakeStage {
@@ -32,6 +34,7 @@ impl FakeStage {
                 file: Some(file),
                 extents: Ok(vec![Extent { start_block: 100, blocks }]),
                 fail_reads_from: u32::MAX,
+                read: 0,
             },
             header,
         )
@@ -53,6 +56,7 @@ impl StageIo for FakeStage {
             return Err(IoError);
         }
         buf.copy_from_slice(&f[start..end]);
+        self.read += buf.len();
         Ok(())
     }
     fn stage_extents(&mut self, out: &mut [Extent; MAX_EXTENTS]) -> Result<usize, IoError> {
@@ -63,9 +67,7 @@ impl StageIo for FakeStage {
 }
 
 fn scan_with(stage: &mut FakeStage) -> Result<StagedRef, ScanError> {
-    // An awkward chunk size, so the CRC and signature pass gets partial-chunk tails.
-    let mut chunk = [0u8; 96];
-    scan(stage, &mut chunk, &test_key::PUBLIC)
+    crate::scan_both(stage, &test_key::PUBLIC)
 }
 
 #[test]
@@ -128,6 +130,7 @@ fn scan_rejects_oversize_before_any_bulk_read() {
         file: Some(header.encode().to_vec()),
         extents: Ok(vec![]),
         fail_reads_from: HEADER_LEN as u32, // any body read would fail loudly
+        read: 0,
     };
     assert_eq!(scan_with(&mut stage), Err(ScanError::Oversize));
 }
@@ -142,6 +145,17 @@ fn scan_maps_read_failures_to_io() {
     let (mut stage, _) = FakeStage::happy(&image, "v1");
     stage.extents = Err(IoError);
     assert_eq!(scan_with(&mut stage), Err(ScanError::Io));
+}
+
+/// A step reads its budget and no more, so a caller can bound the time of one step.
+#[test]
+fn a_scan_step_reads_its_budget() {
+    let image: Vec<u8> = (0..40_000u32).map(|i| (i % 253) as u8).collect();
+    let (mut stage, _) = FakeStage::happy(&image, "v1");
+    let mut scan = Scan::begin(&mut stage, &test_key::PUBLIC).expect("the header and signature pass");
+    let checks = stage.read;
+    assert_eq!(scan.step(&mut stage, &mut [0u8; 512], 8_192), None, "bytes remain");
+    assert_eq!(stage.read - checks, 8_192);
 }
 
 /// What the mock observed, in order: the evidence for the sequencing assertion.

@@ -16,8 +16,9 @@ planner-climate = [{ include-group = "planner-maps" }, "numpy==2.5.3", "numcodec
 planner-snow = [{ include-group = "planner-maps" }, "rasterio==1.5.2", "numpy==2.5.3", "pyhdf==0.11.7"]
 # The forest reference layers: numba compiles their rasteriser.
 forest-reference = [{ include-group = "planner-maps" }, "numpy==2.5.3", "numba==0.68.0"]
-# The national terrain models: their fetch, and the merge of the device-map reference layers.
-terrain-reference = ["rasterio==1.5.2", "pyproj==3.8.0", "numpy==2.5.3"]
+# The national terrain models: their fetch, the merge of the device-map reference layers, and the
+# countries' OSM borders, which osmium reads.
+terrain-reference = ["rasterio==1.5.2", "pyproj==3.8.0", "numpy==2.5.3", "osmium==4.3.2"]
 # TrailView: the ruleset, ground and colour tiles. rasterio and pyogrio each bring their own GDAL; osmium reads the OSM areas.
 trailview = [{ include-group = "planner-maps" }, "rasterio==1.5.2", "pyproj==3.8.0", "numpy==2.5.3", "shapely==2.1.2", "pyogrio==0.13.0", "osmium==4.3.2"]
 # The TrailView night sky: OpenEXR reads the Milky Way.

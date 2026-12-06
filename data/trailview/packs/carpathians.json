@@ -3,17 +3,17 @@
  "extends": "base",
  "about": "Beech with silver fir and sycamore on the slopes, sessile oak, hornbeam and ash low in the valleys, Norway spruce above and in plantations, larch and Swiss stone pine at the treeline; mountain pine, green alder, dwarf juniper and Carpathian rhododendron above it; grey alder along the streams, hazel, hawthorn and juniper on the pastures; bilberry, ferns, mat-grass on the polonynas and alpine flowers; flocks of Zackel sheep, spotted cattle and horses; plastered houses, and log houses in the Hutsul villages.",
  "trees": {
-  "european-beech": { "leaf": "broadleaved", "cover": "tree", "elevation": [300, 1400], "weight": 6 },
-  "silver-fir": { "leaf": "needleleaved", "cover": "tree", "elevation": [500, 1400], "weight": 3 },
-  "sycamore-maple": { "leaf": "broadleaved", "cover": "tree", "elevation": [500, 1500], "weight": 1 },
+  "european-beech": { "leaf": "broadleaved", "cover": "tree", "elevation": [300, 1250], "weight": 6 },
+  "silver-fir": { "leaf": "needleleaved", "cover": "tree", "elevation": [500, 1350], "weight": 3 },
+  "sycamore-maple": { "leaf": "broadleaved", "cover": "tree", "elevation": [500, 1400], "weight": 1 },
   "sessile-oak": { "leaf": "broadleaved", "cover": "tree", "elevation": [200, 800], "weight": 2 },
   "hornbeam": { "leaf": "broadleaved", "cover": "tree", "elevation": [200, 700], "weight": 1 },
   "common-ash": { "leaf": "broadleaved", "cover": "tree", "elevation": [200, 900], "weight": 1 },
   "grey-alder": { "model": "silver-birch", "latin": "Alnus incana", "leaf": "broadleaved", "cover": "tree", "elevation": [300, 1200], "weight": 1 },
   "silver-birch": { "leaf": "broadleaved", "cover": "tree", "elevation": [300, 1300], "weight": 1 },
   "rowan": { "leaf": "broadleaved", "cover": "tree", "elevation": [600, 1700], "weight": 1 },
-  "norway-spruce": { "leaf": "needleleaved", "cover": "tree", "elevation": [600, 1800], "weight": 6 },
-  "scots-pine": { "leaf": "needleleaved", "cover": "tree", "elevation": [300, 1200], "weight": 1 },
+  "norway-spruce": { "leaf": "needleleaved", "cover": "tree", "elevation": [500, 1800], "weight": 7 },
+  "scots-pine": { "leaf": "needleleaved", "cover": "tree", "elevation": [200, 900], "weight": 1 },
   "european-larch": { "leaf": "needleleaved", "cover": "tree", "elevation": [800, 1800], "weight": 1 },
   "swiss-stone-pine": { "model": "scots-pine", "latin": "Pinus cembra", "leaf": "needleleaved", "cover": "tree", "elevation": [1300, 1850], "weight": 1 },
   "hazel": { "leaf": "broadleaved", "cover": "shrub", "elevation": [200, 1100], "weight": 1 },
@@ -25,10 +25,10 @@
   "carpathian-rhododendron": { "model": "alpenrose", "latin": "Rhododendron myrtifolium", "leaf": "broadleaved", "cover": "shrub", "elevation": [1700, 2300], "weight": 1, "evergreen": true }
  },
  "ground": {
-  "bilberry": {},
+  "bilberry": { "share": 0.1 },
   "fern": {},
-  "alpine-flowers": {},
-  "mat-grass": { "on": ["grass"], "height": [0.15, 0.35], "share": 0.3 }
+  "alpine-flowers": { "share": 0.08 },
+  "mat-grass": { "on": ["grassland", "rough-grass", "heath"], "height": [0.15, 0.35], "share": 0.3 }
  },
  "herds": {
   "zackel-sheep": { "model": "sheep", "latin": "Ovis aries (Zackel)", "groups": 2, "size": [20, 80], "on": ["pasture", "grassland", "arable", "rough-grass", "wet-grassland", "heath"] },

@@ -31,7 +31,7 @@
     /** The bottom card of the Route page: the waypoints, the heights, the surface and the places along the route or one
      * day of it, on one axis. Shares are 0 to 1 of the route. Without the calculated line, the rows that the summary
      * holds show. A drag selects a part; with no part, a click on a climb in the elevation row selects the climb. */
-    let { summary, trip, line, failed = false, facts, pins, mark, onpoint, part, onpart, onhover, onday,
+    let { summary, trip, line, failed = false, facts, pins, mark, onpoint, part, onpart, hover = $bindable(null), onday,
         routePlaces = $bindable([]), litPlaces = $bindable([]), openPlaceId = $bindable(null) }: {
         summary: RouteSummary;
         trip: Trip;
@@ -45,8 +45,8 @@
         /** The selected part, as shares of the whole route. */
         part: [number, number] | null;
         onpart: (part: [number, number] | null) => void;
-        /** The stretch of the climb under the pointer. */
-        onhover: (stretch: [number, number] | null) => void;
+        /** The stretch of the climb under the pointer, here or in the left card, which lights it. */
+        hover?: [number, number] | null;
         /** The stretch of the chosen day, or null for the whole route. */
         onday: (stretch: [number, number] | null) => void;
         /** The places of the chosen category, which only the rows write. */
@@ -118,7 +118,8 @@
     const same = (a: [number, number] | null, b: { from: number; to: number }) => !!a && Math.abs(a[0] - b.from) < 1e-9 && Math.abs(a[1] - b.to) < 1e-9;
     const chosenClimb = $derived(climbs.findIndex(climb => same(part, climb)));
     const hoveredClimb = $derived(onProfile === undefined ? -1 : climbAt(shown.from + onProfile * span));
-    const lit = $derived(hoveredClimb >= 0 ? hoveredClimb : chosenClimb >= 0 ? chosenClimb : undefined);
+    const litClimb = $derived(climbs.findIndex(climb => same(hover, climb)));
+    const lit = $derived(litClimb >= 0 ? litClimb : chosenClimb >= 0 ? chosenClimb : undefined);
     // A climb gives its own length and gain, as the left card does; a profile with no heights gives no gain.
     const partText = $derived.by(() => {
         if (!part) return '';
@@ -148,7 +149,7 @@
         return joined;
     });
 
-    $effect(() => { onhover(hoveredClimb >= 0 ? [climbs[hoveredClimb].from, climbs[hoveredClimb].to] : null); });
+    $effect(() => { hover = hoveredClimb >= 0 ? [climbs[hoveredClimb].from, climbs[hoveredClimb].to] : null; });
     $effect(() => { onday(day === 'all' ? null : [shown.from, shown.to]); });
     // `listed` points into `groups`: new groups, after a resize or another day, close it.
     $effect(() => { void groups; listed = undefined; });

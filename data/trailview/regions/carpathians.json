@@ -4,5 +4,14 @@
  "extends": "world",
  "leaf": "mixed",
  "pack": "carpathians",
+ "look": {
+  "hazeKm": 18,
+  "ramps": { "grass": { "summer": ["#a29a58", "#8e9548", "#7c8f40"] } },
+  "patches": { "mountain-pine": { "on": ["heath"], "colour": "#2f3b28", "share": 0.35, "size_m": 5, "form": "blotches" } },
+  "materials": {
+   "heath": { "colour": "#6e6c46", "satellite": 0.3 },
+   "scree": { "colour": "#8a867c" }
+  }
+ },
  "about": "Long ridges of beech, fir and dark spruce over hay meadows and scattered villages, along the arc from the Moravian Beskids over the Tatras, the Bieszczady and the Ukrainian polonynas to Bucovina and the Southern Carpathians; above the trees, mountain pine and wide grassy polonynas grazed by sheep, and bare granite cirques with late snow in the Tatras, Făgăraș and Parâng. No split: one continental mountain haze, weather and grade fit the whole arc, and the Apuseni outlier has the same climate; the change from beech to spruce to mountain pine and grass is carried by the tree elevation bands and WorldCover's tree line, the high cirques by the barren rule and the snowline, the hay meadows and polonynas by Sentinel-2 colour, and the houses by culture by country, with house styles by subdivision for the log-house areas."
 }
