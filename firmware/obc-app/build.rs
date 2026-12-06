@@ -93,7 +93,8 @@ fn main() {
         writeln!(out, "    {variant},").unwrap();
     }
     out.push_str("}\n\n");
-    writeln!(out, "impl Msg {{\n    /// The number of keys.\n    pub const COUNT: usize = {};\n}}\n", en_keys.len()).unwrap();
+    writeln!(out, "impl Msg {{\n    /// The number of keys.\n    pub const COUNT: usize = {};\n}}\n", en_keys.len())
+        .unwrap();
 
     // Every translation in one string, `Msg` by `Msg` with the four languages in column order, and
     // where each one ends in it: two bytes a translation, where a `&str` would take eight.
