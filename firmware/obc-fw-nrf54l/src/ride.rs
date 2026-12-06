@@ -664,11 +664,8 @@ pub(crate) async fn run_app(
     ride_recorder.settle().await;
     let recovery_warning = ride_recorder.take_warning();
     if let Some(continuation) = ride_recorder.recovered_continuation() {
-        let _ = if after_fault {
-            app.resume_recovered_ride(continuation)
-        } else {
-            app.offer_recovered_ride(continuation)
-        };
+        let _ =
+            if after_fault { app.resume_recovered_ride(continuation) } else { app.offer_recovered_ride(continuation) };
     } else if let Some(damage) = ride_recorder.recovery_damage() {
         // The classified damage decides what the card may offer: a readable catalog earns the one
         // guarded exact removal, an unreadable one earns none at all.
