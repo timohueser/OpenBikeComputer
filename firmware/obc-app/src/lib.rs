@@ -66,6 +66,7 @@ mod settings_enum;
 pub mod settings_ring;
 mod settings_table;
 mod settlements;
+mod sort;
 pub mod stat_fields;
 pub mod trip;
 pub(crate) mod ui_runtime;
