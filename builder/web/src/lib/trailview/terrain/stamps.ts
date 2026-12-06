@@ -79,6 +79,12 @@ export class Stamps implements StampSource {
     private queued = new Set<string>();
     private nearRead = new Set<string>();
     private nearTiles = new Set<string>();
+    /**
+     * The nodes that the frame read, and the frame before: `keep` evicts none of them, so a still view whose nodes pass
+     * the cap keeps them, and does not ask for them again in turns.
+     */
+    private reads = new Set<string>();
+    private lastReads = new Set<string>();
     private readonly workers: Worker[] = [];
     private readonly waiting = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
     private next = 0;
@@ -140,6 +146,7 @@ export class Stamps implements StampSource {
         this.queue = [...ranks.keys()].sort((a, b) => ranks.get(a)! - ranks.get(b)!);
         this.queued = new Set(this.queue.map(node => key(featureTile(node)!)));
         [this.nearTiles, this.nearRead] = [this.nearRead, new Set()];
+        [this.lastReads, this.reads] = [this.reads, new Set()];
         this.wishes.clear();
         this.rank = rank;
         this.refill();
@@ -289,6 +296,7 @@ export class Stamps implements StampSource {
         if (!this.tiles || !tile) return NOTHING;
         if (node.level >= NEAR) this.nearRead.add(key(tile));
         const name = key(node), known = this.nodes.get(name);
+        this.reads.add(name);
         if (known) {
             this.nodes.delete(name);
             this.nodes.set(name, known);
@@ -303,6 +311,7 @@ export class Stamps implements StampSource {
         this.nodeBytes += bytesOf(stamps);
         for (const [first, kept] of this.nodes) {
             if (this.nodeBytes <= this.budget.caps.nodes * MiB) break;
+            if (this.reads.has(first) || this.lastReads.has(first)) continue;
             this.nodes.delete(first);
             this.unbuilt.delete(first);
             this.nodeBytes -= bytesOf(kept);
