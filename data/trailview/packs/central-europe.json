@@ -4,7 +4,7 @@
  "about": "Scots pine on the sands, oak, hornbeam, lime and birch on the loams, spruce in the north-east, beech in the west; alder and willow in the wet valleys, reed and sedge in the fens, feather grass and juniper on dry limestone; dairy cattle, a few sheep and horses; plastered houses in the west, log houses in Lithuania and Belarus, whitewashed houses in Podolia and Moldova.",
  "trees": {
   "scots-pine": { "leaf": "needleleaved", "cover": "tree", "elevation": [0, 900], "weight": 6 },
-  "norway-spruce": { "leaf": "needleleaved", "cover": "tree", "elevation": [0, 900], "weight": 2 },
+  "norway-spruce": { "leaf": "needleleaved", "cover": "tree", "elevation": [0, 900], "weight": 4 },
   "pedunculate-oak": { "leaf": "broadleaved", "cover": "tree", "elevation": [0, 700], "weight": 3 },
   "sessile-oak": { "leaf": "broadleaved", "cover": "tree", "elevation": [100, 900], "weight": 1 },
   "hornbeam": { "leaf": "broadleaved", "cover": "tree", "elevation": [0, 700], "weight": 3 },
