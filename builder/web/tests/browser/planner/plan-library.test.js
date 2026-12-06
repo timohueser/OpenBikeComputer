@@ -276,9 +276,7 @@ test('a new page continues the unsaved changes of a closed page on the stored ro
   await expect(next.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
   await expect(next.getByRole('group', { name: 'Number of days' })).toContainText('days');
   await expect(saveButton(next)).toHaveText('Save');
-  await expect(next.locator('.trip-bar')).toContainText('Unsaved changes');
   await next.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(next.locator('.trip-bar')).not.toContainText('Unsaved changes');
   await expect(next.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
   await expect(saveButton(next)).toHaveText('Saved');
   await expect.poll(() => records(next, 'drafts')).toEqual([]);

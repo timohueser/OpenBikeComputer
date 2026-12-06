@@ -24,7 +24,7 @@ import { settings } from '../../lib/settings/settings.svelte';
 const places: Place[] = [{id:'test-camp',kind:'place',label:'Test camp',category:'camp',description:'',coordinate:[7.5,47.5]}];
 
 const mounted: ReturnType<typeof mount>[] = [];
-const saveProps = { stored: false, changed: false, canSave: false, onSave: vi.fn(), onRename: vi.fn(), onDiscard: vi.fn(), more: [] };
+const saveProps = { stored: false, changed: false, canSave: false, onSave: vi.fn(), onRename: vi.fn(), more: [] };
 
 beforeEach(() => {
     const values = new Map<string, string>();
