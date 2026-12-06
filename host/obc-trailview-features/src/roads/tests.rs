@@ -441,7 +441,7 @@ fn a_ford_lies_under_the_water_and_a_low_short_bridge_is_a_culvert() {
 }
 
 #[test]
-fn a_path_fords_water_at_a_shared_vertex_or_a_tagged_crossing_only_where_that_water_is_not_underground() {
+fn a_path_fords_water_at_a_shared_vertex_or_a_tagged_crossing_only_where_that_water_lies_near_the_terrain() {
     let place = engelberg();
     let terrain = place.terrain(|_, _| 1000.0);
     let crossing = place.at(50.0, 0.0);
@@ -449,7 +449,8 @@ fn a_path_fords_water_at_a_shared_vertex_or_a_tagged_crossing_only_where_that_wa
     // A path tagged as a ford that crosses the stream between two of its vertices, 10 m along it.
     let tagged =
         way("path", place.line(&[(40.0, 30.0), (46.0, 30.0), (54.0, 30.0), (60.0, 30.0)], None), |f| f.ford = true);
-    for (depth, fords, height) in [(0.4, 2, 999.6 - FORD_M), (18.0, 0, 1000.0)] {
+    // Water 20 m over the terrain, as a reservoir's level over its dry bed, is no ford: it would lift the path.
+    for (depth, fords, height) in [(0.4, 2, 999.6 - FORD_M), (18.0, 0, 1000.0), (-20.0, 0, 1000.0)] {
         let stream = River {
             points: vec![place.at(50.0, -10.0), crossing, place.at(50.0, 40.0)],
             levels: vec![1000.0 - depth; 3],
