@@ -24,6 +24,11 @@ export class Failures {
         setTimeout(this.wake, wait);
     }
 
+    /** Whether a part failed and has not arrived since. */
+    has(name: string): boolean {
+        return this.parts.has(name);
+    }
+
     /** A part arrived, or is known absent; whether it had failed. */
     arrived(name: string): boolean {
         return this.parts.delete(name);

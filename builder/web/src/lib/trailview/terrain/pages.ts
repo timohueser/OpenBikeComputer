@@ -278,10 +278,12 @@ export class Pages {
             const tile = `${node.level - 1}/${node.x >> 1}/${node.y >> 1}`, heights: [number, number] = [data.min - summit(node.level), data.max + summit(node.level)];
             this.queued.set(tile, this.queued.get(tile)! - 1);
             if (this.leftOut.has(key(node))) continue;
-            const had = this.pages.get(key(node));
-            const page = had?.kind === 'stored' ? had : this.allocate(node, 'stored', heights, this.needs.has(key(node)));
+            const had = this.pages.get(key(node)), needed = this.needs.has(key(node));
+            // Only a synthesized page that the frame needs draws on until its stored page does; another one leaves.
+            if (had?.kind === 'synth' && !needed) this.release(had);
+            const page = had?.kind === 'stored' ? had : this.allocate(node, 'stored', heights, needed);
             if (!page || page.ready) continue;
-            if (had?.kind === 'synth') Object.assign(page, { drawn: had.slot, replaced: had.slot, mask: had.mask, made: had.made });
+            if (had?.kind === 'synth' && needed) Object.assign(page, { drawn: had.slot, replaced: had.slot, mask: had.mask, made: had.made });
             page.range = heights;
             page.complete = data.complete;
             page.ready = true;

@@ -305,14 +305,19 @@ export class Stamps implements StampSource {
         return this.tiles && tile ? this.ask<NodeSamples>(tile, node, 'samples') : NO_SAMPLES;
     }
 
-    /** The node's stamps and water once they are known, without a request. */
+    /** The node's stamps and water once they are known. Only a node whose wait after a failure ended becomes a wish. */
     known(node: Node): NodeFeatures | undefined {
         const tile = featureTile(node);
         if (!this.tiles || !tile) return NOTHING;
         if (node.level >= NEAR) this.nearRead.add(key(tile));
         const name = key(node), known = this.nodes.get(name);
         this.reads.add(name);
-        if (!known) return this.failures.waits(name) ? NOTHING : undefined;
+        if (!known) {
+            if (this.failures.waits(name)) return NOTHING;
+            // A page that draws reads its features without asking for them: a failed node asks again here.
+            if (this.failures.has(name) && !this.pending.has(name)) this.wishes.set(name, node);
+            return undefined;
+        }
         this.nodes.delete(name);
         this.nodes.set(name, known);
         return known;

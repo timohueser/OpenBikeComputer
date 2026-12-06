@@ -122,14 +122,15 @@ describe('the page pools', () => {
         await frames();
         const synthesized = () => [...pages.pages.values()].filter(page => page.kind === 'synth' && inside.some(node => key(node) === key(page.node)));
         expect(synthesized().map(page => from.get(page))).toContain(13);
-        // The wait of the failed tile ends.
+        // Every wait of the failed tile ends.
         failing = false;
-        later = 3000;
+        later = 120_000;
         await frames();
         expect(pages.idle).toBe(true);
         expect(inside.filter(node => node.level === 14).every(node => pages.pages.get(key(node))?.kind === 'stored')).toBe(true);
         expect(synthesized().length).toBeGreaterThan(0);
         expect(synthesized().every(page => from.get(page) === 14)).toBe(true);
+        expect([...pages.pages.values()].filter(page => page.replaced !== undefined)).toEqual([]);
     });
 
     it('fill the holes from one coarse tile, then load the tile under the eye, then the nearer tiles first', async () => {
