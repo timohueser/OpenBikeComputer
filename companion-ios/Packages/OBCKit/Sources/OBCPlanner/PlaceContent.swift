@@ -58,9 +58,21 @@ public struct PlaceContent: Decodable, Equatable, Sendable {
             guard let page = reply.query?.pages.first, page.pageid == file_identity.page_id, page.lastrevid == page_revision,
                   page.title == "File:\(filename.replacingOccurrences(of: "_", with: " "))",
                   let image = page.imageinfo?.first, image.timestamp == file_revision.timestamp, image.sha1 == file_revision.sha1,
-                  image.thumburl == online_url, let url = URL(string: online_url), url.scheme == "https",
-                  url.host == "upload.wikimedia.org", url.path.contains("/thumb/") else { return nil }
+                  Self.commonsThumbnail(image.thumburl) == online_url, let url = URL(string: online_url) else { return nil }
             return url
+        }
+
+        /// The canonical form of a Commons `thumburl` (`specs/wikimedia-content.md`): the API names
+        /// either media host and may add a tracking query, and both hosts serve the same path.
+        static func commonsThumbnail(_ thumburl: String?) -> String? {
+            let path = (thumburl ?? "").prefix { $0 != "?" && $0 != "#" }
+            for host in ["upload.wikimedia.org", "thumb.wikimedia.org"] {
+                let prefix = "https://\(host)/wikipedia/commons/thumb/"
+                if path.hasPrefix(prefix), path.count > prefix.count {
+                    return "https://upload.wikimedia.org/wikipedia/commons/thumb/\(path.dropFirst(prefix.count))"
+                }
+            }
+            return nil
         }
     }
     public let default_language: String

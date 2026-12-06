@@ -89,13 +89,15 @@ id. Distinct summits that share an article stay distinct places.
 Content contains `default_language` and `variants`. Each variant contains `language`, `text_pages`,
 and `attribution` (`source_url`, string `revision`, `license_url`). Optional `photo` contains
 `online_url`, four complete `credit` strings, those attribution fields, `file_identity` (`filename`,
-`page_id`), `page_revision`, and `file_revision` (`timestamp`, `sha1`). Missing photo identity
+`page_id`), `page_revision`, and `file_revision` (`timestamp`, `sha1`). `online_url` is the canonical
+500 px thumbnail URL of [wikimedia-content.md](wikimedia-content.md). Missing photo identity
 fields are null. Content excludes original notice envelopes, device paths, hashes, byte counts, and
 image payloads. Grid shards retain the content of their selected places.
 
 Planner details select English, then the prepared default language. Photo details make one bounded
 Commons metadata request when opened. A photo appears only when its page identity, description
-revision, file revision, and 500 px thumbnail URL match the prepared reference. A failed request or
+revision and file revision match the prepared reference, and the canonical form of the current
+500 px `thumburl` equals `online_url`; the image loads from `online_url`. A failed request or
 mismatch retains the article and source links. A missing online URL never falls back to an original
 image.
 

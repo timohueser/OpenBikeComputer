@@ -21,10 +21,16 @@ describe('shared place content', () => {
             expect(await onlinePhoto(photo, new AbortController().signal)).toBe(photo.online_url);
             expect(fetcher).toHaveBeenCalledTimes(1);
             expect(String(fetcher.mock.calls[0][0])).toContain('iiurlwidth=500');
+            for (const thumburl of [`${photo.online_url}?utm_source=commons.wikimedia.org&utm_campaign=imageinfo`,
+                photo.online_url!.replace('upload.', 'thumb.') + '?utm_content=thumbnail']) {
+                fetcher.mockResolvedValue({ ok: true, json: async () => ({ query: { pages: [{ ...page(), imageinfo: [{ ...page().imageinfo[0], thumburl }] }] } }) });
+                expect(await onlinePhoto(photo, new AbortController().signal)).toBe(photo.online_url);
+            }
             for (const changed of [{ ...page(), lastrevid: 43 }, { ...page(), pageid: 8 },
                 { ...page(), imageinfo: [{ ...page().imageinfo[0], sha1: 'different' }] },
                 { ...page(), imageinfo: [{ ...page().imageinfo[0], timestamp: 'later' }] },
-                { ...page(), imageinfo: [{ ...page().imageinfo[0], thumburl: 'https://upload.wikimedia.org/original.jpg' }] }]) {
+                { ...page(), imageinfo: [{ ...page().imageinfo[0], thumburl: 'https://upload.wikimedia.org/original.jpg' }] },
+                { ...page(), imageinfo: [{ ...page().imageinfo[0], thumburl: photo.online_url!.replace('upload.wikimedia', 'example') }] }]) {
                 fetcher.mockResolvedValue({ ok: true, json: async () => ({ query: { pages: [changed] } }) });
                 expect(await onlinePhoto(photo, new AbortController().signal)).toBeUndefined();
             }
