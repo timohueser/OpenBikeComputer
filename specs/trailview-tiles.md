@@ -240,6 +240,9 @@ with these rules:
   and `triangle`, whether a triangle lies behind the line. `dashes` holds two dash patterns, each as
   `[metres on, period]`: `line` for a road's middle line and `lane` for a motorway's lanes. The metres
   on are less than the period. A ruleset without one of these draws with the value of the engine.
+- In a look, `materials` is keyed by material id. `mosaic` is the share of the material's ground
+  that takes the colour of the satellite's mosaic in place of its cover's ramp: farmed ground, whose
+  fields differ by crop and state. A `colour` of the region paints over it.
 - In a pack, `trees`, `ground` and `herds` are keyed by species, and in a look, `patches` by
   name. A child adds or changes one, and `null` drops one. The patches draw dots first, then
   blotches, each form in the order of the names; the order of keys means nothing.

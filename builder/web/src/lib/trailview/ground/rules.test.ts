@@ -106,4 +106,10 @@ describe('the rules of the ground', () => {
         const packed = packRulesOn([region], lava, 180), at = (i: number) => Array.from(packed.slice(4 * (SLOT.hardness + i), 4 * (SLOT.hardness + i) + 2));
         expect([at(1), at(2)]).toEqual([[1, 0], [0.75, 0.5]]);
     });
+
+    it("gives a material the region's share of the mosaic's own colour, none where it names none", () => {
+        const SLOT = slots(vocabulary), mosaic = (look: Region['look']) => packRulesOn([{ ...region, look }], vocabulary, 180)[4 * (SLOT.mosaic + 1)];
+        expect(mosaic(region.look)).toBe(0);
+        expect(mosaic({ ...region.look, materials: { heath: { mosaic: 1 } } })).toBe(1);
+    });
 });
