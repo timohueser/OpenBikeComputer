@@ -9,5 +9,6 @@
  ],
  "about": "The trade-wind sides of the other high islands, from the sea to the main crest: La Palma east of the Caldera rim, the Cumbre Nueva and the Cumbre Vieja; Gran Canaria north of Tamadaba, Cruz de Tejeda and Pico de las Nieves; La Gomera north of the Garajonay plateau; El Hierro's El Golfo and the Valverde plateau. Banana terraces and palms by the sea, laurel forest and fayal-brezal in the cloud belt, Canary pine above it on La Palma, green the year round. Split as Tenerife is, for the same reason: the ramps, the haze and the weather change at the crest, and laurel and heath stand where the lee side has tabaiba, juniper and pine at the same height. One subregion holds the windward sides of all four islands, because they share one climate; canaries.tenerife-north is the same side of Tenerife. The trade-wind cloud belt at about 600 to 1500 m is a height question for the weather, not an area.",
  "leaf": "broadleaved",
- "pack": "canaries.windward"
+ "pack": "canaries.windward",
+ "look": { "ramps": { "broad": ["#5e5236", "#5a5232", "#525030"] } }
 }

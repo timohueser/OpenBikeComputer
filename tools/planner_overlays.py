@@ -1,8 +1,9 @@
-"""Derive the route network and access tiles from the overlay index of the routing package."""
+"""Derive the route network and access tiles from the overlay index of the routing package, on the roads of the basemap."""
 
 import argparse
 from array import array
 from contextlib import closing
+import functools
 import gzip
 import json
 import math
@@ -21,6 +22,12 @@ ROAD_ZOOM = 12
 BUFFER = 64
 # Half a screen pixel of a 512 pixel tile; the deepest zoom keeps the full precision for overzoom.
 TOLERANCE = 4
+# The offsets of a tile unit's neighbourhood, nearest first.
+NEAREST = sorted(((dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)), key=lambda d: d[0] ** 2 + d[1] ** 2)
+# At the deepest zoom Planetiler simplifies each way by a unit, then Protomaps each merged road by 0.1 pixel of a 256
+# pixel tile, 1.6 units (`Roads`). So each point of a way lies this close to the basemap's line of its road, with the
+# rounding of both archives.
+ROAD_TOLERANCE = 3
 
 
 def coordinates(blob):
@@ -55,34 +62,78 @@ def properties(kind, attributes, routes, visible, roads):
     return result, [route["id"] for route in members]
 
 
-def simplify(xs, ys, tolerance):
-    """Douglas-Peucker on the integer units of one zoom; it keeps the end points."""
-    keep = [False] * len(xs)
-    keep[0] = keep[-1] = True
-    pending = [(0, len(xs) - 1)]
-    limit = tolerance * tolerance
-    while pending:
-        first, last = pending.pop()
-        ax, ay, dx, dy = xs[first], ys[first], xs[last] - xs[first], ys[last] - ys[first]
-        length = dx * dx + dy * dy
-        furthest, distance = None, limit
-        for i in range(first + 1, last):
-            x, y = xs[i] - ax, ys[i] - ay
-            t = min(1, max(0, (x * dx + y * dy) / length)) if length else 0
-            d = (x - dx * t) ** 2 + (y - dy * t) ** 2
-            if d > distance: furthest, distance = i, d
-        if furthest is not None:
-            keep[furthest] = True
-            pending += [(first, furthest), (furthest, last)]
-    line = [(round(x), round(y)) for x, y, k in zip(xs, ys, keep) if k]
+def gap(point, a, b):
+    """The squared distance of `point` from the segment from `a` to `b`."""
+    dx, dy, x, y = b[0] - a[0], b[1] - a[1], point[0] - a[0], point[1] - a[1]
+    t = min(1, max(0, (x * dx + y * dy) / (dx * dx + dy * dy))) if dx or dy else 0
+    return (x - dx * t) ** 2 + (y - dy * t) ** 2
+
+
+def rounded(points):
+    """The points in whole units, without repeats."""
+    line = [(round(x), round(y)) for x, y in points]
     return [p for i, p in enumerate(line) if not i or p != line[i - 1]]
 
 
-def tiles_of(points, zoom):
-    """Each tile of the zoom that the line crosses, with its runs in tile units. Each segment is clipped alone."""
+def simplify(points, tolerance):
+    """Douglas-Peucker on the units of one zoom, rounded. It keeps the end points."""
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    pending = [(0, len(points) - 1)]
+    while pending:
+        first, last = pending.pop()
+        furthest, distance = None, tolerance * tolerance
+        for i in range(first + 1, last):
+            if (d := gap(points[i], points[first], points[last])) > distance: furthest, distance = i, d
+        if furthest is not None:
+            keep[furthest] = True
+            pending += [(first, furthest), (furthest, last)]
+    return rounded(p for p, kept in zip(points, keep) if kept)
+
+
+def follow(run, roads):
+    """A run of the deepest zoom on the basemap's line of the road under it.
+
+    The planner draws zooms far past the deepest tiles, where two lines that were simplified apart lie pixels apart. The
+    run keeps each point that is a point of the line of its road, moved onto it, and drops what the basemap dropped.
+    `roads` maps each point of the roads of the basemap tile to the points next to it on their lines."""
+    on = lambda p, q: any(gap(q, p, other) <= ROAD_TOLERANCE ** 2 for other in roads.get(p, ()))
+    points, keep = list(run), [False] * len(run)
+    keep[0] = keep[-1] = True
+    for i, here in enumerate(run):
+        # A road that crosses the run at more than 45 degrees passes farther than ROAD_TOLERANCE from the run's next
+        # points beyond twice that distance.
+        sides = [next((run[j] for j in steps if math.dist(run[j], here) > 2 * ROAD_TOLERANCE), None)
+                 for steps in (range(i + 1, len(run)), range(i - 1, -1, -1))]
+        for dx, dy in NEAREST:
+            point = (here[0] + dx, here[1] + dy)
+            if any(on(point, q) for q in sides if q):
+                points[i], keep[i] = point, True
+                break
+    pins, line = [i for i, kept in enumerate(keep) if kept], []
+    for a, b in zip(pins, pins[1:]):
+        # Along a segment of a basemap road the basemap dropped each point of the way, also where the run turns off at a
+        # point that the road dropped. Elsewhere the run keeps the unit of the deepest zoom.
+        tolerance = ROAD_TOLERANCE if on(points[a], points[b]) or on(points[b], points[a]) else 1
+        line += simplify(points[a:b + 1], tolerance)[1 if line else 0:]
+    return line
+
+
+def road_points(tile):
+    """Each point of the `roads` of a basemap tile, with the points next to it on their lines."""
+    points = {}
+    for line in mvt.lines(gzip.decompress(tile) if tile[:2] == b"\x1f\x8b" else tile, "roads") if tile else ():
+        for i, point in enumerate(line):
+            points.setdefault(point, set()).update(line[max(i - 1, 0):i] + line[i + 1:i + 2])
+    return points
+
+
+def tiles_of(points, zoom, every=False):
+    """Each tile of the zoom that the line crosses, with its runs in tile units. Each segment is clipped alone. With
+    `every` the line keeps each point."""
     scale = (1 << zoom) * mvt.EXTENT
-    line = simplify([v * scale for v in points[0::2]], [v * scale for v in points[1::2]],
-                    1 if zoom == MAX_ZOOM else TOLERANCE)
+    line = [(x * scale, y * scale) for x, y in zip(points[0::2], points[1::2])]
+    line = rounded(line) if every else simplify(line, 1 if zoom == MAX_ZOOM else TOLERANCE)
     tiles = {}
     for (x0, y0), (x1, y1) in zip(line, line[1:]):
         for tx in range((min(x0, x1) - BUFFER) // mvt.EXTENT, (max(x0, x1) + BUFFER) // mvt.EXTENT + 1):
@@ -135,12 +186,15 @@ def merge(lines):
         yield identity, chain
 
 
-def derive(index, destination, credit):
+def derive(index, basemap, destination, credit):
     """Write one vector tile pyramid with the `cycling`, `hiking`, `mtb`, `access` and `routes` layers of the overlay index.
-    `credit` is the attribution of the OSM data."""
+    Its deepest lines follow the roads of the `basemap` archive. `credit` is the attribution of the OSM data."""
+    from pmtiles.reader import MmapSource, Reader
     from pmtiles.tile import Compression, TileType, zxy_to_tileid
     from pmtiles.writer import write
 
+    with basemap.open("rb") as file: reader = Reader(MmapSource(file))
+    roads = functools.lru_cache(maxsize=64)(lambda x, y: road_points(reader.get(MAX_ZOOM, x, y)))
     with closing(sqlite3.connect(f"{index.resolve().as_uri()}?mode=ro", uri=True)) as db:
         package, coverage = db.execute("SELECT package, coverage FROM metadata").fetchone()
         routes = {identity: json.loads(value) for identity, value in db.execute("SELECT id, properties FROM routes")}
@@ -172,9 +226,13 @@ def derive(index, destination, credit):
         # A route line has no way details, so one feature draws a whole stretch of equal routes.
         for (kind, _), (tags, members, group) in groups.items():
             lines += [(kind, identity, tags, members, points) for identity, points in merge(group)]
+        # In the order of the tiles of their first points, the lines read each basemap tile about once.
+        if zoom == MAX_ZOOM: lines.sort(key=lambda line: zxy_to_tileid(MAX_ZOOM, *(int(v * (1 << MAX_ZOOM)) for v in line[4][:2])))
         layers, named = {}, {}
         for kind, identity, tags, members, points in lines:
-            for tile, runs in tiles_of(points, zoom).items():
+            for tile, runs in tiles_of(points, zoom, every=zoom == MAX_ZOOM).items():
+                if zoom == MAX_ZOOM: runs = [line for line in (follow(run, roads(*tile)) for run in runs) if len(line) > 1]
+                if not runs: continue
                 layers.setdefault(tile, {}).setdefault(kind, mvt.Layer(kind)).add(identity, tags, mvt.LINESTRING, mvt.line(runs))
                 named.setdefault(tile, set()).update(members)
         for tile, identities in named.items():
@@ -206,11 +264,13 @@ def derive(index, destination, credit):
 
 
 def step():
-    """The `obc data` step `planner/overlays`: `overlays.pmtiles` from the overlay index of `planner/routing`."""
+    """The `obc data` step `planner/overlays`: `overlays.pmtiles` from the overlay index of `planner/routing`, on the
+    roads of `planner/basemap`."""
     request = step_request.read()
     index = Path(request["layers"]["planner/routing"]["routing/overlays.sqlite"])
+    basemap = Path(request["layers"]["planner/basemap"]["basemap.pmtiles"])
     output = Path(request["output"]) / "overlays.pmtiles"
-    step_request.metrics(request, derive(index, output, request["options"]["attribution"]))
+    step_request.metrics(request, derive(index, basemap, output, request["options"]["attribution"]))
 
 
 def main():
@@ -219,9 +279,10 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("index", type=Path, help="routing/overlays.sqlite")
+    parser.add_argument("basemap", type=Path, help="basemap.pmtiles")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    print(derive(args.index, args.output, data_registry.attribution("osm-planet")))
+    print(derive(args.index, args.basemap, args.output, data_registry.attribution("osm-planet")))
 
 
 if __name__ == "__main__":

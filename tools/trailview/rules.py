@@ -185,7 +185,7 @@ def tables(materials):
         "patches": entries(obj({"on": ground_names(materials), "colour": paint, "share": number(0, 1), "size_m": number(0.1, 100),
                                 "form": one_of("blotches", "dots")})),
         "turf": one_of(*materials["materials"]),
-        "materials": each(materials["materials"], obj({"colour": paint, "satellite": number(0, 1), "stones": number(0, 1),
+        "materials": each(materials["materials"], obj({"colour": paint, "satellite": number(0, 1), "mosaic": number(0, 1), "stones": number(0, 1),
                                                        "clumps": number(0, 1)})),
         "lithology": each(materials["lithologies"][1:], obj({"colour": colour, "banded": one_of(True)})),
         "bare_luma": lambda v, p: listed(number(0, 1), 4)(v, p) if isinstance(v, list) else number(0, 1)(v, p),

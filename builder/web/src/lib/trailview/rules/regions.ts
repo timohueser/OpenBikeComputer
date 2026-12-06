@@ -31,7 +31,8 @@ export interface Look {
     patches?: Partial<Record<string, Patch | null>>;
     /** The material whose paint a ledge of turf on exposed rock takes. */
     turf?: string;
-    materials?: Partial<Record<string, { colour?: string | Partial<Record<Season, string>>; satellite?: number; clumps?: number; stones?: number }>>;
+    /** `satellite`: the share of the satellite's hue that the paint keeps; `mosaic`: the share of the ground that takes the mosaic's own colour, under the paint. */
+    materials?: Partial<Record<string, { colour?: string | Partial<Record<Season, string>>; satellite?: number; clumps?: number; stones?: number; mosaic?: number }>>;
     lithology?: Partial<Record<string, { colour: string; banded?: true }>>;
     outcrops: number;
     turf_deg: number;
