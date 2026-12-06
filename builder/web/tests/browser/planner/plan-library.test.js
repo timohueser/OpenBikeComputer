@@ -258,7 +258,7 @@ test('"Save a copy…" stores the changes as a new route, and "Discard changes" 
 });
 
 
-test('a new page shows the stored route with a reminder of the changes of another page, and Restore and the Undo of "×" bring them back', async ({ page, context }) => {
+test('a new page continues the unsaved changes of another page on the stored route, and Undo goes back to the stored route', async ({ page, context }) => {
   await start(page);
   await openLibrary(page);
   await importFile(page, planFile('First'));
@@ -269,24 +269,12 @@ test('a new page shows the stored route with a reminder of the changes of anothe
   const next = await context.newPage();
   await start(next);
   await expect(next.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
-  await expect(next.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
-  await expect(saveButton(next)).toHaveText('Saved');
-  const status = next.locator('.status-line');
-  await expect(status).toContainText(/Unsaved changes from Today \d/);
-  await status.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(next.getByRole('group', { name: 'Number of days' })).toContainText('days');
   await expect(saveButton(next)).toHaveText('Save');
-  await expect(status.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
-
-  const third = await context.newPage();
-  await start(third);
-  const line = third.locator('.status-line');
-  await line.getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await expect(line).toContainText('Earlier unsaved changes discarded');
-  await expect.poll(() => records(third, 'drafts')).toEqual([]);
-  await line.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(third.getByRole('group', { name: 'Number of days' })).toContainText('days');
-  await expect(line).not.toContainText('Earlier unsaved changes discarded');
+  await next.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(next.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
+  await expect(saveButton(next)).toHaveText('Saved');
+  await expect.poll(() => records(next, 'drafts')).toEqual([]);
 });
 
 test('the bar is one row of buttons at each width, with a short and a long title', async ({ page }) => {

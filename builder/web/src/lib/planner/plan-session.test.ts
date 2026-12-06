@@ -646,87 +646,33 @@ describe('save and draft', () => {
     });
 
     /** A stored route "Lake loop" with the draft `moved(plan, 8.2)` that a closed tab wrote, and a new tab. */
-    async function returned(factory = new IDBFactory()) {
-        const closed = tab(), first = await open(factory);
+    async function returned() {
+        const factory = new IDBFactory(), first = await open(factory);
         first.session.commit(plan);
         await first.session.save('Lake loop');
         first.session.commit(moved(plan, 8.2));
         await settled(first.session);
         first.session.close();
         tab();
-        return { ...await open(factory), id: first.session.plan.id, closed };
+        return { ...await open(factory), id: first.session.plan.id };
     }
 
-    it('offers the draft of a closed tab on the stored route, and a reload continues the own draft with no offer', async () => {
+    it('opens a stored route with the draft of a closed tab as one Undo step over it, at the start and at "Open"', async () => {
         service();
-        const { session, factory, id, closed } = await returned();
-        expect([session.plan.id, session.trip, session.changed, session.offer?.trip]).toEqual([id, plan, false, moved(plan, 8.2)]);
+        const { session, library, id } = await returned();
+        expect([session.plan.id, session.trip, session.changed, sessionStorage.getItem('obc-draft')]).toEqual([id, moved(plan, 8.2), true, id]);
+        expect(session.undo() && session.trip).toEqual(plan);
+        await settled(session);
+        expect(await library.draft(id)).toBeUndefined();
+        session.redo();
+        await settled(session);
+        await session.newPlan();
+        await session.open(id);
+        expect([session.trip, session.changed]).toEqual([moved(plan, 8.2), true]);
         session.close();
-        tab(closed);
-        const reloaded = await open(factory);
-        expect([reloaded.session.trip, reloaded.session.offer]).toEqual([moved(plan, 8.2), null]);
-        reloaded.session.close();
-
-        tab();
-        const saving = await open(factory);
-        saving.session.commit(moved(plan, 8.3));
-        expect([saving.session.earlier?.trip, await saving.session.save(), saving.session.earlier]).toEqual([moved(plan, 8.2), true, null]);
-        saving.session.close();
     });
 
-    it('restores the offer as the own draft, and "×" and the first edit each remove it with an Undo that brings it back', async () => {
-        service();
-        const restored = await returned();
-        expect(await restored.session.restore()).toBe(true);
-        await settled(restored.session);
-        expect([restored.session.trip, restored.session.changed, restored.session.offer, sessionStorage.getItem('obc-draft')]).toEqual([moved(plan, 8.2), true, null, restored.id]);
-        expect(restored.session.undo() && restored.session.trip).toEqual(plan);
-        restored.session.close();
-
-        const dismissed = await returned();
-        await dismissed.session.dismiss();
-        expect([dismissed.session.offer, dismissed.session.earlier?.trip, await dismissed.library.draft(dismissed.id)]).toEqual([null, moved(plan, 8.2), undefined]);
-        expect(await dismissed.session.restore()).toBe(true);
-        await settled(dismissed.session);
-        expect([dismissed.session.trip, dismissed.session.earlier, await draftTrip(dismissed.library, dismissed.id)]).toEqual([moved(plan, 8.2), null, moved(plan, 8.2)]);
-        dismissed.session.close();
-
-        const edited = await returned();
-        edited.session.commit(moved(plan, 8.3));
-        await settled(edited.session);
-        expect([edited.session.offer, edited.session.earlier?.trip, await draftTrip(edited.library, edited.id)]).toEqual([null, moved(plan, 8.2), moved(plan, 8.3)]);
-        // Ctrl+Z after the first edit deletes the own draft, and the Undo of the status line still brings the offer back.
-        edited.session.undo();
-        await settled(edited.session);
-        expect([edited.session.earlier?.trip, await edited.library.draft(edited.id)]).toEqual([moved(plan, 8.2), undefined]);
-        expect(await edited.session.restore()).toBe(true);
-        await settled(edited.session);
-        expect([edited.session.trip, await draftTrip(edited.library, edited.id)]).toEqual([moved(plan, 8.2), moved(plan, 8.2)]);
-        edited.session.close();
-    });
-
-    it('leaves a draft that another tab wrote since the offer at "×", and "Restore" applies the draft as it is stored now', async () => {
-        service();
-        const changed = await returned();
-        await changed.library.saveDraft({ id: changed.id, updatedAt: Date.now() + 1, trip: moved(plan, 8.4) });
-        const dismissing = changed.session.dismiss();
-        expect(changed.session.earlier).toBeNull();
-        await dismissing;
-        expect([changed.session.offer, changed.session.earlier, await draftTrip(changed.library, changed.id)]).toEqual([null, null, moved(plan, 8.4)]);
-        changed.session.close();
-
-        const newer = await returned();
-        await newer.library.saveDraft({ id: newer.id, updatedAt: Date.now() + 1, trip: moved(plan, 8.4) });
-        expect([await newer.session.restore(), newer.session.trip]).toEqual([true, moved(plan, 8.4)]);
-        newer.session.close();
-
-        const gone = await returned();
-        await gone.library.removeDraft(gone.id);
-        expect([await gone.session.restore(), gone.session.offer, gone.session.trip, gone.session.changed]).toEqual([false, null, plan, false]);
-        gone.session.close();
-    });
-
-    it('offers the newest draft of a route that is not stored to an empty plan with its own id, until "×" or "Restore"', async () => {
+    it('continues the newest draft of a route that is not stored under a new id, and "New route" opens an empty plan', async () => {
         service();
         const library = new Library(new IDBFactory());
         for (const [id, updatedAt] of [['a', 1], ['b', 2], ['c', 3]] as const) await library.saveDraft({ id, updatedAt, trip: moved(plan, 8 + updatedAt / 10) });
@@ -735,29 +681,17 @@ describe('save and draft', () => {
         await library.saveDraft({ id: 'unreadable', updatedAt: 5, trip: {} });
         const session = new PlanSession();
         await session.start(library);
-        const shown = () => [session.stored, session.trip.points, session.offer?.id];
-        expect(shown()).toEqual([false, [], 'c']);
-        expect(session.plan.id).not.toBe('c');
-        for (const _ of [1, 2]) {
-            await session.newPlan();
-            expect(shown()).toEqual([false, [], 'c']);
-        }
-        await session.dismiss();
-        await session.newPlan();
-        expect(shown()).toEqual([false, [], 'b']);
-        expect(await session.restore()).toBe(true);
-        expect([session.plan.id, session.trip, session.changed]).toEqual(['b', moved(plan, 8.2), true]);
+        const id = session.plan.id;
         // A route that is not stored has nothing under its draft, so Ctrl+Z cannot delete it.
+        expect([id === 'c', session.stored, session.trip, session.changed, session.canUndo]).toEqual([false, false, moved(plan, 8.3), true, false]);
         await settled(session);
-        expect([session.undo(), await draftTrip(library, 'b')]).toEqual([false, moved(plan, 8.2)]);
-        // "Discard" at the question keeps the draft of the route that the rider leaves, and does not offer it at once.
-        await settled(session);
+        expect([await library.draft('c'), await draftTrip(library, id), sessionStorage.getItem('obc-draft')]).toEqual([undefined, moved(plan, 8.3), id]);
         await session.newPlan();
-        expect(shown()).toEqual([false, [], 'a']);
+        expect([session.trip.points, session.changed]).toEqual([[], false]);
         session.close();
     });
 
-    it('keeps the new route of another tab when an empty plan that offers its draft is edited and saved', async () => {
+    it('keeps the new route of another tab whose draft a new tab continues', async () => {
         service();
         const factory = new IDBFactory();
         tab();
@@ -766,10 +700,9 @@ describe('save and draft', () => {
         await settled(b.session);
         tab();
         const a = await open(factory);
-        expect(a.session.offer?.id).toBe(b.session.plan.id);
+        expect([a.session.plan.id === b.session.plan.id, a.session.trip, await a.library.draft(b.session.plan.id)]).toEqual([false, plan, undefined]);
         a.session.commit(moved(plan, 8.3));
         expect(await a.session.save('A route')).toBe(true);
-        expect([a.session.offer, a.session.earlier, await draftTrip(a.library, b.session.plan.id)]).toEqual([null, null, plan]);
         expect(await b.session.save('B route')).toBe(true);
         expect((await a.library.routes()).map(route => [route.name, route.trip]).sort()).toEqual([['A route', moved(plan, 8.3)], ['B route', plan]]);
         a.session.close();
