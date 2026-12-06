@@ -155,13 +155,12 @@ fn the_registered_grimsel_fixture_routes_within_the_epsilon_bound_on_every_profi
         let found: u32 = hops
             .iter()
             .map(|nb| {
-                edge_cost(profile, nb)
-                    .unwrap_or_else(|| panic!("{bike:?} takes edge {} of banned kind {:#04x}", nb.edge_id, nb.way_kind))
+                edge_cost(profile, nb).unwrap_or_else(|| {
+                    panic!("{bike:?} takes edge {} of kind {:#04x}, banned or closed", nb.edge_id, nb.way_kind)
+                })
             })
             .sum();
         let optimum = dijkstra(&graph, profile, start, goal);
-        // The router keeps `g` in a saturating u16, so its bound holds only below `u16::MAX`.
-        assert!(optimum < u32::from(u16::MAX), "{bike:?} optimum {optimum} saturates the router's g");
         assert!(optimum <= found, "{bike:?} beat the oracle ({found} < {optimum}): the oracle is wrong");
         assert!(
             found * eps.1 <= optimum * eps.0,
@@ -194,8 +193,11 @@ fn load_graph(r: &Reader) -> HashMap<u32, GraphNode> {
 }
 
 /// The router's edge weight: the profile-weighted ground length plus the directional ascent at the
-/// climb weight. `None` for a banned class.
+/// climb weight. `None` for a banned class or a closed direction.
 fn edge_cost(p: &MapProfile, nb: &NavNeighbor) -> Option<u32> {
+    if !nb.rideable {
+        return None;
+    }
     Some(((nb.cost_m * p.multiplier(nb.way_kind)?) >> 4) + u32::from(nb.ascent_m) * u32::from(p.climb_weight()))
 }
 

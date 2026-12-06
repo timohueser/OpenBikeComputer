@@ -17,9 +17,9 @@
 //! range limit.
 //!
 //! An edge costs the profile-weighted ground length plus its own ascent charged at the profile
-//! climb weight. Costs are only added, never subtracted, so `h` (great-circle distance in the same
-//! metric the packer summed each `cost_m` in) stays a lower bound. Descent credits are therefore
-//! not permitted; gradient effects on time belong in ETA.
+//! climb weight. Costs are only added, never subtracted, so `h`, the straight-line distance to the
+//! goal, stays a lower bound up to scaling longitude by the goal's latitude. Descent credits are
+//! therefore not permitted; gradient effects on time belong in ETA.
 //!
 //! The planner is resumable: [`NavPlanner::step`] does one bounded unit of work, so the host runs
 //! render, input and watchdog between steps. Nothing is written to the sink before the emit phase,

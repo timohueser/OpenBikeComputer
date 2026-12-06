@@ -21,8 +21,7 @@ pub fn push_routable_way(
 ) {
     // This is the only place tags exist, so the kind and the riding directions are captured here
     // or never.
-    let tags: Vec<_> = w.tags().collect();
-    for way in routable_runs(&tags, refs, coords, nodes) {
+    for way in routable_runs(w.tags(), refs, coords, nodes) {
         out.push(id, way);
     }
 }
@@ -30,9 +29,14 @@ pub fn push_routable_way(
 /// The routable pieces of one way. A segment that touches a [`Barrier::FootOnly`] node stays out
 /// of the graph, so the way splits into the runs of segments around it and no route passes the
 /// barrier.
-fn routable_runs(tags: &[(&str, &str)], refs: &[i64], coords: &[(f64, f64)], nodes: &NodeCoords) -> Vec<RoutableWay> {
-    let Some(kind) = crate::routing::classify(tags.iter().copied()) else { return Vec::new() };
-    let no_ride = crate::routing::no_ride(|key| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v));
+fn routable_runs<'a>(
+    tags: impl Iterator<Item = (&'a str, &'a str)> + Clone,
+    refs: &[i64],
+    coords: &[(f64, f64)],
+    nodes: &NodeCoords,
+) -> Vec<RoutableWay> {
+    let Some(kind) = crate::routing::classify(tags.clone()) else { return Vec::new() };
+    let no_ride = crate::routing::no_ride(|key| tags.clone().find(|&(k, _)| k == key).map(|(_, v)| v));
     if no_ride == NO_RIDE_FORWARD | NO_RIDE_BACKWARD {
         return Vec::new();
     }
@@ -426,7 +430,10 @@ mod tests {
         nodes.freeze();
         let refs: Vec<i64> = (0..5).collect();
         let coords = resolve_coords(&refs, &nodes).unwrap();
-        routable_runs(tags, &refs, &coords, &nodes).into_iter().map(|way| (way.node_ids, way.no_ride)).collect()
+        routable_runs(tags.iter().copied(), &refs, &coords, &nodes)
+            .into_iter()
+            .map(|way| (way.node_ids, way.no_ride))
+            .collect()
     }
 
     #[test]

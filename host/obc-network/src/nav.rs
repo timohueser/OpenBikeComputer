@@ -14,15 +14,16 @@
 //! Coordinates are µdeg `(lon, lat)` — the grid POIs and the serializer live on — so edge lengths
 //! reuse [`ground_dist_m`] and cannot drift from the route format's own distances.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use obc_elevation::{ElevationSource, ProfileIntegrator};
 use obc_formats::geo::ground_dist_m;
 
-/// Dedup key for an edge: the unordered endpoint pair (canonicalized to `min <= max`), its geometry,
-/// way-kind and closed directions oriented to match. A way and its reverse-order or parallel
-/// duplicate hash equal, while a cycleway drawn over a road survives as a separate edge.
-type EdgeKey = (u32, u32, Vec<(i32, i32)>, u8, u8);
+/// Dedup key for an edge: the unordered endpoint pair (canonicalized to `min <= max`), its geometry
+/// oriented to match, and its way-kind. A way and its reverse-order or parallel duplicate hash
+/// equal, while a cycleway drawn over a road survives as a separate edge.
+type EdgeKey = (u32, u32, Vec<(i32, i32)>, u8);
 
 /// Maximum endpoint-to-endpoint lat or lon delta (µdeg) an edge may span before [`build_graph`]
 /// splits it. Each neighbor's coordinate is stored as an `i16` µdeg delta from the record's own
@@ -106,13 +107,14 @@ pub(crate) fn polyline_len_m(pts: &[(i32, i32)]) -> u32 {
 /// its own node a junction. Each way is then split at every junction it passes through, so edge
 /// interiors hold only non-junction nodes, and each junction gets a dense `u32` id in
 /// first-appearance order. Edges with the same unordered `(a, b)`, identical geometry and the same
-/// [`Edge::kind`] collapse to one; keying on kind keeps a cycleway drawn over a road distinct.
+/// [`Edge::kind`] collapse to one, closed only in a direction every copy closes; keying on kind
+/// keeps a cycleway drawn over a road distinct.
 ///
 /// Island pruning keeps the largest component plus every component with at least
 /// [`DEFAULT_MIN_COMPONENT_EDGES`] edges, so a rider cannot snap onto an unroutable islet. Finally
-/// any edge over [`MAX_ENDPOINT_DELTA_UDEG`] or [`MAX_EDGE_LEN_M`] is split at a polyline vertex
-/// into pieces joined by synthetic degree-2 nodes, each piece's cost re-measured, so the serialized
-/// records are valid by construction.
+/// any edge over [`MAX_ENDPOINT_DELTA_UDEG`] or [`MAX_EDGE_LEN_M`], and any one-way self-loop, is
+/// split at a polyline vertex into pieces joined by synthetic degree-2 nodes, each piece's cost
+/// re-measured, so the serialized records are valid by construction.
 pub fn build_graph(ways: &[RoutableWay]) -> (NavGraph, NavStats) {
     build_graph_with(ways, DEFAULT_MIN_COMPONENT_EDGES)
 }
@@ -143,7 +145,7 @@ pub fn build_graph_with(ways: &[RoutableWay], min_component_edges: usize) -> (Na
     };
 
     // Pass B: split each way at its junctions into edges.
-    let mut seen: HashSet<EdgeKey> = HashSet::new();
+    let mut seen: HashMap<EdgeKey, usize> = HashMap::new();
     let mut edges: Vec<Edge> = Vec::new();
     for w in ways {
         let n = w.node_ids.len();
@@ -225,7 +227,7 @@ pub fn build_graph_cut(
         })
     };
 
-    let mut seen: HashSet<EdgeKey> = HashSet::new();
+    let mut seen: HashMap<EdgeKey, usize> = HashMap::new();
     let mut edges: Vec<Edge> = Vec::new();
     for r in runs {
         debug_assert_eq!(r.keys.len(), r.coords.len(), "a run's keys are parallel to its coords");
@@ -268,30 +270,35 @@ fn emit_edge<K: Copy>(
     start: usize,
     end: usize,
     intern: &mut impl FnMut(K, (i32, i32)) -> u32,
-    seen: &mut HashSet<EdgeKey>,
+    seen: &mut HashMap<EdgeKey, usize>,
     edges: &mut Vec<Edge>,
 ) {
     let a = intern(keys[start], coords[start]);
     let b = intern(keys[end], coords[end]);
     let polyline: Vec<(i32, i32)> = coords[start..=end].to_vec();
 
-    // Canonicalize for dedup: orient the key by (min, max) endpoint id, reversing the geometry and
-    // the closed directions to match, so a way and its reverse-order duplicate hash equal. Kind and
-    // closed directions are part of the key, so a same-geometry way of a different class or one-way
-    // rule is not collapsed.
-    let (ka, kb, kgeom, closed) = if a <= b {
-        (a, b, polyline.clone(), no_ride)
+    // Canonicalize for dedup: orient the key by (min, max) endpoint id, reversing the geometry to
+    // match, so a way and its reverse-order duplicate hash equal. Kind is part of the key, so a
+    // same-geometry way of a different class is not collapsed. Copies of one edge merge into the
+    // first, which stays closed only in a direction every copy closes.
+    let key = if a <= b {
+        (a, b, polyline.clone(), kind)
     } else {
         let mut rev = polyline.clone();
         rev.reverse();
-        (b, a, rev, reverse_no_ride(no_ride))
+        (b, a, rev, kind)
     };
-    if !seen.insert((ka, kb, kgeom, kind, closed)) {
-        return; // exact duplicate (same pair + geometry + kind + closed directions) — already have it.
+    match seen.entry(key) {
+        Entry::Occupied(kept) => {
+            let kept = &mut edges[*kept.get()];
+            kept.no_ride &= if kept.a == a { no_ride } else { reverse_no_ride(no_ride) };
+        }
+        Entry::Vacant(slot) => {
+            slot.insert(edges.len());
+            let length_m = polyline_len_m(&polyline);
+            edges.push(Edge { a, b, polyline, length_m, kind, no_ride });
+        }
     }
-
-    let length_m = polyline_len_m(&polyline);
-    edges.push(Edge { a, b, polyline, length_m, kind, no_ride });
 }
 
 /// A minimal union-find (path halving + union by size) over the dense node ids.
@@ -445,14 +452,17 @@ fn midpoint_index(polyline: &[(i32, i32)]) -> usize {
     best
 }
 
-/// Split one edge until every piece holds the bounds, pushing the pieces onto `out`. Each split cuts
+/// Split one edge until every piece holds the bounds and no piece is a one-way self-loop, pushing the
+/// pieces onto `out`. Each split cuts
 /// at [`midpoint_index`] and inserts a synthetic degree-2 junction there, and each piece's cost is
 /// re-measured, so the pieces sum to the original within rounding.
 ///
 /// A 2-point edge that still violates a bound — a single OSM segment longer than the bound with no
 /// shape node — gets one interpolated midpoint on the straight line between its endpoints first.
 fn split_edge(e: Edge, nodes: &mut Vec<Node>, out: &mut Vec<Edge>) {
-    if !edge_exceeds_bounds(&e.polyline, e.length_m) {
+    // A self-loop is written once (§8.3), so its one entry cannot carry a closed direction.
+    let one_way_loop = e.a == e.b && e.no_ride != 0;
+    if !one_way_loop && !edge_exceeds_bounds(&e.polyline, e.length_m) {
         out.push(e);
         return;
     }
@@ -786,17 +796,22 @@ mod tests {
         assert_eq!(g.edges.len(), 1, "a way and its reverse are the same undirected edge");
     }
 
-    /// Dedup compares one-way rules in one orientation: a reversed duplicate with the same physical
-    /// direction collapses, and the opposite direction stays its own edge.
+    /// Copies of one edge merge, compared in one orientation: the merged edge stays closed only in a
+    /// direction every copy closes.
     #[test]
-    fn reversed_duplicate_dedup_keeps_the_physical_one_way_direction() {
+    fn duplicate_one_ways_merge_by_physical_direction() {
         let one_way = |pts: &[(i64, i32, i32)], no_ride| RoutableWay { no_ride, ..way(pts) };
         let (p1, p2) = ((1, 7_800_000, 47_990_000), (2, 7_810_000, 47_990_000));
         let east = one_way(&[p1, p2], NO_RIDE_BACKWARD);
-        let (g, _) = build_graph(&[east.clone(), one_way(&[p2, p1], NO_RIDE_FORWARD)]);
-        assert_eq!(g.edges.len(), 1, "both ways only allow riding 1→2");
-        let (g, _) = build_graph(&[east, one_way(&[p2, p1], NO_RIDE_BACKWARD)]);
-        assert_eq!(g.edges.len(), 2, "1→2 and 2→1 are different one-way edges");
+        for (copy, closed) in [
+            (one_way(&[p2, p1], NO_RIDE_FORWARD), NO_RIDE_BACKWARD),
+            (one_way(&[p2, p1], NO_RIDE_BACKWARD), 0),
+            (way(&[p1, p2]), 0),
+        ] {
+            let (g, _) = build_graph(&[east.clone(), copy]);
+            assert_eq!(g.edges.len(), 1, "copies of one edge merge");
+            assert_eq!(g.edges[0].no_ride, closed);
+        }
     }
 
     /// Two distinct edges between the same node pair both survive: the dedup key includes geometry.
@@ -850,6 +865,26 @@ mod tests {
         let e = &g.edges[0];
         assert_eq!(e.a, e.b, "a self-loop: both endpoints are node 1");
         assert_eq!(e.polyline.len(), 4, "the loop keeps all four points");
+    }
+
+    /// A one-way loop cannot be one entry, so it splits into two edges that keep its direction.
+    #[test]
+    fn one_way_loop_splits() {
+        let loop_way = |no_ride| RoutableWay {
+            no_ride,
+            ..way(&[
+                (1, 7_800_000, 47_990_000),
+                (2, 7_802_000, 47_990_000),
+                (3, 7_802_000, 47_992_000),
+                (1, 7_800_000, 47_990_000),
+            ])
+        };
+        let (g, _) = build_graph(&[loop_way(NO_RIDE_BACKWARD)]);
+        assert_eq!(g.nodes.len(), 2, "a synthetic node cuts the loop");
+        assert_eq!(g.edges.len(), 2);
+        let (first, second) = (&g.edges[0], &g.edges[1]);
+        assert_eq!((first.b, second.a), (1, 1), "the pieces run 0 → 1 → 0, the way's direction");
+        assert!(g.edges.iter().all(|e| e.a != e.b && e.no_ride == NO_RIDE_BACKWARD));
     }
 
     #[test]

@@ -497,7 +497,7 @@ fn long_line_exhausts_old_table_but_plans_on_the_sim_table() {
 /// A path whose weighted cost passes 65 535 m still plans. The displayed total is the unweighted
 /// ground length.
 #[test]
-fn saturated_costs_plan_without_panicking() {
+fn a_path_past_65_535_still_plans() {
     // Three nodes ~100 m apart with 60 km edge costs, so `g` passes 65 535 on the second hop.
     // `n1` is nudged off-axis so the decimator keeps it.
     let (n0, n1, n2) = (BASE, (BASE.0 + 900, BASE.1 + 500), (BASE.0 + 1_800, BASE.1));
@@ -1700,8 +1700,7 @@ fn the_displayed_distance_is_the_ground_length_not_the_weighted_g() {
 /// wins below it and the valley above it, and the displayed distance stays the ground length. A
 /// cost model that folded the climb term inside the shift, scaled it by the way-kind multiplier, or
 /// charged both directions of an edge would miss the crossover. At `w = 167` the pass leg's cost
-/// passes `u16::MAX` by less than the valley costs: a saturated `g` must clamp to unattractive, never
-/// wrap to cheap.
+/// passes `u16::MAX` by less than the valley costs, so a 16-bit `g` that wrapped would take the pass.
 #[test]
 fn the_climb_weight_steers_between_the_pass_and_the_valley() {
     let (up, down) = obc_network::nav::integrate_edge_ascent(&[at(0, 0), at(1, 1)], &mut Hillside);
@@ -1720,15 +1719,15 @@ fn the_climb_weight_steers_between_the_pass_and_the_valley() {
     }
 }
 
-/// When every route saturates there is no ordering left, and the contract is only that the search
-/// degrades: it must still terminate and return a real route.
+/// An absurd climb weight drives every cost far past 65 535, and the search still returns a real
+/// route.
 #[test]
-fn a_wholly_saturated_frontier_still_returns_a_route() {
+fn an_absurd_climb_weight_still_returns_a_route() {
     let graph = grid3(false);
     let bytes = map_with_terrain(&graph, &[climb_profile("Absurd", 255)], &mut Knoll);
     let (c0, c8) = (at(0, 0), at(2, 2));
-    let (res, obcr, _) = plan_p(&bytes, c0, c8, "Saturated", BikeType::Road);
-    let route = res.expect("a saturated frontier still drains to the goal");
+    let (res, obcr, _) = plan_p(&bytes, c0, c8, "Absurd", BikeType::Road);
+    let route = res.expect("an absurd climb weight still plans");
     assert!(route.total_distance_m >= 4400, "a real path, not a wrapped shortcut");
     let pts = route_points(&obcr);
     assert_eq!((pts[0].lon, pts[0].lat), c0);

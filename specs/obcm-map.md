@@ -807,8 +807,9 @@ Per neighbor entry (17 bytes):
 The neighbor's absolute coordinate is `(Lat + dLat, Lon + dLon)`; the packer guarantees that both
 endpoints of every edge are within `int16` of each other (§8.4), so the delta never overflows.
 `Cost M` is the **unweighted** ground distance; the profile-weighted cost A\* accumulates is
-`Cost M × effective_multiplier(Way Kind) >> 4 + Ascent M × Climb Weight` (§8.6), computed on the
-device at relaxation. The file stores distance and climb, not weight.
+`Cost M × effective_multiplier(Way Kind) >> 4 + climb × Climb Weight` (§8.6), where `climb` is
+`Ascent M` bits 0–14, computed on the device at relaxation. The file stores distance and climb,
+not weight.
 
 `Ascent M` is an **integral over the edge's polyline, not an endpoint difference** (a pass road
 between two junctions at 500 m has hundreds of metres of climb in each direction and no net
@@ -831,7 +832,8 @@ Rules:
   `a→b` carries `ascent(a→b)` and the entry `b→a` carries `ascent(b→a)`, which is the first
   direction's *descent*, and each carries its own direction's No Ride bit. A consumer that
   verifies "both sides agree" must exclude this field. A self-loop (`a == b`, e.g. a lollipop
-  loop) appears **once** in its node's record, carrying its forward direction's ascent.
+  loop) appears **once** in its node's record, carrying its forward direction's ascent; its No
+  Ride bit is clear, because a producer splits a one-way loop into two edges.
 - **No Ride.** A router MUST NOT relax an entry whose No Ride bit is set, and MUST NOT enter a
   partial edge in that direction from a snapped endpoint. The entry stays in the record, so a
   closed direction still names its edge and its endpoint.
@@ -1067,7 +1069,7 @@ The edge is **forbidden** (not routable under this profile) if either byte is `0
 The weighted A\* cost of the edge is
 
 ```
-weighted = (Cost M × effective) >> 4  +  Ascent M × Climb Weight     # saturating
+weighted = (Cost M × effective) >> 4  +  (Ascent M & 0x7FFF) × Climb Weight     # saturating
 ```
 
 The router accumulates the sum in a `uint32` frontier cost.
