@@ -219,7 +219,7 @@ impl SafeMode {
         let _ = match self.cause {
             SafeCause::Crashed => write!(head, "Crashed {} times", self.attempts.saturating_sub(1)),
             SafeCause::Reverted => write!(head, "Update reverted"),
-            SafeCause::RevertFailed => write!(head, "Previous failed"),
+            SafeCause::RevertFailed => write!(head, "Restore failed"),
             SafeCause::BackHeld => write!(head, "Opened by Back"),
         };
         let _ = write!(line, "{} \u{b7} code {letter}{}", self.running, self.attempts);
