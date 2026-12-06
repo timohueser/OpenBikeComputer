@@ -11,7 +11,6 @@ use embassy_futures::select::select5;
 use embassy_nrf::gpio::Output;
 use embassy_nrf::wdt;
 use embassy_time::{Instant, Timer};
-use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_graphics::prelude::{Point, Size};
 use embedded_graphics::primitives::Rectangle;
 use obc_app::App;
@@ -636,7 +635,7 @@ pub(crate) async fn run_app(
     #[cfg(not(feature = "debug-uart"))] control: SensorControl<'static>,
 ) -> ! {
     // Native renderer colour → identity `Rgb565`; `FbDevice64` quantizes to RGB222 on store.
-    let color_fn = |c: u16| Rgb565::from(RawU16::new(c));
+    let color_fn = crate::map_plane::rgb565;
 
     // Sensor sources: two builds, and one `Sensors` either way, so the app cannot tell which.
     #[cfg(feature = "debug-uart")]
@@ -1001,7 +1000,7 @@ pub(crate) async fn run_app(
                         Some(obc_app::DfuInstallError::Recording)
                     } else if crate::dfu::unkept() {
                         crate::dfu::status("refused (unkept): the running update is kept after ten minutes of use");
-                        Some(obc_app::DfuInstallError::StateWriteFailed)
+                        Some(obc_app::DfuInstallError::NotKept)
                     } else if !flat.mode().writable() {
                         // The arm commits the rollback reserve, so a read-only store cannot arm.
                         crate::dfu::status("refused (no_card): the store is not writable");

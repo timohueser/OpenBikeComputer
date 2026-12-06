@@ -1,5 +1,6 @@
-//! Full-screen storage and map faults at boot. These render without an [`App`], because no map
-//! has mounted. They cannot be dismissed, but USB recovery can replace them with transfer status.
+//! Full-screen storage and map faults at boot, and safe mode. These render without an [`App`],
+//! because no map has mounted. They cannot be dismissed, but USB recovery can replace them with
+//! transfer status.
 //!
 //! A host draws [`draw_boot_fault`] for a static fault or uses [`BootRecovery`] while USB can
 //! replace the map. The copy is a parallel two-line family: the ink line says what is
@@ -8,7 +9,7 @@
 //! It is kept in `obc-app` rather than the board crate, so the simulator draws the identical screen
 //! and the copy is unit-tested here.
 
-use embedded_graphics::{draw_target::DrawTarget, prelude::Point};
+use embedded_graphics::{draw_target::DrawTarget, prelude::Point, primitives::Rectangle};
 use obc_render::{
     rect,
     text::{Font, TextAlign},
@@ -17,6 +18,7 @@ use obc_render::{
 
 use crate::screen::palette;
 use crate::screen::vocab::chrome::{title_frame, wrapped, TITLE_BAR_H};
+use crate::screen::vocab::rows::Guard;
 use crate::settings::Language;
 use crate::{t, Msg};
 
@@ -103,6 +105,207 @@ impl BootRecovery {
             cv.text("Press to restart", Point::new(w / 2, h - 32), Font::Label, TextAlign::Center, palette::INK);
         }
     }
+}
+
+/// Why safe mode opened: the reason letter of its code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SafeCause {
+    Crashed,
+    Reverted,
+    RevertFailed,
+    BackHeld,
+}
+
+/// The computer row of safe mode: the card and the cable, or the map a computer sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Computer {
+    NoCard,
+    NoCable,
+    Connected,
+    Map(crate::screen::MapTransfer),
+}
+
+/// What the rider chose in safe mode. The board writes the failed-boot count and resets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SafeAction {
+    Restart,
+    Previous,
+}
+
+/// Safe mode: the cause, the ways out as rows, and the computer as a row of the same list. It is
+/// drawn before settings are read, in English like the boot faults. While the store takes a
+/// transfer the ways out are greyed out.
+#[derive(Debug)]
+pub struct SafeMode {
+    cause: SafeCause,
+    /// The failed-boot count at entry.
+    attempts: u32,
+    running: crate::dfu::Version,
+    previous: Option<crate::dfu::Version>,
+    computer: Computer,
+    /// The store takes a transfer.
+    busy: bool,
+    on_previous: bool,
+    hold: f32,
+}
+
+impl SafeMode {
+    pub fn new(cause: SafeCause, attempts: u32, running: &str, previous: Option<&str>, computer: Computer) -> Self {
+        let previous = previous.map(crate::dfu::clamp);
+        let mut safe = SafeMode {
+            cause,
+            attempts,
+            running: crate::dfu::clamp(running),
+            previous,
+            computer,
+            busy: false,
+            on_previous: false,
+            hold: 0.0,
+        };
+        safe.update(computer, false, 0.0);
+        safe
+    }
+
+    /// Return whether the visible state changed. `busy` says the store takes a transfer; `hold` is
+    /// the Select hold's progress.
+    pub fn update(&mut self, computer: Computer, busy: bool, hold: f32) -> bool {
+        let busy = busy || matches!(computer, Computer::Map(t) if t.is_receiving());
+        let hold = if self.on_previous && !busy { hold } else { 0.0 };
+        let changed = self.computer != computer || self.busy != busy || self.hold != hold;
+        (self.computer, self.busy, self.hold) = (computer, busy, hold);
+        changed
+    }
+
+    fn live(&self) -> bool {
+        !self.busy
+    }
+
+    /// A step moves between Restart and Previous; a press restarts, and only a hold takes the older
+    /// firmware.
+    pub fn handle(&mut self, gesture: crate::Gesture) -> Option<SafeAction> {
+        use crate::Gesture;
+        if !self.live() {
+            return None;
+        }
+        match gesture {
+            Gesture::Step(_) if self.previous.is_some() => {
+                self.on_previous = !self.on_previous;
+                None
+            }
+            Gesture::Press | Gesture::Hold if !self.on_previous => Some(SafeAction::Restart),
+            Gesture::Hold => Some(SafeAction::Previous),
+            _ => None,
+        }
+    }
+
+    pub fn draw<D, F>(&self, target: &mut D, w: i32, h: i32, color_fn: F)
+    where
+        D: DrawTarget,
+        F: Fn(u16) -> D::Color,
+    {
+        use crate::screen::vocab::rows::{self, ROW_GAP, ROW_TWO, ROW_X};
+        use core::fmt::Write as _;
+        let mut cv = Canvas::new(target, &color_fn);
+        let cv = &mut cv;
+        title_frame(cv, w, h, "SAFE MODE", "");
+        let mut head: heapless::String<24> = heapless::String::new();
+        let mut line: heapless::String<48> = heapless::String::new();
+        let letter = match self.cause {
+            SafeCause::Crashed => 'C',
+            SafeCause::Reverted => 'R',
+            SafeCause::RevertFailed => 'P',
+            SafeCause::BackHeld => 'B',
+        };
+        let _ = match self.cause {
+            SafeCause::Crashed => write!(head, "Crashed {} times", self.attempts.saturating_sub(1)),
+            SafeCause::Reverted => write!(head, "Update reverted"),
+            SafeCause::RevertFailed => write!(head, "Restore failed"),
+            SafeCause::BackHeld => write!(head, "Opened by Back"),
+        };
+        let _ = write!(line, "{} \u{b7} code {letter}{}", self.running, self.attempts);
+        let mut area = rows::row_rect(42, w, ROW_TWO);
+        two_lines(cv, area, &head, &line, palette::INK);
+        cv.hline(ROW_X, 99, w - 2 * ROW_X, palette::RULE);
+
+        line.clear();
+        let _ = match self.cause {
+            SafeCause::Crashed => write!(line, "Try {} again", self.running),
+            _ => write!(line, "Start {}", self.running),
+        };
+        area.top_left.y = 106;
+        self.action(cv, area, "Restart", &line, !self.on_previous, Guard::Press);
+        if let Some(previous) = &self.previous {
+            area.top_left.y += ROW_TWO + ROW_GAP;
+            line.clear();
+            let _ = write!(line, "Firmware {previous}");
+            self.action(cv, area, "Previous", &line, self.on_previous, Guard::Hold);
+        }
+        area.top_left.y += ROW_TWO + ROW_GAP;
+        cv.hline(ROW_X, area.top_left.y + 3, w - 2 * ROW_X, palette::RULE);
+        area.top_left.y += 8;
+        line.clear();
+        let (label, progress) = self.computer(&mut line);
+        two_lines(cv, area, label, &line, palette::INK);
+        if let Some(permille) = progress {
+            let bar = rect(ROW_X + 10, area.top_left.y + ROW_TWO + 4, w - 2 * ROW_X - 20, 14);
+            cv.round_outline(bar, 4, palette::SUBTEXT);
+            let fill = (bar.size.width as i32 - 4) * permille / 1000;
+            if fill > 0 {
+                cv.round(rect(bar.top_left.x + 2, bar.top_left.y + 2, fill, 10), 2, palette::AMBER);
+            }
+        }
+    }
+
+    /// A way out: a raised row with what it does under its label, or a greyed one during a
+    /// transfer.
+    fn action(&self, cv: &mut impl Surface, area: Rectangle, label: &str, hint: &str, selected: bool, guard: Guard) {
+        use crate::screen::vocab::rows;
+        if !self.live() {
+            two_lines(cv, area, label, hint, palette::CONTOUR);
+            return;
+        }
+        let ink = rows::raised(cv, area, selected, guard, self.hold);
+        two_lines(cv, area, label, hint, ink);
+        if guard.needs_hold() {
+            // Beside the label, so the version under it keeps the row's width.
+            let y = area.top_left.y + 2 + Font::Body.line_height() as i32 / 2;
+            let c = Point::new(area.top_left.x + area.size.width as i32 - rows::DIAL_DX, y);
+            rows::hold_dial(cv, c, if selected { self.hold } else { 0.0 }, ink);
+        }
+    }
+
+    /// The computer row's label, its second line written into `line`, and a transfer's progress in
+    /// permille.
+    fn computer(&self, line: &mut heapless::String<48>) -> (&'static str, Option<i32>) {
+        use crate::screen::MapTransfer;
+        use core::fmt::Write as _;
+        const EN: Language = Language::En;
+        let (label, state) = match self.computer {
+            Computer::NoCard => ("Computer", "No card"),
+            Computer::NoCable => ("Computer", "No cable"),
+            Computer::Connected => ("Computer", "Connected"),
+            Computer::Map(MapTransfer::Receiving { received_kib, total_kib }) => {
+                let permille = (received_kib.min(total_kib) as u64 * 1000 / total_kib.max(1) as u64) as i32;
+                let (mb, total_mb) = (received_kib / 1024, total_kib / 1024);
+                let _ = write!(line, "{}% \u{b7} {mb}/{total_mb} MB", permille / 10);
+                return (t(Msg::MapTransferReceiving, EN), Some(permille));
+            }
+            Computer::Map(MapTransfer::Installed) => (t(Msg::MapTransferInstalled, EN), "Restart to use it"),
+            Computer::Map(MapTransfer::Failed(_)) => (t(Msg::MapTransferFailed, EN), "Send it again"),
+        };
+        let _ = line.push_str(state);
+        (label, None)
+    }
+}
+
+/// A row's label and the line under it, the line in the muted ink of `ink` and cut to the row.
+fn two_lines(cv: &mut impl Surface, area: Rectangle, label: &str, line: &str, ink: u16) {
+    use crate::screen::vocab::{marquee, rows};
+    let (x, y) = (area.top_left.x + rows::TEXT_DX, area.top_left.y);
+    let room = area.size.width as i32 - 2 * rows::TEXT_DX;
+    cv.text(label, Point::new(x, y + 2), rows::label_font(label, room), TextAlign::Left, ink);
+    let line = marquee::fit(line, room, Font::Label);
+    cv.text(&line, Point::new(x, y + 26), Font::Label, TextAlign::Left, rows::sub_ink(ink));
 }
 
 /// Draw a full-screen boot fault into `target`, with no [`App`](crate::App): the shared wood frame,
@@ -204,6 +407,32 @@ mod tests {
         assert!(!recovery.restart_requested(Gesture::Back));
         recovery.update(receiving);
         assert!(!recovery.restart_requested(Gesture::Press), "a retry disables restart");
+    }
+
+    #[test]
+    fn safe_mode_restarts_on_a_press_takes_previous_on_a_hold_and_waits_for_a_map() {
+        use crate::screen::MapTransfer;
+        use crate::Gesture;
+
+        let mut safe = SafeMode::new(SafeCause::Crashed, 4, "v1.4.0", Some("v1.3.2"), Computer::NoCable);
+        assert_eq!(safe.handle(Gesture::Press), Some(SafeAction::Restart));
+        assert_eq!(safe.handle(Gesture::Step(1)), None);
+        assert_eq!(safe.handle(Gesture::Press), None, "Previous needs a hold");
+        assert_eq!(safe.handle(Gesture::Hold), Some(SafeAction::Previous));
+
+        let receiving = Computer::Map(MapTransfer::Receiving { received_kib: 1, total_kib: 2 });
+        for (computer, busy) in [(receiving, false), (Computer::Connected, true)] {
+            assert!(safe.update(computer, busy, 0.5));
+            assert_eq!(safe.hold, 0.0, "no dial fills during a transfer");
+            for gesture in [Gesture::Press, Gesture::Hold, Gesture::Step(1)] {
+                assert_eq!(safe.handle(gesture), None, "a transfer greys the ways out");
+            }
+            safe.update(Computer::Connected, false, 0.0);
+        }
+
+        let mut alone = SafeMode::new(SafeCause::Reverted, 4, "v1.3.2", None, Computer::NoCable);
+        assert_eq!(alone.handle(Gesture::Step(1)), None);
+        assert_eq!(alone.handle(Gesture::Hold), Some(SafeAction::Restart), "no Previous to step to");
     }
 
     /// The four shipped languages. Every catalogued fault line must fit in each, although the card
