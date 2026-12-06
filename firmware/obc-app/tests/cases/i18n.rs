@@ -1,6 +1,6 @@
 //! i18n catalog guards. The one failure mode a rendered PNG cannot assert cheaply is a translation
 //! carrying a char outside the device font's repertoire, which the text path renders as a silent
-//! `?`. [`every_string_is_renderable`] walks the whole catalog ([`obc_app::i18n::TABLE`], every
+//! `?`. [`every_string_is_renderable`] walks the whole catalog ([`obc_app::i18n::TEXT`], every
 //! `Msg` × every `Language`) plus the endonyms that live outside it, and checks each char against
 //! [`obc_render::glyph_supported`].
 
@@ -14,22 +14,22 @@ use obc_ports::InputClock;
 use crate::common::{build_min_obcm, render_120};
 
 /// The four shipped languages, in `Language` discriminant order — the column order of
-/// [`obc_app::i18n::TABLE`].
+/// [`obc_app::i18n::TEXT`].
 const LANGS: [Language; 4] = [Language::En, Language::De, Language::Fr, Language::Es];
 
 #[test]
 fn every_string_is_renderable() {
     let mut offenders: Vec<String> = Vec::new();
 
-    // The generated catalog: every `Msg` row × every `Language` column.
-    for (row, cols) in obc_app::i18n::TABLE.iter().enumerate() {
-        for (col, s) in cols.iter().enumerate() {
-            check_str(&mut offenders, s, &format!("TABLE[msg {row}][{:?}]", LANGS[col]));
-        }
+    // The generated catalog: every `Msg` × every `Language`. Slicing also proves that every
+    // offset falls on a char boundary of `TEXT`.
+    for (i, ends) in obc_app::i18n::OFFSETS.windows(2).enumerate() {
+        let s = &obc_app::i18n::TEXT[usize::from(ends[0])..usize::from(ends[1])];
+        check_str(&mut offenders, s, &format!("msg {} {:?}", i / LANGS.len(), LANGS[i % LANGS.len()]));
     }
 
     // Endonyms are hardcoded in `Language::name` (a language must name *itself* even before its
-    // column exists), so they sit outside TABLE — check them explicitly.
+    // column exists), so they sit outside TEXT — check them explicitly.
     for lang in LANGS {
         check_str(&mut offenders, lang.name(), &format!("Language::{lang:?}.name()"));
     }
