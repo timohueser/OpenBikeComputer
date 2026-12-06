@@ -1849,15 +1849,18 @@ fn the_shipped_dusk_skin_is_a_presentation_only_night_restyle() {
     assert_ne!(dusk.marker_color, default.marker_color, "red vanishes on a dark ground; dusk re-picks the marker");
     for (d, s) in dusk.styles.iter().zip(&default.styles) {
         assert_eq!(d.feature_type, s.feature_type);
-        // A skin may restate every presentation value in the record. Dusk recolours and sets a few
-        // stroke widths, but keeps the day map's draw order, priorities, dashes and terrain layer,
-        // so a rider switching skins at dusk sees the same features stacked the same way.
+        // A skin may restate every presentation value in the record. Dusk keeps the day map's draw
+        // order, priorities, dashes and terrain layer, so a rider switching skins at dusk sees the
+        // same features stacked the same way. It may thin a line or fix its width, but never widens
+        // one and never lets a fixed-width line scale: a dusk contour that lost `fixed_width` would
+        // be a different drawing.
         assert_eq!(
             (d.z_index, d.priority, d.line_style, d.terrain_layer),
             (s.z_index, s.priority, s.line_style, s.terrain_layer),
             "{}",
             d.feature_type
         );
+        assert!(d.weight <= s.weight && (d.fixed_width || !s.fixed_width), "{}", d.feature_type);
     }
 
     // (2) — uniform within every group the schema's own look merges.

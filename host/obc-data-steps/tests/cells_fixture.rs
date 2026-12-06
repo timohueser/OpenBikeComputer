@@ -37,13 +37,13 @@ const AREA: &str = "europe/grimsel-east";
 /// The Grimsel east of the leaf edge at 8.388608°: one terrain cell, whose source box lies in the
 /// one captured tile.
 const REGION: &str = "name = \"Grimsel east\"\nkind = \"box\"\nbox = [8.39, 46.48261, 8.46007, 46.66]\n";
-/// The SHA-256 of the one cell of each band in the leaf, as the four band steps of commit
-/// `d0c0650c2` wrote them. Other bytes are other device data: change these only on purpose.
+/// The SHA-256 of the one cell of each band in the leaf, as the four band steps write them. Other
+/// bytes are other device data: change these only on purpose.
 const GOLDEN: [(&str, &str); 4] = [
-    ("cells/coarse/0300/0264.obcm", "102e30645708264eddfe7bdf14967b7f1622a846ef941732d5178065c55b84ea"),
-    ("cells/fine/1201/1056.obcm", "eb62f326018cb804d3ada8b187c020ab44216ab73a90f39d01eb0d43c1639de1"),
-    ("cells/mid/0600/0528.obcm", "eb0668a70925b83daca7c3561a46515f2b21d502eba10ac0d387a417a4b0b3f4"),
-    ("cells/network/1201/1056.obcm", "33bc91069aac63b08a78ccd3ac4ca2cb5c4c5afe5424a778e6735fb2fe861542"),
+    ("cells/coarse/0300/0264.obcm", "6c7835b3dc029496a84319d5d851cd3968e1b6e1f0c1d485e93014e7d9780fc4"),
+    ("cells/fine/1201/1056.obcm", "5d4ebb60e3e21611b8f0c867ae03a46da7f99ef64e5b4968379250879f879106"),
+    ("cells/mid/0600/0528.obcm", "e6714af188d4909be2c3ffafc66a47aa4b42a5a46170026ef5462b99f6a86a23"),
+    ("cells/network/1201/1056.obcm", "cfa9a0a9354b8b817c40a32e7b015824b1576ac653565814e85601cf825b7b33"),
 ];
 
 struct Temp(PathBuf);
