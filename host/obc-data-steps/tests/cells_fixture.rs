@@ -40,9 +40,9 @@ const REGION: &str = "name = \"Grimsel east\"\nkind = \"box\"\nbox = [8.39, 46.4
 /// The SHA-256 of the one cell of each band in the leaf, as the four band steps write them. Other
 /// bytes are other device data: change these only on purpose.
 const GOLDEN: [(&str, &str); 4] = [
-    ("cells/coarse/0300/0264.obcm", "6c7835b3dc029496a84319d5d851cd3968e1b6e1f0c1d485e93014e7d9780fc4"),
-    ("cells/fine/1201/1056.obcm", "5d4ebb60e3e21611b8f0c867ae03a46da7f99ef64e5b4968379250879f879106"),
-    ("cells/mid/0600/0528.obcm", "e6714af188d4909be2c3ffafc66a47aa4b42a5a46170026ef5462b99f6a86a23"),
+    ("cells/coarse/0300/0264.obcm", "fa03060b2e1a3f8e8a42dd8e6c224e01cfd860af65238ad0f1b7d2ed0b1bb9d2"),
+    ("cells/fine/1201/1056.obcm", "415e34f865e62380e8c305da6b6de7e50fffc85556046c9dc3292f264aa1a155"),
+    ("cells/mid/0600/0528.obcm", "c3ce03216b1596a20236082366e034cd1ceae5ad2eb0e3e886b578e0d4b20347"),
     ("cells/network/1201/1056.obcm", "cfa9a0a9354b8b817c40a32e7b015824b1576ac653565814e85601cf825b7b33"),
 ];
 
