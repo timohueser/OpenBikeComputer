@@ -873,7 +873,7 @@ current_visit = "Visita actual"
 current_leg = "Tramo actual"
 save_unknown = "Guardado incierto"
 
-cancel_visit = "Cancelar"
+cancel_visit = "Omitir visita"
 arrival = "Has llegado"
 guidance_continues = "La guía continúa"
 resume_navigation = "Navegación"

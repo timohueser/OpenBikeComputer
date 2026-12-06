@@ -916,7 +916,7 @@ current_visit = "Current visit"
 current_leg = "Current leg"
 save_unknown = "Save state unknown"
 
-cancel_visit = "Cancel visit"
+cancel_visit = "Skip visit"
 arrival = "Arrived"
 guidance_continues = "Guidance continues"
 resume_navigation = "Navigation"

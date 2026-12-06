@@ -873,7 +873,7 @@ current_visit = "Visite\nen cours"
 current_leg = "Étape actuelle"
 save_unknown = "État inconnu"
 
-cancel_visit = "Annuler"
+cancel_visit = "Ne pas visiter"
 arrival = "Arrivée"
 guidance_continues = "Guidage en cours"
 resume_navigation = "Navigation"
