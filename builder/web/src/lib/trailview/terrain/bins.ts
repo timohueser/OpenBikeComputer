@@ -635,6 +635,12 @@ function sleepers(line: Line): number[] {
     return out;
 }
 
+/** Per way that enters a `tunnel-end`'s head, its end vertex as `x,y` in world units: the tag `way` holds them in 16ths. */
+export const headWays = (way: string) => {
+    const v = way.split(' ').map(Number);
+    return Array.from({ length: v.length / 2 }, (_, w) => `${v[2 * w] / 16},${v[2 * w + 1] / 16}`);
+};
+
 /**
  * The ends of the bridges and the tunnels that meet the ground: an abutment, a portal. An end meets the
  * ground where it meets a road, a path or a track on it, and where a bridge and a tunnel meet: in the hillside.
@@ -644,12 +650,10 @@ function sleepers(line: Line): number[] {
 function abutments(lines: Line[], list: Feature[]): void {
     const vertices = (kinds: number[]) => new Set(lines.filter(({ kind }) => kinds.includes(kind)).flatMap(({ xy }) => xy.filter((_, i) => i % 2 === 0).map((x, v) => `${x},${xy[2 * v + 1]}`)));
     const bridge = vertices([ROAD, PATH, RAIL, TUNNEL]), tunnel = vertices([ROAD, PATH, RAIL, BRIDGE]);
-    // The end vertices of the ways that enter a closed head, 16 units of `way` to a world unit.
     const closed = new Set<string>();
     for (const { kind, tags } of list) {
         if (kind !== 'tunnel-end' || !tags.way || tags.part !== 'free' || tags.collar.split(' ').some(c => Number(c) !== 0)) continue;
-        const ways = tags.way.split(' ').map(Number);
-        for (let w = 0; 2 * w < ways.length; w++) closed.add(`${ways[2 * w] / 16},${ways[2 * w + 1] / 16}`);
+        for (const key of headWays(tags.way)) closed.add(key);
     }
     for (const line of lines) {
         if (line.kind !== BRIDGE && line.kind !== TUNNEL) continue;
