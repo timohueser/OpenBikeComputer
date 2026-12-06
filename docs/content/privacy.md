@@ -155,8 +155,19 @@ for up to 60 seconds.
 
 **Search and route calculation.** Search and route calculation run on a server of the
 controller at `releases.openbikecomputer.com`. The server is hosted by **Contabo GmbH**,
-Aschauer Straße 32a, 81549 Munich, Germany, as a processor under Art. 28 GDPR. No transfer
-to a third country takes place. The server calls no external search or routing services.
+Aschauer Straße 32a, 81549 Munich, Germany, as a processor under Art. 28 GDPR. Outside the
+case in the next paragraph, no transfer to a third country takes place. The server calls no
+external search or routing services.
+
+While an attack overloads the server, the controller can route the connections to
+`releases.openbikecomputer.com` through Cloudflare (section 4), which acts as a processor under
+Art. 28 GDPR, and turns this off when the attack has ended. Cloudflare then receives each request
+below with its content and your IP address, also your location under section 7.2, passes it to
+the server, returns the answer, and counts the requests of each IP address as for the map tiles.
+For a request that it blocks, Cloudflare keeps the IP address, the requested address, the browser
+identifier and the country in a security log that the controller can see. Section 4 applies to
+the transfer to the USA. The legitimate interest is to keep the planner available during the
+attack.
 
 The server receives:
 
@@ -337,4 +348,4 @@ change.
 
 ---
 
-*Version: 3 December 2026*
+*Version: 6 December 2026*
