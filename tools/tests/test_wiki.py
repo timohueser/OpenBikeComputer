@@ -257,7 +257,9 @@ class Wiki(unittest.TestCase):
                       dict(osm="n2", wikidata="Q2", box=[7.2, 47.2, 7.2, 47.2]))
         self.wikidata(self.dump([entity("Q1", {"P18": [claim("Hill.jpg")]}), entity("Q2", {"P18": [claim("Other.jpg")]})]))
         thumb = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Summit.jpg/500px-Summit.jpg"
-        info = dict(url="https://upload.wikimedia.org/wikipedia/commons/a/ab/Summit.jpg", thumburl=thumb, thumbwidth=500,
+        # The API names either media host with a tracking query; the producer fetches the canonical form.
+        info = dict(url="https://upload.wikimedia.org/wikipedia/commons/a/ab/Summit.jpg", thumbwidth=500,
+                    thumburl=thumb.replace("upload.", "thumb.") + "?utm_source=commons.wikimedia.org&utm_campaign=imageinfo",
                     timestamp="2026-01-01T00:00:00Z", sha1="abc", extmetadata={"Artist": {"value": "A"}})
         asked, description = [], [20]
 
@@ -295,7 +297,7 @@ class Wiki(unittest.TestCase):
         self.assertEqual(asked.count(thumb), 1)
         self.assertEqual(catalog.fact(self.db, "commons", "File:Hill.jpg")["revision"], 21)
         photo = catalog.fact(self.db, "file", "File:Hill.jpg")
-        self.assertEqual(photo["asset"]["input"], "thumbnail500")
+        self.assertEqual((photo["asset"]["input"], photo["asset"]["url"]), ("thumbnail500", thumb))
         self.assertEqual(photo["filename"], "Summit.jpg")
         for field in ("revision_before", "revision_after"):
             witness = photo[field]["query"]["pages"]["compact"]
@@ -316,7 +318,7 @@ class Wiki(unittest.TestCase):
 
     def test_matching_thumbnail_checks_from_a_lagging_replica_cannot_supply_an_older_upload(self):
         key = "File:Hill.jpg"
-        info = dict(thumburl=commons.THUMBNAIL + "a/ab/Hill.jpg/500px-Hill.jpg", thumbwidth=500)
+        info = dict(thumburl="https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Hill.jpg/500px-Hill.jpg", thumbwidth=500)
         pinned = dict(kind="commons", key=key, status="present", identity="commons:7", revision=8, imageinfo=info,
                       file_revision=dict(timestamp="2026-01-02T00:00:00Z", sha1="new"))
         catalog.put(self.db, pinned)
