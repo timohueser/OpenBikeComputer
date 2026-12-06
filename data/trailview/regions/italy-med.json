@@ -7,17 +7,17 @@
  "pack": "italy-med",
  "look": {
   "sea": {"deep": "#4078b0", "shallow": "#4aa0b0"},
-  "hazeKm": 22,
+  "hazeKm": 32,
   "weather": {
    "sunny": {"cover": 0.18, "base": 1800, "zenith": "#2a62c4", "horizon": "#9cbee6", "grey": 0.85, "towers": 0}
   },
   "ramps": {
-   "crop": {"summer": ["#8a6c56", "#c2a266", "#6c9240"], "winter": ["#94886a", "#868a5e", "#728852"], "autumn": ["#9e8866", "#908a5e", "#7c8a54"]},
-   "grass": {"summer": ["#c6ab6e", "#98984f", "#587a36"], "winter": ["#8c9062", "#7e8e58", "#6e884e"], "autumn": ["#a89a64", "#93965a", "#7c8e50"]},
-   "broad": {"winter": ["#5a5a44", "#53573e", "#4c5538"], "summer": ["#56703c", "#506e3a", "#4a6a36"], "autumn": ["#66663e", "#5e663a", "#566236"]},
+   "crop": {"spring": ["#a89a62", "#8e9a50", "#6c8a3c"], "summer": ["#6e4c38", "#d4aa62", "#8a9048"], "winter": ["#94886a", "#868a5e", "#728852"], "autumn": ["#a68662", "#b49c66", "#8a8a52"]},
+   "grass": {"spring": ["#b0a464", "#8a9650", "#62803a"], "summer": ["#caa868", "#a89a54", "#6a7a3a"], "winter": ["#8c9062", "#7e8e58", "#6e884e"], "autumn": ["#c2a468", "#a8985a", "#82884c"]},
+   "broad": {"spring": ["#566a3c", "#506a38", "#4a6634"], "winter": ["#5a5a44", "#53573e", "#4c5538"], "summer": ["#56703c", "#506e3a", "#4a6a36"], "autumn": ["#66663e", "#5e663a", "#566236"]},
    "shrub": ["#6e6a44", "#5e6a3e", "#4e6438"]
   },
-  "snap": 0.5,
+  "snap": 0.35,
   "outcrops": 0.15,
   "rock": "#b0a898",
   "lithology": {
@@ -42,7 +42,9 @@
   },
   "patches": { "scrub": { "on": ["#rough"], "colour": "#4a5232", "share": 0.15, "size_m": 2.5, "form": "dots" } },
   "materials": {
-   "olive-grove": {"colour": "#848658"}
+   "olive-grove": {"colour": "#848658", "satellite": 0.4},
+   "built-up": {"colour": "#767660"},
+   "vineyard": {"colour": {"winter": "#86765a", "spring": "#748a44", "summer": "#5a7a32", "autumn": "#8c7c3c"}, "satellite": 0.6}
   },
   "grade": {"shadow": [-0.004, 0, 0.01], "light": [0.012, 0.006, -0.01], "saturation": 1.1}
  }

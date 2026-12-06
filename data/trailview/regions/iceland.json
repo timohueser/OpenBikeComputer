@@ -35,6 +35,7 @@
    "cloudy": {"grey": 0.85, "zenith": "#b4b9be", "horizon": "#dcdfe2", "cover": 0.95, "base": 900}
   },
   "rock": "#4a4440",
+  "lithology": { "lava-flow": { "colour": "#2b2925" } },
   "roads": ["#58585a", "#646464", "#877c6e", "#7a6c5a", "#8c9a62", "#8a7e6c"]
  }
 }

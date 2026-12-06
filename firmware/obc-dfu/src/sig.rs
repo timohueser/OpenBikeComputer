@@ -166,7 +166,7 @@ impl Verifier {
         self.state.absorb(chunk);
     }
 
-    pub fn finish(self) -> Result<(), SigError> {
+    pub fn finish(&self) -> Result<(), SigError> {
         self.state.verify().map_err(|_| SigError::Mismatch)
     }
 }

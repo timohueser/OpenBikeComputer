@@ -87,11 +87,20 @@ fn finish(colour: vec3f) -> vec3f {
 }
 
 // Three soft bands of sunlight, with the share `relief` of the smooth term kept, so a high sun still
-// shows relief. A face out of the sun keeps the cool sky light, never black; `open` is how much of the
-// sky a hollow still sees. Steep faces also catch light thrown up from the ground below.
+// shows relief. A face out of the sun keeps the cool sky light, never black. The sky is brightest about
+// the sun, in every weather: a face turned toward the sun's bearing takes more of its light and a face
+// turned away less (SKY_SIDE). `open` is how much of the sky a hollow still sees. Steep faces also catch
+// light thrown up from the ground below.
 fn light_up(albedo: vec3f, n: vec3f, shadow: f32, open: f32, relief: f32) -> vec3f {
     return light_spread(albedo, n, shadow, open, relief, 0.0);
 }
+
+// The share of the sky light that a face gains turned toward the sun's bearing and loses turned away: a wall
+// that faces the sun's side takes about twice the sky light of one that faces away. Level ground keeps its
+// light, and so does the mean over all bearings: the sky light moves between faces, none is added. Within
+// SKY_SIDE_HIGH (the cosine of its altitude) of the zenith the sun has less of a bearing, and the share fades.
+const SKY_SIDE: f32 = 0.35;
+const SKY_SIDE_HIGH: f32 = 0.2;
 
 // light_up for a normal that turns by `spread` from one texel of its data to the next: each band's edge is at least that
 // soft (spread_step).
@@ -99,7 +108,8 @@ fn light_spread(albedo: vec3f, n: vec3f, shadow: f32, open: f32, relief: f32, sp
     let lit = max(dot(n, look.sun.xyz), 0.0) * shadow;
     let softness = look.zenith.w;
     let band = 0.45 * spread_step(0.03, 0.03 + softness, lit, spread) + 0.55 * spread_step(0.32, 0.32 + softness, lit, spread);
-    return albedo * (look.ambient.rgb * ((0.85 + 0.15 * n.z) * open + 0.2 * (1.0 - abs(n.z))) + look.sun_colour.rgb * mix(band, lit, relief));
+    let side = SKY_SIDE * dot(n.xy, look.sun.xy) / max(length(look.sun.xy), SKY_SIDE_HIGH);
+    return albedo * (look.ambient.rgb * ((0.85 + 0.15 * n.z + side) * open + 0.2 * (1.0 - abs(n.z))) + look.sun_colour.rgb * mix(band, lit, relief));
 }
 
 // smoothstep(lo, hi, x) for an x that the data holds per texel and that changes by `spread` from one texel to the next:
