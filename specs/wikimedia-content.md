@@ -63,10 +63,14 @@ and supplies the revision of the retained lead.
 
 Each image candidate retains its source claim or eligible article identity, Commons identity,
 metadata/file pins, thumbnail URL, dimensions, relevant subject metadata and required licence/credit
-fields. Device conversion uses the standard 500 px thumbnail. The `wiki` source publishes the
-thumbnail of each photo that the compilers choose; other thumbnails are not published content. Full
-API envelopes, rejected image payloads and request logs are not permanent shared content. Required
-proofs and notices must survive compaction.
+fields. Device conversion uses the standard 500 px thumbnail. Commons names it in `thumburl` on
+`upload.wikimedia.org` or `thumb.wikimedia.org`, under `/wikipedia/commons/thumb/`, and may add a
+query. Its canonical URL is `https://upload.wikimedia.org` with that path and no query or fragment;
+a `thumburl` of another form names no thumbnail. The producer fetches the canonical URL, and every
+reader compares canonical URLs. The `wiki` source publishes the thumbnail of each photo that the
+compilers choose; other thumbnails are not published content. Full API envelopes, rejected image
+payloads and request logs are not permanent shared content. Required proofs and notices must
+survive compaction.
 
 The producer of `wiki` resolves explicit links to canonical subjects and retains the identity
 proofs. It acquires the entity, dependency, article and image inputs of the subjects that the
@@ -99,9 +103,9 @@ metadata pagination must finish; a bounded category response may retain continua
 following it.
 
 An image asset has relative `path`, `sha256`, `bytes`, `url` and `input` fields. The producer
-writes `thumbnail500`. The compiler also accepts original bytes that match the source URL and SHA-1.
-The shards hold the JSON facts and every asset that they reference. Request envelopes stay in the
-work directory of the producer.
+writes `thumbnail500` with the canonical thumbnail URL. The compiler also accepts original bytes
+that match the source URL and SHA-1. The shards hold the JSON facts and every asset that they
+reference. Request envelopes stay in the work directory of the producer.
 
 An article pin records the resolved page's actual Wikidata item and alias proof. A redirect to
 another subject is a present source fact. Compilation rejects that article for the requested subject
