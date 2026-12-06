@@ -144,7 +144,7 @@ fn the_failed_repair_card_retries_without_a_reboot() {
     // refused while the card was rooted, opens the Menu.
     app.apply_gesture(Gesture::Step(1));
     app.apply_gesture(Gesture::Press);
-    assert!(matches!(app.top_screen(), Screen::Home(_)), "the Back row is a plain press");
+    assert!(matches!(app.top_screen(), Screen::Home(_)), "the Cancel row is a plain press");
     app.apply_gesture(Gesture::BackHold);
     assert!(matches!(app.top_screen(), Screen::Menu(_)), "non-recording functions are the rider's again");
     app.apply_gesture(Gesture::Back);
