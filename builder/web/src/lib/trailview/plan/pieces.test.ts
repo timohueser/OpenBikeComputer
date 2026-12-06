@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { shaderFunctions } from '../../../../test-support/trailview/shader-functions';
+import { functionOf, shaderFunctions } from '../../../../test-support/trailview/shader-functions';
 import { BUDGETS } from '../budget';
 import { anchorAt } from '../frame/space';
 import { CF, LOOK, MAT } from '../roads/section';
@@ -10,8 +10,9 @@ import type { CellMesh } from './mesh';
 import { meshLevel, Pieces, splitMouths, splitTails } from './pieces';
 
 describe('the shaders of the pieces', () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+
     it("hold the ids of section.ts and bins.ts, and the steps of a corner's words as corners.wgsl packs them", () => {
-        const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
         const piece = read('./piece.wgsl'), corners = read('./corners.wgsl'), codes = read('../roads/look-codes.wgsl'), paint = read('../ground/roads.wgsl');
         const looks = ['looks', 'look-codes', 'track-looks', 'details'].map(name => read(`../roads/${name}.wgsl`)).join('');
         const number = (source: string, name: string) => Number(new RegExp(`const ${name}: [fu]32 = ([\\d.]+)u?;`).exec(source)![1]);
@@ -27,6 +28,15 @@ describe('the shaders of the pieces', () => {
         const { look_word: lookWord } = shaderFunctions<{ look_word: (mat: number, code: number, half: number) => number }>(codes, ['look_word']);
         const word = lookWord(LOOK.SETT, 9, 80 * number(codes, 'HALF_STEP_M'));
         expect([word & number(piece, 'MAT_BITS'), (word >>> number(piece, 'CODE_SHIFT')) & 15, (word >>> number(piece, 'HALF_SHIFT')) & number(piece, 'HALF_BITS')]).toEqual([LOOK.SETT, 9, 80]);
+    });
+
+    it('lay a labelled corner on the ground of the level-18 page that its neighbours read, with the relief of steep rock', () => {
+        // The stored ground alone stands metres above a gully, so a way's corners would rise in walls over the ground corners.
+        const heightOf = functionOf(read('./corners.wgsl'), 'height_of');
+        expect(heightOf).toContain('units_height(u, 18u)');
+        expect(heightOf).toContain('plain_ground(u, 18u, 18u)');
+        expect(heightOf).not.toContain('stored_base(');
+        expect(functionOf(read('../terrain/pages.wgsl'), 'synthesize')).toContain('plain_ground(');
     });
 });
 

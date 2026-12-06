@@ -5,6 +5,7 @@
 // words hold its nearest way's half-width and the metres past that way's edge, for the ways' ground terms
 // (ground_terms), and in place of along the metres past the nearest asphalt road's edge, for its verge.
 // #include ../terrain/drawn-height.wgsl
+// #include ../terrain/relief.wgsl
 // #include ../terrain/model.wgsl
 // #include ../terrain/stamp-core.wgsl
 // #include line-look.wgsl
@@ -91,18 +92,19 @@ fn height_of(q: vec2i, label: u32, storey: bool) -> f32 {
     if (label == M_NONE && !storey) {
         return units_height(u, 18u);
     }
-    // Under a label, the stamp's ground of the level-18 page: the bicubic of the stored pages after the water and
-    // the structures, which bound the height as in model_height of stamp.wgsl. Without the relief of steep rock
-    // (relief.wgsl), which this shader has no room for (tools/check_height_shaders.mjs).
-    let base = stored_base(u, 18u);
+    // Under a label, the stamp's ground of the level-18 page: the ground that the page was synthesized from, with the
+    // relief of steep rock, after the water and the structures, which bound the height as in model_height of
+    // stamp.wgsl. The ground corners beside it read that page: a ground without its relief would stand above them.
+    let base = plain_ground(u, 18u, 18u);
     if (!known(base)) {
         return NONE;
     }
     let s = cell_stamp(u);
+    let ground = stamped_ground(base, s);
     if (label == M_NONE) {
-        return stamped_ground(base, s);
+        return ground;
     }
-    let h = height_at(params.block, vec2f(q), label, stamped_ground(base, s), 0u);
+    let h = height_at(params.block, vec2f(q), label, ground, 0u);
     return select(stamp_bounded(h.x, h.y == H_PAVED, s), h.x, storey);
 }
 
@@ -236,19 +238,19 @@ fn sidewalk_look(q: vec2i, label: u32, line: u32, wall: u32, mpu: f32) -> vec2u 
 // The look word and the place word of a corner with a label. A paved face takes its way's look and a frame:
 // a way's carriageway and bed and a deck's shoulder their line's, a junction's carriageway its one or two through lines',
 // and soil its line's, in a junction the nearest arm's (from the junction's record). A junction's corner fill and a
-// platform are one surface without edges. A water face is water. Every other face is ground.
-fn corner_look(q: vec2i, label: u32, mpu: f32) -> vec2u {
+// platform are one surface without edges. A water face is water. Every other face is ground. `paves`: may_pave(label).
+fn corner_look(q: vec2i, label: u32, mpu: f32, paves: bool) -> vec2u {
     let ground = vec2u(MAT_GROUND, 0u);
-    // A culvert's zone is ground, though its material is its way's line.
-    if (label != M_NONE && (mw(m_label(params.block, label)) & 0xffu) == S_ZONE) {
-        return ground;
-    }
-    if (!may_pave(label)) {
+    if (!paves) {
         return ground;
     }
     let lw = m_label(params.block, label);
     let w0 = mw(lw);
     let surface_code = w0 & 0xffu;
+    // A culvert's zone is ground, though its material is its way's line.
+    if (surface_code == S_ZONE) {
+        return ground;
+    }
     let shoulder = surface_code == S_SHOULDER;
     let line = mw(lw + 2u);
     let lines = params.block + mw(params.block + 6u);
@@ -328,8 +330,10 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
     let step = i32(max(1.0, round(NORMAL_STEP_M / mpu)));
     var taps = array(vec2i(0), vec2i(step, 0), vec2i(-step, 0), vec2i(0, -step), vec2i(0, step));
     let cell = vec2i(i32(M_CELL));
+    // One call for both readers: each call inlines its own copy (tools/check_height_shaders.mjs).
+    let paves = may_pave(label);
     var h = NONE;
-    if (makes && (tap == 0u || (!terrain_only && may_pave(label))) && (!terrain_only || label == M_NONE)) {
+    if (makes && (tap == 0u || (!terrain_only && paves)) && (!terrain_only || label == M_NONE)) {
         h = height_of(clamp(q + taps[tap], vec2i(0), cell), label, params.offsets != 0u);
     }
     corner_heights[lane] = h;
@@ -346,7 +350,7 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
     }
     var look = vec2u(MAT_GROUND, 0u);
     if (makes) {
-        look = corner_look(q, label, mpu);
+        look = corner_look(q, label, mpu, paves);
     }
     // A terrain vertex, or a corner of a ground face: ground, with its nearest way for the ground terms; a shoulder takes
     // that way's wall class. One call: nearest_way inlines large (tools/check_height_shaders.mjs).
