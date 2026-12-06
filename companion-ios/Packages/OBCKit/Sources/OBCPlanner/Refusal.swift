@@ -8,7 +8,7 @@ func refused(_ response: URLResponse) -> Bool {
 /// Runs `attempt` again while its answer is refused, and returns the last answer. The web app follows the same rule:
 /// wait as `Retry-After` says, else 1, 2 and 4 s, each wait times 1 + `spread()`; 4 tries in all; a `Retry-After`
 /// over 60 s gives up at once. An error ends it, and so does a cancellation during a wait. `discard` frees the value
-/// of a refused answer. Only a request that is safe to repeat goes through it.
+/// of each refused answer that it tries again. Only a request that is safe to repeat goes through it.
 @usableFromInline func retryingRefusals<T>(
     isolation: isolated (any Actor)? = #isolation,
     sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
