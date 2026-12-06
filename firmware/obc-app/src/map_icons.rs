@@ -383,13 +383,14 @@ impl MapIcons {
         let margin = if mpp > 20.0 { 12 } else { 2 };
         // Sort only small indices, leaving the persistent geographic cache untouched.
         let mut order: Vec<u8, CAPACITY> = (0..self.marks.len() as u8).collect();
-        order.sort_unstable_by_key(|&i| {
+        let key = |i: u8| {
             let mark = self.marks[i as usize];
             let (x, y) = vp.to_screen(mark.position.0, mark.position.1);
             let dx = i64::from(x) - vp.w as i64 / 2;
             let dy = i64::from(y) - vp.h as i64 / 2;
             (dx * dx + dy * dy, mark.id, mark.kind as u8, mark.position)
-        });
+        };
+        crate::sort::sort_unstable_dyn(&mut order, &|a, b| key(*a).cmp(&key(*b)));
         let mut placed = Vec::<(Point, Kind), DRAW_LIMIT>::new();
         let mut counts = [0u8; 12];
         let mut rejected = 0u64;
