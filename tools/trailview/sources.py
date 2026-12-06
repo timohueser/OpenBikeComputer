@@ -329,7 +329,7 @@ class Units(Burn):
                     _, fids, wkb, fields = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
                                                             skip_features=skip, max_features=UNITS_CHUNK, return_fids=biotopes, **options)
                     if not len(wkb):
-                        # A capture without features is a GeoJSON without fields.
+                        # A GeoJSON without features has no fields to unpack.
                         break
                     values, *extra = fields
                     if entry["source"] == "forest-register-lv":
