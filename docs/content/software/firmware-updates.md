@@ -55,10 +55,10 @@ to, so it waits and tries again at the next boot.
 ## Safe mode
 
 Safe mode is a short list on the device. At the top it names the cause (three crashes, an update
-reverted, an older firmware that could not be read, or Back held while the device started), the
-running firmware and a code such as `C4`: the cause's letter and the number of boots counted. The
-bootloader tells the application what it just did, so the cause is never a guess. Below are the
-ways out:
+reverted, an older firmware that could not be read, or Back held while the device started), a code
+such as `C4` and the running firmware. The code is the cause's letter and the number of boots
+counted. The bootloader tells the application what it just did, so the cause is never a guess.
+Below are the ways out:
 
 - **Restart** starts the running firmware again in normal mode.
 - **Previous**, held, starts the older firmware the device still keeps, when there is one and the

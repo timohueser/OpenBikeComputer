@@ -222,7 +222,8 @@ impl SafeMode {
             SafeCause::RevertFailed => write!(head, "Restore failed"),
             SafeCause::BackHeld => write!(head, "Opened by Back"),
         };
-        let _ = write!(line, "{} \u{b7} code {letter}{}", self.running, self.attempts);
+        // The code goes first: the panel cuts a long version at its tail, never the code.
+        let _ = write!(line, "{letter}{} \u{b7} {}", self.attempts, self.running);
         let mut area = rows::row_rect(42, w, ROW_TWO);
         two_lines(cv, area, &head, &line, palette::INK);
         cv.hline(ROW_X, 99, w - 2 * ROW_X, palette::RULE);
