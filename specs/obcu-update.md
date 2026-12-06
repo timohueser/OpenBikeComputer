@@ -424,6 +424,7 @@ Other writes:
 | bootloader | a Rollback or a Restore that falls back to a jump, with report `2` | unchanged |
 | app | the firmware proved itself: 10 minutes after its first frame on glass | `0` |
 | app | a restart the rider or the host asked for, power-off | `0` |
+| app | its one automatic restart, for a panel lost in a ride or a card lost for 5 minutes, only when the count is `0` or `1`; the next boot reads `2` and does not restart by itself | `1` |
 | app | safe mode's Previous (§4.5) on an `Idle` page, so the next entry restores | `4` |
 | app | safe mode's Previous on a `Trial` page, so the next entry rolls back | `3` |
 
