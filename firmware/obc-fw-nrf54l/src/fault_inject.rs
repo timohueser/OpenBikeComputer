@@ -16,7 +16,8 @@ use embassy_time::Timer;
 static mut EARLY: MaybeUninit<u32> = MaybeUninit::uninit();
 const EARLY_SET: u32 = 0xEA51_FA17;
 
-/// A fault for the boots to come, beside `EARLY`, so it outlives a soft reset; a power-on clears it.
+/// A fault for the boots to come, beside `EARLY`, so it outlives a soft reset. After a power-on the
+/// word is noise, which matches neither value.
 #[link_section = ".fault_record"]
 static mut NEXT: MaybeUninit<u32> = MaybeUninit::uninit();
 /// `fault panel 2`: every boot finds the display blob dead, until `fault panel 0`.

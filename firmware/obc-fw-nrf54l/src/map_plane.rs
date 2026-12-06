@@ -284,7 +284,10 @@ impl MapDisplay {
     #[inline(always)]
     pub(crate) async fn present_bulge(&mut self, overlay_span: Option<(u16, u16)>) {
         if self.degraded {
-            return; // FLPR down for good — no push to retry against.
+            // No push to retry against. A bulge left owed would hold the ride loop on its 8 ms
+            // animation cadence for the rest of the ride.
+            self.last_overlay_span = None;
+            return;
         }
         if let Some((y0, rows)) = overlay_span {
             let t_push = Instant::now();
