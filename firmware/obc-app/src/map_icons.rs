@@ -16,7 +16,7 @@ use crate::Settings;
 const CAPACITY: usize = 64;
 pub(crate) const DRAW_LIMIT: usize = 24;
 const GLYPH_SCALE: i32 = 2;
-/// Half the square a bitmap mark owns in placement, and the radius of a summit's white disc.
+/// Half the square every mark owns in placement, and the radius of a summit's white disc.
 const HALO_RADIUS: i32 = 14;
 // The shipped map schema adds non-index contours at LOD 10 (10 metres per pixel).
 const FULL_CONTOURS_MAX_MPP: f32 = 10.0;
@@ -51,13 +51,6 @@ impl Kind {
             PoiCategory::Restaurant => Self::Restaurant,
             PoiCategory::Cafe => Self::Cafe,
             PoiCategory::Fuel => Self::Fuel,
-        }
-    }
-    fn radius(self) -> i32 {
-        if self == Self::Peak {
-            8
-        } else {
-            HALO_RADIUS
         }
     }
 }
@@ -407,14 +400,13 @@ impl MapIcons {
                 }
                 rejected |= 1u64 << i;
                 let (x, y) = vp.to_screen(mark.position.0, mark.position.1);
-                let radius = mark.kind.radius();
+                let r = HALO_RADIUS;
                 // A glyph draws whole or not at all: a clipped one reads as a different symbol.
-                if x - radius < 0 || x + radius >= vp.w as i32 || y - radius < 0 || y + radius >= vp.h as i32 {
+                if x - r < 0 || x + r >= vp.w as i32 || y - r < 0 || y + r >= vp.h as i32 {
                     continue;
                 }
-                // The mark owns the whole square from `-radius` to `+radius`, both ends.
-                let side = 2 * radius + 1;
-                if !place.try_place(rect(x - radius, y - radius, side, side), margin) {
+                // The mark owns the whole square from `-r` to `+r`, both ends.
+                if !place.try_place(rect(x - r, y - r, 2 * r + 1, 2 * r + 1), margin) {
                     continue;
                 }
                 let _ = placed.push((Point::new(x, y), mark.kind));
@@ -672,9 +664,9 @@ mod tests {
         Viewport::new(240.0, 320.0, 8_000_000, 46_000_000, obc_render::zoom_for_mpp(3.0))
     }
 
-    /// The box a glyph of half-width `r` inks, centred at `p`, as `placements` offers it.
-    fn glyph_box(p: Point, r: i32) -> Rectangle {
-        rect(p.x - r, p.y - r, 2 * r + 1, 2 * r + 1)
+    /// The square a mark centred at `p` owns, as `placements` offers it.
+    fn glyph_box(p: Point) -> Rectangle {
+        rect(p.x - HALO_RADIUS, p.y - HALO_RADIUS, 2 * HALO_RADIUS + 1, 2 * HALO_RADIUS + 1)
     }
 
     /// `a`, grown by `margin` on each side, shares a pixel with `b`.
@@ -797,8 +789,8 @@ mod tests {
         let placed = icons.placements(&vp, &mut PointPlacement::new(&frame));
         assert!(!placed.is_empty() && placed.len() <= DRAW_LIMIT);
         assert_eq!(placed, icons.placements(&vp, &mut PointPlacement::new(&frame)));
-        for (i, (p, kind)) in placed.iter().enumerate() {
-            let b = glyph_box(*p, kind.radius());
+        for (i, (p, _)) in placed.iter().enumerate() {
+            let b = glyph_box(*p);
             assert!(b.top_left.x >= 0 && b.top_left.y >= 0, "the glyph draws whole");
             assert!(
                 b.top_left.x + b.size.width as i32 <= 240 && b.top_left.y + b.size.height as i32 <= 320,
@@ -807,10 +799,7 @@ mod tests {
             for r in frame {
                 assert!(!touches(b, 0, r), "the glyph clears the reserved chrome");
             }
-            assert!(
-                placed[..i].iter().all(|(q, other)| !touches(b, 2, glyph_box(*q, other.radius()))),
-                "the glyphs hold the margin apart"
-            );
+            assert!(placed[..i].iter().all(|(q, _)| !touches(b, 2, glyph_box(*q))), "the glyphs hold the margin apart");
         }
         let mut settings = Settings::default();
         assert!(Selection::for_view(&settings, 10.01).categories.is_empty());
