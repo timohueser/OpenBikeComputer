@@ -12,6 +12,20 @@
     "zenith": "#5a84c0",
     "horizon": "#cdd8e2",
     "grey": 0.85
+   },
+   "cloudy": {
+    "zenith": "#d2d6da",
+    "horizon": "#eceef0",
+    "grey": 0.8
+   }
+  },
+  "ramps": {
+   "grass": {
+    "spring": [
+     "#7c8a4c",
+     "#648040",
+     "#507438"
+    ]
    }
   }
  }
