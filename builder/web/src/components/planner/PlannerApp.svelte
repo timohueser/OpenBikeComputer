@@ -1261,7 +1261,7 @@
     <TripBar
         {trip} name={session.plan.name} stored={session.stored} changed={session.changed} canSave={session.canSave} ready={session.ready && !session.busy}
         canUndo={session.canUndo} canRedo={session.canRedo} onUndo={undo} onRedo={redo}
-        onSave={save} onRename={renameRoute} more={[
+        onSave={save} onRename={renameRoute} onDiscard={discard} more={[
             { label: 'New route', disabled: !trip.points.length, run: newPlan },
             { label: 'Open route…', run: openLibrary },
             { label: 'Save a copy…', rule: true, disabled: !trip.points.length, run: saveCopy },
