@@ -6,7 +6,8 @@
         "camp",
         "bike",
         "station",
-        "peak"
+        "peak",
+        "pass"
     ],
     "categories": {
         "water": {
@@ -47,8 +48,14 @@
         },
         "peak": {
             "label": "Peak",
-            "plural": "Peaks and passes",
+            "plural": "Peaks",
             "icon": "M3 20 12 5l9 15H3Zm5.5-6 3.5-2 3.5 2",
+            "routeM": 500
+        },
+        "pass": {
+            "label": "Pass",
+            "plural": "Passes",
+            "icon": "M2 20 7 7c2 3 3 5 5 5s3-2 5-5l5 13H2Z",
             "routeM": 500
         },
         "hotel": {

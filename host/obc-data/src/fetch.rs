@@ -743,7 +743,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_pinned_download_can_verify_the_bytes_when_get_omits_the_listed_day() {
+    fn a_pinned_or_sized_download_can_verify_the_bytes_when_get_omits_the_listed_day() {
         let scratch = Scratch::new("pinned-undated");
         let (url, _) = serve(|_, _| {
             let mut reply = whole(b"raster");
@@ -758,6 +758,10 @@ pub(crate) mod tests {
         let digest = sha256_hex(b"raster");
         let pinned = Expect { sha256: Some(&digest), ..date_only };
         assert_eq!(quick().download_to(&path, &url, &pinned).unwrap().sha256, digest);
+        let sized = Expect { bytes: Some(6), ..date_only };
+        assert_eq!(quick().download_to(&scratch.0.join("sized"), &url, &sized).unwrap().sha256, digest);
+        let resized = Expect { bytes: Some(5), ..date_only };
+        assert!(quick().download_to(&scratch.0.join("resized"), &url, &resized).unwrap_err().contains("size changed"));
     }
 
     #[test]
