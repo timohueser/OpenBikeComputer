@@ -1412,11 +1412,23 @@ impl<'d> embassy_usb_driver::Bus for Bus<'d> {
             ep_addr.index()
         );
 
+        // ===== OpenBikeComputer fork: upstream later made the same fix =====
+        // Clearing a halt resets the data toggle to DATA0 (USB 2.0 §9.4.5), halted or not, and the
+        // core leaves that to software. The host resets its own side, so without this the receiver
+        // drops the next packet as a retransmission whenever this side's toggle is DATA1.
+        let reset_toggle = !stalled
+            && st
+                .ep_alloc_get(ep_addr.direction(), ep_addr.index())
+                .is_some_and(|ep| matches!(ep.ep_type, EndpointType::Bulk | EndpointType::Interrupt));
+
         match ep_addr.direction() {
             Direction::Out => {
                 critical_section::with(|_| {
                     regs.doepctl(ep_addr.index()).modify(|w| {
                         w.set_stall(stalled);
+                        if reset_toggle {
+                            w.set_sd0pid_sevnfrm(true);
+                        }
                     });
                 });
 
@@ -1426,6 +1438,9 @@ impl<'d> embassy_usb_driver::Bus for Bus<'d> {
                 critical_section::with(|_| {
                     regs.diepctl(ep_addr.index()).modify(|w| {
                         w.set_stall(stalled);
+                        if reset_toggle {
+                            w.set_sd0pid_sevnfrm(true);
+                        }
                     });
                 });
 

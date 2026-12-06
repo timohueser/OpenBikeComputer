@@ -68,6 +68,13 @@ default) is upstream.
 Details, including why `read` publishes per packet rather than per completed transfer, are in the
 `// ===== OpenBikeComputer fork =====` comments in `src/lib.rs`.
 
+## The local fork: a cleared halt resets the data toggle
+
+`Bus::endpoint_set_stalled(ep, false)` also sets `SD0PID` on a bulk or interrupt endpoint, as
+USB 2.0 §9.4.5 requires and as upstream's later `set_endpoint_stalled` does. Without it a host
+that clears a halt after a failed exchange, as both hosts do, loses one packet on every endpoint
+whose toggle was DATA1.
+
 ## Upstreaming
 
 The shape is deliberately upstreamable: a `Config` field, no API break, no behaviour change at the
