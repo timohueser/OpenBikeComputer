@@ -682,7 +682,7 @@ install_recording = "Beende und speichere deine Fahrt, bevor du ein Update insta
 install_no_card = "Die Karte ist nicht bereit. Versuche es erneut."
 install_snapshot_failed = "Sicherungskopie konnte nicht auf die Karte geschrieben werden. Update nicht installiert."
 install_state_write = "Update konnte nicht vorbereitet werden. Es wurde nichts geändert."
-install_not_kept = "Das letzte Update wird noch geprüft. Versuche es in ein paar Minuten erneut."
+install_not_kept = "Das letzte Update läuft noch zur Probe. Lass das Gerät 10 Minuten an, dann versuche es erneut."
 
 [map_transfer]
 title = "KARTE"
