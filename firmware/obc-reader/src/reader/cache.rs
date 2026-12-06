@@ -31,6 +31,10 @@ const INDEX_BLOCKS: usize = 7;
 const WALK_CACHE_SLOTS: usize = 2;
 pub(in crate::reader) const WALK_CACHE_ENTRIES: usize = 12;
 
+/// The card's block. The store serves a block that a read covers only in part with a card
+/// command of its own, so [`read_chunk`] reads whole blocks.
+const SOURCE_BLOCK: u64 = 512;
+
 // A slot must fit any chunk it caches, and the scratch any chunk the reader accepts.
 const _: () = assert!(CACHE_SLOT_BYTES <= MAX_CHUNK_BYTES, "a cached chunk must fit the scratch");
 const _: () = assert!(MAX_CHUNK_BYTES <= u16::MAX as usize, "chunk_size is a u16 in the format");
@@ -365,9 +369,9 @@ impl MapCacheInner {
     ) -> Result<ChunkLoc, IoError> {
         if len > CACHE_SLOT_BYTES {
             self.scratch_slot.meta = 0;
-            src.read_at(start, &mut self.scratch[..len])?;
+            let read = read_chunk(src, start, len, &mut self.scratch)?;
             self.chunk_misses = self.chunk_misses.saturating_add(1);
-            self.count_read(len);
+            self.count_read(read);
             return Ok(ChunkLoc::Scratch);
         }
         if let Some(i) =
@@ -394,27 +398,27 @@ impl MapCacheInner {
         // poisoned with the old key, which would serve as a corrupt hit.
         self.tick = self.tick.wrapping_add(1);
         let rrpv = if empty || self.tick.is_multiple_of(5) { 2 } else { 3 };
-        let loc = match victim {
+        let (loc, read) = match victim {
             ChunkVictim::Slot(i) => {
                 self.chunks[i].meta = 0;
-                src.read_at(start, &mut self.chunks[i].buf[..len])?;
+                let read = read_chunk(src, start, len, &mut self.chunks[i].buf)?;
                 self.chunks[i].cid = cid;
                 self.chunks[i].len = len as u16;
                 self.chunks[i].node = *node;
                 self.chunks[i].used = rrpv;
                 self.chunks[i].commit(lod);
-                ChunkLoc::Slot(i)
+                (ChunkLoc::Slot(i), read)
             }
             ChunkVictim::Scratch => {
                 self.scratch_slot.meta = 0;
-                src.read_at(start, &mut self.scratch[..len])?;
+                let read = read_chunk(src, start, len, &mut self.scratch)?;
                 self.scratch_slot.cid = cid;
                 self.scratch_slot.commit(lod, rrpv as u8);
-                ChunkLoc::Scratch
+                (ChunkLoc::Scratch, read)
             }
         };
         self.chunk_misses = self.chunk_misses.saturating_add(1);
-        self.count_read(len);
+        self.count_read(read);
         Ok(loc)
     }
 
@@ -446,6 +450,26 @@ impl MapCacheInner {
 fn count_source_read(sd_reads: &mut u32, bytes_read: &mut u32, bytes: usize) {
     *sd_reads = sd_reads.saturating_add(1);
     *bytes_read = bytes_read.saturating_add(bytes as u32);
+}
+
+/// Read the `len` bytes at `start` to the front of `buf`, and return the bytes read from `src`.
+/// When the whole blocks that cover the chunk fit `buf`, read them in one call and move the chunk
+/// to the front.
+fn read_chunk(src: &dyn ByteSource, start: u64, len: usize, buf: &mut [u8]) -> Result<usize, IoError> {
+    let first = start - start % SOURCE_BLOCK;
+    let end = start
+        .checked_add(len as u64)
+        .and_then(|end| end.checked_next_multiple_of(SOURCE_BLOCK))
+        .map_or(0, |end| end.min(src.len()));
+    let span = end.saturating_sub(first) as usize;
+    let skip = (start - first) as usize;
+    if span > buf.len() || span < skip + len {
+        src.read_at(start, &mut buf[..len])?;
+        return Ok(len);
+    }
+    src.read_at(first, &mut buf[..span])?;
+    buf.copy_within(skip..skip + len, 0);
+    Ok(span)
 }
 
 fn chunk_rrip_victim(slots: &mut [ChunkSlot], scratch: &mut ScratchSlot) -> ChunkVictim {
