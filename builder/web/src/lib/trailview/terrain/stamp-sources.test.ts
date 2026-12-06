@@ -6,7 +6,7 @@ import { partsSources, stampBundle, versionOf } from '../../../../vite/stamp-bun
 const ROOT = fileURLToPath(new URL('../../../../../../', import.meta.url));
 
 /**
- * The files that `stamp_sources` of host/obc-data-steps/src/planner.rs digests: the TypeScript of
+ * The files that `stamp_sources` of host/obc-data-steps/src/planner/trailview.rs digests: the TypeScript of
  * src/lib/trailview/ but its tests and packages, the JSON of data/trailview/, the parts bridge through its
  * sources, and the npm packages through package-lock.json.
  */
