@@ -53,7 +53,7 @@ vi.mock('../../lib/library/store', () => ({
 }));
 // The line of the stored plan, from its start to its finish with two bends.
 const routeLine: Coordinate[] = [[7.6, 47.56], [7.7, 47.36], [7.55, 47.06], [7.6, 46.76]];
-const tilePlace: Place = { id: 'poi-123', kind: 'place', label: 'Tile camp', category: 'camp', description: 'Campsite', coordinate: coordinateAt(routeLine, .25) };
+const tilePlace: Place = { id: 'poi-123', kind: 'place', label: 'Tile camp', category: 'camp', description: '', coordinate: coordinateAt(routeLine, .25) };
 
 beforeEach(() => {
     stored.clear();

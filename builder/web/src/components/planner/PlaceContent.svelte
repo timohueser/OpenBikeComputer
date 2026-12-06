@@ -24,9 +24,7 @@
 
 <section class="place-content" aria-label={`About ${name}`}>
     {#if article}
-        <div lang={article.language}>
-            {#each article.text_pages as page}<p>{page}</p>{/each}
-        </div>
+        <p class="article" lang={article.language}>{article.text}</p>
         <p class="credit"><a href={article.attribution.source_url} target="_blank" rel="noopener noreferrer">Wikipedia contributors</a>
             · <a href={article.attribution.license_url} target="_blank" rel="noopener noreferrer">Article licence</a></p>
     {/if}
@@ -55,8 +53,7 @@
 
 <style>
     .place-content { display: grid; gap: 8px; }
-    p { white-space: pre-line; }
-    .place-content p + p { margin-top: 8px; }
+    .article { line-height: 1.5; text-wrap: pretty; overflow-wrap: break-word; }
     img { display: block; width: 100%; max-height: 240px; object-fit: contain; }
     .credit { font-size: 11px; line-height: 1.5; color: var(--ink-soft); }
     a { color: inherit; text-underline-offset: 2px; }

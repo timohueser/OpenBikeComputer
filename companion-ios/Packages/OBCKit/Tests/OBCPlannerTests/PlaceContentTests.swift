@@ -7,13 +7,13 @@ struct PlaceContentTests {
     @Test func offlineTextAndCreditsSurviveMissingOnlinePhotoIdentity() async throws {
         let bytes = Data(#"""
         {"default_language":"de","variants":[
-          {"language":"de","text_pages":["Eine Burg."],"attribution":{"source_url":"https://de.wikipedia.org/?oldid=1","revision":"1","license_url":"https://creativecommons.org/licenses/by-sa/4.0/"}},
-          {"language":"en","text_pages":["A castle."],"attribution":{"source_url":"https://en.wikipedia.org/?oldid=2","revision":"2","license_url":"https://creativecommons.org/licenses/by-sa/4.0/"}}],
+          {"language":"de","text":"Eine Burg.","attribution":{"source_url":"https://de.wikipedia.org/?oldid=1","revision":"1","license_url":"https://creativecommons.org/licenses/by-sa/4.0/"}},
+          {"language":"en","text":"A castle.","attribution":{"source_url":"https://en.wikipedia.org/?oldid=2","revision":"2","license_url":"https://creativecommons.org/licenses/by-sa/4.0/"}}],
          "photo":{"source_url":"https://commons.wikimedia.org/?oldid=3","revision":"3","license_url":"https://creativecommons.org/licenses/by/4.0/","online_url":"https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Castle.jpg/500px-Castle.jpg","credit":["Castle","Artist","CC BY 4.0","Commons"]}}
         """#.utf8)
         let content = try JSONDecoder().decode(PlaceContent.self, from: bytes)
         #expect(content.article?.language == "en")
-        #expect(content.article?.text_pages == ["A castle."])
+        #expect(content.article?.text == "A castle.")
         #expect(content.photo?.credit[1] == "Artist")
         #expect(try await content.photo?.onlineURL() == nil)
     }

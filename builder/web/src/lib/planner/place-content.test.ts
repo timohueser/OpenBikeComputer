@@ -10,7 +10,7 @@ const page = () => ({ pageid: 7, lastrevid: 42, title: 'File:Image.jpg', imagein
 
 describe('shared place content', () => {
     it('selects English and then the prepared default, never an unrelated translation', () => {
-        const content: PlaceContent = { default_language: 'de', variants: ['de', 'en'].map(language => ({ language, text_pages: ['Text'], attribution: photo })) };
+        const content: PlaceContent = { default_language: 'de', variants: ['de', 'en'].map(language => ({ language, text: 'Text', attribution: photo })) };
         expect(articleVariant(content)?.language).toBe('en');
         expect(articleVariant(content, 'fr')?.language).toBe('de');
     });
