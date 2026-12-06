@@ -16,7 +16,7 @@
   },
   "bare_luma": 0.1,
   "turf_deg": 32,
-  "outcrops": 0.08,
+  "outcrops": 0.05,
   "materials": {
    "moss-lichen": {"colour": "#4e401a", "satellite": 0.2},
    "heath": {"colour": {"spring": "#4e4a2c", "summer": "#5c6434", "autumn": "#5e5430"}, "satellite": 0.3},
@@ -34,7 +34,7 @@
    "sunny": {"cover": 0.4, "base": 1300},
    "cloudy": {"grey": 0.85, "zenith": "#b4b9be", "horizon": "#dcdfe2", "cover": 0.95, "base": 900}
   },
-  "rock": "#4a4440",
+  "rock": "#4c463c",
   "lithology": { "lava-flow": { "colour": "#3a2f28" } },
   "roads": ["#58585a", "#646464", "#877c6e", "#7a6c5a", "#8c9a62", "#8a7e6c"]
  }
