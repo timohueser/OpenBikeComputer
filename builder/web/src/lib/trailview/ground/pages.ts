@@ -2,6 +2,7 @@ import { worldPixel } from '../../planner/layers/mercator';
 import { seasonDay, snowBand } from '../../planner/layers/snow';
 import { EARTH_RADIUS, tileLonLat } from '../frame/frame';
 import { anchorAt, UNITS } from '../frame/space';
+import { Failures } from '../stream/failures';
 import type { GroundDate, GroundPage } from '../stream/ground-pages';
 import { PAGE } from '../stream/heights';
 import { COARSEST, distances, EYE_M, key, MAP, NEAR_M, size, type Node } from '../terrain/lod';
@@ -23,8 +24,6 @@ const COARSE = 8;
 const COVER = 2;
 /** The distance factor of a resident page in the order of the pool. */
 const STAY = 0.7;
-/** Milliseconds before a failed ground tile loads again: the first wait, doubled per failure up to the last. Chosen so a short outage heals in seconds and a lasting one costs a request a minute. */
-const RETRY_MS = 2000, RETRY_MAX_MS = 60_000;
 /** The look at the eye blends the regions at the nodes of this level about it (0.84 km at 47°), with a tent weight of this reach in nodes. */
 const LOOK_LEVEL = 15, LOOK_REACH = 3;
 /** Blocks of 16 × 16 texels a page side, for the regions near a point; a block's word where its texels hold more than one region. */
@@ -86,8 +85,8 @@ export class GroundPages {
     day = 0;
     readonly pages = new Map<string, Slot>();
     private readonly absent = new Set<string>();
-    /** Ground tiles that failed to load, by their name without the date: the failures and when the next load may start. */
-    private readonly failures = new Map<string, { count: number; until: number }>();
+    /** Ground tiles that failed to load, by their name without the date. */
+    private readonly failures = new Failures(() => this.changed());
     private free: number[];
     private frame = 0;
     /** Counts the arrivals and evictions of pages, so a reader of their regions knows when to read again. */
@@ -328,11 +327,11 @@ export class GroundPages {
                 this.arrivals.push({ node: quarter(q), page, date, partial: !complete });
                 this.loading.set(name, this.loading.get(name)! + 1);
             });
-            if (!complete) this.failed(`${z}/${x}/${y}`);
-            else this.failures.delete(`${z}/${x}/${y}`);
+            if (!complete) this.failures.failed(`${z}/${x}/${y}`);
+            else this.failures.arrived(`${z}/${x}/${y}`);
         }).catch(error => {
             if (!stopped(error)) console.warn(`Ground tile ${z}/${x}/${y}: ${error instanceof Error ? error.message : error}`);
-            this.failed(`${z}/${x}/${y}`);
+            this.failures.failed(`${z}/${x}/${y}`);
         }).finally(() => {
             this.loads--;
             this.settle(name);
@@ -342,14 +341,7 @@ export class GroundPages {
 
     /** Whether the ground tile of a node waits after a failure. */
     private waits(node: Node): boolean {
-        return (this.failures.get(tileOf(node))?.until ?? 0) > Date.now();
-    }
-
-    /** A ground tile failed to load: it waits, longer after each failure, then the frames load it again. */
-    private failed(tile: string): void {
-        const count = (this.failures.get(tile)?.count ?? 0) + 1, wait = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (count - 1));
-        this.failures.set(tile, { count, until: Date.now() + wait });
-        setTimeout(this.changed, wait);
+        return this.failures.waits(tileOf(node));
     }
 
     /** One page of a ground tile in flight or waiting is done; the last frees the tile for a new load. */

@@ -1,0 +1,28 @@
+/** Milliseconds before a failed part loads again: the first wait, doubled per failure up to the last. Chosen so a short outage heals in seconds and a lasting one costs a request a minute. */
+const RETRY_MS = 2000, RETRY_MAX_MS = 60_000;
+
+/**
+ * The parts, such as tiles, whose load failed, by name. A failed part waits, longer after each failure, then `wake`
+ * asks for a frame, which loads it again if it still wants it. An absent part is no failure: it stays absent.
+ */
+export class Failures {
+    private readonly parts = new Map<string, { count: number; until: number }>();
+
+    constructor(private readonly wake: () => void) {}
+
+    /** Whether a part waits after a failure. */
+    waits(name: string): boolean {
+        return (this.parts.get(name)?.until ?? 0) > Date.now();
+    }
+
+    failed(name: string): void {
+        const count = (this.parts.get(name)?.count ?? 0) + 1, wait = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (count - 1));
+        this.parts.set(name, { count, until: Date.now() + wait });
+        setTimeout(this.wake, wait);
+    }
+
+    /** A part arrived, or is known absent. */
+    arrived(name: string): void {
+        this.parts.delete(name);
+    }
+}

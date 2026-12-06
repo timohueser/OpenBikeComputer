@@ -1,7 +1,8 @@
-import { PMTiles, findTile, zxyToTileId } from 'pmtiles';
+import { findTile, zxyToTileId, type PMTiles } from 'pmtiles';
 import STAMP_VERSION from 'virtual:stamp-version';
+import { patientFetch } from '../../download';
 import type { PlannerConfig } from '../../planner/config';
-import { decodedTiles, fetchTile, openSource, requestSignal, type Source } from '../../planner/layers/archive';
+import { decodedTiles, fetchTile, openSource, patientArchive, requestSignal, type Source } from '../../planner/layers/archive';
 import { worldPixel } from '../../planner/layers/mercator';
 import { DEEPEST, FORMAT } from './features';
 import type { PageData } from './heights';
@@ -32,12 +33,12 @@ const LEVELS = [13, 12, 11, 10, 9];
 function terrainPacks(manifest: string, signal: () => AbortSignal): (x: number, y: number) => Promise<PMTiles | undefined> {
     type Pointer = { sha256: string; encoding: string };
     const files = new Map<string, Promise<unknown>>();
-    // A public file of the release, undefined where it is absent: a plain fetch, as an area without zoom
+    // A public file of the release, undefined where it is absent: not `releaseFetch`, as an area without zoom
     // 13 has no pointer, and that 404 is no reason to read the catalogue again.
     const file = (path: string): Promise<unknown> => {
         let entry = files.get(path);
         if (!entry) {
-            entry = fetch(new URL(`public/${path}`, manifest), { signal: signal() }).then(async response => {
+            entry = patientFetch(new URL(`public/${path}`, manifest), { signal: signal() }).then(async response => {
                 if (response.status === 404) return undefined;
                 if (!response.ok) throw new Error(`The public file ${path} answered ${response.status}.`);
                 return response.json();
@@ -47,7 +48,7 @@ function terrainPacks(manifest: string, signal: () => AbortSignal): (x: number, 
         }
         return entry;
     };
-    // One PMTiles per pack, so that its header and directories are read once.
+    // One PMTiles per pack, so that its header and directories are read once; a pack whose header failed leaves.
     const packs = new Map<string, PMTiles>();
     return async (x, y) => {
         const grid = (await file('grid.json')) as { format?: number } | undefined;
@@ -59,8 +60,9 @@ function terrainPacks(manifest: string, signal: () => AbortSignal): (x: number, 
         if (!entry) {
             const pointer = index![name];
             if (pointer.encoding !== 'identity') throw new Error(`Terrain pack ${name} is not stored for range requests.`);
-            entry = new PMTiles(new URL(`../../objects/${pointer.sha256}`, manifest).href);
-            packs.set(name, entry);
+            const pack = entry = patientArchive(new URL(`../../objects/${pointer.sha256}`, manifest).href);
+            packs.set(name, pack);
+            pack.getHeader().catch(() => packs.get(name) === pack && packs.delete(name));
         }
         return entry;
     };

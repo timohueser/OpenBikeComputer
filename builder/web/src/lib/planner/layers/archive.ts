@@ -1,7 +1,35 @@
-import { PMTiles } from 'pmtiles';
+import { PMTiles, type RangeResponse, type Source as RangeSource } from 'pmtiles';
+import { patientFetch } from '../../download';
 import { releaseFetch } from '../release';
 
 export type Bounds = [number, number, number, number];
+
+const agent = globalThis.navigator?.userAgent ?? '';
+/** Chrome on Windows fails range requests that its cache holds; the pmtiles FetchSource does not cache there either. */
+const NO_STORE = agent.includes('Windows') && /Chrome|Chromium|Edg|OPR|Brave/.test(agent);
+
+/** The range reads of a PMTiles archive, which wait out a refusal as `patientFetch` does. */
+class PatientSource implements RangeSource {
+    constructor(private readonly url: string) {}
+
+    getKey(): string {
+        return this.url;
+    }
+
+    async getBytes(offset: number, length: number, signal?: AbortSignal): Promise<RangeResponse> {
+        const response = await patientFetch(this.url, { signal, cache: NO_STORE ? 'no-store' : undefined, headers: { range: `bytes=${offset}-${offset + length - 1}` } });
+        if (!response.ok) throw new Error(`${this.url} answered ${response.status}.`);
+        const data = await response.arrayBuffer();
+        if (data.byteLength > length) throw new Error(`${this.url} does not serve byte ranges.`);
+        return { data };
+    }
+}
+
+/**
+ * A PMTiles archive whose reads wait out a refusal. PMTiles keeps a failed header read for good: an archive whose
+ * header failed is replaced by a new one.
+ */
+export const patientArchive = (url: string) => new PMTiles(new PatientSource(url));
 /** The body of tile z/x/y, or undefined for an absent tile. */
 export type TileGetter = (z: number, x: number, y: number, signal: AbortSignal) => Promise<ArrayBuffer | undefined>;
 
@@ -113,7 +141,7 @@ export async function openSource(url: string): Promise<Source> {
         const template: string = json.tiles[0];
         return { metadata: json, minZoom: json.minzoom, maxZoom: json.maxzoom, bounds: json.bounds, get: (z, x, y, signal) => fetchTile(template, z, x, y, signal) };
     }
-    const tiles = new PMTiles(url);
+    const tiles = patientArchive(url);
     // PMTiles reads its header without a signal.
     const [header, metadata] = await waiting(Promise.all([tiles.getHeader(), tiles.getMetadata() as Promise<Record<string, unknown>>]), signal);
     return {

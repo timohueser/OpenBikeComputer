@@ -518,6 +518,7 @@ export class Terrain {
         const ex = anchor.whole[0] + anchor.part[0], ey = anchor.whole[1] + anchor.part[1];
         this.records.update(nearCells(wanted, ground), meshes, resting, node => distances(ground, node)[0], { level: CELL_LEVEL, x: Math.floor(ex / size(CELL_LEVEL)), y: Math.floor(ey / size(CELL_LEVEL)) });
         for (const cell of this.records.takeChanged()) this.pages.restamp(cell);
+        for (const node of this.stamps.takeRestamped()) this.pages.unstampNode(node);
         if (!r) return this.sendStamps(resting ? [] : meshes, eye, forward, view);
         this.frameNumber++;
         const far = (node: Node) => Math.hypot((node.x + 0.5) * size(node.level) - ex, (node.y + 0.5) * size(node.level) - ey) / size(node.level);

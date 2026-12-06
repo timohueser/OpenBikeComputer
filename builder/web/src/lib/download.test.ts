@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { patientFetch } from './download';
+
+/** A fetch that gives the answers in turn, the last for every later call; an Error answer is thrown. */
+function answers(...list: (Response | Error)[]) {
+    return vi.fn(async () => {
+        const answer = list.length > 1 ? list.shift()! : list[0];
+        if (answer instanceof Error) throw answer;
+        return answer.clone();
+    });
+}
+const refused = (status: number, retryAfter?: string) => new Response(null, { status, headers: retryAfter ? { 'Retry-After': retryAfter } : {} });
+
+describe('patientFetch', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('waits as Retry-After says, in seconds or as a date, and else 1, 2, 4 and 8 s, each with up to half again at random', async () => {
+        const now = 1_800_000_000_000;
+        vi.spyOn(Date, 'now').mockReturnValue(now);
+        const waits: number[] = [], sleep = async (ms: number) => void waits.push(ms);
+        const fetchImpl = answers(refused(429, '3'), refused(503, new Date(now + 5000).toUTCString()), new Response('ok'));
+        expect(await (await patientFetch('u', {}, { fetchImpl, sleep, random: () => 0 })).text()).toBe('ok');
+        expect(waits).toEqual([3000, 5000]);
+        waits.length = 0;
+        const network = answers(new TypeError('Failed to fetch'), refused(503), new TypeError('Failed to fetch'), new TypeError('Failed to fetch'), new Response('ok'));
+        expect((await patientFetch('u', {}, { fetchImpl: network, sleep, random: () => 0.5 })).ok).toBe(true);
+        expect(waits).toEqual([1250, 2500, 5000, 10000]);
+    });
+
+    it('gives up after five tries, or at once where Retry-After asks for more than a minute, with the last answer', async () => {
+        const sleep = async () => {};
+        const busy = answers(refused(429, '1'));
+        expect((await patientFetch('u', {}, { fetchImpl: busy, sleep })).status).toBe(429);
+        expect(busy).toHaveBeenCalledTimes(5);
+        const long = answers(refused(503, '61'));
+        expect((await patientFetch('u', {}, { fetchImpl: long, sleep })).status).toBe(503);
+        expect(long).toHaveBeenCalledTimes(1);
+        const down = answers(new TypeError('Failed to fetch'));
+        await expect(patientFetch('u', {}, { fetchImpl: down, sleep })).rejects.toThrow(TypeError);
+        expect(down).toHaveBeenCalledTimes(5);
+    });
+
+    it('answers any other status at once', async () => {
+        for (const status of [200, 204, 404, 500]) {
+            const fetchImpl = answers(new Response(null, { status }));
+            expect((await patientFetch('u', {}, { fetchImpl, sleep: async () => {} })).status).toBe(status);
+            expect(fetchImpl).toHaveBeenCalledTimes(1);
+        }
+    });
+
+    it('ends a wait when the signal aborts, and never tries an abort again', async () => {
+        const controller = new AbortController(), fetchImpl = answers(refused(429, '30'));
+        const waiting = patientFetch('u', { signal: controller.signal }, { fetchImpl });
+        await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+        controller.abort();
+        await expect(waiting).rejects.toThrow(/abort/i);
+        expect(fetchImpl).toHaveBeenCalledOnce();
+        const aborted = answers(new DOMException('The operation was aborted.', 'AbortError'));
+        await expect(patientFetch('u', {}, { fetchImpl: aborted, sleep: async () => {} })).rejects.toThrow('aborted');
+        expect(aborted).toHaveBeenCalledOnce();
+    });
+});

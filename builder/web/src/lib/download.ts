@@ -31,6 +31,8 @@ export class HttpStatusError extends Error {
         readonly url: string,
         readonly status: number,
         statusText: string,
+        /** The `Retry-After` header of the response. */
+        readonly retryAfter: string | null = null,
     ) {
         super(`${url}: ${status} ${statusText}`);
         this.name = "HttpStatusError";
@@ -42,27 +44,37 @@ export interface DownloadProgress {
     total: number;
 }
 
-export interface DownloadOptions {
-    onProgress?: (progress: DownloadProgress) => void;
+/** How `withRetry` tries again. */
+export interface RetryOptions {
     signal?: AbortSignal;
-    fetchImpl?: typeof fetch;
-    digest?: (bytes: Uint8Array) => Promise<ArrayBuffer>;
-    /** How many times one object is fetched before the failure is the answer.
+    /** How many times one request goes out before the failure is the answer.
      *  1 disables retrying. */
     attempts?: number;
-    /** Injected by tests, so a retry costs no wall clock. */
-    sleep?: (ms: number) => Promise<void>;
+    /** Injected by tests, so a retry costs no wall clock. A wait ends early when `signal` aborts. */
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+    /** Injected by tests: a number in [0, 1). */
+    random?: () => number;
+}
+
+export interface DownloadOptions extends RetryOptions {
+    onProgress?: (progress: DownloadProgress) => void;
+    fetchImpl?: typeof fetch;
+    digest?: (bytes: Uint8Array) => Promise<ArrayBuffer>;
 }
 
 /**
- * Four attempts, ~1.75 s of backoff in total. The failure this exists for is a
- * connection the CDN drops part-way through a multi-megabyte cell — intermittent
- * and uncorrelated, so a second attempt almost always lands. A cell set is
- * hundreds of objects, and without this a single drop anywhere in the run throws
- * the whole download away.
+ * Five attempts. Without a `Retry-After` of a refusal the waits are 1, 2, 4 and 8 s: a block of the CDN's rate rule
+ * lasts 10 s and comes as a network error without one, so the waits outlast it. Each wait takes a random 0 to 50 %
+ * more, so clients that a server refused together do not come back together. A refusal that asks for more than
+ * LONGEST_WAIT_MS is not waited for. A cell set is hundreds of objects, and a connection that the CDN drops part-way
+ * through one would otherwise throw the whole download away.
  */
-const DEFAULT_ATTEMPTS = 4;
-const RETRY_BASE_MS = 250;
+const DEFAULT_ATTEMPTS = 5;
+const FIRST_WAIT_MS = 1000;
+const LONGEST_WAIT_MS = 60_000;
+
+/** A server that refuses for now. */
+const refusal = (status: number) => status === 429 || status === 503;
 
 /**
  * Whether another attempt could plausibly answer differently.
@@ -83,6 +95,33 @@ function worthRetrying(cause: unknown): boolean {
     return true;
 }
 
+/** The wait that a `Retry-After` header asks for, in delta-seconds or as an HTTP date; undefined without one. */
+function retryAfterMs(header: string | null): number | undefined {
+    if (!header) return undefined;
+    const ms = /^\s*\d+\s*$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+    return Number.isNaN(ms) ? undefined : Math.max(0, ms);
+}
+
+/** The wait before retry `n` (from 0) after `cause`, without the spread; undefined where another attempt cannot help. */
+function retryWait(cause: unknown, n: number): number | undefined {
+    if (!worthRetrying(cause)) return undefined;
+    const asked = cause instanceof HttpStatusError && refusal(cause.status) ? retryAfterMs(cause.retryAfter) : undefined;
+    if (asked === undefined) return FIRST_WAIT_MS * 2 ** n;
+    return asked > LONGEST_WAIT_MS ? undefined : asked;
+}
+
+const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+    const abort = () => {
+        clearTimeout(timer);
+        reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+        signal?.removeEventListener("abort", abort);
+        resolve();
+    }, ms);
+    signal?.addEventListener("abort", abort, { once: true });
+});
+
 /**
  * Run `attempt` until it succeeds, refuses in a way another try cannot mend, or runs out
  * of attempts.
@@ -91,18 +130,40 @@ function worthRetrying(cause: unknown): boolean {
  * against, and a dropped connection there is just as fatal to the run as one in the
  * middle of a cell.
  */
-export async function withRetry<T>(attempt: () => Promise<T>, opts: DownloadOptions = {}): Promise<T> {
-    const attempts = Math.max(1, opts.attempts ?? DEFAULT_ATTEMPTS);
-    const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-    for (let n = 1; ; n++) {
+export async function withRetry<T>(attempt: () => Promise<T>, opts: RetryOptions = {}): Promise<T> {
+    const attempts = Math.max(1, opts.attempts ?? DEFAULT_ATTEMPTS), { signal, sleep = pause, random = Math.random } = opts;
+    for (let n = 0; ; n++) {
         try {
             return await attempt();
         } catch (cause) {
+            const wait = retryWait(cause, n);
             // The signal is checked as well as the error: an aborted run must not
-            // spend its backoff sleeping before it agrees to stop.
-            if (n >= attempts || opts.signal?.aborted || !worthRetrying(cause)) throw cause;
-            await sleep(RETRY_BASE_MS * 2 ** (n - 1));
+            // spend its wait sleeping before it agrees to stop.
+            if (n + 1 >= attempts || signal?.aborted || wait === undefined) throw cause;
+            await sleep(wait * (1 + random() / 2), signal);
         }
+    }
+}
+
+/**
+ * `fetch` that waits out a server that refuses for now: a 429 or a 503, or a network error, which is how the browser
+ * shows a Cloudflare block (it comes without CORS headers). It tries again as `withRetry` does. After the last attempt
+ * the answer is the last response or error. An abort of `init.signal` ends a wait and is never retried. No DOM use, so
+ * a worker can call it.
+ */
+export async function patientFetch(url: string | URL, init: RequestInit = {}, opts: RetryOptions & { fetchImpl?: typeof fetch } = {}): Promise<Response> {
+    let refused: Response | undefined;
+    try {
+        return await withRetry(async () => {
+            const response = await (opts.fetchImpl ?? fetch)(url, init);
+            if (!refusal(response.status)) return response;
+            refused = response;
+            throw new HttpStatusError(String(url), response.status, response.statusText, response.headers.get("Retry-After"));
+        }, { ...opts, signal: init.signal ?? undefined });
+    } catch (error) {
+        if (!(error instanceof HttpStatusError && refused)) throw error;
+        init.signal?.throwIfAborted();
+        return refused;
     }
 }
 
@@ -139,7 +200,7 @@ export async function fetchVerified(
 
 async function fetchOnce(url: string, pin: BytePin, opts: DownloadOptions): Promise<Uint8Array> {
     const response = await (opts.fetchImpl ?? globalThis.fetch)(url, { signal: opts.signal });
-    if (!response.ok) throw new HttpStatusError(url, response.status, response.statusText);
+    if (!response.ok) throw new HttpStatusError(url, response.status, response.statusText, response.headers.get("Retry-After"));
 
     const total = pin.bytes;
     let bytes: Uint8Array;

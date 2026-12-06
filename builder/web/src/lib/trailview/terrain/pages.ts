@@ -1,6 +1,7 @@
 import { BUDGETS, MiB, type Budget } from '../budget';
 import { EARTH_RADIUS } from '../frame/frame';
 import { UNITS, type Anchor } from '../frame/space';
+import { Failures } from '../stream/failures';
 import { PAGE, type PageData } from '../stream/heights';
 import { TILE_ZOOM, type TerrainSource, stopped } from '../stream/terrain';
 import { NEAR, STAMP_WORDS, type NodeStamps } from './bins';
@@ -152,8 +153,8 @@ export class Pages {
     private readonly bodies = new Map<string, ArrayBuffer>();
     /** The requests for bodies in flight. */
     private readonly requested = new Map<string, Promise<ArrayBuffer | undefined>>();
-    /** Tiles that failed: they stay out for the pages as an absent one does, but they may exist, so the roads ask again. */
-    private readonly broken = new Set<string>();
+    /** Tiles that failed: while one waits, its nodes synthesize as where it is absent; the roads ask for it at once. */
+    private readonly failures = new Failures(() => this.changed());
     private bodyBytes = 0;
     private readonly free: Record<Kind, number[]>;
     private maskFree: number[];
@@ -327,28 +328,41 @@ export class Pages {
         this.dirty = true;
     }
 
-    /**
-     * Stamps the pages of `level` or finer inside node `area` again whose ways come from elsewhere now: a synthesized
-     * page leaves, a stored page loses its stamped copy and its mask. Until then the coarser page draws.
-     */
+    /** Stamps the pages of `level` or finer inside node `area` again whose ways come from elsewhere now (`unstamp`). */
     restamp(area: Node): void {
         for (const [name, page] of this.pages) {
             const { level, x, y } = page.node, up = level - area.level;
             if (up < 0 || x >> up !== area.x || y >> up !== area.y || page.drawn === undefined || page.ways === this.ways(page.node).kind) continue;
-            if (page.mask !== undefined) this.maskFree.push(page.mask);
-            if (page.copy !== undefined) this.free.stored.push(page.copy);
-            page.mask = page.copy = page.drawn = undefined;
-            if (page.kind === 'synth') {
-                this.pages.delete(name);
-                this.free.synth.push(page.slot);
-            }
-            this.dirty = this.masksDirty = true;
-            this.touched.push(page.node);
+            this.unstamp(name, page);
         }
     }
 
-    private want(node: Node, work: Work, holders: Map<string, Node>): void {
+    /** Stamps the page of a node again, whose features came after a failure. */
+    unstampNode(node: Node): void {
         const page = this.pages.get(key(node));
+        if (page?.drawn !== undefined) this.unstamp(key(node), page);
+    }
+
+    /** A synthesized page leaves, a stored page loses its stamped copy and its mask. Until then the coarser page draws. */
+    private unstamp(name: string, page: Page): void {
+        if (page.mask !== undefined) this.maskFree.push(page.mask);
+        if (page.copy !== undefined) this.free.stored.push(page.copy);
+        page.mask = page.copy = page.drawn = undefined;
+        if (page.kind === 'synth') {
+            this.pages.delete(name);
+            this.free.synth.push(page.slot);
+        }
+        this.dirty = this.masksDirty = true;
+        this.touched.push(page.node);
+    }
+
+    private want(node: Node, work: Work, holders: Map<string, Node>): void {
+        let page = this.pages.get(key(node));
+        // A synthesized page stands only where no stored page comes: it leaves once the wait of its failed tile ends.
+        if (page?.kind === 'synth' && this.stored(node) !== 'no') {
+            this.unstamp(key(node), page);
+            page = undefined;
+        }
         if (page) {
             page.used = this.frame;
             if (page.drawn === undefined) {
@@ -497,13 +511,13 @@ export class Pages {
     }
 
     /**
-     * Whether a node has a stored page: `yes`, `no` (its tile is absent or knows no height there, so
-     * a stored ancestor gives its page) or `unknown` (its tile has not arrived).
+     * Whether a node has a stored page: `yes`, `no` (its tile is absent, knows no height there or waits after a failure,
+     * so a stored ancestor gives its page) or `unknown` (its tile has not arrived).
      */
     private stored({ level, x, y }: Node): 'yes' | 'no' | 'unknown' {
         if (level - 1 > TILE_ZOOM) return 'no';
-        const tile = this.tiles.get(`${level - 1}/${x >> 1}/${y >> 1}`);
-        if (tile?.state === 'absent' || tile?.empty?.[(x & 1) + 2 * (y & 1)]) return 'no';
+        const name = `${level - 1}/${x >> 1}/${y >> 1}`, tile = this.tiles.get(name);
+        if (tile?.state === 'absent' || tile?.empty?.[(x & 1) + 2 * (y & 1)] || this.failures.waits(name)) return 'no';
         return tile?.state === 'done' || tile?.empty ? 'yes' : 'unknown';
     }
 
@@ -578,7 +592,7 @@ export class Pages {
     /** The body of a stored tile for the roads, undefined where it is absent: a request in flight serves them too. */
     body(z: number, x: number, y: number): Promise<ArrayBuffer | undefined> {
         const name = `${z}/${x}/${y}`, kept = this.bodies.get(name);
-        if (kept || (this.tiles.get(name)?.state === 'absent' && !this.broken.has(name))) return Promise.resolve(kept);
+        if (kept || this.tiles.get(name)?.state === 'absent') return Promise.resolve(kept);
         const request = this.requested.get(name) ?? this.request(z, x, y);
         return request.then(data => this.arrived(name, data));
     }
@@ -597,10 +611,9 @@ export class Pages {
         if (data) {
             this.bytes += data.byteLength;
             this.keep(name, data);
-            // A tile that failed and now came back no longer stays out for the pages.
-            if (this.tiles.get(name)?.state === 'absent') this.tiles.delete(name);
         } else this.tiles.set(name, { state: 'absent' });
-        this.broken.delete(name);
+        // A tile that failed and now came back no longer waits.
+        this.failures.arrived(name);
         return data;
     }
 
@@ -623,11 +636,10 @@ export class Pages {
             });
             this.queued.set(name, quadrants.filter(Boolean).length);
         })().catch(error => {
-            // A tile that fails stays out for this page, as an absent one.
             if (!stopped(error)) console.warn(`Terrain tile ${name}: ${error instanceof Error ? error.message : error}`);
             this.failed++;
-            this.broken.add(name);
-            this.tiles.set(name, { state: 'absent' });
+            this.tiles.delete(name);
+            this.failures.failed(name);
         }).finally(() => {
             this.loads--;
             this.changed();

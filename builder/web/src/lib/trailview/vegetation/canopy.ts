@@ -2,6 +2,7 @@ import type { PlannerConfig } from '../../planner/config';
 import { openSource, requestSignal, type Source } from '../../planner/layers/archive';
 import { imagePixels } from '../../planner/layers/terrain';
 import type { Gpu } from '../gpu/device';
+import { Failures } from '../stream/failures';
 import { stopped } from '../stream/terrain';
 
 const CANOPY_FORMAT = 1;
@@ -34,6 +35,7 @@ export class Canopy {
     private gpu?: Gpu;
     private readonly slots = new Map<string, Slot>();
     private readonly absent = new Set<string>();
+    private readonly failures = new Failures(() => this.wake());
     private readonly loading = new Set<string>();
     private arrived: { x: number; y: number; codes: Uint16Array<ArrayBuffer> }[] = [];
     private frame = 0;
@@ -110,7 +112,7 @@ export class Canopy {
 
     private load(x: number, y: number): void {
         const key = `${x}/${y}`, source = this.source;
-        if (!source || this.loading.has(key) || this.absent.has(key) || this.loading.size >= this.maxLoads || this.arrived.some(a => a.x === x && a.y === y)) return;
+        if (!source || this.loading.has(key) || this.absent.has(key) || this.failures.waits(key) || this.loading.size >= this.maxLoads || this.arrived.some(a => a.x === x && a.y === y)) return;
         this.loading.add(key);
         source.get(CANOPY_ZOOM, x, y, AbortSignal.any([requestSignal(), this.stop])).then(async body => {
             this.requests++;
@@ -121,10 +123,10 @@ export class Canopy {
             const codes = new Uint16Array(CELLS * CELLS);
             for (let i = 0; i < codes.length; i++) codes[i] = data[4 * i] | (data[4 * i + 1] << 8);
             this.arrived.push({ x, y, codes });
+            this.failures.arrived(key);
         }).catch(error => {
-            // A tile that fails stays out, as an absent one.
             this.failed++;
-            this.absent.add(key);
+            this.failures.failed(key);
             if (!stopped(error)) console.warn(`Canopy tile ${key}: ${error instanceof Error ? error.message : error}`);
         }).finally(() => {
             this.loading.delete(key);

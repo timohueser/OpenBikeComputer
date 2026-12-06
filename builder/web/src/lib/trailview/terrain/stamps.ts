@@ -6,6 +6,7 @@ import type { StampSource } from './pages';
 import type { Request } from './stamp-worker';
 import type { NodeMeshes } from '../structures/node';
 import type { WaterMesh } from './water-mesh';
+import { Failures } from '../stream/failures';
 import { stopped } from '../stream/terrain';
 import { BUDGETS, MiB, type Budget } from '../budget';
 
@@ -33,6 +34,8 @@ const MISSING = Symbol('missing');
 const workerOf = ({ level, x, y }: Node, workers: number) => (x + 2 * y + level) % workers;
 
 const NOTHING: NodeFeatures = { data: null, heights: false, mask: false, water: null, meshes: null, floors: null, portals: null };
+/** The features of a node whose request failed: nothing, until a request after its wait answers. */
+const FAILED: NodeFeatures = { ...NOTHING };
 /** Whether a node lacks nothing: an owner node of a tile has its structure meshes. */
 const whole = (node: Node, features: NodeFeatures) => node.level !== OWNER || features === NOTHING || features.meshes !== null;
 const meshBytes = (mesh: { vertices: ArrayBuffer; indices: Uint32Array } | null) => (mesh ? mesh.vertices.byteLength + mesh.indices.byteLength : 0);
@@ -91,6 +94,10 @@ export class Stamps implements StampSource {
     private readonly cache?: Promise<DeviceCache | undefined>;
     /** The feature tiles whose body went to their worker: it keeps them decoded while its budget holds them. */
     private readonly sent = new Set<string>();
+    /** The nodes whose request failed: each kept one goes out again after its wait. */
+    private readonly failures = new Failures(() => this.retry());
+    /** The nodes whose features came after a failure, for their pages to stamp again (`takeRestamped`). */
+    private restamped: Node[] = [];
     failed = 0;
     /** How often the nodes hit a limit of their stamps (NodeStamps.limits). */
     limits = 0;
@@ -184,18 +191,35 @@ export class Stamps implements StampSource {
         this.pending.set(name, node);
         this.stamps(tile, node).then(stamps => {
             this.limits += stamps.limits ?? 0;
+            if (this.nodes.get(name) === FAILED) this.restamped.push(node);
             this.keep(name, stamps);
+            this.failures.arrived(name);
             if (!whole(node, stamps)) this.unbuilt.set(name, node);
         }, error => {
-            // A tile that fails stamps nothing, as an absent one.
-            if (!stopped(error)) console.warn(`Feature tile ${key(tile)}: ${error instanceof Error ? error.message : error}`);
             this.failed++;
-            this.keep(name, NOTHING);
+            this.keep(name, FAILED);
+            if (stopped(error)) return;
+            console.warn(`Feature tile ${key(tile)}: ${error instanceof Error ? error.message : error}`);
+            this.failures.failed(name);
         }).finally(() => {
             this.pending.delete(name);
             this.refill();
             this.changed();
         });
+    }
+
+    /** Asks again for each kept node whose request failed and whose wait ended. It stamps nothing until the answer comes. */
+    private retry(): void {
+        for (const [name, known] of this.nodes) {
+            if (known !== FAILED || this.pending.has(name) || this.failures.waits(name)) continue;
+            const [level, x, y] = name.split('/').map(Number);
+            this.request({ level, x, y });
+        }
+    }
+
+    /** Takes the nodes whose features came after a failure: their pages stamp again. */
+    takeRestamped(): Node[] {
+        return this.restamped.splice(0);
     }
 
     /** A node's stamps from the device cache, or from a worker, which the cache then keeps. */
