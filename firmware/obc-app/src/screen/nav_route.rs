@@ -120,7 +120,7 @@ impl NavPlanningScreen {
 
         // The copy is Label tier: the full phrase overruns the panel at Body width.
         cv.text(rx.t(copy), Point::new(w / 2, h * 72 / 100), Font::Label, TextAlign::Center, INK);
-        // Nothing here can be selected, and Back cancels the plan: rule E's foot.
+        // Nothing here can be selected, and Back cancels the plan.
         foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
     }
 }
