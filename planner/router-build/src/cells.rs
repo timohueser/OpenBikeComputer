@@ -366,11 +366,25 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
             let range = tree.cells.roads(l1);
             let finite = |value: u32| (value != u32::MAX).then_some(value);
             let turns = costs.turns(group[0]);
+            // EXPERIMENT: with OBC_LOCAL_CLASSES, each level-1 cell has its own class table.
+            let local = std::env::var_os("OBC_LOCAL_CLASSES").is_some();
+            let mut own = BTreeSet::new();
+            if local {
+                for road in range.clone() {
+                    class(road, &mut key);
+                    own.insert(key.clone());
+                }
+            }
+            let own_index: HashMap<&Vec<u8>, u32> = own.iter().zip(0..).collect();
             let classes: Vec<u32> = range
                 .clone()
                 .map(|road| {
                     class(road, &mut key);
-                    index[&key]
+                    if local {
+                        own_index[&key]
+                    } else {
+                        index[&key]
+                    }
                 })
                 .collect();
             let turn_width = width(arcs.iter().filter_map(|&arc| finite(turns[arc as usize])).max());
@@ -390,6 +404,12 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
             let at = part.len();
             classes.iter().for_each(|&class| put(&mut part, class, class_width));
             stats.column("group", "classes", part.len() - at);
+            if local {
+                pad(&mut part, 8);
+                put(&mut part, own.len() as u32, 4);
+                put(&mut part, 0, 4);
+                own.iter().for_each(|key| part.extend(key));
+            }
             for (&p, &w) in group.iter().zip(&cost_widths) {
                 pad(&mut part, w.into());
                 let at = part.len();
@@ -408,7 +428,9 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
         }
         pad(&mut part, 8);
         let classes_at = part.len();
-        distinct.iter().for_each(|key| part.extend(key));
+        if std::env::var_os("OBC_LOCAL_CLASSES").is_none() {
+            distinct.iter().for_each(|key| part.extend(key));
+        }
         stats.column("group", "class table", part.len() - classes_at);
         let tabled: Vec<(usize, usize)> = l1s.clone().map(|l1| (1, l1)).chain(inside.iter().copied()).collect();
         let slots_at = slots(input.tables, group, &tabled, &mut part, &mut stats)?;

@@ -787,7 +787,10 @@ pub fn roads(source: Source, sizes: &[u32], terrain: Option<Height>) -> Result<G
     vias.dedup();
     let (ends, via_junctions, [shape_points, resampled]) = junctions(&osm, &vias, &mut graph)?;
     crate::check_counts((osm.ways.len(), osm.ways.references().len()), ends.values(), graph.points.len())?;
-    let partition = crate::partition::partition(&graph.points, &ends, sizes)?;
+    let partition = match crate::partition::previous() {
+        Some(previous) => crate::partition::kept(&graph.points, graph.node_ids.values(), &ends, sizes, previous)?,
+        None => crate::partition::partition(&graph.points, &ends, sizes)?,
+    };
     crate::work::Guard::stage("emit");
     let keys = layout::keys(&ends, |from, to| layout::partition_key(from, to, &partition));
     let points = shape_points + if terrain.is_some() { resampled } else { 0 };

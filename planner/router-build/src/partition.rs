@@ -857,6 +857,115 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
     Ok(Partition { order, rank, cells })
 }
 
+/// The junctions and the cells of the bake before: what a new bake keeps.
+pub struct Previous {
+    /// The OSM node of each junction, in the final order of that bake.
+    pub node_ids: Vec<i64>,
+    /// The first junction of each level-1 cell, then the junction count.
+    pub level1: Vec<u32>,
+    /// For each level from 2, the first level-1 cell of each of its cells.
+    pub upper: Vec<Vec<u32>>,
+}
+
+static PREVIOUS: std::sync::OnceLock<Previous> = std::sync::OnceLock::new();
+
+/// PROTOTYPE: the bake before, for `kept`.
+pub fn set_previous(previous: Previous) {
+    let _ = PREVIOUS.set(previous);
+}
+
+pub fn previous() -> Option<&'static Previous> {
+    PREVIOUS.get()
+}
+
+/// The partition of `previous` for the junctions of walk 1 with the OSM nodes `node_ids`: a
+/// junction of the bake before keeps its cell and its place among the junctions of that cell. A
+/// new junction joins the cell of a neighbour, and comes after the kept junctions of its cell.
+pub fn kept(
+    points: &Column<Point>,
+    node_ids: &[i64],
+    ends: &Column<(u32, u32)>,
+    sizes: &[u32],
+    previous: &Previous,
+) -> Result<Partition, String> {
+    const NEW: u32 = u32::MAX;
+    let j = points.len();
+    let cells_before = previous.level1.len() - 1;
+    let mut before: Vec<(i64, u32)> = previous.node_ids.iter().copied().zip(0..).collect();
+    before.sort_unstable();
+    // (cell, rank before) of each junction; a new junction has rank `NEW`.
+    let mut place: Vec<(u32, u32)> = node_ids
+        .iter()
+        .map(|node| match before.binary_search_by_key(node, |&(node, _)| node) {
+            Ok(at) => {
+                let rank = before[at].1;
+                ((previous.level1.partition_point(|&first| first <= rank) - 1) as u32, rank)
+            }
+            Err(_) => (NEW, NEW),
+        })
+        .collect();
+    let mut open: Vec<u32> = (0..j as u32).filter(|&junction| place[junction as usize].0 == NEW).collect();
+    let added = open.len();
+    // A new junction takes the smallest cell of its neighbours that have one, round by round.
+    while !open.is_empty() {
+        let mut found: Vec<(u32, u32)> = Vec::new();
+        for &(from, to) in ends.values() {
+            for (a, b) in [(from, to), (to, from)] {
+                if place[a as usize].0 == NEW && place[b as usize].0 != NEW {
+                    found.push((a, place[b as usize].0));
+                }
+            }
+        }
+        if found.is_empty() {
+            break;
+        }
+        found.sort_unstable();
+        found.dedup_by_key(|&mut (junction, _)| junction);
+        for (junction, cell) in found {
+            place[junction as usize].0 = cell;
+        }
+        open.retain(|&junction| place[junction as usize].0 == NEW);
+    }
+    // A new junction with no path to a kept one takes the cell of the kept junction next to it in
+    // node order.
+    let islands = open.len();
+    for junction in open {
+        let near = (0..junction).rev().chain(junction + 1..j as u32).find(|&other| place[other as usize].1 != NEW);
+        place[junction as usize].0 = near.map_or(0, |other| place[other as usize].0);
+    }
+    let mut order: Vec<u32> = (0..j as u32).collect();
+    order.sort_unstable_by_key(|&junction| (place[junction as usize], node_ids[junction as usize]));
+    let mut rank = Column::filled(j, 0u32);
+    for (position, &junction) in order.iter().enumerate() {
+        rank.values_mut()[junction as usize] = position as u32;
+    }
+    // The cells that still have a junction, each with its first junction.
+    let mut first = vec![u32::MAX; cells_before + 1];
+    for (position, &junction) in order.iter().enumerate().rev() {
+        first[place[junction as usize].0 as usize] = position as u32;
+    }
+    let mut starts = vec![first[..cells_before].iter().copied().filter(|&at| at != u32::MAX).collect::<Vec<u32>>()];
+    for level in &previous.upper {
+        let mut cells: Vec<u32> = level
+            .iter()
+            .zip(level[1..].iter().chain([&(cells_before as u32)]))
+            .filter_map(|(&from, &to)| first[from as usize..to as usize].iter().copied().find(|&at| at != u32::MAX))
+            .collect();
+        cells.dedup();
+        starts.push(cells);
+    }
+    let largest = starts[0].iter().zip(starts[0][1..].iter().chain([&(j as u32)])).map(|(a, b)| b - a).max();
+    let over =
+        starts[0].iter().zip(starts[0][1..].iter().chain([&(j as u32)])).filter(|(a, b)| *b - *a > sizes[0]).count();
+    eprintln!(
+        "Kept partition: {j} junctions, {added} new ({islands} with no kept neighbour), {} of {cells_before} cells, largest {} junctions, {over} over the limit",
+        starts[0].len(),
+        largest.unwrap_or(0)
+    );
+    let cells = cells(&starts, &sizes[..starts.len()], j as u32, ends, &rank)?;
+    Ok(Partition { order: order.into_iter().collect(), rank, cells })
+}
+
 /// The cells of the levels whose cells start at `starts`, with the size limit of each level, and the
 /// roads of each level-1 cell: those of `ends` whose arrival junction has its final ID there.
 fn cells(
