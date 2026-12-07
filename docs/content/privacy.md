@@ -91,7 +91,9 @@ After you connect an OpenBikeComputer, the route planner requests the current fi
 once from `updates.openbikecomputer.com`. It is delivered through **Cloudflare R2** of
 Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA. When you press "Update" on
 the Device page, the route planner also downloads the update package from the address that the
-firmware description names. For the current releases, this is the same host.
+firmware description names. For the current releases, this is the same host. To limit misuse,
+Cloudflare counts the requests of each IP address and keeps a request that it blocks, as in
+section 7.1.
 
 The request contains neither the serial number nor the installed firmware version. The
 comparison takes place locally in the browser. Without a connected device, the file is not
@@ -151,7 +153,9 @@ ride, and for a start or a finish that you set on the map. Such a tile covers an
 The Worker writes no access data: its logs and traces at Cloudflare are switched off. The
 controller does not analyze Cloudflare access logs. To limit misuse, Cloudflare counts the
 requests of each IP address to `tiles.openbikecomputer.com` and `maps.openbikecomputer.com`
-for up to 60 seconds.
+for up to 60 seconds. For a request that it blocks, Cloudflare keeps the IP address, the
+requested address, the browser identifier, the country and the network of the IP address for
+31 days in a security log that the controller can see.
 
 **Search and route calculation.** Search and route calculation run on a server of the
 controller at `releases.openbikecomputer.com`. The server is hosted by **Contabo GmbH**,
@@ -163,10 +167,8 @@ While an attack overloads the server, the controller can route the connections t
 `releases.openbikecomputer.com` through Cloudflare (section 4), which acts as a processor under
 Art. 28 GDPR, and turns this off when the attack has ended. Cloudflare then receives each request
 below with its content and your IP address, also your location under section 7.2, passes it to
-the server, returns the answer, and counts the requests of each IP address as for the map tiles.
-For a request that it blocks, Cloudflare keeps the IP address, the requested address, the browser
-identifier and the country in a security log that the controller can see. Section 4 applies to
-the transfer to the USA. The legitimate interest is to keep the planner available during the
+the server, returns the answer, and counts the requests of each IP address and keeps a request
+that it blocks as for the map tiles. Section 4 applies to the transfer to the USA. The legitimate interest is to keep the planner available during the
 attack.
 
 The server receives:
@@ -311,7 +313,8 @@ at Google LLC in the USA, which is certified under the EU-U.S. Data Privacy Fram
 (section 4). The [privacy policy of Google](https://policies.google.com/privacy) applies in
 addition. The Worker stores nothing, and its logs and traces at Cloudflare are switched off. To
 limit misuse, Cloudflare counts the requests of each IP address to
-`contact.openbikecomputer.com` for up to 60 seconds. The form sets no cookie and stores
+`contact.openbikecomputer.com` for up to 60 seconds, and keeps a request that it blocks as in
+section 7.1. The form sets no cookie and stores
 nothing on your device.
 
 Obvious spam is deleted immediately. Other messages are deleted six months after the matter
