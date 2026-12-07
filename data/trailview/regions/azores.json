@@ -4,5 +4,66 @@
  "extends": "world",
  "leaf": "mixed",
  "pack": "azores",
- "about": "Steep volcanic islands in the open Atlantic under a soft and often cloudy sky: bright green dairy pastures inside black basalt walls and hydrangea hedges, dark Japanese cedar plantations and pittosporum woods on the mid slopes, remnant laurel forest with Azores juniper and heather in the wet uplands, crater lakes in deep calderas such as Sete Cidades and Fogo, white houses with orange tile roofs and basalt trim, the lava-walled vineyards of Pico below its bare 2351 m cone, and the cliff-foot fajãs of São Jorge and Flores. No split: the islands lie up to 600 km apart but share one mild, wet oceanic climate, so haze, weather and grade do not change across stable geography; pasture, peat bog and heath differ in Sentinel-2 colour and the NDVI ramps, laurel forest, cedar plantations, juniper and heather and the scoria cone of Pico follow the tree elevation bands, the barren rule and the snowline, the sea cliffs and fajãs follow WorldCover and the terrain's cliff rule, and the whole region is one subdivision (pt-20) for its houses. The orographic cloud cap at about 600 to 1000 m on every island is a height question for the weather, not an area: try mistTop and the cloud base first, then a height rule. Graciosa and Corvo lie outside the ecoregion outline."
+ "about": "Steep volcanic islands in the open Atlantic under a soft and often cloudy sky: bright green dairy pastures inside black basalt walls and hydrangea hedges, dark Japanese cedar plantations and pittosporum woods on the mid slopes, remnant laurel forest with Azores juniper and heather in the wet uplands, crater lakes in deep calderas such as Sete Cidades and Fogo, white houses with orange tile roofs and basalt trim, the lava-walled vineyards of Pico below its bare 2351 m cone, and the cliff-foot fajãs of São Jorge and Flores. No split: the islands lie up to 600 km apart but share one mild, wet oceanic climate, so haze, weather and grade do not change across stable geography; pasture, peat bog and heath differ in Sentinel-2 colour and the NDVI ramps, laurel forest, cedar plantations, juniper and heather and the scoria cone of Pico follow the tree elevation bands, the barren rule and the snowline, the sea cliffs and fajãs follow WorldCover and the terrain's cliff rule, and the whole region is one subdivision (pt-20) for its houses. The orographic cloud cap at about 600 to 1000 m on every island is a height question for the weather, not an area: try mistTop and the cloud base first, then a height rule. Graciosa and Corvo lie outside the ecoregion outline.",
+ "look": {
+  "snap": 0.5,
+  "hazeKm": 30,
+  "ramps": {
+   "grass": {
+    "spring": [
+     "#8ca456",
+     "#76964a",
+     "#5e823c"
+    ],
+    "summer": [
+     "#94a458",
+     "#7a944a",
+     "#62803c"
+    ],
+    "autumn": [
+     "#9aa060",
+     "#80904e",
+     "#667c40"
+    ],
+    "winter": [
+     "#86a052",
+     "#6e9046",
+     "#587c3a"
+    ]
+   },
+   "shrub": [
+    "#5e6c38",
+    "#4e6032",
+    "#40522c"
+   ]
+  },
+  "materials": {
+   "heath": {
+    "colour": "#4c5c30",
+    "satellite": 0.3
+   },
+   "scrub": {
+    "colour": "#4e5e32",
+    "satellite": 0.3
+   }
+  },
+  "rock": "#4a4642",
+  "cliff": "#4e4c40",
+  "outcrops": 0.1,
+  "sea": {
+   "deep": "#1a4a7e",
+   "shallow": "#2e7096"
+  },
+  "swell": 300,
+  "weather": {
+   "sunny": {
+    "cover": 0.5,
+    "base": 1000,
+    "zenith": "#3a6cbc",
+    "horizon": "#b8cce2",
+    "grey": 0.5
+   }
+  },
+  "turf_deg": 65
+ }
 }
