@@ -622,6 +622,8 @@ pub(crate) async fn run_app(
     // The router's resident half: the map's terrain, threaded from `main` and never a local. Its A*
     // table, tile cache and planner slot are the scratch arena's nav arm, claimed per search below.
     nav: NavResident,
+    // This boot follows a fault or a watchdog reset: a recovered ride continues with no press.
+    after_fault: bool,
     led: &mut Output<'static>,
     // The panel's brightness port, armed in `main` where the peripherals live. By value: this loop
     // is its only user, and it never returns.
@@ -662,7 +664,8 @@ pub(crate) async fn run_app(
     ride_recorder.settle().await;
     let recovery_warning = ride_recorder.take_warning();
     if let Some(continuation) = ride_recorder.recovered_continuation() {
-        let _ = app.offer_recovered_ride(continuation);
+        let _ =
+            if after_fault { app.resume_recovered_ride(continuation) } else { app.offer_recovered_ride(continuation) };
     } else if let Some(damage) = ride_recorder.recovery_damage() {
         // The classified damage decides what the card may offer: a readable catalog earns the one
         // guarded exact removal, an unreadable one earns none at all.
@@ -2197,6 +2200,7 @@ pub(crate) async fn run_app(
             let active = app.active_route_index();
             if active != prev_active {
                 let active_id = active.and_then(|i| app.route_ids().get(i).copied());
+                defmt::info!("route: active {}", active_id);
                 crate::flat_store::reconcile_route(flat, active_id);
                 prev_active = active;
             }

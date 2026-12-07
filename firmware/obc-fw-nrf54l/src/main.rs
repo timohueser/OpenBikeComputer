@@ -676,7 +676,6 @@ async fn main(_spawner: Spawner) {
     info!("obc-fw-nrf54l {=str}+{=str}", env!("CARGO_PKG_VERSION"), env!("OBC_FW_GIT"));
 
     let reset_reas = board::take_reset_reason!();
-    #[cfg_attr(not(feature = "debug-uart"), allow(unused_variables))]
     let restart = fault::take(reset_reas);
 
     // LED1 heartbeat — a liveness blink visible before looking at the panel. (LED0's pin carries
@@ -1101,6 +1100,7 @@ async fn main(_spawner: Spawner) {
             flat,
             route_cache,
             nav,
+            restart.after_fault(),
             &mut led,
             backlight,
             buzzer,
