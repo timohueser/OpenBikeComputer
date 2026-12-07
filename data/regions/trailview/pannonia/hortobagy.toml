@@ -1,0 +1,6 @@
+name = "TrailView pannonia: Hortobágy"
+kind = "box"
+# west, south, east, north
+box = [20.98, 47.37, 21.56, 47.77]
+countries = ["HU"]
+time_zone = "Europe/Budapest"
