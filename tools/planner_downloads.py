@@ -5,6 +5,7 @@ import gzip
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
+from itertools import islice
 import json
 import math
 import os
@@ -74,8 +75,7 @@ class Downloads:
         selection = bounds(request["bounds"])
         if not contains(self.manifest["bounds"], selection):
             raise ValueError("Choose an area inside the available planner coverage.")
-        (west, north), (east, south) = planner_grid.tile(selection[0], selection[3]), planner_grid.tile(selection[2], selection[1])
-        if (east - west + 1) * (south - north + 1) > MAX_CELLS:
+        if next(islice(planner_grid.cells(selection), MAX_CELLS, None), None):
             raise ValueError("This area is too large for one download. Choose a smaller area.")
         names = sorted(name for name, _ in planner_grid.cells(selection) if name in self.cells)
         if not names: raise ValueError("This area has no published map data.")

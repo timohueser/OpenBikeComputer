@@ -122,6 +122,8 @@ class PlannerDownloads(unittest.TestCase):
                 fresh.prepare(self.request())
             self.assertEqual(first, self.service.prepare(self.request()))
         self.assertEqual(reads, [])
+        with patch.object(downloads, "MAX_CELLS", 1):
+            self.service.prepare(self.request([7.8, 48, 8.4375, 48.4]))  # The east edge is the next cell's west edge.
 
     def test_new_selection_has_no_reservation_and_is_immediate(self):
         request = self.request()

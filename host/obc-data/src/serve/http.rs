@@ -87,7 +87,7 @@ struct Gates {
 
 impl Gates {
     /// The gate that a request of `method` to `path` of the service `service` at `port` passes, and
-    /// whether it is a shape request: a routing request other than a route, also in another
+    /// whether it is a shape request: a routing request other than `POST /v1/route`, also in another
     /// spelling, which gets at most half the workers. A GET or HEAD reads: it has a gate of its own,
     /// so it never waits behind work. The gates of services that `view` names no more go.
     fn of(&self, view: &View, service: usize, port: u16, method: &Method, path: &str) -> (Arc<Gate>, bool) {
@@ -96,7 +96,8 @@ impl Gates {
         open.retain(|(port, service, _), _| live(*port, *service));
         let slots = self.slots[service];
         let read = method == Method::GET || method == Method::HEAD;
-        let shape = !read && SERVICES[service].name == "routing" && path.split('?').next() != Some("/v1/route");
+        let route = method == Method::POST && path.split('?').next() == Some("/v1/route");
+        let shape = !read && SERVICES[service].name == "routing" && !route;
         let gate = open.entry((port, service, read)).or_insert_with(|| Gate::new(slots, (slots / 2).max(1)));
         (gate.clone(), shape)
     }
@@ -472,7 +473,7 @@ mod tests {
                                 }
                                 // The follower closes a connection whose request it refuses unread.
                                 0 => {}
-                                _ if rounds > 0 => {
+                                200 if rounds > 0 => {
                                     rounds -= 1;
                                     served.fetch_add(usize::from(rounds == 0), Ordering::Relaxed);
                                 }
