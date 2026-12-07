@@ -91,7 +91,7 @@ fn part(dir: &Path, part: &planner_router::cells::Part) -> Result<Vec<u8>, Strin
     zstd::bulk::decompress(&object, part.bytes as usize).map_err(|e| e.to_string())
 }
 
-/// The bytes of `new` as one zstd frame that reads `old` as its prefix.
+/// The bytes of `new` as one zstd frame that reads `old` as its dictionary.
 fn patch(old: &[u8], new: &[u8]) -> Result<usize, String> {
     use zstd::zstd_safe::CParameter;
     let mut compressor = zstd::bulk::Compressor::with_dictionary(19, old).map_err(|e| e.to_string())?;
@@ -102,14 +102,18 @@ fn patch(old: &[u8], new: &[u8]) -> Result<usize, String> {
     Ok(compressor.compress(new).map_err(|e| e.to_string())?.len())
 }
 
-fn compare(old_dir: &Path, new_dir: &Path) -> Result<(), String> {
+/// With `by_box`, a changed part is a patch on the parts of the old cells of its level whose boxes
+/// meet its box, the largest overlap last: for a partition that does not keep its cell IDs.
+fn compare(old_dir: &Path, new_dir: &Path, by_box: bool) -> Result<(), String> {
     let read = |dir: &Path| std::fs::read(dir.join(cells::DIRECTORY)).map_err(|e| e.to_string());
     let (old, new) = (read(old_dir)?, read(new_dir)?);
     let (old, new) =
         (Directory::new(&old).map_err(|e| e.to_string())?, Directory::new(&new).map_err(|e| e.to_string())?);
     let mut held = HashMap::new();
+    let mut boxes = Vec::new();
     for record in 0..old.len() {
         let cell = old.cell(record).map_err(|e| e.to_string())?;
+        boxes.push((cell.level, cell.id, cell.bounds));
         for (index, part) in cell.parts.into_iter().enumerate().filter(|(_, part)| part.object_bytes > 0) {
             held.insert((cell.level, cell.id, index), part);
         }
@@ -127,6 +131,24 @@ fn compare(old_dir: &Path, new_dir: &Path) -> Result<(), String> {
             // A changed part is fetched as a patch on the part of the same cell, or whole.
             let fetched = match held.get(&(cell.level, cell.id, index)) {
                 _ if kept == 1 => 0,
+                _ if by_box => {
+                    let overlap = |b: &[i32; 4]| {
+                        let side = |low: usize| {
+                            i64::from(b[low + 2].min(cell.bounds[low + 2])) - i64::from(b[low].max(cell.bounds[low]))
+                        };
+                        side(0).max(0) * side(1).max(0)
+                    };
+                    let mut near: Vec<_> =
+                        boxes.iter().filter(|(level, _, b)| *level == cell.level && overlap(b) > 0).collect();
+                    near.sort_by_key(|(_, _, b)| overlap(b));
+                    let mut before = Vec::new();
+                    for (level, id, _) in near {
+                        if let Some(old_part) = held.get(&(*level, *id, index)) {
+                            before.extend(part(old_dir, old_part)?);
+                        }
+                    }
+                    patch(&before, &part(new_dir, new_part)?)?.min(bytes as usize) as u64
+                }
                 Some(old_part) => {
                     patch(&part(old_dir, old_part)?, &part(new_dir, new_part)?)?.min(bytes as usize) as u64
                 }
@@ -186,8 +208,9 @@ fn main() {
             Path::new(out),
             Some(Path::new(keep)),
         ),
-        ["compare", old, new] => compare(Path::new(old), Path::new(new)),
-        _ => Err("usage: stability bake PBF W S E N OUT | stability compare OLD NEW".into()),
+        ["compare", old, new] => compare(Path::new(old), Path::new(new), false),
+        ["compare", old, new, "box"] => compare(Path::new(old), Path::new(new), true),
+        _ => Err("usage: stability bake PBF W S E N OUT [KEPT] | stability compare OLD NEW [box]".into()),
     };
     if let Err(error) = result {
         eprintln!("{error}");
