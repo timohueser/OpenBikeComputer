@@ -266,8 +266,8 @@ impl Pipe {
     ///
     /// Interface spec §4.1: an exchange that does not reach its correlated close leaves the channel
     /// at an unknown offset and is not reusable. Over BLE the app closes and reopens the CoC; here
-    /// it is cancel-everything plus `CLEAR_FEATURE(ENDPOINT_HALT)`, which is also what the firmware
-    /// reads as "the host has given up on this exchange".
+    /// it is cancel-everything plus `CLEAR_FEATURE(ENDPOINT_HALT)`, which resets both data toggles
+    /// to DATA0. The firmware's USB stack handles that request, and the app never sees it.
     ///
     /// The cancel comes first and the locks second, deliberately: a read parked on an endpoint the
     /// device has stopped feeding holds the `&mut` this needs, and bumping its epoch is what makes
