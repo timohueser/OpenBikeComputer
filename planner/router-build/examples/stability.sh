@@ -26,7 +26,7 @@ bake "$new" "$work/a-kept" "$work/a-old"
 export OBC_LOCAL_CLASSES=1
 bake "$old" "$work/b-old" > /dev/null
 bake "$new" "$work/b-kept" "$work/b-old" > /dev/null
-echo "== partition recomputed"; "$bin" compare "$work/a-old" "$work/a-new" | sed -n '1p;$p'
+echo "== partition recomputed, patches on the old cells that overlap"; "$bin" compare "$work/a-old" "$work/a-new" box
 echo "== partition kept"; "$bin" compare "$work/a-old" "$work/a-kept"
 echo "== partition kept, class tables of level-1 cells"; "$bin" compare "$work/b-old" "$work/b-kept"
 echo "seconds: $((SECONDS - start))"
