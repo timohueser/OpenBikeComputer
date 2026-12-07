@@ -1,0 +1,6 @@
+name = "TrailView dinaric: Durmitor"
+kind = "box"
+# west, south, east, north
+box = [18.77, 42.93, 19.41, 43.37]
+countries = ["ME", "BA"]
+time_zone = "Europe/Podgorica"

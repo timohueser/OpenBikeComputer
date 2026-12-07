@@ -1,0 +1,6 @@
+name = "TrailView dinaric: Cerknica"
+kind = "box"
+# west, south, east, north
+box = [14.14, 45.52, 14.78, 45.96]
+countries = ["SI", "HR"]
+time_zone = "Europe/Ljubljana"
