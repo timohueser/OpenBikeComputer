@@ -18,11 +18,11 @@
   },
   "materials": {
    "rough-grass": {
-    "colour": { "winter": "#7a7252", "spring": "#6e8e44", "summer": "#9a8a52", "autumn": "#9c8a5a" },
+    "colour": { "winter": "#7a7252", "spring": "#6e8e44", "summer": "#968c52", "autumn": "#9c8a5a" },
     "satellite": 0.25
    },
    "heath": {
-    "colour": { "winter": "#665a48", "spring": "#648040", "summer": "#7c7048", "autumn": "#86704c" },
+    "colour": { "winter": "#665a48", "spring": "#648040", "summer": "#807e4a", "autumn": "#86704c" },
     "satellite": 0.35
    },
    "grassland": {
