@@ -144,7 +144,7 @@ Without `downloads`, it calls `/planner-offline` of the API origin. A job `sourc
 The ID hashes the selection format (`8`), the publication catalog, the bounds of the grid cells
 that the request overlaps, the SHA-256 of each of their cell files, and the URL of the object pool.
 A cell of the catalog without its cell file is an error when the service reads it. A request whose
-box covers more than 400 cells of the grid is refused before the service reads a file. The service
+box covers more than 200 cells of the grid is refused before the service reads a file. The service
 keeps the digest and the bounds of each cell file that it read until it stops, so a repeated
 selection whose bundle is in the cache reads no cell file.
 Cancellation stops the client request. Error responses contain `message`. Selections outside the

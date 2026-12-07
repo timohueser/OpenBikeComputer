@@ -21,9 +21,9 @@ from . import planner_geo, planner_grid, planner_runtime
 FORMATS = {"planner/index": planner_runtime.INDEX_FORMAT}
 # The route package of a selection: the phone plans and installs its cells with these files.
 DIRECTORY, PACKAGE = "routing/directory.bin", "routing/package.json"
-# The grid cells of the box of one job: the box of Germany or of the Alps fits, the box of a tour
-# from Munich to the North Cape does not. A job reads a small file of each published cell in it.
-MAX_CELLS = 400
+# The grid cells of the box of one job, chosen by the owner to bound one download on the phone: the
+# box of the Alps fits, the box of Germany does not. A job reads a small file of each published cell.
+MAX_CELLS = 200
 
 
 def contains(outer, inner):
