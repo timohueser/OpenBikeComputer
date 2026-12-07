@@ -504,8 +504,9 @@ report `1`, `RevertFailed` on report `2`, else `Crashed` from a count of `4` and
 it. The device shows the cause and a code: the cause's letter (`C`, `R`, `P`, `B`) and the count.
 
 Safe mode starts the panel, mounts the card and parses nothing on it, and starts the storage task
-and USB, so a computer can replace the map. It writes no count, confirms no trial, names no image
-and forgets no Previous, so a crash in it counts on. It offers two ways out:
+and USB, so a computer can replace the map. It takes no install request: the link answers one
+`busy / safeMode`. It writes no count, confirms no trial, names no image and forgets no Previous,
+so a crash in it counts on. It offers two ways out:
 
 - **Restart** writes `0` and resets.
 - **Previous**, a hold, is offered when the page names an older image and the card is mounted:

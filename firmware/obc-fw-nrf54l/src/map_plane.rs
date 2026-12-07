@@ -113,6 +113,7 @@ pub(crate) async fn run_safe_mode(
         if let Some(h) = wdt.as_mut() {
             h.pet();
         }
+        let now = Instant::now().as_millis() as u32;
         let computer = match crate::link::map_transfer_state() {
             Some(transfer) => Computer::Map(transfer),
             None if !card => Computer::NoCard,
@@ -120,6 +121,7 @@ pub(crate) async fn run_safe_mode(
             None => Computer::NoCable,
         };
         let changed = safe.update(computer, crate::flat_store::transfer_active(), display.hold_progress().0);
+        let scroll = safe.tick(now);
         while let Ok(gesture) = crate::input_plane::GESTURES.try_receive() {
             redraw = true;
             match safe.handle(gesture) {
@@ -134,10 +136,10 @@ pub(crate) async fn run_safe_mode(
             }
         }
         while crate::input_plane::CHORDS.try_receive().is_ok() {}
-        if redraw || changed {
+        if redraw || changed || scroll.changed {
             display.render_frame(|f| {
                 let mut fbdev = f.draw_target();
-                safe.draw(&mut fbdev, FRAME_W as i32, FRAME_H as i32, rgb565);
+                safe.draw(&mut fbdev, FRAME_W as i32, FRAME_H as i32, rgb565, now);
                 RenderStats::default()
             });
             redraw = !display.present_frame(None).await.0;
@@ -146,9 +148,11 @@ pub(crate) async fn run_safe_mode(
             led.toggle();
             blink = Instant::now();
         }
-        // A charging hold fills Previous's dial, so it redraws at a frame rate.
-        let wait = if display.hold_charging() { 50 } else { 500 };
-        select(crate::input_plane::GESTURES.ready_to_receive(), embassy_time::Timer::after_millis(wait)).await;
+        // A charging hold fills Previous's dial, so it redraws at a frame rate, and a scrolling hint
+        // wakes for its next step. A hint this draw starts rests at its head for longer than 500 ms,
+        // so the plain wake is in time for its first step.
+        let wait = if display.hold_charging() { 50 } else { scroll.next_wake_ms.map_or(500, |step| step.min(500)) };
+        select(crate::input_plane::GESTURES.ready_to_receive(), embassy_time::Timer::after_millis(wait.into())).await;
     }
 }
 

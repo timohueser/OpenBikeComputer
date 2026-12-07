@@ -18,7 +18,9 @@ use obc_render::{
 
 use crate::screen::palette;
 use crate::screen::vocab::chrome::{title_frame, wrapped, TITLE_BAR_H};
+use crate::screen::vocab::marquee::{Marquee, MarqueeFrame};
 use crate::screen::vocab::rows::Guard;
+use crate::screen::ScreenTick;
 use crate::settings::Language;
 use crate::{t, Msg};
 
@@ -134,7 +136,8 @@ pub enum SafeAction {
 
 /// Safe mode: the cause, the ways out as rows, and the computer as a row of the same list. It is
 /// drawn before settings are read, in English like the boot faults. While the store takes a
-/// transfer the ways out are greyed out.
+/// transfer the ways out are greyed out. As in a list, the focused way out's hint scrolls when it
+/// overflows, and every other line is cut.
 #[derive(Debug)]
 pub struct SafeMode {
     cause: SafeCause,
@@ -147,6 +150,7 @@ pub struct SafeMode {
     busy: bool,
     on_previous: bool,
     hold: f32,
+    marquee: Marquee,
 }
 
 impl SafeMode {
@@ -161,6 +165,7 @@ impl SafeMode {
             busy: false,
             on_previous: false,
             hold: 0.0,
+            marquee: Marquee::default(),
         };
         safe.update(computer, false, 0.0);
         safe
@@ -174,6 +179,11 @@ impl SafeMode {
         let changed = self.computer != computer || self.busy != busy || self.hold != hold;
         (self.computer, self.busy, self.hold) = (computer, busy, hold);
         changed
+    }
+
+    /// Step the scrolling hint to `now_ms`. Idle while no hint scrolls.
+    pub fn tick(&mut self, now_ms: u32) -> ScreenTick {
+        self.marquee.tick(now_ms)
     }
 
     fn live(&self) -> bool {
@@ -198,13 +208,15 @@ impl SafeMode {
         }
     }
 
-    pub fn draw<D, F>(&self, target: &mut D, w: i32, h: i32, color_fn: F)
+    /// Draw at `now_ms`, the clock of [`tick`](Self::tick).
+    pub fn draw<D, F>(&mut self, target: &mut D, w: i32, h: i32, color_fn: F, now_ms: u32)
     where
         D: DrawTarget,
         F: Fn(u16) -> D::Color,
     {
         use crate::screen::vocab::rows::{self, ROW_GAP, ROW_TWO, ROW_X};
         use core::fmt::Write as _;
+        let marquee = self.marquee.frame();
         let mut cv = Canvas::new(target, &color_fn);
         let cv = &mut cv;
         title_frame(cv, w, h, "SAFE MODE", "");
@@ -225,7 +237,7 @@ impl SafeMode {
         // The code goes first: the panel cuts a long version at its tail, never the code.
         let _ = write!(line, "{letter}{} \u{b7} {}", self.attempts, self.running);
         let mut area = rows::row_rect(42, w, ROW_TWO);
-        two_lines(cv, area, &head, &line, palette::INK);
+        two_lines(cv, area, &head, &line, palette::INK, None);
         cv.hline(ROW_X, 99, w - 2 * ROW_X, palette::RULE);
 
         line.clear();
@@ -234,19 +246,19 @@ impl SafeMode {
             _ => write!(line, "Start {}", self.running),
         };
         area.top_left.y = 106;
-        self.action(cv, area, "Restart", &line, !self.on_previous, Guard::Press);
+        self.action(cv, area, SafeAction::Restart, &line, &marquee);
         if let Some(previous) = &self.previous {
             area.top_left.y += ROW_TWO + ROW_GAP;
             line.clear();
             let _ = write!(line, "Firmware {previous}");
-            self.action(cv, area, "Previous", &line, self.on_previous, Guard::Hold);
+            self.action(cv, area, SafeAction::Previous, &line, &marquee);
         }
         area.top_left.y += ROW_TWO + ROW_GAP;
         cv.hline(ROW_X, area.top_left.y + 3, w - 2 * ROW_X, palette::RULE);
         area.top_left.y += 8;
         line.clear();
         let (label, progress) = self.computer(&mut line);
-        two_lines(cv, area, label, &line, palette::INK);
+        two_lines(cv, area, label, &line, palette::INK, None);
         if let Some(permille) = progress {
             let bar = rect(ROW_X + 10, area.top_left.y + ROW_TWO + 4, w - 2 * ROW_X - 20, 14);
             cv.round_outline(bar, 4, palette::SUBTEXT);
@@ -255,18 +267,24 @@ impl SafeMode {
                 cv.round(rect(bar.top_left.x + 2, bar.top_left.y + 2, fill, 10), 2, palette::AMBER);
             }
         }
+        self.marquee.adopt(marquee.request(), now_ms);
     }
 
-    /// A way out: a raised row with what it does under its label, or a greyed one during a
-    /// transfer.
-    fn action(&self, cv: &mut impl Surface, area: Rectangle, label: &str, hint: &str, selected: bool, guard: Guard) {
+    /// A way out: a raised row with what it does under its label, or a greyed one, which never
+    /// scrolls, during a transfer.
+    fn action(&self, cv: &mut impl Surface, area: Rectangle, way: SafeAction, hint: &str, marquee: &MarqueeFrame) {
         use crate::screen::vocab::rows;
+        let (label, guard) = match way {
+            SafeAction::Restart => ("Restart", Guard::Press),
+            SafeAction::Previous => ("Previous", Guard::Hold),
+        };
+        let selected = self.on_previous == (way == SafeAction::Previous);
         if !self.live() {
-            two_lines(cv, area, label, hint, palette::CONTOUR);
+            two_lines(cv, area, label, hint, palette::CONTOUR, None);
             return;
         }
         let ink = rows::raised(cv, area, selected, guard, self.hold);
-        two_lines(cv, area, label, hint, ink);
+        two_lines(cv, area, label, hint, ink, selected.then_some(marquee));
         if guard.needs_hold() {
             // Beside the label, so the version under it keeps the row's width.
             let y = area.top_left.y + 2 + Font::Body.line_height() as i32 / 2;
@@ -299,13 +317,24 @@ impl SafeMode {
     }
 }
 
-/// A row's label and the line under it, the line in the muted ink of `ink` and cut to the row.
-fn two_lines(cv: &mut impl Surface, area: Rectangle, label: &str, line: &str, ink: u16) {
-    use crate::screen::vocab::{marquee, rows};
+/// A row's label and the line under it, the line in the muted ink of `ink`, scrolled in the row by
+/// `marquee` or else cut to it.
+fn two_lines(
+    cv: &mut impl Surface,
+    area: Rectangle,
+    label: &str,
+    line: &str,
+    ink: u16,
+    marquee: Option<&MarqueeFrame>,
+) {
+    use crate::screen::vocab::{marquee::fit, rows};
     let (x, y) = (area.top_left.x + rows::TEXT_DX, area.top_left.y);
     let room = area.size.width as i32 - 2 * rows::TEXT_DX;
     cv.text(label, Point::new(x, y + 2), rows::label_font(label, room), TextAlign::Left, ink);
-    let line = marquee::fit(line, room, Font::Label);
+    let line = match marquee {
+        Some(marquee) => marquee.fit(line, room, Font::Label, Some(area)),
+        None => fit(line, room, Font::Label),
+    };
     cv.text(&line, Point::new(x, y + 26), Font::Label, TextAlign::Left, rows::sub_ink(ink));
 }
 
@@ -434,6 +463,49 @@ mod tests {
         let mut alone = SafeMode::new(SafeCause::Reverted, 4, "v1.3.2", None, Computer::NoCable);
         assert_eq!(alone.handle(Gesture::Step(1)), None);
         assert_eq!(alone.handle(Gesture::Hold), Some(SafeAction::Restart), "no Previous to step to");
+    }
+
+    #[test]
+    fn safe_mode_scrolls_the_focused_hint_and_idles_when_every_line_fits() {
+        use crate::screen::vocab::marquee::HEAD_REST_MS;
+
+        let mut panel = crate::harness::support::Buf::new(240, 320);
+        let mut lines = |safe: &mut SafeMode, now_ms: u32| {
+            obc_render::text_tap::record(|| {
+                safe.draw(
+                    &mut panel,
+                    240,
+                    320,
+                    |color| {
+                        let (r, g, b) = obc_reader::rgb565_to_rgb888(color);
+                        embedded_graphics::pixelcolor::Rgb888::new(r, g, b)
+                    },
+                    now_ms,
+                );
+            })
+            .into_iter()
+            .map(|draw| draw.text)
+            .collect::<Vec<_>>()
+        };
+        let mut fits = SafeMode::new(SafeCause::Crashed, 4, "v1.4.0", Some("v1.3.2"), Computer::NoCable);
+        lines(&mut fits, 0);
+        assert_eq!(fits.tick(HEAD_REST_MS), ScreenTick::idle(), "nothing overflows, so nothing wakes");
+
+        let mut long =
+            SafeMode::new(SafeCause::RevertFailed, 4, "v0.0.5-lab-b5", Some("v0.0.4-lab-b4"), Computer::NoCable);
+        let head = lines(&mut long, 0);
+        assert!(head.iter().any(|l| l == "P4 \u{b7} v0.0.5-la.."), "the cause keeps its code first: {head:?}");
+        assert!(head.iter().any(|l| l == "Start v0.0.5-lab"), "the focused hint rests on its head: {head:?}");
+        assert!(long.tick(HEAD_REST_MS).changed);
+        let step = lines(&mut long, HEAD_REST_MS);
+        assert!(step.iter().any(|l| l == "tart v0.0.5-lab-"), "then steps one character: {step:?}");
+        long.handle(crate::Gesture::Step(1));
+        let moved = lines(&mut long, HEAD_REST_MS);
+        assert!(moved.iter().any(|l| l == "Firmware v0.0.4-"), "the focus takes the scroll: {moved:?}");
+        assert!(moved.iter().any(|l| l == "Start v0.0.5-l.."), "and the other hint is cut: {moved:?}");
+        long.update(Computer::Connected, true, 0.0);
+        lines(&mut long, HEAD_REST_MS);
+        assert_eq!(long.tick(2 * HEAD_REST_MS), ScreenTick::idle(), "a transfer greys the hints and stills them");
     }
 
     /// The four shipped languages. Every catalogued fault line must fit in each, although the card
