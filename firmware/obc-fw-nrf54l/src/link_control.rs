@@ -4,7 +4,7 @@
 //! Route, trip, ride, transfer and catalog state live in [`crate::flat_store`]. This module holds
 //! config and bond state, and the on-glass DFU request hand-off.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
@@ -27,8 +27,22 @@ use obc_link::flat::wire::PackageRef;
 
 static INSTALL_REQUEST: Signal<CriticalSectionRawMutex, PackageRef> = Signal::new();
 
+/// The busy detail that refuses every install request on a boot that never runs the ride loop, the
+/// one taker of a request. `0` accepts.
+static INSTALL_REFUSAL: AtomicU16 = AtomicU16::new(0);
+
+/// Refuse every install request of this boot with `detail`. Raised before USB starts, so no request
+/// is accepted that nothing would take.
+pub(crate) fn refuse_installs(detail: u16) {
+    INSTALL_REFUSAL.store(detail, Ordering::Relaxed);
+}
+
 pub(crate) fn request_install(package: PackageRef) -> Result<(), obc_link::flat::Refusal> {
     use obc_link::flat::{wire::detail, ErrorCode, Refusal};
+    let refusal = INSTALL_REFUSAL.load(Ordering::Relaxed);
+    if refusal != 0 {
+        return Err(Refusal::new(ErrorCode::Busy, refusal));
+    }
     if crate::dfu::unkept() {
         return Err(Refusal::new(ErrorCode::Busy, detail::busy::UNKEPT));
     }

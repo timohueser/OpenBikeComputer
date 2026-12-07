@@ -751,6 +751,9 @@ impl App {
     /// runs before it, so one card carries what several domains found.
     fn stage_alerts(&mut self) {
         self.pass.record(PassStage::Alerts);
+        if self.settle_auto_resume() {
+            self.pass.connections.alerts.raise(crate::Alert::RouteNotRestored);
+        }
         let alerts = self.pass.connections.alerts.take();
         self.on_alerts(alerts);
     }
@@ -1357,6 +1360,25 @@ mod tests {
         assert!(app.recording());
         assert_eq!(app.recorder.continuation(), restored, "recovery must not zero the ride it just restored");
     }
+    /// A fault restart puts no question: the ride records again on the first pass with a store,
+    /// keeping its totals, and one warning card with one cue names the restart.
+    #[test]
+    fn a_fault_restart_continues_the_ride_with_no_press_and_says_so() {
+        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+        app.set_sound_available(true);
+        let restored = crate::RideContinuation { ridden_m: 12_345.0, moving_s: 2_700.0, ..Default::default() };
+        assert!(app.resume_recovered_ride(restored));
+        assert!(!app.offer_recovered_ride(restored), "the boot decision is already taken");
+        assert!(matches!(app.top_screen(), Screen::Warning(w) if w.alerts().contains(Alert::Restarted)));
+        assert_eq!(app.plan_sound(), Some(Sound::Play { cue: Cue::Restarted, volume: Volume::Loud }));
+        app.pass.store =
+            Some(StoreRevision { store: StoreIdentity::new(1), revision: crate::device_core::Revision::new(1) });
+        app.pass.capabilities.recorder = crate::device_core::RecorderCapabilities { record: true };
+        app.advance_recorder_session();
+        assert!(app.recording());
+        assert_eq!(app.recorder.continuation(), restored);
+    }
+
     /// The fact reports that the store moved and `CatalogState::note_store_moved` arms the one bit
     /// that orders the re-read, so one commit orders exactly one.
     #[test]

@@ -1,7 +1,44 @@
-import { PMTiles } from 'pmtiles';
+import { PMTiles, type RangeResponse, type Source as RangeSource } from 'pmtiles';
+import { patientFetch } from '../../download';
 import { releaseFetch } from '../release';
 
 export type Bounds = [number, number, number, number];
+
+const agent = globalThis.navigator?.userAgent ?? '';
+/** Chrome on Windows fails range requests that its cache holds; the pmtiles FetchSource does not cache there either. */
+const NO_STORE = agent.includes('Windows') && /Chrome|Chromium|Edg|OPR|Brave/.test(agent);
+
+/** The range reads of a PMTiles archive, which wait out a refusal as `patientFetch` does. An abort of `stop` ends every read, also one that PMTiles makes without a signal, such as of the header. */
+class PatientSource implements RangeSource {
+    constructor(private readonly url: string, private readonly stop?: AbortSignal) {}
+
+    getKey(): string {
+        return this.url;
+    }
+
+    async getBytes(offset: number, length: number, own?: AbortSignal): Promise<RangeResponse> {
+        const signal = own && this.stop ? AbortSignal.any([own, this.stop]) : (own ?? this.stop);
+        const read = (last: number, cache: RequestCache | undefined) => patientFetch(this.url, { signal, cache, headers: { range: `bytes=${offset}-${last}` } });
+        let response = await read(offset + length - 1, NO_STORE ? 'no-store' : undefined);
+        // An archive shorter than the first read answers 416 with its size.
+        const size = /^bytes \*\/(\d+)$/.exec(response.headers.get('Content-Range') ?? '')?.[1];
+        if (offset === 0 && response.status === 416 && size) response = await read(Number(size) - 1, 'reload');
+        if (!response.ok) throw new Error(`${this.url} answered ${response.status}.`);
+        // A server that ignores the range answers 200 with the whole archive: its body is not read.
+        const bytes = response.headers.get('Content-Length');
+        if (response.status === 200 && (!bytes || Number(bytes) > length)) {
+            void response.body?.cancel().catch(() => {});
+            throw new Error(`${this.url} does not serve byte ranges.`);
+        }
+        return { data: await response.arrayBuffer() };
+    }
+}
+
+/**
+ * A PMTiles archive whose reads wait out a refusal, until `stop` aborts. PMTiles keeps a failed header read for good: an
+ * archive whose header failed is replaced by a new one.
+ */
+export const patientArchive = (url: string, stop?: AbortSignal) => new PMTiles(new PatientSource(url, stop));
 /** The body of tile z/x/y, or undefined for an absent tile. */
 export type TileGetter = (z: number, x: number, y: number, signal: AbortSignal) => Promise<ArrayBuffer | undefined>;
 
@@ -113,7 +150,7 @@ export async function openSource(url: string): Promise<Source> {
         const template: string = json.tiles[0];
         return { metadata: json, minZoom: json.minzoom, maxZoom: json.maxzoom, bounds: json.bounds, get: (z, x, y, signal) => fetchTile(template, z, x, y, signal) };
     }
-    const tiles = new PMTiles(url);
+    const tiles = patientArchive(url);
     // PMTiles reads its header without a signal.
     const [header, metadata] = await waiting(Promise.all([tiles.getHeader(), tiles.getMetadata() as Promise<Record<string, unknown>>]), signal);
     return {

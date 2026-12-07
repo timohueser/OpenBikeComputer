@@ -269,7 +269,7 @@ impl TripReceivedScreen {
 #[derive(Debug)]
 pub struct RouteUpdatedScreen {
     route: crate::CatalogObjectId,
-    /// Map-plane millis when the card opened: the auto-close anchor.
+    /// Map-plane millis the auto-close window starts from: the landing, or the last frozen pass.
     opened_ms: u32,
 }
 
@@ -277,6 +277,11 @@ impl RouteUpdatedScreen {
     /// A card for the still-navigated catalog route `route`, opened at `now_ms`.
     pub(crate) fn new(_permit: CardPermit, route: crate::CatalogObjectId, now_ms: u32) -> Self {
         RouteUpdatedScreen { route, opened_ms: now_ms }
+    }
+
+    /// Start the auto-close window again at `now_ms`, while the map cannot draw the notice.
+    pub(crate) fn restart(&mut self, now_ms: u32) {
+        self.opened_ms = now_ms;
     }
 
     pub(crate) fn expired(&self, now_ms: u32) -> bool {

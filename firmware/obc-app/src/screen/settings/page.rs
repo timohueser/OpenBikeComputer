@@ -397,11 +397,6 @@ impl SettingsPage {
                 continue;
             }
             match row.item {
-                Item::Value(ContextValue::UtcOffset) => {
-                    let text =
-                        ContextValue::UtcOffset.choice_label(ContextValue::UtcOffset.committed(&facts), rx, &mut buf);
-                    super::clock::offset_row(cv, area, text, label, is_selected);
-                }
                 // Pair phone starts the pairing, so it is a button.
                 Item::Door(Door::PairPhone) => {
                     rows::action_row(cv, area, label, None, is_selected, true, Guard::Press, 0.0)
@@ -710,11 +705,6 @@ mod tests {
                     assert!(lw <= room, "{lang:?}: page label {label:?} ({lw} px) overruns {room} px even in Label");
                 }
             }
-            // The UTC offset row's name, right of the six-cell offset and its divider: the row less
-            // the 8 px inset, the offset, 16 px around the divider and the 6 px right inset.
-            let lw = text_width(t(Msg::DatetimeOffset, lang), Font::Caption) as i32;
-            let room = area_w - 8 - 6 * 12 - 16 - 6;
-            assert!(lw <= room, "{lang:?}: the UTC offset row's name ({lw} px) overruns {room} px");
             // The phone's label once paired and its waiting status, on the phone's wider row.
             for msg in [Msg::ConnectionsPairedPhone, Msg::BluetoothWaiting] {
                 let lw = text_width(t(msg, lang), Font::Label) as i32;

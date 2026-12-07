@@ -66,9 +66,6 @@ function stitch(legs: Leg[], profile: string): EngineRoute {
 const legKeys = (points: Coordinate[], turnarounds: number[], profile: string) =>
     points.slice(1).map((to, k) => JSON.stringify([profile, points[k], to, turnarounds.includes(k), turnarounds.includes(k + 1)]));
 
-/** The route API asks to send `busy` and `internal` again later. */
-const RETRIES = 2, RETRY_MS = 1000;
-
 /** The legs `first` to `last` as consecutive leg ranges `[from, to]` of at most one request each. Each range starts at the
  * end point of the range before. A range ends at a turnaround only where no other point fits, because a join there can
  * cost another request, and at a point of `inside` only where no other point fits at all. */
@@ -185,19 +182,12 @@ export class LegCache {
 
     /** The legs of `span`, from one request. */
     private async request(points: Coordinate[], turnarounds: number[], profile: string, signal: AbortSignal, { from, to, pins }: Span): Promise<Leg[]> {
-        for (let attempt = 0; ; attempt++) {
-            signal.throwIfAborted();
-            try {
-                const answer = await requestRoute(points.slice(from, to + 2), profile, signal,
-                    turnarounds.filter(t => t > from && t <= to).map(t => t - from), pins);
-                const fresh = answer.legs.map(leg => cut(answer, leg));
-                if (fresh.length !== to + 1 - from) throw new Error('The routing service returned an invalid response.');
-                return fresh;
-            } catch (error) {
-                if (attempt === RETRIES || !['busy', 'internal'].includes((error as { code?: string }).code ?? '')) throw error;
-                await new Promise(resolve => setTimeout(resolve, RETRY_MS));
-            }
-        }
+        signal.throwIfAborted();
+        const answer = await requestRoute(points.slice(from, to + 2), profile, signal,
+            turnarounds.filter(t => t > from && t <= to).map(t => t - from), pins);
+        const fresh = answer.legs.map(leg => cut(answer, leg));
+        if (fresh.length !== to + 1 - from) throw new Error('The routing service returned an invalid response.');
+        return fresh;
     }
 
     /** Keeps the legs of a route as the most recent. When the cache holds too many coordinates, the least recently used

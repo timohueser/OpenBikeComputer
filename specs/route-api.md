@@ -193,8 +193,9 @@ line, within its 200 route calculations.
 plan the route in shorter parts. `busy` means that no worker became free within 1 s, or that a
 worker had no memory for the request at that moment. Behind `obc data serve`, `busy` also comes
 with status 429 and `Retry-After` when the client has too many requests waiting. `internal` means
-that the service failed, not the request or the data. For `busy` and `internal`, send the request
-again later.
+that the service failed, not the request or the data. A client sends a request that answered `busy`
+again after a wait: the one that `Retry-After` gives, else one that doubles with each try. It shows
+`internal`, and the rider can send the request again.
 
 Shape requests can use at most `max(1, workers / 2)` workers. With 1 worker, a route request waits
 behind a shape request. A body larger than the limit is an

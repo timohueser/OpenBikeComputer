@@ -13,6 +13,7 @@ use crate::Msg;
 use obc_route::NavError;
 
 use super::vocab::chrome::{card_triangle, title_frame, wrapped, TITLE_BAR_H};
+use super::vocab::foot::{foot, Part};
 use super::vocab::spinner::Spinner;
 use super::{palette, Ctx, Render, ScreenTick, Transition};
 
@@ -119,6 +120,8 @@ impl NavPlanningScreen {
 
         // The copy is Label tier: the full phrase overruns the panel at Body width.
         cv.text(rx.t(copy), Point::new(w / 2, h * 72 / 100), Font::Label, TextAlign::Center, INK);
+        // Nothing here can be selected, and Back cancels the plan.
+        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
     }
 }
 
