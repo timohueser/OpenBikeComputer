@@ -33,38 +33,35 @@ nach dem Anschluss eines Geräts auf neue Firmware und verarbeitet ausgewählte 
 sowie Gerätedaten lokal im Browser. Er sendet Suchanfragen und Routen an einen eigenen
 Server. Einzelheiten stehen in den Abschnitten 6 bis 9.
 
-## 3. Hosting über GitHub Pages
+## 3. Hosting bei Cloudflare
 
-Die Website wird über **GitHub Pages** der GitHub, Inc., 88 Colin P. Kelly Jr. Street,
-San Francisco, CA 94107, USA, ausgeliefert.
+Die Website wird von einem **Cloudflare Worker** der Cloudflare, Inc., 101 Townsend St., San
+Francisco, CA 94107, USA (Abschnitt 4), ausgeliefert. Der Worker sendet nur die Dateien der
+Website.
 
-Beim Seitenabruf verarbeitet GitHub die technisch übertragenen Zugriffsdaten. Dazu
-gehören insbesondere IP-Adresse, Zeitpunkt und Ziel des Abrufs, HTTP-Status,
-übertragene Datenmenge und Browserkennung (User-Agent). GitHub gibt an, die IP-Adressen
-von Besucherinnen und Besuchern von GitHub Pages zu Sicherheitszwecken zu protokollieren.
+Beim Seitenabruf erhält Cloudflare die IP-Adresse, die angefragte Datei und die übrigen Daten,
+die der Browser überträgt, etwa die Browserkennung (User-Agent).
 
 Zweck ist die technische Bereitstellung sowie die Sicherheit und Stabilität der
 Website. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; das berechtigte Interesse liegt
 in einem funktionsfähigen und gegen Angriffe geschützten Webangebot. Ohne Übermittlung
 der IP-Adresse kann die Website nicht abgerufen werden.
 
-Der Verantwortliche hat keinen Zugriff auf die GitHub-Zugriffsprotokolle, erhält keine
-Besucherauswertungen und führt diese Daten nicht mit anderen Daten zusammen. GitHub
-veröffentlicht für die Zugriffsprotokolle von GitHub Pages keine konkrete Löschfrist;
-maßgeblich ist daher die Dauer, für die GitHub sie für den genannten Sicherheitszweck
-benötigt.
+Der Worker schreibt keine Zugriffsdaten: Seine Protokolle und Traces bei Cloudflare sind
+ausgeschaltet. Der Verantwortliche wertet keine Zugriffsprotokolle von Cloudflare aus und erhält
+keine Besucherauswertungen.
 
 ## 4. Übermittlungen in die USA
 
-GitHub, Inc. und Cloudflare, Inc. haben ihren Sitz in den USA und sind nach dem
+Cloudflare, Inc. hat ihren Sitz in den USA und ist nach dem
 **EU-U.S. Data Privacy Framework** zertifiziert. Für zertifizierte Unternehmen hat die
 Europäische Kommission ein angemessenes Datenschutzniveau festgestellt. Soweit die in
 dieser Erklärung beschriebenen Daten in die USA übermittelt werden, beruht dies auf
-Art. 45 Abs. 1 DSGVO. Die Zertifizierungen können über die
+Art. 45 Abs. 1 DSGVO. Die Zertifizierung kann über die
 [Teilnehmerliste des Data Privacy Framework](https://www.dataprivacyframework.gov/list)
 geprüft werden. Fällt der Angemessenheitsbeschluss weg, gelten die Standardvertragsklauseln
-nach Art. 46 Abs. 2 lit. c DSGVO aus den Datenverarbeitungsvereinbarungen der beiden
-Anbieter. Für die Fotos von Wikimedia Commons gilt Abschnitt 7.3.
+nach Art. 46 Abs. 2 lit. c DSGVO aus der Datenverarbeitungsvereinbarung von Cloudflare. Für die
+Fotos von Wikimedia Commons gilt Abschnitt 7.3.
 
 ## 5. Verschlüsselung
 
@@ -370,4 +367,4 @@ beschriebenen Verarbeitungen ändern.
 
 ---
 
-*Stand: 6. Dezember 2026*
+*Stand: 7. Dezember 2026*
