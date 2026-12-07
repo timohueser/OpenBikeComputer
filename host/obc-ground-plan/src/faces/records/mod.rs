@@ -1455,13 +1455,15 @@ fn encode(
         for i in 0..hi - lo {
             let (a, b) = (line.p[lo + i], line.p[lo + i + 1]);
             let reach = line.h[lo + i].max(line.h[lo + i + 1]) + side + hpad;
-            let Some((c, r)) = bins_in(seg_box_of(a, b), reach, window.wide) else { continue };
-            crate::probe::field(crate::probe::Field::Line, li);
-            crate::probe::field(crate::probe::Field::Sample, i);
-            for row in r[0]..=r[1] {
-                for col in c[0]..=c[1] {
-                    if clip(a, b, square(col, row, reach)).is_some() {
-                        hsegs[window.at(col, row)].push(li as u32 | (i as u32) << 16);
+            // A segment past the window's reach may still lie within a platform's need: no `continue`.
+            if let Some((c, r)) = bins_in(seg_box_of(a, b), reach, window.wide) {
+                crate::probe::field(crate::probe::Field::Line, li);
+                crate::probe::field(crate::probe::Field::Sample, i);
+                for row in r[0]..=r[1] {
+                    for col in c[0]..=c[1] {
+                        if clip(a, b, square(col, row, reach)).is_some() {
+                            hsegs[window.at(col, row)].push(li as u32 | (i as u32) << 16);
+                        }
                     }
                 }
             }
