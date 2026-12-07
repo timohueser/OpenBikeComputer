@@ -160,7 +160,7 @@ pub(crate) async fn run_safe_mode(
 /// frame-deadline spin inside the transport, so three in a row is far past any transient.
 const PUSH_FAILS_PER_RELAUNCH: u8 = 3;
 /// Consecutive relaunches that may fail — the launch erroring, or the presents after it still
-/// timing out — before the device stops touching the FLPR and degrades to the heartbeat idle.
+/// timing out — before the device stops touching the FLPR and runs on without its panel.
 const MAX_CONSEC_RELAUNCHES: u8 = 3;
 
 /// The map plane's display handle: the (`Frame64`, `Ls021Flpr`) pairing owned outright, with the
@@ -182,10 +182,10 @@ pub(crate) struct MapDisplay {
     pub(crate) consec_relaunches: u8,
     /// A relaunch landed, so the ride loop must fold in a full map repaint.
     pub(crate) relaunch_repaint: bool,
-    /// Terminal until a power cycle: the FLPR would not come back after [`MAX_CONSEC_RELAUNCHES`]
-    /// attempts. Every push becomes a no-op, because each would cost a frame-deadline spin against a
-    /// dead core, and the ride loop drops to the heartbeat idle. COM and the M33-held panel GPIOs
-    /// keep the glass DC-bias-safe throughout.
+    /// Set until a restart: the FLPR would not come back after [`MAX_CONSEC_RELAUNCHES`] attempts, or
+    /// it did not launch at boot. Every push becomes a no-op, because each would cost a frame-deadline
+    /// spin against a dead core, and the device runs on without its panel. COM and the M33-held panel
+    /// GPIOs keep the glass DC-bias-safe throughout.
     pub(crate) degraded: bool,
     /// The gate and source lines the FLPR drives, held only to keep them configured as outputs for
     /// the program's life. Dropping them would float the panel.
@@ -260,9 +260,8 @@ impl MapDisplay {
     #[inline(always)]
     pub(crate) async fn present_frame(&mut self, overlay_span: Option<(u16, u16)>) -> (bool, u64) {
         if self.degraded {
-            // Terminal FLPR-down mode: do not spin a frame deadline against a dead core. Drop the
-            // frame and report `ok`, so the caller does not latch an endless retry. The ride loop
-            // has already dropped to the heartbeat idle.
+            // FLPR down: do not spin a frame deadline against a dead core. Drop the frame and report
+            // `ok`, so the caller does not latch an endless retry.
             return (true, 0);
         }
         let t_push = Instant::now();
@@ -289,7 +288,10 @@ impl MapDisplay {
     #[inline(always)]
     pub(crate) async fn present_bulge(&mut self, overlay_span: Option<(u16, u16)>) {
         if self.degraded {
-            return; // FLPR down for good — no push to retry against.
+            // No push to retry against. A bulge left owed would hold the ride loop on its 8 ms
+            // animation cadence for the rest of the ride.
+            self.last_overlay_span = None;
+            return;
         }
         if let Some((y0, rows)) = overlay_span {
             let t_push = Instant::now();
@@ -353,9 +355,9 @@ impl MapDisplay {
     /// Fold one push outcome into the relaunch escalation: every push reports here. A success clears
     /// both counters, and the [`PUSH_FAILS_PER_RELAUNCH`]th consecutive failure runs a full
     /// relaunch. When [`MAX_CONSEC_RELAUNCHES`] relaunches pass without a single successful push in
-    /// between, the escalation stops for good: `degraded` latches, every later push becomes a
-    /// no-op, and the ride loop drops to the heartbeat idle. COM never stops either way, so the
-    /// panel stays DC-bias-safe through a dead FLPR, a relaunch and the degraded idle alike.
+    /// between, the escalation stops for good: `degraded` latches and every later push becomes a
+    /// no-op. COM never stops either way, so the panel stays DC-bias-safe through a dead FLPR, a
+    /// relaunch and a ride without the panel alike.
     async fn note_push(&mut self, ok: bool) {
         if ok {
             self.push_fails = 0;
@@ -371,7 +373,7 @@ impl MapDisplay {
             // The last relaunches all failed to restore service, so stop pounding a dead core.
             self.degraded = true;
             defmt::error!(
-                "FLPR: {=u8} consecutive relaunches failed — degrading to heartbeat idle (COM keeps the panel DC-bias-safe; power-cycle to retry)",
+                "FLPR: {=u8} consecutive relaunches failed — running without the panel (COM keeps it DC-bias-safe)",
                 MAX_CONSEC_RELAUNCHES
             );
             return;
@@ -402,8 +404,7 @@ impl MapDisplay {
         core::mem::take(&mut self.relaunch_repaint)
     }
 
-    /// Terminal FLPR-down state: [`MAX_CONSEC_RELAUNCHES`] relaunches failed. The ride loop checks
-    /// this each pass and drops to the heartbeat idle.
+    /// The FLPR is down until a restart: see the `degraded` field.
     #[inline(always)]
     pub(crate) fn degraded(&self) -> bool {
         self.degraded
