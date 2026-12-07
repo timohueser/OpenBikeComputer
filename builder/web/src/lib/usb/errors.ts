@@ -62,7 +62,7 @@ const BUSY: Readonly<Record<number, string>> = {
     [Detail.busy.unkept]:
         "The device is still trying out its last update. Leave it on for 10 minutes, then try again.",
     [Detail.busy.safeMode]: "The device is in safe mode. Choose Restart on the device, then try again.",
-    [Detail.busy.mapRecovery]: "The device needs a map first. Upload one, then try again.",
+    [Detail.busy.mapRecovery]: "The device needs a map first. Upload one, restart the device, then try again.",
 };
 
 /** Map a wire refusal onto a caller-facing error, with the sentence that code deserves. */

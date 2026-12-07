@@ -12,7 +12,9 @@ describe("a busy install request", () => {
         expect(busy(Detail.busy.safeMode)).toBe(
             "The device is in safe mode. Choose Restart on the device, then try again.",
         );
-        expect(busy(Detail.busy.mapRecovery)).toBe("The device needs a map first. Upload one, then try again.");
+        expect(busy(Detail.busy.mapRecovery)).toBe(
+            "The device needs a map first. Upload one, restart the device, then try again.",
+        );
         expect(busy(0)).toBe("The device is using that right now. Try again in a moment.");
     });
 });
