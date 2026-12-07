@@ -1,0 +1,6 @@
+name = "TrailView pannonia: Szigliget and Lake Balaton"
+kind = "box"
+# west, south, east, north
+box = [17.18, 46.6, 17.74, 47.0]
+countries = ["HU"]
+time_zone = "Europe/Budapest"
