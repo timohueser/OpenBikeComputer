@@ -1,6 +1,7 @@
 //! `stability bake PBF WEST SOUTH EAST NORTH OUT` writes the package of the OSM file inside the
 //! bounds into OUT, without terrain, with the settings of `data/planner.toml`.
-//! `stability compare OLD NEW` counts the objects of NEW that OLD holds, by level and part.
+//! `stability compare OLD NEW` counts the objects of NEW that OLD holds, by level and part, and the
+//! bytes of a patch of each changed part. `stability.sh` runs both on two OSM states.
 
 use planner_router::cells::Directory;
 use planner_router_build::base::Topology;
@@ -53,7 +54,9 @@ fn bake(pbf: &Path, bounds: [f64; 4], out: &Path, keep: Option<&Path>) -> Result
     planner_router_build::check(&graph, &profiles)?;
     let costs = planner_router_build::costs(&graph, &topology, &profiles)?;
     let (first, head) = (topology.first.values(), topology.head.values());
+    let started = std::time::Instant::now();
     let tables = tables::build(&graph.cells, first, head, &costs.columns(), tables::COLUMNS_FROM)?;
+    eprintln!("tables: {:.1} s on {} threads", started.elapsed().as_secs_f64(), rayon::current_num_threads());
     let info = Info { region: "stability".into(), bounds, source_sha256: vec![], attribution: String::new() };
     let download_level = setting("download_level").as_u64().unwrap() as u8;
     let input = Input {
@@ -132,6 +135,26 @@ fn compare(old_dir: &Path, new_dir: &Path) -> Result<(), String> {
             *row = [row[0] + 1, row[1] + kept, row[2] + bytes, row[3] + kept * bytes, row[4] + fetched];
         }
     }
+    // The group parts of the download cells in two pieces, at `slots_at`: the columns of the roads
+    // with the class table, and the slots with the cost tables. [bytes, patch bytes] of each.
+    let mut pieces = [[0u64; 2]; 2];
+    for record in 0..new.downloads() {
+        let cell = new.cell(record).map_err(|e| e.to_string())?;
+        for (index, new_part) in cell.parts.iter().enumerate().skip(2).filter(|(_, part)| part.object_bytes > 0) {
+            let Some(old_part) = held.get(&(cell.level, cell.id, index)) else { continue };
+            let (before, after) = (part(old_dir, old_part)?, part(new_dir, new_part)?);
+            let at = |bytes: &[u8]| u32::from_le_bytes(bytes[20..24].try_into().unwrap()) as usize;
+            let (before, after) = (before.split_at(at(&before)), after.split_at(at(&after)));
+            for (piece, (old, new)) in [(before.0, after.0), (before.1, after.1)].into_iter().enumerate() {
+                pieces[piece][0] += new.len() as u64;
+                pieces[piece][1] += if old == new { 0 } else { patch(old, new)? as u64 };
+            }
+        }
+    }
+    println!(
+        "costs of the download cells: road columns {:?}, cost tables {:?} [bytes, patch bytes]",
+        pieces[0], pieces[1]
+    );
     let mut total = [0u64; 5];
     println!("level part      objects    kept      bytes  kept bytes  patch bytes");
     for ((level, kind), row) in &rows {
