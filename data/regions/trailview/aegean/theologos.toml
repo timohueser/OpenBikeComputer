@@ -1,0 +1,6 @@
+name = "TrailView aegean: Theologos"
+kind = "box"
+# west, south, east, north
+box = [24.55, 40.55, 24.85, 40.82]
+countries = ["GR"]
+time_zone = "Europe/Athens"
