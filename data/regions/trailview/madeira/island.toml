@@ -1,0 +1,6 @@
+name = "TrailView madeira: Island"
+kind = "box"
+# west, south, east, north
+box = [-17.27, 32.62, -16.64, 32.88]
+countries = ["PT"]
+time_zone = "Atlantic/Madeira"
