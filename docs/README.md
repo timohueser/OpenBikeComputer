@@ -43,6 +43,13 @@ site, the hardware exports and the web planner under `/plan/`. It uses the secre
 `openbikecomputer.com`) and the variable `CLOUDFLARE_ACCOUNT_ID`. The suite `ci.docs` runs
 `obc check-docs`; `web.demo-browser` tests the landing page.
 
+Zone settings of the site that `wrangler.toml` does not hold; check them after an account change:
+
+- Always Use HTTPS on. A custom domain of a Worker answers plain HTTP without it.
+- Email Address Obfuscation off. It would rewrite the address of the Impressum and add a script.
+- `www` is a proxied CNAME to the apex, and the redirect rule "www to the apex" sends it with 301
+  to `https://openbikecomputer.com` with the path and the query.
+
 ## Writing a guide page
 
 - A page explains how a part of the product works and why. Byte and wire contracts stay in
