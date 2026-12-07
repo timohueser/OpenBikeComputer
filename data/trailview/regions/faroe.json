@@ -4,5 +4,6 @@
  "extends": "world",
  "about": "Steep green slopes in stepped basalt over fjords and sounds, and sheer sea cliffs and stacks, often under low cloud: lush hayfields inside stone walls round the villages, grass and heather heath with sheep on the outfield, blanket bog on the shelves, moss and bare rock on the plateaus, no tree but in a few plantations and gardens, and black-tarred or painted wooden houses with turf or iron roofs. No split: the islands lie within 100 km and share one wet, windy, grey climate, so haze, weather and grade do not change across stable geography; Sentinel-2 colour with the NDVI ramps and the barren rule tells hayfield, outfield grass, heath, bog and the moss and rock of the plateaus apart, WorldCover places the few planted trees, windswept_m and the terrain's cliff rule keep the coasts bare and sheer, and the whole region is one country for its houses.",
  "leaf": "mixed",
- "pack": "faroe"
+ "pack": "faroe",
+ "look": {"hazeKm": 22, "weather": {"sunny": {"cover": 0.55, "base": 900, "towers": 0}, "cloudy": {"grey": 0.85, "zenith": "#b6bcc2", "horizon": "#dde1e4", "cover": 0.95, "base": 450}}, "rock": "#4a4843", "cliff": "#3c3b38", "sea": {"deep": "#3e5361", "shallow": "#566b77"}, "materials": {"rough-grass": {"colour": "#5d7a3a", "satellite": 0.5}, "grassland": {"colour": "#5d7a3a", "satellite": 0.5}, "wet-grassland": {"colour": "#62783c", "satellite": 0.5}, "heath": {"colour": "#56603a", "satellite": 0.5}, "bog": {"colour": "#66703e", "satellite": 0.5}}}
 }

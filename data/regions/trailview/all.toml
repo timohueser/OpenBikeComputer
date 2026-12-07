@@ -99,6 +99,7 @@ union = [
   "trailview/english-lowlands/cotswolds",
   "trailview/english-lowlands/kersey",
   "trailview/english-lowlands/weald",
+  "trailview/faroe/islands",
   "trailview/fjell/abisko",
   "trailview/fjell/finse",
   "trailview/fjell/flatruet",
