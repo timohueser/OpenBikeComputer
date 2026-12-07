@@ -34,35 +34,33 @@ after you connect a device. It processes the files you select and the device dat
 the browser. It sends search requests and routes to a server of the controller. Sections 6 to 9
 give the details.
 
-## 3. Hosting on GitHub Pages
+## 3. Hosting at Cloudflare
 
-The website is delivered through **GitHub Pages** of GitHub, Inc., 88 Colin P. Kelly Jr.
-Street, San Francisco, CA 94107, USA.
+The website is delivered by a **Cloudflare Worker** of Cloudflare, Inc., 101 Townsend St., San
+Francisco, CA 94107, USA (section 4). The Worker only sends the files of the website.
 
-When you open a page, GitHub processes the access data that your browser transmits. This
-includes the IP address, the time and target of the request, the HTTP status, the amount of
-data transferred and the browser identifier (user agent). GitHub states that it logs the IP
-addresses of visitors to GitHub Pages for security purposes.
+When you open a page, Cloudflare receives your IP address, the requested file and the other
+data that your browser transmits, such as the browser identifier (user agent).
 
 The purpose is the technical delivery of the website and its security and stability. The
 legal basis is Art. 6(1)(f) GDPR. The legitimate interest is a working website that is
 protected against attacks. The website cannot be opened without transmitting the IP address.
 
-The controller has no access to the GitHub access logs, receives no visitor statistics and
-does not combine this data with other data. GitHub publishes no deletion period for the
-GitHub Pages access logs. The period that applies is therefore the time that GitHub needs
-them for the security purpose above.
+The Worker writes no access data: its logs and traces at Cloudflare are switched off. The
+controller does not analyze Cloudflare access logs and receives no visitor statistics. To limit
+misuse, Cloudflare counts the requests of each IP address for up to 60 seconds and keeps a
+request that it blocks, as in section 7.1.
 
 ## 4. Transfers to the USA
 
-GitHub, Inc. and Cloudflare, Inc. are based in the USA. Both are certified under the
+Cloudflare, Inc. is based in the USA and is certified under the
 **EU-U.S. Data Privacy Framework**. For certified companies, the European Commission has
 decided that the level of data protection is adequate. Where the data described in this
 notice is transferred to the USA, the transfer rests on Art. 45(1) GDPR. You can check the
-certifications in the
+certification in the
 [Data Privacy Framework participant list](https://www.dataprivacyframework.gov/list). If
 the adequacy decision ceases to apply, the Standard Contractual Clauses under Art. 46(2)(c)
-GDPR in the data processing agreements of the two providers apply. Section 7.3 applies to
+GDPR in the data processing agreement of Cloudflare apply. Section 7.3 applies to
 the photos from Wikimedia Commons.
 
 ## 5. Encryption
@@ -353,4 +351,4 @@ change.
 
 ---
 
-*Version: 6 December 2026*
+*Version: 7 December 2026*
