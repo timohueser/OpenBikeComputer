@@ -39,8 +39,9 @@ the relative links of every other Markdown file.
 
 `.github/workflows/deploy-site.yml` deploys the Worker `obc-site` on a push to `develop`: this
 site, the hardware exports and the web planner under `/plan/`. It uses the secret
-`CLOUDFLARE_SITE_TOKEN` (Account > Workers Scripts > Edit, and Zone > Workers Routes > Edit for
-`openbikecomputer.com`) and the variable `CLOUDFLARE_ACCOUNT_ID`. The suite `ci.docs` runs
+`CLOUDFLARE_SITE_TOKEN`, an Account API token with two policies (Entire Account: Workers Scripts
+Edit; `openbikecomputer.com`: Workers Routes Edit), and the variable `CLOUDFLARE_ACCOUNT_ID`.
+The token page of a user token cannot hold both policies. The suite `ci.docs` runs
 `obc check-docs`; `web.demo-browser` tests the landing page.
 
 Zone settings of the site that `wrangler.toml` does not hold; check them after an account change:
