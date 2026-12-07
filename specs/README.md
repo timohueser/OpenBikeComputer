@@ -19,7 +19,7 @@ consumer cannot disagree about a byte.
 | [obca-assembly.md](obca-assembly.md) | OBCA: the cell grid, and how baked cells assemble into one map |
 | [obct-terrain.md](obct-terrain.md) | OBCT: the terrain raster and its surface index |
 | [obcr-route.md](obcr-route.md) | OBCR: a route with elevation, surface and waypoints |
-| [obcu-update.md](obcu-update.md) | OBCU: the signed firmware update, the boot-state page and the stage carve |
+| [obcu-update.md](obcu-update.md) | OBCU: the signed firmware update, the boot-state page, the stage carve, the failed-boot word, the boot ladder and safe mode |
 | [ride-archive-metadata.md](ride-archive-metadata.md) | The device's proof that a client holds a finished ride |
 | **Device storage and link** | |
 | [flat-store-format.md](flat-store-format.md) | The on-card layout of the flat store |

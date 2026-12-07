@@ -518,6 +518,9 @@ export class Terrain {
         const ex = anchor.whole[0] + anchor.part[0], ey = anchor.whole[1] + anchor.part[1];
         this.records.update(nearCells(wanted, ground), meshes, resting, node => distances(ground, node)[0], { level: CELL_LEVEL, x: Math.floor(ex / size(CELL_LEVEL)), y: Math.floor(ey / size(CELL_LEVEL)) });
         for (const cell of this.records.takeChanged()) this.pages.restamp(cell);
+        const restamped = this.stamps.takeRestamped();
+        for (const node of restamped) this.pages.unstampNode(node);
+        this.pieces.restamp(restamped);
         if (!r) return this.sendStamps(resting ? [] : meshes, eye, forward, view);
         this.frameNumber++;
         const far = (node: Node) => Math.hypot((node.x + 0.5) * size(node.level) - ex, (node.y + 0.5) * size(node.level) - ey) / size(node.level);
@@ -962,10 +965,10 @@ export class Terrain {
     }
 
     /**
-     * What the probe reads, as a key: the reach of the paint, which fades the snaps, and the layers and
-     * masks about the eye from the level that draws there down to the first coarser level whose pages
-     * there all draw and know every height, which hides the levels below it. The mesh about a point
-     * reads vertices up to 8 cells of the morph's coarser level away. The pages that stream in farther
+     * What the probe reads, as a key: the reach of the paint, which fades the snaps, and the layers, the writes of their
+     * heights (a page made again can take its old layer) and the masks about the eye from the level that draws there down
+     * to the first coarser level whose pages there all draw and know every height, which hides the levels below it. The
+     * mesh about a point reads vertices up to 8 cells of the morph's coarser level away. The pages that stream in farther
      * away leave the key, so they do not hold `near` back.
      */
     private probeKey(rule: Rule, anchor: Anchor): string {
@@ -977,7 +980,7 @@ export class Terrain {
             let hides = level < top;
             for (let y = at(level, ey - reach); y <= at(level, ey + reach); y++) for (let x = at(level, ex - reach); x <= at(level, ex + reach); x++) {
                 const page = this.pages.pages.get(`${level}/${x}/${y}`);
-                out.push(`${level}/${x}/${y}/${page?.drawn}/${page?.mask}`);
+                out.push(`${level}/${x}/${y}/${page?.drawn}/${page?.mask}/${page?.made}`);
                 hides &&= page?.drawn !== undefined && page.complete;
             }
             if (hides) break;

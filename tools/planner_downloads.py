@@ -5,6 +5,7 @@ import gzip
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
+from itertools import islice
 import json
 import math
 import os
@@ -21,6 +22,9 @@ from . import planner_geo, planner_grid, planner_runtime
 FORMATS = {"planner/index": planner_runtime.INDEX_FORMAT}
 # The route package of a selection: the phone plans and installs its cells with these files.
 DIRECTORY, PACKAGE = "routing/directory.bin", "routing/package.json"
+# The grid cells of the box of one job, chosen by the owner to bound one download on the phone: the
+# box of the Alps fits, the box of Germany does not. A job reads a small file of each published cell.
+MAX_CELLS = 200
 
 
 def contains(outer, inner):
@@ -54,6 +58,7 @@ class Downloads:
             raise ValueError("Unsupported offline publication")
         self.identity, self.manifest = hashlib.sha256(body).hexdigest(), self.publication["release"]
         self.cells = set(self.publication["cells"])
+        self.seen = {}
         self.objects_url = objects_url.rstrip("/")
         origin = urlsplit(public_url)
         pinned = origin.scheme == "https" or origin.scheme == "http" and address(origin.hostname)
@@ -70,22 +75,27 @@ class Downloads:
         selection = bounds(request["bounds"])
         if not contains(self.manifest["bounds"], selection):
             raise ValueError("Choose an area inside the available planner coverage.")
+        if next(islice(planner_grid.cells(selection), MAX_CELLS, None), None):
+            raise ValueError("This area is too large for one download. Choose a smaller area.")
         names = sorted(name for name, _ in planner_grid.cells(selection) if name in self.cells)
         if not names: raise ValueError("This area has no published map data.")
-        cells, digests = [], []
-        for name in names:
-            try: body = (self.source / "cells" / f"{name}.json").read_bytes()
-            except FileNotFoundError: raise ValueError(f"The download service has no file of cell {name}.") from None
-            cells.append(json.loads(body))
-            digests.append(hashlib.sha256(body).hexdigest())
-        actual = [min(c["bounds"][0] for c in cells), min(c["bounds"][1] for c in cells),
-                  max(c["bounds"][2] for c in cells), max(c["bounds"][3] for c in cells)]
+        read = {name: self.cell(name) for name in names if name not in self.seen}
+        digests, boxes = zip(*(self.seen[name] for name in names))
+        actual = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
         identity = hashlib.sha256(planner_runtime.encoded({"format": 8, "source": self.identity, "bounds": actual,
-                                                           "cells": digests, "objects_url": self.objects_url})).hexdigest()
+                                                           "cells": list(digests), "objects_url": self.objects_url})).hexdigest()
         destination = self.cache / identity
         if not (destination / "bundle.json").exists():
-            self.quote(destination, actual, cells, identity)
+            self.quote(destination, actual, [read.get(name) or self.cell(name) for name in names], identity)
         return {"id": identity, "state": "ready", "source": f"{self.public_url}/bundles/{identity}"}
+
+    def cell(self, name):
+        """The file of cell `name`. Its digest and bounds stay in `seen`: the files of a release never change."""
+        try: body = (self.source / "cells" / f"{name}.json").read_bytes()
+        except FileNotFoundError: raise ValueError(f"The download service has no file of cell {name}.") from None
+        cell = json.loads(body)
+        self.seen[name] = (hashlib.sha256(body).hexdigest(), cell["bounds"])
+        return cell
 
     def quote(self, destination, actual, cells, identity):
         publication = self.publication

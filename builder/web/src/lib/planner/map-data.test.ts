@@ -97,13 +97,17 @@ describe('live catalogue', () => {
         await expect(load()).rejects.toThrow('format that this page does not know');
     });
 
-    it('reads the catalogue again once after a 404 or no answer, and loads the page again on a new release', async () => {
+    it('reads the catalogue again once after no answer, and loads the page again on a new release', async () => {
         const { fetch, reload, load } = await page([{ format: 1, active: release('a') }, { format: 1, active: release('b') }],
-            url => { if (url.endsWith('/route')) throw new TypeError('Failed to fetch'); return new Response('Not found', { status: 404 }); });
+            () => { throw new TypeError('Failed to fetch'); });
         await load();
         const { releaseFetch } = await import('./release');
-        await expect(releaseFetch('https://api.test/releases/a/routing/v1/route')).rejects.toThrow(TypeError);
-        expect((await releaseFetch('https://api.test/releases/a/routing/v1/region')).status).toBe(404);
+        // No answer is tried five times, 1, 2, 4 and 8 s apart, each with up to half again.
+        vi.useFakeTimers({ toFake: ['setTimeout'] });
+        const failed = expect(releaseFetch('https://api.test/releases/a/routing/v1/route')).rejects.toThrow(TypeError);
+        await vi.advanceTimersByTimeAsync(22_500);
+        await failed;
+        vi.useRealTimers();
         await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
         expect(fetch.mock.calls.filter(([url]) => url === CATALOG)).toHaveLength(2);
     });

@@ -97,6 +97,16 @@ pub(crate) fn unkept() -> bool {
     UNKEPT.load(Ordering::Relaxed)
 }
 
+/// Whether the page holds `Trial`: an update the keep has not confirmed yet. A plain read of RRAM,
+/// so it answers before the settings store exists.
+///
+/// `#[inline(never)]`: the decoded [`BootState`] is a 1.7 KB temporary and must not live in the
+/// caller's frame.
+#[inline(never)]
+pub(crate) fn on_trial() -> bool {
+    matches!(crate::settings::decode_boot_state(), BootState::Trial { .. })
+}
+
 /// One DFU status line: always to RTT, and on debug-uart builds queued for the VCOM `D`-line
 /// stream the on-glass gate watches. ASCII only, because it rides a serial console.
 pub(crate) fn status(line: &str) {
@@ -115,7 +125,7 @@ pub(crate) fn status(line: &str) {
 /// which pops, rather than in `main`'s.
 #[inline(never)]
 pub(crate) fn seed_firmware_revision(settings: &mut RramSettingsStore) {
-    UNKEPT.store(matches!(settings.read_boot_state(), BootState::Trial { .. }), Ordering::Relaxed);
+    UNKEPT.store(on_trial(), Ordering::Relaxed);
     let running = verified_running_image(settings);
     crate::link::identity::seed_installed_version(running.as_ref());
     defmt::info!("dfu: running image is {=str}", crate::link::identity::firmware_revision().as_str());

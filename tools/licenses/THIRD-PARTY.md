@@ -4128,7 +4128,7 @@ SOFTWARE.
 
 ### MIT License
 
-Applies to: `itoa 1.0.18`, `proc-macro2 1.0.106`, `quote 1.0.45`, `serde 1.0.228`, `serde_core 1.0.228`, `serde_derive 1.0.228`, `serde_json 1.0.150`, `syn 2.0.117`, `syn 3.0.3`, `thiserror-impl 2.0.21`, `thiserror 2.0.21`, `unicode-ident 1.0.24`, `zmij 1.0.21`
+Applies to: `itoa 1.0.18`, `proc-macro2 1.0.106`, `quote 1.0.45`, `serde 1.0.228`, `serde_core 1.0.228`, `serde_derive 1.0.228`, `serde_json 1.0.157`, `syn 2.0.117`, `syn 3.0.3`, `thiserror-impl 2.0.21`, `thiserror 2.0.21`, `unicode-ident 1.0.24`, `zmij 1.0.21`
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -5738,7 +5738,7 @@ SOFTWARE.
 
 ### MIT License
 
-Applies to: `adler2 2.0.1`, `atomic-waker 1.1.2`, `itoa 1.0.18`, `once_cell 1.21.4`, `pin-project-lite 0.2.19`, `proc-macro2 1.0.106`, `quote 1.0.45`, `serde 1.0.228`, `serde_core 1.0.228`, `serde_derive 1.0.228`, `serde_json 1.0.150`, `serde_path_to_error 0.1.20`, `syn 2.0.117`, `syn 3.0.3`, `thiserror-impl 2.0.21`, `thiserror 2.0.21`, `unicode-ident 1.0.24`, `zmij 1.0.21`
+Applies to: `adler2 2.0.1`, `atomic-waker 1.1.2`, `itoa 1.0.18`, `once_cell 1.21.4`, `pin-project-lite 0.2.19`, `proc-macro2 1.0.106`, `quote 1.0.45`, `serde 1.0.228`, `serde_core 1.0.228`, `serde_derive 1.0.228`, `serde_json 1.0.157`, `serde_path_to_error 0.1.20`, `syn 2.0.117`, `syn 3.0.3`, `thiserror-impl 2.0.21`, `thiserror 2.0.21`, `unicode-ident 1.0.24`, `zmij 1.0.21`
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -7377,7 +7377,7 @@ SOFTWARE.
 
 ### MIT License
 
-Applies to: `adler2 2.0.1`, `atomic-waker 1.1.2`, `itoa 1.0.18`, `once_cell 1.21.4`, `pin-project-lite 0.2.19`, `proc-macro2 1.0.106`, `quote 1.0.45`, `serde 1.0.228`, `serde_core 1.0.228`, `serde_derive 1.0.228`, `serde_json 1.0.150`, `serde_path_to_error 0.1.20`, `syn 2.0.117`, `syn 3.0.3`, `thiserror-impl 2.0.21`, `thiserror 2.0.21`, `unicode-ident 1.0.24`, `zmij 1.0.21`
+Applies to: `adler2 2.0.1`, `atomic-waker 1.1.2`, `itoa 1.0.18`, `once_cell 1.21.4`, `pin-project-lite 0.2.19`, `proc-macro2 1.0.106`, `quote 1.0.45`, `serde 1.0.228`, `serde_core 1.0.228`, `serde_derive 1.0.228`, `serde_json 1.0.157`, `serde_path_to_error 0.1.20`, `syn 2.0.117`, `syn 3.0.3`, `thiserror-impl 2.0.21`, `thiserror 2.0.21`, `unicode-ident 1.0.24`, `zmij 1.0.21`
 
 ```text
 Permission is hereby granted, free of charge, to any

@@ -80,6 +80,10 @@ pub(crate) fn recover_media(store: &FlatStore<FlatCard>) -> Result<(), SemmcErro
 /// that echoes CMD8 but never reports ready. The call is synchronous so its transient state
 /// does not become a permanent slot in the boot task's poll frame.
 pub(crate) fn bring_up_card() -> Result<(), obc_app::BootFault> {
+    #[cfg(feature = "debug-uart")]
+    if crate::fault_inject::no_card() {
+        return Err(obc_app::BootFault::NoCard);
+    }
     let info = crate::flpr_mux::bring_up_storage().map_err(bring_up_fault)?;
     defmt::info!(
         "SD: card up over sEMMC — {=u32} MB, 4-bit, {=u32} MHz reads (high-speed {=bool}), RCA 0x{=u16:04x}; FLPR mode: {=str}",

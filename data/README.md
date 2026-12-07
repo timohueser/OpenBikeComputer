@@ -40,6 +40,23 @@ python3 tools/check_data_sources.py     # every fetched host is a declared sourc
 `obc-data-steps`; `sources.toml` also selects `obc-app` (the About page credits), the site
 footers and the licence checks.
 
+## Add a source
+
+Most new sources are national maps for the TrailView ground. One takes:
+
+- A row in `sources.toml`: `licence` (an SPDX id, or `LicenseRef-…` when the licence has none),
+  `licence_url`, `attribution`, `obligations`, `fetch`, `extent`, `version` and `keep`.
+- Its entry in `trailview/ground.json`: the reader, the legend, and how it combines with the
+  sources before it ([specs/trailview-tiles.md](../specs/trailview-tiles.md#ground-sources)). One
+  survey at several scales is one `survey` name there, not code that names the sources.
+- With `keep = "archive"`, a dataset in `archive/`. A file with no upstream version has
+  `version = "digest"`, and its dataset holds the SHA-256 as `version`, as `archive/lgn-nl.toml`
+  does.
+
+Check with `python3 tools/check_data_sources.py` and
+`uv run --locked --group trailview python -m tools.trailview.rules`. Before a bulk download, one
+HEAD request shows the rate limit that a server states in its headers.
+
 ## Production
 
 `obc data update prod` publishes to the public bucket. It starts only with `--expect ID`, where
@@ -53,9 +70,13 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
 
 ## Gotchas
 
-- The build embeds the registry. `sources.toml` is compiled into `obc-data`, `planner.toml` into
-  `obc-data-steps`, `trailview/kinds.json` into `obc-trailview-features`. `obc data` rebuilds
-  first; an old binary keeps the old values.
+- The build embeds the registry. `sources.toml` is compiled into `obc-data`, `planner.toml` and
+  the TrailView tables of the feature bake (`kinds.json`, `roads.json`, `plan.json` and the
+  others) into `obc-data-steps` and the TrailView crates. `obc data` rebuilds first; an old binary
+  keeps the old values.
+- `trailview/materials.json` and `trailview/ground.json` are inputs of the material and lithology
+  steps of every box: a change bakes the ground of each box again. A look value goes in the
+  region looks, which rebuild only the small rules layer.
 - Every file refuses an unknown key. A new key needs a change of its reader.
 - Every host that code fetches from must be in the registry: the host of a `fetch.url`, one of
   the `hosts` of a source, or a `NOT_SOURCES` entry of `tools/check_data_sources.py`. The guard
@@ -85,6 +106,9 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
 - The public bucket gets client files only. No prepared source goes to a target, because an
   output that no client reads can derive from a source that may not be given to others.
 - A target `prefix` must be under `test/`, because a collection deletes keys.
+- `local` and `local-2` have `device = false`, so a TrailView tune box bakes without the device
+  maps. `local` is also the target of the owner's phone and simulator: after a bake with
+  `--remove device` it serves no device maps.
 - `obc data deploy services` refuses an uncommitted change of `planner-runtime.toml`.
 - Source credentials live in `~/.config/openbikecomputer/`. Never print them. Set one with
   `obc data source credential ID`, which reads standard input.
@@ -95,6 +119,11 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
 - Data changes only on purpose. The OSM sources refresh by age so that the roads stay current;
   a prepared source changes only when a person prepares a newer version.
 - The registry is the one list of external data, which is why a guard checks every fetched host.
+- A source is used only when its licence allows commercial use and derived products, because
+  TrailView may become part of a paid product; attribution is fine. An official record that says
+  no conditions apply to access and use passes, with a `LicenseRef-…` and `obligations` that say
+  why ([#4061](https://github.com/timohueser/OpenBikeComputer/pull/4061)). A source that needs a
+  request, a fee or an account, or whose terms forbid automated access, is not used.
 - One string is the region id and the Geofabrik path, so the two cannot disagree.
 - `host/obc-data` is MIT OR Apache-2.0 and links no GPL crate
   (`tools/check_obc_data_licence.py`); the steps that link GPL code are in `obc-data-steps`.

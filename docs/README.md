@@ -77,6 +77,12 @@ phone width.
   `SharedArrayBuffer`, and nothing that changes often can live in the artifact.
 - The hardware export runs only with `--hardware` or `OBC_BUILD_HARDWARE=1`. The deploy sets it.
 - A blog post needs `title:` and an ISO `date:` in its front matter, or the build stops.
+- The renderer gives each heading its slug as an `id`. A raw HTML element with the same `id`
+  loses to the heading in `getElementById`.
+- The site opens light whatever the system prefers. It shares the `obc-theme` key with the
+  planner, which alone offers a "system" look; the site reads a missing value as light.
+- The button hints of `index.html` (`HINTS`) are keyed by screen name. A dev-time check of the
+  page compares them with `obc_demo_screens`, as it does for the scenarios.
 
 ## Decisions
 
@@ -89,3 +95,6 @@ phone width.
 - Relative URLs only, so a move to another domain or path costs a DNS record.
 - The header is one shared partial, so the guide and the blog cannot differ.
 - The `compare` and `model` blocks work without JavaScript; the script only improves them.
+- The privacy notice states what the code does: the tile Worker and the contact Worker keep no
+  logs or traces at Cloudflare. A change of what a host receives or keeps changes the code or
+  both notices, `content/privacy.md` and `content/datenschutz.md`, in a `docs:` commit.
