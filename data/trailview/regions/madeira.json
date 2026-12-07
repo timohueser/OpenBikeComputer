@@ -50,17 +50,21 @@
    },
    "scrub": {
     "colour": {
-     "winter": "#646440",
-     "spring": "#7c723e",
-     "summer": "#766a40",
-     "autumn": "#6e6242"
+     "winter": "#4a5430",
+     "spring": "#4e5a30",
+     "summer": "#565832",
+     "autumn": "#585634"
     },
+    "satellite": 0.3
+   },
+   "heath": {
+    "colour": "#4c5a30",
     "satellite": 0.3
    },
    "rough-grass": {
     "colour": {
      "winter": "#88884e",
-     "spring": "#9c8e50",
+     "spring": "#7a7842",
      "summer": "#a8945c",
      "autumn": "#b0a078"
     },
@@ -73,15 +77,15 @@
    "grassland": {
     "colour": {
      "winter": "#748440",
-     "spring": "#7a8c40",
-     "summer": "#8a8a48",
+     "spring": "#5e7436",
+     "summer": "#74783e",
      "autumn": "#8a8650"
     },
     "satellite": 0.3
    }
   },
   "rock": "#625a52",
-  "cliff": "#625649",
+  "cliff": "#545040",
   "outcrops": 0.1,
   "sea": {
    "deep": "#1c4c80",
@@ -110,6 +114,6 @@
     "grey": 0.5
    }
   },
-  "turf_deg": 55
+  "turf_deg": 72
  }
 }
