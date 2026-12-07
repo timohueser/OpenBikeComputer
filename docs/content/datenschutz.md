@@ -95,7 +95,8 @@ Firmware-Beschreibung unter `updates.openbikecomputer.com` ab. Die Auslieferung 
 über **Cloudflare R2** der Cloudflare, Inc., 101 Townsend St., San Francisco,
 CA 94107, USA. Nach Betätigung von „Update“ auf der Seite „Device“ lädt der Routenplaner
 auch das Aktualisierungspaket von der Adresse, die die Firmware-Beschreibung nennt. Für die
-aktuellen Versionen ist das derselbe Host.
+aktuellen Versionen ist das derselbe Host. Zum Schutz vor Missbrauch zählt Cloudflare die
+Anfragen jeder IP-Adresse und speichert eine gesperrte Anfrage wie in Abschnitt 7.1.
 
 Die Anfrage enthält weder Seriennummer noch installierte Firmware-Version. Der
 Vergleich findet lokal im Browser statt. Ohne angeschlossenes Gerät wird die Datei
@@ -158,12 +159,25 @@ Gebiet von 10 bis 20 km ab.
 Der Worker schreibt keine Zugriffsdaten: Seine Protokolle und Traces bei Cloudflare sind
 ausgeschaltet. Der Verantwortliche wertet keine Zugriffsprotokolle von Cloudflare aus. Zum
 Schutz vor Missbrauch zählt Cloudflare die Anfragen jeder IP-Adresse an
-`tiles.openbikecomputer.com` und `maps.openbikecomputer.com` für bis zu 60 Sekunden.
+`tiles.openbikecomputer.com` und `maps.openbikecomputer.com` für bis zu 60 Sekunden. Zu einer
+Anfrage, die Cloudflare sperrt, speichert Cloudflare die IP-Adresse, die angefragte Adresse, die
+Browserkennung, das Land und das Netz der IP-Adresse 31 Tage lang in einem
+Sicherheitsprotokoll, das der Verantwortliche einsehen kann.
 
 **Suche und Routenberechnung.** Suche und Routenberechnung laufen auf einem eigenen
 Server unter `releases.openbikecomputer.com`. Der Server steht bei der **Contabo GmbH**,
 Aschauer Straße 32a, 81549 München, Deutschland, als Auftragsverarbeiter nach Art. 28
-DSGVO. Es findet keine Übermittlung in ein Drittland statt. Der Server ruft keine externen Such- oder Routingdienste auf.
+DSGVO. Außer im Fall des nächsten Absatzes findet keine Übermittlung in ein Drittland statt.
+Der Server ruft keine externen Such- oder Routingdienste auf.
+
+Solange ein Angriff den Server überlastet, kann der Verantwortliche die Verbindungen zu
+`releases.openbikecomputer.com` über Cloudflare (Abschnitt 4) leiten, die als
+Auftragsverarbeiter nach Art. 28 DSGVO tätig ist, und schaltet das nach dem Angriff wieder ab.
+Cloudflare erhält dann jede der unten genannten Anfragen mit ihrem Inhalt und der IP-Adresse,
+auch den Standort nach Abschnitt 7.2, gibt sie an den Server weiter, gibt die Antwort zurück und
+zählt die Anfragen jeder IP-Adresse und speichert eine gesperrte Anfrage wie bei den
+Kartenkacheln. Für die Übermittlung in die USA gilt Abschnitt 4. Das berechtigte Interesse liegt darin, den Planer während des
+Angriffs verfügbar zu halten.
 
 Der Server erhält:
 
@@ -314,7 +328,7 @@ die [Datenschutzerklärung von Google](https://policies.google.com/privacy). Der
 speichert nichts, und seine
 Protokolle und Traces bei Cloudflare sind ausgeschaltet. Zum Schutz vor Missbrauch zählt
 Cloudflare die Anfragen jeder IP-Adresse an `contact.openbikecomputer.com` für bis zu
-60 Sekunden. Das Formular setzt kein Cookie und speichert nichts auf dem Endgerät.
+60 Sekunden und speichert eine gesperrte Anfrage wie in Abschnitt 7.1. Das Formular setzt kein Cookie und speichert nichts auf dem Endgerät.
 
 Offensichtlicher Spam wird unverzüglich gelöscht. Sonstige Nachrichten werden spätestens
 sechs Monate nach abschließender Bearbeitung gelöscht, sofern keine gesetzlichen
@@ -354,4 +368,4 @@ beschriebenen Verarbeitungen ändern.
 
 ---
 
-*Stand: 3. Dezember 2026*
+*Stand: 6. Dezember 2026*
