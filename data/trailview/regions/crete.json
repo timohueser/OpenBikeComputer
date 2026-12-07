@@ -6,8 +6,8 @@
  "leaf": "mixed",
  "pack": "crete",
  "look": {
-  "snap": 0.8,
-  "outcrops": 0.35,
+  "snap": 0.95,
+  "outcrops": 0.2,
   "ramps": {
    "grass": {
     "winter": ["#a49c68", "#8e9458", "#76884c"],
