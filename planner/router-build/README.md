@@ -37,7 +37,7 @@ The store keeps only the work layer of each step and options that a run used las
 | --- | --- |
 | A stop or a crash in a step | That step and the steps after it |
 | The profile list, or the revision of `planner/routing-costs` | Costs, package, facts |
-| `region`, `attribution`, `download_level` | Package, facts |
+| `region`, `areas`, `attribution`, `download_level` | Package, facts |
 | The GLO-30 tiles or the reference, `cell_sizes`, or the revision of `planner/routing-roads` | Roads, costs, ways, package, facts |
 | The OSM cut, the bounds, the format of the work layers, or the revision of `planner/routing-source` | All six |
 | The canopy archive, `snow-seasons`, or the revision of `planner/route-facts` | Facts |
@@ -134,7 +134,7 @@ endpoints. Without a height, climb and slope remain unknown.
 | --- | --- |
 | Country defaults | Worldwide defaults, with the differences in the [OSM wiki country tables](https://wiki.openstreetmap.org/wiki/OSM_tags_for_routing/Access_restrictions) (`planner_router_build::country`); a way takes the country of its first known node |
 | Side of the road | A cycle lane without a direction runs with the traffic of the country |
-| One-way | Binds riding only; `oneway:bicycle=no` or a contraflow lane opens it; roundabouts imply it; circular junctions need an explicit tag; `alternating` is two-way; `reversible` keeps both directions and the route reports a possible closure |
+| One-way | Binds riding only; `oneway:bicycle=no` or a contraflow lane opens it; roundabouts imply it; circular junctions need an explicit tag; `alternating` is two-way; `reversible` keeps both directions and the route reports a possible closure; the device map shares these rules (`obc_places::routing::access`) |
 | Access and direction | Separate cycling, walking and pushing; pushing follows foot access unless `bicycle:pushing` restricts it |
 | Node identity | Shared OSM node IDs create junctions; geometry crossings do not |
 | Via-node turn restrictions | Mode-specific forbidden transitions |

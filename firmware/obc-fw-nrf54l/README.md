@@ -65,20 +65,24 @@ uv venv /tmp/dfu-venv && uv pip install --python /tmp/dfu-venv/bin/python pyseri
 ```
 
 The device resets into `obc-boot` to install it; see its README for LED codes.
-Unsigned packages and triggers during recording are refused. If VCOM returns
+Unsigned packages, triggers during recording and triggers while the last update is still on trial
+are refused. If VCOM returns
 nothing and RTT has no `dfu:` line, power-cycle the DK to clear the CDC bridge.
 
 ### Fault injection
 
-A panic or a CPU fault writes a record to RAM and resets at once (`src/fault.rs`). To test that
+A panic or a CPU fault writes a record to RAM and resets at once (`src/fault.rs`); the bootloader
+counts the reset as a failed boot. To test that
 path again, send `fault panic`, `fault defmt` (a `defmt::panic!`), `fault udf`, `fault bus`,
 `fault spin` (a hang: the watchdog resets), `fault stack [K]` or `fault hpstack K` (a stack
 overflow in thread mode or on the SWI01 executor, K from 0 to 19 shifts it by 8·K bytes), or
 `fault early` (the next boot panics right after its boot line) on VCOM. `fault tear K` resets after
 the next K 16-byte lines of RRAM writes, as a power cut between two lines would; a settings save
 writes a record of 16 lines, the last of which commits it, and a factory reset then zeros each
-other record in 16 lines. Each boot sends
-`D L boot` with the reset reason and the record.
+other record in 16 lines. `fault panel 1` stops the display coprocessor for this boot, `fault panel 2`
+for every boot until `fault panel 0`; `fault card 1` fails every card operation until a restart;
+`fault nocard` restarts into a boot whose card bring-up fails. Each boot sends `D L boot` with the
+reset reason, the record and the failed-boot count.
 Run these with the probe detached: an attached debugger catches the fault before the handler runs.
 
 ## Flat store bench

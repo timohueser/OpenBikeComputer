@@ -41,8 +41,8 @@ it is the way it is. A page states the present.
 
 The READMEs below the top level have the build, flash and run instructions of their code.
 [PRODUCT.md](PRODUCT.md) holds the principles that decide a design question. The root Cargo
-workspace lists its crates in `Cargo.toml`; the board image, the bootloader and the sensor
-simulator are standalone Cargo roots.
+workspace lists its crates in `Cargo.toml`; the board image, the bootloader, the sensor
+simulator, the fuzz targets and the M33 profile are standalone Cargo roots.
 
 The pull request is the record: what happened, what was measured, what was tried. It may end
 with a `Learned:` section: what the next agent should know. Git history and pull request bodies
