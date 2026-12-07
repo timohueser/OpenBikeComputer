@@ -121,8 +121,9 @@ Turn it on in this order:
    and IPv6 ranges, and close UDP port 443 (HTTP/3), in the firewall of the VPS or of the hosting
    provider. Reject the rest rather than drop it, so open connections end at once. Otherwise the
    flood goes around the proxy to the address of the server, which DNS showed before. A request
-   through another Cloudflare account still passes the firewall; Authenticated Origin Pulls would
-   close that path too.
+   through another Cloudflare account still passes the firewall. Authenticated Origin Pulls closes
+   that path only with a certificate of our own: Cloudflare's default one is the same for every
+   account.
 
 Turn it off when the rate rule has blocked no request to `releases.` for a day, in the reverse
 order: open the firewall, set the records to DNS only, and after their TTL take `releases.` out
