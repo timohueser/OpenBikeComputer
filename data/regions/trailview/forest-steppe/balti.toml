@@ -1,0 +1,6 @@
+name = "TrailView forest-steppe: Bălți"
+kind = "box"
+# west, south, east, north
+box = [27.56, 47.60, 28.20, 48.04]
+countries = ["MD"]
+time_zone = "Europe/Chisinau"
