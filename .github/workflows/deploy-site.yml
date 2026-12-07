@@ -1,7 +1,7 @@
 name: Deploy site
 
-# The whole public site, published as ONE GitHub Pages artifact on every push to
-# `develop`. Public surfaces, three builders, one upload:
+# The whole public site, deployed as ONE set of static files on every push to `develop`.
+# Public surfaces, three builders, one deploy:
 #
 #   /                     landing page + the live device demo   trunk (obc-web-demo → wasm)
 #   /docs/  /blog/        docs site + expedition log            build_docs.py (trunk pre_build hook)
@@ -15,30 +15,25 @@ name: Deploy site
 # The site carries code only. The web app reads the active release from
 # `planner/catalog.json` at page load, so a data release never runs this workflow.
 #
-# ── What GitHub Pages cannot do ─────────────────────────────────────────────────────
+# ── The host ───────────────────────────────────────────────────────────────────────
 #
-# Pages sends the same response headers for every file, and this deploy cannot change them:
+# A Cloudflare Worker with static assets and no script (`docs/wrangler.toml`). A request
+# for a file runs no Worker code, is not billed, and is still served when the Workers
+# spending limit is reached. `docs/_headers` gives each file with a content hash in its
+# name `immutable` and a year, so a return visit asks for none of them and a deploy makes
+# a rider download only the files that changed. Every other file revalidates on each visit.
 #
-# 1. Cache-Control is `max-age=600` for every file. Built asset names are content-hashed,
-#    so a new build is a new URL. The catalog manifest must be short-lived, so it lives
-#    with the published data, never here.
-# 2. Pages sends no Cross-Origin-Opener-Policy or Cross-Origin-Embedder-Policy, so no page
-#    is cross-origin isolated and no page has `SharedArrayBuffer`. Code that needs wasm
-#    threads needs a host with header control.
+# ── Relative URLs ──────────────────────────────────────────────────────────────────
 #
-# ── Portability across a domain move ───────────────────────────────────────────────
-#
-# The site is expected to move to its own domain, so nothing published here may assume
-# the project-Pages `/<repo>/` sub-path: trunk gets `--public-url ./` (which emits
-# `<base href="./">`) and Vite is configured `base: "./"`, so the artifact is
-# mountable at any prefix. The "mountable at any prefix" step below proves that on
-# every deploy by serving the artifact from a deep sub-path and fetching each page's
-# own assets through it.
+# Nothing published here may assume where the site is mounted: trunk gets `--public-url ./`
+# (which emits `<base href="./">`) and Vite is configured `base: "./"`. The "mountable at
+# any prefix" step below proves that on every deploy by serving the site from a deep
+# sub-path and fetching each page's own assets through it.
 #
 # ── Which branch the world sees ────────────────────────────────────────────────────
 #
 # `develop`: the integration branch is what the public site tracks. One
-# trigger only: two branches deploying into one Pages environment would fight.
+# trigger only: two branches deploying one Worker would fight.
 
 on:
   push:
@@ -62,16 +57,14 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # One deployment at a time; let an in-progress run finish (don't cancel a live deploy).
 concurrency:
-  group: pages
+  group: site
   cancel-in-progress: false
 
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -100,9 +93,7 @@ jobs:
         with:
           tool: trunk@0.21.14,wasm-pack@0.15.0
 
-      # --public-url ./ rather than /<repo>/: relative asset URLs work under the
-      # project-Pages sub-path AND at a domain root, so the move costs a DNS record
-      # instead of a rebuild. --release turns on wasm-opt (see data-wasm-opt in
+      # --public-url ./: relative asset URLs work at any mount point. --release turns on wasm-opt (see data-wasm-opt in
       # index.html). The pre_build hook renders docs/ + blog/ into dist as it goes.
       - name: Build the landing page, the demo, and the docs
         env:
@@ -140,6 +131,7 @@ jobs:
           mkdir -p docs/dist/plan
           cp -R builder/web/dist/planner/. docs/dist/plan/
           mv docs/dist/plan/planner.html docs/dist/plan/index.html
+          cp docs/_headers docs/dist/_headers
           du -sh docs/dist/* | sort -h
 
       - name: Generate sitemap
@@ -204,18 +196,10 @@ jobs:
           check "$base/plan/"
           [ "$fail" = 0 ] || { echo "::error::the artifact is not mountable at a sub-path"; exit 1; }
 
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: docs/dist
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-24.04
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      # The token can edit the Workers of the account and the Worker routes of the zone:
+      # Cloudflare cannot scope a token to one Worker.
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SITE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4.144.0 deploy --config docs/wrangler.toml
