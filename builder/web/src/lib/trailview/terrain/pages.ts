@@ -1,6 +1,7 @@
 import { BUDGETS, MiB, type Budget } from '../budget';
 import { EARTH_RADIUS } from '../frame/frame';
 import { UNITS, type Anchor } from '../frame/space';
+import { Failures } from '../stream/failures';
 import { PAGE, type PageData } from '../stream/heights';
 import { TILE_ZOOM, type TerrainSource, stopped } from '../stream/terrain';
 import { NEAR, STAMP_WORDS, type NodeStamps } from './bins';
@@ -63,6 +64,10 @@ export interface Page {
     made?: number;
     /** Where it took its ways from when it was stamped (`StampSource.ways`). */
     ways?: Source['kind'];
+    /** A synthesized page: the level of the stored ancestor that it was made from. */
+    from?: number;
+    /** A stored page that took the place of a synthesized one: that page's layer, which draws until the stored page's stamps are on. */
+    replaced?: number;
 }
 
 /**
@@ -152,8 +157,8 @@ export class Pages {
     private readonly bodies = new Map<string, ArrayBuffer>();
     /** The requests for bodies in flight. */
     private readonly requested = new Map<string, Promise<ArrayBuffer | undefined>>();
-    /** Tiles that failed: they stay out for the pages as an absent one does, but they may exist, so the roads ask again. */
-    private readonly broken = new Set<string>();
+    /** Tiles that failed: while one waits, its nodes synthesize as where it is absent; the roads ask for it at once. */
+    private readonly failures = new Failures(() => this.changed());
     private bodyBytes = 0;
     private readonly free: Record<Kind, number[]>;
     private maskFree: number[];
@@ -273,9 +278,14 @@ export class Pages {
             const tile = `${node.level - 1}/${node.x >> 1}/${node.y >> 1}`, heights: [number, number] = [data.min - summit(node.level), data.max + summit(node.level)];
             this.queued.set(tile, this.queued.get(tile)! - 1);
             if (this.leftOut.has(key(node))) continue;
-            const page = this.pages.get(key(node)) ?? this.allocate(node, 'stored', heights, this.needs.has(key(node)));
+            const had = this.pages.get(key(node)), needed = this.needs.has(key(node));
+            // Only a synthesized page that the frame needs draws on until its stored page does; another one leaves.
+            if (had?.kind === 'synth' && !needed) this.release(had);
+            const page = had?.kind === 'stored' ? had : this.allocate(node, 'stored', heights, needed);
             if (!page || page.ready) continue;
             page.range = heights;
+            // The synthesized layer draws on: the range holds it too.
+            if (had?.kind === 'synth' && needed) Object.assign(page, { drawn: had.slot, replaced: had.slot, mask: had.mask, made: had.made, range: [Math.min(had.range[0], heights[0]), Math.max(had.range[1], heights[1])] });
             page.complete = data.complete;
             page.ready = true;
             this.touched.push(page.node);
@@ -286,7 +296,7 @@ export class Pages {
         fresh.push(...work.syntheses.map(({ page }) => page));
         for (const page of fresh) page.ready = true;
         for (const page of this.pages.values()) {
-            if (page.kind === 'stored' && page.ready && page.drawn === undefined && page.used === this.frame && this.resolve(page, work)) fresh.push(page);
+            if (page.kind === 'stored' && page.ready && (page.drawn === undefined || page.replaced !== undefined) && page.used === this.frame && this.resolve(page, work)) fresh.push(page);
         }
         for (const page of fresh) {
             page.made = ++this.writes;
@@ -327,38 +337,58 @@ export class Pages {
         this.dirty = true;
     }
 
-    /**
-     * Stamps the pages of `level` or finer inside node `area` again whose ways come from elsewhere now: a synthesized
-     * page leaves, a stored page loses its stamped copy and its mask. Until then the coarser page draws.
-     */
+    /** Stamps the pages of `level` or finer inside node `area` again whose ways come from elsewhere now (`unstamp`). */
     restamp(area: Node): void {
         for (const [name, page] of this.pages) {
             const { level, x, y } = page.node, up = level - area.level;
             if (up < 0 || x >> up !== area.x || y >> up !== area.y || page.drawn === undefined || page.ways === this.ways(page.node).kind) continue;
-            if (page.mask !== undefined) this.maskFree.push(page.mask);
-            if (page.copy !== undefined) this.free.stored.push(page.copy);
-            page.mask = page.copy = page.drawn = undefined;
-            if (page.kind === 'synth') {
-                this.pages.delete(name);
-                this.free.synth.push(page.slot);
-            }
-            this.dirty = this.masksDirty = true;
-            this.touched.push(page.node);
+            this.unstamp(name, page);
         }
     }
 
-    private want(node: Node, work: Work, holders: Map<string, Node>): void {
+    /** Stamps the page of a node again, whose features came after a failure. */
+    unstampNode(node: Node): void {
         const page = this.pages.get(key(node));
-        if (page) {
+        if (page?.drawn !== undefined) this.unstamp(key(node), page);
+    }
+
+    /** A synthesized page leaves, a stored page loses its stamped copy and its mask. Until then the coarser page draws. */
+    private unstamp(name: string, page: Page): void {
+        if (page.mask !== undefined) this.maskFree.push(page.mask);
+        if (page.copy !== undefined) this.free.stored.push(page.copy);
+        if (page.replaced !== undefined) this.free.synth.push(page.replaced);
+        page.mask = page.copy = page.replaced = page.drawn = undefined;
+        if (page.kind === 'synth') {
+            this.pages.delete(name);
+            this.free.synth.push(page.slot);
+        }
+        this.dirty = this.masksDirty = true;
+        this.touched.push(page.node);
+    }
+
+    /**
+     * A synthesized page draws until what takes its place is ready: its stored page, which comes where the wait of its
+     * failed tile ended (`update` swaps them), or a synthesis in its own layer from a finer stored ancestor than its own.
+     */
+    private want(node: Node, work: Work, holders: Map<string, Node>): void {
+        const page = this.pages.get(key(node)), stored = this.stored(node);
+        if (page?.kind === 'synth' && stored !== 'no') {
+            this.miss(node);
+            this.load(node);
+            return;
+        }
+        if (page && !this.finer(page)) {
             page.used = this.frame;
-            if (page.drawn === undefined) {
+            if (page.drawn === undefined || page.replaced !== undefined) {
                 this.miss(node);
                 // A ready stored page asks for its features in the frame's order: `resolve` puts them on.
                 this.stamps.get(node);
+            } else {
+                // A drawn page reads them: a node whose request failed asks again once its wait ends.
+                this.stamps.known(node);
             }
             return;
         }
-        const stored = this.stored(node);
         if (stored !== 'no') {
             this.miss(node);
             this.load(node);
@@ -377,17 +407,16 @@ export class Pages {
             if (page) page.used = this.frame;
             return { near, page };
         });
-        const missing = inputs.filter(({ near, page }) => !page?.ready && this.stored(near) !== 'no');
-        for (const { near, page } of missing) if (!page) this.load(near);
+        const missing = inputs.filter(({ near, page }) => !raw(page) && this.stored(near) !== 'no');
+        for (const { near } of missing) this.load(near);
         const ways = this.ways(node);
         if (missing.length || !stamps || this.busy(work, stamps.data?.length) || this.strokesFull(work, ways)) return;
-        const [lowest, highest] = this.range(ancestor)!;
-        const synth = this.allocate(node, 'synth', [lowest - reliefCut(node.level), highest], true);
+        const [lowest, highest] = this.range(ancestor)!, heights: [number, number] = [lowest - reliefCut(node.level), highest];
+        const synth = page ?? this.allocate(node, 'synth', heights, true);
         if (!synth) return;
-        synth.drawn = synth.slot;
-        synth.ways = ways.kind;
+        Object.assign(synth, { range: heights, drawn: synth.slot, ways: ways.kind, from: ancestor.level });
         if (stamps.data) {
-            const mode = (stamps.heights ? MODE.HEIGHTS : 0) | (holders.has(key(node)) && this.mask(synth, holders, work) ? MODE.MASK : 0);
+            const mode = (stamps.heights ? MODE.HEIGHTS : 0) | (holders.has(key(node)) && (synth.mask !== undefined || this.mask(synth, holders, work)) ? MODE.MASK : 0);
             if (mode) work.stamps.push({ page: synth, out: work.syntheses.length, target: synth.slot, data: stamps.data, mode, ways, tile: this.tile(work, ways) });
         }
         work.syntheses.push({ page: synth, stored: ancestor.level });
@@ -460,18 +489,19 @@ export class Pages {
     private resolve(page: Page, work: Work): boolean {
         const stamps = this.stamps.get(page.node);
         if (!stamps) return false;
-        if (!stamps.data || !stamps.heights) {
-            page.drawn = page.slot;
-            return true;
+        if (stamps.data && stamps.heights) {
+            if (this.busy(work, stamps.data.length)) return false;
+            const copy = this.slot('stored');
+            if (copy === undefined) {
+                this.leave(page.node);
+                return false;
+            }
+            page.copy = copy;
+            work.stamps.push({ page, out: work.syntheses.length + copies(work).length, target: copy, data: stamps.data, mode: MODE.HEIGHTS });
         }
-        if (this.busy(work, stamps.data.length)) return false;
-        const copy = this.slot('stored');
-        if (copy === undefined) {
-            this.leave(page.node);
-            return false;
-        }
-        page.copy = page.drawn = copy;
-        work.stamps.push({ page, out: work.syntheses.length + copies(work).length, target: copy, data: stamps.data, mode: MODE.HEIGHTS });
+        page.drawn = page.copy ?? page.slot;
+        if (page.replaced !== undefined) this.free.synth.push(page.replaced);
+        page.replaced = undefined;
         return true;
     }
 
@@ -497,13 +527,13 @@ export class Pages {
     }
 
     /**
-     * Whether a node has a stored page: `yes`, `no` (its tile is absent or knows no height there, so
-     * a stored ancestor gives its page) or `unknown` (its tile has not arrived).
+     * Whether a node has a stored page: `yes`, `no` (its tile is absent, knows no height there or waits after a failure,
+     * so a stored ancestor gives its page) or `unknown` (its tile has not arrived).
      */
     private stored({ level, x, y }: Node): 'yes' | 'no' | 'unknown' {
         if (level - 1 > TILE_ZOOM) return 'no';
-        const tile = this.tiles.get(`${level - 1}/${x >> 1}/${y >> 1}`);
-        if (tile?.state === 'absent' || tile?.empty?.[(x & 1) + 2 * (y & 1)]) return 'no';
+        const name = `${level - 1}/${x >> 1}/${y >> 1}`, tile = this.tiles.get(name);
+        if (tile?.state === 'absent' || tile?.empty?.[(x & 1) + 2 * (y & 1)] || this.failures.waits(name)) return 'no';
         return tile?.state === 'done' || tile?.empty ? 'yes' : 'unknown';
     }
 
@@ -513,9 +543,14 @@ export class Pages {
         if (!parent) return undefined;
         const page = this.pages.get(key(parent));
         if (page) page.used = this.frame;
-        if (this.stored(parent) === 'yes' && page?.ready) return parent;
+        if (this.stored(parent) === 'yes' && raw(page)) return parent;
         this.load(parent);
         return 'wait';
+    }
+
+    /** Whether a synthesized page has a finer stored ancestor than the one that it was made from, since a failed tile's wait ended. */
+    private finer(page: Page): boolean {
+        return page.kind === 'synth' && (this.deepest(page.node)?.level ?? 0) > page.from!;
     }
 
     /** The deepest ancestor whose tile may hold a stored page, and none where no tile above knows a height. */
@@ -578,7 +613,7 @@ export class Pages {
     /** The body of a stored tile for the roads, undefined where it is absent: a request in flight serves them too. */
     body(z: number, x: number, y: number): Promise<ArrayBuffer | undefined> {
         const name = `${z}/${x}/${y}`, kept = this.bodies.get(name);
-        if (kept || (this.tiles.get(name)?.state === 'absent' && !this.broken.has(name))) return Promise.resolve(kept);
+        if (kept || this.tiles.get(name)?.state === 'absent') return Promise.resolve(kept);
         const request = this.requested.get(name) ?? this.request(z, x, y);
         return request.then(data => this.arrived(name, data));
     }
@@ -597,10 +632,9 @@ export class Pages {
         if (data) {
             this.bytes += data.byteLength;
             this.keep(name, data);
-            // A tile that failed and now came back no longer stays out for the pages.
-            if (this.tiles.get(name)?.state === 'absent') this.tiles.delete(name);
         } else this.tiles.set(name, { state: 'absent' });
-        this.broken.delete(name);
+        // A tile that failed and now came back no longer waits.
+        this.failures.arrived(name);
         return data;
     }
 
@@ -610,11 +644,13 @@ export class Pages {
         const body = this.bodies.get(name);
         this.loads++;
         this.tiles.set(name, { state: body ? 'decoding' : 'loading', empty: tile?.empty });
+        let came = !!body;
         (async () => {
             let data = body;
             if (!data) {
                 data = this.arrived(name, await (this.requested.get(name) ?? this.request(z, x, y)));
                 if (!data) return this.tiles.set(name, { state: 'absent' });
+                came = true;
             }
             const quadrants = await this.source.decode(data);
             this.tiles.set(name, { state: 'done', empty: quadrants.map(quadrant => !quadrant) });
@@ -623,11 +659,16 @@ export class Pages {
             });
             this.queued.set(name, quadrants.filter(Boolean).length);
         })().catch(error => {
-            // A tile that fails stays out for this page, as an absent one.
-            if (!stopped(error)) console.warn(`Terrain tile ${name}: ${error instanceof Error ? error.message : error}`);
             this.failed++;
-            this.broken.add(name);
-            this.tiles.set(name, { state: 'absent' });
+            // The engine's stop, or a request timeout that a browser reports as one: the next frame asks for the tile again.
+            if (stopped(error)) return void this.tiles.delete(name);
+            console.warn(`Terrain tile ${name}: ${error instanceof Error ? error.message : error}`);
+            // A tile that came and does not decode stays out, as an absent one.
+            if (came) this.tiles.set(name, { state: 'absent' });
+            else {
+                this.tiles.delete(name);
+                this.failures.failed(name);
+            }
         }).finally(() => {
             this.loads--;
             this.changed();
@@ -702,6 +743,7 @@ export class Pages {
             this.touched.push(page.node);
         }
         if (page.copy !== undefined) this.free.stored.push(page.copy);
+        if (page.replaced !== undefined) this.free.synth.push(page.replaced);
         if (page.mask !== undefined) this.maskFree.push(page.mask);
         this.free[page.kind].push(page.slot);
     }
@@ -764,8 +806,8 @@ export class Pages {
             const far = Math.hypot((node.x + 0.5) * s - ex, (node.y + 0.5) * s - ey) * anchor.unit * (page ? stay : 1);
             const entry: Need = { node, name, kind: 'stored', slots: 1, inputs: [], wanted, far };
             if (page?.kind === 'synth' || (!page && this.stored(node) === 'no')) {
-                // A synthesized page that is not made yet needs its inputs.
-                const ancestor = page ? undefined : this.deepest(node);
+                // A synthesized page that is not made yet, or is made again from a finer ancestor, needs its inputs.
+                const ancestor = page && !this.finer(page) ? undefined : this.deepest(node);
                 if (!page && !ancestor) return;
                 entry.kind = 'synth';
                 if (ancestor) {
@@ -874,6 +916,13 @@ export class Pages {
 
 /** A reach that no view meets: no shader takes an infinity. */
 export const NO_LIMIT = 1e9;
+
+/**
+ * Whether a synthesis may read a page's raw stored heights. A stored page becomes ready with the upload of its arrival, and a
+ * frame decides its syntheses before its arrivals: the upload is on the GPU before a synthesis reads it. A synthesized page
+ * that still holds a node whose tile came back has none.
+ */
+const raw = (page?: Page) => page?.kind === 'stored' && page.ready;
 
 /** The node of CELL_LEVEL that holds a finer node. */
 const cellOf = ({ level, x, y }: Node): Node => ({ level: CELL_LEVEL, x: x >> (level - CELL_LEVEL), y: y >> (level - CELL_LEVEL) });

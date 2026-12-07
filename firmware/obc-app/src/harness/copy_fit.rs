@@ -205,6 +205,8 @@ fn seeds(language: Language) -> Vec<Seed> {
             Alert::RideRecoveredIncomplete,
             Alert::SettingsNotSaved,
             Alert::StorageLost,
+            Alert::Restarted,
+            Alert::RouteNotRestored,
         ]
         .map(|alert| Screen::Warning(WarningScreen::new(PERMIT, alert.into())))
         .into(),

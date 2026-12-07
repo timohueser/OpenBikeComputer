@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { EMPTY_MESHES } from './node-bytes';
 import { Stamps, type BakedNodes } from './stamps';
 import { stampRank } from './terrain';
@@ -91,6 +91,33 @@ describe('the stamp requests', () => {
         stamps.send(node => node.x);
         for (let i = 0; i < 40 && (stamps.loading || nodes.some(node => !stamps.known(node))); i++) await settle();
         expect(nodes.filter(node => !stamps.known(node)?.meshes)).toEqual([]);
+    });
+});
+
+describe('a node whose tile failed', () => {
+    it('waits as one without features, then is asked for again where a frame only reads it', async () => {
+        const { jobs } = fakeWorker();
+        let failing = true, later = 0;
+        const now = Date.now.bind(Date);
+        vi.spyOn(Date, 'now').mockImplementation(() => now() + later);
+        onTestFinished(() => void vi.restoreAllMocks());
+        const tiles = async () => {
+            if (failing) throw new Error('A tile failed.');
+            return new ArrayBuffer(8);
+        };
+        const stamps = new Stamps(tiles, () => {}, new AbortController().signal);
+        stamps.get(L15);
+        stamps.send(() => 0);
+        for (let i = 0; i < 20 && stamps.loading; i++) await settle();
+        expect(stamps.known(L15)?.data).toBeNull();
+        expect(jobs).toEqual([]);
+        // Every wait ends; a drawn page only reads the node.
+        failing = false;
+        later = 120_000;
+        expect(stamps.known(L15)).toBeUndefined();
+        stamps.send(() => 0);
+        for (let i = 0; i < 20 && (stamps.loading || !stamps.known(L15)); i++) await settle();
+        expect(jobs).toEqual([`stamps ${name(L15)}`, `meshes ${name(L15)}`]);
     });
 });
 

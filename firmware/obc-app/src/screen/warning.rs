@@ -1,5 +1,6 @@
 //! The dismissable warning notice: the device runs, but something a rider must know is wrong — a
-//! sensor that is not answering, a failed ride-log write, or a failed settings write.
+//! sensor that is not answering, a failed ride-log write, a failed settings write, or a ride that
+//! a fault restart cut.
 //! The device stays usable, so this card is advisory and any press dismisses it: OK holds the
 //! cursor. Each alert is a headline over what it means.
 //!
@@ -110,7 +111,7 @@ impl WarningScreen {
 
     /// Each raised alert as a headline over what it means, the most severe first: with storage
     /// latched off, every other advisory is downstream of it.
-    fn notices(&self) -> heapless::Vec<(&'static str, heapless::String<32>), 4> {
+    fn notices(&self) -> heapless::Vec<(&'static str, heapless::String<40>), 6> {
         let mut out = heapless::Vec::new();
         let on = |alert| self.alerts.contains(alert);
         let mut push = |head, sub: &str| {
@@ -122,6 +123,12 @@ impl WarningScreen {
         // A failed write now and an incomplete log found at boot read the same to the rider.
         if on(Alert::RecordingFailed) || on(Alert::RideRecoveredIncomplete) {
             push("Recording error", "Log incomplete");
+        }
+        if on(Alert::Restarted) {
+            push("Restarted", "After an error. Your ride continues.");
+        }
+        if on(Alert::RouteNotRestored) {
+            push("Route not restored", "Select it again");
         }
         if on(Alert::SettingsNotSaved) {
             push("Settings unsaved", "Retrying write");

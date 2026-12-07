@@ -791,6 +791,41 @@ mod tests {
             }
         }
     }
+    /// After a fault restart nobody presses Resume: a plain selection comes back as soon as its
+    /// exact source is read, and one the card no longer holds is reported once.
+    #[test]
+    fn a_fault_restart_resumes_the_selected_route_by_itself() {
+        let bytes = route();
+        let source = SliceSource(&bytes.0);
+        let index = obc_route::RouteIndex::read(&source).unwrap();
+        let route = RouteReader::new(&index, &source);
+        let selection = NavigatorCheckpoint {
+            original: None,
+            phase: JourneyPhase::Following,
+            selection: true,
+            ..app().assistant_checkpoint().unwrap()
+        };
+        let store = crate::device_core::StoreIdentity::from_bytes([1; 16]);
+        for found in [true, false] {
+            let mut app = crate::App::new_idle(crate::AppState::new(0, 0, 1.0));
+            assert!(app.resume_recovered_ride(crate::RideContinuation::default()));
+            assert!(app.requested_assistant_resume().is_none(), "the checkpoint is not read yet");
+            assert!(!app.settle_auto_resume());
+            app.offer_assistant_checkpoint(store, Some(selection));
+            assert!(!app.ui.find.resume_offer, "no Resume card asks for what happens by itself");
+            assert_eq!(app.requested_assistant_resume(), Some(selection.route), "no fix needed");
+            app.prepare_assistant_resume(found.then_some(&route));
+            assert_eq!(app.navigator.following.active_route.is_some(), found);
+            assert_eq!(app.settle_auto_resume(), !found);
+            assert!(!app.settle_auto_resume(), "told once");
+            assert!(app.requested_assistant_resume().is_none());
+        }
+        let mut app = crate::App::new_idle(crate::AppState::new(0, 0, 1.0));
+        assert!(app.resume_recovered_ride(crate::RideContinuation::default()));
+        app.offer_assistant_checkpoint(store, None);
+        assert!(!app.settle_auto_resume(), "a ride that followed no route has nothing to restore");
+        assert_eq!(app.navigator.review.auto_resume, super::super::review::AutoResume::Off);
+    }
     #[test]
     fn recovery_card_requires_a_fresh_phase_match_and_explicit_press() {
         use crate::{screen::Screen, Gesture};

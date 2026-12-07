@@ -639,7 +639,7 @@ describe('planner app transitions', () => {
         let release!: (fail: boolean) => void;
         const gate = new Promise<boolean>(resolve => release = resolve);
         vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-            if (JSON.parse(String(init?.body ?? '{}')).request?.what?.includes('sleep') && await gate) throw new Error('Search offline');
+            if (JSON.parse(String(init?.body ?? '{}')).request?.what?.includes('sleep') && await gate) return Response.json({ error: 'Search failed.' }, { status: 500 });
             return answer(url, init!);
         }));
         return release;

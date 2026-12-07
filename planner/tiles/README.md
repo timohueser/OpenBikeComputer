@@ -26,8 +26,8 @@ values, or `obc data deploy credential tiles` from standard input. `wrangler dep
 of the checkout, so the deploy refuses changes in `planner/tiles` that the commit does not hold.
 
 Only `npm run deploy` applies `wrangler.toml`. It turns off `workers.dev` and preview URLs and
-adds the `LIMITER` binding. The Worker answers `429` to a client address that exceeds the limit
-on cache misses. Cache hits are never counted. Counters are per data centre. Raise the limit when
+adds the `LIMITER` binding. The Worker answers `429` with `Retry-After: 60`, which a page can
+read, to a client address that exceeds the limit on cache misses. Cache hits are never counted. Counters are per data centre. Raise the limit when
 many riders share one address.
 
 For dashboard deployment, create the `obc-planner-tiles` Worker. Paste `dist/worker.js` into its
@@ -95,17 +95,25 @@ Create two: one near the expected monthly spend and one at five times that figur
 ### Rate limit rule
 
 Create the rule in Security > WAF > Rate limiting rules. The free plan allows one rule, counted per
-IP address over 10 seconds, with a 10 second block.
+IP address and Cloudflare location over 10 seconds, with a 10 second block. Its expression can
+name only the path, so it counts the requests to every host of the zone that Cloudflare proxies:
+`tiles.`, `maps.`, `updates.` and `contact.`. The Pro plan can name the host, and has two rules.
 
 | Field | Value |
 | --- | --- |
-| Expression | `http.host in {"tiles.openbikecomputer.com" "maps.openbikecomputer.com"}` |
+| Expression | `http.request.uri.path contains "/"`; with Pro, `http.host in {"tiles.openbikecomputer.com" "maps.openbikecomputer.com"}` |
 | Characteristic | IP address |
-| Requests per 10 seconds | 1000 |
+| Requests per 10 seconds | 700 |
 | Action | Block for 10 seconds |
 
-The limit allows planner tile bursts and a few TrailView opens at one address. A blocked request
-never starts the Worker, so Cloudflare does not bill it.
+The limit lets two riders behind one address, such as an office or a phone network, open
+TrailView at the same time ([measured](https://github.com/timohueser/OpenBikeComputer/pull/4441)).
+A blocked request never starts the Worker, so Cloudflare does not bill it. The web app and the
+phone wait and try again after a refusal, longer than a block lasts, so a rider over the limit
+waits and sees no hole. A browser sees the block as a network error, because the block has no CORS
+headers, and the web app treats that error as a refusal. The shield of the planner server puts
+`releases.openbikecomputer.com` under the rule
+([VPS services](../../tools/vps/README.md#the-shield)).
 
 ### Custom rules
 

@@ -1,0 +1,6 @@
+name = "TrailView pannonia: Lonjsko polje"
+kind = "box"
+# west, south, east, north
+box = [16.4, 45.2, 16.96, 45.6]
+countries = ["HR", "BA"]
+time_zone = "Europe/Zagreb"

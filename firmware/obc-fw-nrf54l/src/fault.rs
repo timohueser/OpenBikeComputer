@@ -1,7 +1,8 @@
 //! What the device does on a fault. A panic, a HardFault (the other fault exceptions are not
 //! enabled, so they escalate to it), an NMI or an unbound interrupt writes a [`Record`] and resets
 //! at once through [`crate::board::reset`]. The next boot calls [`take`], which logs why the device
-//! restarted and returns it.
+//! restarted and returns it. The firmware's one automatic restart ([`crate::board::restart_once`])
+//! writes a record too, so that boot also counts as one no rider asked for.
 //!
 //! The record lives in the `.fault_record` section, which the startup code does not zero and which
 //! lies below the stack, out of reach of the bootloader's stack at the top of RAM.
@@ -22,6 +23,14 @@ pub(crate) struct Restart {
     /// The raw RESETREAS value.
     pub(crate) resetreas: u32,
     pub(crate) record: Option<Record>,
+}
+
+impl Restart {
+    /// Whether this boot follows a fault or a watchdog reset, which no rider asked for. A power-on
+    /// or a reset pin may be the rider's own.
+    pub(crate) fn after_fault(&self) -> bool {
+        self.record.is_some() || matches!(self.reset, Reset::Watchdog | Reset::Lockup)
+    }
 }
 
 /// The reset reason, by the RESETREAS bit that names it.
@@ -79,6 +88,8 @@ pub(crate) enum Kind {
     StackOverflow,
     /// An NMI or an interrupt with no handler, by exception number.
     Interrupt(u16),
+    /// The automatic restart for a lost panel or card.
+    Restart,
 }
 
 impl Kind {
@@ -89,6 +100,7 @@ impl Kind {
             Kind::StackOverflow => 3,
             Kind::Interrupt(n) => 4 | (n as u32) << 16,
             Kind::DefmtPanic => 5,
+            Kind::Restart => 6,
         }
     }
     fn decode(v: u32) -> Option<Self> {
@@ -98,6 +110,7 @@ impl Kind {
             3 => Some(Kind::StackOverflow),
             4 => Some(Kind::Interrupt((v >> 16) as u16)),
             5 => Some(Kind::DefmtPanic),
+            6 => Some(Kind::Restart),
             _ => None,
         }
     }
@@ -127,8 +140,14 @@ fn crc(words: &[u32; 6]) -> u32 {
 fn store(r: Record) {
     let words = [r.kind.encode(), r.pc, r.lr, r.cfsr, r.hfsr, r.far];
     let slot = Slot { magic: MAGIC, words, check: crc(&words) };
-    // SAFETY: only the fault paths, which never return, and `take` touch the slot.
+    // SAFETY: only the fault paths and the automatic restart, which never return, and `take` touch
+    // the slot.
     unsafe { addr_of_mut!(SLOT).cast::<Slot>().write_volatile(slot) };
+}
+
+/// Record the automatic restart, just before its reset.
+pub(crate) fn record_restart() {
+    store(Record { kind: Kind::Restart, pc: 0, lr: 0, cfsr: 0, hfsr: 0, far: 0 });
 }
 
 /// Take the record (read it, then invalidate it, so each record is reported once), combine it with

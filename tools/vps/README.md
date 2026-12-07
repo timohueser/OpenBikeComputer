@@ -76,6 +76,60 @@ tools/vps/deploy-services.sh HOST [COMMIT]     # COMMIT defaults to HEAD
 - `/planner-api/version` gives the commit of the build, the layer formats that its services read
   and the format of the release manifest that it reads.
 
+## The shield
+
+While a flood overloads the server, Cloudflare can stand in front of
+`releases.openbikecomputer.com`. It takes floods larger than the line of the server, and the rate
+rule of the zone caps each address. It does not stop many addresses that each send a few heavy requests; the fair turns of
+the follower are the defence against those. The shield is off otherwise: the privacy notice
+(section 7.1) promises that search text and routes reach only this server, except during an
+attack.
+
+Turn it on in this order:
+
+1. Caddy takes the client address from Cloudflare; `caddy version` must say 2.7 or later. Add the
+   `servers` lines to the one global options block at the top of `/etc/caddy/Caddyfile`, with the
+   IPv4 and IPv6 ranges of <https://www.cloudflare.com/ips/>:
+
+   ```caddyfile
+   {
+   	servers {
+   		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 … 2400:cb00::/32 …
+   		client_ip_headers CF-Connecting-IP
+   	}
+   }
+   ```
+
+   In `/etc/caddy/planner/obc-data-serve.caddy`, and in every other `reverse_proxy` of
+   `releases.` to the follower, pass the client address on:
+
+   ```caddyfile
+   reverse_proxy 127.0.0.1:8710 {
+   	header_up X-Forwarded-For {client_ip}
+   }
+   ```
+
+   Then `systemctl reload caddy`. Without these lines, the follower sees each Cloudflare location
+   as one client, and its riders share one turn. The setup of the VPS writes
+   `obc-data-serve.caddy` again: repeat this step after it while the shield is on.
+2. On the free plan, the rate rule counts `releases.` once it is proxied. With a host list (Pro),
+   add `"releases.openbikecomputer.com"` to it ([tiles](../../planner/tiles/README.md#rate-limit-rule)).
+3. Set SSL/TLS of the zone to Full (strict) first: with Flexible, the redirect of Caddy to HTTPS
+   loops. Then set every A and AAAA record of `releases` to Proxied. Leave Under Attack mode and
+   Bot Fight Mode off: the web app and the phone cannot answer a challenge.
+4. After the TTL of the records, allow TCP ports 80 and 443 of the VPS only from Cloudflare's IPv4
+   and IPv6 ranges, and close UDP port 443 (HTTP/3), in the firewall of the VPS or of the hosting
+   provider. Reject the rest rather than drop it, so open connections end at once. Otherwise the
+   flood goes around the proxy to the address of the server, which DNS showed before. A request
+   through another Cloudflare account still passes the firewall. Authenticated Origin Pulls closes
+   that path only with a certificate of our own: Cloudflare's default one is the same for every
+   account.
+
+Turn it off when the rate rule has blocked no request to `releases.` for a day, in the reverse
+order: open the firewall, set the records to DNS only, and after their TTL take `releases.` out
+of the rule if you added it, and the lines out of Caddy. Caddy renews its certificate when a third
+of its lifetime is left, so a shield of some days does not touch it.
+
 ## Reference
 
 | File | Use |
