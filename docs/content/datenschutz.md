@@ -196,7 +196,9 @@ Der Server erhält:
 
 Die Anwendung führt kein Protokoll der Anfragen. Damit jeder Client einen fairen Anteil am
 Server erhält, ordnet sie die wartenden Anfragen im Arbeitsspeicher nach IP-Adresse, solange
-sie warten. Der Webserver Caddy führt kein Zugriffsprotokoll. Drei Fälle schreiben in das
+sie warten. Dafür zählt sie im Arbeitsspeicher auch, wie lange die Anfragen jeder IP-Adresse den
+Server genutzt haben, und vergisst die Zeit einer Anfrage eine Minute nach ihrem Ende. Der
+Webserver Caddy führt kein Zugriffsprotokoll. Drei Fälle schreiben in das
 Systemprotokoll, jeweils ohne IP-Adresse. Wenn ein Dienst hinter Caddy nicht antwortet, zum
 Beispiel bei einer Aktualisierung, schreibt Caddy Zeitpunkt und Fehlermeldung, ohne
 angefragte Adresse. Scheitert ein Dienst an einer Anfrage, schreibt er den Fehler. Liest die
