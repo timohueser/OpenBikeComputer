@@ -421,17 +421,24 @@ async fn spawn_usb_stack(spawner: Spawner, usb_p: embassy_nrf::Peri<'static, emb
 ///
 /// It must seed the firmware revision, because the EP0 device-info request serves it and "an
 /// update is available" compares against it. With `forget_on`, a card without a rollback reserve
-/// forgets `previous`; safe mode passes none, so it never takes Previous away.
+/// forgets `previous`; safe mode passes none, so it never takes Previous away. No ride loop takes
+/// an install request here, so the link refuses one with the detail of the screen it serves.
 async fn spawn_map_recovery_usb(
     spawner: Spawner,
     usb_p: embassy_nrf::Peri<'static, embassy_nrf::peripherals::USBHS>,
     settings_store: &mut settings::RramSettingsStore,
     forget_on: Option<&'static obc_storage::flat::FlatStore<flat_store::FlatCard>>,
 ) -> Option<arena::UsbGuard> {
+    use obc_link::flat::wire::detail::busy;
     dfu::seed_firmware_revision(settings_store);
-    if let Some(flat) = forget_on {
-        dfu::forget_previous_without_reserve(settings_store, flat);
-    }
+    let refusal = match forget_on {
+        Some(flat) => {
+            dfu::forget_previous_without_reserve(settings_store, flat);
+            busy::MAP_RECOVERY
+        }
+        None => busy::SAFE_MODE,
+    };
+    link_control::refuse_installs(refusal);
     // No ride loop, map render or route search exists on this boot path. Pre-grant the arena guard
     // so the first post-FORMAT map upload gets the same double-buffer DMA path as a mounted boot.
     let stage = arena::claim_usb(obc_app::TransferReady::recovery_boot()).ok();
@@ -676,7 +683,6 @@ async fn main(_spawner: Spawner) {
     info!("obc-fw-nrf54l {=str}+{=str}", env!("CARGO_PKG_VERSION"), env!("OBC_FW_GIT"));
 
     let reset_reas = board::take_reset_reason!();
-    #[cfg_attr(not(feature = "debug-uart"), allow(unused_variables))]
     let restart = fault::take(reset_reas);
 
     // LED1 heartbeat — a liveness blink visible before looking at the panel. (LED0's pin carries
@@ -1107,6 +1113,7 @@ async fn main(_spawner: Spawner) {
             flat,
             route_cache,
             nav,
+            restart.after_fault(),
             &mut led,
             backlight,
             buzzer,

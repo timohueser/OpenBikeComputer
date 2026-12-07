@@ -425,7 +425,11 @@ fn parse_warning(s: &str) -> Result<obc_app::Alerts, String> {
             "storage" => obc_app::Alert::StorageLost,
             "rec" | "record" => obc_app::Alert::RecordingFailed,
             "settings" => obc_app::Alert::SettingsNotSaved,
-            _ => return Err("--inject warning tokens: gps|altimeter|compass|storage|rec|settings".into()),
+            "restarted" => obc_app::Alert::Restarted,
+            "route" => obc_app::Alert::RouteNotRestored,
+            _ => {
+                return Err("--inject warning tokens: gps|altimeter|compass|storage|rec|settings|restarted|route".into())
+            }
         });
     }
     Ok(alerts)
@@ -1884,7 +1888,7 @@ fn main() {
             obc_render::MAX_FRAME_RINGS,
         );
         if let Some(seed) = args.safe_mode {
-            seed.screen().draw(&mut fb, args.width as i32, args.height as i32, device_rgb888);
+            seed.screen().draw(&mut fb, args.width as i32, args.height as i32, device_rgb888, 0);
         }
         if let Err(e) = write_png(&fb, args.scale, path) {
             eprintln!("{e}");

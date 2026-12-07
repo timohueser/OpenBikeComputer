@@ -470,9 +470,11 @@ impl UiRuntime {
         panning: bool,
         arrival: Option<crate::screen::ArrivalView>,
         in_setup: bool,
+        map_frozen: bool,
     ) {
         let hold_charging = self.hold_charging();
-        let ctx = CardCtx { now_ms: self.now_ms, hold_charging, catalogs, tracking, panning, arrival, in_setup };
+        let ctx =
+            CardCtx { now_ms: self.now_ms, hold_charging, catalogs, tracking, panning, arrival, in_setup, map_frozen };
         if self.cards.sweep(&mut self.stack, &ctx) {
             self.map_dirty = true;
         }

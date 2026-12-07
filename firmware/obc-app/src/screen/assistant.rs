@@ -23,8 +23,8 @@ const FIRST_TOP: i32 = 50;
 const ROW_PITCH: i32 = 51;
 /// The extra gap that sets Help apart from the questions.
 const HELP_GAP: i32 = 8;
-const ICON_X: i32 = 24;
-const TEXT_X: i32 = 51;
+const ICON_X: i32 = 20;
+const TEXT_X: i32 = 52;
 
 #[derive(Debug, Default)]
 pub struct AssistantScreen {
@@ -53,20 +53,20 @@ impl AssistantScreen {
             self.draw_error(cv, rx, question, error);
             return;
         }
-        // One font for the whole list: Body when every question fits, else the Label cut.
-        let room = rx.w - rows::ROW_X - TEXT_X - 4;
-        let font = if QUESTIONS.iter().all(|q| text_width(rx.t(*q), Font::Body) as i32 <= room) {
-            Font::Body
-        } else {
-            Font::Label
-        };
         for (i, question) in QUESTIONS.iter().enumerate() {
             let help_gap = if matches!(question, Msg::HelpTitle) { HELP_GAP } else { 0 };
             let area = rows::row_rect(FIRST_TOP + i as i32 * ROW_PITCH + help_gap, rx.w, rows::ROW_ONE);
             let ink = rows::raised(cv, area, i == self.selected, Guard::Press, 0.0);
             let cy = area.center().y;
             icons::draw(cv, *question, Point::new(ICON_X, cy - 10), ink);
-            cv.text_vcentered(rx.t(*question), TEXT_X, (area.top_left.y, rows::ROW_ONE), font, TextAlign::Left, ink);
+            cv.text_vcentered(
+                rx.t(*question),
+                TEXT_X,
+                (area.top_left.y, rows::ROW_ONE),
+                Font::Label,
+                TextAlign::Left,
+                ink,
+            );
         }
     }
 

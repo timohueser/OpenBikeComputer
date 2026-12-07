@@ -24,6 +24,14 @@ pub(crate) struct Restart {
     pub(crate) record: Option<Record>,
 }
 
+impl Restart {
+    /// Whether this boot follows a fault or a watchdog reset, which no rider asked for. A power-on
+    /// or a reset pin may be the rider's own.
+    pub(crate) fn after_fault(&self) -> bool {
+        self.record.is_some() || matches!(self.reset, Reset::Watchdog | Reset::Lockup)
+    }
+}
+
 /// The reset reason, by the RESETREAS bit that names it.
 #[derive(Clone, Copy, Debug, PartialEq, defmt::Format)]
 pub(crate) enum Reset {

@@ -204,7 +204,7 @@ impl SetupLanguageScreen {
 
 /// The lesson's buttons, in the order of [`SetupButtonsScreen::pressed`]: the left flank top to
 /// bottom, then the right. They are English in every language, so they are not catalog strings.
-const BUTTON_NAMES: [&str; 4] = ["UP", "DOWN", "SELECT", "BACK"];
+const BUTTON_NAMES: [&str; 4] = ["UP", "DOWN", "OK", "BACK"];
 
 /// The button lesson: a drawing of the device that counts the buttons tried, each lit on its flank
 /// once pressed. Until all four are pressed every press only lights its button, Back included, so

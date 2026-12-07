@@ -98,6 +98,7 @@ impl Recorder {
             }
         } else {
             self.ride.attach(session, name, now_ms);
+            defmt::info!("flat ride: session {} continues the recovered ride", session);
         }
     }
     pub(crate) async fn execute(
