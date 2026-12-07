@@ -21,7 +21,7 @@ struct OfflineMapsTests {
         let root = temporary()
         defer { try? FileManager.default.removeItem(at: root) }
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [OfflineQuoteHTTP.self]
+        configuration.protocolClasses = [RefusingQuoteHTTP.self]
         let url = URL(string: "https://planner.test/")!
         let release = PlannerRelease(id: String(repeating: "a", count: 64), region: "test", bounds: [7,47,9,49], basemap: url,
             places: url, glyphs: "", sprites: "", terrain: "", terrain_attribution: "", search: url, routing: url, manifest: url,
@@ -34,9 +34,11 @@ struct OfflineMapsTests {
         #expect(quote.map.name == "Pinned area")
         #expect(quote.map.bounds == [7,47,9,49])
         #expect(quote.map.id == quote.bundle.release.sha256)
-        // The pool serves only the routing files, and the source only the map file, which the service writes.
+        // The pool serves only the routing files, and the source only the map file, which the service writes. The
+        // service refuses the map file once: the download waits and tries again.
         try await store.install(quote, allowMobileData: true) { _, _, _ in }
         #expect(try await store.maps() == [quote.map])
+        #expect(RefusingQuoteHTTP.refused)
     }
 
     /// The live catalogue names no `downloads`: the store uses the shared service of the legacy planner.
@@ -467,7 +469,7 @@ private actor RecordingSource: PlannerDataSource {
     }
 }
 
-private final class OfflineQuoteHTTP: URLProtocol, @unchecked Sendable {
+private class OfflineQuoteHTTP: URLProtocol, @unchecked Sendable {
     static let jobID = String(repeating: "d", count: 64)
     static let source = URL(string: "https://pinned.test/planner-api/services/" + String(repeating: "f", count: 64) + "/downloads/bundles/" + jobID)!
     private static let fixed = try! fixture()
@@ -489,11 +491,20 @@ private final class OfflineQuoteHTTP: URLProtocol, @unchecked Sendable {
         } else if let file = routingFiles.values.first(where: { url == pool.appending(path: OfflineBundle.hash($0)) }) {
             data = file; code = 200
         } else if url == Self.source.appending(path: "objects/\(OfflineBundle.hash(map))") {
-            data = map; code = 200
+            (data, code) = Self.refuse() ? (Data(), 503) : (map, 200)
         } else { data = Data(); code = 404 }
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        let headers = code == 503 ? ["Retry-After": "0"] : nil
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: headers)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+    /// Whether the service refuses this request for the map file.
+    class func refuse() -> Bool { false }
+}
+
+/// The quote service of one test, which refuses the first request for the map file as a server over its limit.
+private final class RefusingQuoteHTTP: OfflineQuoteHTTP, @unchecked Sendable {
+    nonisolated(unsafe) static var refused = false
+    override class func refuse() -> Bool { defer { refused = true }; return !refused }
 }

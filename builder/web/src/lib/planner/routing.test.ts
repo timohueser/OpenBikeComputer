@@ -103,7 +103,12 @@ describe('routing integration', () => {
         const fetch = vi.fn(async (_url: string, init: RequestInit): Promise<unknown> => { init.signal!.throwIfAborted(); throw new TypeError('Failed to fetch'); });
         vi.stubGlobal('fetch', fetch);
         const route = (signal = new AbortController().signal) => requestRoute([[7.8, 48], [8, 48]], 'touring', signal);
-        await expect(route()).rejects.toThrow('The routing service is unreachable. Check your connection and retry.');
+        // The request is tried five times, 1, 2, 4 and 8 s apart, each with up to half again.
+        vi.useFakeTimers({ toFake: ['setTimeout'] });
+        const unreachable = expect(route()).rejects.toThrow('The routing service is unreachable. Check your connection and retry.');
+        await vi.advanceTimersByTimeAsync(22_500);
+        vi.useRealTimers();
+        await unreachable;
         fetch.mockResolvedValueOnce({ ok: false, status: 502, json: async () => JSON.parse('<html>') });
         await expect(route()).rejects.toThrow('Routing is unavailable. Retry shortly.');
         vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.abort(new DOMException('Timed out', 'TimeoutError')));
@@ -227,7 +232,6 @@ describe('runs longer than one request', () => {
         const points = coordinates.map((coordinate, i): RoutePoint => ({ id: `p${i}`, kind: i ? i < coordinates.length - 1 ? 'via' : 'finish' : 'start', coordinate, label: '', ...extra[i] }));
         return { ...trip(), points, routeOrder: points.slice(1, -1).map(point => point.id) };
     };
-    afterEach(() => vi.useRealTimers());
 
     it('cuts the legs into requests that share their ends, with no end at a turnaround', () => {
         expect(chunks(0, 228, [])).toEqual([[0, 62], [63, 125], [126, 188], [189, 228]]);
@@ -381,22 +385,6 @@ describe('runs longer than one request', () => {
         fetch.mockImplementation(async (url, init) => { abort.abort(); return routeService('one')(url, init); });
         await expect(new LegCache().route(points, [], 'touring', abort.signal)).rejects.toThrow();
         expect(fetch).toHaveBeenCalledTimes(6);
-    });
-
-    it('sends a busy chunk again after a second, at most twice', async () => {
-        vi.useFakeTimers({ toFake: ['setTimeout'] });
-        const busy = failing('busy', 'Busy.');
-        const fetch = vi.fn<(url: string, init: RequestInit) => Promise<unknown>>(routeService('one')).mockImplementationOnce(busy);
-        vi.stubGlobal('fetch', fetch);
-        const points = run(3);
-        const route = new LegCache().route(points, [], 'touring', signal);
-        await vi.advanceTimersByTimeAsync(1000);
-        expect((await route).geometry).toEqual(points);
-        fetch.mockImplementation(busy);
-        const failed = expect(new LegCache().route(points, [], 'touring', signal)).rejects.toThrow('Busy.');
-        await vi.advanceTimersByTimeAsync(2000);
-        await failed;
-        expect(fetch).toHaveBeenCalledTimes(5);
     });
 
     it('leaves out a shaping point with no road near it, and makes the legs at the end of a run gaps', async () => {

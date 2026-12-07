@@ -107,7 +107,23 @@ class PlannerDownloads(unittest.TestCase):
         right.write_bytes(body)
         before = self.service.prepare(self.request([8.5, 48.1, 8.9, 48.3]))
         right.write_bytes(body + b" ")
-        self.assertNotEqual(before, self.service.prepare(self.request([8.5, 48.1, 8.9, 48.3])), "the id covers the cell file")
+        restarted = downloads.Downloads(self.source, self.service.cache, 1000000, self.pool, self.public)
+        self.assertNotEqual(before, restarted.prepare(self.request([8.5, 48.1, 8.9, 48.3])), "the id covers the cell file")
+
+    def test_an_oversized_job_reads_no_file_and_an_equal_job_reads_no_cell_file_again(self):
+        first = self.service.prepare(self.request())
+        fresh = downloads.Downloads(self.source, self.service.cache, 1000000, self.pool, self.public)
+        reads, original = [], Path.read_bytes
+        def read(path):
+            reads.append(path.name)
+            return original(path)
+        with patch.object(Path, "read_bytes", read):
+            with patch.object(downloads, "MAX_CELLS", 1), self.assertRaisesRegex(ValueError, "too large"):
+                fresh.prepare(self.request())
+            self.assertEqual(first, self.service.prepare(self.request()))
+        self.assertEqual(reads, [])
+        with patch.object(downloads, "MAX_CELLS", 1):
+            self.service.prepare(self.request([7.8, 48, 8.4375, 48.4]))  # The east edge is the next cell's west edge.
 
     def test_new_selection_has_no_reservation_and_is_immediate(self):
         request = self.request()

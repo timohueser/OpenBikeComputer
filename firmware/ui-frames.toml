@@ -2577,6 +2577,13 @@ map = "{grimsel}"
 expect = "Warning"
 args = ["--inject", "warning=rec"]
 
+# After a fault restart: the ride continued, and its route did not come back.
+[[frame]]
+name = "warning-restarted"
+map = "{grimsel}"
+expect = "Warning"
+args = ["--inject", "warning=restarted,route"]
+
 [[frame]]
 name = "warning-full"
 map = "{grimsel}"

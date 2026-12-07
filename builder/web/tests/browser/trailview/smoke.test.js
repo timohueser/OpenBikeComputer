@@ -56,6 +56,26 @@ test('the terrain has no crack, and drawnHeight is the drawn mesh: no pixel show
     expect(errors).toEqual([]);
 });
 
+test('a terrain tile that the host refuses once loads after the wait that its Retry-After asks for, and leaves no hole', { tag: '@gpu' }, async ({ page }) => {
+    const errors = errorsOf(page), asked = [];
+    await routeFixture(page);
+    // Registered after the fixture, so it answers first. 2 s is longer than the first wait of a refusal without Retry-After.
+    await page.route(/\/terrain\/13\//, route => {
+        asked.push([route.request().url(), Date.now()]);
+        if (asked.length > 1) return route.fallback();
+        return route.fulfill({ status: 429, headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'Retry-After', 'retry-after': '2' } });
+    });
+    await page.goto(`/trailview.html${DOWN}`);
+    await page.waitForFunction(() => window.trailView, null, { timeout: 60_000 });
+    await page.evaluate(() => window.trailView.waitForIdle());
+    const [[refused, at]] = asked, again = asked.find(([url], i) => i > 0 && url === refused);
+    expect(again[1] - at).toBeGreaterThanOrEqual(2000);
+    const { drawn, failed } = await page.evaluate(() => window.trailView.stats());
+    expect(drawn).toBeGreaterThan(0);
+    expect(failed).toBe(0);
+    expect(errors).toEqual([]);
+});
+
 /**
  * The audit of the frame: no violation of a stamp at any level that the frame draws, one level per
  * lake, no river that rises downstream, and neighbouring nodes stamp the same texels.

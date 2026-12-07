@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { worldPixel } from '../../planner/layers/mercator';
 import { BUDGETS } from '../budget';
 import { anchorAt, UNITS } from '../frame/space';
@@ -94,6 +94,52 @@ describe('the page pools', () => {
         expect(await pages.body(5, 2, 2)).toBeDefined();
         expect(byFetch.stored({ level: 6, x: 4, y: 4 })).not.toBe('no');
         expect(tiles.fetched).toEqual(['5/1/2', '5/2/2']);
+    });
+
+    it('make the pages under a tile that failed again from it once it comes, each drawing until its replacement is ready', async () => {
+        const tiles = source(13), fetch = tiles.fetch, ex = anchor.whole[0] + anchor.part[0], ey = anchor.whole[1] + anchor.part[1];
+        const tx = Math.floor(ex / size(13)), ty = Math.floor(ey / size(13)), eyeTile = `13/${tx}/${ty}`;
+        // The ground's relief reads the level-14 pages of the tile too: they synthesize while it fails.
+        const nodes = [...wanted, ...[0, 1, 2, 3].map(q => ({ level: 14, x: 2 * tx + (q & 1), y: 2 * ty + (q >> 1) }))].sort((a, b) => a.level - b.level);
+        let failing = true, later = 0;
+        tiles.fetch = async (z, x, y) => {
+            if (failing && `${z}/${x}/${y}` === eyeTile) throw new Error('A tile failed.');
+            return fetch(z, x, y);
+        };
+        const start = Date.now();
+        vi.spyOn(Date, 'now').mockImplementation(() => start + later);
+        onTestFinished(() => void vi.restoreAllMocks());
+        const pages = new Pages(tiles, { stored: 400, synth: 600 }, BOUNDS, () => {});
+        const inside = nodes.filter(({ level, x, y }) => level > 13 && `13/${x >> (level - 13)}/${y >> (level - 13)}` === eyeTile);
+        const from = new Map<object, number>(), uploaded = new Set<string>(), early: string[] = [];
+        const frames = async () => {
+            for (let i = 0; i < 300 && (i === 0 || !pages.idle); i++) {
+                const levels = inside.map(node => pages.drawing(node)?.level ?? -1), work = pages.update(nodes, anchor);
+                for (const { page, stored } of work.syntheses) {
+                    from.set(page, stored);
+                    // A synthesis reads the raw stored page of its ancestor, which an earlier frame uploaded.
+                    const { level, x, y } = page.node, ancestor = key({ level: stored, x: x >> (level - stored), y: y >> (level - stored) });
+                    if (!uploaded.has(ancestor)) early.push(`${key(page.node)} from ${ancestor}`);
+                }
+                for (const { page } of work.uploads) uploaded.add(key(page.node));
+                // No page under the tile draws coarser than in the frame before.
+                expect(inside.filter((node, k) => (pages.drawing(node)?.level ?? -1) < levels[k])).toEqual([]);
+                await new Promise(resolve => setTimeout(resolve));
+            }
+        };
+        await frames();
+        const synthesized = () => [...pages.pages.values()].filter(page => page.kind === 'synth' && inside.some(node => key(node) === key(page.node)));
+        expect(synthesized().map(page => from.get(page))).toContain(13);
+        // Every wait of the failed tile ends.
+        failing = false;
+        later = 120_000;
+        await frames();
+        expect(pages.idle).toBe(true);
+        expect(inside.filter(node => node.level === 14).every(node => pages.pages.get(key(node))?.kind === 'stored')).toBe(true);
+        expect(synthesized().length).toBeGreaterThan(0);
+        expect(synthesized().every(page => from.get(page) === 14)).toBe(true);
+        expect(early).toEqual([]);
+        expect([...pages.pages.values()].filter(page => page.replaced !== undefined)).toEqual([]);
     });
 
     it('fill the holes from one coarse tile, then load the tile under the eye, then the nearer tiles first', async () => {
