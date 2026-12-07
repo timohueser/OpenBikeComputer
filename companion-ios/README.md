@@ -100,6 +100,18 @@ On a device, accept the Local Network alert (Settings › Privacy & Security ›
   generated and ignored. Edit the web planner sources (`builder/web/src/lib/planner/`).
 - The Rust store client builds and decodes the v4 frames; Swift checks only the record framing.
 - The Terminus glyphs are a copy of the firmware's; `PixelTextTests` fails when the copy drifts.
+- Each request of `OBCPlanner` goes through `retryingRefusals`
+  (`Packages/OBCKit/Sources/OBCPlanner/Refusal.swift`): a 429 or 503 waits as `Retry-After`
+  says, else 1, 2, 4 and 8 s, the rule of the web app. The waits outlast a 10 s block of the
+  Cloudflare rate rule, which has no `Retry-After`. Pass only a request that is safe to repeat.
+  MapLibre fetches and retries its own tiles, so tiles do not go through it.
+- URLSession resume data is good for one task, so only the first try of an offline download
+  uses it.
+- An offline map reads its objects from the pool that `bundle.json` names (`objects_url`), and
+  only the files of the download service from its job. The app reads one bundle format, so a new
+  one ships with the follower.
+- Compare a Commons thumbnail by its canonical URL (`PlaceContent.swift`), never the raw
+  `thumburl`: Commons names either media host and adds a tracking query.
 
 ## Decisions
 
@@ -116,6 +128,9 @@ On a device, accept the Local Network alert (Settings › Privacy & Security ›
   `obcPlannerSource` passes it to the map views. `OfflinePlanner` connects installed releases
   to native routing, search and map files. Offline maps are in Settings, with a shortcut in
   the map menu of the planner.
+- A firmware install request names the receipt of its upload (store, object and revision), so
+  the device confirms that exact package. A lost receipt needs a fresh upload, and the app never
+  resends an install request whose reply was lost: the rider checks the device.
 - OBCKit declares macOS only so that host tooling can compile and test it. The app is
   iPhone-only.
 - Personal signing stays out of git, so a fresh clone builds for the simulator with no setup.
