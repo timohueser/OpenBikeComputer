@@ -85,21 +85,21 @@ describe("static documents", () => {
     });
 
     it("does not let an older failed read evict the refreshed catalog", async () => {
-        let rejectOld!: (cause: Error) => void;
-        globalThis.fetch = (() => new Promise<Response>((_, reject) => { rejectOld = reject; })) as typeof fetch;
+        let answerOld!: (response: Response) => void;
+        globalThis.fetch = (() => new Promise<Response>(resolve => { answerOld = resolve; })) as typeof fetch;
         const host = await freshHost();
         const old = host.catalog();
         const refused = expect(old).rejects.toThrow(/unavailable/);
         globalThis.fetch = serve({ [PLANNER]: planner("b"), [release("b")]: EXAMPLE });
         const refreshed = await host.catalog({ refresh: true });
-        rejectOld(new Error("offline"));
+        answerOld(new Response("", { status: 500 }));
         await refused;
         await expect(host.catalog()).resolves.toBe(refreshed);
         expect(urls).toEqual([PLANNER, release("b")]);
     });
 
     it("does not pin a failed request", async () => {
-        let status = 503;
+        let status = 500;
         globalThis.fetch = (async (input: RequestInfo | URL) => {
             urls.push(String(input));
             return status === 200
