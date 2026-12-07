@@ -106,7 +106,7 @@ use obc_route::RouteCache;
 
 use com::com_task;
 use input_plane::{input_task, CHORDS, EXECUTOR_HP, GESTURES};
-use ls021_flpr::{launch_flpr, relaunch_flpr, FlprError, Frame64, Ls021Flpr};
+use ls021_flpr::{launch_flpr, relaunch_flpr, Frame64, Ls021Flpr};
 use map_plane::{run_map_recovery, show_boot_fault, MapDisplay};
 
 // The debug-sensor and telemetry stream behind `debug-uart`. `BufferedUarte` keeps RX DMA armed
@@ -421,17 +421,24 @@ async fn spawn_usb_stack(spawner: Spawner, usb_p: embassy_nrf::Peri<'static, emb
 ///
 /// It must seed the firmware revision, because the EP0 device-info request serves it and "an
 /// update is available" compares against it. With `forget_on`, a card without a rollback reserve
-/// forgets `previous`; safe mode passes none, so it never takes Previous away.
+/// forgets `previous`; safe mode passes none, so it never takes Previous away. No ride loop takes
+/// an install request here, so the link refuses one with the detail of the screen it serves.
 async fn spawn_map_recovery_usb(
     spawner: Spawner,
     usb_p: embassy_nrf::Peri<'static, embassy_nrf::peripherals::USBHS>,
     settings_store: &mut settings::RramSettingsStore,
     forget_on: Option<&'static obc_storage::flat::FlatStore<flat_store::FlatCard>>,
 ) -> Option<arena::UsbGuard> {
+    use obc_link::flat::wire::detail::busy;
     dfu::seed_firmware_revision(settings_store);
-    if let Some(flat) = forget_on {
-        dfu::forget_previous_without_reserve(settings_store, flat);
-    }
+    let refusal = match forget_on {
+        Some(flat) => {
+            dfu::forget_previous_without_reserve(settings_store, flat);
+            busy::MAP_RECOVERY
+        }
+        None => busy::SAFE_MODE,
+    };
+    link_control::refuse_installs(refusal);
     // No ride loop, map render or route search exists on this boot path. Pre-grant the arena guard
     // so the first post-FORMAT map upload gets the same double-buffer DMA path as a mounted boot.
     let stage = arena::claim_usb(obc_app::TransferReady::recovery_boot()).ok();
@@ -676,7 +683,6 @@ async fn main(_spawner: Spawner) {
     info!("obc-fw-nrf54l {=str}+{=str}", env!("CARGO_PKG_VERSION"), env!("OBC_FW_GIT"));
 
     let reset_reas = board::take_reset_reason!();
-    #[cfg_attr(not(feature = "debug-uart"), allow(unused_variables))]
     let restart = fault::take(reset_reas);
 
     // LED1 heartbeat — a liveness blink visible before looking at the panel. (LED0's pin carries
@@ -785,7 +791,8 @@ async fn main(_spawner: Spawner) {
 
             // Launch the FLPR (copy the blob, arm the control block, wait for ALIVE), with one full
             // relaunch retry on failure, because a cold-boot race deserves a second attempt. A launch
-            // that still fails is a failed boot: there is no panel to paint a fault screen on.
+            // that still fails is a failed boot on an update under trial, so the ladder rolls a bad
+            // update back. Otherwise the device runs on without its panel, as after one lost in a ride.
             let launched = match launch_flpr().await {
                 Ok(()) => Ok(()),
                 Err(e) => {
@@ -793,17 +800,20 @@ async fn main(_spawner: Spawner) {
                     relaunch_flpr().await
                 }
             };
-            match launched {
-                Ok(()) => info!("obc-fw-nrf54l: FLPR alive — LS021 panel backend up; init-black then COM"),
-                Err(FlprError::BadMagic) => {
-                    defmt::error!("FLPR: control-block magic mismatch (memory-map drift) — resetting");
+            let degraded = match launched {
+                Ok(()) => {
+                    info!("obc-fw-nrf54l: FLPR alive — LS021 panel backend up; init-black then COM");
+                    false
+                }
+                Err(e) if dfu::on_trial() => {
+                    defmt::error!("FLPR: boot launch failed ({}) on an update under trial — resetting", e);
                     board::reset()
                 }
-                Err(FlprError::NoBoot) => {
-                    defmt::error!("FLPR: no alive stamp (didn't boot / can't reach shared RAM) — resetting");
-                    board::reset()
+                Err(e) => {
+                    defmt::error!("FLPR: boot launch failed ({}) — running without the panel", e);
+                    true
                 }
-            }
+            };
 
             // SAFETY: sole references to FB and ROW_DIFF. The map plane's frame and panel pair own
             // them for the rest of the program and never alias them.
@@ -813,8 +823,10 @@ async fn main(_spawner: Spawner) {
             let mut panel = Ls021Flpr::new(diff);
             // Datasheet Initial #0: an INTB-framed all-black frame (a zeroed FB is black) while COM
             // is still held `Lo`. Then wait T4 of at least 30 µs before COM starts.
-            panel.push_frame(&frame).await;
-            Timer::after_micros(50).await;
+            if !degraded {
+                panel.push_frame(&frame).await;
+                Timer::after_micros(50).await;
+            }
 
             // The shared `InputPlane`: `input_task` recognises and animates the bulge under this
             // lock, and the map plane composites it into a partial overlay push. Written in place,
@@ -844,7 +856,7 @@ async fn main(_spawner: Spawner) {
                 push_fails: 0,
                 consec_relaunches: 0,
                 relaunch_repaint: false,
-                degraded: false,
+                degraded,
                 _gate_bus: gate_bus,
                 _src_bus: src_bus,
             };
@@ -1101,6 +1113,7 @@ async fn main(_spawner: Spawner) {
             flat,
             route_cache,
             nav,
+            restart.after_fault(),
             &mut led,
             backlight,
             buzzer,

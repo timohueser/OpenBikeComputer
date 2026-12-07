@@ -157,6 +157,16 @@ pub enum ReviewStatus {
     Failed(NavigatorError),
 }
 
+/// A fault restart's Resume of the route the cut ride followed, which no rider asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AutoResume {
+    Off,
+    /// Waits for the card's checkpoint and, for an accepted plan, a fresh fix.
+    Waiting,
+    /// The Resume went out; its answer decides whether the rider is told.
+    Issued,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CheckpointChange {
     pub expected: Option<NavigatorCheckpoint>,
@@ -195,6 +205,7 @@ pub(super) struct ReviewState {
     pub recovery_seen: bool,
     pub owed: bool,
     pub latest_origin: Option<ReviewOrigin>,
+    pub(crate) auto_resume: AutoResume,
 }
 impl ReviewState {
     pub const fn new() -> Self {
@@ -217,6 +228,7 @@ impl ReviewState {
             recovery_seen: false,
             owed: false,
             latest_origin: None,
+            auto_resume: AutoResume::Off,
         }
     }
 }
@@ -839,9 +851,12 @@ impl crate::App {
         self.navigator.review.after = AfterCheckpoint::Selected;
     }
 
-    /// A rider-requested recovery read. Executors reuse their existing route index for this read.
+    /// A rider-requested recovery read, or a fault restart's own. Executors reuse their existing
+    /// route index for this read.
     pub fn requested_assistant_resume(&self) -> Option<PayloadFingerprint> {
-        (self.ui.find.action == crate::find_place::Action::Resume
+        let auto = self.navigator.review.auto_resume == AutoResume::Waiting
+            && self.assistant_checkpoint().is_some_and(|c| c.selection || self.fresh_position().is_some());
+        ((self.ui.find.action == crate::find_place::Action::Resume || auto)
             && self.assistant_review_status() == ReviewStatus::ResumeAvailable
             && self.active_route_index().is_none())
         .then(|| self.assistant_checkpoint().map(|c| c.route))
@@ -852,6 +867,20 @@ impl crate::App {
     pub fn prepare_assistant_resume(&mut self, route: Option<&obc_route::RouteReader>) {
         if self.requested_assistant_resume().is_none() {
             return;
+        }
+        let review = &mut self.navigator.review;
+        if review.auto_resume == AutoResume::Waiting {
+            review.auto_resume = AutoResume::Issued;
+            // A plain selection has no measured place on its route, so the rider's selection comes
+            // back as it was, wherever they are now.
+            if let (Some(checkpoint), Some(_)) = (review.checkpoint, route) {
+                if checkpoint.selection {
+                    review.status = ReviewStatus::Accepted;
+                    self.navigator.following.active_route = Some(checkpoint.route.object);
+                    self.ui.map_dirty = true;
+                    return;
+                }
+            }
         }
         self.ui.find.action = crate::find_place::Action::None;
         self.ui.map_dirty = true;
@@ -884,6 +913,30 @@ impl crate::App {
             trustworthy: !matched.off_route,
         };
         self.resume_assistant(origin);
+    }
+
+    /// After a fault restart, Resume the route the ride followed once its checkpoint is read.
+    pub(crate) fn auto_resume_route(&mut self) {
+        self.navigator.review.auto_resume = AutoResume::Waiting;
+    }
+
+    /// Settle a fault restart's Resume. `true` once, when it ended without the route.
+    pub(crate) fn settle_auto_resume(&mut self) -> bool {
+        let review = &mut self.navigator.review;
+        let failed = match review.auto_resume {
+            AutoResume::Off => return false,
+            // The rider chose a route meanwhile, or the Resume landed.
+            _ if self.navigator.following.active_route.is_some() => false,
+            // The ride followed nothing.
+            AutoResume::Waiting if review.recovery_seen && review.checkpoint.is_none() => false,
+            AutoResume::Waiting => return false,
+            AutoResume::Issued if matches!(review.status, ReviewStatus::Saving | ReviewStatus::Unresolved) => {
+                return false
+            }
+            AutoResume::Issued => true,
+        };
+        review.auto_resume = AutoResume::Off;
+        failed
     }
 
     pub fn assistant_needs_recovery(&self) -> bool {
@@ -926,7 +979,9 @@ impl crate::App {
         } else {
             let first = !self.navigator.review.recovery_seen;
             self.navigator.offer_checkpoint(store, checkpoint);
-            let offer = first && self.assistant_review_status() == ReviewStatus::ResumeAvailable;
+            let offer = first
+                && self.assistant_review_status() == ReviewStatus::ResumeAvailable
+                && self.navigator.review.auto_resume == AutoResume::Off;
             if first && self.navigator.review.recovery_seen {
                 self.catalogs.note_store_moved();
             }

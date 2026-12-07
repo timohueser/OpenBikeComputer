@@ -64,11 +64,15 @@ with `obc ios-host`; see [`companion-ios/README.md`](../companion-ios/README.md)
   screenshots or fixtures to `assets/`.
 - A named `obc sim` scenario supplies its own track and rejects a second one.
 - A headless `--png` run must not write the developer's settings file, and never opens audio.
+- A headless map frame closes the map's icon query and draws again before it writes the PNG. A
+  pass may step that bounded query only after a frame has stated the panel size, so one render
+  alone shows only its first batch.
 - `obc test -p obc-bench` runs the unit tests only. The golden gate is the `bench-golden`
   section. A pure refactor leaves `sim/bench/golden.txt` untouched. After an intended change
   of rendering or of a cache, regenerate it with
   `cargo run -p obc-bench --release -- --write-golden sim/bench/golden.txt` in the same pull
-  request, and state the reason.
+  request, and state the reason. When two open changes both move it, the second to merge
+  regenerates it on the combined code.
 - The feeder talks to the J-Link serial port of the development kit, not to the device's USB.
   The firmware must have the `debug-uart` feature, which replaces the real sensors.
 - The feeder sends a place search to Nominatim only on a press of Search, never for

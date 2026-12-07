@@ -1412,11 +1412,20 @@ impl<'d> embassy_usb_driver::Bus for Bus<'d> {
             ep_addr.index()
         );
 
+        // ===== OpenBikeComputer fork: upstream's data toggle fix =====
+        // Clearing a halt resets the data toggle to DATA0 (USB 2.0 §9.4.5), halted or not, and the
+        // core leaves that to software. The host resets its own side, so without this the receiver
+        // drops the next packet as a retransmission whenever this side's toggle is DATA1.
+        let reset_toggle = !stalled && has_data_toggle(st, ep_addr);
+
         match ep_addr.direction() {
             Direction::Out => {
                 critical_section::with(|_| {
                     regs.doepctl(ep_addr.index()).modify(|w| {
                         w.set_stall(stalled);
+                        if reset_toggle {
+                            w.set_sd0pid_sevnfrm(true);
+                        }
                     });
                 });
 
@@ -1426,6 +1435,9 @@ impl<'d> embassy_usb_driver::Bus for Bus<'d> {
                 critical_section::with(|_| {
                     regs.diepctl(ep_addr.index()).modify(|w| {
                         w.set_stall(stalled);
+                        if reset_toggle {
+                            w.set_sd0pid_sevnfrm(true);
+                        }
                     });
                 });
 
@@ -1459,6 +1471,10 @@ impl<'d> embassy_usb_driver::Bus for Bus<'d> {
 
         let regs = self.instance.regs;
         let st = self.instance.state;
+        // ===== OpenBikeComputer fork: upstream's data toggle fix =====
+        // A new configuration or alternate setting resets the data toggle to DATA0 (USB 2.0
+        // §9.1.1.5).
+        let reset_toggle = enabled && has_data_toggle(&st, ep_addr);
         match ep_addr.direction() {
             Direction::Out => {
                 critical_section::with(|_| {
@@ -1472,6 +1488,9 @@ impl<'d> embassy_usb_driver::Bus for Bus<'d> {
 
                     regs.doepctl(ep_addr.index()).modify(|w| {
                         w.set_usbaep(enabled);
+                        if reset_toggle {
+                            w.set_sd0pid_sevnfrm(true);
+                        }
                     });
 
                     // Whatever was staged belongs to the connection that just went away (or to the
@@ -1520,6 +1539,9 @@ impl<'d> embassy_usb_driver::Bus for Bus<'d> {
                         // the host to see unexpected empty packets.
                         if enabled {
                             w.set_snak(true);
+                        }
+                        if reset_toggle {
+                            w.set_sd0pid_sevnfrm(true);
                         }
                     });
 
@@ -2221,6 +2243,13 @@ fn to_eptyp(ep_type: EndpointType) -> vals::Eptyp {
         EndpointType::Bulk => vals::Eptyp::BULK,
         EndpointType::Interrupt => vals::Eptyp::INTERRUPT,
     }
+}
+
+/// OpenBikeComputer fork: whether software owns this endpoint's data toggle. A control endpoint
+/// takes it from the transfer stage, and on an isochronous one the same bit selects frame parity.
+fn has_data_toggle(st: &State<'_>, ep_addr: EndpointAddress) -> bool {
+    st.ep_alloc_get(ep_addr.direction(), ep_addr.index())
+        .is_some_and(|ep| matches!(ep.ep_type, EndpointType::Bulk | EndpointType::Interrupt))
 }
 
 /// Calculates MPSIZ value for EP0, which uses special values.

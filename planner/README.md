@@ -48,7 +48,8 @@ obc data deploy tiles
 (`obc data serve prod`) and keeps one previous build for a rollback.
 [`tools/vps/README.md`](../tools/vps/README.md) describes the machine. `deploy tiles` runs
 `wrangler deploy` to production. Both act on production: do not run one without the owner's
-request, and never run two publications or deployments at the same time.
+request, and never run two publications or deployments at the same time. During a flood,
+Cloudflare can stand in front of the planner server: [the shield](../tools/vps/README.md#the-shield).
 
 ## Gotchas
 
@@ -65,6 +66,20 @@ request, and never run two publications or deployments at the same time.
 - Only `obc data deploy tiles` applies `wrangler.toml`. A Worker pasted in the dashboard has no
   rate-limit binding and applies no limit, and a `workers.dev` route bypasses the firewall
   rules of the zone.
+- On the free plan, the Cloudflare rate rule can name only the path, so it counts every proxied
+  host of the zone. Its block lasts 10 s and carries no `Retry-After` and no CORS headers. The
+  web and iPhone clients wait 1, 2, 4 and 8 s to outlast it; keep the two rules alike.
+- The routing service drops a request when its client leaves; search and downloads work on. So
+  the gate of the follower holds their slot until they answer, or an abort-and-resend loop gets
+  past it.
+- The one-way, cycleway and barrier rules live in `obc_places::routing::access`
+  (`host/obc-places/src/routing/access.rs`). The device map graph reads them too, so a change
+  there changes device routes and the OBCM maps.
+- The category in `search/place-kinds.json` is presentation only. The search and place-tile
+  builds read only the union of its kinds, so a category can be split without a data release.
+- Content that a client reads and no service reads changes with the `revision` of its layer
+  (`host/obc-data-steps/src/planner/`), not its format, so the services start the old and the new
+  release alike. The web deploy and the data publish must then land together.
 - `planner-service` and `obc-data` build in two separate cargo calls on the VPS. One call would
   unify their features.
 - The work folder of `router-build` must be on a disk, not tmpfs. A killed bake leaves
@@ -98,3 +113,10 @@ request, and never run two publications or deployments at the same time.
   caches a missing object for five minutes only, because a release gets its objects before it
   goes live.
 - The local tile server gives the same bytes as the Worker; `tiles/test/worker.test.mjs` holds it.
+- A release names `areas`, boxes near the outlines of its areas, beside `bounds`. Route, facts
+  and search cells are written only for cells of the bounds that meet an area, and clients test a
+  cell against the areas. Boxes, not a cell list, because every page load fetches the catalogue.
+- The phone reads the objects of an offline map from the object pool that `bundle.json` names.
+  The download service serves only the files that it writes for one selection, so it is not in
+  the path of every object
+  ([#4224](https://github.com/timohueser/OpenBikeComputer/pull/4224)).
