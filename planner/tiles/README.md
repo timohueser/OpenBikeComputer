@@ -97,7 +97,7 @@ Create two: one near the expected monthly spend and one at five times that figur
 Create the rule in Security > WAF > Rate limiting rules. The free plan allows one rule, counted per
 IP address and Cloudflare location over 10 seconds, with a 10 second block. Its expression can
 name only the path, so it counts the requests to every host of the zone that Cloudflare proxies:
-`tiles.`, `maps.`, `updates.` and `contact.`. The Pro plan can name the host, and has two rules.
+the site, `tiles.`, `maps.`, `updates.` and `contact.`. The Pro plan can name the host, and has two rules.
 
 | Field | Value |
 | --- | --- |
@@ -106,8 +106,11 @@ name only the path, so it counts the requests to every host of the zone that Clo
 | Requests per 10 seconds | 700 |
 | Action | Block for 10 seconds |
 
-The limit lets two riders behind one address, such as an office or a phone network, open
-TrailView at the same time ([measured](https://github.com/timohueser/OpenBikeComputer/pull/4441)).
+A first TrailView open with a cold browser cache is about 420 requests: 313 to `tiles.`, 90 to the
+site and 19 to `maps.` ([measured](https://github.com/timohueser/OpenBikeComputer/pull/4473)). So
+700 lets one rider behind an address, such as an office or a phone network, open TrailView, and a
+second rider who opens it in the same 10 seconds reaches the block. The site files are immutable, so a
+later open asks the site for none of them.
 A blocked request never starts the Worker, so Cloudflare does not bill it. The web app and the
 phone wait and try again after a refusal, longer than a block lasts, so a rider over the limit
 waits and sees no hole. A browser sees the block as a network error, because the block has no CORS
