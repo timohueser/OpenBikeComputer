@@ -38,8 +38,8 @@
   "juniper": { "model": "dwarf-juniper", "leaf": "needleleaved", "cover": "shrub", "elevation": [1600, 2600], "weight": 4, "evergreen": true }
  },
  "ground": {
-  "bracken": {},
-  "fern": {},
+  "bracken": { "on": ["shrub"] },
+  "fern": { "on": ["tree"] },
   "bilberry": {},
   "alpine-flowers": {},
   "mat-grass": { "on": ["grass"], "height": [0.15, 0.35], "share": 0.15 },
