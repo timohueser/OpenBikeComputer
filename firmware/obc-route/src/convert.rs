@@ -603,8 +603,8 @@ fn emit_densified(enc: &mut Encoder, sink: &mut dyn ByteSink, prev: Option<Cand>
             return Ok(1);
         }
     };
-    let dlon = (c.lon - prev.lon) as i64;
-    let dlat = (c.lat - prev.lat) as i64;
+    let dlon = i64::from(c.lon) - i64::from(prev.lon);
+    let dlat = i64::from(c.lat) - i64::from(prev.lat);
     let mut emitted = 0u32;
     let max_dist = dlon.abs().max(dlat.abs());
     if max_dist > MAX_SEGMENT_UDEG {

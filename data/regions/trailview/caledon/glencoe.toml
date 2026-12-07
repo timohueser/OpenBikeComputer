@@ -1,0 +1,6 @@
+name = "TrailView caledon: Glen Coe"
+kind = "box"
+# west, south, east, north
+box = [-5.23, 56.61, -4.68, 56.83]
+countries = ["GB"]
+time_zone = "Europe/London"

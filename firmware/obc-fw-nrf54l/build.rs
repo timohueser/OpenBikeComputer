@@ -24,8 +24,9 @@ use std::process::Command;
 /// 96-byte control block's struct layout stays hand-mirrored in the `.rs` and `.c`, guarded by the
 /// twin size asserts and the boot magic.
 mod contract {
-    /// M33 SRAM base: the fixed origin the carve is measured from.
-    pub const SRAM_BASE: usize = 0x2000_0000;
+    /// Where the M33's linked `RAM` starts: one past the failed-boot word at the bottom of SRAM,
+    /// which no image links, so no startup code zeroes it.
+    pub const RAM_BASE: usize = obc_dfu::LINKED_RAM_START as usize;
     /// Top of the carve, which is not the physical SRAM top: the datasheet reserves the last 704 B
     /// for the VPR saved context and ProtectedRAM/KMU, and the BLE CRACEN path may use
     /// ProtectedRAM, so the whole top 4 KB page is left unmapped rather than shared with them.
@@ -45,13 +46,13 @@ mod contract {
     // The sizes are the image's own, and `assert_semmc_blob_metadata` re-derives them from the
     // vendored bytes at build time, so a blob update that changes the footprint fails the build.
 
-    /// Code region the host reserves and zeroes before copying the image in. The vendored image is
-    /// 13,636 B; the tail is zero-init.
+    /// Code region the host reserves and zeroes before copying the image in. The larger vendored
+    /// image is 14,432 B; the tail is zero-init.
     pub const SEMMC_CODE_BYTES: usize = 15_360;
     /// The firmware's own exec/data RAM, immediately above the code region.
     pub const SEMMC_EXEC_DATA_BYTES: usize = 1_536;
-    /// The virtual register interface: the 140-byte `NRF_SP_EMMC_Type` register block the M33
-    /// drives the peripheral through, in a 512 B page.
+    /// The virtual register interface: the `NRF_SP_EMMC_Type` register block the M33 drives the
+    /// peripheral through (156 bytes in v1.0.0), in a 512 B page.
     pub const SEMMC_VRI_BYTES: usize = 512;
     /// VRI offset from the carve base = code + exec/data.
     pub const SEMMC_VRI_OFFSET: usize = SEMMC_CODE_BYTES + SEMMC_EXEC_DATA_BYTES;
@@ -133,7 +134,7 @@ MEMORY
     SEMMC_STAGE : ORIGIN = {SEMMC_STAGE_BASE:#010X}, LENGTH = {stage_kb}K   /* staged sEMMC blob — armer→boot handoff (obcu-update.md §3) */
     BOOT_STATE  : ORIGIN = {BOOT_STATE_BASE:#010X}, LENGTH = 4K    /* DFU boot-state handoff page (obcu-update.md §2) */
     SETTINGS    : ORIGIN = {SETTINGS_BASE:#010X}, LENGTH = 4K    /* persistent settings page — top of RRAM */
-    RAM         : ORIGIN = {SRAM_BASE:#010X}, LENGTH = {ram_kb}K   /* M33 .data/.bss/stack */
+    RAM         : ORIGIN = {RAM_BASE:#010X}, LENGTH = {ram_len:#X} /* M33 .data/.bss/stack, above the failed-boot word */
     /* Reserved for the FLPR (not linked by the M33; see the generated flpr.ld):
          SEMMC    {SEMMC_RAM_BASE:#010X} .. {FLPR_RAM_BASE:#010X}  ({semmc_kb}K)  sEMMC soft-peripheral image (INITPC = {SEMMC_RAM_BASE:#010X}, VRI at +{SEMMC_VRI_OFFSET})
          FLPR_RAM {FLPR_RAM_BASE:#010X} .. {CONTROL_ADDR:#010X}  ({flpr_kb}K)   FLPR display image + stack (INITPC = {FLPR_RAM_BASE:#010X})
@@ -149,11 +150,18 @@ PROVIDE(__semmc_stage_base = ORIGIN(SEMMC_STAGE));
 /* Base of the app slot, where the armer's rollback snapshot reads the running image
    from (memory-mapped; RRAM is XIP-readable). The linker map stays the only address authority. */
 PROVIDE(__app_slot_base = ORIGIN(FLASH));
+/* The fault record (src/fault.rs) and, in debug-uart images, the `fault early` flag: not zeroed
+   at startup, and below the stack, where the bootloader's stack does not reach, so they survive
+   every reset the firmware or the watchdog causes. */
+SECTIONS
+{{
+    .fault_record (NOLOAD) : ALIGN(4) {{ KEEP(*(.fault_record)) }} > RAM
+}} INSERT BEFORE .uninit;
 ",
         app_len = SEMMC_STAGE_BASE - APP_SLOT_BASE,
         app_kb = (SEMMC_STAGE_BASE - APP_SLOT_BASE) / 1024,
         stage_kb = SEMMC_STAGE_LEN / 1024,
-        ram_kb = (SEMMC_RAM_BASE - SRAM_BASE) / 1024,
+        ram_len = SEMMC_RAM_BASE - RAM_BASE,
         semmc_kb = SEMMC_CARVE_BYTES / 1024,
         flpr_kb = (CONTROL_ADDR - FLPR_RAM_BASE) / 1024,
         shared_kb = (SRAM_TOP - CONTROL_ADDR) / 1024,
@@ -246,8 +254,8 @@ const CMD_RUN_FRAME: u32 = {CMD_RUN_FRAME:#010X};
 
 /// The vendored sEMMC image's path, relative to the crate root. `src/semmc.rs` `include_bytes!`s
 /// the same file; this script reads it only to cross-check the carve against the image's own
-/// metadata header.
-const SEMMC_BLOB: &str = "vendor/semmc/semmc_firmware_v0.1.1.bin";
+/// metadata header and the image against the bytes the bootloader runs.
+const SEMMC_BLOB: &str = "vendor/semmc/semmc_firmware_v1.0.0.bin";
 
 /// Emit the sEMMC half of [`contract`] into `$OUT_DIR/semmc_contract.rs`, after checking the
 /// constants against the vendored image's own metadata header. The carve, the `memory.x` RAM shrink
@@ -260,12 +268,12 @@ fn emit_semmc_contract(manifest: &Path, out: &Path) {
     let bytes =
         fs::read(&blob).unwrap_or_else(|e| panic!("cannot read the vendored sEMMC image {}: {e}", blob.display()));
     assert_semmc_blob_metadata(&bytes);
-    // The armer must be able to stage this exact image for the bootloader: the header line plus the
-    // blob must fit the RRAM stage carve. This is the same check the arm path makes on the device.
+    // The armer stages this image for the bootloader, and a bootloader in the field runs one
+    // image only. An app that moves its own driver to another image must keep these bytes for the
+    // stage.
     assert!(
-        bytes.len() + obc_dfu::blobstage::STAGE_HEADER_LEN <= SEMMC_STAGE_LEN,
-        "sEMMC image ({} B) + stage header does not fit the {SEMMC_STAGE_LEN} B SEMMC_STAGE carve",
-        bytes.len()
+        obc_dfu::blobstage::encode_stage_header(&bytes).is_some(),
+        "the vendored sEMMC image is not the one obc-boot runs (obc_dfu::blobstage::STAGED_IMAGE_*)"
     );
     assert!(
         obc_dfu::blobstage::sp_geometry(&bytes, SEMMC_CARVE_BYTES).is_some(),

@@ -166,6 +166,45 @@ def corine(path, bounds, classes):
 
 
 class MaterialTest(unittest.TestCase):
+    def test_sar_planina_keeps_native_classes_and_masks_both_ascii_background_values(self):
+        from tools.trailview import sar_planina
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / "object"
+            with zipfile.ZipFile(archive, "w") as package:
+                package.writestr("survey/sharas2lc.txt", "ncols 4\nnrows 1\nxllcorner 470000\nyllcorner 4620000\n"
+                                 "cellsize 10\nNODATA_value -9999\n-9999 -32768 5 6\n")
+            with rasterio.open(sar_planina.unpack(archive, root / "survey.tif")) as src:
+                self.assertEqual(src.crs.to_epsg(), 32634)
+                self.assertEqual(src.transform, Affine(10, 0, 470000, 0, -10, 4620010))
+                self.assertEqual(src.read(1, masked=True).tolist(), [[None, None, 5, 6]])
+
+    def test_finnish_wetlands_require_national_wetland_and_compatible_cover(self):
+        tile = sources.Tile(Affine(10, 0, 1000, 0, -10, 2000), 10, None, None, None)
+        classes = {"land-cover-fi": [43, 41, 44, 65535, 45, 42, 41],
+                   "wetlands-fi": [11, 1, 1, 1, 12, 12, 13]}
+        cover = ["marsh", "marsh", "marsh", "marsh", "forest", "inland-water", "marsh"]
+        expected = ["marsh", "bog", "marsh", "marsh", "forest", "inland-water", "marsh"]
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(tempfile, "tempdir", work):
+            files = {}
+            for name, row in classes.items():
+                path = Path(work) / f"{name}.tif"
+                scale = 2 if name == "land-cover-fi" else 1
+                pixels = np.repeat(row, 2 // scale).reshape(1, -1)
+                with rasterio.open(path, "w", driver="GTiff", width=pixels.size, height=1, count=1, dtype="uint16",
+                                   crs="EPSG:3857", transform=tile.transform * Affine.scale(scale)) as dst:
+                    dst.write(pixels.astype("uint16"), 1)
+                files[name] = {path.name: path}
+            steps = sources.chain("material", GROUND, VOCABULARY, files.get, [19, 60, 31, 70])
+            material = np.zeros((tiles.TILE, tiles.TILE), np.uint8)
+            material[0, :2 * len(cover)] = np.repeat([M[name] for name in cover], 2)
+            for step in steps:
+                material = step(material, tile)
+            self.assertEqual(material[0, :2 * len(cover)].tolist(), np.repeat([M[name] for name in expected], 2).tolist())
+            del files["land-cover-fi"]
+            self.assertFalse(sources.chain("material", GROUND, VOCABULARY, files.get, [19, 60, 31, 70]))
+
     def test_the_corine_values_are_the_clc_codes_of_the_grid_codes(self):
         entry = next(entry for entry in GROUND["material"]["sources"] if entry["source"] == "corine-land-cover")
         self.assertEqual(entry["values"], {str(n): str(clc) for n, clc in enumerate(CLC, 1)})

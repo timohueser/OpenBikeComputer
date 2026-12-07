@@ -65,6 +65,7 @@ enum Hold {
 enum NavFailure {
     Exhausted,
     NoPath,
+    Read,
 }
 
 #[derive(Clone, Copy)]
@@ -186,6 +187,32 @@ struct Args {
     freeze: bool,
     /// One mutually-exclusive DFU fixture state for headless snapshots.
     dfu: Option<DfuSeed>,
+    /// Headless `--png` only: draw safe mode in this state instead of the app.
+    safe_mode: Option<SafeSeed>,
+}
+
+/// The `--safe-mode` states, each a picture of the screen the board draws before the app exists.
+#[derive(Clone, Copy)]
+enum SafeSeed {
+    Crash,
+    Reverted,
+    Unread,
+    Connected,
+    Usb,
+}
+
+impl SafeSeed {
+    fn screen(self) -> obc_app::fault::SafeMode {
+        use obc_app::fault::{Computer, SafeCause, SafeMode};
+        let receiving = obc_app::screen::MapTransfer::Receiving { received_kib: 120_000, total_kib: 400_000 };
+        match self {
+            SafeSeed::Crash => SafeMode::new(SafeCause::Crashed, 4, "v1.4.0", Some("v1.3.2"), Computer::NoCable),
+            SafeSeed::Reverted => SafeMode::new(SafeCause::Reverted, 4, "v1.3.2", None, Computer::NoCable),
+            SafeSeed::Unread => SafeMode::new(SafeCause::RevertFailed, 5, "0.1.0+e0b4316", None, Computer::NoCable),
+            SafeSeed::Connected => SafeMode::new(SafeCause::BackHeld, 1, "v1.4.0", Some("v1.3.2"), Computer::Connected),
+            SafeSeed::Usb => SafeMode::new(SafeCause::Crashed, 4, "v1.4.0", Some("v1.3.2"), Computer::Map(receiving)),
+        }
+    }
 }
 
 impl Default for Args {
@@ -236,6 +263,7 @@ impl Default for Args {
             inject: None,
             freeze: false,
             dfu: None,
+            safe_mode: None,
         }
     }
 }
@@ -371,7 +399,8 @@ fn parse_nav_failure(s: &str, flag: &str) -> Result<NavFailure, String> {
     match s {
         "exhausted" => Ok(NavFailure::Exhausted),
         "nopath" => Ok(NavFailure::NoPath),
-        _ => Err(format!("{flag} needs exhausted|nopath")),
+        "mapread" => Ok(NavFailure::Read),
+        _ => Err(format!("{flag} needs exhausted|nopath|mapread")),
     }
 }
 
@@ -395,7 +424,12 @@ fn parse_warning(s: &str) -> Result<obc_app::Alerts, String> {
             "compass" | "imu" => obc_app::Alert::NoCompass,
             "storage" => obc_app::Alert::StorageLost,
             "rec" | "record" => obc_app::Alert::RecordingFailed,
-            _ => return Err("--inject warning tokens: gps|altimeter|compass|storage|rec".into()),
+            "settings" => obc_app::Alert::SettingsNotSaved,
+            "restarted" => obc_app::Alert::Restarted,
+            "route" => obc_app::Alert::RouteNotRestored,
+            _ => {
+                return Err("--inject warning tokens: gps|altimeter|compass|storage|rec|settings|restarted|route".into())
+            }
         });
     }
     Ok(alerts)
@@ -406,8 +440,6 @@ fn parse_ble(s: &str) -> Result<BleSeed, String> {
     for part in s.split('+') {
         match part {
             "connected" => seed.link = obc_app::BleLink::Connected,
-            // The radio parked with the rider's switch on: the board's USB cable interlock.
-            "off" => seed.link = obc_app::BleLink::Off,
             "paired" => seed.paired = true,
             _ if part.starts_with("passkey=") && seed.passkey.is_none() => {
                 seed.passkey = Some(
@@ -417,11 +449,7 @@ fn parse_ble(s: &str) -> Result<BleSeed, String> {
                         .ok_or("--ble passkey needs 0..=999999")?,
                 );
             }
-            _ => {
-                return Err(
-                    "--ble needs connected or off, paired, and/or passkey=N joined by + (N is 0..=999999)".into()
-                )
-            }
+            _ => return Err("--ble needs connected, paired, and/or passkey=N joined by + (N is 0..=999999)".into()),
         }
     }
     Ok(seed)
@@ -432,6 +460,8 @@ fn parse_ble(s: &str) -> Result<BleSeed, String> {
 const INJECT_FORMS: &str = "--inject needs nav-fail=KIND|detour-fail=KIND|upload=ID|upload-replace=ID|\
      trip-upload=N|map-transfer=receiving:RECEIVED/TOTAL|map-transfer=installed|map-transfer=failed:KIND|\
      warning=LIST|bond-clear=confirmed|restart|failed";
+
+const SAFE_FORMS: &str = "--safe-mode needs crash|reverted|unread|connected|usb";
 
 /// The `--inject map-transfer` forms, stated once.
 const MAP_TRANSFER_FORMS: &str =
@@ -629,6 +659,16 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<Args, Strin
                 });
             }
             "--dfu" => a.dfu = Some(parse_dfu(&it.next().ok_or("--dfu needs a value")?)?),
+            "--safe-mode" => {
+                a.safe_mode = Some(match it.next().ok_or(SAFE_FORMS)?.as_str() {
+                    "crash" => SafeSeed::Crash,
+                    "reverted" => SafeSeed::Reverted,
+                    "unread" => SafeSeed::Unread,
+                    "connected" => SafeSeed::Connected,
+                    "usb" => SafeSeed::Usb,
+                    _ => return Err(SAFE_FORMS.into()),
+                });
+            }
             "--inject" => a.inject = Some(parse_injection(&it.next().ok_or("--inject needs a value")?)?),
             other if other.starts_with('-') => return Err(format!("unexpected option: {other}")),
             other => {
@@ -843,6 +883,7 @@ fn nav_error(kind: NavFailure) -> obc_route::NavError {
     match kind {
         NavFailure::Exhausted => obc_route::NavError::Exhausted,
         NavFailure::NoPath => obc_route::NavError::NoPath,
+        NavFailure::Read => obc_route::NavError::Read,
     }
 }
 
@@ -1054,7 +1095,7 @@ Device state:
   --lang LANG             UI language: en|de|fr|es
   --stat-fields LIST      Comma-separated Statistics field ids
   --physical              Use saved physical-size calibration in the GUI
-  --ble STATE             connected|off|paired|passkey=N (join independent facts with +)
+  --ble STATE             connected|paired|passkey=N (join independent facts with +)
   --sensors MODE          demo|screen
 
 Scripted snapshots:
@@ -1077,6 +1118,7 @@ Scripted snapshots:
   --dfu STATE             scan=KIND|progress=KIND|installing=KIND|
                           error=ERR|confirmed=VERSION|failed=WHY[:VERSION]
   --freeze                Show the live recalculation freeze over the map
+  --safe-mode STATE       Draw safe mode: crash|reverted|unread|connected|usb
 
 Other:
   -h, --help              Print this help
@@ -1761,17 +1803,45 @@ fn main() {
         }
 
         peak_runtime.finish(&mut app);
-        let panorama = peak_runtime.panorama();
-        let t0 = std::time::Instant::now();
+        let size = (args.width as f32, args.height as f32);
+        let mut t0 = std::time::Instant::now();
         let mut stats = map_file::render_frame(
             &mut app,
             &mut scratch,
             &mut fb,
             scene,
-            panorama,
-            (args.width as f32, args.height as f32),
+            peak_runtime.panorama(),
+            size,
             device_rgb888,
         );
+        // A frame states the panel size, and only then may a pass step the map's bounded icon
+        // query. Close it as the device's next passes would, and draw the frame again.
+        if app.map_icons_pending() {
+            let clock = obc_app::device_core::PassClock { ride: replay_clock, ui: InputClock(script_now) };
+            settle_at(
+                &mut host,
+                &mut session,
+                &mut app,
+                &mut stores,
+                map.planner_map(),
+                &mut *elev,
+                &mut platform,
+                clock,
+            );
+            session.sync(&app, stores.routes);
+            let route = obc_host_core::frame::active_route(&session, stores.routes);
+            let scene = obc_host_core::frame::Scene { reader: &reader, route: route.as_ref() };
+            t0 = std::time::Instant::now();
+            stats = map_file::render_frame(
+                &mut app,
+                &mut scratch,
+                &mut fb,
+                scene,
+                peak_runtime.panorama(),
+                size,
+                device_rgb888,
+            );
+        }
         stats.render_us = t0.elapsed().as_micros() as u32;
         peak_runtime.note_frame_presented(&app);
         if diagnostics.enabled() {
@@ -1817,6 +1887,9 @@ fn main() {
             stats.poly_rings,
             obc_render::MAX_FRAME_RINGS,
         );
+        if let Some(seed) = args.safe_mode {
+            seed.screen().draw(&mut fb, args.width as i32, args.height as i32, device_rgb888);
+        }
         if let Err(e) = write_png(&fb, args.scale, path) {
             eprintln!("{e}");
             std::process::exit(1);
@@ -2045,6 +2118,7 @@ mod cli_tests {
             "--ble",
             "--hold",
             "--freeze",
+            "--safe-mode",
             "--sensors",
             "--dfu",
             "--inject",

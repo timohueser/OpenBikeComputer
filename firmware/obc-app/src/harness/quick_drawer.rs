@@ -362,13 +362,14 @@ fn a_sheet_recesses_a_menu_base_and_leaves_a_map_base_alone() {
     let mut f = Frames::new();
     let _ = app.ui.stack.push(Screen::Menu(crate::screen::MenuScreen::new())); // a chrome base
     assert!(matches!(app.top_screen(), Screen::Menu(_)));
+    // A corner of the page below the sheet's reach. The sheet is parchment too, so a count of
+    // parchment could not tell the page from the sheet.
+    let corner = (1, 118);
     let bare = render_120(&mut app, &bytes);
-    let bare_parchment = bare.count(parchment);
-    assert!(bare_parchment > 0, "the menu is drawn on parchment");
+    assert_eq!(bare.get(corner.0, corner.1), parchment, "the menu is drawn on parchment");
 
     chord(&mut app, &mut f, Button::Up, Button::Select, 1_000);
     let recessed = render_120(&mut app, &bytes);
-    // The sheet is parchment too, so an undimmed menu could only have *more* of it under one. It
-    // has less: the page behind the sheet went through the dim LUT.
-    assert!(recessed.count(parchment) < bare_parchment, "the menu page under the sheet has receded");
+    // The page behind the sheet went through the dim LUT.
+    assert_ne!(recessed.get(corner.0, corner.1), parchment, "the menu page under the sheet has receded");
 }

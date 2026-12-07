@@ -15,7 +15,12 @@ use std::vec::Vec;
 use core::cell::{Cell, RefCell};
 
 use super::device::BlockDevice;
-use super::layout::{BLOCK, PAGE_BLOCKS};
+use super::layout::{
+    body_len, catalog_gate, slot_block, slot_header_block, BLOCK, CATALOG, ENTRY_CAPACITY, PAGE_BLOCKS, SLOTS,
+    SLOT_BLOCKS, SUPERBLOCK,
+};
+use super::raw::{crc32, put_u32, u16_at};
+use super::{catalog, journal, superblock};
 
 /// Where a power cut lands relative to one media operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -127,6 +132,42 @@ impl SparseDisk {
     /// The durable image of one block: what a reboot would see.
     pub fn block(&self, lba: u64) -> [u8; BLOCK] {
         self.durable.borrow().get(&lba).copied().unwrap_or([0; BLOCK])
+    }
+
+    /// Makes every checksum on the card agree with the bytes it covers: both superblock copies, both
+    /// catalog gates with the bodies they certify, and each journal slot. A fuzzer damages a card and
+    /// then calls this, so that the damage reaches the checks behind the checksums.
+    pub fn reseal(&self) {
+        let stamp = |lba: u64, at: usize, crc: u32| {
+            let mut block = self.block(lba);
+            put_u32(&mut block, at, crc);
+            self.install(lba, &block);
+        };
+        for lba in SUPERBLOCK {
+            stamp(lba, superblock::CRC_OFFSET, crc32(&self.block(lba)[..superblock::CRC_OFFSET]));
+        }
+        for (copy, first) in CATALOG.into_iter().enumerate() {
+            let gate = catalog_gate(copy);
+            let entries = u16_at(&self.block(gate), catalog::GATE_ENTRY_COUNT_OFFSET).min(ENTRY_CAPACITY as u16);
+            let mut body = obc_crc::Crc32::new();
+            for (index, chunk) in (0..body_len(entries)).step_by(BLOCK).enumerate() {
+                let len = (body_len(entries) - chunk).min(BLOCK);
+                body.update(&self.block(first + index as u64)[..len]);
+            }
+            stamp(gate, catalog::GATE_BODY_CRC_OFFSET, body.finalize());
+            stamp(gate, catalog::GATE_CRC_OFFSET, crc32(&self.block(gate)[..catalog::GATE_CRC_OFFSET]));
+        }
+        for slot in 0..SLOTS {
+            let header = self.block(slot_header_block(slot));
+            if header[..4] != journal::MAGIC {
+                continue;
+            }
+            let mut digest = journal::header_digest(&header);
+            for block in 0..SLOT_BLOCKS {
+                digest.update(&self.block(slot_block(slot) + block));
+            }
+            stamp(slot_header_block(slot), journal::CRC_OFFSET, digest.finalize());
+        }
     }
 
     /// Places durable bytes without counting an operation: the state a scenario starts from, so a

@@ -6,14 +6,19 @@
 use core::fmt::Write as _;
 
 use embedded_graphics::prelude::Point;
-use obc_render::{rect, text::Font, text::TextAlign, Surface};
+use obc_render::{rect, text::text_width, text::Font, text::TextAlign, Surface};
 
 use crate::input::Gesture;
 use crate::peak_view::{runtime::Status, PeakViewProfile};
 use crate::Msg;
 
 use super::vocab::spinner::Spinner;
-use super::{palette, vocab::fmt::distance_short, vocab::marquee::fit, Ctx, Render, Transition};
+use super::{
+    palette,
+    vocab::fmt::{distance_short, spaced_unit},
+    vocab::marquee::fit,
+    Ctx, Render, Transition,
+};
 
 const FULL_Q4: i32 = 360 * 4;
 const HALF_Q4: i32 = FULL_Q4 / 2;
@@ -82,7 +87,7 @@ impl PeakViewScreen {
 
     pub fn tick_timers(&mut self, now_ms: u32, w: i32, h: i32) -> super::ScreenTick {
         if matches!(self.status, Status::Waiting | Status::Unavailable) {
-            self.spin.tick_at_cadence(now_ms, w, h, 166)
+            self.spin.tick_working(now_ms, w, h)
         } else {
             super::ScreenTick::idle()
         }
@@ -251,10 +256,11 @@ fn bearing_x(bearing: u16, center: u16, w: i32, fov: i32) -> Option<i32> {
 fn visible_indices(profile: &PeakViewProfile, heading: u16) -> heapless::Vec<usize, 64> {
     let mut indices: heapless::Vec<_, 64> =
         (0..profile.peaks.len()).filter(|i| peak_is_visible(profile, *i, heading)).collect();
-    indices.sort_unstable_by_key(|i| {
-        let peak = &profile.peaks[*i];
+    let key = |i: usize| {
+        let peak = &profile.peaks[i];
         (bearing_delta_q4(peak.azimuth_q4, heading), peak.distance_m, peak.lat, peak.lon)
-    });
+    };
+    crate::sort::sort_unstable_dyn(&mut indices, &|a, b| key(*a).cmp(&key(*b)));
     indices
 }
 
@@ -309,10 +315,11 @@ fn angle_y(profile: &PeakViewProfile, angle_q4: i16, bottom: i32) -> i32 {
 /// Show every name that fits. Apparent elevation breaks collisions; selection does not rearrange labels.
 fn annotation_indices(profile: &PeakViewProfile, heading: u16, w: i32) -> heapless::Vec<usize, 64> {
     let mut indices = visible_indices(profile, heading);
-    indices.sort_unstable_by_key(|i| {
-        let peak = &profile.peaks[*i];
+    let key = |i: usize| {
+        let peak = &profile.peaks[i];
         (core::cmp::Reverse(peak.score), peak.distance_m, peak.lat, peak.lon)
-    });
+    };
+    crate::sort::sort_unstable_dyn(&mut indices, &|a, b| key(*a).cmp(&key(*b)));
     let x = |i: usize| {
         bearing_x(profile.peaks[i].azimuth_q4, heading, w, profile.horizontal_fov_q4())
             .unwrap_or(0)
@@ -381,23 +388,40 @@ fn draw_ledger(cv: &mut impl Surface, rx: &Render, profile: &PeakViewProfile, se
     };
 
     let info = rx.landmarks.peak_source == Some(peak.source) && rx.landmarks.has_content();
-    // The info disc takes two cells off the name.
-    let name_budget = ledger_budget - if info { 2 * Font::Label.char_width() as i32 } else { 0 };
+    // Select reads the summit's article: the key beside the name says so.
+    let mut name_budget = ledger_budget;
     if info {
-        cv.disc(Point::new(rx.w - 16, top + 17), 9, palette::WOOD);
-        cv.text("i", Point::new(rx.w - 16, top + 5), Font::Label, TextAlign::Center, palette::BAR_TEXT);
+        let read = rx.t(Msg::AssistantRead);
+        // The key holds the "i" disc and the word, measured in the rider's language.
+        let key_w = 30 + text_width(read, Font::Label) as i32 + 8;
+        let key = rect(rx.w - super::vocab::rows::ROW_X - key_w, top + 3, key_w, 29);
+        let ink = super::vocab::rows::raised(cv, key, true, super::vocab::rows::Guard::Press, 0.0);
+        let c = Point::new(key.top_left.x + 15, key.center().y);
+        cv.disc(c, 9, palette::WOOD);
+        cv.text_vcentered("i", c.x, (c.y - 9, 19), Font::Label, TextAlign::Center, palette::BAR_TEXT);
+        cv.text_vcentered(read, c.x + 15, (key.top_left.y, 29), Font::Label, TextAlign::Left, ink);
+        name_budget = key.top_left.x - 8 - 10;
     }
-    let name_row = rect(10, top + 5, rx.w - if info { 44 } else { 20 }, Font::Label.line_height() as i32);
-    let name = rx.marquee.fit(peak.name.as_str(), name_budget, Font::Label, Some(name_row));
-    cv.text(&name, Point::new(10, top + 5), Font::Label, TextAlign::Left, palette::INK);
+    let font = if text_width(peak.name.as_str(), Font::Body) as i32 <= name_budget { Font::Body } else { Font::Label };
+    let name_row = rect(10, top + 5, name_budget, font.line_height() as i32);
+    let name = rx.marquee.fit(peak.name.as_str(), name_budget, font, Some(name_row));
+    cv.text_vcentered(&name, 10, (top + 3, 29), font, TextAlign::Left, palette::INK);
     let mut details: heapless::String<40> = heapless::String::new();
     if let Some(meters) = peak.elevation_m {
         let elevation = libm::roundf(rx.settings.units.elev(meters as f32)) as i32;
-        let _ = write!(details, "{}{}  ", elevation, rx.settings.units.elev_label());
+        let _ = write!(details, "{} {}  ", elevation, rx.settings.units.elev_label());
     }
-    let distance = distance_short(peak.distance_m, rx.settings.units);
+    let distance: heapless::String<12> = spaced_unit(&distance_short(peak.distance_m, rx.settings.units));
     let _ = write!(details, "{}  {}", distance, cardinal(peak.azimuth_q4));
-    cv.text(&details, Point::new(10, top + 34), Font::Label, TextAlign::Left, palette::SUBTEXT);
+    let font = if text_width(&details, Font::Label) as i32 <= ledger_budget { Font::Label } else { Font::Caption };
+    cv.text_vcentered(
+        &details,
+        10,
+        (top + 34, Font::Label.line_height() as i32),
+        font,
+        TextAlign::Left,
+        palette::SUBTEXT,
+    );
 }
 
 fn cardinal(azimuth_q4: u16) -> &'static str {

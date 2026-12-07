@@ -2,11 +2,12 @@ import { expect, it } from 'vitest';
 import { createPropertyExpression, v8, type StylePropertySpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { LineLayerSpecification, Map } from 'maplibre-gl';
 import { gradeBands } from './grade-data';
+import { PLANNER_LINES } from './map-style';
 import { syncWays, wayLegend } from './way-layers';
 
-/** A map with a road layer and a label layer of the basemap; `layers` are the style layers in their order. */
+/** A map with a road layer, the lines of the planner and a label layer; `layers` are the style layers in their order. */
 function fakeMap() {
-    const layers: LineLayerSpecification[] = [{ id: 'roads' }, { id: 'labels', type: 'symbol' }] as unknown as LineLayerSpecification[];
+    const layers: LineLayerSpecification[] = [{ id: 'roads' }, { id: PLANNER_LINES }, { id: 'labels', type: 'symbol' }] as unknown as LineLayerSpecification[];
     const sources: Record<string, unknown> = {};
     const map = {
         getLayer: (id: string) => layers.find(layer => layer.id === id), removeLayer: (id: string) => { layers.splice(layers.findIndex(layer => layer.id === id), 1); },
@@ -31,7 +32,7 @@ it('gives the steepness the flat band and the climb bands of the elevation profi
     }
     const { map, layers } = fakeMap();
     syncWays(map, 'https://tiles.test/ways.json', { layer: 'steepness', hiking: false, theme: 'light' });
-    expect(layers.map(layer => layer.id)).toEqual(['roads', 'ways', 'labels']);
+    expect(layers.map(layer => layer.id)).toEqual(['roads', 'ways', PLANNER_LINES, 'labels']);
     expect(layers[1].filter).toBeUndefined();
     const drawn = [0, 1, 2, 3, 4, 5].map(slope => colour(layers[1], { slope }));
     expect(new Set(drawn).size).toBe(6);
@@ -47,7 +48,7 @@ it('gives the Hiking profile the hiking grades and each other profile the MTB gr
 it('draws the trails only, each on a casing, with the hiking grades in the three sign colours and the MTB grades from S3 as S3+', () => {
     const { map, layers, sources } = fakeMap();
     syncWays(map, 'https://tiles.test/ways.json', { layer: 'trail-grade', hiking: true, theme: 'light' });
-    expect(layers.map(layer => layer.id)).toEqual(['roads', 'ways-casing', 'ways', 'labels']);
+    expect(layers.map(layer => layer.id)).toEqual(['roads', 'ways-casing', 'ways', PLANNER_LINES, 'labels']);
     expect(layers.slice(1, 3).map(layer => layer.filter)).toEqual(Array(2).fill(['==', ['get', 'trail'], true]));
     const sac = (value?: number) => colour(layers[2], value === undefined ? { mtb: 2 } : { sac: value });
     expect([0, 1, 2, 3, 4, 5, 6].map(sac)).toEqual([0, 0, 1, 1, 2, 2, 2].map(index => [sac(1), sac(2), sac(4)][index]));
@@ -60,6 +61,6 @@ it('draws the trails only, each on a casing, with the hiking grades in the three
 
     // A layer that is off has no style layer; the source stays for the next one.
     syncWays(map, 'https://tiles.test/ways.json', null);
-    expect(layers.map(layer => layer.id)).toEqual(['roads', 'labels']);
+    expect(layers.map(layer => layer.id)).toEqual(['roads', PLANNER_LINES, 'labels']);
     expect(Object.keys(sources)).toEqual(['ways']);
 });

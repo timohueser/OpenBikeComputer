@@ -1,0 +1,6 @@
+name = "TrailView english-lowlands: Cotswolds"
+kind = "box"
+# west, south, east, north
+box = [-2.2, 51.7, -1.47, 52.15]
+countries = ["GB"]
+time_zone = "Europe/London"

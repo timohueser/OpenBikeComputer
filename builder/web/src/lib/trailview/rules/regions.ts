@@ -31,7 +31,8 @@ export interface Look {
     patches?: Partial<Record<string, Patch | null>>;
     /** The material whose paint a ledge of turf on exposed rock takes. */
     turf?: string;
-    materials?: Partial<Record<string, { colour?: string | Partial<Record<Season, string>>; satellite?: number; clumps?: number }>>;
+    /** `satellite`: the share of the satellite's hue that the paint keeps; `mosaic`: the share of the ground that takes the mosaic's own colour, under the paint. */
+    materials?: Partial<Record<string, { colour?: string | Partial<Record<Season, string>>; satellite?: number; clumps?: number; stones?: number; mosaic?: number }>>;
     lithology?: Partial<Record<string, { colour: string; banded?: true }>>;
     outcrops: number;
     turf_deg: number;
@@ -99,7 +100,8 @@ export interface GroundRule {
     off?: string[];
     height?: [number, number];
     share?: number;
-    own?: true;
+    /** False ties a model that keeps its own colour to the ground's. */
+    own?: boolean;
     clumped?: boolean;
 }
 
@@ -149,9 +151,10 @@ export interface Rows { model?: string; across_m: [number, number]; along_m: [nu
 
 /** The ground vocabulary of `materials.json`: a material or lithology code is its index. */
 export interface Vocabulary {
-    /** `clumps`: the share of ground in tussocks and low shrubs, 0 by default; `shrubs`: the share of its cover's shrubs that stand on it, 1 by default. */
-    materials: { id: string; cover: string; clumps?: number; shrubs?: number; tags?: string[]; rows?: Rows }[];
-    lithologies: { id: string; hardness: number }[];
+    /** `clumps`: the share of ground in tussocks and low shrubs, 0 by default; `stones`: the share strewn with loose stones, 0 by default; `shrubs`: the share of its cover's shrubs that stand on it, 1 by default. */
+    materials: { id: string; cover: string; clumps?: number; stones?: number; shrubs?: number; tags?: string[]; rows?: Rows }[];
+    /** `shows`: the share of its colour that rough ground over it shows (ground/look.wgsl), 0 by default. */
+    lithologies: { id: string; hardness: number; shows?: number }[];
 }
 
 /** The codes of the materials that a list names, each entry a cover, a material or `#tag`. */

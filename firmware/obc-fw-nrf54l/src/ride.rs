@@ -11,7 +11,6 @@ use embassy_futures::select::select5;
 use embassy_nrf::gpio::Output;
 use embassy_nrf::wdt;
 use embassy_time::{Instant, Timer};
-use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_graphics::prelude::{Point, Size};
 use embedded_graphics::primitives::Rectangle;
 use obc_app::App;
@@ -32,10 +31,10 @@ use crate::input_plane::{CHORDS, GESTURES, INPUT_HB_MS, INPUT_WAKE, LOOP_MS};
 use crate::map_plane::MapDisplay;
 use crate::{stackmeter, SharedSettings, SharedSettingsMutex};
 
-/// Watchdog period: 24 s of 32768 Hz ticks. It lives in `obc-dfu` because the bootloader must
-/// build the byte-identical WDT config to adopt this dog across a DFU install, and to pre-start the
-/// one a trial boot runs under.
-pub(crate) const WDT_TIMEOUT_TICKS: u32 = obc_dfu::WDT_TIMEOUT_TICKS;
+/// How long after the first frame on glass this boot keeps its firmware (`obcu-update.md` §4.1).
+/// Ten minutes, the owner's choice: three crashes within it of a start open safe mode, and an
+/// update is kept after it.
+const KEEP_AFTER_S: u64 = 600;
 /// Cap (ms) on the ride loop's event-driven sleep, about half the watchdog period, so an otherwise
 /// idle device still wakes to feed the dog.
 const WDT_FEED_CAP_MS: u32 = 12_000;
@@ -333,13 +332,25 @@ fn sensor_status_of(q: usize) -> obc_app::SensorStatus {
     obc_app::SensorStatus { phase, battery: s.battery, last_value_ms: s.last_value_ms }
 }
 
-/// Run one bounded planner step at the ride loop's shallow per-pass depth. The step's frame carries
+/// How long one pass keeps stepping a planner before the loop takes its turn. The pass's own work
+/// and the spinner's frame are then a small share of a plan, and a press waits no longer than
+/// this for the loop.
+const NAV_BURST_MS: u64 = 100;
+
+/// The gate of one burst of planner steps: open while nothing is staged, because the stage holds
+/// one step's output, and while the burst's time is not spent.
+pub(crate) fn nav_burst_gate() -> impl FnMut(&NavStageSink<'_>) -> bool {
+    let started = Instant::now();
+    move |sink| sink.appended == 0 && sink.patch_len == 0 && started.elapsed().as_millis() < NAV_BURST_MS
+}
+
+/// Run one burst of planner steps at the ride loop's shallow per-pass depth. The frame carries
 /// only the `Reader` view, the bounded staging sink and the planner's own shallow call tree; the
 /// emitter lives in the planner's slot. Everything long-running — the render, the input, the
-/// watchdog feed — runs between steps.
+/// watchdog feed — runs between bursts.
 ///
 /// Emitted OBCR bytes are staged in the arena and flushed through the flat store's sole writer
-/// between steps, so no card write happens inside the synchronous planner call.
+/// between bursts, so no card write happens inside the synchronous planner call.
 #[inline(never)]
 fn nav_step(
     map_src: &dyn obc_formats::io::ByteSource,
@@ -347,7 +358,6 @@ fn nav_step(
     map_cache: &MapCache,
     nav: &mut NavBuffers<'_>,
 ) -> NavStep {
-    let reader = Reader::new(map_src, map_tables, map_cache);
     // Only called while a `NavRun` is active, and a run is only created after the drain wrote the
     // planner, but the guard is what knows that, so ask it rather than assert it. An unwritten slot
     // answers the generic failure tier instead of stepping a planner nobody built.
@@ -356,7 +366,8 @@ fn nav_step(
         return NavStep { outcome: obc_route::Step::Failed(obc_route::NavError::NoPath), appended: 0, patch_len: 0 };
     };
     let mut sink = NavStageSink { stage: output, appended: 0, patch_len: 0 };
-    let outcome = planner.step(&reader, scratch, tiles, &mut *nav.elev, &mut sink);
+    let outcome =
+        planner.burst(map_src, map_tables, map_cache, scratch, tiles, &mut *nav.elev, &mut sink, nav_burst_gate());
     NavStep { outcome, appended: sink.appended, patch_len: sink.patch_len }
 }
 
@@ -385,11 +396,12 @@ fn nav_finish(
         (p.settles(), n, d)
     });
     let hw = stackmeter::rescan(now);
-    // `exhausted` is the range tier; `no-path` the generic one.
+    // `exhausted` is the range tier, `map-read` a failed card read, `no-path` the generic one.
     let outcome_str = match &result {
         Ok(_) => "ok",
         Err(obc_app::navigator::NavigatorError::Plan(NavError::NoPath)) => "no-path",
         Err(obc_app::navigator::NavigatorError::Plan(NavError::Exhausted)) => "exhausted",
+        Err(obc_app::navigator::NavigatorError::Plan(NavError::Read)) => "map-read",
         Err(obc_app::navigator::NavigatorError::Store) => "store",
         Err(obc_app::navigator::NavigatorError::SourceChanged) => "source-changed",
         Err(obc_app::navigator::NavigatorError::Workspace) => "workspace",
@@ -610,6 +622,8 @@ pub(crate) async fn run_app(
     // The router's resident half: the map's terrain, threaded from `main` and never a local. Its A*
     // table, tile cache and planner slot are the scratch arena's nav arm, claimed per search below.
     nav: NavResident,
+    // This boot follows a fault or a watchdog reset: a recovered ride continues with no press.
+    after_fault: bool,
     led: &mut Output<'static>,
     // The panel's brightness port, armed in `main` where the peripherals live. By value: this loop
     // is its only user, and it never returns.
@@ -623,7 +637,7 @@ pub(crate) async fn run_app(
     #[cfg(not(feature = "debug-uart"))] control: SensorControl<'static>,
 ) -> ! {
     // Native renderer colour → identity `Rgb565`; `FbDevice64` quantizes to RGB222 on store.
-    let color_fn = |c: u16| Rgb565::from(RawU16::new(c));
+    let color_fn = crate::map_plane::rgb565;
 
     // Sensor sources: two builds, and one `Sensors` either way, so the app cannot tell which.
     #[cfg(feature = "debug-uart")]
@@ -650,7 +664,8 @@ pub(crate) async fn run_app(
     ride_recorder.settle().await;
     let recovery_warning = ride_recorder.take_warning();
     if let Some(continuation) = ride_recorder.recovered_continuation() {
-        let _ = app.offer_recovered_ride(continuation);
+        let _ =
+            if after_fault { app.resume_recovered_ride(continuation) } else { app.offer_recovered_ride(continuation) };
     } else if let Some(damage) = ride_recorder.recovery_damage() {
         // The classified damage decides what the card may offer: a readable catalog earns the one
         // guarded exact removal, an unreadable one earns none at all.
@@ -711,12 +726,13 @@ pub(crate) async fn run_app(
     let mut prev_hold_p = 0.0f32;
     // Terrain samples taken this boot, only to throttle the `altfuse:` log line.
     let mut elev_fixes: u32 = 0;
-    // The DFU trial confirm is anchored at "first frame presented and card mounted", which is the
-    // first successful present below. A boot that cannot reach a presented frame never confirms, and
-    // the rollback fires next boot.
-    let mut trial_confirm_pending = true;
+    // The keep point: `KEEP_AFTER_S` after the first successful present below. A boot that never
+    // gets there leaves its failed-boot count standing.
+    let mut keep_due: Option<Instant> = None;
+    let mut kept = false;
     let mut requested_package = None;
     let mut cached_staged = None;
+    let mut dfu_scan = None;
 
     // The saved-sensor addresses last pushed to the central manager, so the reconcile below drives a
     // save or forget only on an actual change and a steady state never interrupts a live link. It
@@ -782,18 +798,10 @@ pub(crate) async fn run_app(
             defmt::info!("stack high-water {=usize} / {=usize} B (new peak)", hw, stackmeter::total());
         }
 
-        // The panel degraded for good, so drop to the heartbeat idle. This loop keeps feeding the
-        // watchdog: degraded is a deliberate terminal state, not a wedge, and an unfed dog would just
-        // boot-loop the device against a dead FLPR. Only a power cycle retries the panel.
+        // The panel degraded for good: a failed boot, which the bootloader counts.
         if display.degraded() {
-            defmt::error!("display degraded — heartbeat idle (ride loop stopped; power-cycle to retry)");
-            loop {
-                led.toggle();
-                if let Some(h) = wdt.as_mut() {
-                    h.pet();
-                }
-                Timer::after_millis(500).await;
-            }
+            defmt::error!("display degraded — resetting");
+            crate::board::reset();
         }
         // Feed the watchdog, gated on the input plane's heartbeat: this pass proves thread mode
         // alive and the stamp proves the recognizer alive, so either plane wedging stops the feed.
@@ -844,21 +852,20 @@ pub(crate) async fn run_app(
             exec.facts.raise_alerts(obc_app::Alert::StorageLost);
         }
 
-        // The sensor task publishes once GPS responds or its startup deadline passes. Map chips that
-        // are absent at that point to a dismissable warning; this is not a live-availability stream.
+        // The sensor task publishes once GPS responds or its startup deadline passes, then on every
+        // change. An absent chip raises its dismissable warning; a chip that answers clears it.
         #[cfg(not(feature = "debug-uart"))]
         if let Some(p) = consumer.take_presence() {
-            let mut w = obc_app::Alerts::NONE;
-            if !p.gps {
-                w.raise(obc_app::Alert::NoGps);
+            use obc_app::Alert;
+            for (present, alert) in
+                [(p.gps, Alert::NoGps), (p.altimeter, Alert::NoAltimeter), (p.compass, Alert::NoCompass)]
+            {
+                if present {
+                    exec.facts.clear_alerts(alert);
+                } else {
+                    exec.facts.raise_alerts(alert);
+                }
             }
-            if !p.altimeter {
-                w.raise(obc_app::Alert::NoAltimeter);
-            }
-            if !p.compass {
-                w.raise(obc_app::Alert::NoCompass);
-            }
-            exec.facts.raise_alerts(w);
         }
 
         // The BLE feeding half: everything that hands the app a value the pass below reads. The half
@@ -994,6 +1001,9 @@ pub(crate) async fn run_app(
                     let refusal = if app.recording() || ride_recorder.is_recording() {
                         crate::dfu::status("refused (is_tracking): a ride is recording -- finish it first");
                         Some(obc_app::DfuInstallError::Recording)
+                    } else if crate::dfu::unkept() {
+                        crate::dfu::status("refused (unkept): the running update is kept after ten minutes of use");
+                        Some(obc_app::DfuInstallError::NotKept)
                     } else if !flat.mode().writable() {
                         // The arm commits the rollback reserve, so a read-only store cannot arm.
                         crate::dfu::status("refused (no_card): the store is not writable");
@@ -1025,39 +1035,50 @@ pub(crate) async fn run_app(
                         ScanTarget::Card => None,
                         ScanTarget::Package(package) => Some(package),
                     };
-                    let result = {
-                        let mut store_guard = shared.lock().await;
-                        let SharedSettings { settings: settings_store, .. } = &mut *store_guard;
-                        crate::dfu::run_scan(flat, package, settings_store, &mut wdt)
-                    };
-                    // Park the validated ref for the confirm's install and answer the app with just
-                    // the report. A failed scan clears any prior ref, because the catalog may have
+                    // A new scan voids the ref an older one validated, because the catalog may have
                     // changed.
-                    let outcome = match result {
-                        Ok((report, staged)) => {
-                            cached_staged = Some(staged);
-                            DfuOutcome::ScanFinished { token, report }
-                        }
-                        Err(error) => {
-                            cached_staged = None;
-                            DfuOutcome::ScanFailed { token, error }
-                        }
-                    };
-                    RideExec::deliver(&mut exec.outcomes.dfu, outcome, "dfu");
+                    cached_staged = None;
+                    if let Err(error) = crate::dfu::begin_scan(flat, package, token, &mut dfu_scan) {
+                        RideExec::deliver(&mut exec.outcomes.dfu, DfuOutcome::ScanFailed { token, error }, "dfu");
+                    }
                 }
             }
         }
-
         // One lexical block owns the store guard. The settings save, the card reconcile, the
-        // per-frame sources and the map render all run under it, and the block's close is the
-        // guard's death — before the present phase below, so a BLE object operation waits behind at
-        // most the render and never the panel scan on top of it. The render runs while the reader
+        // per-frame sources, an update scan's step and the map render all run under it, and the
+        // block's close is the guard's death — before the present phase below, so a BLE object
+        // operation waits behind at most one scan step and the render, and never the panel scan on
+        // top of them. The render runs while the reader
         // borrows of the open handles are live, which is what keeps an upload or delete from
         // invalidating a reader mid-render.
         let (rendered, dirty_map, hold_p, next_wake_ms, immediate, store_held_us) = {
             let mut store_guard = shared.lock().await;
             let t_store = Instant::now();
             let SharedSettings { settings: settings_store } = &mut *store_guard;
+
+            // The update scan reads one bounded step per pass, so the spinner turns, Back reaches
+            // the app, and the dog is fed between steps. A scan the rider left is dropped here with
+            // nothing open.
+            if let Some(token) = dfu_scan.as_ref().map(|scanning| scanning.token) {
+                use obc_app::dfu::DfuOutcome;
+                if !app.dfu_scan_wanted(token) {
+                    dfu_scan = None;
+                } else if map_uploading {
+                    // The upload owns the card; the scan goes on when it ends.
+                } else if let Some(verdict) = crate::dfu::step_scan(flat, &mut dfu_scan) {
+                    // Park the validated ref for the confirm's install and answer the app with
+                    // just the report.
+                    let outcome = match verdict {
+                        Ok(staged) => {
+                            let report = crate::dfu::scan_report(settings_store, &staged);
+                            cached_staged = Some(staged);
+                            DfuOutcome::ScanFinished { token, report }
+                        }
+                        Err(error) => DfuOutcome::ScanFailed { token, error },
+                    };
+                    RideExec::deliver(&mut exec.outcomes.dfu, outcome, "dfu");
+                }
+            }
 
             // The bounded operations the previous pass decided. They run at the top of the store
             // phase because that is where the work they name lives: a catalog re-read must precede
@@ -2108,24 +2129,27 @@ pub(crate) async fn run_app(
                 app.merge_ble_settings(&settings_store.load().unwrap_or_default());
             }
 
-            // Persist settings the moment an edited value leaves the settings subtree: one in-place
-            // RRAM line, skipped when nothing is owed. The write is acknowledged back by revision, so
+            // Persist settings the moment an edited value leaves the settings subtree: one RRAM
+            // record, skipped when nothing is owed. The write is acknowledged back by revision, so
             // a failed one stays retryable and surfaces the advisory warning card.
             if let Some(effect) = exec.effects.settings.take() {
                 use obc_app::settings::{SettingsEffect, SettingsOutcome};
                 let outcome = match effect {
-                    SettingsEffect::PersistRevision { token, revision } => match settings_store.save(app.settings()) {
-                        Ok(()) => {
-                            // Push a changed GPS fix interval to the sensor task → it re-VALSETs the M10's rate.
-                            #[cfg(not(feature = "debug-uart"))]
-                            if app.settings().fix_interval_s != prev_interval {
-                                prev_interval = app.settings().fix_interval_s;
-                                control.set_rate(prev_interval);
+                    SettingsEffect::PersistRevision { token, revision, erase } => {
+                        let saved = settings_store.save(app.settings());
+                        match saved.and_then(|()| if erase { settings_store.erase_stale_settings() } else { Ok(()) }) {
+                            Ok(()) => {
+                                // Push a changed GPS fix interval to the sensor task → it re-VALSETs the M10's rate.
+                                #[cfg(not(feature = "debug-uart"))]
+                                if app.settings().fix_interval_s != prev_interval {
+                                    prev_interval = app.settings().fix_interval_s;
+                                    control.set_rate(prev_interval);
+                                }
+                                SettingsOutcome::Persisted { token, revision }
                             }
-                            SettingsOutcome::Persisted { token, revision }
+                            Err(error) => SettingsOutcome::PersistFailed { token, revision, error },
                         }
-                        Err(error) => SettingsOutcome::PersistFailed { token, revision, error },
-                    },
+                    }
                 };
                 RideExec::deliver(&mut exec.outcomes.settings, outcome, "settings");
             }
@@ -2176,6 +2200,7 @@ pub(crate) async fn run_app(
             let active = app.active_route_index();
             if active != prev_active {
                 let active_id = active.and_then(|i| app.route_ids().get(i).copied());
+                defmt::info!("route: active {}", active_id);
                 crate::flat_store::reconcile_route(flat, active_id);
                 prev_active = active;
             }
@@ -2537,6 +2562,18 @@ pub(crate) async fn run_app(
                     dirty.region = None;
                 }
             }
+            // The Map's icon query steps here, not in the render, so a parked map is drawn once when
+            // the query closes rather than once per step.
+            if app.map_icons_pending() && crate::flpr_mux::storage_admitted() {
+                let reader = Reader::new(flat_map, map_tables, map_cache);
+                let started = Instant::now();
+                while app.map_icons_pending() && started.elapsed().as_millis() < 10 {
+                    if app.prepare_map_icons(Some(&reader)) {
+                        dirty.map = true;
+                        dirty.region = None;
+                    }
+                }
+            }
             let review_pending = app.assistant_route_pending();
             if (find_loading_painted || review_pending) && find_can_prepare && crate::flpr_mux::storage_admitted() {
                 let reader = Reader::new(flat_map, map_tables, map_cache);
@@ -2892,20 +2929,22 @@ pub(crate) async fn run_app(
         }
 
         // Store tail: a second short guard for the store work that must follow the present. The
-        // trial confirm is anchored on a frame having reached glass, and the deferred ride save must
+        // keep point is anchored on a frame having reached glass, and the deferred ride save must
         // grind against an already-presented screen rather than delay it.
         let tail_held_us = {
             let mut store_guard = shared.lock().await;
             let t_tail = Instant::now();
             let SharedSettings { settings: settings_store } = &mut *store_guard;
 
-            // The DFU trial confirm, once, at the health anchor. A frame just landed on glass and the
-            // card mounted at boot, so if this boot is a trial, write `Idle { installed }` — the
-            // whole confirm — and hand the app the one-time "updated to vX" fact. A failed first
-            // present retries the anchor later, and an unconfirmed trial rolls back next boot.
-            if trial_confirm_pending && presented_ok {
-                trial_confirm_pending = false;
-                if let Some(installed) = crate::dfu::confirm_trial(settings_store) {
+            // The keep point, once: confirm a trial and hand the app the one-time "updated to vX"
+            // fact, register an image the page does not name, then clear the failed-boot count.
+            if !kept && presented_ok && keep_due.is_none() {
+                keep_due = Some(t_tail + embassy_time::Duration::from_secs(KEEP_AFTER_S));
+            }
+            if keep_due.is_some_and(|due| t_tail >= due) {
+                keep_due = None;
+                kept = true;
+                if let Some(installed) = crate::dfu::keep(settings_store) {
                     let confirmed =
                         obc_app::device_core::UpdateResult::Confirmed(obc_app::dfu::clamp(installed.fw_version_str()));
                     if exec.facts.note_update_result(confirmed).is_err() {
@@ -2913,6 +2952,7 @@ pub(crate) async fn run_app(
                         debug_assert!(false, "one boot, one update verdict");
                     }
                 }
+                crate::board::write_count(obc_dfu::count::CLEAR);
             }
 
             // The staged install arm, once, after the present. The "Installing update" card is on
@@ -3006,16 +3046,19 @@ pub(crate) async fn run_app(
         // "A search is live" is the app's fact, never the board's run handle: the mode is set when
         // the plan command drains and cleared by the answer, which brackets `nav_run` on both sides.
         let planning = app.core_mode() == obc_app::device_core::ModeState::Searching;
+        // Icon steps that storage blocks keep their due wake, which must not become a zero sleep.
+        let icons_blocked = app.map_icons_pending() && !crate::flpr_mux::storage_admitted();
         let animating = charging
             || planning
+            || icons_blocked
             || (pending_map_redraw && !ahead_loading_painted)
             || display.overlay_owed()
             || overlay_span.is_some();
-        // The app's deadline, plus the reasons to come straight back: the plan's `immediate`, and the
-        // executor's own `owed`. An outstanding store round trip takes the short animation cadence
-        // instead, because spinning at full speed against a commit that runs for hundreds of
-        // milliseconds would starve the task answering it.
-        let immediate = immediate || peak_view.busy();
+        // The app's deadline, plus the reasons to come straight back: the plan's `immediate`, the
+        // update scan's next step, and the executor's own `owed`. An outstanding store round trip
+        // takes the short animation cadence instead, because spinning at full speed against a
+        // commit that runs for hundreds of milliseconds would starve the task answering it.
+        let immediate = immediate || peak_view.busy() || dfu_scan.is_some();
         let visit_immediate = visit.immediate(&NAV_STORE_REPLY, immediate || exec.owed());
         let next_ms = if visit_immediate {
             Some(0)
@@ -3027,7 +3070,10 @@ pub(crate) async fn run_app(
             next_wake_ms
         };
         // Search steps already bound their work. Charging animation must not delay the next step.
-        let next_ms = if peak_view.busy() || app.ahead_preparing() { Some(0) } else { next_ms };
+        // A plan with an answer or a request in hand has its next burst ready; one that waits on
+        // the store keeps the animation cadence.
+        let next_ms =
+            if peak_view.busy() || app.ahead_preparing() || (planning && exec.owed()) { Some(0) } else { next_ms };
         // The debug-uart build keeps a 2 Hz floor, so streamed telemetry and zoom commands stay
         // responsive on an otherwise-quiet screen.
         #[cfg(feature = "debug-uart")]

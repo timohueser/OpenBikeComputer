@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "artifact": "sim/desktop/assets/grimsel-demo.obcm",
+  "obcm_version": 20,
+  "map": {
+    "bytes": 10084352,
+    "sha256": "0c19f80e88f22f1da365d62b4552bbb9c6c0e422e8def517f694e2014c45e0d1",
+    "format_upgrade": {
+      "input_sha256": "6aedecd2d20ba254fd8b4f37ee744afec125c19291571d997069af872ecf3c4f",
+      "input_obcm_version": 19,
+      "policy": "Only the header version byte changes. A v19 navigation section reads as v20 with every direction rideable, so the map carries no one-way rules or bike-blocking barriers until it is next packed from source."
+    }
+  },
+  "producer_commit": "e0a047c6c",
+  "obc_pack_sha256": "a73373000d77ec3ed7be073fd32d364b5557dca5be1647050de2e08025a48d68",
+  "source_packages": {
+    "assistant-osm": "c63f8846fd6a3bfadd7a315a647e288c5d6cf22caefa43ff339cc3950966c224",
+    "assistant-switzerland-content": "42a2f4986a77641753c99a91df8a3b419dd20cbf4ac1e35512a608a936434ebd",
+    "peak-content": "ff8d68fc279387b76a44d7924b9270f05abb7a842587e194a212db12d70aea22"
+  },
+  "bounds_lon_lat": [
+    8.26,
+    46.54,
+    8.37,
+    46.67
+  ],
+  "terrain": {
+    "bytes": 7807488,
+    "sha256": "2c46061b61a444df3b24350089551a38451a01a9729de062520458f0749ad9ab",
+    "policy": "Existing embedded OBCT3 surface reused byte for byte for contours, ascent and final embedding."
+  },
+  "landmarks": [
+    {
+      "qid": 666668,
+      "variants": 3,
+      "photo": false
+    },
+    {
+      "qid": 114357029,
+      "variants": 1,
+      "photo": false
+    }
+  ],
+  "peak_associations": [
+    {
+      "osm_node_id": 1372219824,
+      "name": "M\u00f6nch",
+      "variants": 4,
+      "photo": true
+    }
+  ],
+  "settlement_records": 3,
+  "command": "target/release/obc-pack PINNED/switzerland.osm.pbf builder/presets/schema.json OUTPUT.obcm --bbox 8.26,46.54,8.37,46.67 --terrain EXISTING-SURFACE.obcd --landmarks LANDMARKS/content.json --peaks PEAKS/peaks.json",
+  "embedding": "Terrain embedding uses the alignment and header writer from fixtures/build-map-package.sh grimsel-demo.",
+  "network": "No download during production: the pinned source packages, the Geofabrik extract and the land polygons were all read from the local caches."
+}

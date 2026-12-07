@@ -22,7 +22,7 @@ the root workspace.
 | `flat-device/` (`obc-flat-device`) | The real `obc-link` engine over a real flat store on a simulated card. | `src/lib.rs` |
 | `bench/` (`obc-bench`) | Fixed render scenes and route cases, gated against `golden.txt`. | `src/main.rs` |
 | `feeder/` (`obc-usb-host`) | A window that streams GPS, sensors and buttons to a board built with `debug-uart`. | `src/main.rs` |
-| [`m33-profile/`](m33-profile/README.md) (`obc-m33-profile`) | The render path as a bare-metal Cortex-M33 image, with an emulator that counts its instructions per stage and function. A standalone Cargo root. | `run.py` |
+| [`m33-profile/`](m33-profile/README.md) (`obc-m33-profile`) | The render path, the route planner and Peak View as bare-metal Cortex-M33 images, with an emulator that counts their instructions per stage and function. A standalone Cargo root. | `run.py`, `route.py`, `peak.py` |
 
 ## Run and test
 

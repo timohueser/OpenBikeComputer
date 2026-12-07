@@ -3,13 +3,14 @@
 //! The nRF54L has no SD host controller. Nordic ships one as a soft peripheral: a small
 //! position-independent RISC-V image that the FLPR (the VPR00 coprocessor) executes, turning six
 //! GPIOs into a 4-bit SD bus. The M33 fills in a register block, the VRI, that lives in the image's
-//! own RAM carve, and pokes VPR tasks; the FLPR does the clocking, CRC and framing. Measured on
-//! glass: 14.7 MB/s read (CMD18, 256 blocks, 32 MHz, 4-bit) and 8.2 MB/s write (CMD25, 21.3 MHz).
+//! own RAM carve, and pokes VPR tasks; the FLPR does the clocking, CRC and framing.
 //!
 //! The image is vendored at `vendor/semmc/`. Its carve is defined once in `build.rs`'s `contract`
 //! module, which emits the constants included below, shrinks the M33's RAM region to match, and
 //! cross-checks both against the image's own metadata header, so a blob update cannot silently
-//! mis-size the carve.
+//! mis-size the carve. `build.rs` also holds the image to the bytes that `obc-boot` runs: the DFU
+//! armer stages this image for the bootloader, whose driver speaks the same v1.0.0 register
+//! interface as this one.
 //!
 //! The public surface is the whole sequence and nothing below it: [`Semmc::start`] once per
 //! power-on, then `enter_storage_mode` and `leave_storage_mode` per handover, and the two transfer
@@ -32,30 +33,24 @@
 //! ## The barrier
 //!
 //! Every state change is fenced by one of the soft-peripheral `__XSBx` macros: write the host
-//! counter into `SPSYNC.AUX[0]`, trigger the matching VPR task (`__CSB` 17 for config, `__ASB` 18
-//! for action, `__SSB` 19 for stop), then spin until the firmware echoes the counter into `AUX[1]`.
+//! counter into `SPSYNC.AUX[0]`, trigger the matching VPR task (`__CSB` 20 for config, `__ASB` 21
+//! for action, `__SSB` 18 for stop), then spin until the firmware echoes the counter into `AUX[1]`.
 //! It takes about 2.2 µs. Start is task 16, and completion raises the VRI's
 //! `EVENTS_XFERCOMPLETE` or `ABORTED` plus VEVIF event 20, which is `VPR00_IRQn` (see
 //! [`on_vpr00_irq`]).
 //!
-//! ## The two blob warts, and the workarounds that beat them
+//! The task numbers are the image's default role map, and they are not arbitrary. The chip wires
+//! VPR00 tasks 16 to 19 to DPPIC00 channels 0 to 3, and the Bluetooth controller publishes on
+//! channels 1 and 3. The default map puts the config and action barriers on tasks with no DPPI
+//! path, the stop on task 18, leaves tasks 17 and 19 unused and subscribes none of the four, so
+//! nothing on the event router can reach the firmware. The map lives in `SPSYNC.DPPIMAP`; this
+//! driver leaves it zero, which the firmware reads as "use the default".
 //!
-//! The image's per-index transfer table is hard-coded to eMMC semantics, and data descriptors on
-//! indexes it thinks carry no data are ignored. Two SD commands fall in the gap:
-//!
-//! - CMD8: eMMC index 8 is `SEND_EXT_CSD`, a 512 B read, while SD's `SEND_IF_COND` is
-//!   response-only, so the host wait never completes. Deliver and abort: send it, wait about 3 ms
-//!   so the card's R7 reaches the wire, abandon the wait with `__SSB`, ack, continue. See
-//!   [`Semmc::cmd8_deliver_abort`].
-//! - CMD6: eMMC index 6 is `SWITCH`, an R1b with no data, while SD's `SWITCH_FUNC` streams a 64 B
-//!   status block that is then orphaned, which leaves the card stuck in `data`. Drain read: follow
-//!   it with a CMD17 at `NUMRETRIES = 0`, or the firmware's retry hunts for a second start bit
-//!   forever. The card ignores the CMD17, because it is illegal in `data`, while the firmware's
-//!   512 B read engine supplies exactly the clocks the orphaned block needs and lands it in our
-//!   buffer, where `byte16 & 0xF == 1` is the card's own High-Speed confirmation. See
-//!   [`Semmc::cmd6_high_speed`].
-//!
-//! Both disappear if Nordic ships a VRI data-phase override that beats the index table.
+//! An echo does not mean the firmware is ready for a start. When a config trigger reaches it at
+//! one of a few exact moments in the first microseconds after a close, it echoes the barriers and
+//! then does not take the start. The firmware raises `EVENTS_READYTOTRANSFER` for each start it
+//! accepts, so [`Semmc::cmd_start`] checks for that event and re-boots and reissues the command
+//! when it is missing.
 //!
 //! This module never panics and never waits without a deadline, and the deadline is reachable with
 //! no interrupts arriving at all, which is why [`Semmc::wait_completion`] is a bounded poll with an
@@ -64,7 +59,7 @@
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use defmt::warn;
+use defmt::{info, warn};
 use embassy_nrf::pac;
 use embassy_nrf::pac::gpio::vals::{Ctrlsel, Dir, Drive, Input, Pull};
 use embassy_time::{block_for, Duration, Instant};
@@ -76,12 +71,10 @@ include!(concat!(env!("OUT_DIR"), "/semmc_contract.rs"));
 
 /// Nordic's sEMMC image: position-independent RISC-V for the FLPR. `LicenseRef-Nordic-5-Clause`;
 /// see `vendor/semmc/README.md` for provenance and regeneration.
-static SEMMC_FW: &[u8] = include_bytes!("../vendor/semmc/semmc_firmware_v0.1.1.bin");
+static SEMMC_FW: &[u8] = include_bytes!("../vendor/semmc/semmc_firmware_v1.0.0.bin");
 
-/// The vendored image's bytes: what the DFU armer stages into the `SEMMC_STAGE` RRAM carve for the
-/// bootloader. The armer and this driver must agree on it, so both read this accessor rather than a
-/// second `include_bytes!`.
-pub fn firmware_image() -> &'static [u8] {
+/// The image, for the DFU armer to stage into the `SEMMC_STAGE` RRAM carve.
+pub fn image() -> &'static [u8] {
     SEMMC_FW
 }
 
@@ -98,17 +91,26 @@ const VRI_ENABLE: usize = 0x2C;
 const VRI_CFG_READYTOTRANSFER: usize = 0x30;
 const VRI_CFG_CLKFREQHZ: usize = 0x34;
 const VRI_CFG_BUSWIDTH: usize = 0x38;
-const VRI_CFG_NUMRETRIES: usize = 0x3C;
-const VRI_CFG_READDELAY: usize = 0x40;
-const VRI_CMD_CMD: usize = 0x44; // IDX | RESPTYPE << 16 | RESPPROC << 24
-const VRI_CMD_ARG: usize = 0x48;
-const VRI_CMD_RESPONSEADDR: usize = 0x4C;
-const VRI_CMD_RESPONSE0: usize = 0x50; // [4] processed response words, **LSW first** (law 3)
+const VRI_CFG_READDELAY: usize = 0x3C;
+const VRI_CMD_CMD: usize = 0x48; // IDX | RESPTYPE << 16 | RESPPROC << 24
+const VRI_CMD_ARG: usize = 0x4C;
+const VRI_CMD_RESPONSEADDR: usize = 0x50;
+const VRI_CMD_RESPONSE0: usize = 0x54; // [4] processed response words, **LSW first** (law 3)
 const VRI_DATA_BUFFERADDR: usize = 0x64;
 const VRI_DATA_BLOCKSIZE: usize = 0x68;
 const VRI_DATA_BLOCKNUM: usize = 0x6C;
-const VRI_STATUS: usize = 0x70;
-const VRI_SPSYNC_AUX: usize = 0x74; // [6]; barrier: host counter in [0], firmware echo in [1]
+const VRI_DATA_BLOCKSDONE: usize = 0x70;
+const VRI_DATA_DIRECTION: usize = 0x74;
+const VRI_STATUS: usize = 0x7C;
+/// `STATUS`: the card did not answer the command.
+const STATUS_CMDTIMEOUT: u32 = 1 << 0;
+/// `STATUS`: the CRC of the response did not fit, so the response words are not the card's.
+const STATUS_CMDCRCERROR: u32 = 1 << 1;
+/// `STATUS` bits that mean a data phase did not deliver its blocks intact: `CMDTIMEOUT`,
+/// `DATACRCERROR` and `PROTOCOLERR`. The firmware can end such a transfer with
+/// `EVENTS_XFERCOMPLETE`.
+const STATUS_DATA_FAILED: u32 = (1 << 0) | (1 << 2) | (1 << 3);
+const VRI_SPSYNC_AUX: usize = 0x80; // [6]; barrier: host counter in [0], firmware echo in [1]
 
 /// `INTEN` mask: XFERCOMPLETE | ABORTED | READYTOTRANSFER → VEVIF event 20.
 const VRI_INTEN_ALL: u32 = 0x7;
@@ -117,23 +119,28 @@ const VRI_INTEN_ALL: u32 = 0x7;
 /// retune would hide a wiring fault.
 const READ_DELAY: u32 = 0;
 
-// Response types (`SP_EMMC_COMMAND_CMD_RESPTYPE_*`). SD's R6 and R7 are R1-shaped on the wire, so
-// they ride `RESP_R1`.
+// Response types (`SP_EMMC_COMMAND_CMD_RESPTYPE_*`).
 const RESP_NONE: u32 = 0;
 const RESP_R1: u32 = 1;
 const RESP_R1B: u32 = 2;
 const RESP_R2: u32 = 3;
 const RESP_R3: u32 = 4;
-// Response processing. `IGNORE` exists because the firmware cannot process a response and a data
-// phase at the same time, so reads ignore the response and ask again with CMD13.
+const RESP_R6: u32 = 7;
+const RESP_R7: u32 = 8;
+// Response processing. Reads ignore the response of the data command and ask the card with CMD13
+// afterwards.
 const PROC_PROCESS: u32 = 0;
 const PROC_IGNORE: u32 = 1;
+// `SP_EMMC_DATA_DIRECTION_*`.
+const DIR_WRITE: u32 = 0;
+const DIR_READ: u32 = 1;
 
-// Soft-peripheral VPR task and event indices, from `softperipheral_regif.h`'s nRF54L row.
-const T_START: usize = 16; // start a prepared transfer (the DPPI start task)
-const T_CONFIG: usize = 17; // __CSB — configuration barrier
-const T_ACTION: usize = 18; // __ASB — action barrier
-const T_STOP: usize = 19; // __SSB — stop/abort barrier
+// Soft-peripheral VPR task and event indices, from `softperipheral_regif.h`'s nRF54L row: the
+// image's default role map.
+const T_START: usize = 16; // start a prepared transfer
+const T_STOP: usize = 18; // __SSB — stop/abort barrier
+const T_CONFIG: usize = 20; // __CSB — configuration barrier
+const T_ACTION: usize = 21; // __ASB — action barrier
 const EV_COMPLETION: usize = 20; // VEVIF completion event → VPR00_IRQn
 
 // VPR00, the secure alias. Raw MMIO, because these registers are not in embassy-nrf's PAC surface.
@@ -172,12 +179,8 @@ const CLK_HS_HZ: u32 = 32_000_000;
 /// per-transaction config, so a mixed rate is free.
 const CLK_WRITE_MAX_HZ: u32 = CLK_DS_HZ;
 
-/// Retries the firmware makes per transaction. Zero only for the CMD6 drain read, where a retry
-/// would hunt for a second start bit forever.
-const NUM_RETRIES: u32 = 3;
-/// Additional whole-command attempts after a transient read abort. The firmware's internal retries
-/// do not cover the observed RF-correlated `EVENTS_ABORTED` result, and replaying a read is free of
-/// side effects once the failed transfer has been stopped.
+/// Additional whole-command attempts after a read that ends as [`SemmcError::Aborted`]. Replaying
+/// a read is free of side effects once the failed transfer has been stopped.
 const READ_ABORT_RETRIES: usize = 2;
 
 // Deadlines. Every wait in this module is bounded by one of these, and none of them is hit in
@@ -190,34 +193,55 @@ const READ_DEADLINE: Duration = Duration::from_millis(2000);
 const WRITE_DEADLINE: Duration = Duration::from_millis(4000);
 /// How long the card may stay in `prg` after a write before we call it stuck.
 const PROGRAM_DEADLINE: Duration = Duration::from_millis(1000);
-/// ACMD41 power-up poll window.
-const POWERUP_DEADLINE: Duration = Duration::from_millis(1500);
-/// How long the card's R7 gets to reach the wire in the CMD8 deliver-and-abort workaround.
-const CMD8_DELIVER: Duration = Duration::from_micros(3000);
-/// Card power-up settle before the first CMD0. The SD spec wants at least 1 ms of stable supply
-/// plus 74 clocks. This runs only at [`Semmc::start`], and is deliberately absent from the
-/// per-switch [`Semmc::enter_storage_mode`] path, where the card needs nothing.
+/// After power-on, short attempts start identification over until this has passed. A card that
+/// never echoed CMD8 is then absent ([`SemmcError::NoCard`]), so this is how long an absent card
+/// takes to show; a card that did gets one last attempt with the full [`POWERUP_WINDOW`].
+const IDENTIFY_DEADLINE: Duration = Duration::from_millis(1500);
+/// ACMD41 window of a short attempt. Measured with one card on the DK: after a cold start it was
+/// ready 32 ms after its first ACMD41 once it had taken CMD0 and CMD8, and it stayed busy for good
+/// when it had missed one of them while its supply came up. Its OCR does not tell the two apart:
+/// CCS is valid only once the busy bit is set. 250 ms is about 8 times the ready time.
+const SHORT_POWERUP_WINDOW: Duration = Duration::from_millis(250);
+/// ACMD41 window of the last attempt after power-on, and of a re-identification: the SD
+/// specification gives the card 1 s from its first ACMD41 to finish powering up.
+const POWERUP_WINDOW: Duration = Duration::from_millis(1000);
+/// Card settle before the first CMD0 of each identification attempt. The SD spec wants at least
+/// 1 ms of stable supply plus 74 clocks. The register interface cannot send bare clocks, and
+/// Nordic's documentation does not say that the firmware sends them; the two CMD0 commands clock
+/// the card about 100 times before CMD8. It is absent from the per-switch
+/// [`Semmc::enter_storage_mode`] path, where the card needs nothing.
 const CARD_SETTLE: Duration = Duration::from_millis(10);
 
-/// Conservative command-ladder bound for Default-Speed card re-identification.
+/// Conservative command-ladder bound for Default-Speed card re-identification, which is one
+/// attempt.
 ///
-/// The deadline path is 0.56 s boot/enable/settle + 1.3 s for two CMD0 commands + 1.553 s for the
-/// CMD8 timeout/recovery/abort sequence + 2.8 s for ACMD41's permitted final poll + 2.6 s for
-/// CMD2/3/9/7 + 0.4 s status + 1.3 s bus-width switch. CMD8 can add another 1.1 s recovery after
-/// its ignored final close result. A later command failure can replace its 0.65 s success with
-/// 1.7 s including full recovery: 12.663 s, rounded up here.
-pub const RECOVERY_REIDENTIFY_BOUND_MS: u32 = 12_800;
+/// The deadline path is 0.56 s boot/enable/settle + 1.95 s for two CMD0 commands and CMD8 + 2.3 s
+/// for ACMD41's 1 s window and its permitted final poll + 2.6 s for CMD2/3/9/7 + 0.7 s status +
+/// 1.3 s bus-width switch. A command failure can replace its 0.65 s success with 1.7 s including
+/// full recovery: 10.46 s, rounded up here.
+///
+/// A status costs 0.7 s in these bounds: [`STATUS_DEADLINE`] once for all its attempts, and 0.15 s
+/// of barriers for each of the [`STATUS_ATTEMPTS`].
+pub const RECOVERY_REIDENTIFY_BOUND_MS: u32 = 11_100;
 /// One successful recovery-only block read: 0.1 s start barriers + 2 s data + 0.05 s close, then
-/// 0.1 s start + 0.25 s status + 0.05 s close.
-pub const RECOVERY_BLOCK_READ_BOUND_MS: u32 = 2_550;
-/// One failed recovery-only read: a 2.15 s data success followed by a 1.45 s status timeout and
-/// full 1.1 s firmware recovery, rounded up for the host-side steps around the commands.
-pub const RECOVERY_BLOCK_FAILURE_BOUND_MS: u32 = 3_700;
+/// 0.7 s status.
+pub const RECOVERY_BLOCK_READ_BOUND_MS: u32 = 2_850;
+/// One failed recovery-only read: a 2.15 s data success followed by a status that times out on
+/// its last attempt (0.65 s) and a full 1.1 s firmware recovery, rounded up for the host-side
+/// steps around the commands.
+pub const RECOVERY_BLOCK_FAILURE_BOUND_MS: u32 = 4_000;
 /// ACMD41 poll interval while the card powers up.
 const POWERUP_POLL: Duration = Duration::from_millis(10);
-/// Re-check granularity in [`Semmc::wait_completion`]: about 5 µs at the core clock. See that
+/// Re-check granularity in [`Semmc::wait_completion`]: at least 5 µs at the core clock. See that
 /// function for why this is a bounded slice rather than a `WFE`.
 const WAIT_SLICE_CYCLES: u32 = 640;
+/// How long the firmware may take to raise `EVENTS_READYTOTRANSFER` after a start trigger. The
+/// event follows an accepted start within a few microseconds.
+const START_ACCEPT_DEADLINE: Duration = Duration::from_micros(200);
+/// Attempts at one command while the firmware does not take its start.
+const START_ATTEMPTS: usize = 3;
+/// Attempts at one status command (CMD13) while the firmware flags a CRC error on the answer.
+const STATUS_ATTEMPTS: usize = 3;
 
 /// SD bytes per block. Fixed: the layers above assume it and SDHC and SDXC cards cannot be told
 /// otherwise.
@@ -285,8 +309,9 @@ pub enum SemmcError {
     /// No completion within the operation's deadline. The firmware has been recovered — a warm
     /// reboot and power-on — before this returns, so the next command starts from a known state.
     Timeout,
-    /// The firmware raised `EVENTS_ABORTED`; the payload is its `STATUS` register
-    /// (`CMDTIMEOUT` / `CMDCRCERROR` / `DATACRCERROR` / `RETRYEXCEEDED` / `PROTOCOLERR`).
+    /// The firmware raised `EVENTS_ABORTED`, flagged a failed data phase on a completed transfer, or
+    /// flagged a CRC error on the answer to a status command; the payload is its `STATUS` register
+    /// (`CMDTIMEOUT` / `CMDCRCERROR` / `DATACRCERROR` / `PROTOCOLERR`).
     Aborted(u32),
     /// The card answered, but its R1 carries error bits.
     CardStatus(u32),
@@ -441,6 +466,27 @@ pub fn configure_display_pads() {
 struct RespRaw([u32; 8]);
 static mut RESP_RAW: RespRaw = RespRaw([0; 8]);
 
+/// A command's data phase, as the VRI's DATA block takes it. `addr` must be 32-bit aligned.
+#[derive(Clone, Copy)]
+struct DataPhase {
+    addr: u32,
+    block_bytes: u32,
+    blocks: u32,
+    direction: u32,
+}
+
+impl DataPhase {
+    const NONE: Self = Self { addr: 0, block_bytes: 0, blocks: 0, direction: DIR_WRITE };
+
+    fn read(addr: u32, block_bytes: u32, blocks: u32) -> Self {
+        Self { addr, block_bytes, blocks, direction: DIR_READ }
+    }
+
+    fn write(addr: u32, blocks: u32) -> Self {
+        Self { addr, block_bytes: BLOCK_BYTES as u32, blocks, direction: DIR_WRITE }
+    }
+}
+
 /// A 32-bit-aligned single block — the shape every buffer handed to the firmware must have.
 #[repr(C, align(4))]
 struct AlignedBlock([u8; BLOCK_BYTES]);
@@ -451,7 +497,6 @@ pub struct Semmc {
     clk_hz: u32,
     /// 1 or 4. Mirrors `CONFIG.BUSWIDTH`.
     bus_width: u32,
-    num_retries: u32,
     /// Barrier handshake counter (wraps; only equality with the firmware's echo matters).
     counter: u32,
     rca: u32,
@@ -462,6 +507,8 @@ pub struct Semmc {
     /// falls back permanently after the first refusal; the hint affects throughput, never
     /// correctness.
     preerase_supported: bool,
+    /// The firmware's `STATUS` register as the last transfer left it.
+    completion_status: u32,
     /// Block count of a write whose data phase is running on the FLPR. Zero means idle.
     ///
     /// Normal callers use [`write_blocks`](Self::write_blocks), which starts and finishes in one
@@ -482,13 +529,13 @@ impl Semmc {
         Self {
             clk_hz: CLK_INIT_HZ,
             bus_width: 1,
-            num_retries: NUM_RETRIES,
             counter: 0,
             rca: 0,
             card: None,
             read_clk_hz: CLK_DS_HZ,
             write_clk_hz: CLK_WRITE_MAX_HZ,
             preerase_supported: true,
+            completion_status: 0,
             pending_write_blocks: 0,
         }
     }
@@ -505,12 +552,11 @@ impl Semmc {
     /// [`leave_storage_mode`](Self::leave_storage_mode), which never re-identify the card.
     ///
     /// Synchronous, and that is a contract. The storage mode must be held across the whole
-    /// sequence: an `async` version yields at the card settle, at the CMD8 deliver-and-abort wait
-    /// and at each ACMD41 poll, with the image live, all six pads on `CTRLSEL = VPR` and, at the
-    /// CMD8 yield, a command on the wire that the function is about to abort by hand. A scheduler
-    /// that treated one of those yields as a handover would repoint `INITPC`, reset the hart and
-    /// flip B0/B1 out from under a transaction, which leaves the card mid-command with no host to
-    /// finish it: the one failure this driver cannot recover from. Here there is no yield at all.
+    /// sequence: an `async` version yields at the card settle and at each ACMD41 poll, with the
+    /// image live and all six pads on `CTRLSEL = VPR`. A scheduler that treated one of those yields
+    /// as a handover would repoint `INITPC`, reset the hart and flip B0/B1 out from under the
+    /// identification, which leaves the card half-identified with no host to finish it. Here there
+    /// is no yield at all.
     ///
     /// Blocking costs nothing here. The panel's anti-DC-bias COM wave runs on the SWI01 interrupt
     /// executor at P3, which preempts thread mode. `async` cost 6,464 B of permanently allocated stack, because
@@ -524,10 +570,7 @@ impl Semmc {
     pub fn start(&mut self) -> Result<CardInfo, SemmcError> {
         park_hart();
         configure_storage_pads();
-        self.cold_boot()?;
-        self.enable()?;
-        block_for(CARD_SETTLE);
-        self.init_card(true)
+        self.identify(true)
     }
 
     /// Re-identify a card after the transport breaker admits its recovery probe.
@@ -541,15 +584,63 @@ impl Semmc {
         self.pending_write_blocks = 0;
         park_hart();
         configure_storage_pads();
-        self.warm_boot()?;
-        self.enable()?;
-        block_for(CARD_SETTLE);
-        self.init_card(false)
+        self.identify(false)
     }
 
-    /// Cold boot: copy the vendored image into the carve and start it. About 47 µs.
-    fn cold_boot(&mut self) -> Result<(), SemmcError> {
-        self.boot_firmware(true)
+    /// Boot the firmware (at power-on a cold boot, which copies the image in about 47 µs), power it
+    /// on, let the card settle and identify the card.
+    ///
+    /// A card that misses CMD0 or CMD8 while its supply comes up never reports ready, and when its
+    /// supply is up is not known. So at power-on, short attempts start all of it over from the boot
+    /// until [`IDENTIFY_DEADLINE`], and a card that echoed CMD8 then gets one attempt with the full
+    /// [`POWERUP_WINDOW`], which a card that is merely slow needs. A re-identification is that last
+    /// attempt alone: the card has long been powered.
+    fn identify(&mut self, power_on: bool) -> Result<CardInfo, SemmcError> {
+        let started = Instant::now();
+        let mut last = !power_on;
+        let mut echoed = false;
+        let mut told = false;
+        let mut attempt = 1u32;
+        loop {
+            self.boot_firmware(power_on)?;
+            self.enable()?;
+            block_for(CARD_SETTLE);
+            let answer = self.go_idle()?;
+            if answer & 0xFFF == 0x1AA {
+                echoed = true;
+            } else if !told {
+                told = true;
+                info!(
+                    "sEMMC: CMD8 answered 0x{=u32:08x} (status 0x{=u32:x}), not the echo",
+                    answer, self.completion_status
+                );
+            }
+            let window = if last { POWERUP_WINDOW } else { SHORT_POWERUP_WINDOW };
+            let ocr = self.wait_ready(window)?;
+            if ocr & 0x8000_0000 != 0 {
+                if attempt > 1 {
+                    info!(
+                        "sEMMC: card ready on identification attempt {=u32}, {=u64} ms after the first",
+                        attempt,
+                        started.elapsed().as_millis()
+                    );
+                }
+                return self.init_card(ocr, power_on);
+            }
+            let past = started.elapsed() >= IDENTIFY_DEADLINE;
+            if last || (past && !echoed) {
+                return Err(SemmcError::NoCard);
+            }
+            if echoed {
+                info!(
+                    "sEMMC: card busy (OCR 0x{=u32:08x}) after {=u64} ms of ACMD41, identifying it again",
+                    ocr,
+                    window.as_millis()
+                );
+            }
+            last = past;
+            attempt += 1;
+        }
     }
 
     /// Warm boot: the image is already resident, so this is park, `INITPC`, `CPURUN`, ready stamp.
@@ -666,6 +757,11 @@ impl Semmc {
     /// reached from sync transfer code, and the normal cost is the 600 µs a warm reboot takes.
     fn recover(&mut self) {
         let _ = self.barrier(T_STOP);
+        self.reboot();
+    }
+
+    /// Warm re-boot the resident image and power it back on; re-copy the image if that fails.
+    fn reboot(&mut self) {
         if self.boot_firmware(false).is_err() {
             warn!("sEMMC: warm re-boot failed — re-copying the image");
             if self.boot_firmware(true).is_err() {
@@ -720,33 +816,59 @@ impl Semmc {
     }
 
     /// The front half of `nrf_semmc_cmd()`: fill CONFIG + COMMAND + DATA, `__CSB`, arm
-    /// `READYTOTRANSFER`, `__ASB`, trigger the start task.
-    fn cmd_start(
-        &mut self,
-        idx: u32,
-        arg: u32,
-        resp: u32,
-        proc: u32,
-        data: Option<(u32, u32, u32)>,
-    ) -> Result<(), SemmcError> {
-        vri_write(VRI_CFG_CLKFREQHZ, self.clk_hz);
-        vri_write(VRI_CFG_BUSWIDTH, self.bus_width);
-        vri_write(VRI_CFG_NUMRETRIES, self.num_retries);
-        vri_write(VRI_CFG_READDELAY, READ_DELAY);
-        vri_write(VRI_CMD_CMD, (idx & 0xFFFF) | (resp << 16) | (proc << 24));
-        vri_write(VRI_CMD_ARG, arg);
-        vri_write(VRI_CMD_RESPONSEADDR, &raw const RESP_RAW as u32);
-        let (buf, block_size, block_num) = data.unwrap_or((0, 0, 0));
-        vri_write(VRI_DATA_BUFFERADDR, buf);
-        vri_write(VRI_DATA_BLOCKSIZE, block_size);
-        vri_write(VRI_DATA_BLOCKNUM, block_num);
-        self.barrier_or_recover(T_CONFIG)?;
-        vri_write(VRI_CFG_READYTOTRANSFER, 1);
-        self.barrier_or_recover(T_ACTION)?;
-        COMPLETION.store(false, Ordering::Relaxed);
-        // SAFETY: fixed VPR00 MMIO.
-        unsafe { VPR00_TASKS_TRIGGER.add(T_START).write_volatile(1) };
-        Ok(())
+    /// `READYTOTRANSFER`, `__ASB`, trigger the start task, and make sure the firmware took it.
+    ///
+    /// A start that the firmware does not take has not reached the card, and no register tells
+    /// beforehand that it will not be taken. It costs [`START_ACCEPT_DEADLINE`] and a warm re-boot,
+    /// which is the only thing that gets the firmware out of that state, and the command goes out
+    /// again.
+    fn cmd_start(&mut self, idx: u32, arg: u32, resp: u32, proc: u32, data: DataPhase) -> Result<(), SemmcError> {
+        for _ in 0..START_ATTEMPTS {
+            vri_write(VRI_CFG_CLKFREQHZ, self.clk_hz);
+            vri_write(VRI_CFG_BUSWIDTH, self.bus_width);
+            vri_write(VRI_CFG_READDELAY, READ_DELAY);
+            vri_write(VRI_CMD_CMD, (idx & 0xFFFF) | (resp << 16) | (proc << 24));
+            vri_write(VRI_CMD_ARG, arg);
+            vri_write(VRI_CMD_RESPONSEADDR, &raw const RESP_RAW as u32);
+            vri_write(VRI_DATA_BUFFERADDR, data.addr);
+            vri_write(VRI_DATA_BLOCKSIZE, data.block_bytes);
+            vri_write(VRI_DATA_BLOCKNUM, data.blocks);
+            vri_write(VRI_DATA_BLOCKSDONE, 0);
+            vri_write(VRI_DATA_DIRECTION, data.direction);
+            self.barrier_or_recover(T_CONFIG)?;
+            vri_write(VRI_CFG_READYTOTRANSFER, 1);
+            self.barrier_or_recover(T_ACTION)?;
+            COMPLETION.store(false, Ordering::Relaxed);
+            // SAFETY: fixed VPR00 MMIO.
+            unsafe { VPR00_TASKS_TRIGGER.add(T_START).write_volatile(1) };
+            if Self::start_taken() {
+                return Ok(());
+            }
+            defmt::debug!("sEMMC: start of CMD{=u32} not taken, re-boot and reissue", idx);
+            vri_write(VRI_CFG_READYTOTRANSFER, 0);
+            self.reboot();
+        }
+        warn!("sEMMC: the firmware took no start of CMD{=u32}, also after a re-boot", idx);
+        Err(SemmcError::Timeout)
+    }
+
+    /// Whether the firmware accepted the start just triggered, within [`START_ACCEPT_DEADLINE`].
+    fn start_taken() -> bool {
+        let deadline = Instant::now() + START_ACCEPT_DEADLINE;
+        loop {
+            // The clock is read before the events: an interrupt can hold this thread past the
+            // deadline, and an event that rose meanwhile still counts.
+            let expired = Instant::now() >= deadline;
+            if vri_read(VRI_EV_READYTOTRANSFER) != 0
+                || vri_read(VRI_EV_XFERCOMPLETE) != 0
+                || vri_read(VRI_EV_ABORTED) != 0
+            {
+                return true;
+            }
+            if expired {
+                return false;
+            }
+        }
     }
 
     /// Wait for the transfer to end, and close the transaction (law 2) either way.
@@ -803,6 +925,7 @@ impl Semmc {
             return None;
         }
         let status = vri_read(VRI_STATUS);
+        self.completion_status = status;
         vri_write(VRI_EV_XFERCOMPLETE, 0);
         vri_write(VRI_EV_ABORTED, 0);
         vri_write(VRI_EV_READYTOTRANSFER, 0);
@@ -820,16 +943,14 @@ impl Semmc {
         Some(closed)
     }
 
-    /// Run one SD command to completion. `data` is `(buffer, block_size, block_count)`; the
-    /// direction comes from the firmware's command-index table. Returns the four response words,
-    /// LSW first (law 3).
+    /// Run one SD command to completion. Returns the four response words, LSW first (law 3).
     fn cmd(
         &mut self,
         idx: u32,
         arg: u32,
         resp: u32,
         proc: u32,
-        data: Option<(u32, u32, u32)>,
+        data: DataPhase,
         timeout: Duration,
     ) -> Result<[u32; 4], SemmcError> {
         self.cmd_start(idx, arg, resp, proc, data)?;
@@ -844,162 +965,126 @@ impl Semmc {
 
     /// An application command: CMD55 with the current RCA, then the ACMD itself.
     fn acmd(&mut self, idx: u32, arg: u32, resp: u32, timeout: Duration) -> Result<[u32; 4], SemmcError> {
-        self.cmd(55, self.rca << 16, RESP_R1, PROC_PROCESS, None, timeout)?;
-        self.cmd(idx, arg, resp, PROC_PROCESS, None, timeout)
+        self.cmd(55, self.rca << 16, RESP_R1, PROC_PROCESS, DataPhase::NONE, timeout)?;
+        self.cmd(idx, arg, resp, PROC_PROCESS, DataPhase::NONE, timeout)
     }
 
-    /// CMD13 for the card's `CURRENT_STATE`. It is also the read path's response fetch, because the
-    /// firmware cannot process a response and a data phase at the same time.
+    /// CMD13 for the card's `CURRENT_STATE`. It is also the read path's response fetch.
     pub fn card_state(&mut self) -> Result<u8, SemmcError> {
         self.card_status().map(|(_, state)| state)
     }
 
     /// CMD13 → `(raw R1, state)`.
+    ///
+    /// An answer that the firmware flags with a CRC error is not the card's status, so the command
+    /// is asked again, [`STATUS_ATTEMPTS`] times in all within one [`STATUS_DEADLINE`]. The card
+    /// clears its error bits when it sends them, so a repeat cannot show a bit that went out with
+    /// a flagged answer. A flagged answer that shows an error bit therefore ends the command as
+    /// aborted: the bit may be true, and nothing can read it again.
     fn card_status(&mut self) -> Result<(u32, u8), SemmcError> {
-        let r = self.cmd(13, self.rca << 16, RESP_R1, PROC_PROCESS, None, STATUS_DEADLINE)?;
-        Ok((r[0], ((r[0] >> 9) & 0xF) as u8))
+        let deadline = Instant::now() + STATUS_DEADLINE;
+        for _ in 0..STATUS_ATTEMPTS {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let r = self.cmd(13, self.rca << 16, RESP_R1, PROC_PROCESS, DataPhase::NONE, left)?;
+            if self.completion_status & STATUS_CMDCRCERROR == 0 {
+                return Ok((r[0], ((r[0] >> 9) & 0xF) as u8));
+            }
+            if r[0] & R1_ERROR_MASK != 0 {
+                break;
+            }
+            defmt::debug!("sEMMC: CRC error on the status answer 0x{=u32:08x}, asking again", r[0]);
+        }
+        warn!("sEMMC: no status answer without a CRC error");
+        Err(SemmcError::Aborted(self.completion_status))
     }
 
-    /// The CMD8 workaround. Deliver `SEND_IF_COND`, give the card time to put its R7 on the wire,
-    /// then abandon the host-side wait with Nordic's own abort barrier (`__SSB`) rather than a
-    /// reboot. The R7 payload is never read: the card's side of CMD8 is complete the moment it
-    /// answers, and that is what arms ACMD41's HCS handling.
-    fn cmd8_deliver_abort(&mut self) -> Result<(), SemmcError> {
-        // A blob with a fixed index table would simply complete this, so try that first.
-        if let Ok(r) = self.cmd(8, 0x1AA, RESP_R1, PROC_PROCESS, None, Duration::from_millis(100)) {
-            if r[0] & 0xFFF == 0x1AA {
-                return Ok(());
-            }
-        }
-        self.cmd_start(8, 0x1AA, RESP_R1, PROC_PROCESS, None)?;
-        block_for(CMD8_DELIVER);
-        let stopped = self.barrier(T_STOP).is_ok();
-        let mut acked = false;
-        if stopped {
-            let deadline = Instant::now() + BARRIER_DEADLINE;
-            while Instant::now() < deadline {
-                if vri_read(VRI_EV_ABORTED) != 0 || vri_read(VRI_EV_XFERCOMPLETE) != 0 {
-                    acked = true;
-                    break;
-                }
-            }
-        }
-        vri_write(VRI_EV_ABORTED, 0);
-        vri_write(VRI_EV_XFERCOMPLETE, 0);
-        if stopped && acked {
-            // `close_transaction` recovers itself if its barrier times out.
-            let _ = self.close_transaction();
-        } else {
-            // The firmware ignored the stop: a warm re-boot cleans up, and the card is unaffected.
-            self.recover();
-        }
-        Ok(())
-    }
-
-    /// The CMD6 workaround. Ask for High Speed as the firmware expects (`SWITCH`, R1b, no data
-    /// descriptor), then drain the orphaned 64 B status block with a CMD17 the card ignores.
-    /// `byte16 & 0xF == 1` in what lands is the card's own confirmation that it switched.
+    /// CMD6 `SWITCH_FUNC`: ask for High Speed (function 1 of group 1) and read the 64 B status block
+    /// the card answers with. `byte16 & 0xF == 1` in it is the card's own confirmation that it
+    /// switched.
     ///
     /// Returns whether the switch is confirmed. A failure here is not fatal: the bus stays at
     /// Default Speed.
     fn cmd6_high_speed(&mut self) -> Result<bool, SemmcError> {
-        // A plain `?` here would leave by the one door that skips the whole rescue. CMD6 is an R1b,
-        // so the card holds D0 low while it applies the switch, and a card that never releases busy
-        // times out, `wait_completion` warm-reboots the host, and the early return sails past the
-        // drain, the tolerant loop and the CMD12. The card is meanwhile in `data` with its status
-        // block undelivered, and every later read is illegal.
-        if let Err(e) = self.cmd(6, 0x80FF_FFF1, RESP_R1B, PROC_PROCESS, None, CMD_DEADLINE) {
+        #[repr(C, align(4))]
+        struct SwitchStatus([u8; 64]);
+        let mut status = SwitchStatus([0; 64]);
+        let data = DataPhase::read(status.0.as_mut_ptr() as u32, 64, 1);
+        if let Err(e) = self.cmd(6, 0x80FF_FFF1, RESP_R1, PROC_IGNORE, data, CMD_DEADLINE) {
+            // A card left mid-block sits in `data`, where every later read is illegal.
             let _ = self.stop_transmission();
             return Err(e);
         }
-
-        let mut drain = AlignedBlock([0xEE; BLOCK_BYTES]);
-        let addr = drain.0.as_mut_ptr() as u32;
-        self.num_retries = 0; // a retry would hunt for a second start bit forever
-        let data = Some((addr, BLOCK_BYTES as u32, 1));
-        // Expected to end in an abort: the orphan is 64 B, not 512. The drain is the point.
-        let _ = self.cmd(17, self.block_arg(0), RESP_R1, PROC_IGNORE, data, Duration::from_millis(300));
-        self.num_retries = NUM_RETRIES;
-
-        let landed = drain.0[..64].iter().any(|&b| b != 0xEE);
-        let switched = !landed || drain.0[16] & 0xF == 1;
-
-        // Let the card finish and come back to `tran`. CMD13 also clears the CMD17 illegal flag.
-        //
-        // Tolerant on purpose: do not `?` this loop. The drain read ends in an abort by design, and
-        // it can also time out and warm-reboot the host, so the CMD13 right after it is the command
-        // most likely to return an error. An early return would skip the CMD12 below and leave the
-        // card stranded in `data`, where every later read is illegal, and no host-side recovery
-        // fixes a card-side state.
-        let mut in_tran = false;
-        for _ in 0..4 {
-            if let Ok(state) = self.card_state() {
-                if state == CARD_STATE_TRAN {
-                    in_tran = true;
-                    break;
-                }
-            }
-        }
-        if !in_tran {
-            // The rescue, and it must be unconditional: STOP_TRANSMISSION is what walks a card out
-            // of `data` when the drain did not.
-            let _ = self.cmd(12, 0, RESP_R1B, PROC_PROCESS, None, CMD_DEADLINE);
-            return Ok(false);
-        }
-        Ok(switched)
+        self.check_after_transfer()?;
+        Ok(status.0[16] & 0xF == 1)
     }
 
-    /// Bring the card from power-on to ready: 4-bit, High Speed if it takes, 32 MHz reads.
-    ///
-    /// The ladder is CMD0 twice at 400 kHz, CMD8 deliver-and-abort, CMD55 and ACMD41, CMD2, CMD3,
-    /// CMD9, CMD7, ACMD6 with `CONFIG.BUSWIDTH = 4`, the CMD6 drain read, then 32 MHz, verified
-    /// against a Default-Speed golden read of sector 0 before it is trusted.
-    ///
-    /// It runs once per power-on, not per mode switch: the card keeps its state across a park.
-    fn init_card(&mut self, try_high_speed: bool) -> Result<CardInfo, SemmcError> {
+    /// CMD0 twice at 400 kHz, then CMD8. Returns CMD8's answer word, 0 when there was none.
+    fn go_idle(&mut self) -> Result<u32, SemmcError> {
         self.card = None;
         self.rca = 0;
         self.bus_width = 1;
         self.clk_hz = CLK_INIT_HZ;
-        self.num_retries = NUM_RETRIES;
 
         // CMD0 GO_IDLE_STATE, twice: the card may miss the first while its supply is still settling,
         // and it carries no response to tell us so.
         let mut idle = false;
         for _ in 0..2 {
-            idle |= self.cmd(0, 0, RESP_NONE, PROC_PROCESS, None, CMD_DEADLINE).is_ok();
+            idle |= self.cmd(0, 0, RESP_NONE, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE).is_ok();
         }
         if !idle {
             return Err(SemmcError::NoCard);
         }
 
-        self.cmd8_deliver_abort()?;
+        // CMD8 SEND_IF_COND: 2.7 to 3.6 V and the check pattern 0xAA, which the card echoes. It is
+        // what makes the card honour HCS in ACMD41. No echo is an absent card, one that missed it
+        // while its supply came up, or an SD 1.x card.
+        self.answer(8, 0x1AA, RESP_R7)
+    }
 
-        // ACMD41 until the card reports powered up. HCS asks for block addressing, and 0xFF8000 is
-        // the full 2.7 to 3.6 V window.
-        let deadline = Instant::now() + POWERUP_DEADLINE;
-        let ocr = loop {
-            match self.acmd(41, 0x4030_0000 | 0x00FF_8000, RESP_R3, CMD_DEADLINE) {
-                Ok(r) if r[0] & 0x8000_0000 != 0 => break r[0],
-                Ok(_) => {}
-                Err(e) => return Err(e),
+    /// ACMD41 until the card reports powered up or `window` from the first one has passed.
+    /// Returns the last OCR, which has the busy bit clear while the card is not ready.
+    fn wait_ready(&mut self, window: Duration) -> Result<u32, SemmcError> {
+        let until = Instant::now() + window;
+        loop {
+            // CMD55 then ACMD41. A CMD55 without an answer leaves ACMD41 without one too. HCS asks
+            // for block addressing, and 0xFF8000 is the full 2.7 to 3.6 V window.
+            self.answer(55, 0, RESP_R1)?;
+            let ocr = self.answer(41, 0x4030_0000 | 0x00FF_8000, RESP_R3)?;
+            if ocr & 0x8000_0000 != 0 || Instant::now() >= until {
+                return Ok(ocr);
             }
-            if Instant::now() >= deadline {
-                return Err(SemmcError::NoCard);
-            }
-            block_for(POWERUP_POLL); // a poll interval
-        };
+            block_for(POWERUP_POLL);
+        }
+    }
+
+    /// One identification command, its answer word or 0 when the card gave none.
+    fn answer(&mut self, idx: u32, arg: u32, resp: u32) -> Result<u32, SemmcError> {
+        match self.cmd(idx, arg, resp, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE) {
+            Ok(_) if self.completion_status & STATUS_CMDTIMEOUT != 0 => Ok(0),
+            Ok(r) => Ok(r[0]),
+            Err(SemmcError::Aborted(_)) => Ok(0),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Bring a card that reports powered up to ready: 4-bit, High Speed if it takes, 32 MHz reads.
+    ///
+    /// The ladder is CMD2, CMD3, CMD9, CMD7, ACMD6 with `CONFIG.BUSWIDTH = 4`, CMD6, then 32 MHz,
+    /// verified against a Default-Speed golden read of sector 0 before it is trusted.
+    ///
+    /// It runs once per power-on, not per mode switch: the card keeps its state across a park.
+    fn init_card(&mut self, ocr: u32, try_high_speed: bool) -> Result<CardInfo, SemmcError> {
         if ocr & 0x4000_0000 == 0 {
             // CCS = 0 is a byte-addressed SDSC card. Rejected; see `UnsupportedCard`.
             return Err(SemmcError::UnsupportedCard);
         }
 
-        self.cmd(2, 0, RESP_R2, PROC_PROCESS, None, CMD_DEADLINE)?; // CID
-        let r = self.cmd(3, 0, RESP_R1, PROC_PROCESS, None, CMD_DEADLINE)?; // RCA (R6)
+        self.cmd(2, 0, RESP_R2, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE)?; // CID
+        let r = self.cmd(3, 0, RESP_R6, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE)?; // RCA
         self.rca = (r[0] >> 16) & 0xFFFF;
-        let csd = self.cmd(9, self.rca << 16, RESP_R2, PROC_PROCESS, None, CMD_DEADLINE)?;
+        let csd = self.cmd(9, self.rca << 16, RESP_R2, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE)?;
         let blocks = csd_v2_blocks(&csd)?;
-        self.cmd(7, self.rca << 16, RESP_R1B, PROC_PROCESS, None, CMD_DEADLINE)?; // select
+        self.cmd(7, self.rca << 16, RESP_R1B, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE)?; // select
         if self.card_state()? != CARD_STATE_TRAN {
             return Err(SemmcError::CardBusy);
         }
@@ -1053,12 +1138,11 @@ impl Semmc {
     /// resets the host, and a card that was mid-block sits in `data` or `rcv` waiting for clocks
     /// that are not coming. The card is the one piece of state a warm reboot cannot repair.
     fn stop_transmission(&mut self) -> Result<(), SemmcError> {
-        self.cmd(12, 0, RESP_R1B, PROC_PROCESS, None, CMD_DEADLINE).map(|_| ())
+        self.cmd(12, 0, RESP_R1B, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE).map(|_| ())
     }
 
     fn read_one(&mut self, lba: u32, block: &mut AlignedBlock) -> Result<(), SemmcError> {
-        let addr = block.0.as_mut_ptr() as u32;
-        let data = Some((addr, BLOCK_BYTES as u32, 1));
+        let data = DataPhase::read(block.0.as_mut_ptr() as u32, BLOCK_BYTES as u32, 1);
         if let Err(e) = self.cmd(17, self.block_arg(lba), RESP_R1, PROC_IGNORE, data, READ_DEADLINE) {
             let _ = self.stop_transmission();
             return Err(e);
@@ -1069,8 +1153,7 @@ impl Semmc {
     /// Read `buf.len() / 512` blocks starting at `lba`.
     ///
     /// CMD17 for one block, CMD18 and CMD12 for more. Reads run with `PROC_IGNORE` and a following
-    /// CMD13, because the firmware cannot process a response and a data phase at the same time, so
-    /// the card's R1 for the transfer is fetched afterwards and its error bits surfaced as
+    /// CMD13: the card's R1 for the transfer is fetched afterwards and its error bits surfaced as
     /// [`SemmcError::CardStatus`].
     ///
     /// `buf` must be a non-empty whole number of 512 B blocks and 32-bit aligned, which is the
@@ -1080,15 +1163,16 @@ impl Semmc {
     /// Blocking, and it holds the core while the transfer runs. See
     /// [`wait_completion`](Self::wait_completion) for why the wait is a bounded poll. Read and
     /// cleanup commands each get two retries after a controller abort, and a new read starts only
-    /// after cleanup succeeds.
+    /// after cleanup succeeds. A read that completes with a failed data phase counts as aborted.
     pub fn read_blocks(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), SemmcError> {
         let n = self.check_request(buf.as_ptr() as usize, buf.len(), lba)?;
         self.clk_hz = self.read_clk_hz;
-        let data = Some((buf.as_mut_ptr() as u32, BLOCK_BYTES as u32, n));
+        let data = DataPhase::read(buf.as_mut_ptr() as u32, BLOCK_BYTES as u32, n);
         let mut retries_remaining = READ_ABORT_RETRIES;
         loop {
             let command = if n == 1 { 17 } else { 18 };
             let transfer = self.cmd(command, self.block_arg(lba), RESP_R1, PROC_IGNORE, data, READ_DEADLINE);
+            let intact = self.data_intact();
             if n != 1 || transfer.is_err() {
                 // The card can still be streaming after a read abort. An aborted stop must be
                 // retried before another read; resetting the host does not stop the card.
@@ -1103,8 +1187,12 @@ impl Semmc {
                         }
                     }
                 }
+            } else if intact.is_err() {
+                // The card may be in the middle of the block or done with it, and a card that is
+                // done may not answer a stop.
+                let _ = self.stop_transmission();
             }
-            let transfer = transfer.map(|_| ()).and_then(|()| self.check_after_transfer());
+            let transfer = transfer.and(intact).and_then(|()| self.check_after_transfer());
 
             match transfer {
                 Err(SemmcError::Aborted(_)) if retries_remaining != 0 => {
@@ -1126,9 +1214,20 @@ impl Semmc {
             return Err(SemmcError::BadBuffer);
         }
         self.clk_hz = self.read_clk_hz;
-        let data = Some((buf.as_mut_ptr() as u32, BLOCK_BYTES as u32, 1));
+        let data = DataPhase::read(buf.as_mut_ptr() as u32, BLOCK_BYTES as u32, 1);
         self.cmd(17, self.block_arg(lba), RESP_R1, PROC_IGNORE, data, READ_DEADLINE)?;
+        self.data_intact()?;
         self.check_after_transfer()
+    }
+
+    /// Whether the data phase that just completed delivered its blocks; see
+    /// [`STATUS_DATA_FAILED`]. The response CRC flag is not part of it: a read ignores the response
+    /// of its data command, and a write does not check it.
+    fn data_intact(&self) -> Result<(), SemmcError> {
+        if self.completion_status & STATUS_DATA_FAILED != 0 {
+            return Err(SemmcError::Aborted(self.completion_status));
+        }
+        Ok(())
     }
 
     /// Start writing `buf.len() / 512` blocks at `lba`, leaving the data phase in flight.
@@ -1155,7 +1254,7 @@ impl Semmc {
                 warn!("sEMMC: ACMD23 pre-erase hint unavailable ({}) — continuing without it", e);
             }
         }
-        let data = Some((buf.as_ptr() as u32, BLOCK_BYTES as u32, n));
+        let data = DataPhase::write(buf.as_ptr() as u32, n);
         let idx = if n == 1 { 24 } else { 25 };
         self.cmd_start(idx, self.block_arg(lba), RESP_R1, PROC_PROCESS, data)?;
         self.pending_write_blocks = n;
@@ -1169,7 +1268,7 @@ impl Semmc {
         if n == 0 {
             return Ok(());
         }
-        let transfer = self.wait_completion(WRITE_DEADLINE);
+        let transfer = self.wait_completion(WRITE_DEADLINE).and_then(|()| self.data_intact());
         if n == 1 {
             if let Err(e) = transfer {
                 let _ = self.stop_transmission();
@@ -1178,7 +1277,7 @@ impl Semmc {
         } else {
             // Even a failed CMD25 leaves the card waiting in `rcv`; stop it before surfacing the
             // original result.
-            let stop = self.cmd(12, 0, RESP_R1B, PROC_PROCESS, None, CMD_DEADLINE);
+            let stop = self.cmd(12, 0, RESP_R1B, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE);
             transfer?;
             stop?;
         }

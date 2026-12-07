@@ -561,7 +561,8 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
             return .unacknowledged
         } catch WireError.remote(let refusal) {
             switch refusal.code {
-            case .busy: return .busy
+            // Busy detail 3 is `unkept`: the last update is still on trial.
+            case .busy: return refusal.detail == 3 ? .unkept : .busy
             case .unsupported: return .unsupported
             case .notFound: return .noStaged
             default: return .rejected

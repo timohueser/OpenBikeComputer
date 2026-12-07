@@ -156,10 +156,13 @@ export function trackSurface(tags: Record<string, string>): Surface {
     return narrow ? (rack ? 'narrow-rack' : 'narrow') : rack ? 'rack' : 'rail';
 }
 
+/** The widest half-width of a way, HALF_MAX_M of host/obc-ground-plan/src/sections.rs: a mistyped `width` (13500) would spread its bed over kilometres. */
+const HALF_MAX_M = 15;
+
 /** The half-width of a road: OSM's `width` where it has one (`road_width` in the prototype). */
 export function halfWidth(tags: Record<string, string>, surface: Surface): number {
     const width = parseFloat(tags.width ?? '');
-    if (Number.isFinite(width)) return Math.max(width / 2, 0.4);
+    if (Number.isFinite(width)) return Math.min(Math.max(width / 2, 0.4), HALF_MAX_M);
     const half = ['main', 'oneway', 'road'].includes(surface) && PAVED[tags.highway] ? PAVED[tags.highway] : SURFACES[surface];
     return Math.min(half, PATH_HALF[tags.highway] ?? half);
 }
@@ -206,9 +209,10 @@ export interface Line {
     stroke?: { at: number; sign: 1 | -1 };
     /**
      * A bridge's deck depth, a tunnel's bore height or the height of a gallery's roof at its hill, a
-     * bridge's look, the side of a gallery's hill (1 left, -1 right of the line), and whether the start and the end of a bridge or a tunnel meet the ground, as `abutments` has it.
+     * bridge's look, the side of a gallery's hill (1 left, -1 right of the line), whether the start and the end of a bridge or a tunnel meet the ground,
+     * and whether those of a tunnel are shut in the hill, as `abutments` has it.
      */
-    deck?: number; style?: BridgeStyle; gallery?: 1 | -1; abut?: [boolean, boolean];
+    deck?: number; style?: BridgeStyle; gallery?: 1 | -1; abut?: [boolean, boolean]; shut?: [boolean, boolean];
     /** A track's count of sleepers from its start at each vertex, whole at its OSM vertices; whether a contact wire hangs over it. */
     sleepers?: number[]; wire?: boolean;
     /** A town road's sides with a sidewalk per segment, LEFT and RIGHT of town.ts, as townPieces decides them. */
@@ -589,7 +593,7 @@ function shapesOf(list: Feature[], tile: Node): Shapes {
     }
     approaches(lines);
     junctionPlanes(lines);
-    abutments(lines);
+    abutments(lines, list);
     const side = 2 ** (30 - tile.level);
     return { zoom: tile.level, square: [tile.x * side, tile.y * side, (tile.x + 1) * side, (tile.y + 1) * side], lines, lakes, seas, areas, pads, buildings, crossings, bridges };
 }
@@ -631,17 +635,31 @@ function sleepers(line: Line): number[] {
     return out;
 }
 
+/** Per way that enters a `tunnel-end`'s head, its end vertex as `x,y` in world units: the tag `way` holds them in 16ths. */
+export const headWays = (way: string) => {
+    const v = way.split(' ').map(Number);
+    return Array.from({ length: v.length / 2 }, (_, w) => `${v[2 * w] / 16},${v[2 * w + 1] / 16}`);
+};
+
 /**
  * The ends of the bridges and the tunnels that meet the ground: an abutment, a portal. An end meets the
  * ground where it meets a road, a path or a track on it, and where a bridge and a tunnel meet: in the hillside.
+ * Of the other ends of the tunnels, those shut in the hill: where the `tunnel-end` whose `way` holds the end's
+ * vertex says `free` with each collar 0, as a part's end is closed (`Net::closed` of obc-trailview-parts).
  */
-function abutments(lines: Line[]): void {
+function abutments(lines: Line[], list: Feature[]): void {
     const vertices = (kinds: number[]) => new Set(lines.filter(({ kind }) => kinds.includes(kind)).flatMap(({ xy }) => xy.filter((_, i) => i % 2 === 0).map((x, v) => `${x},${xy[2 * v + 1]}`)));
     const bridge = vertices([ROAD, PATH, RAIL, TUNNEL]), tunnel = vertices([ROAD, PATH, RAIL, BRIDGE]);
+    const closed = new Set<string>();
+    for (const { kind, tags } of list) {
+        if (kind !== 'tunnel-end' || !tags.way || tags.part !== 'free' || tags.collar.split(' ').some(c => Number(c) !== 0)) continue;
+        for (const key of headWays(tags.way)) closed.add(key);
+    }
     for (const line of lines) {
         if (line.kind !== BRIDGE && line.kind !== TUNNEL) continue;
-        const n = line.z.length, ground = line.kind === BRIDGE ? bridge : tunnel;
-        line.abut = [ground.has(`${line.xy[0]},${line.xy[1]}`), ground.has(`${line.xy[2 * n - 2]},${line.xy[2 * n - 1]}`)];
+        const n = line.z.length, ground = line.kind === BRIDGE ? bridge : tunnel, ends = [`${line.xy[0]},${line.xy[1]}`, `${line.xy[2 * n - 2]},${line.xy[2 * n - 1]}`];
+        line.abut = [ground.has(ends[0]), ground.has(ends[1])];
+        if (line.kind === TUNNEL) line.shut = [!line.abut[0] && closed.has(ends[0]), !line.abut[1] && closed.has(ends[1])];
     }
 }
 

@@ -7,6 +7,7 @@
 // paint, `stamp_heights` writes the heights (height_at). The iPhone refuses a compute pipeline whose
 // entry point reaches both. A stroke page reads its tile of the stroke atlas (strokes.wgsl) in both.
 // #include drawn-height.wgsl
+// #include relief.wgsl
 // #include stamp-core.wgsl
 // #include mask-walk.wgsl
 // #include model.wgsl
@@ -162,8 +163,8 @@ fn stamp_heights(@builtin(global_invocation_id) id: vec3u, @builtin(local_invoca
         store_height(job, id, h);
     } else if ((job.mode & MASK) != 0u) {
         h = page_height(job, t);
-        // A late mask: the plain terrain is the bicubic that made the page.
-        let plain = stored_base(p, job.level);
+        // A late mask: the plain terrain is the ground that made the page.
+        let plain = plain_ground(p, job.level, job.level);
         ground = select(NONE, stamped_ground(plain, s), known(plain));
     }
     moved_share[lane.y * 8u + lane.x] = select(0.0, clamp(abs(h - ground) / MOVED_RANGE_M, 0.0, 1.0), known(h) && known(ground));

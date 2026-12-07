@@ -1,7 +1,11 @@
 //! Production Find card geometry, backed by prepared place and visit facts.
 use super::{
     palette::*,
-    vocab::{chrome::title_frame, list},
+    vocab::{
+        chrome::{at_cap, title_frame, LIST_TOP},
+        fmt::spaced_unit,
+        list, rows,
+    },
     Ctx, RenderFrame, Screen, Transition,
 };
 use crate::{
@@ -14,7 +18,7 @@ use embedded_graphics::{draw_target::DrawTarget, prelude::Point, primitives::Rec
 use obc_reader::PoiCategory;
 use obc_render::{
     rect,
-    text::{Font, TextAlign},
+    text::{text_width, Font, TextAlign},
     Canvas, Surface, Viewport,
 };
 
@@ -89,19 +93,20 @@ impl FindPlaceScreen {
             title_frame(cv, rx.w, rx.h, rx.t(Msg::AssistantFind), "");
             let first = list::window_start(self.selected, 6, PoiCategory::ALL.len());
             for (slot, cat) in PoiCategory::ALL.iter().skip(first).take(6).enumerate() {
-                let y = 43 + slot as i32 * 44;
-                let bg = if first + slot == self.selected { AMBER } else { PARCHMENT };
-                if bg == AMBER {
-                    cv.round(rect(10, y, rx.w - 20, 40), 6, AMBER);
-                }
-                super::poi_menu::draw_category_icon(cv, *cat, Point::new(30, y + 20), INK, bg);
-                cv.text(
-                    rx.t(super::poi_menu::category_msg(*cat)),
-                    Point::new(50, y + 5),
-                    Font::Body,
-                    TextAlign::Left,
-                    if first + slot == self.selected { ON_ACCENT } else { INK },
-                );
+                let area =
+                    rows::row_rect(LIST_TOP + 1 + slot as i32 * (rows::ROW_ONE + rows::ROW_GAP), rx.w, rows::ROW_ONE);
+                let selected = first + slot == self.selected;
+                let ink = rows::raised(cv, area, selected, rows::Guard::Press, 0.0);
+                let face = if selected { AMBER } else { PARCHMENT };
+                let cy = area.center().y;
+                super::poi_menu::draw_category_icon(cv, *cat, Point::new(area.top_left.x + 16, cy), ink, face);
+                let label = rx.t(super::poi_menu::category_msg(*cat));
+                let x = area.top_left.x + 36;
+                // The label ends clear of the chevron, 18 px in from the row's right edge.
+                let room = area.top_left.x + area.size.width as i32 - 18 - 6 - x;
+                let font = rows::label_font(label, room);
+                cv.text_vcentered(label, x, (area.top_left.y, rows::ROW_ONE), font, TextAlign::Left, ink);
+                rows::chevron(cv, area, ink);
             }
             return;
         };
@@ -129,88 +134,116 @@ impl FindPlaceScreen {
                 cv.text(letter(i), Point::new(x, y - 12), Font::Label, TextAlign::Center, ink);
             }
         }
-        cv.fill(rect(0, 0, rx.w, 40), PARCHMENT);
-        cv.round(rect(4, 4, rx.w - 8, 34), 6, WOOD);
-        cv.text(
-            rx.t(super::poi_menu::category_msg(category)),
-            Point::new(14, 8),
-            Font::Body,
-            TextAlign::Left,
-            BAR_TEXT,
-        );
+        super::landmarks::map_title(cv, rx.w, rx.t(super::poi_menu::category_msg(category)), "");
         cv.fill(panel(rx.w, rx.h, RESULTS_PANEL_TOP), PARCHMENT);
-        cv.round(rect(10, 210, rx.w - 20, 104), 6, AMBER);
-        if self.selected >= count.max(1) {
-            cv.text(
-                rx.t(Msg::AssistantMorePlaces),
-                Point::new(rx.w / 2, 232),
-                Font::Body,
-                TextAlign::Center,
-                ON_ACCENT,
-            );
-            cv.text(
-                rx.t(Msg::AssistantBrowsePlaces),
-                Point::new(rx.w / 2, 270),
-                Font::Label,
-                TextAlign::Center,
-                SUBTEXT_ON_ACCENT,
-            );
-            return;
-        }
         let Some(poi) =
             rx.find.selected(self.selected, rx.poi_scratch, rx.corridor).filter(|_| rx.find.state == State::Ready)
         else {
+            if self.selected >= count.max(1) && count > 0 {
+                door_card(cv, rx.w, rx.t(Msg::AssistantMorePlaces), rx.t(Msg::AssistantBrowsePlaces));
+                return;
+            }
             let title = match rx.find.state {
-                State::NoFix => rx.t(Msg::AssistantNoFix),
-                State::NoMap => rx.t(Msg::AssistantNoMap),
-                State::NoAccess => rx.t(Msg::AssistantNoGraph),
-                State::Failed => rx.t(Msg::AssistantDataError),
-                State::Stale => rx.t(Msg::AssistantSearchChanged),
-                State::Ready => rx.t(Msg::AssistantNoChoices),
-                State::Empty => rx.t(Msg::AssistantNoneFound),
-                _ => rx.t(Msg::AssistantFinding),
+                State::NoFix => Some(Msg::AssistantNoFix),
+                State::NoMap => Some(Msg::AssistantNoMap),
+                State::NoAccess => Some(Msg::AssistantNoGraph),
+                State::Failed => Some(Msg::AssistantDataError),
+                State::Stale => Some(Msg::AssistantSearchChanged),
+                State::Ready => Some(Msg::AssistantNoChoices),
+                State::Empty => Some(Msg::AssistantNoneFound),
+                // The map's waiting sheet says that the search runs.
+                _ => None,
             };
-            cv.text(title, Point::new(18, 236), Font::Body, TextAlign::Left, ON_ACCENT);
-            cv.text(
-                if matches!(rx.find.state, State::Empty | State::Ready) {
-                    rx.t(Msg::AssistantPartial)
-                } else {
-                    rx.t(Msg::AssistantMorePlaces)
-                },
-                Point::new(18, 270),
-                Font::Label,
-                TextAlign::Left,
-                SUBTEXT_ON_ACCENT,
-            );
+            let hint = matches!(rx.find.state, State::Empty | State::Ready).then(|| rx.t(Msg::AssistantPartial));
+            if let Some(title) = title {
+                panel_status(cv, CARD_X, STATUS_CAP, rx.t(title), hint);
+            }
+            let more = rows::row_rect(PANEL_ROW_TOP, rx.w, rows::ROW_ONE);
+            rows::nav_row(cv, more, rx.t(Msg::AssistantMorePlaces), None, self.selected >= count.max(1), true, true);
             return;
         };
         let Some(cost) = rx.find.costs(self.selected) else { return };
-        cv.text(letter(self.selected), Point::new(18, 212), Font::Label, TextAlign::Left, SUBTEXT_ON_ACCENT);
+        let area = card(cv, rx.w);
         let mut number = heapless::String::<8>::new();
         let _ = write!(number, "{}/{}", self.selected + 1, count);
-        cv.text(&number, Point::new(rx.w - 18, 212), Font::Label, TextAlign::Right, ON_ACCENT);
+        card_badge(cv, area, letter(self.selected), &number);
+        if poi.opening == obc_reader::hours::OpeningStatus::Closed {
+            let right = area.top_left.x + area.size.width as i32 - 6;
+            at_cap(cv, rx.t(Msg::AssistantClosed), right, BADGE_CAP, Font::Caption, TextAlign::Right, ON_ACCENT);
+        }
         let name = if poi.name.is_empty() {
             obc_formats::obcm::poi_label_of(poi.subtype).unwrap_or(rx.t(Msg::AssistantPlace))
         } else {
             poi.name.as_str()
         };
-        let name_row = rect(18, 236, 15 * Font::Body.char_width() as i32, Font::Body.line_height() as i32);
-        let name = rx.marquee.fit(name, name_row.size.width as i32, Font::Body, Some(name_row));
-        cv.text(&name, Point::new(18, 236), Font::Body, TextAlign::Left, ON_ACCENT);
-        if poi.opening == obc_reader::hours::OpeningStatus::Closed {
-            cv.text(rx.t(Msg::AssistantClosed), Point::new(48, 212), Font::Label, TextAlign::Left, WARNING);
-        }
-        figures(cv, cost.arrival_m, cost.arrival_ascent_m, 264, false, rx.settings.units);
+        let room = area.size.width as i32 - 2 * CARD_PAD;
+        let name_row = rect(CARD_X, NAME_CAP - Font::Body.cap_top() as i32, room, Font::Body.line_height() as i32);
+        let name = rx.marquee.fit(name, room, Font::Body, Some(name_row));
+        at_cap(cv, &name, CARD_X, NAME_CAP, Font::Body, TextAlign::Left, ON_ACCENT);
+        figures(cv, cost.arrival_m, cost.arrival_ascent_m, 271, rx.settings.units);
         let mut line = heapless::String::<32>::new();
         if let Some(extra) = cost.added_m {
-            super::vocab::fmt::write_distance_coarse(&mut line, "+", extra, rx.settings.units);
-            let _ = write!(line, " {}", rx.t(Msg::AssistantExtra));
+            let mut extra_m = heapless::String::<16>::new();
+            super::vocab::fmt::write_distance_coarse(&mut extra_m, "+", extra, rx.settings.units);
+            let extra_m: heapless::String<16> = spaced_unit(&extra_m);
+            let _ = write!(line, "{extra_m} {}", rx.t(Msg::AssistantExtra));
         } else {
             let _ = line.push_str(rx.t(Msg::AssistantDestination));
         }
-        cv.text(&line, Point::new(18, 288), Font::Label, TextAlign::Left, ON_ACCENT);
+        at_cap(cv, &line, CARD_X, 294, Font::Caption, TextAlign::Left, SUBTEXT_ON_ACCENT);
+        rows::chevron(cv, rect(area.top_left.x, 266, area.size.width as i32, 40), ON_ACCENT);
     }
 }
+
+/// The panel's raised card: the cursor is always on it.
+pub(super) const CARD_TOP: i32 = 211;
+const CARD_H: i32 = 100;
+/// The text inset inside the card.
+const CARD_PAD: i32 = 4;
+pub(super) const CARD_X: i32 = rows::ROW_X + CARD_PAD;
+/// The cap tops of the badge line and of the name line.
+const BADGE_CAP: i32 = 220;
+pub(super) const NAME_CAP: i32 = 248;
+/// The top of the one row under a status in the panel.
+pub(super) const PANEL_ROW_TOP: i32 = 270;
+
+/// The focused card of a map panel. Returns its area.
+pub(super) fn card(cv: &mut impl Surface, w: i32) -> Rectangle {
+    let area = rows::row_rect(CARD_TOP, w, CARD_H);
+    rows::raised(cv, area, true, rows::Guard::Press, 0.0);
+    area
+}
+
+/// The map letter of the card's place, in a dark tile as on the map, and a caption beside it.
+pub(super) fn card_badge(cv: &mut impl Surface, area: Rectangle, letter: &str, caption: &str) {
+    let tile = rect(CARD_X, area.top_left.y + 5, 24, 26);
+    cv.round(tile, 4, INK);
+    cv.text_vcentered(letter, CARD_X + 12, (tile.top_left.y, 26), Font::Label, TextAlign::Center, PARCHMENT);
+    at_cap(cv, caption, CARD_X + 36, BADGE_CAP, Font::Caption, TextAlign::Left, ON_ACCENT);
+}
+
+/// A card that opens more: its name, a line under it and the chevron.
+pub(super) fn door_card(cv: &mut impl Surface, w: i32, title: &str, line2: &str) {
+    let area = card(cv, w);
+    at_cap(cv, title, CARD_X, 232, Font::Body, TextAlign::Left, ON_ACCENT);
+    at_cap(cv, line2, CARD_X, 271, Font::Label, TextAlign::Left, SUBTEXT_ON_ACCENT);
+    rows::chevron(cv, rect(area.top_left.x, 266, area.size.width as i32, 24), ON_ACCENT);
+}
+
+/// A panel with nothing to show: what happened, with its capitals' top at `cap`, and an olive
+/// hint under it.
+pub(super) fn panel_status(cv: &mut impl Surface, x: i32, cap: i32, title: &str, hint: Option<&str>) {
+    let room = 240 - 2 * x;
+    let font =
+        [Font::Body, Font::Label].into_iter().find(|&f| text_width(title, f) as i32 <= room).unwrap_or(Font::Caption);
+    at_cap(cv, title, x, cap, font, TextAlign::Left, INK);
+    if let Some(hint) = hint {
+        at_cap(cv, hint, x, cap + 27, Font::Caption, TextAlign::Left, SUBTEXT);
+    }
+}
+
+/// The cap top of a status in a map panel.
+pub(super) const STATUS_CAP: i32 = 219;
 
 #[derive(Debug)]
 pub struct VisitReviewScreen {
@@ -313,12 +346,10 @@ impl VisitReviewScreen {
                 min = (min.0.min(target.display.0), min.1.min(target.display.1));
                 max = (max.0.max(target.display.0), max.1.max(target.display.1));
             }
-            fit(min, max, rx.w, rx.h, if self.accepted || self.returning { REVIEW_PANEL_TOP } else { 168 })
+            fit(min, max, rx.w, rx.h, REVIEW_PANEL_TOP)
         } else {
             rx.state.viewport(rx.w as f32, rx.h as f32)
         };
-        // The opening-hours pill floats over the map above the panel, so its label is resolved
-        // before the names place and the one box is both reserved and drawn.
         let hours = opening_hours(rx.poi_scratch.detail_schedule.as_ref(), rx.place_local);
         let hours_label = (!self.accepted && !self.returning).then(|| {
             let closed = rx
@@ -330,14 +361,7 @@ impl VisitReviewScreen {
                 |hours| hours.as_str(),
             )
         });
-        let chrome: heapless::Vec<Rectangle, 3> = [
-            Some(super::landmarks::header_box(rx.w)),
-            Some(panel(rx.w, rx.h, REVIEW_PANEL_TOP)),
-            hours_label.map(hours_pill),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let chrome = [super::landmarks::header_box(rx.w), panel(rx.w, rx.h, REVIEW_PANEL_TOP)];
         let marker_color = super::map::draw_map_scene(cv, rx, &vp, None, &chrome);
         if visible {
             if let Some(scratch) = rx.scratch.as_deref_mut() {
@@ -363,48 +387,66 @@ impl VisitReviewScreen {
                 let (target, colors) = cv.split();
                 scratch.draw_marker(target, &vp, fix.lon, fix.lat, fix.course, colors(color));
             }
-            if let Some(label) = hours_label {
-                cv.round(hours_pill(label), 4, PARCHMENT);
-                cv.text(label, Point::new(14, HOURS_PILL_TOP), Font::Label, TextAlign::Left, INK);
-            }
         }
-        cv.fill(rect(0, 0, rx.w, 40), PARCHMENT);
-        cv.round(rect(4, 4, rx.w - 8, 34), 6, WOOD);
-        // The title is inset 14 px and clears the bar's right radius.
-        let title = rx.marquee.fit(&self.name, rx.w - 24, Font::Label, Some(rect(4, 4, rx.w - 8, 34)));
-        cv.text(&title, Point::new(14, 8), Font::Label, TextAlign::Left, BAR_TEXT);
+        cv.fill(super::landmarks::header_box(rx.w), PARCHMENT);
+        super::landmarks::name_header(cv, &self.name, None, Some(&rx.marquee));
         cv.fill(panel(rx.w, rx.h, REVIEW_PANEL_TOP), PARCHMENT);
+        cv.hline(0, REVIEW_PANEL_TOP, rx.w, RULE);
+        let x = rows::ROW_X;
         if let Some(Costs { arrival_m, arrival_ascent_m, added_m, added_ascent_m }) = rx.find.review_costs {
-            figures(cv, arrival_m, arrival_ascent_m, 196, false, rx.settings.units);
-            cv.text(
-                if self.accepted {
-                    rx.t(Msg::AssistantCurrentLeg)
-                } else if added_m.is_some() {
-                    rx.t(Msg::AssistantReturnExtra)
+            let title = if self.accepted {
+                Msg::AssistantCurrentLeg
+            } else if added_m.is_some() {
+                Msg::AssistantReturnExtra
+            } else {
+                Msg::AssistantDirect
+            };
+            let title = rx.t(title);
+            let font = if text_width(title, Font::Body) as i32 <= rx.w - 2 * x { Font::Body } else { Font::Label };
+            at_cap(cv, title, x, 171, font, TextAlign::Left, INK);
+            // The way there in Body; a detour adds what it costs on an olive line under it.
+            let units = rx.settings.units;
+            let figure = |prefix: &str, m: u32, climb: bool| -> heapless::String<20> {
+                let mut text = heapless::String::<20>::new();
+                if climb {
+                    let _ = write!(text, "{prefix}{}", super::vocab::fmt::elevation_short(Some(m), units));
                 } else {
-                    rx.t(Msg::AssistantDirect)
-                },
-                Point::new(14, 222),
-                Font::Label,
-                TextAlign::Left,
-                SUBTEXT,
-            );
-            if let Some(m) = added_m {
-                figures(cv, m, added_ascent_m, 248, true, rx.settings.units);
+                    super::vocab::fmt::write_distance_coarse(&mut text, prefix, m, units);
+                }
+                spaced_unit(&text)
+            };
+            let columns = [
+                (Msg::AssistantRide, Some(arrival_m), added_m, false, x, VALUE_X2 - 8),
+                (Msg::AssistantClimb, arrival_ascent_m, added_m.and(added_ascent_m), true, VALUE_X2, rx.w - 14),
+            ];
+            for (caption, value, extra, climb, left, right) in columns {
+                let Some(value) = value else { continue };
+                at_cap(cv, rx.t(caption), left, 193, Font::Caption, TextAlign::Left, SUBTEXT);
+                let value = figure("", value, climb);
+                let font = [Font::Body, Font::Label]
+                    .into_iter()
+                    .find(|&f| text_width(&value, f) as i32 <= right - left)
+                    .unwrap_or(Font::Caption);
+                // Every font sits on the Body line's baseline.
+                let cap = 209 + (Font::Body.cap_height() - font.cap_height()) as i32;
+                at_cap(cv, &value, left, cap, font, TextAlign::Left, INK);
+                if let Some(extra) = extra {
+                    at_cap(cv, &figure("+", extra, climb), left, 232, Font::Caption, TextAlign::Left, SUBTEXT);
+                }
             }
         }
-        if self.accepted && rx.find.review == ReviewStatus::Accepted && self.error.is_none() {
-            for (index, label) in [Msg::ExitOk, Msg::AssistantCancelVisit].iter().enumerate() {
-                let y = 240 + index as i32 * 38;
-                cv.round(rect(12, y, 216, 32), 6, if self.cancel_selected == (index == 1) { AMBER } else { PARCHMENT });
-                cv.text(
-                    rx.t(*label),
-                    Point::new(120, y + 2),
-                    Font::Body,
-                    TextAlign::Center,
-                    if self.cancel_selected == (index == 1) { ON_ACCENT } else { INK },
-                );
-            }
+        let rows_shown = self.accepted && rx.find.review == ReviewStatus::Accepted && self.error.is_none();
+        if let Some(label) = hours_label.filter(|_| !rows_shown) {
+            clock(cv, Point::new(x + 6, 255));
+            at_cap(cv, label, x + 20, 249, Font::Caption, TextAlign::Left, SUBTEXT);
+        }
+        if rows_shown {
+            let items = [
+                rows::MenuItem { label: rx.t(Msg::ExitOk), guard: rows::Guard::Press },
+                rows::MenuItem { label: rx.t(Msg::AssistantCancelVisit), guard: rows::Guard::Press },
+            ];
+            let geo = rows::GuardedRowsGeometry::panel(rx.w, 246, 30, 4);
+            rows::draw_guarded_rows(cv, &items, usize::from(self.cancel_selected), 0.0, geo);
             return;
         }
         let label = if self.error.is_some() {
@@ -423,14 +465,27 @@ impl VisitReviewScreen {
                 _ => rx.t(Msg::AssistantVisitUnavailable),
             }
         };
-        cv.round(rect(12, 280, 216, 32), 6, AMBER);
-        cv.text(label, Point::new(120, 282), Font::Body, TextAlign::Center, ON_ACCENT);
+        let live = self.error.is_none() && matches!(rx.find.review, ReviewStatus::Preview | ReviewStatus::Accepted);
+        let button = rows::row_rect(275, rx.w, 34);
+        rows::action_row(cv, button, label, None, true, live, rows::Guard::Press, 0.0);
         if self.route_choices && rx.find.review == ReviewStatus::Preview && self.error.is_none() {
-            cv.triangle(Point::new(18, 296), Point::new(24, 290), Point::new(24, 302), ON_ACCENT);
-            cv.triangle(Point::new(222, 296), Point::new(216, 290), Point::new(216, 302), ON_ACCENT);
+            let cy = button.center().y;
+            cv.triangle(Point::new(20, cy), Point::new(26, cy - 6), Point::new(26, cy + 6), ON_ACCENT);
+            cv.triangle(Point::new(220, cy), Point::new(214, cy - 6), Point::new(214, cy + 6), ON_ACCENT);
         }
     }
 }
+
+/// The left edge of the review's second figure column.
+const VALUE_X2: i32 = 132;
+
+/// A small clock face, the mark of opening hours, centred at `c`.
+fn clock(cv: &mut impl Surface, c: Point) {
+    cv.round_outline(rect(c.x - 6, c.y - 6, 13, 13), 6, SUBTEXT);
+    cv.vline(c.x, c.y - 4, 5, 1, SUBTEXT);
+    cv.hline(c.x, c.y, 4, SUBTEXT);
+}
+
 fn opening_hours(
     schedule: Option<&obc_reader::WeeklySchedule>,
     local: Option<(u8, u16)>,
@@ -469,9 +524,7 @@ fn letter(i: usize) -> &'static str {
 /// Top row of the results list's opaque bottom panel.
 pub(super) const RESULTS_PANEL_TOP: i32 = 208;
 /// Top row of the visit review's opaque bottom panel.
-const REVIEW_PANEL_TOP: i32 = 192;
-/// Row the review's opening-hours pill sits on, over the map above the panel.
-const HOURS_PILL_TOP: i32 = 164;
+const REVIEW_PANEL_TOP: i32 = 163;
 
 /// The opaque panel a map-over-list screen fills from `top` to the bottom edge. Both the box it
 /// reserves from the settlement names and the box it fills come from here, so they cannot drift.
@@ -479,10 +532,6 @@ pub(super) fn panel(w: i32, h: i32, top: i32) -> Rectangle {
     rect(0, top, w, h - top)
 }
 
-/// The review's opening-hours pill, sized to its label.
-fn hours_pill(label: &str) -> Rectangle {
-    rect(8, HOURS_PILL_TOP, label.chars().count() as i32 * Font::Label.char_width() as i32 + 12, 26)
-}
 pub(super) fn fit(min: (i32, i32), max: (i32, i32), w: i32, h: i32, bottom: i32) -> Viewport {
     let lat = min.1 + (max.1 - min.1) / 2;
     let aspect = obc_map_scene::cos_lat(lat);
@@ -496,19 +545,27 @@ pub(super) fn fit(min: (i32, i32), max: (i32, i32), w: i32, h: i32, bottom: i32)
         zoom,
     )
 }
-fn figures(
-    cv: &mut impl Surface,
-    distance: u32,
-    climb: Option<u32>,
-    y: i32,
-    extra: bool,
-    units: crate::settings::Units,
-) {
+/// The way to a place on its card: the distance, then the climb.
+/// The card's way there: the distance, then the climb figure, in Label, or in Caption when they
+/// would reach the chevron.
+fn figures(cv: &mut impl Surface, distance: u32, climb: Option<u32>, cap: i32, units: crate::settings::Units) {
     let mut d = heapless::String::<20>::new();
-    super::vocab::fmt::write_distance_coarse(&mut d, if extra { "+" } else { "" }, distance, units);
-    cv.text(&d, Point::new(18, y), Font::Label, TextAlign::Left, INK);
+    super::vocab::fmt::write_distance_coarse(&mut d, "", distance, units);
+    let d: heapless::String<20> = spaced_unit(&d);
+    let up: heapless::String<16> = spaced_unit(&super::vocab::fmt::elevation_short(climb, units));
+    let width = |font: Font| {
+        let climb_w =
+            if climb.is_some() { 12 + super::poi_display::CLIMB_TEXT_DX + text_width(&up, font) as i32 } else { 0 };
+        text_width(&d, font) as i32 + climb_w
+    };
+    let room = 240 - rows::ROW_X - 18 - 6 - CARD_X;
+    let font = if width(Font::Label) <= room { Font::Label } else { Font::Caption };
+    // Both fonts sit on the Label line's baseline.
+    let font_cap = cap + (Font::Label.cap_height() - font.cap_height()) as i32;
+    at_cap(cv, &d, CARD_X, font_cap, font, TextAlign::Left, ON_ACCENT);
     if climb.is_some() {
-        super::poi_display::draw_climb_figure(cv, 125, y, &super::vocab::fmt::elevation_short(climb, units), INK);
+        let x = CARD_X + text_width(&d, font) as i32 + 12;
+        super::poi_display::draw_climb_figure(cv, x, cap - Font::Label.cap_top() as i32, &up, font, ON_ACCENT);
     }
 }
 

@@ -227,6 +227,8 @@ pub enum Cue {
     GpsLost,
     SensorDropped,
     BatteryLow,
+    /// A fault restart cut the ride: its notice, and a route it could not bring back.
+    Restarted,
     RecordingError,
     /// The card transport latched off, so nothing is stored.
     StorageLost,
@@ -252,7 +254,7 @@ impl Cue {
             Cue::KeyClick | Cue::HoldDone => Family::Tick,
             Cue::ClimbStarts => Family::HeadsUp,
             Cue::BackOnRoute | Cue::SoundPreview | Cue::GpsBack | Cue::Arrived => Family::Good,
-            Cue::OffRoute | Cue::GpsLost | Cue::SensorDropped | Cue::BatteryLow => Family::Problem,
+            Cue::OffRoute | Cue::GpsLost | Cue::SensorDropped | Cue::BatteryLow | Cue::Restarted => Family::Problem,
             Cue::RecordingError | Cue::StorageLost | Cue::BatteryCritical | Cue::Distress => Family::Urgent,
         }
     }

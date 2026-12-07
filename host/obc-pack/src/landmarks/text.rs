@@ -204,7 +204,10 @@ mod tests {
         let html = "<table class=infobox><tr><td><p>Wrong.</p></td></tr></table><p><b>St. Mary's</b> is 2.5 km long (measured by Dr. May).<sup>[1]</sup> It is old.</p><h2>History</h2><p>Later.</p>";
         let text = lead(html);
         assert_eq!(sentences(&text), ["St. Mary's is 2.5 km long (measured by Dr. May).", "It is old."]);
-        assert!(article_pages(html).unwrap().join(" ").contains("Mary's"));
+        // The planner joins the pages into its text: they break only between words.
+        let pages = article_pages(html).unwrap().join("\n");
+        assert!(pages.contains('\n'));
+        assert_eq!(pages.replace('\n', " "), "St. Mary's is 2.5 km long (measured by Dr. May). It is old.");
         assert_eq!(
             sentences("Die Burg wurde am 1. Mai 1280 von Heinrich IV. gegründet. Sie steht im 13. Jahrhundert."),
             ["Die Burg wurde am 1. Mai 1280 von Heinrich IV. gegründet.", "Sie steht im 13. Jahrhundert."]

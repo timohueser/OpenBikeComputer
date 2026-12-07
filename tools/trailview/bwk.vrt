@@ -1,0 +1,19 @@
+<OGRVRTDataSource>
+  <OGRVRTLayer name="habitats">
+    <SrcDataSource relativeToVRT="1">habitatmap.shp</SrcDataSource>
+    <SrcSQL dialect="sqlite"><![CDATA[
+      SELECT geometry, substr(code, 1, instr(code || '_', '_') - 1) AS native
+      FROM (
+        SELECT geometry, CASE
+          WHEN PHAB1 > 50 AND HAB1 <> 'gh' THEN HAB1
+          WHEN PHAB2 > 50 AND HAB2 <> 'gh' THEN HAB2
+          WHEN PHAB3 > 50 AND HAB3 <> 'gh' THEN HAB3
+          WHEN PHAB4 > 50 AND HAB4 <> 'gh' THEN HAB4
+          WHEN PHAB5 > 50 AND HAB5 <> 'gh' THEN HAB5
+          WHEN (HERK GLOB '[0-9][0-9][0-9wzhv]' OR HERK GLOB '[0-9][0-9]1[0-2]') AND BWKLABEL = EENH1 THEN BWKLABEL
+        END AS code
+        FROM habitatmap
+      )
+    ]]></SrcSQL>
+  </OGRVRTLayer>
+</OGRVRTDataSource>

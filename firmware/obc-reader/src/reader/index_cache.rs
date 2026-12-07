@@ -138,6 +138,27 @@ impl<const SLOTS: usize> IndexBlockCache<SLOTS> {
         on_fill: &mut dyn FnMut(usize, u32) -> bool,
     ) -> Result<(), IoError> {
         let () = Self::NON_EMPTY;
+        Windows { blocks: &mut self.blocks, hits: &mut self.hits, misses: &mut self.misses }
+            .read(src, off, out, on_fill)
+    }
+}
+
+/// A cache without its slot count, so one copy of the code serves every `SLOTS`.
+struct Windows<'a> {
+    blocks: &'a mut [IndexBlock],
+    hits: &'a mut u32,
+    misses: &'a mut u32,
+}
+
+impl Windows<'_> {
+    #[inline(never)] // inlined, each cache would unroll its own copy of the slot scans
+    fn read(
+        &mut self,
+        src: &dyn ByteSource,
+        off: u64,
+        out: &mut [u8],
+        on_fill: &mut dyn FnMut(usize, u32) -> bool,
+    ) -> Result<(), IoError> {
         let mut filled = 0usize;
         while filled < out.len() {
             let cur = off.checked_add(filled as u64).ok_or(IoError::BadOffset)?;
@@ -168,7 +189,7 @@ impl<const SLOTS: usize> IndexBlockCache<SLOTS> {
         let tag = u32::try_from(block_off / INDEX_BLOCK as u64).map_err(|_| IoError::BadOffset)?;
         if let Some(i) = self.blocks.iter().position(|b| b.valid() && b.block == tag) {
             self.blocks[i].set_rrpv(0);
-            self.hits = self.hits.saturating_add(1);
+            *self.hits = self.hits.saturating_add(1);
             return Ok(i);
         }
         // Checked rather than `-`: a corrupt directory can name a block past the source's end,
@@ -179,7 +200,7 @@ impl<const SLOTS: usize> IndexBlockCache<SLOTS> {
             return Err(IoError::BadOffset);
         }
         let empty = self.blocks.iter().position(|b| !b.valid());
-        let i = empty.unwrap_or_else(|| rrip_victim(&mut self.blocks));
+        let i = empty.unwrap_or_else(|| rrip_victim(self.blocks));
         // Invalidate before the read: a flaky source can fail partway. Committing the tag only
         // after the read succeeds leaves a failed read with an empty slot, not one poisoned with
         // the old block.
@@ -187,11 +208,11 @@ impl<const SLOTS: usize> IndexBlockCache<SLOTS> {
         src.read_at(block_off, &mut self.blocks[i].buf[..want])?;
         self.blocks[i].block = tag;
         self.blocks[i].len = want as u16;
-        self.misses = self.misses.saturating_add(1);
+        *self.misses = self.misses.saturating_add(1);
         // Called unconditionally, and before the empty-slot arm can decide the answer: it is the
         // caller's per-fill hook, so short-circuiting it would drop the byte accounting of every
         // seeding fill.
-        let protect = on_fill(want, self.misses);
+        let protect = on_fill(want, *self.misses);
         let rrpv = if empty.is_some() || protect { 2 } else { 3 };
         self.blocks[i].commit(rrpv);
         Ok(i)
@@ -216,7 +237,7 @@ mod tests {
     use super::*;
     use obc_formats::io::SliceSource;
 
-    /// The render cache's seven windows and the router's sixteen.
+    /// The render cache's seven windows.
     const MAP_SLOTS: usize = 7;
 
     /// `working` distinct 512-byte windows, where every byte of block `b` is `b`, so a served

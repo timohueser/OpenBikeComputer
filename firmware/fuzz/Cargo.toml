@@ -1,0 +1,139 @@
+[package]
+name = "obc-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false # a test tool, never shipped
+description = "libFuzzer targets for the device code that parses bytes from outside"
+
+[package.metadata]
+cargo-fuzz = true
+
+# A standalone root: the targets build on nightly with a sanitizer, so the stable workspace must
+# not adopt them or resolve libfuzzer-sys.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+obc-app = { path = "../obc-app" }
+obc-ble = { path = "../obc-ble" }
+obc-crc = { path = "../obc-crc" }
+obc-dfu = { path = "../obc-dfu" }
+obc-display = { path = "../obc-display" }
+obc-elevation = { path = "../obc-elevation" }
+obc-formats = { path = "../obc-formats" }
+obc-link = { path = "../obc-link", features = ["std", "client"] }
+obc-map-scene = { path = "../obc-map-scene" }
+obc-ports = { path = "../obc-ports" }
+obc-reader = { path = "../obc-reader", features = ["alloc"] }
+obc-render = { path = "../obc-render" }
+obc-route = { path = "../obc-route", features = ["alloc"] }
+obc-sensors = { path = "../obc-sensors" }
+obc-storage = { path = "../obc-storage", features = ["std"] }
+obc-flat-device = { path = "../../sim/flat-device" }
+obcm-testkit = { path = "../../host/obcm-testkit" }
+obc-dem = { path = "../../host/obc-dem", default-features = false }
+embedded-graphics = "0.8"
+heapless = "0.9"
+# The board's vendored copy, the one the device runs.
+trouble-host = { path = "../obc-fw-nrf54l/vendor/trouble-host", features = ["peripheral"] }
+# The host implementations the BLE host links against.
+critical-section = { version = "1", features = ["std"] }
+embassy-time = { version = "0.5.1", features = ["std", "generic-queue-8"] }
+
+[[bin]]
+name = "link"
+path = "fuzz_targets/link.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "codecs"
+path = "fuzz_targets/codecs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "boot"
+path = "fuzz_targets/boot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dfu_armer"
+path = "fuzz_targets/dfu_armer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "store_mount"
+path = "fuzz_targets/store_mount.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "store_metadata"
+path = "fuzz_targets/store_metadata.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "map"
+path = "fuzz_targets/map.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "map_render"
+path = "fuzz_targets/map_render.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "map_nav"
+path = "fuzz_targets/map_nav.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "terrain"
+path = "fuzz_targets/terrain.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "route"
+path = "fuzz_targets/route.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ride_trip"
+path = "fuzz_targets/ride_trip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "app_frame"
+path = "fuzz_targets/app_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "att"
+path = "fuzz_targets/att.rs"
+test = false
+doc = false
+bench = false

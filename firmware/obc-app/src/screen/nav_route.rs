@@ -10,8 +10,10 @@ use obc_render::{
 use crate::input::Gesture;
 use crate::navigator::NavigatorIntent;
 use crate::Msg;
+use obc_route::NavError;
 
 use super::vocab::chrome::{card_triangle, title_frame, wrapped, TITLE_BAR_H};
+use super::vocab::foot::{foot, Part};
 use super::vocab::spinner::Spinner;
 use super::{palette, Ctx, Render, ScreenTick, Transition};
 
@@ -92,9 +94,9 @@ impl NavPlanningScreen {
         }
     }
 
-    /// Spin the needle between the planner steps of the host.
+    /// Spin the needle between the planner bursts of the host.
     pub fn tick_timers(&mut self, now_ms: u32, w: i32, h: i32) -> ScreenTick {
-        self.spin.tick(now_ms, w, h)
+        self.spin.tick_working(now_ms, w, h)
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
@@ -118,43 +120,27 @@ impl NavPlanningScreen {
 
         // The copy is Label tier: the full phrase overruns the panel at Body width.
         cv.text(rx.t(copy), Point::new(w / 2, h * 72 / 100), Font::Label, TextAlign::Center, INK);
+        // Nothing here can be selected, and Back cancels the plan.
+        foot(cv, w, h, rx.settings.language, &[Part::Text(rx.t(Msg::ExitCancel)), Part::Back]);
     }
 }
 
 /// The routing-failure card. It shows only information, and any press dismisses it to the caller.
 #[derive(Debug)]
 pub struct NavFailScreen {
-    /// True for the range tier: the search table of the router became empty before the goal.
-    /// False for every other failure.
-    too_far: bool,
-    /// True for a detour failure, where both tiers share the one remedy hint.
+    error: NavError,
+    /// True for a detour failure, whose search tiers share the one remedy hint.
     detour: bool,
 }
 
 impl NavFailScreen {
-    /// The range tier: the target is beyond what the device can plan.
-    pub fn too_far() -> Self {
-        NavFailScreen { too_far: true, detour: false }
+    pub fn new(error: NavError, detour: bool) -> Self {
+        NavFailScreen { error, detour }
     }
 
-    /// The generic tier: no snap, no path, an aborted search, or any host I/O failure.
-    pub fn not_found() -> Self {
-        NavFailScreen { too_far: false, detour: false }
-    }
-
-    /// The detour range tier: the search in the corridor emptied the table.
-    pub fn detour_too_far() -> Self {
-        NavFailScreen { too_far: true, detour: true }
-    }
-
-    /// The detour generic tier: the corridor sealed every path, or any other failure.
-    pub fn detour_not_found() -> Self {
-        NavFailScreen { too_far: false, detour: true }
-    }
-
-    /// True when the card shows the range tier.
-    pub fn shows_too_far(&self) -> bool {
-        self.too_far
+    /// The failure the card tells.
+    pub fn error(&self) -> NavError {
+        self.error
     }
 
     pub fn handle(&mut self, g: Gesture, _cx: &mut Ctx) -> Transition {
@@ -172,12 +158,14 @@ impl NavFailScreen {
         title_frame(cv, w, h, rx.t(title), "");
         card_triangle(cv, Point::new(w / 2, TITLE_BAR_H + 46), 22);
         // Each line is one catalog string, wrapped at draw time, because either overruns the panel.
-        let msg = if self.too_far { rx.t(Msg::NavRouteTooFar) } else { rx.t(Msg::NavRouteNotFound) };
-        let hint = match (self.detour, self.too_far) {
-            (true, _) => rx.t(Msg::DetourRejoinHint),
-            (false, true) => rx.t(Msg::NavRouteTooFarHint),
-            (false, false) => rx.t(Msg::NavRouteNotFoundHint),
+        let (msg, hint) = match (self.error, self.detour) {
+            (NavError::Read, _) => (Msg::NavRouteMapRead, Msg::NavRouteMapReadHint),
+            (NavError::Exhausted, true) => (Msg::NavRouteTooFar, Msg::DetourRejoinHint),
+            (NavError::NoPath, true) => (Msg::NavRouteNotFound, Msg::DetourRejoinHint),
+            (NavError::Exhausted, false) => (Msg::NavRouteTooFar, Msg::NavRouteTooFarHint),
+            (NavError::NoPath, false) => (Msg::NavRouteNotFound, Msg::NavRouteNotFoundHint),
         };
+        let (msg, hint) = (rx.t(msg), rx.t(hint));
         let y = wrapped(cv, msg, w / 2, TITLE_BAR_H + 84, w - 32, Font::Body, INK);
         wrapped(cv, hint, w / 2, y + 12, w - 32, Font::Label, SUBTEXT);
     }

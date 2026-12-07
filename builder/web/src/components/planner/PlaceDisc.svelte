@@ -18,6 +18,7 @@
     }
     svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .place-disc::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 3px 8px rgba(28, 27, 20, .35); opacity: 0; transition: opacity 120ms var(--ease); }
+    /* `BADGE` of `place-groups.ts` holds the place and the widths of the badge, so that no other mark covers it. */
     b {
         position: absolute; left: 14px; top: -6px; box-sizing: border-box; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px;
         color: var(--ink, #1c1b14); background: var(--panel, #fff); font: 700 9px/14px var(--sans, sans-serif); font-variant-numeric: tabular-nums; text-align: center;

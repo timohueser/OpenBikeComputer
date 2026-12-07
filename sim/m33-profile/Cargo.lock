@@ -108,10 +108,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "obc-app"
+version = "0.1.0"
+dependencies = [
+ "embedded-graphics",
+ "heapless",
+ "libm",
+ "obc-crc",
+ "obc-elevation",
+ "obc-formats",
+ "obc-map-scene",
+ "obc-ports",
+ "obc-reader",
+ "obc-render",
+ "obc-route",
+]
+
+[[package]]
+name = "obc-crc"
+version = "0.1.0"
+
+[[package]]
 name = "obc-display"
 version = "0.1.0"
 dependencies = [
  "embedded-graphics",
+]
+
+[[package]]
+name = "obc-elevation"
+version = "0.1.0"
+dependencies = [
+ "obc-formats",
 ]
 
 [[package]]
@@ -128,9 +156,13 @@ name = "obc-m33-profile"
 version = "0.1.0"
 dependencies = [
  "embedded-graphics",
+ "obc-app",
  "obc-display",
+ "obc-elevation",
+ "obc-formats",
  "obc-reader",
  "obc-render",
+ "obc-route",
 ]
 
 [[package]]
@@ -164,6 +196,19 @@ dependencies = [
  "heapless",
  "libm",
  "obc-map-scene",
+]
+
+[[package]]
+name = "obc-route"
+version = "0.1.0"
+dependencies = [
+ "heapless",
+ "libm",
+ "obc-crc",
+ "obc-elevation",
+ "obc-formats",
+ "obc-map-scene",
+ "obc-reader",
 ]
 
 [[package]]

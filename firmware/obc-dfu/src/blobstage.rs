@@ -17,9 +17,14 @@
 //! last, then writes `Armed`, so a valid `Armed` page implies a valid carve. The ordering is
 //! normative.
 //!
-//! The bootloader verifies what it did not carry: [`validate_stage`] for the frame, then
-//! [`sp_geometry`] for the image's own metadata header. It returns the geometry rather than pin it,
-//! so the bootloader derives its VRI base from the staged image and not from a hard-coded offset.
+//! The bootloader is flashed once, and its driver speaks one image's register interface. So a
+//! stage holds exactly that image ([`STAGED_IMAGE_LEN`], [`STAGED_IMAGE_CRC32`]), and both sides
+//! refuse any other: the armer cannot stage it, and the bootloader does not run it.
+//!
+//! The bootloader verifies what it did not carry: [`validate_stage`] for the frame and the image's
+//! identity, then [`sp_geometry`] for the image's own metadata header. It returns the geometry
+//! rather than pin it, so the bootloader derives its VRI base from the staged image and not from a
+//! hard-coded offset.
 
 use crate::crc32::Crc32;
 
@@ -32,44 +37,50 @@ pub const STAGE_LEN: usize = 20_480;
 /// `magic(4) · version u16 LE · blob_len u32 LE · blob_crc32 u32 LE · pad(2)`.
 pub const STAGE_HEADER_LEN: usize = 16;
 
-pub const MAX_BLOB_LEN: usize = STAGE_LEN - STAGE_HEADER_LEN;
-
 pub const STAGE_MAGIC: [u8; 4] = *b"OBSB";
 
-/// Bump it on any field change; an old version reads as "no blob staged".
-pub const STAGE_VERSION: u16 = 1;
+/// Bump it on any change that a reader must understand, which includes the image a stage holds;
+/// a bootloader reads another version as "no blob staged".
+pub const STAGE_VERSION: u16 = 2;
 
-/// `None` when the blob is empty or too large for the carve. The CRC covers the raw blob bytes
-/// only; the magic, the version and the length bound protect the header itself.
+/// The one image a stage holds: Nordic's sEMMC firmware v1.0.0, byte for byte. The pin lasts for
+/// the life of the bootloaders in the field: an app that runs a newer sEMMC image itself must
+/// still stage these bytes.
+pub const STAGED_IMAGE_LEN: usize = 14_432;
+pub const STAGED_IMAGE_CRC32: u32 = 0xFA2B_6613;
+const _: () = assert!(STAGE_HEADER_LEN + STAGED_IMAGE_LEN <= STAGE_LEN);
+
+/// `None` when the blob is not the staged image. The CRC covers the raw blob bytes only; the
+/// magic, the version and the length protect the header itself.
 pub fn encode_stage_header(blob: &[u8]) -> Option<[u8; STAGE_HEADER_LEN]> {
-    if blob.is_empty() || blob.len() > MAX_BLOB_LEN {
-        return None;
-    }
     let mut crc = Crc32::new();
     crc.update(blob);
+    if blob.len() != STAGED_IMAGE_LEN || crc.finalize() != STAGED_IMAGE_CRC32 {
+        return None;
+    }
     let mut h = [0u8; STAGE_HEADER_LEN];
     h[..4].copy_from_slice(&STAGE_MAGIC);
     h[4..6].copy_from_slice(&STAGE_VERSION.to_le_bytes());
-    h[6..10].copy_from_slice(&(blob.len() as u32).to_le_bytes());
-    h[10..14].copy_from_slice(&crc.finalize().to_le_bytes());
+    h[6..10].copy_from_slice(&(STAGED_IMAGE_LEN as u32).to_le_bytes());
+    h[10..14].copy_from_slice(&STAGED_IMAGE_CRC32.to_le_bytes());
     Some(h)
 }
 
 /// Validates a memory-mapped carve and returns the staged blob bytes. `None` for a short slice, a
-/// wrong magic or version, a length that does not fit the carve, or a CRC mismatch. It is total
-/// over any input and never panics.
+/// wrong magic or version, a header that does not name the staged image, or bytes that do not
+/// match its CRC. It is total over any input and never panics.
 pub fn validate_stage(carve: &[u8]) -> Option<&[u8]> {
-    if carve.len() < STAGE_HEADER_LEN {
+    if carve.len() < STAGE_HEADER_LEN + STAGED_IMAGE_LEN {
         return None;
     }
     if carve[..4] != STAGE_MAGIC || u16::from_le_bytes([carve[4], carve[5]]) != STAGE_VERSION {
         return None;
     }
     let len = u32::from_le_bytes([carve[6], carve[7], carve[8], carve[9]]) as usize;
-    if len == 0 || len > carve.len().saturating_sub(STAGE_HEADER_LEN) || len > MAX_BLOB_LEN {
+    let want = u32::from_le_bytes([carve[10], carve[11], carve[12], carve[13]]);
+    if len != STAGED_IMAGE_LEN || want != STAGED_IMAGE_CRC32 {
         return None;
     }
-    let want = u32::from_le_bytes([carve[10], carve[11], carve[12], carve[13]]);
     let blob = &carve[STAGE_HEADER_LEN..STAGE_HEADER_LEN + len];
     let mut crc = Crc32::new();
     crc.update(blob);
@@ -92,10 +103,9 @@ pub struct SpImageGeometry {
     pub image_bytes: usize,
 }
 
-/// The sEMMC soft peripheral's id, from the image metadata's `softperiph_id`. The platform half of
-/// that word is not checked here, because a flashed-once bootloader must keep accepting a blob for
-/// a newer platform revision. The id itself is checked, because driving a different soft peripheral
-/// is a silent wedge.
+/// The sEMMC soft peripheral's id, from the image metadata's `softperiph_id`. The id is checked,
+/// because driving a different soft peripheral is a silent wedge. The platform half of that word
+/// is not: [`validate_stage`] already holds a staged image to its exact bytes.
 pub const SP_ID_SEMMC: u16 = 0xE33C;
 
 /// Parses and validates the first 32 bytes of a soft-peripheral image's `softperipheral_metadata_t`

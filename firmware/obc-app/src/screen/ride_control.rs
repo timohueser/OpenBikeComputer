@@ -1,11 +1,17 @@
-//! The Paused page: the ride so far as a stat ledger, over the Resume, Finish and Discard rows.
+//! The Paused page: the pause sign in the title bar, and the ride so far as a stat ledger over the
+//! Resume, Finish and Discard buttons.
 //!
 //! Resume is not guarded and fires on a press. Finish and Discard are irreversible, so they fire
 //! only on a completed hold, and their row fills as the rider holds Select. Back resumes.
 
 use core::fmt::Write;
 
-use obc_render::Surface;
+use embedded_graphics::prelude::Point;
+use obc_render::{
+    rect,
+    text::{Font, TextAlign},
+    Surface,
+};
 
 use super::vocab::fmt::{distance_figure, duration_hms};
 use crate::activity::Mode;
@@ -15,17 +21,24 @@ use crate::RecorderIntent;
 
 use super::vocab::chrome::title_frame;
 use super::vocab::list;
+use super::vocab::marquee::fit;
 use super::vocab::rows::{draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, Render, Transition};
 
 /// The ride-so-far ledger: three caption/value rows under the title bar.
-const ROWS_TOP: i32 = 50;
+const ROWS_TOP: i32 = 44;
 const ROW_PITCH: i32 = 42;
 
 /// The option rows: sized so three rows end just above the bottom frame margin.
-const OPTIONS_TOP: i32 = 178;
-const OPTION_ROW_H: i32 = 38;
-const OPTION_GAP: i32 = 8;
+const OPTIONS_TOP: i32 = 171;
+const OPTION_ROW_H: i32 = 39;
+const OPTION_GAP: i32 = 6;
+
+/// The pause sign in the title bar: two bars, and the title after them.
+const PAUSE_X: i32 = 17;
+const PAUSE_BAR_W: i32 = 5;
+const PAUSE_BAR_GAP: i32 = 4;
+const PAUSE_TITLE_X: i32 = 42;
 
 /// Per-row guard flags. Finish and Discard are irreversible.
 const GUARDS: [Guard; 3] = [Guard::Press, Guard::Hold, Guard::HoldLoses];
@@ -80,7 +93,12 @@ impl RideControl {
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
-        title_frame(cv, w, h, rx.t(Msg::RideControlTitle), "");
+        title_frame(cv, w, h, "", "");
+        for i in 0..2 {
+            cv.fill(rect(PAUSE_X + i * (PAUSE_BAR_W + PAUSE_BAR_GAP), 14, PAUSE_BAR_W, 17), BAR_TEXT);
+        }
+        let title = fit(rx.t(Msg::RideControlTitle), w - 14 - PAUSE_TITLE_X, Font::Body);
+        cv.text(&title, Point::new(PAUSE_TITLE_X, 8), Font::Body, TextAlign::Left, BAR_TEXT);
 
         let units = rx.settings.units;
         let ride = rx.recorder;

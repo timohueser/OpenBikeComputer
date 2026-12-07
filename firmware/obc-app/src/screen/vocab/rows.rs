@@ -1,6 +1,6 @@
 //! The shared row vocabulary: the settings grammar's rows (a door, a value, a switch, an action,
-//! an info line), the stat-ledger row, the raised buttons with their hold dial, and the prompt
-//! options.
+//! an info line), the stat-ledger row, the raised buttons with their hold dial, and the answers
+//! to a prompt.
 //!
 //! One grammar for the settings pages and both drawers. A row is one line, or a label with a line
 //! under it. Every text starts at the same x, and every chevron is one size in one column, so a
@@ -16,7 +16,6 @@ use obc_render::{
 };
 
 use crate::screen::palette;
-use crate::settings::Language;
 
 /// Left inset of every settings row (clears the framed outline).
 pub(crate) const ROW_X: i32 = 14;
@@ -27,7 +26,7 @@ pub(crate) const ROW_TWO: i32 = 52;
 /// The gap between rows.
 pub(crate) const ROW_GAP: i32 = 4;
 /// Where a row's text starts, relative to the row's left edge.
-const TEXT_DX: i32 = 10;
+pub(crate) const TEXT_DX: i32 = 10;
 /// The column a chevron takes at the right of a row.
 const CHEVRON_W: i32 = 28;
 /// The column a switch takes at the right of a row.
@@ -62,7 +61,6 @@ fn row_face(cv: &mut impl Surface, area: Rectangle, selected: bool, live: bool) 
 /// A glyph a row's second line can carry before its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RowIcon {
-    Flag(Language),
     Poi(PoiCategory),
 }
 
@@ -97,7 +95,7 @@ pub(crate) fn chevron(cv: &mut impl Surface, area: Rectangle, color: u16) {
 
 /// The font a label fits in: Body, or the Label cut when Body would run into the right-hand
 /// column. The drawers' rule, so a long translation shrinks rather than collides.
-fn label_font(label: &str, room: i32) -> Font {
+pub(crate) fn label_font(label: &str, room: i32) -> Font {
     if text_width(label, Font::Body) as i32 > room {
         Font::Label
     } else {
@@ -106,7 +104,7 @@ fn label_font(label: &str, room: i32) -> Font {
 }
 
 /// The muted ink of a second line under a label lettered in `ink`.
-fn sub_ink(ink: u16) -> u16 {
+pub(crate) fn sub_ink(ink: u16) -> u16 {
     match ink {
         palette::CONTOUR => palette::CONTOUR,
         palette::ON_ACCENT => palette::SUBTEXT_ON_ACCENT,
@@ -137,7 +135,6 @@ fn row_text(cv: &mut impl Surface, area: Rectangle, label: &str, line2: Option<L
             if let Some(icon) = line.icon {
                 let cy = y + LINE2_DY + Font::Label.cap_mid() as i32;
                 match icon {
-                    RowIcon::Flag(lang) => super::flags::draw_flag(cv, tx + 1, cy - super::flags::FLAG_H / 2, lang),
                     RowIcon::Poi(cat) => crate::screen::poi_menu::draw_category_icon(
                         cv,
                         cat,
@@ -158,6 +155,44 @@ fn row_text(cv: &mut impl Surface, area: Rectangle, label: &str, line2: Option<L
             cv.text_vcentered(label, x, (top, h), font, TextAlign::Left, ink);
         }
     }
+}
+
+/// Where the label of a row with an icon starts, and the room it leaves the label: up to the
+/// chevron, which thirteen Label cells fill.
+const ICON_TEXT_DX: i32 = 36;
+pub(crate) const ICON_LABEL_ROOM: i32 = 13 * 12;
+
+/// A live [`nav_row`] with an icon before its label, in the smaller Label and Caption cuts, so
+/// that a list of six fits the panel. The icon is olive at rest and takes the label's ink under
+/// the cursor.
+pub(crate) fn icon_nav_row(
+    cv: &mut impl Surface,
+    area: Rectangle,
+    icon: super::art::Icon,
+    label: &str,
+    line2: Option<&str>,
+    selected: bool,
+) {
+    let ink = row_face(cv, area, selected, true);
+    let (icon_ink, bg) = if selected { (ink, palette::AMBER) } else { (palette::SUBTEXT, palette::PARCHMENT) };
+    let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
+    super::art::icon(cv, icon, Point::new(x + 17, area.center().y), icon_ink, bg);
+    let (tx, room) = (x + ICON_TEXT_DX, ICON_LABEL_ROOM.min(w - ICON_TEXT_DX - 20));
+    match line2 {
+        Some(line) => {
+            // The Label cell and the Caption cell, 44 px together, centred in the row.
+            let top = y + (h - 44) / 2;
+            let label = super::marquee::fit(label, room, Font::Label);
+            cv.text(&label, Point::new(tx, top), Font::Label, TextAlign::Left, ink);
+            let line = super::marquee::fit(line, room, Font::Caption);
+            cv.text(&line, Point::new(tx, top + 21), Font::Caption, TextAlign::Left, sub_ink(ink));
+        }
+        None => {
+            let label = super::marquee::fit(label, room, Font::Label);
+            cv.text_vcentered(&label, tx, (y, h), Font::Label, TextAlign::Left, ink);
+        }
+    }
+    chevron(cv, area, ink);
 }
 
 /// A row that opens something: a page (a door) or an editor (a value). `line2` is the value or
@@ -211,7 +246,18 @@ pub(crate) fn choice_row<S: Surface>(
     let ink = row_face(cv, area, selected, true);
     let (x, y, h) = (area.top_left.x + TEXT_DX, area.top_left.y, area.size.height as i32);
     glyph(cv, x + 1, y + (h - super::flags::FLAG_H) / 2);
-    cv.text_vcentered(name, x + 30, (y, h), Font::Body, TextAlign::Left, ink);
+    choice_name(cv, area, 30, name, selected, committed, ink);
+}
+
+/// A [`choice_row`] with no glyph: the name alone, and the tick on the committed choice.
+pub(crate) fn pick_row(cv: &mut impl Surface, area: Rectangle, name: &str, selected: bool, committed: bool) {
+    let ink = row_face(cv, area, selected, true);
+    choice_name(cv, area, 0, name, selected, committed, ink);
+}
+
+fn choice_name(cv: &mut impl Surface, area: Rectangle, dx: i32, name: &str, selected: bool, committed: bool, ink: u16) {
+    let (y, h) = (area.top_left.y, area.size.height as i32);
+    cv.text_vcentered(name, area.top_left.x + TEXT_DX + dx, (y, h), Font::Body, TextAlign::Left, ink);
     if committed {
         row_tick(cv, area, selected);
     }
@@ -227,19 +273,18 @@ pub(crate) fn row_tick(cv: &mut impl Surface, area: Rectangle, selected: bool) {
     }
 }
 
-/// A door onto a destructive page, lettered in warning red until the cursor lands on it. A press
-/// opens it like any door; the confirm and its hold live on the page.
-pub(crate) fn danger_door_row(cv: &mut impl Surface, area: Rectangle, label: &str, selected: bool) {
+/// A row that flips a bool in place: the label, `state` under it when the row states it, and the
+/// slider.
+pub(crate) fn switch_row(
+    cv: &mut impl Surface,
+    area: Rectangle,
+    label: &str,
+    state: Option<&str>,
+    on: bool,
+    selected: bool,
+) {
     let ink = row_face(cv, area, selected, true);
-    let ink = if selected { ink } else { palette::WARNING };
-    row_text(cv, area, label, None, CHEVRON_W, ink);
-    chevron(cv, area, ink);
-}
-
-/// A row that flips a bool in place: the label and the slider.
-pub(crate) fn switch_row(cv: &mut impl Surface, area: Rectangle, label: &str, on: bool, selected: bool) {
-    let ink = row_face(cv, area, selected, true);
-    row_text(cv, area, label, None, SWITCH_W, ink);
+    row_text(cv, area, label, state.map(Line2::text), SWITCH_W, ink);
     toggle_slider(cv, area, on);
 }
 
@@ -331,22 +376,6 @@ pub(crate) fn ledger_row(
     }
 }
 
-/// Distance and duration under a route or ride map, aligned with the profile's totals.
-pub(crate) fn detail_totals(cv: &mut impl Surface, w: i32, y: i32, distance: &str, unit: &str, time: &str) {
-    use core::fmt::Write;
-    let mut left = heapless::String::<16>::new();
-    let mut right = heapless::String::<12>::new();
-    let _ = write!(left, "{distance} {unit}");
-    let _ = write!(right, "{time} h");
-    let font = if text_width(&left, Font::Label) + text_width(&right, Font::Label) + 12 > (w - 32) as u32 {
-        Font::Caption
-    } else {
-        Font::Label
-    };
-    cv.text(&left, Point::new(16, y), font, TextAlign::Left, palette::INK);
-    cv.text(&right, Point::new(w - 16, y), font, TextAlign::Right, palette::INK);
-}
-
 /// The left edge of a [`ledger_row`] value, which a mark drawn beside the value must clear.
 pub(crate) fn ledger_value_left(w: i32, value: &str, unit: &str) -> i32 {
     value_right(w, unit) - value.chars().count() as i32 * Font::Display.char_width() as i32
@@ -385,8 +414,8 @@ impl Guard {
 const FACE_R: u32 = 6;
 /// The column the hold dial takes at the right of a control, and its centre's inset from the
 /// right edge.
-const DIAL_W: i32 = 30;
-const DIAL_DX: i32 = 20;
+pub(crate) const DIAL_W: i32 = 30;
+pub(crate) const DIAL_DX: i32 = 20;
 
 /// Draw one raised control and return the ink of its label. Plain is white with a tan edge,
 /// focused is amber with a wood edge, and focused with a hold is tan with a dark edge, filling
@@ -435,7 +464,7 @@ pub(crate) fn hold_fill(cv: &mut impl Surface, area: Rectangle, hold: f32, guard
 
 /// The hold dial centred at `c`: a ring, and in it a wedge that shows the hold. At rest the wedge
 /// is a quarter, so the dial reads as a dial before the rider holds.
-fn hold_dial(cv: &mut impl Surface, c: Point, hold: f32, ink: u16) {
+pub(crate) fn hold_dial(cv: &mut impl Surface, c: Point, hold: f32, ink: u16) {
     use core::f32::consts::TAU;
     cv.round_outline(rect(c.x - 7, c.y - 7, 15, 15), 7, ink);
     cv.round_outline(rect(c.x - 6, c.y - 6, 13, 13), 6, ink);
@@ -535,60 +564,56 @@ pub(crate) fn draw_guarded_rows(
     }
 }
 
-/// One answer to a prompt: a label and, under it, the olive hint that says what it does.
-pub(crate) struct PromptOption<'a> {
-    pub label: &'a str,
-    pub hint: Option<&'a str>,
-    pub guard: Guard,
+/// The two lines of a [`option_row`]: the hint's cap top under the label's, and the block they
+/// take with the hint's descenders.
+const OPTION_HINT_DY: i32 = 27;
+const OPTION_BLOCK: i32 = 44;
+
+/// One font for the labels of a prompt's answers: the largest in which each `(label, dx)` fits a
+/// [`option_row`] `w` wide.
+pub(crate) fn option_font(w: i32, labels: &[(&str, i32)]) -> Font {
+    let fonts = [Font::Body, Font::Label, Font::Caption];
+    let fit = |&(label, dx): &(&str, i32)| super::chrome::fit_font(label, option_room(w, dx), &fonts);
+    labels.iter().map(fit).min_by_key(|f| f.char_width()).unwrap_or(Font::Body)
 }
 
-/// The question's left edge, first line and line pitch.
-const PROMPT_X: i32 = 10;
-const PROMPT_TOP: i32 = 40;
-const PROMPT_PITCH: i32 = 22;
-/// The option slots' tops, one per option in order.
-const OPTION_TOPS: [i32; 3] = [92, 148, 208];
-const OPTION_H: i32 = 50;
-/// The option's label and hint cell tops, relative to its top.
-const OPTION_LINE1_DY: i32 = 3;
-const OPTION_LINE2_DY: i32 = 27;
+fn option_room(w: i32, dx: i32) -> i32 {
+    w - 6 - dx
+}
 
-/// Draw a prompt below the title: the question in olive, then up to three options with the cursor
-/// on `selected`. A question the rider must answer reads the same on every screen that asks one.
-/// The options are rows, so their labels start at the left; a guarded one has its dial beside the
-/// hint.
-pub(crate) fn draw_prompt(
+/// One answer to a prompt: a raised row with the label in `font` and, under it, the hint that says
+/// what the answer does. Answers are rows, so their labels start at the left, `dx` in from the
+/// row's edge, clear of a glyph the caller draws. A guarded answer has its dial beside the hint.
+/// Returns the ink of the label.
+#[allow(clippy::too_many_arguments)] // the row's whole state, spelled out
+pub(crate) fn option_row(
     cv: &mut impl Surface,
-    w: i32,
-    question: &str,
-    options: &[PromptOption],
-    selected: usize,
-    hold_progress: f32,
-) {
-    let mut y = PROMPT_TOP;
-    let mut lines = super::chrome::WrappedLines::new(question, w - 2 * PROMPT_X, Font::Caption);
-    while let Some(line) = lines.next() {
-        cv.text(line, Point::new(PROMPT_X, y), Font::Caption, TextAlign::Left, palette::SUBTEXT);
-        y += PROMPT_PITCH;
+    area: Rectangle,
+    (label, font): (&str, Font),
+    hint: Option<&str>,
+    dx: i32,
+    selected: bool,
+    guard: Guard,
+    hold: f32,
+) -> u16 {
+    let ink = raised(cv, area, selected, guard, hold);
+    let (x, top, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
+    let tx = x + dx;
+    let room = option_room(w, dx);
+    let label = super::marquee::fit(label, room, font);
+    let Some(hint) = hint else {
+        cv.text_vcentered(&label, tx, (top, h), font, TextAlign::Left, ink);
+        return ink;
+    };
+    let cap = top + (h - OPTION_BLOCK) / 2;
+    super::chrome::at_cap(cv, &label, tx, cap, font, TextAlign::Left, ink);
+    let dial = if guard.needs_hold() { DIAL_W } else { 0 };
+    let hint = super::marquee::fit(hint, room - dial, Font::Caption);
+    let hint_cap = cap + OPTION_HINT_DY;
+    super::chrome::at_cap(cv, &hint, tx, hint_cap, Font::Caption, TextAlign::Left, sub_ink(ink));
+    if guard.needs_hold() {
+        let c = Point::new(x + w - DIAL_DX, hint_cap + Font::Caption.cap_height() as i32 / 2);
+        hold_dial(cv, c, if selected { hold } else { 0.0 }, ink);
     }
-    for (i, (option, top)) in options.iter().zip(OPTION_TOPS).enumerate() {
-        let row = row_rect(top, w, OPTION_H);
-        let ink = raised(cv, row, i == selected, option.guard, hold_progress);
-        let x = ROW_X + TEXT_DX;
-        let room = w - ROW_X - x - if option.guard.needs_hold() { DIAL_W } else { 0 };
-        let label = super::marquee::fit(option.label, room, Font::Label);
-        cv.text(&label, Point::new(x, top + OPTION_LINE1_DY), Font::Label, TextAlign::Left, ink);
-        if let Some(hint) = option.hint {
-            let hint = super::marquee::fit(hint, room, Font::Caption);
-            cv.text(&hint, Point::new(x, top + OPTION_LINE2_DY), Font::Caption, TextAlign::Left, sub_ink(ink));
-        }
-        if option.guard.needs_hold() {
-            let cy = match option.hint {
-                Some(_) => top + OPTION_LINE2_DY + Font::Caption.cap_mid() as i32,
-                None => row.center().y,
-            };
-            let hold = if i == selected { hold_progress } else { 0.0 };
-            hold_dial(cv, Point::new(w - ROW_X - DIAL_DX, cy), hold, ink);
-        }
-    }
+    ink
 }

@@ -10,15 +10,16 @@
 //!
 //! The scratch is a fixed [`NAV_MAX_NODES`] table, the same size on every target, so the sim's
 //! plannable range is the device's. A full table does not abort the search: it stops new inserts
-//! and keeps relaxing tracked nodes, then reports [`NavError::Exhausted`] when the frontier
-//! drains. The search is bounded-suboptimal, not exact: the priority is `f = g + eps*h` and the
-//! [`NAV_EPSILON_LADDER`] climbs to a greedier rung after an exhaustion. There is no distance cap;
-//! the fixed table is the range limit.
+//! and keeps relaxing tracked nodes while the goal is one of them. A full table without the goal
+//! ends the attempt, and the last attempt reports [`NavError::Exhausted`]. The search is
+//! bounded-suboptimal, not exact: the priority is `f = g + eps*h` and the [`NAV_EPSILON_LADDER`]
+//! climbs to a greedier rung after an exhaustion. There is no distance cap; the fixed table is the
+//! range limit.
 //!
 //! An edge costs the profile-weighted ground length plus its own ascent charged at the profile
-//! climb weight. Costs are only added, never subtracted, so `h` (great-circle distance in the same
-//! metric the packer summed each `cost_m` in) stays a lower bound. Descent credits are therefore
-//! not permitted; gradient effects on time belong in ETA.
+//! climb weight. Costs are only added, never subtracted, so `h`, the straight-line distance to the
+//! goal, stays a lower bound up to scaling longitude by the goal's latitude. Descent credits are
+//! therefore not permitted; gradient effects on time belong in ETA.
 //!
 //! The planner is resumable: [`NavPlanner::step`] does one bounded unit of work, so the host runs
 //! render, input and watchdog between steps. Nothing is written to the sink before the emit phase,
@@ -36,11 +37,11 @@ use crate::corridor::Corridor;
 use crate::reader::MAX_WAYPOINTS;
 use obc_elevation::{ElevationSource, ELE_DEADBAND_M};
 use obc_formats::bike::BikeType;
-use obc_formats::io::{ByteSink, Error};
+use obc_formats::io::{ByteSink, ByteSource, Error};
 use obc_formats::obcr::NAME_CAP;
-use obc_map_scene::{cos_lat, ground_dist_m};
+use obc_map_scene::{cos_lat, ground_dist_m, ground_dist_m_cl};
 use obc_map_scene::{BBox, M_PER_DEG};
-use obc_reader::{NavEdgeCandidate, NavEdgePosition, NavEdgeSnap, NavTileCache, Reader};
+use obc_reader::{MapCache, MapTables, NavEdgeCandidate, NavEdgePosition, NavEdgeSnap, NavTileCache, Reader};
 
 /// Maximum accepted distance from the requested position to the winning road polyline. The wider
 /// [`SNAP_LOOKUP_RADIUS_M`] only finds candidate edge ids; it does not weaken this limit.
@@ -100,17 +101,41 @@ pub(crate) const NAV_EMIT_HOPS_PER_STEP: u16 = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavError {
     /// An endpoint did not snap, the frontier emptied short of the goal, or a read or write
-    /// failed. Every non-range failure lands here. A rider cancel is not an error: the host stops
-    /// stepping.
+    /// failed. Every failure without a tier of its own lands here. A rider cancel is not an error:
+    /// the host stops stepping.
     NoPath,
-    /// The table filled and the frontier then drained without the goal popping.
+    /// The table filled before the goal popped: without the goal in it, or with a frontier that
+    /// then drained.
     Exhausted,
+    /// The map failed a read under [`NavPlanner::burst`].
+    Read,
+}
+
+/// A map source that notes a failed read.
+struct Noted<'a> {
+    map: &'a dyn ByteSource,
+    failed: core::cell::Cell<bool>,
+}
+
+impl ByteSource for Noted<'_> {
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), obc_formats::io::Error> {
+        let read = self.map.read_at(offset, buf);
+        self.failed.set(self.failed.get() || read.is_err());
+        read
+    }
+
+    fn len(&self) -> u64 {
+        self.map.len()
+    }
 }
 
 /// Nodes the fixed A\* scratch tracks, open and closed together. One 24-byte [`NavEntry`] plus one
-/// 2-byte heap slot each: 1536 nodes is 39 936 B, under the device's 40 kB nav budget. The same
-/// value on every target, so the sim's plannable range is the device's.
+/// 2-byte heap slot each: 1536 nodes is 39 936 B of the device's 40 kB nav budget. The same value
+/// on every target, so the sim's plannable range is the device's.
 pub const NAV_MAX_NODES: usize = 1536;
+
+/// Groups of home slots that share one probe bound in [`NavScratch`].
+const REACH_GROUPS: usize = 64;
 
 const META_OCCUPIED: u16 = 1 << 15;
 /// The node is settled. It can re-open on a shorter `g`.
@@ -119,9 +144,9 @@ const META_POS_MASK: u16 = 0x3FFF;
 /// `heap_pos` sentinel: not queued.
 const HEAP_NONE: u16 = 0x3FFF;
 
-/// One tracked node. `repr(C)` pins the 24-byte size the [`NAV_MAX_NODES`] budget counts. `g` and
-/// `h` are meters and saturate at 65 535; a saturated cost only makes its node maximally
-/// unattractive, so the ordering is never wrong.
+/// One tracked node. `repr(C)` pins the 24-byte size the [`NAV_MAX_NODES`] budget counts. `g` is
+/// weighted meters. `h` is not stored: [`NavScratch::f`] derives it from the coordinate, which is
+/// what leaves room for a `u32` `g`.
 #[derive(Clone, Copy)]
 #[repr(C)]
 struct NavEntry {
@@ -129,8 +154,7 @@ struct NavEntry {
     lon: i32,
     lat: i32,
     edge_used: u32,
-    g: u16,
-    h: u16,
+    g: u32,
     /// The predecessor's table slot index, not a node id. Slots never move, so the emit
     /// chain-walk is direct indexing.
     came_from: u16,
@@ -140,19 +164,7 @@ struct NavEntry {
 
 impl NavEntry {
     /// All-zero, so a `static NavScratch` lands in `.bss` and a zeroed slot reads as free.
-    const EMPTY: NavEntry = NavEntry { node_id: 0, lon: 0, lat: 0, edge_used: 0, g: 0, h: 0, came_from: 0, meta: 0 };
-
-    /// The priority `f = g + eps*h`. The ratio comes from the owning [`NavScratch`] rather than a
-    /// const, so a [`NAV_EPSILON_LADDER`] retry can re-order the same heap at a greedier rung. A
-    /// zeroed scratch reads `0/0` and degrades to plain-`g` ordering instead of dividing by zero;
-    /// every search re-seeds a real rung first.
-    #[inline]
-    fn f(&self, eps_num: u32, eps_den: u32) -> u32 {
-        if eps_den == 0 {
-            return self.g as u32;
-        }
-        (self.g as u32).saturating_add(eps_num * self.h as u32 / eps_den)
-    }
+    const EMPTY: NavEntry = NavEntry { node_id: 0, lon: 0, lat: 0, edge_used: 0, g: 0, came_from: 0, meta: 0 };
 
     #[inline]
     fn occupied(&self) -> bool {
@@ -168,12 +180,6 @@ impl NavEntry {
     fn set_heap_pos(&mut self, pos: u16) {
         self.meta = (self.meta & !META_POS_MASK) | (pos & META_POS_MASK);
     }
-}
-
-/// Saturate a `u32` meter figure into the entry's `u16` cost field.
-#[inline]
-fn sat16(m: u32) -> u16 {
-    m.min(u16::MAX as u32) as u16
 }
 
 /// A fixed per-request preference. Highway/access prohibitions and the saved profile stay unchanged.
@@ -283,10 +289,15 @@ pub struct NavScratch<const N: usize = NAV_MAX_NODES> {
     /// Occupied table slots, also the bound for the emitted predecessor chain.
     used: u16,
     heap_len: u16,
-    /// The current search's [`NAV_EPSILON_LADDER`] rung, set by [`NavPlanner::reseed`] before any
-    /// heap operation runs.
+    /// Per group of home slots, the farthest a tracked node of that group sits from its home.
+    reach: [u16; REACH_GROUPS],
+    /// The current search's [`NAV_EPSILON_LADDER`] rung and goal, set by [`NavPlanner::reseed`]
+    /// before any heap operation runs.
     eps_num: u16,
     eps_den: u16,
+    goal: (i32, i32),
+    /// The goal latitude's cosine, so `h` costs no trigonometry per heap comparison.
+    goal_cl: f32,
 }
 
 // Slot indices (heap positions and `came_from`) are 14-bit, with `HEAP_NONE` as the sentinel.
@@ -298,7 +309,17 @@ const _: () = assert!(core::mem::size_of::<NavEntry>() == 24, "the slimmed 24-by
 impl<const N: usize> NavScratch<N> {
     pub const fn new() -> Self {
         assert!(N > 0 && N < HEAP_NONE as usize);
-        NavScratch { entries: [NavEntry::EMPTY; N], heap: [0; N], used: 0, heap_len: 0, eps_num: 0, eps_den: 0 }
+        NavScratch {
+            entries: [NavEntry::EMPTY; N],
+            heap: [0; N],
+            used: 0,
+            heap_len: 0,
+            reach: [0; REACH_GROUPS],
+            eps_num: 0,
+            eps_den: 0,
+            goal: (0, 0),
+            goal_cl: 0.0,
+        }
     }
 
     /// Allocate a zeroed `NavScratch` directly on the heap, never on the stack. The table is tens
@@ -317,22 +338,32 @@ impl<const N: usize> NavScratch<N> {
         }
         self.used = 0;
         self.heap_len = 0;
+        self.reach = [0; REACH_GROUPS];
     }
 
     /// Find an existing entry, or insert at the first free slot. The boolean is true only for a
     /// new entry. A full table still finds every tracked node, so exhaustion does not stop
     /// decrease-key or re-open.
+    ///
+    /// A full table has no free slot to end a miss, and the search keeps asking it for nodes it
+    /// does not track. `reach` ends such a lookup: past it, no slot can hold a node of this group.
     fn entry(&mut self, id: u32, lon: i32, lat: i32) -> Result<(usize, bool), NavError> {
-        let mut i = id as usize % N;
-        for _ in 0..N {
+        let home = id as usize % N;
+        let group = home % REACH_GROUPS;
+        let full = self.used as usize == N;
+        let mut i = home;
+        for probe in 0..N {
+            if full && probe > self.reach[group] as usize {
+                break;
+            }
             if !self.entries[i].occupied() {
+                self.reach[group] = self.reach[group].max(probe as u16);
                 self.entries[i] = NavEntry {
                     node_id: id,
                     lon,
                     lat,
                     edge_used: 0,
                     g: 0,
-                    h: 0,
                     came_from: 0,
                     meta: META_OCCUPIED | HEAP_NONE,
                 };
@@ -347,6 +378,13 @@ impl<const N: usize> NavScratch<N> {
         Err(NavError::Exhausted)
     }
 
+    /// Whether the table tracks node `id`.
+    fn tracks(&self, id: u32) -> bool {
+        let home = id as usize % N;
+        let reach = self.reach[home % REACH_GROUPS] as usize;
+        (home..home + N).take(reach + 1).any(|i| self.entries[i % N].occupied() && self.entries[i % N].node_id == id)
+    }
+
     #[inline]
     fn heap_swap(&mut self, a: usize, b: usize) {
         self.heap.swap(a, b);
@@ -354,11 +392,26 @@ impl<const N: usize> NavScratch<N> {
         self.entries[self.heap[b] as usize].set_heap_pos(b as u16);
     }
 
+    /// The priority `f = g + eps*h` of the entry in heap slot `pos`, with `h` the ground distance
+    /// to the goal. The ratio comes from the scratch rather than a const, so a
+    /// [`NAV_EPSILON_LADDER`] retry can re-order the same heap at a greedier rung. A zeroed scratch
+    /// reads `0/0` and degrades to plain-`g` ordering instead of dividing by zero; every search
+    /// re-seeds a real rung first.
+    #[inline]
+    fn f(&self, pos: usize) -> u32 {
+        let e = &self.entries[self.heap[pos] as usize];
+        if self.eps_den == 0 {
+            return e.g;
+        }
+        let h = ground_dist_m_cl((e.lon, e.lat), self.goal, self.goal_cl) as u32;
+        e.g.saturating_add(u32::from(self.eps_num).saturating_mul(h) / u32::from(self.eps_den))
+    }
+
     fn sift_up(&mut self, mut pos: usize) {
-        let (en, ed) = (self.eps_num as u32, self.eps_den as u32);
+        let key = self.f(pos);
         while pos > 0 {
             let parent = (pos - 1) / 2;
-            if self.entries[self.heap[pos] as usize].f(en, ed) >= self.entries[self.heap[parent] as usize].f(en, ed) {
+            if key >= self.f(parent) {
                 break;
             }
             self.heap_swap(pos, parent);
@@ -368,19 +421,16 @@ impl<const N: usize> NavScratch<N> {
 
     fn sift_down(&mut self, mut pos: usize) {
         let len = self.heap_len as usize;
-        let (en, ed) = (self.eps_num as u32, self.eps_den as u32);
+        let key = self.f(pos);
         loop {
-            let (l, r) = (2 * pos + 1, 2 * pos + 2);
-            let mut min = pos;
-            if l < len
-                && self.entries[self.heap[l] as usize].f(en, ed) < self.entries[self.heap[min] as usize].f(en, ed)
-            {
-                min = l;
-            }
-            if r < len
-                && self.entries[self.heap[r] as usize].f(en, ed) < self.entries[self.heap[min] as usize].f(en, ed)
-            {
-                min = r;
+            let (mut min, mut min_key) = (pos, key);
+            for child in [2 * pos + 1, 2 * pos + 2] {
+                if child < len {
+                    let child_key = self.f(child);
+                    if child_key < min_key {
+                        (min, min_key) = (child, child_key);
+                    }
+                }
             }
             if min == pos {
                 return;
@@ -529,8 +579,8 @@ pub struct NavPlanner {
     /// The current [`NAV_EPSILON_LADDER`] rung. It never advances past the last one.
     rung: usize,
     /// Latched once an insert has failed. While set, the search relaxes only tracked nodes. It
-    /// tells the two frontier-drain outcomes apart: set is [`NavError::Exhausted`], clear is
-    /// [`NavError::NoPath`].
+    /// tells the two ends of an attempt without the goal apart: set is [`NavError::Exhausted`],
+    /// clear is [`NavError::NoPath`].
     table_full: bool,
     /// Emit cursors: the staged chain length, the next hop (counting down to 1), and the seam
     /// vertex shared across hops.
@@ -713,15 +763,47 @@ impl NavPlanner {
     fn reseed<const N: usize>(&mut self, scratch: &mut NavScratch<N>) -> Result<(), NavError> {
         scratch.reset();
         let (num, den) = NAV_EPSILON_LADDER[self.rung];
-        debug_assert!(den != 0, "an ε rung denominator must be non-zero (NavEntry::f divides by it)");
+        debug_assert!(den != 0, "an ε rung denominator must be non-zero (NavScratch::f divides by it)");
         scratch.eps_num = num as u16;
         scratch.eps_den = den as u16;
+        scratch.goal = self.goal_c;
+        scratch.goal_cl = cos_lat(self.goal_c.1);
         self.table_full = false;
         let (si, _) = scratch.entry(self.start_id, self.start_c.0, self.start_c.1)?;
-        scratch.entries[si].h = sat16(ground_dist_m(self.start_c, self.goal_c) as u32);
         scratch.entries[si].came_from = si as u16;
         scratch.heap_push(si);
         Ok(())
+    }
+
+    /// Run [`step`](NavPlanner::step)s over `map` until one has something for the host, the plan
+    /// enters its next phase, or `again` closes the burst. `again` sees the sink after each step
+    /// that left the plan running, so a host that stages one step's output closes on staged bytes.
+    ///
+    /// A read that `map` fails ends the plan as [`NavError::Read`], whatever the step made of it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn burst<S: ByteSink, const N: usize>(
+        &mut self,
+        map: &dyn ByteSource,
+        tables: &MapTables,
+        cache: &MapCache,
+        scratch: &mut NavScratch<N>,
+        tiles: &mut NavTileCache,
+        elev: &mut dyn ElevationSource,
+        sink: &mut S,
+        mut again: impl FnMut(&S) -> bool,
+    ) -> Step {
+        let map = Noted { map, failed: core::cell::Cell::new(false) };
+        let reader = Reader::new(&map, tables, cache);
+        let phase = self.phase();
+        loop {
+            let step = self.step(&reader, scratch, tiles, elev, sink);
+            if map.failed.get() {
+                return self.fail(NavError::Read);
+            }
+            if !matches!(step, Step::Running) || self.phase() != phase || !again(sink) {
+                return step;
+            }
+        }
     }
 
     /// Run one bounded unit of planning: one endpoint lookup window, a miss-budgeted burst of
@@ -816,7 +898,10 @@ impl NavPlanner {
                 let read_start = tiles.stats().source_reads();
                 let mut settled_this_step: u32 = 0;
                 loop {
-                    let Some(idx) = scratch.heap_pop() else {
+                    // No node enters a full table, so a goal it does not track cannot pop on this
+                    // rung, and the frontier that is left is not worth settling.
+                    let lost = self.table_full && !scratch.tracks(self.goal_id);
+                    let Some(idx) = scratch.heap_pop().filter(|_| !lost) else {
                         // A table that filled ran out of room short of the goal; one that never
                         // filled means the goal is disconnected.
                         if self.table_full && self.rung + 1 < NAV_EPSILON_LADDER.len() {
@@ -857,7 +942,6 @@ impl NavPlanner {
                             raw_a,
                             partial_ascent(start.ascent_ba, raw_a, start.length_m),
                             start.way_kind,
-                            self.goal_c,
                             &self.mult,
                         );
                         let raw_b = start.length_m.saturating_sub(start.from_a_m);
@@ -870,12 +954,14 @@ impl NavPlanner {
                             raw_b,
                             partial_ascent(start.ascent_ab, raw_b, start.length_m),
                             start.way_kind,
-                            self.goal_c,
                             &self.mult,
                         );
                         if let Some(goal) = self.goal_edge.filter(|goal| goal.edge_id == start.edge_id) {
                             let raw = start.from_a_m.abs_diff(goal.from_a_m);
-                            let ascent = if goal.from_a_m >= start.from_a_m {
+                            // A zero-length link has no direction for a one-way rule to close.
+                            let ascent = if raw == 0 {
+                                Some(0)
+                            } else if goal.from_a_m > start.from_a_m {
                                 partial_ascent(start.ascent_ab, raw, start.length_m)
                             } else {
                                 partial_ascent(start.ascent_ba, raw, start.length_m)
@@ -889,7 +975,6 @@ impl NavPlanner {
                                 raw,
                                 ascent,
                                 start.way_kind,
-                                self.goal_c,
                                 &self.mult,
                             );
                         }
@@ -905,7 +990,6 @@ impl NavPlanner {
                         scratch,
                         tiles,
                         idx,
-                        self.goal_c,
                         &self.mult,
                         self.corridor.as_ref(),
                         &mut self.table_full,
@@ -931,7 +1015,6 @@ impl NavPlanner {
                                 raw,
                                 partial_ascent(ascent, raw, goal.length_m),
                                 goal.way_kind,
-                                self.goal_c,
                                 &self.mult,
                             );
                         }
@@ -1243,12 +1326,13 @@ pub fn plan_detour<const N: usize>(
 }
 
 #[inline]
-fn partial_ascent(total: u16, partial_m: u32, length_m: u32) -> u16 {
-    let rounded = u64::from(total) * u64::from(partial_m) + u64::from(length_m / 2);
-    rounded.checked_div(u64::from(length_m)).unwrap_or(0).min(u64::from(u16::MAX)) as u16
+fn partial_ascent(total: Option<u16>, partial_m: u32, length_m: u32) -> Option<u16> {
+    let rounded = u64::from(total?) * u64::from(partial_m) + u64::from(length_m / 2);
+    Some(rounded.checked_div(u64::from(length_m)).unwrap_or(0).min(u64::from(u16::MAX)) as u16)
 }
 
-/// Relax one synthetic partial-edge adjacency used by an exact projected start or goal.
+/// Relax one synthetic partial-edge adjacency used by an exact projected start or goal. A direction
+/// without an ascent is closed by a one-way rule and relaxes nothing.
 #[allow(clippy::too_many_arguments)]
 fn relax_virtual_edge<const N: usize>(
     scratch: &mut NavScratch<N>,
@@ -1257,13 +1341,14 @@ fn relax_virtual_edge<const N: usize>(
     target_coord: (i32, i32),
     edge_id: u32,
     raw_cost_m: u32,
-    ascent_m: u16,
+    ascent_m: Option<u16>,
     way_kind: u8,
-    goal_c: (i32, i32),
     mult: &ProfileMult,
 ) -> bool {
-    let Some(weighted) = mult.edge_cost(raw_cost_m, ascent_m, way_kind) else { return false };
-    let tentative = sat16((scratch.entries[from].g as u32).saturating_add(weighted));
+    let Some(weighted) = ascent_m.and_then(|ascent_m| mult.edge_cost(raw_cost_m, ascent_m, way_kind)) else {
+        return false;
+    };
+    let tentative = scratch.entries[from].g.saturating_add(weighted);
     match scratch.entry(target_id, target_coord.0, target_coord.1) {
         Ok((j, false)) => {
             if tentative < scratch.entries[j].g {
@@ -1284,7 +1369,6 @@ fn relax_virtual_edge<const N: usize>(
         Ok((j, true)) => {
             let entry = &mut scratch.entries[j];
             entry.g = tentative;
-            entry.h = sat16(ground_dist_m(target_coord, goal_c) as u32);
             entry.came_from = from as u16;
             entry.edge_used = edge_id;
             scratch.heap_push(j);
@@ -1309,7 +1393,6 @@ fn settle<const N: usize>(
     scratch: &mut NavScratch<N>,
     tiles: &mut NavTileCache,
     idx: usize,
-    goal_c: (i32, i32),
     mult: &ProfileMult,
     corridor: Option<&Corridor>,
     table_full: &mut bool,
@@ -1324,8 +1407,11 @@ fn settle<const N: usize>(
                 return;
             }
             for nb in n.neighbors() {
-                // A forbidden class is skipped, never relaxed, so the graph stays whole for the
-                // other profiles.
+                // A forbidden class or a direction a one-way rule closes is skipped, never
+                // relaxed, so the graph stays whole for the other profiles and directions.
+                if !nb.rideable {
+                    continue;
+                }
                 let Some(weighted) = mult.edge_cost(nb.cost_m, nb.ascent_m, nb.way_kind) else {
                     continue;
                 };
@@ -1333,7 +1419,7 @@ fn settle<const N: usize>(
                 if corridor.is_some_and(|c| c.blocks((settled.lon, settled.lat), (nb.lon, nb.lat))) {
                     continue;
                 }
-                let tentative = sat16((settled.g as u32).saturating_add(weighted));
+                let tentative = settled.g.saturating_add(weighted);
                 match scratch.entry(nb.id, nb.lon, nb.lat) {
                     Ok((j, false)) => {
                         if tentative < scratch.entries[j].g {
@@ -1357,7 +1443,6 @@ fn settle<const N: usize>(
                     Ok((j, true)) => {
                         let e = &mut scratch.entries[j];
                         e.g = tentative;
-                        e.h = sat16(ground_dist_m((nb.lon, nb.lat), goal_c) as u32);
                         e.came_from = idx as u16;
                         e.edge_used = nb.edge_id;
                         scratch.heap_push(j);
@@ -1417,7 +1502,30 @@ fn snap_candidate_beats(new: &NavEdgeCandidate, old: &NavEdgeCandidate) -> bool 
 
 #[cfg(test)]
 mod tests {
-    use super::{sat16, ProfileMult};
+    use super::{NavScratch, ProfileMult};
+
+    /// A full table answers every lookup as a scan of all its slots would, however far a node
+    /// was pushed from its home slot.
+    #[test]
+    fn a_full_table_finds_exactly_the_nodes_it_tracks() {
+        // More home slots than probe-bound groups, so each bound is shared.
+        const N: usize = 3 * super::REACH_GROUPS;
+        let mut table = NavScratch::<N>::new();
+        // Ids that share home slots, so the late ones land far from home.
+        let tracked: [u32; N] = core::array::from_fn(|i| (i as u32 % 7) * N as u32 * 3 + (i as u32 / 3));
+        let mut slots = [0usize; N];
+        for (slot, &id) in slots.iter_mut().zip(&tracked) {
+            *slot = match table.entry(id, 0, 0) {
+                Ok((slot, _)) => slot,
+                Err(_) => panic!("the table has room for {id}"),
+            };
+        }
+        for id in 0..8 * N as u32 * 3 {
+            let slot = tracked.iter().position(|&t| t == id).map(|i| slots[i]);
+            assert_eq!(table.tracks(id), slot.is_some(), "tracks({id})");
+            assert_eq!(table.entry(id, 0, 0).ok(), slot.map(|slot| (slot, false)), "entry({id})");
+        }
+    }
 
     #[test]
     fn objectives_keep_bans_suitability_and_distance_lower_bound() {
@@ -1455,7 +1563,6 @@ mod tests {
         let got = p.edge_cost(u32::from(u16::MAX), u16::MAX, 0xFF).expect("255 is not forbidden");
         assert_eq!(got, 16_645_890 + 16_711_425);
         assert!(got < u32::MAX / 64, "the worst legal edge must stay far inside u32");
-        assert_eq!(sat16(u32::from(u16::MAX).saturating_add(got)), u16::MAX);
     }
 
     #[test]

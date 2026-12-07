@@ -4,5 +4,37 @@
  "extends": "world",
  "leaf": "mixed",
  "pack": "se-iberia",
- "about": "The driest coast of Europe, from the Campo de Dalías past Cabo de Gata to Cartagena: dark volcanic hills and cliffs over grey-sand coves, bare schist and marl sierras with esparto, albaida and palmito in straw-coloured ground, white flat-roofed villages and cortijos among prickly pears, agaves and date palms, a sea of plastic greenhouses on the plains, and Aleppo pine plantings and old mine works on the hills. No split: one dry haze, one weather and one grade fit the whole strip; its volcanic, schist and marl ground differs in rock colour by lithology and Sentinel-2 colour, the greenhouses come with Sentinel-2 and the buildings, the sierras up to Carrascoy take the tree elevation bands, and Almería and Murcia share one house style."
+ "about": "The driest coast of Europe, from the Campo de Dalías past Cabo de Gata to Cartagena: dark volcanic hills and cliffs over grey-sand coves, bare schist and marl sierras with esparto, albaida and palmito in straw-coloured ground, white flat-roofed villages and cortijos among prickly pears, agaves and date palms, a sea of plastic greenhouses on the plains, and Aleppo pine plantings and old mine works on the hills. No split: one dry haze, one weather and one grade fit the whole strip; its volcanic, schist and marl ground differs in rock colour by lithology and Sentinel-2 colour, the greenhouses come with Sentinel-2 and the buildings, the sierras up to Carrascoy take the tree elevation bands, and Almería and Murcia share one house style.",
+ "look": {
+  "ramps": {
+   "grass": { "winter": ["#aa9c78", "#968e6a", "#7e8058"], "spring": ["#a49a70", "#8c8c5e", "#767e50"], "summer": ["#ae9a76", "#968a68", "#7c7c5a"], "autumn": ["#aa9874", "#928866", "#7a7c58"] },
+   "crop": ["#bca27c", "#a49670", "#86865a"],
+   "shrub": ["#7c7458", "#686448", "#545438"],
+   "broad": ["#5e6244", "#56603e", "#4e5a3a"],
+   "bare": ["#b49a7a", "#9e8668", "#866e58"],
+   "built": ["#cfc4ac", "#c0b69c", "#a8a084"]
+  },
+  "patches": {
+   "scrub": { "on": ["#rough"], "colour": "#5a5c40", "share": 0.35, "size_m": 1.5, "form": "dots" }
+  },
+  "snap": 0.35,
+  "bare_luma": [0.22, 0.21, 0.22, 0.22],
+  "hazeKm": 45,
+  "outcrops": 0.3,
+  "rock": "#a08a72",
+  "lithology": {
+   "felsic-lava": { "colour": "#7c5e50" },
+   "basalt-lava": { "colour": "#5a4c46" },
+   "tuff": { "colour": "#cdbb94" },
+   "marl-clay": { "colour": "#ccb894" },
+   "limestone": { "colour": "#cfc2a2" },
+   "schist-slate-shale": { "colour": "#7a7068" },
+   "alluvium-colluvium": { "colour": "#c4aa84" }
+  },
+  "sea": { "deep": "#2a7090", "shallow": "#4aa8b2" },
+  "grade": { "shadow": [-0.002, 0.0, 0.006], "light": [0.012, 0.006, -0.006], "saturation": 1.0 },
+  "weather": {
+   "sunny": { "cover": 0.1, "zenith": "#4676aa", "horizon": "#b6c6d2", "grey": 0.6 }
+  }
+ }
 }

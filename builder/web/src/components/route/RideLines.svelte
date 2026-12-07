@@ -4,7 +4,7 @@
     import Plot from './Plot.svelte';
     import RideLarge from './RideLarge.svelte';
     import { distanceTicks, fitTicks } from './ticks';
-    import { townOf } from './towns';
+    import { townName } from '../../lib/planner/point-names';
     import type { FitSample } from '../../lib/core/fit';
     import { duration } from '../../lib/planner/editor';
     import { distanceAxis, extent, outOfStops, range, sampleAt, samplesIn, smooth, speeds, stops, thin, timeAxis } from '../../lib/ride/lines';
@@ -207,7 +207,7 @@
         const first = samples[0];
         let live = true;
         start = 'Start';
-        void townOf([first.lon / 1e6, first.lat / 1e6]).then(name => { if (live && name) start = name; });
+        void townName([first.lon / 1e6, first.lat / 1e6]).then(name => { if (live && name) start = name; });
         return () => { live = false; };
     });
 </script>

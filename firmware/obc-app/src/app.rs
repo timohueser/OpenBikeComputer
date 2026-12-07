@@ -1441,6 +1441,12 @@ impl App {
         }
     }
 
+    /// Whether the scan under `token` is still wanted: it is the current operation and its wait is
+    /// on the stack. Back, an escape that rewinds past the wait, and a newer request each end it.
+    pub fn dfu_scan_wanted(&self, token: crate::device_core::OperationToken<crate::device_core::DfuTag>) -> bool {
+        self.dfu.is_current(token) && self.ui.stack.iter().any(|s| matches!(s, Screen::DfuCheck(_)))
+    }
+
     /// Debug bench: start a route plan from `from` to `to` (both `(lon, lat)` µdeg) exactly as
     /// the POI create-route confirm does, so the host steps the resumable router with the same
     /// spinner and render cadence the rider sees. Only the `debug-uart` build wires it; no UI
@@ -1687,9 +1693,7 @@ impl App {
                     prev,
                 ))
             }
-            // Exhaustion is the device's honest "too far"; everything else is the generic tier.
-            Err(NavError::Exhausted) => Screen::NavFail(crate::screen::NavFailScreen::too_far()),
-            Err(_) => Screen::NavFail(crate::screen::NavFailScreen::not_found()),
+            Err(error) => Screen::NavFail(crate::screen::NavFailScreen::new(error, false)),
         };
         self.ui.stack[i] = screen;
         self.ui.map_dirty = true;
@@ -1731,10 +1735,8 @@ impl App {
         let screen = match (result, chooser) {
             (Ok(preview), Some(d)) => Screen::DetourPreview(crate::screen::DetourPreviewScreen::new(&d, preview)),
             // No chooser below (stack surgery raced the answer): treat as the generic failure.
-            (Ok(_), None) | (Err(NavError::NoPath), _) => {
-                Screen::NavFail(crate::screen::NavFailScreen::detour_not_found())
-            }
-            (Err(NavError::Exhausted), _) => Screen::NavFail(crate::screen::NavFailScreen::detour_too_far()),
+            (Ok(_), None) => Screen::NavFail(crate::screen::NavFailScreen::new(NavError::NoPath, true)),
+            (Err(error), _) => Screen::NavFail(crate::screen::NavFailScreen::new(error, true)),
         };
         self.ui.stack[i] = screen;
         self.ui.map_dirty = true;
@@ -1958,7 +1960,7 @@ impl App {
         self.settings = Settings::FACTORY;
         self.wall_clock.set(self.settings.local_clock(), self.ui.now_ms);
         self.sync_find_preferences();
-        self.settings_ops.note_edited();
+        self.settings_ops.note_factory_reset();
         if self.state.bond_status != BondStatus::RestartRequired {
             screen::apply(&mut self.ui.stack, screen::setup::go_to(&self.settings));
             self.ui.cancel_holds();
@@ -1987,7 +1989,9 @@ impl App {
         }
         let arrival = self.arrival_view();
         let in_setup = self.settings.in_setup() || self.factory_reset_pending();
-        self.ui.run_card_sweep(&self.catalogs, self.recorder.recording(), self.state.pan.is_some(), arrival, in_setup);
+        let frozen = self.reroute_freeze_active();
+        let pan = self.state.pan.is_some();
+        self.ui.run_card_sweep(&self.catalogs, self.recorder.recording(), pan, arrival, in_setup, frozen);
         if self.ui.stack.iter().any(|s| matches!(s, Screen::Journey(_))) || self.ui.find.resume_offer {
             self.ui.find.review = self.assistant_review_status();
             self.ui.find.resume_route = self
@@ -2117,7 +2121,8 @@ impl App {
         self.sweep_cards();
     }
 
-    /// Raised alerts: the cues hear them now, and the warning card shows each one once per boot.
+    /// Raised alerts: the cues hear them now, and the warning card shows each one once until it is
+    /// cleared.
     pub(crate) fn on_alerts(&mut self, alerts: impl Into<Alerts>) {
         let alerts = alerts.into();
         if alerts.is_empty() {
@@ -2125,6 +2130,15 @@ impl App {
         }
         self.cues.alerts(alerts, self.ui.now_ms);
         self.ui.cards.post_warning(alerts);
+        self.sweep_cards();
+    }
+
+    /// Alerts whose fault ended leave the warning card, and a later raise shows them again.
+    pub(crate) fn clear_alerts(&mut self, alerts: Alerts) {
+        if alerts.is_empty() {
+            return;
+        }
+        self.ui.cards.clear_warning(alerts);
         self.sweep_cards();
     }
 
@@ -2153,6 +2167,23 @@ impl App {
         self.activity.mode = Mode::Idle;
         self.navigator.suspend_for_recording_recovery();
         self.raise_ride_recovery()
+    }
+
+    /// Continue a journaled ride that a fault restart cut, with no press: the rider did not choose
+    /// to stop, and a card that waits for a press records nothing on a descent. The warning card
+    /// names the restart, and the route the ride followed comes back once its checkpoint is read.
+    pub fn resume_recovered_ride(&mut self, continuation: crate::RideContinuation) -> bool {
+        if !self.recorder.offer_recovery(crate::recorder::RideRecoveryState::Resumable) {
+            return false;
+        }
+        self.recorder.restore_continuation(continuation);
+        let (lon, lat) = self.state.user_fix.map_or((self.state.cam_lon, self.state.cam_lat), |f| (f.lon, f.lat));
+        self.state.enter_riding_view(lon, lat);
+        self.activity.mode = Mode::Riding;
+        self.recorder.continue_recovered();
+        self.auto_resume_route();
+        self.on_alerts(crate::Alert::Restarted);
+        true
     }
 
     /// Surface a durable recording an executor could not attach to a session, named by what is
@@ -2526,6 +2557,8 @@ impl App {
 
     /// Apply a host's theme without resetting the clock or the settings save handshake.
     pub fn set_theme(&mut self, theme: crate::settings::Theme) {
+        // A host seam between passes: the pass's render-key comparison cannot see this change.
+        self.ui.map_dirty |= self.settings.theme != theme;
         self.settings.theme = theme;
     }
 
@@ -2971,14 +3004,6 @@ impl App {
         // The timer poll is the UI runtime's; this method sequences the per-pass sweeps around it.
         self.ui.advance_timers(clock.0, now, ms_to_next_minute, &self.settings, pan_active, tracking);
         self.refresh_help();
-        if matches!(self.top_screen(), Screen::Map(_)) {
-            if let Some(delay) = self.ui.map_icons.wake_in(clock.0) {
-                if delay == 0 {
-                    self.ui.map_dirty = true;
-                }
-                self.ui.next_wake_ms = Some(self.ui.next_wake_ms.map_or(delay, |wake| wake.min(delay)));
-            }
-        }
         if self.planning_banner().is_some() {
             let remaining = 1_000 - clock.0 % 1_000;
             self.ui.next_wake_ms = Some(self.ui.next_wake_ms.map_or(remaining, |wake| wake.min(remaining)));
@@ -3040,6 +3065,26 @@ impl App {
             navigation.active_route,
             navigation.progress_m,
         );
+    }
+
+    /// Whether the Map's icon query has work to do now. The host runs it in its pass with
+    /// [`prepare_map_icons`](App::prepare_map_icons): a step changes no pixel, so it must not cost
+    /// a map render.
+    pub fn map_icons_pending(&self) -> bool {
+        matches!(self.top_screen(), Screen::Map(_))
+            && self.ui.frame_size.0 != 0
+            && (self.ui.map_icons.loading() || self.ui.map_icons.wake_in(self.ui.now_ms) == Some(0))
+    }
+
+    /// Advance the Map's icon query by one bounded step. Returns whether the query is now closed,
+    /// which is the one repaint its marks need.
+    pub fn prepare_map_icons(&mut self, reader: Option<&Reader>) -> bool {
+        if !self.map_icons_pending() {
+            return false;
+        }
+        let (w, h) = (self.ui.frame_size.0 as f32, self.ui.frame_size.1 as f32);
+        self.ui.map_icons.prepare(reader, &self.state.viewport(w, h), &self.settings, self.ui.now_ms);
+        !self.ui.map_icons.loading()
     }
 
     /// The single next-wake deadline the event-driven host arms one timer to: the soonest, in
@@ -3718,7 +3763,7 @@ mod tests {
         fn drain(&mut self, app: &mut App) -> Option<u16> {
             let (in_subtree, now_ms) = (app.ui.top_is_settings(), app.ui.now_ms);
             let effect = app.settings_ops.next_effect(in_subtree, now_ms)?;
-            let crate::settings::SettingsEffect::PersistRevision { token, revision } = effect;
+            let crate::settings::SettingsEffect::PersistRevision { token, revision, .. } = effect;
             self.token = Some(token);
             Some(revision)
         }
@@ -4764,7 +4809,7 @@ mod tests {
             // → the Power Saver row, flip it.
             ("Power", || one(Screen::Power(SettingsPage::new(&page::POWER))), &[Gesture::Step(1), Gesture::Press]),
             // Pure navigation — the Firmware page's install action leaves the settings subtree.
-            ("Firmware", || one(Screen::Firmware(SettingsPage::new(&page::FIRMWARE))), &[]),
+            ("Firmware", || one(Screen::Firmware(crate::screen::FirmwareScreen)), &[]),
         ];
 
         for (name, stack, edits) in cases {
@@ -5191,6 +5236,28 @@ mod tests {
             }),
             "…and the identical route index re-queries against the new bytes"
         );
+    }
+
+    /// The route-updated notice draws on the map, so its 30 s start once a frozen map can show it.
+    #[test]
+    fn the_route_updated_window_starts_when_the_frozen_map_draws_again() {
+        let mut app = App::new(AppState::new(0, 0, 1.0));
+        app.test_start_ride();
+        app.set_routes_with_ids(&[summary("East")], &[10]);
+        app.activate_route(0);
+        app.on_route_uploaded(10, true, None);
+        assert!(matches!(app.top_screen(), Screen::RouteUpdated(_)));
+
+        app.debug_set_plan_live(true);
+        assert!(app.reroute_freeze_active());
+        app.advance_animations(InputClock(40_000));
+        assert!(matches!(app.top_screen(), Screen::RouteUpdated(_)), "an unseen notice does not expire");
+
+        app.debug_set_plan_live(false);
+        app.advance_animations(InputClock(69_000));
+        assert!(matches!(app.top_screen(), Screen::RouteUpdated(_)), "the window runs from the thaw");
+        app.advance_animations(InputClock(70_000));
+        assert!(!matches!(app.top_screen(), Screen::RouteUpdated(_)), "…and ends 30 s after it");
     }
 
     #[test]
@@ -6171,6 +6238,34 @@ mod tests {
             app.dfu_scan_target(second.token(), &mut package),
             crate::dfu::ScanTarget::Package("second upload")
         ));
+    }
+
+    #[test]
+    fn a_scan_is_wanted_only_while_its_wait_is_up() {
+        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+        let open = |app: &mut App| {
+            let token = app.open_remote_dfu_check().unwrap();
+            app.dfu.next_effect().unwrap();
+            token
+        };
+        let token = open(&mut app);
+        assert!(app.dfu_scan_wanted(token));
+        let _ = app.ui.stack.push(Screen::Passkey(crate::screen::PasskeyScreen::new(PERMIT, 123_456)));
+        assert!(app.dfu_scan_wanted(token), "a card over the wait keeps it");
+        app.ui.stack.pop();
+        app.apply_gesture(Gesture::Back);
+        assert!(!app.dfu_scan_wanted(token), "Back ends it");
+
+        // From the System menu, the escape rewinds to the Menu under the wait.
+        let _ = app.ui.stack.push(Screen::Menu(MenuScreen::new()));
+        let token = open(&mut app);
+        app.apply_gesture(Gesture::BackHold);
+        assert!(!app.dfu_scan_wanted(token), "the global escape ends it");
+
+        let token = open(&mut app);
+        let newer = app.dfu.admit_intent(crate::dfu::DfuIntent::ScanRequested);
+        assert!(!app.dfu_scan_wanted(token), "a newer request ends it");
+        assert!(app.dfu_scan_wanted(newer));
     }
 
     #[test]

@@ -11,7 +11,8 @@
 //! into a `.bss` slot the ride loop borrows for the session, so the device cannot swap the map it
 //! streams from without going through boot again.
 
-use embedded_graphics::prelude::Point;
+use core::fmt::Write as _;
+
 use obc_render::{
     rect,
     text::{Font, TextAlign},
@@ -23,12 +24,26 @@ use crate::input::Gesture;
 use crate::settings::Language;
 use crate::{t, Msg};
 
-use super::vocab::chrome::{title_frame, wrapped, TITLE_BAR_H};
+use super::vocab::chrome::{at_cap, cap_cell, copy_w, line_count, title_frame, wrapped, TITLE_BAR_H};
+use super::vocab::rows::{draw_guarded_rows, Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, Render, Transition};
 
 /// Inset from the panel edge for the card's body.
-const INSET: i32 = 12;
-const BAR_H: i32 = 14;
+const INSET: i32 = 17;
+/// The gauge, top down: the heading, the percentage, the bar, the byte counts, and under a rule
+/// the cable reminder.
+const HEAD_CAP: i32 = TITLE_BAR_H + 32;
+const PERCENT_CAP: i32 = TITLE_BAR_H + 81;
+const BAR_Y: i32 = TITLE_BAR_H + 112;
+const BAR_H: i32 = 16;
+const BYTES_CAP: i32 = TITLE_BAR_H + 144;
+const RULE_Y: i32 = TITLE_BAR_H + 196;
+const CABLE_CAP: i32 = TITLE_BAR_H + 216;
+/// A result: the heading, the explanation, and OK at the foot.
+const RESULT_CAP: i32 = TITLE_BAR_H + 49;
+const MESSAGE_CAP: i32 = TITLE_BAR_H + 96;
+const OK_UP: i32 = 56;
+const OK_H: i32 = 42;
 
 /// Why a map transfer ended without a stored map. Only the outcomes the rider can act on get a
 /// card: an announce-time refusal is reported to the host instead, and an abort or an unplug
@@ -112,8 +127,13 @@ impl MapTransferScreen {
         }
     }
 
+    /// The transfer's state, and once it ended the OK that closes the card.
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         self.state.draw(cv, rx.w, rx.h, rx.settings.language);
+        if !self.state.is_receiving() {
+            let geo = GuardedRowsGeometry::panel(rx.w, rx.h - OK_UP, OK_H, 0);
+            draw_guarded_rows(cv, &[MenuItem { label: rx.t(Msg::ExitOk), guard: Guard::Press }], 0, 0.0, geo);
+        }
     }
 }
 
@@ -124,61 +144,51 @@ impl MapTransfer {
         let tr = |msg| t(msg, language);
         title_frame(cv, w, h, tr(Msg::MapTransferTitle), "");
         let body_w = w - 2 * INSET;
+        let cell = |cap: i32, font: Font| cap_cell(0, cap, 0, font).top_left.y;
 
-        match self {
+        let (head, text) = match self {
             MapTransfer::Receiving { received_kib, total_kib } => {
-                let after =
-                    wrapped(cv, tr(Msg::MapTransferReceiving), w / 2, TITLE_BAR_H + 34, body_w, Font::Body, INK);
+                let title = tr(Msg::MapTransferReceiving);
+                let lines = line_count(title, copy_w(w), Font::Body);
+                let top = cell(if lines > 1 { HEAD_CAP - 10 } else { HEAD_CAP }, Font::Body);
+                wrapped(cv, title, w / 2, top, copy_w(w), Font::Body, INK);
+
+                let permille = permille(received_kib, total_kib);
+                let mut s: heapless::String<24> = heapless::String::new();
+                let _ = write!(s, "{}%", permille / 10);
+                at_cap(cv, &s, w / 2, PERCENT_CAP, Font::Display, TextAlign::Center, INK);
 
                 // The fill grows inside an outline, so an empty bar still reads as a bar.
-                let bar_y = after + 18;
-                cv.round_outline(rect(INSET, bar_y, body_w, BAR_H), 4, WOOD_LIGHT);
-                let permille = permille(received_kib, total_kib);
+                cv.round_outline(rect(INSET, BAR_Y, body_w, BAR_H), 4, SUBTEXT);
                 let fill_w = ((body_w - 4) as i64 * permille as i64 / 1000) as i32;
                 if fill_w > 0 {
-                    cv.round(rect(INSET + 2, bar_y + 2, fill_w, BAR_H - 4), 2, AMBER);
+                    cv.round(rect(INSET + 2, BAR_Y + 2, fill_w, BAR_H - 4), 2, AMBER);
                 }
 
-                let mut pct: heapless::String<8> = heapless::String::new();
-                let _ = core::fmt::Write::write_fmt(&mut pct, format_args!("{} %", permille / 10));
-                cv.text(&pct, Point::new(w / 2, bar_y + BAR_H + 12), Font::Body, TextAlign::Center, INK);
-
-                let mut mb: heapless::String<24> = heapless::String::new();
-                let _ = core::fmt::Write::write_fmt(
-                    &mut mb,
-                    format_args!("{} / {} MB", received_kib / 1024, total_kib / 1024),
-                );
-                cv.text(
-                    &mb,
-                    Point::new(w / 2, bar_y + BAR_H + 12 + Font::Body.line_height() as i32),
-                    Font::Label,
-                    TextAlign::Center,
-                    SUBTEXT,
-                );
+                s.clear();
+                let _ = write!(s, "{} / {} MB", received_kib / 1024, total_kib / 1024);
+                at_cap(cv, &s, w / 2, BYTES_CAP, Font::Label, TextAlign::Center, SUBTEXT);
 
                 // Unplugging here costs the whole transfer, because an upload restarts and never
                 // resumes.
+                cv.hline(INSET + 5, RULE_Y, body_w - 10, RULE);
                 wrapped(
                     cv,
                     tr(Msg::MapTransferKeepCable),
                     w / 2,
-                    h - 2 * Font::Label.line_height() as i32 - 14,
+                    cell(CABLE_CAP, Font::Label),
                     body_w,
                     Font::Label,
-                    WARNING,
+                    INK,
                 );
+                return;
             }
-            MapTransfer::Installed => {
-                let after =
-                    wrapped(cv, tr(Msg::MapTransferInstalled), w / 2, TITLE_BAR_H + 40, body_w, Font::Body, INK);
-                wrapped(cv, tr(Msg::MapTransferRestart), w / 2, after + 16, body_w, Font::Label, INK);
-            }
-            MapTransfer::Failed(why) => {
-                let after =
-                    wrapped(cv, tr(Msg::MapTransferFailed), w / 2, TITLE_BAR_H + 40, body_w, Font::Body, WARNING);
-                wrapped(cv, tr(why.msg()), w / 2, after + 16, body_w, Font::Label, INK);
-            }
-        }
+            MapTransfer::Installed => (Msg::MapTransferInstalled, Msg::MapTransferRestart),
+            MapTransfer::Failed(why) => (Msg::MapTransferFailed, why.msg()),
+        };
+        let after = wrapped(cv, tr(head), w / 2, cell(RESULT_CAP, Font::Body), copy_w(w), Font::Body, INK);
+        let top = (after + 8).max(cell(MESSAGE_CAP, Font::Label));
+        wrapped(cv, tr(text), w / 2, top, body_w, Font::Label, INK);
     }
 }
 

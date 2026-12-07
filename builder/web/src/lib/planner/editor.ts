@@ -54,6 +54,8 @@ export type Place = RoutePoint & {
     phone?: string;
     content?: import('./place-content').PlaceContent;
     hoursStatus?: import('./search/types').HoursStatus;
+    /** The height in metres that the place is mapped with. */
+    ele?: number;
 };
 export interface Trip {
     /** The name of a planned signed route; the title shows it. */
@@ -393,6 +395,13 @@ function splitDays(trip: Trip, layout: Layout, provisionalEnd?: { night: number;
 export function provisionalDays(trip: Trip, line: RoutingLine | undefined, night: number, progress: number): Day[] {
     const view = planView(trip, line);
     return view.days.length ? splitDays(trip, view, { night, progress }) : [];
+}
+
+/** The nights that can end at `progress` along the route, in order: the start and the end of the day that it lies in.
+ * The end of the last day is the finish, so a night there would add a day; a night beyond its neighbour would swap the two. */
+export function spotNights(days: Pick<Day, 'to'>[], progress: number): number[] {
+    const day = days.findIndex(day => progress <= day.to) + 1 || days.length;
+    return [day - 1, day].filter(night => night >= 1 && night < days.length);
 }
 
 /** The kinds of the points that `dayStops` lists. */

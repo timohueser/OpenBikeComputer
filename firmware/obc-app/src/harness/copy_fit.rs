@@ -119,10 +119,11 @@ fn seeds(language: Language) -> Vec<Seed> {
         selected_place(),
         Screen::NavPlanning(NavPlanningScreen::new("Fontaine du Mont Ventoux")),
         Screen::NavPlanning(NavPlanningScreen::detour()),
-        Screen::NavFail(NavFailScreen::too_far()),
-        Screen::NavFail(NavFailScreen::not_found()),
-        Screen::NavFail(NavFailScreen::detour_too_far()),
-        Screen::NavFail(NavFailScreen::detour_not_found()),
+        Screen::NavFail(NavFailScreen::new(obc_route::NavError::Exhausted, false)),
+        Screen::NavFail(NavFailScreen::new(obc_route::NavError::NoPath, false)),
+        Screen::NavFail(NavFailScreen::new(obc_route::NavError::Read, false)),
+        Screen::NavFail(NavFailScreen::new(obc_route::NavError::Exhausted, true)),
+        Screen::NavFail(NavFailScreen::new(obc_route::NavError::NoPath, true)),
         Screen::RouteMenu(RouteMenuScreen::new()),
         Screen::RouteCleanup(RouteCleanupScreen::new(None, StoreIdentity::new(1))),
         Screen::TripDelete(TripDeleteScreen::new(7, "Fontaine du Mont Ventoux Loop")),
@@ -164,7 +165,7 @@ fn seeds(language: Language) -> Vec<Seed> {
         Screen::Power(SettingsPage::new(&page::POWER)),
         Screen::System(SettingsPage::new(&page::SYSTEM)),
         Screen::DateTime(SettingsPage::new(&page::DATETIME)),
-        Screen::Firmware(SettingsPage::new(&page::FIRMWARE)),
+        Screen::Firmware(crate::screen::FirmwareScreen),
         Screen::StatFields(StatFieldsScreen::new()),
         Screen::AddField(AddFieldScreen::new()),
         Screen::Sensors(SensorsScreen::new()),
@@ -204,6 +205,8 @@ fn seeds(language: Language) -> Vec<Seed> {
             Alert::RideRecoveredIncomplete,
             Alert::SettingsNotSaved,
             Alert::StorageLost,
+            Alert::Restarted,
+            Alert::RouteNotRestored,
         ]
         .map(|alert| Screen::Warning(WarningScreen::new(PERMIT, alert.into())))
         .into(),
@@ -230,9 +233,8 @@ fn seeds(language: Language) -> Vec<Seed> {
     // The effort step's last row reads Skip until a limit is set, and each limit opens its editor.
     let effort = vec![Gesture::Press, Gesture::Press, Gesture::Step(1), Gesture::Press];
     v.push((Screen::SetupEffort(SetupEffortScreen::default()), effort));
-    // The About page is taller than the panel, so the lines under the fold are drawn only after it
-    // scrolls. One step per line reaches every one of them; the offset clamps at the end.
-    v.push((Screen::About(AboutScreen::new()), vec![Gesture::Step(1); 24]));
+    // The About page draws one credit page at a time. Two steps down reach the last of the three.
+    v.push((Screen::About(AboutScreen::new()), vec![Gesture::Step(1); 2]));
     // A sheet's rows hide the copy of the page each one opens: an editor's choices, a toggle's
     // other state, or the screen a door row replaces the sheet with.
     for row in 0..4 {
@@ -388,13 +390,11 @@ fn every_string_fits_the_panel_in_every_language() {
                 offenders.extend(complaint(name, language, &drawn));
             }
         }
-        // The pairing code explains the USB interlock and the rider's Bluetooth switch.
-        let off = crate::BleStatus { link: crate::BleLink::Off, ..crate::BleStatus::DISCONNECTED };
+        // The pairing code's line follows the rider's Bluetooth switch.
         for enabled in [true, false] {
             for (name, drawn) in
                 walk(plain(vec![Screen::PairPhone(PairPhoneScreen)]).remove(0), language, &bytes, |app| {
                     app.set_settings(Settings { ble_enabled: enabled, ..*app.settings() });
-                    app.set_ble_status(off);
                 })
             {
                 offenders.extend(complaint(name, language, &drawn));

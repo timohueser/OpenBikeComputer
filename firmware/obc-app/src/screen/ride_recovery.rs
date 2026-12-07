@@ -1,4 +1,5 @@
-//! The boot-time recovered-ride decision card, in its four modes.
+//! The boot-time recovered-ride decision card, in its five modes. A whole ride shows its recovered
+//! distance over the moving time and the climb; a card in trouble names the trouble.
 //!
 //! A durable `RECORDING` object survived a reset, so the rider must choose what happens to it.
 //! Continue ride attaches a new app session to the recovered recorder and keeps the restored
@@ -6,16 +7,16 @@
 //!
 //! When that removal fails, the card comes back in a terminal mode instead of repeating the
 //! attempt: Repair failed offers one more guarded Retry, and Card needs service offers none,
-//! because there is no safe object-level repair. Both terminal modes carry a labelled Back row,
-//! because the rider must see a way out. The global escape stays refused and Back stays inert, so
-//! the card cannot be dismissed by accident. An unfinished first-use setup opens on its saved step
-//! once the card is answered.
+//! because there is no safe object-level repair. Each terminal mode carries a labelled exit,
+//! Cancel or OK, because the rider must see a way out, and Back does the same. The global escape
+//! stays refused, and on a card that asks for a decision Back stays inert. An unfinished first-use
+//! setup opens on its saved step once the card is answered.
 
 use core::fmt::Write;
 
-use embedded_graphics::prelude::Point;
 use obc_render::{
-    text::{Font, TextAlign},
+    rect,
+    text::{text_width, Font, TextAlign},
     Surface,
 };
 
@@ -25,14 +26,40 @@ use crate::recorder::RideRecoveryState;
 use crate::Msg;
 use crate::RecorderIntent;
 
-use super::vocab::chrome::{title_frame, TITLE_BAR_H};
+use super::vocab::chrome::{at_cap, fit_font, title_frame};
 use super::vocab::list;
+use super::vocab::marquee::fit;
 use super::vocab::rows::{draw_guarded_rows, ledger_row, Guard, GuardedRowsGeometry, MenuItem};
 use super::{palette, Ctx, MapScreen, Render, Screen, Transition};
 
-const LEDGER_TOP: i32 = 70;
-const LEDGER_PITCH: i32 = 38;
-const OPTIONS_TOP: i32 = 204;
+/// The recovered distance: the figure's cap top, the decimal mark's cell and side, the gap to the
+/// unit, and the cap top of the caption under it.
+const FIGURE_CAP: i32 = 49;
+const MARK_W: i32 = 22;
+const UNIT_GAP: i32 = 8;
+const MARK_SIDE: i32 = 6;
+const FIGURE_CAPTION_CAP: i32 = 101;
+/// The hairline under the distance, or under the line that names the trouble, and its inset.
+const TOTALS_RULE: i32 = 125;
+const TROUBLE_RULE: i32 = 100;
+const RULE_X: i32 = 32;
+/// The moving time and the climb in two columns: their figures' and their captions' cap tops, and
+/// each column's centre from the middle.
+const COLUMN_CAP: i32 = 136;
+const COLUMN_CAPTION_CAP: i32 = 167;
+const COLUMN_DX: i32 = 54;
+/// The lines that name the trouble: the first, the one under the hairline, and the caption under
+/// that.
+const TROUBLE_CAP: i32 = 61;
+const SECOND_CAP: i32 = 118;
+const LONE_CAPTION_CAP: i32 = 121;
+const SECOND_CAPTION_CAP: i32 = 151;
+/// The ledger of a ride whose discard failed.
+const LEDGER_TOP: i32 = 83;
+const LEDGER_PITCH: i32 = 34;
+const OPTIONS_TOP: i32 = 201;
+const OPTION_H: i32 = 46;
+const OPTION_GAP: i32 = 11;
 
 /// What the card is asking, which is exactly what Recorder's recovery state has come to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -108,14 +135,14 @@ impl RecoveryMode {
         }
     }
 
-    /// The one line under the title.
-    fn body(self) -> Msg {
+    /// The line that names the trouble. A whole ride has none: its totals take the place.
+    fn body(self) -> Option<Msg> {
         match self {
-            RecoveryMode::Resumable => Msg::RideRecoveryBody,
-            RecoveryMode::Damaged => Msg::RideRecoveryDamaged,
-            RecoveryMode::RepairFailed => Msg::RideRecoveryRepairFailed,
-            RecoveryMode::DiscardFailed => Msg::RideRecoveryDiscardFailed,
-            RecoveryMode::Unrepairable => Msg::RideRecoveryUnrepairable,
+            RecoveryMode::Resumable => None,
+            RecoveryMode::Damaged => Some(Msg::RideRecoveryDamaged),
+            RecoveryMode::RepairFailed => Some(Msg::RideRecoveryRepairFailed),
+            RecoveryMode::DiscardFailed => Some(Msg::RideRecoveryDiscardFailed),
+            RecoveryMode::Unrepairable => Some(Msg::RideRecoveryUnrepairable),
         }
     }
 }
@@ -159,15 +186,18 @@ impl RideRecoveryScreen {
                 cx.recorder.continue_recovered();
                 answered(Transition::Root(Screen::Map(MapScreen::new())), cx.settings)
             }
-            // The only way out of a terminal mode. The decision waits for the rider.
+            // The only way out of a terminal mode, and Back takes it too. The decision waits.
             (Gesture::Press, Row::Leave | Row::Ok) => answered(Transition::Home, cx.settings),
+            (Gesture::Back, _) if rows.iter().any(|r| matches!(r, Row::Leave | Row::Ok)) => {
+                answered(Transition::Home, cx.settings)
+            }
             (Gesture::Hold, Row::Discard | Row::Retry) => {
                 cx.recorder.request(RecorderIntent::Discard);
                 cx.activity.mode = crate::activity::Mode::Idle;
                 cx.navigator.suspend_for_recording_recovery();
                 answered(Transition::Home, cx.settings)
             }
-            // Press on a guarded row is deliberately inert, and Back cannot bypass the decision.
+            // Press on a guarded row is deliberately inert, and Back cannot skip a decision.
             _ => Transition::None,
         }
     }
@@ -175,8 +205,9 @@ impl RideRecoveryScreen {
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         use palette::*;
         let (w, h) = (rx.w, rx.h);
-        title_frame(cv, w, h, rx.t(Msg::RideRecoveryTitle), "");
-        cv.text(rx.t(self.mode.body()), Point::new(w / 2, TITLE_BAR_H + 12), Font::Label, TextAlign::Center, SUBTEXT);
+        let title =
+            if self.mode == RecoveryMode::Resumable { Msg::RideRecoveryTitle } else { Msg::RideRecoveryTrouble };
+        title_frame(cv, w, h, rx.t(title), "");
 
         // The totals the continuation keeps. A partly restored summary draws zero here, never
         // invented data.
@@ -185,18 +216,57 @@ impl RideRecoveryScreen {
         let time = duration_hms(ride.moving_s());
         let distance = distance_figure(units.dist(ride.ridden_m() / 1000.0));
         let distance_unit = if units.is_imperial() { "mi" } else { "km" };
-        let mut climb: heapless::String<8> = heapless::String::new();
+        let mut climb: heapless::String<12> = heapless::String::new();
         let _ = write!(climb, "{}", units.elev(ride.climb_m()) as u32);
-        let rows: [(&str, &str, &str, Option<bool>); 3] = [
-            (rx.t(Msg::RideControlRideTime), &time, "", None),
-            (rx.t(Msg::RideControlDistance), &distance, distance_unit, None),
-            (rx.t(Msg::RideControlClimb), &climb, units.elev_label(), Some(true)),
-        ];
-        for (i, (caption, value, unit, arrow)) in rows.iter().enumerate() {
-            let y = LEDGER_TOP + i as i32 * LEDGER_PITCH;
-            ledger_row(cv, w, y, caption, value, unit, *arrow);
-            if i + 1 < rows.len() {
-                cv.hline(16, y + LEDGER_PITCH - 4, w - 32, RULE);
+        let line = |cv: &mut _, msg: Msg, cap: i32| {
+            let text = rx.t(msg);
+            at_cap(cv, text, w / 2, cap, fit_font(text, w - 20, &[Font::Label, Font::Caption]), TextAlign::Center, INK);
+        };
+        if let Some(body) = self.mode.body() {
+            line(cv, body, TROUBLE_CAP);
+        }
+        let caption = |cv: &mut _, text: &str, x: i32, cap: i32, room: i32| {
+            at_cap(cv, &fit(text, room, Font::Caption), x, cap, Font::Caption, TextAlign::Center, SUBTEXT);
+        };
+        match self.mode {
+            RecoveryMode::Resumable => {
+                figure(cv, w, &distance, distance_unit);
+                caption(cv, rx.t(Msg::RideRecoveryDistance), w / 2, FIGURE_CAPTION_CAP, w - 20);
+                cv.hline(RULE_X, TOTALS_RULE, w - 2 * RULE_X, RULE);
+                let _ = write!(climb, " {}", units.elev_label());
+                for (x, value, msg) in [
+                    (w / 2 - COLUMN_DX, time.as_str(), Msg::RideRecoveryMovingTime),
+                    (w / 2 + COLUMN_DX, climb.as_str(), Msg::RideRecoveryClimb),
+                ] {
+                    let font = fit_font(value, 2 * COLUMN_DX + 4, &[Font::Display, Font::Body]);
+                    let cap = COLUMN_CAP + (Font::Display.cap_height() - font.cap_height()) as i32;
+                    at_cap(cv, value, x, cap, font, TextAlign::Center, INK);
+                    caption(cv, rx.t(msg), x, COLUMN_CAPTION_CAP, 2 * COLUMN_DX + 4);
+                }
+            }
+            RecoveryMode::DiscardFailed => {
+                let rows: [(&str, &str, &str, Option<bool>); 3] = [
+                    (rx.t(Msg::RideControlRideTime), &time, "", None),
+                    (rx.t(Msg::RideControlDistance), &distance, distance_unit, None),
+                    (rx.t(Msg::RideControlClimb), &climb, units.elev_label(), Some(true)),
+                ];
+                for (i, (caption, value, unit, arrow)) in rows.iter().enumerate() {
+                    let y = LEDGER_TOP + i as i32 * LEDGER_PITCH;
+                    ledger_row(cv, w, y, caption, value, unit, *arrow);
+                    // The rule clears the caps, which bottom out 32 px into the row.
+                    if i + 1 < rows.len() {
+                        cv.hline(16, y + LEDGER_PITCH, w - 32, RULE);
+                    }
+                }
+            }
+            RecoveryMode::RepairFailed => {
+                cv.hline(RULE_X, TROUBLE_RULE, w - 2 * RULE_X, RULE);
+                line(cv, Msg::RideRecoveryDamaged, SECOND_CAP);
+                caption(cv, rx.t(Msg::RideRecoveryNoTotals), w / 2, SECOND_CAPTION_CAP, w - 20);
+            }
+            RecoveryMode::Damaged | RecoveryMode::Unrepairable => {
+                cv.hline(RULE_X, TROUBLE_RULE, w - 2 * RULE_X, RULE);
+                caption(cv, rx.t(Msg::RideRecoveryNoTotals), w / 2, LONE_CAPTION_CAP, w - 20);
             }
         }
 
@@ -209,9 +279,30 @@ impl RideRecoveryScreen {
             &items,
             self.selected.min(items.len().saturating_sub(1)),
             rx.hold_progress,
-            GuardedRowsGeometry::panel(w, OPTIONS_TOP, 42, 8),
+            GuardedRowsGeometry::panel(w, OPTIONS_TOP, OPTION_H, OPTION_GAP),
         );
     }
+}
+
+/// The recovered distance in the clock face, centred with its unit. The face has no decimal mark,
+/// so the mark is a square on the baseline in a narrow cell of its own.
+fn figure(cv: &mut impl Surface, w: i32, figure: &str, unit: &str) {
+    use palette::INK;
+    let (whole, tenths) = figure.split_once('.').unwrap_or((figure, ""));
+    let cell = Font::Huge.char_width() as i32;
+    let mark = if tenths.is_empty() { 0 } else { MARK_W };
+    let figure_w = (whole.len() + tenths.len()) as i32 * cell + mark;
+    let unit_w = text_width(unit, Font::Label) as i32;
+    let x = (w - figure_w - UNIT_GAP - unit_w) / 2;
+    at_cap(cv, whole, x, FIGURE_CAP, Font::Huge, TextAlign::Left, INK);
+    let base = FIGURE_CAP + Font::Huge.cap_height() as i32;
+    let tx = x + whole.len() as i32 * cell;
+    if mark > 0 {
+        cv.fill(rect(tx + (MARK_W - MARK_SIDE) / 2, base - MARK_SIDE, MARK_SIDE, MARK_SIDE), INK);
+        at_cap(cv, tenths, tx + mark, FIGURE_CAP, Font::Huge, TextAlign::Left, INK);
+    }
+    let unit_cap = base - Font::Label.cap_height() as i32;
+    at_cap(cv, unit, x + figure_w + UNIT_GAP, unit_cap, Font::Label, TextAlign::Left, INK);
 }
 
 #[cfg(test)]
@@ -279,6 +370,12 @@ mod tests {
             handle(&mut screen, &mut activity, &mut rec, &mut navigator, Gesture::Back),
             Transition::None
         ));
+        let mut failed = RideRecoveryScreen::new(RecoveryMode::RepairFailed);
+        assert!(matches!(
+            handle(&mut failed, &mut activity, &mut rec, &mut navigator, Gesture::Back),
+            Transition::Home
+        ));
+        assert_eq!(rec.test_take_intent(), None, "Back is Cancel: nothing is removed");
     }
 
     #[test]
@@ -313,8 +410,8 @@ mod tests {
         // The two failed-removal modes share their rows and differ only in the line above them.
         assert_eq!(RecoveryMode::DiscardFailed.rows(), &[Row::Retry, Row::Leave]);
         assert_ne!(
-            crate::i18n::t(RecoveryMode::DiscardFailed.body(), crate::settings::Language::En),
-            crate::i18n::t(RecoveryMode::RepairFailed.body(), crate::settings::Language::En),
+            RecoveryMode::DiscardFailed.body().map(|m| crate::i18n::t(m, crate::settings::Language::En)),
+            RecoveryMode::RepairFailed.body().map(|m| crate::i18n::t(m, crate::settings::Language::En)),
             "a failed discard of a whole ride does not claim a repair was attempted"
         );
         assert_eq!(RecoveryMode::Unrepairable.rows(), &[Row::Ok]);

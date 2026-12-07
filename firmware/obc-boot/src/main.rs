@@ -1,24 +1,26 @@
 //! `obc-boot`, the 32 KB nRF54L bootloader.
 //!
-//! Deliberately a dumb driver: read the BOOT_STATE RRAM page, let the host-tested `obc-dfu`
-//! decode it (anything torn, blank, or garbage decodes to `Idle`) and run the install engine
-//! (verify, flash, readback, trial or rollback), then act on the outcome. It jumps to the app at
-//! [`app_slot_base`] and never resets, because a reset would re-enter here and roll the fresh
-//! trial back. All sequencing lives in `obc_dfu::engine`; this crate contributes only resource
-//! bring-up, and it must never be able to panic on any page content.
+//! Deliberately a dumb driver. At entry it starts the watchdog and adds one to the failed-boot
+//! word; the host-tested `obc-dfu` ladder then picks the rung from the BOOT_STATE page, the count
+//! and the slot's vector table, and its engine runs it (verify, flash, readback). This crate acts
+//! on the outcome: a jump, or the park. Every wait here ends: the card retries are counted, and
+//! the park ends when the unfed watchdog resets. It must never be able to panic on any page
+//! content; a fault or a panic resets.
 //!
 //! LED0 is the entire UI (blink codes, table in the README): the bootloader never draws. Past
 //! the fast path it does keep the panel alive. The app pre-paints an "Installing update" frame
 //! that the Memory-in-Pixel glass holds, and `com.rs` parks the scan pins and keeps the
-//! anti-DC-bias COM wave alternating under it. There is no executor, no timers, and no FAT, only
-//! the blocking embassy-nrf HAL plus one coprocessor this crate cannot avoid: the card exists
-//! only behind the sEMMC soft peripheral, so on the Install and Rollback paths `semmc.rs` boots
-//! the armer-staged image on the FLPR, then parks the hart and resets the pads before the jump.
+//! anti-DC-bias COM wave alternating under it. There is no executor, no interrupt, and no FAT,
+//! only SysTick as the time base (`clock.rs`), the blocking embassy-nrf HAL, and one coprocessor
+//! this crate cannot avoid: the card exists only behind the sEMMC soft peripheral, so on the rungs
+//! that read the card `semmc.rs` boots the armer-staged image on the FLPR, then parks the hart and
+//! resets the pads before the jump.
 //! The app still owns the display blob's whole lifecycle.
 
 #![no_std]
 #![no_main]
 
+mod clock;
 mod com;
 mod install;
 mod led;
@@ -31,9 +33,10 @@ use {defmt_rtt as _, panic_probe as _};
 
 use embassy_nrf::gpio::{Level, Output, OutputDrive};
 use embassy_nrf::rramc::Rramc;
+use embassy_nrf::wdt::WatchdogHandle;
 use led::Led;
-use obc_dfu::engine::{self, InstallRetries, Outcome, Slot};
-use obc_dfu::{decide, BootDecision, BootState, PAGE_LEN};
+use obc_dfu::engine::{self, Outcome, Slot};
+use obc_dfu::{count, Rung, PAGE_LEN};
 
 /// The engine's SD↔RRAM staging buffer: 8 whole SD blocks between card reads and line writes.
 const INSTALL_BUF_LEN: usize = 4096;
@@ -47,17 +50,14 @@ struct AlignedBuf([u8; INSTALL_BUF_LEN]);
 const BACKOFF_MIN_MS: u32 = 250;
 const BACKOFF_MAX_MS: u32 = 8_000;
 
-/// How many pre-erase card failures an `Armed` arm tolerates before the bootloader abandons it
-/// and boots the intact old app. A round is one bring-up-or-verify failure followed by a
-/// triple-blink and a backoff wait, so 10 rounds is about a minute. Only failures before the
-/// engine's flash pass count, when the slot is provably untouched. A `Rollback` or a mid-flash
-/// error is never abandoned; it parks forever.
-const ARM_ABANDON_ROUNDS: u32 = 10;
+/// Card failures one entry retries before the card counts as lost (`engine::card_lost`). A round
+/// is a failed bring-up or read, a triple blink and a backoff, so ten rounds are about a minute.
+const CARD_ROUNDS: u32 = 10;
 
 /// The BOOT_STATE RRAM page, read in place. The address comes from the `__boot_state_base`
 /// linker symbol, the same convention as the app's `__settings_base`: the magic address lives
 /// only in the linker scripts. RRAM is memory-mapped for reads, so a shared borrow of the page
-/// is sound, and the state is copied out before the install engine writes the page back.
+/// is sound, and each engine call decodes it before it writes the page.
 fn boot_state_base() -> u32 {
     extern "C" {
         static __boot_state_base: u8;
@@ -96,49 +96,72 @@ fn main() -> ! {
     // HAL init: trims, debug unlock, glitch-detector off, default clocks (internal HF osc at
     // 64 MHz; the app raises itself to 128 MHz with its own config after the jump). With no
     // `gpiote` or `time-driver` feature compiled in, this enables no interrupt sources at all.
-    // `FlprReset::Leave` keeps embassy off the FLPR, so the `Idle` fast path below never touches
-    // the coprocessor. `semmc.rs` owns the whole lifecycle instead: it grants the SPU permission
-    // the VPR00 secure alias needs, parks the hart, and resets the pads before the jump, so the
-    // app re-takes the FLPR from scratch.
+    // `FlprReset::Leave` keeps embassy off the FLPR, so the fast path never touches the
+    // coprocessor. `semmc.rs` owns the whole lifecycle instead: it grants the SPU permission the
+    // VPR00 secure alias needs, parks the hart, and resets the pads before the jump, so the app
+    // re-takes the FLPR from scratch.
     let mut config = embassy_nrf::config::Config::default();
     config.flpr_reset = embassy_nrf::config::FlprReset::Leave;
     let p = embassy_nrf::init(config);
 
+    let attempts = count_at_entry();
+    clock::start();
+
     // Everything with a Drop (the LED pin, the parked panel pins) lives inside `boot`, so the
     // drops restore the pins to their reset state before the jump.
-    boot(p);
+    let (rung, outcome, mut dog) = boot(p, attempts);
+    let (attempts, report) = count::before_jump(attempts, rung, outcome);
+    write_word(attempts, report);
+    pet(&mut dog);
     jump_to_app()
 }
 
-/// Decide and install. Returns whenever the machine should jump to the app: the fast `Idle`
-/// path, a rejected stage, and a completed install all end in the same jump. Only the fatal
-/// outcomes (the LED SOS park) diverge inside.
-fn boot(p: embassy_nrf::Peripherals) {
-    // One short blink: visible proof the bootloader ran, even with nothing else working.
+/// The failed-boot word, rewritten with this entry's count.
+fn count_at_entry() -> u32 {
+    // SAFETY: the word is the first 16 bytes of SRAM, which neither image links.
+    let word = unsafe { (obc_dfu::COUNT_WORD as *const [u8; count::WORD_LEN]).read_volatile() };
+    // A power-on leaves RESETREAS 0. Only the app clears it, so a reset the bootloader causes
+    // still reads nonzero at the next entry.
+    let power_on = embassy_nrf::pac::RESET_S.resetreas().read().0 == 0;
+    let attempts = count::at_entry(&word, power_on);
+    // The lab's short band: the park ends at the fifth entry of the band, not at the 150th.
+    #[cfg(feature = "lab-short-band")]
+    let attempts = if attempts >= 10 { obc_dfu::LAST_PARK } else { attempts };
+    write_word(attempts, count::Report::Plain);
+    attempts
+}
+
+fn write_word(attempts: u32, report: count::Report) {
+    // SAFETY: as in `count_at_entry`.
+    unsafe { (obc_dfu::COUNT_WORD as *mut [u8; count::WORD_LEN]).write_volatile(count::encode(attempts, report)) }
+}
+
+/// The slot's first eight bytes: the initial SP and the reset vector.
+fn vector_table(slot: &Slot) -> [u8; 8] {
+    // SAFETY: RRAM is memory-mapped for reads, and the slot is never empty.
+    unsafe { (slot.base as *const [u8; 8]).read_volatile() }
+}
+
+/// Starts the watchdog, runs this entry's rung and returns it with the outcome to jump on. It
+/// returns only when the slot holds a vector table to jump through; the park does not return.
+fn boot(p: embassy_nrf::Peripherals, attempts: u32) -> (Rung, Outcome, Option<WatchdogHandle>) {
+    let mut dog = wdt::start(p.WDT0);
+    let dog = &mut dog;
+    // One short blink: visible proof the bootloader ran, even with nothing else working. In the
+    // park it is the blink every watchdog period.
     let mut led = Led::new(Output::new(p.P1_25, Level::High, OutputDrive::Standard));
     led.pulse_ms(100);
 
-    let state = BootState::decode(boot_state_page());
-    let decision = decide(&state);
+    let app_base = app_slot_base();
+    let slot = Slot { base: app_base, len: semmc_stage_base() - app_base };
+    let (_, _, rung) = engine::entry(boot_state_page(), attempts, &slot, vector_table(&slot));
     #[cfg(feature = "rtt")]
-    defmt::info!("obc-boot: generation={=u32} → deciding", state.generation());
+    defmt::info!("obc-boot: entry {=u32}", attempts);
 
-    // Fast path: nothing pending — no FLPR, no RRAMC, no DWT; straight to the app.
-    if matches!(decision, BootDecision::Jump) {
-        return;
+    // Fast path: a jump the ladder took with a good vector table, with no FLPR or RRAMC.
+    if rung == Rung::Jump {
+        return (rung, Outcome::Jump, dog.take());
     }
-
-    // The DWT cycle counter paces the panel's COM wave, bounds every sEMMC deadline, and feeds
-    // the rtt throughput meter. The card transport's "every wait is bounded" promise would be a
-    // lie on a frozen counter, so the card is built only when the counter really runs. Without
-    // it the decision takes the same abandon-or-park path as an unvalidatable blob.
-    let cyccnt_ok = if let Some(mut cp) = cortex_m::Peripherals::take() {
-        cp.DCB.enable_trace();
-        cp.DWT.enable_cycle_counter();
-        true
-    } else {
-        false
-    };
 
     // Panel keep-alive for everything past the fast path (see `com.rs`): park the LS021's gate
     // and source lines driven-low so nothing floats into the glass while the app slot is
@@ -168,135 +191,71 @@ fn boot(p: embassy_nrf::Peripherals) {
         Output::new(p.P1_24, Level::Low, OutputDrive::HighDrive), // VA
     );
 
-    // The watchdog across the boot chain (the policy lives on `wdt::BootDog`): the arm path
-    // enters here through a warm reset that carries the app's live 24 s dog, so adopt and pet it
-    // through everything below. A cold power-on stays dog-less until the trial jump, and a plain
-    // `Idle` boot never touches the WDT.
-    let mut dog = wdt::BootDog::take(p.WDT0);
-
     let mut rram = Rramc::new(p.RRAMC);
-
-    let app_base = app_slot_base();
-    let slot = Slot { base: app_base, len: semmc_stage_base() - app_base };
     let mut buf = AlignedBuf([0u8; INSTALL_BUF_LEN]);
 
-    // The card is life-support (no maps means no device), so a card that will not read gets a
-    // triple-blink and a growing backoff rather than a hard failure. Two cases differ:
-    //
-    // - `Rollback`, or any mid-flash SD error: the trial image in the slot is the only bootable
-    //   thing, or the slot is already being rewritten. Never abandon a touched slot, so retry
-    //   forever; the designed worst case is that the rider reinserts the card and power-cycles.
-    // - A pre-erase `Armed` arm: nothing is touched and the old app is intact. After
-    //   `ARM_ABANDON_ROUNDS` failures the arm is cleared to `Idle` (the engine records
-    //   `ArmAbandoned`, so the app can show the abandon card) and the old app boots, instead of
-    //   stranding a device that still holds good firmware.
-    let install_decision = matches!(decision, BootDecision::Install { .. });
+    // The card exists only behind the armer-staged sEMMC blob, validated before the FLPR runs a
+    // byte of it. An invalid blob is not a card wobble, so it skips the retries.
+    let reads_card = matches!(rung, Rung::Install { .. } | Rung::Rollback { .. } | Rung::Restore { .. });
+    let blob = if reads_card && !cfg!(feature = "lab-noblob") { semmc::staged_blob() } else { None };
+    let mut card = blob.map(|(blob, geom)| semmc::BootSemmc::new(blob, geom));
+
+    // Each round decides again from the page as it is now, so a retry after a slot write sees
+    // the attempt line it set.
     let mut backoff = BACKOFF_MIN_MS;
-    let mut retries = InstallRetries::from_page(&state, boot_state_page(), ARM_ABANDON_ROUNDS);
-
-    // Only decisions that stream extents need the card at all, and the card exists only behind
-    // the armer-staged sEMMC blob, validated before the FLPR runs a byte of it. An unvalidatable
-    // carve is not a retryable card wobble, so it skips the backoff loop: an untouched `Armed`
-    // arm is abandoned, and a touched slot or a `Rollback` parks on SOS.
-    let mut card = match decision {
-        BootDecision::Install { .. } | BootDecision::Rollback { .. } => {
-            match semmc::staged_blob().filter(|_| cyccnt_ok) {
-                Some((blob, geom)) => Some(semmc::BootSemmc::new(blob, geom)),
-                None => {
-                    #[cfg(feature = "rtt")]
-                    defmt::warn!("obc-boot: no valid staged sEMMC blob — storage is unreachable");
-                    if retries.can_abandon(&state) {
-                        let mut io =
-                            install::BootIo::new(None, &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
-                        let outcome = engine::abandon_arm(&state, &mut io);
-                        finish(outcome, install_decision, &mut led, &mut com, &mut dog);
-                        return;
-                    }
-                    led.sos_forever(&mut com, || dog.pet())
-                }
-            }
-        }
-        _ => None,
-    };
-
+    let mut rounds = 0;
     let outcome = loop {
-        let card_ready = card.as_mut().is_none_or(|blocks| blocks.try_init());
+        if rounds == CARD_ROUNDS || (reads_card && card.is_none()) {
+            let mut io = install::BootIo::new(None, &mut rram, &mut led, dog, &mut com, boot_state_base());
+            break engine::card_lost(boot_state_page(), attempts, &slot, &mut io);
+        }
+        pet(dog);
+        let card_ready = card.as_mut().is_none_or(|card| !cfg!(feature = "lab-cardfail") && card.try_init());
         if card_ready {
-            let mut io =
-                install::BootIo::new(card.as_mut(), &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
-            let outcome = engine::run(&state, &slot, &mut io, &mut buf.0, &mut retries);
+            let mut io = install::BootIo::new(card.as_mut(), &mut rram, &mut led, dog, &mut com, boot_state_base());
+            let outcome = engine::run(boot_state_page(), attempts, &slot, &mut io, &mut buf.0);
             if outcome != Outcome::SdError {
                 break outcome;
             }
         }
-
-        dog.pet();
+        rounds += 1;
+        pet(dog);
         #[cfg(feature = "rtt")]
         defmt::warn!("obc-boot: card unavailable — backing off for {=u32} ms", backoff);
         led.blink_code(3, &mut com);
-        com.delay_ms(backoff);
-        backoff = (backoff * 2).min(BACKOFF_MAX_MS);
-
-        if retries.should_abandon_after_card_error(&state) {
-            let mut io = install::BootIo::new(None, &mut rram, &mut led, &mut dog, &mut com, boot_state_base());
-            break engine::abandon_arm(&state, &mut io);
+        // Fed after every slice, so even a time base ten times slow feeds the watchdog every few
+        // seconds.
+        for _ in 0..backoff / BACKOFF_MIN_MS {
+            com.delay_ms(BACKOFF_MIN_MS);
+            pet(dog);
         }
+        backoff = (backoff * 2).min(BACKOFF_MAX_MS);
     };
     // Hand the FLPR back before the jump: hart parked, card pads reset, so the app's own
     // bring-up starts from what reset would have given it.
     if let Some(card) = card.as_mut() {
         card.shutdown();
     }
-    finish(outcome, install_decision, &mut led, &mut com, &mut dog);
-}
-
-/// Map the engine's outcome onto the LED and the jump-or-park endgame. `install_decision` marks
-/// an `Install` decision, the only one whose trial jump starts the watchdog.
-fn finish(outcome: Outcome, install_decision: bool, led: &mut Led, com: &mut com::Com, dog: &mut wdt::BootDog) {
     led.off();
 
-    match outcome {
-        // Nothing pending, or an accepted first-install trial: run the app.
-        Outcome::Jump => {}
-        Outcome::StageRejected => {
-            #[cfg(feature = "rtt")]
-            defmt::warn!("obc-boot: staged image invalid — arm cleared, booting the old app");
-            led.blink_code(2, com);
+    if outcome == Outcome::Park || !slot.boots(vector_table(&slot)) {
+        #[cfg(feature = "rtt")]
+        defmt::warn!("obc-boot: parked until the watchdog resets");
+        com.stop();
+        // No interrupt is enabled, so only the unfed watchdog ends this.
+        loop {
+            cortex_m::asm::wfi();
         }
-        // Same end state as a rejected stage, arm cleared and old app intact, so the same
-        // 2-blink code. The cause (unreadable card or bad image) reaches the rider through the
-        // app's verdict card, not the LED.
-        Outcome::ArmAbandoned => {
-            #[cfg(feature = "rtt")]
-            defmt::warn!("obc-boot: arm abandoned (storage unreachable) — booting the old app");
-            led.blink_code(2, com);
-        }
-        // The slot holds the readback-verified image and the follow-up state is written, so
-        // jump straight into it. A reset here would re-enter this bootloader, which reads the
-        // just-written `Trial` as unconfirmed and undoes the install before the new image ever
-        // ran. This jump is the one trial boot.
-        Outcome::Installed => {
-            // On the Install decision this jump is the one trial boot of a freshly flashed
-            // image, so make sure it runs under the dog. A trial that wedges before the app's
-            // own WDT setup is dog-reset back into this bootloader, which rolls it back. A
-            // rollback's jump re-enters the previously confirmed image, the same trust level as
-            // a plain boot, so it stays dog-less on a cold boot.
-            if install_decision {
-                dog.start_for_trial();
-            }
-            #[cfg(feature = "rtt")]
-            defmt::info!("obc-boot: install complete — jumping into the new image (trial boot)");
-        }
-        // Readback never matched, or the RRAM write path failed, after all retries. The state
-        // page still holds the `Armed` record, so a power cycle retries the whole install. Park
-        // on SOS rather than reset-looping, and pet an adopted dog so the park stays a park.
-        Outcome::FlashError => {
-            #[cfg(feature = "rtt")]
-            defmt::error!("obc-boot: flash/readback failed after retries — halting (power cycle retries)");
-            led.sos_forever(com, || dog.pet());
-        }
-        // The retry loop never breaks with SdError, so this arm only keeps the match total.
-        Outcome::SdError => led.sos_forever(com, || dog.pet()),
+    }
+    if outcome == Outcome::GaveUp {
+        led.blink_code(2, &mut com);
+    }
+    (rung, outcome, dog.take())
+}
+
+fn pet(dog: &mut Option<WatchdogHandle>) {
+    if let Some(dog) = dog.as_mut() {
+        dog.pet();
     }
 }
 
@@ -306,6 +265,7 @@ fn finish(outcome: Outcome, install_decision: bool, led: &mut Led, com: &mut com
 /// of 0, and the FPU is already enabled.
 fn jump_to_app() -> ! {
     let app_base = app_slot_base();
+    clock::stop();
     unsafe {
         // Quiesce the NVIC: disable and clear-pend every external interrupt line. Nothing here
         // arms one today, but this stays as the reset contract for whatever a future HAL init
@@ -330,19 +290,36 @@ fn jump_to_app() -> ! {
     }
 }
 
-/// The bootloader must never panic: every decode failure is an `Idle` by construction, the
-/// engine is total over any page content, and the IO adapters carry no unwraps. If a panic
-/// happens anyway, park the core rather than reset-looping into a boot storm; the LED staying
-/// dark after power-on is the field symptom. (`rtt` builds use panic-probe's handler instead.)
-///
-/// On the warm-reset install path an adopted watchdog is live and nothing pets it here, so the
-/// park is bounded at one WDT period. That reset re-enters this bootloader with the state page
-/// unchanged, and a dog-fired reset does not carry the dog over, so a deterministic panic parks
-/// for good on the second entry. Cold-boot panics have no dog and park forever.
+// Every fault and every panic resets, and the next entry counts it. The fault entry masks
+// interrupts and loads MSP with the top of the stack before anything is pushed, so a fault on a
+// broken stack cannot fault again and lock the core up.
+core::arch::global_asm!(
+    ".section .text.obc_fault_entry, \"ax\"",
+    ".global HardFault",
+    ".type HardFault, %function",
+    ".thumb_func",
+    "HardFault:",
+    "cpsid i",
+    "ldr r0, =_stack_start",
+    "msr msp, r0",
+    "b {reset}",
+    ".global NonMaskableInt",
+    ".thumb_set NonMaskableInt, HardFault",
+    ".global DefaultHandler",
+    ".thumb_set DefaultHandler, HardFault",
+    reset = sym reset,
+);
+
+/// A soft reset with nRF54LM20A anomaly 63's workaround: constant-latency mode first, so no power
+/// domain is between run and idle when the reset lands.
+extern "C" fn reset() -> ! {
+    cortex_m::interrupt::disable();
+    embassy_nrf::pac::POWER_S.tasks_constlat().write_value(1);
+    cortex_m::peripheral::SCB::sys_reset()
+}
+
 #[cfg(not(feature = "rtt"))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
-    loop {
-        cortex_m::asm::wfi();
-    }
+    reset()
 }

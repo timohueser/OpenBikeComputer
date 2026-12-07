@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { emptyTrip, maxRidingDays, type Place } from '../../lib/planner/editor';
+import { emptyTrip, type Place } from '../../lib/planner/editor';
 import { coordinateAt, cumulative, type Coordinate } from '../../lib/planner/geo';
 import PlannerApp from './PlannerApp.svelte';
 import { Library } from '../../lib/library/store';
@@ -40,7 +40,7 @@ vi.mock('../../lib/library/store', () => ({
             return savedPlan = plan;
         }
         async draft(id: string) { return stored.has('draft') ? { id, updatedAt: 0, trip: JSON.parse(stored.get('draft')!) } : undefined; }
-        async newestUnstoredDraft() { return undefined; }
+        async unstoredDrafts() { return []; }
         // The page writes the open state of the trip here at each change.
         async saveDraft(draft: { trip: unknown }) { stored.set('draft', JSON.stringify(draft.trip)); }
         async removeDraft() { stored.delete('draft'); }
@@ -53,7 +53,7 @@ vi.mock('../../lib/library/store', () => ({
 }));
 // The line of the stored plan, from its start to its finish with two bends.
 const routeLine: Coordinate[] = [[7.6, 47.56], [7.7, 47.36], [7.55, 47.06], [7.6, 46.76]];
-const tilePlace: Place = { id: 'poi-123', kind: 'place', label: 'Tile camp', category: 'camp', description: 'Campsite', coordinate: coordinateAt(routeLine, .25) };
+const tilePlace: Place = { id: 'poi-123', kind: 'place', label: 'Tile camp', category: 'camp', description: '', coordinate: coordinateAt(routeLine, .25) };
 
 beforeEach(() => {
     stored.clear();
@@ -320,20 +320,6 @@ describe('planner app transitions', () => {
         expect(document.querySelector('[data-slot="where"]')?.textContent).toContain('In this map view');
     });
 
-    it('says that a reorder cleared shapes only when it removed a shaping point', async () => {
-        const [start, finish] = testTrip().points;
-        const stop = (id: string, label: string, lat: number) => ({ id, kind: 'waypoint', label, coordinate: [7.6, lat] });
-        stored.set('trip', JSON.stringify({ ...emptyTrip('route'), routeOrder: ['a', 'b', 'c', 'shape'], points: [
-            start, stop('a', 'A', 47.4), stop('b', 'B', 47.2), stop('c', 'C', 47), { id: 'shape', kind: 'via', label: 'Shaping point', coordinate: [7.6, 46.9] }, finish,
-        ] }));
-        await startApp(); await tick();
-        const status = () => document.querySelector('.status-line')?.textContent;
-        button('Reorder A').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await tick();
-        expect(status()).toContain('Stops reordered');
-        button('Reorder C').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })); await tick();
-        expect(status()).toContain('Shapes cleared on the changed legs');
-    });
-
     it.each(['route', 'trip'] as const)('creates and clears a %s without routing incomplete drafts', async mode => {
         stored.set('trip', JSON.stringify(emptyTrip(mode)));
         const calculate = vi.spyOn(routing, 'calculateLine').mockRejectedValue(new Error('Routing service offline'));
@@ -364,6 +350,7 @@ describe('planner app transitions', () => {
         await vi.waitFor(() => expect(document.querySelector('dialog h2')?.textContent).toBe('Save changes to ‘To Finish’?'));
         button('Discard').click();
         await vi.waitFor(() => expect(document.body.textContent).toContain('Where would you like to ride?'));
+        expect(stored.has('draft')).toBe(false);
         expect(window.confirm).not.toHaveBeenCalled();
         expect(document.body.textContent).toContain('Where would you like to ride?');
         expect(button('Undo').disabled).toBe(true);
@@ -849,28 +836,38 @@ describe('planner app transitions', () => {
         expect(document.querySelector('.trip-bar')).toBeNull();
         expect(document.activeElement?.textContent).toBe('Planner');
         button('Open in planner').click();
-        await vi.waitFor(() => expect(document.querySelector('.status-line')?.textContent).toContain('Route opened'));
+        await vi.waitFor(() => expect(document.querySelector('.trip-bar h1')?.textContent).toBe('Coast'));
         expect(document.querySelector('.compare')).toBeNull();
-        expect(document.querySelector('.trip-bar h1')?.textContent).toBe('Coast');
         expect(document.activeElement).toBe(document.querySelector('.trip-bar .menu > button'));
     });
 
-    it('prevents adding an overnight past the riding-day limit', async () => {
-        stored.set('trip', JSON.stringify({ ...testTrip(), days: maxRidingDays }));
+    it('offers no night that adds a day', async () => {
+        stored.set('trip', JSON.stringify({ ...testTrip(), days: 2 }));
         await startApp();
-        // The list shows the week in focus; End on the strip moves it to the last days.
-        document.querySelector('[role="slider"][aria-label="Week in focus"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
-        await tick();
-        button(`Open day ${maxRidingDays}: Night ${maxRidingDays - 1} to Thun`).click();
-        await tick();
-        await search(`campsites day ${maxRidingDays}`);
-        await vi.waitFor(() => expect(button(`Map place: ${tilePlace.label}`)).toBeDefined());
-        button(`Map place: ${tilePlace.label}`).click();
-        await tick();
+        dayButton(2).click(); await tick();
+        await search('campsites day 2');
+        button(`Map place: ${tilePlace.label}`).click(); await tick();
+        // The rider works on the last day, whose end is the finish: the place can only be the night before it.
         const dialog = document.querySelector('[role="dialog"]')!;
-        expect(button('Sleep here', dialog).disabled).toBe(true);
+        expect(dialog.querySelector('.stepper span')?.textContent).toBe('Day 1');
         expect(button('Later day', dialog).disabled).toBe(true);
-        expect(dialog.textContent).toContain(`up to ${maxRidingDays} riding days`);
+        button('Sleep here', dialog).click(); await tick();
+        expect(JSON.parse(written()!)).toMatchObject({ days: 2 });
+        expect(JSON.parse(written()!).points).toContainEqual(expect.objectContaining({ kind: 'night', night: 1, label: tilePlace.label }));
+    });
+
+    it('offers no night while the line of the trip is calculated', async () => {
+        const measured = vi.mocked(routing.calculateLine).getMockImplementation()!;
+        vi.mocked(routing.calculateLine).mockImplementationOnce(measured).mockImplementation(() => new Promise(() => {}));
+        stored.set('trip', JSON.stringify({ ...testTrip(), days: 2 }));
+        await startApp();
+        dayButton(2).click(); await tick();
+        await search('campsites day 2');
+        button('Move start').click(); await tick();
+        button(`Map place: ${tilePlace.label}`).click(); await tick();
+        // Where the place lies on the trip is unknown until the new line arrives.
+        expect(button('Add visit', document.querySelector('[role="dialog"]')!)).toBeTruthy();
+        expect(document.querySelector('[role="dialog"] .stepper')).toBeNull();
     });
 
     it('keeps the week when the rider opens the night before it, at the left edge of the profile', async () => {
@@ -931,7 +928,6 @@ describe('planner app transitions', () => {
         button('Campsites').click(); await tick();
         expect(openTitle()).not.toContain('Tile town');
         expect(JSON.parse(written()!).stay).toEqual(['hut', 'hostel', 'hotel', 'shelter']);
-        expect(document.querySelector('.status-line')?.textContent).toContain('Sleeping in huts, hostels, hotels, shelters');
         expect(preferencesLine().textContent?.trim()).toBe('Route preferences: Touring bike · Balanced · Moderate pace · Huts, Hostels, Hotels, Shelters');
         // All kinds on is any place: the plan stores no choice, and the line names none.
         button('Campsites').click(); await tick();
@@ -945,23 +941,20 @@ describe('planner app transitions', () => {
         const shapes = () => [...document.querySelectorAll('[aria-label="Route shape"] [role="radio"]')]
             .map(radio => [radio.getAttribute('aria-checked'), radio.textContent?.trim(), radio.getAttribute('aria-label')]);
         const route = () => { const trip = JSON.parse(written()!); return [trip.loop, ...trip.points.map((p: { kind: string; turnaround?: true }) => [p.kind, p.turnaround])]; };
-        const status = () => document.querySelector('.status-line')?.textContent;
         const open = route();
         expect(shapes()).toEqual([['true', 'One way', null], ['false', '', 'There and back']]);
         button('There and back').click(); await tick();
         expect(shapes()).toEqual([['false', '', 'One way'], ['true', 'There and back', null]]);
         expect(route()).toEqual([true, ['start', true], ['waypoint', true]]);
-        expect(status()).toContain('There and back · the route returns the same way');
         button('Undo').click(); await tick();
         expect(route()).toEqual(open);
         button('Redo').click(); await tick();
         button('One way').click(); await tick();
         expect(route()).toEqual(open);
-        expect(status()).toContain('One way · the route ends at the far point');
         // The chosen shape does nothing.
         const edits = vi.mocked(routing.calculateLine).mock.calls.length;
         button('One way').click(); await tick();
-        expect([status(), vi.mocked(routing.calculateLine).mock.calls.length]).toEqual([expect.stringContaining('One way · '), edits]);
+        expect(vi.mocked(routing.calculateLine).mock.calls.length).toBe(edits);
     });
 
     it('opens a night of the timeline in the day list and sets the start date in the trip row', async () => {
@@ -1077,7 +1070,7 @@ describe('planner side panel', () => {
     it('makes the side panel with the preferences line inert while the planner is busy', async () => {
         await startApp();
         let finish!: () => void;
-        vi.spyOn(Library.prototype, 'newestUnstoredDraft').mockReturnValue(new Promise(resolve => finish = () => resolve(undefined)));
+        vi.spyOn(Library.prototype, 'setState').mockReturnValue(new Promise(resolve => finish = () => resolve(undefined)));
         await chooseMore('New route');
         await vi.waitFor(() => expect(preferencesLine().closest('[inert]')?.getAttribute('aria-label')).toBe('Trip planning'));
         finish();

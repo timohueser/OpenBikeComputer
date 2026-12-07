@@ -319,6 +319,40 @@ fn quantized_return_seam_is_coalesced_but_a_disconnected_tail_is_rejected() {
     }
 }
 
+/// The chunks of a route share their boundary vertex. A stored route that breaks this is refused,
+/// where one step would otherwise bridge the jump with a run of synthetic vertices.
+#[test]
+fn a_tail_whose_chunks_do_not_join_is_rejected() {
+    let end = (8_337_028, 46_576_671);
+    let stop = (end.0, end.1 + 1000);
+    let far = (end.0 + 50_000_000, end.1);
+    let outbound = route(vec![(end.0, end.1, 10), (stop.0, stop.1, 10)], &[], 111);
+    let returning = route(vec![(stop.0, stop.1, 10), (end.0, end.1, 10)], &[], 111);
+    let chunk = |from: (i32, i32), cum_distance_m| ChunkIn {
+        points: vec![(from.0, from.1, 10), (from.0 + 2000, from.1, 10)],
+        cum_distance_m,
+        cum_ascent_m: 0,
+    };
+    let original = build_obcr(&RouteSpec {
+        chunks: &[chunk(end, 0), chunk(far, 153)],
+        waypoints: Some(&[]),
+        totals: (306, 20, 20),
+        ..RouteSpec::default()
+    })
+    .0;
+    let source = SliceSource(&original);
+    let index = RouteIndex::read(&source).unwrap();
+    let reader = RouteReader::new(&index, &source);
+    let mut builder = VisitBuilder::new(key(1), key(2), 0, 0, SourceId::osm(1, 2), stop).unwrap();
+    let mut sink = VecSink::default();
+    builder.begin(&mut sink).unwrap();
+    append(&mut builder, &outbound, &mut sink);
+    append(&mut builder, &returning, &mut sink);
+    let refused = (0..8).find_map(|_| builder.finish_step(&reader, &mut sink).err());
+    assert_eq!(refused, Some(obc_formats::io::Error::BadOffset));
+    assert!(builder.rejected_geometry());
+}
+
 #[test]
 fn imported_route_connections_are_retained_measured_and_bounded() {
     let bytes = route(vec![(0, 0, 10), (3000, 0, 10)], &[], 333);

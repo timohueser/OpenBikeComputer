@@ -21,10 +21,10 @@
   "materials": {
    "bare-rock": { "colour": "#7a776c" },
    "scree": { "colour": "#7a776c" },
-   "heath": { "colour": { "winter": "#6e644e", "spring": "#74744a", "summer": "#7c744c", "autumn": "#807048" }, "satellite": 0.45 },
+   "heath": { "colour": { "winter": "#6e644e", "spring": "#74744a", "summer": "#6c6244", "autumn": "#74603f" }, "satellite": 0.25 },
    "bog": { "colour": { "winter": "#7c6844", "spring": "#7a6842", "summer": "#7a6842", "autumn": "#806440" }, "satellite": 0.3 },
-   "bracken": { "colour": { "winter": "#6e5238", "spring": "#6f5a3c", "summer": "#6a6e3a", "autumn": "#8a5a30" } },
-   "rough-grass": { "colour": { "winter": "#8f7f58", "spring": "#84844e", "summer": "#928654", "autumn": "#967a48" }, "satellite": 0.3 },
+   "bracken": { "colour": { "winter": "#6e5238", "spring": "#6a6a3e", "summer": "#5e6e38", "autumn": "#8a5a30" } },
+   "rough-grass": { "colour": { "winter": "#8f7f58", "spring": "#7c884a", "summer": "#928654", "autumn": "#967a48" }, "satellite": 0.3 },
    "wet-grassland": { "colour": { "winter": "#77704f", "spring": "#6a704a", "summer": "#6c6c4a", "autumn": "#74694a" } },
    "scrub": { "colour": "#55652f" },
    "hedge": { "colour": "#3b5530" },

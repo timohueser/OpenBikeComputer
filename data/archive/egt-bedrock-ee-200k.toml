@@ -1,0 +1,4 @@
+name = "EGT Geological overview map, bedrock formations, 1:200 000"
+sources = ["egt-bedrock-ee-200k"]
+coverage = "Estonia"
+urls = ["https://gis.egt.ee/geoportaal/ruumiandmed/AP_200T_SHP_260428.zip"]

@@ -13,6 +13,26 @@ pub const UUID_CYCLING_POWER_MEASUREMENT: u16 = 0x2A63;
 pub const UUID_CSC_MEASUREMENT: u16 = 0x2A5B;
 pub const UUID_BATTERY_LEVEL: u16 = 0x2A19;
 
+/// What the central role does with sensors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SensorActivity {
+    Park,
+    Discover,
+    Connect,
+}
+
+impl SensorActivity {
+    /// The rider's Bluetooth switch parks every sensor link. Discovery repeats while the scan list
+    /// is open; closing the list while the switch is off leaves no scan queued.
+    pub fn of(enabled: bool, discovery: bool) -> Self {
+        match (enabled, discovery) {
+            (false, _) => Self::Park,
+            (true, true) => Self::Discover,
+            (true, false) => Self::Connect,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HrSample {
     pub bpm: u16,

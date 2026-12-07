@@ -18,7 +18,7 @@ use crate::card_scheduler::CardPermit;
 use crate::input::Gesture;
 use crate::Msg;
 
-use super::vocab::chrome::{ble_glyph, title_frame, BLE_GLYPH_W, TITLE_BAR_H};
+use super::vocab::chrome::{ble_glyph, title_frame, BLE_GLYPH_W};
 use super::{palette, Ctx, Render, Transition};
 
 #[derive(Debug)]
@@ -54,10 +54,11 @@ impl PasskeyScreen {
         let key = self.passkey.min(999_999);
         let mut code: heapless::String<8> = heapless::String::new();
         let _ = write!(code, "{key:06}");
-        let code_top = h * 42 / 100 - Font::Huge.cap_mid() as i32;
+        // The digits sit just over the panel's middle, the glyph over them and the caption under.
+        let code_top = h / 2 - 2 - Font::Huge.cap_mid() as i32;
         cv.text(&code, Point::new(w / 2, code_top), Font::Huge, TextAlign::Center, INK);
 
-        pair_glyph(cv, w / 2, (TITLE_BAR_H + code_top) / 2);
+        pair_glyph(cv, w / 2, code_top + Font::Huge.cap_top() as i32 - 33);
 
         // The caption is two lines, so it fits the 240 px panel in the Label tier.
         let cap_top = code_top + Font::Huge.line_height() as i32 + 8;

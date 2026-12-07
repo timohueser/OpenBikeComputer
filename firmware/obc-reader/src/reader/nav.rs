@@ -4,7 +4,10 @@ mod cache;
 
 pub use cache::{NavCacheStats, NavTileCache};
 
-use super::{aligned_index_end, fixed_chunk_range, resolve, MapReadError, QuadIndex, Reader, MAX_QUADTREE_DEPTH};
+use super::{
+    aligned_index_end, fixed_chunk_range, quadrants, resolve, spend_node, MapReadError, QuadIndex, Reader,
+    MAX_QUADTREE_DEPTH,
+};
 use crate::Error;
 use heapless::Vec;
 use obc_formats::io::{rd_i32, rd_u16, rd_u32, ByteSource, Error as IoError};
@@ -22,7 +25,7 @@ pub const NAV_MAX_CHUNK_BYTES: usize = NAV_CHUNK_SIZE;
 /// Every byte [`Reader::nav_edge`] may put on the stack: one edge chunk.
 ///
 /// A budget rather than an alias, so a regression has to argue with a name. `nav_edge` is the one
-/// edge-resolve site with no caller-owned [`NavTileCache`], and a `NavTileCache` is 24,852 B
+/// edge-resolve site with no caller-owned [`NavTileCache`], and a `NavTileCache` is about 29 KB
 /// against a device stack of roughly 36 KB. The board's measured `residual_stack` guards the body.
 pub const NAV_EDGE_STACK_BUDGET: usize = NAV_CHUNK_SIZE;
 const _: () = assert!(NAV_EDGE_STACK_BUDGET == NAV_CHUNK_SIZE, "nav_edge holds exactly one §8.4 chunk");
@@ -219,6 +222,7 @@ pub struct NavEdgeEndpoint {
 
 /// A winning exact edge projection with its two real graph endpoints. Directional ascent is
 /// carried, so the virtual partial edges use the same climb-aware cost model as ordinary arcs.
+/// A direction a one-way rule closes has no ascent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NavEdgeSnap {
     pub edge_id: u32,
@@ -229,17 +233,19 @@ pub struct NavEdgeSnap {
     pub position: NavEdgePosition,
     pub a: NavEdgeEndpoint,
     pub b: NavEdgeEndpoint,
-    pub ascent_ab: u16,
-    pub ascent_ba: u16,
+    pub ascent_ab: Option<u16>,
+    pub ascent_ba: Option<u16>,
 }
 
+/// The differences wrap, as in [`obc_formats::geo::delta_m`]: an edge record may state a vertex
+/// anywhere in `i32`.
 #[inline]
 fn project_to_nav_segment(a: (i32, i32), b: (i32, i32), p: (i32, i32), cl: f32) -> (f32, f32) {
     let scale = M_PER_DEG as f32 / 1_000_000.0;
-    let bx = (b.0 - a.0) as f32 * scale * cl;
-    let by = (b.1 - a.1) as f32 * scale;
-    let px = (p.0 - a.0) as f32 * scale * cl;
-    let py = (p.1 - a.1) as f32 * scale;
+    let bx = b.0.wrapping_sub(a.0) as f32 * scale * cl;
+    let by = b.1.wrapping_sub(a.1) as f32 * scale;
+    let px = p.0.wrapping_sub(a.0) as f32 * scale * cl;
+    let py = p.1.wrapping_sub(a.1) as f32 * scale;
     let len2 = bx * bx + by * by;
     if len2 <= 1e-9 {
         return (0.0, libm::sqrtf(px * px + py * py));
@@ -247,6 +253,18 @@ fn project_to_nav_segment(a: (i32, i32), b: (i32, i32), p: (i32, i32), cl: f32) 
     let t = ((px * bx + py * by) / len2).clamp(0.0, 1.0);
     let (dx, dy) = (px - bx * t, py - by * t);
     (t, libm::sqrtf(dx * dx + dy * dy))
+}
+
+/// Whether every point of the edge from `a` to `b` is farther than `limit_m` from `p`.
+///
+/// The edge is a path of `cost_m` metres between its endpoints, so its nearest point is at least
+/// half of what the two endpoint distances exceed that length by. The length was measured with each
+/// segment's own latitude and rounded to a metre, and the distances here use the latitude of `p`:
+/// the quarter and the eight metres are that difference, for an edge of the format's 60 km at any
+/// latitude where `cl` is at least 0.05. Past that latitude nothing is skipped.
+#[inline]
+fn nav_edge_beyond(p: (i32, i32), a: (i32, i32), b: (i32, i32), cost_m: u32, cl: f32, limit_m: f32) -> bool {
+    cl >= 0.05 && ground_dist_m_cl(p, a, cl) + ground_dist_m_cl(p, b, cl) > 2.0 * limit_m + 1.25 * cost_m as f32 + 8.0
 }
 
 #[inline]
@@ -320,7 +338,8 @@ impl<'a> Reader<'a> {
         if dir.is_empty() {
             return Ok(());
         }
-        self.walk_leaves(&dir, 0, self.bbox, view, 0, &mut |cid, _node| visit(cid)).map_err(Error::from)
+        let mut budget = dir.node_count();
+        self.walk_leaves(&dir, 0, self.bbox, view, 0, &mut budget, &mut |cid, _node| visit(cid)).map_err(Error::from)
     }
 
     /// Visit every junction record of node chunk `chunk_id`, in record order. `scratch` is as for
@@ -374,8 +393,8 @@ impl<'a> Reader<'a> {
     }
 
     /// [`Reader::nav_edge_record`] with the chunk read into a caller-owned 512-byte buffer instead
-    /// of through a [`NavTileCache`], which is 24,852 bytes and would put two thirds of the
-    /// device's stack into one frame for a single read.
+    /// of through a [`NavTileCache`], which is about 29 KB and would put most of the device's
+    /// stack into one frame for a single read.
     fn nav_edge_record_uncached<'b>(
         &self,
         buf: &'b mut [u8; NAV_CHUNK_SIZE],
@@ -428,7 +447,7 @@ impl<'a> Reader<'a> {
             return Ok(());
         }
         let mut read_error = None;
-        self.walk_nav_leaves(&dir, 0, self.bbox, view, 0, tiles, &mut |tiles, cid, _node| {
+        let mut visit_chunk = |tiles: &mut NavTileCache, cid: u32| {
             if read_error.is_some() {
                 return;
             }
@@ -444,8 +463,23 @@ impl<'a> Reader<'a> {
                 Some(chunk) => decode_nav_chunk(chunk, &mut |node| visit(node)),
                 None => read_error = Some(IoError::Io),
             }
-        })
-        .map_err(Error::from)?;
+        };
+        // A settle asks for one point, and the cache remembers the leaves earlier settles found.
+        let point =
+            (view.min_lon == view.max_lon && view.min_lat == view.max_lat).then_some((view.min_lon, view.min_lat));
+        match point.and_then(|p| tiles.leaf_at(p)) {
+            Some(cid) => visit_chunk(tiles, cid),
+            None => {
+                let mut budget = dir.node_count();
+                self.walk_nav_leaves(&dir, 0, self.bbox, view, 0, &mut budget, tiles, &mut |tiles, cid, leaf| {
+                    if let Some(p) = point {
+                        tiles.note_leaf(leaf, cid, p);
+                    }
+                    visit_chunk(tiles, cid);
+                })
+                .map_err(Error::from)?;
+            }
+        }
         if let Some(error) = read_error {
             return Err(Error::Source(error));
         }
@@ -493,10 +527,12 @@ impl<'a> Reader<'a> {
         let mut best: Option<NavEdgeCandidate> = None;
         let mut ambiguous = false;
         let mut read_error = None;
+        let cl = cos_lat(p.1).max(1e-3);
 
         // First the ordinary node tree, which supplies every short edge. Copy each chunk before
         // edge-pool reads can evict its cache slot.
-        self.walk_nav_leaves(&dir, 0, self.bbox, view, 0, tiles, &mut |tiles, cid, _node| {
+        let mut budget = dir.node_count();
+        self.walk_nav_leaves(&dir, 0, self.bbox, view, 0, &mut budget, tiles, &mut |tiles, cid, _node| {
             if read_error.is_some() {
                 return;
             }
@@ -517,7 +553,16 @@ impl<'a> Reader<'a> {
                     return;
                 }
                 for nb in n.neighbors() {
-                    let Some(candidate) = self.project_nav_edge_cached(tiles, nb.edge_id, p) else {
+                    // An edge matters only within the cap and, for the nearest one, only if it
+                    // can beat the best so far. One that cannot costs no edge-pool read.
+                    let limit = match best {
+                        Some(best) if !require_unique => best.distance_m,
+                        _ => max_distance_m,
+                    };
+                    if nav_edge_beyond(p, (n.lon, n.lat), (nb.lon, nb.lat), nb.cost_m, cl, limit) {
+                        continue;
+                    }
+                    let Some(candidate) = self.project_nav_edge_cached(tiles, nb.edge_id, p, cl) else {
                         if require_unique {
                             read_error = Some(IoError::Io);
                             return;
@@ -543,7 +588,8 @@ impl<'a> Reader<'a> {
         // record coordinate.
         if dir.snap_node_count > 0 && read_error.is_none() {
             let index = NavSnapIndex { index_offset: dir.snap_index_offset, node_count: dir.snap_node_count };
-            self.walk_nav_leaves(&index, 0, self.bbox, view, 0, tiles, &mut |tiles, cid, _node| {
+            let mut budget = index.node_count();
+            self.walk_nav_leaves(&index, 0, self.bbox, view, 0, &mut budget, tiles, &mut |tiles, cid, _node| {
                 if read_error.is_some() {
                     return;
                 }
@@ -568,7 +614,7 @@ impl<'a> Reader<'a> {
                     if lon < view.min_lon || lon > view.max_lon || lat < view.min_lat || lat > view.max_lat {
                         continue;
                     }
-                    let Some(candidate) = self.project_nav_edge_cached(tiles, edge_id, p) else {
+                    let Some(candidate) = self.project_nav_edge_cached(tiles, edge_id, p, cl) else {
                         if require_unique {
                             read_error = Some(IoError::Io);
                             return;
@@ -620,10 +666,11 @@ impl<'a> Reader<'a> {
                     let pair = if forward { (n.id, nb.id) } else { (nb.id, n.id) };
                     if ids.is_none_or(|old| old == pair) {
                         ids = Some(pair);
+                        let ascent = nb.rideable.then_some(nb.ascent_m);
                         if forward {
-                            ascent_ab = Some(nb.ascent_m);
+                            ascent_ab = Some(ascent);
                         } else {
-                            ascent_ba = Some(nb.ascent_m);
+                            ascent_ba = Some(ascent);
                         }
                     }
                 }
@@ -639,8 +686,9 @@ impl<'a> Reader<'a> {
             position: candidate.position,
             a: NavEdgeEndpoint { id: a_id, coord: candidate.a_coord, position: candidate.a_position },
             b: NavEdgeEndpoint { id: b_id, coord: candidate.b_coord, position: candidate.b_position },
-            ascent_ab: ascent_ab.unwrap_or(0),
-            ascent_ba: ascent_ba.unwrap_or(0),
+            // A degree-capped side has no entry; it stays rideable and climb-blind.
+            ascent_ab: ascent_ab.unwrap_or(Some(0)),
+            ascent_ba: ascent_ba.unwrap_or(Some(0)),
         }))
     }
 
@@ -684,13 +732,13 @@ impl<'a> Reader<'a> {
         tiles: &mut NavTileCache,
         edge_id: u32,
         p: (i32, i32),
+        cl: f32,
     ) -> Option<NavEdgeCandidate> {
         let record = self.nav_edge_record(tiles, edge_id)?;
         let length_m = record.length_m();
         let pt_count = record.point_count();
         let way_kind = record.way_kind();
         let anchor = record.anchor();
-        let cl = cos_lat(p.1).max(1e-3);
         let mut a = anchor;
         let mut along = 0.0f32;
         let mut best_distance = f32::INFINITY;
@@ -702,8 +750,8 @@ impl<'a> Reader<'a> {
             if distance < best_distance {
                 best_distance = distance;
                 best_along = along + t * segment_m;
-                let lon = a.0.saturating_add(libm::roundf((b.0 - a.0) as f32 * t) as i32);
-                let lat = a.1.saturating_add(libm::roundf((b.1 - a.1) as f32 * t) as i32);
+                let lon = a.0.saturating_add(libm::roundf(b.0.wrapping_sub(a.0) as f32 * t) as i32);
+                let lat = a.1.saturating_add(libm::roundf(b.1.wrapping_sub(a.1) as f32 * t) as i32);
                 best_position = NavEdgePosition {
                     segment: i as u16,
                     fraction: libm::roundf(t * u16::MAX as f32) as u16,
@@ -732,23 +780,25 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// Route-private node walk. Node words are served from [`NavTileCache`]'s sixteen windows, so
+    /// Route-private node walk. Node words are served from [`NavTileCache`]'s own windows, so
     /// thousands of point descents do not churn the seven render-index windows. The callback gets
     /// the mutable cache only after the node-word borrow has ended.
     #[allow(clippy::too_many_arguments)]
-    fn walk_nav_leaves<F: FnMut(&mut NavTileCache, u32, BBox)>(
+    fn walk_nav_leaves(
         &self,
         index: &dyn QuadIndex,
         idx: usize,
         node: BBox,
         view: &BBox,
         depth: u32,
+        budget: &mut usize,
         tiles: &mut NavTileCache,
-        visit: &mut F,
+        visit: &mut dyn FnMut(&mut NavTileCache, u32, BBox),
     ) -> Result<(), MapReadError> {
         if idx >= index.node_count() || depth > MAX_QUADTREE_DEPTH || !node.intersects(view) {
             return Ok(());
         }
+        spend_node(budget)?;
         let val = tiles.index_node(self.src, index, idx).map_err(MapReadError::Source)?;
         if val & BRANCH_BIT == 0 {
             if val != EMPTY_LEAF {
@@ -760,16 +810,11 @@ impl<'a> Reader<'a> {
         if child <= idx {
             return Err(MapReadError::Malformed);
         }
-        let mid_lon = (node.min_lon + node.max_lon).div_euclid(2);
-        let mid_lat = (node.min_lat + node.max_lat).div_euclid(2);
-        let kids = [
-            BBox { min_lon: node.min_lon, min_lat: mid_lat, max_lon: mid_lon, max_lat: node.max_lat },
-            BBox { min_lon: mid_lon, min_lat: mid_lat, max_lon: node.max_lon, max_lat: node.max_lat },
-            BBox { min_lon: node.min_lon, min_lat: node.min_lat, max_lon: mid_lon, max_lat: mid_lat },
-            BBox { min_lon: mid_lon, min_lat: node.min_lat, max_lon: node.max_lon, max_lat: mid_lat },
-        ];
-        for (i, child_bbox) in kids.iter().enumerate() {
-            self.walk_nav_leaves(index, child + i, *child_bbox, view, depth + 1, tiles, visit)?;
+        for (i, child_bbox) in quadrants(node).iter().enumerate() {
+            // A point walk leaves three of four children here, without the call.
+            if child_bbox.intersects(view) {
+                self.walk_nav_leaves(index, child + i, *child_bbox, view, depth + 1, budget, tiles, visit)?;
+            }
         }
         Ok(())
     }
@@ -948,4 +993,49 @@ pub(super) fn parse_nav_profiles(
         let _ = out.push(MapProfile { name, name_len, highway, surface, climb_weight });
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use obc_map_scene::ground_dist_m;
+
+    /// The skip is exact only if an edge it calls out of reach really is. Edges of every length
+    /// the format allows, with their length measured as the packer measures it, are checked
+    /// against their true projected distance up to the highest latitude the skip accepts.
+    #[test]
+    fn an_edge_called_beyond_the_limit_is_beyond_it() {
+        let mut seed = 0x2545_F491u32;
+        let mut next = |range: i32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((seed >> 8) % (2 * range as u32 + 1)) as i32 - range
+        };
+        let (mut skipped, mut kept) = (0, 0);
+        for case in 0..20_000 {
+            let lat = [0, 47_000_000, 70_000_000, 87_000_000][case % 4];
+            let p = (8_000_000, lat);
+            let cl = cos_lat(p.1).max(1e-3);
+            // Street edges and edges up to the 60 km cap, each a wandering path that starts
+            // somewhere around `p`. The unit is a microdegree of latitude, about 0.11 m.
+            let stride = [300, 3_000, 30_000, 100_000][(case / 4) % 4];
+            let mut vertices = [(p.0 + next(stride * 8), p.1 + next(stride * 4)); 5];
+            for i in 1..5 {
+                vertices[i] = (vertices[i - 1].0 + next(stride * 2), vertices[i - 1].1 + next(stride));
+            }
+            let cost_m = libm::round(vertices.windows(2).map(|w| f64::from(ground_dist_m(w[0], w[1]))).sum()) as u32;
+            if cost_m > 60_000 {
+                continue;
+            }
+            let distance =
+                vertices.windows(2).map(|w| project_to_nav_segment(w[0], w[1], p, cl).1).fold(f32::INFINITY, f32::min);
+            let limit = next(50) as f32 + 50.0;
+            if nav_edge_beyond(p, vertices[0], vertices[4], cost_m, cl, limit) {
+                assert!(distance > limit, "case {case}: {distance} m is within {limit} m");
+                skipped += 1;
+            } else {
+                kept += 1;
+            }
+        }
+        assert!(skipped > 1_000 && kept > 1_000, "{skipped} skipped, {kept} kept");
+    }
 }

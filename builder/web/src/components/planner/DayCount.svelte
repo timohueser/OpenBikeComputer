@@ -7,7 +7,7 @@
 
     let { trip, line, onChange, onLimit }: {
         trip: Trip; line: RoutingLine | undefined;
-        onChange: (next: Trip, description: string) => void;
+        onChange: (next: Trip) => void;
         /** A press of + at the most days. */
         onLimit: () => void;
     } = $props();
@@ -25,15 +25,12 @@
 
     function more() {
         if (days >= maxRidingDays) return onLimit();
-        if (days > 1) return onChange(setDays(trip, days + 1), text(days + 1));
-        const next = routeToTrip(trip, line);
-        onChange(next, `Multi-day trip, ${text(next.days)}`);
+        onChange(days > 1 ? setDays(trip, days + 1) : routeToTrip(trip, line));
     }
 
     function fewer() {
         void keepFocus(fewerButton, moreButton);
-        const next = fewerDays(trip);
-        onChange(next, multiDay(next) ? text(next.days) : 'One-day route · + brings back the days');
+        onChange(fewerDays(trip));
     }
 </script>
 

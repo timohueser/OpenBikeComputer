@@ -1,0 +1,4 @@
+name = "BDOT10k OT_PTUT_A — orchards"
+sources = ["bdot-pl-orchard"]
+coverage = "Poland"
+urls = ["https://opendata.geoportal.gov.pl/bdot10k/schemat2021/GPKG/OT_PTUT_A.gpkg"]

@@ -92,7 +92,8 @@ fn height_of(q: vec2i, label: u32, storey: bool) -> f32 {
         return units_height(u, 18u);
     }
     // Under a label, the stamp's ground of the level-18 page: the bicubic of the stored pages after the water and
-    // the structures, which bound the height as in model_height of stamp.wgsl.
+    // the structures, which bound the height as in model_height of stamp.wgsl. Without the relief of steep rock
+    // (relief.wgsl), which this shader has no room for (tools/check_height_shaders.mjs).
     let base = stored_base(u, 18u);
     if (!known(base)) {
         return NONE;

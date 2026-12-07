@@ -35,7 +35,7 @@ export interface SearchPlace {
     /** The bounds of the record; a record with no extent has its point. */
     west?: number; south?: number; east?: number; north?: number;
     opening_hours?: string; opening?: string; hoursStatus?: HoursStatus;
-    website?: string; phone?: string; description?: string;
+    website?: string; phone?: string; description?: string; ele?: number | null;
     content?: import('../place-content').PlaceContent;
 }
 export interface ResolvedPoint { coordinate: Coordinate; label: string; source?: string; kind?: string; detail?: string; along?: number; alternatives?: ResolvedPoint[] }
@@ -64,7 +64,7 @@ export async function placeDetails(source: string, coordinate: Coordinate, signa
 /** The place with the details that search found for it. */
 export function withDetails(place: Place, found: SearchPlace | null | undefined): Place {
     return found ? { ...place, website: found.website, phone: found.phone, content: found.content, description: found.description || place.description,
-        openingHours: found.opening_hours, hoursStatus: found.hoursStatus, locality: found.city } : place;
+        openingHours: found.opening_hours, hoursStatus: found.hoursStatus, locality: found.city, ele: found.ele ?? undefined } : place;
 }
 /** The route is simplified and its segments are found here, at most once per route (see `searchLine` and `routeSegments`),
  * and never on a route change alone. */

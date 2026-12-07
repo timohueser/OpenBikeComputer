@@ -13,8 +13,9 @@ def article(record):
     def attribution(value):
         return {key: value[key] for key in ('source_url', 'revision', 'license_url')}
 
+    # The device pages break only between words and end on a whole sentence, so their words are the text.
     result = {'default_language': record['default_language'], 'variants': [
-        {'language': variant['language'], 'text_pages': variant['text_pages'],
+        {'language': variant['language'], 'text': ' '.join(' '.join(variant['text_pages']).split()),
          'attribution': attribution(variant['attribution'])} for variant in record['variants']]}
     if photo := record.get('photo'):
         result['photo'] = {**attribution(photo['attribution']),

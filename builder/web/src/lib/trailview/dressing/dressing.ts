@@ -3,7 +3,7 @@ import { anchorAt, UNITS } from '../frame/space';
 import type { Gpu } from '../gpu/device';
 import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
-import { Instances, VIEWS, type ModelSpec, type Producer, type Surfaces } from '../instances/instances';
+import { EYE, Instances, VIEWS, type ModelSpec, type Producer, type Surfaces } from '../instances/instances';
 import type { ModelFiles } from '../instances/model-files';
 import type { Packed } from '../models/model-file';
 import { bits, named, seasonOf, SEASONS, type Rules, type Season } from '../rules/regions';
@@ -15,8 +15,10 @@ import type { Reach } from '../vegetation/tree-models';
 const HERD_REACH_M = 1500, ROCK_REACH_M = 1000, HERDS = 4;
 /** An animal draws its near tier to this many metres (specs/trailview-models.md). */
 const ANIMAL_NEAR_M = 150;
-/** Units along a herd cell and a rock point's cell, as HERD_SHIFT of dressing.wgsl and ROCK_SHIFT of rocks.wgsl. */
-const HERD_CELL = 2 ** 14, ROCK_CELL = 2 ** 7;
+/** Units along a herd cell, a rock point's cell and a stone point's, as HERD_SHIFT and STONE_SHIFT of dressing.wgsl and ROCK_SHIFT of rocks.wgsl. */
+const HERD_CELL = 2 ** 14, ROCK_CELL = 2 ** 7, STONE_CELL = 2 ** 3;
+/** Stones stand within this many metres, as STONE_REACH_M of dressing.wgsl. */
+const STONE_REACH_M = 45;
 /** Words of `Herd` and bytes of `Dressing` in dressing.wgsl. */
 const HERD_WORDS = 8, DRESSING_BYTES = 64;
 
@@ -42,7 +44,7 @@ function showroom(): Showroom | undefined {
     return { lonLat: [Number(lon), Number(lat)], heading: (Number(heading) * Math.PI) / 180, entries: entries.split('|'), tier: Number(tier ?? 0), season: seasonOf(q.get('date') ?? today()) };
 }
 
-interface Resources { gpu: Gpu; herds: GPUComputePipeline; rocks: GPUComputePipeline; groups: GPUBindGroup[]; params: GPUBuffer; table: GPUBuffer }
+interface Resources { gpu: Gpu; herds: GPUComputePipeline; rocks: GPUComputePipeline; stones: GPUComputePipeline; groups: GPUBindGroup[]; params: GPUBuffer; table: GPUBuffer }
 
 /**
  * The dressing of the ground (dressing.wgsl): the herds of the regions' packs on the materials that
@@ -57,6 +59,7 @@ export class Dressing implements Producer {
     private readonly rockModel?: number;
     private herdSide = 0;
     private rockSide = 0;
+    private stoneSide = 0;
     private readonly show = showroom();
     /** The first entry of the showroom's animals in the table, and their count. */
     private showFirst = 0;
@@ -73,8 +76,9 @@ export class Dressing implements Producer {
         instances.produce(this);
         const { objects, breeds: breedModels, plants } = files.models;
         const spec = ({ tiers: [mesh], shape }: Packed, until: number): ModelSpec => ({ tiers: [{ mesh, until }], shape });
-        // No fade of the rocks' tier: rocks_of ends each rock at its own distance before the reach.
-        this.rockModel = this.load(objects.file, objects.rocks, model => ({ ...spec(model, ROCK_REACH_M), fade: 0 }));
+        // No fade of the rocks' tier: rocks_of ends each rock at its own distance before the reach. A rock takes the
+        // colour of the ground under it.
+        this.rockModel = this.load(objects.file, objects.rocks, model => ({ ...spec(model, ROCK_REACH_M), fade: 0, tie: 1 }));
         // The showroom's models: an entry of a breed stands each of its models.
         const row = (this.show?.entries ?? []).map(entry => entry.split('.')).flatMap(([name, k, n, ...room]) => {
             if (name === 'tree' || name === 'plant') {
@@ -175,9 +179,9 @@ export class Dressing implements Producer {
         const herds = gpu.buffer('dressing', this.table.byteLength, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
         const params = gpu.buffer('dressing', DRESSING_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
         this.changed = true;
-        const [herdsOf, rocksOf] = await gpu.once(dressingPipelines);
+        const [herdsOf, rocksOf, stonesOf] = await gpu.once(dressingPipelines);
         this.resources = {
-            gpu, herds: herdsOf, rocks: rocksOf, params, table: herds,
+            gpu, herds: herdsOf, rocks: rocksOf, stones: stonesOf, params, table: herds,
             groups: VIEWS.map(view => device.createBindGroup({ layout: herdsOf.getBindGroupLayout(0), entries: [...this.instances.emitResources(view), { binding: 8, resource: { buffer: params } }, { binding: 9, resource: { buffer: herds } }] })),
         };
         this.surface = surface;
@@ -199,12 +203,14 @@ export class Dressing implements Producer {
         const [ux, uy] = worldPixel(lonLat, UNITS), unit = anchorAt(...lonLat).unit;
         this.herdSide = 2 * Math.ceil(HERD_REACH_M / (HERD_CELL * unit)) + 2;
         this.rockSide = 2 * Math.ceil(ROCK_REACH_M / (ROCK_CELL * unit)) + 2;
+        this.stoneSide = 2 * Math.ceil(STONE_REACH_M / (STONE_CELL * unit)) + 2;
         const params = new ArrayBuffer(DRESSING_BYTES), ints = new Int32Array(params), words = new Uint32Array(params), floats = new Float32Array(params);
         ints.set([Math.floor(ux / HERD_CELL) - this.herdSide / 2, Math.floor(uy / HERD_CELL) - this.herdSide / 2]);
         words.set([this.herdSide, this.rockSide], 2);
         ints.set([Math.floor(ux / ROCK_CELL) - this.rockSide / 2, Math.floor(uy / ROCK_CELL) - this.rockSide / 2], 4);
-        words[6] = this.rockModel ?? 0;
+        words.set([this.rockModel ?? 0, this.stoneSide], 6);
         floats[8] = HERD_REACH_M;
+        ints.set([Math.floor(ux / STONE_CELL) - this.stoneSide / 2, Math.floor(uy / STONE_CELL) - this.stoneSide / 2], 10);
         if (this.show) {
             const [sx, sy] = worldPixel(this.show.lonLat, UNITS);
             ints.set([Math.round(sx), Math.round(sy)], 12);
@@ -225,6 +231,10 @@ export class Dressing implements Producer {
         if (this.rockModel === undefined) return;
         pass.setPipeline(r.rocks);
         pass.dispatchWorkgroups(Math.ceil(this.rockSide / 8), Math.ceil(this.rockSide / 8));
+        // The stones are too small to cast a shadow that shows.
+        if (view !== EYE) return;
+        pass.setPipeline(r.stones);
+        pass.dispatchWorkgroups(Math.ceil(this.stoneSide / 8), Math.ceil(this.stoneSide / 8));
     }
 }
 
@@ -236,5 +246,5 @@ function dressingPipelines(gpu: Gpu): Promise<GPUComputePipeline[]> {
     ] });
     const module = device.createShaderModule({ label: 'dressing', code: wgsl('dressing/dressing.wgsl') });
     const layout = device.createPipelineLayout({ bindGroupLayouts: [group, surface, ground, features] });
-    return Promise.all(['herds_of', 'rocks_of'].map(entryPoint => device.createComputePipelineAsync({ label: entryPoint, layout, compute: { module, entryPoint } })));
+    return Promise.all(['herds_of', 'rocks_of', 'stones_of'].map(entryPoint => device.createComputePipelineAsync({ label: entryPoint, layout, compute: { module, entryPoint } })));
 }

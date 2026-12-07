@@ -1,0 +1,6 @@
+name = "Overview geological maps of Ukraine, 1:1,000,000"
+sources = ["geology-ua"]
+coverage = "Ukraine"
+version = "51225e152bb5f7b70f6c28c7261cec73b26667b52d13c3c47e65a9597520dde6"
+bytes_estimate = 17815439
+urls = ["https://data.gov.ua/dataset/a0bfef42-e614-44aa-9219-6a4af55081d6/resource/76d1cdd8-b9b3-4f98-817b-f88a634bf4a9/download/ogliadovi-geologichni-karti.zip"]

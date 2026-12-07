@@ -253,6 +253,8 @@ pub(crate) struct CardCtx<'a> {
     /// First-use setup or a confirmed factory reset is running. The upload prompt, which opens
     /// routes and rides, waits for it to end.
     pub(crate) in_setup: bool,
+    /// A search holds the map still, so a notice on the map is not drawn yet.
+    pub(crate) map_frozen: bool,
 }
 
 /// The named pending slots plus the one sweep. One slot per family and no untyped queue, so what is
@@ -273,9 +275,12 @@ pub(crate) struct CardScheduler {
     upload: Option<PendingUpload>,
     /// Alerts raised but not yet shown.
     warnings: Alerts,
-    /// Alerts already shown on a card this boot, so each alert surfaces once and a dismissed
-    /// notice does not nag, while a genuinely new alert still re-opens the card. Never cleared.
+    /// Alerts already shown on a card, so each alert surfaces once and a dismissed notice does not
+    /// nag, while a genuinely new alert still re-opens the card. An alert leaves it only when its
+    /// fault ends.
     warned: Alerts,
+    /// Alerts whose fault ended, still to be taken off an open card.
+    cleared: Alerts,
     /// The one boot-result slot. A second unconsumed result is rejected at post.
     update: Option<BootUpdate>,
     /// The one terminal answer for the DFU wait currently on the stack.
@@ -295,6 +300,7 @@ impl CardScheduler {
             upload: None,
             warnings: Alerts::NONE,
             warned: Alerts::NONE,
+            cleared: Alerts::NONE,
             update: None,
             dfu: None,
             arrival_delivered: false,
@@ -329,6 +335,13 @@ impl CardScheduler {
         self.warnings.raise(alerts);
     }
 
+    /// Withdraw alerts whose fault ended: pending, shown and on the open card alike.
+    pub(crate) fn clear_warning(&mut self, alerts: Alerts) {
+        self.warnings = self.warnings.without(alerts);
+        self.warned = self.warned.without(alerts);
+        self.cleared.raise(alerts);
+    }
+
     /// Post this boot's one-time update verdict. A second result arriving before the first is shown
     /// is rejected: the board's boot-outcome reconcile yields at most one.
     pub(crate) fn post_update(&mut self, result: BootUpdate) {
@@ -361,7 +374,7 @@ impl CardScheduler {
             changed |= self.deliver(row, stack, ctx);
         }
         if !ctx.hold_charging {
-            changed |= expire_upload(stack, ctx.now_ms);
+            changed |= expire_upload(stack, ctx);
         }
         changed
     }
@@ -538,15 +551,17 @@ impl CardScheduler {
 
     /// Warning. Conflict: fresh alerts merge into the open card rather than stacking a second one.
     /// Revalidation: only the not-yet-shown subset is surfaced, so an already-acknowledged alert
-    /// re-raised each pass stays quiet.
+    /// re-raised each pass stays quiet. A cleared alert leaves the open card, which closes when
+    /// nothing is left on it.
     fn deliver_warning(&mut self, stack: &mut Stack, outranked: bool) -> bool {
+        let withdrawn = self.withdraw_cleared(stack);
         let fresh = self.warnings.without(self.warned);
         if fresh.is_empty() {
             self.warnings = Alerts::NONE; // nothing new: drop any stale re-raise
-            return false;
+            return withdrawn;
         }
         if outranked {
-            return false; // still pending; retried once the card clears
+            return withdrawn; // still pending; retried once the card clears
         }
         match find(stack, CardKind::Warning) {
             Some(i) => {
@@ -561,6 +576,20 @@ impl CardScheduler {
         }
         self.warned.raise(fresh);
         self.warnings = Alerts::NONE;
+        true
+    }
+
+    fn withdraw_cleared(&mut self, stack: &mut Stack) -> bool {
+        let cleared = self.cleared.take();
+        let Some(i) = find(stack, CardKind::Warning) else { return false };
+        let Screen::Warning(card) = &mut stack[i] else { return false };
+        if card.alerts().without(cleared) == card.alerts() {
+            return false;
+        }
+        card.remove(cleared);
+        if card.alerts().is_empty() {
+            let _ = stack.remove(i);
+        }
         true
     }
 
@@ -605,10 +634,14 @@ fn on_riding_page(stack: &Stack, ctx: &CardCtx) -> bool {
 
 /// A timeout is a dismissal: an upload card past its deadline is removed exactly as Back would
 /// remove it, and nothing else changes. The deadline is the screen's, which is also what armed the
-/// timed wake that got a parked device to this line.
-fn expire_upload(stack: &mut Stack, now_ms: u32) -> bool {
+/// timed wake that got a parked device to this line. The route-updated notice draws on the map, so
+/// while a search freezes the map its window starts again each pass: the rider gets all of it.
+fn expire_upload(stack: &mut Stack, ctx: &CardCtx) -> bool {
     let Some(i) = find(stack, CardKind::Upload) else { return false };
-    if !upload_expired(&stack[i], now_ms) {
+    if let (true, Screen::RouteUpdated(s)) = (ctx.map_frozen, &mut stack[i]) {
+        s.restart(ctx.now_ms);
+    }
+    if !upload_expired(&stack[i], ctx.now_ms) {
         return false;
     }
     let _ = stack.remove(i);
@@ -671,6 +704,7 @@ impl CardScheduler {
             upload,
             warnings,
             warned,
+            cleared,
             update,
             dfu,
             arrival_delivered,
@@ -683,6 +717,7 @@ impl CardScheduler {
             && upload.is_none()
             && *warnings == Alerts::NONE
             && *warned == Alerts::NONE
+            && *cleared == Alerts::NONE
             && update.is_none()
             && dfu.is_none()
             && !*arrival_delivered
@@ -746,7 +781,7 @@ mod tests {
         }
     }
 
-    /// A scan answer lands in the "Checking update..." wait the System menu pushed, swapping it for
+    /// A scan answer lands in the "Checking update" wait the Firmware page pushed, swapping it for
     /// the confirm screen or the error card. With no wait on the stack it is a no-op, because the
     /// rider pressed Back.
     #[test]
@@ -779,7 +814,7 @@ mod tests {
         }
     }
 
-    /// An install failure lands in the "Preparing update..." spinner the confirm swapped in,
+    /// An install failure lands in the "Preparing update" spinner the confirm swapped in,
     /// replacing it with the error card. With no progress screen on the stack it is a no-op,
     /// symmetric with the scan answer. The error-to-card mapping is pinned, including the re-scan
     /// bucket folding to a scan reason so it shares the scan copy.
@@ -821,7 +856,7 @@ mod tests {
         assert!(!app.ui.stack.iter().any(|s| matches!(s, Screen::DfuInstalling(_))), "the installing card is gone");
     }
 
-    /// The install-began answer swaps the "Preparing update..." spinner for the static installing
+    /// The install-began answer swaps the "Preparing update" spinner for the static installing
     /// card, the pre-reset frame the panel holds through the install. With no spinner up, the debug
     /// command's direct arm, it pushes the card instead.
     #[test]

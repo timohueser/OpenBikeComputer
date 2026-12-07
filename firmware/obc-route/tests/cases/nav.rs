@@ -9,7 +9,7 @@ use obc_draw::serialize::{LodLayer, Node as GeomNode};
 use obc_elevation::NullElevation;
 use obc_formats::io::SliceSource;
 use obc_map_core::serialize::NavProfile;
-use obc_network::nav::{Edge, NavGraph, Node};
+use obc_network::nav::{Edge, NavGraph, Node, NO_RIDE_BACKWARD, NO_RIDE_FORWARD};
 use obc_reader::{MapCache, MapTables, NavTileCache, Reader};
 use obc_route::nav::{plan_route, NavError, NavPhase, NavPlanner, NavScratch};
 use obc_route::{BikeType, RouteIndex, RouteObjectInfo, RouteReader};
@@ -81,19 +81,19 @@ fn grid3(shortcut: bool) -> NavGraph {
             if col < 2 {
                 let (ca, cb) = (at(row, col), at(row, col + 1));
                 let mid = ((ca.0 + cb.0) / 2, ca.1 + 500); // nudge lat
-                edges.push(Edge { a, b: a + 1, polyline: vec![ca, mid, cb], length_m: EDGE_COST, kind: 0 });
+                edges.push(Edge { a, b: a + 1, polyline: vec![ca, mid, cb], length_m: EDGE_COST, kind: 0, no_ride: 0 });
             }
             if row < 2 {
                 let (ca, cb) = (at(row, col), at(row + 1, col));
                 let mid = (ca.0 + 500, (ca.1 + cb.1) / 2); // nudge lon
-                edges.push(Edge { a, b: a + 3, polyline: vec![ca, mid, cb], length_m: EDGE_COST, kind: 0 });
+                edges.push(Edge { a, b: a + 3, polyline: vec![ca, mid, cb], length_m: EDGE_COST, kind: 0, no_ride: 0 });
             }
         }
     }
     if shortcut {
         let (ca, cb) = (at(0, 0), at(2, 2));
         let mid = ((ca.0 + cb.0) / 2 + 500, (ca.1 + cb.1) / 2 - 500);
-        edges.push(Edge { a: 0, b: 8, polyline: vec![ca, mid, cb], length_m: SHORTCUT_COST, kind: 0 });
+        edges.push(Edge { a: 0, b: 8, polyline: vec![ca, mid, cb], length_m: SHORTCUT_COST, kind: 0, no_ride: 0 });
     }
     NavGraph { nodes, edges }
 }
@@ -105,7 +105,7 @@ fn line_graph(n: u32, step_udeg: i32, cost_m: u32) -> NavGraph {
     let edges = (0..n - 1)
         .map(|i| {
             let (ca, cb) = (nodes[i as usize].coord, nodes[i as usize + 1].coord);
-            Edge { a: i, b: i + 1, polyline: vec![ca, cb], length_m: cost_m, kind: 0 }
+            Edge { a: i, b: i + 1, polyline: vec![ca, cb], length_m: cost_m, kind: 0, no_ride: 0 }
         })
         .collect();
     NavGraph { nodes, edges }
@@ -181,6 +181,34 @@ fn shortcut_wins_and_reversed_edge_geometry_is_exact() {
     );
 }
 
+/// A one-way shortcut wins in its open direction and is skipped in the closed one.
+#[test]
+fn a_one_way_shortcut_is_ridden_only_in_its_open_direction() {
+    let mut graph = grid3(true);
+    graph.edges.last_mut().unwrap().no_ride = NO_RIDE_BACKWARD;
+    let bytes = map_with(&graph);
+    let (c0, c8) = (at(0, 0), at(2, 2));
+    assert_eq!(plan(&bytes, c0, c8, "Fwd").0.unwrap().total_distance_m, 3152, "the shortcut, ridden a→b");
+    assert_eq!(plan(&bytes, c8, c0, "Rev").0.unwrap().total_distance_m, 4474, "the grid, not the shortcut b→a");
+}
+
+/// Snapped endpoints obey the closed direction too: inside a one-way edge the route can only run
+/// with it.
+#[test]
+fn a_closed_direction_also_binds_partial_edges_from_snapped_endpoints() {
+    let a = BASE;
+    let b = (BASE.0 + 8_000, BASE.1);
+    let graph = NavGraph {
+        nodes: vec![Node { id: 0, coord: a }, Node { id: 1, coord: b }],
+        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 890, kind: 0, no_ride: NO_RIDE_FORWARD }],
+    };
+    let bytes = map_with(&graph);
+    let (west, east) = ((BASE.0 + 2_000, BASE.1), (BASE.0 + 6_000, BASE.1));
+    assert_eq!(plan(&bytes, west, east, "With").0, Err(NavError::NoPath));
+    assert_eq!(plan(&bytes, east, west, "Against").0.unwrap().total_distance_m, 445);
+    assert_eq!(plan(&bytes, west, west, "Here").0.unwrap().total_distance_m, 0, "a zero-length link has no direction");
+}
+
 /// A goal discovered before the table fills is still reached when a later insert fails. The start
 /// has two ways to the goal: one expensive direct edge, tracked at the first settle, and a cheap
 /// chain. A* settles the chain, fills the table mid-chain, and the goal then pops on the direct
@@ -192,10 +220,10 @@ fn goal_tracked_before_fill_survives_exhaustion() {
     let coord = |i: u32| (BASE.0 + i as i32 * step, BASE.1);
     let mut nodes: Vec<Node> = (0..9).map(|i| Node { id: i, coord: coord(i) }).collect();
     let mut edges: Vec<Edge> = (0..8)
-        .map(|i| Edge { a: i, b: i + 1, polyline: vec![coord(i), coord(i + 1)], length_m: 400, kind: 0 })
+        .map(|i| Edge { a: i, b: i + 1, polyline: vec![coord(i), coord(i + 1)], length_m: 400, kind: 0, no_ride: 0 })
         .collect();
     // The expensive direct escape: 20 km for a ~1.8 km straight line, still admissible.
-    edges.push(Edge { a: 0, b: 8, polyline: vec![coord(0), coord(8)], length_m: 20_000, kind: 0 });
+    edges.push(Edge { a: 0, b: 8, polyline: vec![coord(0), coord(8)], length_m: 20_000, kind: 0, no_ride: 0 });
     let _ = &mut nodes;
     let bytes = map_with(&NavGraph { nodes, edges });
 
@@ -238,7 +266,7 @@ fn sparse_anchor_discovers_long_road_for_exact_projection() {
     let b = (BASE.0 + SP, BASE.1);
     let graph = NavGraph {
         nodes: vec![Node { id: 0, coord: a }, Node { id: 1, coord: b }],
-        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 1_113, kind: 0 }],
+        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 1_113, kind: 0, no_ride: 0 }],
     };
     let bytes = map_with(&graph);
     // Deliberately not on an anchor: the anchor only finds the edge, the projection uses the
@@ -263,7 +291,7 @@ fn near_a_node_still_starts_at_the_exact_road_projection() {
     let b = (BASE.0 + 2_000, BASE.1); // ~223 m, so no interior lookup anchor
     let graph = NavGraph {
         nodes: vec![Node { id: 0, coord: a }, Node { id: 1, coord: b }],
-        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 223, kind: 0 }],
+        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 223, kind: 0, no_ride: 0 }],
     };
     let rider = (BASE.0 + 400, BASE.1 + 180); // ~20 m off-road and ~49 m from node a
     let (result, obcr, _) = plan(&map_with(&graph), rider, b, "Near node");
@@ -284,7 +312,7 @@ fn both_endpoints_project_and_clip_inside_one_curving_edge() {
     let b = (BASE.0 + 8_000, BASE.1 + 4_000);
     let graph = NavGraph {
         nodes: vec![Node { id: 0, coord: a }, Node { id: 1, coord: b }],
-        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, bend_a, bend_b, b], length_m: 1_335, kind: 0 }],
+        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, bend_a, bend_b, b], length_m: 1_335, kind: 0, no_ride: 0 }],
     };
     let from = (BASE.0 + 2_000, BASE.1 - 250);
     let to = (BASE.0 + 6_000, BASE.1 + 4_250);
@@ -431,11 +459,12 @@ fn record_stride_keeps_odd_offsets_exercised() {
     // record heads decode at odd offsets in multi-record chunks as well.
 }
 
-/// The 26 B/node layout holds: a 24 B entry plus a 2 B heap slot, plus the two length fields.
+/// The 26 B/node layout holds: a 24 B entry plus a 2 B heap slot, plus the four small fields, the
+/// goal with its cosine, and the 64 probe bounds.
 #[test]
 fn scratch_fits_the_per_target_budget() {
     let size = core::mem::size_of::<NavScratch<{ obc_route::NAV_MAX_NODES }>>();
-    assert!(size <= 26 * obc_route::NAV_MAX_NODES + 8, "NavScratch is {size} B — the 26 B/node layout drifted");
+    assert!(size <= 26 * obc_route::NAV_MAX_NODES + 20 + 128, "NavScratch is {size} B — the 26 B/node layout drifted");
 }
 
 /// Every node on this ~9 km line must be tracked to reach the goal, so a 300-node table exhausts
@@ -466,27 +495,53 @@ fn long_line_exhausts_old_table_but_plans_on_the_sim_table() {
     assert_eq!(route.total_distance_m, 9001, "summed edge costs over the whole line");
 }
 
-/// The weighted `g` saturates instead of wrapping, so a path costing more than 65 535 m still
-/// plans. The displayed total is the unweighted `length_m` sum and does not clamp at that ceiling.
+/// A path whose weighted cost passes 65 535 m still plans. The displayed total is the unweighted
+/// ground length.
 #[test]
-fn saturated_costs_plan_without_panicking() {
-    // Three nodes ~100 m apart with 60 km edge costs, so `g` saturates on the second hop. `n1` is
-    // nudged off-axis so the decimator keeps it.
+fn a_path_past_65_535_still_plans() {
+    // Three nodes ~100 m apart with 60 km edge costs, so `g` passes 65 535 on the second hop.
+    // `n1` is nudged off-axis so the decimator keeps it.
     let (n0, n1, n2) = (BASE, (BASE.0 + 900, BASE.1 + 500), (BASE.0 + 1_800, BASE.1));
     let graph = NavGraph {
         nodes: vec![Node { id: 0, coord: n0 }, Node { id: 1, coord: n1 }, Node { id: 2, coord: n2 }],
         edges: vec![
-            Edge { a: 0, b: 1, polyline: vec![n0, n1], length_m: 60_000, kind: 0 },
-            Edge { a: 1, b: 2, polyline: vec![n1, n2], length_m: 60_000, kind: 0 },
+            Edge { a: 0, b: 1, polyline: vec![n0, n1], length_m: 60_000, kind: 0, no_ride: 0 },
+            Edge { a: 1, b: 2, polyline: vec![n1, n2], length_m: 60_000, kind: 0, no_ride: 0 },
         ],
     };
     let (res, obcr, _) = plan(&map_with(&graph), n0, n2, "Far");
-    let route = res.expect("a saturated-cost path still plans");
-    assert_eq!(
-        route.total_distance_m, 229,
-        "the displayed total is the u32 length sum, past the u16 weighted-g ceiling"
-    );
+    let route = res.expect("a long path plans");
+    assert_eq!(route.total_distance_m, 229, "the displayed total is the ground length");
     assert_eq!(route_points(&obcr).len(), 3, "the geometry is intact");
+}
+
+/// Costs past 65 535 keep their order. Both corridors cost more than that; the dearer north one
+/// reaches the goal first, and the cheaper south one must still replace it.
+#[test]
+fn costs_past_65_535_keep_their_order() {
+    let (a, b) = (BASE, (BASE.0 + 2 * SP, BASE.1));
+    let (north, south) = ((BASE.0 + SP, BASE.1 + SP), (BASE.0 + SP, BASE.1 - SP));
+    let graph = NavGraph {
+        nodes: vec![
+            Node { id: 0, coord: a },
+            Node { id: 1, coord: north },
+            Node { id: 2, coord: south },
+            Node { id: 3, coord: b },
+        ],
+        edges: vec![
+            // 1 600 + 41 000 m, 85 200 weighted at 2.0×.
+            Edge { a: 0, b: 1, polyline: vec![a, north], length_m: 1_600, kind: 0, no_ride: 0 },
+            Edge { a: 1, b: 3, polyline: vec![north, b], length_m: 41_000, kind: 0, no_ride: 0 },
+            // 20 000 + 20 000 m, 80 000 weighted.
+            Edge { a: 0, b: 2, polyline: vec![a, south], length_m: 20_000, kind: 0, no_ride: 0 },
+            Edge { a: 2, b: 3, polyline: vec![south, b], length_m: 20_000, kind: 0, no_ride: 0 },
+        ],
+    };
+    let bytes = map_with_profiles(&graph, &[profile("2x", &[(0, 32)])]);
+    let (res, obcr, _) = plan(&bytes, a, b, "Long");
+    res.expect("both corridors plan");
+    let points: Vec<_> = route_points(&obcr).iter().map(|p| (p.lon, p.lat)).collect();
+    assert_eq!(points, [a, south, b], "the cheaper corridor");
 }
 
 /// Manual stepping produces a byte-identical OBCR to the one-shot `plan_route`, every search step
@@ -567,6 +622,117 @@ fn stepped_plan_matches_one_shot_and_respects_budgets() {
         obc_route::Step::Done(_)
     ));
     assert_eq!(stepped.buf.len(), len, "a terminal step writes nothing");
+}
+
+/// A burst with an open gate runs each phase to its end, one with a closed gate takes one step,
+/// and both write the route that single steps write.
+#[test]
+fn a_burst_ends_at_a_phase_change_or_its_gate_and_writes_the_same_route() {
+    let bytes = map_with(&line_graph(120, 135, 15));
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let cache = MapCache::new();
+    let from = BASE;
+    let to = (BASE.0 + 119 * 135, BASE.1);
+    let mut scratch = Box::new(NavScratch::<1536>::new());
+
+    let mut plan = |gate: bool| {
+        let mut planner = NavPlanner::new(from, to, "Burst", BikeType::Road);
+        let mut tiles = NavTileCache::new();
+        let mut sink = VecSink::default();
+        let mut phases = Vec::new();
+        loop {
+            phases.push(planner.phase());
+            let step =
+                planner.burst(&src, &tables, &cache, &mut scratch, &mut tiles, &mut NullElevation, &mut sink, |_| gate);
+            match step {
+                obc_route::Step::Running => {}
+                obc_route::Step::Done(_) => return (phases, sink.buf),
+                obc_route::Step::Failed(e) => panic!("the plan failed: {e:?}"),
+            }
+        }
+    };
+    let (open, route) = plan(true);
+    assert_eq!(open, [NavPhase::Snap, NavPhase::Search, NavPhase::Emit]);
+    let (closed, stepped) = plan(false);
+    assert!(closed.len() > 2 * open.len(), "a closed gate hands back after every step (got {})", closed.len());
+    assert_eq!(route, stepped);
+
+    let r = Reader::new(&src, &tables, &cache);
+    let mut one_shot = VecSink::default();
+    let mut tiles = NavTileCache::new();
+    plan_route(&r, from, to, "Burst", BikeType::Road, &mut scratch, &mut tiles, &mut NullElevation, &mut one_shot)
+        .expect("the line plans one-shot");
+    assert_eq!(route, one_shot.buf);
+}
+
+/// A map read that fails under a burst ends the plan as a read failure, in whichever phase it
+/// falls, and the outcome stays.
+#[test]
+fn a_failed_map_read_under_a_burst_ends_the_plan_as_a_read_failure() {
+    use obc_formats::io::{ByteSource, Error};
+    use std::cell::Cell;
+
+    /// Fails the read that `left` counts down to; 0 never fails.
+    struct FailsAt<'a>(SliceSource<'a>, Cell<u32>);
+    impl ByteSource for FailsAt<'_> {
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), Error> {
+            let left = self.1.get();
+            self.1.set(left.saturating_sub(1));
+            if left == 1 {
+                return Err(Error::Io);
+            }
+            self.0.read_at(offset, buf)
+        }
+        fn len(&self) -> u64 {
+            self.0.len()
+        }
+    }
+
+    let bytes = map_with(&line_graph(120, 135, 15));
+    let tables = MapTables::parse(&SliceSource(&bytes)).unwrap();
+    let from = BASE;
+    let to = (BASE.0 + 119 * 135, BASE.1);
+    let mut scratch = Box::new(NavScratch::<1536>::new());
+
+    // The plan that reads everything, to count its reads per phase.
+    let mut plan = |fail_at: u32| {
+        let src = FailsAt(SliceSource(&bytes), Cell::new(fail_at));
+        let cache = MapCache::new();
+        let mut planner = NavPlanner::new(from, to, "Read", BikeType::Road);
+        let mut tiles = NavTileCache::new();
+        let mut sink = VecSink::default();
+        let mut reads_at_phase = Vec::new();
+        loop {
+            reads_at_phase.push((planner.phase(), fail_at.wrapping_sub(src.1.get())));
+            let step =
+                planner.burst(&src, &tables, &cache, &mut scratch, &mut tiles, &mut NullElevation, &mut sink, |_| true);
+            if step != obc_route::Step::Running {
+                let again = planner.burst(
+                    &src,
+                    &tables,
+                    &cache,
+                    &mut scratch,
+                    &mut tiles,
+                    &mut NullElevation,
+                    &mut sink,
+                    |_| true,
+                );
+                assert_eq!(again, step, "a terminal outcome stays");
+                reads_at_phase.push((NavPhase::Done, fail_at.wrapping_sub(src.1.get())));
+                return (step, reads_at_phase);
+            }
+        }
+    };
+    let (whole, phases) = plan(u32::MAX);
+    assert!(matches!(whole, obc_route::Step::Done(_)));
+    assert_eq!(phases.len(), 4, "snap, search, emit and the end");
+    for window in phases.windows(2) {
+        let ((phase, first), (_, end)) = (window[0], window[1]);
+        assert!(end > first, "{phase:?} reads the map");
+        let (step, _) = plan(first + 1);
+        assert_eq!(step, obc_route::Step::Failed(NavError::Read), "the first read of {phase:?} fails");
+    }
 }
 
 /// The step budget at both ends, on a graph that fits inside the tile cache. Cold, a search step
@@ -678,10 +844,10 @@ fn profile_steers_between_equal_length_corridors() {
             Node { id: 3, coord: b },
         ],
         edges: vec![
-            Edge { a: 0, b: 1, polyline: vec![a, c1], length_m: hop, kind: K_CYCLE },
-            Edge { a: 1, b: 3, polyline: vec![c1, b], length_m: hop, kind: K_CYCLE },
-            Edge { a: 0, b: 2, polyline: vec![a, c2], length_m: hop, kind: K_PRIMARY },
-            Edge { a: 2, b: 3, polyline: vec![c2, b], length_m: hop, kind: K_PRIMARY },
+            Edge { a: 0, b: 1, polyline: vec![a, c1], length_m: hop, kind: K_CYCLE, no_ride: 0 },
+            Edge { a: 1, b: 3, polyline: vec![c1, b], length_m: hop, kind: K_CYCLE, no_ride: 0 },
+            Edge { a: 0, b: 2, polyline: vec![a, c2], length_m: hop, kind: K_PRIMARY, no_ride: 0 },
+            Edge { a: 2, b: 3, polyline: vec![c2, b], length_m: hop, kind: K_PRIMARY, no_ride: 0 },
         ],
     };
     let cycle_loving = profile("cycle", &[(K_CYCLE, 16), (K_PRIMARY, 48)]); // primary 3.0×
@@ -715,9 +881,9 @@ fn detour_is_taken_exactly_when_the_multiplier_math_says_so() {
     let graph = NavGraph {
         nodes: vec![Node { id: 0, coord: a }, Node { id: 1, coord: b }, Node { id: 2, coord: d }],
         edges: vec![
-            Edge { a: 0, b: 1, polyline: vec![a, b], length_m: direct, kind: K_PRIMARY },
-            Edge { a: 0, b: 2, polyline: vec![a, d], length_m: leg, kind: K_CYCLE },
-            Edge { a: 2, b: 1, polyline: vec![d, b], length_m: leg, kind: K_CYCLE },
+            Edge { a: 0, b: 1, polyline: vec![a, b], length_m: direct, kind: K_PRIMARY, no_ride: 0 },
+            Edge { a: 0, b: 2, polyline: vec![a, d], length_m: leg, kind: K_CYCLE, no_ride: 0 },
+            Edge { a: 2, b: 1, polyline: vec![d, b], length_m: leg, kind: K_CYCLE, no_ride: 0 },
         ],
     };
     let primary_2x = profile("p2", &[(K_PRIMARY, 32), (K_CYCLE, 16)]);
@@ -745,9 +911,9 @@ fn forbidden_class_detours_then_no_paths() {
     let detourable = NavGraph {
         nodes: vec![Node { id: 0, coord: a }, Node { id: 1, coord: b }, Node { id: 2, coord: d }],
         edges: vec![
-            Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 2_400, kind: K_STEPS },
-            Edge { a: 0, b: 2, polyline: vec![a, d], length_m: 1_680, kind: K_CYCLE },
-            Edge { a: 2, b: 1, polyline: vec![d, b], length_m: 1_680, kind: K_CYCLE },
+            Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 2_400, kind: K_STEPS, no_ride: 0 },
+            Edge { a: 0, b: 2, polyline: vec![a, d], length_m: 1_680, kind: K_CYCLE, no_ride: 0 },
+            Edge { a: 2, b: 1, polyline: vec![d, b], length_m: 1_680, kind: K_CYCLE, no_ride: 0 },
         ],
     };
     let bytes = map_with_profiles(&detourable, std::slice::from_ref(&no_steps));
@@ -758,7 +924,7 @@ fn forbidden_class_detours_then_no_paths() {
     // The only edge is forbidden steps, so A snaps but has no legal escape.
     let dead = NavGraph {
         nodes: vec![Node { id: 0, coord: a }, Node { id: 1, coord: b }],
-        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 2_400, kind: K_STEPS }],
+        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 2_400, kind: K_STEPS, no_ride: 0 }],
     };
     let bytes = map_with_profiles(&dead, &[no_steps]);
     let (res, obcr, _) = plan_p(&bytes, a, b, "Dead", BikeType::Road);
@@ -782,10 +948,10 @@ fn out_of_range_profile_index_falls_back_to_zero() {
             Node { id: 3, coord: b },
         ],
         edges: vec![
-            Edge { a: 0, b: 1, polyline: vec![a, c1], length_m: hop, kind: K_CYCLE },
-            Edge { a: 1, b: 3, polyline: vec![c1, b], length_m: hop, kind: K_CYCLE },
-            Edge { a: 0, b: 2, polyline: vec![a, c2], length_m: hop, kind: K_PRIMARY },
-            Edge { a: 2, b: 3, polyline: vec![c2, b], length_m: hop, kind: K_PRIMARY },
+            Edge { a: 0, b: 1, polyline: vec![a, c1], length_m: hop, kind: K_CYCLE, no_ride: 0 },
+            Edge { a: 1, b: 3, polyline: vec![c1, b], length_m: hop, kind: K_CYCLE, no_ride: 0 },
+            Edge { a: 0, b: 2, polyline: vec![a, c2], length_m: hop, kind: K_PRIMARY, no_ride: 0 },
+            Edge { a: 2, b: 3, polyline: vec![c2, b], length_m: hop, kind: K_PRIMARY, no_ride: 0 },
         ],
     };
     // The second profile exists only to prove that a type past the table does not select it.
@@ -820,12 +986,19 @@ fn grid_diag(rows: i32, cols: i32, kind: u8) -> NavGraph {
             if col < cols - 1 {
                 let (ca, cb) = (at(row, col), at(row, col + 1));
                 let mid = ((ca.0 + cb.0) / 2, ca.1 + 500);
-                edges.push(Edge { a, b: a + 1, polyline: vec![ca, mid, cb], length_m: EDGE_COST, kind });
+                edges.push(Edge { a, b: a + 1, polyline: vec![ca, mid, cb], length_m: EDGE_COST, kind, no_ride: 0 });
             }
             if row < rows - 1 {
                 let (ca, cb) = (at(row, col), at(row + 1, col));
                 let mid = (ca.0 + 500, (ca.1 + cb.1) / 2);
-                edges.push(Edge { a, b: a + cols as u32, polyline: vec![ca, mid, cb], length_m: EDGE_COST, kind });
+                edges.push(Edge {
+                    a,
+                    b: a + cols as u32,
+                    polyline: vec![ca, mid, cb],
+                    length_m: EDGE_COST,
+                    kind,
+                    no_ride: 0,
+                });
             }
         }
     }
@@ -937,6 +1110,51 @@ fn ladder_exhausts_honestly_at_top_rung() {
     assert!(settles > 20, "three passes burned more than one table of settles ({settles})");
 }
 
+/// A rung whose table filled without the goal in it cannot reach the goal, so it ends there.
+/// Draining its frontier would settle every tracked node on each of the three rungs.
+#[test]
+fn a_rung_that_lost_the_goal_does_not_drain_its_frontier() {
+    let bytes = map_with(&grid_diag(9, 12, 0));
+    let (res, _, settles, _, _) = plan_ladder::<20>(&bytes, at(0, 0), at(8, 11), BikeType::Road);
+    assert_eq!(res, Err(NavError::Exhausted));
+    assert!(settles < 3 * 20, "{settles} settles: a rung drained its frontier");
+}
+
+/// A warm cache remembers the leaves of the node tree. Every node must come back exactly as a
+/// cold walk returns it, including a node on a leaf border, which only the walk can answer.
+#[test]
+fn a_remembered_leaf_yields_what_the_walk_yields() {
+    let bytes = map_with(&grid_diag(9, 12, 0));
+    let src = SliceSource(&bytes);
+    let tables = MapTables::parse(&src).unwrap();
+    let cache = MapCache::new();
+    let r = Reader::new(&src, &tables, &cache);
+    let records = |tiles: &mut NavTileCache, p: (i32, i32)| {
+        let view = obc_map_scene::BBox { min_lon: p.0, min_lat: p.1, max_lon: p.0, max_lat: p.1 };
+        let mut seen = Vec::new();
+        r.for_each_nav_node_cached(&view, tiles, |n| seen.push((n.id, n.lon, n.lat, n.neighbors().count()))).unwrap();
+        seen
+    };
+    let index_reads = |tiles: &NavTileCache| tiles.stats().index_hits + tiles.stats().index_misses;
+    let points: Vec<(i32, i32)> = (0..9).flat_map(|row| (0..12).map(move |col| at(row, col))).collect();
+    let mut warm = NavTileCache::new();
+    let cold: Vec<_> = points.iter().map(|&p| records(&mut NavTileCache::new(), p)).collect();
+    for pass in 0..2 {
+        let before = index_reads(&warm);
+        let mut walked = 0;
+        for (&p, cold) in points.iter().zip(&cold) {
+            assert!(!cold.is_empty(), "the node at {p:?} is in the graph");
+            let reads = index_reads(&warm);
+            assert_eq!(&records(&mut warm, p), cold, "pass {pass} at {p:?}");
+            walked += usize::from(index_reads(&warm) > reads);
+        }
+        if pass == 1 {
+            assert!(index_reads(&warm) - before < before / 2, "the second pass descends for few nodes");
+            assert!(walked > 0, "a node on a leaf border still takes the walk");
+        }
+    }
+}
+
 /// The frontier drains without the table filling, so the plan fails at rung 0. A greedier rung
 /// cannot connect an island and must not triple the latency.
 #[test]
@@ -953,8 +1171,8 @@ fn no_retry_on_disconnect_fails_fast_at_rung_zero() {
             Node { id: 3, coord: b1 },
         ],
         edges: vec![
-            Edge { a: 0, b: 1, polyline: vec![a0, a1], length_m: 600, kind: 0 },
-            Edge { a: 2, b: 3, polyline: vec![b0, b1], length_m: 600, kind: 0 },
+            Edge { a: 0, b: 1, polyline: vec![a0, a1], length_m: 600, kind: 0, no_ride: 0 },
+            Edge { a: 2, b: 3, polyline: vec![b0, b1], length_m: 600, kind: 0, no_ride: 0 },
         ],
     };
     let bytes = map_with(&graph);
@@ -1346,10 +1564,10 @@ fn pass_vs_valley() -> NavGraph {
             Node { id: 3, coord: b },
         ],
         edges: vec![
-            Edge { a: 0, b: 1, polyline: vec![a, pass], length_m: PASS_LEG, kind: 0 },
-            Edge { a: 1, b: 3, polyline: vec![pass, b], length_m: PASS_LEG, kind: 0 },
-            Edge { a: 0, b: 2, polyline: vec![a, valley], length_m: VALLEY_LEG, kind: 0 },
-            Edge { a: 2, b: 3, polyline: vec![valley, b], length_m: VALLEY_LEG, kind: 0 },
+            Edge { a: 0, b: 1, polyline: vec![a, pass], length_m: PASS_LEG, kind: 0, no_ride: 0 },
+            Edge { a: 1, b: 3, polyline: vec![pass, b], length_m: PASS_LEG, kind: 0, no_ride: 0 },
+            Edge { a: 0, b: 2, polyline: vec![a, valley], length_m: VALLEY_LEG, kind: 0, no_ride: 0 },
+            Edge { a: 2, b: 3, polyline: vec![valley, b], length_m: VALLEY_LEG, kind: 0, no_ride: 0 },
         ],
     }
 }
@@ -1456,7 +1674,7 @@ fn the_displayed_distance_is_the_ground_length_not_the_weighted_g() {
     let multiplied = map_with_profiles(
         &NavGraph {
             nodes: vec![Node { id: 0, coord: BASE }, Node { id: 1, coord: east }],
-            edges: vec![Edge { a: 0, b: 1, polyline: vec![BASE, east], length_m: 2_000, kind: K_PRIMARY }],
+            edges: vec![Edge { a: 0, b: 1, polyline: vec![BASE, east], length_m: 2_000, kind: K_PRIMARY, no_ride: 0 }],
         },
         &[profile("p2", &[(K_PRIMARY, 32)])],
     );
@@ -1464,7 +1682,7 @@ fn the_displayed_distance_is_the_ground_length_not_the_weighted_g() {
     let uphill = map_with_terrain(
         &NavGraph {
             nodes: vec![Node { id: 0, coord: BASE }, Node { id: 1, coord: pass }],
-            edges: vec![Edge { a: 0, b: 1, polyline: vec![BASE, pass], length_m: PASS_LEG, kind: 0 }],
+            edges: vec![Edge { a: 0, b: 1, polyline: vec![BASE, pass], length_m: PASS_LEG, kind: 0, no_ride: 0 }],
         },
         &[climb_profile("Heavy", 100)],
         &mut Hillside,
@@ -1483,8 +1701,7 @@ fn the_displayed_distance_is_the_ground_length_not_the_weighted_g() {
 /// wins below it and the valley above it, and the displayed distance stays the ground length. A
 /// cost model that folded the climb term inside the shift, scaled it by the way-kind multiplier, or
 /// charged both directions of an edge would miss the crossover. At `w = 167` the pass leg's cost
-/// passes `u16::MAX` by less than the valley costs: a saturated `g` must clamp to unattractive, never
-/// wrap to cheap.
+/// passes `u16::MAX` by less than the valley costs, so a 16-bit `g` that wrapped would take the pass.
 #[test]
 fn the_climb_weight_steers_between_the_pass_and_the_valley() {
     let (up, down) = obc_network::nav::integrate_edge_ascent(&[at(0, 0), at(1, 1)], &mut Hillside);
@@ -1503,15 +1720,15 @@ fn the_climb_weight_steers_between_the_pass_and_the_valley() {
     }
 }
 
-/// When every route saturates there is no ordering left, and the contract is only that the search
-/// degrades: it must still terminate and return a real route.
+/// An absurd climb weight drives every cost far past 65 535, and the search still returns a real
+/// route.
 #[test]
-fn a_wholly_saturated_frontier_still_returns_a_route() {
+fn an_absurd_climb_weight_still_returns_a_route() {
     let graph = grid3(false);
     let bytes = map_with_terrain(&graph, &[climb_profile("Absurd", 255)], &mut Knoll);
     let (c0, c8) = (at(0, 0), at(2, 2));
-    let (res, obcr, _) = plan_p(&bytes, c0, c8, "Saturated", BikeType::Road);
-    let route = res.expect("a saturated frontier still drains to the goal");
+    let (res, obcr, _) = plan_p(&bytes, c0, c8, "Absurd", BikeType::Road);
+    let route = res.expect("an absurd climb weight still plans");
     assert!(route.total_distance_m >= 4400, "a real path, not a wrapped shortcut");
     let pts = route_points(&obcr);
     assert_eq!((pts[0].lon, pts[0].lat), c0);
@@ -1526,7 +1743,7 @@ fn imported_surface_requires_unique_directed_continuous_graph_attribution() {
     let to = (BASE.0 + 3_500, BASE.1);
     let mut graph = NavGraph {
         nodes: vec![Node { id: 0, coord: a }, Node { id: 1, coord: b }],
-        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 1113, kind: 32 }],
+        edges: vec![Edge { a: 0, b: 1, polyline: vec![a, b], length_m: 1113, kind: 32, no_ride: 0 }],
     };
     let check = |graph: &NavGraph, from, to| {
         let bytes = map_with(graph);
@@ -1542,7 +1759,7 @@ fn imported_surface_requires_unique_directed_continuous_graph_attribution() {
     let c = (a.0, a.1 + 40);
     let d = (b.0, b.1 + 40);
     graph.nodes.extend([Node { id: 2, coord: c }, Node { id: 3, coord: d }]);
-    graph.edges.push(Edge { a: 2, b: 3, polyline: vec![c, d], length_m: 1113, kind: 96 });
+    graph.edges.push(Edge { a: 2, b: 3, polyline: vec![c, d], length_m: 1113, kind: 96, no_ride: 0 });
     assert_eq!(check(&graph, from, to), 0, "a parallel road inside the tolerance is ambiguous");
     graph.edges.truncate(1);
     graph.edges[0].polyline = vec![a, b, a, b];
@@ -1593,7 +1810,14 @@ fn unreadable_parallel_edge_cannot_prove_unique_import_attribution() {
         let polyline: Vec<_> = (0..124).map(|i| (BASE.0 + i * 80, BASE.1 + lane * 40)).collect();
         let a = graph.nodes.len() as u32;
         graph.nodes.extend([Node { id: a, coord: polyline[0] }, Node { id: a + 1, coord: polyline[123] }]);
-        graph.edges.push(Edge { a, b: a + 1, polyline, length_m: 1095, kind: if lane == 0 { 32 } else { 96 } });
+        graph.edges.push(Edge {
+            a,
+            b: a + 1,
+            polyline,
+            length_m: 1095,
+            kind: if lane == 0 { 32 } else { 96 },
+            no_ride: 0,
+        });
     }
     let bytes = map_with(&graph);
     let source = SliceSource(&bytes);

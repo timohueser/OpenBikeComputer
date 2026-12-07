@@ -1,6 +1,6 @@
-//! The start card, opened by a press on the browse Map. It stacks the hero sprite of the current
-//! bike over its name, a GPS and battery line, and the rows: the bike, Start ride, the active trip's
-//! next day when there is one, and Back.
+//! The start card, opened by a press on the browse Map. It stacks the bike card (the hero sprite of
+//! the current bike over its name), a GPS and battery line, Start ride, the active trip's next day
+//! when there is one, and Cancel.
 //!
 //! The bike row opens the bike type editor, whose sheet draws the staged bike over the hero. Start
 //! ride begins a tracking session with no route. The day row opens the day's route detail, so every
@@ -9,7 +9,7 @@
 
 use core::fmt::Write as _;
 
-use embedded_graphics::prelude::Point;
+use embedded_graphics::primitives::Rectangle;
 use obc_render::{
     rect,
     text::{text_width, Font, TextAlign},
@@ -23,30 +23,44 @@ use crate::Msg;
 
 use super::context_drawer::{ContextDrawerScreen, ContextValue};
 use super::settings::bike_icons;
-use super::vocab::chrome::title_frame;
+use super::vocab::chrome::{at_cap, title_frame};
+use super::vocab::marquee::fit;
+use super::vocab::rows::{action_row, nav_row, raised, row_rect, Guard, Line2, ROW_TWO};
 use super::{palette, Ctx, Render, Screen, Transition};
 
-/// Top of the hero bike, just under the title bar, and its art-pixel scale.
-const HERO_TOP: i32 = 32;
+/// The art-pixel scale of the hero bike.
 const HERO_SCALE: i32 = 2;
-/// The hero's box, which the editor sheet repaints with the staged bike.
-const HERO_H: i32 = 58;
-/// The bike row: the name on its cursor band.
-const BIKE_TOP: i32 = 92;
-const BIKE_H: i32 = 29;
-/// The GPS and battery line.
-const STATUS_TOP: i32 = 124;
-/// The first option row, and each row's height and the space under it.
-const ROWS_TOP: i32 = 150;
-const ROW_H: i32 = 35;
-const DAY_H: i32 = 55;
-const ROW_GAP: i32 = 9;
-/// The cursor band's side insets, and the row text's left edge.
-const BAND_X: i32 = 6;
-const TEXT_X: i32 = 14;
-/// Where a row's text sits in its band.
-const TEXT_DY: i32 = 5;
-const DAY_LINE2_DY: i32 = 28;
+
+/// Where the card's parts sit: the bike card and the cap top of its name in it, the status line's
+/// cap top, and Start ride, the day row and Cancel as (top, height). Four controls take a tighter
+/// layout than three.
+struct Layout {
+    card: (i32, i32),
+    name_cap: i32,
+    status_cap: i32,
+    start: (i32, i32),
+    day_top: i32,
+    cancel: (i32, i32),
+}
+
+const PLAIN: Layout =
+    Layout { card: (49, 97), name_cap: 66, status_cap: 160, start: (190, 50), day_top: 0, cancel: (251, 44) };
+const WITH_DAY: Layout =
+    Layout { card: (44, 84), name_cap: 58, status_cap: 137, start: (158, 40), day_top: 204, cancel: (262, 40) };
+
+impl Layout {
+    fn of(day: bool) -> &'static Layout {
+        if day {
+            &WITH_DAY
+        } else {
+            &PLAIN
+        }
+    }
+
+    fn card(&self, w: i32) -> Rectangle {
+        row_rect(self.card.0, w, self.card.1)
+    }
+}
 
 /// The rows the cursor walks, top to bottom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,80 +148,58 @@ impl RideStartScreen {
         use palette::*;
         let w = rx.w;
         title_frame(cv, w, rx.h, rx.t(Msg::RideStartTitle), "");
+        let next = crate::trip::next_trip_day(rx.trips, rx.trip_progress);
+        let at = Layout::of(next.is_some());
 
         let bike = rx.settings.bike_type;
-        draw_hero(cv, w, bike);
-        let on_bike = self.selected == Row::Bike;
-        if on_bike {
-            cv.round(rect(BAND_X, BIKE_TOP, w - 2 * BAND_X, BIKE_H), 5, AMBER);
-        }
-        let name = crate::settings::bike_type_name(bike, rx.settings.language);
-        let ink = if on_bike { ON_ACCENT } else { SUBTEXT };
-        cv.text(name, Point::new(w / 2, BIKE_TOP + 4), Font::Caption, TextAlign::Center, ink);
+        let focused = self.selected == Row::Bike;
+        let ink = raised(cv, at.card(w), focused, Guard::Press, 0.0);
+        let sprite = if focused { ink } else { bike_icons::color(bike) };
+        draw_bike(cv, w, at, bike, crate::settings::bike_type_name(bike, rx.settings.language), (sprite, ink));
 
         let mut status: heapless::String<48> = heapless::String::new();
         let gps = if rx.no_fix { rx.t(Msg::RideStartSearching) } else { rx.t(Msg::RideStartFix) };
         let pct = rx.state.device.battery_pct;
         let _ = write!(status, "{} {gps} · {} {pct}%", rx.t(Msg::RideStartGps), rx.t(Msg::RideStartBattery));
         // A long translation drops the battery's name and keeps its figure.
-        if text_width(&status, Font::Caption) as i32 > w - 2 * BAND_X {
+        if text_width(&status, Font::Caption) as i32 > w - 28 {
             status.clear();
             let _ = write!(status, "{} {gps} · {pct}%", rx.t(Msg::RideStartGps));
         }
-        cv.text(&status, Point::new(w / 2, STATUS_TOP), Font::Caption, TextAlign::Center, SUBTEXT);
+        at_cap(cv, &status, w / 2, at.status_cap, Font::Caption, TextAlign::Center, SUBTEXT);
 
-        let next = crate::trip::next_trip_day(rx.trips, rx.trip_progress);
-        let mut top = ROWS_TOP;
-        for row in Self::rows(next.is_some()).skip(1) {
-            let h = if row == Row::Day { DAY_H } else { ROW_H };
-            if row == self.selected {
-                cv.round(rect(BAND_X, top, w - 2 * BAND_X, h), 5, AMBER);
-            }
-            let ink = if row == self.selected { ON_ACCENT } else { INK };
-            let subtext = if row == self.selected { SUBTEXT_ON_ACCENT } else { SUBTEXT };
-            let text_top = top + TEXT_DY;
-            match (row, next.and_then(|(trip, day, route)| Some((trip, day, rx.routes.get(usize::from(route))?)))) {
-                (Row::Day, Some((trip, day, route))) => {
-                    let load = trip.load_day(day, trip.progress_in(rx.trip_progress), rx.day_join.as_ref());
-                    let name = rx.marquee.fit(&route.name, w - TEXT_X - BAND_X, Font::Label, None);
-                    cv.text(&name, Point::new(TEXT_X, text_top - 2), Font::Label, TextAlign::Left, ink);
-                    let mut line2: heapless::String<40> = heapless::String::new();
-                    let km = load.distance_km(route.distance_km);
-                    let _ = write!(line2, "{} · {km} km", rx.t(Msg::RideStartShowRoute));
-                    let line2_top = text_top - 2 + DAY_LINE2_DY - 2;
-                    cv.text(&line2, Point::new(TEXT_X, line2_top), Font::Caption, TextAlign::Left, subtext);
-                }
-                (Row::Start, _) => {
-                    cv.text(
-                        rx.t(Msg::RideStartStartRide),
-                        Point::new(TEXT_X, text_top),
-                        Font::Label,
-                        TextAlign::Left,
-                        ink,
-                    );
-                }
-                (Row::Back, _) => {
-                    cv.text(rx.t(Msg::ExitCancel), Point::new(TEXT_X, text_top - 1), Font::Label, TextAlign::Left, ink);
-                }
-                _ => {}
-            }
-            top += h + ROW_GAP;
+        let start = row_rect(at.start.0, w, at.start.1);
+        let selected = |row| self.selected == row;
+        action_row(cv, start, rx.t(Msg::RideStartStartRide), None, selected(Row::Start), true, Guard::Press, 0.0);
+        if let Some((trip, day, route)) = next.and_then(|(t, d, r)| Some((t, d, rx.routes.get(usize::from(r))?))) {
+            let load = trip.load_day(day, trip.progress_in(rx.trip_progress), rx.day_join.as_ref());
+            let area = row_rect(at.day_top, w, ROW_TWO);
+            let name = fit(&route.name, area.size.width as i32 - 40, Font::Label);
+            let mut line2: heapless::String<12> = heapless::String::new();
+            let _ = write!(line2, "{} km", load.distance_km(route.distance_km));
+            nav_row(cv, area, &name, Some(Line2::text(&line2)), selected(Row::Day), true, true);
         }
+        let cancel = row_rect(at.cancel.0, w, at.cancel.1);
+        action_row(cv, cancel, rx.t(Msg::ExitCancel), None, selected(Row::Back), true, Guard::Press, 0.0);
     }
 }
 
-fn draw_hero(cv: &mut impl Surface, w: i32, bike: BikeType) {
-    bike_icons::draw(cv, bike_icons::sprite(bike), w / 2, HERO_TOP, HERO_SCALE, bike_icons::color(bike));
+/// The hero bike and its name in the bike card. The bike takes its own colour only on the white
+/// face: on the amber faces it is too faint.
+fn draw_bike(cv: &mut impl Surface, w: i32, at: &Layout, bike: BikeType, name: &str, (sprite, ink): (u16, u16)) {
+    bike_icons::draw(cv, bike_icons::sprite(bike), w / 2, at.card.0, HERO_SCALE, sprite);
+    at_cap(cv, name, w / 2, at.card.0 + at.name_cap, Font::Body, TextAlign::Center, ink);
 }
 
-/// The staged bike over the recessed card, for the bike type editor above it: the hero in its own
-/// colour and the name on the recessed cursor band, so both follow the staged type live.
-pub(crate) fn draw_staged(cv: &mut impl Surface, w: i32, bike: BikeType, name: &str) {
-    use palette::*;
-    cv.fill(rect(BAND_X, HERO_TOP, w - 2 * BAND_X, HERO_H), RECESSED_BASE);
-    draw_hero(cv, w, bike);
-    cv.round(rect(BAND_X, BIKE_TOP, w - 2 * BAND_X, BIKE_H), 5, super::dim_color(crate::settings::Theme::Light, AMBER));
-    cv.text(name, Point::new(w / 2, BIKE_TOP + 4), Font::Caption, TextAlign::Center, ON_ACCENT);
+/// The staged bike in the recessed card, for the bike type editor above it: the focused card's
+/// face, dimmed, with the hero and the name, so both follow the staged type live.
+pub(crate) fn draw_staged(cv: &mut impl Surface, rx: &Render, bike: BikeType, name: &str) {
+    let at = Layout::of(crate::trip::next_trip_day(rx.trips, rx.trip_progress).is_some());
+    let card = at.card(rx.w);
+    let face = super::dim_color(crate::settings::Theme::Light, palette::AMBER);
+    let (x, y) = (card.top_left.x, card.top_left.y);
+    cv.round(rect(x + 1, y + 1, card.size.width as i32 - 2, card.size.height as i32 - 2), 5, face);
+    draw_bike(cv, rx.w, at, bike, name, (palette::ON_ACCENT, palette::ON_ACCENT));
 }
 
 #[cfg(test)]

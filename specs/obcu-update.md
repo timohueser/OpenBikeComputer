@@ -1,14 +1,15 @@
 # OBCU update format
 
 The byte format of a field firmware update: the update-image container (§1), the boot-state page
-(§2) and the storage-blob stage carve (§3).
+(§2), the storage-blob stage carve (§3), and the failed-boot word with the boot ladder that reads
+it (§4).
 
-- Version: container Header Version `1` (§1.1). Boot-state Format Version `0x0002` (§2.1). Stage
-  Version `0x0001` (§3.2).
+- Version: container Header Version `1` (§1.1). Boot-state Format Version `0x0003` (§2.1). Stage
+  Version `0x0002` (§3.2).
 - Writers: `host/obc-mkimage` (`wrap`, `sign`: containers); the app-side armer
   (`firmware/obc-fw-nrf54l/src/dfu.rs` and `firmware/obc-dfu/src/armer.rs` for rollback snapshots,
-  boot-state page and stage carve); `obc-boot`
-  (boot-state page).
+  boot-state page and stage carve); `obc-boot` (boot-state page, failed-boot word); the app
+  (failed-boot word).
 - Readers: the armer; `obc-boot`; `obc-mkimage inspect`; the iOS app and the web builder (container header
   and image CRC).
 - Code authority: `firmware/obc-dfu` (`no_std`), which `obc-boot` links.
@@ -149,7 +150,8 @@ over the raw extents, and always leave a bootable image. Signature verification 
 ## 2. Boot-state page
 
 One CRC-framed blob written to a dedicated **4 KB RRAM page** (`PAGE_LEN = 4096`). It is one of
-the two channels between the app and the bootloader; the other is the §3 stage carve. RRAMC writes
+three channels between the app and the bootloader; the others are the §3 stage carve and the §4
+failed-boot word. RRAMC writes
 16-byte lines, so the **encoded length is always a multiple of 16** (guaranteed by construction and
 a compile-time assert), and the armer writes whole lines with no read-modify-write.
 
@@ -157,21 +159,24 @@ The blob is a fixed 16-byte header, a tag-specific payload, zero padding, and a 
 CRC-32. `blob_len` (offset 8) is the total encoded length including the CRC; the CRC covers bytes
 `0 .. blob_len − 4` (the padding included).
 
-The final two 16-byte RRAM lines record flash progress outside the CRC frame. Offset 4064
-belongs to `Armed` installs and offset 4080 to `Trial` rollbacks. Before publishing either
-record, the writer zeros its corresponding line. The other line keeps its value, so a reset
-before the new record commits preserves the previous decision's progress. `Idle` ignores both.
+The final 256 bytes of the page are two banks of **attempt lines**, outside the CRC frame: eight
+16-byte lines each (`ATTEMPT_LINES = 8`). Offsets 3840–3967 belong to `Armed` installs, offsets
+3968–4095 to `Trial` rollbacks. Before publishing either record, the writer zeroes its bank. The
+other bank keeps its value, so a reset before the new record commits preserves the previous
+record's lines. `Idle` has no lines.
 
-Before starting a flash pass with a clear marker, the bootloader writes its line to all ones
-and verifies the write by readback. Any nonzero byte, including a torn marker, means the slot
-may have been touched. This indication survives a reset.
+Before each flash of the slot, of up to `1 + FLASH_RETRIES` = 4 passes, the install engine sets
+the first clear line of the record's bank to all ones and verifies it by readback. A line with
+any nonzero byte is set, including a torn one. A record with a set line is *touched*: the slot may
+hold part of an image. With all eight lines set the engine writes the slot no more, and the ladder
+parks the record (§4.3). A rewind sets the first line and clears the other seven in one write.
 
 ### 2.1 Blob header (16 bytes)
 
 | Offset | Field | Size | Type | Description |
 | :-- | :-- | :-- | :-- | :-- |
 | 0 | Magic | 4 | `char[4]` | Must be `b"OBCB"` |
-| 4 | Format Version | 2 | `uint16` | `0x0002`; readers reject any other value (§2.4) |
+| 4 | Format Version | 2 | `uint16` | `0x0003`; readers reject any other value (§2.4) |
 | 6 | State Tag | 1 | `uint8` | `0` Idle · `1` Armed · `2` Trial |
 | 7 | Reserved | 1 | — | `0` |
 | 8 | Blob Len | 4 | `uint32` | Total encoded length, incl. CRC; a multiple of 16 |
@@ -186,28 +191,35 @@ its CRC frame decodes to `Idle` regardless of generation (§2.4).
 
 ### 2.2 Payload by State Tag
 
-**Tag `0` — Idle** (`installed: Option<ImageHeader>, last_outcome: Option<LastOutcome>`): the header
-of the running image (for the UI and to seed a rollback snapshot), plus the recorded outcome of the
-arm that produced this `Idle`.
+**Tag `0` — Idle** (`installed: Option<ImageHeader>, previous: Option<StagedRef>,
+last_outcome: Option<LastOutcome>`): the header of the running image (for the UI and to seed a
+rollback snapshot), the snapshot of the image before it, and the recorded outcome of the arm that
+produced this `Idle`.
 
 | Offset | Field | Size | Type | Description |
 | :-- | :-- | :-- | :-- | :-- |
 | 16 | Has Installed | 1 | `uint8` | `0` none · `1` a header follows |
 | 17 | Installed Header | 64 | `ImageHeader` | Present only when Has Installed = 1 (§1.1) |
+| … | Has Previous | 1 | `uint8` | `0` none · `1` a `StagedRef` follows |
+| … | Previous | var | `StagedRef` | The image before `installed` (§2.3); present only when Has Previous = 1 |
 | … | Has Outcome | 1 | `uint8` | `0` none · `1` a Last Outcome record follows |
 | … | Outcome Kind | 1 | `uint8` | Present only when Has Outcome = 1: `0` Installed · `1` RolledBack · `2` StageRejected · `3` ArmAbandoned |
 | … | Outcome Generation | 4 | `uint32` | Present only when Has Outcome = 1: the `Generation` of the arm this outcome belongs to |
 
 The bootloader's engine (and the app's trial confirm) writes the **Last Outcome** record into the
-`Idle` it lands on. `Installed` = the staged image is now running (a confirmed trial, a trial with
-no rollback snapshot, or a rollback whose snapshot failed verification);
-`RolledBack` = an unconfirmed trial was restored to its snapshot; `StageRejected` = the staged image
-failed verification before the app slot was erased; `ArmAbandoned` = the bootloader gave up on an
-`Armed` card it could not read within a bounded retry budget and, **because nothing had been erased
-yet**, cleared the arm and booted the intact old app (§2.4). `Outcome Generation` lets the app's
+`Idle` it lands on. `Installed` = the staged image is now running (a confirmed trial, or a trial
+given up, §4.4); `RolledBack` = an unconfirmed trial was restored to its snapshot;
+`StageRejected` = the staged image failed verification before the app slot was written;
+`ArmAbandoned` = the bootloader gave up on an untouched `Armed` record for any other reason and
+booted the intact old app (§4.4). `Outcome Generation` lets the app's
 boot-outcome reconcile bind the outcome to the arm marker it left before the install reboot.
 `Has Outcome = 0` is a plain steady-state `Idle` or a fresh device. The record is absent from the
 `Armed`/`Trial` payloads.
+
+**Previous** is the snapshot the ladder's Restore flashes back (§4.3). The trial confirm moves the
+`Trial` record's Rollback into it. A rollback, a restore, the give-up rule (§4.4), a `previous` that
+fails its check, and an app FORMAT of the card leave it absent: the app drops it at the boot after
+a FORMAT, when the card holds no rollback reserve.
 
 **Tag `1` — Armed** (`update: StagedRef, rollback: Option<StagedRef>`): an update is staged; the
 installer flashes it.
@@ -219,7 +231,8 @@ installer flashes it.
 | … | Rollback | var | `StagedRef` | Snapshot of the outgoing image; present only when Has Rollback = 1 |
 
 **Tag `2` — Trial** (`installed: ImageHeader, rollback: Option<StagedRef>`): a freshly-installed
-image is on its single trial boot.
+image is on trial until the app confirms it (§4.1). A restore also writes this record, with the
+restored snapshot as Rollback.
 
 | Offset | Field | Size | Type | Description |
 | :-- | :-- | :-- | :-- | :-- |
@@ -276,47 +289,15 @@ never passes through the armer's scan (§1.4), and the bootloader's rollback pat
 CRC. The `StagedRef` the armer records for the snapshot carries the same unsigned header, so the
 installer's header-equality check still matches.
 
-### 2.4 Decode rule and boot decision
+### 2.4 Decode rule
 
-**`BootState::decode(&[u8]) -> BootState`** returns `Idle { installed: None, last_outcome: None }`
+**`BootState::decode(&[u8]) -> BootState`** returns `Idle` with no field present
 for **anything** but a clean read of a known format: too short, bad magic, a Format Version other
-than `2` (§2.1), a `Blob Len` that is out of range or not a multiple of 16, a failed
+than `3` (§2.1), a `Blob Len` that is out of range or not a multiple of 16, a failed
 whole-blob CRC, an unknown State Tag, an unknown Outcome Kind, an Extent Count over `MAX_EXTENTS`, a
 `StagedRef` whose redundant `Len`/`Image CRC-32` disagree with its embedded header (§2.3), or a
 nested `ImageHeader` whose own CRC fails. The bootloader always receives a sane state, also after a
-torn write.
-
-The bootloader turns the decoded state into an action with the pure function
-**`decide(&BootState) -> BootDecision`**:
-
-| State | Decision |
-| :-- | :-- |
-| `Idle` | `Jump` — run the app |
-| `Armed` | `Install(update)` — verify + flash the staged image, then write `Trial` and jump straight into it (the one trial boot) |
-| `Trial` with a rollback snapshot | `Rollback(snapshot)` — flash the snapshot back |
-| `Trial` with no snapshot | `AcceptAndClear` — accept the running image and clear to `Idle` |
-
-A healthy app confirms by writing `Idle { installed }` mid-run, so a `Trial` still present at the
-next bootloader entry is *unconfirmed* and means "roll back". After writing `Trial` the install path
-must **jump into the new image, never reset**: a reset re-enters the bootloader with the fresh
-`Trial` and rolls the image back before it ever ran. A hardware watchdog guarantees a wedged trial
-boot becomes the next boot: the bootloader starts the dog itself — with the app's exact config; the
-shared 24 s period is `obc_dfu::WDT_TIMEOUT_TICKS` — immediately before the trial jump, so the
-guarantee holds even on a cold power-on where no watchdog was running yet. On the warm-reset arm
-path the app's already-running dog is instead adopted and fed through the install, so a slow install
-is never cut down mid-flash. A plain `Idle` boot never touches the watchdog.
-
-**Unreadable-card handling.** A card the bootloader cannot read is retried with a growing backoff,
-but *how long* depends on whether the app slot has been touched. **Before** the engine's flash pass
-begins (a bring-up failure, or an SD error during the verify pass of an `Armed` install) the old app
-is still intact, so after a bounded budget of pre-erase failures (~a minute) the bootloader
-**abandons** the arm: it writes `Idle` — carrying the outgoing image's header forward exactly as a
-rejected stage does — with an `ArmAbandoned` Last Outcome, and boots the intact old app. **Once the
-flash pass has begun** (the slot may be half-written) and for a `Rollback` (whose trial image is the
-only bootable thing), an SD error instead retries **forever** — a touched slot is never abandoned, including after a power cycle. A stage mismatch after
-flash has started also waits for the correct card.
-The retry *count* is a bootloader policy; "abandon writes `Idle` and `ArmAbandoned`, pre-erase only"
-is the rule.
+torn write. What it does with that state is the ladder (§4.3).
 
 ---
 
@@ -352,14 +333,23 @@ One 16-byte header line (the RRAMC write-line granularity), then the raw image b
 | Offset | Size | Field |
 | --: | --: | :-- |
 | 0 | 4 | Magic `"OBSB"` |
-| 4 | 2 | Stage Version, `0x0001`, little-endian |
+| 4 | 2 | Stage Version, `0x0002`, little-endian |
 | 6 | 4 | Blob Len (bytes), little-endian |
 | 10 | 4 | CRC-32/IEEE over the Blob Len blob bytes, little-endian |
 | 14 | 2 | Reserved (zero) |
 | 16 | Blob Len | The soft-peripheral image, byte-exact |
 
-`blobstage::validate_stage` requires the magic, version, a nonempty blob that fits the carve
-and the supplied bytes, and a matching CRC.
+`blobstage::validate_stage` requires the magic, the version, the Blob Len and CRC of **the one
+image a stage holds** (`blobstage::STAGED_IMAGE_LEN`, `STAGED_IMAGE_CRC32`: Nordic's sEMMC firmware
+v1.0.0), and blob bytes that match that CRC. A bootloader is flashed once and its driver speaks one
+image's register interface, so it runs no other image, and the armer, which reads the stage back
+through the same validator, cannot arm with another. An app whose own driver moves to a newer
+sEMMC image keeps these bytes for the stage.
+
+The Stage Version changes with anything a reader must understand, which includes the image a stage
+holds. A bootloader reads any other version as "nothing staged". Version 1 framed sEMMC firmware
+v0.1.1 for the bootloaders before the image was pinned; an app and a bootloader on different sides
+of that change abandon every arm (§3.4), and the app in the slot stays.
 
 ### 3.3 Armer ordering (normative)
 
@@ -379,13 +369,151 @@ Before executing a staged image on the FLPR, the bootloader validates — in ord
 then the image's own `softperipheral_metadata_t` header (`blobstage::sp_geometry`): soft-peripheral
 magic, metadata header version 2, comm id REGIF, not self-booting, the **sEMMC** `softperiph_id`
 (`0xE33C` — a different soft peripheral must never be booted as an SD host), the internal footprint
-consistency checks, and that the declared image fits the execution carve. The *platform* half of the
-id word is **not** pinned, so a future blob revision for a newer platform of the same peripheral
-stays usable. The VRI offset is taken from the validated metadata, never hard-coded.
+consistency checks, and that the declared image fits the execution carve. The VRI offset is taken
+from the validated metadata, never hard-coded.
 
-An untouched `Armed` decision whose carve fails validation is **abandoned** like an unreadable card past its
-retry budget (§2.4). A touched install or a `Rollback` whose carve fails validation parks
-(SOS) rather than guessing, and a power cycle retries.
+An untouched record whose carve fails validation is given up (§4.4), and a restore jumps with the
+page unchanged. A touched one parks (§4.3).
+
+---
+
+## 4. Failed-boot word and boot ladder
+
+The bootloader is flashed once, so it ends every failure by itself. It counts the boots since the
+running firmware last proved itself in a word of RAM that survives every reset but a power-on, and
+picks its action from that count, the boot-state page and its attempt lines.
+
+### 4.1 The word
+
+16 bytes of no-init RAM at `0x2000_0000` (`obc_dfu::COUNT_WORD`). Neither the bootloader nor the
+app links them.
+
+| Offset | Field | Size | Type | Description |
+| :-- | :-- | :-- | :-- | :-- |
+| 0 | Magic | 4 | `char[4]` | Must be `b"OBCC"` |
+| 4 | Attempts | 4 | `uint32` | The count |
+| 8 | Report | 4 | `uint32` | What the entry that wrote the word did, for the app |
+| 12 | CRC-32 | 4 | `uint32` | CRC-32/IEEE over bytes `0..12` |
+
+Report values (`count::Report`):
+
+| Value | Name | Meaning |
+| :-- | :-- | :-- |
+| `0` | `Plain` | Nothing to report |
+| `1` | `Reverted` | A Rollback or a Restore put the older firmware in the slot |
+| `2` | `RevertFailed` | The entry's rung was a Rollback or a Restore, and it jumps to the slot as it is: the card failed, the older image failed its check, or the give-up rule took over |
+
+A reader takes any other value as `Plain`, and the count counts whatever the report holds.
+
+At every entry the bootloader takes the count of this entry, **`count::at_entry(word, power_on)`**,
+and writes it back with report `0`:
+
+- after a power-on (`RESETREAS` reads `0`; the bootloader never clears it), or a word that fails
+  its magic or CRC: `1`;
+- else the stored count plus one; a result outside `1..=155` is `1`.
+
+Before a jump it writes the word once more, **`count::before_jump(attempts, rung, outcome)`**. Every
+other write carries report `0`, so a report lives for one boot.
+
+Other writes:
+
+| Writer | When | Count |
+| :-- | :-- | :-- |
+| bootloader | after it installs an image | `1` |
+| bootloader | after a rollback or a restore, with report `1` | `4` |
+| bootloader | a Rollback or a Restore that falls back to a jump, with report `2` | unchanged |
+| app | the firmware proved itself: 10 minutes after its first frame on glass | `0` |
+| app | a restart the rider or the host asked for, power-off | `0` |
+| app | safe mode's Previous (§4.5) on an `Idle` page, so the next entry restores | `4` |
+| app | safe mode's Previous on a `Trial` page, so the next entry rolls back | `3` |
+
+At the 10 minutes the app also confirms a trial (§2.2) and names an image the page does not: an
+unsigned header over the linked image (the slot up to the end of `.data`'s load copy), with the
+version `<package version>+<git hash>`, so an arm can snapshot it. An arm names it the same way
+first, so a factory image has a rollback. Only an `Idle` page arms: until the keep confirms a
+trial, its snapshot is the only one in reserve, so an arm is refused (`ArmError::NotKept`) and an
+install request is answered `busy` with detail `unkept`. An arm whose naming write fails is refused
+too, so no update is armed without a rollback. A fault, a panic, a watchdog reset
+and a reset for a failure the app cannot recover from write nothing, so the next entry counts them.
+
+### 4.2 Watchdog
+
+The bootloader adopts the running WDT0 or starts it on every entry, with the shared configuration:
+`WDT_TIMEOUT_TICKS` (24 s of the 32,768 Hz clock), running in sleep, paused under debug halt, one
+reload register. Both images adopt a live configuration as it is. A watchdog reset counts as a
+failed boot. The app feeds it in every waiting loop.
+
+### 4.3 The ladder
+
+The pure function **`ladder(state, attempts, lines, vectors_ok) -> Rung`** decides each entry,
+before any write but the count. `vectors_ok` says that the slot's vector table looks bootable: an
+initial SP in RAM, a reset vector that is odd and inside the slot.
+
+| Page | 1–3 | 4 | 5 | 6–154 | 155 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| `Idle` | Jump | Jump | Restore if Previous, else Jump | Park | Park |
+| `Trial`, untouched | Jump | Rollback if the record has one, else Give up | Give up | Park | Park |
+| `Armed`, untouched | 1: Install; 2–3: Give up | Give up | Give up | Park | Park |
+| touched, with something to flash | finish: Install or Rollback | finish | finish | Park | Park, rewind |
+| all eight lines set | Park | Park | Park | Park | Park, rewind |
+
+- A count outside `1..=155` is `1`.
+- An entry after a record's rung means an earlier entry died in that step.
+- A touched `Trial` without Rollback follows the untouched row.
+- A Jump or a Give up with `vectors_ok` false restores the page's snapshot instead: Restore on an
+  `Idle` page with Previous, Rollback on a `Trial` page with Rollback, else Park.
+- **Install** flashes the `Armed` record's update, writes `Trial`, sets the count to `1` and jumps.
+- **Rollback** flashes the `Trial` record's Rollback, writes `Idle` naming it with Previous absent,
+  sets the count to `4` and jumps.
+- **Restore** checks the card driver, the card and Previous (header, image CRC) before any write.
+  Only then it writes `Trial { installed, rollback: Previous }` and continues as a Rollback, so a
+  power cut resumes it. A Previous that fails its check is dropped from the page.
+- Install, Rollback and Restore carry `may_jump`, decided at entry: `true` only for an untouched
+  record with `vectors_ok`. A failure may end in a jump, after the give-up rule (§4.4) or with the
+  page unchanged for a restore, only while `may_jump` is true and no attempt line has been set
+  since (`may_fall_back`). A failure after a line write always parks.
+- A card that stays dead past the bootloader's retry budget is such a failure. A flash error parks
+  at once.
+- **Park** waits with the watchdog unfed and the panel pins low, so each watchdog reset enters
+  again and counts on. **Rewind** at `155` first clears every attempt line of a touched record but
+  the first, so the record stays touched and gets seven more slot writes after the hour of the
+  band.
+- Before every jump the bootloader checks the vector table again; a bad one parks, and the next
+  entry's ladder restores or parks.
+
+### 4.4 Give-up rule
+
+An untouched record is given up on an invalid card driver, a card that stays dead past the
+bootloader's retry budget, a failed image check, a failed RRAM write, or an entry after its rung.
+The bootloader writes the `Idle` that names the image in the slot (**`BootState::give_up()`**) and
+jumps:
+
+| Record | `installed` | Previous | Last Outcome |
+| :-- | :-- | :-- | :-- |
+| `Armed` | the Rollback's header, if any | absent | `StageRejected` after a failed image check, else `ArmAbandoned` |
+| `Trial` | its Installed Header | absent | `Installed` |
+
+A touched record is never given up.
+
+### 4.5 Safe mode
+
+The app reads the word once at start and opens safe mode instead of its normal start on a report,
+at a count of `4` or more, or when Back is held as it starts:
+**`safe_mode(attempts, report, back_held) -> Option<SafeCause>`**. The cause is `Reverted` on
+report `1`, `RevertFailed` on report `2`, else `Crashed` from a count of `4` and `BackHeld` below
+it. The device shows the cause and a code: the cause's letter (`C`, `R`, `P`, `B`) and the count.
+
+Safe mode starts the panel, mounts the card and parses nothing on it, and starts the storage task
+and USB, so a computer can replace the map. It writes no count, confirms no trial, names no image
+and forgets no Previous, so a crash in it counts on. It offers two ways out:
+
+- **Restart** writes `0` and resets.
+- **Previous**, a hold, is offered when the page names an older image and the card is mounted:
+  **`previous(state)`** gives Previous of an `Idle` page or Rollback of a `Trial` page, and the
+  count it writes, so the next entry flashes that image back: `4` on `Idle` (the entry at `5`
+  restores), `3` on `Trial` (the entry at `4` rolls back).
+
+Neither acts while the store takes a transfer.
 
 ---
 

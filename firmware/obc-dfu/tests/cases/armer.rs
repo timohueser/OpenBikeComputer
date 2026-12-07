@@ -1,7 +1,7 @@
 //! Host tests for the armer: the scan validation matrix, the arm sequencing asserted on a mock's
 //! call log, the generation bump, the first-install path, and the trial confirm.
 
-use obc_dfu::armer::{arm, confirm_trial, scan, ArmError, ArmIo, ArmTicket, Rollback, ScanError, StageIo};
+use obc_dfu::armer::{arm, confirm_trial, ArmError, ArmIo, ArmTicket, Rollback, Scan, ScanError, StageIo};
 use obc_dfu::engine::IoError;
 use obc_dfu::sig::test_key;
 use obc_dfu::{
@@ -16,6 +16,8 @@ struct FakeStage {
     extents: Result<Vec<Extent>, IoError>,
     /// Fail every `read_stage` at or past this offset; `u32::MAX` never fails.
     fail_reads_from: u32,
+    /// Bytes read so far.
+    read: usize,
 }
 
 impl FakeStage {
@@ -32,6 +34,7 @@ impl FakeStage {
                 file: Some(file),
                 extents: Ok(vec![Extent { start_block: 100, blocks }]),
                 fail_reads_from: u32::MAX,
+                read: 0,
             },
             header,
         )
@@ -53,6 +56,7 @@ impl StageIo for FakeStage {
             return Err(IoError);
         }
         buf.copy_from_slice(&f[start..end]);
+        self.read += buf.len();
         Ok(())
     }
     fn stage_extents(&mut self, out: &mut [Extent; MAX_EXTENTS]) -> Result<usize, IoError> {
@@ -63,9 +67,7 @@ impl StageIo for FakeStage {
 }
 
 fn scan_with(stage: &mut FakeStage) -> Result<StagedRef, ScanError> {
-    // An awkward chunk size, so the CRC and signature pass gets partial-chunk tails.
-    let mut chunk = [0u8; 96];
-    scan(stage, &mut chunk, &test_key::PUBLIC)
+    crate::scan_both(stage, &test_key::PUBLIC)
 }
 
 #[test]
@@ -128,6 +130,7 @@ fn scan_rejects_oversize_before_any_bulk_read() {
         file: Some(header.encode().to_vec()),
         extents: Ok(vec![]),
         fail_reads_from: HEADER_LEN as u32, // any body read would fail loudly
+        read: 0,
     };
     assert_eq!(scan_with(&mut stage), Err(ScanError::Oversize));
 }
@@ -142,6 +145,17 @@ fn scan_maps_read_failures_to_io() {
     let (mut stage, _) = FakeStage::happy(&image, "v1");
     stage.extents = Err(IoError);
     assert_eq!(scan_with(&mut stage), Err(ScanError::Io));
+}
+
+/// A step reads its budget and no more, so a caller can bound the time of one step.
+#[test]
+fn a_scan_step_reads_its_budget() {
+    let image: Vec<u8> = (0..40_000u32).map(|i| (i % 253) as u8).collect();
+    let (mut stage, _) = FakeStage::happy(&image, "v1");
+    let mut scan = Scan::begin(&mut stage, &test_key::PUBLIC).expect("the header and signature pass");
+    let checks = stage.read;
+    assert_eq!(scan.step(&mut stage, &mut [0u8; 512], 8_192), None, "bytes remain");
+    assert_eq!(stage.read - checks, 8_192);
 }
 
 /// What the mock observed, in order: the evidence for the sequencing assertion.
@@ -199,7 +213,7 @@ fn arm_stages_the_blob_before_the_page_write_and_bumps_the_generation() {
     let rollback = staged(2);
     let old = installed_header();
     let mut io = FakeArmIo::new();
-    let current = BootState::Idle { installed: Some(old), last_outcome: None };
+    let current = BootState::Idle { installed: Some(old), previous: None, last_outcome: None };
 
     let ticket = arm(&mut io, &current, update, Some(rollback)).expect("arm succeeds");
     assert_eq!(ticket, ArmTicket { generation: 1, rollback: Rollback::Snapshot }, "Idle carries generation 0 → 1");
@@ -222,32 +236,40 @@ fn arm_stages_the_blob_before_the_page_write_and_bumps_the_generation() {
 }
 
 #[test]
-fn arm_generation_is_old_plus_one_even_from_a_stale_armed_page() {
-    // A non-Idle page cannot be live mid-run, but `arm` must stay total: no snapshot, and the
-    // generation still bumps past the stale record.
-    let update = staged(1);
-    let current = BootState::Armed { generation: 7, update: staged(3), rollback: None };
-    let mut io = FakeArmIo::new();
-    let ticket = arm(&mut io, &current, update, Some(staged(2))).expect("arm stays total");
-    assert_eq!(ticket.generation, 8);
-    assert_eq!(ticket.rollback, Rollback::FirstInstall);
-    assert_eq!(io.calls.len(), 2);
-    assert_eq!(io.calls[0], Call::StageBlob, "the blob stage still runs — the install needs the card");
-    match &io.calls[1] {
-        Call::WriteState(s) => assert!(
-            matches!(**s, BootState::Armed { rollback: None, .. }),
-            "a rollback the page never implied is dropped rather than recorded"
-        ),
-        other => panic!("expected the page write last, got {other:?}"),
+fn arm_is_refused_until_the_running_update_is_kept() {
+    for current in [
+        BootState::Trial { generation: 7, installed: installed_header(), rollback: Some(staged(3)) },
+        BootState::Armed { generation: 7, update: staged(3), rollback: None },
+    ] {
+        let mut io = FakeArmIo::new();
+        assert_eq!(arm(&mut io, &current, staged(1), Some(staged(2))), Err(ArmError::NotKept));
+        assert!(io.calls.is_empty(), "a refused arm touches nothing");
     }
+}
+
+#[test]
+fn arm_right_after_the_keep_names_the_kept_image_as_rollback() {
+    let kept = installed_header();
+    let trial = BootState::Trial { generation: 4, installed: kept, rollback: Some(staged(3)) };
+    let (idle, _) = confirm_trial(&trial).expect("the keep confirms the trial");
+    let snapshot =
+        StagedRef::new(kept.unsigned(), kept.image_len, kept.image_crc32, &[Extent { start_block: 40, blocks: 2 }])
+            .unwrap();
+    let mut io = FakeArmIo::new();
+    let ticket = arm(&mut io, &idle, staged(1), Some(snapshot)).expect("arm succeeds");
+    assert_eq!(ticket, ArmTicket { generation: 1, rollback: Rollback::Snapshot });
+    assert_eq!(
+        io.calls[1],
+        Call::WriteState(Box::new(BootState::Armed { generation: 1, update: staged(1), rollback: Some(snapshot) }))
+    );
 }
 
 #[test]
 fn arm_first_install_records_no_rollback() {
     let update = staged(1);
     let mut io = FakeArmIo::new();
-    let ticket =
-        arm(&mut io, &BootState::Idle { installed: None, last_outcome: None }, update, None).expect("arm succeeds");
+    let ticket = arm(&mut io, &BootState::Idle { installed: None, previous: None, last_outcome: None }, update, None)
+        .expect("arm succeeds");
     assert_eq!(ticket, ArmTicket { generation: 1, rollback: Rollback::FirstInstall });
     assert_eq!(io.calls.len(), 2);
     assert_eq!(io.calls[0], Call::StageBlob);
@@ -265,9 +287,13 @@ fn arm_running_mismatch_arms_without_a_rollback_and_says_so() {
     // flags it for the caller.
     let update = staged(1);
     let mut io = FakeArmIo::new();
-    let ticket =
-        arm(&mut io, &BootState::Idle { installed: Some(installed_header()), last_outcome: None }, update, None)
-            .expect("arm succeeds");
+    let ticket = arm(
+        &mut io,
+        &BootState::Idle { installed: Some(installed_header()), previous: None, last_outcome: None },
+        update,
+        None,
+    )
+    .expect("arm succeeds");
     assert_eq!(ticket.rollback, Rollback::RunningMismatch);
     match &io.calls[1] {
         Call::WriteState(s) => assert!(matches!(**s, BootState::Armed { rollback: None, .. })),
@@ -284,7 +310,7 @@ fn arm_aborts_on_a_failed_blob_stage_without_touching_the_page() {
     io.stage_fails = true;
     let err = arm(
         &mut io,
-        &BootState::Idle { installed: Some(installed_header()), last_outcome: None },
+        &BootState::Idle { installed: Some(installed_header()), previous: None, last_outcome: None },
         update,
         Some(staged(2)),
     )
@@ -301,7 +327,7 @@ fn arm_reports_a_failed_page_write() {
     io.write_fails = true;
     let err = arm(
         &mut io,
-        &BootState::Idle { installed: Some(installed_header()), last_outcome: None },
+        &BootState::Idle { installed: Some(installed_header()), previous: None, last_outcome: None },
         update,
         Some(staged(2)),
     )
@@ -310,7 +336,7 @@ fn arm_reports_a_failed_page_write() {
 }
 
 #[test]
-fn confirm_trial_writes_idle_with_the_installed_header() {
+fn confirm_trial_writes_idle_with_the_installed_header_and_the_snapshot() {
     let installed = installed_header();
     let trial = BootState::Trial { generation: 4, installed, rollback: Some(staged(2)) };
     let (next, hdr) = confirm_trial(&trial).expect("a trial confirms");
@@ -318,6 +344,7 @@ fn confirm_trial_writes_idle_with_the_installed_header() {
         next,
         BootState::Idle {
             installed: Some(installed),
+            previous: Some(staged(2)),
             last_outcome: Some(LastOutcome { kind: OutcomeKind::Installed, generation: 4 })
         }
     );
@@ -330,7 +357,10 @@ fn confirm_trial_writes_idle_with_the_installed_header() {
 
 #[test]
 fn confirm_trial_is_a_noop_for_idle_and_armed() {
-    assert_eq!(confirm_trial(&BootState::Idle { installed: None, last_outcome: None }), None);
-    assert_eq!(confirm_trial(&BootState::Idle { installed: Some(installed_header()), last_outcome: None }), None);
+    assert_eq!(confirm_trial(&BootState::Idle { installed: None, previous: None, last_outcome: None }), None);
+    assert_eq!(
+        confirm_trial(&BootState::Idle { installed: Some(installed_header()), previous: None, last_outcome: None }),
+        None
+    );
     assert_eq!(confirm_trial(&BootState::Armed { generation: 1, update: staged(1), rollback: None }), None);
 }

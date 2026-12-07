@@ -520,7 +520,7 @@ async fn pump(
                 }
                 info!("ble: [v4] terminal response complete — rebooting");
                 Timer::after_millis(50).await;
-                cortex_m::peripheral::SCB::sys_reset();
+                crate::board::restart();
             }
         }
         // Between iterations, not only when idle. A `GET` streams for as long as the object is

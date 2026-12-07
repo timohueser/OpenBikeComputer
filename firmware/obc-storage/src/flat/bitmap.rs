@@ -19,19 +19,20 @@ pub struct FreeMap {
 }
 
 impl Default for FreeMap {
+    /// A card of no extents, none of them free.
     fn default() -> Self {
-        FreeMap::BLANK
+        FreeMap { words: [u64::MAX; WORDS] }
     }
 }
 
 impl FreeMap {
-    /// A card of no extents, none of them free — what a store serving no catalog has to answer,
-    /// rather than the whole address space.
+    /// Storage for a map that [`reset`](FreeMap::reset) fills before anything reads it; read as a
+    /// map, it would call the whole address space free.
     ///
-    /// A `const` and not only a [`Default`], because a constant expression is copied straight into the
-    /// store being built while `FreeMap::default()` returns 8 KiB through a stack temporary. CI
-    /// measures that frame.
-    pub const BLANK: FreeMap = FreeMap { words: [u64::MAX; WORDS] };
+    /// A `const`, because a constant expression is written straight into the store being built while
+    /// `FreeMap::default()` returns 8 KiB through a stack temporary; CI measures that frame. All
+    /// zero, because that write is then a fill and the image holds no 8 KiB copy of the value.
+    pub const UNSET: FreeMap = FreeMap { words: [0; WORDS] };
 
     /// Every extent of a card with `extents` extents free, and every address above it unavailable.
     pub fn reset(&mut self, extents: u32) {

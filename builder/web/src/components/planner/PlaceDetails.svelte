@@ -6,10 +6,11 @@
     import { kindLabel } from '../../lib/planner/search/presentation';
     import { websiteLabel, websiteLink, phoneNumbers, phoneLink } from '../../lib/planner/contact-links';
     import { placeCategories } from '../../lib/planner/poi-kinds';
+    import { formatHeight } from '../../lib/settings/format';
     import type { Place } from '../../lib/planner/editor';
 
-    /** The details of a place in a map popup: its symbol, its name or the `title` in its place, its kind, its article,
-     * note, contacts and opening hours. */
+    /** The details of a place in a map popup: its symbol, its name or the `title` in its place, its kind and height, its
+     * article, note, contacts and opening hours. */
     let { place, title, aside, error }: {
         place: Place;
         title?: Snippet;
@@ -27,10 +28,10 @@
     <span class="glyph place"><Icon path={placeCategories[place.category].icon} size={16} /></span>
     <div>
         {#if title}{@render title()}{:else}<h2>{place.label}</h2>{/if}
-        <p class="meta kind">{[place.placeKind ? kindLabel(place.placeKind) : placeCategories[place.category].label, place.locality, aside].filter(Boolean).join(' · ')}</p>
+        <p class="meta kind">{[place.placeKind ? kindLabel(place.placeKind) : placeCategories[place.category].label, place.ele !== undefined && formatHeight(place.ele), place.locality, aside].filter(Boolean).join(' · ')}</p>
     </div>
 </header>
-{#if place.description && place.description !== placeCategories[place.category].label}<p class="place-note">{place.description}</p>{/if}
+{#if place.description}<p class="place-note">{place.description}</p>{/if}
 {#if place.openingHours || website || place.website || phones.length || ['shop','food','pharmacy','hotel','bike'].includes(place.category)}
     <ul class="facts">
         {#if place.openingHours}

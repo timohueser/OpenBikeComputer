@@ -56,7 +56,8 @@ captured-fixture, live or manual work is split into separate units. Captured fix
 work gated on `required-features = ["external-fixtures"]`; a missing package fails with the exact
 `obc fixtures sync` command. Physical procedures have no route; they live in their issue.
 Each Monday, `test-weekly.yml` runs the manual iOS suites (the application tests, the companion
-website screenshots and the Release build) and ordinary storage tests with default features.
+website screenshots and the Release build), ordinary storage tests with default features, and every
+fuzz target of `firmware/fuzz` for five minutes.
 
 ## The plan documents
 

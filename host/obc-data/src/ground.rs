@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// The keys of an entry that change what its capture fetches, besides the part of its legend.
-const CAPTURE_KEYS: [&str; 3] = ["protocol", "layer", "field"];
+const CAPTURE_KEYS: [&str; 4] = ["protocol", "layer", "field", "datetime"];
 
 #[derive(Debug, Deserialize)]
 pub struct Ground {
@@ -53,10 +53,10 @@ impl GroundSource {
         self.parts.iter().filter(move |(_, b)| w < b[2] && b[0] < e && s < b[3] && b[1] < n).map(|(part, _)| part)
     }
 
-    /// Whether a capture fetches the source over each box: its protocol is `arcgis-features` or
-    /// `archive-features`.
+    /// Whether a capture fetches the source over each box: it reads a service or an archived national map.
     pub fn per_box(&self) -> bool {
-        matches!(self.protocol(), Some("arcgis-features" | "archive-features"))
+        matches!(self.source.as_str(), "bare-ground-ax" | "cadastre-hr" | "mires-by" | "glc-fcs30d-by")
+            || matches!(self.protocol(), Some("arcgis-features" | "asig-kml" | "bgt-features" | "archive-features"))
     }
 
     /// Whether its capture reads the zip of the `fetch.url` of its source in the archive.

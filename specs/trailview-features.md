@@ -313,10 +313,12 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
       or meets another part of its own there. A culvert part that starts there makes no ford.
     - The crossing of a way tagged `ford` or `bridge=low_water_crossing` with a waterway.
 
-    Only open water counts: water more than the largest `underground_m` of `waterways.json` under
-    the terrain there is underground and has no ford. A road or a track gets these vertices only over
-    water wider than `culvert_width_m`. Over narrower water it takes the culvert's cover of rule 15,
-    tagged as a ford or not. A path tagged `ford=stepping_stones` is no ford and gets no such vertex:
+    Only water near the terrain counts: water more than the largest `underground_m` of
+    `waterways.json` under the terrain there is underground and has no ford, and water more than 8 m
+    over it, such as a reservoir's level over its dry bed, would hold the way past its ground (rule
+    3) and has none either. A road or a track gets these vertices only over water wider than
+    `culvert_width_m`. Over narrower water it takes the culvert's cover of rule 15, tagged as a ford
+    or not. A path tagged `ford=stepping_stones` is no ford and gets no such vertex:
     it keeps its height.
 15. Covers: a road or a track on the ground that crosses a culvert lies at least `cover_m` of the
     waterway's kind in `data/trailview/waterways.json` over the water there. The water of a culvert

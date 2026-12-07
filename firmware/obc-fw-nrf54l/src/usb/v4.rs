@@ -591,7 +591,7 @@ async fn pump(
                 }
                 info!("usb: [v4] terminal response sent — rebooting");
                 Timer::after_millis(50).await;
-                cortex_m::peripheral::SCB::sys_reset();
+                crate::board::restart();
             }
         }
         // Between iterations, not only when idle: a `GET` streams for as long as the object is

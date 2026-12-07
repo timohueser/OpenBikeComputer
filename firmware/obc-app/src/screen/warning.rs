@@ -1,13 +1,16 @@
 //! The dismissable warning notice: the device runs, but something a rider must know is wrong — a
-//! sensor that did not answer the I²C probe, a failed ride-log write, or a failed settings write.
-//! The device stays usable, so this card is advisory and any press dismisses it.
+//! sensor that is not answering, a failed ride-log write, a failed settings write, or a ride that
+//! a fault restart cut.
+//! The device stays usable, so this card is advisory and any press dismisses it: OK holds the
+//! cursor. Each alert is a headline over what it means.
 //!
-//! Alerts coalesce onto one card, and each alert shows once per boot: a dismissed notice does
-//! not nag, but a new alert re-opens the card.
+//! Alerts coalesce onto one card, and each alert shows once until its fault ends: a dismissed
+//! notice does not nag, but a new alert re-opens the card. An alert whose fault ends leaves the
+//! card.
 
 use embedded_graphics::prelude::Point;
 use obc_render::{
-    text::{text_width, Font, TextAlign},
+    text::{Font, TextAlign},
     Surface,
 };
 
@@ -15,8 +18,24 @@ use crate::alert::{Alert, Alerts};
 use crate::card_scheduler::CardPermit;
 use crate::input::Gesture;
 
-use super::vocab::chrome::{card_triangle, title_frame, TITLE_BAR_H};
+use super::vocab::chrome::{at_cap, card_triangle, fit_font, line_count, lines_at_caps, title_frame};
+use super::vocab::rows::{action_row, row_rect, Guard, ROW_ONE};
 use super::{palette, Ctx, Render, Transition};
+
+/// The cap top of the first headline, and of a lone one, which sits higher on the empty card.
+const FIRST_CAP: i32 = 53;
+const LONE_CAP: i32 = 97;
+/// The pitch of the lines of a notice, the tighter pitch of a stack that passes `LAST_CAP`, the
+/// space between two notices, and the space a hairline between them takes instead.
+const LINE_PITCH: i32 = 24;
+const TIGHT_PITCH: i32 = 21;
+const NOTICE_GAP: i32 = 6;
+const RULE_GAP: i32 = 24;
+/// The OK button, and the lowest cap top a line may take above it.
+const OK_TOP: i32 = 267;
+const LAST_CAP: i32 = 245;
+/// The text's left edge.
+const TEXT_X: i32 = 18;
 
 #[derive(Debug)]
 pub struct WarningScreen {
@@ -38,6 +57,10 @@ impl WarningScreen {
         self.alerts.raise(alerts);
     }
 
+    pub(crate) fn remove(&mut self, alerts: Alerts) {
+        self.alerts = self.alerts.without(alerts);
+    }
+
     pub fn handle(&mut self, g: Gesture, _cx: &mut Ctx) -> Transition {
         match g {
             Gesture::Press | Gesture::Back => Transition::Pop,
@@ -51,83 +74,79 @@ impl WarningScreen {
         // The copy is English and not in the message catalog on purpose: a hardware diagnostic
         // must read the same in every language build, and the sensor names must match the sheets.
         title_frame(cv, w, h, "WARNING", "");
+        card_triangle(cv, Point::new(w - 32, 20), 10);
 
-        card_triangle(cv, Point::new(w / 2, TITLE_BAR_H + 46), 22);
-
-        let line = Font::Body.line_height() as i32;
-        let mut y = h * 36 / 100;
-
-        let sensors = [(Alert::NoGps, "GPS"), (Alert::NoAltimeter, "Altimeter"), (Alert::NoCompass, "Compass")];
-        if sensors.iter().any(|&(alert, _)| self.alerts.contains(alert)) {
-            cv.text("Not detected:", Point::new(w / 2, y), Font::Body, TextAlign::Center, INK);
-            y += line + 4;
-            for (i, (alert, name)) in sensors.into_iter().enumerate() {
-                if self.alerts.contains(alert) {
-                    cv.text(name, Point::new(w / 2, y), Font::Body, TextAlign::Center, WARNING);
-                    let gc = glyph_anchor(w, y, name, Font::Body);
-                    match i {
-                        0 => glyph_gps_fan(cv, gc, WARNING),
-                        1 => glyph_altimeter(cv, gc, WARNING),
-                        _ => super::menu::draw_needle(cv, gc, 45.0, 5.0, 2.0),
-                    }
-                    y += line + 2;
+        // The text may run to the frame's inner edge.
+        let room = w - TEXT_X - 10;
+        let notices = self.notices();
+        let widest = notices.iter().map(|(head, _)| *head).max_by_key(|head| head.len()).unwrap_or("");
+        let head_font = fit_font(widest, room, &[Font::Body, Font::Label]);
+        let lines = |sub: &str| 1 + line_count(sub, room, Font::Label);
+        let count: i32 = notices.iter().map(|(_, sub)| lines(sub)).sum();
+        let between = notices.len().saturating_sub(1) as i32;
+        let last_cap = |pitch: i32, gap: i32| FIRST_CAP + (count - 1) * pitch + between * gap;
+        // Hairlines part the notices while they fit with them; a stack that passes the floor
+        // closes up.
+        let ruled = last_cap(LINE_PITCH, NOTICE_GAP + RULE_GAP) <= LAST_CAP;
+        let pitch = if last_cap(LINE_PITCH, NOTICE_GAP) <= LAST_CAP { LINE_PITCH } else { TIGHT_PITCH };
+        let mut cap = if notices.len() == 1 { LONE_CAP } else { FIRST_CAP };
+        for (i, (head, sub)) in notices.iter().enumerate() {
+            if i > 0 {
+                cap += NOTICE_GAP;
+                if ruled {
+                    cv.hline(TEXT_X, cap + RULE_GAP / 2 - 9, room, RULE);
+                    cap += RULE_GAP;
                 }
             }
-            y += line / 2;
+            at_cap(cv, head, TEXT_X, cap, head_font, TextAlign::Left, INK);
+            let n = lines(sub) - 1;
+            let caps: heapless::Vec<i32, 3> = (1..=n.min(3)).map(|k| cap + k * pitch).collect();
+            lines_at_caps(cv, sub, TEXT_X, &caps, room, Font::Label, SUBTEXT);
+            cap += (n + 1) * pitch;
         }
 
-        // Keep these lines short: the copy-fit gate holds a centred Body line to 16 characters.
-        // The most severe line first: with storage latched off, every other advisory is downstream
-        // of it.
-        if self.alerts.contains(Alert::StorageLost) {
-            cv.text("Storage stopped", Point::new(w / 2, y), Font::Body, TextAlign::Center, WARNING);
-            y += line + 2;
-            cv.text("Check the card", Point::new(w / 2, y), Font::Label, TextAlign::Center, SUBTEXT);
-            y += line + line / 2;
-        }
-
-        // The headline is in the warning colour: this is data loss, not only a slowdown. A failed
-        // write now and an incomplete log found at boot read the same to the rider.
-        if self.alerts.contains(Alert::RecordingFailed) || self.alerts.contains(Alert::RideRecoveredIncomplete) {
-            cv.text("Recording error", Point::new(w / 2, y), Font::Body, TextAlign::Center, WARNING);
-            y += line + 2;
-            cv.text("Log incomplete", Point::new(w / 2, y), Font::Label, TextAlign::Center, SUBTEXT);
-            y += line + line / 2;
-        }
-
-        if self.alerts.contains(Alert::SettingsNotSaved) {
-            cv.text("Settings unsaved", Point::new(w / 2, y), Font::Body, TextAlign::Center, WARNING);
-            y += line + 2;
-            cv.text("Retrying write", Point::new(w / 2, y), Font::Label, TextAlign::Center, SUBTEXT);
-        }
+        // Any press dismisses the card, so OK always holds the cursor.
+        action_row(cv, row_rect(OK_TOP, w, ROW_ONE), "OK", None, true, true, Guard::Press, 0.0);
     }
-}
 
-/// Half-width of a leading glyph's 12 px cell, and the gap to the first character of its line.
-const GLYPH_HALF: i32 = 6;
-const GLYPH_GAP: i32 = 4;
-
-/// The centre of a line's leading glyph: left of the centred `name`, on the row's cap height.
-fn glyph_anchor(w: i32, y: i32, name: &str, font: Font) -> Point {
-    Point::new(w / 2 - text_width(name, font) as i32 / 2 - GLYPH_GAP - GLYPH_HALF, y + font.cap_mid() as i32)
-}
-
-/// The GPS signal fan: an emitter dot with two quarter arcs. The arcs are stepped points,
-/// because the canvas has no arc primitive.
-fn glyph_gps_fan(cv: &mut impl Surface, c: Point, color: u16) {
-    let o = Point::new(c.x - 5, c.y + 5);
-    cv.disc(o, 1, color);
-    for r in [5.0f32, 9.0] {
-        let steps = (r * 2.0) as i32; // two points per px of radius keep the arc contiguous
-        for k in 0..=steps {
-            let a = core::f32::consts::FRAC_PI_2 * k as f32 / steps as f32;
-            let p = Point::new(o.x + (libm::cosf(a) * r + 0.5) as i32, o.y - (libm::sinf(a) * r + 0.5) as i32);
-            cv.disc(p, 0, color);
+    /// Each raised alert as a headline over what it means, the most severe first: with storage
+    /// latched off, every other advisory is downstream of it.
+    fn notices(&self) -> heapless::Vec<(&'static str, heapless::String<40>), 6> {
+        let mut out = heapless::Vec::new();
+        let on = |alert| self.alerts.contains(alert);
+        let mut push = |head, sub: &str| {
+            let _ = out.push((head, heapless::String::try_from(sub).unwrap_or_default()));
+        };
+        if on(Alert::StorageLost) {
+            push("Storage stopped", "Check the card");
         }
+        // A failed write now and an incomplete log found at boot read the same to the rider.
+        if on(Alert::RecordingFailed) || on(Alert::RideRecoveredIncomplete) {
+            push("Recording error", "Log incomplete");
+        }
+        if on(Alert::Restarted) {
+            push("Restarted", "After an error. Your ride continues.");
+        }
+        if on(Alert::RouteNotRestored) {
+            push("Route not restored", "Select it again");
+        }
+        if on(Alert::SettingsNotSaved) {
+            push("Settings unsaved", "Retrying write");
+        }
+        let sensors = [(Alert::NoGps, "GPS"), (Alert::NoAltimeter, "Altimeter"), (Alert::NoCompass, "Compass")];
+        let mut names: heapless::String<32> = heapless::String::new();
+        let mut missing = sensors.iter().filter(|&&(alert, _)| on(alert)).map(|&(_, name)| name).peekable();
+        let first = missing.next();
+        let several = missing.peek().is_some();
+        for name in first.into_iter().chain(missing) {
+            let _ = names.push_str(if names.is_empty() { "" } else { ", " });
+            let _ = names.push_str(name);
+        }
+        match first {
+            Some(_) if several => push("Sensors missing", &names),
+            Some(one) => push(one, "Not detected"),
+            None => {}
+        }
+        out
     }
-}
-
-/// The altimeter's filled climb triangle, shrunk to the glyph cell.
-fn glyph_altimeter(cv: &mut impl Surface, c: Point, color: u16) {
-    cv.triangle(Point::new(c.x - 5, c.y + 5), Point::new(c.x + 5, c.y + 5), Point::new(c.x, c.y - 5), color);
 }

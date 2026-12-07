@@ -18,6 +18,7 @@ works: <https://openbikecomputer.com/>.
 | Platform | `obc-display` (draw targets, the LS021 row diff and wire bits), `obc-platform` (board adapters, sound), `obc-sensors` (chip decoders), `obc-storage` (the flat store on the raw card) |
 | App | `obc-app`: the device core. `build.rs` generates the texts from `i18n/*.toml`. |
 | Standalone roots | [`obc-fw-nrf54l`](obc-fw-nrf54l/README.md) (the board image), [`obc-boot`](obc-boot/README.md), [`obc-sensor-sim`](obc-sensor-sim/README.md) |
+| Fuzzing | [`fuzz`](fuzz/README.md): one target for each parser of outside bytes. A standalone root on nightly that `obc fmt`, `obc check` and CI leave out. |
 
 `obc-app/src` is one crate with several subsystems. The file names do not show the grouping:
 
@@ -32,7 +33,7 @@ works: <https://openbikecomputer.com/>.
 | Edges | `sensors`, `ble`, `dfu` |
 
 In `obc-fw-nrf54l`, the drivers are `vendor/` and, in `src/`, `ble/`, `usb/`, `flpr/`,
-`semmc.rs`, `ls021_flpr.rs`, `com.rs`, `sensors.rs`, `buzzer.rs`, `panel_power.rs`,
+`semmc.rs`, `ls021_flpr.rs`, `com.rs`, `sensors.rs`, `sensor_bus.rs`, `buzzer.rs`, `panel_power.rs`,
 `flpr_mux.rs`, `card_io.rs` and `board.rs`. The rest is glue: the tasks in `main.rs`, the shared RAM block
 (`arena.rs`), the one task that writes to the card, and the settings in RRAM.
 
@@ -121,13 +122,17 @@ and resets into `obc-boot` ([its README](obc-boot/README.md) has the LED codes).
   are never arms. Peak View gives the block back on Back.
 - The display coprocessor (FLPR) is shared in time between the panel scan and the card host.
   Never stop it in the middle of a scan or switch it in the middle of a transfer.
+- Reset the board through `board::reset()`, never `SCB::sys_reset()` directly: a soft reset
+  needs constant-latency mode first (nRF54LM20A anomaly 63), or part of the device can stay
+  not reset.
 - The bootloader is flashed once and never updated. So the OBCU header stays at version 1: a
   new field would brick every device in the field. The armer in the app checks the signature.
 - `obc-dfu/keys/obcu-release.pub` is still the test key. [`obc-dfu/keys/README.md`](obc-dfu/keys/README.md)
   has the rotation that is owed before the first real release.
 - The settings blob in RRAM (`obc-app/src/settings.rs`) is the one format with users in the
   field. Its versioned codec stays; it may become simpler, never go. Its layout is the row
-  order of `settings_table.rs`.
+  order of `settings_table.rs`. The record ring that holds it (`obc-app/src/settings_ring.rs`)
+  belongs to the same format: a change to the ring loses every device's settings once.
 - The Bluetooth host (`trouble-host`) gets no logging feature: its logs would hold bond keys.
   cargo-deny holds this (`tools/licenses/board-features.toml`).
 - A new workspace crate goes in one group of `tools/dependency_rules.json`, or

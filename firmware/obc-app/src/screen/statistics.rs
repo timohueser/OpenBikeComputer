@@ -20,7 +20,7 @@ use crate::Msg;
 use super::vocab::band::ElevationBand;
 use super::vocab::chrome::title_frame;
 use super::vocab::fmt::{dashes, write_distance_coarse};
-use super::vocab::tiles::{category_tile, graph_field, tile, waypoint_panel, zone_tile, GraphBlock};
+use super::vocab::tiles::{card, category_tile, graph_field, tile, waypoint_panel, zone_tile};
 use super::{palette, ClimbScreen, Ctx, MapScreen, Render, Screen, ScreenTick, Transition};
 
 /// Cursor scrub per Up/Down step, as a fraction of the whole route.
@@ -334,19 +334,20 @@ impl StatisticsScreen {
             let cell = placed.field.cell(&cx);
             let tile_w = if placed.field.span() == 2 { chart_w } else { col_w };
             let area = rect(x, y, tile_w, row_h);
-            // A `Next: <category>` tile puts the category icon in front of its caption, which moves
-            // the caption, so it has its own drawer. An effort tile with a zone takes its tint.
+            // A `Next: <category>` tile puts the category icon in front of its caption, and a waypoint
+            // tile puts its name over the distance. An effort tile with a zone takes its tint.
             match (placed.field.graph(), placed.field.category(), cell.zone) {
                 (Some(m), ..) => {
                     let limit = m.limit(rx.settings.effort_limits());
                     let history = rx.recorder.effort().history(m);
-                    graph_field(cv, area, GraphBlock::Live, &cell.caption, &cell.value, cell.zone, history, m, limit);
+                    graph_field(cv, area, &cell.caption, &cell.value, cell.zone, history, m, limit);
                 }
                 (None, Some(cat), _) => {
-                    category_tile(cv, area, cat, &cell.caption, &cell.value, PARCHMENT_SHADE, SUBTEXT, INK);
+                    cv.round(area, 5, PARCHMENT_SHADE);
+                    category_tile(cv, area, Some(cat), &cell.caption, &cell.value, PARCHMENT_SHADE, SUBTEXT, INK);
                 }
                 (None, None, Some(zone)) => zone_tile(cv, area, &cell.caption, &cell.value, zone),
-                (None, None, None) => tile(
+                (None, None, None) if cell.value_align == TextAlign::Right => tile(
                     cv,
                     area,
                     &rx.marquee,
@@ -358,6 +359,10 @@ impl StatisticsScreen {
                     SUBTEXT,
                     INK,
                 ),
+                (None, None, None) => {
+                    cv.round(area, 5, PARCHMENT_SHADE);
+                    card(cv, area, &cell.value, cell.unit, &cell.caption, cell.arrow, INK, INK);
+                }
             }
         }
     }

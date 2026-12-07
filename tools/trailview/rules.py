@@ -185,7 +185,7 @@ def tables(materials):
         "patches": entries(obj({"on": ground_names(materials), "colour": paint, "share": number(0, 1), "size_m": number(0.1, 100),
                                 "form": one_of("blotches", "dots")})),
         "turf": one_of(*materials["materials"]),
-        "materials": each(materials["materials"], obj({"colour": paint, "satellite": number(0, 1), "stones": number(0, 1),
+        "materials": each(materials["materials"], obj({"colour": paint, "satellite": number(0, 1), "mosaic": number(0, 1), "stones": number(0, 1),
                                                        "clumps": number(0, 1)})),
         "lithology": each(materials["lithologies"][1:], obj({"colour": colour, "banded": one_of(True)})),
         "bare_luma": lambda v, p: listed(number(0, 1), 4)(v, p) if isinstance(v, list) else number(0, 1)(v, p),
@@ -209,7 +209,7 @@ def tables(materials):
     })
     ground = obj({
         "model": text, "latin": text, "on": ground_names(materials), "off": ground_names(materials), "height": listed(number(0, 50), 2),
-        "share": number(0, 1), "own": one_of(True), "clumped": one_of(True, False),
+        "share": number(0, 1), "own": one_of(True, False), "clumped": one_of(True, False),
     })
     herd = obj({"model": text, "latin": text, "groups": number(1, 100), "size": listed(number(1, 1000), 2),
                 "on": ground_names(materials)})
@@ -282,6 +282,11 @@ def vocabulary_problems(vocabulary, models=MODELS):
         if "tags" in entry:
             tag = lambda v, p: [] if isinstance(v, str) and re.fullmatch(r"[a-z]+(-[a-z]+)*", v) else wrong(p, f"{said(v)} is not a tag")
             out += [f"materials.json: {problem}" for problem in listed(tag)(entry["tags"], f"materials[{i}].tags")]
+    for i, entry in enumerate(vocabulary["lithologies"]):
+        if "hardness" not in entry:
+            out.append(f"materials.json: lithologies[{i}] has no hardness")
+        out += [f"materials.json: {problem}" for share in ("hardness", "shows") if share in entry
+                for problem in number(0, 1)(entry[share], f"lithologies[{i}].{share}")]
     for key in ("materials", "lithologies"):
         ids = [entry["id"] for entry in vocabulary[key]]
         out += [f"materials.json: {key}[{i}].id: {id_} is also {key}[{ids.index(id_)}]" for i, id_ in enumerate(ids) if ids.index(id_) != i]
@@ -289,7 +294,8 @@ def vocabulary_problems(vocabulary, models=MODELS):
 
 
 # The keys that each protocol of a ground source reads.
-NEEDS = {"vector": ("field",), "arcgis-features": ("field",), "archive-features": ("layer", "field")}
+NEEDS = {"vector": ("field",), "arcgis-features": ("field",), "bgt-features": ("field", "datetime"),
+         "asig-kml": ("layer", "field"), "archive-features": ("layer", "field")}
 
 
 def ground_problems(ground, ids):
@@ -299,13 +305,16 @@ def ground_problems(ground, ids):
     from .. import data_registry
 
     def source(v, p):
-        return [] if v in data_registry.SOURCES else wrong(p, f"{said(v)} is not a source of data/sources.toml")
+        return [] if isinstance(v, str) and v in data_registry.SOURCES else wrong(p, f"{said(v)} is not a source of data/sources.toml")
 
     def needs(keys, check):
         return lambda v, p: check(v, p) + [f"{p}: has no {key}" for key in keys if isinstance(v, dict) and key not in v]
 
     def lower(v, p):
         return text(v, p) or ([] if v == v.lower() else wrong(p, f"{said(v)} is not lowercase, as a word matches"))
+
+    def mask_value(v, p):
+        return [] if type(v) is int and 0 < v < 1 << 16 else wrong(p, "expected a nonzero 16-bit pixel value")
 
     def legend(name):
         def check(v, p):
@@ -329,20 +338,31 @@ def ground_problems(ground, ids):
     for layer, name, names in (("material", material, "materials"), ("lithology", lithology, "lithologies")):
         entry = needs(("source", "protocol", "combine", "legend"), obj({
             "source": source, "protocol": one_of(*sources.PROTOCOLS), "layer": text, "field": text, "member": text,
-            "px_m": positive, "values": entries(text), "parts": part_bounds,
+            "datetime": text, "px_m": positive, "values": entries(text), "parts": part_bounds, "on": listed(name),
+            "mask": needs(("source", "values"), obj({"source": source, "values": listed(mask_value)})),
             "combine": one_of(*sources.COMBINES), "reach_m": positive, "survey": text, "about": text, "legend": legend(name)}))
         spec = ground.get(layer, {})
         out += obj({"about": text, "refines": each(ids[names], listed(name)),
                     "sources": lambda v, p: []})(spec, layer)
+        earlier_rasters = set()
         for i, found in enumerate(spec.get("sources", [])):
             at = f"{layer}.sources[{i}]"
             out += (heath if layer == "material" and "rule" in found else entry)(found, at)
             protocol, fetch = found.get("protocol"), data_registry.SOURCES.get(found.get("source"), {}).get("fetch", {})
+            if "on" in found and "rule" not in found and (
+                    found.get("combine") != "authority" or "survey" in found or "reach_m" in found):
+                out.append(f"{at}.on: only a stand-alone authority can restrict the materials it replaces")
+            if "mask" in found and (protocol != "raster" or not isinstance(found["mask"], dict)
+                                    or not isinstance(found["mask"].get("source"), str)
+                                    or found["mask"].get("source") not in earlier_rasters):
+                out.append(f"{at}.mask: expected an earlier raster source in this layer")
+            if protocol == "raster":
+                earlier_rasters.add(found.get("source"))
             for key in NEEDS.get(protocol, ()):
                 if key not in found:
                     out.append(f"{at}: has no {key}, which the protocol {protocol} needs")
-            if "parts" in found and (protocol != "vector" or "{part}" not in fetch.get("url", "")):
-                out.append(f"{at}.parts: expected a vector source with a {{part}} URL template")
+            if "parts" in found and (protocol not in ("vector", "raster") or "{part}" not in fetch.get("url", "")):
+                out.append(f"{at}.parts: expected a vector or raster source with a {{part}} URL template")
             if "reach_m" in found and protocol not in sources.VECTOR:
                 out.append(f"{at}.reach_m: only a vector source reaches")
             if "values" in found and protocol != "raster":
