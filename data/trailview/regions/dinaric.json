@@ -11,26 +11,26 @@
   "grade": { "light": [0.01, 0.004, -0.008], "shadow": [0.003, -0.004, 0.004], "saturation": 0.94 },
   "ramps": {
    "grass": {
-    "spring": ["#86945a", "#6e8a46", "#5a7e3a"],
+    "spring": ["#7e9a52", "#649044", "#548638"],
     "summer": ["#a2925a", "#8a8a4e", "#66803e"],
     "autumn": ["#a8946a", "#928a5c", "#7c7e4c"]
    }
   },
   "materials": {
    "rough-grass": {
-    "colour": { "winter": "#7a7252", "spring": "#7c8a4e", "summer": "#9a8a52", "autumn": "#9c8a5a" },
+    "colour": { "winter": "#7a7252", "spring": "#6e8e44", "summer": "#9a8a52", "autumn": "#9c8a5a" },
     "satellite": 0.25
    },
    "heath": {
-    "colour": { "winter": "#665a48", "spring": "#6a7c42", "summer": "#7c7048", "autumn": "#86704c" },
+    "colour": { "winter": "#665a48", "spring": "#648040", "summer": "#7c7048", "autumn": "#86704c" },
     "satellite": 0.35
    },
    "grassland": {
-    "colour": { "winter": "#72704c", "spring": "#74864a", "summer": "#808a4c", "autumn": "#948454" },
+    "colour": { "winter": "#72704c", "spring": "#6a8c44", "summer": "#808a4c", "autumn": "#948454" },
     "satellite": 0.3
    },
    "pasture": {
-    "colour": { "winter": "#6e6c4a", "spring": "#728646", "summer": "#7e884a", "autumn": "#948250" },
+    "colour": { "winter": "#6e6c4a", "spring": "#688a42", "summer": "#7e884a", "autumn": "#948250" },
     "satellite": 0.3,
     "mosaic": 1
    },
