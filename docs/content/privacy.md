@@ -47,9 +47,7 @@ legal basis is Art. 6(1)(f) GDPR. The legitimate interest is a working website t
 protected against attacks. The website cannot be opened without transmitting the IP address.
 
 The Worker writes no access data: its logs and traces at Cloudflare are switched off. The
-controller does not analyze Cloudflare access logs and receives no visitor statistics. To limit
-misuse, Cloudflare counts the requests of each IP address for up to 60 seconds and keeps a
-request that it blocks, as in section 7.1.
+controller does not analyze Cloudflare access logs and receives no visitor statistics.
 
 ## 4. Transfers to the USA
 

@@ -49,8 +49,7 @@ der IP-Adresse kann die Website nicht abgerufen werden.
 
 Der Worker schreibt keine Zugriffsdaten: Seine Protokolle und Traces bei Cloudflare sind
 ausgeschaltet. Der Verantwortliche wertet keine Zugriffsprotokolle von Cloudflare aus und erhält
-keine Besucherauswertungen. Zum Schutz vor Missbrauch zählt Cloudflare die Anfragen jeder
-IP-Adresse für bis zu 60 Sekunden und speichert eine gesperrte Anfrage wie in Abschnitt 7.1.
+keine Besucherauswertungen.
 
 ## 4. Übermittlungen in die USA
 
