@@ -96,6 +96,10 @@ twelve minutes; every other 4xx is refused at once with its body. A 404 is absen
 only where the registry says a name is arithmetic, such as a grid square outside its state. A WCS
 2.0.1 request is clipped to the envelope `DescribeCoverage` states; a subset outside it is refused.
 
+A `TiledService` row's `gap` paces its requests across all blocks of a prepare, by a file lock in
+the shared folder; `fr` sets it, for IGN's stated limit. A source that overrides `request` skips
+that pace unless it passes `wait_turn` to `http_get` as `turn`.
+
 ## Sources
 
 `SOURCES` in `ingest/sources/__init__.py` is the registry: each row holds its key, country,

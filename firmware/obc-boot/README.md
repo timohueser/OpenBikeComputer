@@ -43,7 +43,7 @@ cargo run --release        # or, from the repo root: obc flash-boot
 The board runner (`obc board run|download`) writes the failed-boot word with count 0 before each
 flash, so a flashed image boots at entry 1; a bare `probe-rs` flash counts on.
 
-A power cycle then shows one short LED0 blink, and the app boots. If a flash fails, keep the
+A power cycle then shows one short LED1 blink, and the app boots. If a flash fails, keep the
 output and run `obc board doctor` before the next attempt; see the
 [board connection guide](../obc-fw-nrf54l/README.md#board-connection-and-recovery).
 
@@ -81,7 +81,7 @@ probe-rs attach --chip nRF54LM20A --non-interactive --no-catch-reset --no-catch-
     target/thumbv8m.main-none-eabihf/release/obc-boot
 ```
 
-## LED codes (LED0 — the bootloader's entire UI)
+## LED codes (LED1, P1.25 — the bootloader's entire UI)
 
 | Pattern | Meaning |
 | :-- | :-- |
