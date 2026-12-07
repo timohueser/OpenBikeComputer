@@ -1,0 +1,6 @@
+name = "TrailView aegean: Sithonia"
+kind = "box"
+# west, south, east, north
+box = [23.75, 39.9, 24.15, 40.2]
+countries = ["GR"]
+time_zone = "Europe/Athens"
