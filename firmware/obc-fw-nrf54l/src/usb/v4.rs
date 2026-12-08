@@ -66,7 +66,7 @@ const ADMISSION_WINDOW: Duration = Duration::from_millis(250);
 /// transfer after [`STALL_TIMEOUT_MS`] without a byte; the extra second lets it go first.
 const STAGE_LOOK: Duration = Duration::from_millis(STALL_TIMEOUT_MS as u64 + 1_000);
 
-/// A word-aligned buffer. Each of this plane's three buffers is one, for the reason on it.
+/// A word-aligned buffer. Every buffer of this plane is one, for the reason on it.
 #[repr(C, align(4))]
 struct Aligned<const N: usize>([u8; N]);
 
