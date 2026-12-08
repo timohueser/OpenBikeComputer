@@ -1,0 +1,6 @@
+name = "TrailView pindus: Tomorr"
+kind = "box"
+# west, south, east, north
+box = [19.92, 40.48, 20.36, 40.90]
+countries = ["AL"]
+time_zone = "Europe/Tirane"
