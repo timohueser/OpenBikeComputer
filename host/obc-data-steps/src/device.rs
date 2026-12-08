@@ -1408,8 +1408,8 @@ pub(crate) mod tests {
         stored(&store, "terrain", &pinned, &[], &[(MANIFEST.into(), manifest)]);
         let listed = map_steps(&root(), &inputs, &regions, &store).unwrap();
         assert_eq!(listed.notes, [note]);
-        let update = changes::update(&Store::at(temp.0.join("empty")), &listed.steps, &release, &Newer::new(), &[]);
-        let update = update.unwrap();
+        let empty = Store::at(temp.0.join("empty"));
+        let update = changes::update(&empty, &listed.steps, &release, &Newer::new(), &[], &[]).unwrap();
         let terrain: BTreeSet<&str> =
             builds(&update.plan).into_iter().filter(|step| step.starts_with("device/terrain/")).collect();
         assert_eq!(terrain, ["device/terrain/0037-0032"].into(), "the leaf without a Swiss tile is kept");

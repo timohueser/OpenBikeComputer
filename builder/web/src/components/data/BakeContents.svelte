@@ -21,6 +21,8 @@
         day,
         serves,
         changeDay,
+        keep,
+        changeKeep,
         sources,
         locked,
         change,
@@ -38,6 +40,9 @@
         /** What the destination serves of the road data, as a sentence. */
         serves: string | null;
         changeDay: (day: string) => void;
+        /** Whether the terrain and the 3D view stay as the destination serves them; `null` hides the choice. */
+        keep: boolean | null;
+        changeKeep: (keep: boolean) => void;
         /** `null` until `obc data sources` answers. */
         sources: SourceRow[] | null;
         locked: string | null;
@@ -121,7 +126,7 @@
 </div>
 
 {#if day !== null}
-    <div class="day">
+    <div class="field">
         <label>
             <b>Road data day</b>
             <!-- A day's extract comes after the day ends. -->
@@ -129,6 +134,13 @@
         </label>
         {#if serves}<span class="soft">{serves}</span>{/if}
     </div>
+{/if}
+{#if keep !== null}
+    <!-- An update of only some layers keeps every other layer anyway. -->
+    <label class="field">
+        <input type="checkbox" checked={keep} disabled={extra.some(([flag]) => flag === "--only")} onchange={(event) => changeKeep(event.currentTarget.checked)} />
+        <b>{on.includes("trailview") ? "Leave the 3D view and terrain as they are" : "Leave the terrain as it is"}</b>
+    </label>
 {/if}
 {#if !on.length}<p class="soft">Switch on what to bake.</p>{/if}
 {#if blocked.length}
@@ -193,13 +205,14 @@
     .about {
         color: var(--ink-soft);
     }
-    .day {
+    .field {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 6px 16px;
     }
-    .day label {
+    .field label,
+    label.field {
         display: flex;
         align-items: center;
         gap: 10px;

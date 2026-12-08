@@ -10,10 +10,9 @@ use obc_map_core::grid::CellId;
 use planner_router_build::grid::{mercator, tile_bounds};
 use serde_json::json;
 
-use super::{snapshot, whole, TERRAIN_OSM};
+use super::whole;
 use crate::device::{invalid, Models};
 use crate::readers::{self, WEB_PLANNER};
-use crate::region_sources::{Selection, OSM};
 use crate::{functions, python};
 
 /// The terrain of the maps and of TrailView: its format is that of the terrain tiles of
@@ -21,51 +20,20 @@ use crate::{functions, python};
 pub static PLANNER_TERRAIN: Layer =
     Layer { revision: 5, ..whole("planner/terrain", 2, &[&WEB_PLANNER, &readers::PLANNER_TRAILVIEW_FEATURES]) };
 
-pub(super) fn shapes(
-    inputs: &Inputs,
-    store: &Store,
-    selection: &Selection,
-    wanted: &mut Vec<Wanted>,
-) -> Result<(Vec<Step>, Option<Input>), Unplanned> {
-    // One step per area, so that each area keeps its own version; more than one area merge as
-    // `planner/osm` does.
-    let mut shapes = Vec::new();
-    for source in &selection.sources {
-        let extract = snapshot(inputs, store, TERRAIN_OSM, vec![("area".into(), source.id.clone())], wanted)?;
-        shapes.push(Step {
-            layer: &OSM,
-            name: format!("planner/{TERRAIN_OSM}/{}", source.id),
-            inputs: vec![extract],
-            options: json!({"path": "source.osm.pbf"}),
-            outputs: vec!["source.osm.pbf".into()],
-            run: Run::Rust(&obc_data::engine::PASS),
-            client: Client::None,
-        });
-    }
-    let osm = match shapes.as_slice() {
-        [] => None,
-        [area] => Some(Input::step(&area.name)),
-        _ => {
-            let merged = crate::region_sources::combined(&format!("planner/{TERRAIN_OSM}"), &shapes);
-            let input = Input::step(&merged.name);
-            shapes.push(merged);
-            Some(input)
-        }
-    };
-    Ok((shapes, osm))
-}
-
 pub(super) fn step(
     coverage: [f64; 4],
     terrain_areas: &[[f64; 4]],
     heights: Vec<Input>,
     reference: Option<&Step>,
-    osm: Option<Input>,
 ) -> Step {
     Step {
         layer: &PLANNER_TERRAIN,
         name: "planner/terrain".into(),
-        inputs: heights.into_iter().chain(reference.map(|step| Input::step(&step.name))).chain(osm).collect(),
+        inputs: heights
+            .into_iter()
+            .chain(reference.map(|step| Input::step(&step.name)))
+            .chain([Input::step(crate::region_sources::MERGED)])
+            .collect(),
         options: json!({"bounds": coverage, "areas": terrain_areas, "attribution": attribution(GLO30), "osm_attribution": attribution("osm-planet")}),
         outputs: vec!["terrain.mbtiles".into()],
         run: Run::Rust(&functions::PLANNER_TERRAIN),
@@ -179,10 +147,9 @@ pub(super) fn zoom_10_neighbourhood([west, south, east, north]: [f64; 4]) -> [f6
 mod tests {
     use super::*;
     use crate::device::tests::{root, temp};
-    use crate::planner::fixtures::{inputs, regions, store, terrain_keys, AREA};
+    use crate::planner::fixtures::{inputs, regions, store, AREA};
     use crate::planner::Planner;
     use obc_data::product::Product;
-    use obc_data::sources::embedded;
 
     #[test]
     fn the_terrain_and_the_routing_read_the_mean_tiles_of_terrain_in_their_bounds() {
@@ -228,22 +195,5 @@ mod tests {
         };
         assert!(error.contains("no GLO-30 bias of `ch`"), "{error}");
         assert!(error.ends_with("--box 8.10,46.75,8.30,46.95 --dry-run"), "{error}");
-    }
-
-    /// The terrain reads `terrain-osm`, whose policy is `manual`: after a newer extract of
-    /// `geofabrik-extracts`, the OSM of the planner has a new key and the terrain keeps its key.
-    #[test]
-    fn a_newer_extract_does_not_bake_the_terrain_again() {
-        assert_eq!(embedded(TERRAIN_OSM).refresh, obc_data::sources::Refresh::Manual);
-        let temp = temp("planner-pinned-osm");
-        let store = store(&temp, &["2026-10-01"]);
-        let before = terrain_keys(&store, AREA, &regions());
-        let area = [("area".to_string(), AREA.to_string())];
-        crate::device::tests::extracted(&store, "2026-10-08", &area, &format!("{AREA}-2026-10-08.osm.pbf"));
-        let after = terrain_keys(&store, AREA, &regions());
-        let osm = "planner/source/europe/test";
-        assert_ne!(before[osm], after[osm], "the OSM reads the newer extract");
-        assert!(before["planner/terrain"].is_some(), "the terrain has a key");
-        assert_eq!(before["planner/terrain"], after["planner/terrain"], "the terrain keeps its extract");
     }
 }

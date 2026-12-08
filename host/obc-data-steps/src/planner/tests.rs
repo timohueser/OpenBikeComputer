@@ -4,7 +4,7 @@ use planner_router_build::step;
 use super::*;
 use crate::device::tests::{fetched, root, temp};
 use crate::device::{Device, EXTRACTS};
-use crate::planner::fixtures::{inputs, regions, resolved, store, terrain_keys, AREA, OPTIONAL};
+use crate::planner::fixtures::{inputs, regions, resolved, store, AREA, OPTIONAL};
 
 fn tiles(input: &Input) -> Vec<&str> {
     let Input::Snapshot { params, .. } = input else { panic!("not a snapshot") };
@@ -59,7 +59,6 @@ fn multiple_areas_keep_each_request_and_use_the_union_bounds() {
             },
         )
         .unwrap();
-    crate::device::tests::stored(&store, TERRAIN_OSM, "2026-10-02", &area, &[(name.into(), bytes.to_vec())]);
     let region = parse_region("ride", "name='Ride'\nkind='geofabrik'\nareas=['europe/test','europe/second']\ncountries=['DE']\ntime_zone='Europe/Berlin'\n").unwrap();
     let (inputs, regions) = (inputs("ride", &[]), Regions::new(vec![region]).unwrap());
     let steps = Planner.steps_with_tool(&root(), &inputs, &regions, &store, Ok(())).unwrap().steps;
@@ -90,18 +89,13 @@ fn multiple_areas_keep_each_request_and_use_the_union_bounds() {
     let routing = steps.iter().find(|step| step.name == "planner/routing").unwrap();
     assert_eq!(routing.options["bounds"], json!([7.79, 47.99, 7.85, 48.02]));
     assert_eq!(inputs.requests.borrow().iter().filter(|(source, _)| source == EXTRACTS).count(), 2);
-    // The terrain reads the merge of the extract of each area, each through a step of its own.
-    let step = |name: &str| steps.iter().find(|step| step.name == name).unwrap();
-    let reads = |name: &str| {
-        let names = step(name).inputs.iter().filter_map(|input| match input {
-            Input::Step { name, .. } => Some(name.as_str()),
-            Input::Snapshot { .. } => None,
-        });
-        names.collect::<Vec<_>>()
-    };
-    assert_eq!(reads("planner/terrain"), ["planner/terrain-osm"]);
-    assert_eq!(reads("planner/terrain-osm"), ["planner/terrain-osm/europe/second", "planner/terrain-osm/europe/test"]);
-    assert!(terrain_keys(&store, "ride", &regions).contains_key("planner/terrain"), "the engine plans the terrain");
+    // The terrain reads the road data of the maps.
+    let terrain = steps.iter().find(|step| step.name == "planner/terrain").unwrap();
+    let reads = terrain.inputs.iter().filter_map(|input| match input {
+        Input::Step { name, .. } => Some(name.as_str()),
+        Input::Snapshot { .. } => None,
+    });
+    assert_eq!(reads.collect::<Vec<_>>(), ["planner/osm"]);
 }
 
 #[test]
@@ -143,7 +137,6 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
     let layers = [
         "source/europe/test",
         "osm",
-        "terrain-osm/europe/test",
         "osm/bounds",
         "terrain",
         "routing-source",
@@ -179,7 +172,7 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
         "catalog",
     ];
     let mut expected = layers.map(|layer| format!("planner/{layer}")).to_vec();
-    expected.splice(3..3, ["device/landmark-content".into(), "device/peak-content".into()]);
+    expected.splice(2..2, ["device/landmark-content".into(), "device/peak-content".into()]);
     assert_eq!(names, expected, "content uses the same producers as device maps");
     let intermediate: Vec<&str> =
         steps.iter().filter(|step| step.client.is_none()).map(|step| step.name.as_str()).collect();
@@ -188,7 +181,6 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
         [
             "planner/source/europe/test",
             "planner/osm",
-            "planner/terrain-osm/europe/test",
             "device/landmark-content",
             "device/peak-content",
             "planner/osm/bounds",
@@ -291,7 +283,7 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
     let layer = |name: &str| {
         let parts: Vec<&str> = name.split('/').collect();
         match parts[..] {
-            ["planner", "source" | "osm" | "terrain-osm", ..] | ["device", "osm"] => "osm",
+            ["planner", "source" | "osm", ..] | ["device", "osm"] => "osm",
             ["device", "reference" | "terrain", _] => "device/terrain",
             ["device", "map", _] => "device/map",
             ["device", "landmark-content" | "peak-content", ..] | ["device", "landmarks" | "peaks", _] => {
@@ -420,14 +412,6 @@ fn a_release_of_two_areas_far_apart_reads_only_their_ground() {
     let poly = "test\n1\n -105.3 39.9\n -105.2 39.9\n -105.2 40.0\n -105.3 40.0\n -105.3 39.9\nEND\nEND\n";
     fetched(&store, "geofabrik-poly", "2026-10-01", &far, &[("north-america/test.poly".into(), poly.into())]);
     crate::device::tests::extracted(&store, "2026-10-01", &far, "north-america/test-2026-10-01.osm.pbf");
-    let pbf = include_bytes!("../../tests/data/planner.osm.pbf").to_vec();
-    crate::device::tests::stored(
-        &store,
-        TERRAIN_OSM,
-        "2026-10-01",
-        &far,
-        &[("north-america/test.osm.pbf".into(), pbf)],
-    );
     // The tile list also names a square in the Atlantic, between the two.
     let squares = ["N47_00_E007", "N39_00_W106", "N45_00_W030"];
     let list: String = squares.iter().map(|square| format!("Copernicus_DSM_COG_10_{square}_00_DEM\n")).collect();
