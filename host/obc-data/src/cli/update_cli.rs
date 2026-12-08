@@ -525,7 +525,6 @@ pub(super) fn prepare(
     crate::prepared::resolve(http.roots(), (&sources, &read, producers), &mut inputs)?;
     let listed = {
         let mut fetch = listing::fetcher(root, store, http, &sources, run, true);
-        let chosen = inputs.chosen.clone();
         // The listing asks for what the store lacks.
         let refetch = |wanted: &Wanted| {
             if let Some(version) = &wanted.version {
@@ -533,22 +532,20 @@ pub(super) fn prepare(
                 let wanted = Fetch { source, version: version.clone(), params, files: Vec::new(), bytes: None };
                 refetchable(store, &wanted, serving.as_ref(), &sources)?;
             }
-            let named = wanted.version.as_ref().filter(|version| chosen.get(&wanted.source) == Some(*version));
+            let named = asked
+                .sources
+                .iter()
+                .find(|named| Some(&named.1) == wanted.version.as_ref() && named.0 == wanted.source);
             fetch(wanted).map_err(|error| match named {
-                Some(version) if error.code == Code::FetchFailed => Code::Blocked
-                    .error(format!("{}@{version}: {}", wanted.source, error.message))
-                    .fix(format!("Name a version that upstream still gives: `--source {}@VERSION`.", wanted.source)),
+                // A fetch error can end in a hint after the status.
+                Some((source, version)) if error.message.contains("HTTP 404") => Code::Blocked
+                    .error(format!("upstream no longer gives {source}@{version}: {}", error.message))
+                    .fix(format!("Name a version that upstream still gives: `--source {source}@VERSION`.")),
                 _ => error,
             })
         };
         listing::steps(root, products, &mut inputs, &regions, store, false, refetch)?
     };
-    let unread = asked.sources.iter().find(|(id, _)| !inputs.requests.borrow().iter().any(|(read, _)| read == id));
-    if let Some((id, _)) = unread {
-        return Err(Code::Usage
-            .error(format!("--source: no step of this update reads `{id}`"))
-            .fix("Drop the flag, or name a source that the layers of the target read."));
-    }
     crate::prepared::named(&listed.steps, &sources).map_err(|e| {
         Code::Failed.error(e).fix("The code of the product is wrong, not the data: name the files that the step reads.")
     })?;
@@ -556,6 +553,12 @@ pub(super) fn prepare(
         let reasons: Vec<String> =
             listed.blocked.iter().map(|b| format!("{} ({}): {}", b.layer, b.step, b.reason)).collect();
         return Err(Code::Blocked.error(format!("layers cannot be planned: {}", reasons.join("; "))));
+    }
+    let unread = asked.sources.iter().find(|(id, _)| !inputs.requests.borrow().iter().any(|(read, _)| read == id));
+    if let Some((id, _)) = unread {
+        return Err(Code::Usage
+            .error(format!("--source: no step of this update reads `{id}`"))
+            .fix("Drop the flag, or name a source that the layers of the target read."));
     }
     let release: BTreeMap<&str, &Output> =
         served.iter().flat_map(|files| &files.outputs).map(|output| (output.step.as_str(), output)).collect();
@@ -1471,6 +1474,49 @@ pub(super) mod tests {
         let named = Asked { sources: vec![("head".into(), "2026-01-01".into())], ..Asked::default() };
         let back = asked(&fixture, &target, &http, (&named, &MachineCheck::default()), |_| Ok(())).unwrap();
         assert_eq!(read(&back.serving), "2026-01-01", "`--source` names an older day");
+    }
+
+    #[test]
+    fn an_only_update_keeps_each_serving_version_and_a_named_source_wins() {
+        let fixture = fixture("update-choose");
+        let area = |area: &str| vec![("area".to_string(), area.to_string())];
+        let mut inputs = Inputs::default();
+        inputs.serving.insert(("geofabrik-poly".into(), area("a")), "2026-01-01".into());
+        inputs.serving.insert(("geofabrik-poly".into(), area("b")), "2026-03-01".into());
+        inputs.serving.insert(("geofabrik-extracts".into(), area("a")), "2026-11-01".into());
+        let named = vec![("geofabrik-extracts".to_string(), "2026-12-01".to_string())];
+        let asked = Asked { sources: named, only: vec!["map".into()], ..Asked::default() };
+        choose(&asked, crate::sources::all(), &mut inputs).unwrap();
+        let read = |source: &str, at: &str| {
+            crate::product::version(&inputs, &fixture.store, source, &area(at)).unwrap().unwrap()
+        };
+        assert_eq!([read("geofabrik-poly", "a"), read("geofabrik-poly", "b")], ["2026-01-01", "2026-03-01"]);
+        assert_eq!(read("geofabrik-poly", "c"), "2026-03-01", "a new area takes the newest");
+        assert_eq!([read("geofabrik-extracts", "a"), read("geofabrik-extracts", "c")], ["2026-12-01", "2026-12-01"]);
+    }
+
+    #[test]
+    fn an_update_refuses_a_source_that_it_cannot_read_at_the_named_version() {
+        let fixture = fixture("update-refusals");
+        let embedded = |id: &str| crate::sources::embedded(id).clone();
+        fixture.with_sources(&[embedded("geofabrik-poly"), embedded("forest")]);
+        let target = Target::Dir(fixture.scratch.0.join("local"));
+        let (root, products): (_, [&dyn Product; 2]) = (fixture.root(), [&Pipeline, &Counter]);
+        let refused = |named: &[(&str, &str)]| {
+            let sources = named.iter().map(|(id, version)| (id.to_string(), version.to_string())).collect();
+            let (asked, machine) = (Asked { sources, ..Asked::default() }, MachineCheck::default());
+            let code = (&products[..], &[][..]);
+            let plan = (Some(&machine), Vec::new as fn() -> Vec<String>);
+            let prepared =
+                prepare(&root, &fixture.store, &Http::new(), ("local", &target), code, region, &asked, plan, None);
+            prepared.err().expect("a refusal").message
+        };
+        assert!(refused(&[("absent", "2026-01-01")]).contains("no source `absent`"));
+        assert!(refused(&[("forest", "2026-01-01")]).contains("is a prepared source"));
+        assert!(refused(&[("geofabrik-poly", "1 Dec")]).contains("is not a YYYY-MM-DD date"));
+        let two = refused(&[("geofabrik-poly", "2026-01-01"), ("geofabrik-poly", "2026-02-01")]);
+        assert!(two.contains("another version"), "{two}");
+        assert!(refused(&[("geofabrik-poly", "2026-01-01")]).contains("no step of this update reads"));
     }
 
     #[test]

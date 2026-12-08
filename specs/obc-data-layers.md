@@ -303,12 +303,14 @@ A step list gets the version of each fetch that it reads from one function
 
 1. A version that the update names comes first. `--source SOURCE@VERSION` gives every fetch of
    the source that version, with any `NAME=VALUE`s, so every area of a region reads one day. The
-   update fetches it when the store lacks it. With `--only`, each fetch of a source that is not
-   `prepared` reads the version that the serving release read, and a fetch that it did not read,
-   such as a new area, reads the newest version that it read of the source, unless `--source`
-   names another. The update refuses a `--source` of a source that no step reads, of a `prepared`
-   source, or of a version that is not of the source's form. When upstream cannot give the
-   version, the plan is blocked, and the fix names `--source`.
+   update fetches it when the store lacks it. With `--only`, for each source that is not
+   `prepared` and that the serving release read, each fetch that the serving release read reads
+   that version, and another fetch, such as a new area, reads the newest version that it read of
+   the source, unless `--source` names another. The update refuses a `--source` of a source that
+   `data/sources.toml` does not declare, of a `prepared` source, of a version that is not of the
+   source's form, of a source that another `--source` names at another version, and of a source
+   that no step of the update reads. When upstream answers HTTP 404 for a version that `--source`
+   names, the plan is blocked, and the fix names `--source`.
 2. A due fetch reads the newest version upstream, and the update uses that version until it ends.
    While listing steps, a fetch of a non-prepared source can use a version known under rule 3 if
    the upstream is unreachable, times out, returns HTTP 404, 408, 429 or 5xx, or the credential

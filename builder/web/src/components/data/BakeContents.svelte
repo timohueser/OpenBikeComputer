@@ -33,7 +33,7 @@
         on: string[];
         /** Flags of the update besides the area and the parts, such as `--only` and the road data day. */
         extra: Flags;
-        /** The road data day of the plan; `null` hides the field. */
+        /** The road data day of the plan, `""` for none; `null` hides the field. */
         day: string | null;
         /** What the destination serves of the road data, as a sentence. */
         serves: string | null;
@@ -54,8 +54,6 @@
     const args = $derived(planArgs(to, [[area.flag, area.value], ...layerFlags(on), ...extra]));
     const toggle = (id: string, checked: boolean) => change(toggled(on, id, checked));
     const prepare = (source: string) => prepareHash(source, area);
-    // A day's extract comes after the day ends.
-    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
     const country = new Intl.DisplayNames(["en"], { type: "region" });
     /** `Switzerland and Germany`: the countries of the national models of reference `id`. */
     const modelled = (id: string) => list([...new Set(modelsOf(id, sources ?? []).map((at) => at.country))].map((code) => country.of(code) ?? code));
@@ -122,11 +120,12 @@
     {/each}
 </div>
 
-{#if day}
+{#if day !== null}
     <div class="day">
         <label>
             <b>Road data day</b>
-            <input type="date" value={day} max={yesterday} required onchange={(event) => event.currentTarget.value && changeDay(event.currentTarget.value)} />
+            <!-- A day's extract comes after the day ends. -->
+            <input type="date" value={day} max={new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)} onchange={(event) => changeDay(event.currentTarget.value)} />
         </label>
         {#if serves}<span class="soft">{serves}</span>{/if}
     </div>

@@ -68,7 +68,8 @@ export function viewHash(by: SourceView, region: string | null = null): string {
  *  `#/bake?to=TARGET&region=ID|box=W,S,E,N&on=CARD,…&day=DAY&only=LAYER,…&refresh=SOURCE=DAYS&plan=RUN&run=RUN`:
  *  the URL keeps each choice, so that a reload or a link opens the same step. `only` and `refresh`
  *  come from a link of another screen and go to the plan as `--only` and `--refresh`. `day` is the
- *  road data day that the person chose; without it the plan reads [offeredDay]. */
+ *  road data day that the person chose, `""` for none: the update then picks it by its own rules.
+ *  Without `day`, the page offers one. */
 export interface BakeRoute {
     to: string;
     area: { flag: "--region" | "--box"; value: string } | null;
@@ -111,7 +112,7 @@ export function bakeHash({ to, area, on, day, only, refresh, plan, run }: BakeRo
     if (to !== "local") params.set("to", to);
     if (area) params.set(area.flag === "--region" ? "region" : "box", area.value);
     if (on.length) params.set("on", on.join(","));
-    if (day) params.set("day", day);
+    if (day !== null) params.set("day", day);
     if (only) params.set("only", only);
     if (refresh) params.set("refresh", refresh);
     if (plan) params.set("plan", plan);

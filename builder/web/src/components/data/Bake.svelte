@@ -65,9 +65,11 @@
     function chooseContents(on: string[]) {
         go({ on, plan: null, run: null });
     }
-    // An update of only some layers reads the road data day that the destination serves.
-    const day = $derived(route.only ? null : (route.day ?? offeredDay(new Date())));
+    // An update of only some layers reads the road data day that the destination serves. The
+    // offered day never goes back from the one that the destination serves.
     const servedDay = $derived(target?.sources.find(({ source }) => source === ROAD_DATA)?.version);
+    const offered = $derived([offeredDay(new Date()), servedDay ?? ""].sort().at(-1)!);
+    const day = $derived(route.only ? null : (route.day ?? offered));
     const extra = $derived<Flags>([
         ...(route.only ? [["--only", route.only] as [string, string]] : []),
         ...(route.refresh ? [["--refresh", route.refresh] as [string, string]] : []),

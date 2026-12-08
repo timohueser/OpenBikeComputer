@@ -25,7 +25,7 @@ const areas = {
 const sources = sourcesExample;
 
 /** The server answers the reads, starts a plan run and a bake; the posts that act are kept. */
-function screen(hash: string) {
+function screen(hash: string, shown: Status = status as Status) {
     const fetch = vi.fn(async (_url: string, init: { body: string }) => {
         const args: string[] = JSON.parse(init.body).args;
         const runs: Record<string, unknown> = { [planned.id]: planned, [running.id]: running };
@@ -42,9 +42,9 @@ function screen(hash: string) {
         return new Response(JSON.stringify({ exit: 0, output }));
     });
     vi.stubGlobal("fetch", fetch);
-    const shown = mount(Bake, { target: document.body, props: { hash, status: status as Status } });
+    const page = mount(Bake, { target: document.body, props: { hash, status: shown } });
     const posted = () => fetch.mock.calls.map(([, init]) => JSON.parse(init.body).args as string[]).filter((args) => !["areas", "sources", "runs"].includes(args[0]));
-    return { shown, posted };
+    return { shown: page, posted };
 }
 const text = () => document.body.textContent ?? "";
 const button = (label: string) => [...document.querySelectorAll("button")].find((button) => button.textContent?.trim().startsWith(label))!;
@@ -110,6 +110,25 @@ it("plans the offered road data day, a chosen one from the URL or its run, and n
     field.dispatchEvent(new Event("change", { bubbles: true }));
     expect(location.hash).toContain("day=2026-11-01");
     await unmount(offered.shown);
+
+    // The offered day never goes back from the served one, and a cleared field sends none.
+    const later = structuredClone(status) as Status;
+    later.targets[0].sources = [{ source: "geofabrik-extracts", version: "2099-01-07", retrieved: null }];
+    const cleared = screen("#/bake?region=central-switzerland&on=trailview", later);
+    await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
+    const served = document.querySelector<HTMLInputElement>('input[type="date"]')!;
+    expect(served.value).toBe("2099-01-07");
+    served.value = "";
+    served.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(location.hash).toMatch(/[?&]day=($|&)/);
+    await unmount(cleared.shown);
+    const none = screen(location.hash, later);
+    await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
+    expect(document.querySelector<HTMLInputElement>('input[type="date"]')!.value).toBe("");
+    button("Make the plan").click();
+    await vi.waitFor(() => expect(none.posted()).toHaveLength(1));
+    expect(none.posted()[0]).not.toContain("--source");
+    await unmount(none.shown);
 
     const chosen = screen("#/bake?region=central-switzerland&on=trailview&day=2026-11-01");
     await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
