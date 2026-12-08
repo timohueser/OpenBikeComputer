@@ -5,5 +5,49 @@
  "about": "Limestone, marble and granite hills over a blue sea: grey-green kermes oak and lentisk maquis, phrygana cushions in straw-coloured grass that greens up in winter, olive groves and dark cypresses round tiled or whitewashed villages, Aleppo and Calabrian pine on the coasts, black pine, Greek fir and beech on the high massifs. No split: bare Cycladic phrygana, green Ionian maquis and the northern plains differ in Sentinel-2 colour and NDVI, the massifs in tree bands and the snowline, so one set of winter-green ramps, one haze and one weather serve the whole region.",
  "leaf": "mixed",
  "pack": "aegean",
- "look": { "bare_luma": [0.115, 0.156, 0.156, 0.113] }
+ "look": {
+  "bare_luma": [0.115, 0.156, 0.156, 0.113],
+  "snap": 0.7,
+  "outcrops": 0.12,
+  "ramps": {
+   "grass": {
+    "winter": ["#9a9a60", "#789048", "#5a8036"],
+    "spring": ["#c0a868", "#98965a", "#6e8644"],
+    "summer": ["#b0a486", "#9c8c66", "#7e7450"],
+    "autumn": ["#bc9a64", "#a2824e", "#866c46"]
+   },
+   "crop": {
+    "spring": ["#c8b07a", "#aca066", "#8c9050"],
+    "summer": ["#c2a878", "#a89668", "#868056"],
+    "autumn": ["#aa9070", "#9a8a64", "#808054"]
+   },
+   "broad": {
+    "winter": ["#465034", "#404c30", "#3a462c"],
+    "spring": ["#4a5636", "#445232", "#3e4c2e"],
+    "summer": ["#4a5036", "#444a32", "#3e442e"],
+    "autumn": ["#4a5036", "#444c32", "#3e462e"]
+   },
+   "needle": {"summer": ["#3a4634", "#384532", "#344230"]},
+   "shrub": ["#66604a", "#58543e", "#4a4a36"],
+   "bare": ["#aca294", "#a28a72", "#8c7860"]
+  },
+  "materials": {
+   "pasture": {"colour": {"winter": "#6c8a44", "spring": "#9c9258", "summer": "#a88a5c", "autumn": "#a4885a"}, "satellite": 0.3, "mosaic": 0},
+   "grassland": {"colour": {"winter": "#6e8a42", "spring": "#a49056", "summer": "#a49476", "autumn": "#a29074"}, "satellite": 0.15},
+   "rough-grass": {"colour": {"winter": "#6e8a42", "spring": "#a49056", "summer": "#a49476", "autumn": "#a29074"}, "satellite": 0.15},
+   "sclerophyllous-scrub": {"colour": "#787052", "satellite": 0.3},
+   "scrub": {"colour": "#766c4e", "satellite": 0.3},
+   "sparse": {"colour": {"winter": "#9a9070", "spring": "#a69070", "summer": "#ac9474", "autumn": "#a68e70"}, "satellite": 0.3}
+  },
+  "rock": "#aca69c",
+  "sea": {"deep": "#1c8ccc", "shallow": "#4cc8e0"},
+  "grade": {
+   "shadow": [0.009, -0.004, 0.007],
+   "light": [0.012, 0.006, -0.008],
+   "saturation": 1.0
+  },
+  "weather": {
+   "sunny": {"zenith": "#1c58c4", "horizon": "#94bae4", "grey": 0.6}
+  }
+ }
 }

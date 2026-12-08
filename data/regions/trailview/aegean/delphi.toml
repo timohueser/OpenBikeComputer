@@ -1,0 +1,6 @@
+name = "TrailView aegean: Delphi"
+kind = "box"
+# west, south, east, north
+box = [22.25, 38.25, 22.7, 38.6]
+countries = ["GR"]
+time_zone = "Europe/Athens"
