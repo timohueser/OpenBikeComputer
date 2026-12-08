@@ -1,4 +1,4 @@
-// The rock faces' placement: the patches of steep bare rock in view, found on the GPU each frame the eye moves, in
+// The rock faces' placement: the patches of steep bare rock in the eye's view, found on the GPU while the eye moves, in
 // three steps: the blocks of cells in view of each size's grid about the eye, then their cells, then where each
 // vertex of a cell's patch stands. draw.wgsl draws a patch as a fine mesh.
 // #include relief.wgsl
@@ -80,11 +80,14 @@ fn place(cell: vec2i, k: u32, about: u32) {
             corners |= 1u << c;
         }
     }
+    // The buffers hold PATCHES: a patch past them gives its place back, so the counts never pass them.
     let i = atomicAdd(&args.count, 1u);
-    atomicAdd(&args.shaped, 1u);
-    if (i < PATCHES) {
-        patches[i] = Patch(cell << vec2u(shift), shift | (corners << 8u) | (k << 16u), 0u);
+    if (i >= PATCHES) {
+        atomicSub(&args.count, 1u);
+        return;
     }
+    atomicAdd(&args.shaped, 1u);
+    patches[i] = Patch(cell << vec2u(shift), shift | (corners << 8u) | (k << 16u), 0u);
 }
 
 // How far a face stands out of its ground at most, in metres: the rock whose blocks stand out most (Habit). Near the
@@ -106,7 +109,7 @@ struct Found {
 // view ends here, with five heights read. The blocks keep to the world, as the cells.
 @compute @workgroup_size(8, 8, 1)
 fn blocks_of(@builtin(global_invocation_id) id: vec3u) {
-    if (params.view == SUN_VIEW || any(id.xy > vec2u(faces.side / 8u)) || id.z >= faces.sizes) {
+    if (any(id.xy > vec2u(faces.side / 8u)) || id.z >= faces.sizes) {
         return;
     }
     let k = id.z;
@@ -157,7 +160,7 @@ var<workgroup> rock: array<atomic<u32>, 4>;
 // says once whether its cell is rock, then a cell of the block that is rock or beside rock places its patch.
 @compute @workgroup_size(10, 10, 1)
 fn faces_of(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {
-    let live = params.view != SUN_VIEW && PATCHES + group.x < arrayLength(&patches);
+    let live = PATCHES + group.x < arrayLength(&patches);
     var block = Patch(vec2i(0), 0u, 0u);
     if (live) {
         block = patches[PATCHES + group.x];
@@ -192,9 +195,6 @@ fn faces_of(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) l
 // distance, far less in a frame than shows.
 @compute @workgroup_size(9, 9, 1)
 fn shape_of(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local: vec3u) {
-    if (params.view == SUN_VIEW || group.x >= PATCHES) {
-        return;
-    }
     let piece = patches[group.x];
     let shift = piece.word & 255u;
     let step = 1 << (shift - LOG_N);

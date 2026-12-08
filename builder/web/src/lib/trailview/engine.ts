@@ -775,6 +775,8 @@ export class TrailView {
         // The instances keep their lists while the camera and the content rest, once a frame culled them by a depth of the same view.
         const pixels = targets.viewport(this.scale)[1], placing = !!(eye && group && step) && (moved || changed || this.unrest || this.instances.due(pixels));
         if (placing) this.unrest = moved || changed || !last;
+        // The frame at rest finds the rock faces anew, as it places the instances anew.
+        if (placing && !this.unrest) this.rockFaces.rest();
         const placed = this.vegetation(encoder, placing ? pixels : 0, last, () => times.writes('vegetation'));
         const cast = cascade >= 0 && step && eye && group && lights ? this.cast(encoder, group, eye, cascade, lights.key) : () => {};
         if (!eye || !group) {
@@ -788,7 +790,8 @@ export class TrailView {
         } else if (step) {
             // The frame at the render scale in the top left of the targets; a still view that has all its frames draws none.
             const owned = this.extras.debug === 'owned';
-            const faced = !owned && this.rockFaces.shape(encoder, targets, [width, height], times.writes('faces'));
+            // A debug view shows the terrain's own mesh: the rock faces would cover it.
+            const faced = this.extras.debug === 'off' && this.rockFaces.shape(gpu, encoder, targets, [width, height], times);
             const pass = encoder.beginRenderPass({
                 colorAttachments: [{ view: targets.scene!.createView(), loadOp: 'clear', storeOp: 'store', clearValue: this.extras.debug === 'cracks' ? RED : [0, 0, 0, 1] }],
                 depthStencilAttachment: { view: targets.depth!.createView(), depthClearValue: 0, depthLoadOp: faced ? 'load' : 'clear', depthStoreOp: 'store' },

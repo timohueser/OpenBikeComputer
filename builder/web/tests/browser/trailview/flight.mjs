@@ -3,7 +3,7 @@
 // ground plan's meshes, and the requests.
 //
 //   npm run pretest:trailview --prefix builder/web/tests/browser     # build against the fixture
-//   node builder/web/tests/browser/trailview/flight.mjs --gpu [--flights FILE] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--catalog URL] [--cracks N] [--audit N] [--resolve MS] [--query Q]
+//   node builder/web/tests/browser/trailview/flight.mjs --gpu [--flights FILE] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--cracks N] [--audit N] [--resolve MS] [--query Q]
 //
 // A pass prints its median, p95 and max over the frames that ran it, their number, and `amortized`,
 // its time summed over the flight per frame: the `ground` compute runs only on frames with arriving pages.
@@ -23,7 +23,6 @@
 // draws 2560 × 1600 pixels on the machine's GPU, headless on Linux and in a window on macOS, with exact
 // timestamps. Without it SwiftShader draws on the CPU, and its times say nothing about a GPU. A line holds the
 // cells whose meshes draw, their triangles and slots in view, and their bytes.
-// --catalog answers the page's request for the planner catalogue with the one at URL, as in shoot.mjs.
 // --query Q appends `&Q` to the start view of each flight, such as `finest=17`.
 
 import { readFileSync } from 'node:fs';
@@ -37,7 +36,6 @@ const { values } = parseArgs({
         ground: { type: 'string' },
         colour: { type: 'string' },
         features: { type: 'string' },
-        catalog: { type: 'string' },
         cracks: { type: 'string' },
         audit: { type: 'string' },
         resolve: { type: 'string' },
@@ -101,8 +99,6 @@ try {
         const [width, height] = flight.viewport ?? [1280, 800];
         const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
         await routeFixture(page, values.tiles, values.ground, values.colour, values.features);
-        // Registered last, so it wins over the fixture's route.
-        if (values.catalog) await page.route(url => url.pathname.endsWith('/planner/catalog.json'), async route => route.fulfill({ response: await route.fetch({ url: values.catalog }) }));
         await page.goto(`${origin}/trailview.html${flight.from}${values.cracks ? '&debug=cracks' : ''}${values.query ? `&${values.query}` : ''}`);
         await page.waitForFunction(() => window.trailView, null, { timeout: 60_000 });
         await page.evaluate(() => window.trailView.waitForIdle());

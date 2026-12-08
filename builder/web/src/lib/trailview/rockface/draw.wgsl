@@ -15,16 +15,16 @@ struct FaceOut {
     @location(1) stood: vec2f,
     // How far the relief shapes the point: 0 where the mesh lies on the ground.
     @location(2) weight: f32,
-    @location(3) known: f32,
+    // Straight across the screen: a vertex of unknown ground stands far below, where the perspective would give it no say.
+    @location(3) @interpolate(linear) known: f32,
     // The z of the normal of the ground's own mesh at the point.
     @location(4) flat: f32,
 }
 
 @vertex
 fn face_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: u32) -> FaceOut {
-    let at = min(instance, PATCHES - 1u);
-    let piece = patches[at];
-    let shape = shapes[at * VERTICES + index];
+    let piece = patches[instance];
+    let shape = shapes[instance * VERTICES + index];
     let grid = vec2i(vec2u(index % (N + 1u), index / (N + 1u)));
     let u = piece.origin + grid * (1 << ((piece.word & 255u) - LOG_N));
     // The vertex keeps to the world: the eye may have moved since place.wgsl shaped it.
@@ -35,7 +35,7 @@ fn face_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) insta
     result.stood = unpack2x16float(shape.stood);
     result.weight = f32(shape.word & 0xffffu) / 65535.0;
     result.flat = f32(shape.word >> 16u) / 65535.0;
-    result.known = select(-1e6, 1.0, known(shape.z) && instance < PATCHES);
+    result.known = select(-1e6, 1.0, known(shape.z));
     return result;
 }
 

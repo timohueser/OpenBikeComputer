@@ -29,12 +29,18 @@ export function facesOn(): boolean {
 const FACES_BYTES = 16;
 export const REACH_BYTE = 12;
 
+const buffers = new WeakMap<Gpu, GPUBuffer>();
+
 /**
- * The buffer of `Faces`, one per device: the ground's bind group holds it (gpu/layouts.ts), so the faces' mesh, the
- * ground's look and the producers of plants read the same settings. All zero where the faces are off.
+ * The buffer of `Faces` of an engine, by the engine's Gpu: the ground's bind group holds it (gpu/layouts.ts), so the
+ * faces' mesh, the ground's look and the producers of plants read the same settings, and the faces write into it the
+ * reach that fits their budget. All zero where the faces are off.
  */
 export function faceSettings(gpu: Gpu): GPUBuffer {
+    const held = buffers.get(gpu);
+    if (held) return held;
     const buffer = gpu.buffer('rock faces', FACES_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    buffers.set(gpu, buffer);
     if (!facesOn()) return buffer;
     const bytes = new ArrayBuffer(FACES_BYTES);
     new Uint32Array(bytes).set([SIDE, FACES.sizes, FACES.shift]);

@@ -65,7 +65,7 @@ the palette of the `world` region.
 | `tier` | `phone`: the budget for the iOS app, with smaller pools and caches, fewer loads in flight, one plan worker, one stamp worker and 30 fps (`budget.ts`); else `desktop`. Read once, as `scale` is |
 | `plan` | `faces` draws the plan over the view in the debug tool's colours (default `off`) |
 | `finest` | The finest terrain level, 16 to 18, as a lower quality caps it. Read once |
-| `faces` | `off` draws no rock faces: a flight with it and one without measure what they cost. Read once |
+| `faces` | `off` draws no rock faces and no rock texture on bare ground: a flight with it and one without measure what the two cost. Read once |
 | `still` | No engine starts. A headless script calls `window.trailviewStill.still(job, options)`, `coverView(line, when)`, `canRenderStills(options)`, `view(search)`, the view of a query string, and reads `release`, the id of the release; `still.test.js` and `home-views.mjs` show how |
 
 The HUD lists the keys; Ctrl+C and Ctrl+V copy and paste the view as an address.
@@ -76,9 +76,9 @@ From `builder/web/tests/browser`:
 
 ```sh
 npm run pretest:trailview                  # the page against the fixture
-node trailview/shoot.mjs [--views FILE] [--out DIR] [--width PX] [--height PX] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--catalog URL] [--hud] [--gpu] [--audit] [--pages N] [--query Q]
+node trailview/shoot.mjs [--views FILE] [--out DIR] [--width PX] [--height PX] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--hud] [--gpu] [--audit] [--pages N] [--query Q]
 node trailview/shoot.mjs --gpu --views trailview/road-views.json --width 1920 --height 960  # these views need this size: the default is 1280 × 800
-node trailview/flight.mjs --gpu [--flights FILE] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--catalog URL] [--cracks N] [--audit N] [--resolve MS] [--query Q]
+node trailview/flight.mjs --gpu [--flights FILE] [--tiles FILE] [--ground DIR] [--colour V] [--features DIR] [--cracks N] [--audit N] [--resolve MS] [--query Q]
 flock /tmp/trailview-gpu.lock node trailview/shoot.mjs --gpu --views trailview/road-views-top.json --width 1920 --height 960 --query 'plan=faces'  # Q is appended to each view
 node trailview/skyline.mjs [--tiles FILE] [--gpu]
 trailview/box.sh [view | flight ARGS]       # bake the Engelberg box without obc data; open it; time it

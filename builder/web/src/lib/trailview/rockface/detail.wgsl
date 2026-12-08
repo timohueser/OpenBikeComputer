@@ -6,8 +6,8 @@
 @group(2) @binding(14) var rock_detail: texture_2d_array<f32>;
 @group(2) @binding(15) var rock_detail_sampler: sampler;
 
-// The steepest slope that the picture holds, as detail-make.wgsl stores it, and the mean of each layer's hollows,
-// measured from the picture.
+// The steepest slope that the picture holds, as detail-make.wgsl stores it, and the mean of each layer's hollows:
+// the picture's coarsest level holds them, and a change of detail-make.wgsl changes them.
 const DETAIL_SLOPE: f32 = 2.0;
 const DETAIL_HOLLOWS: vec2f = vec2f(0.898, 0.912);
 // The metres that the picture spans at the least.

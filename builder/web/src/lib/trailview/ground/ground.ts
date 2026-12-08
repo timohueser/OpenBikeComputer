@@ -176,7 +176,7 @@ export class Ground {
             group: device.createBindGroup({ layout: layout.ground, entries: [
                 ...inputs, { binding: 5, resource: view(r.cache) }, { binding: 6, resource: r.noise.createView() }, { binding: 7, resource: view(r.horizons) }, ...shadow,
                 { binding: 11, resource: view(r.openness) }, { binding: 12, resource: view(r.coarse) },
-                { binding: 13, resource: { buffer: gpu.once(faceSettings) } },
+                { binding: 13, resource: { buffer: faceSettings(gpu) } },
                 { binding: 14, resource: gpu.once(detailPicture).view }, { binding: 15, resource: gpu.once(detailPicture).sampler },
             ] }),
             computeGroups: [

@@ -2,6 +2,7 @@ import type { Gpu } from '../gpu/device';
 import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
 import { EYE, Instances, type Producer, type Surfaces } from '../instances/instances';
+import type { PassTimes } from '../gpu/timing';
 import { DEPTH, sceneFormat, type Targets } from '../resolve/targets';
 import { BUDGET, EVERY, FACES, faceSettings, facesOn, REACH_BYTE, SIDE } from './settings';
 
@@ -30,7 +31,7 @@ export class RockFaces implements Producer {
     /** The picture of the faces' shape, as large as the frame's targets, and the group that reads it. */
     private shaped?: { texture: GPUTexture; version: number; group: GPUBindGroup };
     private reading = false;
-    /** The frames that `encode` saw: the patches are found anew on every second one. */
+    /** The frames that `encode` saw since the eye last rested: the patches are found anew on every second one. */
     private frames = 0;
 
     /** The share of the reach that the search uses: under 1 where more patches than BUDGET are in view. */
@@ -52,17 +53,26 @@ export class RockFaces implements Producer {
         void buffer.mapAsync(GPUMapMode.READ).then(() => {
             const over = new Uint32Array(buffer.getMappedRange())[0] / BUDGET;
             buffer.destroy();
+            // Another attach began anew.
+            if (r !== this.resources) return;
             this.reading = false;
             // The count after a change of the reach is still the old reach's.
             if (this.stale) {
                 this.stale = false;
                 return;
             }
-            if (r !== this.resources || !(over > 1 || (over < 0.8 && this.fitted < 1))) return;
+            if (!(over > 1 || (over < 0.8 && this.fitted < 1))) return;
             this.fitted = Math.min(1, Math.max(0.3, this.fitted * Math.min(1.4, Math.max(0.6, (0.9 / Math.max(over, 0.01)) ** 0.7))));
             this.stale = true;
             device.queue.writeBuffer(r.params, REACH_BYTE, new Float32Array([FACES.reach * this.fitted]));
+        }, () => {
+            // A lost device ends the read: the next attach begins anew.
         });
+    }
+
+    /** The eye rests: the next `encode` searches, so a depth of the same view hides its patches, as it hides the instances. */
+    rest(): void {
+        this.frames = 0;
     }
 
     constructor(private readonly instances: Instances) {
@@ -73,12 +83,10 @@ export class RockFaces implements Producer {
         this.resources = undefined;
         this.frames = 0;
         this.fitted = 1;
+        this.reading = this.stale = false;
         this.gpu = gpu;
         if (!facesOn()) return;
-        const { device } = gpu;
-        const params = gpu.once(faceSettings);
-        // The reach may have fitted the budget on the device before.
-        device.queue.writeBuffer(params, REACH_BYTE, new Float32Array([FACES.reach]));
+        const { device } = gpu, params = faceSettings(gpu);
         // After the patches, every block of every size's grid at most (blocks_of of place.wgsl).
         const patches = gpu.buffer('rock face patches', (PATCHES + (SIDE / 8 + 1) ** 2 * FACES.sizes) * PATCH_BYTES, GPUBufferUsage.STORAGE);
         const shapes = gpu.buffer('rock face shapes', PATCHES * (N + 1) ** 2 * SHAPE_BYTES, GPUBufferUsage.STORAGE);
@@ -140,10 +148,11 @@ export class RockFaces implements Producer {
     /**
      * Draws the faces' shape into the frame's depth and into a picture of its own, in a pass before the frame's:
      * the ground that the faces hide fails the depth test. True when it drew: the frame's pass then keeps the depth.
+     * After a lost device the faces attach later than the frame draws on the next one: until then they draw nothing.
      */
-    shape(encoder: GPUCommandEncoder, targets: Targets, [width, height]: number[], timestampWrites?: GPURenderPassTimestampWrites): boolean {
-        const r = this.resources, gpu = this.gpu;
-        if (!r || !gpu || !targets.scene || !targets.depth) return false;
+    shape(gpu: Gpu, encoder: GPUCommandEncoder, targets: Targets, [width, height]: number[], times: PassTimes): boolean {
+        const r = this.resources;
+        if (!r || gpu !== this.gpu || !targets.scene || !targets.depth) return false;
         if (this.shaped?.version !== targets.version) {
             if (this.shaped) gpu.destroy('rock faces', this.shaped.texture);
             const size = [targets.scene.width, targets.scene.height];
@@ -154,7 +163,7 @@ export class RockFaces implements Producer {
         const pass = encoder.beginRenderPass({
             colorAttachments: [{ view: this.shaped.texture.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }],
             depthStencilAttachment: { view: targets.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
-            timestampWrites,
+            timestampWrites: times.writes('faces'),
         });
         pass.setViewport(0, 0, width, height, 0, 1);
         pass.setBindGroup(0, r.meshGroup);
