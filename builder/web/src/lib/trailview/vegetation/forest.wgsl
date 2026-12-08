@@ -94,6 +94,9 @@ const CLEAR: f32 = 0.8;
 const EYE_TRUNK_M: f32 = 3.0;
 // A far tree fades out over this share of its own distance, drawn on a share of its pixels.
 const FADE: f32 = 0.1;
+// The rise per metre from which ground that a map names rock stands bare, about 37° (`bare_from` in
+// ground.wgsl).
+const ROCK_BARE_RISE: f32 = 0.766;
 // A tree takes its species by the region of a ground page of REGION_LEVEL, the region layer's own zoom
 // (specs/trailview-tiles.md), or finer, where each page holds the same regions, and by the terrain of BAND_LEVEL (emit.wgsl), so it keeps its species
 // at every distance.
@@ -299,6 +302,7 @@ fn tree(cell: vec2i, r: u32, ground_near: f32, slope: f32) {
     if (region >= data.choices[0] || (holds(forest.planted, found.r) && held.level == look.codes.x)) {
         return;
     }
+    let rocky = rule(region, slot_kinds() + i32(found.r)).z > 0.5;
     // The drawn ground costs the most of a tree: it comes last, for the trees that stand.
     let coarse = units_height(at, BAND_LEVEL);
     var stood = vec2f(NONE, 0.0);
@@ -319,7 +323,8 @@ fn tree(cell: vec2i, r: u32, ground_near: f32, slope: f32) {
     if (known(coarse)) {
         stood = stand_ground(s, at);
     }
-    if (!known(stood.x)) {
+    // A canopy cell is wider than a crag: no tree stands where the ground of a rocky material is bare.
+    if (!known(stood.x) || (rocky && stood.y > ROCK_BARE_RISE)) {
         return;
     }
     // Kept trees stand wider, so the forest keeps its cover as it thins. In a closed stand the crowns
