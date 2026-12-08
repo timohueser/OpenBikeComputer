@@ -131,8 +131,9 @@ For an input object that is a symbolic link into the archive (see
 [Links into the archive](obc-data-store.md#links-into-the-archive)), the request gives the path of
 the archive file. Just before the step starts, after the objects of a kept step come from the
 target, the engine checks each such link with two `stat`s and no hash. A link that is no object
-any more, because its file is missing, such as on a disk that is not mounted, or changed after the
-link was made, fails the step, and the message names the archive file and `OBC_DATA_ARCHIVE`.
+any more, because its file is missing, such as on a disk that is not mounted, or has another
+modification time than when it was linked, fails the step, and the message names the archive file
+and `OBC_DATA_ARCHIVE`.
 
 ## Offline
 

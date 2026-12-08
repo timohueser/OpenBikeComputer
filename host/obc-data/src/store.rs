@@ -190,9 +190,9 @@ impl Store {
         self.root.join("partial").join(name)
     }
 
-    /// Whether the store holds the object `sha256`. A symbolic link whose archive file is gone, or
-    /// changed after the link was made, is no object: a fetch links the file and reads its SHA-256
-    /// again.
+    /// Whether the store holds the object `sha256`. A symbolic link is an object while its archive
+    /// file exists and has the modification time it had when it was linked, which the link's own
+    /// modification time holds. Else a fetch links the file and reads its SHA-256 again.
     pub fn has(&self, sha256: &str) -> bool {
         held(&self.object(sha256))
     }
@@ -444,40 +444,53 @@ pub struct Requested {
     pub files: Vec<String>,
 }
 
-/// Make the new part `part` a link of the archive file `file`: a hard link, or a symbolic link to its
-/// absolute path when the hard link fails for any reason but a missing file. A stale part goes
-/// first: it can be a link of an archive file, so nothing writes into it.
+/// Make the new part `part` a link of the archive file `file`: a hard link, or else a [symbolic
+/// link](symlink_archived). A file that cannot be opened fails. A stale part goes first: it can be
+/// a link of an archive file, so nothing writes into it.
 pub fn link_archived(file: &Path, part: &Path) -> std::io::Result<()> {
     // A hard link of a symbolic link would link the link, not the file.
     let file = fs::canonicalize(file)?;
+    // The time that a symbolic link records is that of the file when it is opened, before the hash.
+    let opened = File::open(&file)?.metadata()?;
     let _ = fs::remove_file(part);
     match fs::hard_link(&file, part) {
         #[cfg(unix)]
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::os::unix::fs::symlink(&file, part),
+        Err(_) => symlink_archived(&file, &opened, part),
         linked => linked,
+    }
+}
+
+/// Make `part` a symbolic link to the absolute path `file` whose own modification time is that of
+/// `found`, the metadata of `file`: what [`Store::has`] compares. A file system that cannot keep
+/// the time fails.
+#[cfg(unix)]
+pub(crate) fn symlink_archived(file: &Path, found: &fs::Metadata, part: &Path) -> std::io::Result<()> {
+    use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+    std::os::unix::fs::symlink(file, part)?;
+    let path = std::ffi::CString::new(part.as_os_str().as_bytes())?;
+    let omit = libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_OMIT };
+    let times = [omit, libc::timespec { tv_sec: found.mtime() as _, tv_nsec: found.mtime_nsec() as _ }];
+    // SAFETY: the NUL-terminated path and the two times stay valid for this call.
+    if unsafe { libc::utimensat(libc::AT_FDCWD, path.as_ptr(), times.as_ptr(), libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    match held(part) {
+        true => Ok(()),
+        false => Err(std::io::Error::other("the store cannot keep the time of a symbolic link")),
     }
 }
 
 /// Whether `object` is an object, as [`Store::has`] says.
 fn held(object: &Path) -> bool {
     match fs::symlink_metadata(object) {
-        Ok(link) if link.is_symlink() => {
-            fs::metadata(object).is_ok_and(|file| file.is_file() && changed(&file) <= changed(&link))
-        }
-        found => found.is_ok_and(|found| found.is_file()),
+        Ok(link) => match link.is_symlink() {
+            true => fs::metadata(object).is_ok_and(|file| {
+                file.is_file() && file.modified().ok().is_some_and(|time| link.modified().ok() == Some(time))
+            }),
+            false => link.is_file(),
+        },
+        Err(_) => false,
     }
-}
-
-/// When the inode last changed: a write, a rename and a new mode change it.
-#[cfg(unix)]
-fn changed(metadata: &fs::Metadata) -> (i64, i64) {
-    use std::os::unix::fs::MetadataExt;
-    (metadata.ctime(), metadata.ctime_nsec())
-}
-
-#[cfg(not(unix))]
-fn changed(_: &fs::Metadata) -> (i64, i64) {
-    (0, 0)
 }
 
 /// The file that a step reads for `object`: the object, or the archive file of a symbolic-link
@@ -487,7 +500,7 @@ pub fn readable(object: &Path) -> Result<PathBuf, String> {
     match held(object) {
         true => Ok(file),
         false => Err(format!(
-            "the archive file {} of OBC_DATA_ARCHIVE, which the object {} links, is missing or changed after the store linked it: mount its disk, or update again so that a fetch links it anew",
+            "the archive file {} of OBC_DATA_ARCHIVE, which the object {} links, is missing or has another modification time than when the store linked it: mount its disk, or update again so that a fetch links it anew",
             file.display(),
             object.display()
         )),
@@ -805,6 +818,29 @@ pub(crate) mod tests {
         let linked = (fs::read_link(&object).ok(), readable(&object));
         fs::remove_file(&archived).unwrap();
         assert_eq!(linked, (Some(archived.clone()), Ok(archived)));
+    }
+
+    #[test]
+    fn a_symbolic_link_object_stays_through_a_new_mode_or_hard_link_and_goes_when_its_file_is_replaced() {
+        let scratch = Scratch::new("link-time");
+        let store = Store::at(&scratch.0);
+        let archived = scratch.0.join("archive/file");
+        write_atomic(&archived, b"far").unwrap();
+        let part = store.partial("far.archive");
+        create_parent(&part).unwrap();
+        symlink_archived(&archived, &fs::metadata(&archived).unwrap(), &part).unwrap();
+        let sha256 = sha256_hex(b"far");
+        store.insert(&part, &sha256).unwrap();
+        let mut permissions = fs::metadata(&archived).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&archived, permissions).unwrap();
+        fs::hard_link(&archived, scratch.0.join("archive/second")).unwrap();
+        assert!(store.has(&sha256), "a new mode and a second hard link keep the object");
+
+        // Other bytes of the same size, renamed over the file.
+        write_atomic(&archived, b"FAR").unwrap();
+        File::options().write(true).open(&archived).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        assert!(!store.has(&sha256), "the next fetch links the file again");
     }
 
     #[test]

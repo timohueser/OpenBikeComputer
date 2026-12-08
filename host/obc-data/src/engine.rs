@@ -1352,19 +1352,19 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         write(&archived, "head\n");
         let object = fixture.store.object(&sha256_hex(b"head\n"));
         fs::remove_file(&object).unwrap();
-        symlink(&archived, &object).unwrap();
+        crate::store::symlink_archived(&archived, &fs::metadata(&archived).unwrap(), &object).unwrap();
         let upper = |name: &str| step(name, vec![snapshot("head", "1", &[])], "upper.txt", Run::Rust(&UPPERCASE));
         let built = fixture.build(&[upper("test/first")]).unwrap();
         assert_eq!(fs::read(fixture.store.object(&built[0].receipt.files[0].sha256)).unwrap(), b"HEAD\n");
 
-        // Other bytes of the same size, after the plan: newer than the link by more than a clock tick.
+        // Other bytes of the same size, after the plan.
         let plan = fixture.plan(&[upper("test/second")]).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(50));
         write(&archived, "tail\n");
+        fs::File::options().write(true).open(&archived).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
         let err = fixture.run(&[upper("test/second")], &plan, runs::Limits::machine()).unwrap_err();
         let file = archived.display();
         assert!(err.contains(&format!("the archive file {file} of OBC_DATA_ARCHIVE")), "{err}");
-        assert!(err.contains("missing or changed after the store linked it"), "{err}");
+        assert!(err.contains("has another modification time"), "{err}");
     }
 
     #[test]

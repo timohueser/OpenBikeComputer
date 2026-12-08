@@ -29,7 +29,7 @@ so are the versions of a prepared source. A prepared version has no other copy. 
 
 A file of the archive is written once. Other bytes replace it only by a new file renamed over it,
 never by a write into it: an object of a [store](obc-data-store.md#links-into-the-archive) can be a
-hard link of it.
+hard link of it. An archive file is not replaced while a bake reads it.
 
 A file goes into `mirror/` only after its check: the size, the `ETag` and the MD5 that the listing
 gives, and a `Last-Modified` day that is not after the one of the listing. When the listing gives a modification time, the download preserves it in `mirror/`.
