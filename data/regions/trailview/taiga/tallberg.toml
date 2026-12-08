@@ -1,0 +1,6 @@
+name = "TrailView taiga: Tällberg"
+kind = "box"
+# west, south, east, north
+box = [14.45, 60.6, 15.5, 61.05]
+countries = ["SE"]
+time_zone = "Europe/Stockholm"

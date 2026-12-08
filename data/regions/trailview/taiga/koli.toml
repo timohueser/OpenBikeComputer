@@ -1,0 +1,6 @@
+name = "TrailView taiga: Koli"
+kind = "box"
+# west, south, east, north
+box = [29.3, 62.85, 30.4, 63.32]
+countries = ["FI"]
+time_zone = "Europe/Helsinki"

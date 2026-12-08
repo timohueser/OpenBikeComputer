@@ -1,0 +1,6 @@
+name = "TrailView taiga: Storsjøen"
+kind = "box"
+# west, south, east, north
+box = [10.7, 61.34, 11.75, 61.79]
+countries = ["NO"]
+time_zone = "Europe/Oslo"
