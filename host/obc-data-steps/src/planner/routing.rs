@@ -250,7 +250,6 @@ pub(super) fn route_facts(
 
 #[cfg(test)]
 mod tests {
-    use super::super::TERRAIN_OSM;
     use super::*;
     use crate::device::tests::{fetched, root, temp};
     use crate::planner::fixtures::{inputs, regions, store, AREA};
@@ -310,8 +309,6 @@ mod tests {
             fetched(&store, "geofabrik-poly", "2026-10-01", &params, &[(format!("europe/{area}.poly"), poly)]);
             let name = format!("europe/{area}-2026-10-01.osm.pbf");
             crate::device::tests::extracted(&store, "2026-10-01", &params, &name);
-            let pbf = include_bytes!("../../tests/data/planner.osm.pbf").to_vec();
-            crate::device::tests::stored(&store, TERRAIN_OSM, "2026-10-01", &params, &[(name, pbf)]);
         }
         let region = |id: &str, area: &str, country: &str| {
             let text = format!(

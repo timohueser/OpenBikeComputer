@@ -110,11 +110,10 @@ has its top next to the summit. Each correction uses only the mapped feature and
 near it, so a summit node on a slope or a wrong tag changes little or nothing. A cliff keeps its
 GLO-30 heights. The rules are in [`shape.rs`](src:host/obc-dem/src/shape.rs).
 
-Coastlines and summits seldom change, and a terrain bake is slow. So the terrain reads its own copy
-of the OSM extracts, the source `terrain-osm` in [the sources](src:data/sources.toml). The weekly
-refresh does not replace this copy: a new OSM extract bakes the maps and the routes again, but not
-the terrain. The copy changes only when an operator fetches a newer extract of an area, or when a
-region gets an area that has no copy yet. The section Versions of [the layers spec](src:specs/obc-data-layers.md)
+Coastlines and summits seldom change, and a terrain bake is slow. The terrain reads the same OSM
+extracts as the maps, but the monthly update of production keeps the terrain as it is: a new
+extract bakes the maps and the routes again, not the terrain. The terrain takes newer extracts in
+the run that bakes the 3D view again. The section Update of [the targets spec](src:specs/obc-data-targets.md)
 has the rule.
 
 ## Peak View

@@ -152,6 +152,8 @@ export interface Review {
     /** For prod: why its follower or its tiles Worker cannot serve the release, with the fix. */
     services: string[];
     sources: { source: string; from: string | null; to: string }[];
+    /** Each layer of `--keep` that a bake would change, with the first change that it does not take. */
+    keep: { layer: string; text: string }[];
     /** The outputs that the release keeps by reference. */
     kept: number;
     fetches: { source: string; version: string; params: [string, string][]; bytes: number | null }[];

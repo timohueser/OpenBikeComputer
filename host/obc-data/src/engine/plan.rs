@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{order, prepare, recipe, reusable, select, selection, Input, Receipt, Selection, Step};
 use crate::release::Output;
-use crate::store::{sorted, Store};
+use crate::store::{sorted, FileRecord, Store};
 
 /// The outputs of a release that an update keeps by reference, by step: a step that reads one of
 /// them reads its files in the release, never the store's layer of the same key.
@@ -92,6 +92,9 @@ pub struct Build {
 pub struct Estimate {
     pub wall_ms: u64,
     pub bytes_out: u64,
+    /// The highest size on disk of the work files of the step, from a receipt; 0 when none tells.
+    #[serde(default)]
+    pub work_bytes: u64,
     /// The size of the files that a client reads: what a target gets.
     pub client_bytes: u64,
     /// The highest anonymous memory of the step with all its processes, from a receipt; 512 MiB for
@@ -174,7 +177,7 @@ pub(super) fn build_of(walked: &Walked, costs: &Costs) -> Build {
 
 /// The plan of `steps` against a release that has none of them: what a first update bakes.
 pub fn plan(store: &Store, steps: &[Step]) -> Result<Plan, String> {
-    Ok(super::changes::update(store, steps, &BTreeMap::new(), &super::state::Newer::new(), &[])?.plan)
+    Ok(super::changes::update(store, steps, &BTreeMap::new(), &super::state::Newer::new(), &[], &[])?.plan)
 }
 
 /// The output of each step, in dependency order: kept by reference, or else the store's layer of
@@ -209,7 +212,7 @@ pub(super) fn needs<'a>(
 /// The plan of `groups`, with the size of each fetch.
 pub(super) fn sized(store: &Store, mut groups: Vec<Group>) -> Result<Plan, String> {
     for fetch in groups.iter_mut().flat_map(|group| &mut group.fetches) {
-        fetch.bytes = fetch_bytes(store, fetch)?;
+        fetch.bytes = fetch_bytes(store, fetch, false)?;
     }
     Ok(Plan { groups })
 }
@@ -251,6 +254,7 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
         let estimate = Estimate {
             wall_ms: receipt.wall_ms,
             bytes_out: receipt.bytes_out,
+            work_bytes: receipt.work_bytes.unwrap_or(0),
             client_bytes: receipt
                 .files
                 .iter()
@@ -266,6 +270,7 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
         let estimate = Estimate {
             wall_ms: output.cost.wall_ms,
             bytes_out: output.cost.bytes_out,
+            work_bytes: 0,
             client_bytes: output.client_files().map(|file| file.size).sum(),
             peak_rss_bytes: None,
             guess: false,
@@ -286,6 +291,7 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
     Some(Estimate {
         wall_ms: scaled(estimate.wall_ms),
         bytes_out: scaled(estimate.bytes_out),
+        work_bytes: scaled(estimate.work_bytes),
         client_bytes: scaled(estimate.client_bytes),
         guess: true,
         ..estimate
@@ -294,9 +300,10 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
 
 /// The peak of a receipt of a step that ran in a process of its own. A run that ended before the
 /// first sample of its memory gets the part that an unmeasured step reserves for its process: it
-/// cannot hold more for longer than that run.
+/// cannot hold more for longer than that run. `wall_ms` counts also the start and the end of the
+/// process, so a run up to 100 ms past the first sample can have ended before it.
 fn peak(receipt: &Receipt) -> Option<u64> {
-    let short = receipt.wall_ms < super::process::SAMPLE.as_millis() as u64;
+    let short = receipt.wall_ms < super::process::SAMPLE.as_millis() as u64 + 100;
     receipt.peak_rss_bytes.or(short.then_some(super::runs::UNMEASURED.0)).filter(|_| receipt.own_process)
 }
 
@@ -345,8 +352,8 @@ pub(super) fn add_fetch(fetches: &mut Vec<Fetch>, fetch: &Fetch) {
 
 /// The size of the files of `fetch` in the record of its version, or else in the record of the
 /// last other version in byte order that has them all. Without names, the files are those of a
-/// fetch with the same params, or every file.
-pub(crate) fn fetch_bytes(store: &Store, fetch: &Fetch) -> Result<Option<u64>, String> {
+/// fetch with the same params, or every file. With `growth`, without the files that the store links.
+pub(crate) fn fetch_bytes(store: &Store, fetch: &Fetch, growth: bool) -> Result<Option<u64>, String> {
     let mut candidates: Vec<(String, Vec<String>)> = if fetch.params.is_empty() || !fetch.files.is_empty() {
         let versions = store.snapshots(&fetch.source)?.into_iter().map(|snapshot| snapshot.version);
         versions.map(|version| (version, fetch.files.clone())).collect()
@@ -361,10 +368,16 @@ pub(crate) fn fetch_bytes(store: &Store, fetch: &Fetch) -> Result<Option<u64>, S
         let Some(snapshot) = store.snapshot(&fetch.source, version)? else { continue };
         let (files, missing) = select(&snapshot, names);
         if missing.is_empty() && !files.is_empty() {
-            return Ok(Some(files.iter().map(|file| file.size).sum()));
+            return Ok(Some(files.iter().filter(|file| !growth || !linked(file)).map(|file| file.size).sum()));
         }
     }
     Ok(None)
+}
+
+/// Whether the store links the file of `file` instead of copying it: a prepared file, or a file that
+/// the archive gave. A capture (`#` in its URL) names the archive file that its program read.
+fn linked(file: &FileRecord) -> bool {
+    file.url.starts_with("prepared/") || (file.archive.is_some() && !file.url.contains('#'))
 }
 
 #[cfg(test)]
@@ -413,6 +426,14 @@ pub(crate) mod tests {
             bytes: Some(5),
         };
         assert_eq!(plan.fetches(), [fetch], "a run fetches it once");
+        let mut head = fixture.store.snapshot("head", "1").unwrap().unwrap();
+        head.files[0].archive = Some("head.txt".into());
+        fixture.store.put_snapshot(&head).unwrap();
+        let growth = |store: &Store| fetch_bytes(store, &plan.fetches()[0], true).unwrap();
+        assert_eq!(growth(&fixture.store), Some(0), "the store links an archive file");
+        head.files[0].url += "#capture";
+        fixture.store.put_snapshot(&head).unwrap();
+        assert_eq!(growth(&fixture.store), Some(5), "a capture's file is its program's output");
         let lower = plan.builds().find(|build| build.step == "test/lower").unwrap();
         assert_eq!((&lower.key, lower.estimate.map(|estimate| estimate.bytes_out)), (&None, Some(5)));
     }
@@ -457,22 +478,23 @@ pub(crate) mod tests {
         assert_eq!(peak(vec![measured.clone()], &none, &step), Some(1 << 30));
         let engine = Receipt { own_process: false, ..measured.clone() };
         assert_eq!(peak(vec![engine], &none, &step), None, "the peak of an engine");
-        let short = Receipt { peak_rss_bytes: None, wall_ms: 999, ..measured.clone() };
+        let short = Receipt { peak_rss_bytes: None, wall_ms: 1099, ..measured.clone() };
         assert_eq!(peak(vec![short.clone()], &none, &step), Some(512 << 20), "it ended before the first sample");
-        assert_eq!(peak(vec![Receipt { wall_ms: 1000, ..short }], &none, &step), None, "no sample could read it");
+        assert_eq!(peak(vec![Receipt { wall_ms: 1100, ..short }], &none, &step), None, "no sample could read it");
         step.options = served.options.clone();
         assert_eq!(peak(Vec::new(), &release, &step), None, "a release does not tell");
 
         // A guess scales by the input bytes when the store has the inputs, else by the area.
-        let wide = Receipt { options: serde_json::json!({ "bounds": [7, 46, 9, 47] }), bytes_in: 1000, ..measured };
+        let bounds = serde_json::json!({ "bounds": [7, 46, 9, 47] });
+        let wide = Receipt { options: bounds, bytes_in: 1000, work_bytes: Some(4000), ..measured };
         step.options = serde_json::json!({ "bounds": [7, 46, 8, 47] });
         let costs = Costs { receipts: vec![wide], release: &none };
         let scaled = |bytes_in| {
             let estimate = estimate(&costs, &step, bytes_in).unwrap();
-            (estimate.wall_ms, estimate.peak_rss_bytes)
+            (estimate.wall_ms, estimate.work_bytes, estimate.peak_rss_bytes)
         };
-        assert_eq!(scaled(Some(250)), (500, Some(1 << 30)), "a quarter of the input bytes; the same peak");
-        assert_eq!(scaled(None), (1000, Some(1 << 30)), "half of the area");
-        assert_eq!(scaled(Some(3000)), (6000, Some(1 << 30)), "three times the input bytes; the same peak");
+        assert_eq!(scaled(Some(250)), (500, 1000, Some(1 << 30)), "a quarter of the input bytes; the same peak");
+        assert_eq!(scaled(None), (1000, 2000, Some(1 << 30)), "half of the area");
+        assert_eq!(scaled(Some(3000)), (6000, 12000, Some(1 << 30)), "three times the input bytes; the same peak");
     }
 }

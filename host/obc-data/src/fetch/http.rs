@@ -77,6 +77,11 @@ pub fn not_found(error: &str) -> bool {
     error.ends_with("HTTP 404")
 }
 
+/// Whether an error of this module is a refusal of the host, HTTP 403 or 429.
+pub fn refused(error: &str) -> bool {
+    error.ends_with("HTTP 403") || error.ends_with("HTTP 429")
+}
+
 /// Whether an error of [`Http::modified`] or [`Http::text`] says that the connection failed or
 /// timed out, or that the pace sent no request: upstream could not be asked.
 pub fn unreachable(error: &str) -> bool {
@@ -340,32 +345,33 @@ impl Http {
         self.head_within(url, SMALL)
     }
 
-    /// Some archive exporters generate the whole file before returning its headers.
+    /// [`Http::head`], asked once more after an error other than a 404 or a refusal: a failed head
+    /// stops a whole fetch.
+    pub fn head_again(&self, url: &str) -> Result<Head, String> {
+        self.again(url, SMALL)
+    }
+
+    /// [`Http::head_again`] with a long timeout: some archive exporters generate the whole file
+    /// before returning its headers.
     pub(crate) fn archive_head(&self, url: &str) -> Result<Head, String> {
-        self.head_within(url, LISTING)
+        self.again(url, LISTING)
+    }
+
+    fn again(&self, url: &str, timeout: Duration) -> Result<Head, String> {
+        let head = || self.head_within(url, timeout);
+        head().or_else(|e| if not_found(&e) || refused(&e) { Err(e) } else { head() })
     }
 
     fn head_within(&self, url: &str, timeout: Duration) -> Result<Head, String> {
-        // A 429 is tried again like a download: the pace of the host holds the next try back.
         let headers = |method: &'static str| -> Result<_, String> {
-            let mut failures = 0;
-            loop {
-                let request = if method == "HEAD" { self.agent.head(url) } else { self.agent.get(url) };
-                let response = self
-                    .authorize(method, url, request)
-                    .header("accept-encoding", "identity")
-                    .config()
-                    .timeout_global(Some(timeout))
-                    .build()
-                    .call()
-                    .map_err(|e| no_answer(method, url, e))?;
-                failures += 1;
-                if response.status().as_u16() != 429 || failures == ATTEMPTS {
-                    return Ok(response);
-                }
-                eprintln!("obc data: {method} {}: HTTP 429 — retrying", shown(url));
-                pause(url, self.backoff * 2u32.pow(failures - 1))?;
-            }
+            let request = if method == "HEAD" { self.agent.head(url) } else { self.agent.get(url) };
+            self.authorize(method, url, request)
+                .header("accept-encoding", "identity")
+                .config()
+                .timeout_global(Some(timeout))
+                .build()
+                .call()
+                .map_err(|e| no_answer(method, url, e))
         };
         let response = headers("HEAD")?;
         if response.status().as_u16() == 405 {
@@ -430,7 +436,7 @@ impl Http {
     }
 
     /// A page of a bucket listing, which can take longer than a small document.
-    /// It is tried again like a download after no answer and after HTTP 408, 429 and 5xx.
+    /// It is tried again like a download after no answer and after HTTP 408 and 5xx.
     pub fn listing(&self, url: &str) -> Result<String, String> {
         self.retried("GET", url, || self.answer_within(url, "application/xml", LISTING))
     }
@@ -473,7 +479,7 @@ impl Http {
         loop {
             let why = match attempt() {
                 Ok((200..=299, body)) => return String::from_utf8(body).map_err(|e| format!("{method} {url}: {e}")),
-                Ok((status @ (408 | 429 | 500..=599), _)) => format!("{method} {url}: HTTP {status}"),
+                Ok((status @ (408 | 500..=599), _)) => format!("{method} {url}: HTTP {status}"),
                 Ok((status, _)) => return Err(format!("{method} {url}: HTTP {status}")),
                 Err(why) => why,
             };
@@ -659,7 +665,7 @@ impl Http {
                 let _ = fs::remove_file(part);
                 return Err(Failure::Retry(format!("GET {url}: HTTP 416 to a resume at {have}")));
             }
-            408 | 429 | 500..=599 => return Err(Failure::Retry(format!("GET {url}: HTTP {status}"))),
+            408 | 500..=599 => return Err(Failure::Retry(format!("GET {url}: HTTP {status}"))),
             _ => return Err(Failure::Final(format!("GET {url}: HTTP {status}"))),
         };
         if expect.bytes.is_some_and(|want| total.is_some_and(|total| total != want)) {

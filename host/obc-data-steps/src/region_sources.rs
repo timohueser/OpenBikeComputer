@@ -13,8 +13,9 @@ use crate::device::{box_poly, text, EXTRACTS, POLY};
 
 const INDEX: &str = "geofabrik-index";
 
-/// The OSM of a region, from its source areas: the steps of the layers that read OSM read it.
-pub static OSM: Layer = Layer { name: "osm", shape: Shape::Whole, format: 1, revision: 2, readers: &[], cache: false };
+/// The OSM of a region, from its source areas: the steps of the layers that read OSM read it. A
+/// release keeps the layers made from it, not it.
+pub static OSM: Layer = Layer { name: "osm", shape: Shape::Whole, format: 1, revision: 2, readers: &[], cache: true };
 
 pub struct Source {
     pub id: String,

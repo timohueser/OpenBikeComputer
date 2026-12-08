@@ -19,7 +19,7 @@ use crate::date;
 use crate::fetch::{self, http::Http};
 use crate::release::Output;
 use crate::sources::Source;
-use crate::store::{Lock, Store};
+use crate::store::{Lock, Store, RESERVE};
 
 /// How many steps run at a time.
 #[derive(Debug, Clone, Copy)]
@@ -461,8 +461,9 @@ impl Run {
 
     /// The layers of the steps that `plan` bakes, with the leaves of a tiled layer.
     fn plan_layers(&mut self, plan: &Plan, steps: &[&Step]) -> Result<(), String> {
+        let by_name: HashMap<&str, &Step> = steps.iter().map(|step| (step.name.as_str(), *step)).collect();
         for build in plan.builds() {
-            let Some(step) = steps.iter().find(|step| step.name == build.step) else { continue };
+            let Some(&step) = by_name.get(build.step.as_str()) else { continue };
             if self.planned.contains_key(&step.name) {
                 continue;
             }
@@ -500,13 +501,18 @@ impl Run {
     }
 
     pub fn check_stop(&self, store: &Store) -> Result<(), String> {
+        self.check_stopped()?;
+        crate::store::check_free(store.root(), 0)
+    }
+
+    fn check_stopped(&self) -> Result<(), String> {
         if self.stop.load(Ordering::Relaxed) {
             return Err("the run stopped: another run took the lock of its target".into());
         }
         if self.stopping() {
             return Err("the run stopped on a signal or `obc data runs RUN --stop`; it keeps what it baked".into());
         }
-        crate::store::check_free(store.root(), 0)
+        Ok(())
     }
 
     /// Whether a signal or `obc data runs RUN --stop` stops the run.
@@ -536,7 +542,9 @@ impl Run {
             return Err("the limit of jobs is 0; it must be 1 or more".into());
         }
         let ordered = order(steps)?;
-        if let Some(build) = plan.builds().find(|build| !ordered.iter().any(|step| step.name == build.step)) {
+        let position: HashMap<&str, usize> =
+            ordered.iter().enumerate().map(|(i, step)| (step.name.as_str(), i)).collect();
+        if let Some(build) = plan.builds().find(|build| !position.contains_key(build.step.as_str())) {
             return Err(format!("the plan builds `{}`, which no step makes", build.step));
         }
         self.plan_layers(plan, &ordered)?;
@@ -557,8 +565,6 @@ impl Run {
                 needed.extend(step.reads());
             }
         }
-        let position: HashMap<&str, usize> =
-            ordered.iter().enumerate().map(|(i, step)| (step.name.as_str(), i)).collect();
         let mut pending: Vec<&Step> = ordered.into_iter().filter(|step| needed.contains(step.name.as_str())).collect();
         longest_first(&mut pending, &planned);
         let outdated = "the plan is outdated; plan again";
@@ -567,20 +573,27 @@ impl Run {
         let mut built = Vec::new();
         let mut failure: Option<String> = None;
         let (mut running, mut reserved) = (0, 0);
+        let (disks, mut taken) = (Disks::of(store), [0, 0]);
         let (sender, receiver) = mpsc::channel();
         // Set when the run stops: the process group of each step that runs gets SIGTERM.
         let steps_stop = AtomicBool::new(false);
         std::thread::scope(|scope| loop {
-            if failure.is_none() {
-                failure = self.check_stop(store).err();
-            }
+            // A disk that cannot tell its free bytes fails the run: no step starts.
+            let free = match pending.is_empty() {
+                true => [0, 0],
+                false => disks.free().unwrap_or_else(|error| {
+                    failure.get_or_insert(error);
+                    [0, 0]
+                }),
+            };
             let (mut i, mut held) = (0, false);
             while failure.is_none() && i < pending.len() {
-                if let Err(error) = self.check_stop(store) {
-                    failure = Some(error);
-                    break;
-                }
                 let step = pending[i];
+                // A prepared step that cannot start waits without another look.
+                if (running >= limits.jobs || held) && ready.contains_key(step.name.as_str()) {
+                    i += 1;
+                    continue;
+                }
                 if !step.reads().all(|name| done.contains_key(name)) {
                     i += 1;
                     continue;
@@ -660,12 +673,23 @@ impl Run {
                     _ => 0,
                 };
                 let over = limits.memory_bytes.is_some_and(|memory| reserved + cost > memory);
+                let need = disks.need(build.estimate);
+                let short = Disks::short(free, taken, need);
+                if let Some(disk) = short.filter(|_| running == 0) {
+                    self.failed(step, disks.lacks(disk, free, need), &mut failure);
+                    break;
+                }
                 // A step that does not fit holds back the steps after it, so that it starts first.
-                held |= running > 0 && over;
+                held |= running > 0 && (over || short.is_some());
                 if running >= limits.jobs || held {
                     ready.insert(step.name.as_str(), prepared);
                     i += 1;
                     continue;
+                }
+                // `Disks::short` checked the disks.
+                if let Err(error) = self.check_stopped() {
+                    failure = Some(error);
+                    break;
                 }
                 pending.remove(i);
                 // The files of the steps that it reads; a kept step's come from the target. A step
@@ -690,10 +714,12 @@ impl Run {
                             let result = panic::catch_unwind(AssertUnwindSafe(|| {
                                 build_step(store, root, step, receipt, request, again, stop)
                             }));
-                            let _ = sender.send((step, cost, result.unwrap_or_else(|payload| Err(panicked(payload)))));
+                            let result = result.unwrap_or_else(|payload| Err(panicked(payload)));
+                            let _ = sender.send((step, (cost, need), result));
                         });
                         running += 1;
                         reserved += cost;
+                        taken = [taken[0] + need[0], taken[1] + need[1]];
                     }
                     Err(e) => self.failed(step, e, &mut failure),
                 }
@@ -701,7 +727,7 @@ impl Run {
             if running == 0 {
                 break;
             }
-            let (step, cost, result) = loop {
+            let (step, (cost, need), result) = loop {
                 let received = receiver.recv_timeout(SAVE);
                 if self.stop.load(Ordering::Relaxed) || self.stopping() {
                     steps_stop.store(true, Ordering::Relaxed);
@@ -718,6 +744,7 @@ impl Run {
             };
             running -= 1;
             reserved -= cost;
+            taken = [taken[0] - need[0], taken[1] - need[1]];
             match result {
                 Ok(result) => {
                     learn(&mut measured, &result.receipt);
@@ -902,6 +929,60 @@ fn reservation(estimate: Option<Estimate>, measured: Option<&Measured>, bytes_in
         smallest.max((bytes_in as f64 * most as f64 / read as f64).ceil() as u64)
     });
     peak.max(learned).unwrap_or_else(|| UNMEASURED.0.saturating_add(bytes_in.saturating_mul(UNMEASURED.1)))
+}
+
+/// The disks that steps write: that of the store, which takes their output, and that of the work
+/// folder, which takes their work files, when it is another.
+struct Disks<'a> {
+    store: &'a Path,
+    work: Option<&'a Path>,
+}
+
+impl<'a> Disks<'a> {
+    fn of(store: &'a Store) -> Self {
+        Self { store: store.root(), work: Some(store.work_folder()).filter(|work| !same_disk(store.root(), work)) }
+    }
+
+    /// The bytes that a step with `estimate` writes on each disk.
+    fn need(&self, estimate: Option<Estimate>) -> [u64; 2] {
+        let Some(Estimate { bytes_out, work_bytes, .. }) = estimate else { return [0, 0] };
+        if self.work.is_some() {
+            [bytes_out, work_bytes]
+        } else {
+            [bytes_out.saturating_add(work_bytes), 0]
+        }
+    }
+
+    /// The free bytes of each disk; `u64::MAX` where the system does not tell.
+    fn free(&self) -> Result<[u64; 2], String> {
+        let free =
+            |folder: &Path| Ok::<_, String>(crate::store::free_bytes(folder)?.map_or(u64::MAX, |(_, free)| free));
+        Ok([free(self.store)?, self.work.map_or(Ok(u64::MAX), free)?])
+    }
+
+    /// The disk whose `free` bytes cannot take `need` beside `taken` and keep [`RESERVE`] free.
+    fn short(free: [u64; 2], taken: [u64; 2], need: [u64; 2]) -> Option<usize> {
+        (0..2).find(|&disk| taken[disk].saturating_add(need[disk]).saturating_add(RESERVE) > free[disk])
+    }
+
+    /// Why a step that needs `need` does not fit on `disk` alone.
+    fn lacks(&self, disk: usize, free: [u64; 2], need: [u64; 2]) -> String {
+        let folder = if disk == 0 { self.store } else { self.work.unwrap_or(self.store) };
+        crate::store::short_of(folder, free[disk], need[disk])
+    }
+}
+
+/// Whether `a` and `b`, or their nearest existing folders, are on one file system.
+#[cfg(unix)]
+fn same_disk(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let device = |path: &Path| path.ancestors().find_map(|path| fs::metadata(path).ok()).map(|found| found.dev());
+    device(a) == device(b)
+}
+
+#[cfg(not(unix))]
+fn same_disk(_: &Path, _: &Path) -> bool {
+    true
 }
 
 /// The step without its leaf: the leaves of a tiled step run one program.
@@ -1856,6 +1937,51 @@ pub(crate) mod tests {
         assert!(status(&fixture.store, "2026-01-01-000000-x").is_err());
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_run_of_a_thousand_steps_spends_little_time_in_its_bookkeeping() {
+        use crate::engine::plan::Group;
+        let fixture = fixture("runs-thousands");
+        let steps: Vec<Step> = (0..1000)
+            .map(|i| step(&format!("test/{i}"), vec![snapshot("head", "1", &[])], "out.txt", StepRun::Rust(&NAMED)))
+            .collect();
+        // The store has the layer of each step, so a step that starts ends at once, reused. The
+        // receipts are written without the fsync of `put_layer`, which would take most of the test.
+        let layers = fixture.store.root().join("layers");
+        std::fs::create_dir_all(&layers).unwrap();
+        for step in &steps {
+            let receipt = crate::engine::prepare(&fixture.store, step, &HashMap::new()).unwrap().0;
+            std::fs::write(layers.join(format!("{}.json", receipt.key)), serde_json::to_vec(&receipt).unwrap())
+                .unwrap();
+        }
+        let build = |step: &Step| Build {
+            step: step.name.clone(),
+            recipe: String::new(),
+            key: None,
+            estimate: None,
+            again: false,
+            built: None,
+        };
+        let builds = steps.iter().map(build).collect();
+        let plan = Plan { groups: vec![Group { builds, ..Group::new("all".into(), None) }] };
+        // The bookkeeping runs on this thread, the steps on threads of their own.
+        let cpu = || {
+            // SAFETY: rusage is plain data, and getrusage fills it.
+            let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+            assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_THREAD, &mut usage) }, 0);
+            let time = |t: libc::timeval| Duration::new(t.tv_sec as u64, t.tv_usec as u32 * 1000);
+            time(usage.ru_utime) + time(usage.ru_stime)
+        };
+        let before = cpu();
+        // One job: each step that ends lets the run look at every step that waits.
+        let built = fixture.run(&steps, &plan, Limits { jobs: 1, memory_bytes: None }).unwrap();
+        let spent = cpu() - before;
+        assert_eq!(built.len(), steps.len());
+        assert!(built.iter().all(|built| built.reused), "no step ran");
+        // Measured in a debug build: about 0.3 s, and 3.4 s with a stop check per waiting step.
+        assert!(spent < Duration::from_millis(1500), "{spent:?}");
+    }
+
     #[test]
     fn a_run_refuses_an_outdated_plan() {
         let fixture = fixture("runs-outdated");
@@ -1913,7 +2039,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
     }
 
     fn estimate(wall_ms: u64, peak_rss_bytes: Option<u64>) -> Option<Estimate> {
-        Some(Estimate { wall_ms, bytes_out: 0, client_bytes: 0, peak_rss_bytes, guess: false })
+        Some(Estimate { wall_ms, bytes_out: 0, work_bytes: 0, client_bytes: 0, peak_rss_bytes, guess: false })
     }
 
     fn overlap(a: (f64, f64), b: (f64, f64)) -> bool {
@@ -1959,6 +2085,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
                 cpu_ms: None,
                 peak_rss_bytes: Some(peak),
                 own_process: true,
+                work_bytes: None,
                 bytes_in: 5,
                 bytes_out: 0,
                 metrics: BTreeMap::new(),
@@ -1974,6 +2101,29 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
         let other = fixture("runs-memory-other-step");
         measured(&other, "test/other", 100);
         assert!(!together(&other, [None, Some(100)], 1000), "another step of the layer does not count");
+    }
+
+    #[test]
+    fn a_step_that_does_not_fit_on_the_disk_waits_for_the_steps_that_run_and_alone_fails_the_run() {
+        // Two thirds of the room each: one fits beside nothing, and the second waits.
+        let (free, part) = ([RESERVE + 90, RESERVE + 90], 60);
+        assert_eq!(Disks::short(free, [0, 0], [part, 0]), None);
+        assert_eq!(Disks::short(free, [part, 0], [part, 0]), Some(0));
+        assert_eq!(Disks::short(free, [part, 0], [0, part]), None, "the other disk");
+        assert_eq!(Disks::short(free, [0, part], [0, part]), Some(1));
+
+        let fixture = fixture("runs-disk");
+        let Some((_, free)) = crate::store::free_bytes(fixture.store.root()).unwrap() else { return };
+        let argv = ["python3", "meet.py", "1", "0"].map(String::from).to_vec();
+        let c = step("test/c", vec![snapshot("head", "1", &[])], "out.txt", StepRun::Command(argv));
+        let mut plan = fixture.plan(std::slice::from_ref(&c)).unwrap();
+        for build in plan.groups.iter_mut().flat_map(|group| &mut group.builds) {
+            build.estimate = Some(Estimate { work_bytes: free.saturating_mul(2), ..estimate(0, None).unwrap() });
+        }
+        let failed = fixture.run(&[c], &plan, Limits::machine()).unwrap_err();
+        let expected = format!("step `test/c`: {} has ", fixture.store.root().display());
+        assert!(failed.starts_with(&expected) && failed.contains("this needs"), "{failed}");
+        assert!(!fixture.root().join("started/test-c").exists(), "it fails before it starts");
     }
 
     #[test]

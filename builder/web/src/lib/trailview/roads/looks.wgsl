@@ -58,8 +58,8 @@ const DETAIL_MATS: u32 = 40u;
 
 struct WayLook {
     albedo: vec3f,
-    // A bump of the normal in the world's x and y.
-    bump: vec2f,
+    // A bump of the normal, in the world. Only its part along the face counts (bumped).
+    bump: vec3f,
     // The share of the ground that shows through.
     ground: f32,
     // Gloss, and the share of a mirror: a puddle.
@@ -169,7 +169,7 @@ fn markings(mat: u32, oneway: bool, region: u32, w: WayPixel, flags: u32) -> f32
 // A paved road: the asphalt of the place and, by class, markings. Past `half` it is the shoulder: a paved strip
 // on a main road, a gravel verge on a minor one, each fraying into the ground at its outer edge.
 fn paved_look(mat: u32, code: u32, region: u32, w: WayPixel, flags: u32) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
     let edge = w.half - abs(w.across);
     if (edge < 0.0) {
@@ -209,7 +209,7 @@ fn paint_wear(p: vec2f) -> f32 {
 // A zebra over its road's own surface: `across` is metres off the straight line through its crossing node; `piece` on
 // a mesh of the ground plan.
 fn zebra_look(mat: u32, code: u32, region: u32, w: WayPixel, piece: bool) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     switch mat {
         case LOOK_ZEBRA_SETT: {
             out = sett_look(region, w);
@@ -244,7 +244,7 @@ fn give_way_look(code: u32, region: u32, w: WayPixel) -> WayLook {
     let inside = min(u, (side - abs(w.across - 0.5 * w.half)) * 0.97);
     let triangle = select(0.0, band(inside, 0.0, TRIANGLE_STROKE_M, w.aw), form.y > 0.0 && u < TRIANGLE_LENGTH_M);
     let c = mix(asphalt(code, region, w.p, w.pw), rule(region, slot_road_line()).rgb, max(dash, triangle) * paint_wear(w.p));
-    return WayLook(c, vec2f(0.0), 0.0, 0.0, 0.0);
+    return WayLook(c, vec3f(0.0), 0.0, 0.0, 0.0);
 }
 
 // A lane's width, by which a concrete way counts its lanes for the tyre tracks.
@@ -255,7 +255,7 @@ const CONCRETE_LANE_M: f32 = 4.0;
 // `framed` where `across` is the lanes of a road, not a zebra's or a path's. Every detail but the tracks has a mean of
 // 1, so the far paint keeps about the slot's colour.
 fn concrete_look(code: u32, region: u32, w: WayPixel, track: bool, framed: bool) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
     // The tracks fade where the frame runs faster than the world, as in a triangle between two arms' frames in a
     // junction. The rate is constant over a triangle, thus a track can end on a triangle's edge in a junction face.
@@ -280,7 +280,7 @@ fn concrete_look(code: u32, region: u32, w: WayPixel, track: bool, framed: bool)
 
 // Concrete: slabs 5 m long with sealed joints and a tone of its own; on a narrow track two strips on the way's asphalt.
 fn corridor_concrete_look(code: u32, region: u32, w: WayPixel, track: bool) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
     let across = w.across;
     let along = w.along;
@@ -306,7 +306,7 @@ fn corridor_concrete_look(code: u32, region: u32, w: WayPixel, track: bool) -> W
 
 // Setts: cubes about 11 cm in rows across the way, each its own tone and domed, in sandy joints.
 fn sett_look(region: u32, w: WayPixel) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     let s = seen(0.1, w.pw);
     let stone = rule(region, slot_setts()).rgb;
     let row = floor(w.along / 0.115);
@@ -317,13 +317,13 @@ fn sett_look(region: u32, w: WayPixel) -> WayLook {
     let tone = stone * mix(vec3f(1.11, 1.115, 1.12), mix(vec3f(1.22, 1.155, 1.14), vec3f(0.925, 0.98, 1.06), step(0.5, hash(cell + 11.0))), step(0.6, h));
     let joint = smoothstep(0.5, 0.36, max(abs(local.x), abs(local.y)));
     out.albedo = mix(stone, mix(vec3f(0.24, 0.21, 0.17), tone * (0.85 + 0.3 * hash(cell + 5.0)), joint), s);
-    out.bump = s * joint * 0.9 * local;
+    out.bump = vec3f(s * joint * 0.9 * local, 0.0);
     return out;
 }
 
 // Pavers: concrete blocks 22 by 11 cm in a running bond, grey with a warm tint, bevelled.
 fn pavers_look(region: u32, w: WayPixel) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
     let base = rule(region, slot_roads() + i32(PAVING_CODE) - 1).rgb;
     let s = seen(0.06, w.pw);
@@ -336,7 +336,7 @@ fn pavers_look(region: u32, w: WayPixel) -> WayLook {
     let tone = base * (0.86 + 0.24 * hash(cell)) * mix(vec3f(1.0), vec3f(1.05, 1.0, 0.92), step(0.7, hash(cell + 2.0)));
     out.albedo = base * pavers_tone(p);
     out.albedo = mix(out.albedo, tone * mix(0.45, 1.0, bevel) * (1.0 + 0.1 * (noise(p / 0.02) - 0.5)), s);
-    out.bump = s * (1.0 - bevel) * 0.6 * sign(local) * vec2f(step(abs(local.y) * 0.5, abs(local.x) - 0.25), step(abs(local.x) - 0.25, abs(local.y) * 0.5));
+    out.bump = vec3f(s * (1.0 - bevel) * 0.6 * sign(local) * vec2f(step(abs(local.y) * 0.5, abs(local.x) - 0.25), step(abs(local.x) - 0.25, abs(local.y) * 0.5)), 0.0);
     return out;
 }
 
@@ -359,7 +359,7 @@ fn soil_gives_way(share: f32, w: WayPixel) -> f32 {
 // A gravel track: compacted wheel tracks, loose stones between and beside them, grass in the middle of a
 // little-used one, and an edge that frays into the ground. A gravel path is one tread.
 fn gravel_look(region: u32, w: WayPixel, flags: u32) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
     let x = abs(w.across);
     let track = w.half > 1.3;
@@ -384,14 +384,14 @@ fn gravel_look(region: u32, w: WayPixel, flags: u32) -> WayLook {
     // Compacted: finer, darker and warmer.
     c = mix(c, base * vec3f(0.86, 0.83, 0.78) * (0.96 + 0.08 * noise(p / 0.3)), 0.5 * wheels);
     out.albedo = c;
-    out.bump = loose * 0.35 * (big.y - 1.0) * (vec2f(noise(p / 0.05), noise(p / 0.05 + 9.0)) - 0.5);
+    out.bump = vec3f(loose * 0.35 * (big.y - 1.0) * (vec2f(noise(p / 0.05), noise(p / 0.05 + 9.0)) - 0.5), 0.0);
     return out;
 }
 
 // Dirt and grass tracks: two worn ruts of soil, grass in the middle and beside them, mud in some stretches; on
 // a grass track the ruts are grassed over in part.
 fn dirt_look(code: u32, region: u32, w: WayPixel) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
     let x = abs(w.across);
     let grassy = code == CODE_GRASS;
@@ -419,14 +419,14 @@ fn dirt_look(code: u32, region: u32, w: WayPixel) -> WayLook {
     out.spec = 0.5 * wet * deep;
     // Puddles where the ruts are wettest.
     out.mirror = smoothstep(0.55, 0.75, wet * deep * (0.7 + 0.6 * noise(p / 0.8)));
-    out.bump = vec2f(-sign(w.across) * sign(x - 0.75 + wob) * 0.25 * rut * (1.0 - deep), 0.0);
+    out.bump = vec3f(-sign(w.across) * sign(x - 0.75 + wob) * 0.25 * rut * (1.0 - deep), 0.0, 0.0);
     return out;
 }
 
 // A trodden trail: a tread of soil narrower than the way, wandering across it, with stones in it and rocks set
 // in it; a trampled margin of grass; on steep or high ground stonier and greyer.
 fn trail_look(region: u32, su: vec2f, w: WayPixel, slope: f32, altitude: f32) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
     let rocky = clamp(smoothstep(0.92, 0.7, slope) + smoothstep(1700.0, 2300.0, altitude), 0.0, 1.0);
     // The tread keeps within TREAD_CLEAR_M of the middle, where kept_off of features.wgsl lets plants grow.
@@ -453,7 +453,7 @@ fn trail_look(region: u32, su: vec2f, w: WayPixel, slope: f32, altitude: f32) ->
         let r = voronoi(p, mix(0.12, 0.17, rocky));
         let set_in = solid * step(1.0 - mix(0.08, 0.25, rocky), r.x) * smoothstep(0.05, 0.16, r.y) * seen(0.2, w.pw);
         c = mix(c, rock * (0.95 + 0.3 * r.z) * mix(0.8, 1.08, smoothstep(0.05, 0.4, r.y)), set_in);
-        out.bump = set_in * 1.2 * (vec2f(hash(floor(p / 0.2) + 1.0), r.z) - 0.5);
+        out.bump = vec3f(set_in * 1.2 * (vec2f(hash(floor(p / 0.2) + 1.0), r.z) - 0.5), 0.0);
     }
     out.albedo = c;
     return out;
@@ -462,7 +462,7 @@ fn trail_look(region: u32, su: vec2f, w: WayPixel, slope: f32, altitude: f32) ->
 // A track's bed: crushed stone, rusty between and beside the rails, darker in the middle; on its slopes and past
 // them dirtier, fraying into the ground; far off the sleepers and rails that its details draw near the eye.
 fn ballast_look(code: u32, w: WayPixel) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
     let gauge = rail_gauge(code);
     let x = abs(w.across);
@@ -477,7 +477,7 @@ fn ballast_look(code: u32, w: WayPixel) -> WayLook {
     c = mix(c, c * vec3f(0.9, 0.85, 0.78), smoothstep(w.half - 0.45, w.half, x));
     // Each stone a facet of its own slope: crushed, not rounded.
     let facet = vec2f(hash(floor(p / 0.038) + 3.0), peb.z) - 0.5;
-    out.bump = 0.9 * seen(0.038, w.pw) * facet;
+    out.bump = vec3f(0.9 * seen(0.038, w.pw) * facet, 0.0);
     // Past the bed: the formation's dirt, weeds and the ground.
     out.ground = gives_way(smoothstep(0.0, 0.35, frayed(p, x - w.half, 0.25, w.pw)), w.half + SPILL_M - x, PAVED_REACH_M);
     if (detail_painted(length(p - look.place.xy)) && x < w.half - 0.3) {
@@ -505,11 +505,11 @@ fn way_look(mat: u32, code: u32, region: u32, su: vec2f, w: WayPixel, flags: u32
     }
     switch mat {
         case MAT_KERB: {
-            return WayLook(rule(region, slot_kerb()).rgb * (0.94 + 0.12 * noise(w.p / 0.9)), vec2f(0.0), 0.0, 0.0, 0.0);
+            return WayLook(rule(region, slot_kerb()).rgb * (0.94 + 0.12 * noise(w.p / 0.9)), vec3f(0.0), 0.0, 0.0, 0.0);
         }
         case MAT_SIDEWALK: {
             if (!piece) {
-                return WayLook(paving(region, w.p, w.pw), vec2f(0.0), 0.0, 0.0, 0.0);
+                return WayLook(paving(region, w.p, w.pw), vec3f(0.0), 0.0, 0.0, 0.0);
             }
             // A slab's frame: the metres from its kerb across, its width as the half.
             let kerb = rule(region, slot_kerb()).rgb * (0.94 + 0.12 * noise(w.p / 0.9));
@@ -519,7 +519,7 @@ fn way_look(mat: u32, code: u32, region: u32, su: vec2f, w: WayPixel, flags: u32
             let edge = select(0.0, smoothstep(back - w.pw, back + w.pw, w.across), w.half >= EDGING_MIN_M);
             var c = mix(paving(region, w.p, w.pw), kerb * 0.9, edge);
             c = mix(c, kerb * (1.0 - 0.1 * bevel), top);
-            return WayLook(c, vec2f(0.0), 0.0, 0.0, 0.0);
+            return WayLook(c, vec3f(0.0), 0.0, 0.0, 0.0);
         }
         case LOOK_ZEBRA, LOOK_ZEBRA_SETT, LOOK_ZEBRA_PAVERS, LOOK_ZEBRA_CONCRETE: {
             return zebra_look(mat, code, region, w, piece);
@@ -560,10 +560,16 @@ fn way_look(mat: u32, code: u32, region: u32, su: vec2f, w: WayPixel, flags: u32
     }
 }
 
+// A face's normal with a look's bump: the bump's part along the normal is dropped, so a bump tilts the normal as much
+// on an upright face as on a level one, and never turns it into the face.
+fn bumped(n: vec3f, bump: vec3f) -> vec3f {
+    return normalize(n + bump - n * dot(bump, n));
+}
+
 // A look that the ground shows through, lit in the haze: it reads only the near shadow map, and takes no gloss or mirror.
 // It keeps the bump, or a rut's or a rock's light stops on the line where the ground's share starts.
 fn margin_lit(l: WayLook, n: vec3f, su: vec2f, relative: vec3f, altitude: f32) -> vec3f {
-    let nn = normalize(n + vec3f(l.bump, 0.0));
+    let nn = bumped(n, l.bump);
     return atmosphere(light_up(l.albedo, nn, shared_sun(sun_at(su), relative, nn, LIFT_SOLID, false), 1.0, look.horizon.w), relative, altitude);
 }
 
@@ -571,7 +577,7 @@ fn margin_lit(l: WayLook, n: vec3f, su: vec2f, relative: vec3f, altitude: f32) -
 fn way_lit(l: WayLook, n: vec3f, su: vec2f, relative: vec3f, altitude: f32) -> vec3f {
     var nn = n;
     if (dot(l.bump, l.bump) > 0.0) {
-        nn = normalize(n + vec3f(l.bump, 0.0));
+        nn = bumped(n, l.bump);
     }
     let share = sun_share(sun_at(su), relative, nn, LIFT_SOLID);
     var lit = light_up(l.albedo, nn, share, 1.0, look.horizon.w);

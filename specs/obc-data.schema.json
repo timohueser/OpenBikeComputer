@@ -918,11 +918,19 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "work_bytes": {
+          "default": 0,
+          "description": "The highest size on disk of the work files of the step, from a receipt; 0 when none tells.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "wall_ms",
         "bytes_out",
+        "work_bytes",
         "client_bytes",
         "peak_rss_bytes",
         "guess"
@@ -1247,7 +1255,7 @@
           "type": "array"
         },
         "partial_bytes": {
-          "description": "The size of `partial/`: unfinished downloads and the work of steps that stopped. A\ncollection removes it.",
+          "description": "The size on disk of `partial/` and of the work folder: unfinished downloads and the work of\nsteps that stopped. A collection removes them.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1578,6 +1586,23 @@
         "entry",
         "bytes",
         "because"
+      ],
+      "type": "object"
+    },
+    "KeptLayer": {
+      "description": "A layer of `--keep` that stays as the serving release has it.",
+      "properties": {
+        "layer": {
+          "type": "string"
+        },
+        "text": {
+          "description": "`stays as baked`, with the first change that the layer does not take.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "layer",
+        "text"
       ],
       "type": "object"
     },
@@ -3199,6 +3224,13 @@
           "description": "The first 12 hex digits of the SHA-256 of the canonical JSON of the decisions: the target,\nthe tag of `release.json`, the settings, `layers`, every step that bakes and the source version\nthat each of them reads. Two machines that read the same target give the same id when their\nstores resolve the same versions and files.",
           "type": "string"
         },
+        "keep": {
+          "description": "Each layer of `--keep` that a bake would change.",
+          "items": {
+            "$ref": "#/$defs/KeptLayer"
+          },
+          "type": "array"
+        },
         "kept": {
           "description": "The number of outputs that the release keeps by reference.",
           "format": "uint",
@@ -3264,6 +3296,7 @@
         "settings",
         "layers",
         "sources",
+        "keep",
         "kept",
         "fetches",
         "bakes",

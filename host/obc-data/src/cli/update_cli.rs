@@ -62,6 +62,10 @@ pub struct UpdateArgs {
     /// another.
     #[arg(long, value_delimiter = ',')]
     only: Vec<String>,
+    /// Keep these layers as the serving release has them: they bake only when their own format
+    /// changed or a layer that they read bakes.
+    #[arg(long, value_delimiter = ',', conflicts_with = "only")]
+    keep: Vec<String>,
     /// Show the review, and change nothing.
     #[arg(long)]
     dry_run: bool,
@@ -93,6 +97,9 @@ impl UpdateArgs {
         if !self.only.is_empty() {
             flag("only", &self.only.join(","));
         }
+        if !self.keep.is_empty() {
+            flag("keep", &self.keep.join(","));
+        }
         args
     }
 
@@ -110,6 +117,7 @@ impl UpdateArgs {
         Asked {
             sources: self.source.clone(),
             only: self.only.clone(),
+            keep: self.keep.clone(),
             expect: self.expect.clone(),
             accept_format_change: self.accept_format_change,
         }
@@ -127,6 +135,7 @@ pub(super) struct Asked {
     /// The versions of `--source`.
     pub sources: Vec<(String, String)>,
     pub only: Vec<String>,
+    pub keep: Vec<String>,
     pub expect: Option<String>,
     pub accept_format_change: bool,
 }
@@ -479,6 +488,16 @@ pub(super) fn prepare(
     let serving = base.as_ref().map(|(serving, _)| read(name, target, &serving.serving.id)).transpose()?;
     let mut settings = serving.as_ref().map(|release| release.settings.clone()).unwrap_or_default();
     edit(&mut settings)?;
+    let same_region = |release: &Release| {
+        release.settings.region == settings.region && release.settings.definitions == settings.definitions
+    };
+    if !asked.keep.is_empty() && !serving.as_ref().is_some_and(same_region) {
+        return Err(Code::Usage
+            .error(format!(
+                "--keep: target `{name}` serves no release, or this update changes its region or the region's definition"
+            ))
+            .fix("Drop `--keep`, or keep the region as the target serves it."));
+    }
     if settings.region.is_empty() {
         return Err(Code::Usage
             .error(format!("target `{name}` has no region"))
@@ -562,7 +581,7 @@ pub(super) fn prepare(
     }
     let release: BTreeMap<&str, &Output> =
         served.iter().flat_map(|files| &files.outputs).map(|output| (output.step.as_str(), output)).collect();
-    let update = changes::update(store, &listed.steps, &release, &Newer::new(), &asked.only)?;
+    let update = changes::update(store, &listed.steps, &release, &Newer::new(), &asked.only, &asked.keep)?;
     same_bytes(store, &listed.steps, &update.kept, served.iter().flat_map(|files| &files.sources))?;
     for fetch in update.plan.fetches() {
         refetchable(store, &fetch, serving.as_ref(), &sources)?;
@@ -584,9 +603,11 @@ pub(super) fn prepare(
         kept: &update.kept,
         layers: &update.layers,
         unheld: &update.unheld,
+        keep: &update.dropped,
         downloads,
         machine: &machine,
         planner_missing,
+        store,
     });
     review.notes = listed.notes;
     Ok(Prepared { review, base, serving, served, settings, sources, steps: listed.steps, update })
@@ -1413,6 +1434,7 @@ pub(super) mod tests {
             refresh: Vec::new(),
             source: Vec::new(),
             only: Vec::new(),
+            keep: Vec::new(),
             dry_run: false,
             expect: None,
             plan: true,
@@ -1520,17 +1542,55 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_runs_that_an_update_starts_read_its_sources() {
+    fn the_runs_that_an_update_starts_read_its_sources_and_keep_its_layers() {
         use clap::Parser;
+        let parse =
+            |flags: &[&str]| super::super::Cli::try_parse_from(["obc data", "update", "prod"].iter().chain(flags));
         let Some(super::super::Command::Update(args)) =
-            super::super::Cli::try_parse_from(["obc data", "update", "prod", "--source", "head@2026-01-01"])
-                .unwrap()
-                .command
+            parse(&["--source", "head@2026-01-01", "--keep", "a,b"]).unwrap().command
         else {
             panic!("an update")
         };
         // The arguments of the run that `--plan` starts, and before `--expect ID` of the update.
-        assert_eq!(args.settings(), ["update", "prod", "--source", "head@2026-01-01"]);
+        assert_eq!(args.settings(), ["update", "prod", "--source", "head@2026-01-01", "--keep", "a,b"]);
+        assert!(parse(&["--keep", "a", "--only", "b"]).is_err(), "--keep and --only conflict");
+    }
+
+    #[test]
+    fn a_kept_layer_stays_as_the_target_serves_it_while_the_other_layers_take_the_new_version() {
+        type Edit = fn(&mut Settings) -> Result<(), Error>;
+        let fixture = fixture("update-keep");
+        fixture.with_sources(&[]);
+        write(&fixture.root().join("leaves"), "");
+        let target = Target::Dir(fixture.scratch.0.join("local"));
+        let (root, products): (_, [&dyn Product; 2]) = (fixture.root(), [&Pipeline, &Counter]);
+        let prepared = |keep: &[&str], edit: Edit| {
+            let asked = Asked { keep: keep.iter().map(|layer| layer.to_string()).collect(), ..Asked::default() };
+            let (code, machine) = ((&products[..], &[][..]), MachineCheck::default());
+            let plan = (Some(&machine), Vec::new as fn() -> Vec<String>);
+            prepare(&root, &fixture.store, &Http::new(), ("local", &target), code, edit, &asked, plan, None)
+        };
+        let refused = |keep: &[&str], edit: Edit| prepared(keep, edit).err().expect("a refusal").message;
+        let nothing_to_keep = "--keep: target `local` serves no release, or this update changes";
+        assert!(refused(&["leaves"], region).starts_with(nothing_to_keep));
+        update(&fixture, &target, region).unwrap();
+        fixture.fetched_version("head", "2", "head.txt", b"head 2\n");
+        let wider: Edit = |settings| {
+            let area = Area::Box { bbox: Bbox::new([7.0, 47.0, 9.0, 48.0]).unwrap() };
+            defined(
+                settings,
+                Region { id: "box".into(), name: "Box".into(), area, countries: Vec::new(), time_zone: None },
+            )
+        };
+        assert!(refused(&["leaves"], wider).starts_with(nothing_to_keep));
+
+        let review = prepared(&["leaves"], |_| Ok(())).unwrap().review;
+        let keep: Vec<(&str, &str)> =
+            review.keep.iter().map(|kept| (kept.layer.as_str(), kept.text.as_str())).collect();
+        assert_eq!(keep, [("leaves", "stays as baked; does not take head 2")]);
+        let kept = asked_update(&fixture, &target, &Asked { keep: vec!["leaves".into()], ..Asked::default() }).unwrap();
+        assert_eq!(steps(&kept), ["test/upper", "counter/split", "test/join", "test/count"]);
+        assert_eq!(kept.kept, 2, "the two leaves");
     }
 
     #[test]

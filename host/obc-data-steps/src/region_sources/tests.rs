@@ -4,6 +4,7 @@ use obc_data::engine::plan::{outputs, plan, Kept};
 use obc_data::engine::runs::{Context, Limits, Run as Journal};
 use obc_data::fetch::http::Http;
 use obc_data::regions::parse_region;
+use obc_data::release::Output;
 
 fn fixture_index(store: &Store) {
     let feature = |id: &str, parent: Option<&str>, west: f64, east: f64, country: &str| {
@@ -176,28 +177,33 @@ fn separate_input_layers_retain_distinct_versions_in_release_provenance() {
     let selected = resolve(&inputs, &Regions::new(vec![region]).unwrap(), &store, &mut Vec::new()).unwrap().unwrap();
     let steps = super::sources(&selected);
     assert_eq!(steps.len(), 2);
+    let outputs = update(&store, &steps);
+    assert!(outputs.iter().all(|output| output.client_files().next().is_none()), "raw input files remain private");
+    let extracts: Vec<_> = outputs.iter().map(|output| &output.snapshots[EXTRACTS]).collect();
+    assert!(extracts.iter().any(|read| read.version == "2026-01-01" && read.params[0].1 == "europe/west"));
+    assert!(extracts.iter().any(|read| read.version == "2026-02-01" && read.params[0].1 == "europe/east"));
+    assert_eq!(inputs.requests.borrow().iter().filter(|(source, _)| source == EXTRACTS).count(), 2);
+}
+
+/// Plan and run `steps`, whose inputs the store has, and give their outputs, as an update does.
+fn update(store: &Store, steps: &[Step]) -> Vec<Output> {
     let root = root();
-    let plan = plan(&store, &steps).unwrap();
+    let plan = plan(store, steps).unwrap();
     assert!(plan.fetches().is_empty());
     let (http, kept) = (Http::new(), Kept::new());
     let context = Context {
         root: &root,
-        store: &store,
+        store,
         sources: &[],
         http: &http,
         kept: &kept,
         served: &Default::default(),
         limits: Limits::machine(),
     };
-    let mut journal = Journal::create(&store, ["build", "inputs"]).unwrap();
-    journal.build(&context, &steps, &plan).unwrap();
+    let mut journal = Journal::create(store, ["build", "inputs"]).unwrap();
+    journal.build(&context, steps, &plan).unwrap();
     journal.finish(None).unwrap();
-    let outputs = outputs(&store, &steps, &kept).unwrap().unwrap();
-    assert!(outputs.iter().all(|output| output.client_files().next().is_none()), "raw input files remain private");
-    let extracts: Vec<_> = outputs.iter().map(|output| &output.snapshots[EXTRACTS]).collect();
-    assert!(extracts.iter().any(|read| read.version == "2026-01-01" && read.params[0].1 == "europe/west"));
-    assert!(extracts.iter().any(|read| read.version == "2026-02-01" && read.params[0].1 == "europe/east"));
-    assert_eq!(inputs.requests.borrow().iter().filter(|(source, _)| source == EXTRACTS).count(), 2);
+    outputs(store, steps, &kept).unwrap().unwrap()
 }
 
 /// The inputs of `region` without a serving release.

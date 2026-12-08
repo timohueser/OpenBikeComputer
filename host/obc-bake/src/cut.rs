@@ -141,6 +141,9 @@ pub struct CutOptions {
     /// explicitly: a featureless ocean shard still owns cells, and a quiet corner of a leaf still
     /// needs the global land layer considered.
     pub source_extent: Option<UBox>,
+    /// The folder of the encoded levels while the cells are cut, which the cut removes at the end,
+    /// such as a work folder on a fast disk. Absent: [`SPILL_DIR`] in the output folder.
+    pub spill: Option<PathBuf>,
 }
 
 impl Default for CutOptions {
@@ -158,6 +161,7 @@ impl Default for CutOptions {
             landmarks: Vec::new(),
             peaks: Vec::new(),
             source_extent: None,
+            spill: None,
         }
     }
 }
@@ -309,6 +313,7 @@ pub fn cut_ingested(
         vec![None; config.lods.len()]
     };
     let mut artifacts: Vec<CellArtifact> = Vec::new();
+    let spill_root = opts.spill.clone().unwrap_or_else(|| out_dir.join(SPILL_DIR));
 
     let bands: Vec<_> = selected_bands(opts)
         .map(|band| (band, select_cells(band, extract, &opts.select)))
@@ -327,7 +332,7 @@ pub fn cut_ingested(
             format!("Cutting band {} (2^{} µdeg): {} cell(s)...", band.id, band.cell_log2, cells.len()),
         );
 
-        let spill = out_dir.join(SPILL_DIR).join(&band.id);
+        let spill = spill_root.join(&band.id);
         if !band.lods.is_empty() {
             std::fs::create_dir_all(&spill).map_err(|e| format!("create {}: {e}", spill.display()))?;
         }
@@ -444,8 +449,10 @@ pub fn cut_ingested(
             summary.dropped
         ));
     }
-    match std::fs::remove_dir_all(out_dir.join(SPILL_DIR)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("remove {SPILL_DIR}: {e}")),
+    match std::fs::remove_dir_all(&spill_root) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("remove {}: {e}", spill_root.display()))
+        }
         _ => {}
     }
     write_manifest(out_dir, config, opts, extract, &summary)?;

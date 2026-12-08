@@ -53,9 +53,6 @@ pub use trailview::{
     PLANNER_TRAILVIEW_RULES,
 };
 
-/// The OSM extracts whose coastlines and summits shape the terrain. Its policy is `manual`, so a
-/// newer extract of `geofabrik-extracts` does not bake the terrain again.
-const TERRAIN_OSM: &str = "terrain-osm";
 const BOUNDED_OSM: &str = "planner/osm/bounds";
 
 /// The offline Protomaps map, with its fonts and sprites.
@@ -163,7 +160,6 @@ impl Product for Planner {
             "geofabrik-extracts",
             "geofabrik-poly",
             "geofabrik-index",
-            "terrain-osm",
             "protomaps-basemaps",
             "natural-earth",
             "water-polygons",
@@ -350,14 +346,12 @@ impl Planner {
 
         let terrain_areas: Vec<_> = areas.iter().map(|area| terrain::zoom_10_neighbourhood(*area)).collect();
         let reference = terrain::reference(inputs, store, &terrain_areas, &mut wanted)?;
-        let (shapes, terrain_osm) = terrain::shapes(inputs, store, &selection, &mut wanted)?;
         let heights = |areas: &[[f64; 4]]| terrain::tiles(areas, &land, &glo30);
         let terrain = terrain::step(
             terrain::zoom_10_neighbourhood(bounds),
             &terrain_areas,
             heights(&terrain_areas),
             reference.as_ref(),
-            terrain_osm,
         );
         // The last part of the id: the old planner names its files after it.
         let name = region.id.rsplit('/').next();
@@ -375,7 +369,6 @@ impl Planner {
         let content = crate::device::content_declarations(inputs, store, &selection)?;
         let search = search::steps(model, country_data, &content, name, bounds, &countries, time_zone);
         let mut steps = osm;
-        steps.extend(shapes);
         steps.extend(content.steps);
         steps.extend(reference);
         steps.extend(route_sources);

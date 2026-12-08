@@ -51,7 +51,7 @@ def selected(packs, box):
 def step(request):
     indexes, _ = index.read(request["layers"])
     catalog, cells = compose(indexes, request["options"])
-    with tempfile.TemporaryDirectory(dir=Path(request["output"]).parent) as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         documents = {"offline/catalog.json": catalog, **{f"offline/cells/{name}.json": cell for name, cell in cells.items()}}
         for name, document in documents.items():

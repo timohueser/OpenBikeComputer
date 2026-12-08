@@ -17,12 +17,14 @@ pub const WIKI: &str = "wiki";
 /// are OSM data, from the `.poly` and the `.osm.pbf`. Its metrics count the facts that the version
 /// lacks.
 pub fn landmark_content(request: &Request) -> Result<(), String> {
-    let (view, boundary, extract) = content_view(request)?;
+    let work = tempfile::tempdir().map_err(|e| format!("a work folder: {e}"))?;
+    let (view, boundary, extract) = content_view(request, work.path())?;
     crate::landmarks::discover::discover(&extract, &view.join("candidates.json"))?;
     let candidates: crate::landmarks::discover::Candidates =
         serde_json::from_slice(&std::fs::read(view.join("candidates.json")).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
-    let absent = crate::landmarks::shared::landmark_view(&wiki_files(request)?, &view, &candidates.qids)?;
+    let wiki = wiki_files(request, work.path())?;
+    let absent = crate::landmarks::shared::landmark_view(&wiki, &view, &candidates.qids)?;
     crate::landmarks::compile(&view.join("manifest.json"), &boundary, &request.output.join("landmarks"), false)?;
     metrics(request, &absent)
 }
@@ -30,34 +32,35 @@ pub fn landmark_content(request: &Request) -> Result<(), String> {
 /// The compiled peaks of a region: `peaks/peaks.json` and its photos, as [`landmark_content`]
 /// makes the landmarks, with the summits in place of the candidates.
 pub fn peak_content(request: &Request) -> Result<(), String> {
-    let (view, boundary, extract) = content_view(request)?;
+    let work = tempfile::tempdir().map_err(|e| format!("a work folder: {e}"))?;
+    let (view, boundary, extract) = content_view(request, work.path())?;
     crate::landmarks::peaks::discover(&extract, &boundary, &view.join("summits.json"))?;
-    let absent = crate::landmarks::shared::peak_view(&wiki_files(request)?, &view)?;
+    let absent = crate::landmarks::shared::peak_view(&wiki_files(request, work.path())?, &view)?;
     crate::landmarks::peaks::compile(&view.join("manifest.json"), &boundary, &request.output.join("peaks"), false)?;
     metrics(request, &absent)
 }
 
-/// An empty view directory beside the output, the boundary from the `.poly`, and the `.osm.pbf`.
-fn content_view(request: &Request) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+/// An empty view directory in `work`, the boundary from the `.poly` there, and the `.osm.pbf`.
+fn content_view(request: &Request, work: &Path) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let files: Vec<(&String, &PathBuf)> = request.snapshots.values().flat_map(|files| files.iter()).collect();
     let one = |suffix: &str| match files.iter().filter(|(name, _)| name.ends_with(suffix)).collect::<Vec<_>>()[..] {
         [(_, object)] => Ok((*object).clone()),
         ref found => Err(format!("the step reads {} {suffix} files, not one", found.len())),
     };
     let (poly, extract) = (one(".poly")?, one(".osm.pbf")?);
-    let view = request.output.with_file_name("view");
+    let view = work.join("view");
     std::fs::create_dir_all(&view).map_err(|e| e.to_string())?;
-    let boundary = request.output.with_file_name("boundary.geojson");
+    let boundary = work.join("boundary.geojson");
     let poly = std::fs::read_to_string(&poly).map_err(|e| format!("{}: {e}", poly.display()))?;
     std::fs::write(&boundary, crate::catalog::boundary::geojson(&poly)?)
         .map_err(|e| format!("{}: {e}", boundary.display()))?;
     Ok((view, boundary, extract))
 }
 
-/// The members of the `wiki` shards that the step reads, unpacked beside the output, by name. A
-/// fact that two shards hold has the same bytes in both.
-fn wiki_files(request: &Request) -> Result<BTreeMap<String, PathBuf>, String> {
-    let dir = request.output.with_file_name("wiki");
+/// The members of the `wiki` shards that the step reads, unpacked in `work`, by name. A fact that
+/// two shards hold has the same bytes in both.
+fn wiki_files(request: &Request, work: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+    let dir = work.join("wiki");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut files = BTreeMap::new();
     let shards = request.snapshots.get(WIKI).into_iter().flatten();
@@ -242,8 +245,7 @@ mod tests {
                 serde_json::from_slice(&std::fs::read(request.output.join(collection).join(document)).unwrap())
                     .unwrap();
             assert!(content["records"].as_array().unwrap().is_empty());
-            let unpacked = request.output.with_file_name("wiki").join("content/entity");
-            assert_eq!(std::fs::read_dir(unpacked).unwrap().count(), 1, "{collection}");
+            assert_eq!(wiki_files(&request, &dir.join(collection)).unwrap().len(), 1, "{collection}");
             let metrics: Value = serde_json::from_slice(&std::fs::read(&request.metrics).unwrap()).unwrap();
             assert_eq!(metrics, serde_json::json!({"absent": {}}));
         }

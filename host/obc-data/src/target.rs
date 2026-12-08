@@ -333,7 +333,7 @@ impl Target {
 /// then linked. Nothing opens an existing file for writing: it can be a link to an object of the
 /// store.
 pub(crate) fn link(file: &Path, path: &Path) -> std::io::Result<()> {
-    let file = &crate::store::through(file);
+    let file = &crate::store::readable(file).map_err(std::io::Error::other)?;
     match fs::hard_link(file, path) {
         Err(e) if e.kind() == ErrorKind::CrossesDevices => {
             let part = part(path);
