@@ -5,10 +5,10 @@
  "leaf": "needleleaved",
  "pack": "iberian-conifer",
  "look": {
-  "hazeKm": 18,
+  "hazeKm": 25,
   "ramps": {
    "grass": {
-    "spring": ["#9a9a5e", "#7e8c4e", "#667c42"],
+    "spring": ["#8a9a54", "#708a44", "#5a7a3a"],
     "summer": ["#c2ad86", "#a49870", "#76804c"],
     "autumn": ["#bca878", "#a09466", "#78824c"]
    },
@@ -23,7 +23,7 @@
   "rock": "#c2b294",
   "snap": 0.25,
   "bare_luma": [0.17, 0.2, 0.22, 0.19],
-  "weather": { "sunny": { "zenith": "#3a6eb4", "horizon": "#c4d2dc", "grey": 0.6 } },
+  "weather": { "sunny": { "zenith": "#2458b8", "horizon": "#a6c2e0", "grey": 0.85 } },
   "lithology": {
    "limestone": { "colour": "#d3c6a6" },
    "dolomite": { "colour": "#b2a894" },
