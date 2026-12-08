@@ -14,6 +14,7 @@ DELETE = object()
 # The messages are the ones that the prototype's check prints for the same edit. Each value breaks the
 # engine or the region tiles.
 CORINE = next(i for i, entry in enumerate(RULESET["ground"]["material"]["sources"]) if entry["source"] == "corine-land-cover")
+SURVEY = next(i for i, entry in enumerate(RULESET["ground"]["material"]["sources"]) if "survey" in entry)
 
 CASES = [
     ("materials", ["materials", 3, "cover"], "lava",
@@ -61,6 +62,8 @@ CASES = [
     ("ground", ["material", "sources", CORINE, "values", "65536"], "999", f'ground.json: material.sources[{CORINE}].values: "65536" is not a 16-bit value'),
     ("ground", ["material", "sources", CORINE, "values", "07"], "131", f'ground.json: material.sources[{CORINE}].values: "07" is not a 16-bit value'),
     ("ground", ["material", "sources", 2, "values"], {"1": "111"}, "ground.json: material.sources[2].values: only a raster source has values"),
+    ("ground", ["material", "sources", SURVEY, "bare"], True,
+     f"ground.json: material.sources[{SURVEY}].bare: the members of a survey make one step, which no member can gate"),
     ("ground", ["lithology", "sources", 0, "legend", "classes", 0, 1], "lava",
      'ground.json: lithology.sources[0].legend.classes[0][1]: "lava" is not one of ' + ", ".join(
          f'"{entry["id"]}"' for entry in RULESET["materials"]["lithologies"])),

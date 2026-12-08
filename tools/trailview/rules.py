@@ -361,6 +361,8 @@ def ground_problems(ground, ids):
             if "on" in found and "rule" not in found and (
                     found.get("combine") != "authority" or "survey" in found or "reach_m" in found):
                 out.append(f"{at}.on: only a stand-alone authority can restrict the materials it replaces")
+            if "bare" in found and "survey" in found:
+                out.append(f"{at}.bare: the members of a survey make one step, which no member can gate")
             if "mask" in found and (protocol != "raster" or not isinstance(found["mask"], dict)
                                     or not isinstance(found["mask"].get("source"), str)
                                     or found["mask"].get("source") not in earlier_rasters):
