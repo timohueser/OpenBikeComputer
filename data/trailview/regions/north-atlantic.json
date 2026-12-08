@@ -31,7 +31,7 @@
    "sand": { "colour": "#d6cba8" },
    "beach": { "colour": "#d6cba8" },
    "salt-marsh": { "colour": "#7c8a60" },
-   "pasture": { "colour": { "winter": "#66764a", "spring": "#7a9048", "summer": "#788a46", "autumn": "#728846" }, "satellite": 0.3 },
+   "pasture": { "colour": { "winter": "#66764a", "spring": "#80964a", "summer": "#7e9446", "autumn": "#728846" }, "satellite": 0.3 },
    "needleleaf-forest": { "colour": { "winter": "#2d3f2e", "spring": "#33532f", "summer": "#2d4c2c", "autumn": "#31472f" } }
   },
   "grade": { "shadow": [-0.002, 0.002, 0.005], "light": [0.006, 0.004, -0.004], "saturation": 1.0 },
@@ -40,7 +40,7 @@
   },
   "outcrops": 0.05,
   "rock": "#8f8c83",
-  "cliff": "#78776f",
+  "cliff": "#8a877e",
   "sea": { "deep": "#2f4b66", "shallow": "#4d6b80" },
   "swell": 250,
   "windswept_m": 250,
