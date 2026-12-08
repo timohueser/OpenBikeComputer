@@ -1,0 +1,6 @@
+name = "TrailView sw-iberia: El Rocío"
+kind = "box"
+# west, south, east, north
+box = [-6.78, 36.9, -6.28, 37.3]
+countries = ["ES"]
+time_zone = "Europe/Madrid"

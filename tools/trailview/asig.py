@@ -77,7 +77,8 @@ def fetch(source, entry, bounds, out, tolerance):
     index, after = json.loads(cursor.read_bytes()) if cursor.exists() else (0, -1)
     while True:
         params["cql_filter"] = f"ogc_fid > {after}"
-        body = sources.get(source["fetch"]["url"], params=params, check=lambda b: folder(b, layer), retry_429=False)
+        # ASIG's GeoServer answers 404 now and then for a page that it serves a minute later.
+        body = sources.get(source["fetch"]["url"], params=params, check=lambda b: folder(b, layer), transient=(404,))
         last, kept = features(folder(body, layer), entry, legend, box, after, tolerance)
         target = out / f"features-{index:05}.geojson"
         if kept:
