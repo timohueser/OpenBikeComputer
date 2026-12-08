@@ -79,6 +79,17 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(sorted(np.unique(parent).tolist()), [3, ground.REGION_NO_DATA])
 
     def test_the_ground_tile_holds_the_lithology_and_the_region_of_the_texel_under_each_centre(self):
+        from pmtiles.tile import Compression, TileType, zxy_to_tileid
+        from pmtiles.writer import Writer
+
+        def archive(path, found):
+            with path.open("wb") as stream:
+                writer = Writer(stream)
+                for (z, x, y), texels in sorted(found.items(), key=lambda item: zxy_to_tileid(*item[0])):
+                    writer.write_tile(zxy_to_tileid(z, x, y), tiles.lossless(texels)[1])
+                writer.finalize({"tile_type": TileType.WEBP, "tile_compression": Compression.NONE}, {})
+            return path
+
         ramp = (np.arange(tiles.TILE)[:, None] // 8 + np.arange(tiles.TILE)[None, :] // 8).astype(np.uint8)
         share, ids = np.full((tiles.TILE, tiles.TILE), 9, np.uint8), ramp % 7
         cells = np.stack([ramp, share], axis=-1)
@@ -100,40 +111,6 @@ class ArchiveTest(unittest.TestCase):
         size, row, col = tiles.TILE >> k, (Y % (1 << k)) * (tiles.TILE >> k), (X % (1 << k)) * (tiles.TILE >> k)
         under = lambda values: values[row:row + size, col:col + size].repeat(1 << k, 0).repeat(1 << k, 1)
         self.assertTrue((finer[..., 2] == under(ramp)).all() and (finer[..., 3] == under(ids)).all())
-
-    def test_the_heights_of_a_tile_without_one_of_zoom_13_are_those_of_zoom_12_under_it(self):
-        def terrarium(metres, known):
-            up = metres + 32768
-            return np.stack([up >> 8, up & 255, 0 * up, np.where(known, 255, 0)], axis=-1).astype(np.uint8)
-
-        columns = np.arange(tiles.TILE)[None, :].repeat(tiles.TILE, 0)
-        half = ((X ^ 1) & 1) * 256
-        packs = {f"13/9-{X >> 4}-{Y >> 4}": {(Z, X, Y): terrarium(columns * 0 + 5, columns >= 0)},
-                 f"9-{X >> 4}-{Y >> 4}": {(12, X >> 1, Y >> 1): terrarium(columns, columns != half)}}
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            files = {f"objects/{i}": archive(root / f"{i}.pmtiles", found) for i, found in enumerate(packs.values())}
-            index = {f"maps/tiles/terrain/{name}.pmtiles": {"sha256": str(i)} for i, name in enumerate(packs)}
-            (root / "index.json").write_text(json.dumps({"files": index}))
-            heights = ground.Heights({"index.json": root / "index.json", **files})
-            own, filled = heights(Z, X, Y), heights(Z, X ^ 1, Y)
-            self.assertIsNone(heights(Z, X, Y + 16))
-        self.assertTrue((own == 5).all())
-        self.assertTrue(np.isnan(filled[:, :2]).all(), "the texel of zoom 12 has no height")
-        self.assertTrue((filled[:, 2:] == half + columns[:, 2:] // 2).all())
-
-
-def archive(path, found):
-    """A PMTiles archive of lossless WebP tiles {(z, x, y): texels}."""
-    from pmtiles.tile import Compression, TileType, zxy_to_tileid
-    from pmtiles.writer import Writer
-
-    with path.open("wb") as stream:
-        writer = Writer(stream)
-        for (z, x, y), texels in sorted(found.items(), key=lambda item: zxy_to_tileid(*item[0])):
-            writer.write_tile(zxy_to_tileid(z, x, y), tiles.lossless(texels)[1])
-        writer.finalize({"tile_type": TileType.WEBP, "tile_compression": Compression.NONE}, {})
-    return path
 
 
 def raster(path, bounds, values, dtype="int16", nodata=-32768):
@@ -264,7 +241,7 @@ class MaterialTest(unittest.TestCase):
             bounds = [west, south, west + 0.9 * (east - west), north]
             steps = sources.chain("material", GROUND, VOCABULARY, files.get, bounds, osm)
             no_rock = lambda z, x, y: np.zeros((tiles.TILE, tiles.TILE), np.uint8)
-            texels = ground.Material(bounds, steps, colour.Prepared(files["colour"], 2025), no_rock, lambda z, x, y: None)(Z, X, Y)
+            texels = ground.Material(bounds, steps, colour.Prepared(files["colour"], 2025), no_rock)(Z, X, Y)
         n, w, s, e = 100, 100, 412, 300
         self.assertEqual(texels[n, w].tolist(), [M["needleleaf-forest"], 0])
         self.assertEqual(texels[s, w, 0], M["forest"], "heath does not name a forest more precisely")

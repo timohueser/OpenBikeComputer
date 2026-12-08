@@ -4141,34 +4141,6 @@
             ["410", "bare-soil"]
           ]
         }
-      },
-      {
-        "source": "osm-planet",
-        "protocol": "osm",
-        "combine": "authority",
-        "about": "A mapper's rock, scree, shingle, sand and beach outrank the plant cover of every map before it: a map of coarse patches draws a crag inside its forest. Water, built ground, farmland, wetland, moss on lava and the rock and sand of a map stay; the entry above refines those as `refines` allows.",
-        "on": ["none", "needleleaf-forest", "broadleaf-forest", "mixed-forest", "forest", "scrub", "sclerophyllous-scrub",
-               "heath", "bracken", "grassland", "pasture", "rough-grass", "sparse", "bare-soil"],
-        "legend": {
-          "match": "tags",
-          "classes": [
-            [{"natural": "bare_rock"}, "bare-rock"],
-            [{"natural": "scree"}, "scree"],
-            [{"natural": "shingle"}, "beach"],
-            [{"natural": "sand"}, "sand"],
-            [{"natural": "beach"}, "beach"]
-          ]
-        }
-      },
-      {
-        "source": "osm-planet",
-        "rule": "cliff-face",
-        "about": "The face of a mapped cliff is rock, also where a map draws plants or a beach on it. A cliff with a `height` reaches no farther than its height.",
-        "material": "bare-rock",
-        "reach_m": 30,
-        "steep_deg": 30,
-        "on": ["none", "needleleaf-forest", "broadleaf-forest", "mixed-forest", "forest", "scrub", "sclerophyllous-scrub",
-               "heath", "bracken", "grassland", "pasture", "rough-grass", "moss-lichen", "sparse", "bare-soil", "sand", "beach"]
       }
     ]
   },
