@@ -20,7 +20,9 @@ use obc_dem::reference::TILE_LOG2;
 use obc_map_core::grid::{cells_intersecting, CellId, GRID_ORIGIN};
 
 use crate::device::{box_poly, EXTRACTS};
-use crate::prepared_tiles::{self, held, outlines, pinned, poly, read_on_day, regions, reuse, Tile, BATCH, IN_A_ROW, RUNNING};
+use crate::prepared_tiles::{
+    self, held, outlines, pinned, poly, read_on_day, regions, reuse, Tile, BATCH, IN_A_ROW, RUNNING,
+};
 use crate::terrain_bias::Made;
 
 /// The id of the prepared source.

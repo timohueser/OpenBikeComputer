@@ -8,12 +8,12 @@ pub mod changes;
 pub mod plan;
 mod process;
 mod stages;
-pub use process::{child, peak_rss, python_executable, Usage};
-pub(crate) use process::{copy_lines, ended, last_line, panicked};
 #[cfg(unix)]
 pub(crate) use process::try_wait_pid;
 #[cfg(target_os = "linux")]
 pub(crate) use process::{anonymous, SAMPLE};
+pub use process::{child, peak_rss, python_executable, Usage};
+pub(crate) use process::{copy_lines, ended, last_line, panicked};
 pub use stages::{kib, own_memory, stage, Stages};
 
 pub mod runs;

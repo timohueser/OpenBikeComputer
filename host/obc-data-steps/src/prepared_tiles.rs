@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 
 use obc_bake::coverage::Coverage;
 use obc_data::prepared::{day, Job, Manifest, Program, Scope};
-use obc_data::sources::Source;
 use obc_data::product::Wanted;
 use obc_data::regions::{Area, Regions};
 use obc_data::settings::Settings;
 use obc_data::sources::compare_versions;
+use obc_data::sources::Source;
 use obc_data::store::Store;
 
 use crate::device::{box_poly, POLY};
@@ -81,7 +81,9 @@ pub fn make(
     fs::create_dir_all(&marks).map_err(|e| format!("{}: {e}", marks.display()))?;
     let running_at_most = match job.programs(running_at_most) {
         fewer if fewer < running_at_most => {
-            eprintln!("{fewer} programs at once: the memory of the machine holds that many at the peak of the last version");
+            eprintln!(
+                "{fewer} programs at once: the memory of the machine holds that many at the peak of the last version"
+            );
             fewer
         }
         most => most,
@@ -186,7 +188,9 @@ fn run(
         let mut started = false;
         let most = if again { 1 } else { running_at_most };
         while running.len() < most {
-            let held = |source: &str| running.iter().filter(|(k, _)| tiles[*k].sources.iter().any(|other| other == source)).count();
+            let held = |source: &str| {
+                running.iter().filter(|(k, _)| tiles[*k].sources.iter().any(|other| other == source)).count()
+            };
             let fits = |k: &usize| tiles[*k].sources.iter().all(|source| held(source) < at_once[source.as_str()]);
             let Some(at) = queue.iter().position(fits) else { break };
             if !paced(&mut starts, Instant::now(), PER_MINUTE) {
