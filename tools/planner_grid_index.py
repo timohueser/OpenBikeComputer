@@ -137,7 +137,7 @@ def step(request):
     indexes, named = read(request["layers"])
     files, release, _, search = compose(indexes, request["options"])
     output = Path(request["output"])
-    with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / "search.grid.json"
         path.write_bytes(runtime.encoded(search))
         own = {f"search/{release['region']}.grid.json": offline.pack_file(path, output / "objects")}

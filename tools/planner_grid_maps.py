@@ -83,7 +83,7 @@ def map_tiles(source, output, kinds):
     for kind in kinds:
         target = output / kind
         target.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix=".tiles-", dir=output) as temporary:
+        with tempfile.TemporaryDirectory(prefix=".tiles-") as temporary:
             cache = OrderedDict()
             try:
                 with (source / f"{kind}.pmtiles").open("rb") as file:
@@ -134,7 +134,8 @@ def step(request):
     if len(layer) != 1:
         raise ValueError("A map grid reads one archive")
     name, source = next(iter(layer.items()))
-    with tempfile.TemporaryDirectory(dir=output.parent) as directory:
+    # The packs go beside the output, which links them; the archive is work.
+    with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory(dir=output.parent) as packs:
         work = Path(directory)
         archives = work / "archives"
         archives.mkdir()
@@ -148,12 +149,12 @@ def step(request):
         else:
             archive.symlink_to(Path(source).absolute())
         if not empty:
-            map_tiles(archives, work / "tiles", [kind])
+            map_tiles(archives, Path(packs), [kind])
             with archive.open("rb") as stream:
                 reader = Reader(MmapSource(stream))
                 header, metadata = reader.header(), reader.metadata()
         objects = output / "objects"
-        tiles = work / "tiles" / kind
+        tiles = Path(packs) / kind
         files = {f"maps/tiles/{kind}/{path.relative_to(tiles).as_posix()}": offline.pack_file(path, objects)
                  for path in sorted(tiles.rglob("*.pmtiles"))}
         metadata = {**metadata, "tilejson": "3.0.0", "minzoom": header["min_zoom"],

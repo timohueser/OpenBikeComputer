@@ -51,6 +51,8 @@ pub struct Store {
     root: PathBuf,
     /// The target whose client files fill an object that the store lacks: a store is a cache.
     remote: Option<crate::target::Target>,
+    /// The work folder, which holds the `TMPDIR` of each step.
+    work: PathBuf,
 }
 
 const STORE_LOCK: &str = "store";
@@ -91,18 +93,23 @@ impl Drop for Lock {
 }
 
 impl Store {
-    /// The store at `OBC_DATA_STORE`, or else at `~/.cache/openbikecomputer/store`.
+    /// The store at `OBC_DATA_STORE`, or else at `~/.cache/openbikecomputer/store`, with the work
+    /// folder at `OBC_DATA_WORK`.
     pub fn open() -> Result<Self, Refused> {
-        match std::env::var_os("OBC_DATA_STORE").filter(|dir| !dir.is_empty()) {
-            Some(dir) => Self::open_at(dir),
+        let store = match std::env::var_os("OBC_DATA_STORE").filter(|dir| !dir.is_empty()) {
+            Some(dir) => Self::open_at(dir)?,
             None => {
                 let home = std::env::var_os("HOME").ok_or_else(|| Refused {
                     message: "HOME is not set".into(),
                     fix: "Set OBC_DATA_STORE to the directory of the store.".into(),
                 })?;
-                Self::open_at(Path::new(&home).join(".cache/openbikecomputer/store"))
+                Self::open_at(Path::new(&home).join(".cache/openbikecomputer/store"))?
             }
-        }
+        };
+        Ok(match std::env::var_os("OBC_DATA_WORK").filter(|dir| !dir.is_empty()) {
+            Some(work) => store.with_work(work.into()),
+            None => store,
+        })
     }
 
     /// The store at `root`, when its `layout` is [`LAYOUT`]. An empty or new store gets the file.
@@ -156,12 +163,23 @@ impl Store {
     }
 
     pub fn at(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into(), remote: None }
+        let root = root.into();
+        Self { work: root.join("work"), root, remote: None }
+    }
+
+    /// This store, whose steps work in a folder of its own in `work` rather than in `work/` of the
+    /// store. The folder is named by the SHA-256 of the canonical path of the store, so that stores
+    /// that share `work` never touch the work of another. A relative `work` counts from the working
+    /// directory.
+    pub fn with_work(self, work: PathBuf) -> Self {
+        let root = fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
+        let work = std::path::absolute(&work).unwrap_or(work);
+        Self { work: work.join(&sha256_hex(root.as_os_str().as_encoded_bytes())[..12]), ..self }
     }
 
     /// This store, which takes an object that it lacks from `objects/` of `target`.
     pub fn reading(&self, target: &crate::target::Target) -> Self {
-        Self { root: self.root.clone(), remote: Some(target.clone()) }
+        Self { root: self.root.clone(), remote: Some(target.clone()), work: self.work.clone() }
     }
 
     /// The object `sha256`, downloaded from the target of [`Store::reading`] when the store lacks
@@ -195,6 +213,16 @@ impl Store {
     /// modification time holds. Else a fetch links the file and reads its SHA-256 again.
     pub fn has(&self, sha256: &str) -> bool {
         held(&self.object(sha256))
+    }
+
+    /// The work folder of the store.
+    pub fn work_folder(&self) -> &Path {
+        &self.work
+    }
+
+    /// The `TMPDIR` of the step of the layer `key`.
+    pub fn work(&self, key: &str) -> PathBuf {
+        self.work.join(format!("layer-{key}"))
     }
 
     /// The unpacked copy of the archived zip whose SHA-256 is `sha256`.
@@ -556,6 +584,32 @@ pub fn free_bytes(path: &Path) -> Result<Option<(&Path, u64)>, String> {
         let _ = path;
         Ok(None)
     }
+}
+
+/// The bytes on disk of the file or the files below the folder at `path`, without following links,
+/// and of a file with more names only once. A file that goes during the walk does not count.
+pub(crate) fn disk_bytes(path: &Path) -> u64 {
+    fn walk(path: &Path, metadata: fs::Metadata, seen: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
+        if !metadata.is_dir() {
+            return on_disk(&metadata, seen);
+        }
+        let Ok(entries) = fs::read_dir(path) else { return 0 };
+        let entries = entries.flatten().filter_map(|entry| Some((entry.path(), entry.metadata().ok()?)));
+        entries.map(|(path, metadata)| walk(&path, metadata, seen)).sum()
+    }
+    #[cfg(unix)]
+    fn on_disk(metadata: &fs::Metadata, seen: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        match metadata.nlink() > 1 && !seen.insert((metadata.dev(), metadata.ino())) {
+            true => 0,
+            false => metadata.blocks() * 512,
+        }
+    }
+    #[cfg(not(unix))]
+    fn on_disk(metadata: &fs::Metadata, _: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
+        metadata.len()
+    }
+    fs::symlink_metadata(path).map_or(0, |metadata| walk(path, metadata, &mut Default::default()))
 }
 
 fn read_text(path: &Path) -> Result<Option<String>, String> {

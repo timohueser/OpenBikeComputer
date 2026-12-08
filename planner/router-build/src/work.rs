@@ -120,13 +120,9 @@ fn over(stage: &str, budget: Option<u64>, sample: u64) -> Option<String> {
     })
 }
 
-/// `OBC_DATA_WORK`, else `TMPDIR`, which `obc data` sets on every platform, else the temporary
-/// folder of the system.
+/// `TMPDIR`, which `obc data` sets on every platform, else the temporary folder of the system.
 fn base() -> PathBuf {
-    ["OBC_DATA_WORK", "TMPDIR"]
-        .into_iter()
-        .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
-        .map_or_else(std::env::temp_dir, PathBuf::from)
+    std::env::var_os("TMPDIR").filter(|value| !value.is_empty()).map_or_else(std::env::temp_dir, PathBuf::from)
 }
 
 /// A new folder in `base`. The name holds the process ID, but a killed bake or another container

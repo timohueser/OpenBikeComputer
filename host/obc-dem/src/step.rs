@@ -110,10 +110,9 @@ pub fn planner_terrain(request: &Request) -> Result<(), String> {
         _ => return Err("the request reads more than one OSM layer".into()),
     };
     if let Some(pbf) = pbf {
-        let work = request.output.with_file_name("shapes");
-        std::fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
+        let work = tempfile::tempdir().map_err(|e| format!("a work folder: {e}"))?;
         let osmium = obc_osm::OsmiumRunner::default();
-        terrain = terrain.shaped(crate::shape::read(&osmium, pbf, bounds, &work)?, text("osm_attribution")?);
+        terrain = terrain.shaped(crate::shape::read(&osmium, pbf, bounds, work.path())?, text("osm_attribution")?);
         let metrics = serde_json::json!({"osmium": osmium.version()?});
         std::fs::write(&request.metrics, metrics.to_string())
             .map_err(|e| format!("{}: {e}", request.metrics.display()))?;

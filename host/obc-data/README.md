@@ -29,6 +29,7 @@ need no commit.
 | `data/planner.toml` | Planner producer options |
 | `data/planner-runtime.toml` | Runtime target and publication origins |
 | `OBC_DATA_STORE` | Build store |
+| `OBC_DATA_WORK` | Where the steps write their work files: each store in a folder of its own there, named by the hash of its path; unset: `work/` of the store. A large hard disk holds the store, the archive and the prepared data, and this folder is on an SSD. Set it in `tools/obc.local` beside `OBC_DATA_STORE`: `obc` loads that file after the environment, so a value there wins over one on the command line |
 | `OBC_DATA_ARCHIVE` | Archive roots, separated by `:`, see the spec section Archive; unset: no archive. A source with `keep = "archive"` reads its files there before upstream. `obc data archive get DATASET` fills a root from `data/archive/`. `prepared/ID/` of one root holds the versions of a prepared source: a prepare writes there, and a bake reads from there what the store lacks. The store links the files of the archive and makes them read-only: replace one only with `mv`, never by writing into it |
 | `OBC_WIKI_DUMPS` | Archive cache; default: `wiki-dumps/` in the store. Existing archives and symlinks are reused |
 | `OBC_WIKIMEDIA_ENTERPRISE_USERNAME`, `OBC_WIKIMEDIA_ENTERPRISE_REFRESH_TOKEN` | Download missing Wikipedia HTML; access tokens refresh automatically |
@@ -143,9 +144,9 @@ in a throwaway folder `test/<time>-<pid>/`; it skips without them. A plain test 
 - A test binary that runs a Rust step needs a test `obc_data_step` that calls
   `obc_data::engine::child` with its functions. Without that test, the step fails because it did
   not write its output.
-- The engine samples the memory of a step once a second over its process group. A step that ends
-  within the first second has no `peak_rss_bytes`, and its estimate takes 512 MiB. A program that
-  leaves the group (`setsid`) is not counted. A test that needs a measured peak runs its step past
-  the first second.
+- The engine samples the memory of a step, over its process group, and the size of its `TMPDIR`
+  once a second. A step that ends within the first second has no `peak_rss_bytes`, and its
+  estimate takes 512 MiB. A program that leaves the group (`setsid`) is not counted. A test that
+  needs a measured peak runs its step past the first second.
 - On a host with `KillUserProcesses=yes` in logind, an SSH logout ends a detached run, unless
   `loginctl enable-linger USER` is set for the user.
