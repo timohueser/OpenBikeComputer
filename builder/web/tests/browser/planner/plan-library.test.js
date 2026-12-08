@@ -137,7 +137,7 @@ test('invalid imports and failed writes preserve the open plan and offer a downl
   });
   await toTrip(page);
   await expect(page.getByRole('button', { name: 'Download plan file', exact: true })).toBeVisible();
-  await expect(page.locator('.status-line')).toContainText('Browser storage is full. Delete routes you do not need, then save again.');
+  await expect(page.locator('.map-note')).toContainText('Browser storage is full. Delete routes you do not need, then save again.');
   await saveButton(page).click();
   await expect(page.getByRole('button', { name: 'Download plan file', exact: true })).toBeVisible();
   await expect(saveButton(page)).toHaveText('Save');
@@ -193,7 +193,7 @@ test('a new route is stored only at Save, with the name of the window, and a rel
   await expect.poll(() => records(page, 'drafts')).toEqual([]);
 });
 
-test('before another route opens, the question keeps the route at Cancel, its draft at Discard, and stores it at Save', async ({ page }) => {
+test('before another route opens, the question keeps the route at Cancel, deletes its draft at Discard, and stores it at Save', async ({ page }) => {
   await start(page);
   await openLibrary(page);
   await importFile(page, planFile('First'));
@@ -219,7 +219,7 @@ test('before another route opens, the question keeps the route at Cancel, its dr
   await dialog(page).getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Second', exact: true })).toBeVisible();
   expect((await first()).trip.mode).toBe('route');
-  expect((await records(page, 'drafts')).map(draft => draft.trip.mode)).toEqual(['trip']);
+  await expect.poll(() => records(page, 'drafts')).toEqual([]);
 
   await openLibrary(page);
   await row(page, 'First').getByRole('button', { name: /^First/ }).click();
@@ -251,14 +251,13 @@ test('"Save a copy…" stores the changes as a new route, and "Discard changes" 
   await more(page, 'Discard changes');
   await expect(page.getByRole('group', { name: 'Number of days' })).toContainText('days');
   await expect(saveButton(page)).toHaveText('Saved');
-  await expect(page.locator('.status-line')).toContainText('Changes discarded');
-  await page.locator('.status-line').getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
   await expect(saveButton(page)).toHaveText('Save');
 });
 
 
-test('a new page shows the stored route with a reminder of the changes of another page, and Restore and the Undo of "×" bring them back', async ({ page, context }) => {
+test('a new page continues the unsaved changes of a closed page on the stored route, and Undo goes back to the stored route', async ({ page, context }) => {
   await start(page);
   await openLibrary(page);
   await importFile(page, planFile('First'));
@@ -268,25 +267,18 @@ test('a new page shows the stored route with a reminder of the changes of anothe
 
   const next = await context.newPage();
   await start(next);
-  await expect(next.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
+  // The draft stays with the page that writes it while that page is open.
   await expect(next.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
-  await expect(saveButton(next)).toHaveText('Saved');
-  const status = next.locator('.status-line');
-  await expect(status).toContainText(/Unsaved changes from Today \d/);
-  await status.getByRole('button', { name: 'Restore', exact: true }).click();
+  await page.close();
+  await next.reload();
+  await expect(next.locator('main')).toHaveAttribute('aria-busy', 'false');
+  await expect(next.getByRole('heading', { name: 'First', exact: true })).toBeVisible();
   await expect(next.getByRole('group', { name: 'Number of days' })).toContainText('days');
   await expect(saveButton(next)).toHaveText('Save');
-  await expect(status.getByRole('button', { name: 'Restore', exact: true })).toHaveCount(0);
-
-  const third = await context.newPage();
-  await start(third);
-  const line = third.locator('.status-line');
-  await line.getByRole('button', { name: 'Dismiss', exact: true }).click();
-  await expect(line).toContainText('Earlier unsaved changes discarded');
-  await expect.poll(() => records(third, 'drafts')).toEqual([]);
-  await line.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(third.getByRole('group', { name: 'Number of days' })).toContainText('days');
-  await expect(line).not.toContainText('Earlier unsaved changes discarded');
+  await next.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(next.getByRole('group', { name: 'Number of days' })).toHaveText('1 day');
+  await expect(saveButton(next)).toHaveText('Saved');
+  await expect.poll(() => records(next, 'drafts')).toEqual([]);
 });
 
 test('the bar is one row of buttons at each width, with a short and a long title', async ({ page }) => {

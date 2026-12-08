@@ -1,0 +1,6 @@
+name = "TrailView forest-steppe: Podolenii de Sus"
+kind = "box"
+# west, south, east, north
+box = [27.70, 46.70, 28.34, 47.14]
+countries = ["RO", "MD"]
+time_zone = "Europe/Bucharest"

@@ -149,7 +149,7 @@ export const Detail = {
     noSpace: { extents: 1, catalogFull: 2, tooFragmented: 3 },
     checksumFailure: { payload: 1 },
     mediaIo: { read: 1, write: 2, sync: 3 },
-    busy: { transfer: 1, holds: 2 },
+    busy: { transfer: 1, holds: 2, unkept: 3, safeMode: 4, mapRecovery: 5 },
     cancelled: { byClient: 1, byDevice: 2, linkLost: 3 },
     catalogChanged: { listing: 1 },
     readOnly: { catalogUnreadable: 1, revisionSpaceExhausted: 2, unformatted: 3 },

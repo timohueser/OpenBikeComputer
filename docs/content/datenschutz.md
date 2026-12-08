@@ -33,38 +33,35 @@ nach dem Anschluss eines Geräts auf neue Firmware und verarbeitet ausgewählte 
 sowie Gerätedaten lokal im Browser. Er sendet Suchanfragen und Routen an einen eigenen
 Server. Einzelheiten stehen in den Abschnitten 6 bis 9.
 
-## 3. Hosting über GitHub Pages
+## 3. Hosting bei Cloudflare
 
-Die Website wird über **GitHub Pages** der GitHub, Inc., 88 Colin P. Kelly Jr. Street,
-San Francisco, CA 94107, USA, ausgeliefert.
+Die Website wird von einem **Cloudflare Worker** der Cloudflare, Inc., 101 Townsend St., San
+Francisco, CA 94107, USA (Abschnitt 4), ausgeliefert. Der Worker sendet nur die Dateien der
+Website.
 
-Beim Seitenabruf verarbeitet GitHub die technisch übertragenen Zugriffsdaten. Dazu
-gehören insbesondere IP-Adresse, Zeitpunkt und Ziel des Abrufs, HTTP-Status,
-übertragene Datenmenge und Browserkennung (User-Agent). GitHub gibt an, die IP-Adressen
-von Besucherinnen und Besuchern von GitHub Pages zu Sicherheitszwecken zu protokollieren.
+Beim Seitenabruf erhält Cloudflare die IP-Adresse, die angefragte Datei und die übrigen Daten,
+die der Browser überträgt, etwa die Browserkennung (User-Agent).
 
 Zweck ist die technische Bereitstellung sowie die Sicherheit und Stabilität der
 Website. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; das berechtigte Interesse liegt
 in einem funktionsfähigen und gegen Angriffe geschützten Webangebot. Ohne Übermittlung
 der IP-Adresse kann die Website nicht abgerufen werden.
 
-Der Verantwortliche hat keinen Zugriff auf die GitHub-Zugriffsprotokolle, erhält keine
-Besucherauswertungen und führt diese Daten nicht mit anderen Daten zusammen. GitHub
-veröffentlicht für die Zugriffsprotokolle von GitHub Pages keine konkrete Löschfrist;
-maßgeblich ist daher die Dauer, für die GitHub sie für den genannten Sicherheitszweck
-benötigt.
+Der Worker schreibt keine Zugriffsdaten: Seine Protokolle und Traces bei Cloudflare sind
+ausgeschaltet. Der Verantwortliche wertet keine Zugriffsprotokolle von Cloudflare aus und erhält
+keine Besucherauswertungen.
 
 ## 4. Übermittlungen in die USA
 
-GitHub, Inc. und Cloudflare, Inc. haben ihren Sitz in den USA und sind nach dem
+Cloudflare, Inc. hat ihren Sitz in den USA und ist nach dem
 **EU-U.S. Data Privacy Framework** zertifiziert. Für zertifizierte Unternehmen hat die
 Europäische Kommission ein angemessenes Datenschutzniveau festgestellt. Soweit die in
 dieser Erklärung beschriebenen Daten in die USA übermittelt werden, beruht dies auf
-Art. 45 Abs. 1 DSGVO. Die Zertifizierungen können über die
+Art. 45 Abs. 1 DSGVO. Die Zertifizierung kann über die
 [Teilnehmerliste des Data Privacy Framework](https://www.dataprivacyframework.gov/list)
 geprüft werden. Fällt der Angemessenheitsbeschluss weg, gelten die Standardvertragsklauseln
-nach Art. 46 Abs. 2 lit. c DSGVO aus den Datenverarbeitungsvereinbarungen der beiden
-Anbieter. Für die Fotos von Wikimedia Commons gilt Abschnitt 7.3.
+nach Art. 46 Abs. 2 lit. c DSGVO aus der Datenverarbeitungsvereinbarung von Cloudflare. Für die
+Fotos von Wikimedia Commons gilt Abschnitt 7.3.
 
 ## 5. Verschlüsselung
 
@@ -95,7 +92,8 @@ Firmware-Beschreibung unter `updates.openbikecomputer.com` ab. Die Auslieferung 
 über **Cloudflare R2** der Cloudflare, Inc., 101 Townsend St., San Francisco,
 CA 94107, USA. Nach Betätigung von „Update“ auf der Seite „Device“ lädt der Routenplaner
 auch das Aktualisierungspaket von der Adresse, die die Firmware-Beschreibung nennt. Für die
-aktuellen Versionen ist das derselbe Host.
+aktuellen Versionen ist das derselbe Host. Zum Schutz vor Missbrauch zählt Cloudflare die
+Anfragen jeder IP-Adresse und speichert eine gesperrte Anfrage wie in Abschnitt 7.1.
 
 Die Anfrage enthält weder Seriennummer noch installierte Firmware-Version. Der
 Vergleich findet lokal im Browser statt. Ohne angeschlossenes Gerät wird die Datei
@@ -158,12 +156,25 @@ Gebiet von 10 bis 20 km ab.
 Der Worker schreibt keine Zugriffsdaten: Seine Protokolle und Traces bei Cloudflare sind
 ausgeschaltet. Der Verantwortliche wertet keine Zugriffsprotokolle von Cloudflare aus. Zum
 Schutz vor Missbrauch zählt Cloudflare die Anfragen jeder IP-Adresse an
-`tiles.openbikecomputer.com` und `maps.openbikecomputer.com` für bis zu 60 Sekunden.
+`tiles.openbikecomputer.com` und `maps.openbikecomputer.com` für bis zu 60 Sekunden. Zu einer
+Anfrage, die Cloudflare sperrt, speichert Cloudflare die IP-Adresse, die angefragte Adresse, die
+Browserkennung, das Land und das Netz der IP-Adresse 31 Tage lang in einem
+Sicherheitsprotokoll, das der Verantwortliche einsehen kann.
 
 **Suche und Routenberechnung.** Suche und Routenberechnung laufen auf einem eigenen
 Server unter `releases.openbikecomputer.com`. Der Server steht bei der **Contabo GmbH**,
 Aschauer Straße 32a, 81549 München, Deutschland, als Auftragsverarbeiter nach Art. 28
-DSGVO. Es findet keine Übermittlung in ein Drittland statt. Der Server ruft keine externen Such- oder Routingdienste auf.
+DSGVO. Außer im Fall des nächsten Absatzes findet keine Übermittlung in ein Drittland statt.
+Der Server ruft keine externen Such- oder Routingdienste auf.
+
+Solange ein Angriff den Server überlastet, kann der Verantwortliche die Verbindungen zu
+`releases.openbikecomputer.com` über Cloudflare (Abschnitt 4) leiten, die als
+Auftragsverarbeiter nach Art. 28 DSGVO tätig ist, und schaltet das nach dem Angriff wieder ab.
+Cloudflare erhält dann jede der unten genannten Anfragen mit ihrem Inhalt und der IP-Adresse,
+auch den Standort nach Abschnitt 7.2, gibt sie an den Server weiter, gibt die Antwort zurück und
+zählt die Anfragen jeder IP-Adresse und speichert eine gesperrte Anfrage wie bei den
+Kartenkacheln. Für die Übermittlung in die USA gilt Abschnitt 4. Das berechtigte Interesse liegt darin, den Planer während des
+Angriffs verfügbar zu halten.
 
 Der Server erhält:
 
@@ -182,7 +193,9 @@ Der Server erhält:
 
 Die Anwendung führt kein Protokoll der Anfragen. Damit jeder Client einen fairen Anteil am
 Server erhält, ordnet sie die wartenden Anfragen im Arbeitsspeicher nach IP-Adresse, solange
-sie warten. Der Webserver Caddy führt kein Zugriffsprotokoll. Drei Fälle schreiben in das
+sie warten. Dafür zählt sie im Arbeitsspeicher auch, wie lange die Anfragen jeder IP-Adresse den
+Server genutzt haben, und vergisst die Zeit einer Anfrage eine Minute nach ihrem Ende. Der
+Webserver Caddy führt kein Zugriffsprotokoll. Drei Fälle schreiben in das
 Systemprotokoll, jeweils ohne IP-Adresse. Wenn ein Dienst hinter Caddy nicht antwortet, zum
 Beispiel bei einer Aktualisierung, schreibt Caddy Zeitpunkt und Fehlermeldung, ohne
 angefragte Adresse. Scheitert ein Dienst an einer Anfrage, schreibt er den Fehler. Liest die
@@ -254,7 +267,7 @@ wenn die Tabelle unten angibt, dass sie den Browser verlassen.
 | Selbst gespeicherte Skins mit Namen und Farben | Nur nach Betätigung von „Save“ im Farbeditor der Seite für den Kartenbereich; bis zur Löschung über die vorhandene Löschfunktion oder durch Löschen der Website-Daten. |
 | Daten der 3D-Ansicht TrailView (Cache Storage `trailview-*`): Geländezellen, Hausdaten und Stempel, die TrailView aus den Kartenkacheln berechnet, sowie die Dateien der Bäume, Pflanzen, Tiere und kleinen Objekte, die es mit der Website herunterlädt | Gespeichert, wenn TrailView eine Region darstellt, auch für das Titelbild einer Route oder Fahrt, damit TrailView sie bei einem späteren Besuch nicht erneut berechnet oder herunterlädt. Jede Art hat eine Größengrenze, zusammen 280 MiB; darüber werden die am längsten nicht genutzten Einträge gelöscht. Die Daten einer anderen Kartenversion oder einer anderen Version von TrailView werden gelöscht, wenn TrailView seinen Speicher öffnet; die Dateien der Modelle bleiben, bis die Größengrenze sie löscht. Bis dahin oder bis zum Löschen der Website-Daten. |
 | Kartenzellen und Arbeitsdateien im OPFS | Für große Karten während Download und Zusammensetzen erforderlich. Die Zellen und die zusammengesetzte Karte werden nach dem Lauf gelöscht. Sortierdateien werden am Laufende entfernt; Dateien eines abgebrochenen Laufs spätestens beim Beginn des nächsten Laufs. |
-| Bibliothek des Routenplaners (IndexedDB `obc-library`): Routen, nicht gespeicherte Änderungen einer Route, Fahrten mit ihren Dateien und Fotos sowie Titelbilder | Der Routenplaner speichert eine Route, wenn „Save“ gewählt wird, und eine Fahrt beim Hinzufügen, damit die Bibliothek in diesem Browser bleibt. Nicht gespeicherte Änderungen einer Route behält er als Entwurf in diesem Browser, bis die Route gespeichert, „Discard changes“ gewählt, ihr Hinweis mit „×“ geschlossen oder die Route gelöscht wird; auch das Speichern derselben Route in einem anderen Tab löscht den Entwurf. Eine Sicherungsdatei enthält keine Entwürfe. Im `sessionStorage` unter `obc-draft` behält ein Tab die Kennung der Route, deren Entwurf er schreibt, damit ein Neuladen die Änderungen fortsetzt; der Browser löscht sie mit dem Tab. Zu einem Foto, das einer Fahrt hinzugefügt wird, speichert er eine verkleinerte Kopie mit der Aufnahmezeit oder, wenn die Zeit keinen Ort auf der Fahrt ergibt, mit dem GPS-Ort des Fotos; die Originaldatei speichert er nicht. Eine selbst gespeicherte Sicherungsdatei enthält diese Kopien. Gespeichert bis zum Löschen, bis „Delete all“ auf der Seite „Settings“ gewählt wird oder bis die Website-Daten gelöscht werden. Zu jeder Route und Fahrt, die von einem Gerät kam oder an eines ging, speichert die Bibliothek auch die Kennung der Speicherkarte des Geräts. Sie speichert außerdem, welche Route geöffnet ist, den für das Gerät gewählten Kartenbereich und was die Synchronisation noch senden oder löschen muss. Sie verlässt den Browser nur in einer selbst gespeicherten Sicherungsdatei, als Anfrage nach den Abschnitten 7.1 und 9 und bei der Synchronisation: Der Routenplaner sendet Routen über USB an das verbundene Gerät (Abschnitt 9), und bevor er eine Route sendet, sendet er ihre Wegpunkte an die Routenberechnung nach Abschnitt 7.1. |
+| Bibliothek des Routenplaners (IndexedDB `obc-library`): Routen, nicht gespeicherte Änderungen einer Route, Fahrten mit ihren Dateien und Fotos sowie Titelbilder | Der Routenplaner speichert eine Route, wenn „Save“ gewählt wird, und eine Fahrt beim Hinzufügen, damit die Bibliothek in diesem Browser bleibt. Nicht gespeicherte Änderungen einer Route behält er als Entwurf in diesem Browser, bis die Route gespeichert, ihre Änderungen verworfen oder die Route gelöscht wird; auch das Speichern derselben Route in einem anderen Tab löscht den Entwurf. Eine Sicherungsdatei enthält keine Entwürfe. Im `sessionStorage` unter `obc-draft` behält ein Tab die Kennung der Route, deren Entwurf er schreibt, damit ein Neuladen die Änderungen fortsetzt; der Browser löscht sie mit dem Tab. Zu einem Foto, das einer Fahrt hinzugefügt wird, speichert er eine verkleinerte Kopie mit der Aufnahmezeit oder, wenn die Zeit keinen Ort auf der Fahrt ergibt, mit dem GPS-Ort des Fotos; die Originaldatei speichert er nicht. Eine selbst gespeicherte Sicherungsdatei enthält diese Kopien. Gespeichert bis zum Löschen, bis „Delete all“ auf der Seite „Settings“ gewählt wird oder bis die Website-Daten gelöscht werden. Zu jeder Route und Fahrt, die von einem Gerät kam oder an eines ging, speichert die Bibliothek auch die Kennung der Speicherkarte des Geräts. Sie speichert außerdem, welche Route geöffnet ist, den für das Gerät gewählten Kartenbereich und was die Synchronisation noch senden oder löschen muss. Sie verlässt den Browser nur in einer selbst gespeicherten Sicherungsdatei, als Anfrage nach den Abschnitten 7.1 und 9 und bei der Synchronisation: Der Routenplaner sendet Routen über USB an das verbundene Gerät (Abschnitt 9), und bevor er eine Route sendet, sendet er ihre Wegpunkte an die Routenberechnung nach Abschnitt 7.1. |
 | Gemerktes Gerät (`obc-device`): Seriennummer des Geräts, Kennung seiner Speicherkarte, Zeitpunkt der letzten Synchronisation, Name, Objektkennung und Bereich der Karte auf der Speicherkarte, Kennungen und Versionen der Farben (Kartenstile) einer von diesem Browser gesendeten Karte, Anzahl der Routen und belegte Bytes auf der Speicherkarte, Größe und freier Platz der Speicherkarte, Anzahl der am selben Tag übernommenen Fahrten sowie die Kennungen der Fahrten auf dem Gerät, die die Bibliothek nicht übernimmt | Erst nach Betätigung von „Connect“ auf der Seite „Device“, damit die Synchronisation bei einem späteren Besuch mit diesem Gerät arbeitet. Jede Synchronisation aktualisiert die Angaben. Gespeichert, bis „Connect“ mit einem anderen Gerät betätigt wird oder eine Synchronisation eine andere Speicherkarte findet, die sie ersetzt, oder bis die Website-Daten gelöscht werden. „Delete all“ auf der Seite „Settings“ löscht sie nicht. |
 | Einstellungen des Routenplaners (`obc-settings`): Einheiten, maximale Herzfrequenz, Schwellenleistung und ob Fotos von Orten ohne Nachfrage geladen werden (Abschnitt 7.3) | Damit die gewählten Einstellungen bei einem späteren Besuch erhalten bleiben. Die Synchronisation schreibt auch die maximale Herzfrequenz und die Schwellenleistung, die eine Fahrt vom Gerät mitbringt, wenn kein Wert gesetzt ist oder der gesetzte Wert älter als die Fahrt ist; bis zur nächsten Änderung oder zum Löschen der Website-Daten. Die Werte gehen in eine selbst gespeicherte Sicherungsdatei ein. |
 | Orte der Planerkarte (`obc-planner-places`): die Arten von Orten, die die Karte zeigt, und die hervorgehobene Art | Erst nach einer Änderung einer Art oder der Hervorhebung im Bedienelement für die Arten von Orten auf der Planerkarte, damit die Karte bei einem späteren Besuch dieselben Orte zeigt; bis zur nächsten Änderung oder zum Löschen der Website-Daten. Sie gehen nicht in eine Sicherungsdatei ein. |
@@ -314,7 +327,7 @@ die [Datenschutzerklärung von Google](https://policies.google.com/privacy). Der
 speichert nichts, und seine
 Protokolle und Traces bei Cloudflare sind ausgeschaltet. Zum Schutz vor Missbrauch zählt
 Cloudflare die Anfragen jeder IP-Adresse an `contact.openbikecomputer.com` für bis zu
-60 Sekunden. Das Formular setzt kein Cookie und speichert nichts auf dem Endgerät.
+60 Sekunden und speichert eine gesperrte Anfrage wie in Abschnitt 7.1. Das Formular setzt kein Cookie und speichert nichts auf dem Endgerät.
 
 Offensichtlicher Spam wird unverzüglich gelöscht. Sonstige Nachrichten werden spätestens
 sechs Monate nach abschließender Bearbeitung gelöscht, sofern keine gesetzlichen
@@ -354,4 +367,4 @@ beschriebenen Verarbeitungen ändern.
 
 ---
 
-*Stand: 3. Dezember 2026*
+*Stand: 7. Dezember 2026*

@@ -1,0 +1,6 @@
+name = "TrailView crete: Lasithi"
+kind = "box"
+# west, south, east, north
+box = [25.25, 35.0, 25.7, 35.35]
+countries = ["GR"]
+time_zone = "Europe/Athens"

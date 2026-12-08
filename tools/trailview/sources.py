@@ -326,8 +326,12 @@ class Units(Burn):
                                          Transformer.from_crs(crs, "EPSG:3857", always_xy=True))
                 box, to_tiles = transformers[crs]
                 for skip in itertools.count(0, UNITS_CHUNK):
-                    _, fids, wkb, (values, *extra) = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
+                    _, fids, wkb, fields = pyogrio.raw.read(source, layer=layer_of, columns=columns, bbox=box, where=where,
                                                             skip_features=skip, max_features=UNITS_CHUNK, return_fids=biotopes, **options)
+                    if not len(wkb):
+                        # A GeoJSON without features has no fields to unpack.
+                        break
+                    values, *extra = fields
                     if entry["source"] == "forest-register-lv":
                         values = forest_lv.categories(values, extra[:5], extra[5:])
                     if western_lava:
@@ -832,10 +836,11 @@ class Refused(Exception):
     """An answer that no try changes, as an ArcGIS error with a 4xx code."""
 
 
-def get(url, params=None, data=None, check=None, timeout=300, retry_429=True):
+def get(url, params=None, data=None, check=None, timeout=300, transient=(429,)):
     """The body of the answer to a GET with `params`, or to a POST of the form `data`. A failed or cut
-    try, a 5xx or 429 answer or a body that `check` refuses with ValueError is tried again, TRIES in
-    all, after 2, 4, 8 … seconds. Another 4xx answer, or `Refused` from `check`, fails at once."""
+    try, a 5xx answer, a 4xx answer whose code is in `transient` or a body that `check` refuses with
+    ValueError is tried again, TRIES in all, after 2, 4, 8 … seconds. Another 4xx answer, or `Refused`
+    from `check`, fails at once."""
     import http.client
     from urllib.error import HTTPError
     from urllib.request import Request
@@ -852,7 +857,7 @@ def get(url, params=None, data=None, check=None, timeout=300, retry_429=True):
                 check(answer)
             return answer
         except (OSError, http.client.HTTPException, ValueError) as error:
-            final = isinstance(error, HTTPError) and error.code < 500 and (error.code != 429 or not retry_429)
+            final = isinstance(error, HTTPError) and error.code < 500 and error.code not in transient
             if final or attempt == TRIES - 1:
                 raise
             print(f"{url}: {error}; again in {2 << attempt} s", file=sys.stderr, flush=True)

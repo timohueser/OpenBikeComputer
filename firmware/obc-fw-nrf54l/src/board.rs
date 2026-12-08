@@ -95,7 +95,8 @@ bind_interrupts!(pub(crate) struct BleIrqs {
     GRTC_3 => nrf_sdc::mpsl::HighPrioInterruptHandler;
 });
 
-/// Reset the device. Every soft reset of this firmware goes through here.
+/// Reset the device. Every soft reset of this firmware goes through here. The bootloader counts
+/// it as a failed boot; a restart the rider or the host asked for goes through [`restart`].
 ///
 /// A soft reset that falls on the instant a power domain goes from run to idle can leave part of
 /// the device not reset (nRF54LM20A anomaly 63), and the bootloader that runs next cannot be
@@ -105,6 +106,42 @@ pub(crate) fn reset() -> ! {
     cortex_m::interrupt::disable();
     embassy_nrf::pac::POWER_S.tasks_constlat().write_value(1);
     cortex_m::peripheral::SCB::sys_reset()
+}
+
+/// A restart the rider or the host asked for: the failed-boot count goes to 0 first, so the
+/// bootloader does not count it (`obcu-update.md` §4.1).
+pub(crate) fn restart() -> ! {
+    write_count(obc_dfu::count::CLEAR);
+    reset()
+}
+
+/// A restart the firmware asks for itself, to clear a fault only a reset of the SoC can: at most one
+/// in a row. It runs only when no failed boot came before this one (a count of 1 at power-on, 0
+/// after the keep), and it leaves the count at 1, so the next boot reads 2 and carries on with the
+/// fault instead. Its fault record makes the next boot continue a recovered ride by itself. Returns
+/// when it may not restart.
+pub(crate) fn restart_once(why: &str) {
+    if read_count().0 <= 1 {
+        defmt::warn!("restart: {=str} — the one automatic restart", why);
+        write_count(1);
+        crate::fault::record_restart();
+        reset()
+    }
+}
+
+/// The failed-boot count and report the bootloader left for this boot; 0 and nothing to report
+/// when the word fails its check, as after a probe flash without the bootloader.
+pub(crate) fn read_count() -> (u32, obc_dfu::count::Report) {
+    let word = obc_dfu::COUNT_WORD as *const [u8; obc_dfu::count::WORD_LEN];
+    // SAFETY: as in `write_count`.
+    obc_dfu::count::decode(&unsafe { word.read_volatile() }).unwrap_or((0, obc_dfu::count::Report::Plain))
+}
+
+/// Writes the failed-boot word, which the bootloader reads at its next entry.
+pub(crate) fn write_count(attempts: u32) {
+    let word = obc_dfu::COUNT_WORD as *mut [u8; obc_dfu::count::WORD_LEN];
+    // SAFETY: the word is the first bytes of SRAM, which neither image links (`build.rs`).
+    unsafe { word.write_volatile(obc_dfu::count::encode(attempts, obc_dfu::count::Report::Plain)) }
 }
 
 /// Turn on the M33's instruction cache in front of RRAM. Nothing else does: it resets to off, and
@@ -139,25 +176,31 @@ pub(crate) use init;
 /// Read and clear the secure RESET block's write-one-to-clear reason register.
 macro_rules! take_reset_reason {
     () => {{
-        const RESETREAS: *mut u32 = 0x5010_E600 as *mut u32;
-        let v = unsafe { RESETREAS.read_volatile() };
-        unsafe { RESETREAS.write_volatile(v) };
-        v
+        let reason = embassy_nrf::pac::RESET_S.resetreas();
+        let v = reason.read();
+        reason.write_value(v);
+        v.0
     }};
 }
 pub(crate) use take_reset_reason;
 
-/// Start or re-adopt the one-handle watchdog used across app and bootloader warm resets.
-///
-/// It counts through sleep, pauses under debugger halt, and deliberately leaves a foreign
-/// configuration unfed so that it expires once and the next boot can start clean. The caller passes
-/// `obc_dfu::WDT_TIMEOUT_TICKS`, keeping the app and bootloader's warm-reset configuration identical.
+/// Adopt WDT0 with its live configuration: the bootloader started it on this boot
+/// (`obcu-update.md` §4.2), so neither image must agree with the other on its settings. A stopped
+/// dog, which only a debugger leaves, gets the bootloader's settings. An `Err` is a dog with another
+/// handle count: it cannot be fed and fires once.
 macro_rules! watchdog {
-    ($peripheral:expr, $timeout_ticks:expr) => {{
-        let mut cfg = embassy_nrf::wdt::Config::default();
-        cfg.timeout_ticks = $timeout_ticks;
-        cfg.action_during_debug_halt = embassy_nrf::wdt::HaltConfig::Pause;
-        embassy_nrf::wdt::Watchdog::try_new::<_, 1>($peripheral, cfg)
+    ($peripheral:expr) => {{
+        let wdt0 = $peripheral;
+        let live = embassy_nrf::wdt::Config::try_new(&wdt0);
+        defmt::info!("WDT: {=str}", if live.is_some() { "adopted the running dog" } else { "started" });
+        let cfg = live.unwrap_or_else(|| {
+            let mut cfg = embassy_nrf::wdt::Config::default();
+            cfg.timeout_ticks = obc_dfu::WDT_TIMEOUT_TICKS;
+            cfg.action_during_sleep = embassy_nrf::wdt::SleepConfig::Run;
+            cfg.action_during_debug_halt = embassy_nrf::wdt::HaltConfig::Pause;
+            cfg
+        });
+        embassy_nrf::wdt::Watchdog::try_new::<_, 1>(wdt0, cfg)
     }};
 }
 pub(crate) use watchdog;
@@ -165,16 +208,20 @@ pub(crate) use watchdog;
 // The move-only HAL values stay constructed at their original call sites: this macro is only the
 // board-owned input assignment and electrical policy, with no call frame or reordered init.
 macro_rules! input_hardware {
+    // The buttons, and whether Back is held now. The pull-up settles within microseconds.
     (buttons $p:ident) => {{
         use embassy_nrf::interrupt::InterruptExt as _;
+        let back = embassy_nrf::gpio::Input::new($p.P1_08, embassy_nrf::gpio::Pull::Up);
+        embassy_time::block_for(embassy_time::Duration::from_micros(100));
+        let back_held = back.is_low();
         let buttons = obc_platform::ButtonInput::new(
             embassy_nrf::gpio::Input::new($p.P1_26, embassy_nrf::gpio::Pull::Up),
             embassy_nrf::gpio::Input::new($p.P1_09, embassy_nrf::gpio::Pull::Up),
             embassy_nrf::gpio::Input::new($p.P0_05, embassy_nrf::gpio::Pull::Up),
-            embassy_nrf::gpio::Input::new($p.P1_08, embassy_nrf::gpio::Pull::Up),
+            back,
         );
         embassy_nrf::interrupt::SWI01.set_priority(embassy_nrf::interrupt::Priority::P3);
-        buttons
+        (buttons, back_held)
     }};
     (uart $p:ident, $rx_buf:expr, $tx_buf:expr) => {
         embassy_nrf::buffered_uarte::BufferedUarte::new(

@@ -7,6 +7,8 @@ license = "GPL-3.0-only"
 
 [dependencies]
 planner-router = { path = "../router" }
+# The one-way and barrier rules that the device graph shares.
+obc-places = { workspace = true }
 osmpbfreader = "0.19"
 country-boundaries = "1.2"
 serde_json = "1"

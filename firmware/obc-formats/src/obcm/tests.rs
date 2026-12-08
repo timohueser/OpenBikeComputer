@@ -308,14 +308,14 @@ fn poi_id_tables_pin_the_append_only_contract() {
 }
 
 #[test]
-fn only_version_19_passes_the_header_prefix() {
+fn only_version_20_passes_the_header_prefix() {
     assert_eq!(HEADER_LEN, 71);
     let mut header = [0u8; HEADER_LEN];
     header[..4].copy_from_slice(&MAGIC);
     for (version, expected) in [
-        (0x13, Ok(())),
-        (0x12, Err(DecodeError::Version)),
-        (0x14, Err(DecodeError::Version)),
+        (0x14, Ok(())),
+        (0x13, Err(DecodeError::Version)),
+        (0x15, Err(DecodeError::Version)),
         (0x00, Err(DecodeError::Version)),
         (0xFF, Err(DecodeError::Version)),
     ] {

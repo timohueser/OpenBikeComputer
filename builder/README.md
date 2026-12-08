@@ -53,6 +53,10 @@ and `web.ux-study`; `web.trailview-gpu` is manual and needs a GPU.
 - The outputs of the bridges are generated and ignored. Vitest and `svelte-check` need
   them. `obc site` builds them every time, because an existing output does not prove that it
   matches its Rust source.
+- `wasm-pack` downloads `wasm-opt` from GitHub. Where that is blocked, build the bridges with
+  `--no-opt` for a local run (the lines of `build-wasm-bridges.sh`). Debian's `wasm-opt` 108
+  builds a core bridge that stops the planner at start with `WebAssembly.Table.grow(): failed
+  to grow table by 4`.
 - The simulated device (`web/test-support/flat-device/`, `lib/usb/flat-device.ts`,
   `loopback.ts`) must never ship. `lib/platform/bundle.test.ts` holds this. Nothing under
   `web/test-support/` may be imported by a shipped build.
@@ -68,7 +72,43 @@ and `web.ux-study`; `web.trailview-gpu` is manual and needs a GPU.
 - `npm run test:trailview` builds the TrailView page against a fixture. Build for production
   again before you render home views or route pictures.
 - Headless Chromium on Linux without a GPU needs SwiftShader, and its times are not GPU times.
-  A test that draws for minutes gets the tag `@gpu`.
+  A test that draws for minutes gets the tag `@gpu`. In a cloud container even SwiftShader
+  cannot present a WebGPU canvas; there, check a shader change by its bindings against the
+  layout, `npm run check:wgsl` and `tools/check_height_shaders.mjs`.
+- pmtiles keeps a failed header read for good, so a retry replaces the archive. A browser sees
+  a block of the Cloudflare rate rule as a network error, because the block has no CORS headers.
+- MapLibre places symbols from the top layer down, and a placed symbol hides the ones below it.
+  The planner's lines stay under the labels. The map canvas runs under the profile panel, so a
+  Playwright click on the map stays inside `.map-area`.
+- The overlay tiles carry `road` only from zoom 12 (`ROAD_ZOOM` of `tools/planner_overlays.py`).
+  `route-overlays.test.ts` measures the network widths against the basemap style, so a
+  Protomaps upgrade that widens the roads fails it.
+- A Svelte element in an `{#if}` inside an `{#each}` needs `transition:…|global`, else it does
+  not play when the `{#each}` adds or removes it.
+- A planner draft belongs to the tab that holds the Web Lock `obc-draft:<id>`. Take it with
+  `ifAvailable` in one step: a `navigator.locks.query()` and a later request let two tabs take
+  the same draft (`web/src/lib/planner/plan-session.svelte.ts`).
+- After any failed request, both USB clients clear the halts of the record endpoints. A device
+  whose USB driver then keeps its data toggle drops the next packet; the fix lives in the
+  firmware's vendored driver, not here.
+- A refusal's busy detail picks its sentence in `BUSY` of `web/src/lib/usb/errors.ts`. A new
+  detail of `obc-link` needs a row there, or the rider reads the plain busy text.
+- The plan corners and the stamp heights of TrailView have a budget of inlined WGSL for the
+  phone: `tools/check_height_shaders.mjs`. Call a large helper once.
+- A build whose stamp code differs from the release's `stamp_version` reads no stamped node, so
+  the stamp workers make every level. A cover render after such a change is slower until the
+  next data release.
+- Where the bake decides, the viewer reads its verdict or applies the same limit: a tunnel end
+  reads its `tunnel-end`, and `bins.ts` caps a way's tagged width as
+  `host/obc-ground-plan/src/sections.rs` does.
+- A near mesh takes its corners from the LOD map of the frame in which its read key changes. A
+  change that `Pages.reads` counts must mark the map dirty in that frame. A race shows as corner
+  heights that differ between loads of one view.
+- `data/trailview/materials.json` is an input of the ground bake. A look value goes in the
+  region looks, or every ground box bakes again.
+- A presentation value in `presets/schema.json` is in the bake key of every cell. The simulator
+  draws with the style tables inside the map file, not with `presets/skins/`: to see a skin
+  edit there, `obcm-assemble restamp` a copy of a fixture map.
 - WebKit (Safari and the app's web view) decodes images premultiplied, and after a cold start
   it can change the pixels of a stored terrain tile. TrailView reads the ground tiles and the
   stored terrain through `web/src/lib/trailview/stream/exact-pixels.ts`, which falls back to
@@ -99,6 +139,20 @@ and `web.ux-study`; `web.trailview-gpu` is manual and needs a GPU.
   product rule and imports no feature directory, so each feature can use it with no cycle.
   No check holds this.
 - `download.ts` refuses bytes whose size or SHA-256 differs from the published values.
+- One rule for a refused request: `patientFetch` of `download.ts`, and `PatientSource` of
+  `web/src/lib/planner/layers/archive.ts` for PMTiles reads. A 429, a 503 and a network error
+  wait as `Retry-After` says, else 1, 2, 4 and 8 s with spread, then try again. No other
+  status is tried again, so a `500 internal` of the route API reaches the rider. TrailView
+  asks again for a part that failed to load (`web/src/lib/trailview/stream/failures.ts`); an
+  absent part or one that does not decode is no failure. A still still fails on a failed tile
+  ([#4444](https://github.com/timohueser/OpenBikeComputer/pull/4444)).
+- The planner has no status line. A notice that nothing else shows (a failed save, the day
+  limit, a part of the route the router did not check) is a chip at the top left of the map and
+  goes at the next edit. A done action has no confirmation; the Undo is in the top bar.
+- Unsaved changes open by themselves, with no reminder: a stored route opens with its draft as
+  one Undo step. "Discard" at the question before another route deletes the draft.
+- An install request carries the receipt of the firmware PUT (store, object id, revision), so
+  the device confirms that exact package. A lost receipt needs a new PUT.
 - `router.from` names the page before the current one in this tab. It changes for another page
   or id, never for the settings window, and is undefined after a load. Route planning uses the
   router too, so it is not in the shell.

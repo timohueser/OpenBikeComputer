@@ -1,0 +1,6 @@
+name = "TrailView central-europe: Turaŭ"
+kind = "box"
+# west, south, east, north
+box = [27.42, 51.87, 28.04, 52.27]
+countries = ["BY"]
+time_zone = "Europe/Minsk"

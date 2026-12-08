@@ -82,6 +82,10 @@ holds the source areas, reads the canonical boxes from `data/regions/`, and writ
 - Any change under `fixtures/` selects every suite that declares fixtures, and the `test`
   profile is a download of about 90 MB.
 - `pack` refuses symlinks and empty trees, and `verify` refuses extra or missing files.
+- The registered maps reached v20 by their version byte alone, so they carry no one-way rules or
+  bike-blocking barriers until they are packed again from source. Their build records say so.
+- A cropped map packed with one-way rules has dead ends where one-ways leave the crop. A routing
+  test starts inside the crop.
 - [`tools/fixture_catalog.py`](../tools/fixture_catalog.py) has nothing to do with this
   catalog. It serves a device-map catalogue to the browser tests of `builder/web`.
 
@@ -101,18 +105,18 @@ Generated design-review screenshots belong in a pull request, not in a runtime a
 
 ## Package provenance
 
-Every registered map is an OBCM v19 file with Light and Dark style tables. The Dark table holds the
+Every registered map is an OBCM v20 file with Light and Dark style tables. The Dark table holds the
 authored Dusk skin. The geographic payload comes from a canonical bbox that is never self-sourced
 from a header. Each one has a build record in `sources/ride-assistant/` that pins its source and
 output digests.
 
 | Package | Source | Build record |
 | --- | --- | --- |
-| `sim-grimsel` | Pinned `assistant-osm` Switzerland snapshot, on the canonical fixture bbox. OBCT terrain from Copernicus GLO-30 tile `N46_00_E008_00`. OBCR v5 route. Landmark text, photos and credits from the pinned `assistant-switzerland-content` package. | [grimsel-v19.json](sources/ride-assistant/grimsel-v19.json) |
-| `sim-monaco` | Pinned `assistant-osm` Monaco snapshot, plus the project-authored up-ahead GPX. | [monaco-v19.json](sources/ride-assistant/monaco-v19.json) |
-| `sim-freiburg` | Geofabrik `europe/germany/baden-wuerttemberg/freiburg-regbez`, box `7.77,47.97,7.93,48.14`. 12 by 19 km of the Rhine plain with one city, three towns, 26 villages and 14 hamlets. No terrain, no route, no track: it exists for the settlement labels. | [freiburg-v19.json](sources/ride-assistant/freiburg-v19.json) |
-| `sim-assistant-west-cork` | A complete-relation extract of the pinned Ireland snapshot, with compiled landmark content. | [west-cork-v19.json](sources/ride-assistant/west-cork-v19.json) |
-| `sim-assistant-meiringen` | A crop of the pinned Swiss national PBF, with compiled landmark and peak content. Not a full-country map. | [meiringen-v19.json](sources/ride-assistant/meiringen-v19.json) |
+| `sim-grimsel` | Pinned `assistant-osm` Switzerland snapshot, on the canonical fixture bbox. OBCT terrain from Copernicus GLO-30 tile `N46_00_E008_00`. OBCR v5 route. Landmark text, photos and credits from the pinned `assistant-switzerland-content` package. | [grimsel-v20.json](sources/ride-assistant/grimsel-v20.json) |
+| `sim-monaco` | Pinned `assistant-osm` Monaco snapshot, plus the project-authored up-ahead GPX. | [monaco-v20.json](sources/ride-assistant/monaco-v20.json) |
+| `sim-freiburg` | Geofabrik `europe/germany/baden-wuerttemberg/freiburg-regbez`, box `7.77,47.97,7.93,48.14`. 12 by 19 km of the Rhine plain with one city, three towns, 26 villages and 14 hamlets. No terrain, no route, no track: it exists for the settlement labels. | [freiburg-v20.json](sources/ride-assistant/freiburg-v20.json) |
+| `sim-assistant-west-cork` | A complete-relation extract of the pinned Ireland snapshot, with compiled landmark content. | [west-cork-v20.json](sources/ride-assistant/west-cork-v20.json) |
+| `sim-assistant-meiringen` | A crop of the pinned Swiss national PBF, with compiled landmark and peak content. Not a full-country map. | [meiringen-v20.json](sources/ride-assistant/meiringen-v20.json) |
 
 When you run the fixture baker, set `OBC_GRIMSEL_LANDMARKS` to the content package's
 `content.json` and `OBC_GRIMSEL_PEAKS` to the pinned `peak-content/peaks.json`.

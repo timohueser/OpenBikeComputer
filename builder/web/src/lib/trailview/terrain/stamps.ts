@@ -6,6 +6,7 @@ import type { StampSource } from './pages';
 import type { Request } from './stamp-worker';
 import type { NodeMeshes } from '../structures/node';
 import type { WaterMesh } from './water-mesh';
+import { Failures } from '../stream/failures';
 import { stopped } from '../stream/terrain';
 import { BUDGETS, MiB, type Budget } from '../budget';
 
@@ -33,6 +34,8 @@ const MISSING = Symbol('missing');
 const workerOf = ({ level, x, y }: Node, workers: number) => (x + 2 * y + level) % workers;
 
 const NOTHING: NodeFeatures = { data: null, heights: false, mask: false, water: null, meshes: null, floors: null, portals: null };
+/** A worker's error: a node or a tile that does not decode, which no new request mends. */
+class Unmade extends Error {}
 /** Whether a node lacks nothing: an owner node of a tile has its structure meshes. */
 const whole = (node: Node, features: NodeFeatures) => node.level !== OWNER || features === NOTHING || features.meshes !== null;
 const meshBytes = (mesh: { vertices: ArrayBuffer; indices: Uint32Array } | null) => (mesh ? mesh.vertices.byteLength + mesh.indices.byteLength : 0);
@@ -91,6 +94,10 @@ export class Stamps implements StampSource {
     private readonly cache?: Promise<DeviceCache | undefined>;
     /** The feature tiles whose body went to their worker: it keeps them decoded while its budget holds them. */
     private readonly sent = new Set<string>();
+    /** The nodes whose request failed: each stamps nothing while it waits, then it is unknown, and `get` asks for it again. */
+    private readonly failures = new Failures(() => this.changed());
+    /** The nodes whose features came after a failure, for their pages to stamp again (`takeRestamped`). */
+    private restamped: Node[] = [];
     failed = 0;
     /** How often the nodes hit a limit of their stamps (NodeStamps.limits). */
     limits = 0;
@@ -113,7 +120,7 @@ export class Stamps implements StampSource {
             worker.onmessage = ({ data }) => {
                 const wait = this.waiting.get(data.id);
                 this.waiting.delete(data.id);
-                if (data.error) wait?.reject(new Error(data.error));
+                if (data.error) wait?.reject(new Unmade(data.error));
                 else wait?.resolve(data.missing ? MISSING : data.result);
             };
             this.workers.push(worker);
@@ -184,18 +191,26 @@ export class Stamps implements StampSource {
         this.pending.set(name, node);
         this.stamps(tile, node).then(stamps => {
             this.limits += stamps.limits ?? 0;
+            if (this.failures.arrived(name)) this.restamped.push(node);
             this.keep(name, stamps);
             if (!whole(node, stamps)) this.unbuilt.set(name, node);
         }, error => {
-            // A tile that fails stamps nothing, as an absent one.
-            if (!stopped(error)) console.warn(`Feature tile ${key(tile)}: ${error instanceof Error ? error.message : error}`);
             this.failed++;
-            this.keep(name, NOTHING);
+            if (stopped(error)) return;
+            console.warn(`Feature tile ${key(tile)}: ${error instanceof Error ? error.message : error}`);
+            // A node that its worker cannot make stamps nothing for the session.
+            if (error instanceof Unmade) this.keep(name, NOTHING);
+            else this.failures.failed(name);
         }).finally(() => {
             this.pending.delete(name);
             this.refill();
             this.changed();
         });
+    }
+
+    /** Takes the nodes whose features came after a failure: their pages stamp again. */
+    takeRestamped(): Node[] {
+        return this.restamped.splice(0);
     }
 
     /** A node's stamps from the device cache, or from a worker, which the cache then keeps. */
@@ -290,17 +305,21 @@ export class Stamps implements StampSource {
         return this.tiles && tile ? this.ask<NodeSamples>(tile, node, 'samples') : NO_SAMPLES;
     }
 
-    /** The node's stamps and water once they are known, without a request. */
+    /** The node's stamps and water once they are known. Only a node whose wait after a failure ended becomes a wish. */
     known(node: Node): NodeFeatures | undefined {
         const tile = featureTile(node);
         if (!this.tiles || !tile) return NOTHING;
         if (node.level >= NEAR) this.nearRead.add(key(tile));
         const name = key(node), known = this.nodes.get(name);
         this.reads.add(name);
-        if (known) {
-            this.nodes.delete(name);
-            this.nodes.set(name, known);
+        if (!known) {
+            if (this.failures.waits(name)) return NOTHING;
+            // A page that draws reads its features without asking for them: a failed node asks again here.
+            if (this.failures.has(name) && !this.pending.has(name)) this.wishes.set(name, node);
+            return undefined;
         }
+        this.nodes.delete(name);
+        this.nodes.set(name, known);
         return known;
     }
 

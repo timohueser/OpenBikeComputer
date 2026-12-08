@@ -13,7 +13,8 @@
 //!    carried in.
 //! 2. Write the rollback: the running image, read memory-mapped out of the app slot, re-wrapped as
 //!    an unsigned OBCU container into a fresh rollback reserve, and extent-resolved the same way.
-//!    Skipped on a first install, or when the slot no longer matches the installed record.
+//!    A page that does not name the running image is made to name it first. Only an `Idle` page
+//!    arms: an unkept trial refuses, because its own rollback is the only one in reserve.
 //! 3. Compose and write `Armed` (generation is the old page's plus 1) to the BOOT_STATE page: one
 //!    CRC-framed blob in whole 16-byte RRAMC lines, with no torn intermediate.
 //! 4. A brief beat to flush the status lines to the host, then the reset (`board::reset`).
@@ -30,6 +31,7 @@
 //! scan ref parks in a ride-loop local, in the loop task's own future storage.
 
 use core::fmt::Write;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use embassy_nrf::wdt;
 use obc_app::device_core::{DfuTag, OperationToken};
@@ -74,6 +76,37 @@ fn app_slot() -> &'static [u8] {
     unsafe { core::slice::from_raw_parts(app_slot_base(), obc_dfu::MAX_IMAGE_LEN as usize) }
 }
 
+/// The linked image: the slot up to the end of `.data`'s load copy, the last bytes the link puts in
+/// flash and the end of the binary an update container wraps.
+fn linked_image() -> &'static [u8] {
+    extern "C" {
+        static __sidata: u8;
+        static __sdata: u8;
+        static __edata: u8;
+    }
+    let data_len = core::ptr::addr_of!(__edata) as usize - core::ptr::addr_of!(__sdata) as usize;
+    let end = core::ptr::addr_of!(__sidata) as usize + data_len;
+    &app_slot()[..end - app_slot_base() as usize]
+}
+
+/// Whether the page held `Trial` at boot and the keep has not confirmed it: no arm runs until then
+/// (`armer::arm`), and the link refuses an install request with `Busy`.
+static UNKEPT: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn unkept() -> bool {
+    UNKEPT.load(Ordering::Relaxed)
+}
+
+/// Whether the page holds `Trial`: an update the keep has not confirmed yet. A plain read of RRAM,
+/// so it answers before the settings store exists.
+///
+/// `#[inline(never)]`: the decoded [`BootState`] is a 1.7 KB temporary and must not live in the
+/// caller's frame.
+#[inline(never)]
+pub(crate) fn on_trial() -> bool {
+    matches!(crate::settings::decode_boot_state(), BootState::Trial { .. })
+}
+
 /// One DFU status line: always to RTT, and on debug-uart builds queued for the VCOM `D`-line
 /// stream the on-glass gate watches. ASCII only, because it rides a serial console.
 pub(crate) fn status(line: &str) {
@@ -82,15 +115,26 @@ pub(crate) fn status(line: &str) {
     obc_platform::debug_link::dfu_status(line);
 }
 
-/// Capture the running image's OBCU version for the identity strings. Called once, from `main`, as
-/// soon as the settings store exists and long before the BLE and USB planes are spawned. A record
-/// names the running image only when its bounded length and CRC match the app slot. Reading and
-/// checking it once at boot keeps `firmware_revision()` non-blocking on the link paths.
+/// Format and push one status line, truncating at the stream's own 96-byte cap.
+macro_rules! statusf {
+    ($($arg:tt)*) => {{
+        let mut s: heapless::String<96> = heapless::String::new();
+        let _ = write!(s, $($arg)*);
+        status(&s);
+    }};
+}
+
+/// Capture the running image's OBCU version for the identity strings, and whether this boot is an
+/// unkept trial. Called once, from `main`, as soon as the settings store exists and long before the
+/// BLE and USB planes are spawned. A record names the running image only when its bounded length
+/// and CRC match the app slot. Reading and checking it once at boot keeps `firmware_revision()`
+/// non-blocking on the link paths.
 ///
 /// `#[inline(never)]`: the decoded [`BootState`] is a 1.7 KB temporary and must live in this frame,
 /// which pops, rather than in `main`'s.
 #[inline(never)]
 pub(crate) fn seed_firmware_revision(settings: &mut RramSettingsStore) {
+    UNKEPT.store(on_trial(), Ordering::Relaxed);
     let running = verified_running_image(settings);
     crate::link::identity::seed_installed_version(running.as_ref());
     defmt::info!("dfu: running image is {=str}", crate::link::identity::firmware_revision().as_str());
@@ -120,8 +164,10 @@ struct ArmReport {
     extent_count: usize,
 }
 
-/// Why the two RRAM writes failed. The boot-state page is untouched in both cases.
+/// Why the arm wrote nothing: a refusal, or one of the two RRAM writes failed. The boot-state page
+/// is untouched in each case.
 enum ArmFailure {
+    NotKept,
     BlobStage,
     StateWrite,
 }
@@ -337,6 +383,10 @@ fn check_package(store: &Flat, package: PackageRef) -> Result<(), ScanError> {
     })
 }
 
+/// Image bytes per rollback reserve request. A request is one synchronous card write in the storage
+/// task, so the watchdog is fed between pieces and no other task waits longer than one piece.
+const RESERVE_PIECE_BYTES: usize = 64 * 1024;
+
 /// Write the running image into a fresh rollback reserve and resolve the reserve's extents.
 ///
 /// The reserve is one `RESERVED` entry of kind 8: the store owns the extents and never serves their
@@ -353,6 +403,7 @@ fn check_package(store: &Flat, package: PackageRef) -> Result<(), ScanError> {
 async fn write_rollback(
     store: &'static Flat,
     writer: &Writer,
+    wdt: &mut Option<wdt::WatchdogHandle>,
     installed: &ImageHeader,
     image: &'static [u8],
 ) -> Result<Option<StagedRef>, ScanError> {
@@ -364,16 +415,23 @@ async fn write_rollback(
     let header = installed.unsigned();
     let bytes = (HEADER_LEN + image.len()) as u64;
 
-    let Ok(Outcome::Allocated(allocation)) = writer.call(Request::Allocate { bytes }, &ARM_REPLY).await else {
+    let Ok(Outcome::Allocated(mut allocation)) = writer.call(Request::Allocate { bytes }, &ARM_REPLY).await else {
         defmt::warn!("dfu: no room for a {=u64} B rollback reserve — arm aborted", bytes);
         return Err(ScanError::Io);
     };
-    let request = Request::WriteRollback { allocation, header: header.encode(), image };
-    let Ok(Outcome::Wrote(allocation)) = writer.call(request, &ARM_REPLY).await else {
-        let _ = writer.call(Request::Cancel { allocation }, &ARM_REPLY).await;
-        defmt::warn!("dfu: rollback reserve write failed — arm aborted");
-        return Err(ScanError::Io);
-    };
+    let started = embassy_time::Instant::now();
+    let mut encoded = Some(header.encode());
+    for piece in image.chunks(RESERVE_PIECE_BYTES) {
+        let request = Request::WriteRollback { allocation, header: encoded.take(), image: piece };
+        let Ok(Outcome::Wrote(advanced)) = writer.call(request, &ARM_REPLY).await else {
+            let _ = writer.call(Request::Cancel { allocation }, &ARM_REPLY).await;
+            defmt::warn!("dfu: rollback reserve write failed — arm aborted");
+            return Err(ScanError::Io);
+        };
+        allocation = advanced;
+        pet(wdt);
+    }
+    statusf!("rollback reserve: {} B in {} ms", bytes, started.elapsed().as_millis());
 
     let mut batch: heapless::Vec<Mutation, { obc_storage::flat::store::MAX_BATCH }> = heapless::Vec::new();
     let mut listing_failed = false;
@@ -420,15 +478,11 @@ async fn write_rollback(
     StagedRef::new(header, installed.image_len, installed.image_crc32, &extents[..count]).map(Some).ok_or(ScanError::Io)
 }
 
-/// The running image as the reserve records it, or `None` when this arm gets no rollback: a first
-/// install, or defensively a page that is not `Idle`.
+/// The running image as the reserve records it, or `None` when this arm gets no rollback: a page
+/// that names no image, or one that is not `Idle`, which `armer::arm` refuses.
 fn rollback_source(current: &BootState) -> Option<ImageHeader> {
-    match current {
-        BootState::Idle { installed, .. } => *installed,
-        // Armed and Trial cannot be live mid-run, so treat them like a fresh device rather than
-        // guess at a rollback.
-        _ => None,
-    }
+    let BootState::Idle { installed, .. } = current else { return None };
+    *installed
 }
 
 /// The running image's bytes, read memory-mapped out of the app slot, or `None` when the installed
@@ -463,17 +517,9 @@ fn commit_arm(
     let ticket = armer::arm(&mut io, current, staged, rollback).map_err(|e| match e {
         ArmError::BlobStage => ArmFailure::BlobStage,
         ArmError::StateWrite => ArmFailure::StateWrite,
+        ArmError::NotKept => ArmFailure::NotKept,
     })?;
     Ok(ArmReport { generation: ticket.generation, rollback: ticket.rollback, staged_version, staged_len, extent_count })
-}
-
-/// Format and push one status line, truncating at the stream's own 96-byte cap.
-macro_rules! statusf {
-    ($($arg:tt)*) => {{
-        let mut s: heapless::String<96> = heapless::String::new();
-        let _ = write!(s, $($arg)*);
-        status(&s);
-    }};
 }
 
 /// Run a drained install request end to end: status lines per phase, the rollback reserve, the two
@@ -519,12 +565,18 @@ pub(crate) async fn run_install(
         },
     };
 
+    // A page that names no image, as on a factory device before its first keep, names it now, so
+    // this update has a rollback.
+    if !register_image(settings) {
+        status("install failed: registering the running image failed -- nothing armed");
+        return Some(obc_app::DfuInstallError::StateWriteFailed);
+    }
     let current = settings.read_boot_state();
     let rollback = match rollback_source(&current).and_then(|installed| Some((installed, running_image(&installed)?))) {
-        Some((installed, image)) => match write_rollback(store, writer, &installed, image).await {
+        Some((installed, image)) => match write_rollback(store, writer, wdt, &installed, image).await {
             Ok(rollback) => {
-                // The reserve is the arm's longest card stretch, so feed the dog before the page
-                // writes and the reset tail.
+                // The reserve's listing and seal follow its last piece; feed the dog before the
+                // page writes and the reset tail.
                 pet(wdt);
                 rollback
             }
@@ -557,7 +609,11 @@ pub(crate) async fn run_install(
             settings.write_arm_marker(&marker);
             // The beat: nothing else may run between here and the reset except this flush.
             embassy_time::Timer::after_millis(400).await;
-            crate::board::reset();
+            crate::board::restart();
+        }
+        Err(ArmFailure::NotKept) => {
+            status("refused (unkept): the running update is kept after ten minutes of use");
+            Some(obc_app::DfuInstallError::NotKept)
         }
         // The blob stage and the page write are both RRAM writes with the same user story, so they
         // share one app bucket; the `D`-line breadcrumb keeps them apart for diagnostics.
@@ -617,22 +673,87 @@ fn report_scan_error(phase: &str, e: ScanError) {
     statusf!("install failed ({phase}): {}", e.describe());
 }
 
-/// The trial confirm, called once by the ride loop at the health anchor (first frame presented and
-/// SD mounted). A `Trial` record becomes `Idle { installed }` and returns the confirmed header;
-/// anything else is a silent no-op. The hardware watchdog already turns a wedged boot into the
-/// reset that triggers the rollback, so there is deliberately no second timer here.
-pub(crate) fn confirm_trial(settings: &mut RramSettingsStore) -> Option<ImageHeader> {
+/// The keep point (`obcu-update.md` §4.1), which the ride loop reaches once, ten minutes after the
+/// first frame on glass: a trial is confirmed and an image the page does not name is registered.
+/// Returns the confirmed trial's header. The ride loop then clears the failed-boot count.
+pub(crate) fn keep(settings: &mut RramSettingsStore) -> Option<ImageHeader> {
+    let confirmed = confirm_trial(settings);
+    let _ = register_image(settings);
+    confirmed
+}
+
+/// A `Trial` record becomes `Idle { installed, previous: rollback }` and returns the confirmed
+/// header; anything else is a silent no-op.
+fn confirm_trial(settings: &mut RramSettingsStore) -> Option<ImageHeader> {
     let current = settings.read_boot_state();
     let (next, installed) = armer::confirm_trial(&current)?;
     if settings.write_boot_state(&next) {
+        UNKEPT.store(false, Ordering::Relaxed);
         defmt::info!("dfu: trial confirmed — running {=str} is now the installed image", installed.fw_version_str());
         // The arm's verdict is delivered, so retire its breadcrumb.
         settings.clear_arm_marker();
         Some(installed)
     } else {
-        // The trial record stands; an unconfirmed trial rolls back next boot.
-        defmt::error!("dfu: trial-confirm page write failed — next boot will roll back");
+        // The trial record stands, and a fourth failed boot rolls it back.
+        defmt::error!("dfu: trial-confirm page write failed");
         None
+    }
+}
+
+/// Names the slot's image in an `Idle` page that does not: an unsigned header over the linked
+/// image, with this build's version. An arm can then snapshot it for a rollback. `false` when the
+/// page write failed.
+#[inline(never)]
+fn register_image(settings: &mut RramSettingsStore) -> bool {
+    let BootState::Idle { installed, previous, last_outcome } = settings.read_boot_state() else { return true };
+    if obc_dfu::matching_image(installed.as_ref(), app_slot()).is_some() {
+        return true;
+    }
+    let version = concat!(env!("CARGO_PKG_VERSION"), "+", env!("OBC_FW_GIT"));
+    let installed = Some(ImageHeader::new(linked_image(), version));
+    let written = settings.write_boot_state(&BootState::Idle { installed, previous, last_outcome });
+    if written {
+        defmt::info!("dfu: registered the running image");
+    } else {
+        defmt::error!("dfu: registering the running image failed");
+    }
+    written
+}
+
+/// Whether this boot opens safe mode, from the failed-boot word at entry and Back held at start.
+pub(crate) fn safe_mode(
+    (attempts, report): (u32, obc_dfu::count::Report),
+    back_held: bool,
+) -> Option<obc_app::fault::SafeCause> {
+    use obc_app::fault::SafeCause as Cause;
+    Some(match obc_dfu::safe_mode(attempts, report, back_held)? {
+        obc_dfu::SafeCause::Crashed => Cause::Crashed,
+        obc_dfu::SafeCause::Reverted => Cause::Reverted,
+        obc_dfu::SafeCause::RevertFailed => Cause::RevertFailed,
+        obc_dfu::SafeCause::BackHeld => Cause::BackHeld,
+    })
+}
+
+/// The count safe mode's Previous writes, and the version of the older firmware it starts.
+#[inline(never)]
+pub(crate) fn previous_firmware() -> Option<(u32, obc_app::dfu::Version)> {
+    let state = crate::settings::decode_boot_state();
+    let (count, older) = obc_dfu::previous(&state)?;
+    Some((count, obc_app::dfu::clamp(older.header.fw_version_str())))
+}
+
+/// A FORMAT removes the rollback reserve, so an `Idle` page whose card holds none forgets
+/// `previous`: its blocks are free for anything. A listing error changes nothing.
+#[inline(never)]
+pub(crate) fn forget_previous_without_reserve(settings: &mut RramSettingsStore, store: &Flat) {
+    let BootState::Idle { installed, previous: Some(_), last_outcome } = settings.read_boot_state() else { return };
+    let mut reserve = false;
+    for entry in store.entries() {
+        let Ok(entry) = entry else { return };
+        reserve |= entry.kind == ObjectKind::RollbackReserve;
+    }
+    if !reserve && settings.write_boot_state(&BootState::Idle { installed, previous: None, last_outcome }) {
+        defmt::info!("dfu: no rollback reserve on the card — previous firmware forgotten");
     }
 }
 
@@ -642,7 +763,7 @@ pub(crate) fn confirm_trial(settings: &mut RramSettingsStore) -> Option<ImageHea
 /// The decision itself is the pure, host-tested [`obc_dfu::verdict`], which reads the boot state's
 /// recorded [`LastOutcome`](obc_dfu::LastOutcome) and never version strings. This function is the
 /// IO and card mapping around it. A `TrialInProgress` verdict means this is the trial boot and the
-/// health-anchor confirm owns the verdict. `NotStarted` means an `Armed` record survived into the
+/// keep point owns the verdict. `NotStarted` means an `Armed` record survived into the
 /// app, so the stray arm is downgraded to `Idle` and cannot fire by surprise later.
 pub(crate) fn reconcile_boot_outcome(
     facts: &mut obc_app::device_core::ExternalFacts,
@@ -690,7 +811,7 @@ pub(crate) fn reconcile_boot_outcome(
                 BootState::Armed { update, rollback, .. } => (rollback.map(|r| r.header), Some(update.header)),
                 _ => (None, None),
             };
-            settings.write_boot_state(&BootState::Idle { installed, last_outcome: None });
+            settings.write_boot_state(&BootState::Idle { installed, previous: None, last_outcome: None });
             settings.clear_arm_marker();
             report(UpdateResult::Failed {
                 why: obc_app::DfuFailure::NotStarted,

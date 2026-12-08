@@ -28,15 +28,20 @@ each origin.
 | `/planner/catalog.json` | `dir` only: the planner pointer of the current release. Each string that starts with one of its `origins`, followed by `/` or nothing, starts with the origin of the request instead: `http://` and the `Host` of the request |
 | Another path | `dir` only: the file of the target at that key, with ranges; without a file, the tile handler of `planner/tiles` over the target |
 
-Serve passes each service at most as many requests at once as it takes: the routing service its
-workers (`planner-service --workers`) and its requests other than `POST /v1/route` half of them,
-as the service gives shape requests; search 16, its own limit; downloads 16. A GET passes at once.
-A request beyond them waits in the queue of its client. Each request that ends gives its place to
-the first waiting request of the next client in turn, so a client that floods a service waits
-behind its own requests and no other client waits behind them. A client with 16 requests waiting
-for one service is over its limit: a further one gets 429. A request that ends before its turn
-gives up its place. A routing request ends when its client leaves, as the service stops it; a
-search or downloads request ends when the service starts its answer. The client is the address
+Serve passes each service at most as many requests other than GET and HEAD at once as it takes:
+the routing service its workers (`planner-service --workers`) and its requests other than
+`POST /v1/route` half of them, as the service gives shape requests; search 16, its own limit;
+downloads 16. A GET or HEAD passes a gate of its own with as many places, so a read never waits
+behind work. A request beyond them waits in the queue of its client. Each place that frees goes to
+the first request that may take it of the client whose requests held places for the shortest time:
+those that ended in the last minute and those that still hold one. Between equals, it goes to the
+client whose request waits longest. So a client that sends many or heavy requests waits behind the
+clients that worked less, not they behind it. A shape request waits for a shape place without
+holding a place. The time of a request counts for its client, in memory only, until one
+minute after the request ends. A client with 16 requests waiting at one gate is over its limit: a
+further one gets 429. A request that ends before its turn gives up its place. A routing request
+ends when its client leaves, as the service stops it; a search or downloads request ends when the
+service starts its answer. The client is the address
 of the peer, or for a peer on loopback, such as Caddy on the VPS, the last address of
 `X-Forwarded-For`. An IPv6 client is its `/64` network. An answer that a service does not give,
 such as after its restart, is 503 with the code `busy`.

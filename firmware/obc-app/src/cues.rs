@@ -202,8 +202,11 @@ impl Cues {
     /// Report the alerts of a pass. `RecordingFailed` and `StorageLost` share one failure
     /// episode, so a fault raised on every pass, or a failed write followed by the storage latch,
     /// plays one cue. The first raise after a quiet minute plays; with both raised, storage lost.
-    /// The other alerts play no cue.
+    /// The restart notices are raised once per boot, so each plays. The other alerts play no cue.
     pub(crate) fn alerts(&mut self, alerts: Alerts, now_ms: u32) {
+        if alerts.contains(Alert::Restarted) || alerts.contains(Alert::RouteNotRestored) {
+            self.raise(Cue::Restarted);
+        }
         let cue = if alerts.contains(Alert::StorageLost) {
             Cue::StorageLost
         } else if alerts.contains(Alert::RecordingFailed) {

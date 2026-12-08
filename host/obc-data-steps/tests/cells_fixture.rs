@@ -40,10 +40,10 @@ const REGION: &str = "name = \"Grimsel east\"\nkind = \"box\"\nbox = [8.39, 46.4
 /// The SHA-256 of the one cell of each band in the leaf, as the four band steps write them. Other
 /// bytes are other device data: change these only on purpose.
 const GOLDEN: [(&str, &str); 4] = [
-    ("cells/coarse/0300/0264.obcm", "fa03060b2e1a3f8e8a42dd8e6c224e01cfd860af65238ad0f1b7d2ed0b1bb9d2"),
-    ("cells/fine/1201/1056.obcm", "415e34f865e62380e8c305da6b6de7e50fffc85556046c9dc3292f264aa1a155"),
-    ("cells/mid/0600/0528.obcm", "c3ce03216b1596a20236082366e034cd1ceae5ad2eb0e3e886b578e0d4b20347"),
-    ("cells/network/1201/1056.obcm", "cfa9a0a9354b8b817c40a32e7b015824b1576ac653565814e85601cf825b7b33"),
+    ("cells/coarse/0300/0264.obcm", "220aa7b3e97193b2831ae6e39675c7388055128d561eb0d7841f949606acfc7f"),
+    ("cells/fine/1201/1056.obcm", "3bf56349b933782d6198b0884f5937162637abf3bad9e425e3ac6f59f1f99638"),
+    ("cells/mid/0600/0528.obcm", "7af98d3629dbfa7535b7208827d5906a7084838294ec00becf486c4b6b9d3ec2"),
+    ("cells/network/1201/1056.obcm", "094d707d8d18aaed86ac364df3ce078aed7e30ebe1605aa289d3f1a3a898a901"),
 ];
 
 struct Temp(PathBuf);

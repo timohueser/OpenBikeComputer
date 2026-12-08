@@ -1,0 +1,6 @@
+name = "TrailView central-europe: Bakota"
+kind = "box"
+# west, south, east, north
+box = [26.7, 48.39, 27.3, 48.79]
+countries = ["UA"]
+time_zone = "Europe/Kyiv"

@@ -1,0 +1,10 @@
+{
+ "name": "Podolia and the Codri",
+ "extends": "central-europe",
+ "where": [
+  [24.0, 46.5, 30.6, 49.6]
+ ],
+ "leaf": "broadleaved",
+ "pack": "central-europe.podolia",
+ "about": "The limestone valleys of the Dniester and its tributaries and the Codri hills of Moldova carry oak, hornbeam and lime woods with no native pine. No leaf type map covers Ukraine or Moldova, so the main pack would draw its sandy-plain pines here."
+}

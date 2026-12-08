@@ -11,7 +11,6 @@ use embassy_futures::select::select5;
 use embassy_nrf::gpio::Output;
 use embassy_nrf::wdt;
 use embassy_time::{Instant, Timer};
-use embedded_graphics::pixelcolor::{raw::RawU16, Rgb565};
 use embedded_graphics::prelude::{Point, Size};
 use embedded_graphics::primitives::Rectangle;
 use obc_app::App;
@@ -32,10 +31,10 @@ use crate::input_plane::{CHORDS, GESTURES, INPUT_HB_MS, INPUT_WAKE, LOOP_MS};
 use crate::map_plane::MapDisplay;
 use crate::{stackmeter, SharedSettings, SharedSettingsMutex};
 
-/// Watchdog period: 24 s of 32768 Hz ticks. It lives in `obc-dfu` because the bootloader must
-/// build the byte-identical WDT config to adopt this dog across a DFU install, and to pre-start the
-/// one a trial boot runs under.
-pub(crate) const WDT_TIMEOUT_TICKS: u32 = obc_dfu::WDT_TIMEOUT_TICKS;
+/// How long after the first frame on glass this boot keeps its firmware (`obcu-update.md` §4.1).
+/// Ten minutes, the owner's choice: three crashes within it of a start open safe mode, and an
+/// update is kept after it.
+const KEEP_AFTER_S: u64 = 600;
 /// Cap (ms) on the ride loop's event-driven sleep, about half the watchdog period, so an otherwise
 /// idle device still wakes to feed the dog.
 const WDT_FEED_CAP_MS: u32 = 12_000;
@@ -43,6 +42,10 @@ const WDT_FEED_CAP_MS: u32 = 12_000;
 /// sleeps 30 s between stamps, so this is twice that plus margin. A stamp slightly newer than the
 /// loop's own `now` counts as fresh, not as a wrapped staleness.
 const INPUT_HB_STALE_MS: u32 = 65_000;
+/// How long the card may stay lost before the ride tries its one restart: about ten failed probes.
+/// A card that only needs re-identifying is back within one cool-down; one that is still gone needs
+/// what a probe cannot give, a reset of the SoC.
+const STORAGE_RESTART_AFTER_S: u64 = 300;
 
 /// The single sensor or host wake the event-driven map loop selects on, so the loop sleeps until a
 /// datapoint arrives. With real sensors it is the hub's datapoint edge, with `debug-uart` the
@@ -623,6 +626,8 @@ pub(crate) async fn run_app(
     // The router's resident half: the map's terrain, threaded from `main` and never a local. Its A*
     // table, tile cache and planner slot are the scratch arena's nav arm, claimed per search below.
     nav: NavResident,
+    // This boot follows a fault or a watchdog reset: a recovered ride continues with no press.
+    after_fault: bool,
     led: &mut Output<'static>,
     // The panel's brightness port, armed in `main` where the peripherals live. By value: this loop
     // is its only user, and it never returns.
@@ -636,7 +641,7 @@ pub(crate) async fn run_app(
     #[cfg(not(feature = "debug-uart"))] control: SensorControl<'static>,
 ) -> ! {
     // Native renderer colour → identity `Rgb565`; `FbDevice64` quantizes to RGB222 on store.
-    let color_fn = |c: u16| Rgb565::from(RawU16::new(c));
+    let color_fn = crate::map_plane::rgb565;
 
     // Sensor sources: two builds, and one `Sensors` either way, so the app cannot tell which.
     #[cfg(feature = "debug-uart")]
@@ -663,7 +668,8 @@ pub(crate) async fn run_app(
     ride_recorder.settle().await;
     let recovery_warning = ride_recorder.take_warning();
     if let Some(continuation) = ride_recorder.recovered_continuation() {
-        let _ = app.offer_recovered_ride(continuation);
+        let _ =
+            if after_fault { app.resume_recovered_ride(continuation) } else { app.offer_recovered_ride(continuation) };
     } else if let Some(damage) = ride_recorder.recovery_damage() {
         // The classified damage decides what the card may offer: a readable catalog earns the one
         // guarded exact removal, an unreadable one earns none at all.
@@ -724,10 +730,15 @@ pub(crate) async fn run_app(
     let mut prev_hold_p = 0.0f32;
     // Terrain samples taken this boot, only to throttle the `altfuse:` log line.
     let mut elev_fixes: u32 = 0;
-    // The DFU trial confirm is anchored at "first frame presented and card mounted", which is the
-    // first successful present below. A boot that cannot reach a presented frame never confirms, and
-    // the rollback fires next boot.
-    let mut trial_confirm_pending = true;
+    // The keep point: `KEEP_AFTER_S` after the first successful present below. A boot that never
+    // gets there leaves its failed-boot count standing.
+    let mut keep_due: Option<Instant> = None;
+    let mut kept = false;
+    // A panel lost at boot gets no restart: the boot decided for it.
+    let panel_lost_at_boot = display.degraded();
+    let mut panel_cued = false;
+    // Since when the card transport has been latched off without a break.
+    let mut storage_lost_since: Option<Instant> = None;
     let mut requested_package = None;
     let mut cached_staged = None;
     let mut dfu_scan = None;
@@ -796,17 +807,22 @@ pub(crate) async fn run_app(
             defmt::info!("stack high-water {=usize} / {=usize} B (new peak)", hw, stackmeter::total());
         }
 
-        // The panel degraded for good, so drop to the heartbeat idle. This loop keeps feeding the
-        // watchdog: degraded is a deliberate terminal state, not a wedge, and an unfed dog would just
-        // boot-loop the device against a dead FLPR. Only a power cycle retries the panel.
+        // The panel is gone. Warn once, then try the one restart that may bring it back, never
+        // under a transfer; the ride journal brings the ride back with it. Until then, or when the
+        // restart may not run, the ride goes on without the panel: every present is a no-op, and
+        // recording continues.
         if display.degraded() {
-            defmt::error!("display degraded — heartbeat idle (ride loop stopped; power-cycle to retry)");
-            loop {
-                led.toggle();
-                if let Some(h) = wdt.as_mut() {
-                    h.pet();
+            if !panel_cued {
+                panel_cued = true;
+                defmt::error!("display degraded — riding on without the panel");
+                if let Some(volume) = app.settings().sound.volume() {
+                    let notes = obc_platform::sound::pattern(obc_ports::Cue::PanelLost);
+                    obc_ports::Sounder::play(&mut buzzer, notes, volume);
+                    Timer::after_millis(notes.iter().map(|n| u64::from(n.ms)).sum()).await;
                 }
-                Timer::after_millis(500).await;
+            }
+            if !panel_lost_at_boot && !crate::flat_store::transfer_active() {
+                crate::board::restart_once("the panel is lost");
             }
         }
         // Feed the watchdog, gated on the input plane's heartbeat: this pass proves thread mode
@@ -856,6 +872,12 @@ pub(crate) async fn run_app(
         // and the cue plays once for each outage.
         if crate::flpr_mux::storage_latched() {
             exec.facts.raise_alerts(obc_app::Alert::StorageLost);
+            let since = *storage_lost_since.get_or_insert_with(Instant::now);
+            if since.elapsed().as_secs() >= STORAGE_RESTART_AFTER_S {
+                crate::board::restart_once("the card is lost");
+            }
+        } else {
+            storage_lost_since = None;
         }
 
         // The sensor task publishes once GPS responds or its startup deadline passes, then on every
@@ -1007,6 +1029,9 @@ pub(crate) async fn run_app(
                     let refusal = if app.recording() || ride_recorder.is_recording() {
                         crate::dfu::status("refused (is_tracking): a ride is recording -- finish it first");
                         Some(obc_app::DfuInstallError::Recording)
+                    } else if crate::dfu::unkept() {
+                        crate::dfu::status("refused (unkept): the running update is kept after ten minutes of use");
+                        Some(obc_app::DfuInstallError::NotKept)
                     } else if !flat.mode().writable() {
                         // The arm commits the rollback reserve, so a read-only store cannot arm.
                         crate::dfu::status("refused (no_card): the store is not writable");
@@ -2203,6 +2228,7 @@ pub(crate) async fn run_app(
             let active = app.active_route_index();
             if active != prev_active {
                 let active_id = active.and_then(|i| app.route_ids().get(i).copied());
+                defmt::info!("route: active {}", active_id);
                 crate::flat_store::reconcile_route(flat, active_id);
                 prev_active = active;
             }
@@ -2931,20 +2957,23 @@ pub(crate) async fn run_app(
         }
 
         // Store tail: a second short guard for the store work that must follow the present. The
-        // trial confirm is anchored on a frame having reached glass, and the deferred ride save must
+        // keep point is anchored on a frame having reached glass, and the deferred ride save must
         // grind against an already-presented screen rather than delay it.
         let tail_held_us = {
             let mut store_guard = shared.lock().await;
             let t_tail = Instant::now();
             let SharedSettings { settings: settings_store } = &mut *store_guard;
 
-            // The DFU trial confirm, once, at the health anchor. A frame just landed on glass and the
-            // card mounted at boot, so if this boot is a trial, write `Idle { installed }` — the
-            // whole confirm — and hand the app the one-time "updated to vX" fact. A failed first
-            // present retries the anchor later, and an unconfirmed trial rolls back next boot.
-            if trial_confirm_pending && presented_ok {
-                trial_confirm_pending = false;
-                if let Some(installed) = crate::dfu::confirm_trial(settings_store) {
+            // The keep point, once: confirm a trial and hand the app the one-time "updated to vX"
+            // fact, register an image the page does not name, then clear the failed-boot count.
+            if !kept && presented_ok && keep_due.is_none() {
+                keep_due = Some(t_tail + embassy_time::Duration::from_secs(KEEP_AFTER_S));
+            }
+            // Without the panel the firmware has not proved itself, so the count stands.
+            if keep_due.is_some_and(|due| t_tail >= due) && !display.degraded() {
+                keep_due = None;
+                kept = true;
+                if let Some(installed) = crate::dfu::keep(settings_store) {
                     let confirmed =
                         obc_app::device_core::UpdateResult::Confirmed(obc_app::dfu::clamp(installed.fw_version_str()));
                     if exec.facts.note_update_result(confirmed).is_err() {
@@ -2952,6 +2981,7 @@ pub(crate) async fn run_app(
                         debug_assert!(false, "one boot, one update verdict");
                     }
                 }
+                crate::board::write_count(obc_dfu::count::CLEAR);
             }
 
             // The staged install arm, once, after the present. The "Installing update" card is on

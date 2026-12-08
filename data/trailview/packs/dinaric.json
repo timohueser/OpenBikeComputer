@@ -25,10 +25,11 @@
  },
  "ground": {
   "alpine-flowers": {},
-  "bilberry": {},
+  "bilberry": { "on": ["tree", "shrub"] },
   "fern": {},
-  "bracken": {},
-  "rush-leaved-moor-grass": { "model": "moor-grass", "latin": "Sesleria juncifolia", "on": ["grass", "bare"], "height": [0.15, 0.35], "share": 0.25 }
+  "bracken": { "on": ["shrub"], "share": 0.06 },
+  "rush-leaved-moor-grass": { "model": "moor-grass", "latin": "Sesleria juncifolia", "on": ["grass", "bare"], "height": [0.15, 0.35], "share": 0.25 },
+  "mat-grass": { "on": ["grass"], "height": [0.15, 0.35], "share": 0.15 }
  },
  "herds": {
   "sheep": { "groups": 3, "size": [20, 80], "on": ["pasture", "grassland", "arable", "rough-grass", "wet-grassland", "heath"] },

@@ -187,6 +187,32 @@ struct Args {
     freeze: bool,
     /// One mutually-exclusive DFU fixture state for headless snapshots.
     dfu: Option<DfuSeed>,
+    /// Headless `--png` only: draw safe mode in this state instead of the app.
+    safe_mode: Option<SafeSeed>,
+}
+
+/// The `--safe-mode` states, each a picture of the screen the board draws before the app exists.
+#[derive(Clone, Copy)]
+enum SafeSeed {
+    Crash,
+    Reverted,
+    Unread,
+    Connected,
+    Usb,
+}
+
+impl SafeSeed {
+    fn screen(self) -> obc_app::fault::SafeMode {
+        use obc_app::fault::{Computer, SafeCause, SafeMode};
+        let receiving = obc_app::screen::MapTransfer::Receiving { received_kib: 120_000, total_kib: 400_000 };
+        match self {
+            SafeSeed::Crash => SafeMode::new(SafeCause::Crashed, 4, "v1.4.0", Some("v1.3.2"), Computer::NoCable),
+            SafeSeed::Reverted => SafeMode::new(SafeCause::Reverted, 4, "v1.3.2", None, Computer::NoCable),
+            SafeSeed::Unread => SafeMode::new(SafeCause::RevertFailed, 5, "0.1.0+e0b4316", None, Computer::NoCable),
+            SafeSeed::Connected => SafeMode::new(SafeCause::BackHeld, 1, "v1.4.0", Some("v1.3.2"), Computer::Connected),
+            SafeSeed::Usb => SafeMode::new(SafeCause::Crashed, 4, "v1.4.0", Some("v1.3.2"), Computer::Map(receiving)),
+        }
+    }
 }
 
 impl Default for Args {
@@ -237,6 +263,7 @@ impl Default for Args {
             inject: None,
             freeze: false,
             dfu: None,
+            safe_mode: None,
         }
     }
 }
@@ -398,7 +425,11 @@ fn parse_warning(s: &str) -> Result<obc_app::Alerts, String> {
             "storage" => obc_app::Alert::StorageLost,
             "rec" | "record" => obc_app::Alert::RecordingFailed,
             "settings" => obc_app::Alert::SettingsNotSaved,
-            _ => return Err("--inject warning tokens: gps|altimeter|compass|storage|rec|settings".into()),
+            "restarted" => obc_app::Alert::Restarted,
+            "route" => obc_app::Alert::RouteNotRestored,
+            _ => {
+                return Err("--inject warning tokens: gps|altimeter|compass|storage|rec|settings|restarted|route".into())
+            }
         });
     }
     Ok(alerts)
@@ -429,6 +460,8 @@ fn parse_ble(s: &str) -> Result<BleSeed, String> {
 const INJECT_FORMS: &str = "--inject needs nav-fail=KIND|detour-fail=KIND|upload=ID|upload-replace=ID|\
      trip-upload=N|map-transfer=receiving:RECEIVED/TOTAL|map-transfer=installed|map-transfer=failed:KIND|\
      warning=LIST|bond-clear=confirmed|restart|failed";
+
+const SAFE_FORMS: &str = "--safe-mode needs crash|reverted|unread|connected|usb";
 
 /// The `--inject map-transfer` forms, stated once.
 const MAP_TRANSFER_FORMS: &str =
@@ -626,6 +659,16 @@ fn parse_args_from(args: impl IntoIterator<Item = String>) -> Result<Args, Strin
                 });
             }
             "--dfu" => a.dfu = Some(parse_dfu(&it.next().ok_or("--dfu needs a value")?)?),
+            "--safe-mode" => {
+                a.safe_mode = Some(match it.next().ok_or(SAFE_FORMS)?.as_str() {
+                    "crash" => SafeSeed::Crash,
+                    "reverted" => SafeSeed::Reverted,
+                    "unread" => SafeSeed::Unread,
+                    "connected" => SafeSeed::Connected,
+                    "usb" => SafeSeed::Usb,
+                    _ => return Err(SAFE_FORMS.into()),
+                });
+            }
             "--inject" => a.inject = Some(parse_injection(&it.next().ok_or("--inject needs a value")?)?),
             other if other.starts_with('-') => return Err(format!("unexpected option: {other}")),
             other => {
@@ -1075,6 +1118,7 @@ Scripted snapshots:
   --dfu STATE             scan=KIND|progress=KIND|installing=KIND|
                           error=ERR|confirmed=VERSION|failed=WHY[:VERSION]
   --freeze                Show the live recalculation freeze over the map
+  --safe-mode STATE       Draw safe mode: crash|reverted|unread|connected|usb
 
 Other:
   -h, --help              Print this help
@@ -1843,6 +1887,9 @@ fn main() {
             stats.poly_rings,
             obc_render::MAX_FRAME_RINGS,
         );
+        if let Some(seed) = args.safe_mode {
+            seed.screen().draw(&mut fb, args.width as i32, args.height as i32, device_rgb888, 0);
+        }
         if let Err(e) = write_png(&fb, args.scale, path) {
             eprintln!("{e}");
             std::process::exit(1);
@@ -2071,6 +2118,7 @@ mod cli_tests {
             "--ble",
             "--hold",
             "--freeze",
+            "--safe-mode",
             "--sensors",
             "--dfu",
             "--inject",

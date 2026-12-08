@@ -105,7 +105,7 @@ export class CatalogClient {
         // way — and one that leaves the app with no catalog at all.
         const body = await withRetry(async () => {
             const res = await doFetch(base, { signal: opts.signal });
-            if (!res.ok) throw new HttpStatusError(base, res.status, res.statusText);
+            if (!res.ok) throw new HttpStatusError(base, res.status, res.statusText, res.headers.get("Retry-After"));
             // The whole-document rule spelled out: the entire body, then one parse. Nothing here
             // the response incrementally.
             return res.text();

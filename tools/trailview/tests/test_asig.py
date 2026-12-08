@@ -29,11 +29,11 @@ class Asig(unittest.TestCase):
         entry = {"layer": "survey", "field": "cover", "legend": {"match": "code", "classes": [["A", "pasture"]]}}
         cursors = []
 
-        def page(url, params, check, retry_429):
+        def page(url, params, check, transient):
             cursor = params["cql_filter"]
             cursors.append(cursor)
             self.assertEqual(params["bbox"], "0.0,0.0,4.0,4.0")
-            self.assertFalse(retry_429)
+            self.assertEqual(transient, (404,))
             if len(cursors) == 2:
                 raise OSError("transfer interrupted")
             body = document({"ogc_fid > -1": mark(2, "A") + mark(9, "unmapped"),

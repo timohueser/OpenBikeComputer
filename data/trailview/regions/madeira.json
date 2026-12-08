@@ -4,5 +4,116 @@
  "extends": "world",
  "leaf": "broadleaved",
  "pack": "madeira",
- "about": "A steep volcanic island under the trade-wind cloud: laurel forest fills the deep valleys of the north from the sea to about 1300 m, heath, broom and red tuff cover the jagged central ridge of Pico do Arieiro and Pico Ruivo above a sea of cloud, open moor and wind turbines lie on the Paul da Serra plateau, maritime pine and eucalyptus stand on the mid slopes, and terraces of bananas and vines with white and pastel houses under orange tile roofs fall to sheer sea cliffs on the south coast and in the northern valleys. No split: the island is 57 by 22 km and every panorama sees both sides and one sky, so haze, weather and grade stay one; the wet north and the drier south differ in Sentinel-2 colour and the seasonal NDVI, laurel forest, heath belt and bare summits follow the tree elevation bands, the plateau moor and the sea cliffs follow WorldCover and the terrain's cliff rule, and the whole region is one subdivision (pt-30) for its houses. The trade-wind cloud belt at about 800 to 1600 m is a height question for the weather, not an area: try mistTop and the cloud base first, then a height rule. Porto Santo lies outside the ecoregion outline."
+ "about": "A steep volcanic island under the trade-wind cloud: laurel forest fills the deep valleys of the north from the sea to about 1300 m, heath, broom and red tuff cover the jagged central ridge of Pico do Arieiro and Pico Ruivo above a sea of cloud, open moor and wind turbines lie on the Paul da Serra plateau, maritime pine and eucalyptus stand on the mid slopes, and terraces of bananas and vines with white and pastel houses under orange tile roofs fall to sheer sea cliffs on the south coast and in the northern valleys. No split: the island is 57 by 22 km and every panorama sees both sides and one sky, so haze, weather and grade stay one; the wet north and the drier south differ in Sentinel-2 colour and the seasonal NDVI, laurel forest, heath belt and bare summits follow the tree elevation bands, the plateau moor and the sea cliffs follow WorldCover and the terrain's cliff rule, and the whole region is one subdivision (pt-30) for its houses. The trade-wind cloud belt at about 800 to 1600 m is a height question for the weather, not an area: try mistTop and the cloud base first, then a height rule. Porto Santo lies outside the ecoregion outline.",
+ "look": {
+  "snap": 0.6,
+  "hazeKm": 30,
+  "ramps": {
+   "grass": {
+    "winter": [
+     "#8e8e5a",
+     "#7c844c",
+     "#687840"
+    ],
+    "spring": [
+     "#aa9a5c",
+     "#928a48",
+     "#78783c"
+    ],
+    "summer": [
+     "#b29e64",
+     "#9a8c52",
+     "#7e7842"
+    ],
+    "autumn": [
+     "#b4a47a",
+     "#9c9264",
+     "#7e7c50"
+    ]
+   },
+   "shrub": [
+    "#726a42",
+    "#62603a",
+    "#505432"
+   ]
+  },
+  "materials": {
+   "bare-rock": {
+    "colour": "#6c6058"
+   },
+   "scree": {
+    "colour": "#74665a"
+   },
+   "sparse": {
+    "colour": "#8a7460",
+    "satellite": 0.5
+   },
+   "scrub": {
+    "colour": {
+     "winter": "#4a5430",
+     "spring": "#4e5a30",
+     "summer": "#565832",
+     "autumn": "#585634"
+    },
+    "satellite": 0.3
+   },
+   "heath": {
+    "colour": "#4c5a30",
+    "satellite": 0.3
+   },
+   "rough-grass": {
+    "colour": {
+     "winter": "#88884e",
+     "spring": "#7a7842",
+     "summer": "#a8945c",
+     "autumn": "#b0a078"
+    },
+    "satellite": 0.3
+   },
+   "sclerophyllous-scrub": {
+    "colour": "#6c6846",
+    "satellite": 0.3
+   },
+   "grassland": {
+    "colour": {
+     "winter": "#748440",
+     "spring": "#5e7436",
+     "summer": "#74783e",
+     "autumn": "#8a8650"
+    },
+    "satellite": 0.3
+   }
+  },
+  "rock": "#625a52",
+  "cliff": "#545040",
+  "outcrops": 0.1,
+  "sea": {
+   "deep": "#1c4c80",
+   "shallow": "#3a7ea6"
+  },
+  "swell": 300,
+  "grade": {
+   "shadow": [
+    0.004,
+    0.002,
+    0.008
+   ],
+   "light": [
+    0.008,
+    0.004,
+    -0.006
+   ],
+   "saturation": 1.0
+  },
+  "weather": {
+   "sunny": {
+    "cover": 0.4,
+    "base": 1600,
+    "zenith": "#3a70c0",
+    "horizon": "#b4cce6",
+    "grey": 0.5
+   }
+  },
+  "turf_deg": 72
+ }
 }

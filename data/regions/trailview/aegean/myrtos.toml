@@ -1,0 +1,6 @@
+name = "TrailView aegean: Myrtos"
+kind = "box"
+# west, south, east, north
+box = [20.35, 38.15, 20.75, 38.5]
+countries = ["GR"]
+time_zone = "Europe/Athens"

@@ -1012,15 +1012,9 @@ impl<'d, P: PacketPool> ConnectionManager<'d, P> {
                         }
                     });
                     if let Some(ltk) = ltk {
-                        // The link can drop before the reply: that ends the link, not the host.
-                        if host
+                        let _ = host
                             .command(LeLongTermKeyRequestReply::new(handle, ltk.to_le_bytes()))
-                            .await
-                            .is_err()
-                        {
-                            warn!("[host] Long term key request reply failed for {:?}", handle);
-                            self.request_handle_disconnect(handle, DisconnectReason::AuthenticationFailure);
-                        }
+                            .await?;
                     } else {
                         warn!("[host] Long term key request reply failed, no long term key");
                         // Send disconnect event to the controller
@@ -1039,14 +1033,8 @@ impl<'d, P: PacketPool> ConnectionManager<'d, P> {
                         let (ediv, rand) = (bond_info.ediv, bond_info.rand);
                         #[cfg(not(feature = "legacy-pairing"))]
                         let (ediv, rand) = (0, [0; 8]);
-                        if host
-                            .async_command(LeEnableEncryption::new(handle, rand, ediv, bond_info.ltk.to_le_bytes()))
-                            .await
-                            .is_err()
-                        {
-                            warn!("[host] Enable encryption failed for {:?}", handle);
-                            self.request_handle_disconnect(handle, DisconnectReason::AuthenticationFailure);
-                        }
+                        host.async_command(LeEnableEncryption::new(handle, rand, ediv, bond_info.ltk.to_le_bytes()))
+                            .await?;
                     }
                 } else {
                     warn!("[host] Enable encryption failed, unknown peer")

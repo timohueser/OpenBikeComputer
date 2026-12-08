@@ -1,0 +1,6 @@
+name = "TrailView sw-iberia: Western Algarve"
+kind = "box"
+# west, south, east, north
+box = [-9.05, 36.95, -8.36, 37.45]
+countries = ["PT"]
+time_zone = "Europe/Lisbon"

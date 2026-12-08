@@ -1,0 +1,6 @@
+name = "TrailView central-europe: Cisowa"
+kind = "box"
+# west, south, east, north
+box = [22.58, 53.95, 23.24, 54.35]
+countries = ["PL", "LT"]
+time_zone = "Europe/Warsaw"

@@ -1,0 +1,6 @@
+name = "TrailView illyria: Bay of Kotor"
+kind = "box"
+# west, south, east, north
+box = [18.45, 42.25, 18.95, 42.62]
+countries = ["ME", "HR", "BA"]
+time_zone = "Europe/Podgorica"
