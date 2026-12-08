@@ -14,7 +14,6 @@ import itertools
 import json
 import math
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -54,15 +53,13 @@ UNITS_CHUNK = 50_000
 
 class Tile(NamedTuple):
     """A tile that a chain bakes: its EPSG:3857 transform and texel size in metres; for the material, the
-    quarters of the satellite, the year's highest NDVI codes, the lithology, and `heights()`, the heights of
-    the terrain in metres (NaN where it has none) or None without a terrain tile."""
+    quarters of the satellite, the year's highest NDVI codes and the lithology."""
 
     transform: object
     texel: float
     quarters: dict | None
     most: np.ndarray | None
     rock: np.ndarray | None
-    heights: object = None
 
 
 def mercator_m(lon, lat):
@@ -515,63 +512,6 @@ def osm_polygons(path, legends):
     return [Polygons(polygons) for polygons in found]
 
 
-def osm_cliffs(path):
-    """The `natural=cliff` ways of the OSM file: (line in EPSG:3857, its `height` in metres or None)."""
-    import osmium
-    import shapely
-
-    lines = []
-    ways = osmium.FileProcessor(osmium.io.File(str(path), "pbf")).with_locations()
-    for way in ways.with_filter(osmium.filter.TagFilter(("natural", "cliff"))).with_filter(osmium.filter.EntityFilter(osmium.osm.WAY)):
-        try:
-            lon, lat = np.array([(node.lon, node.lat) for node in way.nodes]).T
-        except osmium.InvalidLocationError:
-            continue
-        height = re.match(r"\s*(\d+(?:\.\d+)?)\s*(m)?\s*$", way.tags.get("height", ""))
-        if len(lon) > 1:
-            lines.append((shapely.linestrings(np.stack(mercator_m(lon, lat), axis=-1)), height and float(height[1])))
-    return lines
-
-
-class CliffFace:
-    """The rule `cliff-face`: ground within `reach_m` of a cliff line, or within its height where it has
-    one, that the heights draw steeper than `steep_deg` takes `material` where the layer has a material
-    of `on`. A grid of heights smears a cliff over the texels on both sides of its line, and a mapper
-    draws the line at its top or along the coast at its foot, so the face is the steep ground on either
-    side."""
-
-    def __init__(self, entry, vocabulary, cliffs):
-        import shapely
-
-        self.code, self.on = vocabulary.material[entry["material"]], [vocabulary.material[name] for name in entry["on"]]
-        self.steep = math.tan(math.radians(entry["steep_deg"]))
-        self.lines = [line for line, _ in cliffs]
-        self.reach_m = np.array([min(entry["reach_m"], height or math.inf) for _, height in cliffs])
-        self.tree = shapely.STRtree(self.lines)
-
-    def __call__(self, out, tile):
-        import shapely
-        from rasterio.features import rasterize
-
-        t = tile.transform
-        units = t.a / tile.texel
-        x1, y0 = t.c + t.a * tiles.TILE, t.f + t.e * tiles.TILE
-        far = self.reach_m.max(initial=0) * units
-        found = self.tree.query(shapely.box(t.c - far, y0 - far, x1 + far, t.f + far))
-        heights = tile.heights() if len(found) else None
-        if heights is None:
-            return out
-        bands = [(shapely.buffer(self.lines[i], self.reach_m[i] * units), 1) for i in found]
-        near = rasterize(bands, out_shape=out.shape, transform=t, dtype=np.uint8)
-        rows, columns = np.gradient(heights, tile.texel)
-        with np.errstate(invalid="ignore"):
-            steep = np.hypot(rows, columns) >= self.steep
-        at = (near == 1) & steep & np.isin(out, self.on)
-        out = out.copy()
-        out[at] = self.code
-        return out
-
-
 def raster(paths, transform, size=tiles.TILE, dtype=np.uint8):
     """The values of the rasters on the EPSG:3857 grid `transform`, nearest; 0 where they have none."""
     import rasterio
@@ -714,7 +654,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
     `TMPDIR`, which the engine removes when the step ends."""
     spec, codes = ground[layer], getattr(vocabulary, layer)
     fine, keep = refinements(spec["refines"], codes), [vocabulary.water] if layer == "material" else []
-    entries = [entry for entry in spec["sources"] if (osm if entry["source"] == "osm-planet" else files(entry["source"]) is not None)]
+    entries = [entry for entry in spec["sources"] if (osm if entry.get("protocol") == "osm" else files(entry["source"]) is not None)]
     on_osm = [Legend(entry["legend"], codes) for entry in entries if entry.get("protocol") == "osm"]
     burnt = iter(osm_polygons(osm, on_osm) if on_osm else [])
     steps, scratch = [], tempfile.mkdtemp(prefix="ground-")
@@ -724,9 +664,6 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
     for index, entry in enumerate(entries):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
-            continue
-        if entry.get("rule") == "cliff-face":
-            steps.append(CliffFace(entry, vocabulary, osm_cliffs(osm)))
             continue
         survey = entry.get("survey")
         surface = survey == "egt-surface" or (layer == "lithology" and any(name == "unknown" for _, name in entry["legend"]["classes"]))

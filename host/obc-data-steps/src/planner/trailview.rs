@@ -249,9 +249,7 @@ pub(super) fn layers(
         };
         let lithology_output = layer_files("planner/trailview-lithology", &["lithology.pmtiles"]);
         let chain_rules = || layer_files("planner/trailview-rules", &["materials.json", "ground.json"]);
-        // The heights find the face of a mapped cliff.
-        let heights = Input::step("planner/terrain/grid");
-        let material = read(&chains.material.sources, vec![chain_rules(), lithology_output, heights])?;
+        let material = read(&chains.material.sources, vec![chain_rules(), lithology_output])?;
         let lithology = read(&chains.lithology.sources, vec![chain_rules()])?;
         let dates = survey_dates::dates(store, &material, wanted)?;
         let parts = [("material", material), ("lithology", lithology), ("region", vec![rules("regions.json")])];
@@ -562,7 +560,6 @@ mod tests {
             [
                 r#"planner/trailview-rules["materials.json", "ground.json"]"#,
                 r#"planner/trailview-lithology["lithology.pmtiles"]"#,
-                "planner/terrain/grid[]",
                 r#"esa-worldcover[("tile", "N45E006")]"#,
                 "colour[]",
                 r#"planner/osm["osm.pbf"]"#,

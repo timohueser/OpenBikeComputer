@@ -331,16 +331,9 @@ def ground_problems(ground, ids):
 
     out = []
     material, lithology = one_of(*ids["materials"]), one_of(*ids["lithologies"])
-    rules = {
-        "satellite-heath": needs(("material", "on", "green_red", "ndvi", "peak", "spring_green_red", "spring_on"), obj({
-            "source": source, "rule": one_of("satellite-heath"), "about": text, "material": material, "on": listed(material),
-            "green_red": positive, "ndvi": number(-1, 1), "peak": number(0, 2), "spring_green_red": positive,
-            "spring_on": listed(lithology)})),
-        "cliff-face": needs(("material", "on", "reach_m", "steep_deg"), obj({
-            "source": one_of("osm-planet"), "rule": one_of("cliff-face"), "about": text, "material": material,
-            "on": listed(material), "reach_m": positive, "steep_deg": number(1, 89)})),
-    }
-    rule = lambda v, p: rules[v["rule"]](v, p) if v["rule"] in rules else [f"{p}.rule: expected one of {sorted(rules)}"]
+    heath = needs(("material", "on", "green_red", "ndvi", "peak", "spring_green_red", "spring_on"), obj({
+        "source": source, "rule": one_of("satellite-heath"), "about": text, "material": material, "on": listed(material),
+        "green_red": positive, "ndvi": number(-1, 1), "peak": number(0, 2), "spring_green_red": positive, "spring_on": listed(lithology)}))
     out += obj({"about": text, "material": lambda v, p: [], "lithology": lambda v, p: []})(ground, "")
     for layer, name, names in (("material", material, "materials"), ("lithology", lithology, "lithologies")):
         entry = needs(("source", "protocol", "combine", "legend"), obj({
@@ -354,7 +347,7 @@ def ground_problems(ground, ids):
         earlier_rasters = set()
         for i, found in enumerate(spec.get("sources", [])):
             at = f"{layer}.sources[{i}]"
-            out += (rule if layer == "material" and "rule" in found else entry)(found, at)
+            out += (heath if layer == "material" and "rule" in found else entry)(found, at)
             protocol, fetch = found.get("protocol"), data_registry.SOURCES.get(found.get("source"), {}).get("fetch", {})
             if "on" in found and "rule" not in found and (
                     found.get("combine") != "authority" or "survey" in found or "reach_m" in found):
@@ -370,7 +363,7 @@ def ground_problems(ground, ids):
                     out.append(f"{at}: has no {key}, which the protocol {protocol} needs")
             if "parts" in found and (protocol not in ("vector", "raster") or "{part}" not in fetch.get("url", "")):
                 out.append(f"{at}.parts: expected a vector or raster source with a {{part}} URL template")
-            if "reach_m" in found and "rule" not in found and protocol not in sources.VECTOR:
+            if "reach_m" in found and protocol not in sources.VECTOR:
                 out.append(f"{at}.reach_m: only a vector source reaches")
             if "values" in found and protocol != "raster":
                 out.append(f"{at}.values: only a raster source has values")
