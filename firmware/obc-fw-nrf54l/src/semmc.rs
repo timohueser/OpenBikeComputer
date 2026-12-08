@@ -1153,7 +1153,11 @@ impl Semmc {
     /// stop can pass for an answer. Every read command sent to a streaming card is illegal. So
     /// CMD13 decides, and the stop goes out again while the card is in `data`. The
     /// `COM_CRC_ERROR` that CMD13 then shows is the stop's, not the read's.
-    fn stop_read(&mut self) -> Result<u32, SemmcError> {
+    ///
+    /// A CMD13 that ends aborted shows neither the state nor the verdict: the stop goes out again
+    /// too, and the abort is the verdict, so the caller replays the read. The outer error leaves
+    /// the card's state unknown, and no read may follow it.
+    fn stop_read(&mut self) -> Result<Result<u32, SemmcError>, SemmcError> {
         let mut verdict = None;
         for attempt in 0..=READ_ABORT_RETRIES {
             // An aborted stop must be retried before another read; resetting the host does not
@@ -1165,12 +1169,17 @@ impl Semmc {
                 }
                 result => result?,
             }
-            let (r1, state) = self.card_status()?;
-            if state != CARD_STATE_DATA {
-                return Ok(verdict.unwrap_or(r1));
+            match self.card_status() {
+                Ok((r1, state)) if state != CARD_STATE_DATA => return Ok(verdict.unwrap_or(Ok(r1))),
+                Ok((r1, _)) => {
+                    defmt::debug!("sEMMC: the card missed the stop (R1 0x{=u32:08x}), sending it again", r1);
+                    verdict.get_or_insert(Ok(r1 & !R1_COM_CRC_ERROR));
+                }
+                Err(e @ SemmcError::Aborted(_)) => {
+                    verdict.get_or_insert(Err(e));
+                }
+                Err(e) => return Err(e),
             }
-            defmt::debug!("sEMMC: the card missed the stop (R1 0x{=u32:08x}), sending it again", r1);
-            verdict.get_or_insert(r1 & !R1_COM_CRC_ERROR);
         }
         Err(SemmcError::CardBusy)
     }
@@ -1211,7 +1220,7 @@ impl Semmc {
             let transfer = if n != 1 || transfer.is_err() {
                 // The card can still be streaming after a read abort.
                 let verdict = self.stop_read()?;
-                transfer.and(intact).and_then(|()| check_r1(verdict))
+                transfer.and(intact).and(verdict).and_then(check_r1)
             } else {
                 if intact.is_err() {
                     // The card may be in the middle of the block or done with it, and a card that
