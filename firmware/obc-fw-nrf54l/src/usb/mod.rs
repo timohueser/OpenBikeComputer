@@ -215,8 +215,8 @@ pub const RESIDENT_BYTES: usize = EP_BUFFER_LEN
 // back down while the endpoint futures are still alive:
 //
 //   1. [`run`] parks until a cable is present, and only then builds.
-//   2. The guard in [`run`] re-reads VBUS synchronously in the same instruction stream, so no poll
-//      of an endpoint future can follow a power-down.
+//   2. [`while_cabled`] re-reads VBUS synchronously in the same instruction stream, so no poll of
+//      an endpoint future can follow a power-down.
 //
 // Parking is event-driven: the wait is on a VREGUSB interrupt ([`VbusEdge`]), so the common
 // cable-less case costs no wake-ups. This is possible because [`vbus_present`] is the single level
@@ -263,7 +263,7 @@ pub(crate) fn vbus_present() -> bool {
 /// never lost: the wake either finds the registration, or the read that follows already sees the
 /// new level. The `while` re-reads the level after every wake, so a wake for the wrong edge is only
 /// a reason to look again. Together, these two are why there is no fallback timer.
-async fn wait_for_vbus() {
+pub(crate) async fn wait_for_vbus() {
     while !vbus_present() {
         poll_fn(|cx| {
             VBUS_WAKER.register(cx.waker());
@@ -456,46 +456,30 @@ pub async fn run(usb_p: Peri<'static, peripherals::USBHS>) -> ! {
         MAX_PACKET
     );
 
-    // Built once and pinned, not rebuilt per cable: the adapter owns its four endpoints for the
-    // life of the task and re-arms them across an unplug. The cable cycle is expressed by whether
-    // the adapter is polled.
-    let adapter = v4::serve_objects(ctrl_in, ctrl_out, bulk_in, bulk_out);
-    let mut adapter = core::pin::pin!(adapter);
-
-    join(device.run(), async {
-        loop {
-            // Serve while the cable is in. The VBUS re-read sits before the delegated poll, in the
-            // same instruction stream, which closes the unplug race: the outer `join` polls
-            // `device.run()` first, so the core may have been powered down inside this same pass.
-            poll_fn(|cx| {
-                if !vbus_present() {
-                    return Poll::Ready(());
-                }
-                match adapter.as_mut().poll(cx) {
-                    Poll::Pending => Poll::Pending,
-                    // The adapter is `-> !`.
-                    Poll::Ready(_) => unreachable!(),
-                }
-            })
-            .await;
-            // Reached when the cable goes. If a wake were missed, the failure mode is a plane that
-            // stays parked, never one that reads a powered-down core.
-            warn!("usb: VBUS removed — device plane parked, endpoints idle until a cable returns");
-            // The adapter is parked here, not dropped, so it is not what tells the engine the link
-            // is gone: it stays suspended inside a record read and resumes when a cable returns.
-            // What settles a half-landed transfer is the endpoint disable the host controller
-            // raises on the same edge: the reader's next poll answers `Disabled`, the driver ends,
-            // and `LinkLost` releases the allocation. Nothing is resumed across the gap.
-            //
-            // Asleep on the VREGUSB vector, not on a timer. The device pump keeps its place in this
-            // same `join`: the return edge wakes the task, which re-polls `device.run()`, whose
-            // `Bus::poll` reads the VBUS level through `BoardVbusDetect` and waits on no state
-            // private to embassy.
-            wait_for_vbus().await;
-            info!("usb: VBUS back — device plane serving again");
-        }
-    })
-    .await;
-    // `UsbDevice::run` is `-> !`, so the join never completes.
+    // The adapter owns its four endpoints for the life of the task and gates its own endpoint
+    // futures on the cable with [`while_cabled`]. The device pump keeps its place in this `join`:
+    // a plug edge wakes the task, which re-polls `device.run()`, whose `Bus::poll` reads the VBUS
+    // level through `BoardVbusDetect` and waits on no state private to embassy.
+    join(device.run(), v4::serve_objects(ctrl_in, ctrl_out, bulk_in, bulk_out)).await;
+    // Both are `-> !`, so the join never completes.
     unreachable!()
+}
+
+/// Poll `future` only while a cable is in J3, and answer `None`, dropping it, once the cable is
+/// gone. Every future that touches an endpoint runs inside this.
+///
+/// The VBUS re-read sits before every delegated poll, in the same instruction stream, which closes
+/// the unplug race: [`run`]'s `join` polls `device.run()` first, so the core may have been powered
+/// down inside this same pass. Dropping is what lets the adapter's teardown run without a cable;
+/// a future parked instead would hold the engine and the upload stage until the next one.
+pub(crate) async fn while_cabled<F: Future>(future: F) -> Option<F::Output> {
+    let mut future = core::pin::pin!(future);
+    poll_fn(|cx| {
+        VBUS_WAKER.register(cx.waker());
+        if !vbus_present() {
+            return Poll::Ready(None);
+        }
+        future.as_mut().poll(cx).map(Some)
+    })
+    .await
 }
