@@ -3,8 +3,8 @@
 // draws the mesh of the node whose page it draws and keeps the part over its own square. A lake lies
 // at its level, a river area on the mesh (water_ground). A river or a stream is a
 // ribbon on it at its width, at least RIBBON_PIXELS wide, and fades with its share of that width. The
-// shading is the prototype's: a still body, dark from above and a mirror of the sky toward the
-// horizon, with a sun glint; white where a ribbon runs down a steep bed. The sea's body is the deep
+// shading is water-look.wgsl's. The water mirrors the land from the last frame's picture (mirror_at), and a
+// lake shows its shore by the depth of the water over its bed (water_shore). The sea's body is the deep
 // colour of the regions about the eye. The haze is that of the ground, from the look in group 2; a ribbon
 // blends in linear light. A ribbon passes under a way on the ground: it stops at the way's mask, which a bridge
 // and a tunnel past its ends leave out. Where a ground plan mesh draws whole, its water
@@ -37,6 +37,24 @@ struct Node {
 // Per instance, the index of its node in `nodes` and the level of the node that the mesh belongs to.
 @group(0) @binding(4) var<storage, read> water_nodes: array<vec2u>;
 
+// The last frame that drew, for the mirror image of the land.
+struct Mirror {
+    // Its view projection, without its jitter.
+    last_view_proj: mat4x4f,
+    // The eye minus its eye, in metres.
+    moved: vec3f,
+    // 1 when its picture shows this view.
+    valid: f32,
+    // The near plane in metres.
+    near: f32,
+}
+@group(0) @binding(5) var<uniform> mirror: Mirror;
+// The picture of resolve.wgsl, compressed and encoded, and the nearest depth about each of its pixels.
+@group(0) @binding(6) var last_picture: texture_2d<f32>;
+@group(0) @binding(7) var last_depth: texture_2d<f32>;
+// Linear, and it turns the picture over past its edge.
+@group(0) @binding(8) var mirror_sampler: sampler;
+
 struct WaterIn {
     @location(0) at: vec2i,
     @location(1) level: f32,
@@ -48,6 +66,10 @@ struct WaterIn {
 
 // The draw of the sea.
 override SEA_DRAW: bool = false;
+// The draw of the lakes: the terrain under a lake is its bed (bed_depth of stamp-core.wgsl).
+override BED_DRAW: bool = false;
+// As DEPTH_SCALE of resolve.wgsl.
+const DEPTH_SCALE: f32 = 1e4;
 // The sea lies at this share of the lift of water over the terrain: under a lake at sea level. A river
 // area or a ribbon in the sea lies on its bed, under it, on the levels that cut the sea.
 const SEA_LIFT: f32 = 0.5;
@@ -127,6 +149,15 @@ fn water_vertex(v: WaterIn, @builtin(instance_index) instance: u32) -> WaterOut 
     out.clip = frame.view_proj * vec4f(p, 1.0);
     out.relative = p;
     out.altitude = z;
+    out.lift = lift * select(1.0, SEA_LIFT, SEA_DRAW);
+    if (BED_DRAW) {
+        // The page that the node draws, found at the middle of its square.
+        let middle = texel_of(lod_space(0.5 * (low + high)), drawn.y).whole;
+        let e = entry(drawn.y, middle) & 0xffffu;
+        out.bed_page = vec2u(e, drawn.y);
+        out.bed_scale = scales[max(e, 1u) - 1u];
+        out.bed_origin = middle & vec2i(~255);
+    }
     return out;
 }
 
@@ -154,6 +185,67 @@ fn ribbon_fragment(in: WaterFragment) -> @location(0) vec4f {
     return vec4f(atmosphere(water_colour(in), in.relative, in.altitude), in.share * edge * open * drawn);
 }
 
+// A point about this frame's eye in the clip space of the last frame, as resolve.wgsl carries it.
+fn last_clip(p: vec3f) -> vec4f {
+    let xy = p.xy + mirror.moved.xy;
+    let z = p.z + mirror.moved.z + frame.curvature * (dot(p.xy, p.xy) - dot(xy, xy));
+    return mirror.last_view_proj * vec4f(xy, z, 1.0);
+}
+
+fn picture_uv(clip: vec4f) -> vec2f {
+    let n = clip.xy / max(clip.w, 1e-9);
+    return vec2f(0.5 + 0.5 * n.x, 0.5 - 0.5 * n.y);
+}
+
+// The mirror image of the land along the ray from p toward r, and in `a` how far it covers the sky. The ray's
+// direction gives the place in the last picture of what lies far along it. The depth there, one texel with no
+// filter so that the sky and the land never mix at an outline, moves the place once to the ray's own point at that
+// depth. The sky gives no image. Past the picture's edge the image is the picture turned over, not moved, and
+// thins out to nothing half a picture past the edge.
+fn mirror_at(p: vec3f, r: vec3f) -> vec4f {
+    let start = last_clip(p);
+    let toward = mirror.last_view_proj * vec4f(r, 0.0);
+    if (mirror.valid < 0.5 || toward.w <= 1e-4) {
+        return vec4f(0.0);
+    }
+    let far = picture_uv(toward);
+    let size = vec2f(textureDimensions(last_depth));
+    let stored = textureLoad(last_depth, vec2i(clamp(far * size, vec2f(0.0), size - 1.0)), 0).r;
+    if (stored <= 0.0) {
+        return vec4f(0.0);
+    }
+    let past = max(max(-far.x, far.x - 1.0), max(-far.y, far.y - 1.0));
+    let along = max((mirror.near * DEPTH_SCALE / stored - start.w) / toward.w, 0.0);
+    let e = textureSampleLevel(last_picture, mirror_sampler, select(picture_uv(start + toward * along), far, past > 0.0), 0.0).rgb;
+    // As decode and expand of resolve.wgsl: linear light.
+    let c = 2.0 * e * e;
+    return vec4f(c / max(1.0 - dot(c, vec3f(0.2126, 0.7152, 0.0722)), 1e-4), 1.0 - smoothstep(0.0, 0.5, past));
+}
+
+// Metres from a lake's shore at a point, by the depth of the water over its bed, which is the same on every level:
+// the water's altitude, less its lift, less the bed between the four texels about the point. One read takes them
+// from the page that the vertex stage found. In the last half texel at the page's edge the bed is the edge texel's
+// height: the next page is not read. NO_SHORE where the point shows no shore, no page holds the bed or a texel is
+// unknown.
+fn water_shore(in: WaterFragment) -> f32 {
+    if (!BED_DRAW || in.bed_page.x == 0u || shore_near(in.relative, in.lod, frame.pixel) <= 0.0) {
+        return NO_SHORE;
+    }
+    let page = in.bed_page.x - 1u;
+    let t = texel_of(in.lod, in.bed_page.y);
+    let local = t.whole - in.bed_origin;
+    let held = clamp(local, vec2i(0), vec2i(254));
+    let part = select(select(t.part, vec2f(1.0), local > held), vec2f(0.0), local < held);
+    let q = textureGather(0, heights, quad_sampler, quad_at(page, held), page >> 6u);
+    if (any(q == vec4u(UNKNOWN16))) {
+        return NO_SHORE;
+    }
+    let h = in.bed_scale.x + vec4f(q) * in.bed_scale.y;
+    return bed_shore(max(in.altitude - in.lift - mix(mix(h.w, h.z, part.x), mix(h.x, h.y, part.x), part.y), 0.0));
+}
+
 fn water_colour(in: WaterFragment) -> vec3f {
-    return water_look(in.relative, in.lod, in.fall, SEA_DRAW, frame.pixel, frame.curvature);
+    let at = water_surface(in.relative, frame.pixel, frame.curvature);
+    let seen = mirror_at(in.relative, reflect(normalize(in.relative), at.up));
+    return water_look(in.relative, in.lod, in.fall, SEA_DRAW, at, seen, water_shore(in), frame.pixel);
 }

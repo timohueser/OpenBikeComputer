@@ -51,6 +51,8 @@ import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
 const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'faces'];
 /** Metres to a view that is at another place. */
 const NEW_PLACE = 1000;
+/** The water mirrors the last picture while the eye moved less than this many metres since. */
+const MIRROR_REACH = 60;
 /** A step of the footing this small no longer moves the view about the eye: `eyeReady` counts it as settled. */
 const SETTLED_M = 0.02;
 /** The longest that the other loads wait for the tiles under the eye: a tile that hangs must not hold the view back until its request times out. */
@@ -185,6 +187,8 @@ export class TrailView {
     private rendered: (() => void)[] = [];
     /** The last frame that drew, for occlusion culling: its depth, pixels and view projection, and its eye. */
     private lastFrame?: Omit<LastFrame, 'moved'> & { eye: number[] };
+    /** The camera of the last frame that drew, without its jitter, and the version of the targets that hold its picture: the water mirrors it. */
+    private lastPicture?: { viewProj: Float32Array; eye: number[]; version: number };
     /** Whether the last frame that placed the instances moved or changed: the next one places them again, culled by a depth of the same view. */
     private unrest = true;
     /** A capture that waits for the last jittered frame of the view. */
@@ -756,6 +760,10 @@ export class TrailView {
             gpu.device.queue.writeBuffer(uniform, 0, this.uniforms(eye, jittered(viewProj, ndc), pixel, light));
             const near = this.regionLook(eye);
             gpu.device.queue.writeBuffer(this.gpuState.look, 0, this.look(eye, near, lights, aspect, ndc, scale, step?.sample ?? 0));
+            // The last picture shows this view unless the targets are new or the eye jumped.
+            const was = this.lastPicture?.version === targets.version ? this.lastPicture : undefined;
+            const since: [number, number, number] = was ? [eye.east - was.eye[0], eye.north - was.eye[1], eye.z - was.eye[2]] : [0, 0, 0];
+            this.terrain.mirror(targets, was && Math.hypot(...since) < MIRROR_REACH ? { viewProj: was.viewProj, moved: since } : undefined);
             const { cover } = near.weather, night = lightAt(lights.sunAltitude).night;
             this.sky.write(gpu, {
                 stars: lights.stars, moon: lights.drawnMoon, moonRadius: lights.moonRadius, moonAir: lights.moonAir, moonLight: lights.share > 0,
@@ -817,6 +825,7 @@ export class TrailView {
             }
             targets.swap();
             this.lastFrame = { depth: targets.depth!, pixels: [width, height], viewProj: jittered(viewProj, ndc), eye: [eye.east, eye.north, eye.z] };
+            this.lastPicture = { viewProj, eye: [eye.east, eye.north, eye.z], version: targets.version };
             if (this.grab && !this.converging) grabbed = this.copy(encoder, { viewProj, eye: [eye.east, eye.north, eye.z], pixel });
         }
         const read = times.resolve(encoder, { ...this.terrain.stats.jobs, frame: start });
