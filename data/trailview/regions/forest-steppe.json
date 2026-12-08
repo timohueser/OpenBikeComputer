@@ -4,5 +4,77 @@
  "extends": "world",
  "leaf": "broadleaved",
  "pack": "forest-steppe",
- "about": "A rolling loess plain between the mixed forests and the steppe, from the Jijia plain and the Prut hills in Romania and Moldova over Podolia and the Dnieper uplands to the Central Russian and Volga uplands and the Bashkir foothills: wide fields of wheat, maize and sunflowers on black earth, oak and lime woods on the ridges and in the ravines, birch and aspen groves in the east, pine on the sandy river terraces, willows along the rivers and the village ponds, shelterbelts of poplar and black locust, vineyards and orchards in Moldavia, and long villages of plastered houses in their gardens. No split: the land stays below about 500 m in one continental climate that grows drier and colder from west to east only gradually, so one haze, weather and grade fit it; fields, woods, meadow steppe and water are Sentinel-2 colour with the NDVI ramps, the pine on the sands comes from OSM's leaf type, and the change from the plastered houses of Moldavia, Ukraine and the Black Earth region to the log houses of the Volga is culture by country and subdivision."
+ "about": "A rolling loess plain between the mixed forests and the steppe, from the Jijia plain and the Prut hills in Romania and Moldova over Podolia and the Dnieper uplands to the Central Russian and Volga uplands and the Bashkir foothills: wide fields of wheat, maize and sunflowers on black earth, oak and lime woods on the ridges and in the ravines, birch and aspen groves in the east, pine on the sandy river terraces, willows along the rivers and the village ponds, shelterbelts of poplar and black locust, vineyards and orchards in Moldavia, and long villages of plastered houses in their gardens. No split: the land stays below about 500 m in one continental climate that grows drier and colder from west to east only gradually, so one haze, weather and grade fit it; fields, woods, meadow steppe and water are Sentinel-2 colour with the NDVI ramps, the pine on the sands comes from OSM's leaf type, and the change from the plastered houses of Moldavia, Ukraine and the Black Earth region to the log houses of the Volga is culture by country and subdivision.",
+ "look": {
+  "hazeKm": 16,
+  "snap": 0.6,
+  "grade": {
+   "shadow": [
+    0.009,
+    -0.004,
+    0.007
+   ],
+   "light": [
+    0.012,
+    0.006,
+    -0.006
+   ],
+   "saturation": 0.92
+  },
+  "weather": {
+   "sunny": {
+    "zenith": "#4a82cc",
+    "horizon": "#c4d4e4",
+    "grey": 0.85
+   }
+  },
+  "ramps": {
+   "grass": {
+    "spring": [
+     "#94a656",
+     "#7e9a48",
+     "#68903c"
+    ],
+    "summer": [
+     "#cab67c",
+     "#b8a66a",
+     "#a29658"
+    ],
+    "autumn": [
+     "#a8986a",
+     "#8e8a58",
+     "#747c48"
+    ]
+   },
+   "crop": {
+    "summer": [
+     "#c4a660",
+     "#a89a58",
+     "#80884a"
+    ],
+    "autumn": [
+     "#5e5246",
+     "#6e6a50",
+     "#6e7a46"
+    ]
+   }
+  },
+  "materials": {
+   "grassland": {
+    "stones": 0
+   },
+   "rough-grass": {
+    "stones": 0
+   },
+   "vineyard": {
+    "colour": {
+     "winter": "#6e6250",
+     "spring": "#8e9452",
+     "summer": "#6a7a40",
+     "autumn": "#7c6a44"
+    },
+    "satellite": 0.4
+   }
+  }
+ }
 }
