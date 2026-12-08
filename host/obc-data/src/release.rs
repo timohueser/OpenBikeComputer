@@ -494,7 +494,7 @@ impl Release {
         serde_json::from_slice(bytes).map_err(|e| format!("{}: {e}", list.key()))
     }
 
-    /// The version of each fetch that an output read. One update reads one version of a fetch.
+    /// The newest version of each fetch that an output read: a kept layer can read an older one.
     pub fn versions(&self) -> crate::product::Versions {
         let reads = self.outputs.iter().flat_map(|output| &output.snapshots);
         let mut versions = crate::product::Versions::new();

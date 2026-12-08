@@ -51,6 +51,8 @@ union = [
   "trailview/caledon/cairngorms",
   "trailview/caledon/glencoe",
   "trailview/caledon/torridon-affric",
+  "trailview/canaries-east/fuerteventura",
+  "trailview/canaries-east/lanzarote",
   "trailview/canaries/anaga",
   "trailview/canaries/el-hierro",
   "trailview/canaries/gran-canaria",

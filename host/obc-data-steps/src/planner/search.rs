@@ -126,7 +126,12 @@ mod tests {
         let listed = |inputs: &Inputs| {
             let mut steps = Planner.steps(&root(), inputs, &regions(), &store).unwrap().steps;
             let device = Device.steps_with_tool(&root(), inputs, &regions(), &store, Ok(())).unwrap().steps;
-            steps.extend(device.into_iter().filter(|step| !step.name.ends_with("-content")));
+            // The engine lists a step that both products list once.
+            steps.extend(
+                device
+                    .into_iter()
+                    .filter(|step| !step.name.ends_with("-content") && !step.name.starts_with("planner/")),
+            );
             steps
         };
         let declared = |step: &Step| (step.name.clone(), crate::device::tests::declared(step, step.layer.format));

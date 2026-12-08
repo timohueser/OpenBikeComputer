@@ -906,6 +906,7 @@
           "type": "boolean"
         },
         "peak_rss_bytes": {
+          "description": "The highest anonymous memory of the step with all its processes, from a receipt; 512 MiB for\na run that ended before the first sample of its memory.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -917,11 +918,19 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "work_bytes": {
+          "default": 0,
+          "description": "The highest size on disk of the work files of the step, from a receipt; 0 when none tells.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "wall_ms",
         "bytes_out",
+        "work_bytes",
         "client_bytes",
         "peak_rss_bytes",
         "guess"
@@ -944,7 +953,7 @@
       "additionalProperties": false,
       "properties": {
         "at_once": {
-          "description": "The most block programs of the `terrain` prepare that read the source at the same time, 4\nwhen it is not set: a service that answers slower under many requests holds fewer slots.",
+          "description": "The most programs of a prepare that ask the source at the same time, 4 when it is not set:\nwhat its provider allows, or fewer for a service that answers slower under many requests.",
           "format": "uint32",
           "minimum": 1,
           "type": [
@@ -1246,7 +1255,7 @@
           "type": "array"
         },
         "partial_bytes": {
-          "description": "The size of `partial/`: unfinished downloads and the work of steps that stopped. A\ncollection removes it.",
+          "description": "The size on disk of `partial/` and of the work folder: unfinished downloads and the work of\nsteps that stopped. A collection removes them.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -1577,6 +1586,23 @@
         "entry",
         "bytes",
         "because"
+      ],
+      "type": "object"
+    },
+    "KeptLayer": {
+      "description": "A layer of `--keep` that stays as the serving release has it.",
+      "properties": {
+        "layer": {
+          "type": "string"
+        },
+        "text": {
+          "description": "`stays as baked`, with the first change that the layer does not take.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "layer",
+        "text"
       ],
       "type": "object"
     },
@@ -2651,7 +2677,7 @@
       "type": "object"
     },
     "PreparedCost": {
-      "description": "Estimates from the newest version in the home; `null` without one.",
+      "description": "Estimates from the newest versions in the home; `null` without one.",
       "properties": {
         "archive_bytes": {
           "description": "What goes into the archive: the files of the version that earlier runs did not move.",
@@ -2663,6 +2689,7 @@
           ]
         },
         "peak_rss_bytes": {
+          "description": "The highest peak of a program of the newest version in the format of the producer: the\nrun starts as many programs at once as the memory that the engine hands out holds at it.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -2684,6 +2711,7 @@
           "type": "array"
         },
         "wall_ms": {
+          "description": "The time of the runs of the newest version, when its scope and languages match.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -3196,6 +3224,13 @@
           "description": "The first 12 hex digits of the SHA-256 of the canonical JSON of the decisions: the target,\nthe tag of `release.json`, the settings, `layers`, every step that bakes and the source version\nthat each of them reads. Two machines that read the same target give the same id when their\nstores resolve the same versions and files.",
           "type": "string"
         },
+        "keep": {
+          "description": "Each layer of `--keep` that a bake would change.",
+          "items": {
+            "$ref": "#/$defs/KeptLayer"
+          },
+          "type": "array"
+        },
         "kept": {
           "description": "The number of outputs that the release keeps by reference.",
           "format": "uint",
@@ -3261,6 +3296,7 @@
         "settings",
         "layers",
         "sources",
+        "keep",
         "kept",
         "fetches",
         "bakes",
@@ -3625,6 +3661,7 @@
         },
         "peak_rss_bytes": {
           "default": null,
+          "description": "The highest anonymous memory of the step with all its processes, as in its receipt; `null`\nwhen it ended before the first sample. A block of a prepare run has the peak resident set of\nits largest process.",
           "format": "uint64",
           "minimum": 0,
           "type": [

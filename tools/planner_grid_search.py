@@ -78,7 +78,7 @@ def step(request):
     if metadata["component"] != component or metadata["bounds"] != request["options"]["bounds"]:
         raise ValueError("Search component or coverage differs")
     files, cells = {}, []
-    with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         lookup = work / "lookup.sqlite"
         search_lookup(source, lookup)

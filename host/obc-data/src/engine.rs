@@ -7,10 +7,12 @@ pub mod cgroup;
 pub mod changes;
 pub mod plan;
 mod process;
+mod stages;
 pub use process::{child, peak_rss, python_executable, Usage};
 pub(crate) use process::{copy_lines, ended, last_line, panicked};
 #[cfg(unix)]
 pub(crate) use process::{try_wait_pid, wait_pid};
+pub use stages::{kib, own_memory, stage, Stages};
 
 pub mod runs;
 pub mod state;
@@ -209,11 +211,17 @@ pub struct Receipt {
     pub used: Option<String>,
     pub wall_ms: u64,
     pub cpu_ms: Option<u64>,
+    /// The highest anonymous memory of the step with all its processes (`process::wait`). A block
+    /// of a prepare run records the peak resident set of its largest process.
     pub peak_rss_bytes: Option<u64>,
     /// Whether the step ran in a process of its own, so that `cpu_ms` and `peak_rss_bytes` are its
     /// own. Without it, the peak can be that of the engine, and no estimate reads it.
     #[serde(default)]
     pub own_process: bool,
+    /// The highest size on disk of the files in the `TMPDIR` of the step, sampled while it runs and
+    /// when it ends.
+    #[serde(default)]
+    pub work_bytes: Option<u64>,
     pub bytes_in: u64,
     pub bytes_out: u64,
     pub metrics: BTreeMap<String, Value>,
@@ -468,7 +476,7 @@ fn selection(
         return Ok(Selection::Lacks(names));
     };
     let (files, missing) = select(&snapshot, &names);
-    let absent = files.iter().filter(|file| !store.object(&file.sha256).is_file()).map(|file| file.name.as_str());
+    let absent = files.iter().filter(|file| !store.has(&file.sha256)).map(|file| file.name.as_str());
     let lacks: BTreeSet<&str> = missing.into_iter().chain(absent).collect();
     if lacks.is_empty() {
         return Ok(Selection::Present(files.into_iter().cloned().collect()));
@@ -618,12 +626,7 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
             Input::Snapshot { source, version, params, files: selected } => {
                 let files = match selection(store, source, version, params, selected)? {
                     Selection::Present(files) => files,
-                    Selection::Lacks(names) => {
-                        return Err(match names.first() {
-                            Some(name) => format!("snapshot {source}@{version} has no file {name}; fetch it first"),
-                            None => format!("the store has no snapshot {source}@{version}; fetch it first"),
-                        })
-                    }
+                    Selection::Lacks(names) => return Err(lacks(store, source, version, names.first())),
                 };
                 let mut names: Vec<_> = files.iter().map(|file| file.name.clone()).collect();
                 names.sort();
@@ -695,6 +698,7 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
         cpu_ms: None,
         peak_rss_bytes: None,
         own_process: false,
+        work_bytes: None,
         bytes_in,
         bytes_out: 0,
         metrics: BTreeMap::new(),
@@ -703,10 +707,20 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
     Ok((receipt, request))
 }
 
+/// Why a snapshot input lacks the file `name`, or the whole snapshot without a name. A symbolic-link
+/// object whose archive file is missing or changed names that file.
+fn lacks(store: &Store, source: &str, version: &str, name: Option<&String>) -> String {
+    let Some(name) = name else { return format!("the store has no snapshot {source}@{version}; fetch it first") };
+    let snapshot = store.snapshot(source, version).ok().flatten();
+    let file = snapshot.and_then(|snapshot| snapshot.files.into_iter().find(|file| &file.name == name));
+    let unlinked = file.and_then(|file| crate::store::readable(&store.object(&file.sha256)).err());
+    unlinked.unwrap_or_else(|| format!("snapshot {source}@{version} has no file {name}; fetch it first"))
+}
+
 /// The receipt of the layer with `key` when the store has it and all of its objects.
 fn reusable(store: &Store, key: &str) -> Result<Option<Receipt>, String> {
     let stored = store.layer(key)?;
-    Ok(stored.filter(|receipt| receipt.files.iter().all(|file| store.object(&file.sha256).is_file())))
+    Ok(stored.filter(|receipt| receipt.files.iter().all(|file| store.has(&file.sha256))))
 }
 
 /// Reuse the layer of the prepared key, or run the step and record its layer. With `again`, run
@@ -726,12 +740,13 @@ fn build_step(
         stored.inputs = receipt.inputs.clone();
         return Ok(Built { receipt: stored, reused: true, kept: None });
     }
-    let work = store.partial(&format!("layer-{}", receipt.key));
-    request.output = work.join("output");
-    request.metrics = work.join("metrics.json");
+    let (folder, work) = (store.partial(&format!("layer-{}", receipt.key)), store.work(&receipt.key));
+    request.output = folder.join("output");
+    request.metrics = folder.join("metrics.json");
+    remove_dir(&folder)?;
     remove_dir(&work)?;
-    let result = execute(store, root, step, &request, &mut receipt, stop);
-    let removed = remove_dir(&work);
+    let result = execute(store, root, step, &request, &work, &mut receipt, stop);
+    let removed = remove_dir(&folder).and(remove_dir(&work));
     result?;
     removed?;
     store.put_layer(&receipt)?;
@@ -744,11 +759,12 @@ fn execute(
     root: &Path,
     step: &Step,
     request: &Request,
+    work: &Path,
     receipt: &mut Receipt,
     stop: &AtomicBool,
 ) -> Result<(), String> {
     fs::create_dir_all(&request.output).map_err(|e| format!("{}: {e}", request.output.display()))?;
-    let usage = process::run(root, &step.run, request, stop)?;
+    let usage = process::run(root, &step.run, request, work, stop)?;
     receipt.files = collect(store, &request.output, &step.outputs)?;
     receipt.metrics = match fs::read_to_string(&request.metrics) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("the metrics are not a JSON object: {e}"))?,
@@ -761,6 +777,7 @@ fn execute(
     receipt.wall_ms = usage.wall_ms;
     receipt.cpu_ms = usage.cpu_ms;
     receipt.peak_rss_bytes = usage.peak_rss_bytes;
+    receipt.work_bytes = usage.work_bytes;
     receipt.own_process = true;
     Ok(())
 }
@@ -830,7 +847,8 @@ pub(crate) mod tests {
     use crate::store::tests::Scratch;
     use crate::store::write_atomic;
     use serde_json::json;
-    use std::process::Command;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
 
     pub(crate) const JOIN: &str = "import json, os, sys
 request = json.load(sys.stdin)
@@ -997,11 +1015,12 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     /// The child process of a Rust step of a test runs it here.
     #[test]
     fn obc_data_step() {
-        let mut functions =
-            vec![&UPPERCASE, &COUNT, &NAMED, &SEA, &SPLIT, &ONE, &NOTHING, &EXTRA, &LINK, &PEAK, &OPTIONS];
+        let mut functions = vec![&UPPERCASE, &COUNT, &NAMED, &SEA, &SPLIT, &ONE, &NOTHING, &EXTRA, &LINK, &OPTIONS];
         functions.extend([&runs::tests::STOPPED, &runs::tests::FIRST_FILE, &plan::tests::LOWER]);
         functions.extend([&changes::tests::PART, &changes::tests::LOUDER]);
         functions.extend(crate::cli::tests::FUNCTIONS);
+        #[cfg(target_os = "linux")]
+        functions.push(&SHARED);
         child(&functions);
     }
 
@@ -1081,7 +1100,6 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         assert!(fs::metadata(fixture.store.object(&join.files[0].sha256)).unwrap().permissions().readonly());
         if cfg!(unix) {
             assert!(join.cpu_ms.is_some(), "{join:?}");
-            assert!(join.peak_rss_bytes.unwrap() > 1 << 20, "{join:?}");
         }
         assert_eq!(first[2].receipt.files[0].path, "count/lines.txt");
 
@@ -1122,41 +1140,112 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         assert!(written == expected, "a float changed in the child process");
     }
 
-    /// Holds 400 MiB for a moment.
-    static PEAK: Function = Function { name: "test/peak", run: peak };
+    /// Four workers that each write 100 MiB. It writes `ready` when all of them hold it, and holds
+    /// it until it is killed.
+    const POOL: &str = "import signal, subprocess, sys\n\
+                        hold = \"import signal; held = b'x' * (100 << 20); print(flush=True); signal.pause()\"\n\
+                        workers = [subprocess.Popen([sys.executable, '-c', hold], stdout=subprocess.PIPE) \
+                        for _ in range(4)]\n\
+                        [worker.stdout.readline() for worker in workers]\n\
+                        print('ready', flush=True)\n\
+                        signal.pause()\n";
 
-    fn peak(request: &Request) -> Result<(), String> {
-        let held = std::hint::black_box(vec![1u8; 400 << 20]);
-        fs::write(request.output.join("upper.txt"), &held[..1]).map_err(|e| e.to_string())
+    /// Holds 200 MiB beside a process that shares its memory, as a child between `vfork` and `exec`
+    /// does, writes `ready`, and holds it until it is killed.
+    #[cfg(target_os = "linux")]
+    static SHARED: Function = Function { name: "test/shared", run: shared };
+
+    #[cfg(target_os = "linux")]
+    fn shared(_: &Request) -> Result<(), String> {
+        extern "C" fn pause(_: *mut libc::c_void) -> libc::c_int {
+            // SAFETY: pause only waits.
+            unsafe { libc::pause() };
+            0
+        }
+        let held = std::hint::black_box(vec![1u8; 200 << 20]);
+        let mut stack = vec![0u128; 4096];
+        // SAFETY: the child runs `pause` on a stack of its own, which outlives it: the step waits
+        // for the child.
+        let child = unsafe {
+            let top = stack.as_mut_ptr().add(stack.len()).cast();
+            libc::clone(pause, top, libc::CLONE_VM | libc::SIGCHLD, std::ptr::null_mut())
+        };
+        if child < 0 {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        // Not `println!`, which a test binary captures.
+        std::io::stdout().write_all(b"ready\n").map_err(|e| e.to_string())?;
+        // SAFETY: waitpid waits for the child.
+        unsafe { libc::waitpid(child, std::ptr::null_mut(), 0) };
+        std::hint::black_box(&held);
+        Ok(())
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn a_receipt_has_the_peak_of_its_own_step() {
-        let fixture = fixture("engine-peak");
-        let steps = [
-            step("test/peak", vec![snapshot("head", "1", &[])], "upper.txt", Run::Rust(&PEAK)),
-            step("test/named", vec![Input::step("test/peak")], "out.txt", Run::Rust(&NAMED)),
-        ];
-        let built = fixture.build(&steps).unwrap();
-        let peak = |at: usize| built[at].receipt.peak_rss_bytes.unwrap();
-        assert!(peak(0) > 400 << 20, "{}", peak(0));
-        assert!(peak(1) < 200 << 20, "not the peak of the step before: {}", peak(1));
-        assert!(built.iter().all(|built| built.receipt.cpu_ms.is_some()));
+    /// The [`process::anonymous`] memory of `command`, run in a process group of its own with
+    /// `input`, once it writes a line that ends in `ready`. Then the group is killed.
+    #[cfg(target_os = "linux")]
+    fn held(mut command: Command, input: &[u8]) -> Option<u64> {
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::process::CommandExt;
+        let mut child = command.process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        // A test harness on one thread writes `test obc_data_step ... ` before it, on the same line.
+        let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let ready = lines.map_while(Result::ok).any(|line| line.ends_with("ready"));
+        let memory = process::anonymous(child.id()).filter(|_| ready);
+        // SAFETY: kill sends a signal to the group of the child, which is not reaped yet.
+        unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
+        child.wait().unwrap();
+        assert!(ready, "it ended before it wrote `ready`");
+        memory
     }
 
+    /// A sample that comes while the processes hold their memory, not after a time.
+    #[cfg(target_os = "linux")]
     #[test]
-    fn a_program_writes_its_temporary_files_in_the_work_of_its_step() {
+    fn the_memory_of_a_step_is_that_of_all_its_processes_with_a_shared_memory_once() {
+        let mut pool = Command::new("python3");
+        pool.args(["-c", POOL]);
+        let pool = held(pool, b"").unwrap();
+        assert!(pool >= 400 << 20, "{pool}");
+        let scratch = Scratch::new("engine-shared");
+        let request = Request {
+            step: "test/shared".into(),
+            snapshots: BTreeMap::new(),
+            layers: BTreeMap::new(),
+            layer_files: BTreeMap::new(),
+            options: json!({}),
+            output: scratch.0.join("output"),
+            metrics: scratch.0.join("metrics.json"),
+            memory_bytes: None,
+        };
+        let mut shared = Command::new("/proc/self/exe");
+        shared.args([process::CHILD, SHARED.name]);
+        let shared = held(shared, &serde_json::to_vec(&request).unwrap()).unwrap();
+        assert!((200 << 20..300 << 20).contains(&shared), "a memory that two processes share counts once: {shared}");
+    }
+
+    /// Leaves a file of 64 MiB with two names in its temporary folder, and writes that folder.
+    const SPOOL: &str = "import json, os, sys, tempfile\nrequest = json.load(sys.stdin)\n\
+                         handle, path = tempfile.mkstemp()\n\
+                         with os.fdopen(handle, 'wb') as spool:\n    \
+                         [spool.write(os.urandom(1 << 20)) for _ in range(64)]\n\
+                         os.link(path, path + '.link')\n\
+                         open(os.path.join(request['output'], 'temp.txt'), 'w').write(os.path.dirname(path))\n";
+
+    #[test]
+    fn a_program_writes_its_temporary_files_in_the_work_folder_and_the_receipt_has_their_size() {
         let fixture = fixture("engine-temporary");
-        let script = "import json, os, sys, tempfile\nrequest = json.load(sys.stdin)\n\
-                      with tempfile.NamedTemporaryFile() as spool:\n    \
-                      open(os.path.join(request['output'], 'temp.txt'), 'w').write(os.path.dirname(spool.name))\n";
-        write(&fixture.root().join("temp.py"), script);
-        let temp = step("test/temp", Vec::new(), "temp.txt", Run::Command(vec!["python3".into(), "temp.py".into()]));
-        let receipt = &fixture.build(&[temp]).unwrap()[0].receipt;
+        write(&fixture.root().join("spool.py"), SPOOL);
+        let spool = step("test/spool", Vec::new(), "temp.txt", Run::Command(vec!["python3".into(), "spool.py".into()]));
+        let receipt = &fixture.build(&[spool]).unwrap()[0].receipt;
         let used = fs::read_to_string(fixture.store.object(&receipt.files[0].sha256)).unwrap();
-        assert_eq!(Path::new(&used), fixture.store.partial(&format!("layer-{}", receipt.key)).join("tmp"));
-        assert!(!Path::new(&used).exists(), "the engine removes it with the work of the step");
+        assert_eq!(Path::new(&used), fixture.store.work(&receipt.key));
+        assert!(!Path::new(&used).exists(), "the engine removes it when the step ends");
+        if cfg!(unix) {
+            let bytes = receipt.work_bytes.unwrap();
+            assert!((64 << 20..65 << 20).contains(&bytes), "a file with two names counts once: {bytes}");
+        }
     }
 
     #[test]
@@ -1338,6 +1427,28 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         let work = fs::read_dir(fixture.store.root().join("partial")).unwrap();
         let work: Vec<_> = work.map(|entry| entry.unwrap().file_name()).collect();
         assert!(work.iter().all(|name| !name.to_string_lossy().starts_with("layer-")), "{work:?}");
+    }
+
+    #[test]
+    fn a_step_reads_a_symbolic_link_object_through_its_archive_file_until_the_file_changes() {
+        let fixture = fixture("engine-linked");
+        let archived = fixture.scratch.0.join("archive/head.txt");
+        write(&archived, "head\n");
+        let object = fixture.store.object(&sha256_hex(b"head\n"));
+        fs::remove_file(&object).unwrap();
+        crate::store::symlink_archived(&archived, &fs::metadata(&archived).unwrap(), &object).unwrap();
+        let upper = |name: &str| step(name, vec![snapshot("head", "1", &[])], "upper.txt", Run::Rust(&UPPERCASE));
+        let built = fixture.build(&[upper("test/first")]).unwrap();
+        assert_eq!(fs::read(fixture.store.object(&built[0].receipt.files[0].sha256)).unwrap(), b"HEAD\n");
+
+        // Other bytes of the same size, after the plan.
+        let plan = fixture.plan(&[upper("test/second")]).unwrap();
+        write(&archived, "tail\n");
+        fs::File::options().write(true).open(&archived).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        let err = fixture.run(&[upper("test/second")], &plan, runs::Limits::machine()).unwrap_err();
+        let file = archived.display();
+        assert!(err.contains(&format!("the archive file {file} of OBC_DATA_ARCHIVE")), "{err}");
+        assert!(err.contains("has another modification time"), "{err}");
     }
 
     #[test]

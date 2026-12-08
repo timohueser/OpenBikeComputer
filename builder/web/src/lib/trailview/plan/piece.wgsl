@@ -557,8 +557,10 @@ fn slot_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) tail:
     // that face lies above it (wall_rock).
     let fill = select(on_road(piece[w + 3u]), on_road(piece[w]), rise > 0.0);
     let word = mat | (480u << HALF_SHIFT) | select(0u, WALL_FILL, mat == MAT_WALL && fill);
+    // A wall's `across` is its height above its foot at its end of the slot.
     if (mat == MAT_WALL || mat == MAT_CAP) {
-        place = CornerPlace(vec2f(v.h - min(c[0].h, c[3].h), half_of(word)), length(v.s - c[0].s));
+        let foot = select(min(c[1].h, c[2].h), min(c[0].h, c[3].h), at == 0u || at == 3u);
+        place = CornerPlace(vec2f(v.h - foot, half_of(word)), length(v.s - c[0].s));
     }
     // A bank's upright face takes no verge, however low: its `along` lies past the verge's reach (piece_ground).
     if (mat == MAT_GROUND) {

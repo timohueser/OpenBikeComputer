@@ -77,41 +77,57 @@ def share(path: Path) -> float | None:
     return None
 
 
-def lines(path: Path):
-    """Each record line of a JSON array dump, an NDJSON file or the NDJSON members of a tar."""
+def lines(path: Path, start=0):
+    """Each record line of a JSON array dump, an NDJSON file or the NDJSON members of a tar, after
+    the bytes of the lines of the dump up to its end. A read from `start` skips each line that ends
+    there or before, and does not look into it."""
     with compression(path)[1](path, "rb") as stream:
         archive = tar(stream.read(262))
     with opened(path) as stream:
         if archive:
             with tarfile.open(fileobj=stream, mode="r|") as archive:
+                before = 0
                 for member in archive:
                     if not member.isfile() or not member.name.endswith((".ndjson", ".json")):
                         raise ValueError("snapshot archive member is not NDJSON")
-                    yield from records(archive.extractfile(member))
+                    if before + member.size > start:
+                        yield from records(archive.extractfile(member), before, start)
+                    before += member.size
         else:
-            yield from records(stream)
+            yield from records(stream, 0, start)
 
 
-def records(stream):
+def records(stream, before=0, start=0):
+    """The record lines of `stream`, each after `before` and the bytes of the stream up to its end;
+    none that ends at `start` or before."""
+    read = before
     while line := stream.readline(RECORD + 1):
+        read += len(line)
+        if read <= start:
+            continue
         if len(line) > RECORD:
             raise ValueError("snapshot record exceeds input limit")
         line = line.strip().removesuffix(b",")
         if line not in (b"[", b"]", b""):
-            yield line
+            yield read, line
 
 
-def tuples(path: Path, table: str, columns: tuple[str, ...]):
-    """The named `columns` of each row of one table of a compressed MySQL dump. Columns are found
-    by the names that the dump declares, because their order changes between MediaWiki versions."""
+def tuples(path: Path, table: str, columns: tuple[str, ...], start=0):
+    """The named `columns` of each row of one table of a compressed MySQL dump, after the bytes of
+    the dump before the statement of the row: a read from `start` skips each statement that starts
+    before it. Columns are found by the names that the dump declares, because their order changes
+    between MediaWiki versions."""
     with opened(path) as stream:
-        yield from rows(stream, table, columns)
+        yield from rows(stream, table, columns, start)
 
 
-def rows(stream, table: str, columns: tuple[str, ...]):
+def rows(stream, table: str, columns: tuple[str, ...], start=0):
     create, prefix = f"CREATE TABLE `{table}`".encode(), f"INSERT INTO `{table}` VALUES".encode()
-    active, names, positions = False, None, None
+    active, names, positions, read, statement = False, None, None, 0, 0
     for raw in stream:
+        if raw.startswith(prefix):
+            statement = read
+        read += len(raw)
         if raw.startswith(create):
             names = []
         elif names is not None and positions is None and (column := re.match(rb"\s+`(\w+)` ", raw)):
@@ -124,6 +140,8 @@ def rows(stream, table: str, columns: tuple[str, ...]):
             active = True
             raw = raw[len(prefix):]
         elif not active:
+            continue
+        if statement < start:
             continue
         # MediaWiki cuts binary title columns at 255 bytes, also inside a UTF-8 character.
         line = raw.decode(errors="replace").rstrip()
@@ -141,7 +159,7 @@ def rows(stream, table: str, columns: tuple[str, ...]):
             elif value == ")":
                 if row is None:
                     raise ValueError("unmatched dump tuple")
-                yield [row[index] for index in positions]
+                yield statement, [row[index] for index in positions]
                 row = None
             elif value == ";":
                 active = False

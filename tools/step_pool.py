@@ -11,15 +11,14 @@ def cores():
 
 def free_memory():
     """The bytes of memory that this step may take, 0 or more: what is free past a quarter of the machine's memory, as
-    other work shares the machine and its memory grows while the step runs, and no more than `obc data` reserves for
-    the step."""
+    other work shares the machine and its memory grows while the step runs, and no more than `OBC_DATA_MEMORY_BYTES`,
+    what the steps that run beside it do not reserve."""
     try:
         with open("/proc/meminfo") as meminfo:
             sizes = {line.split(":")[0]: int(line.split()[1]) << 10 for line in meminfo}
         free = sizes["MemAvailable"] - sizes["MemTotal"] // 4
     except (OSError, KeyError):
         return None
-    # `obc data` reserves only the largest process of a step.
     return max(0, min(free, int(os.environ.get("OBC_DATA_MEMORY_BYTES", free))))
 
 
@@ -39,6 +38,14 @@ def end_with(parent):
     ctypes.CDLL(None).prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
     if os.getppid() != parent:
         os._exit(1)
+
+
+def lock():
+    """A lock that the workers of a `pool` share."""
+    import multiprocessing
+    import threading
+
+    return multiprocessing.get_context("fork").Lock() if sys.platform == "linux" else threading.Lock()
 
 
 def pool(workers=None, memory=1 << 30):

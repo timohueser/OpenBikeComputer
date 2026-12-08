@@ -229,7 +229,7 @@ fn refused(args: &[String]) -> Option<Error> {
 /// for a review, `--plan` for the run that plans, or `--expect ID` that starts the update of a review, and with it
 /// `--accept-format-change` when the review changes a format and `--yes` for an R2 target.
 fn reviewed(mut rest: &[&str]) -> bool {
-    const SETTINGS: [&str; 6] = ["--region", "--box", "--add", "--remove", "--refresh", "--only"];
+    const SETTINGS: [&str; 8] = ["--region", "--box", "--add", "--remove", "--refresh", "--source", "--only", "--keep"];
     loop {
         match rest {
             ["--dry-run"] | ["--plan"] => return true,
@@ -501,7 +501,7 @@ mod tests {
             &["update", "local", "--dry-run"],
             &["update", "local", "--region", "freiburg", "--add", "snow", "--refresh", "wiki=30", "--dry-run"],
             &["update", "local", "--box", "-5,40,-4,41", "--only", "device/map", "--dry-run"],
-            &["update", "local", "--region", "dach", "--plan"],
+            &["update", "prod", "--source", "geofabrik-extracts@2026-12-01", "--keep", "planner/terrain", "--plan"],
             &["update", "local", "--region", "freiburg", "--expect", "4c1e"],
             &["update", "prod", "--expect", "4c1e", "--accept-format-change"],
             &["rollback", "local", "--expect", "2c91"],

@@ -42,6 +42,7 @@ the palette of the `world` region.
 | `instances/` | Instances on the drawn surface: producers emit them (`emit.wgsl`), one indirect draw per model and tier (`sort.wgsl`, `draw.wgsl`), a tree's phase models and crown colours, impostors, culling by the last frame's depth (`hiz.wgsl`), point pools of kinds (`points.ts`) |
 | `vegetation/` | Each tree's phase on the date (`phenology.ts`); the tree models of the phases, shared by the forest, the shrubs and the plantings (`tree-models.ts`); the canopy tiles about the eye (`canopy.ts`) and the forest placed from them each frame (`forest.wgsl`); the ground plants and shrubs about the eye (`plants.wgsl`); the clearing that moves with the eye (`clearing.wgsl`); the plants of the materials planted in rows, on the rows of the material fields (`rows.wgsl`, `ground/fields.wgsl`) |
 | `dressing/` | The herds of the packs on the materials that they graze, rocks on rough and rocky ground, and loose stones near the eye on ground with a stones share, placed each frame (`dressing.wgsl`); the `showroom` address option, which stands a row of animals or tree tiers before the eye for the model review; the rocks' density and placement, which the ground also paints past their instances (`rocks.wgsl`) |
+| `rockface/` | The rock faces: a fine mesh on steep bare rock within 3 km of the eye, which the relief pushes sideways out of the face into beds and blocks, as the rock's habit says (`habits.ts`, `relief.wgsl`). A compute search finds the patches in view on every second frame and shapes their vertices (`place.wgsl`); the draw writes them into the depth and a picture of their places (`draw.wgsl`), and one pass colours that picture with the ground's look (`shade.wgsl`). The rock texture, which the device makes once (`detail.ts`, `detail-make.wgsl`): the faces and bare ground near the eye read it (`detail.wgsl`) |
 | `light/` | The light keys and weather presets, the look at the eye, `shade.wgsl` (toon bands, haze, `finish()`), the sky with the moon, the stars and the Milky Way, and a solar eclipse where the moon covers the sun (`celestial.ts`, `eclipse.ts`, `night.ts`; `tools/trailview/sky.py` makes `milkyway.webp`, `stars.bin` and `moon.webp`), the object shadow maps near and far from the eye (`shadow.ts`) |
 | `resolve/` | The render targets, the jitter, TAA and `finish()` |
 | `plan/` | The ground plan ([guide](../../../../../docs/content/software/trailview-roads.md)): the cells' inputs (`inputs.ts`), the build in the bridge of [`builder/ground-plan-wasm`](../../../../ground-plan-wasm/README.md), one copy per page (`bridge.ts`, `plan-worker.ts`, `pkg/`); the meshes near the eye, their corners and the cells that they own (`pieces.ts`, `mesh.ts`, `piece.wgsl`, `corners.wgsl`, `cells.wgsl`), the details of tracks and steps (`details.ts`, `details.wgsl`); the debug draw over the canvas (`plan.ts`, `debug.ts`, `draw.ts`, `debug.wgsl`) |
@@ -64,6 +65,7 @@ the palette of the `world` region.
 | `tier` | `phone`: the budget for the iOS app, with smaller pools and caches, fewer loads in flight, one plan worker, one stamp worker and 30 fps (`budget.ts`); else `desktop`. Read once, as `scale` is |
 | `plan` | `faces` draws the plan over the view in the debug tool's colours (default `off`) |
 | `finest` | The finest terrain level, 16 to 18, as a lower quality caps it. Read once |
+| `faces` | `off` draws no rock faces and no rock texture on bare ground: a flight with it and one without measure what the two cost. Read once |
 | `still` | No engine starts. A headless script calls `window.trailviewStill.still(job, options)`, `coverView(line, when)`, `canRenderStills(options)`, `view(search)`, the view of a query string, and reads `release`, the id of the release; `still.test.js` and `home-views.mjs` show how |
 
 The HUD lists the keys; Ctrl+C and Ctrl+V copy and paste the view as an address.
@@ -95,7 +97,8 @@ plant stand at a point of a stream's or river's ribbon, a lake or a river area, 
 else 1); lines come as views finish. Two runs can differ in a few pixels by a few levels: compare
 their difference. `flight.mjs` prints the GPU time per pass, the CPU selection time, and
 the nodes, triangles and pages of each flight of `flights.json`. The `ground` pass runs only when ground pages
-arrive: read its `amortized` time. `--gpu` draws 2560 × 1600 pixels with exact timestamps. With
+arrive, and the rock faces' search runs in `vegetation` on every second frame: read their `amortized`
+time. `--gpu` draws 2560 × 1600 pixels with exact timestamps. With
 `--resolve MS`, a flight whose `resolve` median drifts prints `valid: false`. `zoom-out` always reads
 invalid: its pass is too small to hold the clock, so only walk and drive count. With `--tiles` or
 `--features`, build the page with a config whose `bounds` are its box. `--cracks 10` counts the red
@@ -140,6 +143,7 @@ uv run --locked --group planner-maps python FIX features features.pmtiles
 ## Pitfalls
 
 - SwiftShader times are not GPU times. Measure on a GPU.
+- A debug view draws no rock faces, but the shrubs of a face still stand where its rock would be.
 - A GPU lowers its clock when a frame has time to spare, so a pass measures long;
   `flight.mjs --gpu` keeps the clock high.
 - Tag a browser test that draws for minutes on SwiftShader `{ tag: '@gpu' }`: pull requests skip

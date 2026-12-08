@@ -176,9 +176,7 @@ fn newest_stored(store: &Store, source: &str, params: &[(String, String)]) -> Re
             found.extend(recorded(store, source, &request.version, params)?);
         }
     }
-    found.retain(|snapshot| {
-        !snapshot.files.is_empty() && snapshot.files.iter().all(|f| store.object(&f.sha256).is_file())
-    });
+    found.retain(|snapshot| !snapshot.files.is_empty() && snapshot.files.iter().all(|f| store.has(&f.sha256)));
     Ok(found.into_iter().max_by_key(|snapshot| snapshot.files.iter().map(|file| file.retrieved.clone()).max()))
 }
 
@@ -194,7 +192,7 @@ fn recorded(
     let Some(mut snapshot) = store.snapshot(source, version)? else { return Ok(None) };
     let files = names.iter().map(|name| snapshot.files.iter().find(|file| &file.name == name).cloned());
     match files.collect::<Option<Vec<_>>>() {
-        Some(files) if !files.is_empty() && files.iter().all(|f| store.object(&f.sha256).is_file()) => {
+        Some(files) if !files.is_empty() && files.iter().all(|f| store.has(&f.sha256)) => {
             snapshot.files = files;
             Ok(Some(snapshot))
         }
@@ -263,14 +261,12 @@ fn files(root: &Path, store: &Store, http: &Http, request: &Request) -> Result<S
     // The day of the newest file names a date version, so a file already in the store needs no download.
     let version = match &request.version {
         None if source.version == VersionScheme::Date => {
-            // One retry, as a HEAD is cheap and a failure stops the whole fetch.
             let days: Result<Vec<_>, _> = urls
                 .iter()
                 .map(|url| match archive.and_then(|archive| archive.find(url)).and_then(|held| held.day) {
                     Some(day) => Ok(Some(day)),
                     None => {
-                        let head = |url| http.head(url);
-                        let head = head(url).or_else(|e| if http::not_found(&e) { Err(e) } else { head(url) })?;
+                        let head = http.head_again(url)?;
                         if head.bare() && source.keep == Keep::Archive {
                             return Err(format!(
                                 "source `{}`: upstream gives no day of {}, so only the archive gives it: run `obc data archive get {}`, then fetch it without --refresh",
@@ -321,7 +317,7 @@ fn get(
         Some(version) => store.snapshot(&source.id, version)?.and_then(|snapshot| snapshot.file(url).cloned()),
         None => None,
     };
-    if let Some(file) = known.as_ref().filter(|file| store.object(&file.sha256).is_file()) {
+    if let Some(file) = known.as_ref().filter(|file| store.has(&file.sha256)) {
         return Ok(file.clone());
     }
     if pinned_only && known.is_none() {
@@ -533,6 +529,7 @@ pub(crate) mod tests {
     use crate::store::{hash_file, sha256_hex};
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
+    use std::os::unix::fs::MetadataExt;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
@@ -710,13 +707,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_refused_head_is_asked_again() {
-        let (url, log) = serve(|index, _| match index {
-            0 => Reply { status: 429, ..not_found() },
-            _ => whole(b""),
-        });
-        assert_eq!(quick().head(&url).unwrap().etag.as_deref(), Some("\"v1\""));
-        assert_eq!(log.lock().unwrap().len(), 2);
+    fn a_refusal_is_never_asked_again() {
+        let (url, log) = serve(|_, _| Reply { status: 429, ..not_found() });
+        let error = quick().head(&url).unwrap_err();
+        assert!(http::refused(&error) && error.contains("127.0.0.1"), "it names the host: {error}");
+        let scratch = Scratch::new("refused");
+        let error = quick().download_to(&scratch.0.join("file.bin"), &url, &Expect::default()).unwrap_err();
+        assert!(http::refused(&error), "{error}");
+        assert_eq!(log.lock().unwrap().len(), 2, "one HEAD, one GET");
     }
 
     #[test]
@@ -1380,20 +1378,23 @@ pub(crate) mod tests {
         std::fs::hard_link(root.join(&path), &part).unwrap();
         let before = log.lock().unwrap().len();
         let snapshot = fetch(&tooling_root(), &store, &http(), &request(&land)).unwrap();
-        assert_eq!(std::fs::read(root.join(&path)).unwrap(), b"land", "the copy leaves the archive file whole");
+        assert_eq!(std::fs::read(root.join(&path)).unwrap(), b"land", "the link leaves the archive file whole");
         assert_eq!(log.lock().unwrap().len(), before, "upstream is not asked, and a bad manifest only warns");
         assert_eq!(snapshot.version, "2026-10-05", "the day of the archived file");
         let file = &snapshot.files[0];
         assert_eq!((file.url.as_str(), file.archive.as_deref()), (url.as_str(), Some(path.as_str())));
-        assert_eq!(std::fs::read(store.object(&file.sha256)).unwrap(), b"land");
-        assert!(!std::fs::metadata(root.join(&path)).unwrap().permissions().readonly(), "a copy, not a link");
+        let object = std::fs::metadata(store.object(&file.sha256)).unwrap();
+        let archived = std::fs::metadata(root.join(&path)).unwrap();
+        assert_eq!(object.ino(), archived.ino(), "a hard link, no second copy");
+        assert!(archived.permissions().readonly(), "the read-only object keeps the archive file whole");
 
-        std::fs::write(root.join(&path), b"lane").unwrap();
+        // An archive file is replaced by a rename, and the store keeps the bytes that it linked.
+        crate::store::write_atomic(&root.join(&path), b"lane").unwrap();
         let err = fetch(&tooling_root(), &Store::at(scratch.0.join("other")), &http(), &request(&land)).unwrap_err();
         assert!(archive::mismatch(&err), "{err}");
         let stored = Request { version: Some("2026-10-05".into()), ..request(&land) };
         fetch(&tooling_root(), &store, &http(), &stored).expect("the store serves before the archive");
-        std::fs::write(root.join(&path), b"longer").unwrap();
+        crate::store::write_atomic(&root.join(&path), b"longer").unwrap();
         let err = fetch(&tooling_root(), &Store::at(scratch.0.join("third")), &http(), &request(&land)).unwrap_err();
         assert!(err.ends_with("HTTP 404"), "a file of another size only warns: {err}");
     }

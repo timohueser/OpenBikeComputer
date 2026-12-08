@@ -21,7 +21,7 @@ dem = ["geotiff", "fetch"]
 geotiff = ["dep:tiff", "dep:serde_json", "dep:rayon"]
 fetch = ["dep:obc-data", "dep:obc-osm"]
 # The terrain of the planner maps: Terrarium WebP tiles in MBTiles.
-terrarium = ["dem", "dep:image", "dep:rusqlite"]
+terrarium = ["dem", "dep:image", "dep:rusqlite", "dep:tempfile"]
 external-fixtures = []
 
 [[bin]]
@@ -67,6 +67,8 @@ obc-osm = { workspace = true, optional = true }
 rayon = { version = "1", optional = true }
 image = { workspace = true, features = ["webp"], optional = true }
 rusqlite = { workspace = true, features = ["bundled"], optional = true }
+# `terrarium` only: the work folder of the planner terrain step in its `TMPDIR`.
+tempfile = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Digest pins on fixture output — the "same inputs ⇒ byte-identical cells" contract, checked rather

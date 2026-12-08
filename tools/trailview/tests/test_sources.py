@@ -95,11 +95,47 @@ class CombineTest(unittest.TestCase):
 
     def test_an_osm_orchard_of_berries_takes_back_a_corine_orchard_and_nothing_else(self):
         fine = sources.refinements(GROUND["material"]["refines"], M)
-        osm = [entry for entry in GROUND["material"]["sources"] if entry.get("protocol") == "osm"][-1]
+        osm = next(entry for entry in GROUND["material"]["sources"]
+                   if entry.get("protocol") == "osm" and [{"landuse": "orchard"}, "orchard"] in entry["legend"]["classes"])
         berries = sources.Legend(osm["legend"], M)({"landuse": "orchard", "trees": "blueberry_plants"})
         out = np.array([M["orchard"], M["forest"], M["grassland"]], np.uint8)
         self.assertEqual(sources.combine(out, np.full(3, berries, np.uint8), "refine", fine).tolist(),
                          [M["arable"], M["forest"], M["grassland"]])
+
+    def test_a_mappers_rock_outranks_the_plants_of_every_map_but_not_water_farmland_or_a_maps_own_rock(self):
+        def osm_polygons(path, legends):
+            return [lambda tile, legend=legend: np.full(6, legend({"natural": "bare_rock"}), np.uint8) for legend in legends]
+
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
+                mock.patch.object(sources, "osm_polygons", side_effect=osm_polygons), \
+                mock.patch.object(sources, "osm_cliffs", return_value=[]):
+            steps = sources.chain("material", GROUND, VOCABULARY, {}.get, [-9, 37, -8, 38], "osm.pbf")
+        cover = np.array([M[k] for k in ("needleleaf-forest", "scrub", "inland-water", "arable", "scree", "built-up")], np.uint8)
+        for step in steps:
+            cover = step(cover, sources.Tile(tiles.transform(13, 0, 0), 10, None, None, None))
+        self.assertEqual(cover.tolist(), [M[k] for k in ("bare-rock", "bare-rock", "inland-water", "arable", "scree", "built-up")])
+
+    def test_the_steep_ground_on_either_side_of_a_cliff_line_is_rock_and_the_gentle_and_far_ground_keeps_its_cover(self):
+        entry = next(entry for entry in GROUND["material"]["sources"] if entry.get("rule") == "cliff-face")
+        z, x, y = 13, 3900, 3170
+        t, texel = tiles.transform(z, x, y), tiles.texel_m(z, y)
+        # A cliff line along the middle of row 256 over the west three quarters, and one 6 m high along row 100;
+        # the ground falls south at 45°, and at 11° from column 300 on.
+        row_y = t.f + t.e * 256.5
+        line = shapely.linestrings([(t.c, row_y), (t.c + t.a * 384, row_y)])
+        low_y = t.f + t.e * 100.5
+        low = shapely.linestrings([(t.c + t.a * 50, low_y), (t.c + t.a * 250, low_y)])
+        rows = np.arange(tiles.TILE, dtype=np.float32)[:, None] * texel
+        heights = -np.where(np.arange(tiles.TILE)[None, :] < 300, rows, 0.2 * rows)
+        cover = np.full((tiles.TILE, tiles.TILE), M["broadleaf-forest"], np.uint8)
+        cover[256, 10], cover[256, 20] = M["inland-water"], M["arable"]
+        cliffs = [(line, None), (low, 6.0)]
+        out = sources.CliffFace(entry, VOCABULARY, cliffs)(cover, sources.Tile(t, texel, None, None, None, lambda: heights))
+        reach = int(entry["reach_m"] / texel)
+        at = {(256 - reach, 100): "bare-rock", (256, 100): "bare-rock", (256 + reach, 100): "bare-rock",
+              (256 + reach + 2, 100): "broadleaf-forest", (256, 350): "broadleaf-forest",
+              (256, 10): "inland-water", (256, 20): "arable", (100, 100): "bare-rock", (101, 100): "broadleaf-forest"}
+        self.assertEqual({k: int(out[k]) for k in at}, {k: M[name] for k, name in at.items()})
 
     def test_the_finest_survey_that_names_a_class_refines_the_cover(self):
         surveys = {
