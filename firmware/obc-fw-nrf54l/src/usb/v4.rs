@@ -192,8 +192,9 @@ pub(crate) async fn serve_objects(ctrl_in: EpIn, ctrl_out: EpOut, bulk_in: EpIn,
         .await
         {
             Some(Either3::First(reason) | Either3::Second(reason) | Either3::Third(reason)) => reason,
-            // A call the driver dropped mid-flight parks its buffer where `Lane::reclaim` finds it.
-            None => "unplugged",
+            // The cable went. A call the driver dropped mid-flight parks its buffer where
+            // `Lane::reclaim` finds it.
+            None => RecordEnd::LinkDown.reason(),
         };
         // Reset the record streams, then report teardown, in that order: a bad record length resets
         // that record stream before teardown is reported to the engine. Both `select3` borrows end

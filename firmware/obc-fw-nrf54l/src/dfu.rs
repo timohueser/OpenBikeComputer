@@ -574,7 +574,12 @@ pub(crate) async fn run_install(
     let current = settings.read_boot_state();
     let rollback = match rollback_source(&current).and_then(|installed| Some((installed, running_image(&installed)?))) {
         Some((installed, image)) => match write_rollback(store, writer, wdt, &installed, image).await {
-            Ok(rollback) => rollback,
+            Ok(rollback) => {
+                // The reserve's listing and seal follow its last piece; feed the dog before the
+                // page writes and the reset tail.
+                pet(wdt);
+                rollback
+            }
             Err(e) => {
                 report_scan_error("rollback reserve", e);
                 return Some(obc_app::DfuInstallError::SnapshotFailed);

@@ -141,7 +141,8 @@ impl RecordWriter {
     }
 
     /// One packet. The driver's only wait is for the host to take the previous packet, and nothing
-    /// is armed before it ends, so a timed-out write leaves no transfer pointing at `bytes`.
+    /// is armed before it ends, so a timed-out write arms nothing. The previous packet stays armed,
+    /// and the next host's first read takes it: one stale packet, which that host's framing refuses.
     async fn write(&mut self, bytes: &[u8]) -> Result<(), ()> {
         match with_timeout(SEND_TIMEOUT, self.ep.write(bytes)).await {
             Ok(Ok(())) => Ok(()),
