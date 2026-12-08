@@ -1,0 +1,6 @@
+name = "TrailView pindus: Zagori and Metsovo"
+kind = "box"
+# west, south, east, north
+box = [20.62, 39.68, 21.32, 40.08]
+countries = ["GR", "AL"]
+time_zone = "Europe/Athens"
