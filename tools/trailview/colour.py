@@ -38,6 +38,8 @@ MIN_OBSERVATIONS = 3
 FORMAT = 2
 # Below this visible reflectance a winter pixel is mostly terrain shadow, so its chroma comes from summer.
 DARK = 0.025
+# The quarters of winter, whose low sun leaves steep ground in terrain shadow.
+WINTER = (1, 4)
 # Barren by the year's highest NDVI: softly from 0.35 down to 0.15, as the prototype shader's ramp.
 BARREN_RAMP = (0.15, 0.35)
 # The alpha code of a quarter's texel that saw snow (snow_free); a measured NDVI never takes it.
@@ -129,7 +131,7 @@ def texels(seen):
     and NDVI as 2–255, 0 where looks are few. Winter pixels in terrain shadow take their chroma from
     summer."""
     summer = seen[3]
-    for q in (1, 4):
+    for q in WINTER:
         visible, ndvi_, valid = seen[q]
         luma = visible.mean(axis=0)
         shaded_snow = (visible[2] > 1.15 * visible[0]) & (ndvi_ < 0.1)

@@ -29,7 +29,7 @@ pub static PLANNER_TRAILVIEW_RULES: Layer =
 /// The TrailView ground tiles: the material, the lithology and the region in one tile. Its format is
 /// `trailview_format` of the ground archive in `specs/trailview-tiles.md`.
 pub static PLANNER_TRAILVIEW_GROUND: Layer =
-    Layer { revision: 4, ..whole("planner/trailview-ground", 3, &[&WEB_PLANNER]) };
+    Layer { revision: 5, ..whole("planner/trailview-ground", 3, &[&WEB_PLANNER]) };
 /// The TrailView colour tiles. Its format is `trailview_format` of a colour archive in
 /// `specs/trailview-tiles.md`.
 pub static PLANNER_TRAILVIEW_COLOUR: Layer = whole("planner/trailview-colour", 2, &[&WEB_PLANNER]);
