@@ -1,0 +1,6 @@
+name = "TrailView iberian-conifer: Sierra Nevada"
+kind = "box"
+# west, south, east, north
+box = [-3.63, 36.91, -3.15, 37.28]
+countries = ["ES"]
+time_zone = "Europe/Madrid"

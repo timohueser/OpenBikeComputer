@@ -1,0 +1,6 @@
+name = "TrailView iberian-conifer: Maestrazgo"
+kind = "box"
+# west, south, east, north
+box = [-0.72, 40.35, -0.24, 40.72]
+countries = ["ES"]
+time_zone = "Europe/Madrid"
