@@ -8,6 +8,8 @@ import type { GroundSource } from '../stream/ground';
 import type { GroundPage } from '../stream/ground-pages';
 import { PAGE } from '../stream/heights';
 import { COARSEST, key, MAP, type Node } from '../terrain/lod';
+import { detailPicture } from '../rockface/detail';
+import { faceSettings } from '../rockface/settings';
 import { GroundPages, texelMetres, type Slot } from './pages';
 import { packRulesOn, slots } from './rules';
 
@@ -174,6 +176,8 @@ export class Ground {
             group: device.createBindGroup({ layout: layout.ground, entries: [
                 ...inputs, { binding: 5, resource: view(r.cache) }, { binding: 6, resource: r.noise.createView() }, { binding: 7, resource: view(r.horizons) }, ...shadow,
                 { binding: 11, resource: view(r.openness) }, { binding: 12, resource: view(r.coarse) },
+                { binding: 13, resource: { buffer: faceSettings(gpu) } },
+                { binding: 14, resource: gpu.once(detailPicture).view }, { binding: 15, resource: gpu.once(detailPicture).sampler },
             ] }),
             computeGroups: [
                 device.createBindGroup({ layout: layout.groundCompute[0], entries: [

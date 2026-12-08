@@ -7,6 +7,7 @@ maximum of the source pixels whose centres lie in it, which is what lets a 7 m a
 carry a one-pixel rock tower without spreading it over its neighbours.
 """
 
+from http.server import BaseHTTPRequestHandler
 import hashlib
 import io
 import json
@@ -29,6 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ingest  # noqa: E402
 import ingest.cli  # noqa: E402
 import merge  # noqa: E402
+import ingest.sources.cog  # noqa: E402
+from http_serving import serve  # noqa: E402
 
 LV95 = CRS.from_epsg(2056)
 # A 200 m square of 1 m posts near Engelberg, high enough that no rounding hides a defect.
@@ -588,6 +591,43 @@ class Fetch(ArchiveCase):
         self.assertEqual((later["sources"]["ch"]["fetched"], later["sources"]["nl"]["fetched"]),
                          ("2026-10-01", "2026-10-24"))
         self.assertEqual((later["sources"]["ch"]["glo30_bias_m"], later["sources"]["nl"]["glo30_bias_m"]), (-1.25, 0.5))
+
+    def test_a_refusal_ends_the_block_with_its_own_exit_code_and_is_not_asked_again(self):
+        """A refusal, of a request or of a GDAL read, ends `fetch` with 75: `obc data` starts no
+        more blocks. A stand-in answers the one byte that shows a square is published, and the
+        status of its path to every other request."""
+
+        asked = []
+
+        class Refusing(BaseHTTPRequestHandler):
+            def answer(self):
+                asked.append(self.path)
+                if self.path.endswith("/read.tif") and self.headers.get("Range") == "bytes=0-0":
+                    self.send_response(206)
+                    self.send_header("Content-Range", "bytes 0-0/1000")
+                    self.send_header("Content-Length", "1")
+                    self.end_headers()
+                    self.wfile.write(b"I")
+                else:
+                    self.send_error(int(self.path.split("/")[1]))
+
+            do_GET = do_HEAD = answer
+
+            def log_message(self, *args):
+                pass
+
+        class Cogs(ingest.sources.cog.CogWindows):
+            def urls(self, bbox):
+                return [("a", self.base)]
+
+        port = serve(self, Refusing).server_address[1]
+        for how in ("asked", "read"):
+            asked.clear()
+            self.serve(Cogs("ch", "Testland", "cogs", 1.0, "CC0", "EGM2008",
+                            base=f"http://127.0.0.1:{port}/429/{how}.tif", epsg=4326))
+            self.assertEqual(self.fetch("ch", "4812-4222")[0], 75, how)
+            # The byte, then at most GDAL's open and its first read, each once.
+            self.assertLessEqual(len(asked), 1 if how == "asked" else 3, (how, asked))
 
     def test_a_tile_with_no_height_without_a_missing_file_keeps_its_ledger_entry(self):
         """A file can meet a tile only at the coast, so the tile has no source, and the run goes on."""

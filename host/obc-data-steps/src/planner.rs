@@ -53,9 +53,6 @@ pub use trailview::{
     PLANNER_TRAILVIEW_RULES,
 };
 
-/// The OSM extracts whose coastlines and summits shape the terrain. Its policy is `manual`, so a
-/// newer extract of `geofabrik-extracts` does not bake the terrain again.
-const TERRAIN_OSM: &str = "terrain-osm";
 const BOUNDED_OSM: &str = "planner/osm/bounds";
 
 /// The offline Protomaps map, with its fonts and sprites.
@@ -163,7 +160,6 @@ impl Product for Planner {
             "geofabrik-extracts",
             "geofabrik-poly",
             "geofabrik-index",
-            "terrain-osm",
             "protomaps-basemaps",
             "natural-earth",
             "water-polygons",
@@ -305,21 +301,7 @@ impl Planner {
         let (west, south, east, north) = requested.bbox();
         let bounds = [west, south, east, north].map(|udeg| udeg as f64 / 1e6);
         let areas = reach(&selection.outlines, bounds, config.osm.margin_m);
-        let source_steps = crate::region_sources::inputs("planner", &selection);
-        let osm = if selection.sources.len() == 1 {
-            Step {
-                layer: &OSM,
-                name: "planner/osm".into(),
-                inputs: vec![Input::Step { name: source_steps[0].name.clone(), files: vec!["source.osm.pbf".into()] }],
-                options: json!({"path": "osm.pbf"}),
-                outputs: vec!["osm.pbf".into()],
-                run: Run::Rust(&obc_data::engine::PASS),
-                client: Client::None,
-            }
-        } else {
-            osmium.clone().map_err(Unplanned::Invalid)?;
-            crate::region_sources::combined("planner/osm", &source_steps)
-        };
+        let osm = crate::region_sources::chain(&selection, &osmium)?;
         // The TrailView steps read `planner/osm`: they look past the bounds. A region without a box
         // is its whole extracts, so it passes them on as they are.
         let leaves = regions.leaves(id).map_err(Unplanned::Failed)?;
@@ -336,7 +318,7 @@ impl Planner {
         let cut = Step {
             layer: &OSM,
             name: BOUNDED_OSM.into(),
-            inputs: vec![Input::step(osm.name.clone())],
+            inputs: vec![Input::step(crate::region_sources::MERGED)],
             options,
             outputs: vec!["osm.pbf".into()],
             run: Run::Rust(run),
@@ -364,14 +346,12 @@ impl Planner {
 
         let terrain_areas: Vec<_> = areas.iter().map(|area| terrain::zoom_10_neighbourhood(*area)).collect();
         let reference = terrain::reference(inputs, store, &terrain_areas, &mut wanted)?;
-        let (shapes, terrain_osm) = terrain::shapes(inputs, store, &selection, &mut wanted)?;
         let heights = |areas: &[[f64; 4]]| terrain::tiles(areas, &land, &glo30);
         let terrain = terrain::step(
             terrain::zoom_10_neighbourhood(bounds),
             &terrain_areas,
             heights(&terrain_areas),
             reference.as_ref(),
-            terrain_osm,
         );
         // The last part of the id: the old planner names its files after it.
         let name = region.id.rsplit('/').next();
@@ -388,12 +368,11 @@ impl Planner {
             python(&PLANNER_BASEMAP, "planner/assets", assets, json!({}), ("tools.planner_assets", None), &["assets"]);
         let content = crate::device::content_declarations(inputs, store, &selection)?;
         let search = search::steps(model, country_data, &content, name, bounds, &countries, time_zone);
-        let mut steps = source_steps;
-        steps.extend(shapes);
+        let mut steps = osm;
         steps.extend(content.steps);
         steps.extend(reference);
         steps.extend(route_sources);
-        steps.extend([osm, cut, terrain]);
+        steps.extend([cut, terrain]);
         steps.extend(routing);
         steps.push(assets);
         steps.extend(search);

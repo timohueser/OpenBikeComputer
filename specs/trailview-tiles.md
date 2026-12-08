@@ -153,6 +153,13 @@ than `peak` below the year's highest. On a lithology of `spring_on`, spring also
 below `spring_green_red` × red, or saw snow or nothing. The material step reads the lithology
 archive for this rule.
 
+The entry with `rule: cliff-face` reads the `natural=cliff` ways of `osm.pbf` and the zoom 13
+heights of the grid of `planner/terrain`, which share the grid of the material; where the grid has
+no tile of zoom 13, each texel takes the height of zoom 12 under it. It makes `material` of each
+texel whose material it lists in `on`, whose centre lies within `reach_m` of a cliff way, or within
+its `height` in metres where that is less, on either side, and whose slope of the heights is
+`steep_deg` or more.
+
 ## Colour
 
 `trailview-colour` has four archives, `q1` to `q4`, from the zoom 12 texels of the prepared

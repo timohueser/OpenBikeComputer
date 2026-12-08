@@ -35,6 +35,8 @@ pub struct Review {
     pub layers: Vec<LayerChange>,
     /// Each fetch that a baked step reads at another version than the serving release.
     pub sources: Vec<SourceMove>,
+    /// Each layer of `--keep` that a bake would change.
+    pub keep: Vec<KeptLayer>,
     /// The number of outputs that the release keeps by reference.
     pub kept: usize,
     /// What this machine fetches into its store.
@@ -108,6 +110,14 @@ pub struct SourceMove {
     /// `null` when the serving release does not read the fetch.
     pub from: Option<String>,
     pub to: String,
+}
+
+/// A layer of `--keep` that stays as the serving release has it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct KeptLayer {
+    pub layer: String,
+    /// `stays as baked`, with the first change that the layer does not take.
+    pub text: String,
 }
 
 #[derive(Debug, Default, Clone, Copy, Serialize, JsonSchema)]
@@ -195,11 +205,14 @@ pub struct Parts<'a> {
     pub layers: &'a [LayerState],
     /// The steps that bake only because the target does not hold files of them.
     pub unheld: &'a BTreeSet<String>,
+    /// Each kept layer that a bake would change, with the first cause that the keep dropped.
+    pub keep: &'a [(String, state::Cause)],
     pub downloads: Downloads,
     pub machine: &'a MachineCheck,
     /// The tools that the planner steps need and the machine lacks, as `obc data setup` names them.
     /// The review asks only when it bakes planner steps: the probe starts each tool.
     pub planner_missing: fn() -> Vec<String>,
+    pub store: &'a Store,
 }
 
 /// The review of an update from `parts`.
@@ -216,9 +229,11 @@ pub fn review(parts: Parts) -> Review {
         kept,
         layers,
         unheld,
+        keep,
         downloads,
         machine,
         planner_missing,
+        store,
     } = parts;
     let outputs = serving.iter().flat_map(|(release, _)| &release.outputs);
     let baked: Vec<&Step> = steps.iter().filter(|step| !kept.contains_key(&step.name)).collect();
@@ -352,7 +367,10 @@ pub fn review(parts: Parts) -> Review {
     let mut cost = ReviewCost::default();
     for fetch in &fetches {
         match fetch.bytes {
-            Some(bytes) => cost.store_bytes += bytes,
+            Some(bytes) => {
+                let growth = crate::engine::plan::fetch_bytes(store, fetch, true).ok().flatten();
+                cost.store_bytes += growth.unwrap_or(bytes)
+            }
             None => cost.unknown.size.push(format!("{}@{}", fetch.source, fetch.version)),
         }
     }
@@ -376,7 +394,7 @@ pub fn review(parts: Parts) -> Review {
         }
     }
     let mut machine = machine.clone();
-    let planner = bakes.iter().any(|build| build.step.starts_with("planner/"));
+    let planner = bakes_planner(&bakes, steps);
     machine.refusals = refusals(&machine, (&bakes, planner.then(planner_missing)), cost.store_bytes);
 
     let changes_settings = serving.is_some_and(|(serving, _)| serving.settings != *settings);
@@ -399,6 +417,7 @@ pub fn review(parts: Parts) -> Review {
         settings: settings.clone(),
         layers: changes,
         sources,
+        keep: keep.iter().map(|(layer, cause)| KeptLayer { layer: layer.clone(), text: stays(cause) }).collect(),
         kept: kept.len(),
         fetches,
         bakes,
@@ -412,6 +431,13 @@ pub fn review(parts: Parts) -> Review {
         notes: Vec::new(),
         services: Vec::new(),
     }
+}
+
+/// Whether `bakes` bake a step of a planner layer. The layer tells, not the step name: the device
+/// maps bake `planner/osm`, of the layer `osm`, too.
+fn bakes_planner(bakes: &[Build], steps: &[Step]) -> bool {
+    let layer: BTreeMap<&str, &str> = steps.iter().map(|step| (step.name.as_str(), step.layer.name)).collect();
+    bakes.iter().any(|build| layer.get(build.step.as_str()).is_some_and(|layer| layer.starts_with("planner/")))
 }
 
 /// Why `machine` cannot bake `bakes` and write `store_bytes`; with `planner_missing`, the tools
@@ -542,6 +568,9 @@ pub fn print(review: &Review, json: bool) -> Result<(), Error> {
             format!("{from} → {}", crate::prepared::show(&source.to)),
         ]);
     }
+    for kept in &review.keep {
+        rows.push(vec!["  keep".into(), kept.layer.clone(), kept.text.clone()]);
+    }
     for note in &review.notes {
         rows.push(vec!["  note".into(), note.layer.clone(), note.text.clone()]);
     }
@@ -556,7 +585,9 @@ pub fn print(review: &Review, json: bool) -> Result<(), Error> {
         size(cost.store_bytes)
     );
     if let Some(peak) = cost.peak_rss_bytes {
-        text += &format!(", peak {} memory", size(peak));
+        // The peak of a guess is copied from its build, not scaled: the true peak can be higher.
+        let about = if cost.unknown.guess.is_empty() { "" } else { "about " };
+        text += &format!(", peak {about}{} memory", size(peak));
     }
     let Unknown { estimate, peak, guess, size: sizes } = &cost.unknown;
     let unknown: Vec<String> = [
@@ -606,6 +637,16 @@ fn text(cause: &Cause) -> String {
     }
 }
 
+/// The text of a kept layer that does not take `cause`.
+fn stays(cause: &state::Cause) -> String {
+    match cause {
+        state::Cause::Source { source, to: Some(to), .. } => {
+            format!("stays as baked; does not take {source} {}", crate::prepared::show(to))
+        }
+        cause => format!("stays as baked ({})", cause.text()),
+    }
+}
+
 /// `bytes` in GiB or MiB.
 fn size(bytes: u64) -> String {
     match bytes {
@@ -624,5 +665,22 @@ mod tests {
         let refused = refusals(&machine, (&[], Some(vec!["Java 21+".into(), "Maven".into()])), 0);
         assert_eq!(refused, ["the planner steps need Java 21+, Maven; `obc data setup` shows how to install them"]);
         assert!(refusals(&machine, (&[], None), 0).is_empty(), "an update without planner steps");
+    }
+
+    #[test]
+    fn a_device_update_that_bakes_planner_osm_needs_no_planner_tool() {
+        use crate::engine::tests::{step, TEST};
+        use crate::engine::{Layer, Run, PASS};
+        static OSM: Layer = Layer { name: "osm", ..TEST };
+        let osm = Step { layer: &OSM, ..step("planner/osm", Vec::new(), "osm.pbf", Run::Rust(&PASS)) };
+        let build = |step: &str| Build {
+            step: step.into(),
+            recipe: String::new(),
+            key: None,
+            estimate: None,
+            again: false,
+            built: None,
+        };
+        assert!(!bakes_planner(&[build("planner/osm")], &[osm]));
     }
 }

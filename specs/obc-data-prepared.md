@@ -88,7 +88,7 @@ The manifest is compact JSON with the keys of each object in byte order:
 | `publish_text` | Absent, or the `publish_text` of the row in `data/sources.toml` |
 | `licence`, `attribution` | The licence and the credit of the row in `data/sources.toml` |
 | `machine`, `time` | The machine that made the version, and when the version was complete |
-| `cost` | The wall time of the last run of the version, and the peak memory of its process or, when that is more, of the largest program that it ran times the most programs that ran at once (`null` when the system does not report it) |
+| `cost` | The wall time of all runs of the version summed, and the highest peak memory of one program that a run of it ran, or of the process of a run when that is more (`null` when the system does not report it) |
 
 ## Prepare
 
@@ -115,8 +115,8 @@ The manifest is compact JSON with the keys of each object in byte order:
 3. The review names the root of the home, the version, the inputs with their sizes from the store,
    local files or upstream metadata (`unknown` lists inputs without a known size), the files of
    the version at most (`files`, `null` when the producer cannot tell before the run), the files
-   that earlier runs moved into the home, the cost from the newest version in the home, only when
-   its scope and languages match, the bytes that go into the store, with the disk that the
+   that earlier runs moved into the home, the time and archive bytes of the newest version in the
+   home when its scope and languages match, the peak memory of the newest version of the format, the bytes that go into the store, with the disk that the
    producer says its programs take, and into the archive (unknown without such a version), the
    check of this machine as in the [review](obc-data-targets.md#review) of an update, which also refuses when the source or an input has a
    `credential` that is not on the machine, or when the root lacks the free space for the bytes of
@@ -128,14 +128,18 @@ The manifest is compact JSON with the keys of each object in byte order:
    prepare starts only when the review has that id.
 4. A detached run, as [Runs](obc-data-layers.md#runs) says, takes the lock of the source as an update takes the lock
    of a target. It makes the review again under the lock, and refuses a review that is not
-   `--expect`.
+   `--expect`. One prepare of a store runs at a time: another refuses (`blocked`) before it
+   writes.
 5. A run of a new version deletes leftover files under its own name and older version names in
    the home when they have no manifest. Before each 100 deletes, it checks that it still holds
    the lock. A version that `versions.json` lists and that has no manifest refuses the run: its
    manifest is lost, and the fix restores it from the backup.
-6. The producer writes each file. Up to eight tile programs run at once for `terrain`, `forest`,
-   `climate` and `snow`, and four for `colour`. Terrain also limits concurrent blocks per model
-   to its `fetch.at_once`, or four by default. The run moves completed files into the home in
+6. The producer writes each file. At most eight tile programs run at once, and at most as many as
+   the memory that the engine hands out holds at the peak of the review. A tile names the sources
+   that its program asks: at most `fetch.at_once` programs of a source run at once, or four. The
+   run starts at most four programs a minute. A program never asks its provider again after a 403 or a
+   429 answer: it ends with exit code 75, and the run records its tile as failed, starts no more tiles
+   and fails with an error that names the sources of the tile and their hosts. The run moves completed files into the home in
    batches, records their SHA-256 in the journal and deletes them from the work. Before the
    manifest exists, the move can replace a file that a stopped run left with other bytes. The run shows each tile that a
    program makes as a step `<id>/<tile>` of the layer `<id>`, with its time, CPU, peak memory and
@@ -176,8 +180,10 @@ of the SHA-256>)`; with `--json`, a command gives the whole version.
 
 A step names the files of a version that it reads; an update refuses a step that names none. The
 fetch reads the manifest of the version in the home, and refuses one with another SHA-256. It
-copies only the named files that the store lacks, never as a link, and checks the SHA-256 of each
-against the manifest: a file with other bytes fails the fetch. The record of the version in the
+checks the SHA-256 of each named file that the store lacks against the manifest, and
+[links](obc-data-store.md#links-into-the-archive) it into the store, never copies it: a file with
+other bytes fails the fetch. A file of a version is written once and replaced only by a rename,
+never in place, because a store can hold a hard link of it. The record of the version in the
 store has the manifest and these files, and the `url` of each is its path under the root. When no
 root has the manifest, the fetch refuses (`blocked`), and the fix names `OBC_DATA_ARCHIVE`.
 
@@ -284,7 +290,8 @@ format.
   `(4 bi + 3 − ti) × 1024` rows below the north edge and `(tj − 4 bj) × 1024` columns east of the
   west edge. Each pixel of a tile without a height is nodata. The SHA-256 of the pixels of a block
   is over its rows north first, little endian.
-- The run moves the files into the home in batches of 64.
+- The run moves the files into the home in batches of 64. The review counts into the store the
+  files of the programs that run at once and of a batch that waits for its move into the home.
 - Then the run measures the GLO-30 bias of each model that is the best source of a tile and that
   the index of the version before does not state: the median of model − GLO-30, to the
   centimetre, over the samples of each tile whose best source it is. The samples of a tile that

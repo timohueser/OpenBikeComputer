@@ -96,7 +96,7 @@ An output has `layer`, `step`, `format`, `revision`, `key`, `options` and `diges
 | `list` | The list `{"files", "inputs"}` of the output, with `files` and `inputs` as in the receipt |
 | `snapshots` | `{source: {"version", "params"}}`: the version and the sorted `[name, value]` pairs of each snapshot that the step read |
 | `client` | The client outputs that the step selects (see [Layers](obc-data-layers.md#layers)) |
-| `cost` | The `wall_ms`, `peak_rss_bytes` (`null` when the system does not report it) and `bytes_out` of the build that made the receipt |
+| `cost` | The `wall_ms`, `peak_rss_bytes` and `bytes_out` of the [receipt](obc-data-layers.md#receipt) of the build |
 
 A manifest of format 1 holds its lists inline: an output has `files` and `inputs` instead of
 `list`, a fetch has `files`, and `named` is the list itself. A reader ignores other fields of a
@@ -227,7 +227,8 @@ arguments of the person, before the run. One run does each phase in this order, 
 [lock](#lock):
 
 1. Prepare. It reads the serving release, applies the flags to its settings, and refuses a target
-   without a region. It finds the fetches of the step lists, judges which are due (see
+   without a region. It finds the fetches of the step lists, takes the versions that `--source`
+   and `--only` name, judges which of the others are due (see
    [Versions](obc-data-layers.md#versions)), and lists the steps, with the fetches that the step lists need. It
    judges each layer against the serving release, as [State of a layer](obc-data-layers.md#state-of-a-layer) says:
    one group per stale layer bakes. Each other step keeps its output of the serving release by
@@ -235,7 +236,13 @@ arguments of the person, before the run. One run does each phase in this order, 
    key in the store. `--only LAYER,…` bakes the steps of the named layers again, also when they are
    not stale, with the stale steps that they read at any depth and the steps that the release
    lacks. A step that reads one of them bakes when its key changes. A stale step that the named
-   layers do not need keeps its output.
+   layers do not need keeps its output. `--keep LAYER,…` keeps the named layers as the serving
+   release has them, as [State of a layer](obc-data-layers.md#state-of-a-layer) says: a step of
+   them bakes only when its own format changed, a step that it reads in its own layer or in an
+   operator layer bakes, or the release lacks it. The update refuses `--keep` with `--only`, with
+   a layer that no step makes, for a target that serves nothing or whose region or region
+   definition the update changes, and when a step that bakes reads a file of a kept step that the
+   store lacks and no client reads.
 2. Review, as [Review](#review) says. A refused review changes nothing.
 3. Build. It fetches and bakes the groups.
 4. Verify. The new release has the output of each step, the pointer and the named files of each
@@ -299,7 +306,8 @@ its bakes and the checks of the products read:
   from `objects/` of the target when the store lacks it.
 - A kept step whose file a step that bakes reads, when no client reads that file and the store
   lacks it, bakes again on this machine: the target does not hold it. Its cause is `unheld`. The
-  review lists such a layer, also one that only other layers read.
+  review lists such a layer, also one that only other layers read. When `--keep` names its layer,
+  the update refuses instead.
 
 ## Review
 
@@ -320,6 +328,9 @@ the store only, and it never writes to the target.
   forces a bake. A planned step can end unchanged (see [Runs](obc-data-layers.md#runs)), so the text gives the bakes and the leaves as upper bounds ("at
   most").
 - `sources`: each fetch that a baked step reads at another version than the serving release.
+- `keep`: each layer of `--keep` that a bake would change, with the first cause that the keep
+  drops: `stays as baked; does not take geofabrik-extracts 2026-12-01` for a newer source version,
+  else the text of the cause, such as `stays as baked (revision 1 → 2: improved output)`.
 - `kept` counts outputs kept by reference. `fetches` lists upstream fetches, and `downloads`
   gives the file count and bytes to download from the target. `bakes` lists steps to build,
   and `reused` lists steps whose earlier build is in the store, with its build time in `built`.
@@ -327,6 +338,11 @@ the store only, and it never writes to the target.
 - `cost`: the estimate of each bake, as [Plan](obc-data-layers.md#plan) says. `upload_bytes` is the size of the
   files of the bakes and of the reused steps that a client reads. `unknown` lists each bake
   without an estimate, with a guess or without a peak, and each fetch whose size is not known.
+  With a guess, the review calls the peak "about" its size. Of a fetch, `store_bytes` leaves out
+  the files that the store links instead of copying: a prepared file (`url` under `prepared/`) and
+  a file that the archive gave (`archive`, without a `#` in the `url`: the file of a capture is its
+  program's output), as the record that sizes the fetch says; a version that the archive does not
+  hold downloads in full.
 - `machine`: the memory of the machine and the free bytes of the disk of the store after the
   listing. A bake whose estimated peak, also a guess, is more than the memory, or fetches,
   downloads and bakes that leave less than 4 GiB free on the disk, refuse the update. A planner

@@ -24,7 +24,7 @@ def metrics(request, values):
 
 def view(files, directory):
     """Link each file of `files` ({path: object}) into the new `directory`, for a tool that reads a
-    directory. Make it beside the output: the engine removes that directory when the step ends."""
+    directory. Make it in `TMPDIR` or beside the output: the engine removes both when the step ends."""
     directory = Path(directory)
     directory.mkdir()
     for name, target in files.items():

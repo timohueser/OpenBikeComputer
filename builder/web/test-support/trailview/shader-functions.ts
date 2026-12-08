@@ -17,6 +17,6 @@ export function shaderFunctions<T>(source: string, names: string[]): T {
         const body = functionOf(source, name).replace(/\blet\b/g, 'const').replace(/\bvar\b/g, 'let').replace(/\b(max|min|abs|round)\(/g, 'Math.$1(').replace(/\b[fu]32\(/g, '(').replace(/\b(0x[0-9a-f]+|\d+)u\b/g, '$1');
         return `function ${name}(${args.replace(/: \w+/g, '')}) {${body}}`;
     });
-    const smoothstep = 'function smoothstep(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }\nfunction select(a, b, c) { return c ? b : a; }';
+    const smoothstep = 'function smoothstep(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }\nfunction select(a, b, c) { return c ? b : a; }\nfunction clamp(x, a, b) { return Math.min(Math.max(x, a), b); }';
     return new Function(`${smoothstep}\n${constants.join('\n')}\n${functions.join('\n')}\nreturn { ${names.join(', ')} };`)();
 }

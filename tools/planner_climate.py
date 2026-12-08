@@ -8,7 +8,6 @@ Zarr stores of ERA5-Land, with the CDS personal access token in `~/.cdsapirc`. T
 """
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import gzip
 import hashlib
@@ -27,7 +26,7 @@ import urllib.request
 
 import numpy as np
 
-from . import step_pool, step_request
+from . import refusal, step_pool, step_request
 
 YEARS = 10
 WEEKS = 52
@@ -67,12 +66,9 @@ OROGRAPHY = ("https://confluence.ecmwf.int/download/attachments/140385202/geo_12
 GRAVITY = 9.80665
 DOI = "10.24381/cds.e2161bac"
 USER_AGENT = "OpenBikeComputer planner climate bake (https://github.com/timohueser/OpenBikeComputer)"
-# The waits before each new try of a request after a rate limit, a server error or a network error, and of a
+# The waits before each new try of a request after a server error or a network error, and of a
 # store read during the store's daily update: about 35 minutes in all, so these slow a prepare and do not end it.
 RETRY_SECONDS = (5, 15, 60, 180, 600, 600, 600)
-# The downloads of one `prepare` at once. Eight programs run at once: 16 connections to the stores.
-CONNECTIONS = 2
-
 # Hourly inputs: the temperature in K as the store holds it, so a daily extreme is exact in float32.
 HOURLY = {
     "t2m": lambda source: source["t2m"],
@@ -291,7 +287,8 @@ def fetch(url, key=None):
             with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=300) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
-            if error.code < 500 and error.code != 429 or wait is None:
+            # A 429 is a refusal: the program ends, and the prepare starts no more blocks.
+            if error.code < 500 or wait is None:
                 raise
         except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError):
             if wait is None:
@@ -433,12 +430,12 @@ def final_hour(year):
     return hour(dt.date(year + 1, 1, 1)) + FINAL_AFTER_DAYS * 24
 
 
-def download(region, year, source, workers=CONNECTIONS):
-    """{(variable, name): path} of every source chunk of `year` of `region` in the cache of `source`."""
+def download(region, year, source):
+    """{(variable, name): path} of every source chunk of `year` of `region` in the cache of `source`, one
+    request at a time."""
     _, _, times, spatial = chunk_plan(region, year)
     names = [(variable, f"{t}.{y}.{x}") for y, x in spatial for variable in SOURCE for t in times]
-    with ThreadPoolExecutor(workers) as pool:
-        return dict(zip(names, pool.map(lambda name: source.path(*name), names)))
+    return {name: source.path(*name) for name in names}
 
 
 def block_days(region, year, source):
@@ -697,7 +694,8 @@ def main():
     command.add_argument("--work", type=Path, required=True, help="the directory of the source chunks, removed at success")
     command.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    prepare(args.block, args.years, args.work, args.out, args.orography)
+    with refusal.ends_refused():
+        prepare(args.block, args.years, args.work, args.out, args.orography)
 
 
 if __name__ == "__main__":

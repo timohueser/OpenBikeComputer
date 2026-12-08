@@ -89,8 +89,8 @@ pub struct Plan {
     pub keep_copies: u64,
     /// The size of the objects and the unpacked copies that stay.
     pub keep_bytes: u64,
-    /// The size of `partial/`: unfinished downloads and the work of steps that stopped. A
-    /// collection removes it.
+    /// The size on disk of `partial/` and of the work folder: unfinished downloads and the work of
+    /// steps that stopped. A collection removes them.
     pub partial_bytes: u64,
     /// The SHA-256 and size of each unpacked copy of an archive file that the archive no longer lists.
     pub unpacked: Vec<(String, u64)>,
@@ -237,7 +237,7 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
     let mut only_named = BTreeMap::<&str, (u64, u64)>::new();
     for prefix in names(&store.root().join("objects"), "")? {
         for sha256 in names(&store.root().join("objects").join(prefix), "")? {
-            let size = fs::metadata(store.object(&sha256)).map_err(|e| format!("object {sha256}: {e}"))?.len();
+            let size = size(&store.object(&sha256))?;
             let root = named.get(sha256.as_str()).filter(|_| !reached.contains(&sha256));
             if let Some(why) = root {
                 let (objects, bytes) = only_named.entry(why).or_default();
@@ -275,11 +275,17 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
         plan.kept.push(Kept { entry, bytes, because: vec![why.into()] });
         (plan.keep_copies, plan.keep_bytes) = (copies, plan.keep_bytes + bytes);
     }
-    for name in names(&store.root().join("partial"), "")? {
-        let path = store.partial(&name);
-        plan.partial_bytes += size(&path)?;
-    }
+    plan.partial_bytes = unfinished(store)?.iter().map(|path| crate::store::disk_bytes(path)).sum();
     Ok(plan)
+}
+
+/// The entries of `partial/` and of the work folder.
+fn unfinished(store: &Store) -> Result<Vec<PathBuf>, String> {
+    let mut paths = Vec::new();
+    for folder in [store.root().join("partial").as_path(), store.work_folder()] {
+        paths.extend(names(folder, "")?.into_iter().map(|name| folder.join(name)));
+    }
+    Ok(paths)
 }
 
 /// The size of the files below `path`, without following links.
@@ -324,8 +330,7 @@ pub fn apply(store: &Store, roots: &Roots, confirmed: &Plan) -> Result<Option<Pl
         fs::remove_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     // No fetch or step writes there while the collection holds the store alone.
-    for name in names(&store.root().join("partial"), "")? {
-        let path = store.partial(&name);
+    for path in unfinished(store)? {
         match fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.is_dir() {
             true => fs::remove_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?,
             false => remove(&path)?,
@@ -363,7 +368,9 @@ pub fn objects_text(objects: u64) -> String {
 }
 
 fn remove(path: &Path) -> Result<(), String> {
-    // Windows refuses to delete a read-only file.
+    // Windows refuses to delete a read-only file. Elsewhere this is skipped: it would make the
+    // archive file of a linked object writable.
+    #[cfg(windows)]
     if let Ok(metadata) = fs::metadata(path) {
         let mut permissions = metadata.permissions();
         #[allow(clippy::permissions_set_readonly_false)]
@@ -521,6 +528,7 @@ mod tests {
             wall_ms: 0,
             cpu_ms: None,
             peak_rss_bytes: None,
+            work_bytes: None,
             own_process: true,
             bytes_in: 0,
             bytes_out: 0,
@@ -684,6 +692,51 @@ mod tests {
         assert_eq!((plan.remove_bytes, plan.keep_bytes), (3, 3));
         apply(&store, &roots, &plan).unwrap().unwrap();
         assert!(store.unpacked("aa").is_dir() && !store.unpacked("bb").exists());
+    }
+
+    #[test]
+    fn a_collection_deletes_the_work_of_its_own_store_and_not_of_another_in_the_same_work_folder() {
+        let scratch = Scratch::new("gc-work");
+        let [a, b] = ["a", "b"].map(|name| {
+            fs::create_dir_all(scratch.0.join(name)).unwrap();
+            Store::at(scratch.0.join(name)).with_work(scratch.0.join("work"))
+        });
+        for store in [&a, &b] {
+            fs::create_dir_all(store.work("key")).unwrap();
+            fs::write(store.work("key").join("spill"), b"work").unwrap();
+        }
+        let plan = plan(&a, &Roots::default()).unwrap();
+        apply(&a, &Roots::default(), &plan).unwrap().unwrap();
+        assert!(!a.work("key").exists());
+        assert_eq!(fs::read(b.work("key").join("spill")).unwrap(), b"work");
+    }
+
+    #[test]
+    fn a_collection_deletes_a_linked_object_and_leaves_its_archive_file_whole_and_read_only() {
+        let scratch = Scratch::new("gc-linked");
+        let store = Store::at(scratch.0.join("store"));
+        let (hard, soft) = (scratch.0.join("archive/hard"), scratch.0.join("archive/soft"));
+        write_atomic(&hard, b"hard").unwrap();
+        let part = store.partial("hard.archive");
+        fs::create_dir_all(part.parent().unwrap()).unwrap();
+        crate::store::link_archived(&hard, &part).unwrap();
+        store.insert(&part, &sha256_hex(b"hard")).unwrap();
+        write_atomic(&soft, b"soft").unwrap();
+        let mut permissions = fs::metadata(&soft).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&soft, permissions).unwrap();
+        let link = store.object(&sha256_hex(b"soft"));
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&soft, &link).unwrap();
+
+        let plan = plan(&store, &Roots::default()).unwrap();
+        assert_eq!(plan.remove_bytes, 4 + soft.as_os_str().len() as u64, "a symbolic link counts its own size");
+        apply(&store, &Roots::default(), &plan).unwrap().unwrap();
+        for (file, bytes) in [(&hard, b"hard"), (&soft, b"soft")] {
+            assert!(fs::symlink_metadata(store.object(&sha256_hex(bytes))).is_err());
+            assert_eq!(fs::read(file).unwrap(), bytes);
+            assert!(fs::metadata(file).unwrap().permissions().readonly(), "{}", file.display());
+        }
     }
 
     #[test]
