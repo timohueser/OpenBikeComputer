@@ -1,0 +1,6 @@
+name = "TrailView nw-iberia: Sanabria"
+kind = "box"
+# west, south, east, north
+box = [-7.25, 41.72, -6.45, 42.33]
+countries = ["ES", "PT"]
+time_zone = "Europe/Madrid"
