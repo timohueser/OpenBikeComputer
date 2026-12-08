@@ -35,7 +35,8 @@ const FOOT_M: f32 = 1.5;
 const FACE_PLANT_M: f32 = 3.0;
 // The coarsest octave: blocks of 2^6 times the finest, 26 m at 48° N.
 const TOP_OCTAVE: u32 = 6u;
-// A bed's thickness in widths of its blocks, and how far a bed begins off its place, in beds: 0 for beds of one thickness.
+// A bed's thickness in widths of its blocks, and the span about its place within which a bed begins, in beds: 0 for
+// beds of one thickness, and below 1, so that the beds keep their order (bed_at).
 const BED: f32 = 0.64;
 const UNEVEN: f32 = 0.7;
 // How far a bed stands upright: 1 for a wall with a ledge on top.
