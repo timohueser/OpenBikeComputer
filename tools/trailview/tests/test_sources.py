@@ -102,19 +102,25 @@ class CombineTest(unittest.TestCase):
         self.assertEqual(sources.combine(out, np.full(3, berries, np.uint8), "refine", fine).tolist(),
                          [M["arable"], M["forest"], M["grassland"]])
 
-    def test_a_mappers_rock_outranks_the_plants_of_every_map_where_the_satellite_sees_bare_ground_but_not_water_farmland_or_a_maps_own_rock(self):
+    def test_a_mappers_rock_outranks_the_plants_of_every_map_where_no_lit_look_sees_plants_but_not_water_farmland_or_a_maps_own_rock(self):
         def read_osm(path, legends, bounds, cliffs):
-            return [lambda tile, legend=legend: np.full(7, legend({"natural": "bare_rock"}), np.uint8) for legend in legends], []
+            return [lambda tile, legend=legend: np.full(8, legend({"natural": "bare_rock"}), np.uint8) for legend in legends], []
 
         with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
                 mock.patch.object(sources, "read_osm", side_effect=read_osm):
             steps = sources.chain("material", GROUND, VOCABULARY, {}.get, [-9, 37, -8, 38], "osm.pbf")
-        cover = np.array([M[k] for k in ("needleleaf-forest", "scrub", "inland-water", "arable", "scree", "built-up", "broadleaf-forest")], np.uint8)
-        # The year's highest NDVI codes: 0.1, bare, but 0.8 under the last texel's canopy.
-        most = np.array([141] * 6 + [230], np.uint8)
+        cover = np.array([M[k] for k in ("needleleaf-forest", "scrub", "inland-water", "arable", "scree", "built-up", "broadleaf-forest",
+                                         "needleleaf-forest")], np.uint8)
+        # Summer sees grey ground at NDVI 0.1, but a canopy at 0.8 on the seventh texel. Winter sees the last
+        # texel black, in terrain shadow, where the NDVI code is 255.
+        summer = np.array([[150, 150, 150, 141]] * 6 + [[60, 90, 50, 230], [150, 150, 150, 141]], np.uint8)
+        winter = np.array([[150, 150, 150, 141]] * 7 + [[0, 0, 0, 255]], np.uint8)
+        quarters = {1: winter, 3: summer}
+        most = np.max([q[..., 3] for q in quarters.values()], axis=0)
         for step in steps:
-            cover = step(cover, sources.Tile(tiles.transform(13, 0, 0), 10, None, most, None))
-        self.assertEqual(cover.tolist(), [M[k] for k in ("bare-rock", "bare-rock", "inland-water", "arable", "scree", "built-up", "broadleaf-forest")])
+            cover = step(cover, sources.Tile(tiles.transform(13, 0, 0), 10, quarters, most, None))
+        self.assertEqual(cover.tolist(), [M[k] for k in ("bare-rock", "bare-rock", "inland-water", "arable", "scree", "built-up", "broadleaf-forest",
+                                                          "bare-rock")])
 
     def test_the_osm_file_gives_the_named_areas_and_the_cliffs_that_meet_the_box(self):
         import osmium

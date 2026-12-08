@@ -539,14 +539,17 @@ def read_osm(path, legends, bounds, cliffs):
 
 class Bare:
     """An entry with `bare`: its step changes a texel only where the satellite sees bare ground there, not
-    where the year's highest NDVI reaches the top of the barren ramp. A mapped rock area is drawn coarser
-    than its rock, and the steep slope beside a cliff line may be under a closed canopy."""
+    where the NDVI of a lit look of the year reaches the top of the barren ramp. A mapped rock area is drawn
+    coarser than its rock, and the steep slope beside a cliff line may be under a closed canopy. A look into
+    deep terrain shadow is no reading: its red band reads nothing, so its NDVI is near 1."""
 
     def __init__(self, step):
         self.step = step
 
     def __call__(self, out, tile):
-        plants = (tile.most > colour.SNOW_MARK) & (colour.ndvi(tile.most) >= colour.BARREN_RAMP[1])
+        looks = np.stack(list(tile.quarters.values()))
+        lit = (looks[..., 3] > colour.SNOW_MARK) & (((looks[..., :3] / 255.0) ** 2.2).mean(axis=-1) >= colour.DARK)
+        plants = (lit & (colour.ndvi(looks[..., 3]) >= colour.BARREN_RAMP[1])).any(axis=0)
         return np.where(plants, out, self.step(out, tile))
 
 
