@@ -103,17 +103,37 @@ class CombineTest(unittest.TestCase):
                          [M["arable"], M["forest"], M["grassland"]])
 
     def test_a_mappers_rock_outranks_the_plants_of_every_map_but_not_water_farmland_or_a_maps_own_rock(self):
-        def osm_polygons(path, legends):
-            return [lambda tile, legend=legend: np.full(6, legend({"natural": "bare_rock"}), np.uint8) for legend in legends]
+        def read_osm(path, legends, bounds, cliffs):
+            return [lambda tile, legend=legend: np.full(6, legend({"natural": "bare_rock"}), np.uint8) for legend in legends], []
 
         with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
-                mock.patch.object(sources, "osm_polygons", side_effect=osm_polygons), \
-                mock.patch.object(sources, "osm_cliffs", return_value=[]):
+                mock.patch.object(sources, "read_osm", side_effect=read_osm):
             steps = sources.chain("material", GROUND, VOCABULARY, {}.get, [-9, 37, -8, 38], "osm.pbf")
         cover = np.array([M[k] for k in ("needleleaf-forest", "scrub", "inland-water", "arable", "scree", "built-up")], np.uint8)
         for step in steps:
             cover = step(cover, sources.Tile(tiles.transform(13, 0, 0), 10, None, None, None))
         self.assertEqual(cover.tolist(), [M[k] for k in ("bare-rock", "bare-rock", "inland-water", "arable", "scree", "built-up")])
+
+    def test_one_pass_over_the_osm_file_gives_the_named_areas_and_the_cliffs_that_meet_the_box(self):
+        import osmium
+
+        nodes = {1: (7.0, 45.0), 2: (7.01, 45.0), 3: (7.01, 45.01), 4: (7.0, 45.01),
+                 5: (9.0, 45.0), 6: (9.01, 45.0), 7: (9.01, 45.01), 8: (9.0, 45.01)}
+        ways = {10: ([1, 2, 3, 4, 1], {"natural": "scree"}), 11: ([5, 6, 7, 8, 5], {"natural": "scree"}),
+                12: ([1, 3], {"natural": "cliff", "height": "12 m"}), 13: ([5, 7], {"natural": "cliff"}),
+                14: ([2, 4], {"highway": "path"})}
+        legend = sources.Legend({"match": "tags", "classes": [[{"natural": "scree"}, "scree"]]}, M)
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "osm"
+            with osmium.SimpleWriter(osmium.io.File(str(path), "pbf")) as writer:
+                for id, location in nodes.items():
+                    writer.add_node(osmium.osm.mutable.Node(id=id, location=location))
+                for id, (refs, tags) in ways.items():
+                    writer.add_way(osmium.osm.mutable.Way(id=id, nodes=refs, tags=tags))
+            (scree,), cliffs = sources.read_osm(path, [legend], [6.9, 44.9, 7.1, 45.1], True)
+        self.assertEqual(scree.codes, [M["scree"]])
+        self.assertEqual([height for _, height in cliffs], [12.0])
+        self.assertAlmostEqual(shapely.bounds(cliffs[0][0])[0], float(sources.mercator_m(7.0, 45.0)[0]), places=3)
 
     def test_the_steep_ground_on_either_side_of_a_cliff_line_is_rock_and_the_gentle_and_far_ground_keeps_its_cover(self):
         entry = next(entry for entry in GROUND["material"]["sources"] if entry.get("rule") == "cliff-face")

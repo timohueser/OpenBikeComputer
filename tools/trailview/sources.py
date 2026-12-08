@@ -488,49 +488,51 @@ def municipal_boundary_li(files, scratch):
     return shapely.transform(shapely.union_all(shapely.make_valid(polygons)), to_tiles.transform, interleaved=False)
 
 
-def osm_polygons(path, legends):
-    """The OSM areas of the file that each legend names: one Polygons per legend."""
+def read_osm(path, legends, bounds, cliffs):
+    """What the OSM file holds within `bounds`: the areas that each legend names, one Polygons per
+    legend, and with `cliffs` the `natural=cliff` ways [(line in EPSG:3857, its `height` in metres or
+    None)]. One pass: a pass holds the location of every node of the file, gigabytes for the extract of
+    a few regions, and the extract reaches far beyond the box."""
     import osmium
     import shapely
 
-    found = [[] for _ in legends]
+    found, lines = [[] for _ in legends], []
+    box = shapely.box(*bounds)
+    to_m = lambda xy: np.stack(mercator_m(xy[:, 0], xy[:, 1]), axis=-1)
     keys = sorted({key for legend in legends for tags, _ in legend.classes for key in tags})
     factory = osmium.geom.WKBFactory()
     # A store object has no file extension that names its format.
-    osm = osmium.io.File(str(path), "pbf")
-    for area in osmium.FileProcessor(osm).with_areas(osmium.filter.KeyFilter(*keys)).with_filter(
-            osmium.filter.EntityFilter(osmium.osm.AREA)):
-        tags = dict(area.tags)
+    osm = osmium.FileProcessor(osmium.io.File(str(path), "pbf")).with_locations()
+    if keys:
+        osm = osm.with_areas(osmium.filter.KeyFilter(*keys))
+    kinds = osmium.osm.AREA | osmium.osm.WAY if cliffs else osmium.osm.AREA
+    cliff = osmium.filter.TagFilter(("natural", "cliff")).enable_for(osmium.osm.WAY)
+    for item in osm.with_filter(osmium.filter.EntityFilter(kinds)).with_filter(cliff):
+        if item.is_way():
+            try:
+                points = [(node.lon, node.lat) for node in item.nodes]
+            except osmium.InvalidLocationError:
+                continue
+            if len(points) < 2 or not shapely.intersects(line := shapely.linestrings(points), box):
+                continue
+            height = re.match(r"\s*(\d+(?:\.\d+)?)\s*(m)?\s*$", item.tags.get("height", ""))
+            lines.append((shapely.transform(line, to_m), height and float(height[1])))
+            continue
+        tags = dict(item.tags)
         codes = [legend(tags) for legend in legends]
         if not any(codes):
             continue
         try:
-            geometry = shapely.from_wkb(factory.create_multipolygon(area))
+            geometry = shapely.from_wkb(factory.create_multipolygon(item))
         except RuntimeError:
             continue
-        geometry = shapely.transform(geometry, lambda xy: np.stack(mercator_m(xy[:, 0], xy[:, 1]), axis=-1))
+        if not shapely.intersects(geometry, box):
+            continue
+        geometry = shapely.transform(geometry, to_m)
         for code, out in zip(codes, found):
             if code:
                 out.append((geometry, code))
-    return [Polygons(polygons) for polygons in found]
-
-
-def osm_cliffs(path):
-    """The `natural=cliff` ways of the OSM file: (line in EPSG:3857, its `height` in metres or None)."""
-    import osmium
-    import shapely
-
-    lines = []
-    ways = osmium.FileProcessor(osmium.io.File(str(path), "pbf")).with_locations()
-    for way in ways.with_filter(osmium.filter.TagFilter(("natural", "cliff"))).with_filter(osmium.filter.EntityFilter(osmium.osm.WAY)):
-        try:
-            lon, lat = np.array([(node.lon, node.lat) for node in way.nodes]).T
-        except osmium.InvalidLocationError:
-            continue
-        height = re.match(r"\s*(\d+(?:\.\d+)?)\s*(m)?\s*$", way.tags.get("height", ""))
-        if len(lon) > 1:
-            lines.append((shapely.linestrings(np.stack(mercator_m(lon, lat), axis=-1)), height and float(height[1])))
-    return lines
+    return [Polygons(polygons) for polygons in found], lines
 
 
 class CliffFace:
@@ -716,7 +718,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
     fine, keep = refinements(spec["refines"], codes), [vocabulary.water] if layer == "material" else []
     entries = [entry for entry in spec["sources"] if (osm if entry["source"] == "osm-planet" else files(entry["source"]) is not None)]
     on_osm = [Legend(entry["legend"], codes) for entry in entries if entry.get("protocol") == "osm"]
-    burnt = iter(osm_polygons(osm, on_osm) if on_osm else [])
+    cliffs = any(entry.get("rule") == "cliff-face" for entry in entries)
+    burnt, cliff_lines = read_osm(osm, on_osm, bounds, cliffs) if on_osm or cliffs else ([], [])
+    burnt = iter(burnt)
     steps, scratch = [], tempfile.mkdtemp(prefix="ground-")
     surveys = {}
     masks = {}
@@ -726,7 +730,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             steps.append(Heath(entry, vocabulary))
             continue
         if entry.get("rule") == "cliff-face":
-            steps.append(CliffFace(entry, vocabulary, osm_cliffs(osm)))
+            steps.append(CliffFace(entry, vocabulary, cliff_lines))
             continue
         survey = entry.get("survey")
         surface = survey == "egt-surface" or (layer == "lithology" and any(name == "unknown" for _, name in entry["legend"]["classes"]))
