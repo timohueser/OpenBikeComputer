@@ -4,5 +4,39 @@
  "extends": "world",
  "leaf": "mixed",
  "pack": "nw-iberia",
- "about": "A ring of granite, slate and quartzite mountains around the northern Meseta, from the Ourense and León ranges, Sanabria, El Bierzo and the Trás-os-Montes plateau over the Sierra de la Demanda to the Sistema Central from the Serra da Estrela to Gredos, with outliers in the Villuercas, the Montes de Toledo and São Mamede: Pyrenean oak and chestnut woods, pine plantations and broom and heather heath on rounded ridges, hay meadows with ash and poplar in the valleys, glacial lakes and granite cirques on the high summits, and stone villages under slate or tile roofs. No split: the ring has no coast and no island side, and one haze, weather and grade fit it; its wetter north-west, its summer-dry south and its snowy cirques differ in Sentinel-2 colour, the seasonal ramps, the barren rule and the snowline, the tree bands carry oak and chestnut below pine, birch, broom and juniper, rock colour follows the lithology, and the house style goes by subdivision."
+ "about": "A ring of granite, slate and quartzite mountains around the northern Meseta, from the Ourense and León ranges, Sanabria, El Bierzo and the Trás-os-Montes plateau over the Sierra de la Demanda to the Sistema Central from the Serra da Estrela to Gredos, with outliers in the Villuercas, the Montes de Toledo and São Mamede: Pyrenean oak and chestnut woods, pine plantations and broom and heather heath on rounded ridges, hay meadows with ash and poplar in the valleys, glacial lakes and granite cirques on the high summits, and stone villages under slate or tile roofs. No split: the ring has no coast and no island side, and one haze, weather and grade fit it; its wetter north-west, its summer-dry south and its snowy cirques differ in Sentinel-2 colour, the seasonal ramps, the barren rule and the snowline, the tree bands carry oak and chestnut below pine, birch, broom and juniper, rock colour follows the lithology, and the house style goes by subdivision.",
+ "look": {
+  "hazeKm": 24,
+  "ramps": {
+   "grass": {
+    "winter": ["#8a7e5e", "#7c7a56", "#6c7250"],
+    "spring": ["#9a9a5e", "#7e8c4e", "#667c42"],
+    "summer": ["#b4a478", "#94925e", "#6e7c44"],
+    "autumn": ["#a8946a", "#8e8a5c", "#6e7a48"]
+   },
+   "shrub": {
+    "winter": ["#6e6050", "#5c5546", "#4a4a3a"],
+    "spring": ["#7c765a", "#646848", "#4c5a38"],
+    "summer": ["#7c765a", "#646848", "#4c5a38"],
+    "autumn": ["#7a6c54", "#625e46", "#4c5238"]
+   }
+  },
+  "rock": "#a8a094",
+  "snap": 0.3,
+  "weather": {
+   "sunny": { "zenith": "#2a5cb8", "horizon": "#a8c4e2", "grey": 0.85 }
+  },
+  "lithology": {
+   "granite": { "colour": "#b0a89c" },
+   "quartzite": { "colour": "#bfb9ae" },
+   "schist-slate-shale": { "colour": "#6e6a66" },
+   "conglomerate": { "colour": "#b87a50" }
+  },
+  "cliff": "#8a847a",
+  "grade": {
+   "shadow": [0.012, -0.008, 0.012],
+   "light": [0.01, 0.004, -0.008],
+   "saturation": 0.85
+  }
+ }
 }
