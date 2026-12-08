@@ -1,10 +1,11 @@
 /**
- * The habit of each lithology: how its rock breaks on a face, as an index into HABITS of faces.wgsl. The ground's
+ * The habit of each lithology: how its rock breaks on a face, as an index into HABITS of settings.wgsl. The ground's
  * rules carry it to the GPU beside the lithology's hardness (ground/rules.ts).
  */
 const HABITS = ['bedded', 'massive', 'flaky', 'columnar', 'soft', 'chalk'] as const;
 
-const HABIT_OF: Partial<Record<string, (typeof HABITS)[number]>> = {
+/** The lithologies of `materials.json` whose rock does not break in beds. */
+export const HABIT_OF: Partial<Record<string, (typeof HABITS)[number]>> = {
     granite: 'massive',
     'schist-slate-shale': 'flaky',
     'basalt-lava': 'columnar', 'felsic-lava': 'columnar', 'lava-flow': 'columnar', dolerite: 'columnar',

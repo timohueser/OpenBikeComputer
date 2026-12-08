@@ -91,8 +91,6 @@ export interface Stats {
     ground: GroundStats;
     houses: HouseStats;
     instances: InstanceStats;
-    /** The rock face patches of the last frame read (the prototype). */
-    faces: number;
     /** The ground plan. */
     plan: PlanStats;
 }
@@ -306,7 +304,7 @@ export class TrailView {
         return {
             adapter: gpu.adapter, gpu: { ...times.ms }, timed: times.tag, cpu: this.cpu, pools: new Map(gpu.pools),
             requests: pages.requests + ground.requests + forest.requests, bytes: pages.bytes + ground.bytes + forest.bytes, failed: pages.failed + ground.failed + forest.failed + this.terrain.failed,
-            drawn: this.drawn, scale: this.scaleNow, resident: terrain.resident.stored + terrain.resident.synth, recoveries: this.recoveries, terrain, ground, houses: this.houses.stats, instances: this.instances.stats, faces: this.rockFaces.patches,
+            drawn: this.drawn, scale: this.scaleNow, resident: terrain.resident.stored + terrain.resident.synth, recoveries: this.recoveries, terrain, ground, houses: this.houses.stats, instances: this.instances.stats,
             plan: this.terrain.plan.stats,
         };
     }

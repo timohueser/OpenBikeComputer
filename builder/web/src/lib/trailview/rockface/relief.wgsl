@@ -33,6 +33,35 @@ const JOINT_LEAST: f32 = 0.05;
 const FOOT_M: f32 = 1.5;
 // A plant on a face stands no taller than this: a tree that roots in a wall is a stunted one.
 const FACE_PLANT_M: f32 = 3.0;
+// The coarsest octave: blocks of 2^6 times the finest, 26 m at 48° N.
+const TOP_OCTAVE: u32 = 6u;
+// A bed's thickness in widths of its blocks, and how far a bed begins off its place, in beds: 0 for beds of one thickness.
+const BED: f32 = 0.64;
+const UNEVEN: f32 = 0.7;
+// How far a bed stands upright: 1 for a wall with a ledge on top.
+const TERRACE: f32 = 0.12;
+// How far a block stands out at most, in widths.
+const STAND: f32 = 0.3;
+// How far the face stands off the ground under it, in widths of the finest block that draws.
+const STAND_OFF: f32 = 0.15;
+// How far a joint between two blocks stands past its place at most, in widths, and the share of a block's width,
+// to each side of a joint, over which two blocks meet in a slope, at the most: RAGGED and twice BEVEL are at most 1.
+const RAGGED: f32 = 0.3;
+const BEVEL: f32 = 0.2;
+// The rows of vertices up a bed from which the bed forms; it is whole at twice as many.
+const ROWS: f32 = 4.0;
+// How steep a block's face rises from the foot of its bed, as a share of upright: past 1 it hangs over.
+const LEAN: f32 = 1.0;
+// How fast a bed's ledge falls back to the bed above: the metres that the rock stands out less per metre of the map.
+const TREAD: f32 = 2.0;
+// The share of its distance from the eye that rock stands out at most.
+const CLEAR_SHARE: f32 = 0.4;
+// The rise per metre of the ground at TALL_LEVEL from which a block of the first wide octave forms; a block twice as
+// wide needs ground 2^TALLER times as steep.
+const TALL: f32 = 0.3;
+const TALLER: f32 = 0.85;
+// How far the rock's strata rise and fall along a wall, in metres (dip).
+const WAVY_M: f32 = 7.0;
 
 // The ground at whole units at a level: its height and its rise per metre east and north.
 fn ground_rise(u: vec2i, top: u32) -> vec3f {
@@ -83,7 +112,7 @@ fn drawn_at(u: vec2i, lambda: f32) -> f32 {
 
 // Where bed `i` of an octave begins, in beds: each begins a little off its place, so the beds differ in thickness.
 fn bed_from(i: f32, j: u32) -> f32 {
-    return i + faces.uneven * (unit_float(mix_bits(bitcast<u32>(i32(i)) * 0x9e3779b9u + j)) - 0.5);
+    return i + UNEVEN * (unit_float(mix_bits(bitcast<u32>(i32(i)) * 0x9e3779b9u + j)) - 0.5);
 }
 
 // The hash of a cell of a lattice with a salt that is itself a hash.
@@ -91,26 +120,26 @@ fn cell_bits(c: vec2i, salt: u32) -> u32 {
     return mix_bits(u32(c.x) ^ mix_bits(u32(c.y) ^ salt));
 }
 
-// The octave whose beds of `bed` have `rows` vertices up them, where the altitude changes `rise` metres from one
+// The octave whose beds have ROWS vertices up them, where the altitude changes `rise` metres from one
 // vertex to the next: a steep wall has few vertices up a bed.
 fn octave_ahead(rise: f32) -> f32 {
-    return log2(faces.bed * f32(1 << faces.shift) * surface.unit / (faces.rows * max(rise, 1e-4)));
+    return log2(BED * f32(1 << faces.shift) * surface.unit / (ROWS * max(rise, 1e-4)));
 }
 
 // The rock's strata rise and fall along a wall, as folded beds do: how far they lie below their level places at whole
 // units, in metres (z), and how that changes per metre of LOD space (xy). Two waves of 130 m and 180 m, of whole
-// units, so the strata lie the same at every distance; they dip by up to 0.04 per metre of `wavy`.
+// units, so the strata lie the same at every distance; they dip by up to 0.04 per metre of WAVY_M.
 fn dip(u: vec2i) -> vec3f {
     let turn = 6.2831853 / 16384.0;
     let a = f32(u32(3 * u.x + u.y) & 16383u) * turn;
     let b = f32(u32(2 * u.y - u.x) & 16383u) * turn + 1.3;
-    let per = 0.5 * faces.wavy * turn / surface.unit;
-    return vec3f(per * (cos(a) * vec2f(3.0, -1.0) + cos(b) * vec2f(-1.0, -2.0)), 0.5 * faces.wavy * (sin(a) + sin(b)));
+    let per = 0.5 * WAVY_M * turn / surface.unit;
+    return vec3f(per * (cos(a) * vec2f(3.0, -1.0) + cos(b) * vec2f(-1.0, -2.0)), 0.5 * WAVY_M * (sin(a) + sin(b)));
 }
 
 // One axis of a bed's lattice of blocks, for a point at `f` (0 to 1) of cell `i` of `cells` that repeat: its block,
 // the side of the joint that it lies near (0 away from both) and the share of its own block there. A joint stands up
-// to `ragged` past its place; within `bevel` of a joint, a share of the block's width, the two blocks meet in a slope.
+// to RAGGED past its place; within `bevel` of a joint, a share of the block's width, the two blocks meet in a slope.
 struct Span {
     cell: i32,
     side: i32,
@@ -118,7 +147,7 @@ struct Span {
 }
 
 fn span_of(i: i32, f: f32, salt: u32, cells: i32, bevel: f32) -> Span {
-    let joint = faces.ragged * unit_float(mix_bits(u32(i) ^ salt));
+    let joint = RAGGED * unit_float(mix_bits(u32(i) ^ salt));
     let wide = 2.0 * bevel;
     if (f < joint) {
         return Span((i + cells - 1) % cells, 1, min(0.5 + (joint - f) / wide, 1.0));
@@ -127,7 +156,7 @@ fn span_of(i: i32, f: f32, salt: u32, cells: i32, bevel: f32) -> Span {
         return Span(i, -1, 0.5 + (f - joint) / wide);
     }
     if (1.0 - f < bevel) {
-        let next = faces.ragged * unit_float(mix_bits(u32((i + 1) % cells) ^ salt));
+        let next = RAGGED * unit_float(mix_bits(u32((i + 1) % cells) ^ salt));
         return Span(i, 1, min(0.5 + (1.0 - f + next) / wide, 1.0));
     }
     return Span(i, 0, 1.0);
@@ -171,7 +200,7 @@ fn block_at(foot: vec2i, shift: u32, h: u32, bevel: f32) -> vec2f {
 }
 
 // An octave of the relief for a kind of rock: the width of its blocks, the thickness of its beds and the most that
-// a block stands out, in metres; how far a bed stands upright; its beds' thickness as a share of `bed`.
+// a block stands out, in metres; how far a bed stands upright; its beds' thickness as a share of BED.
 struct Octave {
     width: f32,
     thick: f32,
@@ -183,24 +212,24 @@ struct Octave {
 fn octave_of(j: u32, habit: Habit) -> Octave {
     let width = f32(1 << (faces.shift + j)) * surface.unit;
     let beds = select(habit.beds.x, habit.beds.y, j >= WIDE_OCTAVE);
-    return Octave(width, faces.bed * beds * width, faces.stand * habit.stand * exp2(habit.slant * (f32(j) - 3.0) - faces.fall * f32(j)) * width,
-        faces.terrace * select(habit.terraces.x, habit.terraces.y, j >= WIDE_OCTAVE), beds);
+    return Octave(width, BED * beds * width, STAND * habit.stand * exp2(habit.slant * (f32(j) - 3.0)) * width,
+        TERRACE * select(habit.terraces.x, habit.terraces.y, j >= WIDE_OCTAVE), beds);
 }
 
 // How far octave j forms at a point. x: the share of its relief there. An octave comes in as the mesh grows fine
 // enough for its blocks (`octave`); a block forms where it lies farther off than twice its width, whole from four
 // times, so no block looms over the eye; a wide octave forms only on a wall that is high enough for its blocks, where
-// the ground is steep at their own scale, by `tall`, the rise per metre of the ground at TALL_LEVEL. y and z: how far
+// the ground is steep at their own scale, by `tall`, the rise per metre of the ground at TALL_LEVEL (TALL). y and z: how far
 // the mesh can form its beds and its blocks, where the rest is the octave's mean: its beds have rows of vertices
-// enough up the face (octave j from -`ahead` for beds of `bed`), and its blocks are some vertices wide, from 0 to 1 of z.
+// enough up the face (octave j from -`ahead` for beds of BED), and its blocks are some vertices wide, from 0 to 1 of z.
 fn forms(j: u32, o: Octave, octave: f32, ahead: f32, tall: f32, far: f32) -> vec3f {
     var high = 1.0;
     if (j >= WIDE_OCTAVE) {
-        let need = faces.tall * exp2(faces.taller * f32(j - WIDE_OCTAVE));
+        let need = TALL * exp2(TALLER * f32(j - WIDE_OCTAVE));
         high = smoothstep(need, 1.7 * need, tall);
     }
     let seen = smoothstep(2.0 * o.width, 4.0 * o.width, far);
-    return vec3f(high * seen * clamp(f32(j) + 1.0 - octave, 0.0, 1.0), clamp(f32(j) + ahead + log2(o.beds), 0.0, 1.0), f32(j) - octave + faces.crisp);
+    return vec3f(high * seen * clamp(f32(j) + 1.0 - octave, 0.0, 1.0), clamp(f32(j) + ahead + log2(o.beds), 0.0, 1.0), f32(j) - octave);
 }
 
 // The bed of an octave at a point, along the point's fall line: the metres on the map from the bed's foot to the
@@ -236,10 +265,10 @@ fn bed_at(u: vec2i, z: f32, steep: f32, way: vec2f, j: u32, o: Octave, blocks: f
     return Bed(above, (bed_from(n + 1.0, j) - bed) * o.thick / steep, o.out * broken * block.x, o.terrace * sheer * block.y);
 }
 
-// How far a bed stands out at its point. It rises from its foot no steeper than `lean` of upright, so no block hangs
-// over the bed below, and falls back to the foot of the bed above by `tread` per metre: its ledge.
+// How far a bed stands out at its point. It rises from its foot no steeper than LEAN of upright, so no block hangs
+// over the bed below, and falls back to the foot of the bed above by TREAD per metre: its ledge.
 fn bed_stands(b: Bed) -> f32 {
-    return min(min(b.rise * b.above + b.block, faces.lean * b.above), faces.tread * b.below);
+    return min(min(b.rise * b.above + b.block, LEAN * b.above), TREAD * b.below);
 }
 
 // How far the rock stands out of the ground at whole units and an altitude of the strata, in metres along `way`, the way the face
@@ -248,7 +277,7 @@ fn bed_stands(b: Bed) -> f32 {
 // stand out.
 fn relief(u: vec2i, z: f32, steep: f32, way: vec2f, octave: f32, ahead: f32, habit: Habit, tall: f32, far: f32) -> f32 {
     var push = 0.0;
-    for (var j = u32(max(floor(octave), 0.0)); j <= faces.top; j++) {
+    for (var j = u32(max(floor(octave), 0.0)); j <= TOP_OCTAVE; j++) {
         let o = octave_of(j, habit);
         let f = forms(j, o, octave, ahead, tall, far);
         if (f.x <= 0.0) {
@@ -258,7 +287,7 @@ fn relief(u: vec2i, z: f32, steep: f32, way: vec2f, octave: f32, ahead: f32, hab
         if (f.y > 0.0) {
             // A joint is as steep as the mesh can draw it: two of its steps wide at the least, so the blocks of a wide
             // octave have edges, and those of the finest meet in a slope.
-            let bevel = clamp(exp2(octave - f32(j) - 2.0), JOINT_LEAST, faces.bevel);
+            let bevel = clamp(exp2(octave - f32(j) - 2.0), JOINT_LEAST, BEVEL);
             stood = mix(stood, bed_stands(bed_at(u, z, steep, way, j, o, f.z, bevel)), f.y);
         }
         push += f.x * stood;
@@ -295,7 +324,7 @@ fn stood_out(u: vec2i, s: vec2f, g: vec3f, metres: f32, lambda: f32, d: f32, wei
     let own = vec2f(g.y, -g.z) / metres;
     let lean = select(own, broad, dot(broad, broad) > 1e-4);
     let way = -lean / max(length(lean), 1e-4);
-    let steep = max(length(own), faces.slopes.x);
+    let steep = max(length(own), FACE_SLOPES.x);
     let tall = length(ground_rise(u, TALL_LEVEL).yz);
     let octave = log2(d / faces.reach) + 1.0;
     // The altitude changes by g.yz along a triangle's sides.
@@ -307,7 +336,7 @@ fn stood_out(u: vec2i, s: vec2f, g: vec3f, metres: f32, lambda: f32, d: f32, wei
     // The altitude of the strata at the point: of a vertex its rung, which all the vertices on it share.
     let strata = dip(u);
     var bedded = z + strata.z;
-    if (band > 0.0 && faces.snaps > 0.5) {
+    if (band > 0.0) {
         let rung = exp2(ceil(log2(max(band, 1e-3))));
         let level_z = round(bedded / rung) * rung;
         // The strata's altitude rises by `rise` per metre of LOD space.
@@ -325,14 +354,14 @@ fn stood_out(u: vec2i, s: vec2f, g: vec3f, metres: f32, lambda: f32, d: f32, wei
         }
     }
     var push = weight * (relief(at, bedded, steep, way, octave, ahead, habit, tall, d)
-        + faces.off * d / faces.reach * f32(1 << faces.shift) * surface.unit * (1.0 - 0.15 * size));
+        + STAND_OFF * d / faces.reach * f32(1 << faces.shift) * surface.unit * (1.0 - 0.15 * size));
     // Rock stands out only over a wall: where the ground that it would stand over is scree, a beach or the sea, the
     // face keeps to its ground, and no block's ledge lies on the scree as a shelf. Neither does a bank narrower than
     // FOOT_M: its few blocks would stand out of it as teeth.
     let below = ground_rise(at + vec2i(round(vec2f(way.x, -way.y) * (max(max(push, metres), FOOT_M) / surface.unit))), level);
-    push *= smoothstep(faces.slopes.x, faces.slopes.y, length(below.yz));
+    push *= smoothstep(FACE_SLOPES.x, FACE_SLOPES.y, length(below.yz));
     // No rock stands out farther than a share of its distance from the eye: the eye never stands inside a block.
-    push = min(min(push, faces.clear * d), MOST_M);
+    push = min(min(push, CLEAR_SHARE * d), MOST_M);
     // No rock stands over a road or a path. Beside a way the ground is as built: a cutting or a bank stands out by a
     // share of its distance from the way. The mask's pages reach farther than the ground draws at their level.
     let masked = max(level, MASK_LEVEL);
@@ -377,7 +406,7 @@ fn rocky(cell: vec2i, shift: u32) -> bool {
     }
     let span = f32(size) * surface.unit;
     let slope = length(vec2f(east - west, north - south)) / span;
-    if (slope < faces.slopes.x) {
+    if (slope < FACE_SLOPES.x) {
         return false;
     }
     // The texel of the ground page, unfiltered: ground_at reads the noise table, which a compute pass cannot.
@@ -428,7 +457,7 @@ fn face_at(s: vec2f, u: vec2i) -> Face {
     face.g = stepped_drawn(u, step, face.lambda);
     face.metres = f32(step) * surface.unit;
     face.size = f32(k);
-    let weight = smoothstep(faces.slopes.x, faces.slopes.y, length(face.g.yz) / face.metres) * smoothstep(NEAR_M.x, NEAR_M.y, face.d);
+    let weight = smoothstep(FACE_SLOPES.x, FACE_SLOPES.y, length(face.g.yz) / face.metres) * smoothstep(NEAR_M.x, NEAR_M.y, face.d);
     if (weight > 0.0 && rocky(u >> vec2u(shift), shift)) {
         face.weight = weight;
     }

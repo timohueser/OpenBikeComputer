@@ -73,15 +73,13 @@ async function shoot({ name, view }) {
     await idle(page);
     const file = join(values.out, `${name}.png`);
     await page.screenshot({ path: file });
-    await page.evaluate(() => window.trailView.stats());
-    await new Promise(done => setTimeout(done, 300));
     const stats = await page.evaluate(() => window.trailView.stats());
     const red = view.includes('debug=cracks') ? { redPixels: await redPixels(page) } : {};
     const audit = values.audit ? { audit: await page.evaluate(() => window.trailView.audit()) } : {};
     const plan = stats.plan ? { plan: { cells: stats.plan.cells, failed: stats.plan.failed, ready: stats.plan.ready, heap: stats.plan.heap, debugVertices: stats.plan.debugVertices, build: stats.plan.build, error: stats.plan.error } } : {};
     const records = stats.terrain?.records ? { records: stats.terrain.records } : {};
     const pieces = stats.terrain?.pieces ? { pieces: stats.terrain.pieces } : {};
-    console.log(JSON.stringify({ name, file, adapter: stats.adapter, drawn: stats.drawn, instances: stats.faces, requests: stats.requests, ...red, ...audit, ...plan, ...records, ...pieces, errors }));
+    console.log(JSON.stringify({ name, file, adapter: stats.adapter, drawn: stats.drawn, requests: stats.requests, ...red, ...audit, ...plan, ...records, ...pieces, errors }));
     await page.close();
 }
 try {

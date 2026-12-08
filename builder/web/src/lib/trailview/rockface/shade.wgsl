@@ -89,7 +89,7 @@ struct Fine {
 fn fine_of(p: vec3f, d: mat2x3f, n: vec3f, ground: vec3f, habit: Habit) -> Fine {
     // Two pictures, one twice as wide as the other, cross-fade with the distance: the detail stays a few pixels wide.
     // The finer picture spans DETAIL_FINEST_M at the least: its small faces are a hand wide, and grow on the screen from there.
-    let k = max(log2(max(length(p) * frame.pixel * faces.fine * 512.0, 1e-3)), log2(DETAIL_FINEST_M));
+    let k = max(log2(max(length(p) * frame.pixel * DETAIL_PIXELS * 512.0, 1e-3)), log2(DETAIL_FINEST_M));
     let near = exp2(floor(k));
     // Most pixels read one picture (DETAIL_FADE).
     let share = smoothstep(1.0 - DETAIL_FADE, 1.0, fract(k));
@@ -118,7 +118,7 @@ fn fine_of(p: vec3f, d: mat2x3f, n: vec3f, ground: vec3f, habit: Habit) -> Fine 
         }
     }
     // A far face keeps a share of its detail: the air between softens what stands a pixel out of a wall.
-    let kept = upright * mix(1.0, faces.far, smoothstep(7.5, 10.5, k));
+    let kept = upright * mix(1.0, DETAIL_FAR, smoothstep(7.5, 10.5, k));
     slope *= kept;
     rest *= kept;
     return Fine(slope - n * dot(slope, n), 1.0 + rest.x, rest.y);
@@ -151,9 +151,6 @@ fn face_colour(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     var facet = cross(across, down);
     facet = normalize(select(facet, -p, lone || dot(facet, facet) < 1e-20));
     facet *= -sign(dot(facet, p));
-    if (faces.debug > 0.5) {
-        return vec4f(vec3f(0.35 + 0.3 * facet.z), 1.0);
-    }
     // Where the relief ends the mesh lies on the ground and takes the ground's own normal: it shows no seam.
     let share = select(min(4.0 * weight, 1.0), 0.0, lone);
     let under = render_normal(ground.xyz);
@@ -163,12 +160,10 @@ fn face_colour(@builtin(position) pixel: vec4f) -> @location(0) vec4f {
     // A wall that looks away from the sun shades its own ledges.
     rock_sun = smoothstep(-0.05, 0.15, dot(under, look.sun.xyz));
     rock_ground = 1.0 - share;
-    if (faces.grain + faces.hollows + faces.tones > 0.0) {
-        let habit = habit_at(s, u32(ceil(lod(s))));
-        let fine = fine_of(p, d, facet, under, habit);
-        rock_lean = faces.grain * habit.grain * share * fine.slope;
-        rock_fine = vec2f(1.0 + 2.0 * faces.tones * share * fine.tone, mix(1.0, fine.hollow, faces.hollows * habit.grain * share));
-    }
+    let habit = habit_at(s, u32(ceil(lod(s))));
+    let fine = fine_of(p, d, facet, under, habit);
+    rock_lean = GRAIN * habit.grain * share * fine.slope;
+    rock_fine = vec2f(1.0 + 2.0 * TONES * share * fine.tone, mix(1.0, fine.hollow, HOLLOW_SHADE * habit.grain * share));
     let own_normal = vec3f(lod_axes(facet.xy), facet.z);
     return vec4f(ground_colour(s, p, d, g.z, u32(ceil(lod(s))), pixel.xy, no_road(), vec4f(normalize(mix(ground.xyz, own_normal, share)), ground.w * (1.0 - share))), 1.0);
 }

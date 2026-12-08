@@ -66,7 +66,7 @@ fn place(cell: vec2i, k: u32, about: u32) {
     if (d > far_end + 1.5 * span || (k > 0u && d < 0.5 * far_end - 1.5 * span)) {
         return;
     }
-    let radius = 2.5 * span + min(reach(), faces.clear * (d + 2.5 * span));
+    let radius = 2.5 * span + min(reach(), CLEAR_SHARE * (d + 2.5 * span));
     if (!visible(p, radius + TURN * d) || hidden(p, radius)) {
         return;
     }
@@ -88,9 +88,9 @@ fn place(cell: vec2i, k: u32, about: u32) {
 }
 
 // How far a face stands out of its ground at most, in metres: the rock whose blocks stand out most (Habit). Near the
-// eye it stands out by `clear` of its distance at most (stood_out of relief.wgsl).
+// eye it stands out by CLEAR_SHARE of its distance at most (stood_out of relief.wgsl).
 fn reach() -> f32 {
-    return 1.5 * faces.stand * f32(1 << (faces.shift + faces.top)) * surface.unit;
+    return 1.5 * STAND * f32(1 << (faces.shift + TOP_OCTAVE)) * surface.unit;
 }
 
 // The blocks of 8 × 8 cells that may hold patches, and their count as the workgroups of faces_of (dispatchWorkgroupsIndirect).
@@ -136,7 +136,7 @@ fn blocks_of(@builtin(global_invocation_id) id: vec3u) {
     }
     let p = render_at(s, 0.5 * (low + high));
     let around = 8.5 * span + 0.5 * (high - low);
-    let radius = around + min(reach(), faces.clear * (length(p) + around));
+    let radius = around + min(reach(), CLEAR_SHARE * (length(p) + around));
     // The block lies nearer than the size draws: the size before it holds its ground.
     if (k > 0u && length(p) + radius < 0.5 * far_end - 1.5 * span) {
         return;
@@ -209,7 +209,7 @@ fn shape_of(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) l
     let far = length(render_at(s, g.x));
     // The relief ends a few metres before the eye: at arm's length the mesh would show its triangles, and the ground
     // is the ground there.
-    let weight = mix(mix(whole.x, whole.y, f.x), mix(whole.z, whole.w, f.x), f.y) * smoothstep(faces.slopes.x, faces.slopes.y, slope)
+    let weight = mix(mix(whole.x, whole.y, f.x), mix(whole.z, whole.w, f.x), f.y) * smoothstep(FACE_SLOPES.x, FACE_SLOPES.y, slope)
         * smoothstep(NEAR_M.x, NEAR_M.y, far);
     // The most that the altitude changes along a side of a triangle: along a diagonal.
     let band = abs(g.y) + abs(g.z);

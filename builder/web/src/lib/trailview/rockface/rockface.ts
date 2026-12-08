@@ -3,7 +3,7 @@ import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
 import { EYE, Instances, type Producer, type Surfaces } from '../instances/instances';
 import { DEPTH, sceneFormat, type Targets } from '../resolve/targets';
-import { type DEFAULTS, faceSettings, REACH_BYTE, settings, sideOf } from './settings';
+import { BUDGET, EVERY, FACES, faceSettings, facesOn, REACH_BYTE, SIDE } from './settings';
 
 /** Bytes of `Patch` and of `Shape` in patch.wgsl; the patches a frame draws at most; the cells along a patch (N). */
 const PATCH_BYTES = 16, SHAPE_BYTES = 16, PATCHES = 8192, N = 8;
@@ -19,7 +19,7 @@ interface Resources {
     shaping: GPUComputePipeline; shapingGroup: GPUBindGroup;
     mesh: GPURenderPipeline; meshGroup: GPUBindGroup;
     shade: GPURenderPipeline; frame: GPUBindGroupEntry; params: GPUBuffer;
-    args: GPUBuffer; indices: GPUBuffer; side: number;
+    args: GPUBuffer; indices: GPUBuffer;
     surface: GPUBindGroup; features: GPUBindGroup;
 }
 
@@ -27,29 +27,22 @@ interface Resources {
 export class RockFaces implements Producer {
     private resources?: Resources;
     private gpu?: Gpu;
-    private readonly settings = settings();
     /** The picture of the faces' shape, as large as the frame's targets, and the group that reads it. */
     private shaped?: { texture: GPUTexture; version: number; group: GPUBindGroup };
-    private counted = 0;
     private reading = false;
     /** The frames that `encode` saw: the patches are found anew on every second one. */
     private frames = 0;
 
-    /** The share of `reach` that the search uses: under 1 where more patches than `budget` are in view. */
+    /** The share of the reach that the search uses: under 1 where more patches than BUDGET are in view. */
     private fitted = 1;
     private stale = false;
-
-    /** The patches that the last search found. */
-    get patches(): number {
-        return this.counted;
-    }
 
     /**
      * Reads the count of the last search, and fits the reach to the budget: a view full of rock draws a coarser mesh,
      * as rock farther off does. The reach changes by a small step at a time, and rests while the count lies a little
      * under the budget.
      */
-    private fit(r: Resources, s: typeof DEFAULTS, { device }: Gpu): void {
+    private fit(r: Resources, { device }: Gpu): void {
         if (this.reading) return;
         this.reading = true;
         const buffer = device.createBuffer({ size: 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
@@ -57,7 +50,7 @@ export class RockFaces implements Producer {
         encoder.copyBufferToBuffer(r.args, 4, buffer, 0, 4);
         device.queue.submit([encoder.finish()]);
         void buffer.mapAsync(GPUMapMode.READ).then(() => {
-            this.counted = new Uint32Array(buffer.getMappedRange())[0];
+            const over = new Uint32Array(buffer.getMappedRange())[0] / BUDGET;
             buffer.destroy();
             this.reading = false;
             // The count after a change of the reach is still the old reach's.
@@ -65,16 +58,15 @@ export class RockFaces implements Producer {
                 this.stale = false;
                 return;
             }
-            const over = this.counted / s.budget;
-            if (r !== this.resources || !s.budget || !(over > 1 || (over < 0.8 && this.fitted < 1))) return;
+            if (r !== this.resources || !(over > 1 || (over < 0.8 && this.fitted < 1))) return;
             this.fitted = Math.min(1, Math.max(0.3, this.fitted * Math.min(1.4, Math.max(0.6, (0.9 / Math.max(over, 0.01)) ** 0.7))));
             this.stale = true;
-            device.queue.writeBuffer(r.params, REACH_BYTE, new Float32Array([s.reach * this.fitted]));
+            device.queue.writeBuffer(r.params, REACH_BYTE, new Float32Array([FACES.reach * this.fitted]));
         });
     }
 
     constructor(private readonly instances: Instances) {
-        if (this.settings) instances.produce(this);
+        if (facesOn()) instances.produce(this);
     }
 
     async attach(gpu: Gpu, { surface, features }: Surfaces): Promise<void> {
@@ -82,15 +74,13 @@ export class RockFaces implements Producer {
         this.frames = 0;
         this.fitted = 1;
         this.gpu = gpu;
-        const s = this.settings;
-        if (!s) return;
+        if (!facesOn()) return;
         const { device } = gpu;
         const params = gpu.once(faceSettings);
         // The reach may have fitted the budget on the device before.
-        device.queue.writeBuffer(params, REACH_BYTE, new Float32Array([s.reach]));
-        const side = sideOf(s);
-        // After the patches, every block of every size's grid at most (faces.wgsl).
-        const patches = gpu.buffer('rock face patches', (PATCHES + (side / 8 + 1) ** 2 * s.sizes) * PATCH_BYTES, GPUBufferUsage.STORAGE);
+        device.queue.writeBuffer(params, REACH_BYTE, new Float32Array([FACES.reach]));
+        // After the patches, every block of every size's grid at most (blocks_of of place.wgsl).
+        const patches = gpu.buffer('rock face patches', (PATCHES + (SIDE / 8 + 1) ** 2 * FACES.sizes) * PATCH_BYTES, GPUBufferUsage.STORAGE);
         const shapes = gpu.buffer('rock face shapes', PATCHES * (N + 1) ** 2 * SHAPE_BYTES, GPUBufferUsage.STORAGE);
         const args = gpu.buffer('rock face draw', SHAPED_BYTE + 12, GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC);
         const index: number[] = [];
@@ -106,7 +96,7 @@ export class RockFaces implements Producer {
         this.shaped = undefined;
         const [frame] = this.instances.emitResources(EYE);
         this.resources = {
-            blocks, found, place, shaping, mesh, shade, frame, params, args, indices, side, surface, features,
+            blocks, found, place, shaping, mesh, shade, frame, params, args, indices, surface, features,
             blocksGroup: device.createBindGroup({ layout: blocks.getBindGroupLayout(0), entries: [
                 ...this.instances.emitResources(EYE), { binding: 9, resource: { buffer: patches } }, { binding: 11, resource: { buffer: found } },
             ] }),
@@ -123,13 +113,13 @@ export class RockFaces implements Producer {
     }
 
     encode(pass: GPUComputePassEncoder, ground: GPUBindGroup, view: number): void {
-        const r = this.resources, s = this.settings;
-        if (!r || !s || !this.gpu || view !== EYE) return;
+        const r = this.resources;
+        if (!r || !this.gpu || view !== EYE) return;
         // The patches and their vertices keep to the world, so a frame can draw the ones of the frame before it: the
         // search runs on every second frame, and reaches a little past the view's edge for the turn of the eye in between.
-        if (this.frames++ % s.every) return;
+        if (this.frames++ % EVERY) return;
         // Before the count begins anew.
-        this.fit(r, s, this.gpu);
+        this.fit(r, this.gpu);
         this.gpu.device.queue.writeBuffer(r.args, 0, new Uint32Array([6 * N * N, 0, 0, 0, 0, 0, 1, 1]));
         this.gpu.device.queue.writeBuffer(r.found, 0, new Uint32Array([0, 1, 1]));
         pass.setBindGroup(1, r.surface);
@@ -137,8 +127,8 @@ export class RockFaces implements Producer {
         pass.setBindGroup(3, r.features);
         pass.setBindGroup(0, r.blocksGroup);
         pass.setPipeline(r.blocks);
-        const groups = Math.ceil((r.side / 8 + 1) / 8);
-        pass.dispatchWorkgroups(groups, groups, s.sizes);
+        const groups = Math.ceil((SIDE / 8 + 1) / 8);
+        pass.dispatchWorkgroups(groups, groups, FACES.sizes);
         pass.setBindGroup(0, r.placeGroup);
         pass.setPipeline(r.place);
         pass.dispatchWorkgroupsIndirect(r.found, 0);

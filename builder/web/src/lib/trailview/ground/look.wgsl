@@ -1079,18 +1079,17 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     // turns its light, as far as its rock's habit says. The steeper the ground the less: the plane of the map stretches
     // the detail down a wall. A rock face has its own, and takes this one where its relief ends (rock_ground). Past
     // ROUGH_M a pixel spans the detail's faces.
-    if (faces.rough > 0.0 && rock_ground > 0.0 && r < ROUGH_M.y) {
+    if (faces.sizes != 0u && rock_ground > 0.0 && r < ROUGH_M.y) {
         let stones = g.barren * min(2.0 * rule(region, slot_traits() + i32(g.material)).a, 1.0);
         let stony = max(stones, steep * (1.0 - g.tree)) * (1.0 - road.cover) * (1.0 - snow) * rock_ground
             * smoothstep(0.45, 0.7, slope) * (1.0 - smoothstep(ROUGH_M.x, ROUGH_M.y, r));
         if (stony > 0.02) {
-            let habit = HABITS[min(u32(rule(region, slot_hardness() + i32(g.lithology)).z + 0.5), 5u)];
-            let rough = faces.rough * stony;
+            let habit = habit_of(rule(region, slot_hardness() + i32(g.lithology)).z);
             let fine = detail_flat(look.place.xy, relative.xy, mat2x2f(dx, dy));
-            albedo *= (1.0 + 2.0 * faces.tones * rough * fine.w) * (1.0 + 0.5 * faces.hollows * habit.grain * rough * fine.z);
-            open *= 1.0 + faces.hollows * habit.grain * rough * fine.z;
+            albedo *= (1.0 + 2.0 * TONES * stony * fine.w) * (1.0 + 0.5 * HOLLOW_SHADE * habit.grain * stony * fine.z);
+            open *= 1.0 + HOLLOW_SHADE * habit.grain * stony * fine.z;
             let lean = vec3f(fine.xy, 0.0);
-            n = normalize(n - faces.grain * habit.grain * rough * (lean - n * dot(lean, n)));
+            n = normalize(n - GRAIN * habit.grain * stony * (lean - n * dot(lean, n)));
         }
     }
     // Rock shows its relief in the smooth light: the bands would light every face toward the sun alike.

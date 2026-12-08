@@ -148,7 +148,7 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     // A rock face holds no ground plants.
-    if (stood.y > 0.7 * faces.slopes.x && plant_hash(cell, 9u) < face_at(s, u).weight) {
+    if (stood.y > 0.7 * FACE_SLOPES.x && plant_hash(cell, 9u) < face_at(s, u).weight) {
         return;
     }
     let heights = unpack2x16float(plant.w);
@@ -225,7 +225,7 @@ fn shrubs(@builtin(global_invocation_id) id: vec3u) {
     }
     // On a rock face a shrub stands on the rock, a stunted one.
     var face = vec3f(0.0);
-    if (stood.y > 0.7 * faces.slopes.x) {
+    if (stood.y > 0.7 * FACE_SLOPES.x) {
         face = on_face(s, u);
     }
     let heights = unpack2x16float(pick.w);
