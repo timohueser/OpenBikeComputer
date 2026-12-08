@@ -1,0 +1,6 @@
+name = "TrailView north-atlantic: Errigal"
+kind = "box"
+# west, south, east, north
+box = [-8.45, 54.9, -7.85, 55.2]
+countries = ["IE"]
+time_zone = "Europe/Dublin"

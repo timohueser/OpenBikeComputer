@@ -1,0 +1,6 @@
+name = "TrailView north-atlantic: Stenness"
+kind = "box"
+# west, south, east, north
+box = [-3.5, 58.88, -3.0, 59.15]
+countries = ["GB"]
+time_zone = "Europe/London"

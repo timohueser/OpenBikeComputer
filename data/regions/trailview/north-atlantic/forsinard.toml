@@ -1,0 +1,6 @@
+name = "TrailView north-atlantic: Forsinard"
+kind = "box"
+# west, south, east, north
+box = [-4.2, 58.15, -3.65, 58.45]
+countries = ["GB"]
+time_zone = "Europe/London"

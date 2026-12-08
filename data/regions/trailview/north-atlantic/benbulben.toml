@@ -1,0 +1,6 @@
+name = "TrailView north-atlantic: Benbulben"
+kind = "box"
+# west, south, east, north
+box = [-8.8, 54.2, -8.2, 54.5]
+countries = ["IE"]
+time_zone = "Europe/Dublin"

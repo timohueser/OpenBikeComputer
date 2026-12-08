@@ -1,0 +1,6 @@
+name = "TrailView north-atlantic: Skye"
+kind = "box"
+# west, south, east, north
+box = [-6.6, 57.0, -5.85, 57.78]
+countries = ["GB"]
+time_zone = "Europe/London"
