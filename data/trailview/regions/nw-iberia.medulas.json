@@ -1,0 +1,11 @@
+{
+ "name": "Las Médulas",
+ "extends": "nw-iberia",
+ "where": [
+  [-6.8, 42.44, -6.72, 42.49]
+ ],
+ "about": "The Roman gold workings of Las Médulas: towers and walls of red-ochre clay and gravel cut out of the chestnut woods.",
+ "look": {
+  "cliff": "#b06a3c"
+ }
+}
