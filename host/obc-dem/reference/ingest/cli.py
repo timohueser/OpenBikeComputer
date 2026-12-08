@@ -17,13 +17,11 @@ import argparse
 import fcntl
 import json
 import os
-import re
 import shutil
 import signal
 import sys
 import threading
 import time
-import urllib.error
 from pathlib import Path
 
 import numpy as np
@@ -35,28 +33,7 @@ from .lattice import (BLOCK_PX, BLOCK_TILES, MEAN_NODATA, NODATA, TILE_PX, Refus
 from . import border
 from .outline import held
 from .sources import SOURCES, ManualSource
-from .sources.base import registry
-
-
-# The exit code of a block that a provider refused with a 403 or a 429: `REFUSED` of tools/refusal.py, so
-# that `obc data` starts no more blocks.
-REFUSED = 75
-
-
-# How GDAL names the HTTP status of a failed read: `GDAL` of tools/refusal.py.
-GDAL = re.compile(r"HTTP response code(?: on \S+)?: (\d{3})\b")
-
-
-def refused(error) -> bool:
-    """Whether `error`, or an error that it came from, is a 403 or a 429 answer."""
-    while error is not None:
-        if isinstance(error, urllib.error.HTTPError):
-            if error.code in (403, 429):
-                return True
-        elif (status := GDAL.search(str(error))) and int(status[1]) in (403, 429):
-            return True
-        error = error.__cause__ or error.__context__
-    return False
+from .sources.base import refusal, registry
 
 
 def registered(key: str):
@@ -374,7 +351,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.run(args)
-    except Refuse as refusal:
-        print(f"ingest: {refusal}", file=sys.stderr)
-        return REFUSED if refused(refusal) else 1
+    except Refuse as refused:
+        print(f"ingest: {refused}", file=sys.stderr)
+        return refusal.REFUSED if refusal.refused(refused) else 1
 

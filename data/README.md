@@ -66,12 +66,11 @@ run the route pictures steps of
 [`builder/web/tests/browser/trailview/README.md`](../builder/web/tests/browser/trailview/README.md).
 
 Production takes the road data of the first of each month, and keeps the terrain and the 3D view
-as they are. `--keep` names `planner/terrain` and the `planner/trailview-…` layers that production
-makes; it refuses a layer that no step makes. With every TrailView part on:
+as they are. `--keep` names `planner/terrain` and every `planner/trailview-…` layer that production
+makes, as the data page writes them; it refuses a layer that no step makes:
 
 ```sh
-obc data update prod --source geofabrik-extracts@YYYY-MM-01 --plan --keep planner/terrain,\
-planner/trailview-features,planner/trailview-ground,planner/trailview-rules,planner/trailview-colour,planner/trailview-canopy
+obc data update prod --source geofabrik-extracts@YYYY-MM-01 --plan --keep planner/terrain,planner/trailview-…
 ```
 
 A TrailView run bakes them again: a plain update at the day that production serves,

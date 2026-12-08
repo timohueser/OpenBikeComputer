@@ -501,13 +501,18 @@ impl Run {
     }
 
     pub fn check_stop(&self, store: &Store) -> Result<(), String> {
+        self.check_stopped()?;
+        crate::store::check_free(store.root(), 0)
+    }
+
+    fn check_stopped(&self) -> Result<(), String> {
         if self.stop.load(Ordering::Relaxed) {
             return Err("the run stopped: another run took the lock of its target".into());
         }
         if self.stopping() {
             return Err("the run stopped on a signal or `obc data runs RUN --stop`; it keeps what it baked".into());
         }
-        crate::store::check_free(store.root(), 0)
+        Ok(())
     }
 
     /// Whether a signal or `obc data runs RUN --stop` stops the run.
@@ -674,7 +679,8 @@ impl Run {
                     i += 1;
                     continue;
                 }
-                if let Err(error) = self.check_stop(store) {
+                // `Disks::short` checked the disks.
+                if let Err(error) = self.check_stopped() {
                     failure = Some(error);
                     break;
                 }
@@ -954,15 +960,7 @@ impl<'a> Disks<'a> {
     /// Why a step that needs `need` does not fit on `disk` alone.
     fn lacks(&self, disk: usize, free: [u64; 2], need: [u64; 2]) -> String {
         let folder = if disk == 0 { self.store } else { self.work.unwrap_or(self.store) };
-        let (folder, free, reserve) = (folder.display(), bytes(free[disk]), bytes(RESERVE));
-        let why = match need[disk] {
-            0 => format!("the disk of {folder} has {free} free, less than the {reserve} that it keeps free"),
-            need => format!(
-                "it needs {} on the disk of {folder}, which has {free} free and keeps {reserve} free",
-                bytes(need)
-            ),
-        };
-        format!("{why}. Release space with `obc data clean`, then retry")
+        crate::store::short_of(folder, free[disk], need[disk])
     }
 }
 
@@ -1971,6 +1969,7 @@ pub(crate) mod tests {
         let built = fixture.run(&steps, &plan, Limits { jobs: 1, memory_bytes: None }).unwrap();
         let spent = cpu() - before;
         assert_eq!(built.len(), steps.len());
+        assert!(built.iter().all(|built| built.reused), "no step ran");
         // Measured in a debug build: about 0.3 s, and 3.4 s with a stop check per waiting step.
         assert!(spent < Duration::from_millis(1500), "{spent:?}");
     }
@@ -2098,26 +2097,24 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
 
     #[test]
     fn a_step_that_does_not_fit_on_the_disk_waits_for_the_steps_that_run_and_alone_fails_the_run() {
+        // Two thirds of the room each: one fits beside nothing, and the second waits.
+        let (free, part) = ([RESERVE + 90, RESERVE + 90], 60);
+        assert_eq!(Disks::short(free, [0, 0], [part, 0]), None);
+        assert_eq!(Disks::short(free, [part, 0], [part, 0]), Some(0));
+        assert_eq!(Disks::short(free, [part, 0], [0, part]), None, "the other disk");
+        assert_eq!(Disks::short(free, [0, part], [0, part]), Some(1));
+
         let fixture = fixture("runs-disk");
         let Some((_, free)) = crate::store::free_bytes(fixture.store.root()).unwrap() else { return };
-        // Two thirds of the room each: one fits, and two do not, while the free bytes change by less
-        // than a third of the room.
-        let part = free.saturating_sub(RESERVE) / 3 * 2;
-        let nothing = estimate(0, None).unwrap();
-        let (output, work) = (Estimate { bytes_out: part, ..nothing }, Estimate { work_bytes: part, ..nothing });
-        let spans = spans(&fixture, &[("a", Some(output)), ("b", Some(work))], 1 << 40, 0.0);
-        assert!(!overlap(spans["a"], spans["b"]), "the work folder is on the disk of the store: {spans:?}");
-
         let argv = ["python3", "meet.py", "1", "0"].map(String::from).to_vec();
         let c = step("test/c", vec![snapshot("head", "1", &[])], "out.txt", StepRun::Command(argv));
         let mut plan = fixture.plan(std::slice::from_ref(&c)).unwrap();
         for build in plan.groups.iter_mut().flat_map(|group| &mut group.builds) {
-            build.estimate = Some(Estimate { work_bytes: free.saturating_mul(2), ..nothing });
+            build.estimate = Some(Estimate { work_bytes: free.saturating_mul(2), ..estimate(0, None).unwrap() });
         }
         let failed = fixture.run(&[c], &plan, Limits::machine()).unwrap_err();
-        let expected =
-            format!("step `test/c`: it needs {} on the disk of {}", bytes(free * 2), fixture.store.root().display());
-        assert!(failed.starts_with(&expected), "{failed}");
+        let expected = format!("step `test/c`: {} has ", fixture.store.root().display());
+        assert!(failed.starts_with(&expected) && failed.contains("this needs"), "{failed}");
         assert!(!fixture.root().join("started/test-c").exists(), "it fails before it starts");
     }
 

@@ -345,9 +345,21 @@ impl Http {
         self.head_within(url, SMALL)
     }
 
-    /// Some archive exporters generate the whole file before returning its headers.
+    /// [`Http::head`], asked once more after an error other than a 404 or a refusal: a failed head
+    /// stops a whole fetch.
+    pub fn head_again(&self, url: &str) -> Result<Head, String> {
+        self.again(url, SMALL)
+    }
+
+    /// [`Http::head_again`] with a long timeout: some archive exporters generate the whole file
+    /// before returning its headers.
     pub(crate) fn archive_head(&self, url: &str) -> Result<Head, String> {
-        self.head_within(url, LISTING)
+        self.again(url, LISTING)
+    }
+
+    fn again(&self, url: &str, timeout: Duration) -> Result<Head, String> {
+        let head = || self.head_within(url, timeout);
+        head().or_else(|e| if not_found(&e) || refused(&e) { Err(e) } else { head() })
     }
 
     fn head_within(&self, url: &str, timeout: Duration) -> Result<Head, String> {

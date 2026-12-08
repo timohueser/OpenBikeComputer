@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{order, prepare, recipe, reusable, select, selection, Input, Receipt, Selection, Step};
 use crate::release::Output;
-use crate::store::{sorted, Store};
+use crate::store::{sorted, FileRecord, Store};
 
 /// The outputs of a release that an update keeps by reference, by step: a step that reads one of
 /// them reads its files in the release, never the store's layer of the same key.
@@ -368,10 +368,16 @@ pub(crate) fn fetch_bytes(store: &Store, fetch: &Fetch) -> Result<Option<u64>, S
         let Some(snapshot) = store.snapshot(&fetch.source, version)? else { continue };
         let (files, missing) = select(&snapshot, names);
         if missing.is_empty() && !files.is_empty() {
-            return Ok(Some(files.iter().map(|file| file.size).sum()));
+            return Ok(Some(files.iter().filter(|file| !linked(file)).map(|file| file.size).sum()));
         }
     }
     Ok(None)
+}
+
+/// Whether the store links the file of `file` instead of copying it: a prepared file, or a file that
+/// the archive gave. A capture (`#` in its URL) names the archive file that its program read.
+fn linked(file: &FileRecord) -> bool {
+    file.url.starts_with("prepared/") || (file.archive.is_some() && !file.url.contains('#'))
 }
 
 #[cfg(test)]
@@ -420,6 +426,10 @@ pub(crate) mod tests {
             bytes: Some(5),
         };
         assert_eq!(plan.fetches(), [fetch], "a run fetches it once");
+        let mut head = fixture.store.snapshot("head", "1").unwrap().unwrap();
+        head.files[0].archive = Some("head.txt".into());
+        fixture.store.put_snapshot(&head).unwrap();
+        assert_eq!(fixture.plan(&both).unwrap().fetches()[0].bytes, Some(0), "the store links an archive file");
         let lower = plan.builds().find(|build| build.step == "test/lower").unwrap();
         assert_eq!((&lower.key, lower.estimate.map(|estimate| estimate.bytes_out)), (&None, Some(5)));
     }

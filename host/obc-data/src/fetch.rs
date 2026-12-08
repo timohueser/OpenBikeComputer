@@ -261,15 +261,12 @@ fn files(root: &Path, store: &Store, http: &Http, request: &Request) -> Result<S
     // The day of the newest file names a date version, so a file already in the store needs no download.
     let version = match &request.version {
         None if source.version == VersionScheme::Date => {
-            // One retry, as a HEAD is cheap and a failure stops the whole fetch.
             let days: Result<Vec<_>, _> = urls
                 .iter()
                 .map(|url| match archive.and_then(|archive| archive.find(url)).and_then(|held| held.day) {
                     Some(day) => Ok(Some(day)),
                     None => {
-                        let head = |url| http.head(url);
-                        let head = head(url)
-                            .or_else(|e| if http::not_found(&e) || http::refused(&e) { Err(e) } else { head(url) })?;
+                        let head = http.head_again(url)?;
                         if head.bare() && source.keep == Keep::Archive {
                             return Err(format!(
                                 "source `{}`: upstream gives no day of {}, so only the archive gives it: run `obc data archive get {}`, then fetch it without --refresh",
