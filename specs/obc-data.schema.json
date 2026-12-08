@@ -3289,10 +3289,6 @@
     },
     "ReviewCost": {
       "properties": {
-        "peak_guess": {
-          "description": "That peak is a guess from a build with other options, such as a smaller region.",
-          "type": "boolean"
-        },
         "peak_rss_bytes": {
           "description": "The highest estimated peak of one bake.",
           "format": "uint64",
@@ -3328,7 +3324,6 @@
       "required": [
         "wall_ms",
         "peak_rss_bytes",
-        "peak_guess",
         "store_bytes",
         "upload_bytes",
         "unknown"

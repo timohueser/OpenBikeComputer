@@ -122,8 +122,6 @@ pub struct ReviewCost {
     pub wall_ms: u64,
     /// The highest estimated peak of one bake.
     pub peak_rss_bytes: Option<u64>,
-    /// That peak is a guess from a build with other options, such as a smaller region.
-    pub peak_guess: bool,
     /// What the fetches, the downloads and the bakes write into the store.
     pub store_bytes: u64,
     /// What goes to the target: the files of the bakes and of the reused steps that a client reads.
@@ -373,10 +371,7 @@ pub fn review(parts: Parts) -> Review {
             cost.unknown.guess.push(build.step.clone());
         }
         match estimate.peak_rss_bytes {
-            Some(bytes) if cost.peak_rss_bytes < Some(bytes) => {
-                (cost.peak_rss_bytes, cost.peak_guess) = (Some(bytes), estimate.guess);
-            }
-            Some(_) => {}
+            Some(bytes) => cost.peak_rss_bytes = cost.peak_rss_bytes.max(Some(bytes)),
             None => cost.unknown.peak.push(build.step.clone()),
         }
     }
@@ -568,11 +563,10 @@ pub fn print(review: &Review, json: bool) -> Result<(), Error> {
         size(cost.store_bytes)
     );
     if let Some(peak) = cost.peak_rss_bytes {
-        text += &format!(
-            ", peak {} memory{}",
-            size(peak),
-            if cost.peak_guess { " (a guess from other options)" } else { "" }
-        );
+        // The peak of a guess is copied from its build, not scaled: the true peak can be higher.
+        let guess =
+            if cost.unknown.guess.is_empty() { "" } else { " (measured with other options, such as a smaller region)" };
+        text += &format!(", peak {} memory{guess}", size(peak));
     }
     let Unknown { estimate, peak, guess, size: sizes } = &cost.unknown;
     let unknown: Vec<String> = [
@@ -658,51 +652,5 @@ mod tests {
         };
         assert!(!bakes_planner(&[build("planner/osm")], std::slice::from_ref(&osm)));
         assert!(bakes_planner(&[build("planner/osm"), build("planner/basemap")], &[osm]), "an unknown step asks");
-    }
-
-    #[test]
-    fn the_review_marks_a_peak_that_is_a_guess() {
-        use crate::engine::plan::{Estimate, Group};
-        let build = |step: &str, peak: u64, guess: bool| {
-            let estimate = Estimate {
-                wall_ms: 0,
-                bytes_out: 0,
-                work_bytes: 0,
-                client_bytes: 0,
-                peak_rss_bytes: Some(peak),
-                guess,
-            };
-            Build {
-                step: step.into(),
-                recipe: String::new(),
-                key: None,
-                estimate: Some(estimate),
-                again: false,
-                built: None,
-            }
-        };
-        let cost = |builds: Vec<Build>| {
-            let group = Group { id: "a".into(), cause: None, layers: vec![], drops: vec![], fetches: vec![], builds };
-            let parts = Parts {
-                target: "local",
-                base: None,
-                serving: None,
-                rollback: None,
-                settings: &Settings::default(),
-                steps: &[],
-                only: &[],
-                plan: &Plan { groups: vec![group] },
-                kept: &Kept::new(),
-                layers: &[],
-                unheld: &BTreeSet::new(),
-                downloads: Downloads::default(),
-                machine: &MachineCheck::default(),
-                planner_missing: Vec::new,
-            };
-            let cost = review(parts).cost;
-            (cost.peak_rss_bytes, cost.peak_guess)
-        };
-        assert_eq!(cost(vec![build("test/a", 2, false), build("test/b", 1, true)]), (Some(2), false));
-        assert_eq!(cost(vec![build("test/a", 1, false), build("test/b", 2, true)]), (Some(2), true));
     }
 }

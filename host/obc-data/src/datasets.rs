@@ -273,8 +273,13 @@ fn list(http: &Http, dataset: &Dataset, root: &Path) -> Result<Vec<Item>, String
         let path = archive::mirror_path(url).ok_or_else(|| format!("`{url}` names no mirror path"))?;
         let item = Item { url: Some(url.clone()), path, ..Item::default() };
         items.push(
-            match http.archive_head(url).or_else(|e| if http::not_found(&e) { Err(e) } else { http.archive_head(url) })
-            {
+            match http.archive_head(url).or_else(|e| {
+                if http::not_found(&e) || http::refused(&e) {
+                    Err(e)
+                } else {
+                    http.archive_head(url)
+                }
+            }) {
                 // The size of a bare head can be another than that of the body, as a service gives it.
                 Ok(head) if head.bare() => Item { bare: true, ..item },
                 Ok(head) => Item { bytes: head.bytes, modified: head.modified, modified_at: head.modified_at, ..item },

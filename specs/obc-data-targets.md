@@ -326,8 +326,7 @@ the store only, and it never writes to the target.
   and `reused` lists steps whose earlier build is in the store, with its build time in `built`.
   The client files of a reused step go to the target.
 - `cost`: the estimate of each bake, as [Plan](obc-data-layers.md#plan) says. `upload_bytes` is the size of the
-  files of the bakes and of the reused steps that a client reads. `peak_guess` says that the
-  highest peak is that of a guess. `unknown` lists each bake
+  files of the bakes and of the reused steps that a client reads. `unknown` lists each bake
   without an estimate, with a guess or without a peak, and each fetch whose size is not known.
 - `machine`: the memory of the machine and the free bytes of the disk of the store after the
   listing. A bake whose estimated peak, also a guess, is more than the memory, or fetches,

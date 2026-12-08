@@ -836,7 +836,7 @@ class Refused(Exception):
     """An answer that no try changes, as an ArcGIS error with a 4xx code."""
 
 
-def get(url, params=None, data=None, check=None, timeout=300, transient=(429,)):
+def get(url, params=None, data=None, check=None, timeout=300, transient=()):
     """The body of the answer to a GET with `params`, or to a POST of the form `data`. A failed or cut
     try, a 5xx answer, a 4xx answer whose code is in `transient` or a body that `check` refuses with
     ValueError is tried again, TRIES in all, after 2, 4, 8 … seconds. Another 4xx answer, or `Refused`

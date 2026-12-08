@@ -275,8 +275,8 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
   the copy lacks and keep 4 GiB free, unpacks them, flushes them to disk and then writes
   `.complete`. A stopped unpack resumes with the members in place. Each later box reads the
   copy.
-- An `arcgis-features` capture tries a request again after a failed or cut transfer, a 5xx or
-  429 answer, an ArcGIS error without a 4xx code, 6 times in all. Another 4xx answer or ArcGIS
+- An `arcgis-features` capture tries a request again after a failed or cut transfer, a 5xx
+  answer, an ArcGIS error without a 4xx code, 6 times in all. Another 4xx answer or ArcGIS
   error fails at once. The hidden file `.positions` records the object ids that the page numbers
   stand for; a resumed run that finds others deletes the pages.
 - The version is the day of the fetch. Another day comes only from the store. A request that a started version of a `manual` source lacks joins
