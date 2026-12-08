@@ -1,0 +1,6 @@
+name = "TrailView azores: São Jorge"
+kind = "box"
+# west, south, east, north
+box = [-28.12, 38.56, -27.86, 38.74]
+countries = ["PT"]
+time_zone = "Atlantic/Azores"
