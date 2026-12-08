@@ -1,0 +1,6 @@
+name = "TrailView canaries-east: Fuerteventura"
+kind = "box"
+# west, south, east, north
+box = [-14.52, 28.04, -13.78, 28.77]
+countries = ["ES"]
+time_zone = "Atlantic/Canary"
