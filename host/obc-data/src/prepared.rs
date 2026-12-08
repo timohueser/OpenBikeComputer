@@ -10,8 +10,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use schemars::JsonSchema;
@@ -255,17 +254,17 @@ pub struct Manifest {
     pub machine: String,
     /// When the version was complete, `YYYY-MM-DDTHH:MM:SSZ`.
     pub time: String,
-    /// What the last run of the version cost: the review of the next version estimates from it.
+    /// What the runs of the version cost: the review of the next version estimates from it.
     pub cost: Cost,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cost {
+    /// The time of all runs of the version.
     pub wall_ms: u64,
-    /// The peak of the process of the run, or, when that is more, the peak of the largest program
-    /// that it ran times the most programs that ran at once; `null` when the system does not
-    /// report it.
+    /// The highest peak of one program of a run of the version, or of the process of a run when
+    /// that is more; `null` when the system does not report it.
     pub peak_rss_bytes: Option<u64>,
 }
 
@@ -517,8 +516,10 @@ pub struct Job<'a> {
     inputs: BTreeMap<(String, String), BTreeMap<String, String>>,
     /// The files that this run moved into the home.
     pub(crate) uploaded: u64,
-    /// The programs that run now, and the most that ran at once.
-    programs: (Arc<AtomicU64>, AtomicU64),
+    /// The highest peak of a program of the newest version in the home: [`Job::programs`] reads it.
+    pub peak: Option<u64>,
+    /// The highest peak of a program that this run recorded with [`Job::step_finished`].
+    largest: Option<u64>,
 }
 
 /// What [`Job::open`] needs besides the run.
@@ -581,7 +582,8 @@ impl<'a> Job<'a> {
             extends: Vec::new(),
             inputs: BTreeMap::new(),
             uploaded: 0,
-            programs: Default::default(),
+            peak: None,
+            largest: None,
         };
         let text = fs::read_to_string(&job.journal).unwrap_or_default();
         // A run that stopped in a write leaves a part of its last line.
@@ -652,6 +654,7 @@ impl<'a> Job<'a> {
 
     /// Record that the step `step` ended: what its program used, and the bytes of its files.
     pub fn step_finished(&mut self, step: &str, usage: &crate::engine::Usage, bytes_out: u64) -> Result<(), String> {
+        self.largest = self.largest.max(usage.peak_rss_bytes);
         let receipt = crate::engine::Receipt {
             layer: self.id.clone(),
             step: step.into(),
@@ -770,7 +773,13 @@ impl<'a> Job<'a> {
     /// Run `command`, a program of the producer, in the repository root, and wait for it. Its
     /// error names the program, the arguments before the first option, and its last error line.
     pub fn program(&self, command: &mut Command) -> Result<(), String> {
-        self.start(command, None)?.wait()
+        let mut program = self.start(command, None)?;
+        // The program leads a process group of its own, so a stop of the run reaches it here.
+        while !program.ended()? {
+            self.stopped()?;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        program.wait()
     }
 
     /// Start `command` as [`Job::program`] does, and give it without a wait. With `label`, each line
@@ -779,6 +788,9 @@ impl<'a> Job<'a> {
         self.run.check_stop(self.store)?;
         // The program stops when this process does, so no orphan writes into a later run.
         command.current_dir(self.root).env("OBC_PARENT_PID", std::process::id().to_string());
+        // A group of its own, whose memory with its workers is the peak of the program.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(command, 0);
         let program = Path::new(command.get_program()).file_name().unwrap_or_default().to_string_lossy();
         let args = command.get_args().map(|arg| arg.to_string_lossy()).take_while(|arg| !arg.starts_with("--"));
         let name = std::iter::once(program).chain(args).collect::<Vec<_>>().join(" ");
@@ -790,15 +802,33 @@ impl<'a> Job<'a> {
         // The copy of the output ends with the program, which `Program::wait` waits for.
         let _ = crate::engine::copy_lines(child.stdout.take(), label.unwrap_or_default());
         let errors = Some(crate::engine::copy_lines(child.stderr.take(), label.unwrap_or_default()));
-        let (running, most) = &self.programs;
-        most.fetch_max(running.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
-        let (label, running) = (label.map(String::from), Arc::clone(running));
-        Ok(Program { child, name, label, errors, running, started: Instant::now(), ended: None })
+        let (label, started) = (label.map(String::from), Instant::now());
+        Ok(Program { child, name, label, errors, started, peak: None, sampled: started, ended: None })
     }
 
-    /// The peak memory of the run: of this process, or of the most programs that ran at once.
-    pub(crate) fn peak_rss_bytes(&self) -> Option<u64> {
-        crate::engine::peak_rss(self.programs.1.load(Ordering::Relaxed).max(1))
+    /// `most`, or fewer: as many programs as the memory that the engine hands out holds at
+    /// [`Job::peak`], one at least. No limit holds a program to that peak.
+    pub fn programs(&self, most: usize) -> usize {
+        let memory = crate::engine::runs::Limits::machine().memory_bytes;
+        match (memory, self.peak.filter(|peak| *peak > 0)) {
+            (Some(memory), Some(peak)) => most.min(usize::try_from(memory / peak).unwrap_or(usize::MAX).max(1)),
+            _ => most,
+        }
+    }
+
+    /// Add this run, which took `wall_ms`, to the cost of the version that `state/cost.json` keeps,
+    /// and give the cost of all its runs: their time summed, and the highest peak.
+    pub(crate) fn spent(&self, wall_ms: u64) -> Result<Cost, String> {
+        let path = self.state.join("cost.json");
+        let before = match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Cost { wall_ms: 0, peak_rss_bytes: None },
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let peak = crate::engine::peak_rss().max(self.largest);
+        let cost = Cost { wall_ms: before.wall_ms + wall_ms, peak_rss_bytes: before.peak_rss_bytes.max(peak) };
+        crate::store::write_atomic(&path, &serde_json::to_vec(&cost).expect("a cost serializes"))?;
+        Ok(cost)
     }
 
     /// Move the files `paths` of `work` into the home, record each, and delete them from `work`.
@@ -851,9 +881,11 @@ pub struct Program {
     label: Option<String>,
     /// `None` once the wait gave the status.
     errors: Option<std::sync::mpsc::Receiver<String>>,
-    /// The programs of the job that run.
-    running: Arc<AtomicU64>,
     started: Instant,
+    /// The highest anonymous memory of the group of the program that [`Program::ended`] sampled,
+    /// and when it sampled last.
+    peak: Option<u64>,
+    sampled: Instant,
     /// The end that [`Program::ended`] saw: the status, CPU and peak memory, and the wall time.
     ended: Option<(std::process::ExitStatus, Option<u64>, Option<u64>, u64)>,
 }
@@ -877,23 +909,36 @@ impl Program {
         Ok(crate::engine::Usage { wall_ms, cpu_ms, peak_rss_bytes })
     }
 
+    /// The exit code of the program once [`Program::ended`] saw its end; `None` while it runs, and
+    /// for a program that a signal ended.
+    pub fn code(&self) -> Option<i32> {
+        self.ended.and_then(|(status, ..)| status.code())
+    }
+
     fn reap(&mut self) -> Result<(std::process::ExitStatus, Option<u64>, Option<u64>, u64), String> {
         if let Some(ended) = self.ended {
             return Ok(ended);
         }
-        #[cfg(unix)]
-        let (status, cpu_ms, peak) = crate::engine::wait_pid(self.child.id(), &AtomicBool::new(false))?;
-        #[cfg(not(unix))]
-        let (status, cpu_ms, peak) =
-            (self.child.wait().map_err(|e| format!("wait for `{}`: {e}", self.name))?, None, None);
-        Ok((status, cpu_ms, peak, self.started.elapsed().as_millis() as u64))
+        while !self.ended()? {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        Ok(self.ended.expect("the program ended"))
     }
 
     /// Whether the program ended, without a wait. The end keeps what the program used and when it ended.
     pub fn ended(&mut self) -> Result<bool, String> {
         if self.ended.is_none() {
+            #[cfg(target_os = "linux")]
+            if self.sampled.elapsed() >= crate::engine::SAMPLE {
+                self.peak = self.peak.max(crate::engine::anonymous(self.child.id()));
+                self.sampled = Instant::now();
+            }
             #[cfg(unix)]
             let end = crate::engine::try_wait_pid(self.child.id())?;
+            // The peak of the group; the resident set of its largest process only when it ended
+            // before the first sample.
+            #[cfg(target_os = "linux")]
+            let end = end.map(|(status, cpu_ms, largest)| (status, cpu_ms, self.peak.or(largest)));
             #[cfg(not(unix))]
             let end = self.child.try_wait().map_err(|e| format!("wait for `{}`: {e}", self.name))?;
             #[cfg(not(unix))]
@@ -907,17 +952,16 @@ impl Program {
 
 impl Drop for Program {
     fn drop(&mut self) {
-        self.running.fetch_sub(1, Ordering::Relaxed);
         if self.errors.is_none() {
             return;
         }
         // SIGTERM, not SIGKILL, so that the program can remove what it wrote. `try_wait` reaps a
-        // program that ended, whose pid can then be another's: it gets no signal.
+        // program that ended, whose group can then be another's: it gets no signal.
         if let Ok(None) = self.child.try_wait() {
             #[cfg(unix)]
-            // SAFETY: kill sends a signal. The child is not reaped, so its pid is still its own.
+            // SAFETY: kill sends a signal. The child is not reaped, so its group is still its own.
             unsafe {
-                libc::kill(self.child.id() as libc::pid_t, libc::SIGTERM);
+                libc::kill(-(self.child.id() as libc::pid_t), libc::SIGTERM);
             }
             #[cfg(not(unix))]
             let _ = self.child.kill();

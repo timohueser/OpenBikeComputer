@@ -16,7 +16,7 @@ use obc_data::sources::Source;
 use planner_router_build::grid::mercator;
 
 use crate::device::box_poly;
-use crate::prepared_tiles::{self, outlines, poly, read_on_day, regions, reuse, Tile, IN_A_ROW, RUNNING};
+use crate::prepared_tiles::{self, outlines, poly, read_on_day, regions, reuse, Tile, BATCH, IN_A_ROW, RUNNING};
 
 /// The id of the prepared source.
 pub const ID: &str = "forest";
@@ -31,6 +31,8 @@ const GLOBAL: &str = "global";
 
 /// What the tool reads besides the model of a tile.
 pub(crate) const LEAF_TYPE: &str = "hrl-dominant-leaf-type";
+/// The largest file of a block of the Europe version, with a margin.
+const FILE_BYTES: u64 = 5_000_000;
 
 pub struct ForestReference {
     /// `tools/forest_reference.py`, as a command in the repository root.
@@ -108,7 +110,9 @@ impl Prepared for ForestReference {
         if !read.is_empty() {
             inputs.push(wanted(LEAF_TYPE));
         }
-        Ok(Plan { inputs, files: blocks.map(|blocks| blocks.len() as u64), work_bytes: 0 })
+        // The file of each program, and a batch that waits for its move into the home.
+        let work_bytes = (RUNNING + BATCH) as u64 * FILE_BYTES;
+        Ok(Plan { inputs, files: blocks.map(|blocks| blocks.len() as u64), work_bytes })
     }
 
     /// Each block of the region, made once and moved into the home with the batch of its block;
@@ -146,7 +150,11 @@ impl Prepared for ForestReference {
                 of.iter().map(|((x, y), models)| format!("12-{x}-{y}={}", keys(models))).collect(),
             );
             let files = vec![(path, format!("{name}.sha256"))];
-            tiles.push(Tile { name: name.clone(), files, marks: Vec::new(), limits: Vec::new() });
+            let mut sources: Vec<String> = of.values().flatten().map(|(_, model)| model.id.clone()).collect();
+            sources.extend([LEAF_TYPE.to_string()]);
+            sources.sort();
+            sources.dedup();
+            tiles.push(Tile { name: name.clone(), files, marks: Vec::new(), sources });
         }
         let digests = prepared_tiles::make(job, &tiles, RUNNING, IN_A_ROW, |job, name| {
             let mut command = (self.tool)(job.root)?;

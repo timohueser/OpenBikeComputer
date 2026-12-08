@@ -3,13 +3,15 @@
 //! outlines of the region of a version, the files that a version keeps of the version before, and
 //! the record of what a service gave on the day of a version.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use obc_bake::coverage::Coverage;
 use obc_data::prepared::{day, Job, Manifest, Program, Scope};
+use obc_data::sources::Source;
 use obc_data::product::Wanted;
 use obc_data::regions::{Area, Regions};
 use obc_data::settings::Settings;
@@ -20,9 +22,18 @@ use crate::device::{box_poly, POLY};
 
 /// The tiles of one move into the home.
 pub(crate) const BATCH: usize = 64;
-/// The programs that run at once, unless a service limits the connections. Eight, chosen by the
-/// owner: a program waits mostly on its downloads.
+/// The programs that run at once at most, fewer when the memory of the machine holds fewer or a
+/// source allows fewer. Eight, chosen by the owner: a program waits mostly on its downloads.
 pub(crate) const RUNNING: usize = 8;
+/// The programs that ask a source without a `fetch.at_once` at the same time. Chosen by the owner:
+/// with one request in flight per program, a server sees at most 4, which a public service carries.
+pub(crate) const AT_ONCE: usize = 4;
+/// The programs that a run starts in a minute at most, the rule of the project for a provider;
+/// tests start them at once.
+const PER_MINUTE: usize = if cfg!(test) { usize::MAX } else { 4 };
+/// The exit code of a program whose provider refused it with a 403 or a 429 answer: `REFUSED` of
+/// `tools/refusal.py`.
+pub(crate) const REFUSED: i32 = 75;
 /// The programs that fail in a row, with none that ends well between them, that end the first pass
 /// at once: that is a bug or no network, not one server that is down. Chosen by the owner above the
 /// longest row of Europe blocks in plan order that one national model covers, about 100 (Norway,
@@ -33,18 +44,21 @@ pub(crate) const RUNNING: usize = 8;
 pub(crate) const IN_A_ROW: usize = 128;
 
 /// A tile: its name, and its files in the version, each with the mark in `state/tiles/` that holds
-/// its pixel digest; `marks` are other marks that the program writes before those. `limits` names
-/// each source that its program reads, and its `fetch.at_once`.
+/// its pixel digest; `marks` are other marks that the program writes before those. `sources` names
+/// each source that its program asks for data.
 pub struct Tile {
     pub name: String,
     pub files: Vec<(String, String)>,
     pub marks: Vec<String>,
-    pub limits: Vec<(String, usize)>,
+    pub sources: Vec<String>,
 }
 
-/// Make each tile that the version lacks, `running_at_most` at a time, and move its files into the
-/// home in batches. A free slot takes the first tile, in order, whose every limit has fewer programs
-/// running than its number, so a slow source does not hold every slot. A tile whose program fails is
+/// Make each tile that the version lacks, `running_at_most` at a time or as many as [`Job::programs`]
+/// allows, at most [`PER_MINUTE`] starts a minute, and move its files into the home in batches. A
+/// free slot takes the first tile, in order, whose every source has fewer programs running than its
+/// `fetch.at_once`, or [`AT_ONCE`], so a slow source does not hold every slot. A program that ends
+/// with [`REFUSED`] ends the run at once, with an error that names the sources of its tile and
+/// their hosts: no more tiles start. A tile whose program fails is
 /// set aside, and the run goes on; once no other tile waits, each set-aside tile runs once more, one
 /// at a time, since a tile that ran out of memory beside others may fit alone. A
 /// tile that fails again ends the run with an error that names it, and the version stays incomplete,
@@ -65,6 +79,13 @@ pub fn make(
 ) -> Result<BTreeMap<String, String>, String> {
     let marks = job.state.join("tiles");
     fs::create_dir_all(&marks).map_err(|e| format!("{}: {e}", marks.display()))?;
+    let running_at_most = match job.programs(running_at_most) {
+        fewer if fewer < running_at_most => {
+            eprintln!("{fewer} programs at once: the memory of the machine holds that many at the peak of the last version");
+            fewer
+        }
+        most => most,
+    };
     // The run shows each tile that a program makes as a step of the source, with its progress.
     let todo = tiles.iter().filter(|tile| !done(job, &marks, tile) && !waiting(job, &marks, tile));
     let steps: Vec<String> = todo.map(|tile| step(job, tile)).collect();
@@ -122,15 +143,20 @@ fn run(
     aside: &mut Vec<usize>,
 ) -> Result<(), String> {
     let marks = job.state.join("tiles");
+    let at_once: BTreeMap<&str, usize> =
+        tiles.iter().flat_map(|tile| &tile.sources).map(|id| (id.as_str(), at_once(job.sources(), id))).collect();
     // A return drops the programs that still run, which stops them.
     let mut running: Vec<(usize, Program)> = Vec::new();
-    let (mut again, mut in_a_row) = (false, 0);
+    let (mut again, mut in_a_row, mut starts) = (false, 0, VecDeque::new());
     loop {
         // Any program that ends frees its slot, so a short tile does not wait behind a long one.
         let mut at = 0;
         while at < running.len() {
             if running[at].1.ended()? {
                 let (k, program) = running.remove(at);
+                if program.code() == Some(REFUSED) {
+                    return Err(refused(job, &tiles[k], program)?);
+                }
                 if ended(job, &marks, &tiles[k], program, batch)? {
                     in_a_row = 0;
                     aside.retain(|other| *other != k);
@@ -160,11 +186,12 @@ fn run(
         let mut started = false;
         let most = if again { 1 } else { running_at_most };
         while running.len() < most {
-            let held = |source: &str| {
-                running.iter().filter(|(k, _)| tiles[*k].limits.iter().any(|(other, _)| other == source)).count()
-            };
-            let fits = |k: &usize| tiles[*k].limits.iter().all(|(source, most)| held(source) < *most);
+            let held = |source: &str| running.iter().filter(|(k, _)| tiles[*k].sources.iter().any(|other| other == source)).count();
+            let fits = |k: &usize| tiles[*k].sources.iter().all(|source| held(source) < at_once[source.as_str()]);
             let Some(at) = queue.iter().position(fits) else { break };
+            if !paced(&mut starts, Instant::now(), PER_MINUTE) {
+                break;
+            }
             let k = queue.remove(at);
             let tile = &tiles[k];
             let label = format!("tile {}/{} {}", k + 1, tiles.len(), tile.name);
@@ -178,9 +205,57 @@ fn run(
             started = true;
         }
         if !started {
+            // The programs lead process groups of their own, so a stop of the run reaches them here.
+            job.stopped()?;
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
+}
+
+/// The `fetch.at_once` of the source `id` of `sources`, or [`AT_ONCE`].
+pub(crate) fn at_once(sources: &[Source], id: &str) -> usize {
+    let source = sources.iter().find(|source| source.id == id);
+    source.and_then(|source| source.fetch.at_once).map_or(AT_ONCE, |most| most.get() as usize)
+}
+
+/// Whether a program may start at `now` when `starts` holds the starts of the last minute, at most
+/// `per_minute`; then `now` joins them.
+fn paced(starts: &mut VecDeque<Instant>, now: Instant, per_minute: usize) -> bool {
+    while starts.front().is_some_and(|start| now.duration_since(*start) >= Duration::from_secs(60)) {
+        starts.pop_front();
+    }
+    let free = starts.len() < per_minute;
+    if free {
+        starts.push_back(now);
+    }
+    free
+}
+
+/// Record the failed step of `tile`, whose program a provider refused, and give the error that ends
+/// the run: it names the sources of the tile and their hosts.
+fn refused(job: &mut Job, tile: &Tile, program: Program) -> Result<String, String> {
+    let error = program.wait_usage().err().unwrap_or_default();
+    job.step_failed(&step(job, tile), &error)?;
+    let named: Vec<String> = tile
+        .sources
+        .iter()
+        .map(|id| {
+            let hosts = job.sources().iter().find(|source| source.id == *id).map(|source| source.hosts.join(", "));
+            match hosts.filter(|hosts| !hosts.is_empty()) {
+                Some(hosts) => format!("`{id}` ({hosts})"),
+                None => format!("`{id}`"),
+            }
+        })
+        .collect();
+    let provider = match named.is_empty() {
+        true => "a provider".to_string(),
+        false => format!("the provider of {}", named.join(", ")),
+    };
+    Ok(format!(
+        "{provider} refused tile {}: {error}; no more tiles start. Fix: find out why it refused (its limits, our \
+         access) before a resume",
+        tile.name
+    ))
 }
 
 /// The file in `state/` that names the set-aside tiles, one per line.
@@ -377,4 +452,94 @@ pub(crate) fn reuse(job: &mut Job, previous: Option<&Manifest>, keep: impl Fn(&s
 pub(crate) fn read_on_day(job: &mut Job, source: &str, files: BTreeMap<String, String>) -> Result<(), String> {
     let version = day(&job.version).to_string();
     job.input(source, &version, files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::tests::{root, temp};
+    use obc_data::engine::runs::Run;
+    use obc_data::fetch::http::Http;
+    use obc_data::prepared::Opening;
+    use obc_data::sources::Registry;
+
+    const SOURCES: &str = r#"
+        [[source]]
+        id = "colour"
+        kind = "data"
+        licence = "CC-BY-4.0"
+        attribution = "Test"
+        fetch = { kind = "prepared" }
+        version = "date"
+        keep = "prepared"
+        redistribute = true
+
+        [[source]]
+        id = "mosaics"
+        kind = "data"
+        licence = "CC-BY-4.0"
+        attribution = "Test"
+        fetch = { kind = "capture", url = "https://example.org/items", at_once = 3 }
+        hosts = ["eodata.example.org"]
+        version = "date"
+        keep = "prepared"
+        redistribute = true
+    "#;
+
+    /// The program of a tile, a stand-in for a provider: tile `d` is refused at once; each other
+    /// tile writes its file after a while. `most` gets the programs that run as one starts.
+    const TOOL: &str = r#"name=$1; out=$2
+echo "$name" >> started
+if [ "$name" = d ]; then echo "eodata.example.org answered 403 Forbidden" >&2; exit 75; fi
+mkdir -p running && touch "running/$name" && ls running | wc -l >> most && sleep 0.3
+echo "$name" > "$out/$name.txt" && echo digest > "$out/$name.sha256"; rm "running/$name"
+"#;
+
+    #[test]
+    fn a_source_runs_its_at_once_programs_and_a_refusal_ends_the_run_after_its_tile() {
+        let temp = temp("prepared-tiles-refused");
+        let root_dir = temp.0.join("repository");
+        fs::create_dir_all(root_dir.join("data")).unwrap();
+        fs::write(root_dir.join("data/sources.toml"), SOURCES).unwrap();
+        fs::write(root_dir.join("tool.sh"), TOOL).unwrap();
+        let store = Store::at(temp.0.join("store"));
+        let (sources, http) = (Registry::load(&root_dir).unwrap().sources, Http::new());
+        let mut run = Run::create(&store, ["source", "prepare", "colour"]).unwrap();
+        let home = temp.0.join("archive");
+        let opening = Opening { root: &root_dir, store: &store, http: &http, sources: &sources, home: &home };
+        let mut job = Job::open(opening, ("colour", "2026-10-01"), None, &[], &mut run).unwrap();
+        let tiles: Vec<Tile> = ["a", "b", "c", "d", "e", "f", "g", "h"]
+            .map(|name| Tile {
+                name: name.into(),
+                files: vec![(format!("{name}.txt"), format!("{name}.sha256"))],
+                marks: Vec::new(),
+                sources: vec!["mosaics".into()],
+            })
+            .into();
+        let error = make(&mut job, &tiles, RUNNING, IN_A_ROW, |job, name| {
+            let mut command = Command::new("sh");
+            command.arg("tool.sh").arg(name).arg(&job.work);
+            Ok(command)
+        })
+        .unwrap_err();
+        assert!(error.starts_with("the provider of `mosaics` (eodata.example.org) refused tile d: "), "{error}");
+        assert!(error.contains("answered 403 Forbidden"), "{error}");
+        let started = fs::read_to_string(root_dir.join("started")).unwrap();
+        assert!(!started.contains('g') && !started.contains('h'), "no tile starts after the refusal: {started}");
+        let most = fs::read_to_string(root_dir.join("most")).unwrap();
+        let most = most.lines().map(|count| count.trim().parse::<usize>().unwrap()).max().unwrap();
+        assert!((2..=3).contains(&most), "{most} programs at once");
+
+        // The rule of the project for the providers of `snow` and `colour`: four programs at once.
+        let registry = Registry::load(&root()).unwrap().sources;
+        assert_eq!((at_once(&registry, "hr-wsi"), at_once(&registry, "sentinel-2-mosaics")), (4, 4));
+    }
+
+    #[test]
+    fn a_run_starts_at_most_its_programs_a_minute() {
+        let (mut starts, now) = (VecDeque::new(), Instant::now());
+        assert!((0..4).all(|_| paced(&mut starts, now, 4)));
+        assert!(!paced(&mut starts, now + Duration::from_secs(59), 4));
+        assert!(paced(&mut starts, now + Duration::from_secs(60), 4));
+    }
 }

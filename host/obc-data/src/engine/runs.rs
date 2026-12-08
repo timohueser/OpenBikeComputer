@@ -181,6 +181,8 @@ pub struct Run {
     _lock: Lock,
     /// The shared store lock; `None` after [`Run::release_store`].
     using: Option<Lock>,
+    /// The locks that the run holds until it ends, by key, such as that of the bakes of the machine.
+    held: Vec<(String, Lock)>,
 }
 
 /// Reserve a run of the command `args`, the arguments after `obc data`: its id is its start time
@@ -253,10 +255,21 @@ impl Run {
             detached,
             _lock: lock,
             using: Some(using),
+            held: Vec::new(),
         };
         run.line(&format!("started `obc data {}`", run.status.args.join(" ")))?;
         run.save()?;
         Ok(run)
+    }
+
+    /// Hold `lock`, the lock of `key`, until the run ends.
+    pub fn hold(&mut self, key: &str, lock: Lock) {
+        self.held.push((key.into(), lock));
+    }
+
+    /// Whether the run holds the lock of `key` until it ends.
+    pub fn holds(&self, key: &str) -> bool {
+        self.held.iter().any(|(held, _)| held == key)
     }
 
     pub fn id(&self) -> &str {

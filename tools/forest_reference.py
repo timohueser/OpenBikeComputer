@@ -20,6 +20,8 @@ from pathlib import Path
 import numpy as np
 from numba import njit
 
+from . import refusal
+
 ZOOM, SIZE = 12, 256
 WORLD = 2 * math.pi * 6378137
 CELL = WORLD / (SIZE << ZOOM)
@@ -345,9 +347,7 @@ def tile_ch(x, y):
             heights = read_newest(rasters, coverage, rows, cols)
         return np.full((rows[1] - rows[0], cols[1] - cols[0]), np.nan, np.float32) if heights is None else heights
 
-    # Each open waits for the header of a remote file, so they wait together.
-    with ThreadPoolExecutor(8) as pool:
-        rasters, coverage = zip(*pool.map(opened, vhm_years()))
+    rasters, coverage = zip(*map(opened, vhm_years()))
     try:
         grid = rasters[0]
         if any(raster.transform != grid.transform or raster.shape != grid.shape for raster in rasters):
@@ -559,7 +559,8 @@ def main():
                                                 f"of {', '.join(sorted(TILES))}")
     fetch.add_argument("--block", required=True)
     fetch.add_argument("--out", required=True)
-    return command_fetch(parser.parse_args())
+    with refusal.ends_refused():
+        return command_fetch(parser.parse_args())
 
 
 if __name__ == "__main__":

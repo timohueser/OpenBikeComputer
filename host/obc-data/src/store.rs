@@ -254,6 +254,16 @@ impl Store {
         }
     }
 
+    /// The lock of `key` shared with other holders, or `None` while one holds it alone.
+    pub fn try_lock_shared(&self, key: &str) -> Result<Option<Lock>, String> {
+        let (file, path) = self.lock_file(key)?;
+        match file.try_lock_shared() {
+            Ok(()) => Ok(Some(Lock(file))),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(format!("lock {}: {e}", path.display())),
+        }
+    }
+
     /// Inspect an existing owner lock without creating a file or a directory.
     pub fn is_locked(&self, key: &str) -> Result<bool, String> {
         let file = match File::open(self.lock_path(key)) {

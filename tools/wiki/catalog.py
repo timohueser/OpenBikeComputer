@@ -31,8 +31,12 @@ NAME = re.compile(rb'"name":"((?:[^"\\]|\\.)*)"')
 # Raise the revision of an import kind in the change that changes what it keeps of the same input:
 # a work directory then reads that input again.
 REVISIONS = {"wikipedia": 2}
+# The records of an import between two commits.
+BATCH = 100000
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS imports(id TEXT PRIMARY KEY, sha256 TEXT, complete INTEGER, revision INTEGER NOT NULL DEFAULT 1);
+-- `read_bytes`: the bytes of the input that the committed batches of an unfinished import read.
+CREATE TABLE IF NOT EXISTS imports(id TEXT PRIMARY KEY, sha256 TEXT, complete INTEGER, revision INTEGER NOT NULL DEFAULT 1,
+    read_bytes INTEGER NOT NULL DEFAULT 0);
 -- One row per shard cell of a subject; cell '' is the common shard.
 CREATE TABLE IF NOT EXISTS subjects(osm TEXT, cell TEXT, wikidata TEXT, wikipedia TEXT, peak INTEGER, PRIMARY KEY(osm,cell)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS facts(kind TEXT, key TEXT, data BLOB, PRIMARY KEY(kind,key)) WITHOUT ROWID;
@@ -56,9 +60,11 @@ def connect(work: Path):
     db.execute("PRAGMA cache_size=-262144")
     db.execute("PRAGMA temp_store=FILE")
     db.executescript(SCHEMA)
-    # The imports of a work directory made before their revisions are revision 1.
-    if "revision" not in {row[1] for row in db.execute("PRAGMA table_info(imports)")}:
-        db.execute("ALTER TABLE imports ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+    # A work directory made before a column has its default.
+    held = {row[1] for row in db.execute("PRAGMA table_info(imports)")}
+    for column in ("revision INTEGER NOT NULL DEFAULT 1", "read_bytes INTEGER NOT NULL DEFAULT 0"):
+        if column.split()[0] not in held:
+            db.execute(f"ALTER TABLE imports ADD COLUMN {column}")
     return db
 
 
@@ -133,23 +139,28 @@ def finished(db, work: Path):
 
 
 def scan(db, work: Path, name: str, digest: str, rows, record, done=lambda: None, source: Path | None = None):
-    """Run import `name` over `rows` once. A finished import with the same input and revision is
-    not repeated; an interrupted one, or one of an older revision, starts again; a changed input
-    never resumes. The progress of an import of the dump `source` tells the share of it read and
-    the time left."""
-    previous = db.execute("SELECT sha256 FROM imports WHERE id=?", (name,)).fetchone()
+    """Run import `name` once over `rows(start)`: each row after the bytes of the input that a
+    resume skips once the row is recorded, from the bytes `start` on. Each batch commits those
+    bytes with its rows; a resume may record again the rows of a dump statement that a batch
+    cut, so `record` is idempotent. A finished import with the same input and revision is not repeated; an
+    interrupted one goes on after the bytes of its last batch; one of an older revision starts
+    again; a changed input never resumes. The progress of an import of the dump `source` tells the
+    share of it read and the time left."""
+    previous = db.execute("SELECT sha256, revision, read_bytes FROM imports WHERE id=?", (name,)).fetchone()
     if previous and previous[0] != digest:
         raise ValueError(f"{name}: input changed; use a new work directory")
     if complete(db, name):
         return
-    db.execute("INSERT OR REPLACE INTO imports VALUES(?,?,0,?)", (name, digest, revision(name)))
+    start = previous[2] if previous and previous[1] == revision(name) else 0
+    db.execute("INSERT OR REPLACE INTO imports VALUES(?,?,0,?,?)", (name, digest, revision(name), start))
     db.commit()
-    count, start = 0, time.monotonic()
-    for count, row in enumerate(rows, 1):
+    count, began = 0, time.monotonic()
+    for count, (read, row) in enumerate(rows(start), 1):
         record(row)
-        if count % 100000 == 0:
+        if count % BATCH == 0:
+            db.execute("UPDATE imports SET read_bytes=? WHERE id=?", (read, name))
             db.commit()
-            print(f"{name}: {count} records{progress(start, source and dumps.share(source))}", flush=True)
+            print(f"{name}: {count} records{progress(began, source and dumps.share(source))}", flush=True)
             if shutil.disk_usage(work).free < dumps.RESERVE:
                 raise ValueError(f"{name}: import reached the disk reserve")
     done()
@@ -171,16 +182,17 @@ def span(seconds: float) -> str:
     return f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
 
 
-def parsed(path: Path, keep):
-    """The JSON records of `path` whose raw line `keep` accepts; the others are never decoded."""
-    for line in dumps.lines(path):
+def parsed(path: Path, keep, start=0):
+    """The JSON records of `path` from `start` on, as `dumps.lines` gives them, each after its bytes:
+    a record whose raw line `keep` accepts; None for the others, which are never decoded."""
+    for read, line in dumps.lines(path, start):
         if keep(line):
             value = json.loads(line)
             if not isinstance(value, dict):
                 raise ValueError(f"{path.name}: a record is not an object")
-            yield value
+            yield read, value
         else:
-            yield None
+            yield read, None
 
 
 def text(raw: bytes) -> str:
@@ -311,7 +323,7 @@ def wikidata(db, work: Path, path: Path, digest: str):
         if subject:
             put(db, entity(raw))
 
-    scan(db, work, "wikidata:1", digest, parsed(path, first), keep, source=path)
+    scan(db, work, "wikidata:1", digest, lambda start: parsed(path, first, start), keep, source=path)
     if complete(db, "wikidata:2"):
         return
     targets = graph(db)
@@ -347,8 +359,10 @@ def wikidata(db, work: Path, path: Path, digest: str):
                 put(db, dict(kind="link", key="wikidata:" + qid, status="present", identity=value["identity"],
                              revision=value["revision"], proof=value["entity"].get("redirects", {})))
 
-    scan(db, work, "wikidata:2", digest, parsed(path, lambda line: (item := ITEM.search(line, 0, 256)) is not None
-                                                  and item[1].decode() in needed), second, done, source=path)
+    def closing(line: bytes) -> bool:
+        return (item := ITEM.search(line, 0, 256)) is not None and item[1].decode() in needed
+
+    scan(db, work, "wikidata:2", digest, lambda start: parsed(path, closing, start), second, done, source=path)
 
 
 def sql(db, work: Path, name: str, path: Path, digest: str):
@@ -368,7 +382,7 @@ def sql(db, work: Path, name: str, path: Path, digest: str):
         elif table == "langlinks" and row[1] in LANGUAGES:
             db.execute("INSERT OR REPLACE INTO langlinks VALUES(?,?,?,?)", (name.removeprefix("langlinks:"), *row))
 
-    scan(db, work, name, digest, dumps.tuples(path, table, columns), record, source=path)
+    scan(db, work, name, digest, lambda start: dumps.tuples(path, table, columns, start), record, source=path)
 
 
 class Proof(HTMLParser):
@@ -425,7 +439,7 @@ def want(db, work: Path, selected: list[str], languages=LANGUAGES):
     if not complete(db, "wikidata:2"):
         raise ValueError("the Wikidata import has not finished; run the import step first")
     # The article imports keep only what this selection wants, so it never changes in one work directory.
-    scan(db, work, "selected", hashlib.sha256(json.dumps([sorted(set(selected)), sorted(languages)]).encode()).hexdigest(), (), lambda _: None)
+    scan(db, work, "selected", hashlib.sha256(json.dumps([sorted(set(selected)), sorted(languages)]).encode()).hexdigest(), lambda _: (), lambda _: None)
     for qid in selected:
         value = fact(db, "entity", qid)
         for language in LANGUAGES if value and value["status"] == "present" else ():
@@ -476,7 +490,10 @@ def articles(db, work: Path, language: str, path: Path, digest: str):
             if kept and not fact(db, "article", key) and not failed(db, "article", key):
                 put(db, dict(kind="article", key=key, status="missing", proof=dict(requested=key, complete_snapshots={name: digest})))
 
-    scan(db, work, name, digest, parsed(path, lambda line: any(text(title) in wanted for title in NAME.findall(line))), record, done, source=path)
+    def asked(line: bytes) -> bool:
+        return any(text(title) in wanted for title in NAME.findall(line))
+
+    scan(db, work, name, digest, lambda start: parsed(path, asked, start), record, done, source=path)
 
 
 def links(db):

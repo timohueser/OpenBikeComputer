@@ -121,9 +121,9 @@ def cells(box: list[float] | None) -> list[str]:
 
 
 def load(db, work: Path, path: Path):
-    def lines():
+    def lines(start):
         with path.open("rb") as source:
-            yield from dumps.records(source)
+            yield from dumps.records(source, 0, start)
 
     def record(line: bytes):
         value = json.loads(line)
@@ -131,4 +131,4 @@ def load(db, work: Path, path: Path):
                        [(value["osm"], cell, value.get("wikidata"), value.get("wikipedia"), int(value.get("peak", False)))
                         for cell in cells(value.get("box")) or [""]])
 
-    catalog.scan(db, work, "subjects", dumps.sha(path), lines(), record)
+    catalog.scan(db, work, "subjects", dumps.sha(path), lines, record)

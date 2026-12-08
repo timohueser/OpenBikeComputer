@@ -17,7 +17,6 @@ box without MODIS into the three archives in DIR; the TrailView test box uses it
 
 import argparse
 from collections import deque, namedtuple
-import contextlib
 import datetime as dt
 import functools
 import gzip
@@ -36,7 +35,7 @@ import urllib.request
 
 import numpy as np
 
-from . import planner_geo as geo, step_pool, step_request
+from . import planner_geo as geo, refusal, step_pool, step_request
 from .trailview.tiles import lossless
 
 NO_SNOW, FULL, NO_DATA = 253, 254, 255
@@ -78,10 +77,8 @@ MODIS_X0, MODIS_Y0 = -20015109.355798, 10007554.677899
 MODIS_SNOW_NDSI = 10
 MODIS_FILE = re.compile(r"(MOD|MYD)10A1\.A(\d{4})(\d{3})\.h(\d\d)v(\d\d)\.061\.\d+(_NDSI_Snow_Cover\.tif|\.hdf)")
 # A worker of a chunk took at most 259 MB for nine seasons of HR-WSI at 47° N (central Switzerland); it makes one
-# season. The 8 programs of a prepare run at once, so each takes few workers.
+# season. The programs of a prepare run at once, so each takes few workers.
 WORKERS = 2
-# The connections to CDSE S3 that a user may hold at once. The programs of a prepare share them through lock files.
-CDSE_CONNECTIONS = 4
 
 Grid = namedtuple("Grid", "crs transform shape")
 
@@ -554,8 +551,6 @@ def cdse_credentials():
     """Point GDAL at CDSE S3 with the keys in CDSE_KEYS."""
     keys = dict(line.split("=", 1) for line in CDSE_KEYS.read_text().splitlines() if "=" in line and not line.startswith("#"))
     keys = {key.strip().removeprefix("export "): value.strip().strip("\"'") for key, value in keys.items()}
-    # The 8 programs of a prepare open more connections than the 4 that CDSE allows a user: GDAL retries the HTTP
-    # status of that refusal.
     os.environ.update(AWS_ACCESS_KEY_ID=keys["CDSE_S3_ACCESS_KEY"], AWS_SECRET_ACCESS_KEY=keys["CDSE_S3_SECRET_KEY"],
                       AWS_S3_ENDPOINT="eodata.dataspace.copernicus.eu", AWS_VIRTUAL_HOSTING="FALSE", AWS_HTTPS="YES",
                       AWS_REGION="default", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="8",
@@ -613,7 +608,7 @@ def copernicus_season(files, bounds, days):
 
 # What the chunks of the season that a block makes read: the workers fork from the process, so they read the MODIS
 # planes without a copy.
-Making = namedtuple("Making", "hr modis days bounds season slots")
+Making = namedtuple("Making", "hr modis days bounds season cdse")
 _making = None
 
 
@@ -634,7 +629,7 @@ def chunk(tile):
     part = area(m.bounds, CHUNK_ZOOM, x, y) if m.bounds else geo.tile_bounds(CHUNK_ZOOM, x, y)
     if not m.hr or part is None:
         return None, tiles
-    with cdse_slot(m.slots):
+    with m.cdse:
         planes = copernicus_season(m.hr, part, m.days)
     if (planes[0] == NO_DATA).all():
         return None, tiles
@@ -711,27 +706,6 @@ def make_season(block, making, out):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-@contextlib.contextmanager
-def cdse_slot(directory):
-    """Hold one of the CDSE_CONNECTIONS lock files in `directory`, waiting for a free one; no limit without one."""
-    if directory is None:
-        yield
-        return
-    import fcntl
-
-    directory.mkdir(parents=True, exist_ok=True)
-    while True:
-        for k in range(CDSE_CONNECTIONS):
-            with open(directory / f"{k}.lock", "w") as lock:
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    continue
-                yield
-                return
-        time.sleep(0.2)
-
-
 def hr_wsi_files(block, seasons):
     """The Snow Phenology products of `block` as `copernicus_files` gives them. A listing with products of a season and
     none of another of `seasons` fails, as a short page of the catalogue would make that season MODIS only for good;
@@ -752,12 +726,13 @@ def hr_wsi_files(block, seasons):
     return files
 
 
-def prepare(block, seasons, modis, canopy, out, bounds=None, slots=None):
+def prepare(block, seasons, modis, canopy, out, bounds=None):
     """Write `<season>/<x>/<y>.pmtiles` of `block` (x, y) of `snow` into `out` for each of `seasons`, each followed by
     its mark `<x>-<y>.<season>.sha256`, the SHA-256 of the file. `modis` names the MODIS files and `canopy` the Hansen
-    GFC rasters; without `modis`, the files have HR-WSI only. `bounds` keeps only the tiles that meet them. `slots` is
-    the directory of the CDSE connections that the programs of a prepare share."""
+    GFC rasters; without `modis`, the files have HR-WSI only. `bounds` keeps only the tiles that meet them. The workers
+    of the block read CDSE one at a time: a program asks a provider one request at once."""
     bx, by = block
+    cdse = step_pool.lock()
     edges = geo.tile_bounds(BLOCK_ZOOM, bx, by)
     cdse_credentials()
     files = hr_wsi_files(block, seasons)
@@ -773,7 +748,7 @@ def prepare(block, seasons, modis, canopy, out, bounds=None, slots=None):
             # rasterio holds the GIL for much of a file open, so the reads need processes.
             with step_pool.pool(WORKERS) as pool:
                 planes = modis_season(days, grid, season, dense, pool), grid
-        making = Making(files.get(season, {}), planes, season_days(season), bounds, season, slots)
+        making = Making(files.get(season, {}), planes, season_days(season), bounds, season, cdse)
         mark.write_text(make_season(block, making, out) + "\n")
         print(f"block {bx}-{by}: season {season}", file=sys.stderr, flush=True)
 
@@ -949,7 +924,6 @@ def main():
     command.add_argument("--modis", type=Path, required=True, help="a file that names the MODIS files, one a line")
     command.add_argument("--canopy", type=lambda text: [path for path in text.split(",") if path], required=True,
                          help="the Hansen GFC rasters, none north of 80° N")
-    command.add_argument("--slots", type=Path, help="the lock files of the CDSE connections of the prepare")
     command.add_argument("--out", type=Path, required=True)
     command = commands.add_parser("box", help="bake the HR-WSI seasons of a box, without MODIS")
     command.add_argument("--bounds", type=geo.bounds, required=True, help="west,south,east,north")
@@ -958,7 +932,8 @@ def main():
     if args.command == "box":
         box(args.bounds, args.output)
     else:
-        prepare(args.block, args.seasons, args.modis.read_text().splitlines(), args.canopy, args.out, slots=args.slots)
+        with refusal.ends_refused():
+            prepare(args.block, args.seasons, args.modis.read_text().splitlines(), args.canopy, args.out)
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ import signal
 import sys
 import threading
 import time
+import urllib.error
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +35,20 @@ from . import border
 from .outline import held
 from .sources import SOURCES, ManualSource
 from .sources.base import registry
+
+
+# The exit code of a block that a provider refused with a 403 or a 429: `REFUSED` of tools/refusal.py, so
+# that `obc data` starts no more blocks.
+REFUSED = 75
+
+
+def refused(error) -> bool:
+    """Whether `error`, or an error that it came from, is a 403 or a 429 answer."""
+    while error is not None:
+        if isinstance(error, urllib.error.HTTPError) and error.code in (403, 429):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
 
 
 def registered(key: str):
@@ -353,5 +368,5 @@ def main(argv=None) -> int:
         return args.run(args)
     except Refuse as refusal:
         print(f"ingest: {refusal}", file=sys.stderr)
-        return 1
+        return REFUSED if refused(refusal) else 1
 
