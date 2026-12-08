@@ -4,5 +4,39 @@
  "extends": "world",
  "leaf": "broadleaved",
  "pack": "sw-iberia",
- "about": "The Atlantic side of Mediterranean Iberia, from the pine and eucalyptus hills of central Portugal and the Arrábida over the Alentejo's cork-oak montado, the windswept plateau and cliffs of the Costa Vicentina, the schist hills of Monchique and the Caldeirão and the Algarve's limestone barrocal and ochre cliffs to the stone pines and marshes of Doñana and the cork forests of the Cádiz sierras: green from the autumn rains to May, straw-gold in summer, with whitewashed montes and villages under low tiled roofs. No split: one Atlantic-tempered haze, weather and grade fit the whole region; its schist, limestone, sand and marsh differ in Sentinel-2 colour, the seasonal ramps, the barren rule and rock colour by lithology, the few summits (Fóia, Trevim, Aljibe) stay below any snowline, windswept_m and the swell bearing carry the exposed west coast against the sheltered south coast, and one house style fits both countries."
+ "about": "The Atlantic side of Mediterranean Iberia, from the pine and eucalyptus hills of central Portugal and the Arrábida over the Alentejo's cork-oak montado, the windswept plateau and cliffs of the Costa Vicentina, the schist hills of Monchique and the Caldeirão and the Algarve's limestone barrocal and ochre cliffs to the stone pines and marshes of Doñana and the cork forests of the Cádiz sierras: green from the autumn rains to May, straw-gold in summer, with whitewashed montes and villages under low tiled roofs. No split: one Atlantic-tempered haze, weather and grade fit the whole region; its schist, limestone, sand and marsh differ in Sentinel-2 colour, the seasonal ramps, the barren rule and rock colour by lithology, the few summits (Fóia, Trevim, Aljibe) stay below any snowline, windswept_m and the swell bearing carry the exposed west coast against the sheltered south coast, and one house style fits both countries.",
+ "look": {
+  "ramps": {
+   "grass": {
+    "winter": ["#8e9860", "#7a8a4e", "#647a40"],
+    "spring": ["#b8ba64", "#9caa4e", "#7e9440"],
+    "summer": ["#c2ad86", "#a49870", "#76804c"],
+    "autumn": ["#a29c6c", "#889050", "#6c7e42"]
+   },
+   "crop": {
+    "winter": ["#94946a", "#80885a", "#6a7c48"],
+    "spring": ["#bcbc62", "#a0ac4c", "#80963e"],
+    "summer": ["#ccb48e", "#a89a70", "#647a3c"],
+    "autumn": ["#b4a27e", "#9c926c", "#6c7c44"]
+   },
+   "broad": ["#566040", "#4f5c3a", "#485836"],
+   "shrub": ["#7a7660", "#646650", "#4e5640"],
+   "bare": ["#c8b69c", "#b2a48c", "#9a8f78"]
+  },
+  "snap": 0.3,
+  "rock": "#c8b89a",
+  "lithology": {
+   "limestone": { "colour": "#d8caa8" },
+   "marl-clay": { "colour": "#c8b294" },
+   "sandstone": { "colour": "#d2bc96" },
+   "schist-slate-shale": { "colour": "#76706a" },
+   "granite": { "colour": "#b8aea2" },
+   "alluvium-colluvium": { "colour": "#c4ae8a" }
+  },
+  "sea": {
+   "deep": "#1c7898",
+   "shallow": "#40bab4"
+  },
+  "hazeKm": 24
+ }
 }

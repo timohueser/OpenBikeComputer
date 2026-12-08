@@ -1,0 +1,6 @@
+name = "TrailView iberian-conifer: Fuenfría"
+kind = "box"
+# west, south, east, north
+box = [-4.30, 40.60, -3.82, 40.97]
+countries = ["ES"]
+time_zone = "Europe/Madrid"
