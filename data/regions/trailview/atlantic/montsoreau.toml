@@ -1,0 +1,6 @@
+name = "TrailView atlantic: Montsoreau"
+kind = "box"
+# west, south, east, north
+box = [-0.24, 47.04, 0.36, 47.42]
+countries = ["FR"]
+time_zone = "Europe/Paris"
