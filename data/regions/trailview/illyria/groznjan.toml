@@ -1,0 +1,6 @@
+name = "TrailView illyria: Grožnjan"
+kind = "box"
+# west, south, east, north
+box = [13.45, 45.20, 13.95, 45.55]
+countries = ["HR", "SI"]
+time_zone = "Europe/Zagreb"
