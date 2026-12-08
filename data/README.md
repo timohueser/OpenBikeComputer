@@ -65,6 +65,19 @@ publications, or a publication and a deployment, at the same time. After a produ
 run the route pictures steps of
 [`builder/web/tests/browser/trailview/README.md`](../builder/web/tests/browser/trailview/README.md).
 
+Production takes the road data of the first of each month, and keeps the terrain and the 3D view
+as they are:
+
+```sh
+obc data update prod --source geofabrik-extracts@YYYY-MM-01 --plan --keep planner/terrain,\
+planner/trailview-features,planner/trailview-ground,planner/trailview-rules,planner/trailview-colour,planner/trailview-canopy
+```
+
+A TrailView run bakes them again: a plain update at the day that production serves,
+`obc data update prod --source geofabrik-extracts@DAY --plan`. With `--refresh
+geofabrik-extracts=31` in one update, `prod` keeps that policy, and the overview calls its road
+data due a month after its day, not a week.
+
 An update can download a lot: the planet is about 84 GB, the Copernicus terrain archive about
 590 GB. Read the review of a `--dry-run` first.
 

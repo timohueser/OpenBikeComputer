@@ -1042,7 +1042,7 @@ mod tests {
 
     /// The archive holds `land-polygons`, one of three files of `egdi-geology` and lists a Hansen
     /// tile that it lacks; `terrain` has a version of a box in Switzerland that read `dtm-ch` and
-    /// GLO-30; the store has one Swiss extract of `terrain-osm` and the file of `qrank`.
+    /// GLO-30; the store has one tile of the capture `rocam-ad` and the file of `qrank`.
     fn holdings() -> Holdings {
         let inputs = ["dtm-ch", "copernicus-glo-30"].map(|id| (id.to_string(), "2026-10-28".to_string()));
         let home = Home {
@@ -1052,7 +1052,7 @@ mod tests {
             inputs: inputs.into(),
         };
         let request = StoredRequest {
-            params: vec![("area".into(), "europe/switzerland".into())],
+            params: vec![("tile".into(), "0001-0002".into())],
             version: "2026-10-01".into(),
             bytes: 40,
             fetched: Some("2026-10-01T08:00:00Z".into()),
@@ -1078,7 +1078,7 @@ mod tests {
             homes: [("terrain".to_string(), Ok(home))].into(),
             readers: [("dtm-ch".to_string(), "terrain".to_string())].into(),
             stored: [
-                ("terrain-osm".to_string(), stored("2026-10-01", vec![request])),
+                ("rocam-ad".to_string(), stored("2026-10-01", vec![request])),
                 ("qrank".to_string(), stored(&"a".repeat(64), Vec::new())),
             ]
             .into(),
@@ -1109,8 +1109,11 @@ mod tests {
         assert_eq!(dtm.covers, "europe/switzerland, europe/liechtenstein", "the area paths without an index");
         let dtm = held("dtm-fr");
         assert_eq!((dtm.status, dtm.gap), (SourceStatus::Missing, true));
-        let osm = held("terrain-osm");
-        assert_eq!((osm.status, osm.store_requests, osm.place.as_deref()), (SourceStatus::Partial, 1, Some("store")));
+        let rock = held("rocam-ad");
+        assert_eq!(
+            (rock.status, rock.store_requests, rock.place.as_deref()),
+            (SourceStatus::Partial, 1, Some("store"))
+        );
         assert_eq!(held("qrank").status, SourceStatus::Held, "the store has it whole");
         assert_eq!(held("osm-planet").status, SourceStatus::Live);
         assert!(held("nasa-svs-moon").no_dataset);

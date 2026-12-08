@@ -31,6 +31,7 @@
         }
     ],
     "sources": [{"source": "osm", "params": [["area", "europe/germany/baden-wuerttemberg"]], "from": "2026-10-05", "to": "2026-10-11"}],
+    "keep": [],
     "kept": 41,
     "fetches": [{"source": "osm", "version": "2026-10-11", "params": [["area", "europe/germany/baden-wuerttemberg"]], "files": ["baden-wuerttemberg-latest.osm.pbf"], "bytes": 412316860}],
     "bakes": [

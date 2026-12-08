@@ -148,6 +148,13 @@ export function layerFlags(on: string[]): [string, string][] {
     return CONTENTS.flatMap((content) => content.layers.map((layer): [string, string] => [on.includes(content.id) ? "--add" : "--remove", layer]));
 }
 
+/** The layers that a bake with the cards `on` keeps as the destination serves them: the terrain,
+ *  and the 3D view of the Trail View cards. */
+export function keptLayers(on: string[]): string[] {
+    const trailview = CONTENTS.filter((content) => content.id.startsWith("trailview") && on.includes(content.id));
+    return ["planner/terrain", ...trailview.flatMap((content) => content.layers.map((layer) => `planner/${layer}`))];
+}
+
 /** The cards whose layers are all in `layers`, as the `--add` flags of a run name them. */
 export function cardsOf(layers: string[]): string[] {
     return CONTENTS.filter((content) => content.layers.length && content.layers.every((layer) => layers.includes(layer))).map((content) => content.id);

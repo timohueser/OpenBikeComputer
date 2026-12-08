@@ -1,6 +1,6 @@
 //! What an update of a release bakes: one group per layer that is stale against the release, or
 //! with `only` one group of the named layers. Every other step keeps its output of the release by
-//! reference.
+//! reference. The layers of `keep` stay as the release has them, as `specs/obc-data-layers.md` says.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,6 +20,8 @@ pub struct Update {
     /// The steps that bake again here only because the target does not hold files of them that a
     /// step that bakes reads.
     pub unheld: BTreeSet<String>,
+    /// Each kept layer that a bake would change, with the first cause that the keep dropped.
+    pub keep: Vec<(String, super::state::Cause)>,
 }
 
 /// The update of `release` to `steps`. Without `only`, it bakes each stale step. With `only`, it
@@ -32,12 +34,16 @@ pub fn update(
     release: &BTreeMap<&str, &Output>,
     newer: &Newer,
     only: &[String],
+    keep: &[String],
 ) -> Result<Update, String> {
-    if let Some(name) = only.iter().find(|name| !steps.iter().any(|step| step.layer.name == name.as_str())) {
+    let made = |name: &&String| steps.iter().any(|step| step.layer.name == name.as_str());
+    if let Some(name) = only.iter().chain(keep).find(|name| !made(name)) {
         return Err(format!("no step makes the layer `{name}`"));
     }
-    let judged = judge(store, steps, release, newer)?;
+    let judged = judge(store, steps, release, newer, keep)?;
     let layers = judged.iter().filter(|layer| !layer.internal).map(|layer| layer.state()).collect();
+    let unbaked = judged.iter().filter(|layer| layer.cause.is_none());
+    let dropped = unbaked.filter_map(|layer| Some((layer.name.clone(), layer.kept.clone()?))).collect();
     let stale: BTreeSet<&str> = judged
         .iter()
         .flat_map(|layer| &layer.steps)
@@ -80,6 +86,13 @@ pub fn update(
             };
             let (read, _) = select_layer(&output.files, files);
             if read.iter().any(|file| !output.client.includes(&file.path) && !store.has(&file.sha256)) {
+                if keep.contains(&output.layer) {
+                    return Err(format!(
+                        "`{}` bakes and reads files of the kept step `{name}` that this store lacks and no \
+                         client reads: update on the machine that baked them, or keep fewer layers",
+                        step.name
+                    ));
+                }
                 changed.insert(name);
                 unheld.insert(name.clone());
             }
@@ -127,7 +140,7 @@ pub fn update(
         group.layers = group.builds.clone();
         groups.push(group);
     }
-    Ok(Update { plan: sized(store, groups)?, kept, layers, unheld })
+    Ok(Update { plan: sized(store, groups)?, kept, layers, unheld, keep: dropped })
 }
 
 #[cfg(test)]
@@ -136,7 +149,7 @@ pub(crate) mod tests {
     use crate::engine::plan::outputs;
     use crate::engine::runs::Limits;
     use crate::engine::state::{Cause as Why, Field, OPTIONS};
-    use crate::engine::tests::{fixture, layered, summary, Fixture, REVISED, TEST};
+    use crate::engine::tests::{fixture, layered, snapshot, summary, Fixture, REVISED, TEST, UPPER};
     use crate::engine::{Function, Request, Run};
 
     /// The id, the cause, the layers and the drops of a group.
@@ -170,8 +183,9 @@ pub(crate) mod tests {
         let mut release = released(&fixture, &layered());
         release.push(Output { layer: "sun".into(), step: "test/sun".into(), ..release[0].clone() });
         let release = by_step(&release);
-        let update =
-            |steps: &[Step]| outline(&super::update(&fixture.store, steps, &release, &Newer::new(), &[]).unwrap().plan);
+        let update = |steps: &[Step]| {
+            outline(&super::update(&fixture.store, steps, &release, &Newer::new(), &[], &[]).unwrap().plan)
+        };
         let off = ("sun".to_string(), Some(Cause::Off), Vec::new(), names(&["test/sun"]));
         assert_eq!(update(&layered()), std::slice::from_ref(&off));
 
@@ -194,7 +208,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_partitioned_layer_stales_and_bakes_one_partition_alone() {
-        use crate::engine::tests::{snapshot, step};
+        use crate::engine::tests::step;
         static ROUTING: crate::engine::Layer = crate::engine::Layer {
             name: "routing",
             shape: crate::engine::Shape::Partitioned(&["east", "west"]),
@@ -209,7 +223,7 @@ pub(crate) mod tests {
         let fixture = fixture("changes-partitions");
         let release = released(&fixture, &steps("1"));
         fixture.fetched_version("head", "2", "head.txt", b"head 2\n");
-        let update = super::update(&fixture.store, &steps("2"), &by_step(&release), &Newer::new(), &[]).unwrap();
+        let update = super::update(&fixture.store, &steps("2"), &by_step(&release), &Newer::new(), &[], &[]).unwrap();
         let routing = &update.layers[0];
         assert_eq!((&routing.partitions, &routing.stale_partitions), (&names(&["east", "west"]), &names(&["east"])));
         assert_eq!(update.kept.keys().collect::<Vec<_>>(), ["test/routing/west"], "kept by reference");
@@ -247,15 +261,16 @@ pub(crate) mod tests {
         // The store gets other files for the key of `test/upper`.
         let mut louder_steps = layered();
         louder_steps[2].run = Run::Rust(&LOUDER);
-        let named = super::update(&fixture.store, &louder_steps, &by_step(&release), &Newer::new(), &names(&["upper"]))
-            .unwrap();
+        let named =
+            super::update(&fixture.store, &louder_steps, &by_step(&release), &Newer::new(), &names(&["upper"]), &[])
+                .unwrap();
         fixture.run(&louder_steps, &named.plan, Limits::machine()).unwrap();
 
         static REVISION: crate::engine::Layer = crate::engine::Layer { revision: 2, ..TEST };
         let mut revised = layered();
         revised[0].layer = &REVISION;
         revised[1].layer = &REVISION;
-        let update = super::update(&fixture.store, &revised, &by_step(&release), &Newer::new(), &[]).unwrap();
+        let update = super::update(&fixture.store, &revised, &by_step(&release), &Newer::new(), &[], &[]).unwrap();
         assert_eq!(update.kept.keys().collect::<Vec<_>>(), ["test/upper"]);
         let built = fixture.run_kept(&revised, &update.plan, &update.kept).unwrap();
         assert_eq!(summary(&built), [("test/join", false), ("test/count", false)]);
@@ -269,7 +284,7 @@ pub(crate) mod tests {
         let release = released(&fixture, &layered());
         let release = by_step(&release);
         let named = |steps: &[Step], only: &[&str]| {
-            super::update(&fixture.store, steps, &release, &Newer::new(), &names(only)).unwrap()
+            super::update(&fixture.store, steps, &release, &Newer::new(), &names(only), &[]).unwrap()
         };
         let update = named(&layered(), &["upper"]);
         assert!(update.kept.is_empty(), "the readers of `upper` bake when its files change");
@@ -282,7 +297,7 @@ pub(crate) mod tests {
         let update = named(&wider, &["test"]);
         let builds: Vec<(&str, bool)> = update.plan.builds().map(|b| (b.step.as_str(), b.again)).collect();
         assert_eq!(builds, [("test/upper", false), ("test/join", true), ("test/count", true)]);
-        let unknown = super::update(&fixture.store, &layered(), &release, &Newer::new(), &names(&["nothing"]));
+        let unknown = super::update(&fixture.store, &layered(), &release, &Newer::new(), &names(&["nothing"]), &[]);
         assert_eq!(unknown.err(), Some("no step makes the layer `nothing`".into()));
 
         // `test/count` alone is named: it reads `test/join`, which reads the stale `test/upper`.
@@ -294,10 +309,74 @@ pub(crate) mod tests {
         let release = released(&fixture, &counted());
         let mut deep = counted();
         deep[2].options = serde_json::json!({"bounds": [7, 43, 8, 44]});
-        let update = super::update(&fixture.store, &deep, &by_step(&release), &Newer::new(), &names(&["revised"]));
+        let update = super::update(&fixture.store, &deep, &by_step(&release), &Newer::new(), &names(&["revised"]), &[]);
         let builds: Vec<(String, bool)> =
             update.unwrap().plan.builds().map(|build| (build.step.clone(), build.again)).collect();
         let expected = [("test/upper", false), ("test/join", false), ("test/count", true)];
         assert_eq!(builds, expected.map(|(step, again)| (step.to_string(), again)));
+    }
+
+    #[test]
+    fn a_kept_layer_bakes_only_for_its_own_format_a_layer_that_it_reads_or_a_release_without_it() {
+        use crate::engine::Layer;
+        static ROADS: Layer = Layer { readers: &[], ..UPPER };
+        static ROADS_2: Layer = Layer { format: 2, ..ROADS };
+        static TEST_2: Layer = Layer { format: 2, ..TEST };
+        // `test/join` reads the road data `test/upper`, and `test/count` of `revised` reads the join.
+        let steps = |head: &str, roads: &'static Layer| {
+            let mut steps = layered();
+            (steps[0].layer, steps[2].layer) = (&REVISED, roads);
+            steps[2].inputs = vec![snapshot("head", head, &["head.txt"])];
+            steps
+        };
+        let fixture = fixture("changes-keep");
+        let release = released(&fixture, &steps("1", &ROADS));
+        fixture.fetched_version("head", "2", "head.txt", b"head 2\n");
+        let update = |steps: &[Step], release: &BTreeMap<&str, &Output>, keep: &[&str]| {
+            super::update(&fixture.store, steps, release, &Newer::new(), &[], &names(keep)).unwrap()
+        };
+        let builds = |update: &Update| {
+            update
+                .plan
+                .groups
+                .iter()
+                .flat_map(|group| &group.layers)
+                .map(|build| build.step.clone())
+                .collect::<Vec<_>>()
+        };
+        let release = by_step(&release);
+
+        let newer = update(&steps("2", &ROADS), &release, &["test"]);
+        assert_eq!(builds(&newer), ["test/upper"], "the kept join and its reader keep their outputs");
+        let source = Why::Source { source: "head".into(), from: "1".into(), to: Some("2".into()) };
+        assert_eq!(newer.keep, [("test".to_string(), source)]);
+        let format = Why::Version { field: Field::Format, from: Some(1), to: 2 };
+        let roads = update(&steps("1", &ROADS_2), &release, &["test"]);
+        assert_eq!((builds(&roads), roads.keep), (names(&["test/upper"]), vec![("test".to_string(), format)]));
+
+        let mut own = steps("2", &ROADS);
+        own[1].layer = &TEST_2;
+        let own = update(&own, &release, &["test"]);
+        assert_eq!((builds(&own), own.keep), (names(&["test/upper", "test/join", "test/count"]), Vec::new()));
+        let mut lacking = release.clone();
+        lacking.remove("test/join");
+        assert_eq!(builds(&update(&steps("1", &ROADS), &lacking, &["test"])), ["test/join", "test/count"]);
+        // `upper` is an operator layer here: the kept join follows it, and so does its reader.
+        let follows = update(&steps("2", &UPPER), &release, &["test"]);
+        assert_eq!(builds(&follows), ["test/upper", "test/join", "test/count"]);
+    }
+
+    #[test]
+    fn a_bake_that_reads_files_of_a_kept_step_that_the_store_lacks_refuses() {
+        static REVISION: crate::engine::Layer = crate::engine::Layer { revision: 2, ..TEST };
+        let fixture = fixture("changes-keep-unheld");
+        let mut steps = layered();
+        steps[2].client = crate::engine::Client::None;
+        let release = released(&fixture, &steps);
+        let upper = &release.iter().find(|output| output.step == "test/upper").unwrap().files[0];
+        std::fs::remove_file(fixture.store.object(&upper.sha256)).unwrap();
+        (steps[0].layer, steps[1].layer) = (&REVISION, &REVISION);
+        let refused = super::update(&fixture.store, &steps, &by_step(&release), &Newer::new(), &[], &names(&["upper"]));
+        assert!(refused.err().is_some_and(|error| error.starts_with("`test/join` bakes and reads files of the kept")));
     }
 }

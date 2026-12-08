@@ -30,7 +30,7 @@ The `obc data` binary declares each layer beside the steps that make it:
 
 | Layer | Steps |
 | --- | --- |
-| `osm` | `planner/source/<area>`, `planner/osm`, `device/osm`, `planner/osm/bounds`, `planner/terrain-osm/<area>`, `planner/terrain-osm` |
+| `osm` | `planner/source/<area>`, `planner/osm`, `device/osm`, `planner/osm/bounds` |
 | `device/terrain` | `device/reference/<i>-<j>`, `device/terrain/<i>-<j>` |
 | `device/map` | `device/map/<i>-<j>` |
 | `device/landmarks` | `device/landmark-content…`, `device/peak-content…`, `device/landmarks/<i>-<j>`, `device/peaks/<i>-<j>` |
@@ -375,6 +375,14 @@ that is first in byte order:
 | `input` | `name` | `follows device/map`, or `options changed` | A step reads a step of another operator layer that is stale, or whose files in the release are not the files that its release output read; or the store has other files of a snapshot that it reads, at the same version and `params`. `name` is that layer or source. `name` is `options` when the release has other steps of the layer, or a step with other options, inputs (kind and name), snapshot `params` or `client` |
 
 A step that reads a step of its own layer, or of an internal layer, gets the cause of that step.
+
+An [update](obc-data-targets.md#update) with `--keep LAYER,…` judges a step of a named layer that
+the serving release has, in the same layer, by two causes only: its own `format`, and an `input`
+cause whose `name` is an operator layer that it reads, also through internal layers. Its other
+causes do not make it stale: its `revision`, its options, its sources, and the causes of the
+internal layers that it reads, such as the road data. The first of them goes to the `keep` line of
+the [review](obc-data-targets.md#review), and to no reader: a layer that reads a kept step sees it
+as unchanged. A step of a named layer that the release lacks is judged as any step.
 
 Each layer gives its `layer` name, `state`, `cause` and `text`. The last two are `null` unless
 the layer is stale. It also gives `shape` (`tiled` or `whole`), the `format` and `revision` of

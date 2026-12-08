@@ -1581,6 +1581,23 @@
       ],
       "type": "object"
     },
+    "KeptLayer": {
+      "description": "A layer of `--keep` that stays as the serving release has it.",
+      "properties": {
+        "layer": {
+          "type": "string"
+        },
+        "text": {
+          "description": "`stays as baked`, with the first change that the layer does not take.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "layer",
+        "text"
+      ],
+      "type": "object"
+    },
     "Kind": {
       "description": "In the order `obc data sources` lists them.",
       "oneOf": [
@@ -3197,6 +3214,13 @@
           "description": "The first 12 hex digits of the SHA-256 of the canonical JSON of the decisions: the target,\nthe tag of `release.json`, the settings, `layers`, every step that bakes and the source version\nthat each of them reads. Two machines that read the same target give the same id when their\nstores resolve the same versions and files.",
           "type": "string"
         },
+        "keep": {
+          "description": "Each layer of `--keep` that a bake would change.",
+          "items": {
+            "$ref": "#/$defs/KeptLayer"
+          },
+          "type": "array"
+        },
         "kept": {
           "description": "The number of outputs that the release keeps by reference.",
           "format": "uint",
@@ -3262,6 +3286,7 @@
         "settings",
         "layers",
         "sources",
+        "keep",
         "kept",
         "fetches",
         "bakes",

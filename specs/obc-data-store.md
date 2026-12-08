@@ -111,7 +111,8 @@ it runs in, and the store:
   newest record of each source, by the latest `retrieved` of its files, is also reached: a plan
   step list reads it when nothing else names a version (see [Versions](obc-data-layers.md#versions)). So is the
   newest version of each request record (`requests/`), by the latest `retrieved` of its files, such as the extract of each Geofabrik area, and each version
-  that `obc data source refresh` took (`refreshed/`).
+  that `obc data source refresh` took (`refreshed/`). A record of a source that
+  `data/sources.toml` no longer declares is reached only while a root release reads it.
 - An object is reached when a reached snapshot record or a reached layer has it, or when its
   SHA-256 identifies a list or an output file of a root release (only client files of a `cache`
   layer), or is in `fixtures/catalog.toml` or a JSON or TOML file below `fixtures/sources/`.

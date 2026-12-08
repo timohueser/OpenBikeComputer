@@ -153,6 +153,8 @@ pub(super) struct Judged<'a> {
     pub reads: BTreeSet<String>,
     /// The format and the revision of the layer in the release.
     pub served: Option<(u32, u32)>,
+    /// For a kept layer, the first cause that the keep dropped.
+    pub kept: Option<Cause>,
 }
 
 impl Judged<'_> {
@@ -202,16 +204,18 @@ impl Judged<'_> {
 /// its cause.
 pub fn state(store: &Store, steps: &[Step], environment: &Environment) -> Result<Vec<LayerState>, String> {
     let release = environment.release.iter().map(|(step, layer)| (step.as_str(), layer)).collect();
-    let judged = judge(store, steps, &release, &environment.newer)?.into_iter().filter(|layer| !layer.internal);
+    let judged = judge(store, steps, &release, &environment.newer, &[])?.into_iter().filter(|layer| !layer.internal);
     Ok(judged.map(|layer| layer.state()).collect())
 }
 
-/// Each layer of `steps` and of `release`, in the order of [`state`].
+/// Each layer of `steps` and of `release`, in the order of [`state`], with the layers `keep` kept
+/// as `specs/obc-data-layers.md` says.
 pub(super) fn judge<'a>(
     store: &Store,
     steps: &'a [Step],
     release: &BTreeMap<&str, &Output>,
     newer: &Newer,
+    keep: &[String],
 ) -> Result<Vec<Judged<'a>>, String> {
     let layer_of: HashMap<&str, &super::Layer> = steps.iter().map(|step| (step.name.as_str(), step.layer)).collect();
     let mut causes: HashMap<&str, Option<Cause>> = HashMap::new();
@@ -220,15 +224,16 @@ pub(super) fn judge<'a>(
     let mut judged: Vec<Judged> = Vec::new();
     let at = |judged: &mut Vec<Judged>, name: &str, internal: bool| {
         judged.iter().position(|layer| layer.name == name).unwrap_or_else(|| {
-            let (cause, steps, drops, reads) = (None, Vec::new(), Vec::new(), BTreeSet::new());
+            let (cause, steps, drops, reads, kept) = (None, Vec::new(), Vec::new(), BTreeSet::new(), None);
             let served =
                 release.values().find(|output| output.layer == name).map(|output| (output.format, output.revision));
-            judged.push(Judged { name: name.into(), internal, cause, steps, drops, reads, served });
+            judged.push(Judged { name: name.into(), internal, cause, steps, drops, reads, served, kept });
             judged.len() - 1
         })
     };
     for step in order(steps)? {
-        let cause = cause(store, step, release, &causes, &layer_of, newer)?;
+        let kept = keep.iter().any(|layer| layer == step.layer.name);
+        let (cause, dropped) = cause(store, step, release, &causes, &layer_of, (newer, kept))?;
         causes.insert(&step.name, cause.clone());
         let mut read = BTreeSet::new();
         for input in &step.inputs {
@@ -248,6 +253,7 @@ pub(super) fn judge<'a>(
         judged[i].reads.extend(read.iter().filter(|name| **name != step.layer.name).cloned());
         reads.insert(&step.name, read);
         judged[i].steps.push((step, cause));
+        judged[i].kept = judged[i].kept.take().into_iter().chain(dropped).min();
     }
     for (step, layer) in release.iter().filter(|(step, _)| !layer_of.contains_key(*step)) {
         let i = at(&mut judged, &layer.layer, false);
@@ -265,19 +271,19 @@ pub(super) fn judge<'a>(
     Ok(judged)
 }
 
-/// What changes the layer of `step` against its release layer. A step that it reads gives its
-/// cause to a step of the same layer and to the steps that read an internal layer, and makes a
-/// step of another layer follow its layer.
+/// What changes the layer of `step` against its release layer, and for a `kept` step the first
+/// cause that the keep drops. A step that it reads gives its cause to a step of the same layer and
+/// to the steps that read an internal layer, and makes a step of another layer follow its layer.
 fn cause(
     store: &Store,
     step: &Step,
     release: &BTreeMap<&str, &Output>,
     causes: &HashMap<&str, Option<Cause>>,
     layer_of: &HashMap<&str, &super::Layer>,
-    newer: &Newer,
-) -> Result<Option<Cause>, String> {
+    (newer, kept): (&Newer, bool),
+) -> Result<(Option<Cause>, Option<Cause>), String> {
     let Some(served) = release.get(step.name.as_str()).filter(|served| served.layer == step.layer.name) else {
-        return Ok(Some(Cause::options()));
+        return Ok((Some(Cause::options()), None));
     };
     let (layer, mut found) = (step.layer, Vec::new());
     if served.format != layer.format {
@@ -330,7 +336,14 @@ fn cause(
             }
         }
     }
-    Ok(found.into_iter().min())
+    // A kept step bakes for its own format or an operator layer that it reads, and drops the rest.
+    if kept && served.format == layer.format {
+        let operator = |name: &str| layer_of.values().any(|read| read.name == name && !read.readers.is_empty());
+        let (bakes, drops): (Vec<_>, Vec<_>) =
+            found.into_iter().partition(|cause| matches!(cause, Cause::Input { name } if operator(name)));
+        return Ok((bakes.into_iter().min(), drops.into_iter().min()));
+    }
+    Ok((found.into_iter().min(), None))
 }
 
 /// Whether the store has the files that the snapshot `input` reads, with another digest than the

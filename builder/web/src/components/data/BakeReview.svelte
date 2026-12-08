@@ -84,6 +84,8 @@
         })),
     );
     const unknown = $derived(review?.cost.unknown.estimate.length ?? 0);
+    const name = (layer: string) => (layer === "planner/terrain" ? "terrain" : layer.startsWith("planner/trailview") ? "3D view" : layer);
+    const kept = $derived([...new Set(review?.keep.map(({ layer }) => name(layer)))].sort());
     const share = (part: number | null, whole: number | null) => (part === null || !whole ? null : Math.min(part / whole, 1));
 </script>
 
@@ -194,6 +196,7 @@
             {/each}
         </div>
         <p class="soft">Keeps {review.kept} outputs of what {target.kind === "r2" ? "production" : "this computer"} serves now.</p>
+        {#if kept.length}<p>Stays as baked: {kept.join(", ")}. {kept.length === 1 ? "It keeps the road data of its" : "They keep the road data of their"} last bake.</p>{/if}
     </section>
 
     {#if formats.length}
