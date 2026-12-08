@@ -43,6 +43,10 @@
    "sparse": {
     "colour": { "winter": "#605a46", "spring": "#687048", "summer": "#6c7046", "autumn": "#6c6648" },
     "satellite": 0.2
+   },
+   "pasture": {
+    "colour": { "winter": "#6e7048", "spring": "#6a8a40", "summer": "#828e40", "autumn": "#7a7c46" },
+    "satellite": 0.5
    }
   }
  }
