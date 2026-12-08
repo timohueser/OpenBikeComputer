@@ -234,10 +234,9 @@ impl Held {
         }
     }
 
-    /// Copy the file into the store, as a download of `url` that meets `expect` would. `None` when
+    /// Link the file into the store, as a download of `url` that meets `expect` would. `None` when
     /// it is another version: other bytes than `expect.sha256`, or, without that, no day of the
-    /// file on or before `expect.modified_by`. A copy, never a link, so that the store and the
-    /// archive stay apart.
+    /// file on or before `expect.modified_by`.
     pub fn import(&self, store: &Store, url: &str, expect: &Expect) -> Result<Option<Downloaded>, String> {
         let after = |by: &str| self.day.as_deref().is_none_or(|day| day > by);
         if let Some(by) = expect.modified_by.filter(|by| expect.sha256.is_none() && after(by)) {
@@ -251,20 +250,8 @@ impl Held {
         let part = store.partial(&format!("{}.archive", http::key(url)));
         let parent = part.parent().ok_or("the partial path has no parent")?;
         fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-        let size = match fs::metadata(&self.file) {
-            Ok(metadata) => metadata.len(),
-            Err(error) => {
-                eprintln!("obc data: warning: archive file {}: {error}", self.file.display());
-                return Ok(None);
-            }
-        };
-        store::check_free(&part, size)?;
-        // A part left by an older build can be a link of the archive file: a copy onto it would
-        // empty the archive file.
-        let _ = fs::remove_file(&part);
-        if let Err(error) = fs::copy(&self.file, &part) {
+        if let Err(error) = store::link_archived(&self.file, &part) {
             eprintln!("obc data: warning: archive file {}: {error}", self.file.display());
-            let _ = fs::remove_file(&part);
             return Ok(None);
         }
         let (sha256, size) = store::hash_file(&part)?;

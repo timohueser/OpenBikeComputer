@@ -261,7 +261,7 @@ fn apron(@builtin(global_invocation_id) id: vec3u) {
     let b = stamp_at(pair.level, pair.first_b, pair.data_b, p);
     atomicAdd(&counts[APRON_CHECKS], 1u);
     let rounds = a.cut != b.cut || a.fill != b.fill || (a.cut && bitcast<u32>(a.cut_x) != bitcast<u32>(b.cut_x)) || (a.fill && bitcast<u32>(a.fill_x) != bitcast<u32>(b.fill_x));
-    if (bitcast<u32>(a.lo) != bitcast<u32>(b.lo) || bitcast<u32>(a.hi) != bitcast<u32>(b.hi) || a.conflict != b.conflict || bitcast<u32>(a.water) != bitcast<u32>(b.water) || rounds) {
+    if (bitcast<u32>(a.lo) != bitcast<u32>(b.lo) || bitcast<u32>(a.hi) != bitcast<u32>(b.hi) || a.conflict != b.conflict || bitcast<u32>(a.water) != bitcast<u32>(b.water) || any(bitcast<vec2u>(a.sea) != bitcast<vec2u>(b.sea)) || rounds) {
         atomicAdd(&counts[APRON_CHECKS + 1u], 1u);
         let n = atomicAdd(&counts[FOUND], 1u);
         if (n < FOUND_MAX) {

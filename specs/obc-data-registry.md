@@ -72,8 +72,8 @@ Rules:
 
 - An id is listed once.
 - Each kind of fetch but `installed` and `prepared` has a `url`, and the `url` starts with `https://`.
-- `fetch.at_once` is only on a `dtm` fetch, and is an integer of 1 or more. The `terrain` prepare runs
-  at most that many block programs that read the source at the same time. The default is four.
+- `fetch.at_once` is an integer of 1 or more: the most programs of a [prepare](obc-data-prepared.md#prepare)
+  that ask the source at the same time, what its provider allows or fewer. The default is four.
 - A `prepared` source has `version = "date"`, `redistribute = true` and `keep = "prepared"`.
 - Only the OSM sources and the prepared sources have a `refresh` in days. A prepared source
   changes when a person prepares a version.

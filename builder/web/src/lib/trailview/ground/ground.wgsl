@@ -140,8 +140,9 @@ fn ground_main(@builtin(global_invocation_id) id: vec3u) {
     // Where the satellite sees green, a steep slope is turf and scrub on the rock up to the region's turf angle at least.
     let green = smoothstep(0.4, 0.7, select(0.0, t_ndvi, sat.a > 0.0)) * (1.0 - parts.bare);
     // Barren ground keeps its own colour on slopes loose cinder and scree hold, up to about 37°; walls
-    // past about 47° are rock. Hard rock stands bare from about 37°; soft marl and clay hold scrub on their slopes.
-    let bare_from = mix(0.62, 0.766, smoothstep(0.2, 0.6, parts.hardness));
+    // past about 47° are rock. Hard rock stands bare from about 37°; soft marl and clay hold scrub on their slopes,
+    // unless a map names the ground rock: it saw the rock.
+    let bare_from = mix(0.62, 0.766, max(smoothstep(0.2, 0.6, parts.hardness), parts.bare));
     let dry = 1.0 - parts.water;
     // Woodland is crowns and the shade between them, darker than its leaves.
     let albedo = albedo_of(parts, region, cell.r, sat, barren) * mix(1.0, 0.68, parts.tree);

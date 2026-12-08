@@ -512,7 +512,7 @@ impl Http {
     /// `.part` file, so the next try, or the next run, asks only for the rest. A digest mismatch
     /// removes it.
     pub fn download(&self, store: &Store, url: &str, expect: &Expect) -> Result<Downloaded, String> {
-        if let Some(object) = expect.sha256.map(|sha256| store.object(sha256)).filter(|object| object.is_file()) {
+        if let Some(object) = expect.sha256.filter(|sha256| store.has(sha256)).map(|sha256| store.object(sha256)) {
             let size = fs::metadata(&object).map_err(|e| format!("{}: {e}", object.display()))?.len();
             return Ok(Downloaded { object, sha256: expect.sha256.unwrap_or_default().into(), size });
         }

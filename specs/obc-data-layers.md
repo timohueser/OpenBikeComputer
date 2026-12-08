@@ -30,7 +30,7 @@ The `obc data` binary declares each layer beside the steps that make it:
 
 | Layer | Steps |
 | --- | --- |
-| `osm` | `device/source/<area>`, `device/region-osm`, `device/osm`, `planner/source/<area>`, `planner/osm`, `planner/osm/bounds`, `planner/terrain-osm/<area>`, `planner/terrain-osm` |
+| `osm` | `planner/source/<area>`, `planner/osm`, `device/osm`, `planner/osm/bounds`, `planner/terrain-osm/<area>`, `planner/terrain-osm` |
 | `device/terrain` | `device/reference/<i>-<j>`, `device/terrain/<i>-<j>` |
 | `device/map` | `device/map/<i>-<j>` |
 | `device/landmarks` | `device/landmark-content…`, `device/peak-content…`, `device/landmarks/<i>-<j>`, `device/peaks/<i>-<j>` |
@@ -114,7 +114,7 @@ gives the same fields to its function.
 | `layer_files` | `{step name: [{path, size, sha256}, …]}`, from receipts for exactly the same selected files |
 | `options` | The options |
 | `output` | An empty directory. The layer is the files that the step writes in it |
-| `metrics` | A path. The step can write a JSON object there, for example the size of each section |
+| `metrics` | A path. The step can write a JSON object there, for example the size of each section. A step that names its stages writes them in order as `stages`: `[{"stage", "wall_ms", "peak_bytes"}, …]`, where `peak_bytes` is the highest anonymous memory (`RssAnon`) of the process of the step in the stage, sampled every 100 ms, or `null` where the system does not report it |
 
 A step starts in the repository root, in a process group of its own. On Linux it gets SIGKILL
 when the engine ends; the programs that it started can stay. Its standard output and
@@ -122,15 +122,25 @@ standard error go to the standard error of the engine. Exit status 0 is success.
 function fails, its child process writes the error as the last line of standard error and exits
 with 1. The objects are read-only. While a step runs, `output` and `metrics` are in
 `partial/layer-<key>/`; the engine removes that directory when the step ends, also when it fails.
-`TMPDIR` of a step is the empty directory `tmp` there, beside `output`; a step makes no other file
-with that name. A program puts no socket in `TMPDIR`: its path can be longer than the 108 bytes of
-a socket path. A failed step writes no receipt. A declared directory may be empty when the step
-creates it. A declared output that does not exist is an error.
+`TMPDIR` of a step is the empty directory `layer-<key>/` of the
+[work folder](obc-data-store.md#store), which the engine removes too. A step writes its work files
+there. A file that it renames into `output` at the end is made on the disk of `output`, and so is
+a directory of hard links to its inputs. A program puts no socket in `TMPDIR`: its path can be
+longer than the 108 bytes of a socket path. A failed step writes no receipt. A declared directory
+may be empty when the step creates it. A declared output that does not exist is an error.
+
+For an input object that is a symbolic link into the archive (see
+[Links into the archive](obc-data-store.md#links-into-the-archive)), the request gives the path of
+the archive file. Just before the step starts, after the objects of a kept step come from the
+target, the engine checks each such link with two `stat`s and no hash. A link that is no object
+any more, because its file is missing, such as on a disk that is not mounted, or has another
+modification time than when it was linked, fails the step, and the message names the archive file
+and `OBC_DATA_ARCHIVE`.
 
 ## Offline
 
 A step reads the data inputs of its request. A step does not use the network; fetchers are the
-only network users. A step must not write to its inputs: their paths, and the links of a view, are objects of the store, and a step that runs as
+only network users. A step must not write to its inputs: their paths, and the links of a view, are objects of the store or archive files, and a step that runs as
 root can write to a read-only object. The engine does not enforce this.
 A step that needs a package or a tool finds it installed, or reads it as a snapshot.
 
@@ -145,8 +155,7 @@ Java starts, and passes `--download=false`.
 
 For a tool that reads a directory, `engine::view` in Rust and `view` of `tools/step_request.py`
 in Python make a new directory with one symbolic link per file of an input, to its object. A
-step makes it beside `output`, in `partial/layer-<key>/`, which the engine removes when the step
-ends.
+step makes it in `TMPDIR` or beside `output`; the engine removes both when the step ends.
 
 ## Receipt
 
@@ -161,7 +170,8 @@ ends.
 | `built` | `YYYY-MM-DDTHH:MM:SSZ` |
 | `wall_ms` | The time from start to end, in milliseconds |
 | `cpu_ms` | User and system time in milliseconds of the process of the step and of the children that it waited for, such as Osmium (`wait4`). `null` when the system does not report it |
-| `peak_rss_bytes` | The peak resident set of the process of the step, or of the largest child that it waited for. It is not the sum of processes that run at the same time. `null` when the system does not report it |
+| `peak_rss_bytes` | The highest anonymous memory, resident or swapped, of the step with all its processes. On Linux the engine samples it while the step runs, first after a second, then once a second, or less often when a sample takes more than 50 ms: the sum of `Pss_Anon` and `SwapPss` of `/proc/<pid>/smaps_rollup` over the processes of the process group of the step, which splits a page that processes share. Processes that share one memory, such as a child between `vfork` and `exec` and its parent, count it once where the system can compare them (`kcmp`). Not counted: a process that leaves the group (`setsid`, `setpgid`) from then on, a process that the engine may not read, shared memory (`Pss_Shmem`: `/dev/shm`, `memfd`) and mapped files with the page cache. `null` when the step ends before the first sample, or when no sample can read the group, such as without `/proc`. On other systems, the peak resident set of the process of the step, or of the largest child that it waited for; `null` when the system does not report it |
+| `work_bytes` | The highest size on disk of the files in the `TMPDIR` of the step, a file with more names once. The engine walks the directory while the step runs, first after a second, then once a second, or less often when a walk takes more than 50 ms, apart from the samples of `peak_rss_bytes` and also on the other systems with `wait4`; and once more when the step ends: the files that the step leaves count too. `null` where the system has no `wait4`, and in the record of a step of a [prepare](obc-data-prepared.md#prepare) in its run: its programs get no `TMPDIR` from the engine |
 | `cache` | The `cache` of the layer (`false` when absent) |
 | `used` | For a `cache` layer, `YYYY-MM-DDTHH:MM:SSZ` when the last build phase that built or read it finished successfully. Absent before that |
 | `own_process` | Whether the step ran in a process of its own. Without it (`false` when absent), `cpu_ms` and `peak_rss_bytes` can be those of the engine, and no estimate reads the peak |
@@ -195,13 +205,16 @@ the plan that it comes from.
 | `fetches` | One per version and `params`: `source`, `version`, `params` (`[[NAME, VALUE], …]`), `files` and `bytes`. `files` are the names of the files that the store lacks. `[]` means that the store cannot name them, and the fetch gets every file that it gives |
 | `builds` | In dependency order: `step`, `recipe` (see [Keys](#keys)), `key` (`null` while the step waits for a fetch or another build), `estimate`, `again`: whether the step builds also when the store has its key, and `built`: when the store has the layer of its key, the time of that build, else `null` |
 
-The estimate of a build is `wall_ms`, `bytes_out`, `client_bytes` (the size of the files that a
+The estimate of a build is `wall_ms`, `bytes_out`, `work_bytes` (`0` for `null`), `client_bytes` (the size of the files that a
 client reads) and `peak_rss_bytes` of the newest receipt, by `built`, of the same step with the same
 options. Without one, it is the `cost` of the output of the step in the serving release with the
-same options, else the newest receipt of the step, else that `cost` with other options, or
-`null`. Its `peak_rss_bytes` is `null` unless it comes from a receipt with `own_process`.
+same options, with a `work_bytes` of `0`, else the newest receipt of the step, else that `cost` with other options, or
+`null`. Its `peak_rss_bytes` is `null` unless it comes from a receipt with `own_process`. A receipt
+with `own_process`, a `peak_rss_bytes` of `null` and a `wall_ms` under 1.1 seconds ended before the
+first sample, which comes a second after the start; `wall_ms` also counts the start of the process.
+It gives 512 MiB, the part that a step without a peak reserves for its process.
 An estimate from a receipt or a cost with other options than the step, such as another region, is
-a guess (`guess`). It scales `wall_ms`, `bytes_out` and `client_bytes` by the input size of the
+a guess (`guess`). It scales `wall_ms`, `bytes_out`, `work_bytes` and `client_bytes` by the input size of the
 step against theirs: the input bytes (`bytes_in`) when the store has every input of the step and
 the receipt read some, else the area of the option `bounds` (`[west, south, east, north]` in
 degrees, on a sphere) when both have it, else not at all. Its `peak_rss_bytes` does not scale.
@@ -245,13 +258,18 @@ when they are unchanged.
   smallest peak, or, when that is more, its input bytes (`bytes_in`) times the peak per input byte
   of the run that read the most. Another step of the layer does not count. A step without a peak and without a measured run reserves
   512 MiB and 16 times its input bytes. A step that reserves more than the memory runs alone.
-- A step with worker processes reserves its largest process, not their sum. It gets
-  `OBC_DATA_MEMORY_BYTES`: the part of the budget that the steps that run do not reserve when it
-  starts. On Linux a Python step pool defaults to the number of workers that fit in the available
+- A step gets `OBC_DATA_MEMORY_BYTES`: the part of the budget that the steps that run do not
+  reserve when it starts. On Linux a Python step pool defaults to the number of workers that fit in the available
   cores and memory, with a minimum of one. On other systems it defaults to four threads.
   Steps that start later can reserve memory already in use by these workers.
-- A step that does not fit in the free memory holds back the steps after it, so that it starts
-  first.
+- A step reserves its estimated `bytes_out` on the disk of the store and its estimated
+  `work_bytes` on the disk of the work folder, one sum when both are on one file system. The
+  steps that run at the same time reserve on a disk no more than its free bytes when the engine
+  looks, before the steps that can start, less 4 GiB. A step that does not fit waits for the steps
+  that run; a step that does not fit while no step runs fails the run before it starts, and the
+  error names the step, the folder of the disk, its free bytes and the bytes that the step needs.
+- A step that does not fit in the free memory or disk holds back the steps after it, so that it
+  starts first.
 - After a fetch fails, no step starts. After a step fails, no other step starts, and the steps
   that run finish. The layers that the run built stay in the store; the next update reuses them.
 
@@ -298,28 +316,38 @@ status of the run, and after a failure writes the fix; Ctrl-C ends only the foll
 ## Versions
 
 A step list gets the version of each fetch that it reads from one function
-(`obc_data::product::version`), by three rules:
+(`obc_data::product::version`), by four rules:
 
-1. A due fetch reads the newest version upstream, and the update uses that version until it ends.
-   While listing steps, a fetch of a non-prepared source can use a version known under rule 2 if
+1. A version that the update names comes first. `--source SOURCE@VERSION` gives every fetch of
+   the source that version, with any `NAME=VALUE`s, so every area of a region reads one day. The
+   update fetches it when the store lacks it. With `--only`, for each source that is not
+   `prepared` and that the serving release read, each fetch that the serving release read reads
+   that version, and another fetch, such as a new area, reads the newest version that it read of
+   the source, unless `--source` names another. The update refuses a `--source` of a source that
+   `data/sources.toml` does not declare, of a `prepared` source, of a version that is not of the
+   source's form, of a source that another `--source` names at another version, and of a source
+   that no step of the update reads. When upstream answers HTTP 404 for a version that `--source`
+   names, the plan is blocked, and the fix names `--source`.
+2. A due fetch reads the newest version upstream, and the update uses that version until it ends.
+   While listing steps, a fetch of a non-prepared source can use a version known under rule 3 if
    the upstream is unreachable, times out, returns HTTP 404, 408, 429 or 5xx, or the credential
    is missing. A note of the [review](obc-data-targets.md#review) names the fetch, the
    error and the version that it reads. Another failure,
    such as a failed capture program, stays an error.
-2. Otherwise the fetch reads the newest version that the machine knows: the newest of the serving
+3. Otherwise the fetch reads the newest version that the machine knows: the newest of the serving
    version, the versions of the fetch in the store and the `start` of the source. The serving
    version of any fetch of a source with a `start` is the newest serving version of the source:
    one version names all its fetches, such as the GLO-30 tiles of every region. A version of the
    store serves a fetch without `NAME=VALUE`s only when no record of a fetch with `NAME=VALUE`s
    names it.
-3. Otherwise it reads the newest version upstream: the product names the fetch, and the update
+4. Otherwise it reads the newest version upstream: the product names the fetch, and the update
    fetches it. A source whose URL needs a `NAME=VALUE`, such as the GLO-30 tiles, has no one newest
    version: a fetch of it without that value fails with `failed`, and the fix names the code of the
    product.
 
 A `date` or a `release` version is newer by its parts: a run of digits by its number, any other
 run as text, so `v1.9` comes before `v1.11`; two versions with equal numbers, such as `v1.0`
-and `v1.00`, are in the order of their text. A `commit` or a `digest` has no order: rule 2 gives
+and `v1.00`, are in the order of their text. A `commit` or a `digest` has no order: rule 3 gives
 its `start`; else the version that `obc data source refresh` took last on this machine, when the
 target serves a version that the targets served then, or none: a refresh never moves a target
 that another machine moved since; else the serving version; else the one version in the store,
@@ -329,7 +357,7 @@ when the store has exactly one. A `prepared` source has the rule of
 Before it lists the steps, an update finds the fetches that the step lists read, with only small
 metadata fetched (see [Products](obc-data-products.md#products)). It judges each of them, as
 [State of a source](obc-data-registry.md#state-of-a-source) says, with the policies of the target. A stale fetch is
-due. A `manual` source is never due: a step list reads a newer version of it only when the store
+due. A fetch with a version under rule 1 is not judged. A `manual` source is never due: a step list reads a newer version of it only when the store
 has one. In one update, a fetch of a `manual` source without a version takes the version of the
 first fetch of that source.
 

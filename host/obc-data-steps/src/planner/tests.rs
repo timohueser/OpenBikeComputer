@@ -74,6 +74,19 @@ fn multiple_areas_keep_each_request_and_use_the_union_bounds() {
     assert_eq!(versions, [("europe/second", "2026-10-02"), ("europe/test", "2026-10-01")]);
     let osm = steps.iter().find(|step| step.name == "planner/osm").unwrap();
     assert_eq!(osm.inputs.len(), 2);
+    // The device maps merge nothing of their own: they list the same `planner/osm`, which the
+    // engine lists once, and `device/osm` reads it as `planner/osm/bounds` does.
+    crate::device::tests::with_model_areas(&store);
+    let device = Device.steps_with_tool(&root(), &inputs, &regions, &store, Ok(())).unwrap().steps;
+    let merge =
+        |step: &&Step| matches!(&step.run, Run::Python(argv) if argv.iter().any(|arg| arg == "tools.region_osm"));
+    assert_eq!(device.iter().filter(merge).map(|step| step.name.as_str()).collect::<Vec<_>>(), ["planner/osm"]);
+    let merged = device.iter().find(|step| step.name == "planner/osm").unwrap();
+    assert_eq!(obc_data::engine::recipe(merged), obc_data::engine::recipe(osm));
+    for (steps, reader) in [(&device, "device/osm"), (&steps, "planner/osm/bounds")] {
+        let reader = steps.iter().find(|step| step.name == reader).unwrap();
+        assert!(matches!(&reader.inputs[..], [Input::Step { name, .. }] if name == "planner/osm"));
+    }
     let routing = steps.iter().find(|step| step.name == "planner/routing").unwrap();
     assert_eq!(routing.options["bounds"], json!([7.79, 47.99, 7.85, 48.02]));
     assert_eq!(inputs.requests.borrow().iter().filter(|(source, _)| source == EXTRACTS).count(), 2);
@@ -129,8 +142,8 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
     let names: Vec<&str> = steps.iter().map(|step| step.name.as_str()).collect();
     let layers = [
         "source/europe/test",
-        "terrain-osm/europe/test",
         "osm",
+        "terrain-osm/europe/test",
         "osm/bounds",
         "terrain",
         "routing-source",
@@ -166,7 +179,7 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
         "catalog",
     ];
     let mut expected = layers.map(|layer| format!("planner/{layer}")).to_vec();
-    expected.splice(2..2, ["device/landmark-content".into(), "device/peak-content".into()]);
+    expected.splice(3..3, ["device/landmark-content".into(), "device/peak-content".into()]);
     assert_eq!(names, expected, "content uses the same producers as device maps");
     let intermediate: Vec<&str> =
         steps.iter().filter(|step| step.client.is_none()).map(|step| step.name.as_str()).collect();
@@ -174,10 +187,10 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
         intermediate,
         [
             "planner/source/europe/test",
+            "planner/osm",
             "planner/terrain-osm/europe/test",
             "device/landmark-content",
             "device/peak-content",
-            "planner/osm",
             "planner/osm/bounds",
             "planner/terrain",
             "planner/routing-source",
@@ -278,9 +291,7 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
     let layer = |name: &str| {
         let parts: Vec<&str> = name.split('/').collect();
         match parts[..] {
-            ["device" | "planner", "source", ..]
-            | ["device", "region-osm" | "osm"]
-            | ["planner", "osm" | "terrain-osm", ..] => "osm",
+            ["planner", "source" | "osm" | "terrain-osm", ..] | ["device", "osm"] => "osm",
             ["device", "reference" | "terrain", _] => "device/terrain",
             ["device", "map", _] => "device/map",
             ["device", "landmark-content" | "peak-content", ..] | ["device", "landmarks" | "peaks", _] => {

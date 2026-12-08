@@ -92,8 +92,13 @@ pub struct Build {
 pub struct Estimate {
     pub wall_ms: u64,
     pub bytes_out: u64,
+    /// The highest size on disk of the work files of the step, from a receipt; 0 when none tells.
+    #[serde(default)]
+    pub work_bytes: u64,
     /// The size of the files that a client reads: what a target gets.
     pub client_bytes: u64,
+    /// The highest anonymous memory of the step with all its processes, from a receipt; 512 MiB for
+    /// a run that ended before the first sample of its memory.
     pub peak_rss_bytes: Option<u64>,
     /// It comes from a build of the step with other options, such as another region, scaled to the
     /// input size of the step.
@@ -237,8 +242,8 @@ impl Plan {
 /// the release with the same options, else from the newest receipt of the step, else from that
 /// cost. A peak comes only from a receipt of a step that ran in a process of its own: the cost in a
 /// release does not tell. An estimate from other options is a guess: it scales by the input size of
-/// the step, but its peak does not scale. A peak is that of the largest process, and a step that
-/// works by chunks keeps it at any size; so it is a lower bound.
+/// the step, but its peak does not scale: a step that works by chunks keeps its peak at any size,
+/// so it is a lower bound.
 fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<Estimate> {
     let newest = |same_options: bool| {
         let receipts = costs.receipts.iter();
@@ -249,13 +254,14 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
         let estimate = Estimate {
             wall_ms: receipt.wall_ms,
             bytes_out: receipt.bytes_out,
+            work_bytes: receipt.work_bytes.unwrap_or(0),
             client_bytes: receipt
                 .files
                 .iter()
                 .filter(|file| step.client.includes(&file.path))
                 .map(|file| file.size)
                 .sum(),
-            peak_rss_bytes: receipt.peak_rss_bytes.filter(|_| receipt.own_process),
+            peak_rss_bytes: peak(receipt),
             guess: false,
         };
         (estimate, &receipt.options, Some(receipt.bytes_in))
@@ -264,6 +270,7 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
         let estimate = Estimate {
             wall_ms: output.cost.wall_ms,
             bytes_out: output.cost.bytes_out,
+            work_bytes: 0,
             client_bytes: output.client_files().map(|file| file.size).sum(),
             peak_rss_bytes: None,
             guess: false,
@@ -284,10 +291,20 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
     Some(Estimate {
         wall_ms: scaled(estimate.wall_ms),
         bytes_out: scaled(estimate.bytes_out),
+        work_bytes: scaled(estimate.work_bytes),
         client_bytes: scaled(estimate.client_bytes),
         guess: true,
         ..estimate
     })
+}
+
+/// The peak of a receipt of a step that ran in a process of its own. A run that ended before the
+/// first sample of its memory gets the part that an unmeasured step reserves for its process: it
+/// cannot hold more for longer than that run. `wall_ms` counts also the start and the end of the
+/// process, so a run up to 100 ms past the first sample can have ended before it.
+fn peak(receipt: &Receipt) -> Option<u64> {
+    let short = receipt.wall_ms < super::process::SAMPLE.as_millis() as u64 + 100;
+    receipt.peak_rss_bytes.or(short.then_some(super::runs::UNMEASURED.0)).filter(|_| receipt.own_process)
 }
 
 /// The area of the option `bounds`, `[west, south, east, north]` in degrees, on a sphere of radius 1.
@@ -447,19 +464,23 @@ pub(crate) mod tests {
         assert_eq!(peak(vec![measured.clone()], &none, &step), Some(1 << 30));
         let engine = Receipt { own_process: false, ..measured.clone() };
         assert_eq!(peak(vec![engine], &none, &step), None, "the peak of an engine");
+        let short = Receipt { peak_rss_bytes: None, wall_ms: 1099, ..measured.clone() };
+        assert_eq!(peak(vec![short.clone()], &none, &step), Some(512 << 20), "it ended before the first sample");
+        assert_eq!(peak(vec![Receipt { wall_ms: 1100, ..short }], &none, &step), None, "no sample could read it");
         step.options = served.options.clone();
         assert_eq!(peak(Vec::new(), &release, &step), None, "a release does not tell");
 
         // A guess scales by the input bytes when the store has the inputs, else by the area.
-        let wide = Receipt { options: serde_json::json!({ "bounds": [7, 46, 9, 47] }), bytes_in: 1000, ..measured };
+        let bounds = serde_json::json!({ "bounds": [7, 46, 9, 47] });
+        let wide = Receipt { options: bounds, bytes_in: 1000, work_bytes: Some(4000), ..measured };
         step.options = serde_json::json!({ "bounds": [7, 46, 8, 47] });
         let costs = Costs { receipts: vec![wide], release: &none };
         let scaled = |bytes_in| {
             let estimate = estimate(&costs, &step, bytes_in).unwrap();
-            (estimate.wall_ms, estimate.peak_rss_bytes)
+            (estimate.wall_ms, estimate.work_bytes, estimate.peak_rss_bytes)
         };
-        assert_eq!(scaled(Some(250)), (500, Some(1 << 30)), "a quarter of the input bytes; the same peak");
-        assert_eq!(scaled(None), (1000, Some(1 << 30)), "half of the area");
-        assert_eq!(scaled(Some(3000)), (6000, Some(1 << 30)), "three times the input bytes; the same peak");
+        assert_eq!(scaled(Some(250)), (500, 1000, Some(1 << 30)), "a quarter of the input bytes; the same peak");
+        assert_eq!(scaled(None), (1000, 2000, Some(1 << 30)), "half of the area");
+        assert_eq!(scaled(Some(3000)), (6000, 12000, Some(1 << 30)), "three times the input bytes; the same peak");
     }
 }

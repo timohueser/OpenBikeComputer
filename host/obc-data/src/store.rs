@@ -51,6 +51,8 @@ pub struct Store {
     root: PathBuf,
     /// The target whose client files fill an object that the store lacks: a store is a cache.
     remote: Option<crate::target::Target>,
+    /// The work folder, which holds the `TMPDIR` of each step.
+    work: PathBuf,
 }
 
 const STORE_LOCK: &str = "store";
@@ -91,18 +93,23 @@ impl Drop for Lock {
 }
 
 impl Store {
-    /// The store at `OBC_DATA_STORE`, or else at `~/.cache/openbikecomputer/store`.
+    /// The store at `OBC_DATA_STORE`, or else at `~/.cache/openbikecomputer/store`, with the work
+    /// folder at `OBC_DATA_WORK`.
     pub fn open() -> Result<Self, Refused> {
-        match std::env::var_os("OBC_DATA_STORE").filter(|dir| !dir.is_empty()) {
-            Some(dir) => Self::open_at(dir),
+        let store = match std::env::var_os("OBC_DATA_STORE").filter(|dir| !dir.is_empty()) {
+            Some(dir) => Self::open_at(dir)?,
             None => {
                 let home = std::env::var_os("HOME").ok_or_else(|| Refused {
                     message: "HOME is not set".into(),
                     fix: "Set OBC_DATA_STORE to the directory of the store.".into(),
                 })?;
-                Self::open_at(Path::new(&home).join(".cache/openbikecomputer/store"))
+                Self::open_at(Path::new(&home).join(".cache/openbikecomputer/store"))?
             }
-        }
+        };
+        Ok(match std::env::var_os("OBC_DATA_WORK").filter(|dir| !dir.is_empty()) {
+            Some(work) => store.with_work(work.into()),
+            None => store,
+        })
     }
 
     /// The store at `root`, when its `layout` is [`LAYOUT`]. An empty or new store gets the file.
@@ -156,20 +163,30 @@ impl Store {
     }
 
     pub fn at(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into(), remote: None }
+        let root = root.into();
+        Self { work: root.join("work"), root, remote: None }
+    }
+
+    /// This store, whose steps work in a folder of its own in `work` rather than in `work/` of the
+    /// store. The folder is named by the SHA-256 of the canonical path of the store, so that stores
+    /// that share `work` never touch the work of another. A relative `work` counts from the working
+    /// directory.
+    pub fn with_work(self, work: PathBuf) -> Self {
+        let root = fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
+        let work = std::path::absolute(&work).unwrap_or(work);
+        Self { work: work.join(&sha256_hex(root.as_os_str().as_encoded_bytes())[..12]), ..self }
     }
 
     /// This store, which takes an object that it lacks from `objects/` of `target`.
     pub fn reading(&self, target: &crate::target::Target) -> Self {
-        Self { root: self.root.clone(), remote: Some(target.clone()) }
+        Self { root: self.root.clone(), remote: Some(target.clone()), work: self.work.clone() }
     }
 
     /// The object `sha256`, downloaded from the target of [`Store::reading`] when the store lacks
     /// it.
     pub fn ensure(&self, sha256: &str) -> Result<PathBuf, String> {
-        let object = self.object(sha256);
-        if object.is_file() {
-            return Ok(object);
+        if self.has(sha256) {
+            return Ok(self.object(sha256));
         }
         let downloaded = match &self.remote {
             Some(target) => target.download(&format!("objects/{sha256}"), sha256, self)?,
@@ -191,22 +208,45 @@ impl Store {
         self.root.join("partial").join(name)
     }
 
+    /// Whether the store holds the object `sha256`. A symbolic link is an object while its archive
+    /// file exists and has the modification time it had when it was linked, which the link's own
+    /// modification time holds. Else a fetch links the file and reads its SHA-256 again.
+    pub fn has(&self, sha256: &str) -> bool {
+        held(&self.object(sha256))
+    }
+
+    /// The work folder of the store.
+    pub fn work_folder(&self) -> &Path {
+        &self.work
+    }
+
+    /// The `TMPDIR` of the step of the layer `key`.
+    pub fn work(&self, key: &str) -> PathBuf {
+        self.work.join(format!("layer-{key}"))
+    }
+
     /// The unpacked copy of the archived zip whose SHA-256 is `sha256`.
     pub fn unpacked(&self, sha256: &str) -> PathBuf {
         self.root.join("unpacked").join(sha256)
     }
 
-    /// Move `file`, whose SHA-256 is `sha256`, into the objects and make it read-only. `file` must
-    /// be in the store: a rename on one file system is atomic, so an object is always whole.
+    /// Move `file`, whose SHA-256 is `sha256`, into the objects and make it read-only; a hard link
+    /// makes its archive file read-only. `file` must be in the store: a rename on one file system is
+    /// atomic, so an object is always whole.
     pub fn insert(&self, file: &Path, sha256: &str) -> Result<PathBuf, String> {
         let object = self.object(sha256);
-        if object.is_file() {
+        if self.has(sha256) {
             fs::remove_file(file).map_err(|e| format!("{}: {e}", file.display()))?;
             return Ok(object);
         }
-        let mut permissions = fs::metadata(file).map_err(|e| format!("{}: {e}", file.display()))?.permissions();
-        permissions.set_readonly(true);
-        fs::set_permissions(file, permissions).map_err(|e| format!("{}: {e}", file.display()))?;
+        let metadata = fs::symlink_metadata(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let mut permissions = metadata.permissions();
+        // Never through a symbolic link: its archive file can be another user's or on a read-only
+        // disk, and a new mode would make the link look changed.
+        if !metadata.is_symlink() && !permissions.readonly() {
+            permissions.set_readonly(true);
+            fs::set_permissions(file, permissions).map_err(|e| format!("{}: {e}", file.display()))?;
+        }
         create_parent(&object)?;
         fs::rename(file, &object).map_err(|e| format!("{}: {e}", object.display()))?;
         Ok(object)
@@ -216,9 +256,8 @@ impl Store {
     pub fn put_object(&self, bytes: &[u8]) -> Result<PathBuf, String> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let sha256 = sha256_hex(bytes);
-        let object = self.object(&sha256);
-        if object.is_file() {
-            return Ok(object);
+        if self.has(&sha256) {
+            return Ok(self.object(&sha256));
         }
         let part =
             self.partial(&format!("{sha256}.{}.{}.object", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
@@ -433,6 +472,74 @@ pub struct Requested {
     pub files: Vec<String>,
 }
 
+/// Make the new part `part` a link of the archive file `file`: a hard link, or else a [symbolic
+/// link](symlink_archived). A file that cannot be opened fails. A stale part goes first: it can be
+/// a link of an archive file, so nothing writes into it.
+pub fn link_archived(file: &Path, part: &Path) -> std::io::Result<()> {
+    // A hard link of a symbolic link would link the link, not the file.
+    let file = fs::canonicalize(file)?;
+    // The time that a symbolic link records is that of the file when it is opened, before the hash.
+    let opened = File::open(&file)?.metadata()?;
+    let _ = fs::remove_file(part);
+    match fs::hard_link(&file, part) {
+        #[cfg(unix)]
+        Err(_) => symlink_archived(&file, &opened, part),
+        linked => linked,
+    }
+}
+
+/// Make `part` a symbolic link to the absolute path `file` whose own modification time is that of
+/// `found`, the metadata of `file`: what [`Store::has`] compares. A file system that cannot keep
+/// the time fails.
+#[cfg(unix)]
+pub(crate) fn symlink_archived(file: &Path, found: &fs::Metadata, part: &Path) -> std::io::Result<()> {
+    use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+    std::os::unix::fs::symlink(file, part)?;
+    let path = std::ffi::CString::new(part.as_os_str().as_bytes())?;
+    let omit = libc::timespec { tv_sec: 0, tv_nsec: libc::UTIME_OMIT };
+    let times = [omit, libc::timespec { tv_sec: found.mtime() as _, tv_nsec: found.mtime_nsec() as _ }];
+    // SAFETY: the NUL-terminated path and the two times stay valid for this call.
+    if unsafe { libc::utimensat(libc::AT_FDCWD, path.as_ptr(), times.as_ptr(), libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    match held(part) {
+        true => Ok(()),
+        false => Err(std::io::Error::other("the store cannot keep the time of a symbolic link")),
+    }
+}
+
+/// Whether `object` is an object, as [`Store::has`] says.
+fn held(object: &Path) -> bool {
+    match fs::symlink_metadata(object) {
+        Ok(link) => match link.is_symlink() {
+            true => fs::metadata(object).is_ok_and(|file| {
+                file.is_file() && file.modified().ok().is_some_and(|time| link.modified().ok() == Some(time))
+            }),
+            false => link.is_file(),
+        },
+        Err(_) => false,
+    }
+}
+
+/// The file that a step reads for `object`: the object, or the archive file of a symbolic-link
+/// object. A link that is no object any more fails with a message that names its archive file.
+pub fn readable(object: &Path) -> Result<PathBuf, String> {
+    let Ok(file) = fs::read_link(object) else { return Ok(object.to_path_buf()) };
+    match held(object) {
+        true => Ok(file),
+        false => Err(format!(
+            "the archive file {} of OBC_DATA_ARCHIVE, which the object {} links, is missing or has another modification time than when the store linked it: mount its disk, or update again so that a fetch links it anew",
+            file.display(),
+            object.display()
+        )),
+    }
+}
+
+/// The file that `path` names: the archive file of a symbolic-link object, else `path`.
+pub fn through(path: &Path) -> PathBuf {
+    fs::read_link(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// The space that fetches and builds leave free on a disk. Chosen, not measured: room for the
 /// system and the other programs of a laptop.
 pub const RESERVE: u64 = 4 << 30;
@@ -477,6 +584,32 @@ pub fn free_bytes(path: &Path) -> Result<Option<(&Path, u64)>, String> {
         let _ = path;
         Ok(None)
     }
+}
+
+/// The bytes on disk of the file or the files below the folder at `path`, without following links,
+/// and of a file with more names only once. A file that goes during the walk does not count.
+pub(crate) fn disk_bytes(path: &Path) -> u64 {
+    fn walk(path: &Path, metadata: fs::Metadata, seen: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
+        if !metadata.is_dir() {
+            return on_disk(&metadata, seen);
+        }
+        let Ok(entries) = fs::read_dir(path) else { return 0 };
+        let entries = entries.flatten().filter_map(|entry| Some((entry.path(), entry.metadata().ok()?)));
+        entries.map(|(path, metadata)| walk(&path, metadata, seen)).sum()
+    }
+    #[cfg(unix)]
+    fn on_disk(metadata: &fs::Metadata, seen: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        match metadata.nlink() > 1 && !seen.insert((metadata.dev(), metadata.ino())) {
+            true => 0,
+            false => metadata.blocks() * 512,
+        }
+    }
+    #[cfg(not(unix))]
+    fn on_disk(metadata: &fs::Metadata, _: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
+        metadata.len()
+    }
+    fs::symlink_metadata(path).map_or(0, |metadata| walk(path, metadata, &mut Default::default()))
 }
 
 fn read_text(path: &Path) -> Result<Option<String>, String> {
@@ -629,9 +762,11 @@ pub(crate) mod tests {
     fn make_writable(dir: &Path) {
         for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            // Never through a link: it can lead into an archive.
+            let Ok(metadata) = fs::symlink_metadata(&path) else { continue };
+            if metadata.is_dir() {
                 make_writable(&path);
-            } else if let Ok(metadata) = fs::metadata(&path) {
+            } else if metadata.is_file() {
                 let mut permissions = metadata.permissions();
                 #[allow(clippy::permissions_set_readonly_false)]
                 permissions.set_readonly(false);
@@ -714,6 +849,52 @@ pub(crate) mod tests {
         }
         assert_eq!(objects[0], objects[1], "the same bytes are one object");
         assert!(fs::metadata(&objects[0]).unwrap().permissions().readonly());
+    }
+
+    #[test]
+    fn an_archive_file_on_another_file_system_is_a_symbolic_link_that_a_step_reads_through() {
+        use std::os::unix::fs::MetadataExt;
+        let scratch = Scratch::new("link-across");
+        let other = Path::new("/dev/shm");
+        let device = |path: &Path| fs::metadata(path).map(|metadata| metadata.dev()).ok();
+        if device(other).is_none_or(|other| Some(other) == device(&scratch.0)) {
+            eprintln!("skipped: /dev/shm is not another file system here");
+            return;
+        }
+        let archived = other.join(format!("obc-data-link-across-{}", std::process::id()));
+        write_atomic(&archived, b"far").unwrap();
+        let store = Store::at(&scratch.0);
+        let part = store.partial("far.archive");
+        create_parent(&part).unwrap();
+        link_archived(&archived, &part).unwrap();
+        let sha256 = sha256_hex(b"far");
+        let object = store.insert(&part, &sha256).unwrap();
+        let linked = (fs::read_link(&object).ok(), readable(&object));
+        fs::remove_file(&archived).unwrap();
+        assert_eq!(linked, (Some(archived.clone()), Ok(archived)));
+    }
+
+    #[test]
+    fn a_symbolic_link_object_stays_through_a_new_mode_or_hard_link_and_goes_when_its_file_is_replaced() {
+        let scratch = Scratch::new("link-time");
+        let store = Store::at(&scratch.0);
+        let archived = scratch.0.join("archive/file");
+        write_atomic(&archived, b"far").unwrap();
+        let part = store.partial("far.archive");
+        create_parent(&part).unwrap();
+        symlink_archived(&archived, &fs::metadata(&archived).unwrap(), &part).unwrap();
+        let sha256 = sha256_hex(b"far");
+        store.insert(&part, &sha256).unwrap();
+        let mut permissions = fs::metadata(&archived).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&archived, permissions).unwrap();
+        fs::hard_link(&archived, scratch.0.join("archive/second")).unwrap();
+        assert!(store.has(&sha256), "a new mode and a second hard link keep the object");
+
+        // Other bytes of the same size, renamed over the file.
+        write_atomic(&archived, b"FAR").unwrap();
+        File::options().write(true).open(&archived).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        assert!(!store.has(&sha256), "the next fetch links the file again");
     }
 
     #[test]

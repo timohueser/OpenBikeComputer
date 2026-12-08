@@ -29,6 +29,7 @@ url = "2"
 # The `wiki` shards: tar under zstd.
 tar = { version = "0.4", default-features = false }
 zstd = "0.14"
+tempfile = { workspace = true }
 
 [dev-dependencies]
 obc-reader = { workspace = true, features = ["alloc"] }

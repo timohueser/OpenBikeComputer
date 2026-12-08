@@ -232,7 +232,7 @@ pub fn fetch(
         download(store, target, first.to_vec(), &go)?;
         let installed = package.missing(&programs.routing, store, &dir.join(CELLS))?;
         let missing: BTreeMap<&str, u64> = (runtime.iter())
-            .filter(|(_, entry)| !store.object(&entry.transport.sha256).is_file())
+            .filter(|(_, entry)| !store.has(&entry.transport.sha256))
             .map(|(_, entry)| (entry.transport.sha256.as_str(), entry.transport.bytes))
             .collect();
         let decoded = runtime.iter().filter(|(_, entry)| entry.transport.encoding != "identity");
@@ -259,8 +259,7 @@ fn download(
     objects: Vec<(String, String)>,
     go: &(dyn Fn() -> Result<(), String> + Sync),
 ) -> Result<(), String> {
-    let missing: Vec<(String, String)> =
-        objects.into_iter().filter(|(_, sha256)| !store.object(sha256).is_file()).collect();
+    let missing: Vec<(String, String)> = objects.into_iter().filter(|(_, sha256)| !store.has(sha256)).collect();
     let (next, failed) = (AtomicUsize::new(0), Mutex::new(None));
     std::thread::scope(|scope| {
         for _ in 0..PARALLEL.min(missing.len()) {
@@ -286,12 +285,12 @@ fn download(
 fn objects(store: &Store, served: &Served) -> Result<Vec<(String, String)>, String> {
     let document = &served.document;
     let mut objects = vec![(document.key.clone(), document.sha256.clone())];
-    if !store.object(&document.sha256).is_file() {
+    if !store.has(&document.sha256) {
         return Ok(objects);
     }
     let document = read(store, document)?;
     let indexes = indexes(&document, runs)?;
-    let complete = indexes.iter().all(|index| store.object(&index.sha256).is_file());
+    let complete = indexes.iter().all(|index| store.has(&index.sha256));
     objects.extend(indexes.into_iter().map(|index| (format!("objects/{}", index.sha256), index.sha256)));
     if complete {
         let runtime = runtime(store, &document)?.into_iter().map(|(_, entry)| entry.transport.sha256);

@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from . import tiles
-from .. import planner_geo as geo, step_request
+from .. import planner_geo as geo, refusal, step_request
 
 STAC = "https://stac.dataspace.copernicus.eu/v1/collections/sentinel-2-global-mosaics/items"
 BANDS = ("B02", "B03", "B04", "B08", "observations")
@@ -437,7 +437,8 @@ def main():
     command.add_argument("--work", type=Path, required=True, help="the directory of the windows, removed at success")
     command.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    prepare(args.block, args.year, args.work, args.out)
+    with refusal.ends_refused():
+        prepare(args.block, args.year, args.work, args.out)
 
 
 if __name__ == "__main__":

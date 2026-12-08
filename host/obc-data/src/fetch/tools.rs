@@ -33,10 +33,7 @@ pub(super) fn basemap(root: &Path, store: &Store, http: &Http, request: &Request
     let url = format!("{archive_url}#{name}");
     let _lock = Http::lock(store, &url)?;
     if let Some(snapshot) = store.snapshot(&request.source.id, version)? {
-        if [&archive_url, &url]
-            .iter()
-            .all(|url| snapshot.file(url).is_some_and(|file| store.object(&file.sha256).is_file()))
-        {
+        if [&archive_url, &url].iter().all(|url| snapshot.file(url).is_some_and(|file| store.has(&file.sha256))) {
             return Ok(snapshot);
         }
     }

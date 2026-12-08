@@ -1,0 +1,6 @@
+name = "TrailView canaries-east: Lanzarote"
+kind = "box"
+# west, south, east, north
+box = [-13.88, 28.85, -13.44, 29.23]
+countries = ["ES"]
+time_zone = "Atlantic/Canary"
