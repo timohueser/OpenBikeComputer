@@ -108,9 +108,10 @@ const MESH_TEXELS: f32 = 4.0;
 // teeth. So inside the coast the ground comes down over a shore band (`Stamp.sea`): it keeps a share of
 // its height above the sea that falls smoothly from all at the coast to none at the band's end, and it
 // falls from the coast at SHELF_SLOPE besides, so ground at the sea's level goes under it. Past the band
-// the share turns negative and the bed falls as a lake's: every mesh triangle across the band's end
-// crosses the sea level there, and the waterline is a smooth line within a band of the coast. The band
-// ends its slope within the buffer, where every node sees the same coast.
+// the share turns negative: the ground runs on down under the sea at the slope that it reached it with,
+// under a bed that falls as a lake's. So every mesh triangle across the band's end crosses the sea level
+// there, and the waterline is a smooth line within a band of the coast. The band ends its slope within
+// the buffer, where every node sees the same coast.
 const SHORE_SLOPE: f32 = 0.5;
 const SHORE_CELLS: f32 = 1.5;
 const BED_DEPTH: f32 = 4.0;
@@ -431,8 +432,8 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
                     hi[bucket] = min(hi[bucket], water - min(BED_DEPTH, SHORE_SLOPE * (shore - band)));
                 }
                 if (band > 0.0) {
-                    // The share is 1 at the coast, 0 at the band's end and negative as far as the bed slopes,
-                    // where `shore` is the distance to the coast.
+                    // The share is 1 at the coast, 0 at the band's end and negative past it, to -1 at most and
+                    // only as far as the bed slopes, where `shore` is the distance to the coast.
                     let u = 1.0 - min(shore, band + min(band, BED_DEPTH / SHORE_SLOPE)) / band;
                     let share = u * (2.0 - abs(u));
                     if (share < out.sea.x) {
@@ -605,6 +606,10 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
         }
         var l = lo[b];
         var u = hi[b];
+        // The sea holds against the buckets below its bed in its shore band too: their floor comes down as the ground does.
+        if (b > SEA_BED) {
+            l = min(l, out.sea.x * l + out.sea.y);
+        }
         // A portal, the ground under a deck and the cover of a tunnel yield to the buckets above them without a conflict.
         if ((b == PORTAL_CORE || b == TROUGH || b == COVER) && (l > out.hi || u < out.lo)) {
             continue;
