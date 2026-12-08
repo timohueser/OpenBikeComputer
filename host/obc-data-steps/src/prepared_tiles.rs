@@ -230,7 +230,8 @@ fn paced(starts: &mut VecDeque<Instant>, now: Instant, per_minute: usize) -> boo
 fn refused(job: &mut Job, tile: &Tile, program: Program) -> Result<String, String> {
     let error = program.wait_usage().err().unwrap_or_default();
     job.step_failed(&step(job, tile), &error)?;
-    let hosts = |id: &String| job.sources().iter().find(|source| source.id == *id).map(|source| source.hosts.join(", "));
+    let hosts =
+        |id: &String| job.sources().iter().find(|source| source.id == *id).map(|source| source.hosts.join(", "));
     let named: Vec<String> =
         tile.sources.iter().map(|id| format!("`{id}` ({})", hosts(id).unwrap_or_default())).collect();
     Ok(format!(
