@@ -162,6 +162,8 @@ export interface Review {
     cost: {
         wall_ms: number;
         peak_rss_bytes: number | null;
+        /** The peak is a guess from a build with other options, such as a smaller region. */
+        peak_guess: boolean;
         store_bytes: number;
         upload_bytes: number;
         unknown: { estimate: string[]; peak: string[]; guess: string[]; size: string[] };

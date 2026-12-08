@@ -130,6 +130,7 @@
             <dt>Peak memory</dt>
             <dd>
                 {review.cost.peak_rss_bytes === null ? "unknown" : size(review.cost.peak_rss_bytes)}
+                {#if review.cost.peak_guess}<span class="soft">a guess from other options</span>{/if}
                 {#if memory}<span class="soft">of {size(memory)}</span>{/if}
                 {#if share(review.cost.peak_rss_bytes, memory) !== null}
                     <meter min="0" max="1" low="0.6" high="0.85" optimum="0" value={share(review.cost.peak_rss_bytes, memory)}></meter>

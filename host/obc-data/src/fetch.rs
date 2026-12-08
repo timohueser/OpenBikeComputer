@@ -268,7 +268,8 @@ fn files(root: &Path, store: &Store, http: &Http, request: &Request) -> Result<S
                     Some(day) => Ok(Some(day)),
                     None => {
                         let head = |url| http.head(url);
-                        let head = head(url).or_else(|e| if http::not_found(&e) { Err(e) } else { head(url) })?;
+                        let head = head(url)
+                            .or_else(|e| if http::not_found(&e) || http::refused(&e) { Err(e) } else { head(url) })?;
                         if head.bare() && source.keep == Keep::Archive {
                             return Err(format!(
                                 "source `{}`: upstream gives no day of {}, so only the archive gives it: run `obc data archive get {}`, then fetch it without --refresh",
@@ -709,13 +710,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_refused_head_is_asked_again() {
-        let (url, log) = serve(|index, _| match index {
-            0 => Reply { status: 429, ..not_found() },
-            _ => whole(b""),
-        });
-        assert_eq!(quick().head(&url).unwrap().etag.as_deref(), Some("\"v1\""));
-        assert_eq!(log.lock().unwrap().len(), 2);
+    fn a_refusal_is_never_asked_again() {
+        let (url, log) = serve(|_, _| Reply { status: 429, ..not_found() });
+        let error = quick().head(&url).unwrap_err();
+        assert!(http::refused(&error) && error.contains("127.0.0.1"), "it names the host: {error}");
+        let scratch = Scratch::new("refused");
+        let error = quick().download_to(&scratch.0.join("file.bin"), &url, &Expect::default()).unwrap_err();
+        assert!(http::refused(&error), "{error}");
+        assert_eq!(log.lock().unwrap().len(), 2, "one HEAD, one GET");
     }
 
     #[test]
