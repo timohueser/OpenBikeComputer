@@ -288,7 +288,7 @@ fn a_build_writes_the_cells_of_one_cut_of_the_leaf_and_they_open_in_the_reader()
             region.cell_count
         );
     }
-    let source = files.outputs.iter().find(|output| output.step == format!("device/source/{AREA}")).unwrap();
+    let source = files.outputs.iter().find(|output| output.step == format!("planner/source/{AREA}")).unwrap();
     assert!(source.client_files().next().is_none());
     for name in [EXTRACTS, "geofabrik-poly"] {
         let read = &source.snapshots[name];

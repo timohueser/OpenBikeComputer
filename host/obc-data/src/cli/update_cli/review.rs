@@ -376,7 +376,7 @@ pub fn review(parts: Parts) -> Review {
         }
     }
     let mut machine = machine.clone();
-    let planner = bakes.iter().any(|build| build.step.starts_with("planner/"));
+    let planner = bakes_planner(&bakes, &layer_of);
     machine.refusals = refusals(&machine, (&bakes, planner.then(planner_missing)), cost.store_bytes);
 
     let changes_settings = serving.is_some_and(|(serving, _)| serving.settings != *settings);
@@ -412,6 +412,12 @@ pub fn review(parts: Parts) -> Review {
         notes: Vec::new(),
         services: Vec::new(),
     }
+}
+
+/// Whether `bakes` bake a step of a planner layer. The layer tells, not the step name: the device
+/// maps bake `planner/osm`, of the layer `osm`, too.
+fn bakes_planner(bakes: &[Build], layer_of: &BTreeMap<&str, &str>) -> bool {
+    bakes.iter().any(|build| layer_of.get(build.step.as_str()).is_some_and(|layer| layer.starts_with("planner/")))
 }
 
 /// Why `machine` cannot bake `bakes` and write `store_bytes`; with `planner_missing`, the tools
@@ -624,5 +630,20 @@ mod tests {
         let refused = refusals(&machine, (&[], Some(vec!["Java 21+".into(), "Maven".into()])), 0);
         assert_eq!(refused, ["the planner steps need Java 21+, Maven; `obc data setup` shows how to install them"]);
         assert!(refusals(&machine, (&[], None), 0).is_empty(), "an update without planner steps");
+    }
+
+    #[test]
+    fn a_device_update_that_bakes_planner_osm_needs_no_planner_tool() {
+        let build = |step: &str| Build {
+            step: step.into(),
+            recipe: String::new(),
+            key: None,
+            estimate: None,
+            again: false,
+            built: None,
+        };
+        let layer_of = BTreeMap::from([("planner/osm", "osm"), ("planner/basemap", "planner/basemap")]);
+        assert!(!bakes_planner(&[build("planner/osm")], &layer_of));
+        assert!(bakes_planner(&[build("planner/osm"), build("planner/basemap")], &layer_of));
     }
 }

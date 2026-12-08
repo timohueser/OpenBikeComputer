@@ -220,22 +220,12 @@ impl Device {
                 steps.push(step);
             }
         }
-        let source_steps = crate::region_sources::inputs("device", &selection);
-        let extract = if selection.sources.len() == 1 {
-            Input::Step { name: source_steps[0].name.clone(), files: vec!["source.osm.pbf".into()] }
-        } else {
-            match &osmium {
-                Ok(()) => steps.push(crate::region_sources::combined("device/region-osm", &source_steps)),
-                Err(reason) => {
-                    blocked.push(BlockedLayer::new("device/region-osm", &crate::region_sources::OSM, reason.clone()))
-                }
+        match &osmium {
+            Ok(()) => {
+                steps.extend(crate::region_sources::chain(&selection, &osmium)?);
+                steps.push(osm(&osm_leaves));
             }
-            Input::Step { name: "device/region-osm".into(), files: vec!["osm.pbf".into()] }
-        };
-        steps.extend(source_steps);
-        match osmium {
-            Ok(()) => steps.push(osm(extract, &osm_leaves)),
-            Err(reason) => blocked.push(BlockedLayer::new("device/osm", &crate::region_sources::OSM, reason)),
+            Err(reason) => blocked.push(BlockedLayer::new("device/osm", &crate::region_sources::OSM, reason.clone())),
         }
         if blocked.is_empty() {
             let (body, version) =
@@ -432,11 +422,11 @@ fn snapshot_version(
 
 /// The OSM of each leaf: the extract of the region, cut to the square of the leaf and a halo. Only
 /// the map cells read it.
-fn osm(extract: Input, leaves: &BTreeSet<LeafId>) -> Step {
+fn osm(leaves: &BTreeSet<LeafId>) -> Step {
     Step {
         layer: &crate::region_sources::OSM,
         name: "device/osm".into(),
-        inputs: vec![extract],
+        inputs: vec![Input::Step { name: crate::region_sources::MERGED.into(), files: vec!["osm.pbf".into()] }],
         options: serde_json::json!({"leaves": leaves.iter().map(|leaf| [leaf.i, leaf.j]).collect::<Vec<_>>()}),
         outputs: vec!["osm".into()],
         run: Run::Rust(&functions::OSM),
@@ -978,7 +968,7 @@ pub(crate) mod tests {
         let regions = Regions::new(vec![region]).unwrap();
         let listed = map_steps(&root(), &inputs, &regions, &store).unwrap();
         assert!(listed.blocked.is_empty(), "{:?}", listed.blocked);
-        let osm = listed.steps.iter().find(|step| step.name == "device/source/europe/test").unwrap();
+        let osm = listed.steps.iter().find(|step| step.name == "planner/source/europe/test").unwrap();
         let Input::Snapshot { params, .. } = &osm.inputs[0] else {
             panic!("OSM snapshot");
         };
@@ -1021,7 +1011,7 @@ pub(crate) mod tests {
         let regions = Regions::new(vec![region]).unwrap();
         let listed = map_steps(&root(), &inputs, &regions, &store).unwrap();
         assert!(listed.blocked.is_empty(), "{:?}", listed.blocked);
-        let raw = |name: &str| listed.steps.iter().find(|step| step.name == format!("device/source/{name}")).unwrap();
+        let raw = |name: &str| listed.steps.iter().find(|step| step.name == format!("planner/source/{name}")).unwrap();
         assert!(
             matches!(&raw("europe/test").inputs[0], Input::Snapshot { version, params, .. } if version == "1" && params[0].1 == "europe/test")
         );
@@ -1144,9 +1134,12 @@ pub(crate) mod tests {
             step.inputs.iter().map(read).collect()
         };
         let osm = r#"device/osm ["osm/0037-0032.osm.pbf"]"#;
-        assert_eq!(reads("device/osm"), ["device/source/europe/test [\"source.osm.pbf\"]"]);
-        let intermediate =
-            |name: &str| name == "device/osm" || name.ends_with("-content") || name.starts_with("device/source/");
+        assert_eq!(reads("device/osm"), ["planner/osm [\"osm.pbf\"]"]);
+        let intermediate = |name: &str| {
+            ["device/osm", "planner/osm"].contains(&name)
+                || name.ends_with("-content")
+                || name.starts_with("planner/source/")
+        };
         assert!(steps.iter().all(|step| step.client.is_none() == intermediate(&step.name)));
         assert_eq!(reads("device/map/0037-0032"), [osm, LAND, "device/terrain/0037-0032 []"]);
         let map = steps.iter().find(|step| step.name == "device/map/0037-0032").unwrap();
