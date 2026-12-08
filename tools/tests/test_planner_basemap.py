@@ -87,8 +87,10 @@ class BasemapTest(unittest.TestCase):
             os.truncate(osm, 12 << 30)
             with patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(10 << 30)}):
                 self.assertEqual(basemap.heap_mib(osm), 6144, "half of the extract")
+            with patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(5 << 30)}):
+                self.assertEqual(basemap.heap_mib(osm), 5120, "no more than the memory that the step gets")
             with patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(1 << 30)}):
-                self.assertEqual(basemap.heap_mib(osm), 1024, "no more than the memory that the step gets")
+                self.assertEqual(basemap.heap_mib(osm), 4096, "at least 4 GiB, even past that memory")
             for source in basemap.SOURCES:
                 with self.subTest(source=source):
                     path = root / source
