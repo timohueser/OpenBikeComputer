@@ -40,6 +40,14 @@ def end_with(parent):
         os._exit(1)
 
 
+def lock():
+    """A lock that the workers of a `pool` share."""
+    import multiprocessing
+    import threading
+
+    return multiprocessing.get_context("fork").Lock() if sys.platform == "linux" else threading.Lock()
+
+
 def pool(workers=None, memory=1 << 30):
     """`workers` processes, by default `worker_count(memory)`, that fork from this process and end with it. A fork is
     not safe on macOS: there the pool runs `workers` threads, by default 4."""

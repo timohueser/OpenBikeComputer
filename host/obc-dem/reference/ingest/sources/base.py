@@ -213,7 +213,7 @@ def with_retry(attempt, what: str, absent=(), gone=(), stop=()):
             # from some of its nodes, `LayerNotDefined` for a layer of its capabilities. So
             # they are retried like a 5xx, and only a 4xx that names the request's fault is
             # final.
-            if (error.code not in (408, 429) and error.code < 500 and error.code not in gone
+            if (error.code != 408 and error.code < 500 and error.code not in gone
                     and not any(code in raw for code in SERVER_FAULTS)):
                 raise Refuse(redact(f"{what}: HTTP {error.code} — {body}")) from error
             if delay is None and error.code in gone and not any(code in raw for code in SERVER_FAULTS):
