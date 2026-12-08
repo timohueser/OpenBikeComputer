@@ -58,7 +58,7 @@ const DETAIL_MATS: u32 = 40u;
 
 struct WayLook {
     albedo: vec3f,
-    // A bump of the normal, in the world.
+    // A bump of the normal, in the world. Only its part along the face counts (bumped).
     bump: vec3f,
     // The share of the ground that shows through.
     ground: f32,
@@ -560,10 +560,16 @@ fn way_look(mat: u32, code: u32, region: u32, su: vec2f, w: WayPixel, flags: u32
     }
 }
 
+// A face's normal with a look's bump: the bump's part along the normal is dropped, so a bump tilts the normal as much
+// on an upright face as on a level one, and never turns it into the face.
+fn bumped(n: vec3f, bump: vec3f) -> vec3f {
+    return normalize(n + bump - n * dot(bump, n));
+}
+
 // A look that the ground shows through, lit in the haze: it reads only the near shadow map, and takes no gloss or mirror.
 // It keeps the bump, or a rut's or a rock's light stops on the line where the ground's share starts.
 fn margin_lit(l: WayLook, n: vec3f, su: vec2f, relative: vec3f, altitude: f32) -> vec3f {
-    let nn = normalize(n + l.bump);
+    let nn = bumped(n, l.bump);
     return atmosphere(light_up(l.albedo, nn, shared_sun(sun_at(su), relative, nn, LIFT_SOLID, false), 1.0, look.horizon.w), relative, altitude);
 }
 
@@ -571,7 +577,7 @@ fn margin_lit(l: WayLook, n: vec3f, su: vec2f, relative: vec3f, altitude: f32) -
 fn way_lit(l: WayLook, n: vec3f, su: vec2f, relative: vec3f, altitude: f32) -> vec3f {
     var nn = n;
     if (dot(l.bump, l.bump) > 0.0) {
-        nn = normalize(n + l.bump);
+        nn = bumped(n, l.bump);
     }
     let share = sun_share(sun_at(su), relative, nn, LIFT_SOLID);
     var lit = light_up(l.albedo, nn, share, 1.0, look.horizon.w);

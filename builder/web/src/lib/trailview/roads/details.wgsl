@@ -44,6 +44,9 @@ const STONE_TILT: f32 = 0.3;
 const STONE_FALL: f32 = 0.7;
 // The height of the damp foot of a wall.
 const FOOT_M: f32 = 0.4;
+// The turn of the stones' cells against the map: a wall along x or y then cuts them at many depths, with no rows of
+// like stones.
+const STONE_TURN: mat2x2f = mat2x2f(0.857, 0.515, -0.515, 0.857);
 
 // Dave Hoskins' hash of a cell of space.
 fn hash3(q: vec3f) -> vec3f {
@@ -110,11 +113,11 @@ fn rubble_stones(q: vec3f, pixel: f32) -> Rubble {
 // still as the eye moves, and keeps its height and its shape on the screen. Where a stone spans too few pixels up, it
 // fades to the mean, and its bump goes with it: a bump that a pixel spans would flicker in the bands of the sunlight. The
 // weather stays at any distance: patches of tone, streaks and a damp foot. Its noise is read by the map, which changes
-// along a wall of any bearing: a streak runs straight down where the tone is light, and a patch's place moves with the
-// height.
+// along a wall of any bearing: a streak runs straight down where the tone is light, and fades where a pixel spans it
+// along the wall; a patch's place moves with the height.
 fn rubble(p: vec3f, aw: f32, vw: f32, foot: f32) -> Rubble {
     let tone = noise(p.xy / RUBBLE_PATCH.x + vec2f(p.z, -p.z) / RUBBLE_PATCH.y) - 0.5;
-    let streak = (noise(p.xy / RUBBLE_STREAK_M) - 0.5) * smoothstep(-0.2, 0.3, tone);
+    let streak = (noise(p.xy / RUBBLE_STREAK_M) - 0.5) * smoothstep(-0.2, 0.3, tone) * (1.0 - smoothstep(0.25, 0.5, aw / RUBBLE_STREAK_M));
     let damp = 1.0 - smoothstep(0.0, FOOT_M, foot + 0.3 * streak);
     let weather = (1.0 + 0.3 * tone) * (1.0 + 0.25 * streak) * (1.0 - 0.22 * damp);
     let up = vw / STONE_HIGH_M;
@@ -124,15 +127,15 @@ fn rubble(p: vec3f, aw: f32, vw: f32, foot: f32) -> Rubble {
     }
     let steps = log2(max(aw / (STONE_LONG_M * STONE_FROM), 1.0));
     let long = STONE_LONG_M * pow(2.0, floor(steps));
-    // The cells lie askew to the map, so a wall along x or y cuts them at many depths: no rows of like stones.
-    let q = vec3f(mat2x2f(0.857, 0.515, -0.515, 0.857) * p.xy / long, p.z / STONE_HIGH_M);
+    let q = vec3f(STONE_TURN * p.xy / long, p.z / STONE_HIGH_M);
     var stones = rubble_stones(q, 0.5 * max(aw / long, up));
     let next = smoothstep(0.5, 1.0, steps - floor(steps));
     if (next > 0.0) {
         let far = rubble_stones(q * vec3f(0.5, 0.5, 1.0), 0.5 * max(0.5 * aw / long, up));
         stones = Rubble(mix(stones.colour, far.colour, next), mix(stones.bump, far.bump, next));
     }
-    return Rubble(mix(RUBBLE_MEAN, stones.colour, shown) * weather, stones.bump * shown);
+    // The bump leaves the cells' axes for the world's.
+    return Rubble(mix(RUBBLE_MEAN, stones.colour, shown) * weather, vec3f(transpose(STONE_TURN) * stones.bump.xy, stones.bump.z) * shown);
 }
 
 // The look of a face of a detail, of material `mat`.
