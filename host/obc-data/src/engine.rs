@@ -1225,11 +1225,12 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         assert!((200 << 20..300 << 20).contains(&shared), "a memory that two processes share counts once: {shared}");
     }
 
-    /// Leaves a file of 64 MiB in its temporary folder, and writes that folder.
+    /// Leaves a file of 64 MiB with two names in its temporary folder, and writes that folder.
     const SPOOL: &str = "import json, os, sys, tempfile\nrequest = json.load(sys.stdin)\n\
                          handle, path = tempfile.mkstemp()\n\
                          with os.fdopen(handle, 'wb') as spool:\n    \
                          [spool.write(os.urandom(1 << 20)) for _ in range(64)]\n\
+                         os.link(path, path + '.link')\n\
                          open(os.path.join(request['output'], 'temp.txt'), 'w').write(os.path.dirname(path))\n";
 
     #[test]
@@ -1241,11 +1242,12 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         let spool = step("test/spool", Vec::new(), "temp.txt", Run::Command(vec!["python3".into(), "spool.py".into()]));
         let receipt = &fixture.build(&[spool]).unwrap()[0].receipt;
         let used = fs::read_to_string(fixture.store.object(&receipt.files[0].sha256)).unwrap();
-        assert_eq!(Path::new(&used), work.join(format!("layer-{}", receipt.key)));
+        assert_eq!(Path::new(&used), fixture.store.work(&receipt.key));
+        assert!(Path::new(&used).starts_with(&work), "{used}");
         assert!(!Path::new(&used).exists(), "the engine removes it when the step ends");
         if cfg!(unix) {
             let bytes = receipt.work_bytes.unwrap();
-            assert!((64 << 20..65 << 20).contains(&bytes), "{bytes}");
+            assert!((64 << 20..65 << 20).contains(&bytes), "a file with two names counts once: {bytes}");
         }
     }
 

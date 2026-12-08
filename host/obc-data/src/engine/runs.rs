@@ -939,6 +939,10 @@ impl<'a> Disks<'a> {
 
     /// The free bytes of each disk; `u64::MAX` where the system does not tell.
     fn free(&self) -> [u64; 2] {
+        #[cfg(test)]
+        if let Some(free) = tests::FREE.get() {
+            return [free, self.work.map_or(u64::MAX, |_| free)];
+        }
         let free = |folder: Option<&Path>| {
             let free = folder.and_then(|folder| crate::store::free_bytes(folder).ok().flatten());
             free.map_or(u64::MAX, |(_, free)| free)
@@ -948,8 +952,7 @@ impl<'a> Disks<'a> {
 
     /// The disk whose `free` bytes cannot take `need` beside `taken` and keep [`RESERVE`] free.
     fn short(free: [u64; 2], taken: [u64; 2], need: [u64; 2]) -> Option<usize> {
-        (0..2)
-            .find(|&disk| need[disk] > 0 && taken[disk].saturating_add(need[disk]).saturating_add(RESERVE) > free[disk])
+        (0..2).find(|&disk| taken[disk].saturating_add(need[disk]).saturating_add(RESERVE) > free[disk])
     }
 
     /// Why a step that needs `need` does not fit on `disk` alone.
@@ -1596,6 +1599,11 @@ pub(crate) mod tests {
     use crate::engine::{Function, Input, Request, Run as StepRun};
     use crate::store::Requested;
 
+    thread_local! {
+        /// The free bytes of each disk in a test, in place of those that other writers change.
+        pub(super) static FREE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    }
+
     /// The log of run `id`, without the time of each line.
     fn logged(store: &Store, id: &str) -> Vec<String> {
         let text = std::fs::read_to_string(store.run(id).join(LOG)).unwrap();
@@ -2057,10 +2065,10 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
         let mut fixture = fixture("runs-disk");
         let scratch = fixture.scratch.0.clone();
         fixture.store = Store::at(scratch.join("store")).with_work(Some(scratch.join("work")));
-        let Some((_, free)) = crate::store::free_bytes(&scratch).unwrap() else { return };
-        // Two thirds of the room each: one fits, and two do not, while the free bytes change by less
-        // than a third of the room.
-        let part = free.saturating_sub(RESERVE) / 3 * 2;
+        let free = 100 << 30;
+        FREE.set(Some(free));
+        // Two thirds of the room each: one fits, and two do not.
+        let part = (free - RESERVE) / 3 * 2;
         let nothing = estimate(0, None).unwrap();
         let (output, work) = (Estimate { bytes_out: part, ..nothing }, Estimate { work_bytes: part, ..nothing });
         let spans = spans(&fixture, &[("a", Some(output)), ("b", Some(work))], 1 << 40, 0.0);
@@ -2070,7 +2078,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
         let c = step("test/c", vec![snapshot("head", "1", &[])], "out.txt", StepRun::Command(argv));
         let mut plan = fixture.plan(std::slice::from_ref(&c)).unwrap();
         for build in plan.groups.iter_mut().flat_map(|group| &mut group.builds) {
-            build.estimate = Some(Estimate { work_bytes: free.saturating_mul(2), ..nothing });
+            build.estimate = Some(Estimate { work_bytes: free * 2, ..nothing });
         }
         let failed = fixture.run(&[c], &plan, Limits::machine()).unwrap_err();
         let expected =

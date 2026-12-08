@@ -163,9 +163,16 @@ impl Store {
         Self { root: root.into(), remote: None, work: None }
     }
 
-    /// This store, whose steps work in `work`, or else in `partial/`.
+    /// This store, whose steps work in its own folder of `work`, or else in `partial/`. The folder
+    /// is named by the SHA-256 of the canonical path of the store, so that stores that share `work`
+    /// never touch the work of another. A relative `work` counts from the working directory.
     pub fn with_work(self, work: Option<PathBuf>) -> Self {
-        Self { work, ..self }
+        let root = fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
+        let own = |work: PathBuf| {
+            let work = std::path::absolute(&work).unwrap_or(work);
+            work.join(&sha256_hex(root.as_os_str().as_encoded_bytes())[..12])
+        };
+        Self { work: work.map(own), ..self }
     }
 
     /// This store, which takes an object that it lacks from `objects/` of `target`.
@@ -206,7 +213,7 @@ impl Store {
         held(&self.object(sha256))
     }
 
-    /// The work folder, when the store has one.
+    /// The own folder of the store in the work folder, when it has one.
     pub fn work_folder(&self) -> Option<&Path> {
         self.work.as_deref()
     }
@@ -579,6 +586,32 @@ pub fn free_bytes(path: &Path) -> Result<Option<(&Path, u64)>, String> {
         let _ = path;
         Ok(None)
     }
+}
+
+/// The bytes on disk of the file or the files below the folder at `path`, without following links,
+/// and of a file with more names only once. A file that goes during the walk does not count.
+pub(crate) fn disk_bytes(path: &Path) -> u64 {
+    fn walk(path: &Path, metadata: fs::Metadata, seen: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
+        if !metadata.is_dir() {
+            return on_disk(&metadata, seen);
+        }
+        let Ok(entries) = fs::read_dir(path) else { return 0 };
+        let entries = entries.flatten().filter_map(|entry| Some((entry.path(), entry.metadata().ok()?)));
+        entries.map(|(path, metadata)| walk(&path, metadata, seen)).sum()
+    }
+    #[cfg(unix)]
+    fn on_disk(metadata: &fs::Metadata, seen: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        match metadata.nlink() > 1 && !seen.insert((metadata.dev(), metadata.ino())) {
+            true => 0,
+            false => metadata.blocks() * 512,
+        }
+    }
+    #[cfg(not(unix))]
+    fn on_disk(metadata: &fs::Metadata, _: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
+        metadata.len()
+    }
+    fs::symlink_metadata(path).map_or(0, |metadata| walk(path, metadata, &mut Default::default()))
 }
 
 fn read_text(path: &Path) -> Result<Option<String>, String> {

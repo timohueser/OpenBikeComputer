@@ -13,11 +13,13 @@ sources.
 ## Store
 
 The store is the directory in `OBC_DATA_STORE`, or else `~/.cache/openbikecomputer/store/`.
-The work folder is the directory in `OBC_DATA_WORK`, such as a folder on a fast disk beside a
-store on a large one. It holds `layer-<key>/`, the `TMPDIR` of each step that runs (see
-[the step contract](obc-data-layers.md#the-step-contract)). Without it, a step works in `tmp/` of
-its folder in `partial/`. One store uses a work folder: a collection of the store deletes its
-`layer-*` folders.
+The work folder of the store is a folder of its own in the directory in `OBC_DATA_WORK`, such as
+a directory on a fast disk beside a store on a large one. Its name is the first 12 hex digits of
+the SHA-256 of the canonical path of the store, so stores that share the directory never touch the
+work of another. A relative `OBC_DATA_WORK` counts from the working directory of `obc data`. The
+work folder holds `layer-<key>/`, the `TMPDIR` of each step that runs (see
+[the step contract](obc-data-layers.md#the-step-contract)). Without `OBC_DATA_WORK`, a step works
+in `tmp/` of its folder in `partial/`.
 
 | Path | Holds |
 | --- | --- |
@@ -141,20 +143,20 @@ it runs in, and the store:
   request goes, as its `osm` layers do. When the work layers of a target are gone, a later update
   of that target bakes them again, also when its package is still in the store.
 
-The plan lists what the collection deletes and what stays. What stays is one entry for each
-reached snapshot record, with the reasons: `served by TARGET, …`, `newest of the source`,
-`newest of a request` and `refreshed`. Then one entry for the reached layers of each step (`inputs kept`).
-Then one entry for each kind of root that names objects that no reached record or layer has:
-`release` or `fixture`. Then one entry for the unpacked copies that stay: `in the archive` or
-`archive not read`. The size of an entry is the size of its files, and the plan gives the size
-of `partial/` and of the `layer-*` folders of the work folder. The collection takes the store lock
-alone, or refuses to start while a run or a fetch holds it. A run holds it until it finishes; a
-run of `serve` does not hold it. A collection deletes each snapshot record, each object and each
-unpacked copy that is not reached, empties `partial/` and deletes the `layer-*` folders of the work
-folder. It deletes the `.complete` of a copy first, so a stopped collection leaves no damaged copy
-that is marked whole. An object that is a link loses the link, never its archive file; the plan
-counts a symbolic link by its own size. Receipts and upstream checks stay. A clean that cannot read
-a target deletes nothing.
+The plan lists what the collection deletes and what stays. What stays is one entry for each reached
+snapshot record, with the reasons: `served by TARGET, …`, `newest of the source`,
+`newest of a request` and `refreshed`. Then one entry for the reached layers of each step
+(`inputs kept`). Then one entry for each kind of root that names objects that no reached record or
+layer has: `release` or `fixture`. Then one entry for the unpacked copies that stay:
+`in the archive` or `archive not read`. The size of an entry is the size of its files, and the plan
+gives the size on disk of `partial/` and of the `layer-*` folders of the work folder, a file with
+more names once. The collection takes the store lock alone, or refuses to start while a run or a
+fetch holds it. A run holds it until it finishes; a run of `serve` does not hold it. A collection
+deletes each snapshot record, each object and each unpacked copy that is not reached, empties
+`partial/` and deletes the `layer-*` folders of the work folder. It deletes the `.complete` of a
+copy first, so a stopped collection leaves no damaged copy that is marked whole. An object that is
+a link loses the link, never its archive file; the plan counts a symbolic link by its own size.
+Receipts and upstream checks stay. A clean that cannot read a target deletes nothing.
 
 ## Fetch
 

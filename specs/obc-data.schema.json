@@ -1255,7 +1255,7 @@
           "type": "array"
         },
         "partial_bytes": {
-          "description": "The size of `partial/` and of the `layer-*` folders of the work folder: unfinished downloads\nand the work of steps that stopped. A collection removes them.",
+          "description": "The size on disk of `partial/` and of the `layer-*` folders of the work folder: unfinished\ndownloads and the work of steps that stopped. A collection removes them.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"

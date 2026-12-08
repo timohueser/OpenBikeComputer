@@ -9,6 +9,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use super::{Function, Request, Run};
+#[cfg(unix)]
+use crate::store::disk_bytes;
 
 pub struct Usage {
     pub wall_ms: u64,
@@ -234,10 +236,9 @@ fn command(root: &Path, argv: &[String], python: bool) -> Result<Command, String
 fn wait(child: Child, work: &Path, stop: &AtomicBool) -> Result<(End, Option<u64>), String> {
     let group = child.id();
     let (mut peak, mut work_bytes) = (None, 0);
-    let (status, cpu_ms, _) = poll(group, stop, || {
-        peak = peak.max(anonymous(group));
-        work_bytes = work_bytes.max(disk_bytes(work));
-    })?;
+    let mut memory = || peak = peak.max(anonymous(group));
+    let mut walk = || work_bytes = work_bytes.max(disk_bytes(work));
+    let (status, cpu_ms, _) = poll(group, stop, &mut [&mut memory, &mut walk])?;
     Ok(((status, cpu_ms, peak), Some(work_bytes.max(disk_bytes(work)))))
 }
 
@@ -245,25 +246,8 @@ fn wait(child: Child, work: &Path, stop: &AtomicBool) -> Result<(End, Option<u64
 #[cfg(all(unix, not(target_os = "linux")))]
 fn wait(child: Child, work: &Path, stop: &AtomicBool) -> Result<(End, Option<u64>), String> {
     let mut work_bytes = 0;
-    let end = poll(child.id(), stop, || work_bytes = work_bytes.max(disk_bytes(work)))?;
+    let end = poll(child.id(), stop, &mut [&mut || work_bytes = work_bytes.max(disk_bytes(work))])?;
     Ok((end, Some(work_bytes.max(disk_bytes(work)))))
-}
-
-/// The bytes on disk of the files below `dir`, without following links. A file that goes during
-/// the walk does not count. The walk takes time in proportion to the files, which the bound of
-/// [`poll`] counts.
-#[cfg(unix)]
-fn disk_bytes(dir: &Path) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
-    entries
-        .flatten()
-        .map(|entry| match entry.metadata() {
-            Ok(metadata) if metadata.is_dir() => disk_bytes(&entry.path()),
-            Ok(metadata) => metadata.blocks() * 512,
-            Err(_) => 0,
-        })
-        .sum()
 }
 
 /// The anonymous memory, resident or swapped, of the processes of the process group `group`: the
@@ -307,28 +291,32 @@ pub(crate) type End = (ExitStatus, Option<u64>, Option<u64>);
 /// gets SIGTERM, and the run stopped.
 #[cfg(unix)]
 pub(crate) fn wait_pid(pid: u32, stop: &AtomicBool) -> Result<End, String> {
-    poll(pid, stop, || {})
+    poll(pid, stop, &mut [])
 }
 
 /// How often the engine samples the memory and the work folder of a step, and when it takes the
 /// first sample.
 pub(super) const SAMPLE: Duration = Duration::from_secs(1);
 
-/// [`wait_pid`], which calls `sample` every [`SAMPLE`] while the child runs, or less often, so that
-/// sampling takes no more than 5 % of a core.
+/// [`wait_pid`], which calls each of `samples` every [`SAMPLE`] while the child runs, or less often,
+/// so that each takes no more than 5 % of a core: a slow walk of the work folder never thins the
+/// samples of the memory.
 #[cfg(unix)]
-fn poll(pid: u32, stop: &AtomicBool, mut sample: impl FnMut()) -> Result<End, String> {
-    let (mut stopped, mut pause, mut next) = (false, Duration::from_millis(1), Instant::now() + SAMPLE);
+fn poll(pid: u32, stop: &AtomicBool, samples: &mut [&mut dyn FnMut()]) -> Result<End, String> {
+    let (mut stopped, mut pause) = (false, Duration::from_millis(1));
+    let mut next = vec![Instant::now() + SAMPLE; samples.len()];
     loop {
         match try_wait_pid(pid)? {
             Some(_) if stopped => return Err("the run stopped".into()),
             Some(end) => return Ok(end),
             None => {}
         }
-        let now = Instant::now();
-        if now >= next {
-            sample();
-            next = Instant::now() + SAMPLE.max(now.elapsed() * 20);
+        for (sample, next) in samples.iter_mut().zip(&mut next) {
+            let now = Instant::now();
+            if now >= *next {
+                sample();
+                *next = Instant::now() + SAMPLE.max(now.elapsed() * 20);
+            }
         }
         if !stopped && stop.load(Ordering::Relaxed) {
             // SAFETY: kill sends a signal. The child is not reaped, so its group is still its own.

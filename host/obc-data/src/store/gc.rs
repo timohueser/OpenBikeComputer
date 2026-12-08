@@ -89,8 +89,8 @@ pub struct Plan {
     pub keep_copies: u64,
     /// The size of the objects and the unpacked copies that stay.
     pub keep_bytes: u64,
-    /// The size of `partial/` and of the `layer-*` folders of the work folder: unfinished downloads
-    /// and the work of steps that stopped. A collection removes them.
+    /// The size on disk of `partial/` and of the `layer-*` folders of the work folder: unfinished
+    /// downloads and the work of steps that stopped. A collection removes them.
     pub partial_bytes: u64,
     /// The SHA-256 and size of each unpacked copy of an archive file that the archive no longer lists.
     pub unpacked: Vec<(String, u64)>,
@@ -275,9 +275,7 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
         plan.kept.push(Kept { entry, bytes, because: vec![why.into()] });
         (plan.keep_copies, plan.keep_bytes) = (copies, plan.keep_bytes + bytes);
     }
-    for path in unfinished(store)? {
-        plan.partial_bytes += size(&path)?;
-    }
+    plan.partial_bytes = unfinished(store)?.iter().map(|path| crate::store::disk_bytes(path)).sum();
     Ok(plan)
 }
 
@@ -696,6 +694,23 @@ mod tests {
         assert_eq!((plan.remove_bytes, plan.keep_bytes), (3, 3));
         apply(&store, &roots, &plan).unwrap().unwrap();
         assert!(store.unpacked("aa").is_dir() && !store.unpacked("bb").exists());
+    }
+
+    #[test]
+    fn a_collection_deletes_the_work_of_its_own_store_and_not_of_another_in_the_same_work_folder() {
+        let scratch = Scratch::new("gc-work");
+        let [a, b] = ["a", "b"].map(|name| {
+            fs::create_dir_all(scratch.0.join(name)).unwrap();
+            Store::at(scratch.0.join(name)).with_work(Some(scratch.0.join("work")))
+        });
+        for store in [&a, &b] {
+            fs::create_dir_all(store.work("key")).unwrap();
+            fs::write(store.work("key").join("spill"), b"work").unwrap();
+        }
+        let plan = plan(&a, &Roots::default()).unwrap();
+        apply(&a, &Roots::default(), &plan).unwrap().unwrap();
+        assert!(!a.work("key").exists());
+        assert_eq!(fs::read(b.work("key").join("spill")).unwrap(), b"work");
     }
 
     #[test]
