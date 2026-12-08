@@ -19,10 +19,10 @@
   },
   "patches": { "heather": { "on": ["#moor"], "colour": "#5a4a46", "share": 0.25, "size_m": 4, "form": "blotches" } },
   "materials": {
-   "bare-rock": { "colour": "#7a776c" },
-   "scree": { "colour": "#7a776c" },
+   "bare-rock": { "colour": "#a3a097" },
+   "scree": { "colour": "#a3a097" },
    "heath": { "colour": { "winter": "#6e644e", "spring": "#74744a", "summer": "#5c5240", "autumn": "#74603f" }, "satellite": 0.25 },
-   "bog": { "colour": { "winter": "#7c6844", "spring": "#7a6842", "summer": "#6c6244", "autumn": "#806440" }, "satellite": 0.3 },
+   "bog": { "colour": { "winter": "#7c6844", "spring": "#7a6842", "summer": "#74703f", "autumn": "#806440" }, "satellite": 0.3 },
    "bracken": { "colour": { "winter": "#6e5238", "spring": "#6a6a3e", "summer": "#5e6e38", "autumn": "#8a5a30" } },
    "rough-grass": { "colour": { "winter": "#8f7f58", "spring": "#7c884a", "summer": "#928654", "autumn": "#967a48" }, "satellite": 0.3 },
    "wet-grassland": { "colour": { "winter": "#77704f", "spring": "#6a704a", "summer": "#6c6c4a", "autumn": "#74694a" } },
