@@ -58,6 +58,7 @@ Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc
 | `obc data update local --expect ID` | Start the update only when its review still has this id |
 | `obc data update local --add snow` | Switch on an optional [planner part](../../specs/obc-data-products.md#planner). `--remove snow` switches it off. |
 | `obc data update local --refresh geofabrik-extracts=30` | Set a refresh policy for the target |
+| `obc data update local --source geofabrik-extracts@2026-12-01` | Bake the road data of that day in every area: Geofabrik keeps the days of about the last month and the first of each month |
 | `obc data update local --only LAYER` | Bake a layer again after a code change with the same version |
 | `obc data update prod --dry-run` | Review an update of `prod`; the owner approves its id |
 | `obc data update prod --expect ID` | Publish the approved review to riders; asks, or `--yes` without a terminal. It waits up to 24 h until the follower serves the release |

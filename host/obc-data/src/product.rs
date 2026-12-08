@@ -174,9 +174,13 @@ pub struct Inputs {
     pub settings: Settings,
     /// The version of each fetch that the serving release of the target read.
     pub serving: Versions,
-    /// The versions that this update chose: the newer upstream version of a due fetch, and the
-    /// version that a fetch of the newest version gave.
+    /// The versions that this update chose: the newer upstream version of a due fetch, the
+    /// version that a fetch of the newest version gave, and under `--only` the serving version.
     pub resolved: Versions,
+    /// The version of each source that the update names (`--source`, and under `--only` the newest
+    /// serving version) for every fetch of it that `resolved` lacks. `resolved` never holds another
+    /// version of a source that `--source` names, and such a source is never due.
+    pub chosen: BTreeMap<String, String>,
     /// The fetches whose refresh policy is due. One whose newer upstream version has no name in
     /// `resolved`, such as a capture, reads the newest version upstream.
     pub due: BTreeSet<RequestKey>,
@@ -228,11 +232,12 @@ impl Inputs {
 
 /// The version of the fetch of `source` with `params` that a step list reads:
 ///
-/// 1. For a due fetch, the version that this update took upstream; before that fetch,
-///    `Err(Wanted)` names a fetch of the newest version upstream. A due fetch that fails reads rule
-///    2 ([`Inputs::undue`]).
-/// 2. Otherwise the newest version that this machine knows ([`known`]).
-/// 3. Otherwise `Err(Wanted)`: the newest version upstream.
+/// 1. The version that this update took for the fetch ([`Inputs::resolved`]), else the one that it
+///    names for the source ([`Inputs::chosen`]).
+/// 2. Otherwise, for a due fetch, `Err(Wanted)`: a fetch of the newest version upstream. A due
+///    fetch that fails reads rule 3 ([`Inputs::undue`]).
+/// 3. Otherwise the newest version that this machine knows ([`known`]).
+/// 4. Otherwise `Err(Wanted)`: the newest version upstream.
 ///
 /// Every step list gets its versions here, and `inputs` records each fetch that it asks for.
 pub fn version(
@@ -243,7 +248,7 @@ pub fn version(
 ) -> Result<Result<String, Wanted>, String> {
     let key = (source.to_string(), sorted(params));
     inputs.requests.borrow_mut().insert(key.clone());
-    let version = match inputs.resolved.get(&key) {
+    let version = match inputs.resolved.get(&key).or_else(|| inputs.chosen.get(source)) {
         Some(version) => Some(version.clone()),
         None if inputs.due.contains(&key) => None,
         None => known(inputs, store, source, params)?,
@@ -357,5 +362,20 @@ mod tests {
         assert_eq!(version(&inputs, "head", &[]), Err(None), "a due fetch without a newer name");
         inputs.resolve(&Wanted { source: "head".into(), version: None, params: Vec::new() }, "3".into());
         assert_eq!(version(&inputs, "head", &[]), Ok("3".into()), "the version that this update chose");
+    }
+
+    #[test]
+    fn a_named_version_wins_and_a_fetch_that_the_store_lacks_asks_for_it() {
+        let fixture = fixture("product-named");
+        let mut inputs = Inputs::default();
+        inputs.serving.insert(("head".into(), Vec::new()), "3".into());
+        fixture.fetched_version("head", "4", "head.txt", b"newer\n");
+        inputs.due.insert(("head".into(), Vec::new()));
+        inputs.chosen.insert("head".into(), "2".into());
+        let named = version(&inputs, &fixture.store, "head", &[]).unwrap().map_err(|wanted| wanted.version);
+        assert_eq!(named, Ok("2".into()), "over the serving version, a newer one in the store and a due fetch");
+        let area = [("area".to_string(), "b".to_string())];
+        let wanted = read(&inputs, &fixture.store, "head", &area).unwrap().unwrap_err();
+        assert_eq!(wanted.version.as_deref(), Some("2"), "a new area fetches the named version");
     }
 }

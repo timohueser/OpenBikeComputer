@@ -923,7 +923,7 @@ pub(super) mod tests {
             (name, &target),
             code,
             |_| Ok(()),
-            &[],
+            &update_cli::Asked::default(),
             (Some(&machine), Vec::new),
             None,
         );
@@ -1026,6 +1026,17 @@ pub(super) mod tests {
         let cause = format!("sample {} → {}", show("2026-10-01"), show("2026-10-02"));
         assert_eq!(changes(&fixture, "prod"), [("reads".to_string(), cause)]);
         assert_eq!(changes(&fixture, "local"), [], "it reads the new version already");
+    }
+
+    #[test]
+    fn an_only_update_reads_the_newest_prepared_version() {
+        let (fixture, archive, _) = setup("prepare-only");
+        prepare(&fixture, "2026-10-01", Asked::default()).unwrap();
+        update(&fixture, "prod", &Default::default()).unwrap();
+        prepare(&fixture, "2026-10-02", Asked::default()).unwrap();
+        let only = update_cli::Asked { only: vec!["reads".into()], ..Default::default() };
+        update(&fixture, "prod", &only).unwrap();
+        assert_eq!(served(&fixture, "prod").0, pinned(&archive, "2026-10-02"));
     }
 
     #[test]
