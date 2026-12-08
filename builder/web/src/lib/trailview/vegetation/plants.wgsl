@@ -8,6 +8,7 @@
 // #include ../terrain/drawn-mesh.wgsl
 // #include ../ground/look.wgsl
 // #include ../instances/emit.wgsl
+// #include ../rockface/relief.wgsl
 // #include clearing.wgsl
 
 struct Plants {
@@ -141,8 +142,13 @@ fn ground_plants(@builtin(global_invocation_id) id: vec3u) {
     if (pick == NO_PLANT || plant_hash(cell, 7u) < snow_at(s) || kept_off(s, 0.3)) {
         return;
     }
-    let h = stand_height(s, u);
+    let stood = stand_ground(s, u);
+    let h = stood.x;
     if (!known(h)) {
+        return;
+    }
+    // A rock face holds no ground plants.
+    if (stood.y > 0.7 * faces.slopes.x && plant_hash(cell, 9u) < face_at(s, u).weight) {
         return;
     }
     let heights = unpack2x16float(plant.w);
@@ -217,8 +223,13 @@ fn shrubs(@builtin(global_invocation_id) id: vec3u) {
     if (model == NO_PLANT) {
         return;
     }
+    // On a rock face a shrub stands on the rock, a stunted one.
+    var face = vec3f(0.0);
+    if (stood.y > 0.7 * faces.slopes.x) {
+        face = on_face(s, u);
+    }
     let heights = unpack2x16float(pick.w);
-    let height = mix(heights.x, heights.y, plant_hash(cell, 4u)) * size;
+    let height = face_height(mix(heights.x, heights.y, plant_hash(cell, 4u)), face.z) * size;
     let m = models[model];
     let low = h + height * max(m.crown, 0.0);
     if (crown_off(s, m.spread * height) || crown_distance(s, low, h + height, m.spread * height) < EYE_CLEAR_M + EYE_CLEAR_SPREAD_M * plant_hash(cell, 8u)) {
@@ -226,5 +237,5 @@ fn shrubs(@builtin(global_invocation_id) id: vec3u) {
     }
     let yaw = 6.2831853 * plant_hash(cell, 5u);
     // The pick comes from the cell, not from the height, which shrinks near the reach: a tree's phase stays.
-    emit_tree(model, s, h, height, yaw, 1.0, 0.88 + 0.24 * plant_hash(cell, 6u), 1.0, 0.0, stood.y, plant_hash(cell, 10u), snow_at(s), ground_albedo(t), h);
+    emit_tree(model, s + face.xy, h, height, yaw, 1.0, 0.88 + 0.24 * plant_hash(cell, 6u), 1.0, 0.0, stood.y, plant_hash(cell, 10u), snow_at(s), ground_albedo(t), h);
 }

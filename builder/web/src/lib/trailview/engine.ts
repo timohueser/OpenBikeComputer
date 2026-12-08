@@ -36,6 +36,7 @@ import { TREE_REACH_M, TreeModels, type Reach } from './vegetation/tree-models';
 import { Plants } from './vegetation/plants';
 import { Rows } from './vegetation/rows';
 import { Dressing } from './dressing/dressing';
+import { RockFaces } from './rockface/rockface';
 import { KindPoints } from './structures/kind-points';
 import { LightPools } from './structures/light-pools';
 import { aboutEye, LIFT_M, nearestRoute, onImage, onScreen } from './route/pick';
@@ -47,7 +48,7 @@ import { BUDGETS, type Budget, type Tier } from './budget';
 import type { StillPoints } from './still';
 import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
 
-const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces'];
+const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'faces'];
 /** Metres to a view that is at another place. */
 const NEW_PLACE = 1000;
 /** A step of the footing this small no longer moves the view about the eye: `eyeReady` counts it as settled. */
@@ -90,6 +91,8 @@ export interface Stats {
     ground: GroundStats;
     houses: HouseStats;
     instances: InstanceStats;
+    /** The rock face patches of the last frame read (the prototype). */
+    faces: number;
     /** The ground plan. */
     plan: PlanStats;
 }
@@ -143,6 +146,7 @@ export class TrailView {
     private readonly kindPoints: KindPoints;
     private readonly lightPools = new LightPools();
     private readonly dressing: Dressing;
+    private readonly rockFaces: RockFaces;
     private readonly route = new Route();
     private readonly sky = new Sky();
     private readonly shadow = new Shadow();
@@ -215,6 +219,7 @@ export class TrailView {
         this.rows = new Rows(config, this.groundLook.rules, this.trees, this.plants, this.instances, MODELS);
         this.kindPoints = new KindPoints(this.instances, this.models);
         this.dressing = new Dressing(this.groundLook.rules, this.instances, this.models);
+        this.rockFaces = new RockFaces(this.instances);
         // A still has a size of its own and no input: the controls listen for keys on the whole window.
         if (output) return;
         this.controls = new Controls(canvas, {
@@ -301,7 +306,7 @@ export class TrailView {
         return {
             adapter: gpu.adapter, gpu: { ...times.ms }, timed: times.tag, cpu: this.cpu, pools: new Map(gpu.pools),
             requests: pages.requests + ground.requests + forest.requests, bytes: pages.bytes + ground.bytes + forest.bytes, failed: pages.failed + ground.failed + forest.failed + this.terrain.failed,
-            drawn: this.drawn, scale: this.scaleNow, resident: terrain.resident.stored + terrain.resident.synth, recoveries: this.recoveries, terrain, ground, houses: this.houses.stats, instances: this.instances.stats,
+            drawn: this.drawn, scale: this.scaleNow, resident: terrain.resident.stored + terrain.resident.synth, recoveries: this.recoveries, terrain, ground, houses: this.houses.stats, instances: this.instances.stats, faces: this.rockFaces.patches,
             plan: this.terrain.plan.stats,
         };
     }
@@ -784,14 +789,16 @@ export class TrailView {
             }).end();
         } else if (step) {
             // The frame at the render scale in the top left of the targets; a still view that has all its frames draws none.
+            const owned = this.extras.debug === 'owned';
+            const faced = !owned && this.rockFaces.shape(encoder, targets, [width, height], times.writes('faces'));
             const pass = encoder.beginRenderPass({
                 colorAttachments: [{ view: targets.scene!.createView(), loadOp: 'clear', storeOp: 'store', clearValue: this.extras.debug === 'cracks' ? RED : [0, 0, 0, 1] }],
-                depthStencilAttachment: { view: targets.depth!.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+                depthStencilAttachment: { view: targets.depth!.createView(), depthClearValue: 0, depthLoadOp: faced ? 'load' : 'clear', depthStoreOp: 'store' },
                 timestampWrites: times.writes('terrain'),
             });
             pass.setViewport(0, 0, width, height, 0, 1);
             // Before the terrain: the ground that the trees hide fails the depth test. The owned view draws the meshes and the terrain only.
-            const owned = this.extras.debug === 'owned';
+            if (faced) this.rockFaces.draw(pass, group);
             if (!owned) this.instances.draw(pass, group);
             this.terrain.draw(pass, group, owned);
             if (!owned) this.houses.draw(pass, group);
