@@ -1,0 +1,6 @@
+name = "TrailView sarmatic: Saltvik"
+kind = "box"
+# west, south, east, north
+box = [19.7, 60.05, 20.45, 60.45]
+countries = ["AX"]
+time_zone = "Europe/Mariehamn"

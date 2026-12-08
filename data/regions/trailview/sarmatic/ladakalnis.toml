@@ -1,0 +1,6 @@
+name = "TrailView sarmatic: Aukštaitija"
+kind = "box"
+# west, south, east, north
+box = [25.65, 55.2, 26.4, 55.6]
+countries = ["LT"]
+time_zone = "Europe/Vilnius"
