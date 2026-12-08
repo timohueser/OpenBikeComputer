@@ -31,6 +31,12 @@
       "runtimeExecutable": "python3",
       "runtimeArgs": ["-m", "http.server", "8081", "--directory", "docs"],
       "port": 8081
+    },
+    {
+      "name": "water-prototype",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "18797", "--bind", "127.0.0.1", "--directory", ".artifacts/water"],
+      "port": 18797
     }
   ]
 }

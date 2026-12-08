@@ -19,6 +19,8 @@ struct WaterOut {
     // The point of LOD space, and in units about the anchor.
     @location(8) lod: vec2f,
     @location(9) u: vec2f,
+    // The lift of the water over the terrain that it meets.
+    @location(10) lift: f32,
 }
 
 // The fragment shader reads what the vertex shader writes.

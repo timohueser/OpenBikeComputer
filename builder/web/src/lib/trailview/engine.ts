@@ -2,7 +2,7 @@ import type { PlannerConfig } from '../planner/config';
 import type { Coordinate } from '../planner/geo';
 import { worldPixel } from '../planner/layers/mercator';
 import { instantAt } from '../planner/solar';
-import { eyeAltitude, follow, groundOf, MIN_CLEARANCE, move, VFOV, viewProjection, type Footing, type Pose } from './frame/camera';
+import { eyeAltitude, follow, groundOf, MIN_CLEARANCE, move, NEAR, VFOV, viewProjection, type Footing, type Pose } from './frame/camera';
 import { Controls, type Pointer } from './frame/controls';
 import { CURVATURE, frameAt, type Frame } from './frame/frame';
 import { UNITS } from './frame/space';
@@ -47,6 +47,11 @@ import { Pacer } from './pacer';
 import { BUDGETS, type Budget, type Tier } from './budget';
 import type { StillPoints } from './still';
 import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
+
+/** PROTOTYPE (#4054): the switches of the water's look, `water=a,b` of the address, as the bits of water-look.wgsl. */
+const WATER_SWITCHES = ['waves', 'shore', 'horizon', 'mirror', 'march', 'bands', 'wide'];
+const WATER_SETS: Record<string, string[]> = { all1: ['waves', 'shore', 'horizon'], all2: ['waves', 'shore', 'horizon', 'mirror'], all3: ['waves', 'shore', 'horizon', 'mirror', 'bands', 'wide'] };
+const waterBits = (spec: string | null) => (spec ?? '').split(',').flatMap(name => WATER_SETS[name] ?? [name]).reduce((bits, name) => bits | (WATER_SWITCHES.includes(name) ? 1 << WATER_SWITCHES.indexOf(name) : 0), 0);
 
 const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'faces'];
 /** Metres to a view that is at another place. */
@@ -185,6 +190,9 @@ export class TrailView {
     private rendered: (() => void)[] = [];
     /** The last frame that drew, for occlusion culling: its depth, pixels and view projection, and its eye. */
     private lastFrame?: Omit<LastFrame, 'moved'> & { eye: number[] };
+    /** PROTOTYPE (#4054): the water's switches, and the camera of the last picture for its mirror image. */
+    private water = waterBits(new URLSearchParams(globalThis.location?.search ?? '').get('water'));
+    private lastPicture?: { viewProj: number[]; eye: number[]; version: number };
     /** Whether the last frame that placed the instances moved or changed: the next one places them again, culled by a depth of the same view. */
     private unrest = true;
     /** A capture that waits for the last jittered frame of the view. */
@@ -345,6 +353,12 @@ export class TrailView {
     }
 
     /** Stands a pin with a sphere in `colour` at `at`, apart from the others so that it moves cheaply; null takes it away. */
+    /** PROTOTYPE (#4054): sets the water's switches, as `water=` of the address does; `wide` is read at the start only. */
+    setWater(spec: string): void {
+        this.water = waterBits(spec);
+        this.request();
+    }
+
     showMarker(at: Coordinate | null, colour = '#ffffff'): void {
         this.route.setMarker(at ? { coordinate: at, colour } : undefined);
         this.request();
@@ -727,7 +741,7 @@ export class TrailView {
         let step: Step | undefined, offset: [number, number] = [0, 0], ndc: [number, number] = [0, 0], moved = true, changed = false, cascade = -1, hold = false;
         let lights: Lights | undefined, grabbed: Grabbed | undefined;
         if (eye && group) {
-            const camera = [...viewProj, eye.east, eye.north, eye.z, eye.above, scale], extras = JSON.stringify([this.extras, this.skyMagnitude]);
+            const camera = [...viewProj, eye.east, eye.north, eye.z, eye.above, scale], extras = JSON.stringify([this.extras, this.skyMagnitude, this.water]);
             moved = camera.some((value, i) => value !== this.camera[i]);
             const newExtras = extras !== this.drawnExtras;
             changed = this.completed || this.terrain.newContent || this.groundLook.newContent || this.houses.newContent || this.trees.newContent || this.forest.newContent || this.models.newContent || this.instances.newContent || this.sky.newContent || this.lightPools.newContent || this.route.newContent || newExtras;
@@ -756,6 +770,13 @@ export class TrailView {
             gpu.device.queue.writeBuffer(uniform, 0, this.uniforms(eye, jittered(viewProj, ndc), pixel, light));
             const near = this.regionLook(eye);
             gpu.device.queue.writeBuffer(this.gpuState.look, 0, this.look(eye, near, lights, aspect, ndc, scale, step?.sample ?? 0));
+            // The mirror image reads the last picture while it shows this view: not after a jump, nor from new targets.
+            const was = this.lastPicture, here = [eye.east, eye.north, eye.z], away = was ? Math.hypot(...here.map((v, i) => v - was.eye[i])) : Infinity;
+            const mirror = new Float32Array(24);
+            mirror.set(was?.viewProj ?? viewProj, 0);
+            mirror.set([...here.map((v, i) => v - (was?.eye[i] ?? v)), CURVATURE], 16);
+            mirror.set([was && was.version === targets.version && away < 60 ? 1 : 0, NEAR * 1e4, 0, 0], 20);
+            this.terrain.mirror(targets, mirror);
             const { cover } = near.weather, night = lightAt(lights.sunAltitude).night;
             this.sky.write(gpu, {
                 stars: lights.stars, moon: lights.drawnMoon, moonRadius: lights.moonRadius, moonAir: lights.moonAir, moonLight: lights.share > 0,
@@ -817,6 +838,7 @@ export class TrailView {
             }
             targets.swap();
             this.lastFrame = { depth: targets.depth!, pixels: [width, height], viewProj: jittered(viewProj, ndc), eye: [eye.east, eye.north, eye.z] };
+            this.lastPicture = { viewProj: [...viewProj], eye: [eye.east, eye.north, eye.z], version: targets.version };
             if (this.grab && !this.converging) grabbed = this.copy(encoder, { viewProj, eye: [eye.east, eye.north, eye.z], pixel });
         }
         const read = times.resolve(encoder, { ...this.terrain.stats.jobs, frame: start });
@@ -950,7 +972,7 @@ export class TrailView {
             eye: near, altitude: eye.z, place: [eye.east, eye.north],
             camera: { right: right.map(v => v * tx), up: up.map(v => v * ty), forward },
             codes: this.groundLook.codes,
-            debug: DEBUG_VIEWS.indexOf(this.extras.debug), sample,
+            debug: DEBUG_VIEWS.indexOf(this.extras.debug), sample, water: this.water,
             jitter, scale, detail: this.instances.detail,
         });
     }

@@ -115,6 +115,20 @@ const MESH_TEXELS: f32 = 4.0;
 const SHORE_SLOPE: f32 = 0.5;
 const SHORE_CELLS: f32 = 1.5;
 const BED_DEPTH: f32 = 4.0;
+// PROTOTYPE (#4054): with WIDE_BED a lake's bed falls to WIDE_STEP_M at SHORE_SLOPE, then to BED_DEPTH at WIDE_REACH_M
+// from the shore, so the depth of the water tells the distance to the shore that far (water-look.wgsl). terrain.ts
+// sets it for `water=wide`.
+const WIDE_BED: bool = false;
+const WIDE_STEP_M: f32 = 0.5;
+const WIDE_REACH_M: f32 = 24.0;
+
+fn bed_depth(d: f32, lake: bool) -> f32 {
+    if (WIDE_BED && lake) {
+        let step = WIDE_STEP_M / SHORE_SLOPE;
+        return min(SHORE_SLOPE * d, WIDE_STEP_M) + (BED_DEPTH - WIDE_STEP_M) * clamp((d - step) / (WIDE_REACH_M - step), 0.0, 1.0);
+    }
+    return min(BED_DEPTH, SHORE_SLOPE * d);
+}
 const SHELF_SLOPE: f32 = 0.25;
 // The least widening that a level must fit past the ramp.
 const SHORE_EASE: f32 = 4.0;
@@ -429,7 +443,7 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
                 let band = select(sea_band(texel), 0.0, lake);
                 if (shore >= band) {
                     let bucket = select(SEA_BED, WATER, lake);
-                    hi[bucket] = min(hi[bucket], water - min(BED_DEPTH, SHORE_SLOPE * (shore - band)));
+                    hi[bucket] = min(hi[bucket], water - bed_depth(shore - band, lake));
                 }
                 if (band > 0.0) {
                     // The share is 1 at the coast, 0 at the band's end and negative past it, to -1 at most and

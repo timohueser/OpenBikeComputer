@@ -11,7 +11,7 @@ import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
 import { PAGE } from '../stream/heights';
 import type { TerrainSource } from '../stream/terrain';
-import { DEPTH, sceneFormat } from '../resolve/targets';
+import { DEPTH, sceneFormat, type Targets } from '../resolve/targets';
 import { featureTile, NEAR, profileTable, STAMP_WORDS, waterAt } from './bins';
 import { CALM, cdlod, COARSEST, distances, EYE_M, FINEST, GRID, key, MAP, NEAR_M, select, size, type Node, type Rule } from './lod';
 import { ARRIVALS, copies, MODE, NO_LIMIT, Pages, type Kind, type Page, type Stamp, type Work } from './pages';
@@ -713,6 +713,11 @@ export class Terrain {
     }
 
     /** With `owned` (the debug view), only the meshes and the terrain draw. */
+    /** PROTOTYPE (#4054): the last frame's picture for the water's mirror image (Water.mirror). */
+    mirror(targets: Targets, data: Float32Array<ArrayBuffer>): void {
+        this.water.mirror(targets, data);
+    }
+
     draw(pass: GPURenderPassEncoder, ground: GPUBindGroup, owned = false): void {
         const r = this.resources;
         if (!r || !this.nodes.length) return;
@@ -1132,7 +1137,9 @@ function terrainLayouts({ device }: Gpu) {
 }
 
 /** A terrain shader, with the includes of `clip-distances` on a device that has it. */
-const shader = ({ device }: Gpu, file: string) => device.createShaderModule({ label: file, code: wgsl(`terrain/${file}.wgsl`, device.features.has('clip-distances') ? CLIP_DISTANCES : {}) });
+// PROTOTYPE (#4054): `water=…,wide` of the address gives the lakes the wide bed of stamp-core.wgsl. Read once: the stamps shape the pages.
+const WIDE_BED = (new URLSearchParams(globalThis.location?.search ?? '').get('water') ?? '').split(',').some(name => name === 'wide' || name === 'all3');
+const shader = ({ device }: Gpu, file: string) => device.createShaderModule({ label: file, code: wgsl(`terrain/${file}.wgsl`, device.features.has('clip-distances') ? CLIP_DISTANCES : {}).replace('const WIDE_BED: bool = false;', `const WIDE_BED: bool = ${WIDE_BED};`) });
 
 /** A compute pipeline of a terrain shader, whose groups take the layouts `groups`. */
 function compute(gpu: Gpu, file: string, entryPoint: string, groups: GPUBindGroupLayout[]): Promise<GPUComputePipeline> {

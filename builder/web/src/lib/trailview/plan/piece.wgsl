@@ -293,7 +293,8 @@ fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
     if (PIECE && mat == MAT_WATER) {
         let wn = normalize(in.normal);
         let fall = length(wn.xy) / max(wn.z, 1e-3);
-        return vec4f(atmosphere(water_look(in.relative, su, fall, false, frame.pixel, frame.curvature), in.relative, in.altitude), 1.0);
+        let at = water_surface(in.relative, frame.pixel, frame.curvature);
+        return vec4f(atmosphere(water_look(in.relative, su, fall, false, at, Seen(vec3f(0.0), 0.0, 0.0), 1e6, frame.pixel), in.relative, in.altitude), 1.0);
     }
     // A piece's wall in a cliff is a rock cut (wall_rock).
     var rock = WallRock(0.0, vec3f(0.0, 0.0, 1.0));

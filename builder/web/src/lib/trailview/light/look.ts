@@ -19,6 +19,8 @@ export interface LookInput {
     /** The finest ground level, the materials and lithologies of the vocabulary, and 0. */
     codes: [number, number, number, number];
     debug: number;
+    /** PROTOTYPE (#4054): the switches of the water's look (water-look.wgsl). */
+    water?: number;
     /** The jittered frame's sample. */
     sample: number;
     /** This frame's jitter in clip space, and the render scale. */
@@ -44,7 +46,7 @@ export function lookUniform(input: LookInput): ArrayBuffer {
     VARIEGATED.forEach((hex, i) => floats.set([...linear(hex), 0], 36 + 4 * i));
     floats.set([...input.camera.right, 0, ...input.camera.up, 0, ...input.camera.forward, 0], 48);
     words.set(input.codes, LOOK_CODES / 4);
-    words.set([input.debug, input.sample, 0, 0], 64);
+    words.set([input.debug, input.sample, input.water ?? 0, 0], 64);
     floats.set([...input.jitter, input.scale, input.detail], 68);
     floats.set([...input.skySun, light.glow], 72);
     floats.set([...eye.sea, 0], 76);

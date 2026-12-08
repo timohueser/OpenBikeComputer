@@ -2,7 +2,7 @@ import type { Gpu } from '../gpu/device';
 import { CLIP_DISTANCES } from '../gpu/include';
 import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
-import { DEPTH, sceneFormat } from '../resolve/targets';
+import { DEPTH, sceneFormat, type Targets } from '../resolve/targets';
 import { COARSEST, key, type Node } from './lod';
 import type { Stamps } from './stamps';
 import { WATER_VERTEX, type WaterMesh } from './water-mesh';
@@ -38,6 +38,11 @@ interface Resources {
     /** Per kind of water, in the order that they draw. */
     pipelines: Record<Kind, GPURenderPipeline>;
     group: GPUBindGroup;
+    /** PROTOTYPE (#4054): group 0 with the last frame's picture, per parity of the targets. */
+    layout: GPUBindGroupLayout;
+    entries: GPUBindGroupEntry[];
+    mirror: GPUBuffer;
+    sampler: GPUSampler;
     vertices: GPUBuffer;
     indices: GPUBuffer;
     instances: GPUBuffer;
@@ -57,6 +62,7 @@ export class Water {
     /** The meshes of the last frame that did not fit in the pool. */
     dropped = 0;
     private drawn = '';
+    private mirrorGroups?: { version: number; targets: Targets; groups: GPUBindGroup[] };
 
     constructor(private readonly stamps: Stamps) {}
 
@@ -68,9 +74,14 @@ export class Water {
         const instances = gpu.buffer('water', nodes.size / 2, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
         this.placed.clear();
         this.vertexEnd = this.indexEnd = 0;
+        const mirror = gpu.buffer('water', 96, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST), sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'mirror-repeat', addressModeV: 'mirror-repeat' });
+        const entries: GPUBindGroupEntry[] = [{ binding: 0, resource: { buffer: frame } }, { binding: 2, resource: { buffer: nodes } }, { binding: 3, resource: { buffer: cells } }, { binding: 4, resource: { buffer: instances } }, { binding: 5, resource: { buffer: mirror } }, { binding: 8, resource: sampler }];
+        // Until the engine names the last picture, a texel that no mirror reads: the uniform says that no picture is valid.
+        const none = (format: GPUTextureFormat) => device.createTexture({ size: [1, 1], format, usage: GPUTextureUsage.TEXTURE_BINDING }).createView();
+        this.mirrorGroups = undefined;
         this.resources = {
-            device, pipelines, instances,
-            group: device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: frame } }, { binding: 2, resource: { buffer: nodes } }, { binding: 3, resource: { buffer: cells } }, { binding: 4, resource: { buffer: instances } }] }),
+            device, pipelines, instances, layout, entries, mirror, sampler,
+            group: device.createBindGroup({ layout, entries: [...entries, { binding: 6, resource: none('rgba8unorm') }, { binding: 7, resource: none('r16float') }] }),
             vertices: gpu.buffer('water', VERTEX_BYTES, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST),
             indices: gpu.buffer('water', INDEX_BYTES, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST),
         };
@@ -99,6 +110,21 @@ export class Water {
         if (drawn === this.drawn) return false;
         this.drawn = drawn;
         return true;
+    }
+
+    /**
+     * PROTOTYPE (#4054): the last frame's picture for the mirror image: `data` is the Mirror of water.wgsl. The draw
+     * reads the history that the frame does not write.
+     */
+    mirror(targets: Targets, data: Float32Array<ArrayBuffer>): void {
+        const r = this.resources;
+        if (!r || !targets.history.length) return;
+        r.device.queue.writeBuffer(r.mirror, 0, data);
+        if (this.mirrorGroups?.version !== targets.version || this.mirrorGroups.targets !== targets) {
+            this.mirrorGroups = { version: targets.version, targets, groups: [0, 1].map(p => r.device.createBindGroup({ layout: r.layout, entries: [
+                ...r.entries, { binding: 6, resource: targets.history[1 - p].createView() }, { binding: 7, resource: targets.historyDepth[1 - p].createView() },
+            ] })) };
+        }
     }
 
     /** Uploads the meshes that the pool lacks, and the instances of each draw. */
@@ -135,7 +161,7 @@ export class Water {
     draw(pass: GPURenderPassEncoder, surfaceGroup: GPUBindGroup, ground: GPUBindGroup, features: GPUBindGroup, kinds: readonly Kind[]): void {
         const r = this.resources;
         if (!r || !this.draws.length) return;
-        pass.setBindGroup(0, r.group);
+        pass.setBindGroup(0, this.mirrorGroups ? this.mirrorGroups.groups[this.mirrorGroups.targets.parity] : r.group);
         pass.setBindGroup(1, surfaceGroup);
         pass.setBindGroup(2, ground);
         pass.setBindGroup(3, features);
@@ -166,8 +192,12 @@ async function waterPipelines(gpu: Gpu): Promise<{ pipelines: Record<Kind, GPURe
         { binding: 2, visibility: V, buffer: { type: 'read-only-storage' } },
         { binding: 3, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
         { binding: 4, visibility: V, buffer: { type: 'read-only-storage' } },
+        { binding: 5, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 6, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 8, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
     ] });
-    const module = device.createShaderModule({ label: 'water', code: wgsl('terrain/water.wgsl', device.features.has('clip-distances') ? CLIP_DISTANCES : {}) });
+    const module = device.createShaderModule({ label: 'water', code: wgsl('terrain/water.wgsl', device.features.has('clip-distances') ? CLIP_DISTANCES : {}).replace('const WATER_FIXED: i32 = -1;', `const WATER_FIXED: i32 = ${Number(new URLSearchParams(globalThis.location?.search ?? '').get('waterfixed') ?? -1)};`) });
     const blend: GPUBlendComponent = { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' };
     const pipeline = (kind: Kind) => device.createRenderPipelineAsync({
         label: kind, layout: device.createPipelineLayout({ bindGroupLayouts: [layout, surface, ground, features] }),
@@ -179,7 +209,7 @@ async function waterPipelines(gpu: Gpu): Promise<{ pipelines: Record<Kind, GPURe
                 ],
             }],
         },
-        fragment: { module, entryPoint: kind === 'ribbons' ? 'ribbon_fragment' : 'water_fragment', constants: { SEA_DRAW: kind === 'seas' ? 1 : 0 }, targets: [{ format: sceneFormat(gpu), ...(kind === 'ribbons' ? { blend: { color: blend, alpha: blend } } : {}) }] },
+        fragment: { module, entryPoint: kind === 'ribbons' ? 'ribbon_fragment' : 'water_fragment', constants: { SEA_DRAW: kind === 'seas' ? 1 : 0, BED_DRAW: kind === 'lakes' || kind === 'seas' ? 1 : 0 }, targets: [{ format: sceneFormat(gpu), ...(kind === 'ribbons' ? { blend: { color: blend, alpha: blend } } : {}) }] },
         primitive: { topology: 'triangle-list' },
         depthStencil: { format: DEPTH, depthWriteEnabled: kind !== 'ribbons', depthCompare: kind === 'ribbons' ? 'greater-equal' : 'greater', depthBiasSlopeScale: kind === 'lakes' || kind === 'seas' ? 0 : DRAPE_BIAS, depthBiasClamp: kind === 'ribbons' ? RIBBON_DRAPE_LIMIT : 0 },
     });

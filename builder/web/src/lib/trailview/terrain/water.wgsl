@@ -37,6 +37,21 @@ struct Node {
 // Per instance, the index of its node in `nodes` and the level of the node that the mesh belongs to.
 @group(0) @binding(4) var<storage, read> water_nodes: array<vec2u>;
 
+// PROTOTYPE (#4054): the last frame's picture and its depths, for the mirror image of the land.
+struct Mirror {
+    // The last frame's view projection, without its jitter.
+    last_view_proj: mat4x4f,
+    // xyz: the eye minus the last frame's eye, in metres. w: metres of drop per square metre of distance.
+    moved: vec4f,
+    // x: 1 when the last picture shows this view. y: the distance along the view of a stored depth of 1.
+    params: vec4f,
+}
+@group(0) @binding(5) var<uniform> mirror: Mirror;
+// The accumulated colour of resolve.wgsl, compressed and encoded, and the nearest depth about each pixel.
+@group(0) @binding(6) var last_picture: texture_2d<f32>;
+@group(0) @binding(7) var last_depth: texture_2d<f32>;
+@group(0) @binding(8) var mirror_sampler: sampler;
+
 struct WaterIn {
     @location(0) at: vec2i,
     @location(1) level: f32,
@@ -48,6 +63,8 @@ struct WaterIn {
 
 // The draw of the sea.
 override SEA_DRAW: bool = false;
+// A lake or the sea: the terrain under it is its bed (stamp-core.wgsl).
+override BED_DRAW: bool = false;
 // The sea lies at this share of the lift of water over the terrain: under a lake at sea level. A river
 // area or a ribbon in the sea lies on its bed, under it, on the levels that cut the sea.
 const SEA_LIFT: f32 = 0.5;
@@ -127,6 +144,7 @@ fn water_vertex(v: WaterIn, @builtin(instance_index) instance: u32) -> WaterOut 
     out.clip = frame.view_proj * vec4f(p, 1.0);
     out.relative = p;
     out.altitude = z;
+    out.lift = lift * select(1.0, SEA_LIFT, SEA_DRAW);
     return out;
 }
 
@@ -154,6 +172,102 @@ fn ribbon_fragment(in: WaterFragment) -> @location(0) vec4f {
     return vec4f(atmosphere(water_colour(in), in.relative, in.altitude), in.share * edge * open * drawn);
 }
 
+// A point about this frame's eye in the last frame's clip space, as resolve.wgsl carries it.
+fn last_clip(p: vec3f) -> vec4f {
+    let xy = p.xy + mirror.moved.xy;
+    let z = p.z + mirror.moved.z + mirror.moved.w * (dot(p.xy, p.xy) - dot(xy, xy));
+    return mirror.last_view_proj * vec4f(xy, z, 1.0);
+}
+
+fn picture_uv(clip: vec4f) -> vec2f {
+    let n = clip.xy / max(clip.w, 1e-9);
+    return vec2f(0.5 + 0.5 * n.x, 0.5 - 0.5 * n.y);
+}
+
+// The distance along the view of what the last picture shows at uv; 1e30 for the sky.
+fn picture_depth(uv: vec2f) -> f32 {
+    let size = vec2f(textureDimensions(last_depth));
+    let stored = textureLoad(last_depth, vec2i(clamp(uv * size, vec2f(0.0), size - 1.0)), 0).r;
+    return select(1e30, mirror.params.y / stored, stored > 0.0);
+}
+
+// How far the picture knows a point: 1 inside it, falling to 0 half a picture past its edge.
+fn inside_picture(uv: vec2f) -> f32 {
+    let past = max(max(-uv.x, uv.x - 1.0), max(-uv.y, uv.y - 1.0));
+    return 1.0 - smoothstep(0.0, 0.5, past);
+}
+
+// The last picture's colour at uv in linear light.
+fn picture_colour(uv: vec2f) -> vec3f {
+    let stored = textureSampleLevel(last_picture, mirror_sampler, uv, 0.0).rgb;
+    let colour = 2.0 * stored * stored;
+    return colour / max(1.0 - dot(colour, vec3f(0.2126, 0.7152, 0.0722)), 1e-4);
+}
+
+// The mirror image along the ray from p toward r: the far image, at the ray's direction in the last picture, moved
+// once to the ray's own place at the depth found there. Past the picture's edge the image carries on with the
+// picture turned over (the sampler mirrors it) where the edge shows land, and thins out. With WATER_MARCH, four near
+// points of the ray first, for things that stand close to the water.
+fn mirror_at(p: vec3f, r: vec3f) -> Seen {
+    var out = Seen(vec3f(0.0), 0.0, 0.0);
+    if (mirror.params.x < 0.5 || !water_has(WATER_MIRROR)) {
+        return out;
+    }
+    let start = last_clip(p);
+    let toward = mirror.last_view_proj * vec4f(r, 0.0);
+    if (toward.w <= 1e-4) {
+        return out;
+    }
+    if (water_has(WATER_MARCH)) {
+        for (var i = 0; i < 4; i++) {
+            // 5, 16, 50 and 160 m along the ray.
+            var clip = start + toward * (5.0 * pow(3.2, f32(i)));
+            var uv = picture_uv(clip);
+            if (clip.w <= 0.0 || inside_picture(uv) < 1.0) {
+                continue;
+            }
+            // The picture shows something nearer than the ray's point there: the ray may have met it. Its place
+            // on the ray by that depth; a hit where the picture's depth there agrees.
+            var scene = picture_depth(uv);
+            if (scene > clip.w * 1.02) {
+                continue;
+            }
+            clip = start + toward * max((scene - start.w) / toward.w, 0.0);
+            uv = picture_uv(clip);
+            scene = picture_depth(uv);
+            if (abs(scene - clip.w) < 0.08 * clip.w + 0.5) {
+                return Seen(picture_colour(uv), 1.0, 1.0);
+            }
+        }
+    }
+    let far = picture_uv(toward);
+    out.known = inside_picture(far);
+    let scene = picture_depth(far);
+    if (scene > 1e29) {
+        return out;
+    }
+    let t = (scene - start.w) / toward.w;
+    let moved = picture_uv(start + toward * max(t, 0.0));
+    out.colour = picture_colour(select(far, moved, out.known >= 1.0));
+    out.hit = out.known;
+    return out;
+}
+
+// Metres of water over the bed at a point of a lake or the sea; 1e6 where no page holds the bed.
+fn water_depth(in: WaterFragment) -> f32 {
+    if (!BED_DRAW || !water_has(WATER_SHORE) || shore_near(in.relative, in.lod, frame.pixel, SEA_DRAW) <= 0.0) {
+        return 1e6;
+    }
+    let level = u32(ceil(lod(in.lod)));
+    var bed = bilinear(level, texel_of(in.lod, level));
+    if (!known(bed)) {
+        bed = bilinear(level - 1u, texel_of(in.lod, level - 1u));
+    }
+    return select(1e6, max(in.altitude - in.lift - bed, 0.0), known(bed));
+}
+
 fn water_colour(in: WaterFragment) -> vec3f {
-    return water_look(in.relative, in.lod, in.fall, SEA_DRAW, frame.pixel, frame.curvature);
+    let at = water_surface(in.relative, frame.pixel, frame.curvature);
+    let seen = mirror_at(in.relative, reflect(normalize(in.relative), at.up));
+    return water_look(in.relative, in.lod, in.fall, SEA_DRAW, at, seen, water_depth(in), frame.pixel);
 }

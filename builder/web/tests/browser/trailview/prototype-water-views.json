@@ -1,0 +1,54 @@
+[
+    {
+        "name": "brienz-mirror",
+        "view": "?lat=46.718000&lon=7.968000&heading=60.0&pitch=-3.0&alt=568.0&date=2026-08-15&time=10:00&weather=sunny"
+    },
+    {
+        "name": "brienz-sun",
+        "view": "?lat=46.700000&lon=7.920000&heading=97.0&pitch=-4.0&alt=566.0&date=2026-08-15&time=08:30&weather=sunny"
+    },
+    {
+        "name": "brienz-high",
+        "view": "?lat=46.700000&lon=7.930000&heading=60.0&pitch=-18.0&alt=1400.0&date=2026-08-15&time=15:00&weather=sunny"
+    },
+    {
+        "name": "brienz-shore-boenigen",
+        "view": "?lat=46.691667&lon=7.898197&heading=138.4&pitch=-14.0&alt=569.0&date=2026-08-15&time=15:00&weather=sunny"
+    },
+    {
+        "name": "brienz-shore-iseltwald",
+        "view": "?lat=46.712778&lon=7.968761&heading=64.4&pitch=-20.0&alt=576.0&date=2026-08-15&time=15:00&weather=sunny"
+    },
+    {
+        "name": "brienz-shore-low",
+        "view": "?lat=46.688753&lon=7.909191&heading=84.3&pitch=-5.0&alt=565.8&date=2026-08-15&time=15:00&weather=sunny"
+    },
+    {
+        "name": "thun-evening",
+        "view": "?lat=46.695000&lon=7.720000&heading=120.0&pitch=-2.0&alt=563.0&date=2026-08-15&time=18:30&weather=sunny"
+    },
+    {
+        "name": "thun-shore-spiez",
+        "view": "?lat=46.691143&lon=7.689069&heading=208.8&pitch=-16.0&alt=566.0&date=2026-08-15&time=15:00&weather=sunny"
+    },
+    {
+        "name": "grimsel",
+        "view": "?lat=46.571500&lon=8.330000&heading=265.0&pitch=-8.0&alt=1960.0&date=2026-08-15&time=11:00&weather=sunny"
+    },
+    {
+        "name": "grimsel-shore",
+        "view": "?lat=46.570815&lon=8.330636&heading=289.1&pitch=-14.0&alt=1915.0&date=2026-08-15&time=15:00&weather=sunny"
+    },
+    {
+        "name": "river-aare-meiringen",
+        "view": "?lat=46.726112&lon=8.173075&heading=310.4&pitch=-6.0&eye=2.5&date=2026-08-15&time=15:00&weather=sunny"
+    },
+    {
+        "name": "river-reuss-luzern",
+        "view": "?lat=47.051200&lon=8.304765&heading=267.6&pitch=-6.0&eye=2.5&date=2026-08-15&time=15:00&weather=sunny"
+    },
+    {
+        "name": "river-luetschine",
+        "view": "?lat=46.669800&lon=7.879038&heading=22.4&pitch=-6.0&eye=2.5&date=2026-08-15&time=15:00&weather=sunny"
+    }
+]
