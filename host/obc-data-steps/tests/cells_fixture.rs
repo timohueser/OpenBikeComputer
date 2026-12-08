@@ -260,6 +260,10 @@ fn a_build_writes_the_cells_of_one_cut_of_the_leaf_and_they_open_in_the_reader()
     let map_cells = layers["device/map/0037-0033"].files.iter().filter(|file| file.path.ends_with(".obcm"));
     let map_cells: BTreeMap<&str, &str> = map_cells.map(|file| (file.path.as_str(), file.sha256.as_str())).collect();
     assert_eq!(map_cells, BTreeMap::from(GOLDEN));
+    let stages = layers["device/map/0037-0033"].metrics["stages"].as_array().unwrap();
+    let names: Vec<&str> = stages.iter().map(|stage| stage["stage"].as_str().unwrap()).collect();
+    assert_eq!((names.first(), names.last()), (Some(&"ingest"), Some(&"cut")), "{names:?}");
+    assert!(!cfg!(target_os = "linux") || stages.iter().all(|stage| stage["peak_bytes"].as_u64() > Some(0)));
 
     let (release, files) = composed(&store, &steps);
     let named: BTreeMap<String, _> = Device.named(&files.outputs).unwrap().into_iter().collect();

@@ -1721,7 +1721,6 @@ pub(super) mod tests {
         assert_eq!(unknown.estimate, ["test/upper", "test/join", "test/count"]);
         let first = update(&fixture, &target, region).unwrap();
 
-        // `test/join` runs Python: its receipt has a peak.
         write(&fixture.root().join("revised"), "test/join");
         let estimated = checked(|_| Ok(()), &roomy);
         let peak =
