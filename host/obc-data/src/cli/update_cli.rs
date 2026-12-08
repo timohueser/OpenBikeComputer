@@ -629,7 +629,7 @@ fn downloads(store: &Store, steps: &[Step], update: &Update) -> review::Download
                 .extend(select_layer(&output.files, files).0.into_iter().map(|file| (file.sha256.as_str(), file.size)));
         }
     }
-    objects.retain(|sha256, _| !store.object(sha256).is_file());
+    objects.retain(|sha256, _| !store.has(sha256));
     review::Downloads { files: objects.len() as u64, bytes: objects.values().sum() }
 }
 

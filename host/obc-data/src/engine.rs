@@ -472,7 +472,7 @@ fn selection(
         return Ok(Selection::Lacks(names));
     };
     let (files, missing) = select(&snapshot, &names);
-    let absent = files.iter().filter(|file| !store.object(&file.sha256).is_file()).map(|file| file.name.as_str());
+    let absent = files.iter().filter(|file| !store.has(&file.sha256)).map(|file| file.name.as_str());
     let lacks: BTreeSet<&str> = missing.into_iter().chain(absent).collect();
     if lacks.is_empty() {
         return Ok(Selection::Present(files.into_iter().cloned().collect()));
@@ -622,12 +622,7 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
             Input::Snapshot { source, version, params, files: selected } => {
                 let files = match selection(store, source, version, params, selected)? {
                     Selection::Present(files) => files,
-                    Selection::Lacks(names) => {
-                        return Err(match names.first() {
-                            Some(name) => format!("snapshot {source}@{version} has no file {name}; fetch it first"),
-                            None => format!("the store has no snapshot {source}@{version}; fetch it first"),
-                        })
-                    }
+                    Selection::Lacks(names) => return Err(lacks(store, source, version, names.first())),
                 };
                 let mut names: Vec<_> = files.iter().map(|file| file.name.clone()).collect();
                 names.sort();
@@ -707,10 +702,20 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
     Ok((receipt, request))
 }
 
+/// Why a snapshot input lacks the file `name`, or the whole snapshot without a name. A symbolic-link
+/// object whose archive file is missing or changed names that file.
+fn lacks(store: &Store, source: &str, version: &str, name: Option<&String>) -> String {
+    let Some(name) = name else { return format!("the store has no snapshot {source}@{version}; fetch it first") };
+    let snapshot = store.snapshot(source, version).ok().flatten();
+    let file = snapshot.and_then(|snapshot| snapshot.files.into_iter().find(|file| &file.name == name));
+    let unlinked = file.and_then(|file| crate::store::readable(&store.object(&file.sha256)).err());
+    unlinked.unwrap_or_else(|| format!("snapshot {source}@{version} has no file {name}; fetch it first"))
+}
+
 /// The receipt of the layer with `key` when the store has it and all of its objects.
 fn reusable(store: &Store, key: &str) -> Result<Option<Receipt>, String> {
     let stored = store.layer(key)?;
-    Ok(stored.filter(|receipt| receipt.files.iter().all(|file| store.object(&file.sha256).is_file())))
+    Ok(stored.filter(|receipt| receipt.files.iter().all(|file| store.has(&file.sha256))))
 }
 
 /// Reuse the layer of the prepared key, or run the step and record its layer. With `again`, run
@@ -1376,6 +1381,28 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         let work = fs::read_dir(fixture.store.root().join("partial")).unwrap();
         let work: Vec<_> = work.map(|entry| entry.unwrap().file_name()).collect();
         assert!(work.iter().all(|name| !name.to_string_lossy().starts_with("layer-")), "{work:?}");
+    }
+
+    #[test]
+    fn a_step_reads_a_symbolic_link_object_through_its_archive_file_until_the_file_changes() {
+        let fixture = fixture("engine-linked");
+        let archived = fixture.scratch.0.join("archive/head.txt");
+        write(&archived, "head\n");
+        let object = fixture.store.object(&sha256_hex(b"head\n"));
+        fs::remove_file(&object).unwrap();
+        crate::store::symlink_archived(&archived, &fs::metadata(&archived).unwrap(), &object).unwrap();
+        let upper = |name: &str| step(name, vec![snapshot("head", "1", &[])], "upper.txt", Run::Rust(&UPPERCASE));
+        let built = fixture.build(&[upper("test/first")]).unwrap();
+        assert_eq!(fs::read(fixture.store.object(&built[0].receipt.files[0].sha256)).unwrap(), b"HEAD\n");
+
+        // Other bytes of the same size, after the plan.
+        let plan = fixture.plan(&[upper("test/second")]).unwrap();
+        write(&archived, "tail\n");
+        fs::File::options().write(true).open(&archived).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        let err = fixture.run(&[upper("test/second")], &plan, runs::Limits::machine()).unwrap_err();
+        let file = archived.display();
+        assert!(err.contains(&format!("the archive file {file} of OBC_DATA_ARCHIVE")), "{err}");
+        assert!(err.contains("has another modification time"), "{err}");
     }
 
     #[test]

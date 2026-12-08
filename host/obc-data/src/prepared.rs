@@ -1007,12 +1007,11 @@ pub(crate) fn resolve(
     Ok(())
 }
 
-/// Give `store` a copy, never a link, of the file `key` of the home `folder` of `id`, which must
-/// have the SHA-256 `sha256`, and give its object.
+/// Give `store` a link of the file `key` of the home `folder` of `id`, which must have the SHA-256
+/// `sha256`, and give its object.
 fn take(folder: &Target, (id, key): (&str, &str), sha256: &str, store: &Store) -> Result<PathBuf, String> {
-    let object = store.object(sha256);
-    if object.is_file() {
-        return Ok(object);
+    if store.has(sha256) {
+        return Ok(store.object(sha256));
     }
     let Target::Dir(dir) = folder else { return Err(format!("{id} has no home in the archive")) };
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -1020,7 +1019,7 @@ fn take(folder: &Target, (id, key): (&str, &str), sha256: &str, store: &Store) -
         store.partial(&format!("{sha256}.{}.{}.prepared", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let parent = part.parent().expect("a partial file has a folder");
     fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    fs::copy(dir.join(key), &part).map_err(|e| format!("{id}/{key}: {e}"))?;
+    crate::store::link_archived(&dir.join(key), &part).map_err(|e| format!("{id}/{key}: {e}"))?;
     let (held, _) = hash_file(&part)?;
     if held != sha256 {
         let _ = fs::remove_file(&part);
@@ -1065,7 +1064,7 @@ pub(crate) fn fetch(
         retrieved: retrieved.clone(),
         archive: None,
     };
-    if !store.object(sha256).is_file() {
+    if !store.has(sha256) {
         let part = store.partial(&format!("{sha256}.{}.manifest", std::process::id()));
         crate::store::write_atomic(&part, &bytes)?;
         store.insert(&part, sha256)?;

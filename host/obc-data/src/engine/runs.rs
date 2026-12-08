@@ -668,10 +668,15 @@ impl Run {
                     continue;
                 }
                 pending.remove(i);
-                // The files of the steps that it reads; a kept step's come from the target.
-                let prepared = prepared.and_then(|(receipt, request)| {
+                // The files of the steps that it reads; a kept step's come from the target. A step
+                // reads a symbolic-link object through its archive file.
+                let prepared = prepared.and_then(|(receipt, mut request)| {
                     for file in request.layer_files.values().flatten() {
                         store.ensure(&file.sha256)?;
+                    }
+                    let inputs = request.snapshots.values_mut().chain(request.layers.values_mut());
+                    for path in inputs.flat_map(BTreeMap::values_mut) {
+                        *path = crate::store::readable(path)?;
                     }
                     Ok((receipt, request))
                 });
@@ -918,8 +923,7 @@ fn learn(measured: &mut HashMap<String, Measured>, receipt: &Receipt) {
 /// Whether a step with `key` keeps `output` of the serving release: the keys are the same, and the
 /// store has each file that no client reads, so a step that reads it finds every file.
 fn keeps(store: &Store, output: &Output, key: &str) -> bool {
-    output.key == key
-        && output.files.iter().all(|file| output.client.includes(&file.path) || store.object(&file.sha256).is_file())
+    output.key == key && output.files.iter().all(|file| output.client.includes(&file.path) || store.has(&file.sha256))
 }
 
 /// Set by SIGINT or SIGTERM.

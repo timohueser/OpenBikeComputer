@@ -170,7 +170,7 @@ pub(super) fn capture(
     let stored: Vec<FileRecord> = store.snapshot(&source.id, &version)?.map_or_else(Vec::new, |snapshot| {
         snapshot.files.into_iter().filter(|file| file.url.starts_with(&prefix(source))).collect()
     });
-    if !stored.is_empty() && stored.iter().all(|file| store.object(&file.sha256).is_file()) {
+    if !stored.is_empty() && stored.iter().all(|file| store.has(&file.sha256)) {
         return Ok(snapshot(stored));
     }
     // A fetch without files has only the record of its request.

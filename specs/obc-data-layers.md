@@ -127,10 +127,18 @@ with that name. A program puts no socket in `TMPDIR`: its path can be longer tha
 a socket path. A failed step writes no receipt. A declared directory may be empty when the step
 creates it. A declared output that does not exist is an error.
 
+For an input object that is a symbolic link into the archive (see
+[Links into the archive](obc-data-store.md#links-into-the-archive)), the request gives the path of
+the archive file. Just before the step starts, after the objects of a kept step come from the
+target, the engine checks each such link with two `stat`s and no hash. A link that is no object
+any more, because its file is missing, such as on a disk that is not mounted, or has another
+modification time than when it was linked, fails the step, and the message names the archive file
+and `OBC_DATA_ARCHIVE`.
+
 ## Offline
 
 A step reads the data inputs of its request. A step does not use the network; fetchers are the
-only network users. A step must not write to its inputs: their paths, and the links of a view, are objects of the store, and a step that runs as
+only network users. A step must not write to its inputs: their paths, and the links of a view, are objects of the store or archive files, and a step that runs as
 root can write to a read-only object. The engine does not enforce this.
 A step that needs a package or a tool finds it installed, or reads it as a snapshot.
 

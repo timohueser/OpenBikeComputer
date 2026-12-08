@@ -678,6 +678,7 @@ pub(super) mod tests {
     use crate::release::POINTERS;
     use crate::target::Target;
     use std::fs;
+    use std::os::unix::fs::MetadataExt;
 
     const SOURCES: &str = r#"
         [[source]]
@@ -1213,7 +1214,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_fetch_with_the_param_file_copies_that_file_of_the_home_into_the_store() {
+    fn a_fetch_with_the_param_file_links_that_file_of_the_home_into_the_store() {
         let (fixture, archive, _) = setup("prepare-file");
         prepare(&fixture, "2026-10-01", Asked::default()).unwrap();
         let (root, http) = (fixture.root(), http(&fixture));
@@ -1227,8 +1228,9 @@ pub(super) mod tests {
         assert_eq!(names, [prepared::MANIFEST, "b.txt"]);
         let b = &snapshot.files[1];
         assert_eq!(b.url, "prepared/sample/2026-10-01/b.txt");
-        let held = fs::read(prepared::path(&archive, "sample").join("2026-10-01/b.txt")).unwrap();
-        assert_eq!(fs::read(fixture.store.object(&b.sha256)).unwrap(), held);
+        let archived = fs::metadata(prepared::path(&archive, "sample").join("2026-10-01/b.txt")).unwrap();
+        let object = fs::metadata(fixture.store.object(&b.sha256)).unwrap();
+        assert_eq!(object.ino(), archived.ino(), "a hard link, no second copy");
         let elsewhere = Http::new().with_archive(&fixture.scratch.0.join("other"));
         let refused = crate::fetch::fetch(
             &root,

@@ -29,7 +29,7 @@ need no commit.
 | `data/planner.toml` | Planner producer options |
 | `data/planner-runtime.toml` | Runtime target and publication origins |
 | `OBC_DATA_STORE` | Build store |
-| `OBC_DATA_ARCHIVE` | Archive roots, separated by `:`, see the spec section Archive; unset: no archive. A source with `keep = "archive"` reads its files there before upstream. `obc data archive get DATASET` fills a root from `data/archive/`. `prepared/ID/` of one root holds the versions of a prepared source: a prepare writes there, and a bake reads from there what the store lacks |
+| `OBC_DATA_ARCHIVE` | Archive roots, separated by `:`, see the spec section Archive; unset: no archive. A source with `keep = "archive"` reads its files there before upstream. `obc data archive get DATASET` fills a root from `data/archive/`. `prepared/ID/` of one root holds the versions of a prepared source: a prepare writes there, and a bake reads from there what the store lacks. The store links the files of the archive and makes them read-only: replace one only with `mv`, never by writing into it |
 | `OBC_WIKI_DUMPS` | Archive cache; default: `wiki-dumps/` in the store. Existing archives and symlinks are reused |
 | `OBC_WIKIMEDIA_ENTERPRISE_USERNAME`, `OBC_WIKIMEDIA_ENTERPRISE_REFRESH_TOKEN` | Download missing Wikipedia HTML; access tokens refresh automatically |
 | `OBC_WIKIMEDIA_ENTERPRISE_TOKEN` | Access token when no refresh credential is set |
