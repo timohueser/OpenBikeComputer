@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount, tick } from "svelte";
     import { boundsOf, extent, nameOf, parseBox, type Areas } from "../../lib/data/areas";
-    import { CONTENTS } from "../../lib/data/contents";
+    import { CONTENTS, keptLayers } from "../../lib/data/contents";
     import { flagsOf, type Flags } from "../../lib/data/flags";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, served, type BakeRoute } from "../../lib/data/screens";
@@ -70,16 +70,21 @@
     const servedDay = $derived(target?.sources.find(({ source }) => source === ROAD_DATA)?.version);
     const offered = $derived([offeredDay(new Date()), servedDay ?? ""].sort().at(-1)!);
     const day = $derived(route.only ? null : (route.day ?? offered));
+    // Production keeps the terrain and the 3D view when it takes new road data for the area that it
+    // serves; a TrailView run bakes them again. `null` hides the choice: no planner card is on.
+    const servesArea = $derived(!!target && served(target).some(([flag, value]) => flag === route.area?.flag && value === route.area?.value));
+    const keep = $derived(route.on.some((id) => id !== "device") ? !route.only && (route.keep ?? (target?.kind === "r2" && servesArea)) : null);
     const extra = $derived<Flags>([
         ...(route.only ? [["--only", route.only] as [string, string]] : []),
         ...(route.refresh ? [["--refresh", route.refresh] as [string, string]] : []),
         ...(day ? [["--source", `${ROAD_DATA}@${day}`] as [string, string]] : []),
+        ...(keep ? [["--keep", keptLayers(route.on).join(",")] as [string, string]] : []),
     ]);
     /** A bake opened by its run alone takes its settings from the arguments of the run. */
     function fromRun(args: string[]) {
         if (route.area) return;
         const flags = [...(target ? served(target) : []), ...flagsOf(args)];
-        history.replaceState(null, "", bakeHash({ ...bakeOf(route.to, flags), plan: route.plan, run: route.run }));
+        history.replaceState(null, "", bakeHash({ ...bakeOf(route.to, flags), keep: args.includes("--keep"), plan: route.plan, run: route.run }));
         dispatchEvent(new HashChangeEvent("hashchange"));
     }
     function reopen(at: "area" | "contents") {
@@ -156,6 +161,8 @@
                 {day}
                 serves={target && servedDay ? `${where(target.kind)} serves the road data of ${servedDay}.` : null}
                 changeDay={(day) => go({ day, plan: null, run: null })}
+                {keep}
+                changeKeep={(keep) => go({ keep, plan: null, run: null })}
                 sources={sources.output?.sources ?? null}
                 locked={busy}
                 change={chooseContents}

@@ -813,10 +813,11 @@ def join_block(job):
             stream.close()
 
 
-def join(files, bounds, seasons, output, credit):
+def join(files, bounds, seasons, output, credit, work=None):
     """Write `snow.pmtiles`, `snow-levels.pmtiles` and `snow-seasons.pmtiles` of `bounds` into the folder `output`,
     with the attribution `credit`, from the files of `snow` ({path: file}) of `seasons`; return {archive: (tiles,
-    bytes)}. The per-year tiles of zoom 0 to 5 blend the zoom 6 tiles of the blocks."""
+    bytes)}. The per-year tiles of zoom 0 to 5 blend the zoom 6 tiles of the blocks. The spills go in the folder
+    `work`, else in `TMPDIR`."""
     from pmtiles.tile import zxy_to_tileid
 
     blocks = {}
@@ -824,7 +825,7 @@ def join(files, bounds, seasons, output, credit):
         season, x, y = map(int, re.fullmatch(r"(\d{4})/(\d+)/(\d+)\.pmtiles", name).groups())
         blocks.setdefault((x, y), {})[season] = path
     output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output, prefix=".snow-") as spills:
+    with tempfile.TemporaryDirectory(dir=work, prefix=".snow-") as spills:
         jobs = [(block, [blocks[block][season] for season in seasons], bounds, f"{spills}/{block[0]}-{block[1]}")
                 for block in sorted(blocks)]
         tiles, tops, opened, hr = {archive: {} for archive in ARCHIVES}, {}, [], False
@@ -905,7 +906,9 @@ def box(bounds, output):
             for y in range(int(y0), int(y1) + 1):
                 prepare((x, y), seasons, None, None, Path(out), bounds)
                 files.update({f"{season}/{x}/{y}.pmtiles": Path(out, f"{season}/{x}/{y}.pmtiles") for season in seasons})
-        join(files, bounds, seasons, output, data_registry.attribution("hr-wsi", year=dt.date.today().year))
+        credit = data_registry.attribution("hr-wsi", year=dt.date.today().year)
+        # Not in `TMPDIR`: outside `obc data` that is the system's, which can be a small memory disk.
+        join(files, bounds, seasons, output, credit, work=output)
 
 
 def main():

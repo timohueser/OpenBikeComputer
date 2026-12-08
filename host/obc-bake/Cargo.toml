@@ -57,6 +57,7 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 # Content hashes: the idempotency key over the extract, and the artifact digests the
 # sidecar records. Same implementation the catalog generator publishes with.
 sha2 = { workspace = true, default-features = true }
+tempfile = { workspace = true }
 
 [dev-dependencies]
 obc-fixtures = { workspace = true }

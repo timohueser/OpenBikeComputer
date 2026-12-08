@@ -105,16 +105,15 @@ def said(error):
 
 
 def call(request, read=lambda response: response.read(), opener=None):
-    """`read` of the answer to `request`, by default its body. A failed or cut transfer and a 5xx or
-    429 answer are tried again, TRIES in all; another 4xx answer, or a redirect of `opener`, fails at
-    once."""
+    """`read` of the answer to `request`, by default its body. A failed or cut transfer and a 5xx
+    answer are tried again, TRIES in all; a 4xx answer, or a redirect of `opener`, fails at once."""
     request.add_header("User-Agent", "OpenBikeComputer/1.0")
     for attempt in range(TRIES):
         try:
             with (opener.open if opener else urlopen)(request, timeout=300) as response:
                 return read(response)
         except (OSError, http.client.HTTPException) as error:
-            if isinstance(error, HTTPError) and error.code < 500 and error.code != 429 or attempt == TRIES - 1:
+            if isinstance(error, HTTPError) and error.code < 500 or attempt == TRIES - 1:
                 raise RuntimeError(f"{request.full_url}: {error}{said(error)}") from error
             print(f"{request.full_url}: {error}; again in {2 << attempt} s", file=sys.stderr, flush=True)
             time.sleep(2 << attempt)

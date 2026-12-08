@@ -25,10 +25,10 @@ const areas = {
 const sources = sourcesExample;
 
 /** The server answers the reads, starts a plan run and a bake; the posts that act are kept. */
-function screen(hash: string, shown: Status = status as Status) {
+function screen(hash: string, shown: Status = status as Status, plan: unknown = planned) {
     const fetch = vi.fn(async (_url: string, init: { body: string }) => {
         const args: string[] = JSON.parse(init.body).args;
-        const runs: Record<string, unknown> = { [planned.id]: planned, [running.id]: running };
+        const runs: Record<string, unknown> = { [planned.id]: plan, [running.id]: running };
         const output =
             args[0] === "areas"
                 ? areas
@@ -149,4 +149,31 @@ it("plans the offered road data day, a chosen one from the URL or its run, and n
     expect(bakeOf("prod", flagsOf(args)).day, "a bake opened from its run").toBe("2026-11-01");
     expect(offeredDay(new Date("2026-12-01T12:00:00Z")), "on the 1st the day has no extract yet").toBe("2026-11-01");
     expect(offeredDay(new Date("2026-12-02T00:30:00Z"))).toBe("2026-12-01");
+});
+
+it("keeps the terrain and the 3D view when production takes new road data for the area that it serves", async () => {
+    const swiss = structuredClone(status) as Status;
+    swiss.targets.forEach((target) => (target.region = "central-switzerland"));
+    const keep = () => [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("Leave the 3D view and terrain"))!.querySelector("input")!;
+    const prod = screen("#/bake?to=prod&region=central-switzerland&on=trailview", swiss);
+    await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
+    expect(keep().checked).toBe(true);
+    button("Make the plan").click();
+    await vi.waitFor(() => expect(prod.posted()).toHaveLength(1));
+    const args = prod.posted()[0];
+    expect(args[args.indexOf("--keep") + 1]).toBe("planner/terrain,planner/trailview-features,planner/trailview-rules,planner/trailview-ground,planner/trailview-colour");
+    await unmount(prod.shown);
+
+    const local = screen("#/bake?region=central-switzerland&on=trailview", swiss);
+    await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
+    expect(keep().checked, "this computer").toBe(false);
+    button("Make the plan").click();
+    await vi.waitFor(() => expect(local.posted()).toHaveLength(1));
+    expect(local.posted()[0]).not.toContain("--keep");
+    await unmount(local.shown);
+
+    const keptLayers = [{ layer: "planner/terrain", text: "" }, { layer: "planner/trailview-features", text: "" }];
+    const kept = { ...planned, review: { ...planned.review, keep: keptLayers } };
+    screen(`#/bake?to=prod&region=central-switzerland&plan=${planned.id}`, swiss, kept);
+    await vi.waitFor(() => expect(text()).toContain("Stays as baked: 3D view, terrain. They keep the road data of their last bake."));
 });

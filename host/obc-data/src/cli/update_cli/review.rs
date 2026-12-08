@@ -35,6 +35,8 @@ pub struct Review {
     pub layers: Vec<LayerChange>,
     /// Each fetch that a baked step reads at another version than the serving release.
     pub sources: Vec<SourceMove>,
+    /// Each layer of `--keep` that a bake would change.
+    pub keep: Vec<KeptLayer>,
     /// The number of outputs that the release keeps by reference.
     pub kept: usize,
     /// What this machine fetches into its store.
@@ -108,6 +110,14 @@ pub struct SourceMove {
     /// `null` when the serving release does not read the fetch.
     pub from: Option<String>,
     pub to: String,
+}
+
+/// A layer of `--keep` that stays as the serving release has it.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct KeptLayer {
+    pub layer: String,
+    /// `stays as baked`, with the first change that the layer does not take.
+    pub text: String,
 }
 
 #[derive(Debug, Default, Clone, Copy, Serialize, JsonSchema)]
@@ -195,6 +205,8 @@ pub struct Parts<'a> {
     pub layers: &'a [LayerState],
     /// The steps that bake only because the target does not hold files of them.
     pub unheld: &'a BTreeSet<String>,
+    /// Each kept layer that a bake would change, with the first cause that the keep dropped.
+    pub keep: &'a [(String, state::Cause)],
     pub downloads: Downloads,
     pub machine: &'a MachineCheck,
     /// The tools that the planner steps need and the machine lacks, as `obc data setup` names them.
@@ -216,6 +228,7 @@ pub fn review(parts: Parts) -> Review {
         kept,
         layers,
         unheld,
+        keep,
         downloads,
         machine,
         planner_missing,
@@ -399,6 +412,7 @@ pub fn review(parts: Parts) -> Review {
         settings: settings.clone(),
         layers: changes,
         sources,
+        keep: keep.iter().map(|(layer, cause)| KeptLayer { layer: layer.clone(), text: stays(cause) }).collect(),
         kept: kept.len(),
         fetches,
         bakes,
@@ -549,6 +563,9 @@ pub fn print(review: &Review, json: bool) -> Result<(), Error> {
             format!("{from} → {}", crate::prepared::show(&source.to)),
         ]);
     }
+    for kept in &review.keep {
+        rows.push(vec!["  keep".into(), kept.layer.clone(), kept.text.clone()]);
+    }
     for note in &review.notes {
         rows.push(vec!["  note".into(), note.layer.clone(), note.text.clone()]);
     }
@@ -563,7 +580,10 @@ pub fn print(review: &Review, json: bool) -> Result<(), Error> {
         size(cost.store_bytes)
     );
     if let Some(peak) = cost.peak_rss_bytes {
-        text += &format!(", peak {} memory", size(peak));
+        // The peak of a guess is copied from its build, not scaled: the true peak can be higher.
+        let guess =
+            if cost.unknown.guess.is_empty() { "" } else { " (measured with other options, such as a smaller region)" };
+        text += &format!(", peak {} memory{guess}", size(peak));
     }
     let Unknown { estimate, peak, guess, size: sizes } = &cost.unknown;
     let unknown: Vec<String> = [
@@ -610,6 +630,16 @@ fn text(cause: &Cause) -> String {
         Cause::Named => "named by --only".into(),
         Cause::Off => "no step makes it".into(),
         Cause::Unheld => "a bake reads files of it that only a store holds".into(),
+    }
+}
+
+/// The text of a kept layer that does not take `cause`.
+fn stays(cause: &state::Cause) -> String {
+    match cause {
+        state::Cause::Source { source, to: Some(to), .. } => {
+            format!("stays as baked; does not take {source} {}", crate::prepared::show(to))
+        }
+        cause => format!("stays as baked ({})", cause.text()),
     }
 }
 
