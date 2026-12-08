@@ -247,11 +247,19 @@ struct Bed {
 // rest of each is its mean. Its blocks meet within `bevel` of a joint.
 fn bed_at(u: vec2i, z: f32, steep: f32, way: vec2f, j: u32, o: Octave, blocks: f32, bevel: f32) -> Bed {
     let bed = z / o.thick;
+    // A bed begins up to half of UNEVEN off its place: the point lies in the bed of its place, in the one below, which
+    // ends late, or in the one above, which begins early.
     var n = floor(bed);
     var low = bed_from(n, j);
+    var high = bed_from(n + 1.0, j);
     if (bed < low) {
         n -= 1.0;
+        high = low;
         low = bed_from(n, j);
+    } else if (bed >= high) {
+        n += 1.0;
+        low = high;
+        high = bed_from(n + 1.0, j);
     }
     let above = (bed - low) * o.thick / steep;
     // One bed is sheer and broken, the next is neither.
@@ -262,7 +270,7 @@ fn bed_at(u: vec2i, z: f32, steep: f32, way: vec2f, j: u32, o: Octave, blocks: f
     // bed, whichever way the face looks.
     let foot = u + vec2i(round(vec2f(way.x, -way.y) * (above / surface.unit)));
     let block = mix(vec2f(MEAN, 0.5), block_at(foot, faces.shift + j, h, bevel), clamp(vec2f(blocks, blocks + 2.0), vec2f(0.0), vec2f(1.0)));
-    return Bed(above, (bed_from(n + 1.0, j) - bed) * o.thick / steep, o.out * broken * block.x, o.terrace * sheer * block.y);
+    return Bed(above, (high - bed) * o.thick / steep, o.out * broken * block.x, o.terrace * sheer * block.y);
 }
 
 // How far a bed stands out at its point. It rises from its foot no steeper than LEAN of upright, so no block hangs
