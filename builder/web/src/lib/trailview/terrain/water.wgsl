@@ -14,6 +14,7 @@
 // #include ../ground/look.wgsl
 // #include water-look.wgsl
 // #include ../plan/cells.wgsl
+// #include ../resolve/history.wgsl
 
 // As Frame and Node of terrain.wgsl, which share their buffers.
 struct Frame {
@@ -68,8 +69,6 @@ struct WaterIn {
 override SEA_DRAW: bool = false;
 // The draw of the lakes: the terrain under a lake is its bed (bed_depth of stamp-core.wgsl).
 override BED_DRAW: bool = false;
-// As DEPTH_SCALE of resolve.wgsl.
-const DEPTH_SCALE: f32 = 1e4;
 // The sea lies at this share of the lift of water over the terrain: under a lake at sea level. A river
 // area or a ribbon in the sea lies on its bed, under it, on the levels that cut the sea.
 const SEA_LIFT: f32 = 0.5;
@@ -200,7 +199,8 @@ fn picture_uv(clip: vec4f) -> vec2f {
 // The mirror image of the land along the ray from p toward r, and in `a` how far it covers the sky. The ray's
 // direction gives the place in the last picture of what lies far along it. The depth there, one texel with no
 // filter so that the sky and the land never mix at an outline, moves the place once to the ray's own point at that
-// depth. The sky gives no image. Past the picture's edge the image is the picture turned over, not moved, and
+// depth. Where that depth is nearer than the water, as in the last rows under a far shore, the place stays the
+// water's own. The sky gives no image. Past the picture's edge the image is the picture turned over, not moved, and
 // thins out to nothing half a picture past the edge.
 fn mirror_at(p: vec3f, r: vec3f) -> vec4f {
     let start = last_clip(p);
@@ -217,9 +217,7 @@ fn mirror_at(p: vec3f, r: vec3f) -> vec4f {
     let past = max(max(-far.x, far.x - 1.0), max(-far.y, far.y - 1.0));
     let along = max((mirror.near * DEPTH_SCALE / stored - start.w) / toward.w, 0.0);
     let e = textureSampleLevel(last_picture, mirror_sampler, select(picture_uv(start + toward * along), far, past > 0.0), 0.0).rgb;
-    // As decode and expand of resolve.wgsl: linear light.
-    let c = 2.0 * e * e;
-    return vec4f(c / max(1.0 - dot(c, vec3f(0.2126, 0.7152, 0.0722)), 1e-4), 1.0 - smoothstep(0.0, 0.5, past));
+    return vec4f(expand(from_history(e)), 1.0 - smoothstep(0.0, 0.5, past));
 }
 
 // Metres from a lake's shore at a point, by the depth of the water over its bed, which is the same on every level:
