@@ -73,8 +73,8 @@
     "colour": {
      "winter": "#a2a088",
      "spring": "#b4b09a",
-     "summer": "#b8ae90",
-     "autumn": "#b2a88c"
+     "summer": "#bca884",
+     "autumn": "#b8a27e"
     },
     "satellite": 0.4
    },
@@ -82,8 +82,8 @@
     "colour": {
      "winter": "#a2a088",
      "spring": "#b4b09a",
-     "summer": "#b8ae90",
-     "autumn": "#b2a88c"
+     "summer": "#bca884",
+     "autumn": "#b8a27e"
     },
     "satellite": 0.4
    },
