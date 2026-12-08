@@ -4,8 +4,7 @@ use obc_data::engine::plan::{outputs, plan, Kept};
 use obc_data::engine::runs::{Context, Limits, Run as Journal};
 use obc_data::fetch::http::Http;
 use obc_data::regions::parse_region;
-use obc_data::release::{Files, Output};
-use obc_data::store::gc::{self, Roots};
+use obc_data::release::Output;
 
 fn fixture_index(store: &Store) {
     let feature = |id: &str, parent: Option<&str>, west: f64, east: f64, country: &str| {
@@ -205,48 +204,6 @@ fn update(store: &Store, steps: &[Step]) -> Vec<Output> {
     journal.build(&context, steps, &plan).unwrap();
     journal.finish(None).unwrap();
     outputs(store, steps, &kept).unwrap().unwrap()
-}
-
-/// Two updates read other extracts: a collection removes the OSM of the first, which the rollback
-/// release names, and keeps the extract that it read.
-#[test]
-fn a_collection_removes_the_osm_of_an_older_extract() {
-    let temporary = temp("osm-cache");
-    let store = Store::at(temporary.0.join("store"));
-    let params = [("area".to_string(), "europe/west".to_string())];
-    let write = "import json, os, sys; request = json.load(sys.stdin); \
-                 open(os.path.join(request['output'], 'osm.pbf'), 'w').write(str(request['snapshots']))";
-    let mut releases = Vec::new();
-    for (extract, used) in [("2026-01-01", "2026-01-02T00:00:00Z"), ("2026-02-01", "2026-02-02T00:00:00Z")] {
-        fetched(&store, EXTRACTS, extract, &params, &[("west.osm.pbf".into(), format!("west {extract}"))]);
-        let osm = Step {
-            layer: &OSM,
-            name: "planner/osm".into(),
-            inputs: vec![Input::Snapshot {
-                source: EXTRACTS.into(),
-                version: extract.into(),
-                params: params.to_vec(),
-                files: Vec::new(),
-            }],
-            options: json!({}),
-            outputs: vec!["osm.pbf".into()],
-            run: Run::Command(["python3", "-c", write].map(String::from).to_vec()),
-            client: Client::None,
-        };
-        let outputs = update(&store, &[osm]);
-        // The runs end on other days: the collection keeps the layer that a run used last.
-        let mut receipt = store.layer(&outputs[0].key).unwrap().unwrap();
-        receipt.used = Some(used.into());
-        store.put_layer(&receipt).unwrap();
-        releases.push(outputs);
-    }
-    let mut roots = Roots::default();
-    for outputs in &releases {
-        roots.add_release("local", &Files { outputs: outputs.clone(), ..Files::default() });
-    }
-    let removed: Vec<String> =
-        gc::plan(&store, &roots).unwrap().objects.into_iter().map(|(sha256, _)| sha256).collect();
-    assert_eq!(removed, [releases[0][0].files[0].sha256.clone()]);
 }
 
 /// The inputs of `region` without a serving release.

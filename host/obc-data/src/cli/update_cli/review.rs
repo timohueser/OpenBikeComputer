@@ -212,6 +212,7 @@ pub struct Parts<'a> {
     /// The tools that the planner steps need and the machine lacks, as `obc data setup` names them.
     /// The review asks only when it bakes planner steps: the probe starts each tool.
     pub planner_missing: fn() -> Vec<String>,
+    pub store: &'a Store,
 }
 
 /// The review of an update from `parts`.
@@ -232,6 +233,7 @@ pub fn review(parts: Parts) -> Review {
         downloads,
         machine,
         planner_missing,
+        store,
     } = parts;
     let outputs = serving.iter().flat_map(|(release, _)| &release.outputs);
     let baked: Vec<&Step> = steps.iter().filter(|step| !kept.contains_key(&step.name)).collect();
@@ -365,7 +367,10 @@ pub fn review(parts: Parts) -> Review {
     let mut cost = ReviewCost::default();
     for fetch in &fetches {
         match fetch.bytes {
-            Some(bytes) => cost.store_bytes += bytes,
+            Some(bytes) => {
+                let growth = crate::engine::plan::fetch_bytes(store, fetch, true).ok().flatten();
+                cost.store_bytes += growth.unwrap_or(bytes)
+            }
             None => cost.unknown.size.push(format!("{}@{}", fetch.source, fetch.version)),
         }
     }
@@ -428,11 +433,11 @@ pub fn review(parts: Parts) -> Review {
     }
 }
 
-/// Whether `bakes` bake a step of a planner layer, or a step that `steps` lacks. The layer tells,
-/// not the step name: the device maps bake `planner/osm`, of the layer `osm`, too.
+/// Whether `bakes` bake a step of a planner layer. The layer tells, not the step name: the device
+/// maps bake `planner/osm`, of the layer `osm`, too.
 fn bakes_planner(bakes: &[Build], steps: &[Step]) -> bool {
     let layer: BTreeMap<&str, &str> = steps.iter().map(|step| (step.name.as_str(), step.layer.name)).collect();
-    bakes.iter().any(|build| layer.get(build.step.as_str()).is_none_or(|layer| layer.starts_with("planner/")))
+    bakes.iter().any(|build| layer.get(build.step.as_str()).is_some_and(|layer| layer.starts_with("planner/")))
 }
 
 /// Why `machine` cannot bake `bakes` and write `store_bytes`; with `planner_missing`, the tools
@@ -581,9 +586,8 @@ pub fn print(review: &Review, json: bool) -> Result<(), Error> {
     );
     if let Some(peak) = cost.peak_rss_bytes {
         // The peak of a guess is copied from its build, not scaled: the true peak can be higher.
-        let guess =
-            if cost.unknown.guess.is_empty() { "" } else { " (measured with other options, such as a smaller region)" };
-        text += &format!(", peak {} memory{guess}", size(peak));
+        let about = if cost.unknown.guess.is_empty() { "" } else { "about " };
+        text += &format!(", peak {about}{} memory", size(peak));
     }
     let Unknown { estimate, peak, guess, size: sizes } = &cost.unknown;
     let unknown: Vec<String> = [
@@ -677,7 +681,6 @@ mod tests {
             again: false,
             built: None,
         };
-        assert!(!bakes_planner(&[build("planner/osm")], std::slice::from_ref(&osm)));
-        assert!(bakes_planner(&[build("planner/osm"), build("planner/basemap")], &[osm]), "an unknown step asks");
+        assert!(!bakes_planner(&[build("planner/osm")], &[osm]));
     }
 }

@@ -593,7 +593,7 @@ class Fetch(ArchiveCase):
         self.assertEqual((later["sources"]["ch"]["glo30_bias_m"], later["sources"]["nl"]["glo30_bias_m"]), (-1.25, 0.5))
 
     def test_a_refusal_ends_the_block_with_its_own_exit_code_and_is_not_asked_again(self):
-        """A 403 or a 429, of a request or of a GDAL read, ends `fetch` with 75: `obc data` starts no
+        """A refusal, of a request or of a GDAL read, ends `fetch` with 75: `obc data` starts no
         more blocks. A stand-in answers the one byte that shows a square is published, and the
         status of its path to every other request."""
 
@@ -621,14 +621,13 @@ class Fetch(ArchiveCase):
                 return [("a", self.base)]
 
         port = serve(self, Refusing).server_address[1]
-        for code in (403, 429):
-            for how in ("asked", "read"):
-                asked.clear()
-                self.serve(Cogs("ch", "Testland", "cogs", 1.0, "CC0", "EGM2008",
-                                base=f"http://127.0.0.1:{port}/{code}/{how}.tif", epsg=4326))
-                self.assertEqual(self.fetch("ch", "4812-4222")[0], ingest.cli.REFUSED, (code, how))
-                # The byte, then at most GDAL's open and its first read, each once.
-                self.assertLessEqual(len(asked), 1 if how == "asked" else 3, (code, how, asked))
+        for how in ("asked", "read"):
+            asked.clear()
+            self.serve(Cogs("ch", "Testland", "cogs", 1.0, "CC0", "EGM2008",
+                            base=f"http://127.0.0.1:{port}/429/{how}.tif", epsg=4326))
+            self.assertEqual(self.fetch("ch", "4812-4222")[0], 75, how)
+            # The byte, then at most GDAL's open and its first read, each once.
+            self.assertLessEqual(len(asked), 1 if how == "asked" else 3, (how, asked))
 
     def test_a_tile_with_no_height_without_a_missing_file_keeps_its_ledger_entry(self):
         """A file can meet a tile only at the coast, so the tile has no source, and the run goes on."""

@@ -535,11 +535,6 @@ pub fn readable(object: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// The file that `path` names: the archive file of a symbolic-link object, else `path`.
-pub fn through(path: &Path) -> PathBuf {
-    fs::read_link(path).unwrap_or_else(|_| path.to_path_buf())
-}
-
 /// The space that fetches and builds leave free on a disk. Chosen, not measured: room for the
 /// system and the other programs of a laptop.
 pub const RESERVE: u64 = 4 << 30;
@@ -547,17 +542,18 @@ pub const RESERVE: u64 = 4 << 30;
 /// Fail when the disk of `path` cannot take `needed` more bytes and keep [`RESERVE`] free.
 pub fn check_free(path: &Path, needed: u64) -> Result<(), String> {
     let Some((existing, free)) = free_bytes(path)? else { return Ok(()) };
-    if free < needed.saturating_add(RESERVE) {
-        let gib = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
-        let needs = if needed == 0 { String::new() } else { format!("this needs {:.1} GiB, and ", gib(needed)) };
-        return Err(format!(
-            "{} has {:.1} GiB free; {needs}it keeps {:.0} GiB free. Release space with `obc data clean`, then retry",
-            existing.display(),
-            gib(free),
-            gib(RESERVE)
-        ));
+    match free < needed.saturating_add(RESERVE) {
+        true => Err(short_of(existing, free, needed)),
+        false => Ok(()),
     }
-    Ok(())
+}
+
+/// Why the disk of `folder`, with `free` bytes, cannot take `needed` more and keep [`RESERVE`] free.
+pub fn short_of(folder: &Path, free: u64, needed: u64) -> String {
+    use crate::engine::runs::bytes;
+    let needs = if needed == 0 { String::new() } else { format!("this needs {}, and ", bytes(needed)) };
+    let (folder, free, reserve) = (folder.display(), bytes(free), bytes(RESERVE));
+    format!("{folder} has {free} free; {needs}it keeps {reserve} free. Release space with `obc data clean`, then retry")
 }
 
 /// The nearest existing directory of `path`, and the bytes free on its disk; `None` where the

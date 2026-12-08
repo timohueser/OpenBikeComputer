@@ -315,9 +315,9 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
                     files: Vec::new(),
                     bytes: None,
                 };
-                let bytes = crate::engine::plan::fetch_bytes(store, &fetch)?;
+                let bytes = crate::engine::plan::fetch_bytes(store, &fetch, false)?;
                 if crate::engine::snapshot_files(store, &wanted.source, version, &wanted.params, &[])?.is_none() {
-                    store_bytes += bytes.unwrap_or(0);
+                    store_bytes += crate::engine::plan::fetch_bytes(store, &fetch, true)?.unwrap_or(0);
                 }
                 bytes
             }

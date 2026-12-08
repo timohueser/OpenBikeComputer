@@ -37,6 +37,12 @@ from rasterio.errors import RasterioError
 
 from ..lattice import Refuse
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[5] / "tools"))
+try:
+    import refusal
+finally:
+    sys.path.pop(0)
+
 HTTP_TIMEOUT = 300
 
 
