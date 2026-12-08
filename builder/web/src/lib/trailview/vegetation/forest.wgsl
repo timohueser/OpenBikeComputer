@@ -94,8 +94,8 @@ const CLEAR: f32 = 0.8;
 const EYE_TRUNK_M: f32 = 3.0;
 // A far tree fades out over this share of its own distance, drawn on a share of its pixels.
 const FADE: f32 = 0.1;
-// The rise per metre from which ground that a map names rock stands bare, about 37° (`bare_from` in
-// ground.wgsl).
+// The rise per metre, about 37°, past which no tree stands on ground of a rocky material: such ground
+// turns bare between 36° and 40° (`bare_rock` in look.wgsl).
 const ROCK_BARE_RISE: f32 = 0.766;
 // A tree takes its species by the region of a ground page of REGION_LEVEL, the region layer's own zoom
 // (specs/trailview-tiles.md), or finer, where each page holds the same regions, and by the terrain of BAND_LEVEL (emit.wgsl), so it keeps its species
