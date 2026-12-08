@@ -66,7 +66,8 @@ run the route pictures steps of
 [`builder/web/tests/browser/trailview/README.md`](../builder/web/tests/browser/trailview/README.md).
 
 Production takes the road data of the first of each month, and keeps the terrain and the 3D view
-as they are:
+as they are. `--keep` names `planner/terrain` and the `planner/trailview-…` layers that production
+makes; it refuses a layer that no step makes. With every TrailView part on:
 
 ```sh
 obc data update prod --source geofabrik-extracts@YYYY-MM-01 --plan --keep planner/terrain,\

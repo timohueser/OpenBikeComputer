@@ -21,13 +21,14 @@ pub struct Update {
     /// step that bakes reads.
     pub unheld: BTreeSet<String>,
     /// Each kept layer that a bake would change, with the first cause that the keep dropped.
-    pub keep: Vec<(String, super::state::Cause)>,
+    pub dropped: Vec<(String, super::state::Cause)>,
 }
 
-/// The update of `release` to `steps`. Without `only`, it bakes each stale step. With `only`, it
-/// bakes the steps of the named layers again, the stale steps that they read at any depth, and the
-/// steps that the release lacks; a step that reads one of them bakes when its key changes. Every
-/// other step keeps its output, also a stale one.
+/// The update of `release` to `steps`. Without `only`, it bakes each stale step; a step of a layer
+/// of `keep` is stale only as `specs/obc-data-layers.md` says. With `only`, it bakes the steps of
+/// the named layers again, the stale steps that they read at any depth, and the steps that the
+/// release lacks; a step that reads one of them bakes when its key changes. Every other step keeps
+/// its output, also a stale one.
 pub fn update(
     store: &Store,
     steps: &[Step],
@@ -43,7 +44,7 @@ pub fn update(
     let judged = judge(store, steps, release, newer, keep)?;
     let layers = judged.iter().filter(|layer| !layer.internal).map(|layer| layer.state()).collect();
     let unbaked = judged.iter().filter(|layer| layer.cause.is_none());
-    let dropped = unbaked.filter_map(|layer| Some((layer.name.clone(), layer.kept.clone()?))).collect();
+    let dropped = unbaked.filter_map(|layer| Some((layer.name.clone(), layer.dropped.clone()?))).collect();
     let stale: BTreeSet<&str> = judged
         .iter()
         .flat_map(|layer| &layer.steps)
@@ -140,7 +141,7 @@ pub fn update(
         group.layers = group.builds.clone();
         groups.push(group);
     }
-    Ok(Update { plan: sized(store, groups)?, kept, layers, unheld, keep: dropped })
+    Ok(Update { plan: sized(store, groups)?, kept, layers, unheld, dropped })
 }
 
 #[cfg(test)]
@@ -349,18 +350,22 @@ pub(crate) mod tests {
         let newer = update(&steps("2", &ROADS), &release, &["test"]);
         assert_eq!(builds(&newer), ["test/upper"], "the kept join and its reader keep their outputs");
         let source = Why::Source { source: "head".into(), from: "1".into(), to: Some("2".into()) };
-        assert_eq!(newer.keep, [("test".to_string(), source)]);
+        assert_eq!(newer.dropped, [("test".to_string(), source)]);
         let format = Why::Version { field: Field::Format, from: Some(1), to: 2 };
         let roads = update(&steps("1", &ROADS_2), &release, &["test"]);
-        assert_eq!((builds(&roads), roads.keep), (names(&["test/upper"]), vec![("test".to_string(), format)]));
+        assert_eq!((builds(&roads), roads.dropped), (names(&["test/upper"]), vec![("test".to_string(), format)]));
 
         let mut own = steps("2", &ROADS);
         own[1].layer = &TEST_2;
         let own = update(&own, &release, &["test"]);
-        assert_eq!((builds(&own), own.keep), (names(&["test/upper", "test/join", "test/count"]), Vec::new()));
+        assert_eq!((builds(&own), own.dropped), (names(&["test/upper", "test/join", "test/count"]), Vec::new()));
         let mut lacking = release.clone();
         lacking.remove("test/join");
         assert_eq!(builds(&update(&steps("1", &ROADS), &lacking, &["test"])), ["test/join", "test/count"]);
+        // The kept layer gains `test/upper`, which the release lacks: the join that reads it follows.
+        let mut gains = release.clone();
+        gains.remove("test/upper");
+        assert_eq!(builds(&update(&steps("1", &TEST), &gains, &["test"])), ["test/upper", "test/join", "test/count"]);
         // `upper` is an operator layer here: the kept join follows it, and so does its reader.
         let follows = update(&steps("2", &UPPER), &release, &["test"]);
         assert_eq!(builds(&follows), ["test/upper", "test/join", "test/count"]);

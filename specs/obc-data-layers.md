@@ -376,13 +376,13 @@ that is first in byte order:
 
 A step that reads a step of its own layer, or of an internal layer, gets the cause of that step.
 
-An [update](obc-data-targets.md#update) with `--keep LAYER,…` judges a step of a named layer that
-the serving release has, in the same layer, by two causes only: its own `format`, and an `input`
-cause whose `name` is an operator layer that it reads, also through internal layers. Its other
-causes do not make it stale: its `revision`, its options, its sources, and the causes of the
-internal layers that it reads, such as the road data. The first of them goes to the `keep` line of
-the [review](obc-data-targets.md#review), and to no reader: a layer that reads a kept step sees it
-as unchanged. A step of a named layer that the release lacks is judged as any step.
+An [update](obc-data-targets.md#update) with `--keep LAYER,…` keeps a step of a named layer that
+the serving release has, in the same layer: it still bakes when its own `format` changed, or when
+a step that it reads in its own layer or in an operator layer bakes, also through internal layers.
+Its other causes do not make it stale: its `revision`, its options, its sources, and the causes of
+the internal layers that it reads, such as the road data. The first of them goes to the `keep`
+line of the [review](obc-data-targets.md#review), and to no reader: a layer that reads a kept step
+sees it as unchanged. A step of a named layer that the release lacks is judged as any step.
 
 Each layer gives its `layer` name, `state`, `cause` and `text`. The last two are `null` unless
 the layer is stale. It also gives `shape` (`tiled` or `whole`), the `format` and `revision` of

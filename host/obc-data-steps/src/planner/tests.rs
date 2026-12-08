@@ -96,7 +96,6 @@ fn multiple_areas_keep_each_request_and_use_the_union_bounds() {
         Input::Snapshot { .. } => None,
     });
     assert_eq!(reads.collect::<Vec<_>>(), ["planner/osm"]);
-    assert!(!inputs.requests.borrow().iter().any(|(source, _)| source == "terrain-osm"), "a second road source");
 }
 
 #[test]

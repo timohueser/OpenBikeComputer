@@ -238,10 +238,11 @@ arguments of the person, before the run. One run does each phase in this order, 
    lacks. A step that reads one of them bakes when its key changes. A stale step that the named
    layers do not need keeps its output. `--keep LAYER,…` keeps the named layers as the serving
    release has them, as [State of a layer](obc-data-layers.md#state-of-a-layer) says: a step of
-   them bakes only when its own format changed, a layer that it reads bakes, or the release lacks
-   it. The update refuses `--keep` with `--only`, with a layer that no step makes, for a target that
-   serves nothing or whose region or region definitions the flags change, and when a step that
-   bakes reads a file of a kept step that the store lacks and no client reads.
+   them bakes only when its own format changed, a step that it reads in its own layer or in an
+   operator layer bakes, or the release lacks it. The update refuses `--keep` with `--only`, with
+   a layer that no step makes, for a target that serves nothing or whose region or region
+   definition the update changes, and when a step that bakes reads a file of a kept step that the
+   store lacks and no client reads.
 2. Review, as [Review](#review) says. A refused review changes nothing.
 3. Build. It fetches and bakes the groups.
 4. Verify. The new release has the output of each step, the pointer and the named files of each
@@ -329,7 +330,7 @@ the store only, and it never writes to the target.
 - `sources`: each fetch that a baked step reads at another version than the serving release.
 - `keep`: each layer of `--keep` that a bake would change, with the first cause that the keep
   drops: `stays as baked; does not take geofabrik-extracts 2026-12-01` for a newer source version,
-  else the text of the cause, such as `stays as baked (format 1 → 2: readers need new data)`.
+  else the text of the cause, such as `stays as baked (revision 1 → 2: improved output)`.
 - `kept` counts outputs kept by reference. `fetches` lists upstream fetches, and `downloads`
   gives the file count and bytes to download from the target. `bakes` lists steps to build,
   and `reused` lists steps whose earlier build is in the store, with its build time in `built`.

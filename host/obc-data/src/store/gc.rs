@@ -158,12 +158,9 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
         let (source, version) = (&snapshot.source, &snapshot.version);
         let key = (source.clone(), version.clone());
         let served = roots.served.get(&key).map(|targets| format!("served by {}", targets.join(", ")));
-        // No plan reads a source that data/sources.toml no longer declares: only a release keeps it.
-        let declared = crate::sources::all().iter().any(|declared| declared.id == *source);
-        let newest_of_source =
-            (declared && retrieved(snapshot) >= newest[source.as_str()]).then(|| "newest of the source".into());
-        let newest_of_request = (declared && kept.contains(&key)).then(|| "newest of a request".into());
-        let refreshed = (declared && roots.refreshed.contains(&key)).then(|| "refreshed".into());
+        let newest_of_source = (retrieved(snapshot) >= newest[source.as_str()]).then(|| "newest of the source".into());
+        let newest_of_request = kept.contains(&key).then(|| "newest of a request".into());
+        let refreshed = roots.refreshed.contains(&key).then(|| "refreshed".into());
         let because: Vec<String> =
             [served, newest_of_source, newest_of_request, refreshed].into_iter().flatten().collect();
         if because.is_empty() {
@@ -547,25 +544,25 @@ mod tests {
         let roots = Roots::from_repo(&repo).unwrap();
 
         let new = [("a.zip", &b"land new"[..]), ("b.zip", b"land b"), ("c.zip", b"land c")];
-        snapshot(&store, "land-polygons", "2026-09-01", "2026-09-01", &new);
-        snapshot(&store, "land-polygons", "2026-08-01", "2026-08-01", &[("a.zip", b"land old"), ("b.zip", b"land b")]);
-        snapshot(&store, "osm-planet", "release/1", "2026-10-05", &[("planet.pbf", b"planet")]);
-        snapshot(&store, "geofabrik-extracts", "2026-08-01", "2026-08-01", &[("a.pbf", b"extract old")]);
-        snapshot(&store, "geofabrik-extracts", "2026-09-30", "2026-09-30", &[("a.pbf", b"extract new")]);
+        snapshot(&store, "land", "2026-09-01", "2026-09-01", &new);
+        snapshot(&store, "land", "2026-08-01", "2026-08-01", &[("a.zip", b"land old"), ("b.zip", b"land b")]);
+        snapshot(&store, "osm", "release/1", "2026-10-05", &[("planet.pbf", b"planet")]);
+        snapshot(&store, "extract", "2026-08-01", "2026-08-01", &[("a.pbf", b"extract old")]);
+        snapshot(&store, "extract", "2026-09-30", "2026-09-30", &[("a.pbf", b"extract new")]);
         // Area `b` was last fetched on an older day than area `a`.
-        snapshot(&store, "geofabrik-extracts", "2026-09-20", "2026-09-20", &[("b.pbf", b"extract b")]);
+        snapshot(&store, "extract", "2026-09-20", "2026-09-20", &[("b.pbf", b"extract b")]);
         for (version, area) in [("2026-09-30", "a"), ("2026-09-20", "b"), ("2026-08-01", "a")] {
             let params = vec![("area".to_string(), area.to_string())];
             let files = vec![format!("{area}.pbf")];
-            store.put_requested("geofabrik-extracts", &Requested { version: version.into(), params, files }).unwrap();
+            store.put_requested("extract", &Requested { version: version.into(), params, files }).unwrap();
         }
         object(&store, b"fixture");
-        let land = store.snapshot("land-polygons", "2026-09-01").unwrap().unwrap();
+        let land = store.snapshot("land", "2026-09-01").unwrap().unwrap();
         let read = |names: &[&str]| {
             let files = land.files.iter().filter(|file| names.contains(&file.name.as_str()));
             input(
                 InputKind::Snapshot,
-                "land-polygons",
+                "land",
                 engine::digest(files.map(|f| (f.name.as_str(), f.sha256.as_str()))),
                 names,
             )
@@ -575,12 +572,11 @@ mod tests {
         layer(&store, "two", vec![read(&["a.zip", "c.zip"])], b"two");
         layer(&store, "joined", vec![input(InputKind::Step, "cells", cells, &[])], b"joined");
         let old = engine::digest([("a.zip", sha256_hex(b"land old").as_str())]);
-        let stale =
-            layer(&store, "stale", vec![input(InputKind::Snapshot, "land-polygons", old, &["a.zip"])], b"stale");
+        let stale = layer(&store, "stale", vec![input(InputKind::Snapshot, "land", old, &["a.zip"])], b"stale");
         layer(&store, "on-stale", vec![input(InputKind::Step, "stale", stale, &[])], b"on stale");
 
         let plan = plan(&store, &roots).unwrap();
-        assert_eq!(plan.snapshots, ["geofabrik-extracts@2026-08-01", "land-polygons@2026-08-01"]);
+        assert_eq!(plan.snapshots, ["extract@2026-08-01", "land@2026-08-01"]);
         let mut removed: Vec<_> = [&b"land old"[..], b"extract old", b"stale", b"on stale"]
             .iter()
             .map(|bytes| (sha256_hex(bytes), bytes.len() as u64))
@@ -591,10 +587,10 @@ mod tests {
         assert_eq!(
             kept,
             [
-                "geofabrik-extracts@2026-09-20: newest of a request",
-                "geofabrik-extracts@2026-09-30: newest of the source · newest of a request",
-                "land-polygons@2026-09-01: newest of the source",
-                "osm-planet@release/1: newest of the source",
+                "extract@2026-09-20: newest of a request",
+                "extract@2026-09-30: newest of the source · newest of a request",
+                "land@2026-09-01: newest of the source",
+                "osm@release/1: newest of the source",
                 "cells: inputs kept",
                 "joined: inputs kept",
                 "one: inputs kept",
@@ -609,10 +605,10 @@ mod tests {
         drop(using);
         let older = Plan { objects: plan.objects[1..].to_vec(), ..plan.clone() };
         assert!(apply(&store, &roots, &older).is_err(), "a plan that is not the plan of now deletes nothing");
-        assert!(store.snapshot("land-polygons", "2026-08-01").unwrap().is_some());
+        assert!(store.snapshot("land", "2026-08-01").unwrap().is_some());
         let applied = apply(&store, &roots, &plan).unwrap().unwrap();
         assert_eq!(applied.objects, plan.objects, "it deletes what the plan names");
-        assert!(store.snapshot("land-polygons", "2026-08-01").unwrap().is_none());
+        assert!(store.snapshot("land", "2026-08-01").unwrap().is_none());
         assert!(store.object(&sha256_hex(b"land b")).is_file(), "a file of the newest record stays");
         assert!(!store.object(&sha256_hex(b"stale")).exists());
         assert!(store.layer("stale").unwrap().is_some(), "a receipt is history and stays");
@@ -627,10 +623,10 @@ mod tests {
         let scratch = Scratch::new("gc-select");
         let (repo, store) = (scratch.0.join("repo"), Store::at(scratch.0.join("store")));
         fs::create_dir_all(&repo).unwrap();
-        snapshot(&store, "osm-planet", "1", "2026-10-05", &[("planet.pbf", b"planet")]);
+        snapshot(&store, "osm", "1", "2026-10-05", &[("planet.pbf", b"planet")]);
         let planet = engine::digest([("planet.pbf", sha256_hex(b"planet").as_str())]);
         let leaves = [("osm/a.pbf", &b"leaf a"[..]), ("osm/b.pbf", b"leaf b")];
-        layer_of(&store, "leaves", vec![input(InputKind::Snapshot, "osm-planet", planet, &["planet.pbf"])], &leaves);
+        layer_of(&store, "leaves", vec![input(InputKind::Snapshot, "osm", planet, &["planet.pbf"])], &leaves);
         let a = engine::digest([("osm/a.pbf", sha256_hex(b"leaf a").as_str())]);
         layer(&store, "cells", vec![input(InputKind::Step, "leaves", a, &["osm/a.pbf"])], b"cells a");
 
@@ -642,33 +638,27 @@ mod tests {
     fn a_collection_keeps_the_outputs_and_the_snapshots_of_the_releases() {
         let scratch = Scratch::new("gc-release");
         let store = Store::at(scratch.0.join("store"));
-        snapshot(&store, "land-polygons", "2026-10-01", "2026-10-01", &[("land.zip", b"land live")]);
-        snapshot(&store, "land-polygons", "2026-10-02", "2026-10-02", &[("land.zip", b"land new")]);
+        snapshot(&store, "land", "2026-10-01", "2026-10-01", &[("land.zip", b"land live")]);
+        snapshot(&store, "land", "2026-10-02", "2026-10-02", &[("land.zip", b"land new")]);
         // A digest of an earlier day that a refresh took.
-        snapshot(&store, "natural-earth", "a", "2026-09-01", &[("earth.zip", b"earth a")]);
-        snapshot(&store, "natural-earth", "b", "2026-10-01", &[("earth.zip", b"earth b")]);
+        snapshot(&store, "earth", "a", "2026-09-01", &[("earth.zip", b"earth a")]);
+        snapshot(&store, "earth", "b", "2026-10-01", &[("earth.zip", b"earth b")]);
         // A layer file whose receipt the store does not have.
         object(&store, b"layer");
-        // A source that data/sources.toml no longer declares, newest and refreshed after the release.
-        snapshot(&store, "retired", "2026-10-01", "2026-10-01", &[("retired.zip", b"retired live")]);
-        snapshot(&store, "retired", "2026-10-02", "2026-10-02", &[("retired.zip", b"retired new")]);
         let mut roots = Roots::default();
-        roots.add_release("local", &crate::release::tests::reading(b"layer", "land-polygons", "2026-10-01"));
-        roots.add_release("local", &crate::release::tests::reading(b"layer", "retired", "2026-10-01"));
-        roots.refreshed.extend([("natural-earth", "a"), ("retired", "2026-10-02")].map(|(s, v)| (s.into(), v.into())));
+        roots.add_release("local", &crate::release::tests::reading(b"layer", "land", "2026-10-01"));
+        roots.refreshed.insert(("earth".into(), "a".into()));
 
         let plan = plan(&store, &roots).unwrap();
-        assert_eq!(plan.snapshots, ["retired@2026-10-02"]);
-        assert_eq!(plan.objects, [(sha256_hex(b"retired new"), 11)]);
+        assert!(plan.snapshots.is_empty() && plan.objects.is_empty(), "{plan:?}");
         let kept: Vec<String> = plan.kept.iter().map(|k| format!("{}: {}", k.entry, k.because.join(" · "))).collect();
         assert_eq!(
             kept,
             [
-                "land-polygons@2026-10-01: served by local",
-                "land-polygons@2026-10-02: newest of the source",
-                "natural-earth@a: refreshed",
-                "natural-earth@b: newest of the source",
-                "retired@2026-10-01: served by local",
+                "earth@a: refreshed",
+                "earth@b: newest of the source",
+                "land@2026-10-01: served by local",
+                "land@2026-10-02: newest of the source",
                 "1 object: release"
             ]
         );
@@ -734,14 +724,14 @@ mod tests {
             let scratch = Scratch::new(scratch);
             let (repo, store) = (scratch.0.join("repo"), Store::at(scratch.0.join("store")));
             fs::create_dir_all(&repo).unwrap();
-            snapshot(&store, "osm-planet", "1", "2026-10-05", &[("cut.pbf", b"cut")]);
+            snapshot(&store, "osm", "1", "2026-10-05", &[("cut.pbf", b"cut")]);
             let cut = engine::digest([("cut.pbf", sha256_hex(b"cut").as_str())]);
             let cache = |step: &str, key: &str, inputs, options, day: &str, bytes: &[u8]| {
                 let built = format!("2026-10-{day}T00:00:00Z");
                 let receipt = receipt(&store, inputs, &[("out", bytes)]);
                 Receipt { step: step.into(), key: key.into(), cache: true, options, built, ..receipt }
             };
-            let osm = vec![input(InputKind::Snapshot, "osm-planet", cut, &["cut.pbf"])];
+            let osm = vec![input(InputKind::Snapshot, "osm", cut, &["cut.pbf"])];
             let roads = put(&store, cache("roads", "roads", osm, json!({"bounds": [1]}), "05", b"roads"));
             let on_roads = || vec![input(InputKind::Step, "roads", roads.clone(), &[])];
             let swiss = json!({"bounds": [1], "profiles": ["all"]});

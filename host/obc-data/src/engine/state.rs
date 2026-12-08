@@ -154,7 +154,7 @@ pub(super) struct Judged<'a> {
     /// The format and the revision of the layer in the release.
     pub served: Option<(u32, u32)>,
     /// For a kept layer, the first cause that the keep dropped.
-    pub kept: Option<Cause>,
+    pub dropped: Option<Cause>,
 }
 
 impl Judged<'_> {
@@ -224,10 +224,10 @@ pub(super) fn judge<'a>(
     let mut judged: Vec<Judged> = Vec::new();
     let at = |judged: &mut Vec<Judged>, name: &str, internal: bool| {
         judged.iter().position(|layer| layer.name == name).unwrap_or_else(|| {
-            let (cause, steps, drops, reads, kept) = (None, Vec::new(), Vec::new(), BTreeSet::new(), None);
+            let (cause, steps, drops, reads, dropped) = (None, Vec::new(), Vec::new(), BTreeSet::new(), None);
             let served =
                 release.values().find(|output| output.layer == name).map(|output| (output.format, output.revision));
-            judged.push(Judged { name: name.into(), internal, cause, steps, drops, reads, served, kept });
+            judged.push(Judged { name: name.into(), internal, cause, steps, drops, reads, served, dropped });
             judged.len() - 1
         })
     };
@@ -253,7 +253,7 @@ pub(super) fn judge<'a>(
         judged[i].reads.extend(read.iter().filter(|name| **name != step.layer.name).cloned());
         reads.insert(&step.name, read);
         judged[i].steps.push((step, cause));
-        judged[i].kept = judged[i].kept.take().into_iter().chain(dropped).min();
+        judged[i].dropped = judged[i].dropped.take().into_iter().chain(dropped).min();
     }
     for (step, layer) in release.iter().filter(|(step, _)| !layer_of.contains_key(*step)) {
         let i = at(&mut judged, &layer.layer, false);
@@ -273,7 +273,8 @@ pub(super) fn judge<'a>(
 
 /// What changes the layer of `step` against its release layer, and for a `kept` step the first
 /// cause that the keep drops. A step that it reads gives its cause to a step of the same layer and
-/// to the steps that read an internal layer, and makes a step of another layer follow its layer.
+/// to the steps that read an internal layer, and makes a step of another layer or of a kept layer
+/// follow its layer.
 fn cause(
     store: &Store,
     step: &Step,
@@ -323,7 +324,7 @@ fn cause(
             Input::Step { name, files } => {
                 let owner = layer_of[name.as_str()];
                 match &causes[name.as_str()] {
-                    Some(cause) if owner == layer || owner.readers.is_empty() => found.push(cause.clone()),
+                    Some(cause) if (owner == layer && !kept) || owner.readers.is_empty() => found.push(cause.clone()),
                     Some(_) => found.push(Cause::Input { name: owner.name.into() }),
                     None => {
                         let now = release.get(name.as_str()).map(|input| layer_digest(&input.files, files));
@@ -336,7 +337,8 @@ fn cause(
             }
         }
     }
-    // A kept step bakes for its own format or an operator layer that it reads, and drops the rest.
+    // A kept step bakes for its own format or a step that it reads of its own or an operator layer,
+    // and drops the rest.
     if kept && served.format == layer.format {
         let operator = |name: &str| layer_of.values().any(|read| read.name == name && !read.readers.is_empty());
         let (bakes, drops): (Vec<_>, Vec<_>) =

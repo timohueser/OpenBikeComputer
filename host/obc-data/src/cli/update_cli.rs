@@ -493,8 +493,10 @@ pub(super) fn prepare(
     };
     if !asked.keep.is_empty() && !serving.as_ref().is_some_and(same_region) {
         return Err(Code::Usage
-            .error(format!("--keep: target `{name}` serves no release of this region to keep layers of"))
-            .fix("Drop `--keep`, or the flags that change the region."));
+            .error(format!(
+                "--keep: target `{name}` serves no release, or this update changes its region or the region's definition"
+            ))
+            .fix("Drop `--keep`, or keep the region as the target serves it."));
     }
     if settings.region.is_empty() {
         return Err(Code::Usage
@@ -601,7 +603,7 @@ pub(super) fn prepare(
         kept: &update.kept,
         layers: &update.layers,
         unheld: &update.unheld,
-        keep: &update.keep,
+        keep: &update.dropped,
         downloads,
         machine: &machine,
         planner_missing,
@@ -1568,7 +1570,7 @@ pub(super) mod tests {
             prepare(&root, &fixture.store, &Http::new(), ("local", &target), code, edit, &asked, plan, None)
         };
         let refused = |keep: &[&str], edit: Edit| prepared(keep, edit).err().expect("a refusal").message;
-        let nothing_to_keep = "--keep: target `local` serves no release of this region";
+        let nothing_to_keep = "--keep: target `local` serves no release, or this update changes";
         assert!(refused(&["leaves"], region).starts_with(nothing_to_keep));
         update(&fixture, &target, region).unwrap();
         fixture.fetched_version("head", "2", "head.txt", b"head 2\n");
