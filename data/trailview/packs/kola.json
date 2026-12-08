@@ -26,5 +26,5 @@
   "reindeer": { "latin": "Rangifer tarandus", "groups": 3, "size": [3, 12], "on": ["heath", "rough-grass", "wet-grassland", "grassland", "bog"] },
   "sheep": { "groups": 1, "size": [2, 6], "on": ["pasture", "grassland", "arable", "rough-grass", "wet-grassland"] }
  },
- "style": "wood-cabin"
+ "style": { "no": "nordic-painted-house", "*": "village-house" }
 }
