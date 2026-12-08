@@ -117,10 +117,17 @@ pub struct PreparedInput {
     pub download_bytes: Option<u64>,
 }
 
-/// Estimates from the newest version in the home; `null` without one.
+/// The lock that one prepare of a store holds at a time: a prepare sizes its programs to the
+/// memory of the machine.
+const PREPARES: &str = "prepares";
+
+/// Estimates from the newest versions in the home; `null` without one.
 #[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct PreparedCost {
+    /// The time of the runs of the newest version, when its scope and languages match.
     pub wall_ms: Option<u64>,
+    /// The highest peak of a program of the newest version in the format of the producer: the
+    /// run starts as many programs at once as the memory that the engine hands out holds at it.
     pub peak_rss_bytes: Option<u64>,
     /// What goes into the store: the inputs that it lacks.
     pub store_bytes: u64,
@@ -332,11 +339,14 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
     let done = Downloads { files: journaled.len() as u64, bytes: journaled.iter().map(|file| file.size).sum() };
     let store_bytes = store_bytes + made.work_bytes;
     let mut cost = PreparedCost { store_bytes, unknown, ..PreparedCost::default() };
+    // A program makes one tile wherever the region is, so its peak holds for any scope.
+    if let Some(newest) = listed.iter().rev().find(|listed| listed.format == producer.format()) {
+        cost.peak_rss_bytes = prepared::manifest(&folder, id, &newest.version)?.and_then(|m| m.cost.peak_rss_bytes);
+    }
     if let Some(newest) = listed.last() {
         let manifest = prepared::manifest(&folder, id, &newest.version)?;
         if let Some(manifest) = manifest.filter(|m| m.scope == scope && m.languages == languages) {
             cost.wall_ms = Some(manifest.cost.wall_ms);
-            cost.peak_rss_bytes = manifest.cost.peak_rss_bytes;
             cost.archive_bytes = Some(newest.bytes.saturating_sub(done.bytes));
         }
     }
@@ -344,7 +354,7 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
     let mut machine = MachineCheck::this(store)?;
     if let Some((peak, memory)) = cost.peak_rss_bytes.zip(machine.memory_bytes).filter(|(peak, memory)| peak > memory) {
         machine.refusals.push(format!(
-            "the last version needed {} of memory, and this machine has {}",
+            "a program of the last version needed {} of memory, and this machine has {}",
             runs::bytes(peak),
             runs::bytes(memory)
         ));
@@ -538,6 +548,11 @@ fn make(context: &Context, home: &Path, planned: Planned, (run, held): (&mut Run
         return Ok(done(listed, 0));
     }
     update_cli::enter_as((run, held), lock, Phase::Build)?;
+    let Some(_prepares) = context.store.try_lock(PREPARES).map_err(|e| Code::Failed.error(e))? else {
+        return Err(Code::Blocked
+            .error("another prepare runs in this store; nothing changed")
+            .fix("Wait for it to end, then run the prepare again: `obc data runs` lists it."));
+    };
     if let Some(abandoned) = &review.abandoned {
         prepared::forget(context.store, id, abandoned)?;
     }
@@ -552,18 +567,21 @@ fn make(context: &Context, home: &Path, planned: Planned, (run, held): (&mut Run
     }
     let start = Instant::now();
     let opening = Opening { root: context.root, store: context.store, http: context.http, sources: &sources, home };
-    let (files, reused, extends, inputs, uploaded, peak_rss_bytes) = {
+    let (files, reused, extends, inputs, uploaded, cost) = {
         let mut job = Job::open(opening, (id, version), scope.clone(), &review.languages, run)?;
         crate::store::write_atomic(&job.state.join("plan.json"), &serde_json::to_vec(&made).expect("plan serializes"))?;
-        job.plan = made;
-        producer.prepare(&mut job).map_err(|e| Code::RunFailed.error(format!("{id}@{version}: {e}")))?;
+        (job.plan, job.peak) = (made, review.cost.peak_rss_bytes);
+        let prepared = producer.prepare(&mut job);
+        // A run that fails or stops adds its time too.
+        let cost = job.spent(start.elapsed().as_millis() as u64);
+        prepared.map_err(|e| Code::RunFailed.error(format!("{id}@{version}: {e}")))?;
         (
             job.files().cloned().collect::<Vec<_>>(),
             job.reused().clone(),
             job.extends().to_vec(),
             job.reads(),
             job.uploaded,
-            job.peak_rss_bytes(),
+            cost?,
         )
     };
     if files.is_empty() {
@@ -586,7 +604,7 @@ fn make(context: &Context, home: &Path, planned: Planned, (run, held): (&mut Run
         attribution: source.attribution.clone(),
         machine: crate::machine(),
         time: crate::date::timestamp(crate::date::now()),
-        cost: prepared::Cost { wall_ms: start.elapsed().as_millis() as u64, peak_rss_bytes },
+        cost,
     };
     let listed = prepared::complete(&folder, &manifest)?;
     prepared::forget(context.store, id, version)?;
@@ -987,6 +1005,33 @@ pub(super) mod tests {
         assert_eq!((listed[0].version.as_str(), &listed[0].manifest_sha256), ("2026-10-01", &sha256_hex(&bytes)));
         assert!(!fixture.store.root().join("prepared/sample").read_dir().unwrap().any(|_| true), "the work is gone");
         assert_eq!(lock::read(&folder).unwrap().unwrap().0, LockFile::Free);
+    }
+
+    #[test]
+    fn one_prepare_of_a_store_runs_at_a_time() {
+        let (fixture, _, _) = setup("prepare-alone");
+        let held = fixture.store.try_lock(PREPARES).unwrap();
+        assert_eq!(prepare(&fixture, "2026-10-01", Asked::default()).unwrap_err().code, Code::Blocked);
+        drop(held);
+        prepare(&fixture, "2026-10-01", Asked::default()).unwrap();
+    }
+
+    #[test]
+    fn a_second_run_of_a_version_adds_its_time_to_the_cost_and_keeps_the_highest_peak() {
+        let (fixture, archive, _) = setup("prepare-cost");
+        write(&fixture.root().join("fail-c.txt"), "");
+        prepare(&fixture, "2026-10-01", Asked::default()).unwrap_err();
+        let kept = fixture.store.root().join("prepared/sample/2026-10-01/state/cost.json");
+        let first: prepared::Cost = serde_json::from_slice(&fs::read(&kept).unwrap()).unwrap();
+        // The failed run as if it had taken an hour and much memory.
+        let first = prepared::Cost { wall_ms: first.wall_ms + 3_600_000, peak_rss_bytes: Some(1 << 50) };
+        fs::write(&kept, serde_json::to_vec(&first).unwrap()).unwrap();
+        fs::remove_file(fixture.root().join("fail-c.txt")).unwrap();
+        prepare(&fixture, "2026-10-02", Asked::default()).unwrap();
+        let folder = prepared::folder(&archive, "sample");
+        let cost = prepared::manifest(&folder, "sample", "2026-10-01").unwrap().unwrap().cost;
+        assert!(cost.wall_ms >= first.wall_ms, "{cost:?}");
+        assert_eq!(cost.peak_rss_bytes, first.peak_rss_bytes);
     }
 
     #[test]

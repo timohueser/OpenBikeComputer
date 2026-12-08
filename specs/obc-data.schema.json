@@ -945,7 +945,7 @@
       "additionalProperties": false,
       "properties": {
         "at_once": {
-          "description": "The most block programs of the `terrain` prepare that read the source at the same time, 4\nwhen it is not set: a service that answers slower under many requests holds fewer slots.",
+          "description": "The most programs of a prepare that ask the source at the same time, 4 when it is not set:\nwhat its provider allows, or fewer for a service that answers slower under many requests.",
           "format": "uint32",
           "minimum": 1,
           "type": [
@@ -2669,7 +2669,7 @@
       "type": "object"
     },
     "PreparedCost": {
-      "description": "Estimates from the newest version in the home; `null` without one.",
+      "description": "Estimates from the newest versions in the home; `null` without one.",
       "properties": {
         "archive_bytes": {
           "description": "What goes into the archive: the files of the version that earlier runs did not move.",
@@ -2681,6 +2681,7 @@
           ]
         },
         "peak_rss_bytes": {
+          "description": "The highest peak of a program of the newest version in the format of the producer: the\nrun starts as many programs at once as the memory that the engine hands out holds at it.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -2702,6 +2703,7 @@
           "type": "array"
         },
         "wall_ms": {
+          "description": "The time of the runs of the newest version, when its scope and languages match.",
           "format": "uint64",
           "minimum": 0,
           "type": [

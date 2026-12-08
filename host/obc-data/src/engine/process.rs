@@ -344,20 +344,20 @@ fn wait(mut child: Child, _: &AtomicBool) -> Result<End, String> {
     Ok((child.wait().map_err(|e| format!("wait for the step: {e}"))?, None, None))
 }
 
-/// The peak resident bytes of this process, or, when that is more, `at_once` times the peak of the
-/// largest child that it waited for: a bound for `at_once` children that run at the same time.
+/// The peak resident bytes of this process, or of the largest child that it waited for when that
+/// is more.
 #[cfg(unix)]
-pub fn peak_rss(at_once: u64) -> Option<u64> {
+pub fn peak_rss() -> Option<u64> {
     let peak = |who| {
         // SAFETY: rusage is plain data, and getrusage fills it.
         let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
         (unsafe { libc::getrusage(who, &mut usage) } == 0).then(|| measure(&usage).1)
     };
-    peak(libc::RUSAGE_SELF).max(peak(libc::RUSAGE_CHILDREN).map(|peak| peak * at_once))
+    peak(libc::RUSAGE_SELF).max(peak(libc::RUSAGE_CHILDREN))
 }
 
 #[cfg(not(unix))]
-pub fn peak_rss(_: u64) -> Option<u64> {
+pub fn peak_rss() -> Option<u64> {
     None
 }
 
