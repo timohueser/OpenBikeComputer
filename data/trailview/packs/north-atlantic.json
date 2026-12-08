@@ -25,18 +25,18 @@
  "ground": {
   "heather": {},
   "heather-bloom": {},
-  "moor-grass": { "on": ["#moor"] },
+  "moor-grass": { "on": ["#moor"], "share": 0.6 },
   "bog-cotton": { "on": ["#moor"] },
-  "bilberry": { "on": ["#moor", "tree"] },
+  "bilberry": { "on": ["#moor", "tree"], "share": 0.06 },
   "bracken": { "off": ["#moor"] },
-  "bog-myrtle": {},
+  "bog-myrtle": { "share": 0.04 },
   "woolly-fringe-moss": { "latin": "Racomitrium lanuginosum", "on": ["moss", "bare"], "height": [0.05, 0.15], "share": 0.4 },
   "soft-rush": { "model": "moor-grass", "latin": "Juncus effusus", "on": ["grass", "wetland"], "off": ["#moor"], "height": [0.5, 1.0], "share": 0.03, "clumped": true },
   "yellow-iris": { "model": "moor-grass", "latin": "Iris pseudacorus", "on": ["wetland", "grass"], "height": [0.6, 1.0], "share": 0.03, "clumped": true },
   "meadow-buttercup": { "model": "alpine-flowers", "latin": "Ranunculus acris", "on": ["grass"], "height": [0.2, 0.5], "share": 0.04, "clumped": true },
   "birds-foot-trefoil": { "model": "alpine-flowers", "latin": "Lotus corniculatus", "on": ["grass"], "height": [0.05, 0.2], "share": 0.03, "clumped": true },
   "thrift": { "model": "alpine-flowers", "latin": "Armeria maritima", "on": ["grass", "bare"], "height": [0.05, 0.2], "share": 0.03, "clumped": true },
-  "foxglove": { "latin": "Digitalis purpurea", "on": ["grass", "shrub"], "height": [0.8, 1.5], "share": 0.02, "clumped": true },
+  "foxglove": { "latin": "Digitalis purpurea", "on": ["shrub"], "height": [0.8, 1.5], "share": 0.01, "clumped": true },
   "marram-grass": { "model": "esparto", "latin": "Ammophila arenaria", "on": ["bare"], "height": [0.5, 1.0], "share": 0.3 }
  },
  "herds": {
