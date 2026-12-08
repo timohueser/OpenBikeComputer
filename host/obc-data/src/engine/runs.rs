@@ -579,10 +579,13 @@ impl Run {
         let steps_stop = AtomicBool::new(false);
         std::thread::scope(|scope| loop {
             // A disk that cannot tell its free bytes fails the run: no step starts.
-            let free = disks.free().unwrap_or_else(|error| {
-                failure.get_or_insert(error);
-                [0, 0]
-            });
+            let free = match pending.is_empty() {
+                true => [0, 0],
+                false => disks.free().unwrap_or_else(|error| {
+                    failure.get_or_insert(error);
+                    [0, 0]
+                }),
+            };
             let (mut i, mut held) = (0, false);
             while failure.is_none() && i < pending.len() {
                 let step = pending[i];
