@@ -618,12 +618,7 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
             Input::Snapshot { source, version, params, files: selected } => {
                 let files = match selection(store, source, version, params, selected)? {
                     Selection::Present(files) => files,
-                    Selection::Lacks(names) => {
-                        return Err(match names.first() {
-                            Some(name) => format!("snapshot {source}@{version} has no file {name}; fetch it first"),
-                            None => format!("the store has no snapshot {source}@{version}; fetch it first"),
-                        })
-                    }
+                    Selection::Lacks(names) => return Err(lacks(store, source, version, names.first())),
                 };
                 let mut names: Vec<_> = files.iter().map(|file| file.name.clone()).collect();
                 names.sort();
@@ -653,7 +648,7 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
         let mut paths = BTreeMap::new();
         // A run takes the objects of a kept step from the target before the step runs.
         for (name, sha256, size) in files {
-            if paths.insert(name.clone(), store.object(&sha256)).is_some() {
+            if paths.insert(name.clone(), store.readable(&sha256, size)?).is_some() {
                 return Err(format!("{} `{}` has two files named {name}", record.kind.label(), record.name));
             }
             bytes_in += size;
@@ -701,6 +696,16 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
     };
     receipt.key = key(&receipt);
     Ok((receipt, request))
+}
+
+/// Why a snapshot input lacks the file `name`, or the whole snapshot without a name. A symbolic-link
+/// object whose archive file is missing names that file.
+fn lacks(store: &Store, source: &str, version: &str, name: Option<&String>) -> String {
+    let Some(name) = name else { return format!("the store has no snapshot {source}@{version}; fetch it first") };
+    let snapshot = store.snapshot(source, version).ok().flatten();
+    let file = snapshot.and_then(|snapshot| snapshot.files.into_iter().find(|file| &file.name == name));
+    let unlinked = file.and_then(|file| store.readable(&file.sha256, file.size).err());
+    unlinked.unwrap_or_else(|| format!("snapshot {source}@{version} has no file {name}; fetch it first"))
 }
 
 /// The receipt of the layer with `key` when the store has it and all of its objects.
@@ -998,7 +1003,7 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     #[test]
     fn obc_data_step() {
         let mut functions =
-            vec![&UPPERCASE, &COUNT, &NAMED, &SEA, &SPLIT, &ONE, &NOTHING, &EXTRA, &LINK, &PEAK, &OPTIONS];
+            vec![&UPPERCASE, &COUNT, &NAMED, &SEA, &SPLIT, &ONE, &NOTHING, &EXTRA, &LINK, &PEAK, &OPTIONS, &PASS];
         functions.extend([&runs::tests::STOPPED, &runs::tests::FIRST_FILE, &plan::tests::LOWER]);
         functions.extend([&changes::tests::PART, &changes::tests::LOUDER]);
         functions.extend(crate::cli::tests::FUNCTIONS);
@@ -1338,6 +1343,28 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         let work = fs::read_dir(fixture.store.root().join("partial")).unwrap();
         let work: Vec<_> = work.map(|entry| entry.unwrap().file_name()).collect();
         assert!(work.iter().all(|name| !name.to_string_lossy().starts_with("layer-")), "{work:?}");
+    }
+
+    #[test]
+    fn a_step_reads_a_symbolic_link_object_through_its_archive_file_until_the_file_changes_size() {
+        let fixture = fixture("engine-linked");
+        let archived = fixture.scratch.0.join("archive/head.txt");
+        write(&archived, "head\n");
+        let object = fixture.store.object(&sha256_hex(b"head\n"));
+        fs::remove_file(&object).unwrap();
+        symlink(&archived, &object).unwrap();
+        let pass = |path: &str| Step {
+            options: json!({ "path": path }),
+            ..step("test/pass", vec![snapshot("head", "1", &[])], path, Run::Rust(&PASS))
+        };
+        let built = fixture.build(&[pass("a.txt")]).unwrap();
+        assert_eq!(fs::read(fixture.store.object(&built[0].receipt.files[0].sha256)).unwrap(), b"head\n");
+
+        write(&archived, "header\n");
+        let err = fixture.build(&[pass("b.txt")]).unwrap_err();
+        let file = archived.display();
+        assert!(err.contains(&format!("the archive file {file} of OBC_DATA_ARCHIVE")), "{err}");
+        assert!(err.contains("has 7 bytes, not 5"), "{err}");
     }
 
     #[test]

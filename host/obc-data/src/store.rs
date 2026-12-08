@@ -191,13 +191,35 @@ impl Store {
         self.root.join("partial").join(name)
     }
 
+    /// The file that a step reads for the object `sha256` of `size` bytes: the object, or the
+    /// archive file that a symbolic-link object names, after one `stat` shows that it has `size`
+    /// bytes. A missing file or another size fails with a message that names it.
+    pub fn readable(&self, sha256: &str, size: u64) -> Result<PathBuf, String> {
+        let object = self.object(sha256);
+        let Ok(file) = fs::read_link(&object) else { return Ok(object) };
+        let why = match fs::metadata(&file) {
+            Ok(metadata) if metadata.len() == size => return Ok(file),
+            Ok(metadata) => format!(
+                "has {} bytes, not {size}: restore it, or delete the object so that the next fetch takes the file again",
+                metadata.len()
+            ),
+            Err(e) => format!("cannot be read ({e}): mount its disk"),
+        };
+        Err(format!(
+            "the archive file {} of OBC_DATA_ARCHIVE, which the object {} links, {why}",
+            file.display(),
+            object.display()
+        ))
+    }
+
     /// The unpacked copy of the archived zip whose SHA-256 is `sha256`.
     pub fn unpacked(&self, sha256: &str) -> PathBuf {
         self.root.join("unpacked").join(sha256)
     }
 
-    /// Move `file`, whose SHA-256 is `sha256`, into the objects and make it read-only. `file` must
-    /// be in the store: a rename on one file system is atomic, so an object is always whole.
+    /// Move `file`, whose SHA-256 is `sha256`, into the objects and make it read-only; a link makes
+    /// its archive file read-only. `file` must be in the store: a rename on one file system is
+    /// atomic, so an object is always whole.
     pub fn insert(&self, file: &Path, sha256: &str) -> Result<PathBuf, String> {
         let object = self.object(sha256);
         if object.is_file() {
@@ -431,6 +453,25 @@ pub struct Requested {
     pub params: Vec<(String, String)>,
     /// File names in the snapshot record of the version.
     pub files: Vec<String>,
+}
+
+/// Make the new part `part` a link of the archive file `file`: a hard link, or a symbolic link to its
+/// absolute path when the hard link fails with `EXDEV` or `EPERM`. A stale part goes first: it can
+/// be a link of an archive file, so nothing writes into it.
+pub fn link_archived(file: &Path, part: &Path) -> std::io::Result<()> {
+    let _ = fs::remove_file(part);
+    match fs::hard_link(file, part) {
+        #[cfg(unix)]
+        Err(e) if matches!(e.raw_os_error(), Some(libc::EXDEV | libc::EPERM)) => {
+            std::os::unix::fs::symlink(std::path::absolute(file)?, part)
+        }
+        linked => linked,
+    }
+}
+
+/// The file that `path` names: the archive file of a symbolic-link object, else `path`.
+pub fn through(path: &Path) -> PathBuf {
+    fs::read_link(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The space that fetches and builds leave free on a disk. Chosen, not measured: room for the
@@ -714,6 +755,29 @@ pub(crate) mod tests {
         }
         assert_eq!(objects[0], objects[1], "the same bytes are one object");
         assert!(fs::metadata(&objects[0]).unwrap().permissions().readonly());
+    }
+
+    #[test]
+    fn an_archive_file_on_another_file_system_is_a_symbolic_link_that_a_step_reads_through() {
+        use std::os::unix::fs::MetadataExt;
+        let scratch = Scratch::new("link-across");
+        let other = Path::new("/dev/shm");
+        let device = |path: &Path| fs::metadata(path).map(|metadata| metadata.dev()).ok();
+        if device(other).is_none_or(|other| Some(other) == device(&scratch.0)) {
+            eprintln!("skipped: /dev/shm is not another file system here");
+            return;
+        }
+        let archived = other.join(format!("obc-data-link-across-{}", std::process::id()));
+        write_atomic(&archived, b"far").unwrap();
+        let store = Store::at(&scratch.0);
+        let part = store.partial("far.archive");
+        create_parent(&part).unwrap();
+        link_archived(&archived, &part).unwrap();
+        let sha256 = sha256_hex(b"far");
+        let object = store.insert(&part, &sha256).unwrap();
+        let linked = (fs::read_link(&object).ok(), store.readable(&sha256, 3));
+        fs::remove_file(&archived).unwrap();
+        assert_eq!(linked, (Some(archived.clone()), Ok(archived)));
     }
 
     #[test]

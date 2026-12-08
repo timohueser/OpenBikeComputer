@@ -27,6 +27,10 @@ so are the versions of a prepared source. A prepared version has no other copy. 
 | `prepared/<id>/` | The versions of the [prepared source](obc-data-prepared.md#prepared-sources) `<id>` |
 | `.partial/<dataset>/` | The unfinished downloads of `archive get`. You can delete it when no `archive get` runs |
 
+A file of the archive is written once. Other bytes replace it only by a new file renamed over it,
+never by a write into it: an object of a [store](obc-data-store.md#links-into-the-archive) can be a
+hard link of it.
+
 A file goes into `mirror/` only after its check: the size, the `ETag` and the MD5 that the listing
 gives, and a `Last-Modified` day that is not after the one of the listing. When the listing gives a modification time, the download preserves it in `mirror/`.
 
@@ -127,7 +131,7 @@ The version of a dataset:
   bucket listing gives the `ETag`: the `ETag` of a `HEAD` is not stable.
 - A URL whose `HEAD` gives no `ETag` and no day, such as the answer that a web service makes for
   each request, is bare: its size checks nothing, and the get downloads it each time. The same
-  bytes keep the entry and its day. Other bytes replace the file in place and have the day of the
+  bytes keep the entry and its day. Other bytes replace the file and have the day of the
   get as `modified`. Other bytes on the day of the entry fail the file and leave the file in place:
   one day names one set of bytes.
 - Before downloading, the get can read a file in place when upstream gives a size or modification
@@ -137,7 +141,7 @@ The version of a dataset:
   hex digits in a bucket listing, which S3 and GCS give for a file of one part, is its MD5.
 - A get never gives a kept file other bytes than the `sha256` that the manifest records in
   `files` or `missing`. A new kept file is read in place for its SHA-256. To
-  replace a kept file, a person puts the new file in place and removes its entry from the
+  replace a kept file, a person moves the new file over it (`mv`) and removes its entry from the
   manifest.
 - A file that the get cannot take keeps its entry of the manifest before while that file is in
   place; else it is in `missing`. The get fails when a file failed.
@@ -177,7 +181,7 @@ that the last get listed and their known bytes, the verified files and their byt
   that cannot be read or has no `version`, or a listed file of another size, gives a warning, and
   the file does not serve. Only a file that the fetch takes, with another SHA-256 than its
   manifest, fails the fetch.
-- The store takes a copy of the file, never a link.
+- The store [links](obc-data-store.md#links-into-the-archive) the file, never copies it.
 - The record of a file keeps the upstream `url`, and its `archive` names the path under the root.
 
 An `http`, `glo30` or `github` fetch looks for the file of each URL that the store does not have,

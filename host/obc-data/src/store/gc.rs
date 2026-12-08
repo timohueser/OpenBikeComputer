@@ -237,7 +237,7 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
     let mut only_named = BTreeMap::<&str, (u64, u64)>::new();
     for prefix in names(&store.root().join("objects"), "")? {
         for sha256 in names(&store.root().join("objects").join(prefix), "")? {
-            let size = fs::metadata(store.object(&sha256)).map_err(|e| format!("object {sha256}: {e}"))?.len();
+            let size = size(&store.object(&sha256))?;
             let root = named.get(sha256.as_str()).filter(|_| !reached.contains(&sha256));
             if let Some(why) = root {
                 let (objects, bytes) = only_named.entry(why).or_default();
@@ -363,7 +363,9 @@ pub fn objects_text(objects: u64) -> String {
 }
 
 fn remove(path: &Path) -> Result<(), String> {
-    // Windows refuses to delete a read-only file.
+    // Windows refuses to delete a read-only file. Elsewhere this is skipped: it would make the
+    // archive file of a linked object writable.
+    #[cfg(windows)]
     if let Ok(metadata) = fs::metadata(path) {
         let mut permissions = metadata.permissions();
         #[allow(clippy::permissions_set_readonly_false)]

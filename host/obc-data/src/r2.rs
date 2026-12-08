@@ -545,8 +545,10 @@ fn refuse_removal_log<'a>(mut keys: impl Iterator<Item = &'a str>) -> Result<(),
 }
 
 /// A local path as rclone must see it: absolute, so that a `:` in it never reads as a remote.
+/// The absolute path of `file`, or of the archive file of a symbolic-link object: rclone uploads no
+/// link.
 fn absolute(file: &Path) -> Result<PathBuf, String> {
-    std::path::absolute(file).map_err(|e| format!("{}: {e}", file.display()))
+    std::path::absolute(crate::store::through(file)).map_err(|e| format!("{}: {e}", file.display()))
 }
 
 /// A key or a prefix inside the bucket: never the root, no empty, `.` or `..` part, and no

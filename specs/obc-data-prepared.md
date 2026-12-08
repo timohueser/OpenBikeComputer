@@ -176,8 +176,10 @@ of the SHA-256>)`; with `--json`, a command gives the whole version.
 
 A step names the files of a version that it reads; an update refuses a step that names none. The
 fetch reads the manifest of the version in the home, and refuses one with another SHA-256. It
-copies only the named files that the store lacks, never as a link, and checks the SHA-256 of each
-against the manifest: a file with other bytes fails the fetch. The record of the version in the
+checks the SHA-256 of each named file that the store lacks against the manifest, and
+[links](obc-data-store.md#links-into-the-archive) it into the store, never copies it: a file with
+other bytes fails the fetch. A file of a version is written once and replaced only by a rename,
+never in place, because a store can hold a hard link of it. The record of the version in the
 store has the manifest and these files, and the `url` of each is its path under the root. When no
 root has the manifest, the fetch refuses (`blocked`), and the fix names `OBC_DATA_ARCHIVE`.
 
