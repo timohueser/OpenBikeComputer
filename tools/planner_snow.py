@@ -856,7 +856,7 @@ def join(files, bounds, seasons, output, credit):
         season, x, y = map(int, re.fullmatch(r"(\d{4})/(\d+)/(\d+)\.pmtiles", name).groups())
         blocks.setdefault((x, y), {})[season] = path
     output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output, prefix=".snow-") as spills:
+    with tempfile.TemporaryDirectory(prefix=".snow-") as spills:
         jobs = [(block, [blocks[block][season] for season in seasons], bounds, f"{spills}/{block[0]}-{block[1]}")
                 for block in sorted(blocks)]
         tiles, tops, opened, hr = {archive: {} for archive in ARCHIVES}, {}, [], False

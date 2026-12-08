@@ -89,8 +89,8 @@ pub struct Plan {
     pub keep_copies: u64,
     /// The size of the objects and the unpacked copies that stay.
     pub keep_bytes: u64,
-    /// The size of `partial/`: unfinished downloads and the work of steps that stopped. A
-    /// collection removes it.
+    /// The size of `partial/` and of the `layer-*` folders of the work folder: unfinished downloads
+    /// and the work of steps that stopped. A collection removes them.
     pub partial_bytes: u64,
     /// The SHA-256 and size of each unpacked copy of an archive file that the archive no longer lists.
     pub unpacked: Vec<(String, u64)>,
@@ -275,11 +275,21 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
         plan.kept.push(Kept { entry, bytes, because: vec![why.into()] });
         (plan.keep_copies, plan.keep_bytes) = (copies, plan.keep_bytes + bytes);
     }
-    for name in names(&store.root().join("partial"), "")? {
-        let path = store.partial(&name);
+    for path in unfinished(store)? {
         plan.partial_bytes += size(&path)?;
     }
     Ok(plan)
+}
+
+/// The entries of `partial/`, and the `layer-*` folders of the work folder.
+fn unfinished(store: &Store) -> Result<Vec<PathBuf>, String> {
+    let mut paths: Vec<PathBuf> =
+        names(&store.root().join("partial"), "")?.iter().map(|name| store.partial(name)).collect();
+    if let Some(work) = store.work_folder() {
+        let layers = names(work, "")?.into_iter().filter(|name| name.starts_with("layer-"));
+        paths.extend(layers.map(|name| work.join(name)));
+    }
+    Ok(paths)
 }
 
 /// The size of the files below `path`, without following links.
@@ -324,8 +334,7 @@ pub fn apply(store: &Store, roots: &Roots, confirmed: &Plan) -> Result<Option<Pl
         fs::remove_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     // No fetch or step writes there while the collection holds the store alone.
-    for name in names(&store.root().join("partial"), "")? {
-        let path = store.partial(&name);
+    for path in unfinished(store)? {
         match fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.is_dir() {
             true => fs::remove_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?,
             false => remove(&path)?,

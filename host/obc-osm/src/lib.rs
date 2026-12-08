@@ -50,7 +50,7 @@ pub fn extract_bbox((w, s, e, n): (i64, i64, i64, i64)) -> [f64; 4] {
 
 #[derive(Debug, Clone)]
 pub struct ExtractRequest {
-    pub output: String,
+    pub output: PathBuf,
     pub bbox: [f64; 4],
 }
 
@@ -58,7 +58,9 @@ pub struct ExtractRequest {
 /// requiring Osmium. Production uses [`OsmiumRunner`].
 pub trait ShardRunner: Sync {
     fn check(&self) -> Result<(), String>;
-    fn split(&self, input: &Path, output_dir: &Path, requests: &[ExtractRequest]) -> Result<(), String>;
+    /// Write the extract of each of `requests` from `input` to its `output`. The run may keep its
+    /// files, such as a config, in the folder `work`, which it creates.
+    fn split(&self, input: &Path, work: &Path, requests: &[ExtractRequest]) -> Result<(), String>;
 }
 
 pub struct OsmiumRunner {
@@ -83,31 +85,30 @@ impl ShardRunner for OsmiumRunner {
         Ok(())
     }
 
-    fn split(&self, input: &Path, output_dir: &Path, requests: &[ExtractRequest]) -> Result<(), String> {
+    fn split(&self, input: &Path, work: &Path, requests: &[ExtractRequest]) -> Result<(), String> {
         #[derive(Serialize)]
         struct Config<'a> {
             extracts: Vec<ConfigExtract<'a>>,
         }
         #[derive(Serialize)]
         struct ConfigExtract<'a> {
-            output: &'a str,
+            output: &'a Path,
             bbox: [f64; 4],
         }
-        std::fs::create_dir_all(output_dir).map_err(|e| format!("{}: {e}", output_dir.display()))?;
+        std::fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
         let config =
             Config { extracts: requests.iter().map(|r| ConfigExtract { output: &r.output, bbox: r.bbox }).collect() };
-        let config_path = output_dir.join("extracts.json");
+        let config_path = work.join("extracts.json");
         let mut text = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
         text.push('\n');
         obc_data::store::write_atomic(&config_path, text.as_bytes())?;
         // `-F pbf`: a planet from the store is an object without a file extension. An extract has
         // no replication header of its input and names no Osmium version, so its bytes change only
-        // with its OSM data.
+        // with its OSM data. Without `--directory`, which Osmium puts before each output, an output
+        // may be on another disk than the config.
         let status = Command::new(&self.binary)
             .args(["extract", "-F", "pbf", "--config"])
             .arg(&config_path)
-            .args(["--directory"])
-            .arg(output_dir)
             .args(["--strategy", "smart", "--set-bounds", "--generator", GENERATOR, "--overwrite", "--verbose"])
             .arg(input)
             .status()
@@ -116,9 +117,8 @@ impl ShardRunner for OsmiumRunner {
             return Err(format!("{} extract failed with {status}", self.binary.display()));
         }
         for request in requests {
-            let path = output_dir.join(&request.output);
-            if !path.is_file() {
-                return Err(format!("{} did not produce {}", self.binary.display(), path.display()));
+            if !request.output.is_file() {
+                return Err(format!("{} did not produce {}", self.binary.display(), request.output.display()));
             }
         }
         Ok(())
@@ -167,7 +167,8 @@ impl OsmiumRunner {
 /// rectangle around the leaves is halved along its longer side, and each half is cut from the
 /// extract of its parent, until each part is one leaf. A smart extract of a parent holds every
 /// object that a leaf in it references, so a leaf has the bytes of a direct extract. The caller
-/// creates `out`. `work` holds the halves while they are cut, and is gone at the end.
+/// creates `out`. `work`, which can be on another disk, holds the halves while they are cut, and is
+/// gone at the end.
 pub fn split(
     runner: &dyn ShardRunner,
     input: &Path,
@@ -199,20 +200,20 @@ impl Split<'_> {
             None => vec![rect],
         };
         let dir = self.work.join(rect.name());
+        // A leaf goes straight to `out`: a rename from `work` could cross disks.
+        let output = |part: &Rect| match part.leaf() {
+            Some(leaf) => self.out.join(leaf.file_name()),
+            None => dir.join(part.file_name()),
+        };
         let requests: Vec<ExtractRequest> =
-            parts.iter().map(|part| ExtractRequest { output: part.file_name(), bbox: part.extract_bbox() }).collect();
+            parts.iter().map(|part| ExtractRequest { output: output(part), bbox: part.extract_bbox() }).collect();
         self.runner.split(input, &dir, &requests)?;
         if owns {
             std::fs::remove_file(input).map_err(|e| format!("{}: {e}", input.display()))?;
         }
-        for part in parts {
-            let file = dir.join(part.file_name());
-            match part.leaf() {
-                Some(leaf) => {
-                    let path = self.out.join(leaf.file_name());
-                    std::fs::rename(&file, &path).map_err(|e| format!("{}: {e}", path.display()))?;
-                }
-                None => self.cut(part, &file, true)?,
+        for (part, request) in parts.into_iter().zip(&requests) {
+            if part.leaf().is_none() {
+                self.cut(part, &request.output, true)?;
             }
         }
         std::fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))
@@ -313,12 +314,12 @@ mod tests {
             Ok(())
         }
 
-        fn split(&self, input: &Path, output_dir: &Path, requests: &[ExtractRequest]) -> Result<(), String> {
+        fn split(&self, input: &Path, work: &Path, requests: &[ExtractRequest]) -> Result<(), String> {
             assert!(input.is_file(), "{} is read before it is deleted", input.display());
             self.runs.lock().unwrap().push(requests.len());
-            std::fs::create_dir_all(output_dir).unwrap();
+            std::fs::create_dir_all(work).unwrap();
             for request in requests {
-                std::fs::write(output_dir.join(&request.output), format!("{:?}", request.bbox)).unwrap();
+                std::fs::write(&request.output, format!("{:?}", request.bbox)).unwrap();
             }
             Ok(())
         }
@@ -419,9 +420,9 @@ mod tests {
             out
         };
         let (before, after) = (cut("base.osm.pbf", "before"), cut("updated.osm.pbf", "after"));
-        let requests: Vec<ExtractRequest> =
-            leaves.iter().map(|leaf| ExtractRequest { output: leaf.file_name(), bbox: leaf.extract_bbox() }).collect();
-        runner.split(&path("base.osm.pbf"), &path("direct"), &requests).unwrap();
+        let direct =
+            |leaf: &LeafId| ExtractRequest { output: path("direct").join(leaf.file_name()), bbox: leaf.extract_bbox() };
+        runner.split(&path("base.osm.pbf"), &path("direct"), &leaves.iter().map(direct).collect::<Vec<_>>()).unwrap();
         let hash = |dir: &Path, leaf: &LeafId| obc_data::store::hash_file(&dir.join(leaf.file_name())).unwrap();
         for leaf in &leaves {
             assert_eq!(hash(&before, leaf), hash(&path("direct"), leaf), "{leaf:?}: split and direct extract");

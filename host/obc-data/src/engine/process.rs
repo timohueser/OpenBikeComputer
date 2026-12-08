@@ -14,6 +14,8 @@ pub struct Usage {
     pub wall_ms: u64,
     pub cpu_ms: Option<u64>,
     pub peak_rss_bytes: Option<u64>,
+    /// The highest size on disk of the files in the work folder of the step.
+    pub work_bytes: Option<u64>,
 }
 
 /// The first argument of the child process that runs a Rust step: `<binary> obc_data_step
@@ -51,10 +53,10 @@ pub(crate) fn panicked(payload: Box<dyn std::any::Any + Send>) -> String {
 }
 
 /// Run the step `run` in a child process in `root`, in a process group of its own, with the request
-/// as JSON on standard input. Its standard output goes to standard error. When `stop` is set, its
-/// process group gets SIGTERM, and the step fails. The CPU time is that of the process and of the
-/// children that it waited for; [`wait`] gives the peak.
-pub fn run(root: &Path, run: &Run, request: &Request, stop: &AtomicBool) -> Result<Usage, String> {
+/// as JSON on standard input and `work` as its `TMPDIR`. Its standard output goes to standard error.
+/// When `stop` is set, its process group gets SIGTERM, and the step fails. The CPU time is that of
+/// the process and of the children that it waited for; [`wait`] gives the peaks.
+pub fn run(root: &Path, run: &Run, request: &Request, work: &Path, stop: &AtomicBool) -> Result<Usage, String> {
     let (mut command, name) = match run {
         Run::Rust(function) => {
             let mut command = Command::new(this_binary()?);
@@ -64,11 +66,9 @@ pub fn run(root: &Path, run: &Run, request: &Request, stop: &AtomicBool) -> Resu
         Run::Command(argv) => (command(root, argv, false)?, argv.join(" ")),
         Run::Python(argv) => (command(root, argv, true)?, argv.join(" ")),
     };
-    // Temporary files go beside the output, on the disk of the store: `/tmp` can be a tmpfs, whose
-    // files take memory that no receipt counts.
-    let temporary = request.output.with_file_name("tmp");
-    std::fs::create_dir_all(&temporary).map_err(|e| format!("{}: {e}", temporary.display()))?;
-    command.env("TMPDIR", &temporary);
+    // Not `/tmp`, which can be a tmpfs, whose files take memory that no receipt counts.
+    std::fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
+    command.env("TMPDIR", work);
     // A step with worker processes sizes its pool from it.
     if let Some(memory) = request.memory_bytes {
         command.env("OBC_DATA_MEMORY_BYTES", memory.to_string());
@@ -110,12 +110,12 @@ pub fn run(root: &Path, run: &Run, request: &Request, stop: &AtomicBool) -> Resu
         Some(Err(e)) if e.kind() != ErrorKind::BrokenPipe => Some(e),
         _ => None,
     };
-    let (status, cpu_ms, peak_rss_bytes) = wait(child, stop)?;
+    let ((status, cpu_ms, peak_rss_bytes), work_bytes) = wait(child, work, stop)?;
     ended(&name, status, errors)?;
     if let Some(e) = unwritten {
         return Err(format!("cannot write the request to `{name}`: {e}"));
     }
-    Ok(Usage { wall_ms: start.elapsed().as_millis() as u64, cpu_ms, peak_rss_bytes })
+    Ok(Usage { wall_ms: start.elapsed().as_millis() as u64, cpu_ms, peak_rss_bytes, work_bytes })
 }
 
 /// The program of this process. On Linux, its image, also when a build replaced its file since.
@@ -225,21 +225,44 @@ fn command(root: &Path, argv: &[String], python: bool) -> Result<Command, String
     Ok(command)
 }
 
-/// Wait for `child`, the leader of the process group of a step, as [`wait_pid`] does. The peak is
-/// the highest [`anonymous`] memory of the group, sampled by [`poll`]; `None` when the step ends
-/// before the first sample. Its `ru_maxrss` would hold the resident set of the engine at the fork.
+/// Wait for `child`, the leader of the process group of a step, as [`wait_pid`] does, and give the
+/// highest [`disk_bytes`] of `work`. The peak is the highest [`anonymous`] memory of the group,
+/// sampled by [`poll`]; `None` when the step ends before the first sample. Its `ru_maxrss` would
+/// hold the resident set of the engine at the fork.
 #[cfg(target_os = "linux")]
-fn wait(child: Child, stop: &AtomicBool) -> Result<End, String> {
+fn wait(child: Child, work: &Path, stop: &AtomicBool) -> Result<(End, Option<u64>), String> {
     let group = child.id();
-    let mut peak = None;
-    let (status, cpu_ms, _) = poll(group, stop, || peak = peak.max(anonymous(group)))?;
-    Ok((status, cpu_ms, peak))
+    let (mut peak, mut work_bytes) = (None, None);
+    let (status, cpu_ms, _) = poll(group, stop, || {
+        peak = peak.max(anonymous(group));
+        work_bytes = work_bytes.max(Some(disk_bytes(work)));
+    })?;
+    Ok(((status, cpu_ms, peak), work_bytes))
 }
 
 /// [`wait_pid`]: the peak is that of the largest process.
 #[cfg(all(unix, not(target_os = "linux")))]
-fn wait(child: Child, stop: &AtomicBool) -> Result<End, String> {
-    wait_pid(child.id(), stop)
+fn wait(child: Child, work: &Path, stop: &AtomicBool) -> Result<(End, Option<u64>), String> {
+    let mut work_bytes = None;
+    let end = poll(child.id(), stop, || work_bytes = work_bytes.max(Some(disk_bytes(work))))?;
+    Ok((end, work_bytes))
+}
+
+/// The bytes on disk of the files below `dir`, without following links. A file that goes during
+/// the walk does not count. The walk takes time in proportion to the files, which the bound of
+/// [`poll`] counts.
+#[cfg(unix)]
+fn disk_bytes(dir: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .map(|entry| match entry.metadata() {
+            Ok(metadata) if metadata.is_dir() => disk_bytes(&entry.path()),
+            Ok(metadata) => metadata.blocks() * 512,
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 /// The anonymous memory, resident or swapped, of the processes of the process group `group`: the
@@ -286,7 +309,8 @@ pub(crate) fn wait_pid(pid: u32, stop: &AtomicBool) -> Result<End, String> {
     poll(pid, stop, || {})
 }
 
-/// How often the engine samples the memory of a step, and when it takes the first sample.
+/// How often the engine samples the memory and the work folder of a step, and when it takes the
+/// first sample.
 pub(super) const SAMPLE: Duration = Duration::from_secs(1);
 
 /// [`wait_pid`], which calls `sample` every [`SAMPLE`] while the child runs, or less often, so that
@@ -340,8 +364,8 @@ pub(crate) fn try_wait_pid(pid: u32) -> Result<Option<End>, String> {
 }
 
 #[cfg(not(unix))]
-fn wait(mut child: Child, _: &AtomicBool) -> Result<End, String> {
-    Ok((child.wait().map_err(|e| format!("wait for the step: {e}"))?, None, None))
+fn wait(mut child: Child, _: &Path, _: &AtomicBool) -> Result<(End, Option<u64>), String> {
+    Ok(((child.wait().map_err(|e| format!("wait for the step: {e}"))?, None, None), None))
 }
 
 /// The peak resident bytes of this process, or, when that is more, `at_once` times the peak of the

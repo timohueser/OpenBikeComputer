@@ -874,7 +874,7 @@ impl Program {
         };
         let (status, cpu_ms, peak_rss_bytes, wall_ms) = waited.map_err(label)?;
         crate::engine::ended(&self.name, status, errors).map_err(label)?;
-        Ok(crate::engine::Usage { wall_ms, cpu_ms, peak_rss_bytes })
+        Ok(crate::engine::Usage { wall_ms, cpu_ms, peak_rss_bytes, work_bytes: None })
     }
 
     fn reap(&mut self) -> Result<(std::process::ExitStatus, Option<u64>, Option<u64>, u64), String> {

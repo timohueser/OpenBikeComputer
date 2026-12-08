@@ -218,6 +218,10 @@ pub struct Receipt {
     /// own. Without it, the peak can be that of the engine, and no estimate reads it.
     #[serde(default)]
     pub own_process: bool,
+    /// The highest size on disk of the files in the `TMPDIR` of the step, sampled with
+    /// `peak_rss_bytes`.
+    #[serde(default)]
+    pub work_bytes: Option<u64>,
     pub bytes_in: u64,
     pub bytes_out: u64,
     pub metrics: BTreeMap<String, Value>,
@@ -694,6 +698,7 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
         cpu_ms: None,
         peak_rss_bytes: None,
         own_process: false,
+        work_bytes: None,
         bytes_in,
         bytes_out: 0,
         metrics: BTreeMap::new(),
@@ -735,12 +740,13 @@ fn build_step(
         stored.inputs = receipt.inputs.clone();
         return Ok(Built { receipt: stored, reused: true, kept: None });
     }
-    let work = store.partial(&format!("layer-{}", receipt.key));
-    request.output = work.join("output");
-    request.metrics = work.join("metrics.json");
+    let (folder, work) = (store.partial(&format!("layer-{}", receipt.key)), store.work(&receipt.key));
+    request.output = folder.join("output");
+    request.metrics = folder.join("metrics.json");
+    remove_dir(&folder)?;
     remove_dir(&work)?;
-    let result = execute(store, root, step, &request, &mut receipt, stop);
-    let removed = remove_dir(&work);
+    let result = execute(store, root, step, &request, &work, &mut receipt, stop);
+    let removed = remove_dir(&folder).and(remove_dir(&work));
     result?;
     removed?;
     store.put_layer(&receipt)?;
@@ -753,11 +759,12 @@ fn execute(
     root: &Path,
     step: &Step,
     request: &Request,
+    work: &Path,
     receipt: &mut Receipt,
     stop: &AtomicBool,
 ) -> Result<(), String> {
     fs::create_dir_all(&request.output).map_err(|e| format!("{}: {e}", request.output.display()))?;
-    let usage = process::run(root, &step.run, request, stop)?;
+    let usage = process::run(root, &step.run, request, work, stop)?;
     receipt.files = collect(store, &request.output, &step.outputs)?;
     receipt.metrics = match fs::read_to_string(&request.metrics) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("the metrics are not a JSON object: {e}"))?,
@@ -770,6 +777,7 @@ fn execute(
     receipt.wall_ms = usage.wall_ms;
     receipt.cpu_ms = usage.cpu_ms;
     receipt.peak_rss_bytes = usage.peak_rss_bytes;
+    receipt.work_bytes = usage.work_bytes;
     receipt.own_process = true;
     Ok(())
 }
@@ -1188,18 +1196,28 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         assert!(built.iter().all(|built| built.receipt.cpu_ms.is_some()));
     }
 
+    /// Holds a temporary file of 64 MiB for 4 s, past the next sample, and writes its folder.
+    const SPOOL: &str = "import json, os, sys, tempfile, time\nrequest = json.load(sys.stdin)\n\
+                         with tempfile.NamedTemporaryFile() as spool:\n    \
+                         spool.write(b'x' * (64 << 20))\n    spool.flush()\n    os.fsync(spool.fileno())\n    \
+                         time.sleep(4)\n    \
+                         open(os.path.join(request['output'], 'temp.txt'), 'w').write(os.path.dirname(spool.name))\n";
+
     #[test]
-    fn a_program_writes_its_temporary_files_in_the_work_of_its_step() {
-        let fixture = fixture("engine-temporary");
-        let script = "import json, os, sys, tempfile\nrequest = json.load(sys.stdin)\n\
-                      with tempfile.NamedTemporaryFile() as spool:\n    \
-                      open(os.path.join(request['output'], 'temp.txt'), 'w').write(os.path.dirname(spool.name))\n";
-        write(&fixture.root().join("temp.py"), script);
-        let temp = step("test/temp", Vec::new(), "temp.txt", Run::Command(vec!["python3".into(), "temp.py".into()]));
-        let receipt = &fixture.build(&[temp]).unwrap()[0].receipt;
+    fn a_program_writes_its_temporary_files_in_the_work_folder_and_the_receipt_has_their_peak() {
+        let mut fixture = fixture("engine-temporary");
+        let work = fixture.scratch.0.join("work");
+        fixture.store = Store::at(fixture.scratch.0.join("store")).with_work(Some(work.clone()));
+        write(&fixture.root().join("spool.py"), SPOOL);
+        let spool = step("test/spool", Vec::new(), "temp.txt", Run::Command(vec!["python3".into(), "spool.py".into()]));
+        let receipt = &fixture.build(&[spool]).unwrap()[0].receipt;
         let used = fs::read_to_string(fixture.store.object(&receipt.files[0].sha256)).unwrap();
-        assert_eq!(Path::new(&used), fixture.store.partial(&format!("layer-{}", receipt.key)).join("tmp"));
-        assert!(!Path::new(&used).exists(), "the engine removes it with the work of the step");
+        assert_eq!(Path::new(&used), work.join(format!("layer-{}", receipt.key)));
+        assert!(!Path::new(&used).exists(), "the engine removes it when the step ends");
+        if cfg!(unix) {
+            let bytes = receipt.work_bytes.unwrap();
+            assert!((64 << 20..65 << 20).contains(&bytes), "{bytes}");
+        }
     }
 
     #[test]

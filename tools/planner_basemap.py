@@ -45,7 +45,7 @@ def step(request):
     inputs = {name: one(step_request.files(request, source), source) for source, name in SOURCES.items()}
     osm = one(request["layers"]["planner/osm/bounds"], "planner/osm/bounds")
     # Upstream downloads QRank and PGF even without --download when their paths are absent.
-    with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         (work / "data").mkdir()
         step_request.view(inputs, work / "data/sources")

@@ -13,6 +13,11 @@ sources.
 ## Store
 
 The store is the directory in `OBC_DATA_STORE`, or else `~/.cache/openbikecomputer/store/`.
+The work folder is the directory in `OBC_DATA_WORK`, such as a folder on a fast disk beside a
+store on a large one. It holds `layer-<key>/`, the `TMPDIR` of each step that runs (see
+[the step contract](obc-data-layers.md#the-step-contract)). Without it, a step works in `tmp/` of
+its folder in `partial/`. One store uses a work folder: a collection of the store deletes its
+`layer-*` folders.
 
 | Path | Holds |
 | --- | --- |
@@ -99,7 +104,7 @@ set to the file's. A store whose file system cannot keep that time fails the fet
 
 `obc data clean` shows one plan. With `--apply`, it asks once, as [Errors](obc-data-cli.md#errors) says, and
 then collects. If the snapshots, objects or unpacked copies to remove change, or the size of
-`partial/` changes, it deletes nothing. A receipt that the command cannot read, such as one
+`partial/` and of the `layer-*` folders of the work folder changes, it deletes nothing. A receipt that the command cannot read, such as one
 that a newer `obc data` wrote, stops the collection. For reuse, such a receipt is absent and
 its step builds again.
 
@@ -142,12 +147,13 @@ reached snapshot record, with the reasons: `served by TARGET, …`, `newest of t
 Then one entry for each kind of root that names objects that no reached record or layer has:
 `release` or `fixture`. Then one entry for the unpacked copies that stay: `in the archive` or
 `archive not read`. The size of an entry is the size of its files, and the plan gives the size
-of `partial/`. The collection takes the store lock alone, or refuses to start while a run or a
-fetch holds it. A run holds it until it finishes; a run of `serve` does not hold it. A collection
-deletes each snapshot record, each object and each unpacked copy that is not reached, and empties
-`partial/`. It deletes the `.complete` of a copy first, so a stopped collection leaves no damaged
-copy that is marked whole. An object that is a link loses the link, never its archive file; the
-plan counts a symbolic link by its own size. Receipts and upstream checks stay. A clean that cannot read a target
+of `partial/` and of the `layer-*` folders of the work folder. The collection takes the store lock
+alone, or refuses to start while a run or a fetch holds it. A run holds it until it finishes; a
+run of `serve` does not hold it. A collection deletes each snapshot record, each object and each unpacked copy that is not reached, empties
+`partial/` and deletes the `layer-*` folders of the work folder. It deletes the `.complete` of a
+copy first, so a stopped collection leaves no damaged copy that is marked whole. An object that is
+a link loses the link, never its archive file; the plan counts a symbolic link by its own size.
+Receipts and upstream checks stay. A clean that cannot read a target
 deletes nothing.
 
 ## Fetch

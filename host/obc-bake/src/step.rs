@@ -42,9 +42,15 @@ pub fn map(request: &Request) -> Result<(), String> {
         Some(dir)
     };
     let progress = Progress::new(CancelToken::new(), |_, line| eprintln!("{line}"));
+    // The cells go beside the output, which takes them by a rename; the encoded levels are work.
     let tree = request.output.with_file_name("cut");
-    let mut opts =
-        CutOptions { terrain: terrain.clone(), source_extent: Some(job.leaf.square()), ..CutOptions::default() };
+    let work = tempfile::tempdir().map_err(|e| format!("a work folder: {e}"))?;
+    let mut opts = CutOptions {
+        terrain: terrain.clone(),
+        source_extent: Some(job.leaf.square()),
+        spill: Some(work.path().join("levels")),
+        ..CutOptions::default()
+    };
     let mut cut = |ingested: &Ingested, ways: &[RoutableWay], bands: &[&(Band, Vec<CellId>)]| {
         if bands.is_empty() {
             return Ok(Vec::new());

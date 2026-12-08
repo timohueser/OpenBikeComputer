@@ -51,6 +51,8 @@ pub struct Store {
     root: PathBuf,
     /// The target whose client files fill an object that the store lacks: a store is a cache.
     remote: Option<crate::target::Target>,
+    /// The work folder (`OBC_DATA_WORK`), which holds the `TMPDIR` of each step.
+    work: Option<PathBuf>,
 }
 
 const STORE_LOCK: &str = "store";
@@ -91,18 +93,20 @@ impl Drop for Lock {
 }
 
 impl Store {
-    /// The store at `OBC_DATA_STORE`, or else at `~/.cache/openbikecomputer/store`.
+    /// The store at `OBC_DATA_STORE`, or else at `~/.cache/openbikecomputer/store`, with the work
+    /// folder at `OBC_DATA_WORK`.
     pub fn open() -> Result<Self, Refused> {
-        match std::env::var_os("OBC_DATA_STORE").filter(|dir| !dir.is_empty()) {
-            Some(dir) => Self::open_at(dir),
+        let store = match std::env::var_os("OBC_DATA_STORE").filter(|dir| !dir.is_empty()) {
+            Some(dir) => Self::open_at(dir)?,
             None => {
                 let home = std::env::var_os("HOME").ok_or_else(|| Refused {
                     message: "HOME is not set".into(),
                     fix: "Set OBC_DATA_STORE to the directory of the store.".into(),
                 })?;
-                Self::open_at(Path::new(&home).join(".cache/openbikecomputer/store"))
+                Self::open_at(Path::new(&home).join(".cache/openbikecomputer/store"))?
             }
-        }
+        };
+        Ok(store.with_work(std::env::var_os("OBC_DATA_WORK").filter(|dir| !dir.is_empty()).map(PathBuf::from)))
     }
 
     /// The store at `root`, when its `layout` is [`LAYOUT`]. An empty or new store gets the file.
@@ -156,12 +160,17 @@ impl Store {
     }
 
     pub fn at(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into(), remote: None }
+        Self { root: root.into(), remote: None, work: None }
+    }
+
+    /// This store, whose steps work in `work`, or else in `partial/`.
+    pub fn with_work(self, work: Option<PathBuf>) -> Self {
+        Self { work, ..self }
     }
 
     /// This store, which takes an object that it lacks from `objects/` of `target`.
     pub fn reading(&self, target: &crate::target::Target) -> Self {
-        Self { root: self.root.clone(), remote: Some(target.clone()) }
+        Self { root: self.root.clone(), remote: Some(target.clone()), work: self.work.clone() }
     }
 
     /// The object `sha256`, downloaded from the target of [`Store::reading`] when the store lacks
@@ -195,6 +204,20 @@ impl Store {
     /// modification time holds. Else a fetch links the file and reads its SHA-256 again.
     pub fn has(&self, sha256: &str) -> bool {
         held(&self.object(sha256))
+    }
+
+    /// The work folder, when the store has one.
+    pub fn work_folder(&self) -> Option<&Path> {
+        self.work.as_deref()
+    }
+
+    /// The `TMPDIR` of the step of the layer `key`: in the work folder, or else beside the output
+    /// of the step in `partial/`.
+    pub fn work(&self, key: &str) -> PathBuf {
+        match &self.work {
+            Some(work) => work.join(format!("layer-{key}")),
+            None => self.partial(&format!("layer-{key}")).join("tmp"),
+        }
     }
 
     /// The unpacked copy of the archived zip whose SHA-256 is `sha256`.
