@@ -218,8 +218,8 @@ pub struct Receipt {
     /// own. Without it, the peak can be that of the engine, and no estimate reads it.
     #[serde(default)]
     pub own_process: bool,
-    /// The highest size on disk of the files in the `TMPDIR` of the step, sampled with
-    /// `peak_rss_bytes` and when the step ends.
+    /// The highest size on disk of the files in the `TMPDIR` of the step, sampled while it runs and
+    /// when it ends.
     #[serde(default)]
     pub work_bytes: Option<u64>,
     pub bytes_in: u64,
@@ -1235,15 +1235,12 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
 
     #[test]
     fn a_program_writes_its_temporary_files_in_the_work_folder_and_the_receipt_has_their_size() {
-        let mut fixture = fixture("engine-temporary");
-        let work = fixture.scratch.0.join("work");
-        fixture.store = Store::at(fixture.scratch.0.join("store")).with_work(Some(work.clone()));
+        let fixture = fixture("engine-temporary");
         write(&fixture.root().join("spool.py"), SPOOL);
         let spool = step("test/spool", Vec::new(), "temp.txt", Run::Command(vec!["python3".into(), "spool.py".into()]));
         let receipt = &fixture.build(&[spool]).unwrap()[0].receipt;
         let used = fs::read_to_string(fixture.store.object(&receipt.files[0].sha256)).unwrap();
         assert_eq!(Path::new(&used), fixture.store.work(&receipt.key));
-        assert!(Path::new(&used).starts_with(&work), "{used}");
         assert!(!Path::new(&used).exists(), "the engine removes it when the step ends");
         if cfg!(unix) {
             let bytes = receipt.work_bytes.unwrap();

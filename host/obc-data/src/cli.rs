@@ -126,8 +126,8 @@ enum Command {
     Serve(serve_cli::ServeArgs),
     /// The runs in the store, newest first; with RUN, its steps.
     Runs(runs_cli::Runs),
-    /// Clean the local store: delete what no release of a target reaches, empty `partial/`, and delete
-    /// the `layer-*` folders of the work folder.
+    /// Clean the local store: delete what no release of a target reaches, and empty `partial/` and
+    /// the work folder.
     /// Shows the plan; `--apply` asks, then cleans.
     Clean {
         #[arg(long)]
@@ -360,9 +360,10 @@ fn clean_text(store: &Store, plan: &CleanPlan) -> String {
         text += &format!("  unpacked/{sha256}: its archive file is no longer listed, {}\n", bytes(*size));
     }
     if gc.partial_bytes > 0 {
-        let place =
-            store.work_folder().map_or("partial/".into(), |work| format!("partial/ and {}/layer-*", work.display()));
-        text += &format!("  {place}: unfinished downloads and stopped steps, {}\n", bytes(gc.partial_bytes));
+        text += &format!(
+            "  partial/ and the work folder: unfinished downloads and stopped steps, {}\n",
+            bytes(gc.partial_bytes)
+        );
     }
     let copies = match gc.keep_copies {
         0 => String::new(),

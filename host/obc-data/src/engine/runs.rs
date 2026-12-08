@@ -924,7 +924,7 @@ struct Disks<'a> {
 
 impl<'a> Disks<'a> {
     fn of(store: &'a Store) -> Self {
-        Self { store: store.root(), work: store.work_folder().filter(|work| !same_disk(store.root(), work)) }
+        Self { store: store.root(), work: Some(store.work_folder()).filter(|work| !same_disk(store.root(), work)) }
     }
 
     /// The bytes that a step with `estimate` writes on each disk.
@@ -939,15 +939,8 @@ impl<'a> Disks<'a> {
 
     /// The free bytes of each disk; `u64::MAX` where the system does not tell.
     fn free(&self) -> [u64; 2] {
-        #[cfg(test)]
-        if let Some(free) = tests::FREE.get() {
-            return [free, self.work.map_or(u64::MAX, |_| free)];
-        }
-        let free = |folder: Option<&Path>| {
-            let free = folder.and_then(|folder| crate::store::free_bytes(folder).ok().flatten());
-            free.map_or(u64::MAX, |(_, free)| free)
-        };
-        [free(Some(self.store)), free(self.work)]
+        let free = |folder: &Path| crate::store::free_bytes(folder).ok().flatten().map_or(u64::MAX, |(_, free)| free);
+        [free(self.store), self.work.map_or(u64::MAX, free)]
     }
 
     /// The disk whose `free` bytes cannot take `need` beside `taken` and keep [`RESERVE`] free.
@@ -1599,11 +1592,6 @@ pub(crate) mod tests {
     use crate::engine::{Function, Input, Request, Run as StepRun};
     use crate::store::Requested;
 
-    thread_local! {
-        /// The free bytes of each disk in a test, in place of those that other writers change.
-        pub(super) static FREE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
-    }
-
     /// The log of run `id`, without the time of each line.
     fn logged(store: &Store, id: &str) -> Vec<String> {
         let text = std::fs::read_to_string(store.run(id).join(LOG)).unwrap();
@@ -2062,13 +2050,11 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
 
     #[test]
     fn a_step_that_does_not_fit_on_the_disk_waits_for_the_steps_that_run_and_alone_fails_the_run() {
-        let mut fixture = fixture("runs-disk");
-        let scratch = fixture.scratch.0.clone();
-        fixture.store = Store::at(scratch.join("store")).with_work(Some(scratch.join("work")));
-        let free = 100 << 30;
-        FREE.set(Some(free));
-        // Two thirds of the room each: one fits, and two do not.
-        let part = (free - RESERVE) / 3 * 2;
+        let fixture = fixture("runs-disk");
+        let Some((_, free)) = crate::store::free_bytes(fixture.store.root()).unwrap() else { return };
+        // Two thirds of the room each: one fits, and two do not, while the free bytes change by less
+        // than a third of the room.
+        let part = free.saturating_sub(RESERVE) / 3 * 2;
         let nothing = estimate(0, None).unwrap();
         let (output, work) = (Estimate { bytes_out: part, ..nothing }, Estimate { work_bytes: part, ..nothing });
         let spans = spans(&fixture, &[("a", Some(output)), ("b", Some(work))], 1 << 40, 0.0);
@@ -2078,11 +2064,11 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
         let c = step("test/c", vec![snapshot("head", "1", &[])], "out.txt", StepRun::Command(argv));
         let mut plan = fixture.plan(std::slice::from_ref(&c)).unwrap();
         for build in plan.groups.iter_mut().flat_map(|group| &mut group.builds) {
-            build.estimate = Some(Estimate { work_bytes: free * 2, ..nothing });
+            build.estimate = Some(Estimate { work_bytes: free.saturating_mul(2), ..nothing });
         }
         let failed = fixture.run(&[c], &plan, Limits::machine()).unwrap_err();
         let expected =
-            format!("step `test/c`: it needs {} on the disk of {}", bytes(free * 2), scratch.join("store").display());
+            format!("step `test/c`: it needs {} on the disk of {}", bytes(free * 2), fixture.store.root().display());
         assert!(failed.starts_with(&expected), "{failed}");
         assert!(!fixture.root().join("started/test-c").exists(), "it fails before it starts");
     }

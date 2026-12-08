@@ -18,9 +18,7 @@ A product is a set of steps that makes part of a release, such as `planner` or `
 commands of `host/obc-data`. The `obc-data-plumbing` binary of `host/obc-data` has the same
 commands without products, for scripts that use R2. Each step name starts with `<product>/`. A
 product can list a step of another product, such as the landmark content that the planner search
-reads; both products declare it the same. A step writes its work files in `TMPDIR`, and on the
-disk of `output` only its output and links to its inputs, as
-[the step contract](obc-data-layers.md#the-step-contract) says.
+reads; both products declare it the same.
 
 A product gives its steps for the settings of a target, the versions of [Versions](obc-data-layers.md#versions),
 its regions and the store. When the step list depends on a snapshot that the store does not have,

@@ -89,8 +89,8 @@ pub struct Plan {
     pub keep_copies: u64,
     /// The size of the objects and the unpacked copies that stay.
     pub keep_bytes: u64,
-    /// The size on disk of `partial/` and of the `layer-*` folders of the work folder: unfinished
-    /// downloads and the work of steps that stopped. A collection removes them.
+    /// The size on disk of `partial/` and of the work folder: unfinished downloads and the work of
+    /// steps that stopped. A collection removes them.
     pub partial_bytes: u64,
     /// The SHA-256 and size of each unpacked copy of an archive file that the archive no longer lists.
     pub unpacked: Vec<(String, u64)>,
@@ -279,13 +279,11 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
     Ok(plan)
 }
 
-/// The entries of `partial/`, and the `layer-*` folders of the work folder.
+/// The entries of `partial/` and of the work folder.
 fn unfinished(store: &Store) -> Result<Vec<PathBuf>, String> {
-    let mut paths: Vec<PathBuf> =
-        names(&store.root().join("partial"), "")?.iter().map(|name| store.partial(name)).collect();
-    if let Some(work) = store.work_folder() {
-        let layers = names(work, "")?.into_iter().filter(|name| name.starts_with("layer-"));
-        paths.extend(layers.map(|name| work.join(name)));
+    let mut paths = Vec::new();
+    for folder in [store.root().join("partial").as_path(), store.work_folder()] {
+        paths.extend(names(folder, "")?.into_iter().map(|name| folder.join(name)));
     }
     Ok(paths)
 }
@@ -701,7 +699,7 @@ mod tests {
         let scratch = Scratch::new("gc-work");
         let [a, b] = ["a", "b"].map(|name| {
             fs::create_dir_all(scratch.0.join(name)).unwrap();
-            Store::at(scratch.0.join(name)).with_work(Some(scratch.0.join("work")))
+            Store::at(scratch.0.join(name)).with_work(scratch.0.join("work"))
         });
         for store in [&a, &b] {
             fs::create_dir_all(store.work("key")).unwrap();

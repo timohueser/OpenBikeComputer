@@ -51,8 +51,8 @@ pub struct Store {
     root: PathBuf,
     /// The target whose client files fill an object that the store lacks: a store is a cache.
     remote: Option<crate::target::Target>,
-    /// The work folder (`OBC_DATA_WORK`), which holds the `TMPDIR` of each step.
-    work: Option<PathBuf>,
+    /// The work folder, which holds the `TMPDIR` of each step.
+    work: PathBuf,
 }
 
 const STORE_LOCK: &str = "store";
@@ -106,7 +106,10 @@ impl Store {
                 Self::open_at(Path::new(&home).join(".cache/openbikecomputer/store"))?
             }
         };
-        Ok(store.with_work(std::env::var_os("OBC_DATA_WORK").filter(|dir| !dir.is_empty()).map(PathBuf::from)))
+        Ok(match std::env::var_os("OBC_DATA_WORK").filter(|dir| !dir.is_empty()) {
+            Some(work) => store.with_work(work.into()),
+            None => store,
+        })
     }
 
     /// The store at `root`, when its `layout` is [`LAYOUT`]. An empty or new store gets the file.
@@ -160,19 +163,18 @@ impl Store {
     }
 
     pub fn at(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into(), remote: None, work: None }
+        let root = root.into();
+        Self { work: root.join("work"), root, remote: None }
     }
 
-    /// This store, whose steps work in its own folder of `work`, or else in `partial/`. The folder
-    /// is named by the SHA-256 of the canonical path of the store, so that stores that share `work`
-    /// never touch the work of another. A relative `work` counts from the working directory.
-    pub fn with_work(self, work: Option<PathBuf>) -> Self {
+    /// This store, whose steps work in a folder of its own in `work` rather than in `work/` of the
+    /// store. The folder is named by the SHA-256 of the canonical path of the store, so that stores
+    /// that share `work` never touch the work of another. A relative `work` counts from the working
+    /// directory.
+    pub fn with_work(self, work: PathBuf) -> Self {
         let root = fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone());
-        let own = |work: PathBuf| {
-            let work = std::path::absolute(&work).unwrap_or(work);
-            work.join(&sha256_hex(root.as_os_str().as_encoded_bytes())[..12])
-        };
-        Self { work: work.map(own), ..self }
+        let work = std::path::absolute(&work).unwrap_or(work);
+        Self { work: work.join(&sha256_hex(root.as_os_str().as_encoded_bytes())[..12]), ..self }
     }
 
     /// This store, which takes an object that it lacks from `objects/` of `target`.
@@ -213,18 +215,14 @@ impl Store {
         held(&self.object(sha256))
     }
 
-    /// The own folder of the store in the work folder, when it has one.
-    pub fn work_folder(&self) -> Option<&Path> {
-        self.work.as_deref()
+    /// The work folder of the store.
+    pub fn work_folder(&self) -> &Path {
+        &self.work
     }
 
-    /// The `TMPDIR` of the step of the layer `key`: in the work folder, or else beside the output
-    /// of the step in `partial/`.
+    /// The `TMPDIR` of the step of the layer `key`.
     pub fn work(&self, key: &str) -> PathBuf {
-        match &self.work {
-            Some(work) => work.join(format!("layer-{key}")),
-            None => self.partial(&format!("layer-{key}")).join("tmp"),
-        }
+        self.work.join(format!("layer-{key}"))
     }
 
     /// The unpacked copy of the archived zip whose SHA-256 is `sha256`.

@@ -122,13 +122,12 @@ standard error go to the standard error of the engine. Exit status 0 is success.
 function fails, its child process writes the error as the last line of standard error and exits
 with 1. The objects are read-only. While a step runs, `output` and `metrics` are in
 `partial/layer-<key>/`; the engine removes that directory when the step ends, also when it fails.
-`TMPDIR` of a step is an empty directory: `layer-<key>/` of the
-[work folder](obc-data-store.md#store), or else `tmp` beside `output`, where a step makes no other
-file with that name. The engine removes it when the step ends. A step writes its work files there.
-A file that it renames into `output` at the end is made on the disk of `output`, and so is a
-directory of links to its inputs. A program puts no socket in `TMPDIR`: its path can be longer
-than the 108 bytes of a socket path. A failed step writes no receipt. A declared directory may be
-empty when the step creates it. A declared output that does not exist is an error.
+`TMPDIR` of a step is the empty directory `layer-<key>/` of the
+[work folder](obc-data-store.md#store), which the engine removes too. A step writes its work files
+there. A file that it renames into `output` at the end is made on the disk of `output`, and so is
+a directory of hard links to its inputs. A program puts no socket in `TMPDIR`: its path can be
+longer than the 108 bytes of a socket path. A failed step writes no receipt. A declared directory
+may be empty when the step creates it. A declared output that does not exist is an error.
 
 For an input object that is a symbolic link into the archive (see
 [Links into the archive](obc-data-store.md#links-into-the-archive)), the request gives the path of
@@ -156,8 +155,7 @@ Java starts, and passes `--download=false`.
 
 For a tool that reads a directory, `engine::view` in Rust and `view` of `tools/step_request.py`
 in Python make a new directory with one symbolic link per file of an input, to its object. A
-step makes it beside `output`, in `partial/layer-<key>/`, which the engine removes when the step
-ends.
+step makes it in `TMPDIR` or beside `output`; the engine removes both when the step ends.
 
 ## Receipt
 
@@ -207,18 +205,17 @@ the plan that it comes from.
 | `fetches` | One per version and `params`: `source`, `version`, `params` (`[[NAME, VALUE], …]`), `files` and `bytes`. `files` are the names of the files that the store lacks. `[]` means that the store cannot name them, and the fetch gets every file that it gives |
 | `builds` | In dependency order: `step`, `recipe` (see [Keys](#keys)), `key` (`null` while the step waits for a fetch or another build), `estimate`, `again`: whether the step builds also when the store has its key, and `built`: when the store has the layer of its key, the time of that build, else `null` |
 
-The estimate of a build is `wall_ms`, `bytes_out`, `work_bytes` (`0` for `null`), `client_bytes`
-(the size of the files that a client reads) and `peak_rss_bytes` of the newest receipt, by
-`built`, of the same step with the same options. Without one, it is the `cost` of the output of
-the step in the serving release with the same options, with a `work_bytes` of `0`, else the newest
-receipt of the step, else that `cost` with other options, or `null`. Its `peak_rss_bytes` is
-`null` unless it comes from a receipt with `own_process`. A receipt with `own_process`, a
-`peak_rss_bytes` of `null` and a `wall_ms` under 1.1 seconds ended before the first sample, which
-comes a second after the start; `wall_ms` also counts the start of the process. It gives 512 MiB,
-the part that a step without a peak reserves for its process.
+The estimate of a build is `wall_ms`, `bytes_out`, `work_bytes` (`0` for `null`), `client_bytes` (the size of the files that a
+client reads) and `peak_rss_bytes` of the newest receipt, by `built`, of the same step with the same
+options. Without one, it is the `cost` of the output of the step in the serving release with the
+same options, with a `work_bytes` of `0`, else the newest receipt of the step, else that `cost` with other options, or
+`null`. Its `peak_rss_bytes` is `null` unless it comes from a receipt with `own_process`. A receipt
+with `own_process`, a `peak_rss_bytes` of `null` and a `wall_ms` under 1.1 seconds ended before the
+first sample, which comes a second after the start; `wall_ms` also counts the start of the process.
+It gives 512 MiB, the part that a step without a peak reserves for its process.
 An estimate from a receipt or a cost with other options than the step, such as another region, is
-a guess (`guess`). It scales `wall_ms`, `bytes_out`, `work_bytes` and `client_bytes` by the input
-size of the step against theirs: the input bytes (`bytes_in`) when the store has every input of the step and
+a guess (`guess`). It scales `wall_ms`, `bytes_out`, `work_bytes` and `client_bytes` by the input size of the
+step against theirs: the input bytes (`bytes_in`) when the store has every input of the step and
 the receipt read some, else the area of the option `bounds` (`[west, south, east, north]` in
 degrees, on a sphere) when both have it, else not at all. Its `peak_rss_bytes` does not scale.
 
