@@ -101,12 +101,12 @@
    },
    "pasture": {
     "colour": {
-     "winter": "#8a8c62",
-     "spring": "#8e9a5a",
-     "summer": "#a49864",
-     "autumn": "#a29466"
+     "winter": "#868a5e",
+     "spring": "#8a9656",
+     "summer": "#8a7c4a",
+     "autumn": "#94845a"
     },
-    "satellite": 0.4,
+    "satellite": 0.3,
     "mosaic": 0.5
    }
   },
