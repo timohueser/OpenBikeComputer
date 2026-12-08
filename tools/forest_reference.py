@@ -245,18 +245,11 @@ def tile_origin(x, y):
     return x * SIZE * CELL - WORLD / 2, WORLD / 2 - y * SIZE * CELL
 
 
-def http(url, delays=(5, 30, 120, 600)):
-    """The body of `url`. The waits ride out an outage of a service of minutes, as one failed tile
-    ends the whole prepare."""
-    for delay in (*delays, None):
-        try:
-            request = urllib.request.Request(url, headers={"User-Agent": "openbikecomputer"})
-            with urllib.request.urlopen(request, timeout=120) as response:
-                return response.read()
-        except OSError:
-            if delay is None:
-                raise
-            time.sleep(delay)
+def http(url):
+    """The body of `url`."""
+    request = urllib.request.Request(url, headers={"User-Agent": "openbikecomputer"})
+    with urllib.request.urlopen(request, timeout=120) as response:
+        return response.read()
 
 
 def vhm_years():
@@ -288,26 +281,20 @@ def leaf_type(x, y):
     classes = np.full((side, side), 255, np.uint8)
 
     def read(name):
-        """The classes of tile `name` on the grid, or None where CLMS publishes none. The waits
-        ride out a refused connection, which the GDAL retries do not cover."""
+        """The classes of tile `name` on the grid, or None where CLMS publishes none."""
         if name in ABSENT:
             return None
-        for delay in (5, 30, 120, 600, None):
-            try:
-                with rasterio.open(DLT.format(name=name)) as source, WarpedVRT(source, **grid) as warped:
-                    return warped.read(1)
-            except RasterioIOError as error:
-                # CLMS publishes no tile without land; CDSE S3 answers NoSuchKey.
-                if "NoSuchKey" in str(error):
-                    ABSENT.add(name)
-                    return None
-                if delay is None:
-                    raise
-                time.sleep(delay)
+        try:
+            with rasterio.open(DLT.format(name=name)) as source, WarpedVRT(source, **grid) as warped:
+                return warped.read(1)
+        except RasterioIOError as error:
+            # CLMS publishes no tile without land; CDSE S3 answers NoSuchKey.
+            if "NoSuchKey" in str(error):
+                ABSENT.add(name)
+                return None
+            raise
 
-    # The tile programs together open more connections than the 4 that CDSE allows a user: GDAL
-    # retries the HTTP status of that refusal.
-    with rasterio.Env(**{**GDAL, "GDAL_HTTP_MAX_RETRY": 8, "GDAL_HTTP_RETRY_DELAY": 3}):
+    with rasterio.Env(**GDAL):
         for e in range(int(left // 100_000), int(right // 100_000) + 1):
             for n in range(int(bottom // 100_000), int(upper // 100_000) + 1):
                 part = read(f"CLMS_HRLVLCC_DLT_S{DLT_YEAR}_R10m_E{e:02d}N{n:02d}_03035_V01_R00")
@@ -320,7 +307,8 @@ def leaf_type(x, y):
 
 
 GDAL = {"GDAL_CACHEMAX": 512, "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR", "GDAL_HTTP_MAX_RETRY": 5,
-        "GDAL_HTTP_RETRY_DELAY": 2, "GDAL_HTTP_TIMEOUT": 120, "GDAL_NUM_THREADS": 4, "GDAL_HTTP_MULTIPLEX": "YES"}
+        "GDAL_HTTP_RETRY_DELAY": 2, "GDAL_HTTP_RETRY_CODES": refusal.GDAL_RETRY_CODES, "GDAL_HTTP_TIMEOUT": 120,
+        "GDAL_NUM_THREADS": 4, "GDAL_HTTP_MULTIPLEX": "YES"}
 
 
 def tile_ch(x, y):
@@ -478,8 +466,8 @@ def read_window(raster, window, tries=4):
     for attempt in range(tries):
         try:
             return raster.read(1, window=window, out_dtype=np.float32)
-        except rasterio.errors.RasterioIOError:
-            if attempt == tries - 1:
+        except rasterio.errors.RasterioIOError as error:
+            if attempt == tries - 1 or refusal.refused(error):
                 raise
             time.sleep(2 ** attempt)
 

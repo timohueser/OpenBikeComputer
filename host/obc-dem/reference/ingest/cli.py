@@ -17,6 +17,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import shutil
 import signal
 import sys
@@ -42,10 +43,17 @@ from .sources.base import registry
 REFUSED = 75
 
 
+# How GDAL names the HTTP status of a failed read: `GDAL` of tools/refusal.py.
+GDAL = re.compile(r"HTTP response code(?: on \S+)?: (\d{3})\b")
+
+
 def refused(error) -> bool:
     """Whether `error`, or an error that it came from, is a 403 or a 429 answer."""
     while error is not None:
-        if isinstance(error, urllib.error.HTTPError) and error.code in (403, 429):
+        if isinstance(error, urllib.error.HTTPError):
+            if error.code in (403, 429):
+                return True
+        elif (status := GDAL.search(str(error))) and int(status[1]) in (403, 429):
             return True
         error = error.__cause__ or error.__context__
     return False

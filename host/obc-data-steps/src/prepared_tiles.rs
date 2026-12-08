@@ -79,15 +79,7 @@ pub fn make(
 ) -> Result<BTreeMap<String, String>, String> {
     let marks = job.state.join("tiles");
     fs::create_dir_all(&marks).map_err(|e| format!("{}: {e}", marks.display()))?;
-    let running_at_most = match job.programs(running_at_most) {
-        fewer if fewer < running_at_most => {
-            eprintln!(
-                "{fewer} programs at once: the memory of the machine holds that many at the peak of the last version"
-            );
-            fewer
-        }
-        most => most,
-    };
+    let running_at_most = job.programs(running_at_most);
     // The run shows each tile that a program makes as a step of the source, with its progress.
     let todo = tiles.iter().filter(|tile| !done(job, &marks, tile) && !waiting(job, &marks, tile));
     let steps: Vec<String> = todo.map(|tile| step(job, tile)).collect();
@@ -209,8 +201,6 @@ fn run(
             started = true;
         }
         if !started {
-            // The programs lead process groups of their own, so a stop of the run reaches them here.
-            job.stopped()?;
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
@@ -240,24 +230,12 @@ fn paced(starts: &mut VecDeque<Instant>, now: Instant, per_minute: usize) -> boo
 fn refused(job: &mut Job, tile: &Tile, program: Program) -> Result<String, String> {
     let error = program.wait_usage().err().unwrap_or_default();
     job.step_failed(&step(job, tile), &error)?;
-    let named: Vec<String> = tile
-        .sources
-        .iter()
-        .map(|id| {
-            let hosts = job.sources().iter().find(|source| source.id == *id).map(|source| source.hosts.join(", "));
-            match hosts.filter(|hosts| !hosts.is_empty()) {
-                Some(hosts) => format!("`{id}` ({hosts})"),
-                None => format!("`{id}`"),
-            }
-        })
-        .collect();
-    let provider = match named.is_empty() {
-        true => "a provider".to_string(),
-        false => format!("the provider of {}", named.join(", ")),
-    };
+    let hosts = |id: &String| job.sources().iter().find(|source| source.id == *id).map(|source| source.hosts.join(", "));
+    let named: Vec<String> =
+        tile.sources.iter().map(|id| format!("`{id}` ({})", hosts(id).unwrap_or_default())).collect();
     Ok(format!(
-        "{provider} refused tile {}: {error}; no more tiles start. Fix: find out why it refused (its limits, our \
-         access) before a resume",
+        "the provider of {} refused tile {}: {error}; no more tiles start. Fix: find out why it refused before a resume",
+        named.join(", "),
         tile.name
     ))
 }

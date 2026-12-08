@@ -29,7 +29,6 @@ import re
 import sys
 import tempfile
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -405,14 +404,8 @@ def write_archive(path, tiles, bounds, metadata, webp=False):
 
 def http_json(url):
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    for attempt in range(5):
-        try:
-            with urllib.request.urlopen(request, timeout=120) as response:
-                return json.load(response)
-        except (urllib.error.URLError, TimeoutError):
-            if attempt == 4:
-                raise
-            time.sleep(5 * (attempt + 1))
+    with urllib.request.urlopen(request, timeout=120) as response:
+        return json.load(response)
 
 
 def modis_grid(bounds):
@@ -554,7 +547,7 @@ def cdse_credentials():
     os.environ.update(AWS_ACCESS_KEY_ID=keys["CDSE_S3_ACCESS_KEY"], AWS_SECRET_ACCESS_KEY=keys["CDSE_S3_SECRET_KEY"],
                       AWS_S3_ENDPOINT="eodata.dataspace.copernicus.eu", AWS_VIRTUAL_HOSTING="FALSE", AWS_HTTPS="YES",
                       AWS_REGION="default", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="8",
-                      GDAL_HTTP_RETRY_DELAY="3")
+                      GDAL_HTTP_RETRY_DELAY="3", GDAL_HTTP_RETRY_CODES=refusal.GDAL_RETRY_CODES)
 
 
 @functools.cache

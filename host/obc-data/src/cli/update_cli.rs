@@ -430,40 +430,6 @@ pub(super) fn enter_as(
     }
 }
 
-/// The lock of the bakes of a machine in its store.
-const BAKES: &str = "bakes";
-
-/// Hold the lock of the bakes of this machine until `run` ends: shared for an update from its
-/// build on, alone for a prepare. So a prepare starts while no update builds and no other prepare
-/// runs, and an update builds while no prepare runs: a prepare sizes its programs to the memory of
-/// the machine.
-pub(super) fn bakes(store: &Store, run: &mut Run, prepare: bool) -> Result<(), Error> {
-    // A lock of the same file that this process takes again would wait for the one that it holds.
-    if run.holds(BAKES) {
-        return Ok(());
-    }
-    let lock = if prepare { store.try_lock(BAKES) } else { store.try_lock_shared(BAKES) };
-    if let Some(lock) = lock.map_err(|e| Code::Failed.error(e))? {
-        run.hold(BAKES, lock);
-        return Ok(());
-    }
-    let bake = |args: &[String]| match args {
-        [update, ..] if update == "update" => true,
-        [source, prepare, ..] => source == "source" && prepare == "prepare",
-        _ => false,
-    };
-    let others: Vec<String> = runs::list(store)?
-        .into_iter()
-        .filter(|other| other.state == runs::State::Running && other.id != run.id() && bake(&other.args))
-        .map(|other| format!("run {} (`obc data {}`)", other.id, other.args.join(" ")))
-        .collect();
-    let what = if prepare { "a bake or another prepare" } else { "a prepare" };
-    let others = if others.is_empty() { "another run".into() } else { others.join(", ") };
-    Err(Code::Blocked
-        .error(format!("{what} runs on this machine: {others}; nothing changed"))
-        .fix("Wait for it to end, or stop it with `obc data runs RUN --stop`. A prepare runs alone on a machine."))
-}
-
 /// The error of a run whose lock, which messages name `label`, another run took.
 pub(super) fn lost(label: &str) -> Error {
     Code::Failed
@@ -679,7 +645,6 @@ fn apply(
 ) -> Result<Updated, Error> {
     let Prepared { review, base, serving, served: files, settings, sources, steps, mut update } = prepared;
     enter((run, held), name, Phase::Build)?;
-    bakes(store, run, false)?;
     let served = files.iter().flat_map(|files| &files.outputs).map(|output| (output.step.as_str(), output)).collect();
     let context = Context {
         store,

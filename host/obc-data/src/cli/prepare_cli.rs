@@ -117,6 +117,10 @@ pub struct PreparedInput {
     pub download_bytes: Option<u64>,
 }
 
+/// The lock that one prepare of a store holds at a time: a prepare sizes its programs to the
+/// memory of the machine.
+const PREPARES: &str = "prepares";
+
 /// Estimates from the newest versions in the home; `null` without one.
 #[derive(Debug, Default, Serialize, JsonSchema)]
 pub struct PreparedCost {
@@ -544,7 +548,11 @@ fn make(context: &Context, home: &Path, planned: Planned, (run, held): (&mut Run
         return Ok(done(listed, 0));
     }
     update_cli::enter_as((run, held), lock, Phase::Build)?;
-    update_cli::bakes(context.store, run, true)?;
+    let Some(_prepares) = context.store.try_lock(PREPARES).map_err(|e| Code::Failed.error(e))? else {
+        return Err(Code::Blocked
+            .error("another prepare runs in this store; nothing changed")
+            .fix("Wait for it to end, then run the prepare again: `obc data runs` lists it."));
+    };
     if let Some(abandoned) = &review.abandoned {
         prepared::forget(context.store, id, abandoned)?;
     }
@@ -997,6 +1005,15 @@ pub(super) mod tests {
         assert_eq!((listed[0].version.as_str(), &listed[0].manifest_sha256), ("2026-10-01", &sha256_hex(&bytes)));
         assert!(!fixture.store.root().join("prepared/sample").read_dir().unwrap().any(|_| true), "the work is gone");
         assert_eq!(lock::read(&folder).unwrap().unwrap().0, LockFile::Free);
+    }
+
+    #[test]
+    fn one_prepare_of_a_store_runs_at_a_time() {
+        let (fixture, _, _) = setup("prepare-alone");
+        let held = fixture.store.try_lock(PREPARES).unwrap();
+        assert_eq!(prepare(&fixture, "2026-10-01", Asked::default()).unwrap_err().code, Code::Blocked);
+        drop(held);
+        prepare(&fixture, "2026-10-01", Asked::default()).unwrap();
     }
 
     #[test]

@@ -10,7 +10,9 @@ import urllib.error
 REFUSED = 75
 CODES = (403, 429)
 # How GDAL names the HTTP status of a failed read of `/vsis3/` or `/vsicurl/`.
-GDAL = re.compile(r"HTTP (?:response |error )?code(?: on \S+)?: (\d{3})\b")
+GDAL = re.compile(r"HTTP response code(?: on \S+)?: (\d{3})\b")
+# The statuses that GDAL asks again (`GDAL_HTTP_RETRY_CODES`, GDAL 3.10 or newer); its default adds 429.
+GDAL_RETRY_CODES = "500,502,503,504"
 
 
 def refused(error):

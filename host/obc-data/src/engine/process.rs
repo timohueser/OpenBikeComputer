@@ -225,7 +225,7 @@ fn command(root: &Path, argv: &[String], python: bool) -> Result<Command, String
     Ok(command)
 }
 
-/// Wait for `child`, the leader of the process group of a step, as [`poll`] does. The peak is
+/// Wait for `child`, the leader of the process group of a step, as [`wait_pid`] does. The peak is
 /// the highest [`anonymous`] memory of the group, sampled by [`poll`]; `None` when the step ends
 /// before the first sample. Its `ru_maxrss` would hold the resident set of the engine at the fork.
 #[cfg(target_os = "linux")]
@@ -236,10 +236,10 @@ fn wait(child: Child, stop: &AtomicBool) -> Result<End, String> {
     Ok((status, cpu_ms, peak))
 }
 
-/// [`poll`]: the peak is that of the largest process.
+/// [`wait_pid`]: the peak is that of the largest process.
 #[cfg(all(unix, not(target_os = "linux")))]
 fn wait(child: Child, stop: &AtomicBool) -> Result<End, String> {
-    poll(child.id(), stop, || {})
+    wait_pid(child.id(), stop)
 }
 
 /// The anonymous memory, resident or swapped, of the processes of the process group `group`: the
@@ -250,7 +250,7 @@ fn wait(child: Child, stop: &AtomicBool) -> Result<End, String> {
 /// kernel walks the page tables of each process, so a sample takes time in proportion to the
 /// memory of the group.
 #[cfg(target_os = "linux")]
-pub(crate) fn anonymous(group: u32) -> Option<u64> {
+fn anonymous(group: u32) -> Option<u64> {
     let pids = std::fs::read_dir("/proc").ok()?.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok());
     // SAFETY: getpgid reads the group of a process, or fails for a process that ended.
     let members = pids.filter(|&pid: &libc::pid_t| unsafe { libc::getpgid(pid) } == group as libc::pid_t);
@@ -279,12 +279,18 @@ fn same_memory(a: libc::pid_t, b: libc::pid_t) -> bool {
 /// The end of a child: its exit status, user plus system CPU milliseconds and peak resident bytes.
 pub(crate) type End = (ExitStatus, Option<u64>, Option<u64>);
 
-/// How often the engine samples the memory of a step, and when it takes the first sample.
-pub(crate) const SAMPLE: Duration = Duration::from_secs(1);
-
 /// Wait for the child `pid` of this process: its [`End`]. Once `stop` is set, its process group
-/// gets SIGTERM, and the run stopped. It calls `sample` every [`SAMPLE`] while the child runs, or
-/// less often, so that sampling takes no more than 5 % of a core.
+/// gets SIGTERM, and the run stopped.
+#[cfg(unix)]
+pub(crate) fn wait_pid(pid: u32, stop: &AtomicBool) -> Result<End, String> {
+    poll(pid, stop, || {})
+}
+
+/// How often the engine samples the memory of a step, and when it takes the first sample.
+pub(super) const SAMPLE: Duration = Duration::from_secs(1);
+
+/// [`wait_pid`], which calls `sample` every [`SAMPLE`] while the child runs, or less often, so that
+/// sampling takes no more than 5 % of a core.
 #[cfg(unix)]
 fn poll(pid: u32, stop: &AtomicBool, mut sample: impl FnMut()) -> Result<End, String> {
     let (mut stopped, mut pause, mut next) = (false, Duration::from_millis(1), Instant::now() + SAMPLE);
@@ -309,7 +315,7 @@ fn poll(pid: u32, stop: &AtomicBool, mut sample: impl FnMut()) -> Result<End, St
     }
 }
 
-/// [`poll`] without the wait: `None` while the child runs.
+/// [`wait_pid`] without the wait: `None` while the child runs.
 #[cfg(unix)]
 pub(crate) fn try_wait_pid(pid: u32) -> Result<Option<End>, String> {
     use std::os::unix::process::ExitStatusExt;

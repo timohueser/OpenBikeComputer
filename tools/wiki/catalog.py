@@ -60,11 +60,6 @@ def connect(work: Path):
     db.execute("PRAGMA cache_size=-262144")
     db.execute("PRAGMA temp_store=FILE")
     db.executescript(SCHEMA)
-    # A work directory made before a column has its default.
-    held = {row[1] for row in db.execute("PRAGMA table_info(imports)")}
-    for column in ("revision INTEGER NOT NULL DEFAULT 1", "read_bytes INTEGER NOT NULL DEFAULT 0"):
-        if column.split()[0] not in held:
-            db.execute(f"ALTER TABLE imports ADD COLUMN {column}")
     return db
 
 

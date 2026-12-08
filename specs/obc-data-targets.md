@@ -192,9 +192,6 @@ it.
   of each phase, on the condition of the tag of its last write. `review` is `null` until the run
   has its review. The run makes its review after it takes the lock, so `--expect` compares the
   id of the target that the lock keeps.
-- At the phase `build`, an update also takes the bakes lock of its store, shared with other
-  updates; while a [prepare](obc-data-prepared.md#prepare) runs on the machine, it refuses
-  (`blocked`) and names that run.
 - The server can apply a write whose answer does not come, so a later write on the old tag fails.
   After a write that fails or gets no answer, the run reads `lock.json`: when it is what the run
   wrote, the write is done; when it names this run on this machine, the run writes again on its

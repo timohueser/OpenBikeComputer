@@ -39,6 +39,8 @@ REMOTE = {
     "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif,.tiff",
     "GDAL_HTTP_MAX_RETRY": "3",
     "GDAL_HTTP_RETRY_DELAY": "2",
+    # GDAL also asks a 429 again by default; a refusal ends the block.
+    "GDAL_HTTP_RETRY_CODES": "500,502,503,504",
 }
 
 

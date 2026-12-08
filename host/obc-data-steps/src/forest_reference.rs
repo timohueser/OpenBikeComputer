@@ -150,10 +150,8 @@ impl Prepared for ForestReference {
                 of.iter().map(|((x, y), models)| format!("12-{x}-{y}={}", keys(models))).collect(),
             );
             let files = vec![(path, format!("{name}.sha256"))];
-            let mut sources: Vec<String> = of.values().flatten().map(|(_, model)| model.id.clone()).collect();
-            sources.extend([LEAF_TYPE.to_string()]);
-            sources.sort();
-            sources.dedup();
+            let models = of.values().flatten().map(|(_, model)| model.id.clone());
+            let sources = models.chain([LEAF_TYPE.to_string()]).collect::<BTreeSet<_>>().into_iter().collect();
             tiles.push(Tile { name: name.clone(), files, marks: Vec::new(), sources });
         }
         let digests = prepared_tiles::make(job, &tiles, RUNNING, IN_A_ROW, |job, name| {

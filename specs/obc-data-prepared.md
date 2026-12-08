@@ -128,9 +128,8 @@ The manifest is compact JSON with the keys of each object in byte order:
    prepare starts only when the review has that id.
 4. A detached run, as [Runs](obc-data-layers.md#runs) says, takes the lock of the source as an update takes the lock
    of a target. It makes the review again under the lock, and refuses a review that is not
-   `--expect`. Then it takes the bakes lock of the store alone, and an update takes it shared
-   before it bakes: a prepare refuses while another prepare or an update runs on the machine, and
-   an update refuses while a prepare runs, each naming the run that holds it.
+   `--expect`. One prepare of a store runs at a time: another refuses (`blocked`) before it
+   writes.
 5. A run of a new version deletes leftover files under its own name and older version names in
    the home when they have no manifest. Before each 100 deletes, it checks that it still holds
    the lock. A version that `versions.json` lists and that has no manifest refuses the run: its
@@ -138,9 +137,8 @@ The manifest is compact JSON with the keys of each object in byte order:
 6. The producer writes each file. At most eight tile programs run at once, and at most as many as
    the memory that the engine hands out holds at the peak of the review. A tile names the sources
    that its program asks: at most `fetch.at_once` programs of a source run at once, or four. The
-   run starts at most four programs a minute. Each program runs in a process group of its own, and
-   its peak memory is that of the group. A program that ends with exit code 75 was refused by its
-   provider with a 403 or a 429 answer: the run records its tile as failed, starts no more tiles
+   run starts at most four programs a minute. A program never asks its provider again after a 403 or a
+   429 answer: it ends with exit code 75, and the run records its tile as failed, starts no more tiles
    and fails with an error that names the sources of the tile and their hosts. The run moves completed files into the home in
    batches, records their SHA-256 in the journal and deletes them from the work. Before the
    manifest exists, the move can replace a file that a stopped run left with other bytes. The run shows each tile that a
