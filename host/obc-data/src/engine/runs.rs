@@ -578,7 +578,11 @@ impl Run {
         // Set when the run stops: the process group of each step that runs gets SIGTERM.
         let steps_stop = AtomicBool::new(false);
         std::thread::scope(|scope| loop {
-            let free = disks.free();
+            // A disk that cannot tell its free bytes fails the run: no step starts.
+            let free = disks.free().unwrap_or_else(|error| {
+                failure.get_or_insert(error);
+                [0, 0]
+            });
             let (mut i, mut held) = (0, false);
             while failure.is_none() && i < pending.len() {
                 let step = pending[i];
@@ -947,9 +951,10 @@ impl<'a> Disks<'a> {
     }
 
     /// The free bytes of each disk; `u64::MAX` where the system does not tell.
-    fn free(&self) -> [u64; 2] {
-        let free = |folder: &Path| crate::store::free_bytes(folder).ok().flatten().map_or(u64::MAX, |(_, free)| free);
-        [free(self.store), self.work.map_or(u64::MAX, free)]
+    fn free(&self) -> Result<[u64; 2], String> {
+        let free =
+            |folder: &Path| Ok::<_, String>(crate::store::free_bytes(folder)?.map_or(u64::MAX, |(_, free)| free));
+        Ok([free(self.store)?, self.work.map_or(Ok(u64::MAX), free)?])
     }
 
     /// The disk whose `free` bytes cannot take `need` beside `taken` and keep [`RESERVE`] free.

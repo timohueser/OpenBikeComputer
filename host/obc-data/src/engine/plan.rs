@@ -212,7 +212,7 @@ pub(super) fn needs<'a>(
 /// The plan of `groups`, with the size of each fetch.
 pub(super) fn sized(store: &Store, mut groups: Vec<Group>) -> Result<Plan, String> {
     for fetch in groups.iter_mut().flat_map(|group| &mut group.fetches) {
-        fetch.bytes = fetch_bytes(store, fetch)?;
+        fetch.bytes = fetch_bytes(store, fetch, false)?;
     }
     Ok(Plan { groups })
 }
@@ -352,8 +352,8 @@ pub(super) fn add_fetch(fetches: &mut Vec<Fetch>, fetch: &Fetch) {
 
 /// The size of the files of `fetch` in the record of its version, or else in the record of the
 /// last other version in byte order that has them all. Without names, the files are those of a
-/// fetch with the same params, or every file.
-pub(crate) fn fetch_bytes(store: &Store, fetch: &Fetch) -> Result<Option<u64>, String> {
+/// fetch with the same params, or every file. With `growth`, without the files that the store links.
+pub(crate) fn fetch_bytes(store: &Store, fetch: &Fetch, growth: bool) -> Result<Option<u64>, String> {
     let mut candidates: Vec<(String, Vec<String>)> = if fetch.params.is_empty() || !fetch.files.is_empty() {
         let versions = store.snapshots(&fetch.source)?.into_iter().map(|snapshot| snapshot.version);
         versions.map(|version| (version, fetch.files.clone())).collect()
@@ -368,7 +368,7 @@ pub(crate) fn fetch_bytes(store: &Store, fetch: &Fetch) -> Result<Option<u64>, S
         let Some(snapshot) = store.snapshot(&fetch.source, version)? else { continue };
         let (files, missing) = select(&snapshot, names);
         if missing.is_empty() && !files.is_empty() {
-            return Ok(Some(files.iter().filter(|file| !linked(file)).map(|file| file.size).sum()));
+            return Ok(Some(files.iter().filter(|file| !growth || !linked(file)).map(|file| file.size).sum()));
         }
     }
     Ok(None)
@@ -429,7 +429,11 @@ pub(crate) mod tests {
         let mut head = fixture.store.snapshot("head", "1").unwrap().unwrap();
         head.files[0].archive = Some("head.txt".into());
         fixture.store.put_snapshot(&head).unwrap();
-        assert_eq!(fixture.plan(&both).unwrap().fetches()[0].bytes, Some(0), "the store links an archive file");
+        let growth = |store: &Store| fetch_bytes(store, &plan.fetches()[0], true).unwrap();
+        assert_eq!(growth(&fixture.store), Some(0), "the store links an archive file");
+        head.files[0].url += "#capture";
+        fixture.store.put_snapshot(&head).unwrap();
+        assert_eq!(growth(&fixture.store), Some(5), "a capture's file is its program's output");
         let lower = plan.builds().find(|build| build.step == "test/lower").unwrap();
         assert_eq!((&lower.key, lower.estimate.map(|estimate| estimate.bytes_out)), (&None, Some(5)));
     }

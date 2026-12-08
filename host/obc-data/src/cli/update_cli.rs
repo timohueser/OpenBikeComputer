@@ -607,6 +607,7 @@ pub(super) fn prepare(
         downloads,
         machine: &machine,
         planner_missing,
+        store,
     });
     review.notes = listed.notes;
     Ok(Prepared { review, base, serving, served, settings, sources, steps: listed.steps, update })

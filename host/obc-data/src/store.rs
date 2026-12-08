@@ -550,9 +550,9 @@ pub fn check_free(path: &Path, needed: u64) -> Result<(), String> {
 
 /// Why the disk of `folder`, with `free` bytes, cannot take `needed` more and keep [`RESERVE`] free.
 pub fn short_of(folder: &Path, free: u64, needed: u64) -> String {
-    let gib = |bytes: u64| format!("{:.1} GiB", bytes as f64 / (1u64 << 30) as f64);
-    let needs = if needed == 0 { String::new() } else { format!("this needs {}, and ", gib(needed)) };
-    let (folder, free, reserve) = (folder.display(), gib(free), gib(RESERVE));
+    use crate::engine::runs::bytes;
+    let needs = if needed == 0 { String::new() } else { format!("this needs {}, and ", bytes(needed)) };
+    let (folder, free, reserve) = (folder.display(), bytes(free), bytes(RESERVE));
     format!("{folder} has {free} free; {needs}it keeps {reserve} free. Release space with `obc data clean`, then retry")
 }
 

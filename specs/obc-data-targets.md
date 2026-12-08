@@ -338,7 +338,11 @@ the store only, and it never writes to the target.
 - `cost`: the estimate of each bake, as [Plan](obc-data-layers.md#plan) says. `upload_bytes` is the size of the
   files of the bakes and of the reused steps that a client reads. `unknown` lists each bake
   without an estimate, with a guess or without a peak, and each fetch whose size is not known.
-  With a guess, the review calls the peak "about" its size.
+  With a guess, the review calls the peak "about" its size. Of a fetch, `store_bytes` leaves out
+  the files that the store links instead of copying: a prepared file (`url` under `prepared/`) and
+  a file that the archive gave (`archive`, without a `#` in the `url`: the file of a capture is its
+  program's output), as the record that sizes the fetch says; a version that the archive does not
+  hold downloads in full.
 - `machine`: the memory of the machine and the free bytes of the disk of the store after the
   listing. A bake whose estimated peak, also a guess, is more than the memory, or fetches,
   downloads and bakes that leave less than 4 GiB free on the disk, refuse the update. A planner

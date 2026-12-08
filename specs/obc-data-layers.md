@@ -170,8 +170,8 @@ step makes it in `TMPDIR` or beside `output`; the engine removes both when the s
 | `built` | `YYYY-MM-DDTHH:MM:SSZ` |
 | `wall_ms` | The time from start to end, in milliseconds |
 | `cpu_ms` | User and system time in milliseconds of the process of the step and of the children that it waited for, such as Osmium (`wait4`). `null` when the system does not report it |
-| `peak_rss_bytes` | The highest anonymous memory, resident or swapped, of the step with all its processes: on Linux the sum of `Pss_Anon` and `SwapPss` over the process group of the step, sampled once a second, and `null` when no sample reads it, such as when the step ends before the first. On other systems, the peak resident set of the process of the step or of the largest child that it waited for; `null` when the system does not report it |
-| `work_bytes` | The highest size on disk of the files in the `TMPDIR` of the step, a file with more names once, sampled with the memory and once more when the step ends. `null` where the system has no `wait4`, and in the record of a step of a [prepare](obc-data-prepared.md#prepare) in its run: its programs get no `TMPDIR` from the engine |
+| `peak_rss_bytes` | The highest anonymous memory, resident or swapped, of the step with all its processes: on Linux the sum of `Pss_Anon` and `SwapPss` over the process group of the step, sampled once a second, and `null` when no sample reads it, such as when the step ends before the first. Not counted: shared memory (`/dev/shm`, `memfd`), mapped files, and a process that leaves the group. On other systems, the peak resident set of the process of the step or of the largest child that it waited for; `null` when the system does not report it |
+| `work_bytes` | The highest size on disk of the files in the `TMPDIR` of the step, a file with more names once, sampled once a second while the step runs and once more when it ends. `null` where the system has no `wait4`, and in the record of a step of a [prepare](obc-data-prepared.md#prepare) in its run: its programs get no `TMPDIR` from the engine |
 | `cache` | The `cache` of the layer (`false` when absent) |
 | `used` | For a `cache` layer, `YYYY-MM-DDTHH:MM:SSZ` when the last build phase that built or read it finished successfully. Absent before that |
 | `own_process` | Whether the step ran in a process of its own. Without it (`false` when absent), `cpu_ms` and `peak_rss_bytes` can be those of the engine, and no estimate reads the peak |
@@ -222,7 +222,7 @@ degrees, on a sphere) when both have it, else not at all. Its `peak_rss_bytes` d
 The `bytes` of a fetch is the size of its files in the record of the version. When that record does not list them all, it is the size in the record of
 another version that lists them all, the last in byte order. Without `files`, it counts the files
 of a recorded fetch with the same `params`, or every file if there are no parameters. Without a
-matching nonempty record, `bytes` is `null`. It leaves out the files that the store links instead of copying: a prepared file (`url` under `prepared/`) and a file that the archive gave (`archive`, without a `#` in the `url`: the file of a capture is its program's output). A run
+matching nonempty record, `bytes` is `null`. A run
 fetches a version with the same `params` once, with the files of every group that needs it.
 
 ## Runs
