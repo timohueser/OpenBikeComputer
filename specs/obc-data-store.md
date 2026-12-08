@@ -43,8 +43,9 @@ Rules:
   rename after the digest check.
 - A record goes to a temporary file in its directory and replaces the old record with one
   rename.
-- Nothing writes into an existing object or part: a part is created new, and a stale part is
-  removed first, because it can be a link of an archive file.
+- Nothing writes into an object or into a part that can be a link of an archive file
+  (`partial/*.archive`, `partial/*.prepared`): such a part is created new, and a stale one is
+  removed first.
 - One process at a time downloads a URL, one process at a time writes a snapshot record, and one
   process at a time builds a layer key.
 - A fetch and a run of the engine hold the store lock (`locks/store.lock`) shared. A collection
@@ -73,14 +74,18 @@ is `<version>/<manifest sha256>`, see [Prepared sources](obc-data-prepared.md#pr
 
 A fetch that the [archive](obc-data-archive.md#archive) serves, an archived file or a file of a
 [prepared version](obc-data-prepared.md#read), never copies the file. It reads the SHA-256 of the
-archive file where it lies, once, and then makes the object a hard link of that file. When the hard
-link fails with `EXDEV` (another file system) or `EPERM` (a file system or a kernel rule that
-allows no hard link of the file), the object is a symbolic link to the absolute path of the archive
-file. Any other error fails as a failed read of the archive file does.
+archive file where it lies, once, and then makes the object a hard link of that file, with every
+symbolic link of the archive path resolved. When the hard link fails for any reason but a missing
+file, such as another file system, the object is a symbolic link to the absolute path of the
+archive file.
 
-- Making a linked object read-only makes the archive file read-only too. That is wanted: it keeps
-  the bytes of both.
-- A symbolic link whose file is gone is not an object, so a later fetch links the file again.
+- Making a hard-linked object read-only makes the archive file read-only too. That is wanted: it
+  keeps the bytes of both. Nothing changes the mode of the file of a symbolic link: it can belong
+  to another user or lie on a disk mounted read-only.
+- A symbolic link is not an object when its archive file is gone, or changed after the link was
+  made: the file's ctime is newer than the link's own. A write, a rename over the file and a new
+  mode all change the ctime. The plan then fetches the file again, which links it and reads its
+  SHA-256 anew, so other bytes fail with the digest message of the fetch.
 - A step reads a symbolic-link object through the archive file, see
   [The step contract](obc-data-layers.md#the-step-contract). A target, `obc data serve` and an
   upload get the bytes of that file, never the link.

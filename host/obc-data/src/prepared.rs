@@ -1010,9 +1010,8 @@ pub(crate) fn resolve(
 /// Give `store` a link of the file `key` of the home `folder` of `id`, which must have the SHA-256
 /// `sha256`, and give its object.
 fn take(folder: &Target, (id, key): (&str, &str), sha256: &str, store: &Store) -> Result<PathBuf, String> {
-    let object = store.object(sha256);
-    if object.is_file() {
-        return Ok(object);
+    if store.has(sha256) {
+        return Ok(store.object(sha256));
     }
     let Target::Dir(dir) = folder else { return Err(format!("{id} has no home in the archive")) };
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -1065,7 +1064,7 @@ pub(crate) fn fetch(
         retrieved: retrieved.clone(),
         archive: None,
     };
-    if !store.object(sha256).is_file() {
+    if !store.has(sha256) {
         let part = store.partial(&format!("{sha256}.{}.manifest", std::process::id()));
         crate::store::write_atomic(&part, &bytes)?;
         store.insert(&part, sha256)?;

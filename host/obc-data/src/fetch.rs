@@ -176,9 +176,7 @@ fn newest_stored(store: &Store, source: &str, params: &[(String, String)]) -> Re
             found.extend(recorded(store, source, &request.version, params)?);
         }
     }
-    found.retain(|snapshot| {
-        !snapshot.files.is_empty() && snapshot.files.iter().all(|f| store.object(&f.sha256).is_file())
-    });
+    found.retain(|snapshot| !snapshot.files.is_empty() && snapshot.files.iter().all(|f| store.has(&f.sha256)));
     Ok(found.into_iter().max_by_key(|snapshot| snapshot.files.iter().map(|file| file.retrieved.clone()).max()))
 }
 
@@ -194,7 +192,7 @@ fn recorded(
     let Some(mut snapshot) = store.snapshot(source, version)? else { return Ok(None) };
     let files = names.iter().map(|name| snapshot.files.iter().find(|file| &file.name == name).cloned());
     match files.collect::<Option<Vec<_>>>() {
-        Some(files) if !files.is_empty() && files.iter().all(|f| store.object(&f.sha256).is_file()) => {
+        Some(files) if !files.is_empty() && files.iter().all(|f| store.has(&f.sha256)) => {
             snapshot.files = files;
             Ok(Some(snapshot))
         }
@@ -321,7 +319,7 @@ fn get(
         Some(version) => store.snapshot(&source.id, version)?.and_then(|snapshot| snapshot.file(url).cloned()),
         None => None,
     };
-    if let Some(file) = known.as_ref().filter(|file| store.object(&file.sha256).is_file()) {
+    if let Some(file) = known.as_ref().filter(|file| store.has(&file.sha256)) {
         return Ok(file.clone());
     }
     if pinned_only && known.is_none() {

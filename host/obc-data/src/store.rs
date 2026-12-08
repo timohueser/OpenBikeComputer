@@ -167,9 +167,8 @@ impl Store {
     /// The object `sha256`, downloaded from the target of [`Store::reading`] when the store lacks
     /// it.
     pub fn ensure(&self, sha256: &str) -> Result<PathBuf, String> {
-        let object = self.object(sha256);
-        if object.is_file() {
-            return Ok(object);
+        if self.has(sha256) {
+            return Ok(self.object(sha256));
         }
         let downloaded = match &self.remote {
             Some(target) => target.download(&format!("objects/{sha256}"), sha256, self)?,
@@ -191,25 +190,11 @@ impl Store {
         self.root.join("partial").join(name)
     }
 
-    /// The file that a step reads for the object `sha256` of `size` bytes: the object, or the
-    /// archive file that a symbolic-link object names, after one `stat` shows that it has `size`
-    /// bytes. A missing file or another size fails with a message that names it.
-    pub fn readable(&self, sha256: &str, size: u64) -> Result<PathBuf, String> {
-        let object = self.object(sha256);
-        let Ok(file) = fs::read_link(&object) else { return Ok(object) };
-        let why = match fs::metadata(&file) {
-            Ok(metadata) if metadata.len() == size => return Ok(file),
-            Ok(metadata) => format!(
-                "has {} bytes, not {size}: restore it, or delete the object so that the next fetch takes the file again",
-                metadata.len()
-            ),
-            Err(e) => format!("cannot be read ({e}): mount its disk"),
-        };
-        Err(format!(
-            "the archive file {} of OBC_DATA_ARCHIVE, which the object {} links, {why}",
-            file.display(),
-            object.display()
-        ))
+    /// Whether the store holds the object `sha256`. A symbolic link whose archive file is gone, or
+    /// changed after the link was made, is no object: a fetch links the file and reads its SHA-256
+    /// again.
+    pub fn has(&self, sha256: &str) -> bool {
+        held(&self.object(sha256))
     }
 
     /// The unpacked copy of the archived zip whose SHA-256 is `sha256`.
@@ -217,18 +202,23 @@ impl Store {
         self.root.join("unpacked").join(sha256)
     }
 
-    /// Move `file`, whose SHA-256 is `sha256`, into the objects and make it read-only; a link makes
-    /// its archive file read-only. `file` must be in the store: a rename on one file system is
+    /// Move `file`, whose SHA-256 is `sha256`, into the objects and make it read-only; a hard link
+    /// makes its archive file read-only. `file` must be in the store: a rename on one file system is
     /// atomic, so an object is always whole.
     pub fn insert(&self, file: &Path, sha256: &str) -> Result<PathBuf, String> {
         let object = self.object(sha256);
-        if object.is_file() {
+        if self.has(sha256) {
             fs::remove_file(file).map_err(|e| format!("{}: {e}", file.display()))?;
             return Ok(object);
         }
-        let mut permissions = fs::metadata(file).map_err(|e| format!("{}: {e}", file.display()))?.permissions();
-        permissions.set_readonly(true);
-        fs::set_permissions(file, permissions).map_err(|e| format!("{}: {e}", file.display()))?;
+        let metadata = fs::symlink_metadata(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let mut permissions = metadata.permissions();
+        // Never through a symbolic link: its archive file can be another user's or on a read-only
+        // disk, and a new mode would make the link look changed.
+        if !metadata.is_symlink() && !permissions.readonly() {
+            permissions.set_readonly(true);
+            fs::set_permissions(file, permissions).map_err(|e| format!("{}: {e}", file.display()))?;
+        }
         create_parent(&object)?;
         fs::rename(file, &object).map_err(|e| format!("{}: {e}", object.display()))?;
         Ok(object)
@@ -238,9 +228,8 @@ impl Store {
     pub fn put_object(&self, bytes: &[u8]) -> Result<PathBuf, String> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let sha256 = sha256_hex(bytes);
-        let object = self.object(&sha256);
-        if object.is_file() {
-            return Ok(object);
+        if self.has(&sha256) {
+            return Ok(self.object(&sha256));
         }
         let part =
             self.partial(&format!("{sha256}.{}.{}.object", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
@@ -456,16 +445,52 @@ pub struct Requested {
 }
 
 /// Make the new part `part` a link of the archive file `file`: a hard link, or a symbolic link to its
-/// absolute path when the hard link fails with `EXDEV` or `EPERM`. A stale part goes first: it can
-/// be a link of an archive file, so nothing writes into it.
+/// absolute path when the hard link fails for any reason but a missing file. A stale part goes
+/// first: it can be a link of an archive file, so nothing writes into it.
 pub fn link_archived(file: &Path, part: &Path) -> std::io::Result<()> {
+    // A hard link of a symbolic link would link the link, not the file.
+    let file = fs::canonicalize(file)?;
     let _ = fs::remove_file(part);
-    match fs::hard_link(file, part) {
+    match fs::hard_link(&file, part) {
         #[cfg(unix)]
-        Err(e) if matches!(e.raw_os_error(), Some(libc::EXDEV | libc::EPERM)) => {
-            std::os::unix::fs::symlink(std::path::absolute(file)?, part)
-        }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::os::unix::fs::symlink(&file, part),
         linked => linked,
+    }
+}
+
+/// Whether `object` is an object, as [`Store::has`] says.
+fn held(object: &Path) -> bool {
+    match fs::symlink_metadata(object) {
+        Ok(link) if link.is_symlink() => {
+            fs::metadata(object).is_ok_and(|file| file.is_file() && changed(&file) <= changed(&link))
+        }
+        found => found.is_ok_and(|found| found.is_file()),
+    }
+}
+
+/// When the inode last changed: a write, a rename and a new mode change it.
+#[cfg(unix)]
+fn changed(metadata: &fs::Metadata) -> (i64, i64) {
+    use std::os::unix::fs::MetadataExt;
+    (metadata.ctime(), metadata.ctime_nsec())
+}
+
+#[cfg(not(unix))]
+fn changed(_: &fs::Metadata) -> (i64, i64) {
+    (0, 0)
+}
+
+/// The file that a step reads for `object`: the object, or the archive file of a symbolic-link
+/// object. A link that is no object any more fails with a message that names its archive file.
+pub fn readable(object: &Path) -> Result<PathBuf, String> {
+    let Ok(file) = fs::read_link(object) else { return Ok(object.to_path_buf()) };
+    match held(object) {
+        true => Ok(file),
+        false => Err(format!(
+            "the archive file {} of OBC_DATA_ARCHIVE, which the object {} links, is missing or changed after the store linked it: mount its disk, or update again so that a fetch links it anew",
+            file.display(),
+            object.display()
+        )),
     }
 }
 
@@ -670,9 +695,11 @@ pub(crate) mod tests {
     fn make_writable(dir: &Path) {
         for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            // Never through a link: it can lead into an archive.
+            let Ok(metadata) = fs::symlink_metadata(&path) else { continue };
+            if metadata.is_dir() {
                 make_writable(&path);
-            } else if let Ok(metadata) = fs::metadata(&path) {
+            } else if metadata.is_file() {
                 let mut permissions = metadata.permissions();
                 #[allow(clippy::permissions_set_readonly_false)]
                 permissions.set_readonly(false);
@@ -775,7 +802,7 @@ pub(crate) mod tests {
         link_archived(&archived, &part).unwrap();
         let sha256 = sha256_hex(b"far");
         let object = store.insert(&part, &sha256).unwrap();
-        let linked = (fs::read_link(&object).ok(), store.readable(&sha256, 3));
+        let linked = (fs::read_link(&object).ok(), readable(&object));
         fs::remove_file(&archived).unwrap();
         assert_eq!(linked, (Some(archived.clone()), Ok(archived)));
     }

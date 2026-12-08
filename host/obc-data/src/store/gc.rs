@@ -689,6 +689,34 @@ mod tests {
     }
 
     #[test]
+    fn a_collection_deletes_a_linked_object_and_leaves_its_archive_file_whole_and_read_only() {
+        let scratch = Scratch::new("gc-linked");
+        let store = Store::at(scratch.0.join("store"));
+        let (hard, soft) = (scratch.0.join("archive/hard"), scratch.0.join("archive/soft"));
+        write_atomic(&hard, b"hard").unwrap();
+        let part = store.partial("hard.archive");
+        fs::create_dir_all(part.parent().unwrap()).unwrap();
+        crate::store::link_archived(&hard, &part).unwrap();
+        store.insert(&part, &sha256_hex(b"hard")).unwrap();
+        write_atomic(&soft, b"soft").unwrap();
+        let mut permissions = fs::metadata(&soft).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&soft, permissions).unwrap();
+        let link = store.object(&sha256_hex(b"soft"));
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&soft, &link).unwrap();
+
+        let plan = plan(&store, &Roots::default()).unwrap();
+        assert_eq!(plan.remove_bytes, 4 + soft.as_os_str().len() as u64, "a symbolic link counts its own size");
+        apply(&store, &Roots::default(), &plan).unwrap().unwrap();
+        for (file, bytes) in [(&hard, b"hard"), (&soft, b"soft")] {
+            assert!(fs::symlink_metadata(store.object(&sha256_hex(bytes))).is_err());
+            assert_eq!(fs::read(file).unwrap(), bytes);
+            assert!(fs::metadata(file).unwrap().permissions().readonly(), "{}", file.display());
+        }
+    }
+
+    #[test]
     fn a_collection_keeps_the_cache_layer_of_each_step_and_options_that_a_run_used_last() {
         // Two costs layers on one roads layer, the older first and then last in key order, and a
         // costs layer of other bounds. A release that read the older one does not keep it.
