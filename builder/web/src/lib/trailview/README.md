@@ -143,6 +143,7 @@ uv run --locked --group planner-maps python FIX features features.pmtiles
 ## Pitfalls
 
 - SwiftShader times are not GPU times. Measure on a GPU.
+- A debug view draws no rock faces, but the shrubs of a face still stand where its rock would be.
 - A GPU lowers its clock when a frame has time to spare, so a pass measures long;
   `flight.mjs --gpu` keeps the clock high.
 - Tag a browser test that draws for minutes on SwiftShader `{ tag: '@gpu' }`: pull requests skip

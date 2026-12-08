@@ -774,9 +774,10 @@ export class TrailView {
             ? { ...this.lastFrame, moved: [eye.east - this.lastFrame.eye[0], eye.north - this.lastFrame.eye[1], eye.z - this.lastFrame.eye[2]] as [number, number, number] } : undefined;
         // The instances keep their lists while the camera and the content rest, once a frame culled them by a depth of the same view.
         const pixels = targets.viewport(this.scale)[1], placing = !!(eye && group && step) && (moved || changed || this.unrest || this.instances.due(pixels));
+        const unrested = this.unrest;
         if (placing) this.unrest = moved || changed || !last;
-        // The frame at rest finds the rock faces anew, as it places the instances anew.
-        if (placing && !this.unrest) this.rockFaces.rest();
+        // The first frame at rest finds the rock faces anew, as it places the instances anew.
+        if (placing && unrested && !this.unrest) this.rockFaces.rest();
         const placed = this.vegetation(encoder, placing ? pixels : 0, last, () => times.writes('vegetation'));
         const cast = cascade >= 0 && step && eye && group && lights ? this.cast(encoder, group, eye, cascade, lights.key) : () => {};
         if (!eye || !group) {

@@ -15,7 +15,8 @@ struct FaceOut {
     @location(1) stood: vec2f,
     // How far the relief shapes the point: 0 where the mesh lies on the ground.
     @location(2) weight: f32,
-    // Straight across the screen: a vertex of unknown ground stands far below, where the perspective would give it no say.
+    // 1 on known ground, far under 0 on unknown ground. Straight across the screen: the least share of a vertex of
+    // unknown ground drops the pixel.
     @location(3) @interpolate(linear) known: f32,
     // The z of the normal of the ground's own mesh at the point.
     @location(4) flat: f32,
@@ -27,15 +28,17 @@ fn face_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) insta
     let shape = shapes[instance * VERTICES + index];
     let grid = vec2i(vec2u(index % (N + 1u), index / (N + 1u)));
     let u = piece.origin + grid * (1 << ((piece.word & 255u) - LOG_N));
-    // The vertex keeps to the world: the eye may have moved since place.wgsl shaped it.
-    let p = render_at(lod_space(vec2f(u - surface.anchor)) + unpack2x16float(shape.moved), shape.z);
+    // The vertex keeps to the world: the eye may have moved since place.wgsl shaped it. A vertex of unknown ground
+    // stands at the eye's height: far below, the near plane would cut its triangles where `known` says nothing.
+    let found = known(shape.z);
+    let p = render_at(lod_space(vec2f(u - surface.anchor)) + unpack2x16float(shape.moved), select(frame.eye, shape.z, found));
     var result: FaceOut;
     result.clip = frame.view_proj * vec4f(p, 1.0);
     result.relative = p;
     result.stood = unpack2x16float(shape.stood);
     result.weight = f32(shape.word & 0xffffu) / 65535.0;
     result.flat = f32(shape.word >> 16u) / 65535.0;
-    result.known = select(-1e6, 1.0, known(shape.z));
+    result.known = select(-1e6, 1.0, found);
     return result;
 }
 
