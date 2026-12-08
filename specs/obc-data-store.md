@@ -149,12 +149,12 @@ Then one entry for each kind of root that names objects that no reached record o
 `archive not read`. The size of an entry is the size of its files, and the plan gives the size
 of `partial/` and of the `layer-*` folders of the work folder. The collection takes the store lock
 alone, or refuses to start while a run or a fetch holds it. A run holds it until it finishes; a
-run of `serve` does not hold it. A collection deletes each snapshot record, each object and each unpacked copy that is not reached, empties
-`partial/` and deletes the `layer-*` folders of the work folder. It deletes the `.complete` of a
-copy first, so a stopped collection leaves no damaged copy that is marked whole. An object that is
-a link loses the link, never its archive file; the plan counts a symbolic link by its own size.
-Receipts and upstream checks stay. A clean that cannot read a target
-deletes nothing.
+run of `serve` does not hold it. A collection deletes each snapshot record, each object and each
+unpacked copy that is not reached, empties `partial/` and deletes the `layer-*` folders of the work
+folder. It deletes the `.complete` of a copy first, so a stopped collection leaves no damaged copy
+that is marked whole. An object that is a link loses the link, never its archive file; the plan
+counts a symbolic link by its own size. Receipts and upstream checks stay. A clean that cannot read
+a target deletes nothing.
 
 ## Fetch
 

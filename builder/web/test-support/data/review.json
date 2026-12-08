@@ -38,7 +38,7 @@
             "step": "device/map/0037-0032",
             "recipe": "device-map",
             "key": "a100000000000000000000000000000000000000000000000000000000000000",
-            "estimate": {"wall_ms": 312000, "bytes_out": 52428800, "client_bytes": 52428800, "peak_rss_bytes": 2147483648, "guess": false},
+            "estimate": {"wall_ms": 312000, "bytes_out": 52428800, "work_bytes": 0, "client_bytes": 52428800, "peak_rss_bytes": 2147483648, "guess": false},
             "again": false,
             "built": null
         },
@@ -49,7 +49,7 @@
             "step": "device/map/0037-0033",
             "recipe": "device-map",
             "key": "a200000000000000000000000000000000000000000000000000000000000000",
-            "estimate": {"wall_ms": 298000, "bytes_out": 50331648, "client_bytes": 50331648, "peak_rss_bytes": 2013265920, "guess": false},
+            "estimate": {"wall_ms": 298000, "bytes_out": 50331648, "work_bytes": 0, "client_bytes": 50331648, "peak_rss_bytes": 2013265920, "guess": false},
             "again": false,
             "built": "2026-10-09T14:02:11Z"
         }

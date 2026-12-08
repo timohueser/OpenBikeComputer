@@ -20,7 +20,7 @@ pub struct Usage {
 
 /// The first argument of the child process that runs a Rust step: `<binary> obc_data_step
 /// <function>`. A test binary reads its arguments as test names, so it runs its test of this name.
-const CHILD: &str = "obc_data_step";
+pub(super) const CHILD: &str = "obc_data_step";
 
 /// When the arguments of this process are `obc_data_step <function>`, run that function of
 /// `functions` with the request on standard input, and exit: with 0 when it succeeds, else with 1
@@ -226,26 +226,27 @@ fn command(root: &Path, argv: &[String], python: bool) -> Result<Command, String
 }
 
 /// Wait for `child`, the leader of the process group of a step, as [`wait_pid`] does, and give the
-/// highest [`disk_bytes`] of `work`. The peak is the highest [`anonymous`] memory of the group,
-/// sampled by [`poll`]; `None` when the step ends before the first sample. Its `ru_maxrss` would
-/// hold the resident set of the engine at the fork.
+/// highest [`disk_bytes`] of `work`, sampled by [`poll`] and once more when the step ends: the files
+/// that it leaves count too. The peak is the highest [`anonymous`] memory of the group, sampled by
+/// [`poll`]; `None` when the step ends before the first sample. Its `ru_maxrss` would hold the
+/// resident set of the engine at the fork.
 #[cfg(target_os = "linux")]
 fn wait(child: Child, work: &Path, stop: &AtomicBool) -> Result<(End, Option<u64>), String> {
     let group = child.id();
-    let (mut peak, mut work_bytes) = (None, None);
+    let (mut peak, mut work_bytes) = (None, 0);
     let (status, cpu_ms, _) = poll(group, stop, || {
         peak = peak.max(anonymous(group));
-        work_bytes = work_bytes.max(Some(disk_bytes(work)));
+        work_bytes = work_bytes.max(disk_bytes(work));
     })?;
-    Ok(((status, cpu_ms, peak), work_bytes))
+    Ok(((status, cpu_ms, peak), Some(work_bytes.max(disk_bytes(work)))))
 }
 
 /// [`wait_pid`]: the peak is that of the largest process.
 #[cfg(all(unix, not(target_os = "linux")))]
 fn wait(child: Child, work: &Path, stop: &AtomicBool) -> Result<(End, Option<u64>), String> {
-    let mut work_bytes = None;
-    let end = poll(child.id(), stop, || work_bytes = work_bytes.max(Some(disk_bytes(work))))?;
-    Ok((end, work_bytes))
+    let mut work_bytes = 0;
+    let end = poll(child.id(), stop, || work_bytes = work_bytes.max(disk_bytes(work)))?;
+    Ok((end, Some(work_bytes.max(disk_bytes(work)))))
 }
 
 /// The bytes on disk of the files below `dir`, without following links. A file that goes during
@@ -273,7 +274,7 @@ fn disk_bytes(dir: &Path) -> u64 {
 /// kernel walks the page tables of each process, so a sample takes time in proportion to the
 /// memory of the group.
 #[cfg(target_os = "linux")]
-fn anonymous(group: u32) -> Option<u64> {
+pub(super) fn anonymous(group: u32) -> Option<u64> {
     let pids = std::fs::read_dir("/proc").ok()?.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok());
     // SAFETY: getpgid reads the group of a process, or fails for a process that ended.
     let members = pids.filter(|&pid: &libc::pid_t| unsafe { libc::getpgid(pid) } == group as libc::pid_t);

@@ -668,6 +668,7 @@ impl<'a> Job<'a> {
             wall_ms: usage.wall_ms,
             cpu_ms: usage.cpu_ms,
             peak_rss_bytes: usage.peak_rss_bytes,
+            work_bytes: usage.work_bytes,
             own_process: true,
             bytes_in: 0,
             bytes_out,

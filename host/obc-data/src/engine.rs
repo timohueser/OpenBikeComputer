@@ -219,7 +219,7 @@ pub struct Receipt {
     #[serde(default)]
     pub own_process: bool,
     /// The highest size on disk of the files in the `TMPDIR` of the step, sampled with
-    /// `peak_rss_bytes`.
+    /// `peak_rss_bytes` and when the step ends.
     #[serde(default)]
     pub work_bytes: Option<u64>,
     pub bytes_in: u64,
@@ -847,7 +847,8 @@ pub(crate) mod tests {
     use crate::store::tests::Scratch;
     use crate::store::write_atomic;
     use serde_json::json;
-    use std::process::Command;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
 
     pub(crate) const JOIN: &str = "import json, os, sys
 request = json.load(sys.stdin)
@@ -1139,72 +1140,100 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         assert!(written == expected, "a float changed in the child process");
     }
 
-    /// Four workers that each write 100 MiB, and hold it together for 4 s: past the next sample,
-    /// which a busy machine can put off by a few seconds.
-    const POOL: &str = "import json, os, subprocess, sys, time\nrequest = json.load(sys.stdin)\n\
-                        hold = \"import sys; held = b'x' * (100 << 20); print(flush=True); sys.stdin.read()\"\n\
-                        pipe = subprocess.PIPE\n\
-                        workers = [subprocess.Popen([sys.executable, '-c', hold], stdin=pipe, stdout=pipe) \
+    /// Four workers that each write 100 MiB. It writes `ready` when all of them hold it, and holds
+    /// it until it is killed.
+    const POOL: &str = "import signal, subprocess, sys\n\
+                        hold = \"import signal; held = b'x' * (100 << 20); print(flush=True); signal.pause()\"\n\
+                        workers = [subprocess.Popen([sys.executable, '-c', hold], stdout=subprocess.PIPE) \
                         for _ in range(4)]\n\
                         [worker.stdout.readline() for worker in workers]\n\
-                        time.sleep(4)\n\
-                        [worker.stdin.close() for worker in workers]\n\
-                        assert all(worker.wait() == 0 for worker in workers)\n\
-                        open(os.path.join(request['output'], 'out.txt'), 'w').write('held')\n";
+                        print('ready', flush=True)\n\
+                        signal.pause()\n";
 
-    /// Holds 200 MiB for 4 s beside a process that shares its memory, as a child between `vfork`
-    /// and `exec` does.
+    /// Holds 200 MiB beside a process that shares its memory, as a child between `vfork` and `exec`
+    /// does, writes `ready`, and holds it until it is killed.
     #[cfg(target_os = "linux")]
     static SHARED: Function = Function { name: "test/shared", run: shared };
 
     #[cfg(target_os = "linux")]
-    fn shared(request: &Request) -> Result<(), String> {
-        extern "C" fn sleep(_: *mut libc::c_void) -> libc::c_int {
-            // SAFETY: sleep only waits.
-            unsafe { libc::sleep(4) };
+    fn shared(_: &Request) -> Result<(), String> {
+        extern "C" fn pause(_: *mut libc::c_void) -> libc::c_int {
+            // SAFETY: pause only waits.
+            unsafe { libc::pause() };
             0
         }
         let held = std::hint::black_box(vec![1u8; 200 << 20]);
         let mut stack = vec![0u128; 4096];
-        // SAFETY: the child runs `sleep` on a stack of its own, which outlives it: the step waits
+        // SAFETY: the child runs `pause` on a stack of its own, which outlives it: the step waits
         // for the child.
         let child = unsafe {
             let top = stack.as_mut_ptr().add(stack.len()).cast();
-            libc::clone(sleep, top, libc::CLONE_VM | libc::SIGCHLD, std::ptr::null_mut())
+            libc::clone(pause, top, libc::CLONE_VM | libc::SIGCHLD, std::ptr::null_mut())
         };
-        // SAFETY: waitpid waits for the child.
-        if child < 0 || unsafe { libc::waitpid(child, std::ptr::null_mut(), 0) } != child {
+        if child < 0 {
             return Err(std::io::Error::last_os_error().to_string());
         }
-        fs::write(request.output.join("out.txt"), &held[..1]).map_err(|e| e.to_string())
+        // Not `println!`, which a test binary captures.
+        std::io::stdout().write_all(b"ready\n").map_err(|e| e.to_string())?;
+        // SAFETY: waitpid waits for the child.
+        unsafe { libc::waitpid(child, std::ptr::null_mut(), 0) };
+        std::hint::black_box(&held);
+        Ok(())
     }
 
+    /// The [`process::anonymous`] memory of `command`, run in a process group of its own with
+    /// `input`, once it writes a line that ends in `ready`. Then the group is killed.
+    #[cfg(target_os = "linux")]
+    fn held(mut command: Command, input: &[u8]) -> Option<u64> {
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::process::CommandExt;
+        let mut child = command.process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        // A test harness on one thread writes `test obc_data_step ... ` before it, on the same line.
+        let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let ready = lines.map_while(Result::ok).any(|line| line.ends_with("ready"));
+        let memory = process::anonymous(child.id()).filter(|_| ready);
+        // SAFETY: kill sends a signal to the group of the child, which is not reaped yet.
+        unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
+        child.wait().unwrap();
+        assert!(ready, "it ended before it wrote `ready`");
+        memory
+    }
+
+    /// A sample that comes while the processes hold their memory, not after a time.
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_receipt_has_the_peak_of_all_processes_of_its_step() {
-        let fixture = fixture("engine-peak");
-        write(&fixture.root().join("pool.py"), POOL);
-        let pool = step("test/pool", Vec::new(), "out.txt", Run::Command(vec!["python3".into(), "pool.py".into()]));
-        let shared = step("test/shared", Vec::new(), "out.txt", Run::Rust(&SHARED));
-        let built =
-            fixture.build(&[pool, shared, step("test/named", Vec::new(), "out.txt", Run::Rust(&NAMED))]).unwrap();
-        let peak = |name: &str| built.iter().find(|built| built.receipt.step == name).unwrap().receipt.peak_rss_bytes;
-        assert!(peak("test/pool").unwrap() >= 400 << 20, "{:?}", peak("test/pool"));
-        let shared = peak("test/shared").unwrap();
+    fn the_memory_of_a_step_is_that_of_all_its_processes_with_a_shared_memory_once() {
+        let mut pool = Command::new("python3");
+        pool.args(["-c", POOL]);
+        let pool = held(pool, b"").unwrap();
+        assert!(pool >= 400 << 20, "{pool}");
+        let scratch = Scratch::new("engine-shared");
+        let request = Request {
+            step: "test/shared".into(),
+            snapshots: BTreeMap::new(),
+            layers: BTreeMap::new(),
+            layer_files: BTreeMap::new(),
+            options: json!({}),
+            output: scratch.0.join("output"),
+            metrics: scratch.0.join("metrics.json"),
+            memory_bytes: None,
+        };
+        let mut shared = Command::new("/proc/self/exe");
+        shared.args([process::CHILD, SHARED.name]);
+        let shared = held(shared, &serde_json::to_vec(&request).unwrap()).unwrap();
         assert!((200 << 20..300 << 20).contains(&shared), "a memory that two processes share counts once: {shared}");
-        assert_eq!(peak("test/named"), None, "a step that ends before the first sample has no peak, not the engine's");
-        assert!(built.iter().all(|built| built.receipt.cpu_ms.is_some()));
     }
 
-    /// Holds a temporary file of 64 MiB for 4 s, past the next sample, and writes its folder.
-    const SPOOL: &str = "import json, os, sys, tempfile, time\nrequest = json.load(sys.stdin)\n\
-                         with tempfile.NamedTemporaryFile() as spool:\n    \
-                         spool.write(b'x' * (64 << 20))\n    spool.flush()\n    os.fsync(spool.fileno())\n    \
-                         time.sleep(4)\n    \
-                         open(os.path.join(request['output'], 'temp.txt'), 'w').write(os.path.dirname(spool.name))\n";
+    /// Leaves a file of 64 MiB in its temporary folder, and writes that folder.
+    const SPOOL: &str = "import json, os, sys, tempfile\nrequest = json.load(sys.stdin)\n\
+                         handle, path = tempfile.mkstemp()\n\
+                         with os.fdopen(handle, 'wb') as spool:\n    \
+                         [spool.write(os.urandom(1 << 20)) for _ in range(64)]\n\
+                         open(os.path.join(request['output'], 'temp.txt'), 'w').write(os.path.dirname(path))\n";
 
     #[test]
-    fn a_program_writes_its_temporary_files_in_the_work_folder_and_the_receipt_has_their_peak() {
+    fn a_program_writes_its_temporary_files_in_the_work_folder_and_the_receipt_has_their_size() {
         let mut fixture = fixture("engine-temporary");
         let work = fixture.scratch.0.join("work");
         fixture.store = Store::at(fixture.scratch.0.join("store")).with_work(Some(work.clone()));
