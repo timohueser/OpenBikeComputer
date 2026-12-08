@@ -78,7 +78,7 @@ def offline_fonts(ranges, source, names, work):
 
 
 def step(request):
-    with tempfile.TemporaryDirectory(dir=Path(request["output"]).parent) as temporary:
+    with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         source = work / "source"
         for number, files in enumerate(request["layers"].values()):

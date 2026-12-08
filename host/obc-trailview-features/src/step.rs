@@ -29,8 +29,7 @@ pub fn step(request: &Request) -> Result<(), String> {
         return Err("`planner/osm` is not one file".into());
     };
     let terrain = terrain::Tiles::grid(layer("planner/terrain/grid")?)?;
-    let parent = request.output.parent().ok_or("the output has no directory")?;
-    let work = tempfile::Builder::new().prefix(".trailview-osm-").tempdir_in(parent).map_err(|e| e.to_string())?;
+    let work = tempfile::Builder::new().prefix("trailview-osm-").tempdir().map_err(|e| e.to_string())?;
     // Osmium finds the format of a file by its name; a store object has none.
     let osm = work.path().join("input.osm.pbf");
     std::os::unix::fs::symlink(pbf, &osm).map_err(|e| format!("{}: {e}", osm.display()))?;
