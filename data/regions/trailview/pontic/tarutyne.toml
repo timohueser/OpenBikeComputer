@@ -1,0 +1,6 @@
+name = "TrailView pontic: Tarutyne steppe"
+kind = "box"
+# west, south, east, north
+box = [29.00, 46.10, 29.56, 46.48]
+countries = ["UA", "MD"]
+time_zone = "Europe/Kyiv"

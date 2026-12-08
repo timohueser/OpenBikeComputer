@@ -1,0 +1,6 @@
+name = "TrailView pontic: Cape Doloșman and Razim"
+kind = "box"
+# west, south, east, north
+box = [28.62, 44.56, 29.22, 44.94]
+countries = ["RO"]
+time_zone = "Europe/Bucharest"
