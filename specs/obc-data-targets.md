@@ -227,7 +227,8 @@ arguments of the person, before the run. One run does each phase in this order, 
 [lock](#lock):
 
 1. Prepare. It reads the serving release, applies the flags to its settings, and refuses a target
-   without a region. It finds the fetches of the step lists, judges which are due (see
+   without a region. It finds the fetches of the step lists, takes the versions that `--source`
+   and `--only` name, judges which of the others are due (see
    [Versions](obc-data-layers.md#versions)), and lists the steps, with the fetches that the step lists need. It
    judges each layer against the serving release, as [State of a layer](obc-data-layers.md#state-of-a-layer) says:
    one group per stale layer bakes. Each other step keeps its output of the serving release by

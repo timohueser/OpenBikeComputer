@@ -299,28 +299,36 @@ status of the run, and after a failure writes the fix; Ctrl-C ends only the foll
 ## Versions
 
 A step list gets the version of each fetch that it reads from one function
-(`obc_data::product::version`), by three rules:
+(`obc_data::product::version`), by four rules:
 
-1. A due fetch reads the newest version upstream, and the update uses that version until it ends.
-   While listing steps, a fetch of a non-prepared source can use a version known under rule 2 if
+1. A version that the update names comes first. `--source SOURCE@VERSION` gives every fetch of
+   the source that version, with any `NAME=VALUE`s, so every area of a region reads one day. The
+   update fetches it when the store lacks it. With `--only`, each fetch of a source that is not
+   `prepared` reads the version that the serving release read, and a fetch that it did not read,
+   such as a new area, reads the newest version that it read of the source, unless `--source`
+   names another. The update refuses a `--source` of a source that no step reads, of a `prepared`
+   source, or of a version that is not of the source's form. When upstream cannot give the
+   version, the plan is blocked, and the fix names `--source`.
+2. A due fetch reads the newest version upstream, and the update uses that version until it ends.
+   While listing steps, a fetch of a non-prepared source can use a version known under rule 3 if
    the upstream is unreachable, times out, returns HTTP 404, 408, 429 or 5xx, or the credential
    is missing. A note of the [review](obc-data-targets.md#review) names the fetch, the
    error and the version that it reads. Another failure,
    such as a failed capture program, stays an error.
-2. Otherwise the fetch reads the newest version that the machine knows: the newest of the serving
+3. Otherwise the fetch reads the newest version that the machine knows: the newest of the serving
    version, the versions of the fetch in the store and the `start` of the source. The serving
    version of any fetch of a source with a `start` is the newest serving version of the source:
    one version names all its fetches, such as the GLO-30 tiles of every region. A version of the
    store serves a fetch without `NAME=VALUE`s only when no record of a fetch with `NAME=VALUE`s
    names it.
-3. Otherwise it reads the newest version upstream: the product names the fetch, and the update
+4. Otherwise it reads the newest version upstream: the product names the fetch, and the update
    fetches it. A source whose URL needs a `NAME=VALUE`, such as the GLO-30 tiles, has no one newest
    version: a fetch of it without that value fails with `failed`, and the fix names the code of the
    product.
 
 A `date` or a `release` version is newer by its parts: a run of digits by its number, any other
 run as text, so `v1.9` comes before `v1.11`; two versions with equal numbers, such as `v1.0`
-and `v1.00`, are in the order of their text. A `commit` or a `digest` has no order: rule 2 gives
+and `v1.00`, are in the order of their text. A `commit` or a `digest` has no order: rule 3 gives
 its `start`; else the version that `obc data source refresh` took last on this machine, when the
 target serves a version that the targets served then, or none: a refresh never moves a target
 that another machine moved since; else the serving version; else the one version in the store,
@@ -330,7 +338,7 @@ when the store has exactly one. A `prepared` source has the rule of
 Before it lists the steps, an update finds the fetches that the step lists read, with only small
 metadata fetched (see [Products](obc-data-products.md#products)). It judges each of them, as
 [State of a source](obc-data-registry.md#state-of-a-source) says, with the policies of the target. A stale fetch is
-due. A `manual` source is never due: a step list reads a newer version of it only when the store
+due. A fetch with a version under rule 1 is not judged. A `manual` source is never due: a step list reads a newer version of it only when the store
 has one. In one update, a fetch of a `manual` source without a version takes the version of the
 first fetch of that source.
 

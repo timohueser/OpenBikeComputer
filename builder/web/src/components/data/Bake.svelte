@@ -4,7 +4,7 @@
     import { CONTENTS } from "../../lib/data/contents";
     import { flagsOf, type Flags } from "../../lib/data/flags";
     import { CliQuery } from "../../lib/data/query.svelte";
-    import { bakeAt, bakeHash, bakeOf, served, type BakeRoute } from "../../lib/data/screens";
+    import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, served, type BakeRoute } from "../../lib/data/screens";
     import { list, type Status } from "../../lib/data/shapes";
     import type { SourceRow } from "../../lib/data/sources";
     import BakeArea from "./BakeArea.svelte";
@@ -65,9 +65,13 @@
     function chooseContents(on: string[]) {
         go({ on, plan: null, run: null });
     }
+    // An update of only some layers reads the road data day that the destination serves.
+    const day = $derived(route.only ? null : (route.day ?? offeredDay(new Date())));
+    const servedDay = $derived(target?.sources.find(({ source }) => source === ROAD_DATA)?.version);
     const extra = $derived<Flags>([
         ...(route.only ? [["--only", route.only] as [string, string]] : []),
         ...(route.refresh ? [["--refresh", route.refresh] as [string, string]] : []),
+        ...(day ? [["--source", `${ROAD_DATA}@${day}`] as [string, string]] : []),
     ]);
     /** A bake opened by its run alone takes its settings from the arguments of the run. */
     function fromRun(args: string[]) {
@@ -104,7 +108,7 @@
     <p class="card running">A bake runs on {machine} now. <a href={bakeHash({ ...route, run: busy })}>Follow it</a></p>
 {/if}
 
-{#if extra.length && !route.run}
+{#if (route.only || route.refresh) && !route.run}
     <p class="card">
         {#if route.only}Bakes again only {route.only}, and what reads it.{/if}
         {#if route.refresh}Sets the refresh {route.refresh}.{/if}
@@ -147,6 +151,9 @@
                 {countries}
                 on={route.on}
                 {extra}
+                {day}
+                serves={target && servedDay ? `${where(target.kind)} serves the road data of ${servedDay}.` : null}
+                changeDay={(day) => go({ day, plan: null, run: null })}
                 sources={sources.output?.sources ?? null}
                 locked={busy}
                 change={chooseContents}

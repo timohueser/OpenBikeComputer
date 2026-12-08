@@ -6,6 +6,8 @@ import planned from "../../../test-support/data/run-planned.json";
 import running from "../../../test-support/data/run-running.json";
 import sourcesExample from "../../../test-support/data/sources.json";
 import status from "../../../test-support/data/status.json";
+import { flagsOf } from "../../lib/data/flags";
+import { bakeOf, offeredDay } from "../../lib/data/screens";
 import type { Status } from "../../lib/data/shapes";
 import Bake from "./Bake.svelte";
 
@@ -93,4 +95,39 @@ it("walks area, contents, review and bake, each step from its URL", async () => 
     expect(first).toBe(slowest.step);
     expect(text()).not.toContain("router ready");
     await unmount(bake.shown);
+});
+
+it("plans the offered road data day, a chosen one from the URL or its run, and none for an update of only some layers", async () => {
+    const offered = screen("#/bake?region=central-switzerland&on=trailview");
+    await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
+    const field = document.querySelector<HTMLInputElement>('input[type="date"]')!;
+    expect(field.value).toBe(offeredDay(new Date()));
+    expect(text()).toContain("This computer serves the road data of 2026-10-05.");
+    button("Make the plan").click();
+    await vi.waitFor(() => expect(offered.posted()).toHaveLength(1));
+    expect(offered.posted()[0]).toContain(`geofabrik-extracts@${offeredDay(new Date())}`);
+    field.value = "2026-11-01";
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(location.hash).toContain("day=2026-11-01");
+    await unmount(offered.shown);
+
+    const chosen = screen("#/bake?region=central-switzerland&on=trailview&day=2026-11-01");
+    await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
+    button("Make the plan").click();
+    await vi.waitFor(() => expect(chosen.posted()).toHaveLength(1));
+    expect(chosen.posted()[0]).toContain("geofabrik-extracts@2026-11-01");
+    await unmount(chosen.shown);
+
+    const only = screen("#/bake?region=central-switzerland&on=trailview&only=planner/basemap");
+    await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));
+    expect(document.querySelector('input[type="date"]')).toBeNull();
+    button("Make the plan").click();
+    await vi.waitFor(() => expect(only.posted()).toHaveLength(1));
+    expect(only.posted()[0]).not.toContain("--source");
+    await unmount(only.shown);
+
+    const args = ["update", "prod", "--region", "dach", "--source", "geofabrik-extracts@2026-11-01", "--expect", "id"];
+    expect(bakeOf("prod", flagsOf(args)).day, "a bake opened from its run").toBe("2026-11-01");
+    expect(offeredDay(new Date("2026-12-01T12:00:00Z")), "on the 1st the day has no extract yet").toBe("2026-11-01");
+    expect(offeredDay(new Date("2026-12-02T00:30:00Z"))).toBe("2026-12-01");
 });
