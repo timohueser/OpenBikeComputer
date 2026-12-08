@@ -67,7 +67,7 @@ fn sleeper_half(code: u32) -> f32 {
 // Steps in a town: concrete or stone treads, each its own tone with a lighter worn middle and a nosing. A
 // tread's `along` is metres back from its nosing.
 fn step_look(mat: u32, w: WayPixel) -> WayLook {
-    var out = WayLook(vec3f(0.0), vec2f(0.0), 0.0, 0.0, 0.0);
+    var out = WayLook(vec3f(0.0), vec3f(0.0), 0.0, 0.0, 0.0);
     let p = w.p;
     let h = hash(floor(p / 0.9) + floor(w.along * 3.0));
     var c = vec3f(0.36, 0.355, 0.34) * (0.9 + 0.15 * h) * (0.93 + 0.1 * noise(p / 0.25)) * (1.0 + 0.15 * seen(0.02, w.pw) * (noise(p / 0.008) - 0.5));
@@ -100,23 +100,23 @@ fn rack_look(w: WayPixel, up: f32) -> vec3f {
 fn track_look(mat: u32, code: u32, w: WayPixel, up: f32) -> WayLook {
     switch mat {
         case LOOK_SLEEPER: {
-            return WayLook(sleeper_look(code, w, up), vec2f(0.0), 0.0, 0.0, 0.0);
+            return WayLook(sleeper_look(code, w, up), vec3f(0.0), 0.0, 0.0, 0.0);
         }
         case LOOK_TIMBER: {
             // Dark with creosote, its grain across the track.
-            return WayLook(vec3f(0.09, 0.065, 0.045) * (0.8 + 0.4 * noise(vec2f(w.across / 0.5, (w.p.x + w.p.y) / 0.01))), vec2f(0.0), 0.0, 0.0, 0.0);
+            return WayLook(vec3f(0.09, 0.065, 0.045) * (0.8 + 0.4 * noise(vec2f(w.across / 0.5, (w.p.x + w.p.y) / 0.01))), vec3f(0.0), 0.0, 0.0, 0.0);
         }
         case LOOK_RAIL: {
-            return WayLook(vec3f(0.13, 0.075, 0.045) * (0.8 + 0.3 * noise(w.p / 0.3)), vec2f(0.0), 0.0, 0.1, 0.0);
+            return WayLook(vec3f(0.13, 0.075, 0.045) * (0.8 + 0.3 * noise(w.p / 0.3)), vec3f(0.0), 0.0, 0.1, 0.0);
         }
         case LOOK_RAIL_HEAD: {
-            return WayLook(vec3f(0.42, 0.43, 0.44), vec2f(0.0), 0.0, 1.6, 0.0);
+            return WayLook(vec3f(0.42, 0.43, 0.44), vec3f(0.0), 0.0, 1.6, 0.0);
         }
         case LOOK_RACK: {
-            return WayLook(rack_look(w, up), vec2f(0.0), 0.0, 0.15, 0.0);
+            return WayLook(rack_look(w, up), vec3f(0.0), 0.0, 0.15, 0.0);
         }
         case LOOK_CABLE: {
-            return WayLook(vec3f(0.06, 0.06, 0.065), vec2f(0.0), 0.0, 0.5, 0.0);
+            return WayLook(vec3f(0.06, 0.06, 0.065), vec3f(0.0), 0.0, 0.5, 0.0);
         }
         case LOOK_LOG: {
             // Weathered timber, grey over brown, with dark cracks along its grain. Its `along` is metres ahead of its axis.
@@ -124,7 +124,7 @@ fn track_look(mat: u32, code: u32, w: WayPixel, up: f32) -> WayLook {
             let grain = noise(vec2f(w.across / 0.5, w.along / 0.012));
             let crack = smoothstep(0.62, 0.7, noise(vec2f(w.across / 0.25, w.along / 0.005))) * seen(0.01, w.pw);
             let round = mix(0.7, 1.0, smoothstep(-0.6, 0.2, up));
-            return WayLook(vec3f(0.22, 0.2, 0.17) * (0.8 + 0.35 * grain) * (1.0 - 0.6 * crack) * round, vec2f(0.0), 0.0, 0.0, 0.0);
+            return WayLook(vec3f(0.22, 0.2, 0.17) * (0.8 + 0.35 * grain) * (1.0 - 0.6 * crack) * round, vec3f(0.0), 0.0, 0.0, 0.0);
         }
         default: {
             return step_look(mat, w);
