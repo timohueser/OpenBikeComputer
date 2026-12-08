@@ -112,7 +112,7 @@ pub fn own_memory() -> Option<u64> {
 }
 
 /// The value of `key` in the text of a `/proc` file, in kB, as bytes.
-pub(crate) fn kib(text: &str, key: &str) -> Option<u64> {
+pub fn kib(text: &str, key: &str) -> Option<u64> {
     let value = text.lines().find_map(|line| line.strip_prefix(key))?;
     Some(value.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()? * 1024)
 }

@@ -881,7 +881,7 @@ struct Measured {
 
 /// What an unmeasured step reserves: a part for its process, and a part per input byte. A step that
 /// parses OSM data can peak at 15 times the bytes that it reads.
-const UNMEASURED: (u64, u64) = (512 << 20, 16);
+pub(super) const UNMEASURED: (u64, u64) = (512 << 20, 16);
 
 /// The memory that a step that reads `bytes_in` reserves: the peak of its estimate. For a guess, or
 /// an estimate without a peak, the larger of that peak and what the measured runs of the step tell:
@@ -1104,7 +1104,8 @@ pub struct RunStep {
     /// User plus system CPU time; `null` as `wall_ms` is, and when the system does not report it.
     pub cpu_ms: Option<u64>,
     /// The highest anonymous memory of the step with all its processes, as in its receipt; `null`
-    /// when it ended before the first sample.
+    /// when it ended before the first sample. A block of a prepare run has the peak resident set of
+    /// its largest process.
     pub peak_rss_bytes: Option<u64>,
     pub bytes_out: Option<u64>,
     /// The inputs that it read.

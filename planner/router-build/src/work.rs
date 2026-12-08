@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use obc_data::engine::{own_memory, Request, Stages};
+use obc_data::engine::{kib, own_memory, Request, Stages};
 use serde_json::Value;
 
 /// The memory that the bake can fill with the pages of its work files, and the source of the
@@ -45,12 +45,7 @@ pub fn sort_run_bytes() -> Result<usize, String> {
 
 /// A value of `/proc/meminfo` in bytes.
 fn meminfo(key: &str) -> Option<u64> {
-    let text = fs::read_to_string("/proc/meminfo").ok()?;
-    kib(text.lines().find_map(|line| line.strip_prefix(key))?)
-}
-
-fn kib(value: &str) -> Option<u64> {
-    Some(value.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()? * 1024)
+    kib(&fs::read_to_string("/proc/meminfo").ok()?, key)
 }
 
 /// The budget of the routing bake's own memory, which the owner set.

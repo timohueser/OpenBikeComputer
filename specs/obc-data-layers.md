@@ -161,7 +161,7 @@ ends.
 | `built` | `YYYY-MM-DDTHH:MM:SSZ` |
 | `wall_ms` | The time from start to end, in milliseconds |
 | `cpu_ms` | User and system time in milliseconds of the process of the step and of the children that it waited for, such as Osmium (`wait4`). `null` when the system does not report it |
-| `peak_rss_bytes` | The highest anonymous memory of the step with all its processes. On Linux the engine samples it once a second while the step runs: the sum of `Pss_Anon` of `/proc/<pid>/smaps_rollup` over the processes of the process group of the step, which splits a page that processes share. A process that leaves the group (`setsid`, `setpgid`) does not count from then on, and neither does the page cache. `null` when the step ends before the first sample, or when no sample can read the group, such as without `/proc`. On other systems, the peak resident set of the process of the step, or of the largest child that it waited for; `null` when the system does not report it |
+| `peak_rss_bytes` | The highest anonymous memory, resident or swapped, of the step with all its processes. On Linux the engine samples it while the step runs, first after a second, then once a second, or less often when a sample takes more than 50 ms: the sum of `Pss_Anon` and `SwapPss` of `/proc/<pid>/smaps_rollup` over the processes of the process group of the step, which splits a page that processes share. Processes that share one memory, such as a child between `vfork` and `exec` and its parent, count it once. Not counted: a process that leaves the group (`setsid`, `setpgid`) from then on, a process that the engine may not read, shared memory (`Pss_Shmem`: `/dev/shm`, `memfd`) and mapped files with the page cache. `null` when the step ends before the first sample, or when no sample can read the group, such as without `/proc`. On other systems, the peak resident set of the process of the step, or of the largest child that it waited for; `null` when the system does not report it |
 | `cache` | The `cache` of the layer (`false` when absent) |
 | `used` | For a `cache` layer, `YYYY-MM-DDTHH:MM:SSZ` when the last build phase that built or read it finished successfully. Absent before that |
 | `own_process` | Whether the step ran in a process of its own. Without it (`false` when absent), `cpu_ms` and `peak_rss_bytes` can be those of the engine, and no estimate reads the peak |
@@ -199,7 +199,9 @@ The estimate of a build is `wall_ms`, `bytes_out`, `client_bytes` (the size of t
 client reads) and `peak_rss_bytes` of the newest receipt, by `built`, of the same step with the same
 options. Without one, it is the `cost` of the output of the step in the serving release with the
 same options, else the newest receipt of the step, else that `cost` with other options, or
-`null`. Its `peak_rss_bytes` is `null` unless it comes from a receipt with `own_process`.
+`null`. Its `peak_rss_bytes` is `null` unless it comes from a receipt with `own_process`. A receipt
+with `own_process`, a `peak_rss_bytes` of `null` and a `wall_ms` under a second ended before the
+first sample: it gives 512 MiB, the part that a step without a peak reserves for its process.
 An estimate from a receipt or a cost with other options than the step, such as another region, is
 a guess (`guess`). It scales `wall_ms`, `bytes_out` and `client_bytes` by the input size of the
 step against theirs: the input bytes (`bytes_in`) when the store has every input of the step and

@@ -84,8 +84,8 @@ pub fn run(root: &Path, run: &Run, request: &Request, stop: &AtomicBool) -> Resu
         #[cfg(target_os = "linux")]
         let engine = std::process::id();
         // SAFETY: setpgid, prctl and getppid are async-signal-safe. A pre_exec also makes
-        // `Command` fork, not vfork: the peak of a forked child starts at the resident set of the
-        // engine now, not at its peak.
+        // `Command` fork, not vfork: where the peak is `ru_maxrss`, that of a forked child starts
+        // at the resident set of the engine now, not at its peak.
         unsafe {
             command.pre_exec(move || {
                 if libc::setpgid(0, 0) != 0 {
@@ -226,7 +226,7 @@ fn command(root: &Path, argv: &[String], python: bool) -> Result<Command, String
 }
 
 /// Wait for `child`, the leader of the process group of a step, as [`wait_pid`] does. The peak is
-/// the highest [`anonymous`] memory of the group, sampled once a second; `None` when the step ends
+/// the highest [`anonymous`] memory of the group, sampled by [`poll`]; `None` when the step ends
 /// before the first sample. Its `ru_maxrss` would hold the resident set of the engine at the fork.
 #[cfg(target_os = "linux")]
 fn wait(child: Child, stop: &AtomicBool) -> Result<End, String> {
@@ -242,21 +242,38 @@ fn wait(child: Child, stop: &AtomicBool) -> Result<End, String> {
     wait_pid(child.id(), stop)
 }
 
-/// The anonymous memory of the processes of the process group `group`: the sum of `Pss_Anon` of
-/// their `smaps_rollup`, which splits a page that processes share, such as a page that a forked
-/// worker has not written. A process that ends between the listing and its read does not count.
-/// `None` when no process of the group can be read. The kernel walks the page tables of each
-/// process, so a sample takes time in proportion to the memory of the group.
+/// The anonymous memory, resident or swapped, of the processes of the process group `group`: the
+/// sum of `Pss_Anon` and `SwapPss` of their `smaps_rollup`, which splits a page that processes
+/// share, such as a page that a forked worker has not written. A child between `vfork` and `exec`
+/// shares the whole memory of its parent, so each memory counts once. A process that ends between
+/// the listing and its read does not count. `None` when no process of the group can be read. The
+/// kernel walks the page tables of each process, so a sample takes time in proportion to the
+/// memory of the group.
 #[cfg(target_os = "linux")]
 fn anonymous(group: u32) -> Option<u64> {
     let pids = std::fs::read_dir("/proc").ok()?.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok());
     // SAFETY: getpgid reads the group of a process, or fails for a process that ended.
     let members = pids.filter(|&pid: &libc::pid_t| unsafe { libc::getpgid(pid) } == group as libc::pid_t);
-    let sizes = members.filter_map(|pid| {
-        let rollup = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?;
-        super::stages::kib(&rollup, "Pss_Anon:")
-    });
-    sizes.fold(None, |sum, bytes| Some(sum.unwrap_or(0) + bytes))
+    let (mut counted, mut sum) = (Vec::new(), None);
+    for pid in members {
+        if counted.iter().any(|&other| same_memory(pid, other)) {
+            continue;
+        }
+        let Ok(rollup) = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")) else { continue };
+        let kib = |key| super::stages::kib(&rollup, key);
+        let Some(resident) = kib("Pss_Anon:") else { continue };
+        counted.push(pid);
+        sum = Some(sum.unwrap_or(0) + resident + kib("SwapPss:").unwrap_or(0));
+    }
+    sum
+}
+
+/// Whether the processes `a` and `b` share one memory.
+#[cfg(target_os = "linux")]
+fn same_memory(a: libc::pid_t, b: libc::pid_t) -> bool {
+    const KCMP_VM: libc::c_long = 1;
+    // SAFETY: kcmp compares two processes; it fails for a process that ended.
+    unsafe { libc::syscall(libc::SYS_kcmp, a, b, KCMP_VM, 0, 0) == 0 }
 }
 
 /// The end of a child: its exit status, user plus system CPU milliseconds and peak resident bytes.
@@ -269,10 +286,13 @@ pub(crate) fn wait_pid(pid: u32, stop: &AtomicBool) -> Result<End, String> {
     poll(pid, stop, || {})
 }
 
-/// [`wait_pid`], which calls `sample` once a second while the child runs.
+/// How often the engine samples the memory of a step, and when it takes the first sample.
+pub(super) const SAMPLE: Duration = Duration::from_secs(1);
+
+/// [`wait_pid`], which calls `sample` every [`SAMPLE`] while the child runs, or less often, so that
+/// sampling takes no more than 5 % of a core.
 #[cfg(unix)]
 fn poll(pid: u32, stop: &AtomicBool, mut sample: impl FnMut()) -> Result<End, String> {
-    const SAMPLE: Duration = Duration::from_secs(1);
     let (mut stopped, mut pause, mut next) = (false, Duration::from_millis(1), Instant::now() + SAMPLE);
     loop {
         match try_wait_pid(pid)? {
@@ -280,9 +300,10 @@ fn poll(pid: u32, stop: &AtomicBool, mut sample: impl FnMut()) -> Result<End, St
             Some(end) => return Ok(end),
             None => {}
         }
-        if Instant::now() >= next {
+        let now = Instant::now();
+        if now >= next {
             sample();
-            next = Instant::now() + SAMPLE;
+            next = Instant::now() + SAMPLE.max(now.elapsed() * 20);
         }
         if !stopped && stop.load(Ordering::Relaxed) {
             // SAFETY: kill sends a signal. The child is not reaped, so its group is still its own.

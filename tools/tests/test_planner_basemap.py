@@ -1,6 +1,7 @@
 """The tool preparation and offline source boundary of the basemap step."""
 
 import io
+import os
 from pathlib import Path
 import tarfile
 import tempfile
@@ -67,7 +68,7 @@ class BasemapTest(unittest.TestCase):
                        "options": {"bounds": [7, 47, 8, 48], "attribution": "credits"}}
 
             def bake(argv, *, cwd, check):
-                self.assertIn("-Xmx5120m", argv, "half of the memory that the step gets")
+                self.assertIn("-Xmx2048m", argv, "at least 2 GiB")
                 self.assertIn("--storage=mmap", argv)
                 self.assertIn("--download=false", argv)
                 self.assertNotIn("--download", argv)
@@ -83,8 +84,11 @@ class BasemapTest(unittest.TestCase):
                     patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(10 << 30)}):
                 basemap.step(request)
             self.assertEqual((output / "basemap.pmtiles").read_bytes(), b"PMTiles")
+            os.truncate(osm, 6 << 30)
+            with patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(10 << 30)}):
+                self.assertEqual(basemap.heap_mib(osm), 3072, "half of the extract")
             with patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(1 << 30)}):
-                self.assertEqual(basemap.heap_mib(), 2048, "at least 2 GiB")
+                self.assertEqual(basemap.heap_mib(osm), 1024, "no more than the memory that the step gets")
             for source in basemap.SOURCES:
                 with self.subTest(source=source):
                     path = root / source
