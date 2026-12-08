@@ -407,12 +407,13 @@ pub(crate) enum Request {
         bytes: &'static [u8],
         header: &'static [u8],
     },
-    /// Append the rollback container to a fresh allocation: the unsigned OBCU header, then the
-    /// running image straight out of the memory-mapped app slot. Replies with the advanced
-    /// allocation, which the arm's commit publishes as the rollback reserve.
+    /// Append one piece of the rollback container to a fresh allocation: the unsigned OBCU header
+    /// with the first piece, then the running image straight out of the memory-mapped app slot.
+    /// Replies with the advanced allocation, which the arm's commit publishes as the rollback
+    /// reserve.
     WriteRollback {
         allocation: Allocation,
-        header: [u8; obc_dfu::HEADER_LEN],
+        header: Option<[u8; obc_dfu::HEADER_LEN]>,
         image: &'static [u8],
     },
     Seal {
@@ -1017,7 +1018,9 @@ fn serve(
             Ok(Outcome::Wrote(allocation))
         }
         Request::WriteRollback { mut allocation, header, image } => {
-            store.write(&mut allocation, &header)?;
+            if let Some(header) = header {
+                store.write(&mut allocation, &header)?;
+            }
             store.write(&mut allocation, image)?;
             Ok(Outcome::Wrote(allocation))
         }

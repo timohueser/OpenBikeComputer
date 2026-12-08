@@ -678,6 +678,7 @@ pub(super) mod tests {
     use crate::release::POINTERS;
     use crate::target::Target;
     use std::fs;
+    use std::os::unix::fs::MetadataExt;
 
     const SOURCES: &str = r#"
         [[source]]
@@ -922,7 +923,7 @@ pub(super) mod tests {
             (name, &target),
             code,
             |_| Ok(()),
-            &[],
+            &update_cli::Asked::default(),
             (Some(&machine), Vec::new),
             None,
         );
@@ -1025,6 +1026,17 @@ pub(super) mod tests {
         let cause = format!("sample {} → {}", show("2026-10-01"), show("2026-10-02"));
         assert_eq!(changes(&fixture, "prod"), [("reads".to_string(), cause)]);
         assert_eq!(changes(&fixture, "local"), [], "it reads the new version already");
+    }
+
+    #[test]
+    fn an_only_update_reads_the_newest_prepared_version() {
+        let (fixture, archive, _) = setup("prepare-only");
+        prepare(&fixture, "2026-10-01", Asked::default()).unwrap();
+        update(&fixture, "prod", &Default::default()).unwrap();
+        prepare(&fixture, "2026-10-02", Asked::default()).unwrap();
+        let only = update_cli::Asked { only: vec!["reads".into()], ..Default::default() };
+        update(&fixture, "prod", &only).unwrap();
+        assert_eq!(served(&fixture, "prod").0, pinned(&archive, "2026-10-02"));
     }
 
     #[test]
@@ -1213,7 +1225,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_fetch_with_the_param_file_copies_that_file_of_the_home_into_the_store() {
+    fn a_fetch_with_the_param_file_links_that_file_of_the_home_into_the_store() {
         let (fixture, archive, _) = setup("prepare-file");
         prepare(&fixture, "2026-10-01", Asked::default()).unwrap();
         let (root, http) = (fixture.root(), http(&fixture));
@@ -1227,8 +1239,9 @@ pub(super) mod tests {
         assert_eq!(names, [prepared::MANIFEST, "b.txt"]);
         let b = &snapshot.files[1];
         assert_eq!(b.url, "prepared/sample/2026-10-01/b.txt");
-        let held = fs::read(prepared::path(&archive, "sample").join("2026-10-01/b.txt")).unwrap();
-        assert_eq!(fs::read(fixture.store.object(&b.sha256)).unwrap(), held);
+        let archived = fs::metadata(prepared::path(&archive, "sample").join("2026-10-01/b.txt")).unwrap();
+        let object = fs::metadata(fixture.store.object(&b.sha256)).unwrap();
+        assert_eq!(object.ino(), archived.ino(), "a hard link, no second copy");
         let elsewhere = Http::new().with_archive(&fixture.scratch.0.join("other"));
         let refused = crate::fetch::fetch(
             &root,

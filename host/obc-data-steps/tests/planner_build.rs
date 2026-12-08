@@ -222,6 +222,9 @@ time_zone = "Europe/Berlin"
     for path in ["cells/directory.bin", "cells/package.json", "routes/9-267-177.json", "routing/route-catalog.json"] {
         assert!(paths.contains(&path), "{path} is not in the layer");
     }
+    let stages = routing.metrics["stages"].as_array().unwrap();
+    assert_eq!(stages[0]["stage"], "open", "{stages:?}");
+    assert!(!cfg!(target_os = "linux") || stages.iter().all(|stage| stage["peak_bytes"].as_u64() > Some(0)));
     assert!(paths
         .iter()
         .all(|path| path.starts_with("cells/") || path.starts_with("routes/") || path.starts_with("routing/")));

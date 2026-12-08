@@ -1,0 +1,6 @@
+name = "TrailView atlantic: Domme"
+kind = "box"
+# west, south, east, north
+box = [0.92, 44.62, 1.52, 45.00]
+countries = ["FR"]
+time_zone = "Europe/Paris"

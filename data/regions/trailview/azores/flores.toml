@@ -1,0 +1,6 @@
+name = "TrailView azores: Flores"
+kind = "box"
+# west, south, east, north
+box = [-31.30, 39.35, -31.11, 39.53]
+countries = ["PT"]
+time_zone = "Atlantic/Azores"

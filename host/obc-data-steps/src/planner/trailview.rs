@@ -14,6 +14,7 @@ use super::grids::map_grid;
 use super::{layer_files, prepared, snapshot, survey_dates, whole, TrailView, WORLDCOVER_GRID};
 use crate::device::invalid;
 use crate::readers::{self, WEB_PLANNER};
+use crate::region_sources::MERGED;
 use crate::{functions, python};
 
 /// Its format is `features_format` of `specs/trailview-features.md`. Its step `planner/trailview-stamps`
@@ -66,7 +67,7 @@ pub(super) fn features(
     let features = Step {
         layer: &PLANNER_TRAILVIEW_FEATURES,
         name: "planner/trailview-features".into(),
-        inputs: vec![Input::step("planner/osm"), Input::step("planner/terrain/grid"), sea],
+        inputs: vec![Input::step(MERGED), Input::step("planner/terrain/grid"), sea],
         options: json!({"bounds": bounds, "kinds": kinds, "roads": roads, "finishes": finishes,
                     "waterways": waterways, "levels": levels, "parts": parts,
                     "attribution": attribution("osm-planet")}),
@@ -231,7 +232,7 @@ pub(super) fn layers(
             for step in ground_sources(chain, bounds)? {
                 let id = step.source.as_str();
                 reads.push(match id {
-                    "osm-planet" => layer_files("planner/osm", &["osm.pbf"]),
+                    "osm-planet" => layer_files(MERGED, &["osm.pbf"]),
                     "esa-worldcover" => snapshot(inputs, store, id, tiles.clone(), wanted)?,
                     crate::colour_reference::ID => colour_input(),
                     _ if step.per_box() => {

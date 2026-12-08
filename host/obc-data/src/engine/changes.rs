@@ -79,7 +79,7 @@ pub fn update(
                 continue;
             };
             let (read, _) = select_layer(&output.files, files);
-            if read.iter().any(|file| !output.client.includes(&file.path) && !store.object(&file.sha256).is_file()) {
+            if read.iter().any(|file| !output.client.includes(&file.path) && !store.has(&file.sha256)) {
                 changed.insert(name);
                 unheld.insert(name.clone());
             }

@@ -22,12 +22,12 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use obc_link::flat::wire::StreamFrame;
-use obc_link::flat::{Admission, Ceilings, Channel, Link, Reaction, RequestId};
+use obc_link::flat::{Admission, Ceilings, Channel, Link, Reaction, RequestId, STALL_TIMEOUT_MS};
 
 use crate::flat_store::{Lane, Outcome, Reply, Request, Writer};
 
 use super::records::{buffer_len, RecordEnd, RecordReader, RecordWriter};
-use super::{EpIn, EpOut, BULK_BURST_LEN, MAX_PACKET};
+use super::{while_cabled, EpIn, EpOut, BULK_BURST_LEN, MAX_PACKET};
 
 /// The record ceiling: the 16-byte stream frame plus 8,192 payload bytes.
 ///
@@ -59,6 +59,12 @@ pub(crate) const CONTROL_RECORD_CEILING: usize = 256;
 /// covers one pass of the control pump, which on this link is a bulk read the driver already armed.
 /// It is a guess with a reason, not a measurement on glass.
 const ADMISSION_WINDOW: Duration = Duration::from_millis(250);
+
+/// How long the driver waits for a record while it holds the upload stage before it asks the
+/// engine whether the upload still lives. A frozen host sends no record to prompt that question,
+/// and the stage is the scratch arena the map and the planner draw from. The engine abandons a
+/// transfer after [`STALL_TIMEOUT_MS`] without a byte; the extra second lets it go first.
+const STAGE_LOOK: Duration = Duration::from_millis(STALL_TIMEOUT_MS as u64 + 1_000);
 
 /// A word-aligned buffer. Each of this plane's three buffers is one, for the reason on it.
 #[repr(C, align(4))]
@@ -146,9 +152,13 @@ pub(crate) async fn serve_objects(ctrl_in: EpIn, ctrl_out: EpOut, bulk_in: EpIn,
     let ceilings = CEILINGS;
 
     loop {
+        // No endpoint is touched without a cable; see `while_cabled`.
+        super::wait_for_vbus().await;
         // Before configuration, and after an unplug, the endpoints are disabled. Parking here is
         // the idle state, woken by the host's SET_CONFIGURATION.
-        control.wait_enabled().await;
+        if while_cabled(control.wait_enabled()).await.is_none() {
+            continue;
+        }
         let Some(writer) = writer else {
             // Reported and not unwrapped, because a link task must never be why the board panics.
             warn!("usb: [v4] the store's write half is not armed — object service is down this boot");
@@ -178,14 +188,17 @@ pub(crate) async fn serve_objects(ctrl_in: EpIn, ctrl_out: EpOut, bulk_in: EpIn,
         // Three siblings, and not a `select` the driver re-enters: each reader may have moved bytes
         // out of its endpoint before it suspends, so a shape that dropped one of them per pass would
         // throw those bytes away.
-        let reason = match select3(
+        let reason = match while_cabled(select3(
             driver(&writer, lane, &mut control_tx, &mut stream_tx),
             control_pump(&mut control),
             stream_pump(&mut stream),
-        )
+        ))
         .await
         {
-            Either3::First(reason) | Either3::Second(reason) | Either3::Third(reason) => reason,
+            Some(Either3::First(reason) | Either3::Second(reason) | Either3::Third(reason)) => reason,
+            // The cable went. A call the driver dropped mid-flight parks its buffer where
+            // `Lane::reclaim` finds it.
+            None => RecordEnd::LinkDown.reason(),
         };
         // Reset the record streams, then report teardown, in that order: a bad record length resets
         // that record stream before teardown is reported to the engine. Both `select3` borrows end
@@ -280,8 +293,16 @@ async fn driver(
     loop {
         // Control first when both are ready: a `CANCEL` or a `LIST` must not queue behind a stream
         // record the engine may be about to refuse anyway.
-        let reaction = match embassy_futures::select::select(CONTROL_IN.wait(), STREAM_IN.wait()).await {
-            embassy_futures::select::Either::First(record) => {
+        let holds_stage = usb_stage.is_some();
+        let stage_look = async move {
+            match holds_stage {
+                true => Timer::after(STAGE_LOOK).await,
+                false => core::future::pending().await,
+            }
+        };
+        let mut looked = false;
+        let reaction = match select3(CONTROL_IN.wait(), STREAM_IN.wait(), stage_look).await {
+            Either3::First(record) => {
                 // A deferred batch owns the lane, so its answer comes first. A non-idle answer
                 // ended the upload: it becomes this pass's reaction, and the control record goes
                 // back where the next pass takes it.
@@ -297,7 +318,7 @@ async fn driver(
                     None => return "lane",
                 }
             }
-            embassy_futures::select::Either::Second(record) => {
+            Either3::Second(record) => {
                 let result =
                     stream_record(writer, lane, &mut admission, record, &mut staged_request, &mut usb_stage).await;
                 if usb_stage.is_some() {
@@ -309,11 +330,15 @@ async fn driver(
                     None => return "lane",
                 }
             }
+            Either3::Third(()) => {
+                looked = true;
+                Reaction::Idle
+            }
         };
         // Most records are `Idle`; do not put another storage round trip in the 8 KiB hot path. A
         // terminal reaction can end the USB upload while the app-facing map projection stays
         // `Receiving`, if BLE admits another map at once. That edge needs the exact query below.
-        let may_have_ended = reaction != Reaction::Idle;
+        let may_have_ended = looked || reaction != Reaction::Idle;
         if let Some(reason) = pump(writer, lane, control_tx, stream_tx, reaction).await {
             if usb_stage.is_some() {
                 let joined = finish_usb_stage(writer).await;

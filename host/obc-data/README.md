@@ -29,7 +29,7 @@ need no commit.
 | `data/planner.toml` | Planner producer options |
 | `data/planner-runtime.toml` | Runtime target and publication origins |
 | `OBC_DATA_STORE` | Build store |
-| `OBC_DATA_ARCHIVE` | Archive roots, separated by `:`, see the spec section Archive; unset: no archive. A source with `keep = "archive"` reads its files there before upstream. `obc data archive get DATASET` fills a root from `data/archive/`. `prepared/ID/` of one root holds the versions of a prepared source: a prepare writes there, and a bake reads from there what the store lacks |
+| `OBC_DATA_ARCHIVE` | Archive roots, separated by `:`, see the spec section Archive; unset: no archive. A source with `keep = "archive"` reads its files there before upstream. `obc data archive get DATASET` fills a root from `data/archive/`. `prepared/ID/` of one root holds the versions of a prepared source: a prepare writes there, and a bake reads from there what the store lacks. The store links the files of the archive and makes them read-only: replace one only with `mv`, never by writing into it |
 | `OBC_WIKI_DUMPS` | Archive cache; default: `wiki-dumps/` in the store. Existing archives and symlinks are reused |
 | `OBC_WIKIMEDIA_ENTERPRISE_USERNAME`, `OBC_WIKIMEDIA_ENTERPRISE_REFRESH_TOKEN` | Download missing Wikipedia HTML; access tokens refresh automatically |
 | `OBC_WIKIMEDIA_ENTERPRISE_TOKEN` | Access token when no refresh credential is set |
@@ -58,6 +58,7 @@ Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc
 | `obc data update local --expect ID` | Start the update only when its review still has this id |
 | `obc data update local --add snow` | Switch on an optional [planner part](../../specs/obc-data-products.md#planner). `--remove snow` switches it off. |
 | `obc data update local --refresh geofabrik-extracts=30` | Set a refresh policy for the target |
+| `obc data update local --source geofabrik-extracts@2026-12-01` | Bake the road data of that day in every area: Geofabrik keeps the days of about the last month and the first of each month |
 | `obc data update local --only LAYER` | Bake a layer again after a code change with the same version |
 | `obc data update prod --dry-run` | Review an update of `prod`; the owner approves its id |
 | `obc data update prod --expect ID` | Publish the approved review to riders; asks, or `--yes` without a terminal. It waits up to 24 h until the follower serves the release |
@@ -142,5 +143,9 @@ in a throwaway folder `test/<time>-<pid>/`; it skips without them. A plain test 
 - A test binary that runs a Rust step needs a test `obc_data_step` that calls
   `obc_data::engine::child` with its functions. Without that test, the step fails because it did
   not write its output.
+- The engine samples the memory of a step once a second over its process group. A step that ends
+  within the first second has no `peak_rss_bytes`, and its estimate takes 512 MiB. A program that
+  leaves the group (`setsid`) is not counted. A test that needs a measured peak runs its step past
+  the first second.
 - On a host with `KillUserProcesses=yes` in logind, an SSH logout ends a detached run, unless
   `loginctl enable-linger USER` is set for the user.

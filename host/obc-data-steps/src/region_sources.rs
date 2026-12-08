@@ -178,14 +178,40 @@ fn select_box(shapes: &BTreeMap<String, Coverage>, requested: &Coverage) -> Resu
     Ok(selected)
 }
 
-/// Each request keeps its exact source version and files in its own intermediate receipt.
-pub fn inputs(prefix: &str, selection: &Selection) -> Vec<Step> {
+/// The OSM of the region, which both products read.
+pub const MERGED: &str = "planner/osm";
+
+/// The OSM chain that both products list: a `planner/source/<area>` step per area, each request
+/// with its exact source version and files in its own receipt, then [`MERGED`], which passes on
+/// the extract of one area or merges those of more. Without Osmium, a merge is invalid.
+pub fn chain(selection: &Selection, osmium: &Result<(), String>) -> Result<Vec<Step>, Unplanned> {
+    let mut steps = sources(selection);
+    let merged = match &steps[..] {
+        [area] => Step {
+            layer: &OSM,
+            name: MERGED.into(),
+            inputs: vec![Input::Step { name: area.name.clone(), files: vec!["source.osm.pbf".into()] }],
+            options: json!({"path": "osm.pbf"}),
+            outputs: vec!["osm.pbf".into()],
+            run: Run::Rust(&obc_data::engine::PASS),
+            client: Client::None,
+        },
+        areas => {
+            osmium.clone().map_err(Unplanned::Invalid)?;
+            combined(MERGED, areas)
+        }
+    };
+    steps.push(merged);
+    Ok(steps)
+}
+
+fn sources(selection: &Selection) -> Vec<Step> {
     selection
         .sources
         .iter()
         .map(|source| Step {
             layer: &OSM,
-            name: format!("{prefix}/source/{}", source.id),
+            name: format!("planner/source/{}", source.id),
             inputs: [source.input(EXTRACTS), source.input(POLY)]
                 .into_iter()
                 .chain(selection.index.iter().map(|version| Input::Snapshot {

@@ -18,6 +18,9 @@
         countries,
         on,
         extra,
+        day,
+        serves,
+        changeDay,
         sources,
         locked,
         change,
@@ -28,8 +31,13 @@
         bounds: Bbox | null;
         countries: string[];
         on: string[];
-        /** Settings flags from a link of another screen, such as `--only`. */
+        /** Flags of the update besides the area and the parts, such as `--only` and the road data day. */
         extra: Flags;
+        /** The road data day of the plan, `""` for none; `null` hides the field. */
+        day: string | null;
+        /** What the destination serves of the road data, as a sentence. */
+        serves: string | null;
+        changeDay: (day: string) => void;
         /** `null` until `obc data sources` answers. */
         sources: SourceRow[] | null;
         locked: string | null;
@@ -112,6 +120,16 @@
     {/each}
 </div>
 
+{#if day !== null}
+    <div class="day">
+        <label>
+            <b>Road data day</b>
+            <!-- A day's extract comes after the day ends. -->
+            <input type="date" value={day} max={new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)} onchange={(event) => changeDay(event.currentTarget.value)} />
+        </label>
+        {#if serves}<span class="soft">{serves}</span>{/if}
+    </div>
+{/if}
 {#if !on.length}<p class="soft">Switch on what to bake.</p>{/if}
 {#if blocked.length}
     <p class="missing">{blocked.map(({ content }) => content.title).join(", ")} cannot bake here: switch {blocked.length === 1 ? "it" : "them"} off, or fix what {blocked.length === 1 ? "it needs" : "they need"}.</p>
@@ -174,6 +192,17 @@
     }
     .about {
         color: var(--ink-soft);
+    }
+    .day {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 16px;
+    }
+    .day label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
     }
     .card-item :is(.missing, .stale, .ready, .note) {
         font-size: 13px;
