@@ -31,12 +31,13 @@ def one(files, source):
 
 def heap_mib(osm):
     """The Java heap: half of the size of the OSM extract, Planetiler's rule for `--storage=mmap`, which keeps its node
-    map and features in memory-mapped files of its work folder, outside the heap. At least 2 GiB, and no more than the
-    memory that `obc data` gives the step. It follows the input, not that memory, which can be as small as the last
-    peak of the step: a heap of half of it could halve the peak with each run."""
-    heap = max(osm.stat().st_size // 2, 2 << 30)
+    map and features in memory-mapped files of its work folder, outside the heap. No more than the memory that `obc
+    data` gives the step, which can be as small as the last peak of the step: a heap of half of it could halve the peak
+    with each run. At least 4 GiB, even past that memory: the profile's side sources (QRank and others) stay on the
+    heap and Planetiler sizes its sort chunk from the heap, so the need does not shrink with the extract."""
+    heap = osm.stat().st_size // 2
     memory = os.environ.get("OBC_DATA_MEMORY_BYTES")
-    return (min(heap, int(memory)) if memory else heap) >> 20
+    return max(min(heap, int(memory)) if memory else heap, 4 << 30) >> 20
 
 
 def step(request):
