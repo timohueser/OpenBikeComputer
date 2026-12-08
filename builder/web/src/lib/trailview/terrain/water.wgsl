@@ -145,6 +145,12 @@ fn water_vertex(v: WaterIn, @builtin(instance_index) instance: u32) -> WaterOut 
     out.relative = p;
     out.altitude = z;
     out.lift = lift * select(1.0, SEA_LIFT, SEA_DRAW);
+    // The page that the node draws, found at the middle of its square.
+    let middle = texel_of(lod_space(low + 0.5 * (high - low)), drawn.y).whole;
+    let e = entry(drawn.y, middle) & 0xffffu;
+    out.bed_page = vec2u(e, drawn.y);
+    out.bed_scale = scales[max(e, 1u) - 1u];
+    out.bed_origin = middle & vec2i(~255);
     return out;
 }
 
@@ -258,12 +264,22 @@ fn water_depth(in: WaterFragment) -> f32 {
     if (!BED_DRAW || !water_has(WATER_SHORE) || shore_near(in.relative, in.lod, frame.pixel, SEA_DRAW) <= 0.0) {
         return 1e6;
     }
-    let level = u32(ceil(lod(in.lod)));
-    var bed = bilinear(level, texel_of(in.lod, level));
-    if (!known(bed)) {
-        bed = bilinear(level - 1u, texel_of(in.lod, level - 1u));
+    if (in.bed_page.x == 0u) {
+        return 1e6;
     }
-    return select(1e6, max(in.altitude - in.lift - bed, 0.0), known(bed));
+    // One read of the four texels about the point, in the page that the vertex stage found.
+    let page = in.bed_page.x - 1u;
+    let t = texel_of(in.lod, in.bed_page.y);
+    let local = t.whole - in.bed_origin;
+    let held = clamp(local, vec2i(0), vec2i(254));
+    let part = select(select(t.part, vec2f(1.0), local > held), vec2f(0.0), local < held);
+    let q = textureGather(0, heights, quad_sampler, quad_at(page, held), page >> 6u);
+    if (any(q == vec4u(UNKNOWN16))) {
+        return 1e6;
+    }
+    let h = in.bed_scale.x + vec4f(q) * in.bed_scale.y;
+    let bed = mix(mix(h.w, h.z, part.x), mix(h.x, h.y, part.x), part.y);
+    return max(in.altitude - in.lift - bed, 0.0);
 }
 
 fn water_colour(in: WaterFragment) -> vec3f {

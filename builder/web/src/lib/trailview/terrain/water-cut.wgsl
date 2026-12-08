@@ -21,6 +21,11 @@ struct WaterOut {
     @location(9) u: vec2f,
     // The lift of the water over the terrain that it meets.
     @location(10) lift: f32,
+    // PROTOTYPE: the page that holds the bed under the node's square: x its layer + 1 (0 for none), y its level;
+    // the page's height scale; its first texel.
+    @location(11) @interpolate(flat) bed_page: vec2u,
+    @location(12) @interpolate(flat) bed_scale: vec2f,
+    @location(13) @interpolate(flat) bed_origin: vec2i,
 }
 
 // The fragment shader reads what the vertex shader writes.
