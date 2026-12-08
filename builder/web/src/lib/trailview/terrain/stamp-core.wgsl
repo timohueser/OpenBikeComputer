@@ -99,7 +99,7 @@ const BUFFER_M: f32 = 40.0;
 // its texel at 45° N, so that a feature shows on all of a level or on none of it.
 const GATE_COS: f32 = 0.70710678;
 const MESH_TEXELS: f32 = 4.0;
-// A lake's bed falls from its shore to BED_DEPTH (bed_depth). On the levels that can hold it, the
+// A lake's bed falls from its shore at SHORE_SLOPE to BED_DEPTH (bed_depth). On the levels that can hold it, the
 // terrain about the lake stays under a ramp that rises from the shore at SHORE_SLOPE over SHORE_CELLS
 // mesh cells, then widens until it stops binding at the buffer. So every mesh triangle across a shore
 // crosses the level at the shore, and the lake's outline is the water's edge. The land beside the sea
@@ -115,8 +115,10 @@ const MESH_TEXELS: f32 = 4.0;
 const SHORE_SLOPE: f32 = 0.5;
 const SHORE_CELLS: f32 = 1.5;
 const BED_DEPTH: f32 = 4.0;
-// A lake's bed is a shelf: SHELF_STEP deep where the shore's slope ends, BED_DEPTH deep SHELF_M from the shore.
-const SHELF_STEP: f32 = 0.5;
+// Past BED_DEPTH a lake's bed falls on evenly, SHELF_FALL more at SHELF_M from the shore. The fall is small, as a
+// frame costs more over a deeper bed: the centimetres by which a 16-bit page of an alpine range rounds a height
+// are under a metre from the shore.
+const SHELF_FALL: f32 = 0.5;
 const SHELF_M: f32 = 24.0;
 const SHELF_SLOPE: f32 = 0.25;
 // The least widening that a level must fit past the ramp.
@@ -198,19 +200,19 @@ fn water_lift(texel: f32) -> f32 {
     return LIFT_M + LIFT * MESH_TEXELS * texel;
 }
 
-// The depth of the bed d metres inside the shore. The sea's falls at SHORE_SLOPE to BED_DEPTH. A lake's falls at
-// SHORE_SLOPE to SHELF_STEP, then evenly to BED_DEPTH at SHELF_M: so wide that the depth of the water tells
-// the distance to the shore (bed_shore).
+// The depth of the bed d metres inside the shore: it falls at SHORE_SLOPE to BED_DEPTH, as the ramp of the land
+// rises, so a mesh triangle across a shore crosses the level there. A lake's falls on to SHELF_M, so the depth of
+// its water tells the distance to the shore that far (bed_shore).
 fn bed_depth(d: f32, lake: bool) -> f32 {
-    let step = SHELF_STEP / SHORE_SLOPE;
-    let shelf = min(SHORE_SLOPE * d, SHELF_STEP) + (BED_DEPTH - SHELF_STEP) * clamp((d - step) / (SHELF_M - step), 0.0, 1.0);
-    return select(min(BED_DEPTH, SHORE_SLOPE * d), shelf, lake);
+    let steep = BED_DEPTH / SHORE_SLOPE;
+    let shelf = SHELF_FALL * clamp((d - steep) / (SHELF_M - steep), 0.0, 1.0);
+    return min(BED_DEPTH, SHORE_SLOPE * d) + select(0.0, shelf, lake);
 }
 
 // Metres from the shore to where a lake's bed is this deep: SHELF_M where the bed is at its depth.
 fn bed_shore(depth: f32) -> f32 {
-    let step = SHELF_STEP / SHORE_SLOPE;
-    return min(depth, SHELF_STEP) / SHORE_SLOPE + (SHELF_M - step) * clamp((depth - SHELF_STEP) / (BED_DEPTH - SHELF_STEP), 0.0, 1.0);
+    let steep = BED_DEPTH / SHORE_SLOPE;
+    return min(depth, BED_DEPTH) / SHORE_SLOPE + (SHELF_M - steep) * clamp((depth - BED_DEPTH) / SHELF_FALL, 0.0, 1.0);
 }
 
 // The most that the terrain may rise d metres from a lake's shore.
