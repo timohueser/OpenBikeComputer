@@ -1,0 +1,6 @@
+name = "TrailView iberian-conifer: Serranía de Cuenca and Albarracín"
+kind = "box"
+# west, south, east, north
+box = [-2.24, 40.07, -1.47, 40.56]
+countries = ["ES"]
+time_zone = "Europe/Madrid"

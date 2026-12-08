@@ -1,0 +1,6 @@
+name = "TrailView forest-steppe: Sărata Nouă"
+kind = "box"
+# west, south, east, north
+box = [28.07, 46.26, 28.71, 46.66]
+countries = ["MD", "RO"]
+time_zone = "Europe/Chisinau"

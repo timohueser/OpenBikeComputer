@@ -98,6 +98,7 @@ impl Recorder {
             }
         } else {
             self.ride.attach(session, name, now_ms);
+            defmt::info!("flat ride: session {} continues the recovered ride", session);
         }
     }
     pub(crate) async fn execute(
@@ -201,7 +202,11 @@ impl Recorder {
             return Err(RecorderError::Write);
         }
         match self.flush().await {
-            Ok(()) => Ok(CheckpointStatus::Durable),
+            Ok(()) => {
+                #[cfg(feature = "debug-uart")]
+                crate::fault_inject::checkpoint(stats);
+                Ok(CheckpointStatus::Durable)
+            }
             Err(error) => {
                 self.warning_pending = true;
                 defmt::warn!("flat ride: checkpoint failed: {}", defmt::Debug2Format(&error));

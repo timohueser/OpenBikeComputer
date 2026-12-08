@@ -4,5 +4,12 @@
  "extends": "world",
  "leaf": "broadleaved",
  "pack": "pannonia",
+ "look": {
+  "hazeKm": 14,
+  "grade": {"shadow": [0.012, -0.002, 0.004], "light": [0.014, 0.008, -0.006], "saturation": 0.9},
+  "weather": {"sunny": {"zenith": "#4a82cc", "horizon": "#c4d4e4", "grey": 0.85}},
+  "ramps": {"grass": {"spring": ["#a4ac5c", "#8ea24a", "#74963c"], "summer": ["#a89c5c", "#94944c", "#7e8a44"]}},
+  "materials": {"grassland": {"stones": 0}, "rough-grass": {"stones": 0}, "vineyard": {"colour": {"winter": "#7e7058", "spring": "#948e54", "summer": "#77764a", "autumn": "#7c6a44"}, "satellite": 0.5}}
+ },
  "about": "A wide, low basin inside the Carpathian arc, from the Vienna basin and southern Moravia over the Hungarian plain to Slavonia, Vojvodina and the Transylvanian plateau: flat fields of maize, wheat and sunflowers, grassy puszta, willow and poplar floodplains along the Danube, Tisza, Drava and Sava, reed-fringed lakes, vine hills and oak woods on the volcanic and limestone hills around Balaton, Pálava and Fruška Gora, and long villages of whitewashed houses. No split: the region lies between 75 and about 1000 m in one continental climate, so one haze, weather and grade fit it; the dry puszta and the greener Transylvanian hills differ in colour, which Sentinel-2 colour and the NDVI ramps carry, the beech woods on the higher hills come from the tree elevation bands, and the houses from the house style by country and subdivision."
 }

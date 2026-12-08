@@ -254,6 +254,11 @@ pub fn recover_storage(validate: impl FnOnce(&mut Semmc, Instant) -> Result<(), 
 
     let started = Instant::now();
     crate::ls021_flpr::wait_scan_settled();
+    #[cfg(feature = "debug-uart")]
+    if crate::fault_inject::card_dead() {
+        warn!("flpr_mux: storage recovery failed (lab) — cool-down restarted");
+        return note_lab_fault(before);
+    }
     let result = with_semmc(|sd| {
         sd.reidentify()?;
         validate(sd, started)
@@ -297,6 +302,10 @@ pub fn with_storage<R>(f: impl FnOnce(&mut Semmc) -> Result<R, SemmcError>) -> R
     if before.open() {
         return Err(SemmcError::Unhealthy);
     }
+    #[cfg(feature = "debug-uart")]
+    if crate::fault_inject::card_dead() {
+        return note_lab_fault(before);
+    }
     let ready = ensure_storage();
     let r = if ready { with_semmc(f).unwrap_or(Err(SemmcError::NotInitialised)) } else { Err(SemmcError::NoBoot) };
     let outcome = match &r {
@@ -316,6 +325,13 @@ pub fn with_storage<R>(f: impl FnOnce(&mut Semmc) -> Result<R, SemmcError>) -> R
         );
     }
     r
+}
+
+/// `fault card`: the operation fails as a dead card would, and the breaker weighs it.
+#[cfg(feature = "debug-uart")]
+fn note_lab_fault<R>(before: Breaker) -> Result<R, SemmcError> {
+    store_breaker(before.record(Outcome::TransportFault, Instant::now().as_millis() as u32));
+    Err(SemmcError::NoBoot)
 }
 
 /// Bring the card up. It runs once per power-on, from `main`, before any other plane exists.

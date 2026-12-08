@@ -1,0 +1,6 @@
+name = "TrailView kola: Lovozero"
+kind = "box"
+# west, south, east, north
+box = [33.95, 67.6, 35.15, 68.12]
+countries = ["RU"]
+time_zone = "Europe/Moscow"

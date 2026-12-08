@@ -1,0 +1,6 @@
+name = "TrailView atlantic: Crevecoeur"
+kind = "box"
+# west, south, east, north
+box = [4.60, 50.08, 5.20, 50.46]
+countries = ["BE", "FR"]
+time_zone = "Europe/Brussels"

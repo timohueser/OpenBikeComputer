@@ -692,10 +692,10 @@ describe('syncDevice', () => {
         await rig.close();
     });
 
-    it('keeps a route that waits when the routing service cannot be reached, and names it', async () => {
+    it('keeps a route that waits when the routing service fails, and names it', async () => {
         const { rig, library, sync, routes, send } = setup();
         rememberCard(SERIAL, CARD);
-        vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'));
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 'internal', message: 'The routing service failed.' }, { status: 500 }));
         const route = plan(8.15, 'routed');
         await send(route);
         const report = await sync();

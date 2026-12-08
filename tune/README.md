@@ -37,7 +37,7 @@ here. This page is for changing the system and for running it.
 | `hub/src/units.mjs` | The statuses, who may make each move, and what a move changes |
 | `hub/src/worker.mjs` | The service: auth, the API, the bucket layout, the copy to GitHub |
 | `hub/src/local.mjs` | The same handler in Node with a folder as the bucket, for tests and a look |
-| `hub/site/` | The hub page: static files, no build step. `hub.js` (home, unit pages), `review.js` (the review) |
+| `hub/site/` | The hub page: static files, no build step. `hub.js` (home, unit pages), `review.js` (the review), `markdown.js` (the notes of a round) |
 | `cli.mjs`, `client.mjs` | `obc tune`: a client of the service |
 | `catalog.mjs` | The catalog of the hub from the ruleset: regions, countries, packs, outlines |
 | `shoot.mjs`, `pictures.mjs` | The spots of a region as pairs of photograph and render |
@@ -79,8 +79,8 @@ obc tune catalog                                           # after a change of d
 ```
 
 Every path needs a password, the static files too. The password decides the role: only the
-owner starts a unit and reviews; only the agent claims, submits, checks, blocks and lands. The
-labels `tune`, `tune:queued`, `tune:working`, `tune:check`, `tune:review`, `tune:changes`,
+owner starts a unit, reviews and changes the session of a waiting unit; only the agent claims,
+submits, checks, blocks and lands. The labels `tune`, `group:trailview`, `tune:queued`, `tune:working`, `tune:check`, `tune:review`, `tune:changes`,
 `tune:approved` and `tune:blocked` must exist in the repository, and `model:LABEL` for each label
 of `agents.json`.
 
@@ -99,15 +99,17 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 
 `obc tune dispatch --slots 2 --light 3` runs in the main checkout, in a terminal that stays open.
 Each minute it claims the units that wait and starts one session per free slot with the command
-of `agents.json`, in a worktree of the unit, which it first brings up to `develop`: regions first, then a unit that has a round before
-a new one, then the oldest. A region or a task takes one of the `--slots`, each with a data
+of `agents.json`, in a worktree of the unit, which it first brings up to `develop` (a merge that
+does not apply is left to the session): regions first, then a unit that has a round before a new
+one, then the oldest. A region or a task takes one of the `--slots`, each with a data
 target; a country bakes and renders nothing, so it takes one of the `--light` slots, which need
 no target. The memory of the machine bounds the slots (a box bake takes gigabytes), not the GPU:
-the shoots take turns on it through a lock. It passes `OBC_TUNE_MAIN`, the main checkout: a
-worktree has no built TrailView page, so `shoot` runs the shoot script of the main checkout.
-Build that page as the [TrailView README](../builder/web/src/lib/trailview/README.md) says,
-against `obc data serve`: with `VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json`
-the page reads the served release, and `shoot` needs no data arguments, only `--gpu`. The
+the shoots take turns on it through a lock. It passes `OBC_TUNE_MAIN`, the main checkout, whose
+built TrailView page and shoot script `shoot` uses. A region session builds the page in its own
+worktree and points `OBC_TUNE_MAIN` there, as the skill says: the stamp bake runs the TrailView
+code of the worktree, and the shots must come from the same code. Build a page as the
+[TrailView README](../builder/web/src/lib/trailview/README.md) says, against `obc data serve`:
+with `VITE_PLANNER_CATALOG=http://127.0.0.1:8710/planner/catalog.json` the page reads the served release, and `shoot` needs no data arguments, only `--gpu`. The
 release shows one box, so a region's spots need a box of theirs baked and served. A region unit
 bakes its boxes to one target, so each slot needs a target of its own and its serve:
 `obc data serve local-2 --port 8720 --detach` beside `obc data serve local --detach`, and
@@ -127,6 +129,11 @@ bake. Without the dispatcher, paste the prompt of a unit from the hub into a ses
   by its prompt), so a restart neither stops nor doubles a session.
 - A session that ends with its unit still `working` goes back to the queue, and the dispatcher
   rests five minutes, then ten, up to an hour: a subscription limit ends every session at once.
+  The third such end in a row blocks the unit.
+- A session that lacks the data for a step builds a stand-in for it rather than stop. A step that
+  cannot work on the tune machine must not be in the skill.
+- The field `golden` of a round's image is the id of its spot: `shoot --spot` keeps and orders
+  the pictures of a round that is shot box by box with it.
 - `shoot` refuses when the rules of the checkout number the regions and places in another way
   than the baked region tiles. A new subregion or a new place in a pack needs a bake first.
 - The TrailView camera has one field of view, 60° vertical. A narrower photograph cuts the
@@ -139,3 +146,11 @@ bake. Without the dispatcher, paste the prompt of a unit from the hub into a ses
 - After a deploy, two `claim`s of one unit must give one refusal (`onlyIf` of R2).
 - The hub owns the labels of a tune issue: it writes the whole set on each change.
 - The page loads its typeface from Google Fonts.
+
+## Decisions
+
+- The dispatcher runs no model and holds no context, so it survives a restart, a usage limit and
+  a reboot; each session reads one unit from `obc tune brief`.
+- No tool compares a round's pictures with earlier ones. A target serves one box, so such a
+  comparison would need every landed box baked again first
+  ([#4294](https://github.com/timohueser/OpenBikeComputer/pull/4294)).

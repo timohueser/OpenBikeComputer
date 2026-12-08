@@ -1,0 +1,6 @@
+name = "TrailView central-europe: Saale"
+kind = "box"
+# west, south, east, north
+box = [11.43, 50.91, 12.0, 51.31]
+countries = ["DE"]
+time_zone = "Europe/Berlin"

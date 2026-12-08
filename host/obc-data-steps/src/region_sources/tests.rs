@@ -174,7 +174,7 @@ fn separate_input_layers_retain_distinct_versions_in_release_provenance() {
             .unwrap();
     let inputs = inputs("ride");
     let selected = resolve(&inputs, &Regions::new(vec![region]).unwrap(), &store, &mut Vec::new()).unwrap().unwrap();
-    let steps = super::inputs("device", &selected);
+    let steps = super::sources(&selected);
     assert_eq!(steps.len(), 2);
     let root = root();
     let plan = plan(&store, &steps).unwrap();

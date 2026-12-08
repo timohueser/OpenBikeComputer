@@ -239,6 +239,13 @@ export class Pieces {
         this.cellsDirty = true;
     }
 
+    /** Makes the pieces again that read the stamps of `nodes`, whose features came after a failure. */
+    restamp(nodes: Node[]): void {
+        if (!nodes.length) return;
+        const names = new Set(nodes.map(key));
+        for (const piece of this.pieces.values()) if (stampNodes(piece.node).some(node => names.has(key(node)))) piece.stamped = false;
+    }
+
     private release(piece: Piece): void {
         const r = this.resources;
         if (r && piece.gpu) for (const buffer of [piece.gpu.data, piece.gpu.indices, piece.gpu.params, piece.gpu.stamps, piece.gpu.boxes, piece.gpu.storeys?.data, piece.gpu.storeys?.params]) if (buffer) r.gpu.destroy('plan', buffer);

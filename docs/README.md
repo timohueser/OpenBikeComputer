@@ -17,6 +17,7 @@ contracts (`specs/`), and the code of the landing-page demo (`sim/web-demo`).
 | `content/` | The guide pages and, under `blog/<slug>/`, the posts. |
 | `templates/`, `assets/` | The page shells, the shared header `_sitehead.html`, the CSS, the fonts, and the diagrams in `assets/diagrams/`. |
 | `index.html`, `Trunk.toml` | The landing page and the site build. Trunk runs `build_docs.py` first, then builds `sim/web-demo` to WebAssembly. |
+| `wrangler.toml`, `_headers` | The host: a Cloudflare Worker with static assets and no script, and its cache rules. |
 | [BLOG.md](BLOG.md) | How to write a post: scaffold, images, the `compare` and `model` fences. |
 | [contact/](contact/README.md) | The Cloudflare Worker that turns the form of the contact page into an e-mail. The site build does not publish it. |
 | [testing.md](testing.md) | Test routes, `suites.toml` and CI artifacts. |
@@ -36,9 +37,19 @@ python3 docs/build_docs.py --hardware --check-links   # with the parts list; nee
 see `src:` links or pages that `nav.json` leaves out; `tools/check_paths.py` checks those, and
 the relative links of every other Markdown file.
 
-`.github/workflows/deploy-site.yml` publishes one GitHub Pages artifact on a push to `develop`:
-this site, the hardware exports and the web planner under `/plan/`. The suite `ci.docs` runs
+`.github/workflows/deploy-site.yml` deploys the Worker `obc-site` on a push to `develop`: this
+site, the hardware exports and the web planner under `/plan/`. It uses the secret
+`CLOUDFLARE_SITE_TOKEN`, an Account API token with two policies (Entire Account: Workers Scripts
+Edit; `openbikecomputer.com`: Workers Routes Edit), and the variable `CLOUDFLARE_ACCOUNT_ID`.
+The token page of a user token cannot hold both policies. The suite `ci.docs` runs
 `obc check-docs`; `web.demo-browser` tests the landing page.
+
+Zone settings of the site that `wrangler.toml` does not hold; check them after an account change:
+
+- Always Use HTTPS on. A custom domain of a Worker answers plain HTTP without it.
+- Email Address Obfuscation off. It would rewrite the address of the Impressum and add a script.
+- `www` is a proxied CNAME to the apex, and the redirect rule "www to the apex" sends it with 301
+  to `https://openbikecomputer.com` with the path and the query.
 
 ## Writing a guide page
 
@@ -73,10 +84,19 @@ phone width.
 - Every published URL is relative. The deploy fails on a baked-in site path and serves the
   artifact under a deep prefix to prove it. Only the head of the landing page names the origin:
   the canonical link, the share-card tags and the site-name data.
-- GitHub Pages sends no COOP or COEP headers and caches for ten minutes. The site has no
-  `SharedArrayBuffer`, and nothing that changes often can live in the artifact.
+- `_headers` makes a file `immutable` for a year. Only a file with a content hash in its name may
+  match a rule there: a fixed name would stay stale in the browsers for a year. Every other file
+  is asked for again on each visit; HTML pages carry no ETag, so they come whole each time.
+- The host sends no COOP or COEP headers, so no page has `SharedArrayBuffer`.
+- A folder without its slash, and `index.html`, redirect with 307 to the folder with its slash.
 - The hardware export runs only with `--hardware` or `OBC_BUILD_HARDWARE=1`. The deploy sets it.
 - A blog post needs `title:` and an ISO `date:` in its front matter, or the build stops.
+- The renderer gives each heading its slug as an `id`. A raw HTML element with the same `id`
+  loses to the heading in `getElementById`.
+- The site opens light whatever the system prefers. It shares the `obc-theme` key with the
+  planner, which alone offers a "system" look; the site reads a missing value as light.
+- The button hints of `index.html` (`HINTS`) are keyed by screen name. A dev-time check of the
+  page compares them with `obc_demo_screens`, as it does for the scenarios.
 
 ## Decisions
 
@@ -84,8 +104,13 @@ phone width.
   package and the Trunk hook runs anywhere.
 - The landing-page demo is the firmware render path compiled to WebAssembly. Each push rebuilds
   it, so the site never shows a stale screenshot.
-- One Pages artifact, deployed from `develop` only. Two deploying branches would fight over one
-  Pages environment.
+- One deploy, from `develop` only. Two deploying branches would fight over one Worker.
+- The host is a Worker with static assets, not GitHub Pages: a request for a file is free, has no
+  monthly limit, and is still served when the Workers spending limit is reached. Pages cached
+  every file for ten minutes and sent gzip only.
 - Relative URLs only, so a move to another domain or path costs a DNS record.
 - The header is one shared partial, so the guide and the blog cannot differ.
 - The `compare` and `model` blocks work without JavaScript; the script only improves them.
+- The privacy notice states what the code does: the site Worker, the tile Worker and the contact
+  Worker keep no logs or traces at Cloudflare. A change of what a host receives or keeps changes
+  the code or both notices, `content/privacy.md` and `content/datenschutz.md`, in a `docs:` commit.

@@ -55,6 +55,16 @@ export function isFormatRecoveryState(cause: unknown): cause is DeviceError {
     );
 }
 
+/** The sentence of each narrower `busy`; detail `0` and an unknown one get the general text. */
+const BUSY: Readonly<Record<number, string>> = {
+    [Detail.busy.transfer]: "The device is already busy with another transfer.",
+    [Detail.busy.holds]: "The device is holding too many objects open. Try again in a moment.",
+    [Detail.busy.unkept]:
+        "The device is still trying out its last update. Leave it on for 10 minutes, then try again.",
+    [Detail.busy.safeMode]: "The device is in safe mode. Choose Restart on the device, then try again.",
+    [Detail.busy.mapRecovery]: "The device needs a map first. Upload one, restart the device, then try again.",
+};
+
 /** Map a wire refusal onto a caller-facing error, with the sentence that code deserves. */
 export function refusalError(refusal: Refusal, opcode: number): DeviceError {
     const what = opcodeName(opcode);
@@ -111,13 +121,7 @@ export function refusalError(refusal: Refusal, opcode: number): DeviceError {
         case ErrorCode.Busy:
             return new DeviceError(
                 "busy",
-                refusal.detail === Detail.busy.transfer
-                    ? "The device is already busy with another transfer."
-                    : refusal.detail === Detail.busy.holds
-                      ? "The device is holding too many objects open. Try again in a moment."
-                      : refusal.detail === Detail.busy.unkept
-                        ? "The device is still trying out its last update. Leave it on for 10 minutes, then try again."
-                        : "The device is using that right now. Try again in a moment.",
+                BUSY[refusal.detail] ?? "The device is using that right now. Try again in a moment.",
                 { refusal },
             );
         case ErrorCode.Cancelled:

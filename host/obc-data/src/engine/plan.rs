@@ -94,6 +94,8 @@ pub struct Estimate {
     pub bytes_out: u64,
     /// The size of the files that a client reads: what a target gets.
     pub client_bytes: u64,
+    /// The highest anonymous memory of the step with all its processes, from a receipt; 512 MiB for
+    /// a run that ended before the first sample of its memory.
     pub peak_rss_bytes: Option<u64>,
     /// It comes from a build of the step with other options, such as another region, scaled to the
     /// input size of the step.
@@ -237,8 +239,8 @@ impl Plan {
 /// the release with the same options, else from the newest receipt of the step, else from that
 /// cost. A peak comes only from a receipt of a step that ran in a process of its own: the cost in a
 /// release does not tell. An estimate from other options is a guess: it scales by the input size of
-/// the step, but its peak does not scale. A peak is that of the largest process, and a step that
-/// works by chunks keeps it at any size; so it is a lower bound.
+/// the step, but its peak does not scale: a step that works by chunks keeps its peak at any size,
+/// so it is a lower bound.
 fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<Estimate> {
     let newest = |same_options: bool| {
         let receipts = costs.receipts.iter();
@@ -255,7 +257,7 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
                 .filter(|file| step.client.includes(&file.path))
                 .map(|file| file.size)
                 .sum(),
-            peak_rss_bytes: receipt.peak_rss_bytes.filter(|_| receipt.own_process),
+            peak_rss_bytes: peak(receipt),
             guess: false,
         };
         (estimate, &receipt.options, Some(receipt.bytes_in))
@@ -288,6 +290,14 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
         guess: true,
         ..estimate
     })
+}
+
+/// The peak of a receipt of a step that ran in a process of its own. A run that ended before the
+/// first sample of its memory gets the part that an unmeasured step reserves for its process: it
+/// cannot hold more for longer than that run.
+fn peak(receipt: &Receipt) -> Option<u64> {
+    let short = receipt.wall_ms < super::process::SAMPLE.as_millis() as u64;
+    receipt.peak_rss_bytes.or(short.then_some(super::runs::UNMEASURED.0)).filter(|_| receipt.own_process)
 }
 
 /// The area of the option `bounds`, `[west, south, east, north]` in degrees, on a sphere of radius 1.
@@ -447,6 +457,9 @@ pub(crate) mod tests {
         assert_eq!(peak(vec![measured.clone()], &none, &step), Some(1 << 30));
         let engine = Receipt { own_process: false, ..measured.clone() };
         assert_eq!(peak(vec![engine], &none, &step), None, "the peak of an engine");
+        let short = Receipt { peak_rss_bytes: None, wall_ms: 999, ..measured.clone() };
+        assert_eq!(peak(vec![short.clone()], &none, &step), Some(512 << 20), "it ended before the first sample");
+        assert_eq!(peak(vec![Receipt { wall_ms: 1000, ..short }], &none, &step), None, "no sample could read it");
         step.options = served.options.clone();
         assert_eq!(peak(Vec::new(), &release, &step), None, "a release does not tell");
 

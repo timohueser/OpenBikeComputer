@@ -7,10 +7,12 @@ pub mod cgroup;
 pub mod changes;
 pub mod plan;
 mod process;
+mod stages;
 pub use process::{child, peak_rss, python_executable, Usage};
 pub(crate) use process::{copy_lines, ended, last_line, panicked};
 #[cfg(unix)]
 pub(crate) use process::{try_wait_pid, wait_pid};
+pub use stages::{kib, own_memory, stage, Stages};
 
 pub mod runs;
 pub mod state;
@@ -209,6 +211,8 @@ pub struct Receipt {
     pub used: Option<String>,
     pub wall_ms: u64,
     pub cpu_ms: Option<u64>,
+    /// The highest anonymous memory of the step with all its processes (`process::wait`). A block
+    /// of a prepare run records the peak resident set of its largest process.
     pub peak_rss_bytes: Option<u64>,
     /// Whether the step ran in a process of its own, so that `cpu_ms` and `peak_rss_bytes` are its
     /// own. Without it, the peak can be that of the engine, and no estimate reads it.
@@ -997,11 +1001,12 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     /// The child process of a Rust step of a test runs it here.
     #[test]
     fn obc_data_step() {
-        let mut functions =
-            vec![&UPPERCASE, &COUNT, &NAMED, &SEA, &SPLIT, &ONE, &NOTHING, &EXTRA, &LINK, &PEAK, &OPTIONS];
+        let mut functions = vec![&UPPERCASE, &COUNT, &NAMED, &SEA, &SPLIT, &ONE, &NOTHING, &EXTRA, &LINK, &OPTIONS];
         functions.extend([&runs::tests::STOPPED, &runs::tests::FIRST_FILE, &plan::tests::LOWER]);
         functions.extend([&changes::tests::PART, &changes::tests::LOUDER]);
         functions.extend(crate::cli::tests::FUNCTIONS);
+        #[cfg(target_os = "linux")]
+        functions.push(&SHARED);
         child(&functions);
     }
 
@@ -1081,7 +1086,6 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         assert!(fs::metadata(fixture.store.object(&join.files[0].sha256)).unwrap().permissions().readonly());
         if cfg!(unix) {
             assert!(join.cpu_ms.is_some(), "{join:?}");
-            assert!(join.peak_rss_bytes.unwrap() > 1 << 20, "{join:?}");
         }
         assert_eq!(first[2].receipt.files[0].path, "count/lines.txt");
 
@@ -1122,26 +1126,60 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         assert!(written == expected, "a float changed in the child process");
     }
 
-    /// Holds 400 MiB for a moment.
-    static PEAK: Function = Function { name: "test/peak", run: peak };
+    /// Four workers that each write 100 MiB, and hold it together for 4 s: past the next sample,
+    /// which a busy machine can put off by a few seconds.
+    const POOL: &str = "import json, os, subprocess, sys, time\nrequest = json.load(sys.stdin)\n\
+                        hold = \"import sys; held = b'x' * (100 << 20); print(flush=True); sys.stdin.read()\"\n\
+                        pipe = subprocess.PIPE\n\
+                        workers = [subprocess.Popen([sys.executable, '-c', hold], stdin=pipe, stdout=pipe) \
+                        for _ in range(4)]\n\
+                        [worker.stdout.readline() for worker in workers]\n\
+                        time.sleep(4)\n\
+                        [worker.stdin.close() for worker in workers]\n\
+                        assert all(worker.wait() == 0 for worker in workers)\n\
+                        open(os.path.join(request['output'], 'out.txt'), 'w').write('held')\n";
 
-    fn peak(request: &Request) -> Result<(), String> {
-        let held = std::hint::black_box(vec![1u8; 400 << 20]);
-        fs::write(request.output.join("upper.txt"), &held[..1]).map_err(|e| e.to_string())
+    /// Holds 200 MiB for 4 s beside a process that shares its memory, as a child between `vfork`
+    /// and `exec` does.
+    #[cfg(target_os = "linux")]
+    static SHARED: Function = Function { name: "test/shared", run: shared };
+
+    #[cfg(target_os = "linux")]
+    fn shared(request: &Request) -> Result<(), String> {
+        extern "C" fn sleep(_: *mut libc::c_void) -> libc::c_int {
+            // SAFETY: sleep only waits.
+            unsafe { libc::sleep(4) };
+            0
+        }
+        let held = std::hint::black_box(vec![1u8; 200 << 20]);
+        let mut stack = vec![0u128; 4096];
+        // SAFETY: the child runs `sleep` on a stack of its own, which outlives it: the step waits
+        // for the child.
+        let child = unsafe {
+            let top = stack.as_mut_ptr().add(stack.len()).cast();
+            libc::clone(sleep, top, libc::CLONE_VM | libc::SIGCHLD, std::ptr::null_mut())
+        };
+        // SAFETY: waitpid waits for the child.
+        if child < 0 || unsafe { libc::waitpid(child, std::ptr::null_mut(), 0) } != child {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+        fs::write(request.output.join("out.txt"), &held[..1]).map_err(|e| e.to_string())
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[test]
-    fn a_receipt_has_the_peak_of_its_own_step() {
+    fn a_receipt_has_the_peak_of_all_processes_of_its_step() {
         let fixture = fixture("engine-peak");
-        let steps = [
-            step("test/peak", vec![snapshot("head", "1", &[])], "upper.txt", Run::Rust(&PEAK)),
-            step("test/named", vec![Input::step("test/peak")], "out.txt", Run::Rust(&NAMED)),
-        ];
-        let built = fixture.build(&steps).unwrap();
-        let peak = |at: usize| built[at].receipt.peak_rss_bytes.unwrap();
-        assert!(peak(0) > 400 << 20, "{}", peak(0));
-        assert!(peak(1) < 200 << 20, "not the peak of the step before: {}", peak(1));
+        write(&fixture.root().join("pool.py"), POOL);
+        let pool = step("test/pool", Vec::new(), "out.txt", Run::Command(vec!["python3".into(), "pool.py".into()]));
+        let shared = step("test/shared", Vec::new(), "out.txt", Run::Rust(&SHARED));
+        let built =
+            fixture.build(&[pool, shared, step("test/named", Vec::new(), "out.txt", Run::Rust(&NAMED))]).unwrap();
+        let peak = |name: &str| built.iter().find(|built| built.receipt.step == name).unwrap().receipt.peak_rss_bytes;
+        assert!(peak("test/pool").unwrap() >= 400 << 20, "{:?}", peak("test/pool"));
+        let shared = peak("test/shared").unwrap();
+        assert!((200 << 20..300 << 20).contains(&shared), "a memory that two processes share counts once: {shared}");
+        assert_eq!(peak("test/named"), None, "a step that ends before the first sample has no peak, not the engine's");
         assert!(built.iter().all(|built| built.receipt.cpu_ms.is_some()));
     }
 

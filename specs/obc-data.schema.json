@@ -906,6 +906,7 @@
           "type": "boolean"
         },
         "peak_rss_bytes": {
+          "description": "The highest anonymous memory of the step with all its processes, from a receipt; 512 MiB for\na run that ended before the first sample of its memory.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -3625,6 +3626,7 @@
         },
         "peak_rss_bytes": {
           "default": null,
+          "description": "The highest anonymous memory of the step with all its processes, as in its receipt; `null`\nwhen it ended before the first sample. A block of a prepare run has the peak resident set of\nits largest process.",
           "format": "uint64",
           "minimum": 0,
           "type": [

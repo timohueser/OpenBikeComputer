@@ -1,0 +1,6 @@
+name = "TrailView sw-iberia: Lousã"
+kind = "box"
+# west, south, east, north
+box = [-8.46, 39.9, -7.96, 40.26]
+countries = ["PT"]
+time_zone = "Europe/Lisbon"

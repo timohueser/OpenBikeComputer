@@ -1,0 +1,6 @@
+name = "TrailView atlantic: Vorupor"
+kind = "box"
+# west, south, east, north
+box = [8.20, 56.76, 8.86, 57.12]
+countries = ["DK"]
+time_zone = "Europe/Copenhagen"
