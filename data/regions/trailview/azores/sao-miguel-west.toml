@@ -1,0 +1,6 @@
+name = "TrailView azores: São Miguel West"
+kind = "box"
+# west, south, east, north
+box = [-25.88, 37.68, -25.40, 37.92]
+countries = ["PT"]
+time_zone = "Atlantic/Azores"
