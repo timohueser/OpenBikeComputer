@@ -1721,7 +1721,10 @@ pub(super) mod tests {
         assert_eq!(unknown.estimate, ["test/upper", "test/join", "test/count"]);
         let first = update(&fixture, &target, region).unwrap();
 
-        // `test/join` runs Python: its receipt has a peak.
+        // `test/join` ends before the engine samples its memory: its receipt gets a peak here.
+        let mut join = fixture.store.layers().unwrap().into_iter().find(|receipt| receipt.step == "test/join").unwrap();
+        join.peak_rss_bytes = Some(64 << 20);
+        fixture.store.put_layer(&join).unwrap();
         write(&fixture.root().join("revised"), "test/join");
         let estimated = checked(|_| Ok(()), &roomy);
         let peak =

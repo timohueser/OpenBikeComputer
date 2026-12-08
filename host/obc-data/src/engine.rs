@@ -7,10 +7,12 @@ pub mod cgroup;
 pub mod changes;
 pub mod plan;
 mod process;
+mod stages;
 pub use process::{child, peak_rss, python_executable, Usage};
 pub(crate) use process::{copy_lines, ended, last_line, panicked};
 #[cfg(unix)]
 pub(crate) use process::{try_wait_pid, wait_pid};
+pub use stages::{own_memory, stage, Stages};
 
 pub mod runs;
 pub mod state;
@@ -209,6 +211,7 @@ pub struct Receipt {
     pub used: Option<String>,
     pub wall_ms: u64,
     pub cpu_ms: Option<u64>,
+    /// The highest anonymous memory of the step with all its processes (`process::wait`).
     pub peak_rss_bytes: Option<u64>,
     /// Whether the step ran in a process of its own, so that `cpu_ms` and `peak_rss_bytes` are its
     /// own. Without it, the peak can be that of the engine, and no estimate reads it.
@@ -997,8 +1000,7 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     /// The child process of a Rust step of a test runs it here.
     #[test]
     fn obc_data_step() {
-        let mut functions =
-            vec![&UPPERCASE, &COUNT, &NAMED, &SEA, &SPLIT, &ONE, &NOTHING, &EXTRA, &LINK, &PEAK, &OPTIONS];
+        let mut functions = vec![&UPPERCASE, &COUNT, &NAMED, &SEA, &SPLIT, &ONE, &NOTHING, &EXTRA, &LINK, &OPTIONS];
         functions.extend([&runs::tests::STOPPED, &runs::tests::FIRST_FILE, &plan::tests::LOWER]);
         functions.extend([&changes::tests::PART, &changes::tests::LOUDER]);
         functions.extend(crate::cli::tests::FUNCTIONS);
@@ -1081,7 +1083,6 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         assert!(fs::metadata(fixture.store.object(&join.files[0].sha256)).unwrap().permissions().readonly());
         if cfg!(unix) {
             assert!(join.cpu_ms.is_some(), "{join:?}");
-            assert!(join.peak_rss_bytes.unwrap() > 1 << 20, "{join:?}");
         }
         assert_eq!(first[2].receipt.files[0].path, "count/lines.txt");
 
@@ -1122,26 +1123,23 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         assert!(written == expected, "a float changed in the child process");
     }
 
-    /// Holds 400 MiB for a moment.
-    static PEAK: Function = Function { name: "test/peak", run: peak };
+    /// Four workers that each write 100 MiB and hold it across the first sample.
+    const POOL: &str = "import json, os, subprocess, sys\nrequest = json.load(sys.stdin)\n\
+                        hold = \"import time; held = b'x' * (100 << 20); time.sleep(2)\"\n\
+                        workers = [subprocess.Popen([sys.executable, '-c', hold]) for _ in range(4)]\n\
+                        assert all(worker.wait() == 0 for worker in workers)\n\
+                        open(os.path.join(request['output'], 'out.txt'), 'w').write('held')\n";
 
-    fn peak(request: &Request) -> Result<(), String> {
-        let held = std::hint::black_box(vec![1u8; 400 << 20]);
-        fs::write(request.output.join("upper.txt"), &held[..1]).map_err(|e| e.to_string())
-    }
-
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[test]
-    fn a_receipt_has_the_peak_of_its_own_step() {
+    fn a_receipt_has_the_peak_of_all_processes_of_its_step() {
         let fixture = fixture("engine-peak");
-        let steps = [
-            step("test/peak", vec![snapshot("head", "1", &[])], "upper.txt", Run::Rust(&PEAK)),
-            step("test/named", vec![Input::step("test/peak")], "out.txt", Run::Rust(&NAMED)),
-        ];
-        let built = fixture.build(&steps).unwrap();
-        let peak = |at: usize| built[at].receipt.peak_rss_bytes.unwrap();
-        assert!(peak(0) > 400 << 20, "{}", peak(0));
-        assert!(peak(1) < 200 << 20, "not the peak of the step before: {}", peak(1));
+        write(&fixture.root().join("pool.py"), POOL);
+        let pool = step("test/pool", Vec::new(), "out.txt", Run::Command(vec!["python3".into(), "pool.py".into()]));
+        let built = fixture.build(&[pool, step("test/named", Vec::new(), "out.txt", Run::Rust(&NAMED))]).unwrap();
+        let peak = |name: &str| built.iter().find(|built| built.receipt.step == name).unwrap().receipt.peak_rss_bytes;
+        assert!(peak("test/pool").unwrap() >= 400 << 20, "{:?}", peak("test/pool"));
+        assert_eq!(peak("test/named"), None, "a step that ends before the first sample has no peak, not the engine's");
         assert!(built.iter().all(|built| built.receipt.cpu_ms.is_some()));
     }
 

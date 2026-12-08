@@ -67,6 +67,8 @@ class BasemapTest(unittest.TestCase):
                        "options": {"bounds": [7, 47, 8, 48], "attribution": "credits"}}
 
             def bake(argv, *, cwd, check):
+                self.assertIn("-Xmx5120m", argv, "half of the memory that the step gets")
+                self.assertIn("--storage=mmap", argv)
                 self.assertIn("--download=false", argv)
                 self.assertNotIn("--download", argv)
                 self.assertIn(f"--osm-path={osm}", argv)
@@ -77,9 +79,12 @@ class BasemapTest(unittest.TestCase):
                     self.assertEqual((cwd / "data/sources" / name).resolve(), (root / source).resolve())
                 (output / "basemap.pmtiles").write_bytes(b"PMTiles")
 
-            with patch.object(basemap.subprocess, "run", side_effect=bake):
+            with patch.object(basemap.subprocess, "run", side_effect=bake), \
+                    patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(10 << 30)}):
                 basemap.step(request)
             self.assertEqual((output / "basemap.pmtiles").read_bytes(), b"PMTiles")
+            with patch.dict(basemap.os.environ, {"OBC_DATA_MEMORY_BYTES": str(1 << 30)}):
+                self.assertEqual(basemap.heap_mib(), 2048, "at least 2 GiB")
             for source in basemap.SOURCES:
                 with self.subTest(source=source):
                     path = root / source

@@ -114,7 +114,7 @@ gives the same fields to its function.
 | `layer_files` | `{step name: [{path, size, sha256}, …]}`, from receipts for exactly the same selected files |
 | `options` | The options |
 | `output` | An empty directory. The layer is the files that the step writes in it |
-| `metrics` | A path. The step can write a JSON object there, for example the size of each section |
+| `metrics` | A path. The step can write a JSON object there, for example the size of each section. A step that names its stages writes them in order as `stages`: `[{"stage", "wall_ms", "peak_bytes"}, …]`, where `peak_bytes` is the highest anonymous memory (`RssAnon`) of the process of the step in the stage, sampled every 100 ms, or `null` where the system does not report it |
 
 A step starts in the repository root, in a process group of its own. On Linux it gets SIGKILL
 when the engine ends; the programs that it started can stay. Its standard output and
@@ -161,7 +161,7 @@ ends.
 | `built` | `YYYY-MM-DDTHH:MM:SSZ` |
 | `wall_ms` | The time from start to end, in milliseconds |
 | `cpu_ms` | User and system time in milliseconds of the process of the step and of the children that it waited for, such as Osmium (`wait4`). `null` when the system does not report it |
-| `peak_rss_bytes` | The peak resident set of the process of the step, or of the largest child that it waited for. It is not the sum of processes that run at the same time. `null` when the system does not report it |
+| `peak_rss_bytes` | The highest anonymous memory of the step with all its processes. On Linux the engine samples it once a second while the step runs: the sum of `Pss_Anon` of `/proc/<pid>/smaps_rollup` over the processes of the process group of the step, which splits a page that processes share. A process that leaves the group (`setsid`, `setpgid`) does not count from then on, and neither does the page cache. `null` when the step ends before the first sample, or when no sample can read the group, such as without `/proc`. On other systems, the peak resident set of the process of the step, or of the largest child that it waited for; `null` when the system does not report it |
 | `cache` | The `cache` of the layer (`false` when absent) |
 | `used` | For a `cache` layer, `YYYY-MM-DDTHH:MM:SSZ` when the last build phase that built or read it finished successfully. Absent before that |
 | `own_process` | Whether the step ran in a process of its own. Without it (`false` when absent), `cpu_ms` and `peak_rss_bytes` can be those of the engine, and no estimate reads the peak |
@@ -245,9 +245,8 @@ when they are unchanged.
   smallest peak, or, when that is more, its input bytes (`bytes_in`) times the peak per input byte
   of the run that read the most. Another step of the layer does not count. A step without a peak and without a measured run reserves
   512 MiB and 16 times its input bytes. A step that reserves more than the memory runs alone.
-- A step with worker processes reserves its largest process, not their sum. It gets
-  `OBC_DATA_MEMORY_BYTES`: the part of the budget that the steps that run do not reserve when it
-  starts. On Linux a Python step pool defaults to the number of workers that fit in the available
+- A step gets `OBC_DATA_MEMORY_BYTES`: the part of the budget that the steps that run do not
+  reserve when it starts. On Linux a Python step pool defaults to the number of workers that fit in the available
   cores and memory, with a minimum of one. On other systems it defaults to four threads.
   Steps that start later can reserve memory already in use by these workers.
 - A step that does not fit in the free memory holds back the steps after it, so that it starts

@@ -103,9 +103,10 @@ leaves its bake folder; remove it. A bake that the memory guard stops also leave
 
 The costs layer holds the columns and the cost tables of each profile, with the bytes above.
 The page budget changes only the speed of the bake, never its bytes. Each step prints the time and
-the peak own memory of each stage: `import` (source and roads), `partition` and `emit` (roads),
-`open`, `way-bases`, `road-pass`, `snap` and `tables` (costs), `open`, `cells`, `overlays` and
-`catalog` (package).
+the peak own memory of each stage, and writes them into its metrics as `stages`: `import` (source
+and roads), `partition` and `emit` (roads), `open`, `way-bases`, `road-pass`, `snap` and `tables`
+(costs), `open` and `ways` (ways), `open`, `cells`, `overlays` and `catalog` (package), `routes`,
+`places`, `shares` and `write` (facts).
 
 ## Route catalog
 

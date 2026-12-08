@@ -906,6 +906,7 @@
           "type": "boolean"
         },
         "peak_rss_bytes": {
+          "description": "The highest anonymous memory of the step with all its processes, from a receipt.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -3625,6 +3626,7 @@
         },
         "peak_rss_bytes": {
           "default": null,
+          "description": "The highest anonymous memory of the step with all its processes, as in its receipt; `null`\nwhen it ended before the first sample.",
           "format": "uint64",
           "minimum": 0,
           "type": [

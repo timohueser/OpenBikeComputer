@@ -94,6 +94,7 @@ pub struct Estimate {
     pub bytes_out: u64,
     /// The size of the files that a client reads: what a target gets.
     pub client_bytes: u64,
+    /// The highest anonymous memory of the step with all its processes, from a receipt.
     pub peak_rss_bytes: Option<u64>,
     /// It comes from a build of the step with other options, such as another region, scaled to the
     /// input size of the step.
@@ -237,8 +238,8 @@ impl Plan {
 /// the release with the same options, else from the newest receipt of the step, else from that
 /// cost. A peak comes only from a receipt of a step that ran in a process of its own: the cost in a
 /// release does not tell. An estimate from other options is a guess: it scales by the input size of
-/// the step, but its peak does not scale. A peak is that of the largest process, and a step that
-/// works by chunks keeps it at any size; so it is a lower bound.
+/// the step, but its peak does not scale: a step that works by chunks keeps its peak at any size,
+/// so it is a lower bound.
 fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<Estimate> {
     let newest = |same_options: bool| {
         let receipts = costs.receipts.iter();

@@ -10,7 +10,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use obc_data::engine::Request;
 use obc_data::pmtiles::Archive;
@@ -64,10 +63,10 @@ fn download_level(options: &Value) -> Result<u8, String> {
     crate::cells::download_level(options["download_level"].as_u64().ok_or("option `download_level` is not a number")?)
 }
 
-/// Starts the memory guard, and reads the page budget first, so that a bad value fails before the
-/// work.
-fn start() -> Result<Guard, String> {
-    let guard = Guard::start(OWN_BYTES);
+/// Starts the memory guard with the stage `first`, and reads the page budget first, so that a bad
+/// value fails before the work.
+fn start(first: &'static str) -> Result<Guard, String> {
+    let guard = Guard::start(first, OWN_BYTES);
     let (budget, source) = crate::work::page_budget()?;
     eprintln!("Page budget: {} MiB, from {source}", budget >> 20);
     Ok(guard)
@@ -116,8 +115,7 @@ fn strings(value: &Value) -> Vec<String> {
 /// members, the turn rules of the relations (`rules`), the closure sets, and `source.json`: the
 /// counts of the import so far and the SHA-256 of each OSM file, which `layer_files` gives.
 pub fn source(request: &Request) -> Result<(), String> {
-    let _guard = start()?;
-    Guard::stage("import");
+    let guard = start("import")?;
     let bounds = obc_dem::step::bounds(&request.options)?;
     let (mut inputs, mut sha256) = (Vec::<PathBuf>::new(), Vec::new());
     for (step, files) in &request.layers {
@@ -134,7 +132,8 @@ pub fn source(request: &Request) -> Result<(), String> {
     layout.save("rules", rules)?;
     write(&layout, SETS, &sets.to_bytes())?;
     write(&layout, "source.json", json!({"counts": counts, "sha256": sha256}).to_string().as_bytes())?;
-    layout.finish()
+    layout.finish()?;
+    guard.write(request, json!({}))
 }
 
 /// The roads step. It reads the source layer, the GLO-30 tiles of its bounds and, when the request
@@ -147,8 +146,7 @@ pub fn source(request: &Request) -> Result<(), String> {
 /// then the terrain.
 pub fn roads(request: &Request) -> Result<(), String> {
     let sizes = cell_sizes(&request.options)?;
-    let _guard = start()?;
-    Guard::stage("import");
+    let guard = start("import")?;
     let bounds = obc_dem::step::bounds(&request.options)?;
     let credit = text(&request.options, "terrain_attribution")?;
     let source = folder(request, SOURCE)?;
@@ -176,7 +174,8 @@ pub fn roads(request: &Request) -> Result<(), String> {
     layout.save("head", topology.head)?;
     write(&layout, "roads.json", json!({"warnings": warnings, "identities": identities}).to_string().as_bytes())?;
     graph.save(&mut layout)?;
-    layout.finish()
+    layout.finish()?;
+    guard.write(request, json!({}))
 }
 
 /// The graph of the source and the roads layers, its topology, and the identities of its inputs.
@@ -217,8 +216,7 @@ pub fn layers(roads: &Path, costs: &Path) -> Result<(Graph, Topology, Costs, Tab
 /// IDs or `all`; its option `bounds` is only part of its key. The layer `costs/` holds the costs of each profile
 /// (`Costs::save`) and the cost tables of each level (`Tables::save`).
 pub fn costs(request: &Request) -> Result<(), String> {
-    let _guard = start()?;
-    Guard::stage("open");
+    let guard = start("open")?;
     let names = list(&request.options, "profiles")?;
     let profiles = crate::profiles(&names.iter().map(String::as_str).collect::<Vec<_>>())?;
     let (graph, topology, _) = graph(request)?;
@@ -232,15 +230,15 @@ pub fn costs(request: &Request) -> Result<(), String> {
     let mut layout = output(request, COSTS)?;
     costs.save(&mut layout)?;
     tables.save(&mut layout)?;
-    layout.finish()
+    layout.finish()?;
+    guard.write(request, json!({}))
 }
 
 /// The ways step. It reads the source and the roads layers. The layer `ways/` holds `ways.sqlite`
 /// (`ways::write`). Its metrics are the counts of the ways and of the stretches, and the share of
 /// the length without a steepness class.
 pub fn ways(request: &Request) -> Result<(), String> {
-    let _guard = start()?;
-    Guard::stage("open");
+    let guard = start("open")?;
     let (graph, _, _) = graph(request)?;
     Guard::stage("ways");
     eprintln!("Writing the stretches of {} directed roads", graph.roads.len());
@@ -249,7 +247,7 @@ pub fn ways(request: &Request) -> Result<(), String> {
     let report = crate::ways::write(&folder.join(crate::ways::FILE), &graph)?;
     let unclassified = report.unclassified_m / report.length_m.max(1.0);
     let metrics = json!({"ways": report.ways, "stretches": report.stretches, "unclassified_share": unclassified});
-    fs::write(&request.metrics, metrics.to_string()).map_err(|e| e.to_string())
+    guard.write(request, metrics)
 }
 
 /// The package step. It reads the three work layers, the options `region`, `bounds`, `areas`,
@@ -266,8 +264,7 @@ pub fn ways(request: &Request) -> Result<(), String> {
 /// Its metrics are the report of the route catalog and `trail_files`, the sizes of the trail files.
 pub fn step(request: &Request) -> Result<(), String> {
     let options = &request.options;
-    let _guard = start()?;
-    Guard::stage("open");
+    let guard = start("open")?;
     let bounds = obc_dem::step::bounds(options)?;
     let areas = obc_dem::step::boxes(options, "areas")?;
     let (region, attribution) = (text(options, "region")?, text(options, "attribution")?);
@@ -336,7 +333,7 @@ pub fn step(request: &Request) -> Result<(), String> {
         "far_files": far.len(), "largest_far_bytes": largest(&far), "tolerances_m": tolerances,
         "record_files": long.len(), "largest_record_bytes": largest(&long),
     });
-    fs::write(&request.metrics, metrics.to_string()).map_err(|e| e.to_string())
+    guard.write(request, metrics)
 }
 
 /// The grid step of the package. It reads `cells/` of `planner/routing` and writes `objects/`, each
@@ -445,23 +442,15 @@ fn catalog(files: &BTreeMap<String, PathBuf>, cells: impl IntoIterator<Item = St
 /// the canopy archive of `planner/trailview-canopy` and `snow-seasons.pmtiles` of `planner/snow`.
 /// The options are `bounds`, `areas` and `terrain_attribution`, the credit of GLO-30. The layer
 /// `facts/` holds the facts file of each grid cell of [`grid::cells_in`]. Its metrics are `facts::report`, the counts of the places and of the extract, the
-/// sizes of the facts and the catalog files, and the seconds of each stage.
+/// sizes of the facts and the catalog files, and the stages.
 pub fn facts(request: &Request) -> Result<(), String> {
-    let _guard = start()?;
-    let mut stage_s = serde_json::Map::new();
-    let mut clock = Instant::now();
-    let mut lap = |name: &str| {
-        stage_s.insert(name.into(), json!((clock.elapsed().as_secs_f64() * 10.0).round() / 10.0));
-        clock = Instant::now();
-    };
-    Guard::stage("routes");
+    let guard = start("routes")?;
     let bounds = obc_dem::step::bounds(&request.options)?;
     let areas = obc_dem::step::boxes(&request.options, "areas")?;
     let credit = text(&request.options, "terrain_attribution")?;
     let routing = request.layers.get("planner/routing").ok_or("the step reads no layer planner/routing")?;
     let cells = grid::cells_in(bounds, &areas, grid::ZOOM).into_iter().map(|(id, _)| id);
     let Catalog { routes, cells, bytes: catalog_bytes, hiking, ungraded } = catalog(routing, cells)?;
-    lap("routes");
     Guard::stage("places");
     let pbf = request.layers.get("planner/osm/bounds").and_then(|files| files.get("osm.pbf"));
     let extract = crate::extract::read(
@@ -473,7 +462,6 @@ pub fn facts(request: &Request) -> Result<(), String> {
     let places = Places::new(&extract, &mut |p| terrain.height(p[1], p[0], &mut recent))?;
     let incomplete = extract.incomplete;
     drop((extract, terrain, recent));
-    lap("places");
     Guard::stage("shares");
     let osm = Data::open(&folder(request, SOURCE)?)?;
     let roads = Roads::new(&osm);
@@ -484,7 +472,6 @@ pub fn facts(request: &Request) -> Result<(), String> {
     let canopy = archive("planner/trailview-canopy", "trailview-canopy.pmtiles")?;
     let snow = archive("planner/snow", "snow-seasons.pmtiles")?;
     let entries = crate::facts::entries(&routes, &places, &roads, [canopy.as_ref(), snow.as_ref()])?;
-    lap("shares");
     Guard::stage("write");
     let output = request.output.join("facts");
     fs::create_dir(&output).map_err(|e| format!("{}: {e}", output.display()))?;
@@ -494,7 +481,6 @@ pub fn facts(request: &Request) -> Result<(), String> {
         facts_bytes.push(bytes.len());
         fs::write(output.join(format!("{cell}.json")), &bytes).map_err(|e| e.to_string())?;
     }
-    lap("write");
     let sizes = |mut sizes: Vec<usize>| {
         sizes.sort_unstable();
         json!({"max": sizes.last(), "median": sizes.get(sizes.len() / 2), "total": sizes.iter().sum::<usize>()})
@@ -511,8 +497,7 @@ pub fn facts(request: &Request) -> Result<(), String> {
     metrics["hiking_without_grade"] = json!(ungraded);
     metrics["facts_bytes"] = sizes(facts_bytes);
     metrics["catalog_bytes"] = sizes(catalog_bytes);
-    metrics["stage_s"] = Value::Object(stage_s);
-    fs::write(&request.metrics, metrics.to_string()).map_err(|e| e.to_string())
+    guard.write(request, metrics)
 }
 
 #[cfg(test)]

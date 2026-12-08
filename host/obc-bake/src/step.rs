@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use obc_data::engine::{view, Request};
+use obc_data::engine::{stage, view, Request, Stages};
 use obc_draw::ingest::Ingested;
 use obc_map_core::cell::has_contours;
 use obc_map_core::config::{Config, CELL_SCHEMA};
@@ -12,7 +12,7 @@ use obc_map_core::grid::{Band, BandTable, CellId};
 use obc_map_core::progress::{CancelToken, Progress};
 use obc_map_core::terrain::TerrainSet;
 use obc_places::routing::RoutableWay;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::cut::{cut_ingested, CellArtifact, CutOptions};
 
@@ -20,8 +20,10 @@ pub const LAND: &str = "land-polygons";
 
 /// Cut the cells of every band of the leaf, in an order that keeps the peak small: the routable
 /// ways only build the nav graph, so the network band goes first and the ways go before the leaf
-/// is drawn; coarse and mid read one semantic ladder, which goes before fine.
+/// is drawn; coarse and mid read one semantic ladder, which goes before fine. The metrics hold the
+/// stages: `ingest`, `network`, `land`, `contours` and `cut`.
 pub fn map(request: &Request) -> Result<(), String> {
+    let stages = Stages::start("ingest");
     let job = Job::parse(&request.options)?;
     let config = Config::parse(CELL_SCHEMA)?;
     let files: BTreeMap<&String, &PathBuf> = request.layers.values().flatten().collect();
@@ -57,21 +59,26 @@ pub fn map(request: &Request) -> Result<(), String> {
 
     let pbf = pbf.to_string_lossy().into_owned();
     let (mut ingested, ways) = obc_draw::ingest::ingest_osm_ways(&[pbf], &config, None, &progress)?;
+    stage("network");
     let mut written = cut(&ingested, &ways, &network)?;
     drop(ways);
     if !drawing.is_empty() {
+        stage("land");
         let land = request.snapshots.get(LAND).map(|files| files.values().collect::<Vec<_>>());
         let Some([land]) = land.as_deref() else { return Err(format!("the step reads no single file of `{LAND}`")) };
         let extent = job.leaf.square();
         obc_draw::land::add_land(&mut ingested, &config, extent, false, Some(land), &progress)?;
         if drawing.iter().any(|(band, _)| has_contours(&config, band)) {
+            stage("contours");
             let terrain = terrain.as_deref().map(TerrainSet::open).transpose()?;
             obc_draw::contour::add_contours(&mut ingested, &config, extent, terrain.as_ref(), &progress)?;
         }
     }
+    stage("cut");
     written.extend(cut(&ingested, &[], &semantic)?);
     written.extend(cut(&ingested, &[], &plain)?);
-    job.finish(&tree, &request.output, &written)
+    job.finish(&tree, &request.output, &written)?;
+    stages.write(request, json!({}))
 }
 
 struct Job {

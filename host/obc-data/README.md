@@ -142,5 +142,8 @@ in a throwaway folder `test/<time>-<pid>/`; it skips without them. A plain test 
 - A test binary that runs a Rust step needs a test `obc_data_step` that calls
   `obc_data::engine::child` with its functions. Without that test, the step fails because it did
   not write its output.
+- The engine samples the memory of a step once a second over its process group. A step that ends
+  within the first second has no `peak_rss_bytes`, and a program that leaves the group (`setsid`)
+  is not counted. A test that needs a measured peak runs its step past the first second.
 - On a host with `KillUserProcesses=yes` in logind, an SSH logout ends a detached run, unless
   `loginctl enable-linger USER` is set for the user.
