@@ -248,6 +248,8 @@ const STATUS_ATTEMPTS: usize = 3;
 pub const BLOCK_BYTES: usize = 512;
 /// `CURRENT_STATE` in an R1: the transfer state. Anything else means a transfer must not start.
 pub const CARD_STATE_TRAN: u8 = 4;
+/// `CURRENT_STATE`: the card is sending data blocks.
+const CARD_STATE_DATA: u8 = 5;
 /// `CURRENT_STATE`: the card is programming (the completion signal for a write).
 const CARD_STATE_PRG: u8 = 7;
 /// R1 error bits, per the SD Physical Layer spec's card-status table, derived per bit rather than
@@ -266,13 +268,16 @@ const R1_ERROR_MASK: u32 = (1 << 31)  // OUT_OF_RANGE
     | (1 << 27)                       // ERASE_PARAM
     | (1 << 26)                       // WP_VIOLATION
     | (1 << 24)                       // LOCK_UNLOCK_FAILED
-    | (1 << 23)                       // COM_CRC_ERROR
+    | R1_COM_CRC_ERROR
     | (1 << 22)                       // ILLEGAL_COMMAND
     | (1 << 21)                       // CARD_ECC_FAILED
     | (1 << 20)                       // CC_ERROR (internal controller error)
     | (1 << 19)                       // ERROR (generic, unknown)
     | (1 << 16)                       // CSD_OVERWRITE
     | (1 << 15); // WP_ERASE_SKIP
+
+/// R1 `COM_CRC_ERROR`: the command before this one reached the card with a bad CRC.
+const R1_COM_CRC_ERROR: u32 = 1 << 23;
 
 /// Set by [`on_vpr00_irq`]. The completion wait sleeps on this rather than spinning on the VRI, but
 /// the VRI events stay the authority (see [`Semmc::wait_completion`]).
@@ -1141,6 +1146,35 @@ impl Semmc {
         self.cmd(12, 0, RESP_R1B, PROC_PROCESS, DataPhase::NONE, CMD_DEADLINE).map(|_| ())
     }
 
+    /// Stop a read, and return the card's verdict on it: the R1 of the CMD13 after the stop.
+    ///
+    /// The stop's answer does not show whether it landed. A card that gets the stop with a bad CRC
+    /// flags `COM_CRC_ERROR`, gives no answer and streams on, and the bus noise that garbled the
+    /// stop can pass for an answer. Every read command sent to a streaming card is illegal. So
+    /// CMD13 decides, and the stop goes out again while the card is in `data`. The
+    /// `COM_CRC_ERROR` that CMD13 then shows is the stop's, not the read's.
+    fn stop_read(&mut self) -> Result<u32, SemmcError> {
+        let mut verdict = None;
+        for attempt in 0..=READ_ABORT_RETRIES {
+            // An aborted stop must be retried before another read; resetting the host does not
+            // stop the card.
+            match self.stop_transmission() {
+                Err(SemmcError::Aborted(_)) if attempt < READ_ABORT_RETRIES => {
+                    defmt::debug!("sEMMC: read cleanup retry {=usize}", attempt + 1);
+                    continue;
+                }
+                result => result?,
+            }
+            let (r1, state) = self.card_status()?;
+            if state != CARD_STATE_DATA {
+                return Ok(verdict.unwrap_or(r1));
+            }
+            defmt::debug!("sEMMC: the card missed the stop (R1 0x{=u32:08x}), sending it again", r1);
+            verdict.get_or_insert(r1 & !R1_COM_CRC_ERROR);
+        }
+        Err(SemmcError::CardBusy)
+    }
+
     fn read_one(&mut self, lba: u32, block: &mut AlignedBlock) -> Result<(), SemmcError> {
         let data = DataPhase::read(block.0.as_mut_ptr() as u32, BLOCK_BYTES as u32, 1);
         if let Err(e) = self.cmd(17, self.block_arg(lba), RESP_R1, PROC_IGNORE, data, READ_DEADLINE) {
@@ -1163,7 +1197,8 @@ impl Semmc {
     /// Blocking, and it holds the core while the transfer runs. See
     /// [`wait_completion`](Self::wait_completion) for why the wait is a bounded poll. Read and
     /// cleanup commands each get two retries after a controller abort, and a new read starts only
-    /// after cleanup succeeds. A read that completes with a failed data phase counts as aborted.
+    /// after CMD13 has found the card out of `data`. A read that completes with a failed data phase
+    /// counts as aborted.
     pub fn read_blocks(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), SemmcError> {
         let n = self.check_request(buf.as_ptr() as usize, buf.len(), lba)?;
         self.clk_hz = self.read_clk_hz;
@@ -1173,26 +1208,18 @@ impl Semmc {
             let command = if n == 1 { 17 } else { 18 };
             let transfer = self.cmd(command, self.block_arg(lba), RESP_R1, PROC_IGNORE, data, READ_DEADLINE);
             let intact = self.data_intact();
-            if n != 1 || transfer.is_err() {
-                // The card can still be streaming after a read abort. An aborted stop must be
-                // retried before another read; resetting the host does not stop the card.
-                for attempt in 0..=READ_ABORT_RETRIES {
-                    match self.stop_transmission() {
-                        Err(SemmcError::Aborted(_)) if attempt < READ_ABORT_RETRIES => {
-                            defmt::debug!("sEMMC: read cleanup retry {=usize}", attempt + 1);
-                        }
-                        result => {
-                            result?;
-                            break;
-                        }
-                    }
+            let transfer = if n != 1 || transfer.is_err() {
+                // The card can still be streaming after a read abort.
+                let verdict = self.stop_read()?;
+                transfer.and(intact).and_then(|()| check_r1(verdict))
+            } else {
+                if intact.is_err() {
+                    // The card may be in the middle of the block or done with it, and a card that
+                    // is done may not answer a stop.
+                    let _ = self.stop_transmission();
                 }
-            } else if intact.is_err() {
-                // The card may be in the middle of the block or done with it, and a card that is
-                // done may not answer a stop.
-                let _ = self.stop_transmission();
-            }
-            let transfer = transfer.and(intact).and_then(|()| self.check_after_transfer());
+                transfer.and(intact).and_then(|()| self.check_after_transfer())
+            };
 
             match transfer {
                 Err(SemmcError::Aborted(_)) if retries_remaining != 0 => {
