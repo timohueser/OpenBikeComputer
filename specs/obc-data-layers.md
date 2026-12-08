@@ -30,7 +30,7 @@ The `obc data` binary declares each layer beside the steps that make it:
 
 | Layer | Steps |
 | --- | --- |
-| `osm` | `device/source/<area>`, `device/region-osm`, `device/osm`, `planner/source/<area>`, `planner/osm`, `planner/osm/bounds`, `planner/terrain-osm/<area>`, `planner/terrain-osm` |
+| `osm` | `planner/source/<area>`, `planner/osm`, `device/osm`, `planner/osm/bounds`, `planner/terrain-osm/<area>`, `planner/terrain-osm` |
 | `device/terrain` | `device/reference/<i>-<j>`, `device/terrain/<i>-<j>` |
 | `device/map` | `device/map/<i>-<j>` |
 | `device/landmarks` | `device/landmark-content…`, `device/peak-content…`, `device/landmarks/<i>-<j>`, `device/peaks/<i>-<j>` |
