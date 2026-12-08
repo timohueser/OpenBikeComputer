@@ -549,11 +549,11 @@ pub fn check_free(path: &Path, needed: u64) -> Result<(), String> {
     let Some((existing, free)) = free_bytes(path)? else { return Ok(()) };
     if free < needed.saturating_add(RESERVE) {
         let gib = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
+        let needs = if needed == 0 { String::new() } else { format!("this needs {:.1} GiB, and ", gib(needed)) };
         return Err(format!(
-            "{} has {:.1} GiB free; this needs {:.1} GiB and keeps {:.0} GiB free. Release space with `obc data clean`, then retry",
+            "{} has {:.1} GiB free; {needs}it keeps {:.0} GiB free. Release space with `obc data clean`, then retry",
             existing.display(),
             gib(free),
-            gib(needed),
             gib(RESERVE)
         ));
     }

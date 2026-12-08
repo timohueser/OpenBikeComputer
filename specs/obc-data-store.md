@@ -17,9 +17,7 @@ The work folder of the store holds `layer-<key>/`, the `TMPDIR` of each step tha
 [the step contract](obc-data-layers.md#the-step-contract)). It is `work/` of the store, or a
 folder of its own in the directory in `OBC_DATA_WORK`, named by the first 12 hex digits of the
 SHA-256 of the canonical path of the store, so stores that share that directory never touch the
-work of another. A relative `OBC_DATA_WORK` counts from the working directory of `obc data`. A
-large hard disk holds the store, the archive and the prepared data, and `OBC_DATA_WORK` is on an
-SSD.
+work of another. A relative `OBC_DATA_WORK` counts from the working directory of `obc data`.
 
 | Path | Holds |
 | --- | --- |
@@ -173,7 +171,7 @@ Which version a fetch gets:
 - A URL with `{version}` or `{yymmdd}` gives the version that it names.
 - A URL without them gives only the newest file upstream. For a `date` source without a
   version, the fetch takes the latest day across its URLs, using each URL’s archive day when available
-  and otherwise the `Last-Modified` day from `HEAD`. With `--refresh`, it uses `HEAD` for every URL. A failed `HEAD` gets one retry except on 404.
+  and otherwise the `Last-Modified` day from `HEAD`. With `--refresh`, it uses `HEAD` for every URL. A failed `HEAD` gets one retry except on 404 and a refusal.
   A date version accepts a file that changed on or before that day. A later file fails the fetch
   before its body is read. A response without `Last-Modified` counts as changed today unless its expected SHA-256 or size identifies the bytes. A `HEAD`
   that returns 405 gives no size, `ETag` or day. If the unversioned fetch of a `keep = "archive"`
@@ -187,7 +185,7 @@ A download stops after four failed tries in a row. The waits are 2, 4 and 8 seco
 when a retryable HTTP response gives a `Retry-After` delay, up to 60 seconds. A try that adds bytes to a resumed part resets the count; a try that starts the file again does
 not. A try receives its body for at most 15 minutes; a stalled transfer is then a retry. It
 retries a connection error, a cut-off or stalled body, a
-refused resume and HTTP 408, 429 and 5xx. It keeps the bytes it has in `partial/`. The next
+refused resume and HTTP 408 and 5xx. A refusal, HTTP 403 or 429, ends the fetch at once. It keeps the bytes it has in `partial/`. The next
 try, or the next fetch, asks for the rest with `Range` and `If-Range`, with the strong `ETag`
 or else the `Last-Modified` of the first response. A `206` answer with another validator, or a
 whole file, restarts the file. A `416` answer whose `Content-Range` is the size of the part
@@ -277,8 +275,8 @@ producer of [`wiki`](obc-data-producers.md#wiki) reads them. `era5-land` has non
   the copy lacks and keep 4 GiB free, unpacks them, flushes them to disk and then writes
   `.complete`. A stopped unpack resumes with the members in place. Each later box reads the
   copy.
-- An `arcgis-features` capture tries a request again after a failed or cut transfer, a 5xx or
-  429 answer, an ArcGIS error without a 4xx code, 6 times in all. Another 4xx answer or ArcGIS
+- An `arcgis-features` capture tries a request again after a failed or cut transfer, a 5xx
+  answer, an ArcGIS error without a 4xx code, 6 times in all. Another 4xx answer or ArcGIS
   error fails at once. The hidden file `.positions` records the object ids that the page numbers
   stand for; a resumed run that finds others deletes the pages.
 - The version is the day of the fetch. Another day comes only from the store. A request that a started version of a `manual` source lacks joins

@@ -299,8 +299,8 @@ pub(crate) fn wait_pid(pid: u32, stop: &AtomicBool) -> Result<End, String> {
 pub(super) const SAMPLE: Duration = Duration::from_secs(1);
 
 /// [`wait_pid`], which calls each of `samples` every [`SAMPLE`] while the child runs, or less often,
-/// so that each takes no more than 5 % of a core: a slow walk of the work folder never thins the
-/// samples of the memory.
+/// so that each takes no more than 5 % of a core: a slow walk of the work folder comes less often,
+/// but the sample of the memory waits for it, on this one thread.
 #[cfg(unix)]
 fn poll(pid: u32, stop: &AtomicBool, samples: &mut [&mut dyn FnMut()]) -> Result<End, String> {
     let (mut stopped, mut pause) = (false, Duration::from_millis(1));

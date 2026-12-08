@@ -580,7 +580,10 @@ pub fn print(review: &Review, json: bool) -> Result<(), Error> {
         size(cost.store_bytes)
     );
     if let Some(peak) = cost.peak_rss_bytes {
-        text += &format!(", peak {} memory", size(peak));
+        // The peak of a guess is copied from its build, not scaled: the true peak can be higher.
+        let guess =
+            if cost.unknown.guess.is_empty() { "" } else { " (measured with other options, such as a smaller region)" };
+        text += &format!(", peak {} memory{guess}", size(peak));
     }
     let Unknown { estimate, peak, guess, size: sizes } = &cost.unknown;
     let unknown: Vec<String> = [
