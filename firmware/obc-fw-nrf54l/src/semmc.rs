@@ -320,7 +320,8 @@ pub enum SemmcError {
     Aborted(u32),
     /// The card answered, but its R1 carries error bits.
     CardStatus(u32),
-    /// The card did not leave `prg` (or reach `tran`) within the deadline.
+    /// The card did not reach `tran`: it stayed in `prg` past the deadline, or in `data` through every
+    /// stop of a read.
     CardBusy,
     /// Card identification did not complete — no card, an unpowered socket, or a broken bus.
     NoCard,
@@ -1204,10 +1205,10 @@ impl Semmc {
     /// meets the requirement by bouncing unaligned buffers through [`crate::card_io`].
     ///
     /// Blocking, and it holds the core while the transfer runs. See
-    /// [`wait_completion`](Self::wait_completion) for why the wait is a bounded poll. Read and
-    /// cleanup commands each get two retries after a controller abort, and a new read starts only
-    /// after CMD13 has found the card out of `data`. A read that completes with a failed data phase
-    /// counts as aborted.
+    /// [`wait_completion`](Self::wait_completion) for why the wait is a bounded poll. A read gets
+    /// two retries after a controller abort. Its cleanup gets three stops in all, and a new read
+    /// starts only after CMD13 has found the card out of `data`. A read that completes with a failed
+    /// data phase counts as aborted.
     pub fn read_blocks(&mut self, lba: u32, buf: &mut [u8]) -> Result<(), SemmcError> {
         let n = self.check_request(buf.as_ptr() as usize, buf.len(), lba)?;
         self.clk_hz = self.read_clk_hz;
