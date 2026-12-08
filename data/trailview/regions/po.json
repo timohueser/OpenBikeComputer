@@ -12,8 +12,8 @@
   "hazeKm": 18,
   "weather": {
    "sunny": {
-    "zenith": "#3a72c8",
-    "horizon": "#b8cce0",
+    "zenith": "#4c80c8",
+    "horizon": "#bccede",
     "grey": 0.85
    }
   },
@@ -21,11 +21,57 @@
    "rice": {
     "colour": {
      "winter": "#8a7e62",
-     "spring": "#9aaabc",
+     "spring": "#a0b0c4",
      "summer": "#6a9640",
      "autumn": "#b09a58"
     },
-    "satellite": 0.3
+    "satellite": 0.1
+   }
+  },
+  "ramps": {
+   "grass": {
+    "spring": [
+     "#98a450",
+     "#7c9a44",
+     "#62903a"
+    ],
+    "summer": [
+     "#9a9c50",
+     "#789444",
+     "#5e8a38"
+    ],
+    "autumn": [
+     "#a49a58",
+     "#8a904c",
+     "#728842"
+    ],
+    "winter": [
+     "#8e8a62",
+     "#82865a",
+     "#748452"
+    ]
+   },
+   "crop": {
+    "spring": [
+     "#a29a6a",
+     "#8a9a50",
+     "#6a903e"
+    ],
+    "summer": [
+     "#a89a5c",
+     "#82984a",
+     "#5e8c3a"
+    ],
+    "autumn": [
+     "#a88e62",
+     "#a49a62",
+     "#86884c"
+    ],
+    "winter": [
+     "#94886a",
+     "#8a8a60",
+     "#7a8656"
+    ]
    }
   }
  },
