@@ -31,7 +31,7 @@
   "outcrops": 0.1,
   "rock": "#62625e",
   "roads": ["#6b6b68", "#7a7873", "#a8a59c", "#8e8678", "#8c9a62", "#9c9486"],
-  "grade": {"shadow": [0.006, -0.004, 0.006], "light": [0.008, 0.004, -0.006], "saturation": 0.85},
+  "grade": {"shadow": [0.009, -0.004, 0.007], "light": [0.008, 0.004, -0.006], "saturation": 0.85},
   "weather": {
    "cloudy": {"grey": 0.75, "dark": 0.3, "ambient": 1.25, "zenith": "#d2d6da", "horizon": "#eceeef", "cover": 0.8}
   }
