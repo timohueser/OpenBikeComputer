@@ -52,8 +52,8 @@ pub(crate) fn panicked(payload: Box<dyn std::any::Any + Send>) -> String {
 
 /// Run the step `run` in a child process in `root`, in a process group of its own, with the request
 /// as JSON on standard input. Its standard output goes to standard error. When `stop` is set, its
-/// process group gets SIGTERM, and the step fails. The usage is that of the process and of the
-/// children that it waited for.
+/// process group gets SIGTERM, and the step fails. The CPU time is that of the process and of the
+/// children that it waited for; [`wait`] gives the peak.
 pub fn run(root: &Path, run: &Run, request: &Request, stop: &AtomicBool) -> Result<Usage, String> {
     let (mut command, name) = match run {
         Run::Rust(function) => {
@@ -69,7 +69,7 @@ pub fn run(root: &Path, run: &Run, request: &Request, stop: &AtomicBool) -> Resu
     let temporary = request.output.with_file_name("tmp");
     std::fs::create_dir_all(&temporary).map_err(|e| format!("{}: {e}", temporary.display()))?;
     command.env("TMPDIR", &temporary);
-    // A step with worker processes sizes its pool from it: the run reserves only its largest process.
+    // A step with worker processes sizes its pool from it.
     if let Some(memory) = request.memory_bytes {
         command.env("OBC_DATA_MEMORY_BYTES", memory.to_string());
     }
@@ -84,8 +84,8 @@ pub fn run(root: &Path, run: &Run, request: &Request, stop: &AtomicBool) -> Resu
         #[cfg(target_os = "linux")]
         let engine = std::process::id();
         // SAFETY: setpgid, prctl and getppid are async-signal-safe. A pre_exec also makes
-        // `Command` fork, not vfork: the peak of a forked child starts at the resident set of the
-        // engine now, not at its peak.
+        // `Command` fork, not vfork: where the peak is `ru_maxrss`, that of a forked child starts
+        // at the resident set of the engine now, not at its peak.
         unsafe {
             command.pre_exec(move || {
                 if libc::setpgid(0, 0) != 0 {
@@ -225,11 +225,55 @@ fn command(root: &Path, argv: &[String], python: bool) -> Result<Command, String
     Ok(command)
 }
 
-/// Wait for `child`, and give its exit status, CPU milliseconds and peak. When `stop` is set, the
-/// process group of the child gets SIGTERM, and the wait fails once the child ended.
-#[cfg(unix)]
+/// Wait for `child`, the leader of the process group of a step, as [`wait_pid`] does. The peak is
+/// the highest [`anonymous`] memory of the group, sampled by [`poll`]; `None` when the step ends
+/// before the first sample. Its `ru_maxrss` would hold the resident set of the engine at the fork.
+#[cfg(target_os = "linux")]
+fn wait(child: Child, stop: &AtomicBool) -> Result<End, String> {
+    let group = child.id();
+    let mut peak = None;
+    let (status, cpu_ms, _) = poll(group, stop, || peak = peak.max(anonymous(group)))?;
+    Ok((status, cpu_ms, peak))
+}
+
+/// [`wait_pid`]: the peak is that of the largest process.
+#[cfg(all(unix, not(target_os = "linux")))]
 fn wait(child: Child, stop: &AtomicBool) -> Result<End, String> {
     wait_pid(child.id(), stop)
+}
+
+/// The anonymous memory, resident or swapped, of the processes of the process group `group`: the
+/// sum of `Pss_Anon` and `SwapPss` of their `smaps_rollup`, which splits a page that processes
+/// share, such as a page that a forked worker has not written. A child between `vfork` and `exec`
+/// shares the whole memory of its parent, so each memory counts once. A process that ends between
+/// the listing and its read does not count. `None` when no process of the group can be read. The
+/// kernel walks the page tables of each process, so a sample takes time in proportion to the
+/// memory of the group.
+#[cfg(target_os = "linux")]
+fn anonymous(group: u32) -> Option<u64> {
+    let pids = std::fs::read_dir("/proc").ok()?.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok());
+    // SAFETY: getpgid reads the group of a process, or fails for a process that ended.
+    let members = pids.filter(|&pid: &libc::pid_t| unsafe { libc::getpgid(pid) } == group as libc::pid_t);
+    let (mut counted, mut sum) = (Vec::new(), None);
+    for pid in members {
+        if counted.iter().any(|&other| same_memory(pid, other)) {
+            continue;
+        }
+        let Ok(rollup) = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")) else { continue };
+        let kib = |key| super::stages::kib(&rollup, key);
+        let Some(resident) = kib("Pss_Anon:") else { continue };
+        counted.push(pid);
+        sum = Some(sum.unwrap_or(0) + resident + kib("SwapPss:").unwrap_or(0));
+    }
+    sum
+}
+
+/// Whether the processes `a` and `b` share one memory.
+#[cfg(target_os = "linux")]
+fn same_memory(a: libc::pid_t, b: libc::pid_t) -> bool {
+    const KCMP_VM: libc::c_long = 1;
+    // SAFETY: kcmp compares two processes; it fails for a process that ended.
+    unsafe { libc::syscall(libc::SYS_kcmp, a, b, KCMP_VM, 0, 0) == 0 }
 }
 
 /// The end of a child: its exit status, user plus system CPU milliseconds and peak resident bytes.
@@ -239,12 +283,27 @@ pub(crate) type End = (ExitStatus, Option<u64>, Option<u64>);
 /// gets SIGTERM, and the run stopped.
 #[cfg(unix)]
 pub(crate) fn wait_pid(pid: u32, stop: &AtomicBool) -> Result<End, String> {
-    let (mut stopped, mut pause) = (false, Duration::from_millis(1));
+    poll(pid, stop, || {})
+}
+
+/// How often the engine samples the memory of a step, and when it takes the first sample.
+pub(super) const SAMPLE: Duration = Duration::from_secs(1);
+
+/// [`wait_pid`], which calls `sample` every [`SAMPLE`] while the child runs, or less often, so that
+/// sampling takes no more than 5 % of a core.
+#[cfg(unix)]
+fn poll(pid: u32, stop: &AtomicBool, mut sample: impl FnMut()) -> Result<End, String> {
+    let (mut stopped, mut pause, mut next) = (false, Duration::from_millis(1), Instant::now() + SAMPLE);
     loop {
         match try_wait_pid(pid)? {
             Some(_) if stopped => return Err("the run stopped".into()),
             Some(end) => return Ok(end),
             None => {}
+        }
+        let now = Instant::now();
+        if now >= next {
+            sample();
+            next = Instant::now() + SAMPLE.max(now.elapsed() * 20);
         }
         if !stopped && stop.load(Ordering::Relaxed) {
             // SAFETY: kill sends a signal. The child is not reaped, so its group is still its own.
@@ -285,20 +344,20 @@ fn wait(mut child: Child, _: &AtomicBool) -> Result<End, String> {
     Ok((child.wait().map_err(|e| format!("wait for the step: {e}"))?, None, None))
 }
 
-/// The peak resident bytes of this process, or, when that is more, `at_once` times the peak of the
-/// largest child that it waited for: a bound for `at_once` children that run at the same time.
+/// The peak resident bytes of this process, or of the largest child that it waited for when that
+/// is more.
 #[cfg(unix)]
-pub fn peak_rss(at_once: u64) -> Option<u64> {
+pub fn peak_rss() -> Option<u64> {
     let peak = |who| {
         // SAFETY: rusage is plain data, and getrusage fills it.
         let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
         (unsafe { libc::getrusage(who, &mut usage) } == 0).then(|| measure(&usage).1)
     };
-    peak(libc::RUSAGE_SELF).max(peak(libc::RUSAGE_CHILDREN).map(|peak| peak * at_once))
+    peak(libc::RUSAGE_SELF).max(peak(libc::RUSAGE_CHILDREN))
 }
 
 #[cfg(not(unix))]
-pub fn peak_rss(_: u64) -> Option<u64> {
+pub fn peak_rss() -> Option<u64> {
     None
 }
 

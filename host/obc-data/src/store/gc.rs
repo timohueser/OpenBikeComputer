@@ -237,7 +237,7 @@ pub fn plan(store: &Store, roots: &Roots) -> Result<Plan, String> {
     let mut only_named = BTreeMap::<&str, (u64, u64)>::new();
     for prefix in names(&store.root().join("objects"), "")? {
         for sha256 in names(&store.root().join("objects").join(prefix), "")? {
-            let size = fs::metadata(store.object(&sha256)).map_err(|e| format!("object {sha256}: {e}"))?.len();
+            let size = size(&store.object(&sha256))?;
             let root = named.get(sha256.as_str()).filter(|_| !reached.contains(&sha256));
             if let Some(why) = root {
                 let (objects, bytes) = only_named.entry(why).or_default();
@@ -363,7 +363,9 @@ pub fn objects_text(objects: u64) -> String {
 }
 
 fn remove(path: &Path) -> Result<(), String> {
-    // Windows refuses to delete a read-only file.
+    // Windows refuses to delete a read-only file. Elsewhere this is skipped: it would make the
+    // archive file of a linked object writable.
+    #[cfg(windows)]
     if let Ok(metadata) = fs::metadata(path) {
         let mut permissions = metadata.permissions();
         #[allow(clippy::permissions_set_readonly_false)]
@@ -684,6 +686,34 @@ mod tests {
         assert_eq!((plan.remove_bytes, plan.keep_bytes), (3, 3));
         apply(&store, &roots, &plan).unwrap().unwrap();
         assert!(store.unpacked("aa").is_dir() && !store.unpacked("bb").exists());
+    }
+
+    #[test]
+    fn a_collection_deletes_a_linked_object_and_leaves_its_archive_file_whole_and_read_only() {
+        let scratch = Scratch::new("gc-linked");
+        let store = Store::at(scratch.0.join("store"));
+        let (hard, soft) = (scratch.0.join("archive/hard"), scratch.0.join("archive/soft"));
+        write_atomic(&hard, b"hard").unwrap();
+        let part = store.partial("hard.archive");
+        fs::create_dir_all(part.parent().unwrap()).unwrap();
+        crate::store::link_archived(&hard, &part).unwrap();
+        store.insert(&part, &sha256_hex(b"hard")).unwrap();
+        write_atomic(&soft, b"soft").unwrap();
+        let mut permissions = fs::metadata(&soft).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&soft, permissions).unwrap();
+        let link = store.object(&sha256_hex(b"soft"));
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&soft, &link).unwrap();
+
+        let plan = plan(&store, &Roots::default()).unwrap();
+        assert_eq!(plan.remove_bytes, 4 + soft.as_os_str().len() as u64, "a symbolic link counts its own size");
+        apply(&store, &Roots::default(), &plan).unwrap().unwrap();
+        for (file, bytes) in [(&hard, b"hard"), (&soft, b"soft")] {
+            assert!(fs::symlink_metadata(store.object(&sha256_hex(bytes))).is_err());
+            assert_eq!(fs::read(file).unwrap(), bytes);
+            assert!(fs::metadata(file).unwrap().permissions().readonly(), "{}", file.display());
+        }
     }
 
     #[test]

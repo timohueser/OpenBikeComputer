@@ -11,7 +11,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
 use std::time::Instant;
 
 use schemars::JsonSchema;
@@ -255,17 +254,17 @@ pub struct Manifest {
     pub machine: String,
     /// When the version was complete, `YYYY-MM-DDTHH:MM:SSZ`.
     pub time: String,
-    /// What the last run of the version cost: the review of the next version estimates from it.
+    /// What the runs of the version cost: the review of the next version estimates from it.
     pub cost: Cost,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cost {
+    /// The time of all runs of the version.
     pub wall_ms: u64,
-    /// The peak of the process of the run, or, when that is more, the peak of the largest program
-    /// that it ran times the most programs that ran at once; `null` when the system does not
-    /// report it.
+    /// The highest peak of one program of a run of the version, or of the process of a run when
+    /// that is more; `null` when the system does not report it.
     pub peak_rss_bytes: Option<u64>,
 }
 
@@ -517,8 +516,8 @@ pub struct Job<'a> {
     inputs: BTreeMap<(String, String), BTreeMap<String, String>>,
     /// The files that this run moved into the home.
     pub(crate) uploaded: u64,
-    /// The programs that run now, and the most that ran at once.
-    programs: (Arc<AtomicU64>, AtomicU64),
+    /// The highest peak of a program of the newest version in the home: [`Job::programs`] reads it.
+    pub peak: Option<u64>,
 }
 
 /// What [`Job::open`] needs besides the run.
@@ -581,7 +580,7 @@ impl<'a> Job<'a> {
             extends: Vec::new(),
             inputs: BTreeMap::new(),
             uploaded: 0,
-            programs: Default::default(),
+            peak: None,
         };
         let text = fs::read_to_string(&job.journal).unwrap_or_default();
         // A run that stopped in a write leaves a part of its last line.
@@ -790,15 +789,33 @@ impl<'a> Job<'a> {
         // The copy of the output ends with the program, which `Program::wait` waits for.
         let _ = crate::engine::copy_lines(child.stdout.take(), label.unwrap_or_default());
         let errors = Some(crate::engine::copy_lines(child.stderr.take(), label.unwrap_or_default()));
-        let (running, most) = &self.programs;
-        most.fetch_max(running.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
-        let (label, running) = (label.map(String::from), Arc::clone(running));
-        Ok(Program { child, name, label, errors, running, started: Instant::now(), ended: None })
+        let label = label.map(String::from);
+        Ok(Program { child, name, label, errors, started: Instant::now(), ended: None })
     }
 
-    /// The peak memory of the run: of this process, or of the most programs that ran at once.
-    pub(crate) fn peak_rss_bytes(&self) -> Option<u64> {
-        crate::engine::peak_rss(self.programs.1.load(Ordering::Relaxed).max(1))
+    /// `most`, or fewer: as many programs as the memory that the engine hands out holds at
+    /// [`Job::peak`], one at least. No limit holds a program to that peak.
+    pub fn programs(&self, most: usize) -> usize {
+        let memory = crate::engine::runs::Limits::machine().memory_bytes;
+        match (memory, self.peak.filter(|peak| *peak > 0)) {
+            (Some(memory), Some(peak)) => most.min(usize::try_from(memory / peak).unwrap_or(usize::MAX).max(1)),
+            _ => most,
+        }
+    }
+
+    /// Add this run, which took `wall_ms`, to the cost of the version that `state/cost.json` keeps,
+    /// and give the cost of all its runs: their time summed, and the highest peak.
+    pub(crate) fn spent(&self, wall_ms: u64) -> Result<Cost, String> {
+        let path = self.state.join("cost.json");
+        let before = match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Cost { wall_ms: 0, peak_rss_bytes: None },
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let peak = before.peak_rss_bytes.max(crate::engine::peak_rss());
+        let cost = Cost { wall_ms: before.wall_ms + wall_ms, peak_rss_bytes: peak };
+        crate::store::write_atomic(&path, &serde_json::to_vec(&cost).expect("a cost serializes"))?;
+        Ok(cost)
     }
 
     /// Move the files `paths` of `work` into the home, record each, and delete them from `work`.
@@ -851,8 +868,6 @@ pub struct Program {
     label: Option<String>,
     /// `None` once the wait gave the status.
     errors: Option<std::sync::mpsc::Receiver<String>>,
-    /// The programs of the job that run.
-    running: Arc<AtomicU64>,
     started: Instant,
     /// The end that [`Program::ended`] saw: the status, CPU and peak memory, and the wall time.
     ended: Option<(std::process::ExitStatus, Option<u64>, Option<u64>, u64)>,
@@ -875,6 +890,12 @@ impl Program {
         let (status, cpu_ms, peak_rss_bytes, wall_ms) = waited.map_err(label)?;
         crate::engine::ended(&self.name, status, errors).map_err(label)?;
         Ok(crate::engine::Usage { wall_ms, cpu_ms, peak_rss_bytes })
+    }
+
+    /// The exit code of the program once [`Program::ended`] saw its end; `None` while it runs, and
+    /// for a program that a signal ended.
+    pub fn code(&self) -> Option<i32> {
+        self.ended.and_then(|(status, ..)| status.code())
     }
 
     fn reap(&mut self) -> Result<(std::process::ExitStatus, Option<u64>, Option<u64>, u64), String> {
@@ -907,7 +928,6 @@ impl Program {
 
 impl Drop for Program {
     fn drop(&mut self) {
-        self.running.fetch_sub(1, Ordering::Relaxed);
         if self.errors.is_none() {
             return;
         }
@@ -1007,12 +1027,11 @@ pub(crate) fn resolve(
     Ok(())
 }
 
-/// Give `store` a copy, never a link, of the file `key` of the home `folder` of `id`, which must
-/// have the SHA-256 `sha256`, and give its object.
+/// Give `store` a link of the file `key` of the home `folder` of `id`, which must have the SHA-256
+/// `sha256`, and give its object.
 fn take(folder: &Target, (id, key): (&str, &str), sha256: &str, store: &Store) -> Result<PathBuf, String> {
-    let object = store.object(sha256);
-    if object.is_file() {
-        return Ok(object);
+    if store.has(sha256) {
+        return Ok(store.object(sha256));
     }
     let Target::Dir(dir) = folder else { return Err(format!("{id} has no home in the archive")) };
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -1020,7 +1039,7 @@ fn take(folder: &Target, (id, key): (&str, &str), sha256: &str, store: &Store) -
         store.partial(&format!("{sha256}.{}.{}.prepared", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let parent = part.parent().expect("a partial file has a folder");
     fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    fs::copy(dir.join(key), &part).map_err(|e| format!("{id}/{key}: {e}"))?;
+    crate::store::link_archived(&dir.join(key), &part).map_err(|e| format!("{id}/{key}: {e}"))?;
     let (held, _) = hash_file(&part)?;
     if held != sha256 {
         let _ = fs::remove_file(&part);
@@ -1065,7 +1084,7 @@ pub(crate) fn fetch(
         retrieved: retrieved.clone(),
         archive: None,
     };
-    if !store.object(sha256).is_file() {
+    if !store.has(sha256) {
         let part = store.partial(&format!("{sha256}.{}.manifest", std::process::id()));
         crate::store::write_atomic(&part, &bytes)?;
         store.insert(&part, sha256)?;

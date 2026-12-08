@@ -1,0 +1,6 @@
+name = "TrailView atlantic: Frehel"
+kind = "box"
+# west, south, east, north
+box = [-2.65, 48.42, -1.98, 48.78]
+countries = ["FR"]
+time_zone = "Europe/Paris"

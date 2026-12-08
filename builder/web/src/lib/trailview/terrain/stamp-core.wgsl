@@ -102,13 +102,20 @@ const MESH_TEXELS: f32 = 4.0;
 // A lake's bed falls from its shore at SHORE_SLOPE to BED_DEPTH. On the levels that can hold it, the
 // terrain about the lake stays under a ramp that rises from the shore at SHORE_SLOPE over SHORE_CELLS
 // mesh cells, then widens until it stops binding at the buffer. So every mesh triangle across a shore
-// crosses the level at the shore, and the lake's outline is the water's edge. The sea's bed falls as a
-// lake's from a shore band inside its coast, and the land beside it keeps its height: a cliff keeps its
-// face down to the coast, and a mesh triangle from low land to the bed crosses the sea level inside it.
-// The band ends its slope within the buffer, where every node sees the same coast.
+// crosses the level at the shore, and the lake's outline is the water's edge. The land beside the sea
+// keeps its height: a cliff keeps its face down to the coast, and dry land never dips under the sea. A
+// step down at the coast would be finer than the mesh, whose triangles across it would stand in turn as
+// teeth. So inside the coast the ground comes down over a shore band (`Stamp.sea`): it keeps a share of
+// its height above the sea that falls smoothly from all at the coast to none at the band's end, and it
+// falls from the coast at SHELF_SLOPE besides, so ground at the sea's level goes under it. Past the band
+// the share turns negative: the ground runs on down under the sea at the slope that it reached it with,
+// under a bed that falls as a lake's. So every mesh triangle across the band's end crosses the sea level
+// there, and the waterline is a smooth line within a band of the coast. The band ends its slope within
+// the buffer, where every node sees the same coast.
 const SHORE_SLOPE: f32 = 0.5;
 const SHORE_CELLS: f32 = 1.5;
 const BED_DEPTH: f32 = 4.0;
+const SHELF_SLOPE: f32 = 0.25;
 // The least widening that a level must fit past the ramp.
 const SHORE_EASE: f32 = 4.0;
 // Water lies LIFT_M plus LIFT of a mesh cell above the terrain that it meets, so that the mesh between
@@ -172,7 +179,7 @@ fn sea_shows(level: u32) -> bool {
     return water_lift(gate_texel(level)) < BED_DEPTH;
 }
 
-// How far inside its coast the sea's bed starts to slope.
+// How far inside its coast the sea's bed starts to slope: the band over which the ground comes down to the sea.
 fn sea_band(texel: f32) -> f32 {
     return clamp(reach_limit(texel) - BED_DEPTH / SHORE_SLOPE, 0.0, shore_band(texel));
 }
@@ -226,9 +233,11 @@ fn rounded(base: f32, s: Stamp) -> f32 {
     return h;
 }
 
-// The ground at a point after the stamps: a known base rounded at a bound of the cones, then clamped to them.
+// The ground at a point after the stamps: a known base rounded at a bound of the cones, brought down to the
+// sea inside its coast, then clamped to the bounds.
 fn stamped_ground(base: f32, s: Stamp) -> f32 {
-    return clamp(rounded(base, s), s.lo, s.hi);
+    let h = rounded(base, s);
+    return clamp(min(h, s.sea.x * h + s.sea.y), s.lo, s.hi);
 }
 
 // The height of a record over that ground: a paved one keeps its height, every other one keeps within the bounds.
@@ -333,12 +342,14 @@ struct Stamp {
     cut_x: f32,
     // Whether p lies in water or in a building, where nothing stands.
     taken: bool,
+    // Inside the sea's coast the ground stands no higher than x of its height plus y: (1, 0) elsewhere.
+    sea: vec2f,
 }
 
 // The stamp of world point p, a texel centre of a node of `level` whose first texel is `first`, from
 // the node's data at `data`.
 fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
-    var out = Stamp(-INF, INF, false, -1e30, INF, false, false, INF, INF, false);
+    var out = Stamp(-INF, INF, false, -1e30, INF, false, false, INF, INF, false, vec2f(1.0, 0.0));
     if (data == NO_DATA) {
         return out;
     }
@@ -415,9 +426,20 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
             let water = real(r + 6u);
             let lake = kind == LAKE;
             if (((entry & INSIDE) != 0u) != crossed) {
-                let bed = select(max(0.0, shore - sea_band(texel)), shore, lake);
-                let bucket = select(SEA_BED, WATER, lake);
-                hi[bucket] = min(hi[bucket], water - min(BED_DEPTH, SHORE_SLOPE * bed));
+                let band = select(sea_band(texel), 0.0, lake);
+                if (shore >= band) {
+                    let bucket = select(SEA_BED, WATER, lake);
+                    hi[bucket] = min(hi[bucket], water - min(BED_DEPTH, SHORE_SLOPE * (shore - band)));
+                }
+                if (band > 0.0) {
+                    // The share is 1 at the coast, 0 at the band's end and negative past it, to -1 at most and
+                    // only as far as the bed slopes, where `shore` is the distance to the coast.
+                    let u = 1.0 - min(shore, band + min(band, BED_DEPTH / SHORE_SLOPE)) / band;
+                    let share = u * (2.0 - abs(u));
+                    if (share < out.sea.x) {
+                        out.sea = vec2f(share, (1.0 - share) * water - SHELF_SLOPE * min(shore, band));
+                    }
+                }
                 water_in = max(water_in, water);
                 in_lake = true;
                 out.lake = select(out.lake, min(out.lake, -shore), lake);
@@ -584,6 +606,10 @@ fn stamp_at(level: u32, first: vec2i, data: u32, p: vec2i) -> Stamp {
         }
         var l = lo[b];
         var u = hi[b];
+        // The sea holds against the buckets below its bed in its shore band too: their floor comes down as the ground does.
+        if (b > SEA_BED) {
+            l = min(l, out.sea.x * l + out.sea.y);
+        }
         // A portal, the ground under a deck and the cover of a tunnel yield to the buckets above them without a conflict.
         if ((b == PORTAL_CORE || b == TROUGH || b == COVER) && (l > out.hi || u < out.lo)) {
             continue;

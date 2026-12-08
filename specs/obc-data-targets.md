@@ -96,7 +96,7 @@ An output has `layer`, `step`, `format`, `revision`, `key`, `options` and `diges
 | `list` | The list `{"files", "inputs"}` of the output, with `files` and `inputs` as in the receipt |
 | `snapshots` | `{source: {"version", "params"}}`: the version and the sorted `[name, value]` pairs of each snapshot that the step read |
 | `client` | The client outputs that the step selects (see [Layers](obc-data-layers.md#layers)) |
-| `cost` | The `wall_ms`, `peak_rss_bytes` (`null` when the system does not report it) and `bytes_out` of the build that made the receipt |
+| `cost` | The `wall_ms`, `peak_rss_bytes` and `bytes_out` of the [receipt](obc-data-layers.md#receipt) of the build |
 
 A manifest of format 1 holds its lists inline: an output has `files` and `inputs` instead of
 `list`, a fetch has `files`, and `named` is the list itself. A reader ignores other fields of a
@@ -227,7 +227,8 @@ arguments of the person, before the run. One run does each phase in this order, 
 [lock](#lock):
 
 1. Prepare. It reads the serving release, applies the flags to its settings, and refuses a target
-   without a region. It finds the fetches of the step lists, judges which are due (see
+   without a region. It finds the fetches of the step lists, takes the versions that `--source`
+   and `--only` name, judges which of the others are due (see
    [Versions](obc-data-layers.md#versions)), and lists the steps, with the fetches that the step lists need. It
    judges each layer against the serving release, as [State of a layer](obc-data-layers.md#state-of-a-layer) says:
    one group per stale layer bakes. Each other step keeps its output of the serving release by

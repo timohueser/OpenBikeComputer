@@ -45,8 +45,8 @@ pub struct Fetch {
     pub kind: FetchKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    /// The most block programs of the `terrain` prepare that read the source at the same time, 4
-    /// when it is not set: a service that answers slower under many requests holds fewer slots.
+    /// The most programs of a prepare that ask the source at the same time, 4 when it is not set:
+    /// what its provider allows, or fewer for a service that answers slower under many requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_once: Option<std::num::NonZeroU32>,
 }
@@ -303,9 +303,6 @@ impl Source {
                 return fail("`licence` is an SPDX expression: ids or `LicenseRef-…` with AND, OR, WITH and ( )");
             }
         }
-        if self.fetch.at_once.is_some() && self.fetch.kind != FetchKind::Dtm {
-            return fail("only a `dtm` fetch has `at_once`: only the terrain prepare reads it");
-        }
         match (&self.fetch.url, self.fetch.kind) {
             (None, FetchKind::Installed | FetchKind::Prepared) => {}
             (Some(_), FetchKind::Installed | FetchKind::Prepared) => {
@@ -540,14 +537,11 @@ mod tests {
     }
 
     #[test]
-    fn at_once_is_one_or_more_and_only_on_a_dtm_fetch() {
+    fn at_once_is_one_or_more() {
         let osm = "planet-{yymmdd}.osm.pbf\" }";
-        let limited = |n: &str, kind: &str| {
-            OSM.replace(osm, &format!("planet-{{yymmdd}}.osm.pbf\", at_once = {n} }}")).replace("\"http\"", kind)
-        };
-        assert!(parse_sources(&limited("2", "\"http\"")).unwrap_err().contains("only a `dtm` fetch"));
-        parse_sources(&limited("2", "\"dtm\"")).unwrap();
-        assert!(parse_sources(&limited("0", "\"dtm\"")).is_err());
+        let limited = |n: &str| OSM.replace(osm, &format!("planet-{{yymmdd}}.osm.pbf\", at_once = {n} }}"));
+        parse_sources(&limited("2")).unwrap();
+        assert!(parse_sources(&limited("0")).is_err());
     }
 
     #[test]
