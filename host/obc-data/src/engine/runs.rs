@@ -19,7 +19,7 @@ use crate::date;
 use crate::fetch::{self, http::Http};
 use crate::release::Output;
 use crate::sources::Source;
-use crate::store::{Lock, Store};
+use crate::store::{Lock, Store, RESERVE};
 
 /// How many steps run at a time.
 #[derive(Debug, Clone, Copy)]
@@ -567,6 +567,7 @@ impl Run {
         let mut built = Vec::new();
         let mut failure: Option<String> = None;
         let (mut running, mut reserved) = (0, 0);
+        let (disks, mut taken) = (Disks::of(store), [0, 0]);
         let (sender, receiver) = mpsc::channel();
         // Set when the run stops: the process group of each step that runs gets SIGTERM.
         let steps_stop = AtomicBool::new(false);
@@ -574,6 +575,7 @@ impl Run {
             if failure.is_none() {
                 failure = self.check_stop(store).err();
             }
+            let free = disks.free();
             let (mut i, mut held) = (0, false);
             while failure.is_none() && i < pending.len() {
                 if let Err(error) = self.check_stop(store) {
@@ -660,8 +662,14 @@ impl Run {
                     _ => 0,
                 };
                 let over = limits.memory_bytes.is_some_and(|memory| reserved + cost > memory);
+                let need = disks.need(build.estimate);
+                let short = Disks::short(free, taken, need);
+                if let Some(disk) = short.filter(|_| running == 0) {
+                    self.failed(step, disks.lacks(disk, free, need), &mut failure);
+                    break;
+                }
                 // A step that does not fit holds back the steps after it, so that it starts first.
-                held |= running > 0 && over;
+                held |= running > 0 && (over || short.is_some());
                 if running >= limits.jobs || held {
                     ready.insert(step.name.as_str(), prepared);
                     i += 1;
@@ -690,10 +698,12 @@ impl Run {
                             let result = panic::catch_unwind(AssertUnwindSafe(|| {
                                 build_step(store, root, step, receipt, request, again, stop)
                             }));
-                            let _ = sender.send((step, cost, result.unwrap_or_else(|payload| Err(panicked(payload)))));
+                            let result = result.unwrap_or_else(|payload| Err(panicked(payload)));
+                            let _ = sender.send((step, (cost, need), result));
                         });
                         running += 1;
                         reserved += cost;
+                        taken = [taken[0] + need[0], taken[1] + need[1]];
                     }
                     Err(e) => self.failed(step, e, &mut failure),
                 }
@@ -701,7 +711,7 @@ impl Run {
             if running == 0 {
                 break;
             }
-            let (step, cost, result) = loop {
+            let (step, (cost, need), result) = loop {
                 let received = receiver.recv_timeout(SAVE);
                 if self.stop.load(Ordering::Relaxed) || self.stopping() {
                     steps_stop.store(true, Ordering::Relaxed);
@@ -718,6 +728,7 @@ impl Run {
             };
             running -= 1;
             reserved -= cost;
+            taken = [taken[0] - need[0], taken[1] - need[1]];
             match result {
                 Ok(result) => {
                     learn(&mut measured, &result.receipt);
@@ -902,6 +913,66 @@ fn reservation(estimate: Option<Estimate>, measured: Option<&Measured>, bytes_in
         smallest.max((bytes_in as f64 * most as f64 / read as f64).ceil() as u64)
     });
     peak.max(learned).unwrap_or_else(|| UNMEASURED.0.saturating_add(bytes_in.saturating_mul(UNMEASURED.1)))
+}
+
+/// The disks that steps write: that of the store, which takes their output, and that of the work
+/// folder, which takes their work files, when it is another.
+struct Disks<'a> {
+    store: &'a Path,
+    work: Option<&'a Path>,
+}
+
+impl<'a> Disks<'a> {
+    fn of(store: &'a Store) -> Self {
+        Self { store: store.root(), work: Some(store.work_folder()).filter(|work| !same_disk(store.root(), work)) }
+    }
+
+    /// The bytes that a step with `estimate` writes on each disk.
+    fn need(&self, estimate: Option<Estimate>) -> [u64; 2] {
+        let Some(Estimate { bytes_out, work_bytes, .. }) = estimate else { return [0, 0] };
+        if self.work.is_some() {
+            [bytes_out, work_bytes]
+        } else {
+            [bytes_out.saturating_add(work_bytes), 0]
+        }
+    }
+
+    /// The free bytes of each disk; `u64::MAX` where the system does not tell.
+    fn free(&self) -> [u64; 2] {
+        let free = |folder: &Path| crate::store::free_bytes(folder).ok().flatten().map_or(u64::MAX, |(_, free)| free);
+        [free(self.store), self.work.map_or(u64::MAX, free)]
+    }
+
+    /// The disk whose `free` bytes cannot take `need` beside `taken` and keep [`RESERVE`] free.
+    fn short(free: [u64; 2], taken: [u64; 2], need: [u64; 2]) -> Option<usize> {
+        (0..2).find(|&disk| taken[disk].saturating_add(need[disk]).saturating_add(RESERVE) > free[disk])
+    }
+
+    /// Why a step that needs `need` does not fit on `disk` alone.
+    fn lacks(&self, disk: usize, free: [u64; 2], need: [u64; 2]) -> String {
+        let folder = if disk == 0 { self.store } else { self.work.unwrap_or(self.store) };
+        format!(
+            "it needs {} on the disk of {}, which has {} free and keeps {} free. Release space with `obc data clean`, \
+             then retry",
+            bytes(need[disk]),
+            folder.display(),
+            bytes(free[disk]),
+            bytes(RESERVE)
+        )
+    }
+}
+
+/// Whether `a` and `b`, or their nearest existing folders, are on one file system.
+#[cfg(unix)]
+fn same_disk(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let device = |path: &Path| path.ancestors().find_map(|path| fs::metadata(path).ok()).map(|found| found.dev());
+    device(a) == device(b)
+}
+
+#[cfg(not(unix))]
+fn same_disk(_: &Path, _: &Path) -> bool {
+    true
 }
 
 /// The step without its leaf: the leaves of a tiled step run one program.
@@ -1913,7 +1984,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
     }
 
     fn estimate(wall_ms: u64, peak_rss_bytes: Option<u64>) -> Option<Estimate> {
-        Some(Estimate { wall_ms, bytes_out: 0, client_bytes: 0, peak_rss_bytes, guess: false })
+        Some(Estimate { wall_ms, bytes_out: 0, work_bytes: 0, client_bytes: 0, peak_rss_bytes, guess: false })
     }
 
     fn overlap(a: (f64, f64), b: (f64, f64)) -> bool {
@@ -1959,6 +2030,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
                 cpu_ms: None,
                 peak_rss_bytes: Some(peak),
                 own_process: true,
+                work_bytes: None,
                 bytes_in: 5,
                 bytes_out: 0,
                 metrics: BTreeMap::new(),
@@ -1974,6 +2046,31 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
         let other = fixture("runs-memory-other-step");
         measured(&other, "test/other", 100);
         assert!(!together(&other, [None, Some(100)], 1000), "another step of the layer does not count");
+    }
+
+    #[test]
+    fn a_step_that_does_not_fit_on_the_disk_waits_for_the_steps_that_run_and_alone_fails_the_run() {
+        let fixture = fixture("runs-disk");
+        let Some((_, free)) = crate::store::free_bytes(fixture.store.root()).unwrap() else { return };
+        // Two thirds of the room each: one fits, and two do not, while the free bytes change by less
+        // than a third of the room.
+        let part = free.saturating_sub(RESERVE) / 3 * 2;
+        let nothing = estimate(0, None).unwrap();
+        let (output, work) = (Estimate { bytes_out: part, ..nothing }, Estimate { work_bytes: part, ..nothing });
+        let spans = spans(&fixture, &[("a", Some(output)), ("b", Some(work))], 1 << 40, 0.0);
+        assert!(!overlap(spans["a"], spans["b"]), "the work folder is on the disk of the store: {spans:?}");
+
+        let argv = ["python3", "meet.py", "1", "0"].map(String::from).to_vec();
+        let c = step("test/c", vec![snapshot("head", "1", &[])], "out.txt", StepRun::Command(argv));
+        let mut plan = fixture.plan(std::slice::from_ref(&c)).unwrap();
+        for build in plan.groups.iter_mut().flat_map(|group| &mut group.builds) {
+            build.estimate = Some(Estimate { work_bytes: free.saturating_mul(2), ..nothing });
+        }
+        let failed = fixture.run(&[c], &plan, Limits::machine()).unwrap_err();
+        let expected =
+            format!("step `test/c`: it needs {} on the disk of {}", bytes(free * 2), fixture.store.root().display());
+        assert!(failed.starts_with(&expected), "{failed}");
+        assert!(!fixture.root().join("started/test-c").exists(), "it fails before it starts");
     }
 
     #[test]

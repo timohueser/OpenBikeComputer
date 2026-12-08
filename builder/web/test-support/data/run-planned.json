@@ -154,6 +154,7 @@
                 "estimate": {
                     "wall_ms": 312000,
                     "bytes_out": 52428800,
+                    "work_bytes": 0,
                     "client_bytes": 52428800,
                     "peak_rss_bytes": 2147483648,
                     "guess": false
@@ -178,6 +179,7 @@
                 "estimate": {
                     "wall_ms": 298000,
                     "bytes_out": 50331648,
+                    "work_bytes": 0,
                     "client_bytes": 50331648,
                     "peak_rss_bytes": 2013265920,
                     "guess": false

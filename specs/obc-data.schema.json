@@ -918,11 +918,19 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "work_bytes": {
+          "default": 0,
+          "description": "The highest size on disk of the work files of the step, from a receipt; 0 when none tells.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "wall_ms",
         "bytes_out",
+        "work_bytes",
         "client_bytes",
         "peak_rss_bytes",
         "guess"
@@ -1247,7 +1255,7 @@
           "type": "array"
         },
         "partial_bytes": {
-          "description": "The size of `partial/`: unfinished downloads and the work of steps that stopped. A\ncollection removes it.",
+          "description": "The size on disk of `partial/` and of the work folder: unfinished downloads and the work of\nsteps that stopped. A collection removes them.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"

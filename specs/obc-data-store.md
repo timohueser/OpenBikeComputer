@@ -13,6 +13,13 @@ sources.
 ## Store
 
 The store is the directory in `OBC_DATA_STORE`, or else `~/.cache/openbikecomputer/store/`.
+The work folder of the store holds `layer-<key>/`, the `TMPDIR` of each step that runs (see
+[the step contract](obc-data-layers.md#the-step-contract)). It is `work/` of the store, or a
+folder of its own in the directory in `OBC_DATA_WORK`, named by the first 12 hex digits of the
+SHA-256 of the canonical path of the store, so stores that share that directory never touch the
+work of another. A relative `OBC_DATA_WORK` counts from the working directory of `obc data`. A
+large hard disk holds the store, the archive and the prepared data, and `OBC_DATA_WORK` is on an
+SSD.
 
 | Path | Holds |
 | --- | --- |
@@ -25,6 +32,7 @@ The store is the directory in `OBC_DATA_STORE`, or else `~/.cache/openbikecomput
 | `refreshed/<source>.json` | `{source, from, to}`: the version that `obc data source refresh` took last (`to`), and the versions that the targets served then (`from`) |
 | `upstream/<source>/<sha256>.json` | The acquisition check descriptors and observation of one normalized request. The name is the SHA-256 of compact JSON sorted params. The observation has `checked_at` (UTC seconds or `null`), `result` and `last_success` (UTC seconds and version, or `null`). The result has `state`: `newest` with `value`, `failed` with `value`, `capture`, or `cannot_check` |
 | `partial/` | Downloads that are not complete, the validators that resume them, and the layers that steps write. A collection empties it |
+| `work/` | The work folder without `OBC_DATA_WORK`. A collection empties it |
 | `serve/<target>/<planner id>/` | The files that the services of a planner release read while [`obc data serve`](obc-data-serve.md#serve) runs them |
 | `follower/<target>/` | A store of its own with the objects of the releases that [`obc data serve`](obc-data-serve.md#serve) follows, and nothing else |
 | `unpacked/<sha256>/` | The one GeoPackage or FileGDB of the archived zip with that SHA-256, as an [`archive-features`](#fetch) capture unpacks it. `.complete` marks a whole copy. A bake from the store never reads it |
@@ -99,9 +107,9 @@ set to the file's. A store whose file system cannot keep that time fails the fet
 
 `obc data clean` shows one plan. With `--apply`, it asks once, as [Errors](obc-data-cli.md#errors) says, and
 then collects. If the snapshots, objects or unpacked copies to remove change, or the size of
-`partial/` changes, it deletes nothing. A receipt that the command cannot read, such as one
-that a newer `obc data` wrote, stops the collection. For reuse, such a receipt is absent and
-its step builds again.
+`partial/` and of the work folder changes, it deletes nothing. A receipt that the command cannot
+read, such as one that a newer `obc data` wrote, stops the collection. For reuse, such a receipt
+is absent and its step builds again.
 
 The collection deletes what no release of a target or fixture reaches. Its roots are the serving
 release and the rollback of each target (see [Targets](obc-data-targets.md#targets)), the files of the checkout that
@@ -142,10 +150,11 @@ reached snapshot record, with the reasons: `served by TARGET, …`, `newest of t
 Then one entry for each kind of root that names objects that no reached record or layer has:
 `release` or `fixture`. Then one entry for the unpacked copies that stay: `in the archive` or
 `archive not read`. The size of an entry is the size of its files, and the plan gives the size
-of `partial/`. The collection takes the store lock alone, or refuses to start while a run or a
+on disk of `partial/` and of the work folder, a file with more names once. The collection takes
+the store lock alone, or refuses to start while a run or a
 fetch holds it. A run holds it until it finishes; a run of `serve` does not hold it. A collection
 deletes each snapshot record, each object and each unpacked copy that is not reached, and empties
-`partial/`. It deletes the `.complete` of a copy first, so a stopped collection leaves no damaged
+`partial/` and the work folder. It deletes the `.complete` of a copy first, so a stopped collection leaves no damaged
 copy that is marked whole. An object that is a link loses the link, never its archive file; the
 plan counts a symbolic link by its own size. Receipts and upstream checks stay. A clean that cannot read a target
 deletes nothing.

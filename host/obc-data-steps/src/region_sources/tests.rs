@@ -4,6 +4,8 @@ use obc_data::engine::plan::{outputs, plan, Kept};
 use obc_data::engine::runs::{Context, Limits, Run as Journal};
 use obc_data::fetch::http::Http;
 use obc_data::regions::parse_region;
+use obc_data::release::{Files, Output};
+use obc_data::store::gc::{self, Roots};
 
 fn fixture_index(store: &Store) {
     let feature = |id: &str, parent: Option<&str>, west: f64, east: f64, country: &str| {
@@ -176,28 +178,75 @@ fn separate_input_layers_retain_distinct_versions_in_release_provenance() {
     let selected = resolve(&inputs, &Regions::new(vec![region]).unwrap(), &store, &mut Vec::new()).unwrap().unwrap();
     let steps = super::sources(&selected);
     assert_eq!(steps.len(), 2);
+    let outputs = update(&store, &steps);
+    assert!(outputs.iter().all(|output| output.client_files().next().is_none()), "raw input files remain private");
+    let extracts: Vec<_> = outputs.iter().map(|output| &output.snapshots[EXTRACTS]).collect();
+    assert!(extracts.iter().any(|read| read.version == "2026-01-01" && read.params[0].1 == "europe/west"));
+    assert!(extracts.iter().any(|read| read.version == "2026-02-01" && read.params[0].1 == "europe/east"));
+    assert_eq!(inputs.requests.borrow().iter().filter(|(source, _)| source == EXTRACTS).count(), 2);
+}
+
+/// Plan and run `steps`, whose inputs the store has, and give their outputs, as an update does.
+fn update(store: &Store, steps: &[Step]) -> Vec<Output> {
     let root = root();
-    let plan = plan(&store, &steps).unwrap();
+    let plan = plan(store, steps).unwrap();
     assert!(plan.fetches().is_empty());
     let (http, kept) = (Http::new(), Kept::new());
     let context = Context {
         root: &root,
-        store: &store,
+        store,
         sources: &[],
         http: &http,
         kept: &kept,
         served: &Default::default(),
         limits: Limits::machine(),
     };
-    let mut journal = Journal::create(&store, ["build", "inputs"]).unwrap();
-    journal.build(&context, &steps, &plan).unwrap();
+    let mut journal = Journal::create(store, ["build", "inputs"]).unwrap();
+    journal.build(&context, steps, &plan).unwrap();
     journal.finish(None).unwrap();
-    let outputs = outputs(&store, &steps, &kept).unwrap().unwrap();
-    assert!(outputs.iter().all(|output| output.client_files().next().is_none()), "raw input files remain private");
-    let extracts: Vec<_> = outputs.iter().map(|output| &output.snapshots[EXTRACTS]).collect();
-    assert!(extracts.iter().any(|read| read.version == "2026-01-01" && read.params[0].1 == "europe/west"));
-    assert!(extracts.iter().any(|read| read.version == "2026-02-01" && read.params[0].1 == "europe/east"));
-    assert_eq!(inputs.requests.borrow().iter().filter(|(source, _)| source == EXTRACTS).count(), 2);
+    outputs(store, steps, &kept).unwrap().unwrap()
+}
+
+/// Two updates read other extracts: a collection removes the OSM of the first, which the rollback
+/// release names, and keeps the extract that it read.
+#[test]
+fn a_collection_removes_the_osm_of_an_older_extract() {
+    let temporary = temp("osm-cache");
+    let store = Store::at(temporary.0.join("store"));
+    let params = [("area".to_string(), "europe/west".to_string())];
+    let write = "import json, os, sys; request = json.load(sys.stdin); \
+                 open(os.path.join(request['output'], 'osm.pbf'), 'w').write(str(request['snapshots']))";
+    let mut releases = Vec::new();
+    for (extract, used) in [("2026-01-01", "2026-01-02T00:00:00Z"), ("2026-02-01", "2026-02-02T00:00:00Z")] {
+        fetched(&store, EXTRACTS, extract, &params, &[("west.osm.pbf".into(), format!("west {extract}"))]);
+        let osm = Step {
+            layer: &OSM,
+            name: "planner/osm".into(),
+            inputs: vec![Input::Snapshot {
+                source: EXTRACTS.into(),
+                version: extract.into(),
+                params: params.to_vec(),
+                files: Vec::new(),
+            }],
+            options: json!({}),
+            outputs: vec!["osm.pbf".into()],
+            run: Run::Command(["python3", "-c", write].map(String::from).to_vec()),
+            client: Client::None,
+        };
+        let outputs = update(&store, &[osm]);
+        // The runs end on other days: the collection keeps the layer that a run used last.
+        let mut receipt = store.layer(&outputs[0].key).unwrap().unwrap();
+        receipt.used = Some(used.into());
+        store.put_layer(&receipt).unwrap();
+        releases.push(outputs);
+    }
+    let mut roots = Roots::default();
+    for outputs in &releases {
+        roots.add_release("local", &Files { outputs: outputs.clone(), ..Files::default() });
+    }
+    let removed: Vec<String> =
+        gc::plan(&store, &roots).unwrap().objects.into_iter().map(|(sha256, _)| sha256).collect();
+    assert_eq!(removed, [releases[0][0].files[0].sha256.clone()]);
 }
 
 /// The inputs of `region` without a serving release.
