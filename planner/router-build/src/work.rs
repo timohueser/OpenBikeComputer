@@ -3,9 +3,11 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+
+use obc_data::engine::{kib, own_memory, Request, Stages};
+use serde_json::Value;
 
 /// The memory that the bake can fill with the pages of its work files, and the source of the
 /// figure: the smallest of the free memory of its cgroup, `MemAvailable`, and
@@ -26,7 +28,7 @@ pub fn page_budget() -> Result<(u64, &'static str), String> {
                     let bytes = value
                         .parse::<u64>()
                         .map_err(|_| format!("OBC_DATA_MEMORY_BYTES is not a number of bytes: {value:?}"))?;
-                    Some((bytes.saturating_sub(rss_anon().unwrap_or(0)), "OBC_DATA_MEMORY_BYTES"))
+                    Some((bytes.saturating_sub(own_memory().unwrap_or(0)), "OBC_DATA_MEMORY_BYTES"))
                 }
             };
             Ok([cgroup, available, setting].into_iter().flatten().min().unwrap_or((u64::MAX, "no limit")))
@@ -43,68 +45,33 @@ pub fn sort_run_bytes() -> Result<usize, String> {
 
 /// A value of `/proc/meminfo` in bytes.
 fn meminfo(key: &str) -> Option<u64> {
-    let text = fs::read_to_string("/proc/meminfo").ok()?;
-    kib(text.lines().find_map(|line| line.strip_prefix(key))?)
-}
-
-/// The anonymous memory of this process (`RssAnon`), in bytes: the bake's own memory.
-fn rss_anon() -> Option<u64> {
-    let text = fs::read_to_string("/proc/self/status").ok()?;
-    kib(text.lines().find_map(|line| line.strip_prefix("RssAnon:"))?)
-}
-
-fn kib(value: &str) -> Option<u64> {
-    Some(value.trim().strip_suffix("kB")?.trim().parse::<u64>().ok()? * 1024)
+    kib(&fs::read_to_string("/proc/meminfo").ok()?, key)
 }
 
 /// The budget of the routing bake's own memory, which the owner set.
 pub const OWN_BYTES: u64 = 4 << 30;
 
-struct Stage {
-    name: &'static str,
-    /// The own memory that the stage may use; `None` for a stage that the guard does not check.
-    budget: Option<u64>,
-    started: Instant,
-    peak: u64,
-}
-
-/// The stage of a running guard; `None` without a guard.
-static STAGE: Mutex<Option<Stage>> = Mutex::new(None);
+/// The budget of each stage that started, newest last; `None` for a stage that the guard does not
+/// check. A sample is checked against the budget of the stage that it belongs to, also when the
+/// next stage starts at the same time.
+static BUDGETS: Mutex<Vec<(&'static str, Option<u64>)>> = Mutex::new(Vec::new());
 /// The budget of a stage that names none: that of `Guard::start`.
 static BUDGET: AtomicU64 = AtomicU64::new(u64::MAX);
 
-/// Samples the own memory of the bake every 100 ms, and ends the bake at the first sample above
-/// the budget in a stage that is not exempt. A guard that only reads the peak at the end of a
-/// stage misses a table that the stage frees before its end, and lets a stage over the budget run
-/// on until an OOM kill. When it is dropped, the guard prints the peak of the last stage.
-pub struct Guard {
-    stop: Arc<AtomicBool>,
-    thread: Option<std::thread::JoinHandle<()>>,
-}
+/// Records the stages of the bake (`obc_data::engine::Stages`), and ends the bake at the first
+/// sample of its own memory above the budget of a stage that is not exempt, rather than let it run
+/// on until an OOM kill.
+pub struct Guard(Stages);
 
 impl Guard {
-    pub fn start(budget: u64) -> Self {
+    /// Starts the stage `first` with `budget`, the budget of each stage that names none.
+    pub fn start(first: &'static str, budget: u64) -> Self {
         BUDGET.store(budget, Ordering::Relaxed);
-        *lock() = Some(Stage { name: "start", budget: None, started: Instant::now(), peak: 0 });
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopped = Arc::clone(&stop);
-        let thread = std::thread::spawn(move || {
-            while !stopped.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(100));
-                let mut stage = lock();
-                let Some(stage) = stage.as_mut() else { return };
-                let sample = rss_anon().unwrap_or(0);
-                stage.peak = stage.peak.max(sample);
-                if let Some(message) = over(stage.name, stage.budget, sample) {
-                    eprintln!("{message}");
-                    std::process::exit(1);
-                }
-            }
-        });
-        Self { stop, thread: Some(thread) }
+        budgets().push((first, Some(budget)));
+        Self(Stages::watch(first, check))
     }
 
-    /// Starts the next stage, and prints the time and the peak of the stage before it.
+    /// Starts the next stage.
     pub fn stage(name: &'static str) {
         next(name, Some(BUDGET.load(Ordering::Relaxed)));
     }
@@ -119,36 +86,28 @@ impl Guard {
     pub fn exempt(name: &'static str) {
         next(name, None);
     }
-}
 
-impl Drop for Guard {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-        if let Some(stage) = lock().take() {
-            report(&stage);
-        }
+    /// Ends the last stage, and writes `metrics` with the stages to the metrics of the step.
+    pub fn write(self, request: &Request, metrics: Value) -> Result<(), String> {
+        self.0.write(request, metrics)
     }
 }
 
-fn lock() -> std::sync::MutexGuard<'static, Option<Stage>> {
-    STAGE.lock().unwrap_or_else(PoisonError::into_inner)
+fn budgets() -> MutexGuard<'static, Vec<(&'static str, Option<u64>)>> {
+    BUDGETS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn next(name: &'static str, budget: Option<u64>) {
-    let mut stage = lock();
-    let Some(old) = stage.as_mut() else { return };
-    old.peak = old.peak.max(rss_anon().unwrap_or(0));
-    report(old);
-    *old = Stage { name, budget, started: Instant::now(), peak: 0 };
+    budgets().push((name, budget));
+    obc_data::engine::stage(name);
 }
 
-fn report(stage: &Stage) {
-    if stage.name != "start" {
-        let seconds = stage.started.elapsed().as_secs_f64();
-        eprintln!("Stage {}: {seconds:.1} s, own memory peak {} MiB", stage.name, stage.peak >> 20);
+/// Ends the bake when `sample` bytes of own memory pass the budget of `stage`.
+fn check(stage: &'static str, sample: u64) {
+    let budget = budgets().iter().rev().find(|(name, _)| *name == stage).and_then(|&(_, budget)| budget);
+    if let Some(message) = over(stage, budget, sample) {
+        eprintln!("{message}");
+        std::process::exit(1);
     }
 }
 

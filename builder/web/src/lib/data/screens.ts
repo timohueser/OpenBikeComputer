@@ -65,17 +65,30 @@ export function viewHash(by: SourceView, region: string | null = null): string {
 }
 
 /** What the Bake screen shows, from
- *  `#/bake?to=TARGET&region=ID|box=W,S,E,N&on=CARD,…&only=LAYER,…&refresh=SOURCE=DAYS&plan=RUN&run=RUN`:
+ *  `#/bake?to=TARGET&region=ID|box=W,S,E,N&on=CARD,…&day=DAY&only=LAYER,…&refresh=SOURCE=DAYS&plan=RUN&run=RUN`:
  *  the URL keeps each choice, so that a reload or a link opens the same step. `only` and `refresh`
- *  come from a link of another screen and go to the plan as `--only` and `--refresh`. */
+ *  come from a link of another screen and go to the plan as `--only` and `--refresh`. `day` is the
+ *  road data day that the person chose, `""` for none: the update then picks it by its own rules.
+ *  Without `day`, the page offers one. */
 export interface BakeRoute {
     to: string;
     area: { flag: "--region" | "--box"; value: string } | null;
     on: string[];
+    day: string | null;
     only: string | null;
     refresh: string | null;
     plan: string | null;
     run: string | null;
+}
+
+/** The source of the road data, whose day a plan names with `--source`. */
+export const ROAD_DATA = "geofabrik-extracts";
+
+/** The road data day that a bake offers: the newest first of a month, which Geofabrik keeps. A
+ *  day's extract comes after the day ends, so on the 1st it is the first of the month before. */
+export function offeredDay(today: Date): string {
+    const back = today.getUTCDate() === 1 ? 1 : 0;
+    return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back, 1)).toISOString().slice(0, 10);
 }
 
 export function bakeAt(hash: string): BakeRoute {
@@ -86,6 +99,7 @@ export function bakeAt(hash: string): BakeRoute {
         to: params.get("to") ?? "local",
         area: region ? { flag: "--region", value: region } : box ? { flag: "--box", value: box } : null,
         on: params.get("on")?.split(",").filter(Boolean) ?? [],
+        day: params.get("day"),
         only: params.get("only"),
         refresh: params.get("refresh"),
         plan: params.get("plan"),
@@ -93,11 +107,12 @@ export function bakeAt(hash: string): BakeRoute {
     };
 }
 
-export function bakeHash({ to, area, on, only, refresh, plan, run }: BakeRoute): string {
+export function bakeHash({ to, area, on, day, only, refresh, plan, run }: BakeRoute): string {
     const params = new URLSearchParams();
     if (to !== "local") params.set("to", to);
     if (area) params.set(area.flag === "--region" ? "region" : "box", area.value);
     if (on.length) params.set("on", on.join(","));
+    if (day !== null) params.set("day", day);
     if (only) params.set("only", only);
     if (refresh) params.set("refresh", refresh);
     if (plan) params.set("plan", plan);
@@ -109,7 +124,7 @@ export function bakeHash({ to, area, on, only, refresh, plan, run }: BakeRoute):
 /** The Bake route that plans an update of `to` with the settings `flags`. A later flag wins, as
  *  when `obc data update` applies the flags of a run to the settings that the target serves. */
 export function bakeOf(to: string, flags: Flags): BakeRoute {
-    const route: BakeRoute = { to, area: null, on: [], only: null, refresh: null, plan: null, run: null };
+    const route: BakeRoute = { to, area: null, on: [], day: null, only: null, refresh: null, plan: null, run: null };
     const parts = new Set<string>();
     for (const [flag, value] of flags) {
         if (flag === "--region" || flag === "--box") route.area = { flag, value };
@@ -117,6 +132,7 @@ export function bakeOf(to: string, flags: Flags): BakeRoute {
         else if (flag === "--remove") parts.delete(value);
         else if (flag === "--only") route.only = value;
         else if (flag === "--refresh") route.refresh = value;
+        else if (flag === "--source" && value.startsWith(`${ROAD_DATA}@`)) route.day = value.slice(ROAD_DATA.length + 1);
     }
     return { ...route, on: cardsOf([...parts]) };
 }

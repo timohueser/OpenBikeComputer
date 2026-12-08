@@ -668,10 +668,15 @@ impl Run {
                     continue;
                 }
                 pending.remove(i);
-                // The files of the steps that it reads; a kept step's come from the target.
-                let prepared = prepared.and_then(|(receipt, request)| {
+                // The files of the steps that it reads; a kept step's come from the target. A step
+                // reads a symbolic-link object through its archive file.
+                let prepared = prepared.and_then(|(receipt, mut request)| {
                     for file in request.layer_files.values().flatten() {
                         store.ensure(&file.sha256)?;
+                    }
+                    let inputs = request.snapshots.values_mut().chain(request.layers.values_mut());
+                    for path in inputs.flat_map(BTreeMap::values_mut) {
+                        *path = crate::store::readable(path)?;
                     }
                     Ok((receipt, request))
                 });
@@ -881,7 +886,7 @@ struct Measured {
 
 /// What an unmeasured step reserves: a part for its process, and a part per input byte. A step that
 /// parses OSM data can peak at 15 times the bytes that it reads.
-const UNMEASURED: (u64, u64) = (512 << 20, 16);
+pub(super) const UNMEASURED: (u64, u64) = (512 << 20, 16);
 
 /// The memory that a step that reads `bytes_in` reserves: the peak of its estimate. For a guess, or
 /// an estimate without a peak, the larger of that peak and what the measured runs of the step tell:
@@ -918,8 +923,7 @@ fn learn(measured: &mut HashMap<String, Measured>, receipt: &Receipt) {
 /// Whether a step with `key` keeps `output` of the serving release: the keys are the same, and the
 /// store has each file that no client reads, so a step that reads it finds every file.
 fn keeps(store: &Store, output: &Output, key: &str) -> bool {
-    output.key == key
-        && output.files.iter().all(|file| output.client.includes(&file.path) || store.object(&file.sha256).is_file())
+    output.key == key && output.files.iter().all(|file| output.client.includes(&file.path) || store.has(&file.sha256))
 }
 
 /// Set by SIGINT or SIGTERM.
@@ -1103,6 +1107,9 @@ pub struct RunStep {
     pub wall_ms: Option<u64>,
     /// User plus system CPU time; `null` as `wall_ms` is, and when the system does not report it.
     pub cpu_ms: Option<u64>,
+    /// The highest anonymous memory of the step with all its processes, as in its receipt; `null`
+    /// when it ended before the first sample. A block of a prepare run has the peak resident set of
+    /// its largest process.
     pub peak_rss_bytes: Option<u64>,
     pub bytes_out: Option<u64>,
     /// The inputs that it read.
@@ -1862,7 +1869,8 @@ pub(crate) mod tests {
     }
 
     /// Waits until each of the `argv[1]` steps of the run started, for 0.3 s at most: steps that
-    /// run together end at once, and a step that runs alone waits the whole time.
+    /// run together end at once, and a step that runs alone waits the whole time. Then it runs on
+    /// until `argv[2]` seconds after its start.
     const MEET: &str = "import json, os, sys, time
 request = json.load(sys.stdin)
 start = time.time()
@@ -1870,18 +1878,21 @@ os.makedirs('started', exist_ok=True)
 open(os.path.join('started', request['step'].replace('/', '-')), 'w').close()
 while len(os.listdir('started')) < int(sys.argv[1]) and time.time() < start + 0.3:
     time.sleep(0.005)
+time.sleep(max(0, start + float(sys.argv[2]) - time.time()))
 open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time()}')
 ";
 
     /// Run the independent command steps `test/<name>`, in this order, each with its estimate or
-    /// none, with `memory_bytes`. Gives the start and end of each.
+    /// none, with `memory_bytes`, and each for `seconds` at least. Gives the start and end of each.
     fn spans(
         fixture: &crate::engine::tests::Fixture,
         steps: &[(&str, Option<Estimate>)],
         memory_bytes: u64,
+        seconds: f64,
     ) -> HashMap<String, (f64, f64)> {
         write(&fixture.root().join("meet.py"), MEET);
-        let command = || StepRun::Command(vec!["python3".into(), "meet.py".into(), steps.len().to_string()]);
+        let argv = ["python3".into(), "meet.py".into(), steps.len().to_string(), seconds.to_string()];
+        let command = || StepRun::Command(argv.to_vec());
         let estimates: HashMap<String, _> =
             steps.iter().map(|(name, estimate)| (format!("test/{name}"), *estimate)).collect();
         let steps: Vec<Step> = steps
@@ -1911,7 +1922,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
 
     /// Whether two independent command steps with these estimated peaks ran at the same time.
     fn together(fixture: &crate::engine::tests::Fixture, peaks: [Option<u64>; 2], memory_bytes: u64) -> bool {
-        let spans = spans(fixture, &[("a", estimate(0, peaks[0])), ("b", estimate(0, peaks[1]))], memory_bytes);
+        let spans = spans(fixture, &[("a", estimate(0, peaks[0])), ("b", estimate(0, peaks[1]))], memory_bytes, 0.0);
         overlap(spans["a"], spans["b"])
     }
 
@@ -1978,7 +1989,8 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
     #[test]
     fn the_first_leaf_of_an_unmeasured_step_runs_alone_and_the_others_reserve_its_peak() {
         let (memory, [a, b, c]) = (UNMEASURED.0 * 3 / 2, ["a/0000-0000", "a/0000-0001", "a/0000-0002"]);
-        let spans = spans(&fixture("runs-memory-learn"), &[(a, None), (b, None), (c, None)], memory);
+        // Each leaf runs past the first sample of its memory.
+        let spans = spans(&fixture("runs-memory-learn"), &[(a, None), (b, None), (c, None)], memory, 1.5);
         assert!(!overlap(spans[a], spans[b]) && !overlap(spans[a], spans[c]), "{spans:?}");
         assert!(overlap(spans[b], spans[c]), "{spans:?}");
     }
@@ -2010,7 +2022,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(os.environ['OBC_DATA
     fn the_longest_step_starts_first_and_holds_back_the_steps_after_it_until_it_fits() {
         let steps =
             [("c", estimate(1000, Some(100))), ("b", estimate(2000, Some(600))), ("a", estimate(3000, Some(600)))];
-        let spans = spans(&fixture("runs-longest"), &steps, 1000);
+        let spans = spans(&fixture("runs-longest"), &steps, 1000, 0.0);
         assert!(spans["b"].0 > spans["a"].1, "b does not fit beside a: {spans:?}");
         assert!(spans["c"].0 > spans["a"].1, "c waits for b, which is longer: {spans:?}");
         assert!(overlap(spans["b"], spans["c"]), "{spans:?}");

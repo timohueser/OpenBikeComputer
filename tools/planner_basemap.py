@@ -29,6 +29,16 @@ def one(files, source):
     return path
 
 
+def heap_mib(osm):
+    """The Java heap: half of the size of the OSM extract, Planetiler's rule for `--storage=mmap`, which keeps its node
+    map and features in memory-mapped files of its work folder, outside the heap. At least 2 GiB, and no more than the
+    memory that `obc data` gives the step. It follows the input, not that memory, which can be as small as the last
+    peak of the step: a heap of half of it could halve the peak with each run."""
+    heap = max(osm.stat().st_size // 2, 2 << 30)
+    memory = os.environ.get("OBC_DATA_MEMORY_BYTES")
+    return (min(heap, int(memory)) if memory else heap) >> 20
+
+
 def step(request):
     output = Path(request["output"]).absolute()
     jar = one(step_request.files(request, "protomaps-basemaps"), "protomaps-basemaps")
@@ -40,8 +50,8 @@ def step(request):
         (work / "data").mkdir()
         step_request.view(inputs, work / "data/sources")
         bounds = ",".join(map(str, request["options"]["bounds"]))
-        subprocess.run(["java", "-Xmx6g", "-jar", str(jar), "--download=false", f"--osm-path={osm}",
-                        f"--output={output / 'basemap.pmtiles'}", f"--bounds={bounds}",
+        subprocess.run(["java", f"-Xmx{heap_mib(osm)}m", "-jar", str(jar), "--storage=mmap", "--download=false",
+                        f"--osm-path={osm}", f"--output={output / 'basemap.pmtiles'}", f"--bounds={bounds}",
                         "--maxzoom=14", f"--threads={os.cpu_count() or 1}",
                         "--attribution=" + request["options"]["attribution"]], cwd=work, check=True)
 
