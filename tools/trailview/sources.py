@@ -491,13 +491,15 @@ def municipal_boundary_li(files, scratch):
 def read_osm(path, legends, bounds, cliffs):
     """What the OSM file holds within `bounds`: the areas that each legend names, one Polygons per
     legend, and with `cliffs` the `natural=cliff` ways [(line in EPSG:3857, its `height` in metres or
-    None)]. One pass: a pass holds the location of every node of the file, gigabytes for the extract of
-    a few regions, and the extract reaches far beyond the box."""
+    None)]. One pass, as a pass indexes every node of the file; only what meets `bounds` is kept, as the
+    file is the extract of whole regions."""
     import osmium
     import shapely
 
     found, lines = [[] for _ in legends], []
     box = shapely.box(*bounds)
+    # A cliff's face reaches tens of metres from its line, so a line just outside the box marks ground in it.
+    near = shapely.box(*np.add(bounds, [-0.01, -0.01, 0.01, 0.01]))
     to_m = lambda xy: np.stack(mercator_m(xy[:, 0], xy[:, 1]), axis=-1)
     keys = sorted({key for legend in legends for tags, _ in legend.classes for key in tags})
     factory = osmium.geom.WKBFactory()
@@ -513,7 +515,7 @@ def read_osm(path, legends, bounds, cliffs):
                 points = [(node.lon, node.lat) for node in item.nodes]
             except osmium.InvalidLocationError:
                 continue
-            if len(points) < 2 or not shapely.intersects(line := shapely.linestrings(points), box):
+            if len(points) < 2 or not shapely.intersects(line := shapely.linestrings(points), near):
                 continue
             height = re.match(r"\s*(\d+(?:\.\d+)?)\s*(m)?\s*$", item.tags.get("height", ""))
             lines.append((shapely.transform(line, to_m), height and float(height[1])))
@@ -533,6 +535,19 @@ def read_osm(path, legends, bounds, cliffs):
             if code:
                 out.append((geometry, code))
     return [Polygons(polygons) for polygons in found], lines
+
+
+class Bare:
+    """An entry with `bare`: its step changes a texel only where the satellite sees bare ground there, not
+    where the year's highest NDVI reaches the top of the barren ramp. A mapped rock area is drawn coarser
+    than its rock, and the steep slope beside a cliff line may be under a closed canopy."""
+
+    def __init__(self, step):
+        self.step = step
+
+    def __call__(self, out, tile):
+        plants = (tile.most > colour.SNOW_MARK) & (colour.ndvi(tile.most) >= colour.BARREN_RAMP[1])
+        return np.where(plants, out, self.step(out, tile))
 
 
 class CliffFace:
@@ -730,7 +745,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             steps.append(Heath(entry, vocabulary))
             continue
         if entry.get("rule") == "cliff-face":
-            steps.append(CliffFace(entry, vocabulary, cliff_lines))
+            steps.append(bare(entry, CliffFace(entry, vocabulary, cliff_lines)))
             continue
         survey = entry.get("survey")
         surface = survey == "egt-surface" or (layer == "lithology" and any(name == "unknown" for _, name in entry["legend"]["classes"]))
@@ -841,8 +856,12 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             compatible = fine.copy()
             woody_or_open = ["forest", "mixed-forest", "needleleaf-forest", "broadleaf-forest", "grassland", "heath"]
             compatible[codes["scrub"], [codes[name] for name in woody_or_open]] = True
-        steps.append(Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0)))
+        steps.append(bare(entry, Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0))))
     return steps
+
+
+def bare(entry, step):
+    return Bare(step) if entry.get("bare") else step
 
 
 def entry_of(source, ground):

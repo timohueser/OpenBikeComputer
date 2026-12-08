@@ -38,6 +38,8 @@ MIN_OBSERVATIONS = 3
 FORMAT = 2
 # Below this visible reflectance a winter pixel is mostly terrain shadow, so its chroma comes from summer.
 DARK = 0.025
+# Barren by the year's highest NDVI: softly from 0.35 down to 0.15, as the prototype shader's ramp.
+BARREN_RAMP = (0.15, 0.35)
 # The alpha code of a quarter's texel that saw snow (snow_free); a measured NDVI never takes it.
 SNOW_MARK = 1
 # The mark of a measured texel in the NDVI tile; the other marks are the codes 0 and SNOW_MARK.

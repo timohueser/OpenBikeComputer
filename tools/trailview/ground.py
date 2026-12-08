@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import sources, tiles
+from . import colour, sources, tiles
 from .sources import Tile, mercator_m, spread
 from .. import planner_geo as geo, step_pool, step_request
 
@@ -34,10 +34,8 @@ BARREN, NO_DATA = 0x40, 0x80
 REGION_NO_DATA = 255
 # Ground tiles per batch of the workers.
 BATCH = 256
-# Barren by the year's highest NDVI: softly from 0.35 down to 0.15, as the prototype shader's ramp; the
-# barren bit below the middle.
-BARREN_RAMP = (0.15, 0.35)
-BARREN_NDVI = sum(BARREN_RAMP) / 2
+# The barren bit: below the middle of the barren ramp.
+BARREN_NDVI = sum(colour.BARREN_RAMP) / 2
 # A texel outside every ecoregion takes the nearest within this reach, as a cliff top that the
 # simplified coast leaves in the sea; the search runs at FALLBACK_ZOOM, 0.4 km texels at 47° N.
 REACH_M = 25_000.0
@@ -50,9 +48,7 @@ PLACE_NO_DATA = 0xFFFF
 
 def barren_share(most):
     """The barren share × 255 of the year's highest NDVI codes; 0 where no quarter looked."""
-    from . import colour
-
-    share = np.where(most > 0, 1 - colour.smoothstep(*BARREN_RAMP, colour.ndvi(most)), 0)
+    share = np.where(most > 0, 1 - colour.smoothstep(*colour.BARREN_RAMP, colour.ndvi(most)), 0)
     return np.round(255 * share).astype(np.uint8)
 
 
@@ -80,8 +76,6 @@ class Material:
         self.bounds, self.steps, self.colour, self.rock, self.heights = bounds, steps, colour, rock, heights
 
     def __call__(self, z, x, y):
-        from . import colour
-
         transform, texel = tiles.transform(z, x, y), tiles.texel_m(z, y)
         quarters = colour.quarters(self.colour, z, x, y)
         most = np.max([texels[..., 3] for texels in quarters.values()], axis=0)
@@ -291,8 +285,6 @@ def step():
         if layer == "lithology":
             bake, top = Lithology(sources.chain("lithology", ground, vocabulary, files, bounds)), LITHOLOGY_ZOOM
         else:
-            from . import colour
-
             steps = sources.chain("material", ground, vocabulary, files, bounds, layers["planner/osm"]["osm.pbf"])
             rock = Coarse(layers["planner/trailview-lithology"]["lithology.pmtiles"])
             heights = Heights(layers["planner/terrain/grid"])

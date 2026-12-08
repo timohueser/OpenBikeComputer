@@ -78,7 +78,7 @@ A material code above 63 needs a new format. The ruleset check rejects more than
 a region id is 0 to 254; more ids need a new format, with two bytes.
 
 The material and the barren share come from the sources at zoom 13, the lithology at zoom 12 and
-the region at zoom 10. The quarters of the satellite, for the barren share and `satellite-heath`,
+the region at zoom 10. The quarters of the satellite, for the barren share, `bare` and `satellite-heath`,
 come from zoom 12: a zoom 13 texel takes the zoom 12 texel that holds its centre. A coarser texel
 takes the most common byte of its four children, the first in reading order on a tie. A material or region texel with no data counts only where all
 four have no data, and a missing child has no data. A coarser barren share is the rounded mean of
@@ -121,6 +121,7 @@ A source of the chain has these keys:
 | `on` | A stand-alone authority may list the current layer classes it can replace. Water stays protected in the material layer. |
 | `mask` | A raster may name an earlier raster `source` in the same layer and its accepted nonzero native pixel `values`. Both rasters are sampled on the tile grid. A missing mask leaves the layer unchanged. |
 | `reach_m` | A vector source only: where it names no class, its nearest class within this reach also refines the texel |
+| `bare` | `true`, material only: the entry changes a texel only where the satellite sees bare ground there, not where the year's highest NDVI of [the colour](#colour) is 0.35 or more, the top of the barren share's ramp |
 | `survey` | A name that the sources of one survey at several scales share, coarsest first. They make one step with the `combine` and `reach_m` of the first: at each texel the finest source that names a class decides, so a finer survey's other classes hide a coarser one's |
 
 | `protocol` | Files |
@@ -158,7 +159,7 @@ heights of the grid of `planner/terrain`, which share the grid of the material; 
 no tile of zoom 13, each texel takes the height of zoom 12 under it. It makes `material` of each
 texel whose material it lists in `on`, whose centre lies within `reach_m` of a cliff way, or within
 its `height` in metres where that is less, on either side, and whose slope of the heights is
-`steep_deg` or more.
+`steep_deg` or more. It may have `bare`.
 
 ## Colour
 
