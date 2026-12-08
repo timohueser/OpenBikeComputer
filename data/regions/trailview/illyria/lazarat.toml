@@ -1,0 +1,6 @@
+name = "TrailView illyria: Lazarat"
+kind = "box"
+# west, south, east, north
+box = [19.95, 39.92, 20.45, 40.32]
+countries = ["AL", "GR"]
+time_zone = "Europe/Tirane"
