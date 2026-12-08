@@ -1,0 +1,6 @@
+name = "TrailView kola: Varanger"
+kind = "box"
+# west, south, east, north
+box = [29.85, 70.25, 31.1, 70.72]
+countries = ["NO"]
+time_zone = "Europe/Oslo"
