@@ -25,8 +25,8 @@
  },
  "ground": {
   "garrigue": { "share": 0.1 },
-  "bracken": {},
-  "savin-juniper": { "model": "mountain-pine", "latin": "Juniperus sabina", "on": ["shrub", "grass", "bare"], "height": [0.3, 0.6], "share": 0.15, "clumped": true },
+  "bracken": { "on": ["shrub"] },
+  "savin-juniper": { "model": "mountain-pine", "latin": "Juniperus sabina", "on": ["shrub", "bare"], "height": [0.3, 0.6], "share": 0.1, "clumped": true },
   "blue-hedgehog-broom": { "model": "garrigue", "latin": "Erinacea anthyllis", "on": ["shrub", "bare"], "height": [0.2, 0.4], "share": 0.12 }
  },
  "herds": {
