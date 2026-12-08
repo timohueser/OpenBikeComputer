@@ -11,10 +11,10 @@
   "cardon": { "leaf": "broadleaved", "cover": "shrub", "elevation": [0, 600], "weight": 0.5 }
  },
  "ground": {
-  "aulaga": { "model": "retama", "latin": "Launaea arborescens", "on": ["bare", "grass", "shrub"], "height": [0.4, 1.0], "share": 0.06 },
-  "tabaiba": { "on": ["shrub", "bare"], "share": 0.04 },
-  "prickly-pear": { "latin": "Opuntia ficus-indica", "on": ["shrub", "bare"], "height": [1, 2.5], "share": 0.02, "clumped": true },
-  "century-plant": { "model": "agave", "latin": "Agave americana", "on": ["shrub", "bare"], "share": 0.01 },
+  "aulaga": { "model": "retama", "latin": "Launaea arborescens", "on": ["sparse", "bare-rock", "scree", "sand", "scrub", "sclerophyllous-scrub", "grassland", "rough-grass"], "height": [0.4, 0.9], "share": 0.03 },
+  "tabaiba": { "on": ["shrub"], "share": 0.04 },
+  "prickly-pear": { "latin": "Opuntia ficus-indica", "on": ["shrub"], "height": [1, 2.5], "share": 0.01, "clumped": true },
+  "century-plant": { "model": "agave", "latin": "Agave americana", "on": ["shrub"], "share": 0.005 },
   "grapevine": { "model": "garrigue", "latin": "Vitis vinifera", "on": ["crop"], "height": [0.4, 1.0], "share": 0.1 }
  },
  "herds": {

@@ -15,7 +15,7 @@ use obc_data::regions::Bbox;
 use obc_data::sources::Source;
 
 use crate::device::box_poly;
-use crate::prepared_tiles::{self, outlines, planned, read_on_day, reuse, Tile, BATCH, IN_A_ROW, RUNNING};
+use crate::prepared_tiles::{self, outlines, planned, read_on_day, reuse, Tile, AT_ONCE, BATCH, IN_A_ROW, RUNNING};
 
 /// The id of the prepared source.
 pub const ID: &str = "climate";
@@ -92,7 +92,7 @@ impl Prepared for ClimateReference {
         };
         // The chunk caches and the files of the programs that run at once, and a batch that waits
         // for its move into the home.
-        let running = held.as_ref().map_or(RUNNING, |blocks| blocks.len().min(RUNNING)) as u64;
+        let running = held.as_ref().map_or(AT_ONCE, |blocks| blocks.len().min(AT_ONCE)) as u64;
         let year_files = 1 + u64::from(YEARS);
         let work_bytes = running * (CACHE_BYTES + year_files * FILE_BYTES) + BATCH as u64 * FILE_BYTES;
         Ok(Plan { inputs, files: held.map(|blocks| blocks.len() as u64 * year_files), work_bytes })
@@ -137,7 +137,7 @@ impl Prepared for ClimateReference {
                 named.extend(["--orography".to_string(), job.state.join("orography").display().to_string()]);
             }
             args.insert(name.clone(), named);
-            tiles.push(Tile { name, files, marks: Vec::new(), limits: Vec::new() });
+            tiles.push(Tile { name, files, marks: Vec::new(), sources: vec![INPUT.into()] });
         }
         let digests = prepared_tiles::make(job, &tiles, RUNNING, IN_A_ROW, |job, name| {
             let mut command = (self.tool)(job.root)?;
