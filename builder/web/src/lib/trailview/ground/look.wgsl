@@ -24,8 +24,9 @@
 // Per page BEARINGS / 4 layers of HORIZON × HORIZON texels, ground.wgsl: the horizon's altitude in
 // BEARINGS bearings clockwise from north, 4 per layer, as a share of HORIZON_TOP.
 @group(2) @binding(7) var horizons: texture_2d_array<f32>;
-// The relief, ground.wgsl: per texel its own openness; per COARSE_STEP × COARSE_STEP texels one texel,
-// the normal two levels coarser (xy as 0.5 + 0.5 n).
+// The relief, ground.wgsl: per texel its own openness; per COARSE_STEP × COARSE_STEP texels one texel
+// in COARSE_PLANES layers: the normal two levels coarser (xy as 0.5 + 0.5 n); the rock's colour as its
+// square root, the lithologies' colours blended along the height.
 @group(2) @binding(11) var relief_open: texture_2d_array<f32>;
 @group(2) @binding(12) var relief_coarse: texture_2d_array<f32>;
 // An openness is stored as its share of the way from OPEN_LOW to OPEN_LOW + OPEN_SPAN (open_of of ground.wgsl).
@@ -99,9 +100,10 @@ const GRAIN_M: f32 = 0.5;
 // Pages per layer side of the ground textures.
 const GROUND_SIDE: i32 = 4;
 const CACHE_PLANES: i32 = 3;
-// Texels a side of a texel of `relief_coarse`, and those texels a side of a page.
+// Texels a side of a texel of `relief_coarse`, those texels a side of a page, and its layers per layer of pages.
 const COARSE_STEP: i32 = 2;
 const COARSE_PAGE: i32 = 256 / COARSE_STEP;
+const COARSE_PLANES: i32 = 2;
 // Horizon texels a side of a page, each over HORIZON_SPAN × HORIZON_SPAN of its texels; the bearings
 // of a horizon texel, and the highest horizon in radians (75°).
 const HORIZON: i32 = 32;
@@ -495,7 +497,7 @@ fn coarse_read(level: u32, home: i32, base: vec2i, p: vec2f) -> vec2f {
     let q = (p - 0.5 * (step - 1.0)) / step;
     let c = vec2i(floor(q));
     if (all(c >= vec2i(0)) && all(c < vec2i(COARSE_PAGE - 1))) {
-        return textureSampleLevel(relief_coarse, filtered, page_uv(home, q + 0.5, f32(COARSE_PAGE)), page_layer(home), 0.0).rg;
+        return textureSampleLevel(relief_coarse, filtered, page_uv(home, q + 0.5, f32(COARSE_PAGE)), page_layer(home) * COARSE_PLANES, 0.0).rg;
     }
     let f = q - floor(q);
     var out = vec2f(0.0);
@@ -504,7 +506,7 @@ fn coarse_read(level: u32, home: i32, base: vec2i, p: vec2f) -> vec2f {
         // texel_at places page texels: the first of those of coarse texel c + o.
         let at = texel_at(level, home, base, COARSE_STEP * (c + o));
         let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-        out += w * textureLoad(relief_coarse, at.xy / COARSE_STEP, at.z, 0).rg;
+        out += w * textureLoad(relief_coarse, at.xy / COARSE_STEP, at.z * COARSE_PLANES, 0).rg;
     }
     return out;
 }
@@ -565,6 +567,15 @@ fn coarse_at(g: Ground) -> vec3f {
         return vec3f(0.0, 0.0, 1.0);
     }
     return coarse_texel(coarse_read(g.level, g.page, g.base, g.p));
+}
+
+// The rock's colour at the ground's point, in one read of its page and without a branch, which a wall would pay on
+// each pixel: within a coarse texel of a page's border it is that of the border, and ground that no page holds is
+// grass, rock and all.
+fn stone_at(g: Ground) -> vec3f {
+    let q = (g.p - 0.5 * f32(COARSE_STEP - 1)) / f32(COARSE_STEP);
+    let stone = textureSampleLevel(relief_coarse, filtered, page_uv(g.page, q + 0.5, f32(COARSE_PAGE)), page_layer(g.page) * COARSE_PLANES + 1, 0.0).rgb;
+    return select(stone * stone, g.albedo, g.page < 0);
 }
 
 // The coarse normal of a texel of `relief_coarse`.
@@ -1050,7 +1061,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     if (walled > 0.0) {
         // Variegated clays erode into badlands, so their beds show on gentler slopes: red, white and
         // green-grey, streaked by gullies.
-        var stone = rule(region, slot_lithologies() + i32(g.lithology)).rgb;
+        var stone = stone_at(g);
         if (banded > 0.0) {
             let across = (world.x - world.y) * 0.7071;
             let layer = 0.7 * noise(vec2f(altitude / 4.0, across / 400.0)) + 0.3 * noise(vec2f(across / 2.5, altitude / 30.0));
