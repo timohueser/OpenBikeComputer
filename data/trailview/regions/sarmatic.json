@@ -13,9 +13,9 @@
   "materials": {
    "rough-grass": { "colour": { "spring": "#7e8a40", "summer": "#949038", "autumn": "#94844a" }, "satellite": 0.4 },
    "wet-grassland": { "colour": { "spring": "#76863e", "summer": "#84883e", "autumn": "#8c8048" }, "satellite": 0.4 },
-   "arable": { "colour": { "spring": "#988a68", "summer": "#8e8c48", "autumn": "#94845a" }, "satellite": 0.5 }
+   "arable": { "colour": { "spring": "#7e8a48", "summer": "#8e8c48", "autumn": "#94845a" }, "satellite": 0.6 }
   },
-  "grade": { "shadow": [0.006, -0.003, 0.006], "light": [0.008, 0.004, -0.006], "saturation": 0.95 },
+  "grade": { "shadow": [0.009, -0.004, 0.007], "light": [0.008, 0.004, -0.006], "saturation": 0.92 },
   "weather": { "cloudy": { "grey": 0.8, "zenith": "#b9c0c8", "horizon": "#dde2e6", "cover": 0.75 } }
  }
 }
