@@ -100,6 +100,9 @@ saved change of the board is in the next run. Refill the zones in KiCad before y
 - An efficiency is the share of the power sent to an antenna that leaves the model as
   radiation. The GNSS reference model measures it with `--radiated`; without, it gives what the
   board takes, which also counts the heat in the FR4, and that is what its part was fitted on.
+- The fitted circuit of the GNSS part holds with the antenna in the middle of a board edge. On
+  the data sheet's corner layout (`--antenna-at corner`) the model misses the published curves,
+  and the main board uses that layout: read no GNSS number off it.
 - Draw only the copper that is there. A ground edge beside an antenna tip that is a fraction of
   a millimetre off, or a block of metal where one layer reaches the antenna, moves the tuning
   by several percent.

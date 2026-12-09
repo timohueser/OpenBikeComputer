@@ -19,6 +19,10 @@ capacitor. The 50 mm board with one end cut off can: with the small capacitor at
 pad the model follows the data sheet's left and right boards, the other way round it swaps
 them.
 
+The circuit holds for the layout it was fitted on, the antenna in the middle of an edge. On the
+corner layout the model misses the published curves, and no circuit between the three pads
+that was tried fits both layouts with one set of values.
+
 Assumed, because the data sheet does not say: the board is 1.6 mm FR4.
 """
 

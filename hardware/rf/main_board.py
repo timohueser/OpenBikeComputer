@@ -13,7 +13,8 @@ Each antenna is built like its reference case, so that the two can be compared:
 - `--antenna gnss`: the Taoglas GGBLA.125.A (ANT1), built like `taoglas_ggbla125.py`: a port
   at the feed and one across the gap from the feed pad to each end pad; the part and the
   tuning parts are added by calculation. The board's tuning parts have the values of the data
-  sheet's corner layout.
+  sheet's corner layout. The part's circuit fails on that layout in its reference case, so
+  the GNSS numbers of this model are no forecast.
 
 An efficiency here is the share of the power sent to an antenna that leaves the board as
 radiation.
