@@ -718,11 +718,13 @@ export class Terrain {
         if (!r || !this.nodes.length) return;
         const { detailed, holed } = this;
         // Before the terrain: the terrain that they hide fails the depth test, also on a GPU without
-        // hidden-surface removal, where the draw order decides what early-Z rejects. The ribbons blend
-        // over the terrain.
+        // hidden-surface removal, where the draw order decides what early-Z rejects. The water comes
+        // first: the structures' and the pieces' fragment stages can discard, so a GPU shades each of
+        // their pixels that passes the depth test, and near a lake the pieces' ground lies on its bed.
+        // The ribbons blend over the terrain.
+        if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, OPAQUE);
         if (!owned) this.structures.draw(pass, r.surfaceGroup, ground, r.featureGroup);
         this.pieces.draw(pass, r.surfaceGroup, ground, r.featureGroup);
-        if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, OPAQUE);
         pass.setBindGroup(0, r.meshGroup);
         pass.setBindGroup(1, r.surfaceGroup);
         pass.setBindGroup(2, ground);
