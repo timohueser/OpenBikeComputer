@@ -94,6 +94,22 @@ It reads the board through `board.py` from the KiCad file itself: the outline, t
 copper fills as KiCad last filled them, the pads. It needs no KiCad and no export step, so a
 saved change of the board is in the next run. Refill the zones in KiCad before you save.
 
+`--device` puts the device around the board (`device.py`), from the bodies of the Fusion export
+(`hardware/enclosure/export`, a snapshot of the Fusion design). The export sets no material, so
+`device.py` says what each body is made of and what it is tied to, and gives each unknown a
+range: `--device none` is the bare board on the grid of the device, `--device all` the device
+with its defaults, `--device all,housing=high` one end of one range. `--antenna gnss-test` is
+the GNSS part in the data sheet's corner layout, which its black box holds for, in the lower
+right corner along the long edge. No place on our outline holds that layout unchanged, so that
+board is widened in the corner, and the two housing screws there are left out. Until the export
+is on `develop`, unpack it from its branch:
+
+```sh
+git archive origin/hardware/enclosure-export hardware/enclosure/export | tar -x -C target/enclosure
+export OBC_RF_DEVICE=$PWD/target/enclosure/hardware/enclosure/export
+hardware/rf/run main_board.py --antenna bluetooth --device all
+```
+
 - The cell size across an antenna decides the result. Run a new model at two cell sizes
   before you trust a frequency (`--fine` of `ti_ifa.py`). Fitted values belong to the grid
   they were fitted on.
@@ -107,6 +123,12 @@ saved change of the board is in the next run. Refill the zones in KiCad before y
 - Draw only the copper that is there. A ground edge beside an antenna tip that is a fraction of
   a millimetre off, or a block of metal where one layer reaches the antenna, moves the tuning
   by several percent.
+- A body thinner than a cell falls between the grid lines and is lost without a warning.
+  `device.py` draws the cables, the wires and the display's metal layer as sheets and lines.
+  Before you trust a new body, look at a slice of what the grid holds: sample
+  `GetPropertyByCoordPriority` of the model's structure on its grid lines.
+- A box that clears copper must rank below the antenna's copper and ports. A port under a
+  higher-ranked material is gone, and the run still ends normally.
 
 ## How prices are computed
 
