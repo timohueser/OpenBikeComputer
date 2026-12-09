@@ -1,0 +1,6 @@
+name = "TrailView taiga: Ylitornio"
+kind = "box"
+# west, south, east, north
+box = [23.1, 66.1, 24.2, 66.55]
+countries = ["FI", "SE"]
+time_zone = "Europe/Helsinki"
