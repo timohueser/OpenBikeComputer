@@ -46,20 +46,14 @@ fn height_at(level: u32, t: vec2i) -> f32 {
     return units_height((t << vec2u(shift)) + vec2i(1 << (shift - 1u)), level - 1u);
 }
 
-// How much of the sky the ground about a texel hides from it or shows it, against the plane that the texel lies
-// on: 1 on even ground and on a plane however steep, less in a gully and at the foot of a wall, more on a rib and
-// at a brink. As look.wgsl stores it. Per bearing, the sine of the angle up to the highest ground OPEN_M, twice
-// and four times OPEN_M away, less the sine of the texel's own slope that way. A wall rises by tens of metres per
-// texel: a measure of how the map bends there is black or white from one texel to the next.
+// How much of the sky the ground about a texel hides from it or shows it: 1 on even ground and on a plane however
+// steep, less in a gully and at the foot of a wall, more on a rib and at a brink. As look.wgsl stores it. Over 8
+// bearings, the sine of the angle up to the highest ground OPEN_M, twice and four times OPEN_M away: on a plane
+// opposite bearings cancel.
 fn open_of(job: Job, t: vec2i) -> f32 {
     let centre = height_at(job.level, t);
-    let east = height_at(job.level, t + vec2i(1, 0));
-    let west = height_at(job.level, t - vec2i(1, 0));
-    let south = height_at(job.level, t + vec2i(0, 1));
-    let north = height_at(job.level, t - vec2i(0, 1));
-    let slope = vec2f(east - west, south - north) / (2.0 * job.metres);
     let near = max(i32(round(OPEN_M / job.metres)), 1);
-    var lowest = min(centre, min(min(east, west), min(south, north)));
+    var lowest = centre;
     var hidden = 0.0;
     for (var w = 0; w < 8; w++) {
         let run = length(vec2f(WAYS[w])) * job.metres;
@@ -69,7 +63,7 @@ fn open_of(job: Job, t: vec2i) -> f32 {
             lowest = min(lowest, h);
             top = max(top, (h - centre) / (f32(step) * run));
         }
-        hidden += sin(atan(top)) - sin(atan(dot(slope, vec2f(WAYS[w])) * job.metres / run));
+        hidden += sin(atan(top));
     }
     return (clamp(select(1.0, 1.0 - OPEN_GAIN * hidden / 8.0, known(lowest)), OPEN_LOW, OPEN_LOW + OPEN_SPAN) - OPEN_LOW) / OPEN_SPAN;
 }
@@ -77,8 +71,8 @@ fn open_of(job: Job, t: vec2i) -> f32 {
 // The openness lost per unit of the sky hidden, as the mean of the bearings' sines.
 const OPEN_GAIN: f32 = 1.5;
 
-// Metres to the nearest ground that the openness reads. Nearer ground is a wall's own columns of texels, and
-// would streak it.
+// Metres to the nearest ground that the openness reads, a texel at least. Nearer ground is a wall's own columns of
+// texels, and would streak it.
 const OPEN_M: f32 = 25.0;
 
 // The 8 bearings about a texel.

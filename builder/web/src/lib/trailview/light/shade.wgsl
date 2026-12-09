@@ -96,7 +96,7 @@ fn light_up(albedo: vec3f, n: vec3f, shadow: f32, open: f32, relief: f32) -> vec
 }
 
 // The share of the sky light that a face gains turned toward the sun's bearing and loses turned away: a wall
-// that faces the sun's side takes about twice the sky light of one that faces away. Level ground keeps its
+// that faces the sun's side takes two to three times the sky light of one that faces away. Level ground keeps its
 // light, and so does the mean over all bearings: the sky light moves between faces, none is added. Within
 // SKY_SIDE_HIGH (the cosine of its altitude) of the zenith the sun has less of a bearing, and the share fades.
 const SKY_SIDE: f32 = 0.35;
