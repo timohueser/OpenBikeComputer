@@ -1253,7 +1253,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_ground_capture_refuses_a_digest_that_its_entry_lacks_and_an_archived_map_that_the_archive_lacks() {
+    fn a_ground_capture_refuses_a_digest_that_its_entries_lack_and_an_archived_map_that_the_archive_lacks() {
         let scratch = Scratch::new("ground-digest");
         let store = Store::at(scratch.0.join("store"));
         let root = scratch.0.join("repository");
@@ -1261,19 +1261,21 @@ pub(crate) mod tests {
         map.id = "map".into();
         let entry = r#"{"source": "map", "protocol": "archive-features", "layer": "a", "field": "F"}"#;
         std::fs::create_dir_all(root.join("data/trailview")).unwrap();
-        let ground = format!(r#"{{"material": {{"sources": [{entry}]}}, "lithology": {{"sources": []}}}}"#);
+        let rock = r#"{"source": "map", "protocol": "archive-features", "layer": "a", "field": "F", "legend": {"match": "code", "classes": [["1", "sand"]]}}"#;
+        let ground = format!(r#"{{"material": {{"sources": [{entry}]}}, "lithology": {{"sources": [{rock}]}}}}"#);
         std::fs::write(root.join("data/trailview/ground.json"), ground).unwrap();
         let request = |digest: &str| {
             let params = vec![("bbox".into(), "7,46,8,47".into()), ("ground".into(), digest.into())];
             Request { refresh: false, source: &map, version: None, params }
         };
         let err = capture::run(&root, &store, None, &request("000000000000")).unwrap_err();
-        assert!(err.contains("is not the digest of its entry"), "{err}");
-        let digest = crate::ground::Ground::load(&root).unwrap().entry("map").unwrap().capture_digest();
+        assert!(err.contains("is the digest of no entry"), "{err}");
         let archive = Archive::new(vec![scratch.0.join("archive")]);
-        for archive in [None, Some(&archive)] {
-            let err = capture::run(&root, &store, archive, &request(&digest)).unwrap_err();
-            assert!(err.contains("reads https://example.org/map.zip from the archive"), "{err}");
+        for entry in crate::ground::Ground::load(&root).unwrap().entries() {
+            for archive in [None, Some(&archive)] {
+                let err = capture::run(&root, &store, archive, &request(&entry.capture_digest())).unwrap_err();
+                assert!(err.contains("reads https://example.org/map.zip from the archive"), "{err}");
+            }
         }
     }
 
