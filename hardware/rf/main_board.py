@@ -13,6 +13,9 @@ Each antenna is built like its reference case, so that the two can be compared:
   at the feed and one across the gap from the feed pad to each end pad; the part and the
   tuning parts are added by calculation. The board's tuning parts have the values of the data
   sheet's corner layout.
+
+An efficiency here is the share of the power sent to an antenna that leaves the board as
+radiation.
 """
 
 import argparse
@@ -45,8 +48,10 @@ CAPACITORS = np.concatenate([[0.5e-12, 0.7e-12], E12 * 1e-12, E12 * 1e-11])
 COILS = np.concatenate([E12 * 1e-9, E12[:7] * 1e-8])
 
 
-def bare_board(csx, pcb, f_ref):
-    """The board without antenna copper. Returns the ground metal and grid lines at its parts."""
+def bare_board(csx, pcb, f_ref, no_ground=()):
+    """The board without antenna copper. Returns the ground metal and grid lines at its parts.
+    `no_ground` lists rectangles (x0, y0, x1, y1) that lose their ground copper on all layers:
+    a layout change to try before it is drawn."""
     fr4 = common.lossy(csx, "fr4", FR4_EPS, FR4_LOSS, f_ref)
     common.slab(fr4, pcb.outline, BACK, FRONT, priority=1)
     opening = csx.AddMaterial("opening")
@@ -57,6 +62,8 @@ def bare_board(csx, pcb, f_ref):
         common.slab(ground, shape, BACK, LAYER_2)
     for shape in pcb.fills("F.Cu"):
         common.sheet(ground, shape, FRONT)
+    for x0, y0, x1, y1 in no_ground:
+        fr4.AddBox([x0, y0, BACK], [x1, y1, FRONT], priority=20)
     x0, y0, x1, y1 = bounds(pcb.outline)
     lines = [[x0, x1], [y0, y1], [BACK]]
     for ref, height in BLOCKS.items():
@@ -85,9 +92,9 @@ def outer(shape):
     return out
 
 
-def build_bluetooth(pcb, fine):
+def build_bluetooth(pcb, fine, no_ground=()):
     fdtd, csx = common.new_model(ti_ifa.F_LO, ti_ifa.F_HI)
-    ground, hull = bare_board(csx, pcb, 2.45e9)
+    ground, hull = bare_board(csx, pcb, 2.45e9, no_ground)
     part = pcb.part("AE2")
     shape = outer(part["copper"][0])
     common.sheet(csx.AddMetal("antenna"), shape, FRONT)
@@ -98,20 +105,21 @@ def build_bluetooth(pcb, fine):
 
     xs, ys = common.edge_lines(shape, fine)
     ax0, ay0, ax1, ay1 = bounds(shape)
-    ground_edge = pcb.keepout("2G4 radiator")[1]
-    # The ground edge gets one line just inside it; the line outside comes from the antenna.
+    clear = pcb.keepout("2G4 radiator")
+    # As in the reference model: the fine area spans the cleared area, and the ground edge gets
+    # one line a third of a cell inside it; the line outside comes from the antenna.
     common.mesh(fdtd, csx, ti_ifa.F_LO, ti_ifa.F_HI, None, fine,
-                fine_lines=([ax0 - 1, ax1 + 1, *xs], [ay0 - 1, ground_edge - 0.1, hull[1][1], *ys], Z_LINES),
+                fine_lines=([clear[0], clear[2], *xs], [ay0 - 1, clear[1] - fine / 3, hull[1][1], *ys], Z_LINES),
                 hull_lines=hull, mid=1.5)
     return fdtd, [port]
 
 
-def build_gnss(pcb, fine, active):
+def build_gnss(pcb, fine, active, no_ground=()):
     """Port 1 is the feed, port 2 the gap from the feed pad to the end pad of pin 3, port 3 the
     gap to the end pad of pin 2: the order of `taoglas_ggbla125.py`, whose right end pad is
     pin 3. `active` (0 to 2) is the driven port."""
     fdtd, csx = common.new_model(taoglas.F_LO, taoglas.F_HI)
-    ground, hull = bare_board(csx, pcb, 1.4e9)
+    ground, hull = bare_board(csx, pcb, 1.4e9, no_ground)
     part = pcb.part("ANT1")
     clear = pcb.keepout("GNSS RF reservation")
     feed_pad, stem = sorted((bounds(s) for s in part["pads"]["1"]), key=lambda b: b[0] - b[2])
@@ -160,40 +168,47 @@ def build_gnss(pcb, fine, active):
     return fdtd, ports
 
 
-def best_tuning(freqs, z_antenna, in_board):
-    """The three tuning parts (one across the feed, one in the feed, one across) that give the
-    highest efficiency in the weaker of the two GNSS bands, with parts that lose nothing."""
-    picks = [np.any([(freqs >= lo) & (freqs <= hi) for lo, hi in GNSS_BANDS.values()], axis=0)]
-    in_band = [((freqs >= lo) & (freqs <= hi))[picks[0]] for lo, hi in GNSS_BANDS.values()]
-    w = 2 * np.pi * freqs[picks[0]]
-    kinds = [("C", c) for c in CAPACITORS] + [("L", coil) for coil in COILS]
-    across = np.array([0 * w] + [1j * w * v if k == "C" else 1 / (1j * w * v) for k, v in kinds])   # admittances
-    in_line = np.array([0 * w] + [1 / (1j * w * v) if k == "C" else 1j * w * v for k, v in kinds])  # impedances
-    y = 1 / z_antenna[picks[0]] + across[:, None, None, :]
-    z = 1 / y + in_line[None, :, None, :]
-    z = 1 / (1 / z + across[None, None, :, :])
-    efficiency = (1 - np.abs((z - common.Z0) / (z + common.Z0)) ** 2) * in_board[picks[0]]
-    worst = np.min([efficiency[..., band].mean(axis=-1) for band in in_band], axis=0)
-    a, b, c = np.unravel_index(np.argmax(worst), worst.shape)
-    names = [None] + kinds
-    return [(f"{names[i][0]} {where}", names[i][1]) for i, where in ((a, "across"), (b, "in line"), (c, "across")) if i]
+def best_tuning(freqs, z_antenna, share):
+    """The parts for the board's four tuning places (from the antenna outwards: across the
+    feed, in the feed, across, in the feed) that give the highest efficiency in the weaker of
+    the two GNSS bands, with parts that lose nothing. `share` is what the antenna radiates of
+    the power that gets past the tuning parts."""
+    in_bands = [(freqs >= lo) & (freqs <= hi) for lo, hi in GNSS_BANDS.values()]
+    pick = np.any(in_bands, axis=0)
+    w = 2 * np.pi * freqs[pick]
+    kinds = [None] + [("C", c) for c in CAPACITORS] + [("L", coil) for coil in COILS]
+    across = np.array([0 * w] + [1j * w * v if k == "C" else 1 / (1j * w * v) for k, v in kinds[1:]])   # admittances
+    in_line = np.array([0 * w] + [1 / (1j * w * v) if k == "C" else 1j * w * v for k, v in kinds[1:]])  # impedances
+    best = (-1.0, ())
+    for first, start in enumerate(1 / z_antenna[pick] + across):
+        z = 1 / start + in_line[:, None, None, :]
+        z = 1 / (1 / z + across[None, :, None, :]) + in_line[None, None, :, :]
+        efficiency = (1 - np.abs((z - common.Z0) / (z + common.Z0)) ** 2) * share[pick]
+        worst = np.min([efficiency[..., band[pick]].mean(axis=-1) for band in in_bands], axis=0)
+        if worst.max() > best[0]:
+            best = (worst.max(), (first, *np.unravel_index(np.argmax(worst), worst.shape)))
+    places = ("across", "in line", "across", "in line")
+    return [(f"{kinds[i][0]} {place}", kinds[i][1]) for i, place in zip(best[1], places) if i]
 
 
 def gnss(pcb, args):
     freqs = np.linspace(taoglas.F_LO, taoglas.F_HI, 161)
-    result = common.run(lambda active: build_gnss(pcb, args.fine, active), 3, freqs, args.threads)
-    s11, efficiency = taoglas.with_part(freqs, result["s"], taoglas.CORNER["tuning"])
-    z_antenna, in_board = taoglas.antenna(freqs, result["s"])
-    best = best_tuning(freqs, z_antenna, in_board)
-    best_s11, best_efficiency = taoglas.with_part(freqs, result["s"], best)
-    result.update(s11=s11, efficiency=efficiency, in_board=in_board, best_tuning=best,
+    if args.reuse:
+        result = common.load_json(args.out + ".json")
+    else:
+        result = common.run(lambda active: build_gnss(pcb, args.fine, active, args.no_ground), 3, freqs, radiated_hz=freqs[20:141:5])
+    s11, efficiency = taoglas.with_part(result, tuning=taoglas.CORNER["tuning"])
+    z_antenna, share = taoglas.antenna(result)
+    best = best_tuning(freqs, z_antenna, share)
+    best_s11, best_efficiency = taoglas.with_part(result, tuning=best)
+    result.update(s11=s11, efficiency=efficiency, radiated_share=share, best_tuning=best,
                   best_s11=best_s11, best_efficiency=best_efficiency)
     print("best tuning parts, from the antenna outwards:", ", ".join(f"{kind} {value:.2g}" for kind, value in best))
     for band, (lo, hi) in GNSS_BANDS.items():
         pick = (freqs >= lo) & (freqs <= hi)
         print(f"{band}: {common.db(s11)[pick].mean():.1f} dB reflected and {100 * efficiency[pick].mean():.0f} % efficiency "
               f"with the board's tuning parts; {100 * best_efficiency[pick].mean():.0f} % with the best ones; "
-              f"{100 * in_board[pick].mean():.0f} % if nothing came back")
+              f"{100 * share[pick].mean():.0f} % if nothing came back")
     common.plot(args.out + ".png", "GNSS antenna on the bare main board",
                 {"the board's tuning parts": (freqs, common.db(s11)), "best tuning parts": (freqs, common.db(best_s11))}, {},
                 marks=[(*band, name) for name, band in GNSS_BANDS.items()])
@@ -201,15 +216,10 @@ def gnss(pcb, args):
 
 
 def bluetooth(pcb, args):
-    freqs = np.linspace(ti_ifa.F_LO, ti_ifa.F_HI, 201)
-    result = common.run(lambda active: build_bluetooth(pcb, args.fine), 1, freqs, args.threads,
-                        radiated_hz=np.linspace(*ti_ifa.BLUETOOTH, 3))
-    curve = common.db(result["s"][:, 0, 0])
-    result["dip"], result["band_10db"] = common.dip(freqs, curve), common.band(freqs, curve)
-    ti_ifa.efficiency(freqs, result)
-    common.plot(args.out + ".png", "Bluetooth antenna on the bare main board", {"our board": (freqs, curve)},
+    result, curve = ti_ifa.measure(lambda: build_bluetooth(pcb, args.fine, args.no_ground))
+    common.plot(args.out + ".png", "Bluetooth antenna on the bare main board", {"our board": (ti_ifa.FREQS, curve)},
                 {k: (np.array(v)[:, 0] * 1e9, np.array(v)[:, 1]) for k, v in list(ti_ifa.PUBLISHED.items())[:1]},
-                marks=[(*ti_ifa.BLUETOOTH, "Bluetooth")])
+                marks=[(2.40e9, 2.48e9, "Bluetooth")])
     return result
 
 
@@ -218,7 +228,10 @@ def main():
     args.add_argument("--antenna", choices=["gnss", "bluetooth"], required=True)
     args.add_argument("--fine", type=float, help="largest cell across the antenna, mm (gnss 0.3, bluetooth 0.2)")
     args.add_argument("--board", default=BOARD_FILE, help="KiCad board file")
-    args.add_argument("--threads", type=int, default=4)
+    args.add_argument("--no-ground", action="append", default=[], metavar="X0,Y0,X1,Y1",
+                      type=lambda text: tuple(float(v) for v in text.split(",")),
+                      help="try a layout change: no ground copper in this rectangle, on any layer")
+    args.add_argument("--reuse", action="store_true", help="gnss: no field run, the board comes from an earlier run's file")
     args.add_argument("--out")
     args = args.parse_args()
     args.fine = args.fine or {"gnss": 0.3, "bluetooth": 0.2}[args.antenna]

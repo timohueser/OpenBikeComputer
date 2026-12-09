@@ -19,7 +19,7 @@ board. Enclosure CAD is not in the repository yet.
 | `projects/OBC_Fit_Test/` | A fit-test schematic with no layout. |
 | `libraries/` | `obc.kicad_sym`, `obc.pretty/` and `3dmodels/` ([README](libraries/3dmodels/README.md): units, origin, source of each model). |
 | `bom.py` | The combined parts list of the main board and the USB board. |
-| `rf/` | Field simulations of the antennas of the main board. See [Simulate the antennas](#simulate-the-antennas). |
+| `rf/` | Field simulations of antennas: the main board, and a reference case for each of its two antennas. See [Simulate the antennas](#simulate-the-antennas). |
 
 `OBC_PCB`, `USB_Baseboard` and `USB_Flex` each hold a PDF of their schematic, named after the
 project, for readers without KiCad; after a schematic change, re-export it with
@@ -85,7 +85,9 @@ The first two models are reference cases: each compares the simulated tuning cur
 published one. The inside of the GNSS antenna is not public. Its model simulates the board with
 a port in each place where the part touches it, and adds the part afterwards by calculation, as
 a fitted circuit between its pads. `--board-length` and `--antenna-at` pick one of the data
-sheet's test boards. A board with a part whose inside is unknown can be modelled the same way.
+sheet's test boards, `--reuse` tries the part on the saved board of an earlier run, and `--fit`
+fits the part's values. A board with a part whose inside is unknown can be modelled the same
+way.
 
 `main_board.py` builds each antenna like its reference case, so that the two can be compared.
 It reads the board through `board.py` from the KiCad file itself: the outline, the slots, the
@@ -93,10 +95,11 @@ copper fills as KiCad last filled them, the pads. It needs no KiCad and no expor
 saved change of the board is in the next run. Refill the zones in KiCad before you save.
 
 - The cell size across an antenna decides the result. Run a new model at two cell sizes
-  (`--fine`) before you trust a frequency.
-- An efficiency of the Bluetooth models counts what is radiated; an efficiency of the GNSS
-  models counts what reaches the board, as the fitted part defines it. Compare each antenna
-  only with its own reference case.
+  before you trust a frequency (`--fine` of `ti_ifa.py`). Fitted values belong to the grid
+  they were fitted on.
+- An efficiency is the share of the power sent to an antenna that leaves the model as
+  radiation. The GNSS reference model measures it with `--radiated`; without, it gives what the
+  board takes, which also counts the heat in the FR4, and that is what its part was fitted on.
 - Draw only the copper that is there. A ground edge beside an antenna tip that is a fraction of
   a millimetre off, or a block of metal where one layer reaches the antenna, moves the tuning
   by several percent.

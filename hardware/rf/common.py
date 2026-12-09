@@ -14,15 +14,18 @@ import time
 import numpy as np
 from CSXCAD import ContinuousStructure
 from openEMS import openEMS
-from openEMS.physical_constants import C0, EPS0
+from openEMS.physical_constants import C0, EPS0, Z0 as FREE_SPACE
 
 Z0 = 50.0
+# Directions in which the far field is taken, degrees.
+THETA, PHI = np.arange(0, 181, 10), np.arange(0, 360, 10)
 
 
-def new_model(f_lo, f_hi, max_steps=200_000, end_db=-40):
+def new_model(f_lo, f_hi):
     """A solver for the band f_lo..f_hi (Hz) inside an absorbing box, and its empty structure.
-    The pulse is wider than the band: a short pulse costs fewer steps."""
-    fdtd = openEMS(NrTS=max_steps, EndCriteria=10 ** (end_db / 10))
+    The pulse is wider than the band: a short pulse costs fewer steps. A run ends when the
+    energy has fallen by 40 dB."""
+    fdtd = openEMS(NrTS=200_000, EndCriteria=1e-4)
     fdtd.SetGaussExcite((f_lo + f_hi) / 2, 0.6 * (f_lo + f_hi) / 2)
     fdtd.SetBoundaryCond(["PML_8"] * 6)
     csx = ContinuousStructure()
@@ -49,11 +52,13 @@ def slab(material, shape, z0, z1, priority=10):
 def edge_lines(shape, fine):
     """Grid lines (xs, ys) for a copper polygon: a third of a cell inside and two thirds outside
     each edge that runs along an axis and is longer than a cell."""
-    turn = np.sign(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(shape, shape[1:] + shape[:1])))
+    edges = list(zip(shape, shape[1:] + shape[:1]))
+    turn = np.sign(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in edges))
     xs, ys = [], []
-    for (x0, y0), (x1, y1) in zip(shape, shape[1:] + shape[:1]):
+    for (x0, y0), (x1, y1) in edges:
+        # The copper lies left of an edge of a polygon that turns left.
         if abs(x1 - x0) < 1e-6 and abs(y1 - y0) > fine:
-            inside = -turn * np.sign(y1 - y0)   # the copper lies left of an edge of a polygon that turns left
+            inside = -turn * np.sign(y1 - y0)
             xs += [x0 + inside * fine / 3, x0 - inside * 2 * fine / 3]
         elif abs(y1 - y0) < 1e-6 and abs(x1 - x0) > fine:
             inside = turn * np.sign(x1 - x0)
@@ -64,8 +69,9 @@ def edge_lines(shape, fine):
 def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid=2.0):
     """Three grid densities. Across the antenna, cells up to `fine` in x and y: `fine_lines`
     bound that area, and each antenna edge sits a third into its cell, which is where the solver
-    sees a sheet edge. The solver finds the edges of the boxes of `antenna_metal`; for a polygon
-    pass the lines of `edge_lines` in `fine_lines`. The z lines there are exactly `fine_lines[2]`. Across the rest of the
+    sees a sheet edge. The solver finds the edges of the boxes of `antenna_metal`; a model of
+    polygons passes None and the lines of `edge_lines` in `fine_lines`. The z lines there are
+    exactly `fine_lines[2]`. Across the rest of the
     model (`hull_lines`), cells up to `mid`. In the free space around it, cells up to a 15th of
     the shortest wave. The free space is a quarter of the longest wave deep; the absorbing layer
     of 8 cells comes on top, because inside the near field it would load the antenna."""
@@ -77,18 +83,20 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
     for i, axis in enumerate("xyz"):
         grid.AddLine(axis, list(fine_lines[i]))
         if axis != "z":
-            # Lines closer than a third of a cell would only shorten the time step: merge them.
+            # Lines a third of a cell apart or closer would only shorten the time step: merge
+            # them. `nudge` keeps rounding from deciding a gap of exactly a third or a whole cell.
+            nudge = 1.001
             merged = []
             for line in np.sort(grid.GetLines(axis)):
-                if merged and line - merged[-1] < fine / 3:
+                if merged and line - merged[-1] < fine / 3 * nudge:
                     merged[-1] = (merged[-1] + line) / 2
                 else:
                     merged.append(line)
             grid.SetLines(axis, merged)
-            grid.SmoothMeshLines(axis, fine, 1.3)
-        for line in sorted(hull_lines[i]):
-            if np.abs(grid.GetLines(axis) - line).min() >= fine:
-                grid.AddLine(axis, line)
+            grid.SmoothMeshLines(axis, fine * nudge, 1.3)
+        for h in sorted(hull_lines[i]):
+            if np.abs(grid.GetLines(axis) - h).min() >= fine:
+                grid.AddLine(axis, float(h))
         grid.SmoothMeshLines(axis, mid, 1.3)
         lines = grid.GetLines(axis)
         grid.AddLine(axis, [lines[0] - air, lines[-1] + air])
@@ -96,19 +104,23 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
     return grid
 
 
-def run(build, count, freqs, threads=4, radiated_hz=None):
-    """Runs the model once per port: `build(active)` returns the solver with that port driven,
-    and all its ports. Returns the scattering matrix s[frequency, to, from] against 50 ohm and
-    what the runs cost. With `radiated_hz` (for a model with one port) also the share of the
-    power accepted at the port that leaves the model as radiation, at those frequencies: the
-    rest is lost in the board material."""
+def run(build, count, freqs, driven=None, radiated_hz=None):
+    """Runs the model once per driven port (all `count`, or the first `driven`): `build(active)`
+    returns the solver with that port driven, and all its ports. Returns the scattering matrix
+    s[frequency, to, from] against 50 ohm and what the runs cost.
+
+    With `radiated_hz` (frequencies out of `freqs`) also `radiated[frequency, port, port]`: for
+    waves `a` sent into the ports, `a.conj() @ radiated @ a` is the power that leaves the model
+    as radiation, in the unit in which `abs(a) ** 2` is the power sent in. A model with one port
+    radiates the share `radiated[:, 0, 0]` of the power sent in."""
     s = np.zeros((len(freqs), count, count), complex)
-    radiated = None
+    fields = []
+    threads = int(os.environ.get("OBC_RF_CPUS", 4))
     here = os.getcwd()  # the solver changes the working directory
     start = time.time()
-    for active in range(count):
+    for active in range(driven or count):
         fdtd, ports = build(active)
-        far = fdtd.CreateNF2FFBox(frequency=list(radiated_hz)) if radiated_hz is not None else None
+        box = fdtd.CreateNF2FFBox(frequency=list(radiated_hz)) if radiated_hz is not None else None
         sim_dir = tempfile.mkdtemp(prefix="obc-rf-")
         try:
             fdtd.Run(sim_dir, cleanup=True, numThreads=threads, verbose=1)
@@ -116,17 +128,26 @@ def run(build, count, freqs, threads=4, radiated_hz=None):
                 port.CalcPort(sim_dir, freqs, ref_impedance=Z0)
             for i, port in enumerate(ports):
                 s[:, i, active] = port.uf_ref / ports[active].uf_inc
-            if far is not None:
-                field = far.CalcNF2FF(sim_dir, list(radiated_hz), np.arange(0, 181, 15), np.arange(0, 360, 15))
-                radiated = np.array(field.Prad) / np.interp(radiated_hz, freqs, ports[0].P_acc)
+            if box is not None:
+                far = box.CalcNF2FF(sim_dir, list(radiated_hz), THETA, PHI)
+                sent = ports[active].uf_inc[np.abs(freqs[:, None] - radiated_hz).argmin(axis=0)]
+                fields.append(far.r * np.stack([far.E_theta, far.E_phi], axis=1) / sent[:, None, None, None])
         finally:
             os.chdir(here)
             shutil.rmtree(sim_dir, ignore_errors=True)
     grid = fdtd.GetCSX().GetGrid()
+    radiated = {}
+    if fields:
+        # Power per solid angle, summed over the sphere: the rows at the poles count half.
+        weight = np.sin(np.radians(THETA)) * np.radians(THETA[1]) * np.radians(PHI[1])
+        weight[[0, -1]] /= 2
+        fields = np.array(fields)
+        radiated = {"radiated_hz": np.array(radiated_hz),
+                    "radiated": Z0 / FREE_SPACE * np.einsum("kfctp,lfctp,t->fkl", fields.conj(), fields, weight)}
     return {
         "freq_hz": freqs,
         "s": s,
-        **({"radiated_hz": np.array(radiated_hz), "radiated_share": radiated} if radiated is not None else {}),
+        **radiated,
         "seconds": time.time() - start,
         "cells": int(np.prod([len(grid.GetLines(a)) for a in "xyz"])),
         "peak_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
@@ -143,33 +164,17 @@ def dip(freqs, curve_db):
     return float(freqs[i]), float(curve_db[i])
 
 
-def band(freqs, curve_db, level=-10.0):
-    """Edges of the band around the deepest point where the curve is below `level`."""
+def band(freqs, curve_db):
+    """Edges of the band around the deepest point where the curve is below -10 dB."""
     i = int(np.argmin(curve_db))
-    if curve_db[i] > level:
+    if curve_db[i] > -10:
         return None
     lo = hi = i
-    while lo > 0 and curve_db[lo - 1] < level:
+    while lo > 0 and curve_db[lo - 1] < -10:
         lo -= 1
-    while hi < len(freqs) - 1 and curve_db[hi + 1] < level:
+    while hi < len(freqs) - 1 and curve_db[hi + 1] < -10:
         hi += 1
     return float(freqs[lo]), float(freqs[hi])
-
-
-def tuned(freqs, z, parts):
-    """The impedance `z` of an antenna seen through its tuning parts, listed from the antenna
-    outwards: ("C across", farad) and ("L across", henry) lie from the feed to ground,
-    ("C in line", farad) and ("L in line", henry) in the feed, and ("line", mm, eps) is a
-    piece of 50 ohm line. Returns the reflection against 50 ohm."""
-    w = 2 * np.pi * freqs
-    for kind, value, *more in parts:
-        if kind == "line":
-            t = np.tan(w * np.sqrt(more[0]) / C0 * value * 1e-3)
-            z = Z0 * (z + 1j * Z0 * t) / (Z0 + 1j * z * t)
-            continue
-        own = 1j * w * value if kind[0] == "L" else 1 / (1j * w * value)
-        z = 1 / (1 / z + 1 / own) if kind.endswith("across") else z + own
-    return (z - Z0) / (z + Z0)
 
 
 def plot(path, title, simulated, published, marks=()):
@@ -189,8 +194,8 @@ def plot(path, title, simulated, published, marks=()):
     for (label, (f, v)), color in zip(simulated.items(), ["#c0392b", "#1f6fb2"]):
         ax.plot(np.asarray(f) / 1e9, v, color=color, lw=2.2, label=label)
         low = min(low, np.min(v))
+        ax.set_xlim(f[0] / 1e9, f[-1] / 1e9)
     ax.axhline(-10, color="#bbbbbb", lw=0.8)
-    ax.set_xlim(f[0] / 1e9, f[-1] / 1e9)
     ax.set_ylim(min(-30, np.floor(low / 5) * 5), 2)
     ax.set_xlabel("frequency, GHz")
     ax.set_ylabel("reflected at the feed, dB (lower is better)")
@@ -212,14 +217,25 @@ def report(result):
     print(f"cost: {result['seconds']:.0f} s, {result['peak_mb']:.0f} MB peak, {result['cells'] / 1e3:.0f} k cells")
 
 
+def load_json(path):
+    """A result as `save_json` wrote it."""
+    with open(path) as f:
+        data = json.load(f)
+    for key in ("freq_hz", "s", "radiated_hz", "radiated"):
+        if key in data:
+            data[key] = np.array(data[key])
+    for key in ("s", "radiated"):
+        if key in data:
+            data[key] = data[key][..., 0] + 1j * data[key][..., 1]
+    return data
+
+
 def save_json(path, data):
     def plain(v):
         if isinstance(v, np.ndarray):
             return [plain(x) for x in v.tolist()]
         if isinstance(v, complex):
             return [v.real, v.imag]
-        if isinstance(v, dict):
-            return {k: plain(x) for k, x in v.items()}
         if isinstance(v, (list, tuple)):
             return [plain(x) for x in v]
         return v
