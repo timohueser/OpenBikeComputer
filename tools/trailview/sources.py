@@ -1016,15 +1016,23 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
     positions(out, hashlib.sha256(",".join(map(str, ids)).encode()).hexdigest())
     vanished = []
 
+    def query(form):
+        try:
+            return arcgis(get(f"{url}/query", data=form | {"f": "geojson"}, check=arcgis))["features"]
+        except Refused:
+            # Ozols fails to write some polygons as GeoJSON, but writes them as Esri JSON.
+            found = arcgis(get(f"{url}/query", data=form | {"f": "json"}, check=arcgis))["features"]
+            return [{"type": "Feature", "properties": feature["attributes"], "geometry": esri_polygon(feature.get("geometry"))}
+                    for feature in found]
+
     def batch(i):
         target = out / f"features-{i // FEATURE_BATCH:05}.geojson"
         if target.exists():
             return
         features, wanted = [], ids[i:i + FEATURE_BATCH]
         while wanted:
-            found = arcgis(get(f"{url}/query", data={
-                "objectIds": ",".join(map(str, wanted)), "outFields": f"{key},{entry['field']}", "outSR": 4326,
-                "geometryPrecision": 6, "maxAllowableOffset": f"{tolerance:.8f}", "f": "geojson"}, check=arcgis))["features"]
+            found = query({"objectIds": ",".join(map(str, wanted)), "outFields": f"{key},{entry['field']}",
+                           "outSR": 4326, "geometryPrecision": 6, "maxAllowableOffset": f"{tolerance:.8f}"})
             got = {feature["properties"][key] for feature in found} & set(wanted)
             if not got:
                 vanished.extend(wanted)
@@ -1039,6 +1047,20 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
         list(pool.map(batch, range(0, len(ids), FEATURE_BATCH)))
     if vanished:
         print(f"{url}: {len(vanished)} ids are gone since the capture listed them", file=sys.stderr, flush=True)
+
+
+def esri_polygon(geometry):
+    """The GeoJSON polygon of an Esri polygon, or None: its clockwise rings bound it, the others are
+    holes. A thinned ring can cross itself, so each is made valid first."""
+    import shapely
+    from shapely.geometry import mapping
+
+    rings = [ring for ring in (geometry or {}).get("rings", []) if len(ring) >= 4]
+    clockwise = lambda ring: sum(x0 * y1 - x1 * y0 for (x0, y0, *_), (x1, y1, *_) in zip(ring, ring[1:])) < 0
+    union = lambda kept: shapely.union_all([shapely.make_valid(shapely.Polygon(ring)) for ring in kept])
+    shape = shapely.difference(union(filter(clockwise, rings)), union(itertools.filterfalse(clockwise, rings)))
+    polygons = [part for part in shapely.get_parts(shape) if isinstance(part, shapely.Polygon) and not part.is_empty]
+    return mapping(shapely.MultiPolygon(polygons)) if polygons else None
 
 
 def fetch_archive(archive, work, entry, bounds, out, tolerance):

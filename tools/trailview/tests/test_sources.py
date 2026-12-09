@@ -511,6 +511,29 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual(pages["features-00002.geojson"], list(range(401, 451)), "without the vanished id")
         self.assertEqual([ids[0] for ids in asked], [1, 151, 401, 999], "the kept page is not asked again")
 
+    def test_an_arcgis_batch_that_the_service_cannot_write_as_geojson_comes_as_esri_json(self):
+        def service(params):
+            if "returnIdsOnly" in params:
+                return json.dumps({"objectIdFieldName": "OBJECTID", "objectIds": [7]}).encode()
+            if params["f"] == "geojson":
+                return b'{"error": {"code": 400, "message": "Failed to execute query."}}'
+            # A clockwise square of 4 with a counter-clockwise hole of 1.
+            # A self-crossing ring, as thinning can make one, is kept as what it bounds.
+            rings = [[[0, 0], [0, 2], [2, 2], [2, 0], [0, 0]], [[0.5, 0.5], [1, 0.5], [1, 1], [0.5, 1], [0.5, 0.5]],
+                     [[3, 0], [3, 2], [4, 0], [4, 1], [3, 0]]]
+            return json.dumps({"features": [{"attributes": {"OBJECTID": 7, "LITHO1": "calcare"}, "geometry": {"rings": rings}}]}).encode()
+
+        import shapely.geometry
+
+        entry = sources.entry_of("geology-it", GROUND)
+        network, wait = playing(service)
+        with tempfile.TemporaryDirectory() as tmp, network, wait:
+            sources.fetch_features("https://arcgis.example.org/0", entry, [0, 0, 2, 2], Path(tmp), 1e-5,
+                                   sources.Legend(entry["legend"], L))
+            feature, = json.loads((Path(tmp) / "features-00000.geojson").read_text())["features"]
+        self.assertEqual(feature["properties"], {"OBJECTID": 7, "LITHO1": "calcare"})
+        self.assertAlmostEqual(shapely.geometry.shape(feature["geometry"]).area, 3.75 + 5 / 6)
+
     def test_an_arcgis_error_with_a_4xx_code_fails_at_once(self):
         calls = []
 
