@@ -72,7 +72,9 @@ fn erode_hash(c: vec2i, seed: u32) -> f32 {
 // the ground's rise per metre east and south, `rock` how far the ground is steep rock. A size's gullies are spaced 16
 // texels of its level, as far as its mesh can draw; each is one thing in the world, the same from every level that
 // holds it. A size cuts its gullies as far below the stored ground as its ribs stand above it, so the wall keeps its
-// place, and a coarser page that lacks the size holds its mean.
+// place, and a coarser page that lacks the size holds its mean. A size moves the ground at most half its depth on the
+// steepest slope up or down: `reliefReach` of pages.ts widens a page's range of heights by that (EROSION holds the
+// constants).
 fn eroded(u: vec2i, h: f32, grad: vec2f, rock: f32, level: u32) -> f32 {
     let steep = min(length(grad), RELIEF_STEEPEST);
     // The depth of a gully as a share of its spacing here.
