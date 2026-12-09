@@ -2,8 +2,9 @@
 
 The board comes from its KiCad file (`hardware/projects/OBC_PCB`): the outline with its slots,
 the ground copper, the antenna copper and the four large metal parts as blocks. All copper
-layers of the board are poured with the same shape around the antennas, so the ground is one
-block of metal from the back up to layer 2, with the front pour as a sheet above it.
+layers of the board are poured with the same shape around the antennas and joined by vias, so
+the ground is one block of metal: from the back up to layer 2, and on up to the front where the
+front layer is poured.
 
 Each antenna is built like its reference case, so that the two can be compared:
 
@@ -60,8 +61,9 @@ def bare_board(csx, pcb, f_ref, no_ground=()):
     ground = csx.AddMetal("ground")
     for shape in pcb.fills("In1.Cu"):
         common.slab(ground, shape, BACK, LAYER_2)
+    # A front pour that only lay over layer 2 would be a resonator of its own.
     for shape in pcb.fills("F.Cu"):
-        common.sheet(ground, shape, FRONT)
+        common.slab(ground, shape, LAYER_2, FRONT)
     for x0, y0, x1, y1 in no_ground:
         fr4.AddBox([x0, y0, BACK], [x1, y1, FRONT], priority=20)
     x0, y0, x1, y1 = bounds(pcb.outline)

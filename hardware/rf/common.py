@@ -71,10 +71,10 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
     bound that area, and each antenna edge sits a third into its cell, which is where the solver
     sees a sheet edge. The solver finds the edges of the boxes of `antenna_metal`; a model of
     polygons passes None and the lines of `edge_lines` in `fine_lines`. The z lines there are
-    exactly `fine_lines[2]`. Across the rest of the
-    model (`hull_lines`), cells up to `mid`. In the free space around it, cells up to a 15th of
-    the shortest wave. The free space is a quarter of the longest wave deep; the absorbing layer
-    of 8 cells comes on top, because inside the near field it would load the antenna."""
+    exactly `fine_lines[2]`. Across the rest of the model (`hull_lines`), cells up to `mid`. In
+    the free space around it, cells up to a 15th of the shortest wave. The free space is a
+    quarter of the longest wave deep; the absorbing layer of 8 cells comes on top, because
+    inside the near field it would load the antenna."""
     grid = csx.GetGrid()
     coarse = C0 / f_hi / 1e-3 / 15
     air = C0 / f_lo / 1e-3 / 4 + 8 * coarse
@@ -138,9 +138,8 @@ def run(build, count, freqs, driven=None, radiated_hz=None):
     grid = fdtd.GetCSX().GetGrid()
     radiated = {}
     if fields:
-        # Power per solid angle, summed over the sphere: the rows at the poles count half.
+        # Power per solid angle, summed over the sphere.
         weight = np.sin(np.radians(THETA)) * np.radians(THETA[1]) * np.radians(PHI[1])
-        weight[[0, -1]] /= 2
         fields = np.array(fields)
         radiated = {"radiated_hz": np.array(radiated_hz),
                     "radiated": Z0 / FREE_SPACE * np.einsum("kfctp,lfctp,t->fkl", fields.conj(), fields, weight)}
