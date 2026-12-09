@@ -378,11 +378,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bounds", type=geo.bounds, required=True)
     parser.add_argument("--source", required=True, help="the id of the ground source")
+    parser.add_argument("--entry", type=int, help="the position of the source's entry, the material's entries first")
     parser.add_argument("--fetch", type=Path, required=True, help="write the capture of the source here")
     parser.add_argument("--archive", type=Path, help="the zip in the archive of an archive-features source")
     parser.add_argument("--work", type=Path, help="unpack the zip here")
     args = parser.parse_args()
-    sources.fetch(args.source, args.bounds, args.fetch, MATERIAL_ZOOM, archive=args.archive, work=args.work)
+    sources.fetch(args.source, args.bounds, args.fetch, MATERIAL_ZOOM, archive=args.archive, work=args.work, index=args.entry)
 
 
 if __name__ == "__main__":
