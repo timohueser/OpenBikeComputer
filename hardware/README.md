@@ -7,7 +7,8 @@ design is done by hand; an agent changes `bom.py` and the docs, not the boards.
 The firmware pin map is not here. It is in `firmware/obc-fw-nrf54l/src/board.rs`, and it follows
 the nRF54LM20 development kit, not the main board. The pins must be ported before the firmware
 runs on `OBC_PCB`; the [main board README](projects/OBC_PCB/README.md) has the GPIO map of the
-board. Enclosure CAD is not in the repository yet.
+board. The enclosure is designed in Fusion, outside the repository; `enclosure/export/` holds an
+export of the device model.
 
 ## Where to start
 
@@ -19,6 +20,7 @@ board. Enclosure CAD is not in the repository yet.
 | `projects/OBC_Fit_Test/` | A fit-test schematic with no layout. |
 | `libraries/` | `obc.kicad_sym`, `obc.pretty/` and `3dmodels/` ([README](libraries/3dmodels/README.md): units, origin, source of each model). |
 | `bom.py` | The combined parts list of the main board and the USB board. |
+| `enclosure/export/` | The device model out of Fusion: housing, display, battery and mount as STEP and STL. Its [README](enclosure/export/README.md) has the coordinate system and the open points. Fusion is the master; nobody edits the files. |
 
 `OBC_PCB`, `USB_Baseboard` and `USB_Flex` each hold a PDF of their schematic, named after the
 project, for readers without KiCad; after a schematic change, re-export it with
