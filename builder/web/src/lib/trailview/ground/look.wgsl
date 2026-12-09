@@ -565,8 +565,8 @@ fn coarse_at(g: Ground) -> vec3f {
 }
 
 // The rock's colour at the ground's point, in one read of its page and without a branch, which a wall would pay on
-// each pixel: within a coarse texel of a page's border it is that of the border, and ground that no page holds has
-// its own colour for rock.
+// each pixel: within a coarse texel of a page's border it is that of the border, and ground that no page holds is
+// grass, rock and all.
 fn stone_at(g: Ground) -> vec3f {
     let q = (g.p - 0.5 * f32(COARSE_STEP - 1)) / f32(COARSE_STEP);
     let stone = textureSampleLevel(relief_coarse, filtered, page_uv(g.page, q + 0.5, f32(COARSE_PAGE)), page_layer(g.page) * COARSE_PLANES + 1, 0.0).rgb;

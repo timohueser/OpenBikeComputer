@@ -86,27 +86,23 @@ fn coarse_of(job: Job, u: vec2i) -> vec2f {
     return level_normal(lod_space(vec2f(u - surface.anchor)), coarse).xy * 0.5 + 0.5;
 }
 
-// The whole units at the centre of coarse texel c of a job's page.
-fn coarse_unit(job: Job, c: vec2i) -> vec2i {
-    return (job.texel + COARSE_STEP * c + COARSE_STEP / 2) << vec2u(22u - job.level);
-}
-
-// Coarse texels each way whose rock a coarse texel blends, and the texels of height at which one counts 1 / e.
+// Coarse texels each way whose rock a coarse texel blends, and the height in the page's texels at which one counts 1 / e.
 const STONE_REACH: i32 = 2;
 const STONE_LEVEL: f32 = 1.2;
 
-// The rock colour of coarse texel c: the mean of the lithologies' colours about it within its page, each by how near
-// it lies and how near its height. The lithologies are squares of a map, and a border of theirs that runs straight
-// on the map climbs and falls with each rib of a wall; blended along the height it runs level.
+// The rock colour of coarse texel c: the mean of the lithologies' colours about it within its page, each coarse texel
+// by its first texel, by how near it lies and how near its height. The lithologies are squares of a map, and a border
+// of theirs that runs straight on the map climbs and falls with each rib of a wall; blended along the height it runs
+// level.
 fn stone_of(job: Job, page: i32, layer: i32, c: vec2i) -> vec3f {
-    let own = units_height(coarse_unit(job, c), job.level);
+    let own = height_at(job.level, job.texel + COARSE_STEP * c);
     var sum = vec4f(0.0);
     for (var dy = -STONE_REACH; dy <= STONE_REACH; dy++) {
         for (var dx = -STONE_REACH; dx <= STONE_REACH; dx++) {
             let d = vec2i(dx, dy);
-            let near = clamp(c + d, vec2i(0), vec2i(COARSE_PAGE - 1));
-            let cell = textureLoad(cells, in_page(page, COARSE_STEP * near), layer, 0);
-            let h = units_height(coarse_unit(job, near), job.level);
+            let near = COARSE_STEP * clamp(c + d, vec2i(0), vec2i(COARSE_PAGE - 1));
+            let cell = textureLoad(cells, in_page(page, near), layer, 0);
+            let h = height_at(job.level, job.texel + near);
             let rise = select(0.0, (h - own) / (STONE_LEVEL * job.metres), known(h) && known(own));
             let by = f32(STONE_REACH + 1) - abs(vec2f(d));
             sum += by.x * by.y * exp(-rise * rise) * vec4f(rule(cell.b, slot_lithologies() + i32(cell.g)).rgb, 1.0);
@@ -155,7 +151,7 @@ fn ground_main(@builtin(global_invocation_id) id: vec3u) {
     atomicOr(&open_out[id.z * 16384u + id.y * 64u + id.x / 4u], u32(round(open * 255.0)) << (8u * (id.x % 4u)));
     // The first lanes also make the coarse relief, one texel each at the centre of its texels.
     if (all(c < vec2i(COARSE_PAGE))) {
-        let coarse = coarse_of(job, coarse_unit(job, c));
+        let coarse = coarse_of(job, (job.texel + COARSE_STEP * c + COARSE_STEP / 2) << vec2u(22u - job.level));
         textureStore(coarse_out, in_coarse(page, c), COARSE_PLANES * layer, vec4f(clamp(coarse, vec2f(0.0), vec2f(1.0)), 0.0, 0.0));
         textureStore(coarse_out, in_coarse(page, c), COARSE_PLANES * layer + 1, vec4f(sqrt(stone_of(job, page, layer, c)), 0.0));
     }
