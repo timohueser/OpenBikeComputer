@@ -30,8 +30,6 @@ const MIRROR_BYTES = 96;
  */
 const KINDS = ['lakes', 'seas', 'areas', 'ribbons'] as const;
 type Kind = (typeof KINDS)[number];
-/** The kinds that draw before the terrain. */
-export const OPAQUE: readonly Kind[] = ['lakes', 'seas', 'areas'];
 
 /** The last frame that drew, for the mirror image of the land: its view projection without its jitter, and the eye minus its eye in metres. */
 export interface LastPicture { viewProj: ArrayLike<number>; moved: [number, number, number] }
