@@ -1,6 +1,6 @@
 // Per ground page compute: when a page arrives, the ground parameters of each texel through its
-// region's rules; when it arrives and when its heights change, the relief of each texel and the
-// horizons. look.wgsl reads them filtered, so a pixel never runs the rules nor marches.
+// region's rules; when it arrives and when its heights change, the relief of each texel, the rock's
+// colour and the horizons. look.wgsl reads them filtered, so a pixel never runs the rules nor marches.
 // #include look.wgsl
 
 struct Job {
@@ -86,6 +86,35 @@ fn coarse_of(job: Job, u: vec2i) -> vec2f {
     return level_normal(lod_space(vec2f(u - surface.anchor)), coarse).xy * 0.5 + 0.5;
 }
 
+// The whole units at the centre of coarse texel c of a job's page.
+fn coarse_unit(job: Job, c: vec2i) -> vec2i {
+    return (job.texel + COARSE_STEP * c + COARSE_STEP / 2) << vec2u(22u - job.level);
+}
+
+// Coarse texels each way whose rock a coarse texel blends, and the texels of height at which one counts 1 / e.
+const STONE_REACH: i32 = 2;
+const STONE_LEVEL: f32 = 1.2;
+
+// The rock colour of coarse texel c: the mean of the lithologies' colours about it within its page, each by how near
+// it lies and how near its height. The lithologies are squares of a map, and a border of theirs that runs straight
+// on the map climbs and falls with each rib of a wall; blended along the height it runs level.
+fn stone_of(job: Job, page: i32, layer: i32, c: vec2i) -> vec3f {
+    let own = units_height(coarse_unit(job, c), job.level);
+    var sum = vec4f(0.0);
+    for (var dy = -STONE_REACH; dy <= STONE_REACH; dy++) {
+        for (var dx = -STONE_REACH; dx <= STONE_REACH; dx++) {
+            let d = vec2i(dx, dy);
+            let near = clamp(c + d, vec2i(0), vec2i(COARSE_PAGE - 1));
+            let cell = textureLoad(cells, in_page(page, COARSE_STEP * near), layer, 0);
+            let h = units_height(coarse_unit(job, near), job.level);
+            let rise = select(0.0, (h - own) / (STONE_LEVEL * job.metres), known(h) && known(own));
+            let by = f32(STONE_REACH + 1) - abs(vec2f(d));
+            sum += by.x * by.y * exp(-rise * rise) * vec4f(rule(cell.b, slot_lithologies() + i32(cell.g)).rgb, 1.0);
+        }
+    }
+    return sum.rgb / sum.a;
+}
+
 // The water meshes draw the water. So a texel that the ground layers call water, or where the satellite
 // saw water, takes the ground of a dry texel on one of 8 rays within 16 texels of its page, and no blue
 // of the layers climbs a shore. The satellite's snow mark is not water: snow has a low NDVI too.
@@ -126,8 +155,9 @@ fn ground_main(@builtin(global_invocation_id) id: vec3u) {
     atomicOr(&open_out[id.z * 16384u + id.y * 64u + id.x / 4u], u32(round(open * 255.0)) << (8u * (id.x % 4u)));
     // The first lanes also make the coarse relief, one texel each at the centre of its texels.
     if (all(c < vec2i(COARSE_PAGE))) {
-        let coarse = coarse_of(job, (job.texel + COARSE_STEP * c + COARSE_STEP / 2) << vec2u(22u - job.level));
-        textureStore(coarse_out, in_coarse(page, c), layer, vec4f(clamp(coarse, vec2f(0.0), vec2f(1.0)), 0.0, 0.0));
+        let coarse = coarse_of(job, coarse_unit(job, c));
+        textureStore(coarse_out, in_coarse(page, c), COARSE_PLANES * layer, vec4f(clamp(coarse, vec2f(0.0), vec2f(1.0)), 0.0, 0.0));
+        textureStore(coarse_out, in_coarse(page, c), COARSE_PLANES * layer + 1, vec4f(sqrt(stone_of(job, page, layer, c)), 0.0));
     }
     if ((job.work & 2u) == 0u) {
         return;
