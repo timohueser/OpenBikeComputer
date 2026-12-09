@@ -1,0 +1,6 @@
+name = "TrailView rhodope: Midžor"
+kind = "box"
+# west, south, east, north
+box = [22.34, 43.14, 22.98, 43.58]
+countries = ["RS", "BG"]
+time_zone = "Europe/Belgrade"

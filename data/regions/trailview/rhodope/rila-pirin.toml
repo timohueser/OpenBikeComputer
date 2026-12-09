@@ -1,0 +1,6 @@
+name = "TrailView rhodope: Rila and Pirin"
+kind = "box"
+# west, south, east, north
+box = [23.04, 41.66, 23.68, 42.24]
+countries = ["BG"]
+time_zone = "Europe/Sofia"

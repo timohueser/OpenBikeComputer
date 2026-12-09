@@ -1,0 +1,6 @@
+name = "TrailView po: Lucedio"
+kind = "box"
+# west, south, east, north
+box = [7.98, 45.08, 8.54, 45.48]
+countries = ["IT"]
+time_zone = "Europe/Rome"
