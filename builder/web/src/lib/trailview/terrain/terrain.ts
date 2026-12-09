@@ -16,7 +16,7 @@ import { featureTile, NEAR, profileTable, STAMP_WORDS, waterAt } from './bins';
 import { CALM, cdlod, COARSEST, distances, EYE_M, FINEST, GRID, key, MAP, NEAR_M, select, size, type Node, type Rule } from './lod';
 import { ARRIVALS, copies, MODE, NO_LIMIT, Pages, type Kind, type Page, type Stamp, type Work } from './pages';
 import { Stamps, type BakedNodes, type FeatureTiles } from './stamps';
-import { OPAQUE, Water, type LastPicture } from './water';
+import { Water, type LastPicture } from './water';
 import { Plan } from '../plan/plan';
 import { CELL_LEVEL, cellOf, MODEL_ROW, nearCells, Records, type RecordsStats } from './model';
 import { strokePipelines, Strokes, type StrokeJob } from './strokes';
@@ -723,11 +723,16 @@ export class Terrain {
         if (!r || !this.nodes.length) return;
         const { detailed, holed } = this;
         // Before the terrain: the terrain that they hide fails the depth test, also on a GPU without
-        // hidden-surface removal, where the draw order decides what early-Z rejects. The ribbons blend
+        // hidden-surface removal, where the draw order decides what early-Z rejects. The structures and
+        // the pieces that fade (CUT) can discard: a GPU shades each of their pixels that passes the
+        // depth test, and with hidden-surface removal also the water drawn before them under them. So
+        // the lakes and the seas, whose beds lie under the pieces near a shore, come first, and the
+        // river areas, which bridges and the pieces cross in a town, after them. The ribbons blend
         // over the terrain.
+        if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['lakes', 'seas']);
         if (!owned) this.structures.draw(pass, r.surfaceGroup, ground, r.featureGroup);
         this.pieces.draw(pass, r.surfaceGroup, ground, r.featureGroup);
-        if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, OPAQUE);
+        if (!owned) this.water.draw(pass, r.surfaceGroup, ground, r.featureGroup, ['areas']);
         pass.setBindGroup(0, r.meshGroup);
         pass.setBindGroup(1, r.surfaceGroup);
         pass.setBindGroup(2, ground);
