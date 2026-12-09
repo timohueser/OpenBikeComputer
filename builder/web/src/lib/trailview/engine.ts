@@ -51,8 +51,6 @@ import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
 const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'faces'];
 /** Metres to a view that is at another place. */
 const NEW_PLACE = 1000;
-/** The water mirrors the last picture while the eye moved less than this many metres since: after a longer step the picture shows other land. */
-const MIRROR_REACH = 60;
 /** A step of the footing this small no longer moves the view about the eye: `eyeReady` counts it as settled. */
 const SETTLED_M = 0.02;
 /** The longest that the other loads wait for the tiles under the eye: a tile that hangs must not hold the view back until its request times out. */
@@ -761,10 +759,9 @@ export class TrailView {
             gpu.device.queue.writeBuffer(uniform, 0, this.uniforms(eye, jittered(viewProj, ndc), pixel, light));
             const near = this.regionLook(eye);
             gpu.device.queue.writeBuffer(this.gpuState.look, 0, this.look(eye, near, lights, aspect, ndc, scale, step?.sample ?? 0));
-            // The last picture shows this view unless the targets are new or the eye jumped.
+            // The last picture shows this view from where the eye was, however fast it flies, unless the targets are new; a view at a new place forgets it.
             const was = this.lastFrame?.version === targets.version ? this.lastFrame : undefined;
-            const since: [number, number, number] = was ? [eye.east - was.eye[0], eye.north - was.eye[1], eye.z - was.eye[2]] : [0, 0, 0];
-            this.terrain.mirror(targets, was && Math.hypot(...since) < MIRROR_REACH ? { viewProj: was.plain, moved: since } : undefined);
+            this.terrain.mirror(targets, was && { viewProj: was.plain, moved: [eye.east - was.eye[0], eye.north - was.eye[1], eye.z - was.eye[2]] });
             const { cover } = near.weather, night = lightAt(lights.sunAltitude).night;
             this.sky.write(gpu, {
                 stars: lights.stars, moon: lights.drawnMoon, moonRadius: lights.moonRadius, moonAir: lights.moonAir, moonLight: lights.share > 0,
