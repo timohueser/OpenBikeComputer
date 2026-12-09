@@ -50,7 +50,7 @@ interface Resources {
     gpu: Gpu;
     cells: GPUTexture;
     cache: GPUTexture;
-    /** The relief: each texel's own openness, and the coarse normal and openness, a texel per COARSE_STEP × COARSE_STEP. */
+    /** The relief: each texel's own openness, and the coarse normal, a texel per COARSE_STEP × COARSE_STEP. */
     openness: GPUTexture;
     coarse: GPUTexture;
     /** The openness of a frame's jobs, a byte per texel, before its copy into `openness`. */
