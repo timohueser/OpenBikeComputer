@@ -149,11 +149,18 @@ fn fragment_main(in: Fragment) -> @location(0) vec4f {
         return vec4f(vec3f(0.25 + 0.5 * light / 1.3), 1.0);
     }
     if (frame.debug == 4u) {
-        // Red where the pixel lies 5 cm off every triangle of drawnHeight's mesh at its point, or 5 cm above
-        // drawnHeight; grey elsewhere. A lower layer of a fold shows at its edge (mesh_layers). The rounding of
-        // the float32 position about the eye grows with the distance, so a far pixel on a steep slope can show red.
-        let layers = mesh_layers(in.s, true, in.h);
-        let fault = !(abs(layers.y - in.h) < 0.05) || in.h - layers.x > 0.05;
+        // Red where drawnHeight leaves the drawn picture by 5 cm, grey elsewhere. At the edge of a fold of the
+        // snapped mesh a ray at a slant meets a lower layer first: a pixel under drawnHeight is grey where the
+        // ray toward the eye, at the height of drawnHeight, has left the layer of drawnHeight. The rounding of the
+        // float32 position about the eye grows with the distance, so a far pixel on a steep slope can show red.
+        var h = vec2f(0.0);
+        var at = in.s;
+        for (var i = 0; i < 2; i++) {
+            h[i] = drawn_height(at);
+            at = in.s * (1.0 - (h[0] - in.h) / (frame.eye - in.h));
+        }
+        let above = h[0] - in.h;
+        let fault = !(abs(above) < 0.05) && !(above > 0.0 && frame.eye > h[0] && h[1] < h[0] - 0.05);
         return select(vec4f(vec3f(0.25 + 0.5 * light / 1.3), 1.0), vec4f(1.0, 0.0, 0.0, 1.0), fault);
     }
     return vec4f(mask_view(in.s, vec3f(0.25 + 0.5 * light / 1.3)), 1.0);

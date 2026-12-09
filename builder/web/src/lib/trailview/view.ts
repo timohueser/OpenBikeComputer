@@ -5,7 +5,7 @@ import type { Tier } from './budget';
 export const WEATHERS = ['sunny', 'cloudy', 'rainy'] as const;
 /**
  * The false-colour views of the terrain shader, in the order of its `debug` switch. `cracks` clears to
- * red; `surface` paints red where drawnHeight leaves the mesh. The ground views key the material,
+ * red; `surface` paints red where drawnHeight leaves the drawn picture. The ground views key the material,
  * lithology and region codes, and show the snow on the date; `mask` draws the features of the mask flat.
  * `owned` draws the meshes green and the terrain red, blue where the mesh owns the point: a fault.
  */

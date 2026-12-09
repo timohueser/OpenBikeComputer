@@ -100,7 +100,7 @@ fn grid_vertex_by(u: vec2i, level: u32, own: bool, coarser: bool) -> Vertex {
 }
 
 // The drawn height at a point of LOD space: the highest mesh triangle that holds it, with the vertices,
-// the morph and the split of the mesh. NONE where a vertex of the triangle knows no height.
+// the morph and the split of the mesh. NONE where a vertex of each such triangle knows no height.
 fn drawn_height(s: vec2f) -> f32 {
     return mesh_height(s, true);
 }
@@ -112,11 +112,6 @@ fn plain_height(s: vec2f) -> f32 {
 }
 
 fn mesh_height(s: vec2f, snapping: bool) -> f32 {
-    return mesh_layers(s, snapping, 0.0).x;
-}
-
-// x the height of mesh_height, y the height of the triangle holding `s` that lies nearest `want`.
-fn mesh_layers(s: vec2f, snapping: bool, want: f32) -> vec2f {
     let level = drawn_level(s);
     let cell = 1 << (24u - level);
     let block = 2 * cell;
@@ -131,18 +126,15 @@ fn mesh_layers(s: vec2f, snapping: bool, want: f32) -> vec2f {
     let corner = (vec2i(floor(at)) - select(vec2i(0), vec2i(1), snapped)) * block - low;
     // The triangles that hold the point by the vertices' places, then the heights of their vertices only.
     // Where the snap folds the mesh, several hold it; the nodes near the eye draw both faces, so the eye
-    // above sees the highest; at the edge of a fold, where the highest ends within a few cm, a ray
-    // from the side meets a lower one first. Where rounding leaves the point in none, the nearest holds it.
+    // above sees the highest. Where rounding leaves the point in none, the nearest holds it.
     var places: array<vec2f, 49>;
     for (var i = 0; i < n * n; i++) {
         places[i] = vertex_place(corner + vec2i(i % n, i / n) * cell, level, snapping).at;
     }
-    var top = NONE;
-    var layer = NONE;
-    var held = false;
+    var held: array<vec3i, HELD>;
+    var w: array<vec3f, HELD>;
+    var count = 0;
     var best = -1e30;
-    var nearest = vec3i(0);
-    var w = vec3f(0.0);
     for (var i = 0; i < (n - 1) * (n - 1); i++) {
         let a = i % (n - 1) + n * (i / (n - 1));
         // The two triangles of a cell, as the index buffer splits it.
@@ -150,36 +142,34 @@ fn mesh_layers(s: vec2f, snapping: bool, want: f32) -> vec2f {
             let p = select(vec3i(a, a + n, a + 1), vec3i(a + 1, a + n, a + n + 1), t == 1);
             let weight = weights(s, places[p.x], places[p.y], places[p.z]);
             let least = min(weight.x, min(weight.y, weight.z));
-            if (least >= 0.0) {
-                held = true;
-                let h = triangle_height(p, weight, corner, n, cell, level, snapping);
-                top = max(top, h);
-                layer = select(layer, h, abs(h - want) < abs(layer - want));
-            } else if (least > best) {
+            if (least >= 0.0 && count < HELD) {
+                held[count] = p;
+                w[count] = weight;
+                count++;
+            } else if (count == 0 && least > best) {
                 best = least;
-                nearest = p;
-                w = weight;
+                held[0] = p;
+                w[0] = weight;
             }
         }
     }
-    if (held) {
-        return vec2f(top, layer);
+    // One read of the heights in the code: Metal copies a function into each of its call sites.
+    var top = NONE;
+    for (var k = 0; k < max(count, 1); k++) {
+        var h = vec3f(0.0);
+        for (var v = 0; v < 3; v++) {
+            let u = corner + vec2i(held[k][v] % n, held[k][v] / n) * cell;
+            h[v] = place_height(vertex_place(u, level, snapping), level);
+        }
+        if (known(h.x) && known(h.y) && known(h.z)) {
+            top = max(top, dot(w[k], h));
+        }
     }
-    return vec2f(triangle_height(nearest, w, corner, n, cell, level, snapping));
+    return top;
 }
 
-// The height at weights `w` of the triangle of mesh_height's window whose vertices are `p`; NONE where a vertex knows no height.
-fn triangle_height(p: vec3i, w: vec3f, corner: vec2i, n: i32, cell: i32, level: u32, snapping: bool) -> f32 {
-    var h = vec3f(0.0);
-    for (var k = 0; k < 3; k++) {
-        let u = corner + vec2i(p[k] % n, p[k] / n) * cell;
-        h[k] = place_height(vertex_place(u, level, snapping), level);
-    }
-    if (!(known(h.x) && known(h.y) && known(h.z))) {
-        return NONE;
-    }
-    return dot(w, h);
-}
+// The most triangles that mesh_height reads at a point: three layers of a fold, each on an edge of two.
+const HELD: i32 = 6;
 
 // A thing on the drawn surface nearer than this stands on the drawn height; a farther one on the
 // bilinear heights of the two levels that the mesh blends there, which meet the mesh within a pixel.
