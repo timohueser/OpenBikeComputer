@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import sources, tiles
+from . import colour, sources, tiles
 from .sources import Tile, mercator_m, spread
 from .. import planner_geo as geo, step_pool, step_request
 
@@ -34,10 +34,8 @@ BARREN, NO_DATA = 0x40, 0x80
 REGION_NO_DATA = 255
 # Ground tiles per batch of the workers.
 BATCH = 256
-# Barren by the year's highest NDVI: softly from 0.35 down to 0.15, as the prototype shader's ramp; the
-# barren bit below the middle.
-BARREN_RAMP = (0.15, 0.35)
-BARREN_NDVI = sum(BARREN_RAMP) / 2
+# The barren bit: below the middle of the barren ramp.
+BARREN_NDVI = sum(colour.BARREN_RAMP) / 2
 # A texel outside every ecoregion takes the nearest within this reach, as a cliff top that the
 # simplified coast leaves in the sea; the search runs at FALLBACK_ZOOM, 0.4 km texels at 47° N.
 REACH_M = 25_000.0
@@ -50,9 +48,7 @@ PLACE_NO_DATA = 0xFFFF
 
 def barren_share(most):
     """The barren share × 255 of the year's highest NDVI codes; 0 where no quarter looked."""
-    from . import colour
-
-    share = np.where(most > 0, 1 - colour.smoothstep(*BARREN_RAMP, colour.ndvi(most)), 0)
+    share = np.where(most > 0, 1 - colour.smoothstep(*colour.BARREN_RAMP, colour.ndvi(most)), 0)
     return np.round(255 * share).astype(np.uint8)
 
 
@@ -74,18 +70,16 @@ def material_parent(children):
 class Material:
     """The material chain of `sources.chain` on one tile, then the barren bit. A texel is the material
     byte and the barren share. `colour` is the `colour.Prepared` of the satellite; `rock(z, x, y)` gives the
-    lithology under the tile."""
+    lithology under the tile, `heights(z, x, y)` the terrain's heights."""
 
-    def __init__(self, bounds, steps, colour, rock):
-        self.bounds, self.steps, self.colour, self.rock = bounds, steps, colour, rock
+    def __init__(self, bounds, steps, colour, rock, heights):
+        self.bounds, self.steps, self.colour, self.rock, self.heights = bounds, steps, colour, rock, heights
 
     def __call__(self, z, x, y):
-        from . import colour
-
         transform, texel = tiles.transform(z, x, y), tiles.texel_m(z, y)
         quarters = colour.quarters(self.colour, z, x, y)
         most = np.max([texels[..., 3] for texels in quarters.values()], axis=0)
-        tile = Tile(transform, texel, quarters, most, self.rock(z, x, y))
+        tile = Tile(transform, texel, quarters, most, self.rock(z, x, y), lambda: self.heights(z, x, y))
         material = np.zeros((tiles.TILE, tiles.TILE), np.uint8)
         for step in self.steps:
             material = step(material, tile)
@@ -125,6 +119,42 @@ class Coarse:
         zoom = min(z, self.top)
         body = self.reader.get(zoom, x >> (z - zoom), y >> (z - zoom))
         return np.zeros((tiles.TILE, tiles.TILE), np.uint8) if body is None else under(pixels(body)[..., 0], z - zoom, x, y)
+
+
+class Heights:
+    """The heights in metres of the grid of `planner/terrain` ({path: file}) under a material tile: NaN where a
+    texel has none, and None without a tile. A tile is in the deepest pack whose square holds it, under `13/` for
+    zoom 13 (`specs/planner-offline.md`). Where the grid has no tile of zoom 13, as north of 58.4° N, each texel
+    takes the height of the tile of zoom 12 under it."""
+
+    PACK = "maps/tiles/terrain/"
+
+    def __init__(self, files):
+        index = json.loads(Path(files["index.json"]).read_text())
+        self.packs = {name[len(self.PACK):-len(".pmtiles")]: files[f"objects/{entry['sha256']}"]
+                      for name, entry in index["files"].items() if name.startswith(self.PACK)}
+        self.open = {}
+
+    def tile(self, z, x, y):
+        from pmtiles.reader import MmapSource, Reader
+
+        prefix = "13/" if z >= 13 else ""
+        squares = (f"{prefix}{level}-{x >> (z - level)}-{y >> (z - level)}" for level in range(z, 8, -1))
+        pack = next((square for square in squares if square in self.packs), None)
+        if pack is None:
+            return None
+        if pack not in self.open:
+            self.open[pack] = Reader(MmapSource(open(self.packs[pack], "rb")))
+        return self.open[pack].get(z, x, y)
+
+    def __call__(self, z, x, y):
+        for levels in (0, 1):
+            body = self.tile(z - levels, x >> levels, y >> levels)
+            if body is not None:
+                rgba = under(pixels(body), levels, x, y).astype(np.float32)
+                # Terrarium: R × 256 + G + B / 256 − 32768 metres; an unknown height is transparent.
+                return np.where(rgba[..., 3] == 255, rgba[..., 0] * 256 + rgba[..., 1] + rgba[..., 2] / 256 - 32768, np.nan)
+        return None
 
 
 def area_of(where):
@@ -255,11 +285,10 @@ def step():
         if layer == "lithology":
             bake, top = Lithology(sources.chain("lithology", ground, vocabulary, files, bounds)), LITHOLOGY_ZOOM
         else:
-            from . import colour
-
             steps = sources.chain("material", ground, vocabulary, files, bounds, layers["planner/osm"]["osm.pbf"])
             rock = Coarse(layers["planner/trailview-lithology"]["lithology.pmtiles"])
-            bake, top = Material(bounds, steps, colour.Prepared(files("colour"), options["year"]), rock), MATERIAL_ZOOM
+            heights = Heights(layers["planner/terrain/grid"])
+            bake, top = Material(bounds, steps, colour.Prepared(files("colour"), options["year"]), rock, heights), MATERIAL_ZOOM
     bake_layer(layer, bake, top, bounds, output, {"layer": layer})
 
 
@@ -349,11 +378,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--bounds", type=geo.bounds, required=True)
     parser.add_argument("--source", required=True, help="the id of the ground source")
+    parser.add_argument("--entry", type=int, help="the position of the source's entry, the material's entries first")
     parser.add_argument("--fetch", type=Path, required=True, help="write the capture of the source here")
     parser.add_argument("--archive", type=Path, help="the zip in the archive of an archive-features source")
     parser.add_argument("--work", type=Path, help="unpack the zip here")
     args = parser.parse_args()
-    sources.fetch(args.source, args.bounds, args.fetch, MATERIAL_ZOOM, archive=args.archive, work=args.work)
+    sources.fetch(args.source, args.bounds, args.fetch, MATERIAL_ZOOM, archive=args.archive, work=args.work, index=args.entry)
 
 
 if __name__ == "__main__":
