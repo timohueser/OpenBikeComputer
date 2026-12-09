@@ -1022,7 +1022,7 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
         except Refused:
             # Ozols fails to write some polygons as GeoJSON, but writes them as Esri JSON.
             found = arcgis(get(f"{url}/query", data=form | {"f": "json"}, check=arcgis))["features"]
-            return [{"type": "Feature", "properties": feature["attributes"], "geometry": esri_polygon(feature["geometry"]["rings"])}
+            return [{"type": "Feature", "properties": feature["attributes"], "geometry": esri_polygon(feature.get("geometry"))}
                     for feature in found]
 
     def batch(i):
@@ -1049,16 +1049,18 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
         print(f"{url}: {len(vanished)} ids are gone since the capture listed them", file=sys.stderr, flush=True)
 
 
-def esri_polygon(rings):
-    """The GeoJSON geometry of the rings of an Esri polygon: the clockwise rings bound it, the others
-    are holes."""
+def esri_polygon(geometry):
+    """The GeoJSON polygon of an Esri polygon, or None: its clockwise rings bound it, the others are
+    holes. A thinned ring can cross itself, so each is made valid first."""
     import shapely
     from shapely.geometry import mapping
 
-    polygons = [shapely.Polygon(ring) for ring in rings]
-    outer = [polygon for polygon, ring in zip(polygons, rings) if not shapely.LinearRing(ring).is_ccw]
-    holes = [polygon for polygon, ring in zip(polygons, rings) if shapely.LinearRing(ring).is_ccw]
-    return mapping(shapely.difference(shapely.union_all(outer), shapely.union_all(holes)))
+    rings = [ring for ring in (geometry or {}).get("rings", []) if len(ring) >= 4]
+    clockwise = lambda ring: sum(x0 * y1 - x1 * y0 for (x0, y0, *_), (x1, y1, *_) in zip(ring, ring[1:])) < 0
+    union = lambda kept: shapely.union_all([shapely.make_valid(shapely.Polygon(ring)) for ring in kept])
+    shape = shapely.difference(union(filter(clockwise, rings)), union(itertools.filterfalse(clockwise, rings)))
+    polygons = [part for part in shapely.get_parts(shape) if isinstance(part, shapely.Polygon) and not part.is_empty]
+    return mapping(shapely.MultiPolygon(polygons)) if polygons else None
 
 
 def fetch_archive(archive, work, entry, bounds, out, tolerance):
