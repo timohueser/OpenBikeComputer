@@ -14,6 +14,7 @@ import itertools
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -53,13 +54,15 @@ UNITS_CHUNK = 50_000
 
 class Tile(NamedTuple):
     """A tile that a chain bakes: its EPSG:3857 transform and texel size in metres; for the material, the
-    quarters of the satellite, the year's highest NDVI codes and the lithology."""
+    quarters of the satellite, the year's highest NDVI codes, the lithology, and `heights()`, the heights of
+    the terrain in metres (NaN where it has none) or None without a terrain tile."""
 
     transform: object
     texel: float
     quarters: dict | None
     most: np.ndarray | None
     rock: np.ndarray | None
+    heights: object = None
 
 
 def mercator_m(lon, lat):
@@ -485,31 +488,112 @@ def municipal_boundary_li(files, scratch):
     return shapely.transform(shapely.union_all(shapely.make_valid(polygons)), to_tiles.transform, interleaved=False)
 
 
-def osm_polygons(path, legends):
-    """The OSM areas of the file that each legend names: one Polygons per legend."""
+def read_osm(path, legends, bounds, cliffs):
+    """What the OSM file holds within `bounds`: the areas that each legend names, one Polygons per
+    legend, and with `cliffs` the `natural=cliff` ways [(line in EPSG:3857, its `height` in metres or
+    None)]. One pass, as a pass indexes every node of the file; only what meets `bounds` is kept, as the
+    file is the extract of whole regions."""
     import osmium
     import shapely
 
-    found = [[] for _ in legends]
+    found, lines = [[] for _ in legends], []
+    box = shapely.box(*bounds)
+    # A cliff's face reaches tens of metres from its line, so a line just outside the box marks ground in it.
+    near = shapely.box(*np.add(bounds, [-0.01, -0.01, 0.01, 0.01]))
+    to_m = lambda xy: np.stack(mercator_m(xy[:, 0], xy[:, 1]), axis=-1)
     keys = sorted({key for legend in legends for tags, _ in legend.classes for key in tags})
     factory = osmium.geom.WKBFactory()
     # A store object has no file extension that names its format.
-    osm = osmium.io.File(str(path), "pbf")
-    for area in osmium.FileProcessor(osm).with_areas(osmium.filter.KeyFilter(*keys)).with_filter(
-            osmium.filter.EntityFilter(osmium.osm.AREA)):
-        tags = dict(area.tags)
+    osm = osmium.FileProcessor(osmium.io.File(str(path), "pbf")).with_locations()
+    if keys:
+        osm = osm.with_areas(osmium.filter.KeyFilter(*keys))
+    kinds = osmium.osm.AREA | osmium.osm.WAY if cliffs else osmium.osm.AREA
+    cliff = osmium.filter.TagFilter(("natural", "cliff")).enable_for(osmium.osm.WAY)
+    for item in osm.with_filter(osmium.filter.EntityFilter(kinds)).with_filter(cliff):
+        if item.is_way():
+            try:
+                points = [(node.lon, node.lat) for node in item.nodes]
+            except osmium.InvalidLocationError:
+                continue
+            if len(points) < 2 or not shapely.intersects(line := shapely.linestrings(points), near):
+                continue
+            height = re.match(r"\s*(\d+(?:\.\d+)?)\s*m?\s*$", item.tags.get("height", ""))
+            lines.append((shapely.transform(line, to_m), height and float(height[1])))
+            continue
+        tags = dict(item.tags)
         codes = [legend(tags) for legend in legends]
         if not any(codes):
             continue
         try:
-            geometry = shapely.from_wkb(factory.create_multipolygon(area))
+            geometry = shapely.from_wkb(factory.create_multipolygon(item))
         except RuntimeError:
             continue
-        geometry = shapely.transform(geometry, lambda xy: np.stack(mercator_m(xy[:, 0], xy[:, 1]), axis=-1))
+        if not shapely.intersects(geometry, box):
+            continue
+        geometry = shapely.transform(geometry, to_m)
         for code, out in zip(codes, found):
             if code:
                 out.append((geometry, code))
-    return [Polygons(polygons) for polygons in found]
+    return [Polygons(polygons) for polygons in found], lines
+
+
+class Bare:
+    """An entry with `bare`: its step changes a texel only where no look of the year sees plants there: an
+    NDVI at or above the top of the barren ramp. A mapped rock area is drawn coarser than its rock, and the steep
+    slope beside a cliff line may be under a closed canopy. A winter look in terrain shadow is no reading,
+    as for the colour: its red band reads next to nothing, so its NDVI is high on bare rock too. A look of
+    spring or summer counts however dark, as a closed canopy is dark too."""
+
+    def __init__(self, step):
+        self.step = step
+
+    def __call__(self, out, tile):
+        plants = np.zeros(out.shape, bool)
+        for q, look in tile.quarters.items():
+            sees = colour.ndvi(look[..., 3]) >= colour.BARREN_RAMP[1]
+            if q in colour.WINTER:
+                sees &= ((look[..., :3] / 255.0) ** 2.2).mean(axis=-1) >= colour.DARK
+            plants |= sees
+        return np.where(plants, out, self.step(out, tile))
+
+
+class CliffFace:
+    """The rule `cliff-face`: ground within `reach_m` of a cliff line, or within its height where it has
+    one, that the heights draw steeper than `steep_deg` takes `material` where the layer has a material
+    of `on`. A grid of heights smears a cliff over the texels on both sides of its line, and a mapper
+    draws the line at its top or along the coast at its foot, so the face is the steep ground on either
+    side."""
+
+    def __init__(self, entry, vocabulary, cliffs):
+        import shapely
+
+        self.code, self.on = vocabulary.material[entry["material"]], [vocabulary.material[name] for name in entry["on"]]
+        self.steep = math.tan(math.radians(entry["steep_deg"]))
+        self.lines = [line for line, _ in cliffs]
+        self.reach_m = np.array([min(entry["reach_m"], height or math.inf) for _, height in cliffs])
+        self.tree = shapely.STRtree(self.lines)
+
+    def __call__(self, out, tile):
+        import shapely
+        from rasterio.features import rasterize
+
+        t = tile.transform
+        units = t.a / tile.texel
+        x1, y0 = t.c + t.a * tiles.TILE, t.f + t.e * tiles.TILE
+        far = self.reach_m.max(initial=0) * units
+        found = self.tree.query(shapely.box(t.c - far, y0 - far, x1 + far, t.f + far))
+        heights = tile.heights() if len(found) else None
+        if heights is None:
+            return out
+        bands = [(shapely.buffer(self.lines[i], self.reach_m[i] * units), 1) for i in found]
+        near = rasterize(bands, out_shape=out.shape, transform=t, dtype=np.uint8)
+        rows, columns = np.gradient(heights, tile.texel)
+        with np.errstate(invalid="ignore"):
+            steep = np.hypot(rows, columns) >= self.steep
+        at = (near == 1) & steep & np.isin(out, self.on)
+        out = out.copy()
+        out[at] = self.code
+        return out
 
 
 def raster(paths, transform, size=tiles.TILE, dtype=np.uint8):
@@ -654,9 +738,11 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
     `TMPDIR`, which the engine removes when the step ends."""
     spec, codes = ground[layer], getattr(vocabulary, layer)
     fine, keep = refinements(spec["refines"], codes), [vocabulary.water] if layer == "material" else []
-    entries = [entry for entry in spec["sources"] if (osm if entry.get("protocol") == "osm" else files(entry["source"]) is not None)]
+    entries = [entry for entry in spec["sources"] if (osm if entry["source"] == "osm-planet" else files(entry["source"]) is not None)]
     on_osm = [Legend(entry["legend"], codes) for entry in entries if entry.get("protocol") == "osm"]
-    burnt = iter(osm_polygons(osm, on_osm) if on_osm else [])
+    cliffs = any(entry.get("rule") == "cliff-face" for entry in entries)
+    burnt, cliff_lines = read_osm(osm, on_osm, bounds, cliffs) if on_osm or cliffs else ([], [])
+    burnt = iter(burnt)
     steps, scratch = [], tempfile.mkdtemp(prefix="ground-")
     surveys = {}
     masks = {}
@@ -664,6 +750,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
     for index, entry in enumerate(entries):
         if entry.get("rule") == "satellite-heath":
             steps.append(Heath(entry, vocabulary))
+            continue
+        if entry.get("rule") == "cliff-face":
+            steps.append(bare(entry, CliffFace(entry, vocabulary, cliff_lines)))
             continue
         survey = entry.get("survey")
         surface = survey == "egt-surface" or (layer == "lithology" and any(name == "unknown" for _, name in entry["legend"]["classes"]))
@@ -774,12 +863,22 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             compatible = fine.copy()
             woody_or_open = ["forest", "mixed-forest", "needleleaf-forest", "broadleaf-forest", "grassland", "heath"]
             compatible[codes["scrub"], [codes[name] for name in woody_or_open]] = True
-        steps.append(Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0)))
+        steps.append(bare(entry, Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0))))
     return steps
 
 
-def entry_of(source, ground):
-    """The entry of `source` with a captured protocol."""
+def bare(entry, step):
+    return Bare(step) if entry.get("bare") else step
+
+
+def entry_of(source, ground, index=None):
+    """The entry of `source` with a captured protocol: the one at `index`, the material's entries
+    first, or else the first."""
+    if index is not None:
+        entry = (ground["material"]["sources"] + ground["lithology"]["sources"])[index]
+        if entry["source"] != source:
+            raise ValueError(f"entry {index} of {GROUND.name} is {entry['source']}, not {source}")
+        return entry
     for layer in ("material", "lithology"):
         for entry in ground[layer]["sources"]:
             if entry["source"] == source and (source in ("bare-ground-ax", "cadastre-hr", "mires-by", "glc-fcs30d-by") or entry.get("protocol") in CAPTURED):
@@ -787,14 +886,14 @@ def entry_of(source, ground):
     raise ValueError(f"{source} is no captured source of {GROUND.name}")
 
 
-def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
+def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None, index=None):
     """The capture of `source` over the bounds into `out`; an `archive-features` source reads the zip
     `archive` and unpacks it into `work`. Vector features are simplified by a quarter of a texel at the
     equator of `zoom`: less than a texel shows."""
     from .. import data_registry
 
     ground = ground or json.loads(GROUND.read_text())
-    entry = entry_of(source, ground)
+    entry = entry_of(source, ground, index)
     out.mkdir(parents=True, exist_ok=True)
     tolerance = 360 / ((1 << zoom) * tiles.TILE) / 4
     if source == "bare-ground-ax":
