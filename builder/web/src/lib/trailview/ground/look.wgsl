@@ -25,10 +25,10 @@
 // BEARINGS bearings clockwise from north, 4 per layer, as a share of HORIZON_TOP.
 @group(2) @binding(7) var horizons: texture_2d_array<f32>;
 // The relief, ground.wgsl: per texel its own openness; per COARSE_STEP × COARSE_STEP texels one texel,
-// the normal two levels coarser (xy as 0.5 + 0.5 n) and its openness.
+// the normal two levels coarser (xy as 0.5 + 0.5 n).
 @group(2) @binding(11) var relief_open: texture_2d_array<f32>;
 @group(2) @binding(12) var relief_coarse: texture_2d_array<f32>;
-// An openness is stored as its share of the way from OPEN_LOW to OPEN_LOW + OPEN_SPAN (openness of ground.wgsl).
+// An openness is stored as its share of the way from OPEN_LOW to OPEN_LOW + OPEN_SPAN (open_of of ground.wgsl).
 const OPEN_LOW: f32 = 0.15;
 const OPEN_SPAN: f32 = 1.225;
 
@@ -484,22 +484,22 @@ fn cache_read(level: u32, home: i32, base: vec2i, p: vec2f) -> array<vec4f, 4> {
     return out;
 }
 
-// The coarse relief at p, as cache_read: xy the coarse normal, z its openness.
-fn coarse_read(level: u32, home: i32, base: vec2i, p: vec2f) -> vec3f {
+// The coarse relief at p, as cache_read: the xy of the coarse normal.
+fn coarse_read(level: u32, home: i32, base: vec2i, p: vec2f) -> vec2f {
     let step = f32(COARSE_STEP);
     let q = (p - 0.5 * (step - 1.0)) / step;
     let c = vec2i(floor(q));
     if (all(c >= vec2i(0)) && all(c < vec2i(COARSE_PAGE - 1))) {
-        return textureSampleLevel(relief_coarse, filtered, page_uv(home, q + 0.5, f32(COARSE_PAGE)), page_layer(home), 0.0).rgb;
+        return textureSampleLevel(relief_coarse, filtered, page_uv(home, q + 0.5, f32(COARSE_PAGE)), page_layer(home), 0.0).rg;
     }
     let f = q - floor(q);
-    var out = vec3f(0.0);
+    var out = vec2f(0.0);
     for (var j = 0; j < 4; j++) {
         let o = vec2i(j & 1, j >> 1);
         // texel_at places page texels: the first of those of coarse texel c + o.
         let at = texel_at(level, home, base, COARSE_STEP * (c + o));
         let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-        out += w * textureLoad(relief_coarse, at.xy / COARSE_STEP, at.z, 0).rgb;
+        out += w * textureLoad(relief_coarse, at.xy / COARSE_STEP, at.z, 0).rg;
     }
     return out;
 }
@@ -554,18 +554,18 @@ fn ground_at(level: u32, s: vec2f, world: vec2f, footprint: f32) -> Ground {
     return g;
 }
 
-// The normal in render space and the openness of the ground two levels coarser, for cliffs.
-fn coarse_at(g: Ground) -> vec4f {
+// The normal in render space of the ground two levels coarser, for cliffs.
+fn coarse_at(g: Ground) -> vec3f {
     if (g.page < 0) {
-        return vec4f(0.0, 0.0, 1.0, 1.0);
+        return vec3f(0.0, 0.0, 1.0);
     }
     return coarse_texel(coarse_read(g.level, g.page, g.base, g.p));
 }
 
-// The coarse normal and openness of a texel of `relief_coarse`.
-fn coarse_texel(r: vec3f) -> vec4f {
-    let m = r.xy * 2.0 - 1.0;
-    return vec4f(render_normal(vec3f(m, sqrt(max(1.0 - dot(m, m), 1e-4)))), OPEN_LOW + OPEN_SPAN * r.z);
+// The coarse normal of a texel of `relief_coarse`.
+fn coarse_texel(r: vec2f) -> vec3f {
+    let m = r * 2.0 - 1.0;
+    return render_normal(vec3f(m, sqrt(max(1.0 - dot(m, m), 1e-4))));
 }
 
 // The z of the coarse normal at a point of a node of `level`, as coarse_at reads it for the ground there but for the
@@ -976,8 +976,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
         broad *= 1.0 - road.shaped * (1.0 - g.barren);
         // A face keeps its own normal: its relief is its light.
         let towards = select(max(skirt, road.bench), road.bench, rock_z >= 0.0);
-        n = normalize(mix(n, coarse.xyz, towards));
-        open = mix(open, coarse.w, towards);
+        n = normalize(mix(n, coarse, towards));
         // The coarse normal turns little from one texel to the next.
         spread *= 1.0 - towards;
     }
