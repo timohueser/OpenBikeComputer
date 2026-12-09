@@ -28,6 +28,7 @@
   "purple-willow": { "model": "hawthorn", "latin": "Salix purpurea", "leaf": "broadleaved", "cover": "shrub", "elevation": [-5, 700], "weight": 2 }
  },
  "ground": {
+  "grass": { "on": ["grass", "arable", "vineyard", "orchard", "olive-grove"] },
   "fern": {},
   "common-reed": { "on": ["wetland"], "height": [1.5, 2.5], "share": 0.4, "clumped": true },
   "perennial-glasswort": { "model": "garrigue", "latin": "Sarcocornia fruticosa", "on": ["wetland"], "height": [0.2, 0.5], "share": 0.4 }

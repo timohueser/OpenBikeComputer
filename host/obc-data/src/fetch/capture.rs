@@ -50,16 +50,19 @@ pub(crate) fn run(
         }
         id => {
             let ground = crate::ground::Ground::load(root)?;
-            let Some(entry) = ground.entry(id).filter(|entry| entry.per_box()) else {
+            // A source can have several entries, as one for the material and one for the lithology.
+            let mut entries =
+                ground.entries().enumerate().filter(|(_, entry)| entry.source == id && entry.per_box()).peekable();
+            if entries.peek().is_none() {
                 return Err(format!("source `{id}`: its kind of fetch has no fetcher yet"));
-            };
+            }
             let [bbox, digest] = values(request, ["bbox", "ground"])?;
             let bbox = parse_bbox(bbox)?;
-            if digest != entry.capture_digest() {
+            let Some((index, entry)) = entries.find(|(_, entry)| entry.capture_digest() == digest) else {
                 return Err(format!(
-                    "source `{id}`: `ground={digest}` is not the digest of its entry in data/trailview/ground.json, which changed since the plan"
+                    "source `{id}`: `ground={digest}` is the digest of no entry in data/trailview/ground.json, which changed since the plan"
                 ));
-            }
+            };
             let url = source.fetch.url.as_deref().unwrap_or_default();
             let held = archive.filter(|_| entry.archived()).and_then(|archive| archive.find(url));
             // Held while the program makes the copy.
@@ -92,6 +95,7 @@ pub(crate) fn run(
                         &format!("--bounds={bbox}"),
                         "--source",
                         id,
+                        &format!("--entry={index}"),
                         "--fetch",
                     ]);
                     command.arg(out);
