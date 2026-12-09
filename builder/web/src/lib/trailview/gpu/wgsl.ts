@@ -1,4 +1,5 @@
 import { include, reached } from './include';
+import { withRock } from './rock-mode';
 
 const SOURCES = import.meta.glob('../**/*.wgsl', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const composed = new Map<string, string>();
@@ -9,6 +10,6 @@ const composed = new Map<string, string>();
  */
 export function wgsl(path: string, swap: Record<string, string> = {}): string {
     const key = `${path} ${JSON.stringify(swap)}`;
-    if (!composed.has(key)) composed.set(key, reached(include(path, file => SOURCES[`../${swap[file] ?? file}`])));
+    if (!composed.has(key)) composed.set(key, withRock(reached(include(path, file => SOURCES[`../${swap[file] ?? file}`]))));
     return composed.get(key)!;
 }

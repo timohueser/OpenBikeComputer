@@ -1,4 +1,5 @@
 import type { Gpu } from '../gpu/device';
+import { ROCK_MODE } from '../gpu/rock-mode';
 
 /** What the rock faces' shaders and their host share (`Faces` of settings.wgsl). */
 export const FACES = {
@@ -22,7 +23,7 @@ export const SIDE = 8 * Math.ceil((2 * FACES.reach / (2 ** (FACES.shift + 1) * L
 
 /** False with `faces=off` in the address: a flight without the faces measures what they cost. */
 export function facesOn(): boolean {
-    return new URLSearchParams(globalThis.location?.search ?? '').get('faces') !== 'off';
+    return ROCK_MODE === 1 && new URLSearchParams(globalThis.location?.search ?? '').get('faces') !== 'off';
 }
 
 /** Bytes of `Faces` in settings.wgsl, and the byte of its `reach`. */

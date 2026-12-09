@@ -26,6 +26,9 @@ struct Surface {
     morph: f32,
 }
 
+// The rock prototype's mode: 0 no gullies and no faces, 1 develop, 2 the prototype. wgsl.ts writes the address's.
+const ROCK_MODE: u32 = 1u;
+
 @group(1) @binding(0) var<uniform> surface: Surface;
 // MAP × MAP entries per level: the layer + 1 of the page that draws (0 while none does) in the low
 // 16 bits, and of the raw stored page in the high 16 bits (0 for a synthesized page). A stored page
@@ -120,12 +123,18 @@ fn spline(t: f32) -> vec4f {
     return 0.5 * vec4f(-t + 2.0 * t * t - t * t * t, 2.0 - 5.0 * t * t + 3.0 * t * t * t, t + 4.0 * t * t - 3.0 * t * t * t, -t * t + t * t * t);
 }
 
-// The bicubic height of the finest stored level up to `top` that knows all 16 texels about a point.
-fn stored_base(u: vec2i, top: u32) -> f32 {
+// What takes the weights of `spline` to those of the cubic B-spline, which smooths: SOFTEN[0] plus SOFTEN[1] times the
+// smooth step of the part. The B-spline passes through no texel, and a crease that crosses the grid at a slant leaves
+// no ribs in it.
+const SOFTEN = array<vec4f, 2>(vec4f(1.0, -2.0, 1.0, 0.0) / 6.0, vec4f(-1.0, 3.0, -3.0, 1.0) / 6.0);
+
+// The bicubic height of the finest stored level up to `top` that knows all 16 texels about a point. `soft` from 0 to 1
+// moves the weights from the ones that pass through the texels to the ones that smooth.
+fn stored_base(u: vec2i, top: u32, soft: f32) -> f32 {
     for (var level = top; level >= COARSEST; level--) {
         let t = texel_of_units(u, level);
-        let wx = spline(t.part.x);
-        let wy = spline(t.part.y);
+        let wx = spline(t.part.x) + soft * (SOFTEN[0] + smoothstep(0.0, 1.0, t.part.x) * SOFTEN[1]);
+        let wy = spline(t.part.y) + soft * (SOFTEN[0] + smoothstep(0.0, 1.0, t.part.y) * SOFTEN[1]);
         var sum = 0.0;
         var complete = true;
         for (var j = 0; j < 4 && complete; j++) {

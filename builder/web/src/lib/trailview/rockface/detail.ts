@@ -1,8 +1,9 @@
 import type { Gpu } from '../gpu/device';
+import { ROCK_MODE } from '../gpu/rock-mode';
 import { wgsl } from '../gpu/wgsl';
 
 /** The side in texels of the picture of the rock's fine detail, as SIDE of detail-make.wgsl, and its layers. */
-const DETAIL_SIDE = 512, LAYERS = 2;
+const DETAIL_SIDE = 512, LAYERS = ROCK_MODE === 2 ? 8 : 2;
 
 /**
  * The picture of the rock's fine detail (detail-make.wgsl) and its sampler, one per device: the ground's bind group

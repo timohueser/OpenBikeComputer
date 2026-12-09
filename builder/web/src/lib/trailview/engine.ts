@@ -1,3 +1,4 @@
+import { ONCE } from './gpu/rock-mode';
 import type { PlannerConfig } from '../planner/config';
 import type { Coordinate } from '../planner/geo';
 import { worldPixel } from '../planner/layers/mercator';
@@ -48,7 +49,7 @@ import { BUDGETS, type Budget, type Tier } from './budget';
 import type { StillPoints } from './still';
 import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
 
-const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'faces'];
+const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'faces', 'under', 'mark', 'once'];
 /** Metres to a view that is at another place. */
 const NEW_PLACE = 1000;
 /** A step of the footing this small no longer moves the view about the eye: `eyeReady` counts it as settled. */
@@ -799,16 +800,31 @@ export class TrailView {
             const owned = this.extras.debug === 'owned';
             // A debug view shows the terrain's own mesh: the rock faces would cover it.
             const faced = this.extras.debug === 'off' && this.rockFaces.shape(gpu, encoder, targets, [width, height], times);
-            const pass = encoder.beginRenderPass({
-                colorAttachments: [{ view: targets.scene!.createView(), loadOp: 'clear', storeOp: 'store', clearValue: this.extras.debug === 'cracks' ? RED : [0, 0, 0, 1] }],
-                depthStencilAttachment: { view: targets.depth!.createView(), depthClearValue: 0, depthLoadOp: faced ? 'load' : 'clear', depthStoreOp: 'store' },
-                timestampWrites: times.writes('terrain'),
-            });
-            pass.setViewport(0, 0, width, height, 0, 1);
+            // The rock prototype colours the terrain once per pixel (terrain.once): what draws before the terrain has a pass
+            // of its own, the terrain its passes, and the frame's pass goes on from them.
+            const once = ONCE && this.extras.debug === 'off' && this.terrain.sees;
+            const begin = (first: boolean, label: string) => {
+                const pass = encoder.beginRenderPass({
+                    colorAttachments: [{ view: targets.scene!.createView(), loadOp: first ? 'clear' : 'load', storeOp: 'store', clearValue: this.extras.debug === 'cracks' ? RED : [0, 0, 0, 1] }],
+                    depthStencilAttachment: { view: targets.depth!.createView(), depthClearValue: 0, depthLoadOp: first && !faced ? 'clear' : 'load', depthStoreOp: 'store' },
+                    timestampWrites: times.writes(label),
+                });
+                pass.setViewport(0, 0, width, height, 0, 1);
+                return pass;
+            };
+            let pass = begin(true, once ? 'under' : 'terrain');
             // Before the terrain: the ground that the trees hide fails the depth test. The owned view draws the meshes and the terrain only.
             if (faced) this.rockFaces.draw(pass, group);
             if (!owned) this.instances.draw(pass, group);
-            this.terrain.draw(pass, group, owned);
+            if (once) {
+                this.terrain.draw(pass, group, owned, 'under');
+                pass.end();
+                this.terrain.once(encoder, targets, [width, height], group, name => times.writes(name));
+                pass = begin(false, 'terrain');
+                this.terrain.draw(pass, group, owned, 'over');
+            } else {
+                this.terrain.draw(pass, group, owned);
+            }
             if (!owned) this.houses.draw(pass, group);
             if (this.extras.debug !== 'cracks' && !owned) this.sky.draw(pass, group);
             // After the sky, which draws where nothing did: the route and its pins write no depth.
