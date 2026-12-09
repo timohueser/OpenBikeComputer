@@ -13,8 +13,8 @@ Each antenna is built like its reference case, so that the two can be compared:
 - `--antenna gnss`: the Taoglas GGBLA.125.A (ANT1), built like `taoglas_ggbla125.py`: a port
   at the feed and one across the gap from the feed pad to each end pad; the part and the
   tuning parts are added by calculation. The board's tuning parts have the values of the data
-  sheet's corner layout. The part's circuit fails on that layout in its reference case, so
-  the GNSS numbers of this model are no forecast.
+  sheet's corner layout. The copper next to the part is not laid out as on any board the
+  part was fitted to, so the GNSS numbers of this model are no forecast.
 
 An efficiency here is the share of the power sent to an antenna that leaves the board as
 radiation.
@@ -173,9 +173,9 @@ def build_gnss(pcb, fine, active, no_ground=()):
 
 def best_tuning(freqs, z_antenna, share):
     """The parts for the board's four tuning places (from the antenna outwards: across the
-    feed, in the feed, across, in the feed) that give the highest efficiency in the weaker of
-    the two GNSS bands, with parts that lose nothing. `share` is what the antenna radiates of
-    the power that gets past the tuning parts."""
+    feed, in the feed, across, in the feed) that give the highest product of the efficiencies
+    in the two GNSS bands, with parts that lose nothing. `share` is what the antenna radiates
+    of the power that gets past the tuning parts."""
     in_bands = [(freqs >= lo) & (freqs <= hi) for lo, hi in GNSS_BANDS.values()]
     pick = np.any(in_bands, axis=0)
     w = 2 * np.pi * freqs[pick]
@@ -187,9 +187,9 @@ def best_tuning(freqs, z_antenna, share):
         z = 1 / start + in_line[:, None, None, :]
         z = 1 / (1 / z + across[None, :, None, :]) + in_line[None, None, :, :]
         efficiency = (1 - np.abs((z - common.Z0) / (z + common.Z0)) ** 2) * share[pick]
-        worst = np.min([efficiency[..., band[pick]].mean(axis=-1) for band in in_bands], axis=0)
-        if worst.max() > best[0]:
-            best = (worst.max(), (first, *np.unravel_index(np.argmax(worst), worst.shape)))
+        both = np.prod([efficiency[..., band[pick]].mean(axis=-1) for band in in_bands], axis=0)
+        if both.max() > best[0]:
+            best = (both.max(), (first, *np.unravel_index(np.argmax(both), both.shape)))
     places = ("across", "in line", "across", "in line")
     return [(f"{kinds[i][0]} {place}", kinds[i][1]) for i, place in zip(best[1], places) if i]
 

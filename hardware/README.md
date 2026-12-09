@@ -84,7 +84,7 @@ hardware/rf/run main_board.py --antenna gnss
 The first two models are reference cases: each compares the simulated tuning curve with the
 published one. The inside of the GNSS antenna is not public. Its model simulates the board with
 a port in each place where the part touches it, and adds the part afterwards by calculation, as
-a fitted circuit between its pads. `--board-length` and `--antenna-at` pick one of the data
+a fitted black box between its pads. `--board-length` and `--antenna-at` pick one of the data
 sheet's test boards, `--reuse` tries the part on the saved board of an earlier run, and `--fit`
 fits the part's values. A board with a part whose inside is unknown can be modelled the same
 way.
@@ -98,11 +98,12 @@ saved change of the board is in the next run. Refill the zones in KiCad before y
   before you trust a frequency (`--fine` of `ti_ifa.py`). Fitted values belong to the grid
   they were fitted on.
 - An efficiency is the share of the power sent to an antenna that leaves the model as
-  radiation. The GNSS reference model measures it with `--radiated`; without, it gives what the
-  board takes, which also counts the heat in the FR4, and that is what its part was fitted on.
-- The fitted circuit of the GNSS part holds with the antenna in the middle of a board edge. On
-  the data sheet's corner layout (`--antenna-at corner`) the model misses the published curves,
-  and the main board uses that layout: read no GNSS number off it.
+  radiation. The GNSS reference model measures it with `--radiated`, and its part is fitted on
+  such runs; without, it gives what the board takes, which also counts the heat in the FR4.
+- The GNSS part is a black box fitted to the data sheet's mid-edge and corner boards. It
+  follows a board it has not seen only when the copper next to the part copies one of those
+  layouts; it misses the data sheet's third layout (`--antenna-at shallow`). The main board's
+  layout next to the part is its own: read no GNSS number off it.
 - Draw only the copper that is there. A ground edge beside an antenna tip that is a fraction of
   a millimetre off, or a block of metal where one layer reaches the antenna, moves the tuning
   by several percent.
