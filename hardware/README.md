@@ -80,8 +80,10 @@ hardware/rf/run taoglas_ggbla125.py    # the GNSS antenna on the test board of i
 ```
 
 Both models are reference cases: each compares the simulated tuning curve with the published
-one. The inside of the GNSS antenna is not public; its model is a stand-in with one setting per
-GNSS band, and the docstring of the model says what that can and cannot show.
+one. The inside of the GNSS antenna is not public. Its model simulates the board with a port
+in each place where the part touches it, and adds the part afterwards by calculation, as a
+fitted circuit between its pads. `--board-length` picks one of the data sheet's test boards.
+A board with a part whose inside is unknown can be modelled the same way.
 
 - The cell size across an antenna decides the result. Run a new model at two cell sizes
   (`--fine`) before you trust a frequency.

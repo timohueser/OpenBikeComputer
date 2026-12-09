@@ -68,36 +68,33 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
     return grid
 
 
-def run(fdtd, port, freqs, threads=4, far_freqs=None):
-    """Run the model. Returns the reflection and the impedance at the feed, what the run cost,
-    and for `far_freqs` the share of the power accepted at the feed that is radiated."""
-    sim_dir = tempfile.mkdtemp(prefix="obc-rf-")
-    grid = fdtd.GetCSX().GetGrid()
-    far_field = fdtd.CreateNF2FFBox() if far_freqs is not None else None
+def run(build, count, freqs, threads=4):
+    """Runs the model once per port: `build(active)` returns the solver with that port driven,
+    and all its ports. Returns the scattering matrix s[frequency, to, from] against 50 ohm and
+    what the runs cost."""
+    s = np.zeros((len(freqs), count, count), complex)
     here = os.getcwd()  # the solver changes the working directory
     start = time.time()
-    try:
-        fdtd.Run(sim_dir, cleanup=True, numThreads=threads, verbose=1)
-        seconds = time.time() - start
-        port.CalcPort(sim_dir, freqs)
-        result = {
-            "freq_hz": freqs,
-            "z_in": port.uf_tot / port.if_tot,
-            "s11": port.uf_ref / port.uf_inc,
-            "seconds": seconds,
-            "cells": int(np.prod([len(grid.GetLines(a)) for a in "xyz"])),
-        }
-        if far_field is not None:
-            port.CalcPort(sim_dir, far_freqs)
-            accepted = 0.5 * np.real(port.uf_tot * np.conj(port.if_tot))
-            sphere = far_field.CalcNF2FF(sim_dir, far_freqs, np.arange(0, 181, 10), np.arange(0, 361, 10))
-            result["far_freq_hz"] = far_freqs
-            result["efficiency"] = np.array(sphere.Prad) / accepted
-    finally:
-        os.chdir(here)
-        shutil.rmtree(sim_dir, ignore_errors=True)
-    result["peak_mb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
-    return result
+    for active in range(count):
+        fdtd, ports = build(active)
+        sim_dir = tempfile.mkdtemp(prefix="obc-rf-")
+        try:
+            fdtd.Run(sim_dir, cleanup=True, numThreads=threads, verbose=1)
+            for port in ports:
+                port.CalcPort(sim_dir, freqs, ref_impedance=Z0)
+            for i, port in enumerate(ports):
+                s[:, i, active] = port.uf_ref / ports[active].uf_inc
+        finally:
+            os.chdir(here)
+            shutil.rmtree(sim_dir, ignore_errors=True)
+    grid = fdtd.GetCSX().GetGrid()
+    return {
+        "freq_hz": freqs,
+        "s": s,
+        "seconds": time.time() - start,
+        "cells": int(np.prod([len(grid.GetLines(a)) for a in "xyz"])),
+        "peak_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
+    }
 
 
 def db(s):

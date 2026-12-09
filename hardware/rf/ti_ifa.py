@@ -87,7 +87,7 @@ def build(fine, with_pin_strip, z_cell=0.25):
                     [USB_PLUG[1], USB_PLUG[3], BOARD[1], GROUND[1]],
                     [0.0, 0.25, 0.5, Z_GROUND + 4.5]),
     )
-    return fdtd, port
+    return fdtd, [port]
 
 
 def main():
@@ -98,10 +98,9 @@ def main():
     args.add_argument("--out", default="ti_ifa")
     args = args.parse_args()
 
-    fdtd, port = build(args.fine, args.pin_strip)
     freqs = np.linspace(F_LO, F_HI, 201)
-    result = common.run(fdtd, port, freqs, args.threads)
-    curve = common.db(result["s11"])
+    result = common.run(lambda active: build(args.fine, args.pin_strip), 1, freqs, args.threads)
+    curve = common.db(result["s"][:, 0, 0])
     result["dip"] = common.dip(freqs, curve)
     result["band_10db"] = common.band(freqs, curve)
     common.save_json(args.out + ".json", result)
