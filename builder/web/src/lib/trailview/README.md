@@ -96,7 +96,8 @@ plant stand at a point of a stream's or river's ribbon, a lake or a river area, 
 else 1); lines come as views finish. Two runs can differ in a few pixels by a few levels: compare
 their difference. `flight.mjs` prints the GPU time per pass, the CPU selection time, and
 the nodes, triangles and pages of each flight of `flights.json`. The `ground` pass runs only when ground pages
-arrive: read its `amortized` time. The terrain's own passes are `under`, `seen`, `mark` and `once`. `--gpu` draws 2560 × 1600 pixels with exact timestamps. With
+arrive: read its `amortized` time. The terrain's own passes are `under`, `seen`, `mark` and `once`; a debug view
+and the frames before those compile draw it in one `terrain` pass instead. `--gpu` draws 2560 × 1600 pixels with exact timestamps. With
 `--resolve MS`, a flight whose `resolve` median drifts prints `valid: false`. `zoom-out` always reads
 invalid: its pass is too small to hold the clock, so only walk and drive count. With `--tiles` or
 `--features`, build the page with a config whose `bounds` are its box. `--cracks 10` counts the red
@@ -141,7 +142,7 @@ uv run --locked --group planner-maps python FIX features features.pmtiles
 ## Pitfalls
 
 - SwiftShader times are not GPU times. Measure on a GPU.
-- The terrain colours each pixel once, in a full-screen pass after its nodes (`once.wgsl`). What
+- Outside the debug views, the terrain colours each pixel once, in a full-screen pass after its nodes (`once.wgsl`). What
   hides much ground draws before the nodes (`under`), or the ground under it is coloured for nothing.
 - A GPU lowers its clock when a frame has time to spare, so a pass measures long;
   `flight.mjs --gpu` keeps the clock high.

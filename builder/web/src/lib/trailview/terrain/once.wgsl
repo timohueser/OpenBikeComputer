@@ -40,10 +40,14 @@ fn mark_main(@builtin(position) pixel: vec4f) -> @builtin(frag_depth) f32 {
 
 // The place in render space of what the pixel `at` at `ndc` shows, by the frame's depth there: on the pixel's ray from
 // the eye, at the distance along the view whose depth that is (reversed Z, an infinite far plane: depth = near / w).
+// The eye is where rows 0, 1 and 3 give 0: up the z axis by the lift that clamp_eye (probe.wgsl) puts into the last
+// column, else the origin.
 fn place_of(ndc: vec2f, at: vec2i) -> vec3f {
     let row = transpose(frame.view_proj);
     let ray = cross(row[0].xyz - ndc.x * row[3].xyz, row[1].xyz - ndc.y * row[3].xyz);
-    return ray * (row[2].w / (textureLoad(depth, at, 0) * dot(row[3].xyz, ray)));
+    let up = vec3f(row[0].z, row[1].z, row[3].z);
+    let lift = -dot(vec3f(row[0].w, row[1].w, row[3].w), up) / dot(up, up);
+    return vec3f(0.0, 0.0, lift) + ray * (row[2].w / (textureLoad(depth, at, 0) * dot(row[3].xyz, ray)));
 }
 
 // The point of LOD space that to_render takes to `r`: steps by the inverse of the cubic's linear part. Each shrinks the
