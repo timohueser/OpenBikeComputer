@@ -488,49 +488,73 @@ def municipal_boundary_li(files, scratch):
     return shapely.transform(shapely.union_all(shapely.make_valid(polygons)), to_tiles.transform, interleaved=False)
 
 
-def osm_polygons(path, legends):
-    """The OSM areas of the file that each legend names: one Polygons per legend."""
+def read_osm(path, legends, bounds, cliffs):
+    """What the OSM file holds within `bounds`: the areas that each legend names, one Polygons per
+    legend, and with `cliffs` the `natural=cliff` ways [(line in EPSG:3857, its `height` in metres or
+    None)]. One pass, as a pass indexes every node of the file; only what meets `bounds` is kept, as the
+    file is the extract of whole regions."""
     import osmium
     import shapely
 
-    found = [[] for _ in legends]
+    found, lines = [[] for _ in legends], []
+    box = shapely.box(*bounds)
+    # A cliff's face reaches tens of metres from its line, so a line just outside the box marks ground in it.
+    near = shapely.box(*np.add(bounds, [-0.01, -0.01, 0.01, 0.01]))
+    to_m = lambda xy: np.stack(mercator_m(xy[:, 0], xy[:, 1]), axis=-1)
     keys = sorted({key for legend in legends for tags, _ in legend.classes for key in tags})
     factory = osmium.geom.WKBFactory()
     # A store object has no file extension that names its format.
-    osm = osmium.io.File(str(path), "pbf")
-    for area in osmium.FileProcessor(osm).with_areas(osmium.filter.KeyFilter(*keys)).with_filter(
-            osmium.filter.EntityFilter(osmium.osm.AREA)):
-        tags = dict(area.tags)
+    osm = osmium.FileProcessor(osmium.io.File(str(path), "pbf")).with_locations()
+    if keys:
+        osm = osm.with_areas(osmium.filter.KeyFilter(*keys))
+    kinds = osmium.osm.AREA | osmium.osm.WAY if cliffs else osmium.osm.AREA
+    cliff = osmium.filter.TagFilter(("natural", "cliff")).enable_for(osmium.osm.WAY)
+    for item in osm.with_filter(osmium.filter.EntityFilter(kinds)).with_filter(cliff):
+        if item.is_way():
+            try:
+                points = [(node.lon, node.lat) for node in item.nodes]
+            except osmium.InvalidLocationError:
+                continue
+            if len(points) < 2 or not shapely.intersects(line := shapely.linestrings(points), near):
+                continue
+            height = re.match(r"\s*(\d+(?:\.\d+)?)\s*m?\s*$", item.tags.get("height", ""))
+            lines.append((shapely.transform(line, to_m), height and float(height[1])))
+            continue
+        tags = dict(item.tags)
         codes = [legend(tags) for legend in legends]
         if not any(codes):
             continue
         try:
-            geometry = shapely.from_wkb(factory.create_multipolygon(area))
+            geometry = shapely.from_wkb(factory.create_multipolygon(item))
         except RuntimeError:
             continue
-        geometry = shapely.transform(geometry, lambda xy: np.stack(mercator_m(xy[:, 0], xy[:, 1]), axis=-1))
+        if not shapely.intersects(geometry, box):
+            continue
+        geometry = shapely.transform(geometry, to_m)
         for code, out in zip(codes, found):
             if code:
                 out.append((geometry, code))
-    return [Polygons(polygons) for polygons in found]
+    return [Polygons(polygons) for polygons in found], lines
 
 
-def osm_cliffs(path):
-    """The `natural=cliff` ways of the OSM file: (line in EPSG:3857, its `height` in metres or None)."""
-    import osmium
-    import shapely
+class Bare:
+    """An entry with `bare`: its step changes a texel only where no look of the year sees plants there: an
+    NDVI at or above the top of the barren ramp. A mapped rock area is drawn coarser than its rock, and the steep
+    slope beside a cliff line may be under a closed canopy. A winter look in terrain shadow is no reading,
+    as for the colour: its red band reads next to nothing, so its NDVI is high on bare rock too. A look of
+    spring or summer counts however dark, as a closed canopy is dark too."""
 
-    lines = []
-    ways = osmium.FileProcessor(osmium.io.File(str(path), "pbf")).with_locations()
-    for way in ways.with_filter(osmium.filter.TagFilter(("natural", "cliff"))).with_filter(osmium.filter.EntityFilter(osmium.osm.WAY)):
-        try:
-            lon, lat = np.array([(node.lon, node.lat) for node in way.nodes]).T
-        except osmium.InvalidLocationError:
-            continue
-        height = re.match(r"\s*(\d+(?:\.\d+)?)\s*(m)?\s*$", way.tags.get("height", ""))
-        if len(lon) > 1:
-            lines.append((shapely.linestrings(np.stack(mercator_m(lon, lat), axis=-1)), height and float(height[1])))
-    return lines
+    def __init__(self, step):
+        self.step = step
+
+    def __call__(self, out, tile):
+        plants = np.zeros(out.shape, bool)
+        for q, look in tile.quarters.items():
+            sees = colour.ndvi(look[..., 3]) >= colour.BARREN_RAMP[1]
+            if q in colour.WINTER:
+                sees &= ((look[..., :3] / 255.0) ** 2.2).mean(axis=-1) >= colour.DARK
+            plants |= sees
+        return np.where(plants, out, self.step(out, tile))
 
 
 class CliffFace:
@@ -716,7 +740,9 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
     fine, keep = refinements(spec["refines"], codes), [vocabulary.water] if layer == "material" else []
     entries = [entry for entry in spec["sources"] if (osm if entry["source"] == "osm-planet" else files(entry["source"]) is not None)]
     on_osm = [Legend(entry["legend"], codes) for entry in entries if entry.get("protocol") == "osm"]
-    burnt = iter(osm_polygons(osm, on_osm) if on_osm else [])
+    cliffs = any(entry.get("rule") == "cliff-face" for entry in entries)
+    burnt, cliff_lines = read_osm(osm, on_osm, bounds, cliffs) if on_osm or cliffs else ([], [])
+    burnt = iter(burnt)
     steps, scratch = [], tempfile.mkdtemp(prefix="ground-")
     surveys = {}
     masks = {}
@@ -726,7 +752,7 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             steps.append(Heath(entry, vocabulary))
             continue
         if entry.get("rule") == "cliff-face":
-            steps.append(CliffFace(entry, vocabulary, osm_cliffs(osm)))
+            steps.append(bare(entry, CliffFace(entry, vocabulary, cliff_lines)))
             continue
         survey = entry.get("survey")
         surface = survey == "egt-surface" or (layer == "lithology" and any(name == "unknown" for _, name in entry["legend"]["classes"]))
@@ -837,12 +863,22 @@ def chain(layer, ground, vocabulary, files, bounds, osm=None):
             compatible = fine.copy()
             woody_or_open = ["forest", "mixed-forest", "needleleaf-forest", "broadleaf-forest", "grassland", "heath"]
             compatible[codes["scrub"], [codes[name] for name in woody_or_open]] = True
-        steps.append(Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0)))
+        steps.append(bare(entry, Map(propose, entry["combine"], compatible, protected, entry.get("reach_m", 0))))
     return steps
 
 
-def entry_of(source, ground):
-    """The entry of `source` with a captured protocol."""
+def bare(entry, step):
+    return Bare(step) if entry.get("bare") else step
+
+
+def entry_of(source, ground, index=None):
+    """The entry of `source` with a captured protocol: the one at `index`, the material's entries
+    first, or else the first."""
+    if index is not None:
+        entry = (ground["material"]["sources"] + ground["lithology"]["sources"])[index]
+        if entry["source"] != source:
+            raise ValueError(f"entry {index} of {GROUND.name} is {entry['source']}, not {source}")
+        return entry
     for layer in ("material", "lithology"):
         for entry in ground[layer]["sources"]:
             if entry["source"] == source and (source in ("bare-ground-ax", "cadastre-hr", "mires-by", "glc-fcs30d-by") or entry.get("protocol") in CAPTURED):
@@ -850,14 +886,14 @@ def entry_of(source, ground):
     raise ValueError(f"{source} is no captured source of {GROUND.name}")
 
 
-def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
+def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None, index=None):
     """The capture of `source` over the bounds into `out`; an `archive-features` source reads the zip
     `archive` and unpacks it into `work`. Vector features are simplified by a quarter of a texel at the
     equator of `zoom`: less than a texel shows."""
     from .. import data_registry
 
     ground = ground or json.loads(GROUND.read_text())
-    entry = entry_of(source, ground)
+    entry = entry_of(source, ground, index)
     out.mkdir(parents=True, exist_ok=True)
     tolerance = 360 / ((1 << zoom) * tiles.TILE) / 4
     if source == "bare-ground-ax":
@@ -980,15 +1016,23 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
     positions(out, hashlib.sha256(",".join(map(str, ids)).encode()).hexdigest())
     vanished = []
 
+    def query(form):
+        try:
+            return arcgis(get(f"{url}/query", data=form | {"f": "geojson"}, check=arcgis))["features"]
+        except Refused:
+            # Ozols fails to write some polygons as GeoJSON, but writes them as Esri JSON.
+            found = arcgis(get(f"{url}/query", data=form | {"f": "json"}, check=arcgis))["features"]
+            return [{"type": "Feature", "properties": feature["attributes"], "geometry": esri_polygon(feature.get("geometry"))}
+                    for feature in found]
+
     def batch(i):
         target = out / f"features-{i // FEATURE_BATCH:05}.geojson"
         if target.exists():
             return
         features, wanted = [], ids[i:i + FEATURE_BATCH]
         while wanted:
-            found = arcgis(get(f"{url}/query", data={
-                "objectIds": ",".join(map(str, wanted)), "outFields": f"{key},{entry['field']}", "outSR": 4326,
-                "geometryPrecision": 6, "maxAllowableOffset": f"{tolerance:.8f}", "f": "geojson"}, check=arcgis))["features"]
+            found = query({"objectIds": ",".join(map(str, wanted)), "outFields": f"{key},{entry['field']}",
+                           "outSR": 4326, "geometryPrecision": 6, "maxAllowableOffset": f"{tolerance:.8f}"})
             got = {feature["properties"][key] for feature in found} & set(wanted)
             if not got:
                 vanished.extend(wanted)
@@ -1003,6 +1047,20 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
         list(pool.map(batch, range(0, len(ids), FEATURE_BATCH)))
     if vanished:
         print(f"{url}: {len(vanished)} ids are gone since the capture listed them", file=sys.stderr, flush=True)
+
+
+def esri_polygon(geometry):
+    """The GeoJSON polygon of an Esri polygon, or None: its clockwise rings bound it, the others are
+    holes. A thinned ring can cross itself, so each is made valid first."""
+    import shapely
+    from shapely.geometry import mapping
+
+    rings = [ring for ring in (geometry or {}).get("rings", []) if len(ring) >= 4]
+    clockwise = lambda ring: sum(x0 * y1 - x1 * y0 for (x0, y0, *_), (x1, y1, *_) in zip(ring, ring[1:])) < 0
+    union = lambda kept: shapely.union_all([shapely.make_valid(shapely.Polygon(ring)) for ring in kept])
+    shape = shapely.difference(union(filter(clockwise, rings)), union(itertools.filterfalse(clockwise, rings)))
+    polygons = [part for part in shapely.get_parts(shape) if isinstance(part, shapely.Polygon) and not part.is_empty]
+    return mapping(shapely.MultiPolygon(polygons)) if polygons else None
 
 
 def fetch_archive(archive, work, entry, bounds, out, tolerance):

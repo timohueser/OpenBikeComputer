@@ -338,7 +338,7 @@ def ground_problems(ground, ids):
             "spring_on": listed(lithology)})),
         "cliff-face": needs(("material", "on", "reach_m", "steep_deg"), obj({
             "source": one_of("osm-planet"), "rule": one_of("cliff-face"), "about": text, "material": material,
-            "on": listed(material), "reach_m": positive, "steep_deg": number(1, 89)})),
+            "on": listed(material), "reach_m": positive, "steep_deg": number(1, 89), "bare": one_of(True)})),
     }
     rule = lambda v, p: rules[v["rule"]](v, p) if v["rule"] in rules else [f"{p}.rule: expected one of {sorted(rules)}"]
     out += obj({"about": text, "material": lambda v, p: [], "lithology": lambda v, p: []})(ground, "")
@@ -347,7 +347,9 @@ def ground_problems(ground, ids):
             "source": source, "protocol": one_of(*sources.PROTOCOLS), "layer": text, "field": text, "member": text,
             "datetime": text, "px_m": positive, "values": entries(text), "parts": part_bounds, "on": listed(name),
             "mask": needs(("source", "values"), obj({"source": source, "values": listed(mask_value)})),
-            "combine": one_of(*sources.COMBINES), "reach_m": positive, "survey": text, "about": text, "legend": legend(name)}))
+            "combine": one_of(*sources.COMBINES), "reach_m": positive, "survey": text, "about": text, "legend": legend(name),
+            # The lithology's tiles carry no satellite.
+            **({"bare": one_of(True)} if layer == "material" else {})}))
         spec = ground.get(layer, {})
         out += obj({"about": text, "refines": each(ids[names], listed(name)),
                     "sources": lambda v, p: []})(spec, layer)
@@ -359,6 +361,8 @@ def ground_problems(ground, ids):
             if "on" in found and "rule" not in found and (
                     found.get("combine") != "authority" or "survey" in found or "reach_m" in found):
                 out.append(f"{at}.on: only a stand-alone authority can restrict the materials it replaces")
+            if "bare" in found and "survey" in found:
+                out.append(f"{at}.bare: the members of a survey make one step, which no member can gate")
             if "mask" in found and (protocol != "raster" or not isinstance(found["mask"], dict)
                                     or not isinstance(found["mask"].get("source"), str)
                                     or found["mask"].get("source") not in earlier_rasters):

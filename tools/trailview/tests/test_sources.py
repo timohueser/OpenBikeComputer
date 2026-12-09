@@ -102,18 +102,46 @@ class CombineTest(unittest.TestCase):
         self.assertEqual(sources.combine(out, np.full(3, berries, np.uint8), "refine", fine).tolist(),
                          [M["arable"], M["forest"], M["grassland"]])
 
-    def test_a_mappers_rock_outranks_the_plants_of_every_map_but_not_water_farmland_or_a_maps_own_rock(self):
-        def osm_polygons(path, legends):
-            return [lambda tile, legend=legend: np.full(6, legend({"natural": "bare_rock"}), np.uint8) for legend in legends]
+    def test_a_mappers_rock_outranks_the_plants_of_every_map_where_no_look_sees_plants_but_not_water_farmland_or_a_maps_own_rock(self):
+        def read_osm(path, legends, bounds, cliffs):
+            return [lambda tile, legend=legend: np.full(8, legend({"natural": "bare_rock"}), np.uint8) for legend in legends], []
 
         with tempfile.TemporaryDirectory() as work, mock.patch.object(sources.tempfile, "mkdtemp", return_value=work), \
-                mock.patch.object(sources, "osm_polygons", side_effect=osm_polygons), \
-                mock.patch.object(sources, "osm_cliffs", return_value=[]):
+                mock.patch.object(sources, "read_osm", side_effect=read_osm):
             steps = sources.chain("material", GROUND, VOCABULARY, {}.get, [-9, 37, -8, 38], "osm.pbf")
-        cover = np.array([M[k] for k in ("needleleaf-forest", "scrub", "inland-water", "arable", "scree", "built-up")], np.uint8)
+        cover = np.array([M[k] for k in ("needleleaf-forest", "scrub", "inland-water", "arable", "scree", "built-up", "broadleaf-forest",
+                                         "needleleaf-forest")], np.uint8)
+        # Summer sees grey ground at NDVI 0.1, but a dark canopy at 0.8 on the seventh texel. Winter sees the
+        # last texel black, in terrain shadow, where the NDVI code is 255.
+        summer = np.array([[150, 150, 150, 141]] * 6 + [[40, 55, 38, 230], [150, 150, 150, 141]], np.uint8)
+        winter = np.array([[150, 150, 150, 141]] * 7 + [[0, 0, 0, 255]], np.uint8)
+        quarters = {1: winter, 3: summer}
+        most = np.max([q[..., 3] for q in quarters.values()], axis=0)
         for step in steps:
-            cover = step(cover, sources.Tile(tiles.transform(13, 0, 0), 10, None, None, None))
-        self.assertEqual(cover.tolist(), [M[k] for k in ("bare-rock", "bare-rock", "inland-water", "arable", "scree", "built-up")])
+            cover = step(cover, sources.Tile(tiles.transform(13, 0, 0), 10, quarters, most, None))
+        self.assertEqual(cover.tolist(), [M[k] for k in ("bare-rock", "bare-rock", "inland-water", "arable", "scree", "built-up", "broadleaf-forest",
+                                                          "bare-rock")])
+
+    def test_the_osm_file_gives_the_named_areas_and_the_cliffs_that_meet_the_box(self):
+        import osmium
+
+        nodes = {1: (7.0, 45.0), 2: (7.01, 45.0), 3: (7.01, 45.01), 4: (7.0, 45.01),
+                 5: (9.0, 45.0), 6: (9.01, 45.0), 7: (9.01, 45.01), 8: (9.0, 45.01)}
+        ways = {10: ([1, 2, 3, 4, 1], {"natural": "scree"}), 11: ([5, 6, 7, 8, 5], {"natural": "scree"}),
+                12: ([1, 3], {"natural": "cliff", "height": "12 m"}), 13: ([5, 7], {"natural": "cliff"}),
+                14: ([2, 4], {"highway": "path"})}
+        legend = sources.Legend({"match": "tags", "classes": [[{"natural": "scree"}, "scree"]]}, M)
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "osm"
+            with osmium.SimpleWriter(osmium.io.File(str(path), "pbf")) as writer:
+                for id, location in nodes.items():
+                    writer.add_node(osmium.osm.mutable.Node(id=id, location=location))
+                for id, (refs, tags) in ways.items():
+                    writer.add_way(osmium.osm.mutable.Way(id=id, nodes=refs, tags=tags))
+            (scree,), cliffs = sources.read_osm(path, [legend], [6.9, 44.9, 7.1, 45.1], True)
+        self.assertEqual(scree.codes, [M["scree"]])
+        self.assertEqual([height for _, height in cliffs], [12.0])
+        self.assertAlmostEqual(shapely.bounds(cliffs[0][0])[0], float(sources.mercator_m(7.0, 45.0)[0]), places=3)
 
     def test_the_steep_ground_on_either_side_of_a_cliff_line_is_rock_and_the_gentle_and_far_ground_keeps_its_cover(self):
         entry = next(entry for entry in GROUND["material"]["sources"] if entry.get("rule") == "cliff-face")
@@ -482,6 +510,29 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual(pages["features-00001.geojson"], [], "the page that a failed run kept stays")
         self.assertEqual(pages["features-00002.geojson"], list(range(401, 451)), "without the vanished id")
         self.assertEqual([ids[0] for ids in asked], [1, 151, 401, 999], "the kept page is not asked again")
+
+    def test_an_arcgis_batch_that_the_service_cannot_write_as_geojson_comes_as_esri_json(self):
+        def service(params):
+            if "returnIdsOnly" in params:
+                return json.dumps({"objectIdFieldName": "OBJECTID", "objectIds": [7]}).encode()
+            if params["f"] == "geojson":
+                return b'{"error": {"code": 400, "message": "Failed to execute query."}}'
+            # A clockwise square of 4 with a counter-clockwise hole of 1.
+            # A self-crossing ring, as thinning can make one, is kept as what it bounds.
+            rings = [[[0, 0], [0, 2], [2, 2], [2, 0], [0, 0]], [[0.5, 0.5], [1, 0.5], [1, 1], [0.5, 1], [0.5, 0.5]],
+                     [[3, 0], [3, 2], [4, 0], [4, 1], [3, 0]]]
+            return json.dumps({"features": [{"attributes": {"OBJECTID": 7, "LITHO1": "calcare"}, "geometry": {"rings": rings}}]}).encode()
+
+        import shapely.geometry
+
+        entry = sources.entry_of("geology-it", GROUND)
+        network, wait = playing(service)
+        with tempfile.TemporaryDirectory() as tmp, network, wait:
+            sources.fetch_features("https://arcgis.example.org/0", entry, [0, 0, 2, 2], Path(tmp), 1e-5,
+                                   sources.Legend(entry["legend"], L))
+            feature, = json.loads((Path(tmp) / "features-00000.geojson").read_text())["features"]
+        self.assertEqual(feature["properties"], {"OBJECTID": 7, "LITHO1": "calcare"})
+        self.assertAlmostEqual(shapely.geometry.shape(feature["geometry"]).area, 3.75 + 5 / 6)
 
     def test_an_arcgis_error_with_a_4xx_code_fails_at_once(self):
         calls = []
