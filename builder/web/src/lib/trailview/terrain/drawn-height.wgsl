@@ -26,9 +26,6 @@ struct Surface {
     morph: f32,
 }
 
-// The rock prototype's mode: 0 no gullies and no faces, 1 develop, 2 the prototype. wgsl.ts writes the address's.
-const ROCK_MODE: u32 = 1u;
-
 @group(1) @binding(0) var<uniform> surface: Surface;
 // MAP × MAP entries per level: the layer + 1 of the page that draws (0 while none does) in the low
 // 16 bits, and of the raw stored page in the high 16 bits (0 for a synthesized page). A stored page

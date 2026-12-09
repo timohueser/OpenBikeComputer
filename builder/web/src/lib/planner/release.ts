@@ -6,9 +6,7 @@ import { patientFetch } from "../download";
  * `VITE_PLANNER_CATALOG` names another catalogue for a build or a dev server, such as the one of `obc data serve`.
  */
 // `||`, not `??`: an unset variable can arrive as an empty string.
-// The rock prototype: `data=PORT` in the address reads the catalogue of the `obc data serve` on that port of this machine.
-const dataPort = /^\d{4,5}$/.exec(new URLSearchParams(globalThis.location?.search ?? "").get("data") ?? "")?.[0];
-export const PLANNER_CATALOG: string = dataPort ? `http://127.0.0.1:${dataPort}/planner/catalog.json` : import.meta.env.VITE_PLANNER_CATALOG || "https://maps.openbikecomputer.com/planner/catalog.json";
+export const PLANNER_CATALOG: string = import.meta.env.VITE_PLANNER_CATALOG || "https://maps.openbikecomputer.com/planner/catalog.json";
 
 const UNAVAILABLE = "The map catalogue is unavailable. Reload the page later.";
 

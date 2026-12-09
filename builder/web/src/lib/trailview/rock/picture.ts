@@ -1,21 +1,20 @@
 import type { Gpu } from '../gpu/device';
-import { ROCK_MODE } from '../gpu/rock-mode';
 import { wgsl } from '../gpu/wgsl';
 
-/** The side in texels of the picture of the rock's fine detail, as SIDE of detail-make.wgsl, and its layers. */
-const DETAIL_SIDE = 512, LAYERS = ROCK_MODE === 2 ? 8 : 2;
+/** The side in texels of the rock picture, as SIDE of picture-make.wgsl, and its layers: the map plane's and one per habit. */
+const SIDE = 512, LAYERS = 7;
 
 /**
- * The picture of the rock's fine detail (detail-make.wgsl) and its sampler, one per device: the ground's bind group
- * holds them (gpu/layouts.ts). The device makes the picture, so it costs the page no time.
+ * The rock picture (picture-make.wgsl) and its sampler, one per device: the ground's bind group holds them
+ * (gpu/layouts.ts). The device makes the picture, so it costs the page no time.
  */
-export function detailPicture(gpu: Gpu): { view: GPUTextureView; sampler: GPUSampler } {
-    const { device } = gpu, S = DETAIL_SIDE, levels = Math.log2(S) + 1, usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING;
-    const picture = gpu.texture('rock detail', { size: [S, S, LAYERS], mipLevelCount: levels, format: 'rgba8unorm', usage }, LAYERS * 4 * S ** 2 * 4 / 3);
-    const surfaces = device.createTexture({ label: 'rock detail surfaces', size: [S, S, LAYERS], format: 'rg32float', usage });
-    const module = device.createShaderModule({ label: 'rock detail', code: wgsl('rockface/detail-make.wgsl') });
-    const pipeline = (entryPoint: string) => device.createComputePipeline({ label: `rock detail ${entryPoint}`, layout: 'auto', compute: { module, entryPoint } });
-    const encoder = device.createCommandEncoder({ label: 'rock detail' });
+export function rockPicture(gpu: Gpu): { view: GPUTextureView; sampler: GPUSampler } {
+    const { device } = gpu, S = SIDE, levels = Math.log2(S) + 1, usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING;
+    const picture = gpu.texture('rock picture', { size: [S, S, LAYERS], mipLevelCount: levels, format: 'rgba8unorm', usage }, LAYERS * 4 * S ** 2 * 4 / 3);
+    const surfaces = device.createTexture({ label: 'rock picture surfaces', size: [S, S, LAYERS], format: 'rg32float', usage });
+    const module = device.createShaderModule({ label: 'rock picture', code: wgsl('rock/picture-make.wgsl') });
+    const pipeline = (entryPoint: string) => device.createComputePipeline({ label: `rock picture ${entryPoint}`, layout: 'auto', compute: { module, entryPoint } });
+    const encoder = device.createCommandEncoder({ label: 'rock picture' });
     const run = (step: GPUComputePipeline, entries: GPUBindGroupEntry[], side: number) => {
         const pass = encoder.beginComputePass();
         pass.setPipeline(step);

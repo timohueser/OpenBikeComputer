@@ -116,10 +116,9 @@ fn hue(level: f32) -> vec3f {
     return clamp(abs(h * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
 }
 
-// The rock prototype (ROCK_MODE 2) colours the terrain once per pixel. What once.wgsl needs of a pixel for that: its
-// point in LOD space, its height about the eye in render space, and in one word its node's level, whether its node
-// draws with the detail of the look, and a mark. A pixel shader runs several times per pixel on triangles as small
-// as a near node's: this one is cheap.
+// What once.wgsl needs of a pixel to colour the terrain there: its point in LOD space, its height about the eye in
+// render space, and in one word its node's level, whether its node draws with the detail of the look, and a mark. A
+// pixel shader runs several times per pixel on triangles as small as a near node's: this one is cheap.
 const SEEN_DETAIL: u32 = 0x100u;
 const SEEN: u32 = 0x10000u;
 

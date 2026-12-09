@@ -8,7 +8,6 @@ import type { Gpu } from '../gpu/device';
 import { hashBytes, hashRegions, type Region } from '../gpu/hashes';
 import { CLIP_DISTANCES } from '../gpu/include';
 import { layouts } from '../gpu/layouts';
-import { ONCE } from '../gpu/rock-mode';
 import { wgsl } from '../gpu/wgsl';
 import { PAGE } from '../stream/heights';
 import type { TerrainSource } from '../stream/terrain';
@@ -181,7 +180,7 @@ interface Resources extends Pipelines {
     emptyGroup: GPUBindGroup;
     /** The draw of the nodes with a tunnel's portal, after `attachParts`: until then they draw without their hole. */
     holedMesh?: GPURenderPipeline;
-    /** The rock prototype's pipelines that colour the terrain once per pixel, after `attachParts`. */
+    /** The pipelines that colour the terrain once per pixel, after `attachParts`. */
     once?: Awaited<ReturnType<typeof oncePipelines>>;
 }
 
@@ -257,7 +256,7 @@ export class Terrain {
     private lonLat: [number, number] = [0, 0];
     /** The camera of the last frame, for the audit: only what the frame shows counts. */
     private seen?: { viewProj: Float32Array; z: number; forward: Float64Array };
-    /** The rock prototype: the frame's uniform, and the picture of what each pixel sees of the terrain, of the targets' `version`. */
+    /** The frame's uniform, and the picture of what each pixel sees of the terrain, of the targets' `version`. */
     private frameUniform?: GPUBuffer;
     private picture?: { texture: GPUTexture; mark: GPUTexture; version: number; group: GPUBindGroup };
     /** The anchor and the view projection of the last frame: the pages rank with a margin while they change. */
@@ -502,7 +501,7 @@ export class Terrain {
         await Promise.all([
             this.water.attach(r.gpu, frames[0], r.nodes, r.cells), this.structures.attach(r.gpu, frames, r.holes, r.cells), this.piecesAttached,
             r.gpu.once(holedPipeline).then(pipeline => void (r.holedMesh = pipeline)),
-            ONCE && r.gpu.once(oncePipelines).then(once => void (r.once = once)),
+            r.gpu.once(oncePipelines).then(once => void (r.once = once)),
         ]);
         this.pieces.castWith(frames[1]);
     }
@@ -772,7 +771,7 @@ export class Terrain {
     }
 
     /**
-     * The rock prototype: draws the nodes once per pixel, in three passes of its own between the frame's. The first
+     * Draws the nodes and colours them once per pixel, in three passes of its own between the frame's. The first
      * draws them into a picture of what each pixel sees of the terrain (visible_main of terrain.wgsl) and into the
      * frame's depth: it runs after all that draws before the nodes, so the picture holds only the ground that nothing
      * hides. The second writes each pixel's mark into a depth of its own, and the third colours the pixels of each mark
@@ -795,7 +794,7 @@ export class Terrain {
         const seen = encoder.beginRenderPass({
             colorAttachments: [{ view: this.picture.texture.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }],
             depthStencilAttachment: { view: targets.depth.createView(), depthLoadOp: 'load', depthStoreOp: 'store' },
-            timestampWrites: writes('faces'),
+            timestampWrites: writes('seen'),
         });
         seen.setViewport(0, 0, width, height, 0, 1);
         this.meshes(seen, ground, once.holed, once.near, once.far);
@@ -1275,7 +1274,7 @@ const SEEN: GPUTextureFormat = 'rgba32uint';
 const MARK: GPUTextureFormat = 'depth32float';
 
 /**
- * The rock prototype's pipelines: the draws of the nodes into the picture of what each pixel sees (with a portal's hole,
+ * The pipelines that colour the terrain once per pixel: the draws of the nodes into the picture of what each pixel sees (with a portal's hole,
  * near and far), the one that writes each pixel's mark, and the two that colour the pixels of their mark, with the
  * detail of the look and without (once.wgsl).
  */

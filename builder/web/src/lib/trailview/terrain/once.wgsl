@@ -1,6 +1,6 @@
-// The terrain's colour in the rock prototype (ROCK_MODE 2): one pixel shader run per pixel that the terrain's mesh
-// covers (visible_main of terrain.wgsl), with the ground's look. The mesh's own pixel shader would run it several
-// times per pixel on the small triangles of a near wall.
+// The terrain's colour: one pixel shader run per pixel that the terrain's mesh covers (visible_main of terrain.wgsl),
+// with the ground's look. The mesh's own pixel shader would run it several times per pixel on the small triangles of a
+// near wall; it colours only the debug views and the frames before these pipelines compile.
 //
 // A depth test picks each step's pixels, not a discard: a GPU that colours pixels in blocks gives a discarded pixel its
 // place in the block all the same, so ground scattered among trees would cost as much as ground that fills the screen.

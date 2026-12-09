@@ -1,6 +1,7 @@
 /**
- * The habit of each lithology: how its rock breaks on a face, as an index into HABITS of settings.wgsl. The ground's
- * rules carry it to the GPU beside the lithology's hardness (ground/rules.ts).
+ * The habit of each lithology: how its rock breaks on a wall, as its picture (picture-make.wgsl) and the strength of
+ * that picture's light (GRAINS of picture.wgsl). The ground's rules carry it to the GPU beside the lithology's hardness
+ * (ground/rules.ts).
  */
 const HABITS = ['bedded', 'massive', 'flaky', 'columnar', 'soft', 'chalk'] as const;
 

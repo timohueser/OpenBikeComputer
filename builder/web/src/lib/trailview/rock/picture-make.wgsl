@@ -1,33 +1,23 @@
-// The picture of the rock's fine detail, made once (detail.ts): small flat faces, each tilted and set back a little
-// differently from the next, with some of them joined into calm slabs, as rock breaks into pieces of many sizes. Layer
-// 0 holds beds, faces wider than high, for the upright planes of a rock face; layer 1 holds faces as wide as high,
-// for rock that lies as the ground does. The mesh of the rock faces gives every form that is more than a few pixels
-// wide; this picture gives the ones below that, so it holds no form wider than a slab.
+// The rock picture, made once (picture.ts): small flat faces, each tilted and set back a little differently from the
+// next. Layer 0 holds faces as wide as high, some joined into calm slabs, for rock that lies as the ground does; the
+// layers from 1 on hold one picture per habit of habits.ts, as the rock stands in a wall. The heights give every form
+// that their mesh can draw; this picture gives the ones below that.
 //
 // A texel holds the slope of the surface along the picture's x and y (red and green: 0.5 is level, the ends are SLOPE
 // texels per texel), how far it sees out of its hollow (blue: 1 sees all) and the tone of its face (alpha: 0.5 is
 // the mean).
 
-// The picture's side in texels, as DETAIL_SIDE of detail.ts, a power of two; the steepest slope it holds.
+// The picture's side in texels, as SIDE of picture.ts, a power of two; the steepest slope it holds.
 const SIDE: i32 = 512;
 const SLOPE: f32 = 2.0;
 // The faces along a slab, and the share of the picture in slabs: a slab is one calm face in place of SLAB × SLAB.
 const SLAB: i32 = 3;
 const SLABS: f32 = 0.45;
 
-// A layer: the faces along the picture each way; how far their outlines bend along x and y, in texels, in wide
-// bends (xy) and in fine ones (zw), so no line of their grid shows; how far a face tilts along x and y, in texels
-// per texel: a bed tilts more up and down than sideways, as ledges do.
-struct Layer {
-    faces: vec2i,
-    bend: vec4f,
-    tilt: vec2f,
-}
-
-const LAYERS = array<Layer, 2>(
-    Layer(vec2i(43, 171), vec4f(8.0, 4.0, 3.0, 1.5), vec2f(0.5, 2.0)),
-    Layer(vec2i(64, 64), vec4f(6.0, 6.0, 2.0, 2.0), vec2f(1.0, 1.0)),
-);
+// Layer 0: the faces along the picture each way, and how far their outlines bend, in texels, in wide bends (xy) and
+// in fine ones (zw), so no line of their grid shows.
+const FLAT_FACES: vec2i = vec2i(64, 64);
+const FLAT_BEND: vec4f = vec4f(6.0, 6.0, 2.0, 2.0);
 
 fn hashed(at: vec2i, salt: u32) -> f32 {
     var h = (u32(at.x) * 0x9e3779b1u) ^ (u32(at.y) * 0x85ebca6bu) ^ (salt * 0xc2b2ae35u);
@@ -52,12 +42,11 @@ fn smooth_at(at: vec2i, cells: i32, salt: u32) -> f32 {
         mix(hashed(wrapped(cell + vec2i(0, 1), n), salt), hashed(wrapped(cell + vec2i(1, 1), n), salt), s.x), s.y);
 }
 
-// The height of the surface in texels (x) and the tone of its face (y) at a texel of a layer.
-fn surface(at: vec2i, layer: u32) -> vec2f {
-    let lay = LAYERS[layer];
-    let size = f32(SIDE) / vec2f(lay.faces);
-    let p = vec2f(at) + lay.bend.xy * (vec2f(smooth_at(at, 12, 1u), smooth_at(at, 8, 3u)) - 0.5)
-        + lay.bend.zw * (vec2f(smooth_at(at, 40, 2u), smooth_at(at, 40, 4u)) - 0.5);
+// The height of the surface of layer 0 in texels (x) and the tone of its face (y) at a texel.
+fn flat_surface(at: vec2i) -> vec2f {
+    let size = f32(SIDE) / vec2f(FLAT_FACES);
+    let p = vec2f(at) + FLAT_BEND.xy * (vec2f(smooth_at(at, 12, 1u), smooth_at(at, 8, 3u)) - 0.5)
+        + FLAT_BEND.zw * (vec2f(smooth_at(at, 40, 2u), smooth_at(at, 40, 4u)) - 0.5);
     let cell = vec2i(floor(p / size));
     // The face whose point lies nearest, of the nine about the texel.
     var best = 1e30;
@@ -65,7 +54,7 @@ fn surface(at: vec2i, layer: u32) -> vec2f {
     var d = vec2f(0.0);
     for (var k = 0; k < 9; k++) {
         let g = cell + vec2i(k % 3, k / 3) - 1;
-        let w = wrapped(g, lay.faces);
+        let w = wrapped(g, FLAT_FACES);
         let to = (vec2f(g) + 0.1 + 0.8 * vec2f(hashed(w, 5u), hashed(w, 6u))) * size - p;
         if (dot(to, to) < best) {
             best = dot(to, to);
@@ -81,18 +70,18 @@ fn surface(at: vec2i, layer: u32) -> vec2f {
         face = slab + vec2i(4096, 0);
         calm = 0.3;
     }
-    // A face stands back by up to 2 texels.
-    let tilt = lay.tilt * calm * (vec2f(hashed(face, 7u), hashed(face, 8u)) - 0.5);
+    // A face stands back by up to 2 texels and tilts by up to half a texel per texel.
+    let tilt = calm * (vec2f(hashed(face, 7u), hashed(face, 8u)) - 0.5);
     return vec2f(2.0 * hashed(face, 9u) + dot(tilt, d) + 0.5 * (smooth_at(at, 170, 10u) - 0.5),
         0.5 + 0.7 * (hashed(face, 11u) - 0.5) + 0.5 * (smooth_at(at, 20, 12u) - 0.5));
 }
 
 @group(0) @binding(0) var surface_out: texture_storage_2d_array<rg32float, write>;
 
-// The prototype's pictures (ROCK_MODE 2), one per habit of rockface/habits.ts in the layers from 2 on, as the rock
-// stands in a wall: x runs level and y up. Rock breaks into faces: each face is a plane with a lean and a depth of its
-// own, and the light changes from face to face. The faces come in two sizes, the small a third of the large. Some of
-// the breaks between faces are open cracks. Bedded rock also lies in beds that stand out and back.
+// The pictures of the habits of habits.ts, in the layers from 1 on, as the rock stands in a wall: x runs level and y
+// up. Rock breaks into faces: each face is a plane with a lean and a depth of its own, and the light changes from face
+// to face. The faces come in two sizes, the small a third of the large. Some of the breaks between faces are open
+// cracks. Bedded rock also lies in beds that stand out and back.
 struct Rock {
     // The count of large faces across and up the picture, and the texels that the lattice of the faces bends.
     cells: vec2f,
@@ -233,10 +222,10 @@ fn rock_surface(at: vec2i, habit: u32) -> vec2f {
 @compute @workgroup_size(8, 8, 1)
 fn make_surface(@builtin(global_invocation_id) id: vec3u) {
     var made = vec2f(0.0);
-    if (id.z < 2u) {
-        made = surface(vec2i(id.xy), id.z);
+    if (id.z == 0u) {
+        made = flat_surface(vec2i(id.xy));
     } else {
-        made = rock_surface(vec2i(id.xy), id.z - 2u);
+        made = rock_surface(vec2i(id.xy), id.z - 1u);
     }
     textureStore(surface_out, vec2i(id.xy), i32(id.z), vec4f(made, 0.0, 0.0));
 }
