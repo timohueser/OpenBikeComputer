@@ -76,15 +76,15 @@ fn shore_near(relative: vec3f, s: vec2f, pixel: f32) -> f32 {
     return (1.0 - smoothstep(0.25 * SHORE_M, 0.6 * SHORE_M, pixel * length(relative))) * smoothstep(12.6, 13.6, lod(s));
 }
 
-// `s`: the point in LOD space. `at`: its surface. `seen`: the land in the mirror image along the reflected ray, and
-// in `a` how far it covers the sky. `shore`: metres from a lake's shore, NO_SHORE for other water.
-fn water_look(relative: vec3f, s: vec2f, fall: f32, sea: bool, at: WaterSurface, seen: vec4f, shore: f32, pixel: f32) -> vec3f {
+// `s`: the point in LOD space. `at`: its surface. `held`: its ground page (held_at at its LOD). `seen`: the land in
+// the mirror image along the reflected ray, and in `a` how far it covers the sky. `shore`: metres from a lake's shore,
+// NO_SHORE for other water.
+fn water_look(relative: vec3f, s: vec2f, fall: f32, sea: bool, at: WaterSurface, held: Held, seen: vec4f, shore: f32, pixel: f32) -> vec3f {
     let dir = normalize(relative);
     let world = relative.xy + look.place.xy;
     let mirrored = reflect(dir, at.up);
     // The reflection is held to 90 %: the far bank that it would show is darker than the sky.
     var fresnel = 0.02 + 0.98 * pow(clamp(1.0 - dot(-dir, at.up), 0.0, 1.0), 5.0);
-    let held = held_at(s, u32(ceil(lod(s))));
     let sun = sun_share(sun_held(held), relative, vec3f(0.0, 0.0, 1.0), LIFT_GROUND);
     let lit = look.ambient.rgb + 0.8 * look.sun_colour.rgb * max(look.sun.z, 0.0) * sun;
     var body = 0.55 * select(BODY, look.sea.rgb, sea) * lit;

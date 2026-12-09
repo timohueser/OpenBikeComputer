@@ -191,8 +191,8 @@ fn last_clip(p: vec3f) -> vec4f {
     return mirror.last_view_proj * vec4f(xy, z, 1.0);
 }
 
-// The share of the picture at its edge that the mirror image repeats past the edge. Over as much past the edge, the
-// image's outline goes from the picture's to the horizon's.
+// The share of the picture at its edge that the mirror image repeats past the edge. Over as much of a ray's way past
+// the edge, the image's outline goes from the picture's to the horizon's.
 const RIM: f32 = 0.08;
 // Radians above the terrain's horizon over which the land's image past the picture's edge thins out: the trees on
 // the horizon, and its spread between its bearings.
@@ -207,10 +207,11 @@ fn picture_uv(clip: vec4f) -> vec2f {
 // direction gives the place in the last picture of what lies far along it. The depth there, one texel with no
 // filter so that the sky and the land never mix at an outline, moves the place once to the ray's own point at that
 // depth. Where that depth is nearer than the water, as in the last rows under a far shore, the place stays the
-// water's own. The sky gives no image. Past the picture's edge the land has an image where the picture's edge
-// shows land and the ray passes under the terrain's horizon about the water at `s` in LOD space: the horizon gives
-// the outline that the picture lacks. The image there is the picture's rim, turned over again and again.
-fn mirror_at(p: vec3f, r: vec3f, s: vec2f) -> vec4f {
+// water's own. The sky gives no image. A place past the picture's edge folds back into its rim, so the image has no
+// seam and no streak there. A ray that leaves the picture reads the depth of the edge, and the land has an image
+// where the ray passes under the terrain's horizon in `held`, the ground page at the water: the horizon gives the
+// outline that the picture lacks.
+fn mirror_at(p: vec3f, r: vec3f, held: Held) -> vec4f {
     let start = last_clip(p);
     let toward = mirror.last_view_proj * vec4f(r, 0.0);
     if (mirror.valid < 0.5 || toward.w <= 1e-4) {
@@ -222,22 +223,22 @@ fn mirror_at(p: vec3f, r: vec3f, s: vec2f) -> vec4f {
     if (stored <= 0.0) {
         return vec4f(0.0);
     }
-    let past = max(max(-far.x, far.x - 1.0), max(-far.y, far.y - 1.0));
-    if (past > 0.0) {
-        let held = held_at(s, u32(ceil(lod(s))));
-        if (held.page < 0) {
-            return vec4f(0.0);
-        }
-        let under = horizon_held(held, fract(atan2(r.x, r.y) / 6.2831853)) - asin(clamp(r.z, -1.0, 1.0));
-        // The place in the rim: it runs in from the edge and back out, so the image has no seam and no streak.
-        let out = max(max(-far, far - 1.0), vec2f(0.0));
-        let rim = clamp(far, vec2f(0.0), vec2f(1.0)) + (RIM - abs(out % (2.0 * RIM) - RIM)) * sign(0.5 - far);
-        let e = textureSampleLevel(last_picture, mirror_sampler, rim, 0.0).rgb;
-        return vec4f(expand(from_history(e)), mix(1.0, smoothstep(-OUTLINE, 0.0, under), smoothstep(0.0, RIM, past)));
-    }
     let along = max((mirror.near * DEPTH_SCALE / stored - start.w) / toward.w, 0.0);
-    let e = textureSampleLevel(last_picture, mirror_sampler, picture_uv(start + toward * along), 0.0).rgb;
-    return vec4f(expand(from_history(e)), 1.0);
+    // No farther than a picture past the edge: a float loses the fold of a place far out.
+    let place = clamp(picture_uv(start + toward * along), vec2f(-1.0), vec2f(2.0));
+    let out = max(max(-place, place - 1.0), vec2f(0.0));
+    let folded = clamp(place, vec2f(0.0), vec2f(1.0)) + (RIM - abs(out % (2.0 * RIM) - RIM)) * sign(0.5 - place);
+    let e = textureSampleLevel(last_picture, mirror_sampler, folded, 0.0).rgb;
+    let past = max(max(-far.x, far.x - 1.0), max(-far.y, far.y - 1.0));
+    var cover = 1.0;
+    if (past > 0.0) {
+        var under = -1.0;
+        if (held.page >= 0) {
+            under = horizon_held(held, fract(atan2(r.x, r.y) / 6.2831853)) - asin(clamp(r.z, -1.0, 1.0));
+        }
+        cover = mix(1.0, smoothstep(-OUTLINE, 0.0, under), smoothstep(0.0, RIM, past));
+    }
+    return vec4f(expand(from_history(e)), cover);
 }
 
 // Metres from a lake's shore at a point, by the depth of the water over its bed, which is the same on every level:
@@ -264,6 +265,7 @@ fn water_shore(in: WaterFragment) -> f32 {
 
 fn water_colour(in: WaterFragment) -> vec3f {
     let at = water_surface(in.relative, frame.pixel, frame.curvature);
-    let seen = mirror_at(in.relative, reflect(normalize(in.relative), at.up), in.lod);
-    return water_look(in.relative, in.lod, in.fall, SEA_DRAW, at, seen, water_shore(in), frame.pixel);
+    let held = held_at(in.lod, u32(ceil(lod(in.lod))));
+    let seen = mirror_at(in.relative, reflect(normalize(in.relative), at.up), held);
+    return water_look(in.relative, in.lod, in.fall, SEA_DRAW, at, held, seen, water_shore(in), frame.pixel);
 }
