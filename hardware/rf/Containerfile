@@ -1,0 +1,24 @@
+# openEMS (field solver) with its Python bindings. No distribution ships a package, so it is
+# built from the release sources.
+FROM debian:trixie-slim
+
+ARG OPENEMS_TAG=v0.37.0
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential cmake git ca-certificates \
+        libhdf5-dev libvtk9-dev libcgal-dev libtinyxml-dev \
+        libboost-thread-dev libboost-system-dev libboost-date-time-dev \
+        libboost-serialization-dev libboost-chrono-dev libboost-program-options-dev \
+        python3-dev python3-venv python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN git clone --depth 1 --branch ${OPENEMS_TAG} --recurse-submodules --shallow-submodules \
+        https://github.com/thliebig/openEMS-Project.git /src \
+    && cd /src \
+    && ./update_openEMS.sh /opt/openEMS --python --disable-GUI --njobs=4 --skip-dep-check \
+    && /opt/openEMS/venv/bin/pip install --no-cache-dir matplotlib \
+    && rm -rf /src
+
+RUN /opt/openEMS/venv/bin/pip install --no-cache-dir scipy
+
+ENV PATH=/opt/openEMS/venv/bin:/opt/openEMS/bin:$PATH
