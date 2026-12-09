@@ -41,9 +41,14 @@ impl Ground {
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
+    /// Every entry, the material's first. A capture names its entry by the position in this order.
+    pub fn entries(&self) -> impl Iterator<Item = &GroundSource> {
+        self.material.sources.iter().chain(&self.lithology.sources)
+    }
+
     /// The first entry of the source `id`.
     pub fn entry(&self, id: &str) -> Option<&GroundSource> {
-        self.material.sources.iter().chain(&self.lithology.sources).find(|step| step.source == id)
+        self.entries().find(|step| step.source == id)
     }
 }
 

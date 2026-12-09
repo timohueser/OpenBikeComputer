@@ -871,8 +871,14 @@ def bare(entry, step):
     return Bare(step) if entry.get("bare") else step
 
 
-def entry_of(source, ground):
-    """The entry of `source` with a captured protocol."""
+def entry_of(source, ground, index=None):
+    """The entry of `source` with a captured protocol: the one at `index`, the material's entries
+    first, or else the first."""
+    if index is not None:
+        entry = (ground["material"]["sources"] + ground["lithology"]["sources"])[index]
+        if entry["source"] != source:
+            raise ValueError(f"entry {index} of {GROUND.name} is {entry['source']}, not {source}")
+        return entry
     for layer in ("material", "lithology"):
         for entry in ground[layer]["sources"]:
             if entry["source"] == source and (source in ("bare-ground-ax", "cadastre-hr", "mires-by", "glc-fcs30d-by") or entry.get("protocol") in CAPTURED):
@@ -880,14 +886,14 @@ def entry_of(source, ground):
     raise ValueError(f"{source} is no captured source of {GROUND.name}")
 
 
-def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None):
+def fetch(source, bounds, out, zoom, ground=None, archive=None, work=None, index=None):
     """The capture of `source` over the bounds into `out`; an `archive-features` source reads the zip
     `archive` and unpacks it into `work`. Vector features are simplified by a quarter of a texel at the
     equator of `zoom`: less than a texel shows."""
     from .. import data_registry
 
     ground = ground or json.loads(GROUND.read_text())
-    entry = entry_of(source, ground)
+    entry = entry_of(source, ground, index)
     out.mkdir(parents=True, exist_ok=True)
     tolerance = 360 / ((1 << zoom) * tiles.TILE) / 4
     if source == "bare-ground-ax":
