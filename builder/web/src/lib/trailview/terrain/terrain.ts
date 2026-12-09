@@ -775,7 +775,7 @@ export class Terrain {
      * draws them into a picture of what each pixel sees of the terrain (visible_main of terrain.wgsl) and into the
      * frame's depth: it runs after all that draws before the nodes, so the picture holds only the ground that nothing
      * hides. The second writes each pixel's mark into a depth of its own, and the third colours the pixels of each mark
-     * (once.wgsl). `writes` gives the timestamps of a pass by its name.
+     * at the points that the frame's depth gives (once.wgsl). `writes` gives the timestamps of a pass by its name.
      */
     once(encoder: GPUCommandEncoder, targets: Targets, [width, height]: number[], ground: GPUBindGroup, writes: (pass: string) => GPURenderPassTimestampWrites | undefined): void {
         const r = this.resources, once = r?.once;
@@ -786,9 +786,9 @@ export class Terrain {
                 r.gpu.destroy('terrain seen', this.picture.mark);
             }
             const size = [targets.scene.width, targets.scene.height];
-            const texture = r.gpu.texture('terrain seen', { size, format: SEEN, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }, 16 * size[0] * size[1]);
+            const texture = r.gpu.texture('terrain seen', { size, format: SEEN, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING }, size[0] * size[1]);
             const mark = r.gpu.texture('terrain seen', { size, format: MARK, usage: GPUTextureUsage.RENDER_ATTACHMENT }, 4 * size[0] * size[1]);
-            const group = r.gpu.device.createBindGroup({ layout: once.mark.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.frameUniform } }, { binding: 9, resource: texture.createView() }] });
+            const group = r.gpu.device.createBindGroup({ layout: once.mark.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: this.frameUniform } }, { binding: 9, resource: texture.createView() }, { binding: 10, resource: targets.depth.createView() }] });
             this.picture = { texture, mark, version: targets.version, group };
         }
         const seen = encoder.beginRenderPass({
@@ -1269,7 +1269,7 @@ async function pipelines(gpu: Gpu) {
 const holedPipeline = (gpu: Gpu) => meshPipeline(gpu, true, true);
 
 /** The format of the picture of what each pixel sees of the terrain (visible_main of terrain.wgsl). */
-const SEEN: GPUTextureFormat = 'rgba32uint';
+const SEEN: GPUTextureFormat = 'r8uint';
 /** The marks of the pixels that `once` colours, as depths: each of once.wgsl's is exact in it. */
 const MARK: GPUTextureFormat = 'depth32float';
 
@@ -1288,7 +1288,7 @@ async function oncePipelines(gpu: Gpu) {
         primitive: { topology: 'triangle-list', cullMode: detail ? 'none' : 'back' },
         depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'greater' },
     });
-    const group = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: F, buffer: { type: 'uniform' } }, { binding: 9, visibility: F, texture: { sampleType: 'uint' } }] });
+    const group = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: F, buffer: { type: 'uniform' } }, { binding: 9, visibility: F, texture: { sampleType: 'uint' } }, { binding: 10, visibility: F, texture: { sampleType: 'depth' } }] });
     const mark = device.createRenderPipelineAsync({
         label: 'terrain mark', layout: device.createPipelineLayout({ bindGroupLayouts: [group] }),
         vertex: { module: once, entryPoint: 'screen_vertex' },

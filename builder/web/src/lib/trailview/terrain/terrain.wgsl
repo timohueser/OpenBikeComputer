@@ -116,19 +116,19 @@ fn hue(level: f32) -> vec3f {
     return clamp(abs(h * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
 }
 
-// What once.wgsl needs of a pixel to colour the terrain there: its point in LOD space, its height about the eye in
-// render space, and in one word its node's level, whether its node draws with the detail of the look, and a mark. A
-// pixel shader runs several times per pixel on triangles as small as a near node's: this one is cheap.
-const SEEN_DETAIL: u32 = 0x100u;
-const SEEN: u32 = 0x10000u;
+// What once.wgsl needs of a pixel to colour the terrain there, beside the frame's depth that gives its point: its node's
+// level, whether its node draws with the detail of the look, and a mark. A pixel shader runs several times per pixel on
+// triangles as small as a near node's: this one is cheap.
+const SEEN_DETAIL: u32 = 0x40u;
+const SEEN: u32 = 0x80u;
 
 @fragment
-fn visible_main(in: Fragment) -> @location(0) vec4u {
+fn visible_main(in: Fragment) -> @location(0) u32 {
     drop_unknown(in);
     if (HOLES && in.near < TRIANGLE_CELLS * f32(1u << (24u - in.level)) * surface.unit && hole_distance(units_of(in.s), in.h, false) < 0.0) {
         discard;
     }
-    return vec4u(bitcast<vec3u>(vec3f(in.s, in.relative.z)), in.level | select(0u, SEEN_DETAIL, DETAIL) | SEEN);
+    return in.level | select(0u, SEEN_DETAIL, DETAIL) | SEEN;
 }
 
 @fragment
