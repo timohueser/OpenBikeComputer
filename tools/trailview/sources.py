@@ -1016,15 +1016,23 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
     positions(out, hashlib.sha256(",".join(map(str, ids)).encode()).hexdigest())
     vanished = []
 
+    def query(form):
+        try:
+            return arcgis(get(f"{url}/query", data=form | {"f": "geojson"}, check=arcgis))["features"]
+        except Refused:
+            # Ozols fails to write some polygons as GeoJSON, but writes them as Esri JSON.
+            found = arcgis(get(f"{url}/query", data=form | {"f": "json"}, check=arcgis))["features"]
+            return [{"type": "Feature", "properties": feature["attributes"], "geometry": esri_polygon(feature["geometry"]["rings"])}
+                    for feature in found]
+
     def batch(i):
         target = out / f"features-{i // FEATURE_BATCH:05}.geojson"
         if target.exists():
             return
         features, wanted = [], ids[i:i + FEATURE_BATCH]
         while wanted:
-            found = arcgis(get(f"{url}/query", data={
-                "objectIds": ",".join(map(str, wanted)), "outFields": f"{key},{entry['field']}", "outSR": 4326,
-                "geometryPrecision": 6, "maxAllowableOffset": f"{tolerance:.8f}", "f": "geojson"}, check=arcgis))["features"]
+            found = query({"objectIds": ",".join(map(str, wanted)), "outFields": f"{key},{entry['field']}",
+                           "outSR": 4326, "geometryPrecision": 6, "maxAllowableOffset": f"{tolerance:.8f}"})
             got = {feature["properties"][key] for feature in found} & set(wanted)
             if not got:
                 vanished.extend(wanted)
@@ -1039,6 +1047,18 @@ def fetch_features(url, entry, bounds, out, tolerance, legend):
         list(pool.map(batch, range(0, len(ids), FEATURE_BATCH)))
     if vanished:
         print(f"{url}: {len(vanished)} ids are gone since the capture listed them", file=sys.stderr, flush=True)
+
+
+def esri_polygon(rings):
+    """The GeoJSON geometry of the rings of an Esri polygon: the clockwise rings bound it, the others
+    are holes."""
+    import shapely
+    from shapely.geometry import mapping
+
+    polygons = [shapely.Polygon(ring) for ring in rings]
+    outer = [polygon for polygon, ring in zip(polygons, rings) if not shapely.LinearRing(ring).is_ccw]
+    holes = [polygon for polygon, ring in zip(polygons, rings) if shapely.LinearRing(ring).is_ccw]
+    return mapping(shapely.difference(shapely.union_all(outer), shapely.union_all(holes)))
 
 
 def fetch_archive(archive, work, entry, bounds, out, tolerance):
