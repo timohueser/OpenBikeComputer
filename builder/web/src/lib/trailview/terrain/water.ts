@@ -1,8 +1,9 @@
+import { NEAR } from '../frame/camera';
 import type { Gpu } from '../gpu/device';
 import { CLIP_DISTANCES } from '../gpu/include';
 import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
-import { DEPTH, sceneFormat } from '../resolve/targets';
+import { DEPTH, sceneFormat, type Targets } from '../resolve/targets';
 import { COARSEST, key, type Node } from './lod';
 import type { Stamps } from './stamps';
 import { WATER_VERTEX, type WaterMesh } from './water-mesh';
@@ -17,6 +18,8 @@ const VERTEX_BYTES = 4 * 2 ** 20, INDEX_BYTES = 2 * 2 ** 20;
 const DRAPE_BIAS = 2;
 /** The most depth bias of a ribbon, about 0.1 m at 22 m (depth is NEAR / distance): more on a steep triangle shows it through a deck on the ground; less, and the terrain bites it. */
 const RIBBON_DRAPE_LIMIT = 2e-5;
+/** `Mirror` in water.wgsl. */
+const MIRROR_BYTES = 96;
 
 /**
  * The kinds of water in the order that they draw. Lakes, the sea and river areas are opaque: they draw
@@ -30,6 +33,9 @@ type Kind = (typeof KINDS)[number];
 /** The kinds that draw before the terrain. */
 export const OPAQUE: readonly Kind[] = ['lakes', 'seas', 'areas'];
 
+/** The last frame that drew, for the mirror image of the land: its view projection without its jitter, and the eye minus its eye in metres. */
+export interface LastPicture { viewProj: ArrayLike<number>; moved: [number, number, number] }
+
 /** A mesh, the level of the node that it belongs to, and the drawn nodes that draw it. */
 interface Draw { mesh: WaterMesh; level: number; nodes: number[] }
 
@@ -37,7 +43,10 @@ interface Resources {
     device: GPUDevice;
     /** Per kind of water, in the order that they draw. */
     pipelines: Record<Kind, GPURenderPipeline>;
-    group: GPUBindGroup;
+    layout: GPUBindGroupLayout;
+    /** The entries of group 0 but the last frame's picture and its depth. */
+    entries: GPUBindGroupEntry[];
+    mirror: GPUBuffer;
     vertices: GPUBuffer;
     indices: GPUBuffer;
     instances: GPUBuffer;
@@ -57,6 +66,8 @@ export class Water {
     /** The meshes of the last frame that did not fit in the pool. */
     dropped = 0;
     private drawn = '';
+    /** Group 0 per parity of the targets, with the picture and the depth that a frame of that parity reads. */
+    private groups?: { targets: Targets; version: number; byParity: GPUBindGroup[] };
 
     constructor(private readonly stamps: Stamps) {}
 
@@ -68,9 +79,12 @@ export class Water {
         const instances = gpu.buffer('water', nodes.size / 2, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
         this.placed.clear();
         this.vertexEnd = this.indexEnd = 0;
+        this.groups = undefined;
+        const mirror = gpu.buffer('water', MIRROR_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+        const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'mirror-repeat', addressModeV: 'mirror-repeat' });
         this.resources = {
-            device, pipelines, instances,
-            group: device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: frame } }, { binding: 2, resource: { buffer: nodes } }, { binding: 3, resource: { buffer: cells } }, { binding: 4, resource: { buffer: instances } }] }),
+            device, pipelines, instances, layout, mirror,
+            entries: [{ binding: 0, resource: { buffer: frame } }, { binding: 2, resource: { buffer: nodes } }, { binding: 3, resource: { buffer: cells } }, { binding: 4, resource: { buffer: instances } }, { binding: 5, resource: { buffer: mirror } }, { binding: 8, resource: sampler }],
             vertices: gpu.buffer('water', VERTEX_BYTES, GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST),
             indices: gpu.buffer('water', INDEX_BYTES, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST),
         };
@@ -99,6 +113,22 @@ export class Water {
         if (drawn === this.drawn) return false;
         this.drawn = drawn;
         return true;
+    }
+
+    /** Before the draws of a frame: the last frame that drew, whose picture is in the targets; none when that picture does not show this view. */
+    mirror(targets: Targets, last?: LastPicture): void {
+        const r = this.resources;
+        if (!r) return;
+        const data = new Float32Array(MIRROR_BYTES / 4);
+        if (last) {
+            data.set(last.viewProj, 0);
+            data.set([...last.moved, 1, NEAR], 16);
+        }
+        r.device.queue.writeBuffer(r.mirror, 0, data);
+        if (this.groups?.targets === targets && this.groups.version === targets.version) return;
+        this.groups = { targets, version: targets.version, byParity: [0, 1].map(p => r.device.createBindGroup({ layout: r.layout, entries: [
+            ...r.entries, { binding: 6, resource: targets.history[1 - p].createView() }, { binding: 7, resource: targets.historyDepth[1 - p].createView() },
+        ] })) };
     }
 
     /** Uploads the meshes that the pool lacks, and the instances of each draw. */
@@ -134,8 +164,8 @@ export class Water {
 
     draw(pass: GPURenderPassEncoder, surfaceGroup: GPUBindGroup, ground: GPUBindGroup, features: GPUBindGroup, kinds: readonly Kind[]): void {
         const r = this.resources;
-        if (!r || !this.draws.length) return;
-        pass.setBindGroup(0, r.group);
+        if (!r || !this.groups || !this.draws.length) return;
+        pass.setBindGroup(0, this.groups.byParity[this.groups.targets.parity]);
         pass.setBindGroup(1, surfaceGroup);
         pass.setBindGroup(2, ground);
         pass.setBindGroup(3, features);
@@ -166,20 +196,26 @@ async function waterPipelines(gpu: Gpu): Promise<{ pipelines: Record<Kind, GPURe
         { binding: 2, visibility: V, buffer: { type: 'read-only-storage' } },
         { binding: 3, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'read-only-storage' } },
         { binding: 4, visibility: V, buffer: { type: 'read-only-storage' } },
+        { binding: 5, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 6, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
+        { binding: 7, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
+        { binding: 8, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
     ] });
     const module = device.createShaderModule({ label: 'water', code: wgsl('terrain/water.wgsl', device.features.has('clip-distances') ? CLIP_DISTANCES : {}) });
     const blend: GPUBlendComponent = { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' };
+    // Only a lake reads the bed under it: the sea has no shore look.
+    const constants = (kind: Kind) => ({ SEA_DRAW: kind === 'seas' ? 1 : 0, BED_DRAW: kind === 'lakes' ? 1 : 0 });
     const pipeline = (kind: Kind) => device.createRenderPipelineAsync({
         label: kind, layout: device.createPipelineLayout({ bindGroupLayouts: [layout, surface, ground, features] }),
         vertex: {
-            module, entryPoint: 'water_vertex', constants: { SEA_DRAW: kind === 'seas' ? 1 : 0 }, buffers: [{
+            module, entryPoint: 'water_vertex', constants: constants(kind), buffers: [{
                 arrayStride: WATER_VERTEX * 4, attributes: [
                     { shaderLocation: 0, offset: 0, format: 'sint32x2' }, { shaderLocation: 1, offset: 8, format: 'float32' },
                     { shaderLocation: 2, offset: 12, format: 'float32x2' }, { shaderLocation: 3, offset: 20, format: 'float32' },
                 ],
             }],
         },
-        fragment: { module, entryPoint: kind === 'ribbons' ? 'ribbon_fragment' : 'water_fragment', constants: { SEA_DRAW: kind === 'seas' ? 1 : 0 }, targets: [{ format: sceneFormat(gpu), ...(kind === 'ribbons' ? { blend: { color: blend, alpha: blend } } : {}) }] },
+        fragment: { module, entryPoint: kind === 'ribbons' ? 'ribbon_fragment' : 'water_fragment', constants: constants(kind), targets: [{ format: sceneFormat(gpu), ...(kind === 'ribbons' ? { blend: { color: blend, alpha: blend } } : {}) }] },
         primitive: { topology: 'triangle-list' },
         depthStencil: { format: DEPTH, depthWriteEnabled: kind !== 'ribbons', depthCompare: kind === 'ribbons' ? 'greater-equal' : 'greater', depthBiasSlopeScale: kind === 'lakes' || kind === 'seas' ? 0 : DRAPE_BIAS, depthBiasClamp: kind === 'ribbons' ? RIBBON_DRAPE_LIMIT : 0 },
     });
