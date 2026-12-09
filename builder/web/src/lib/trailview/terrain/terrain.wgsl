@@ -149,10 +149,12 @@ fn fragment_main(in: Fragment) -> @location(0) vec4f {
         return vec4f(vec3f(0.25 + 0.5 * light / 1.3), 1.0);
     }
     if (frame.debug == 4u) {
-        // Red where drawnHeight leaves the mesh by 5 cm, grey elsewhere. The rounding of the float32
-        // position about the eye grows with the distance, so a far pixel on a steep slope can show red.
-        let error = abs(drawn_height(in.s) - in.h);
-        return select(vec4f(vec3f(0.25 + 0.5 * light / 1.3), 1.0), vec4f(1.0, 0.0, 0.0, 1.0), !(error < 0.05));
+        // Red where the pixel lies 5 cm off every triangle of drawnHeight's mesh at its point, or 5 cm above
+        // drawnHeight; grey elsewhere. A lower layer of a fold shows at its edge (mesh_layers). The rounding of
+        // the float32 position about the eye grows with the distance, so a far pixel on a steep slope can show red.
+        let layers = mesh_layers(in.s, true, in.h);
+        let fault = !(abs(layers.y - in.h) < 0.05) || in.h - layers.x > 0.05;
+        return select(vec4f(vec3f(0.25 + 0.5 * light / 1.3), 1.0), vec4f(1.0, 0.0, 0.0, 1.0), fault);
     }
     return vec4f(mask_view(in.s, vec3f(0.25 + 0.5 * light / 1.3)), 1.0);
 }

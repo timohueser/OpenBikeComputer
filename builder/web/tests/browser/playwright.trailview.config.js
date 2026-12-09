@@ -23,8 +23,10 @@ export default defineConfig({
     browserName: 'chromium',
     baseURL: `http://127.0.0.1:${PORT}`,
     viewport: { width: 960, height: 600 },
-    // OBC_TRAILVIEW_GPU=1 draws on the machine's GPU.
+    // OBC_TRAILVIEW_GPU=1 draws on the machine's GPU, in a window but on Linux: as `launch` of the harness,
+    // since headless Chromium on macOS gives no WebGPU adapter.
     launchOptions: { executablePath: EXECUTABLE, args: process.env.OBC_TRAILVIEW_GPU ? GPU : SWIFTSHADER },
+    headless: !process.env.OBC_TRAILVIEW_GPU || process.platform === 'linux',
     actionTimeout: 15_000,
     navigationTimeout: 15_000,
     screenshot: 'only-on-failure',
