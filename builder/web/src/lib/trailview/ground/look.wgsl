@@ -805,7 +805,7 @@ const RP_HABIT: f32 = -1.0;
 const RP_WARP: f32 = 1.2;
 const RP_WARPS: f32 = 9.0;
 // 1: the bend reads the noise table in place of its own hashes: cheaper, and another roll of the same bend.
-const RP_BENDTEX: f32 = 0.0;
+const RP_BENDTEX: f32 = 1.0;
 // The metres of a unit up a wall: a constant, so the picture does not slide up a wall when the eye moves north.
 const ROCK_UNIT_M: f32 = 0.0254;
 
