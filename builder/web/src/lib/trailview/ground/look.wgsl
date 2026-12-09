@@ -390,23 +390,28 @@ fn albedo_held(held: Held) -> vec3f {
     return c * c;
 }
 
-// The share of the sun that the horizons of a held page let through, 1 where no page holds the point.
-fn sun_held(held: Held) -> f32 {
-    if (held.page < 0) {
-        return 1.0;
-    }
+// The altitude in radians of the terrain's horizon in a held page, at a bearing in turns from north by east.
+// The page must be resident.
+fn horizon_held(held: Held, bearing: f32) -> f32 {
     // Texel coordinates from the page's corner, in horizon texels.
     let base = (held.t.whole + vec2i(held.t.part >= vec2f(0.5))) & vec2i(~255);
     let q = clamp((vec2f(held.t.whole - base) + held.t.part + 0.5) / f32(HORIZON_SPAN), vec2f(0.5), vec2f(f32(HORIZON) - 0.5));
     let uv = (vec2f(in_horizon(held.page, vec2i(0))) + q) / f32(HORIZON * GROUND_SIDE);
-    let way = look.sun.w * f32(BEARINGS);
+    let way = bearing * f32(BEARINGS);
     let k = u32(way) % BEARINGS;
     let next = (k + 1u) % BEARINGS;
     let layer = i32(BEARINGS / 4u) * page_layer(held.page);
     let a = textureSampleLevel(horizons, filtered, uv, layer + i32(k / 4u), 0.0)[k % 4u];
     let b = textureSampleLevel(horizons, filtered, uv, layer + i32(next / 4u), 0.0)[next % 4u];
-    let horizon = mix(a, b, fract(way)) * HORIZON_TOP;
-    return smoothstep(-PENUMBRA, PENUMBRA, asin(clamp(look.sun.z, -1.0, 1.0)) - horizon);
+    return mix(a, b, fract(way)) * HORIZON_TOP;
+}
+
+// The share of the sun that the horizons of a held page let through, 1 where no page holds the point.
+fn sun_held(held: Held) -> f32 {
+    if (held.page < 0) {
+        return 1.0;
+    }
+    return smoothstep(-PENUMBRA, PENUMBRA, asin(clamp(look.sun.z, -1.0, 1.0)) - horizon_held(held, look.sun.w));
 }
 
 // The share of the sun at a point, from the finest resident ground page.
