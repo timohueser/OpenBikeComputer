@@ -36,17 +36,44 @@ def lossy(csx, name, eps_r, tan_d, f_ref):
     return csx.AddMaterial(name, epsilon=eps_r, kappa=2 * np.pi * f_ref * EPS0 * eps_r * tan_d)
 
 
+def sheet(material, shape, z, priority=10):
+    """A flat polygon of `material` at height z."""
+    material.AddPolygon(np.array(shape).T, "z", z, priority=priority)
+
+
+def slab(material, shape, z0, z1, priority=10):
+    """A polygon of `material` from height z0 to z1."""
+    material.AddLinPoly(np.array(shape).T, "z", z0, z1 - z0, priority=priority)
+
+
+def edge_lines(shape, fine):
+    """Grid lines (xs, ys) for a copper polygon: a third of a cell inside and two thirds outside
+    each edge that runs along an axis and is longer than a cell."""
+    turn = np.sign(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(shape, shape[1:] + shape[:1])))
+    xs, ys = [], []
+    for (x0, y0), (x1, y1) in zip(shape, shape[1:] + shape[:1]):
+        if abs(x1 - x0) < 1e-6 and abs(y1 - y0) > fine:
+            inside = -turn * np.sign(y1 - y0)   # the copper lies left of an edge of a polygon that turns left
+            xs += [x0 + inside * fine / 3, x0 - inside * 2 * fine / 3]
+        elif abs(y1 - y0) < 1e-6 and abs(x1 - x0) > fine:
+            inside = turn * np.sign(x1 - x0)
+            ys += [y0 + inside * fine / 3, y0 - inside * 2 * fine / 3]
+    return xs, ys
+
+
 def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid=2.0):
     """Three grid densities. Across the antenna, cells up to `fine` in x and y: `fine_lines`
     bound that area, and each antenna edge sits a third into its cell, which is where the solver
-    sees a sheet edge. The z lines there are exactly `fine_lines[2]`. Across the rest of the
+    sees a sheet edge. The solver finds the edges of the boxes of `antenna_metal`; for a polygon
+    pass the lines of `edge_lines` in `fine_lines`. The z lines there are exactly `fine_lines[2]`. Across the rest of the
     model (`hull_lines`), cells up to `mid`. In the free space around it, cells up to a 15th of
     the shortest wave. The free space is a quarter of the longest wave deep; the absorbing layer
     of 8 cells comes on top, because inside the near field it would load the antenna."""
     grid = csx.GetGrid()
     coarse = C0 / f_hi / 1e-3 / 15
     air = C0 / f_lo / 1e-3 / 4 + 8 * coarse
-    fdtd.AddEdges2Grid(dirs="xy", properties=antenna_metal, metal_edge_res=fine)
+    if antenna_metal is not None:
+        fdtd.AddEdges2Grid(dirs="xy", properties=antenna_metal, metal_edge_res=fine)
     for i, axis in enumerate("xyz"):
         grid.AddLine(axis, list(fine_lines[i]))
         if axis != "z":
@@ -59,8 +86,9 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
                     merged.append(line)
             grid.SetLines(axis, merged)
             grid.SmoothMeshLines(axis, fine, 1.3)
-        lines = grid.GetLines(axis)
-        grid.AddLine(axis, [h for h in hull_lines[i] if np.abs(lines - h).min() >= fine])
+        for line in sorted(hull_lines[i]):
+            if np.abs(grid.GetLines(axis) - line).min() >= fine:
+                grid.AddLine(axis, line)
         grid.SmoothMeshLines(axis, mid, 1.3)
         lines = grid.GetLines(axis)
         grid.AddLine(axis, [lines[0] - air, lines[-1] + air])
@@ -68,15 +96,19 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
     return grid
 
 
-def run(build, count, freqs, threads=4):
+def run(build, count, freqs, threads=4, radiated_hz=None):
     """Runs the model once per port: `build(active)` returns the solver with that port driven,
     and all its ports. Returns the scattering matrix s[frequency, to, from] against 50 ohm and
-    what the runs cost."""
+    what the runs cost. With `radiated_hz` (for a model with one port) also the share of the
+    power accepted at the port that leaves the model as radiation, at those frequencies: the
+    rest is lost in the board material."""
     s = np.zeros((len(freqs), count, count), complex)
+    radiated = None
     here = os.getcwd()  # the solver changes the working directory
     start = time.time()
     for active in range(count):
         fdtd, ports = build(active)
+        far = fdtd.CreateNF2FFBox(frequency=list(radiated_hz)) if radiated_hz is not None else None
         sim_dir = tempfile.mkdtemp(prefix="obc-rf-")
         try:
             fdtd.Run(sim_dir, cleanup=True, numThreads=threads, verbose=1)
@@ -84,6 +116,9 @@ def run(build, count, freqs, threads=4):
                 port.CalcPort(sim_dir, freqs, ref_impedance=Z0)
             for i, port in enumerate(ports):
                 s[:, i, active] = port.uf_ref / ports[active].uf_inc
+            if far is not None:
+                field = far.CalcNF2FF(sim_dir, list(radiated_hz), np.arange(0, 181, 15), np.arange(0, 360, 15))
+                radiated = np.array(field.Prad) / np.interp(radiated_hz, freqs, ports[0].P_acc)
         finally:
             os.chdir(here)
             shutil.rmtree(sim_dir, ignore_errors=True)
@@ -91,6 +126,7 @@ def run(build, count, freqs, threads=4):
     return {
         "freq_hz": freqs,
         "s": s,
+        **({"radiated_hz": np.array(radiated_hz), "radiated_share": radiated} if radiated is not None else {}),
         "seconds": time.time() - start,
         "cells": int(np.prod([len(grid.GetLines(a)) for a in "xyz"])),
         "peak_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
@@ -118,6 +154,22 @@ def band(freqs, curve_db, level=-10.0):
     while hi < len(freqs) - 1 and curve_db[hi + 1] < level:
         hi += 1
     return float(freqs[lo]), float(freqs[hi])
+
+
+def tuned(freqs, z, parts):
+    """The impedance `z` of an antenna seen through its tuning parts, listed from the antenna
+    outwards: ("C across", farad) and ("L across", henry) lie from the feed to ground,
+    ("C in line", farad) and ("L in line", henry) in the feed, and ("line", mm, eps) is a
+    piece of 50 ohm line. Returns the reflection against 50 ohm."""
+    w = 2 * np.pi * freqs
+    for kind, value, *more in parts:
+        if kind == "line":
+            t = np.tan(w * np.sqrt(more[0]) / C0 * value * 1e-3)
+            z = Z0 * (z + 1j * Z0 * t) / (Z0 + 1j * z * t)
+            continue
+        own = 1j * w * value if kind[0] == "L" else 1 / (1j * w * value)
+        z = 1 / (1 / z + 1 / own) if kind.endswith("across") else z + own
+    return (z - Z0) / (z + Z0)
 
 
 def plot(path, title, simulated, published, marks=()):

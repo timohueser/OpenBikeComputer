@@ -75,18 +75,28 @@ The first call builds the container. Each run prints what it cost and writes a c
 file to `target/rf/`.
 
 ```sh
-hardware/rf/run ti_ifa.py              # TI's 2.4 GHz copper antenna on TI's own board
-hardware/rf/run taoglas_ggbla125.py    # the GNSS antenna on the test board of its data sheet
+hardware/rf/run ti_ifa.py                          # TI's 2.4 GHz copper antenna on TI's own board
+hardware/rf/run taoglas_ggbla125.py                # the GNSS antenna on the test board of its data sheet
+hardware/rf/run main_board.py --antenna bluetooth  # the main board, bare, with one of its antennas
+hardware/rf/run main_board.py --antenna gnss
 ```
 
-Both models are reference cases: each compares the simulated tuning curve with the published
-one. The inside of the GNSS antenna is not public. Its model simulates the board with a port
-in each place where the part touches it, and adds the part afterwards by calculation, as a
-fitted circuit between its pads. `--board-length` picks one of the data sheet's test boards.
-A board with a part whose inside is unknown can be modelled the same way.
+The first two models are reference cases: each compares the simulated tuning curve with the
+published one. The inside of the GNSS antenna is not public. Its model simulates the board with
+a port in each place where the part touches it, and adds the part afterwards by calculation, as
+a fitted circuit between its pads. `--board-length` and `--antenna-at` pick one of the data
+sheet's test boards. A board with a part whose inside is unknown can be modelled the same way.
+
+`main_board.py` builds each antenna like its reference case, so that the two can be compared.
+It reads the board through `board.py` from the KiCad file itself: the outline, the slots, the
+copper fills as KiCad last filled them, the pads. It needs no KiCad and no export step, so a
+saved change of the board is in the next run. Refill the zones in KiCad before you save.
 
 - The cell size across an antenna decides the result. Run a new model at two cell sizes
   (`--fine`) before you trust a frequency.
+- An efficiency of the Bluetooth models counts what is radiated; an efficiency of the GNSS
+  models counts what reaches the board, as the fitted part defines it. Compare each antenna
+  only with its own reference case.
 - Draw only the copper that is there. A ground edge beside an antenna tip that is a fraction of
   a millimetre off, or a block of metal where one layer reaches the antenna, moves the tuning
   by several percent.

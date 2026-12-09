@@ -40,6 +40,7 @@ FR4_EPS, FR4_LOSS = 4.5, 0.02
 PORT = (2.80, -0.50, 3.30, 0.00)
 
 F_LO, F_HI = 2.0e9, 3.0e9
+BLUETOOTH = (2.40e9, 2.48e9)
 
 # Read off figure 4 of the note: GHz, dB.
 PUBLISHED = {
@@ -90,6 +91,15 @@ def build(fine, with_pin_strip, z_cell=0.25):
     return fdtd, [port]
 
 
+def efficiency(freqs, result):
+    """Adds the efficiency across the Bluetooth band to a result: the share of the power sent
+    to the antenna that it radiates. The rest comes back or is lost in the board material."""
+    reflected = np.interp(result["radiated_hz"], freqs, np.abs(result["s"][:, 0, 0])) ** 2
+    result["efficiency"] = result["radiated_share"] * (1 - reflected)
+    for f, back, total in zip(result["radiated_hz"], reflected, result["efficiency"]):
+        print(f"{f / 1e6:.0f} MHz: {100 * back:.0f} % comes back, {100 * total:.0f} % efficiency")
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     args.add_argument("--fine", type=float, default=0.2, help="largest cell across the antenna, mm")
@@ -99,14 +109,16 @@ def main():
     args = args.parse_args()
 
     freqs = np.linspace(F_LO, F_HI, 201)
-    result = common.run(lambda active: build(args.fine, args.pin_strip), 1, freqs, args.threads)
+    result = common.run(lambda active: build(args.fine, args.pin_strip), 1, freqs, args.threads,
+                        radiated_hz=np.linspace(*BLUETOOTH, 3))
     curve = common.db(result["s"][:, 0, 0])
     result["dip"] = common.dip(freqs, curve)
     result["band_10db"] = common.band(freqs, curve)
+    efficiency(freqs, result)
     common.save_json(args.out + ".json", result)
     published = {k: (np.array(v)[:, 0] * 1e9, np.array(v)[:, 1]) for k, v in PUBLISHED.items()}
     common.plot(args.out + ".png", "TI 2.4 GHz copper antenna on TI's dongle board",
-                {"our simulation": (freqs, curve)}, published, marks=[(2.40e9, 2.48e9, "Bluetooth")])
+                {"our simulation": (freqs, curve)}, published, marks=[(*BLUETOOTH, "Bluetooth")])
     common.report(result)
 
 
