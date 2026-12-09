@@ -79,7 +79,7 @@ export class Water {
         this.vertexEnd = this.indexEnd = 0;
         this.groups = undefined;
         const mirror = gpu.buffer('water', MIRROR_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-        const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'mirror-repeat', addressModeV: 'mirror-repeat' });
+        const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
         this.resources = {
             device, pipelines, instances, layout, mirror,
             entries: [{ binding: 0, resource: { buffer: frame } }, { binding: 2, resource: { buffer: nodes } }, { binding: 3, resource: { buffer: cells } }, { binding: 4, resource: { buffer: instances } }, { binding: 5, resource: { buffer: mirror } }, { binding: 8, resource: sampler }],
