@@ -103,6 +103,15 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         expect(functionOf(stamp, 'stamp_heights')).toContain('ground = heights_ground(job, id, t, s);');
     });
 
+    it("gives the metres from a lake's shore back from the depth of its bed, out to the shelf's end", () => {
+        const { bed_depth: depth, bed_shore: shore } = shaderFunctions<{ bed_depth: (d: number, lake: boolean) => number; bed_shore: (depth: number) => number }>(shader, ['bed_depth', 'bed_shore']);
+        for (const d of [0, 0.5, 3, 8, 8.5, 16, 24]) expect(shore(depth(d, true)), `${d} m`).toBeCloseTo(d, 6);
+        // Past the shelf a lake's bed keeps its depth, under the sea's.
+        expect(shore(depth(40, true))).toBeCloseTo(24, 6);
+        expect(depth(40, true)).toBeGreaterThan(depth(40, false));
+        expect(depth(40, false)).toBe(RULES.BED_DEPTH);
+    });
+
     it('packs the metres of a sidewalk and its shoulder, trodden and marked bits in one byte, which the snap and the mask read', () => {
         const source = readFileSync(new URL('./mask-walk.wgsl', import.meta.url), 'utf8');
         const { walk_byte: pack, walk_metres: metres, holds_shoulder: holds, is_trodden: trodden, is_marked: lined } = shaderFunctions<{ walk_byte: (walk: number, shoulder: boolean, trodden: boolean, marked: boolean) => number; walk_metres: (byte: number) => number; holds_shoulder: (byte: number) => boolean; is_trodden: (byte: number) => boolean; is_marked: (byte: number) => boolean }>(source, ['walk_byte', 'walk_metres', 'holds_shoulder', 'is_trodden', 'is_marked']);
