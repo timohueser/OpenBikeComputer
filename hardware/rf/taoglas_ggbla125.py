@@ -222,7 +222,10 @@ def board(place, length, out, reuse=False, radiated=False):
     edge; left or right, on the board that is cut at that end and keeps 40 mm at the other; or
     in the corner layout. With `radiated`, also what the board radiates."""
     if reuse:
-        return common.load_json(out + ".json")
+        result = common.load_json(out + ".json")
+        if radiated and "radiated" not in result:
+            raise SystemExit(f"{out}.json holds no radiated power: run it once with --radiated and without --reuse")
+        return result
     length = float(length)
     board_x = {"left": (40 - length, 40.0), "right": (-40.0, length - 40),
                "corner": (CORNER_EDGE - length, CORNER_EDGE)}.get(place, (-length / 2, length / 2))
@@ -268,6 +271,8 @@ def main():
     args.add_argument("--fit", action="store_true", help="fit the part's values to earlier runs of the boards in FIT_BOARDS")
     args.add_argument("--out", help="default: taoglas_ggbla125_LENGTH, with the place if it is not the centre")
     args = args.parse_args()
+    if args.board_length not in PUBLISHED[args.antenna_at]:
+        raise SystemExit(f"the data sheet has no {args.board_length} mm board with the antenna at: {args.antenna_at}")
     name = "taoglas_ggbla125_{}".format
 
     if args.fit:
@@ -275,7 +280,7 @@ def main():
         boards = {}
         for place, length in FIT_BOARDS:
             run_of = "left" if place == "right" else place
-            result = board(run_of, length, name(length) + ("" if run_of == "centre" else "_" + run_of), reuse=True)
+            result = board(run_of, length, name(length) + ("" if run_of == "centre" else "_" + run_of), reuse=True, radiated=True)
             boards[place, length] = mirrored(result) if place == "right" else result
         found = least_squares(lambda values: np.concatenate(distance(values, boards)), PART.ravel(), loss="soft_l1", f_scale=2.0)
         print("board: distance to the data sheet in dB and in points of efficiency (rms), with PART and with the new fit")

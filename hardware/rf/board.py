@@ -69,6 +69,9 @@ class Board:
             if _one(arc, "layer")[1] == "Edge.Cuts":
                 start, mid, end = (_xy(_one(arc, k)) for k in ("start", "mid", "end"))
                 pieces.append(_arc(start, mid, end) + [end])
+        for kind in ("gr_rect", "gr_circle", "gr_poly", "gr_curve"):
+            if any(_one(shape, "layer")[1] == "Edge.Cuts" for shape in _all(self._pcb, kind)):
+                raise ValueError(f"{path}: a {kind} on Edge.Cuts; this reader knows lines and arcs only")
         loops = _chain(pieces)
         xs, ys = [x for loop in loops for x, _ in loop], [y for loop in loops for _, y in loop]
         self._origin = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
@@ -126,6 +129,8 @@ class Board:
             pad_at = _one(pad, "at")
             centre = _xy(pad_at)
             if pad[3] == "custom":
+                if len(pad_at) > 3 and abs(math.radians(float(pad_at[3])) - turn) > 1e-9:
+                    raise ValueError(f"{ref}: a custom pad turned within its part; this reader does not turn its copper")
                 shapes = [[(centre[0] + x, centre[1] + y) for x, y in (_xy(p) for p in _one(poly, "pts")[1:])]
                           for poly in _all(_one(pad, "primitives"), "gr_poly")]
             else:
