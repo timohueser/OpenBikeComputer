@@ -1,0 +1,11 @@
+#!/bin/sh
+# Runs one model inside the openEMS container, capped in memory and cores:
+#   hardware/rf/run ti_ifa.py [options]
+# The first call builds the container (about 15 minutes). Results land in target/rf/.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+out=${OBC_RF_OUT:-$here/../../target/rf}
+mkdir -p "$out"
+podman image exists obc-rf || podman build -t obc-rf -f "$here/Containerfile" "$here"
+exec podman run --rm --memory="${OBC_RF_MEM:-4g}" --cpus="${OBC_RF_CPUS:-4}" \
+    -v "$here":/rf:ro -v "$out":/out -w /out obc-rf python3 /rf/"$@"

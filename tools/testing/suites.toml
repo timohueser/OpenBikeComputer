@@ -210,6 +210,16 @@ command = "bash -c 'cd sim/m33-profile && cargo build --release --locked'"
 platforms = ["linux", "macos"]
 triggers = ["sim/m33-profile/**"]
 
+# The antenna models run a field solver in a container for minutes, which no CI job has. A change
+# to them is checked by running the quicker reference case and reading its chart against the
+# published curve.
+[[suite]]
+id = "hardware.rf-reference"
+route = "manual"
+command = "hardware/rf/run ti_ifa.py --fine 0.3"
+platforms = ["linux"]
+triggers = ["hardware/rf/**"]
+
 # The fuzz targets: a standalone Cargo root on a nightly toolchain. No pull request check builds
 # it: a change to it is checked by formatting it and building every target, and `test-weekly.yml`
 # runs every target each Monday. firmware/fuzz/README.md has how to run one.

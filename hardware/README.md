@@ -19,6 +19,7 @@ board. Enclosure CAD is not in the repository yet.
 | `projects/OBC_Fit_Test/` | A fit-test schematic with no layout. |
 | `libraries/` | `obc.kicad_sym`, `obc.pretty/` and `3dmodels/` ([README](libraries/3dmodels/README.md): units, origin, source of each model). |
 | `bom.py` | The combined parts list of the main board and the USB board. |
+| `rf/` | Field simulations of the antennas of the main board. See [Simulate the antennas](#simulate-the-antennas). |
 
 `OBC_PCB`, `USB_Baseboard` and `USB_Flex` each hold a PDF of their schematic, named after the
 project, for readers without KiCad; after a schematic change, re-export it with
@@ -64,6 +65,29 @@ or DRC: run them by hand from the main board README.
 The site publishes the report, the CSV files and the schematic PDFs from `develop`. A change
 under `hardware/` starts the site build, which installs KiCad and sets `OBC_BUILD_HARDWARE=1`.
 See [docs/README.md](../docs/README.md#run-and-test) for the preview.
+
+## Simulate the antennas
+
+`rf/` holds antenna models in Python for openEMS, an open field solver. No distribution
+packages openEMS, so `rf/Containerfile` builds it from its release sources, and `rf/run` runs
+one model inside that container with a cap on memory and cores (`OBC_RF_MEM`, `OBC_RF_CPUS`).
+The first call builds the container. Each run prints what it cost and writes a chart and a JSON
+file to `target/rf/`.
+
+```sh
+hardware/rf/run ti_ifa.py              # TI's 2.4 GHz copper antenna on TI's own board
+hardware/rf/run taoglas_ggbla125.py    # the GNSS antenna on the test board of its data sheet
+```
+
+Both models are reference cases: each compares the simulated tuning curve with the published
+one. The inside of the GNSS antenna is not public; its model is a stand-in with one setting per
+GNSS band, and the docstring of the model says what that can and cannot show.
+
+- The cell size across an antenna decides the result. Run a new model at two cell sizes
+  (`--fine`) before you trust a frequency.
+- Draw only the copper that is there. A ground edge beside an antenna tip that is a fraction of
+  a millimetre off, or a block of metal where one layer reaches the antenna, moves the tuning
+  by several percent.
 
 ## How prices are computed
 
