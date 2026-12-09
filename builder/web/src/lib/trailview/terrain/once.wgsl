@@ -58,6 +58,11 @@ fn from_render(r: vec2f) -> vec2f {
     return s;
 }
 
+// Whether the pixel `at` shows the terrain. Off the texture, no: a load there may return any texel.
+fn on_terrain(at: vec2i) -> bool {
+    return all(vec2u(at) < textureDimensions(seen)) && textureLoad(seen, at, 0).r != 0u;
+}
+
 // How the place changes from the pixel `here` at `p` to the next along one axis of the screen, as dpdx and dpdy give it
 // on a triangle: by the neighbour before or after, the nearer one, which lies on the pixel's own surface where the
 // other lies past an edge. Of a pixel alone, nothing. `ndc` is the pixel's place on the screen, `step` one pixel's.
@@ -65,8 +70,8 @@ fn step_of(p: vec3f, here: vec2i, ndc: vec2f, axis: vec2i, step: vec2f) -> vec3f
     let off = vec2f(axis) * step;
     let a = place_of(ndc + off, here + axis) - p;
     let b = p - place_of(ndc - off, here - axis);
-    let la = select(1e30, dot(a, a), textureLoad(seen, here + axis, 0).r != 0u);
-    let lb = select(1e30, dot(b, b), textureLoad(seen, here - axis, 0).r != 0u);
+    let la = select(1e30, dot(a, a), on_terrain(here + axis));
+    let lb = select(1e30, dot(b, b), on_terrain(here - axis));
     if (min(la, lb) > 1e29) {
         return vec3f(0.0);
     }
@@ -82,7 +87,9 @@ const OFF_SURFACE: f32 = 4.0;
 fn once_main(in: Screen) -> @location(0) vec4f {
     let here = vec2i(in.position.xy);
     let a = textureLoad(seen, here, 0).r;
-    let p = place_of(in.ndc, here);
+    // Off the terrain, the depth may be the sky's 0, whose place lies at infinity: the look's own differences of
+    // place and height would then be NaN beside the horizon.
+    let p = select(vec3f(0.0), place_of(in.ndc, here), a != 0u);
     let step = vec2f(dpdx(in.ndc).x, dpdy(in.ndc).y);
     // How the place changes from one pixel to the next: on one surface, the screen's own differences, as on a triangle.
     var d = mat2x3f(dpdx(p), dpdy(p));

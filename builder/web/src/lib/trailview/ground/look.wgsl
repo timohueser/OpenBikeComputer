@@ -74,8 +74,9 @@ fn bare_rock(g: Ground, z: f32) -> f32 {
     return 1.0 - smoothstep(mix(g.bare_from, 0.8, g.banded), mix(g.bare_from + 0.043, 0.88, g.banded), z);
 }
 
-// How far the ground of the finest texel `t` (finest_texel) at a rise of `slope` per metre is a wall of rock, as the
-// look paints it: bare rock where no tree stands. The plants read it, so grass and rock agree.
+// How far the ground of the finest texel `t` (finest_texel) at a rise of `slope` per metre is a wall of rock: the
+// look's bare rock where no tree stands, at the texel's slope, without the look's roads and coarse walls. The plants read
+// it, so they leave the rock walls that the look paints.
 fn wall_share(t: vec3i, slope: f32) -> f32 {
     var g: Ground;
     let planes = textureLoad(cache, t.xy, t.z * CACHE_PLANES + 2, 0);
