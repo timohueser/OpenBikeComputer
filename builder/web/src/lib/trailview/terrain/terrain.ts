@@ -11,12 +11,12 @@ import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
 import { PAGE } from '../stream/heights';
 import type { TerrainSource } from '../stream/terrain';
-import { DEPTH, sceneFormat } from '../resolve/targets';
+import { DEPTH, sceneFormat, type Targets } from '../resolve/targets';
 import { featureTile, NEAR, profileTable, STAMP_WORDS, waterAt } from './bins';
 import { CALM, cdlod, COARSEST, distances, EYE_M, FINEST, GRID, key, MAP, NEAR_M, select, size, type Node, type Rule } from './lod';
 import { ARRIVALS, copies, MODE, NO_LIMIT, Pages, type Kind, type Page, type Stamp, type Work } from './pages';
 import { Stamps, type BakedNodes, type FeatureTiles } from './stamps';
-import { OPAQUE, Water } from './water';
+import { OPAQUE, Water, type LastPicture } from './water';
 import { Plan } from '../plan/plan';
 import { CELL_LEVEL, cellOf, MODEL_ROW, nearCells, Records, type RecordsStats } from './model';
 import { strokePipelines, Strokes, type StrokeJob } from './strokes';
@@ -710,6 +710,11 @@ export class Terrain {
         if (!r) return;
         this.structures.cast(pass, r.surfaceGroup, r.featureGroup);
         this.pieces.cast(pass, r.surfaceGroup, r.emptyGroup, r.featureGroup);
+    }
+
+    /** Before `draw`: the last frame that drew, for the water's mirror image (Water.mirror). */
+    mirror(targets: Targets, last?: LastPicture): void {
+        this.water.mirror(targets, last);
     }
 
     /** With `owned` (the debug view), only the meshes and the terrain draw. */
