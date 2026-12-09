@@ -4,15 +4,16 @@ The board copper, the cleared area and the three tuning parts come from the data
 (SPE-19-8-045-N, sections 6 and 7). The inside of the ceramic part is not public. The part is
 much smaller than a wave, so all the board sees of it is the current between its three pads.
 The model therefore leaves the part out and puts a port in each place where it touches the
-board: one at the feed and one across the gap from the feed pad to each end pad. One run per
-port gives the board alone. The part is then added by calculation, as a circuit between the
-pads, so a different guess of the part costs no new run.
+board: one at the feed and one across the gap from the feed pad to each end pad. The field
+runs give the board alone. The part is then added by calculation, as a circuit between the
+pads: `--reuse` does that on the saved board of an earlier run.
 
 The circuit is a guess that fits: from the feed pad a capacitor, a coil and a resistor in a
-row to an inner node, and from that node a capacitor to each end pad. Its five values are
-fitted to the data sheet's curves of the 80 mm and the 60 mm board (section 10) at both GNSS
-bands. The boards of 70, 50 and 40 mm test it. The test board is mirror symmetric, so the fit
-cannot tell which end pad has which capacitor.
+row to an inner node, and from that node a capacitor to each end pad. `--fit` fits its five
+values to the data sheet's curves of the 80 mm and the 60 mm board (section 10) at both GNSS
+bands. The boards of 70, 50 and 40 mm test them. The values belong to the grid they were
+fitted on. The test board is mirror symmetric, so the fit cannot tell which end pad has which
+capacitor.
 
 Assumed, because the data sheet does not say: the board is 1.6 mm FR4.
 """
@@ -43,11 +44,12 @@ C1, C2, LINE_MM, LINE_EPS = 1.2e-12, 3.9e-12, 3.0, 2.9
 
 F_LO, F_HI = 1.0e9, 1.8e9
 BANDS = {"L5": 1.17645e9, "L1": 1.57542e9}
+FINE = 0.3  # largest cell across the antenna; the values of PART are fitted on this grid
 
-# The part as a circuit: feed pad - FEED_C - FEED_L - FEED_R - inner node, and from the inner
-# node END_C[0] to the right end pad and END_C[1] to the left one.
-FEED_C, FEED_L, FEED_R = 2.67e-12, 3.67e-9, 1.28
-END_C = (0.72e-12, 2.17e-12)
+# The part as a circuit: feed pad - capacitor - coil - resistor - inner node, and from the
+# inner node a capacitor to the right end pad and one to the left. In pF, nH, ohm, pF, pF.
+PART = (2.66, 3.68, 1.28, 0.72, 2.17)
+FIT_BOARDS = ("80", "60")
 
 # Read off the charts of section 10 per board length: MHz and dB, MHz and %.
 PUBLISHED = json.load(open(os.path.join(os.path.dirname(__file__), "taoglas_ggbla125_published.json")))
@@ -94,10 +96,11 @@ def build(board_length, fine, active):
     return fdtd, ports
 
 
-def part(w):
+def part(w, values):
     """What the part lets through at the two gap ports, which share the feed pad."""
-    feed = 1 / (FEED_R + 1j * w * FEED_L + 1 / (1j * w * FEED_C))
-    right, left = 1j * w * END_C[0], 1j * w * END_C[1]
+    feed_c, feed_l, feed_r, right_c, left_c = values
+    feed = 1 / (feed_r + 1j * w * feed_l * 1e-9 + 1 / (1j * w * feed_c * 1e-12))
+    right, left = 1j * w * right_c * 1e-12, 1j * w * left_c * 1e-12
     total = feed + right + left
     to_right, to_left, across = feed * right / total, feed * left / total, right * left / total
     return np.moveaxis(np.array([[to_right + across, -across], [-across, to_left + across]]), 2, 0)
@@ -113,41 +116,81 @@ def through_tuning_parts(freqs, z_antenna):
     return (z - common.Z0) / (z + common.Z0)
 
 
-def with_part(freqs, s):
+def with_part(freqs, s, values=PART):
     """Puts the part between the ports of the board `s`. Returns the reflection behind the
-    tuning parts, and the share of the power sent in that reaches the board: the board radiates
-    it, less a few percent that the FR4 takes."""
+    tuning parts, and the share of the power sent in that the board takes: it radiates it, less
+    what the FR4 turns into heat. The data sheet's efficiency is the radiated share alone."""
     eye = np.eye(3)
     y = np.array([(eye - m) @ np.linalg.inv(eye + m) for m in s]) / common.Z0
     # For 1 V at the feed: the voltages across the two gaps, and the current into the feed.
-    gaps = -np.linalg.solve(y[:, 1:, 1:] + part(2 * np.pi * freqs), y[:, 1:, :1])[:, :, 0]
+    gaps = -np.linalg.solve(y[:, 1:, 1:] + part(2 * np.pi * freqs, values), y[:, 1:, :1])[:, :, 0]
     volts = np.concatenate([np.ones((len(freqs), 1)), gaps], axis=1)
     current = y[:, 0, 0] + np.einsum("fi,fi->f", y[:, 0, 1:], gaps)
     in_board = np.real(np.einsum("fi,fij,fj->f", volts.conj(), y, volts)) / np.real(current)
     s11 = through_tuning_parts(freqs, 1 / current)
-    return s11, np.clip((1 - np.abs(s11) ** 2) * in_board, 0, 1)
+    return s11, (1 - np.abs(s11) ** 2) * in_board
+
+
+def board(length, out, reuse):
+    """The board alone: its scattering matrix from the file of an earlier run, or from field
+    runs. The board is mirror symmetric, so the left gap port needs no run of its own."""
+    if reuse:
+        result = json.load(open(out + ".json"))
+        s = np.array(result["s"])
+        result["freq_hz"], result["s"] = np.array(result["freq_hz"]), s[..., 0] + 1j * s[..., 1]
+        return result
+    freqs = np.linspace(F_LO, F_HI, 161)
+    result = common.run(lambda active: build(float(length), FINE, active), 3, freqs, driven=2)
+    result["s"][:, :, 2] = result["s"][:, [0, 2, 1], 1]
+    common.save_json(out + ".json", result)
+    return result
+
+
+def misfit(values, boards):
+    """Mean squared distance to the data sheet from 1100 to 1700 MHz. 1 dB of reflection counts
+    like 5 points of efficiency; one point counts for 6 dB or 30 points at most."""
+    if min(values) <= 0:
+        return 1e9
+    total = []
+    for length, result in boards.items():
+        freqs = result["freq_hz"]
+        s11, share = with_part(freqs, result["s"], values)
+        for name, ours, unit, cap in (("reflection_db", common.db(s11), 1, 6),
+                                      ("efficiency_percent", 100 * share, 5, 30)):
+            sheet = np.array(PUBLISHED[length][name])
+            off = np.abs(np.interp(sheet[:, 0] * 1e6, freqs, ours) - sheet[:, 1])
+            total += list((np.minimum(off, cap) / unit) ** 2)
+    return float(np.mean(total))
 
 
 def main():
     args = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     args.add_argument("--board-length", choices=list(PUBLISHED), default="80", help="long side of the board, mm")
-    args.add_argument("--fine", type=float, default=0.3, help="largest cell across the antenna, mm")
-    args.add_argument("--threads", type=int, default=4)
-    args.add_argument("--out", default="taoglas_ggbla125")
+    args.add_argument("--reuse", action="store_true", help="no field run: the board comes from an earlier run's file")
+    args.add_argument("--fit", action="store_true", help="fit the part's values to earlier runs of two boards")
+    args.add_argument("--out", help="default: taoglas_ggbla125_LENGTH")
     args = args.parse_args()
+    name = "taoglas_ggbla125_{}".format
 
-    freqs = np.linspace(F_LO, F_HI, 161)
-    result = common.run(lambda active: build(float(args.board_length), args.fine, active), 3, freqs, args.threads)
-    s11, efficiency = with_part(freqs, result["s"])
+    if args.fit:
+        from scipy.optimize import minimize
+        boards = {length: board(length, name(length), True) for length in FIT_BOARDS}
+        found = minimize(misfit, PART, args=(boards,), method="Nelder-Mead",
+                         options={"xatol": 1e-4, "fatol": 1e-6, "maxiter": 5000})
+        print(f"misfit {misfit(PART, boards):.3f} with PART, {found.fun:.3f} with {np.round(found.x, 2).tolist()}")
+        return
+
+    out = args.out or name(args.board_length)
+    result = board(args.board_length, out, args.reuse)
+    freqs = result["freq_hz"]
+    s11, share = with_part(freqs, result["s"])
     curve = common.db(s11)
-    result["s11"], result["efficiency"] = s11, efficiency
     sheet = {k: np.array(v) for k, v in PUBLISHED[args.board_length].items()}
     for band, f in BANDS.items():
-        print(f"{band}: {np.interp(f, freqs, curve):.1f} dB reflected and {100 * np.interp(f, freqs, efficiency):.0f} % "
-              f"efficiency (data sheet: {np.interp(f / 1e6, *sheet['reflection_db'].T):.1f} dB, "
-              f"{np.interp(f / 1e6, *sheet['efficiency_percent'].T):.0f} %)")
-    common.save_json(args.out + ".json", result)
-    common.plot(args.out + ".png", f"Taoglas GGBLA.125.A on its {args.board_length} x 40 mm test board",
+        print(f"{band}: {np.interp(f, freqs, curve):.1f} dB reflected, {100 * np.interp(f, freqs, share):.0f} % "
+              f"radiated or lost in the FR4 (data sheet: {np.interp(f / 1e6, *sheet['reflection_db'].T):.1f} dB, "
+              f"{np.interp(f / 1e6, *sheet['efficiency_percent'].T):.0f} % radiated)")
+    common.plot(out + ".png", f"Taoglas GGBLA.125.A on its {args.board_length} x 40 mm test board",
                 {"our model": (freqs, curve)},
                 {"Taoglas data sheet": (sheet["reflection_db"][:, 0] * 1e6, sheet["reflection_db"][:, 1])},
                 marks=[(1.164e9, 1.189e9, "L5"), (1.559e9, 1.606e9, "L1")])

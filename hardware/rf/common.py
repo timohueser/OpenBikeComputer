@@ -19,10 +19,11 @@ from openEMS.physical_constants import C0, EPS0
 Z0 = 50.0
 
 
-def new_model(f_lo, f_hi, max_steps=200_000, end_db=-40):
+def new_model(f_lo, f_hi):
     """A solver for the band f_lo..f_hi (Hz) inside an absorbing box, and its empty structure.
-    The pulse is wider than the band: a short pulse costs fewer steps."""
-    fdtd = openEMS(NrTS=max_steps, EndCriteria=10 ** (end_db / 10))
+    The pulse is wider than the band: a short pulse costs fewer steps. A run ends when the
+    energy has fallen by 40 dB."""
+    fdtd = openEMS(NrTS=200_000, EndCriteria=1e-4)
     fdtd.SetGaussExcite((f_lo + f_hi) / 2, 0.6 * (f_lo + f_hi) / 2)
     fdtd.SetBoundaryCond(["PML_8"] * 6)
     csx = ContinuousStructure()
@@ -50,17 +51,21 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
     for i, axis in enumerate("xyz"):
         grid.AddLine(axis, list(fine_lines[i]))
         if axis != "z":
-            # Lines closer than a third of a cell would only shorten the time step: merge them.
+            # Lines a third of a cell apart or closer would only shorten the time step: merge
+            # them. `nudge` keeps rounding from deciding a gap of exactly a third or a whole cell.
+            nudge = 1.001
             merged = []
             for line in np.sort(grid.GetLines(axis)):
-                if merged and line - merged[-1] < fine / 3:
+                if merged and line - merged[-1] < fine / 3 * nudge:
                     merged[-1] = (merged[-1] + line) / 2
                 else:
                     merged.append(line)
             grid.SetLines(axis, merged)
-            grid.SmoothMeshLines(axis, fine, 1.3)
+            grid.SmoothMeshLines(axis, fine * nudge, 1.3)
         lines = grid.GetLines(axis)
-        grid.AddLine(axis, [h for h in hull_lines[i] if np.abs(lines - h).min() >= fine])
+        for h in hull_lines[i]:
+            if np.abs(lines - h).min() >= fine:
+                grid.AddLine(axis, float(h))
         grid.SmoothMeshLines(axis, mid, 1.3)
         lines = grid.GetLines(axis)
         grid.AddLine(axis, [lines[0] - air, lines[-1] + air])
@@ -68,14 +73,15 @@ def mesh(fdtd, csx, f_lo, f_hi, antenna_metal, fine, fine_lines, hull_lines, mid
     return grid
 
 
-def run(build, count, freqs, threads=4):
-    """Runs the model once per port: `build(active)` returns the solver with that port driven,
-    and all its ports. Returns the scattering matrix s[frequency, to, from] against 50 ohm and
-    what the runs cost."""
+def run(build, count, freqs, driven=None):
+    """Runs the model once per driven port (all `count`, or the first `driven`): `build(active)`
+    returns the solver with that port driven, and all its ports. Returns the scattering matrix
+    s[frequency, to, from] against 50 ohm and what the runs cost."""
     s = np.zeros((len(freqs), count, count), complex)
+    threads = int(os.environ.get("OBC_RF_CPUS", 4))
     here = os.getcwd()  # the solver changes the working directory
     start = time.time()
-    for active in range(count):
+    for active in range(driven or count):
         fdtd, ports = build(active)
         sim_dir = tempfile.mkdtemp(prefix="obc-rf-")
         try:
@@ -107,15 +113,15 @@ def dip(freqs, curve_db):
     return float(freqs[i]), float(curve_db[i])
 
 
-def band(freqs, curve_db, level=-10.0):
-    """Edges of the band around the deepest point where the curve is below `level`."""
+def band(freqs, curve_db):
+    """Edges of the band around the deepest point where the curve is below -10 dB."""
     i = int(np.argmin(curve_db))
-    if curve_db[i] > level:
+    if curve_db[i] > -10:
         return None
     lo = hi = i
-    while lo > 0 and curve_db[lo - 1] < level:
+    while lo > 0 and curve_db[lo - 1] < -10:
         lo -= 1
-    while hi < len(freqs) - 1 and curve_db[hi + 1] < level:
+    while hi < len(freqs) - 1 and curve_db[hi + 1] < -10:
         hi += 1
     return float(freqs[lo]), float(freqs[hi])
 
@@ -137,8 +143,8 @@ def plot(path, title, simulated, published, marks=()):
     for (label, (f, v)), color in zip(simulated.items(), ["#c0392b", "#1f6fb2"]):
         ax.plot(np.asarray(f) / 1e9, v, color=color, lw=2.2, label=label)
         low = min(low, np.min(v))
+        ax.set_xlim(f[0] / 1e9, f[-1] / 1e9)
     ax.axhline(-10, color="#bbbbbb", lw=0.8)
-    ax.set_xlim(f[0] / 1e9, f[-1] / 1e9)
     ax.set_ylim(min(-30, np.floor(low / 5) * 5), 2)
     ax.set_xlabel("frequency, GHz")
     ax.set_ylabel("reflected at the feed, dB (lower is better)")
@@ -166,8 +172,6 @@ def save_json(path, data):
             return [plain(x) for x in v.tolist()]
         if isinstance(v, complex):
             return [v.real, v.imag]
-        if isinstance(v, dict):
-            return {k: plain(x) for k, x in v.items()}
         if isinstance(v, (list, tuple)):
             return [plain(x) for x in v]
         return v

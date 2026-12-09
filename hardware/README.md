@@ -19,7 +19,7 @@ board. Enclosure CAD is not in the repository yet.
 | `projects/OBC_Fit_Test/` | A fit-test schematic with no layout. |
 | `libraries/` | `obc.kicad_sym`, `obc.pretty/` and `3dmodels/` ([README](libraries/3dmodels/README.md): units, origin, source of each model). |
 | `bom.py` | The combined parts list of the main board and the USB board. |
-| `rf/` | Field simulations of the antennas of the main board. See [Simulate the antennas](#simulate-the-antennas). |
+| `rf/` | Field simulations of antennas: the reference cases for the two antennas of the main board. See [Simulate the antennas](#simulate-the-antennas). |
 
 `OBC_PCB`, `USB_Baseboard` and `USB_Flex` each hold a PDF of their schematic, named after the
 project, for readers without KiCad; after a schematic change, re-export it with
@@ -82,11 +82,13 @@ hardware/rf/run taoglas_ggbla125.py    # the GNSS antenna on the test board of i
 Both models are reference cases: each compares the simulated tuning curve with the published
 one. The inside of the GNSS antenna is not public. Its model simulates the board with a port
 in each place where the part touches it, and adds the part afterwards by calculation, as a
-fitted circuit between its pads. `--board-length` picks one of the data sheet's test boards.
-A board with a part whose inside is unknown can be modelled the same way.
+fitted circuit between its pads. `--board-length` picks one of the data sheet's test boards,
+`--reuse` tries the part on the saved board of an earlier run, and `--fit` fits the part's
+values. A board with a part whose inside is unknown can be modelled the same way.
 
 - The cell size across an antenna decides the result. Run a new model at two cell sizes
-  (`--fine`) before you trust a frequency.
+  before you trust a frequency (`--fine` of `ti_ifa.py`). Fitted values belong to the grid
+  they were fitted on.
 - Draw only the copper that is there. A ground edge beside an antenna tip that is a fraction of
   a millimetre off, or a block of metal where one layer reaches the antenna, moves the tuning
   by several percent.

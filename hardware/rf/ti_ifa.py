@@ -15,8 +15,9 @@ import numpy as np
 
 import common
 
-# Millimetres. x runs along the antenna edge of the board from its left corner, y from the
-# edge of the ground plane towards the antenna, z from the bottom copper layer upwards.
+# Millimetres, in the x and y of TI's antenna drawing: x runs along the antenna edge of the
+# board, y towards the antenna from just inside the ground edge. z runs from the bottom copper
+# layer upwards.
 ANTENNA = [  # layer 1, from IFA_USB.spl
     (0.50, -0.50, 1.40, 4.89),    # leg to ground
     (2.80, -0.50, 3.30, 4.89),    # leg to the feed
@@ -57,7 +58,7 @@ PUBLISHED = {
 }
 
 
-def build(fine, with_pin_strip, z_cell=0.25):
+def build(fine, with_pin_strip):
     fdtd, csx = common.new_model(F_LO, F_HI)
     board = (PIN_STRIP[0], *BOARD[1:]) if with_pin_strip else BOARD
 
@@ -78,14 +79,14 @@ def build(fine, with_pin_strip, z_cell=0.25):
     port = fdtd.AddLumpedPort(1, common.Z0, [PORT[0], PORT[1], Z_GROUND], [PORT[2], PORT[3], Z_ANTENNA],
                               "z", 1.0, priority=5)
 
-    # The ground edge gets one line just inside it; the line outside comes from the antenna.
+    # The ground edge gets one line a third of a cell inside it; the line outside comes from
+    # the antenna.
     common.mesh(
         fdtd, csx, F_LO, F_HI, copper, fine,
-        fine_lines=([0.0, 15.24], [-1.0, GROUND[3] - 0.1, 5.25],
-                    np.arange(Z_GROUND - z_cell, Z_ANTENNA + 2.01 * z_cell, z_cell)),
-        hull_lines=([board[0] - 0.3, USB_PLUG[0], USB_PLUG[2]],
-                    [USB_PLUG[1], USB_PLUG[3], BOARD[1], GROUND[1]],
-                    [0.0, 0.25, 0.5, Z_GROUND + 4.5]),
+        fine_lines=([BOARD[0], BOARD[2]], [-1.0, GROUND[3] - fine / 3, BOARD[3]],
+                    [0.5, Z_GROUND, Z_ANTENNA, 1.25, 1.5]),
+        hull_lines=([board[0]], [USB_PLUG[1], USB_PLUG[3], BOARD[1], GROUND[1]],
+                    [0.0, 0.25, Z_GROUND + 4.5]),
     )
     return fdtd, [port]
 
@@ -94,12 +95,11 @@ def main():
     args = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     args.add_argument("--fine", type=float, default=0.2, help="largest cell across the antenna, mm")
     args.add_argument("--pin-strip", action="store_true", help="keep the FR4 strip of the test pins")
-    args.add_argument("--threads", type=int, default=4)
     args.add_argument("--out", default="ti_ifa")
     args = args.parse_args()
 
     freqs = np.linspace(F_LO, F_HI, 201)
-    result = common.run(lambda active: build(args.fine, args.pin_strip), 1, freqs, args.threads)
+    result = common.run(lambda active: build(args.fine, args.pin_strip), 1, freqs)
     curve = common.db(result["s"][:, 0, 0])
     result["dip"] = common.dip(freqs, curve)
     result["band_10db"] = common.band(freqs, curve)

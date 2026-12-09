@@ -19,6 +19,6 @@ RUN git clone --depth 1 --branch ${OPENEMS_TAG} --recurse-submodules --shallow-s
     && /opt/openEMS/venv/bin/pip install --no-cache-dir matplotlib \
     && rm -rf /src
 
-ENV PATH=/opt/openEMS/venv/bin:/opt/openEMS/bin:$PATH \
-    MPLBACKEND=Agg
-WORKDIR /work
+RUN /opt/openEMS/venv/bin/pip install --no-cache-dir scipy
+
+ENV PATH=/opt/openEMS/venv/bin:/opt/openEMS/bin:$PATH
