@@ -1,0 +1,6 @@
+name = "TrailView po: Euganean Hills"
+kind = "box"
+# west, south, east, north
+box = [11.42, 45.1, 11.98, 45.5]
+countries = ["IT"]
+time_zone = "Europe/Rome"

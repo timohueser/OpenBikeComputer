@@ -183,8 +183,11 @@ export class TrailView {
     private picked?: { sight: Pick<Grabbed, 'viewProj' | 'eye'>; picks: readonly (Float64Array | undefined)[]; width: number; height: number; screen: (Float32Array | undefined)[] };
     private drawnExtras = '';
     private rendered: (() => void)[] = [];
-    /** The last frame that drew, for occlusion culling: its depth, pixels and view projection, and its eye. */
-    private lastFrame?: Omit<LastFrame, 'moved'> & { eye: number[] };
+    /**
+     * The last frame that drew, and its eye. For occlusion culling: its depth, pixels and view projection. For the water's
+     * mirror: its view projection without the jitter (`plain`) and the version of the targets that hold its picture.
+     */
+    private lastFrame?: Omit<LastFrame, 'moved'> & { eye: number[]; plain: Float32Array; version: number };
     /** Whether the last frame that placed the instances moved or changed: the next one places them again, culled by a depth of the same view. */
     private unrest = true;
     /** A capture that waits for the last jittered frame of the view. */
@@ -756,6 +759,9 @@ export class TrailView {
             gpu.device.queue.writeBuffer(uniform, 0, this.uniforms(eye, jittered(viewProj, ndc), pixel, light));
             const near = this.regionLook(eye);
             gpu.device.queue.writeBuffer(this.gpuState.look, 0, this.look(eye, near, lights, aspect, ndc, scale, step?.sample ?? 0));
+            // The last picture shows this view from where the eye was, however fast it flies, unless the targets are new; a view at a new place forgets it.
+            const was = this.lastFrame?.version === targets.version ? this.lastFrame : undefined;
+            this.terrain.mirror(targets, was && { viewProj: was.plain, moved: [eye.east - was.eye[0], eye.north - was.eye[1], eye.z - was.eye[2]] });
             const { cover } = near.weather, night = lightAt(lights.sunAltitude).night;
             this.sky.write(gpu, {
                 stars: lights.stars, moon: lights.drawnMoon, moonRadius: lights.moonRadius, moonAir: lights.moonAir, moonLight: lights.share > 0,
@@ -816,7 +822,7 @@ export class TrailView {
                 this.terrain.plan.draw.encode(encoder, canvas, targets.depth!, [width / targets.width, height / targets.height], this.terrain.surface, this.terrain.features);
             }
             targets.swap();
-            this.lastFrame = { depth: targets.depth!, pixels: [width, height], viewProj: jittered(viewProj, ndc), eye: [eye.east, eye.north, eye.z] };
+            this.lastFrame = { depth: targets.depth!, pixels: [width, height], viewProj: jittered(viewProj, ndc), eye: [eye.east, eye.north, eye.z], plain: viewProj, version: targets.version };
             if (this.grab && !this.converging) grabbed = this.copy(encoder, { viewProj, eye: [eye.east, eye.north, eye.z], pixel });
         }
         const read = times.resolve(encoder, { ...this.terrain.stats.jobs, frame: start });
