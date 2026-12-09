@@ -4,7 +4,7 @@
  * `palette.ts` and the mosaic calendar of `calendar.ts`. Colours are linear RGB.
  */
 
-import { habitOf } from '../rockface/habits';
+import { habitOf } from '../rock/habits';
 import { named, SEASONS, type Patch, type Ramp, type Region, type Season, type Vocabulary } from '../rules/regions';
 import { KERB } from '../terrain/town';
 
@@ -76,7 +76,7 @@ const lerp = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] 
  * palette snap; the sea's deep and shallow colours; per patch its size and 1 for dots; the paint of
  * the turf (alpha 1 where it has one); the road surfaces with the kerb, the edge line of main roads, concrete,
  * setts, a zebra's paint and on setts, the give-way form and the dashes. Then the vocabulary: per material its cover, the patches over it as bits, rocky and rough;
- * per lithology its hardness, the share of its rock that rough ground over it shows and its habit on a rock face (rockface/habits.ts); per material the metres across its rows and along them (fields.wgsl), 0 where it has none.
+ * per lithology its hardness, the share of its rock that rough ground over it shows and its habit on a wall (rock/habits.ts); per material the metres across its rows and along them (fields.wgsl), 0 where it has none.
  * Last, from the look again: per material the share of its ground that takes the mosaic's own colour.
  */
 export function slots(vocabulary: Vocabulary) {

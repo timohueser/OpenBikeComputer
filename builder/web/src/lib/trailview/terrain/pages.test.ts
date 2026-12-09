@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { worldPixel } from '../../planner/layers/mercator';
 import { BUDGETS } from '../budget';
@@ -6,7 +7,7 @@ import { pageData, PAGE } from '../stream/heights';
 import type { TerrainSource } from '../stream/terrain';
 import { cdlod, CELL_LEVEL, distances, EYE_M, FINEST, key, MAP, select, size, type Node } from './lod';
 import type { Source } from './model';
-import { ARRIVALS, MODE, Pages, touches, type StampSource, type Work } from './pages';
+import { ARRIVALS, EROSION, MODE, Pages, touches, type StampSource, type Work } from './pages';
 
 const { least, morph } = BUDGETS.desktop.lod;
 
@@ -452,4 +453,13 @@ describe('a turn', () => {
         const west = side(false).nodes;
         expect(west.filter(node => !pages.covers(node))).toEqual([]);
     });
+});
+
+it('widens the range of a synthesized page by the erosion of relief.wgsl', () => {
+    // A range too tight culls ground that is on the screen.
+    const shader = readFileSync(new URL('./relief.wgsl', import.meta.url), 'utf8');
+    expect(shader).toContain(`const RELIEF_FROM: u32 = ${EROSION.from}u;`);
+    expect(shader).toContain(`const ERODE_FINEST: u32 = ${EROSION.finest}u;`);
+    expect(shader).toContain(`const ERODE_DEPTH: f32 = ${EROSION.depth};`);
+    expect(shader).toContain(`const RELIEF_STEEPEST: f32 = ${EROSION.steepest.toFixed(1)};`);
 });
