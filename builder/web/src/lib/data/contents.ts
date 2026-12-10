@@ -1,9 +1,8 @@
 // What a bake contains, as a person names it. A card switches the optional layers of
 // `obc data update` that only make sense together. The bake adds what a card reads, such as the
 // terrain; `shownBy` names the cards that show it, without which it has no reader.
-import type { Need, RegionSource, RegionSources } from "./holding";
 import type { Layer } from "./shapes";
-import { referenceOf } from "./sources";
+import { referenceOf, type Need, type RegionSource, type RegionSources } from "./sources";
 
 export interface Content {
     id: string;
@@ -123,7 +122,7 @@ export function needs(content: Content, region: RegionSources): Needs {
     const reads = new Set(layers.flatMap((layer) => layer.sources));
     const read = region.sources.filter((source) => source === reference || reads.has(source.source) || (!!id && source.for_region.read_by === id));
     const credentials = read.filter((source) => source.credential_missing && source.for_region.need !== "held").map((source) => source.source);
-    const covered = (!!models.length || !prefix) && !!reference && reference.held.status !== "missing";
+    const covered = (!!models.length || !prefix) && !!reference?.for_region.version;
     return {
         credentials,
         reference,
@@ -131,6 +130,14 @@ export function needs(content: Content, region: RegionSources): Needs {
         need,
         ready: !credentials.length && (!content.reference?.required || covered),
     };
+}
+
+/** The cards that read `source` in `region`, or read the prepared source that reads it; the
+ *  terrain stands for the cards that read it. */
+export function contentsOf(region: RegionSources, source: RegionSource): string[] {
+    const by = source.for_region.read_by ?? source.source;
+    const cards = new Set(region.layers.filter((layer) => layer.sources.includes(by)).map((layer) => cardOf(layer.layer)));
+    return CONTENTS.filter((content) => cards.has(content.id) || (content.terrain && cards.has(TERRAIN.id))).map((content) => content.id);
 }
 
 /** The `--add` and `--remove` flags that switch on exactly the layers of the cards in `on`. */

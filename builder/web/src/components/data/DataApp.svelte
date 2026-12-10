@@ -3,16 +3,15 @@
     import { nameOf, type Areas } from "../../lib/data/areas";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { runAt, SCREENS, screenAt } from "../../lib/data/screens";
-    import { free, PLACES, short, title, type RunList, type RunSummary, type Status } from "../../lib/data/shapes";
+    import { count, free, PLACES, short, title, type RunList, type RunSummary, type Status } from "../../lib/data/shapes";
+    import { getsOf } from "../../lib/data/sources";
     import { appearance, startTheme, toggleTheme } from "../../lib/theme.svelte";
     import Icon from "../../lib/ui/Icon.svelte";
     import Bake from "./Bake.svelte";
+    import Data from "./Data.svelte";
     import Failure from "./Failure.svelte";
-    import Machine from "./Machine.svelte";
-    import Overview from "./Overview.svelte";
     import Releases from "./Releases.svelte";
     import Run from "./Run.svelte";
-    import Sources from "./Sources.svelte";
 
     const status = new CliQuery<Status>([]);
     const runs = new CliQuery<RunList>(["runs"]);
@@ -31,15 +30,16 @@
             const serving = status.output?.targets.find((at) => at.target === "local")?.release?.serving.id;
             return `Local server${serving ? `: ${short(serving)}` : ""}`;
         }
+        if (command === "get") return `Getting ${count(getsOf(run.args).length, "source")}`;
         if (command === "source" && run.args[1] === "prepare") return `Preparing ${run.args[2]}`;
         return title(run.args);
     }
     let hash = $state(location.hash);
     const screen = $derived(screenAt(hash));
     // The Bake tab opens the last bake again, also after a prepare or a run that it linked to.
-    let lastBake = $state("#/");
+    let lastBake = $state("#/bake");
     $effect(() => {
-        if (screen.id === "bake") lastBake = hash || "#/";
+        if (screen.id === "bake") lastBake = hash;
     });
 
     onMount(startTheme);
@@ -86,17 +86,13 @@
     {#if status.error}<Failure error={status.error} />{/if}
     {#if screen.id === "bake"}
         <Bake {hash} status={status.output} {areas} runs={runs.output?.runs ?? []} />
-    {:else if screen.id === "machine"}
-        <Machine {machine} />
     {:else if screen.id === "runs"}
         {@const id = runAt(hash)}
-        {#if id}{#key id}<Run {id} status={status.output} />{/key}{:else}<p class="soft">Each run of this machine opens from Past bakes on <a href="#/">Bake</a>.</p>{/if}
-    {:else if screen.id === "overview"}
-        <Overview {status} />
+        {#if id}{#key id}<Run {id} status={status.output} />{/key}{:else}<p class="soft">Each run of this machine opens from Past bakes on <a href="#/bake">Bake</a>.</p>{/if}
     {:else if screen.id === "releases"}
         <Releases {status} {runs} />
     {:else}
-        <Sources {hash} {status} />
+        <Data {hash} status={status.output} {areas} {runs} />
     {/if}
 </main>
 
