@@ -17,13 +17,17 @@ lines between them (`PART`). `--fit` fits it to the data sheet's curves of every
 with the antenna at the right end is the mirror image of the left one and needs no run. The
 values belong to the grid they were fitted on.
 
-The black box holds where the copper next to the part is laid out as on a board of the fit.
-Fitted without the boards that are cut at one end, it still follows them. It does not carry
-over to another layout next to the part: fitted without the corner board it misses that board,
-and it misses the smaller cleared area of section 12 (`--antenna-at shallow`), which is not in
-the fit. No one black box was found that follows the mid-edge, the corner and the section 12
-layout together, so the part also sees the copper around it through its field, not only through
-its pads. Read a number off this model only for a layout that copies one of the fit.
+The black box holds only where the copper next to the part is laid out as on a board of the
+fit: the part also sees the copper around it through its field, not only through its pads. It
+misses the smaller cleared area of section 12 (`--antenna-at shallow`), which is not in the fit.
+Read a number off this model only for a layout that copies one of the fit.
+
+An efficiency of this model carries an error that is printed with it (`doubt`). With the part
+in place, waves run between it and the board that carry many times the power going in at the
+feed. The efficiency is a small difference of them, and the solver's balance of power is off by
+about a hundredth of what the waves carry. The error grows as the board gets shorter. A line
+therefore also gives the share by the ports alone: what the board takes, which is its radiation
+plus the heat in the FR4.
 
 Assumed, because the data sheet does not say: the board is 1.6 mm FR4.
 """
@@ -93,11 +97,11 @@ FINE = 0.3  # largest cell across the antenna; the values of PART are fitted on 
 # is pin 3.
 KNOTS = np.linspace(1.1e9, 1.7e9, 5)
 PART = np.array([
-    [0.573, 0.599, 0.286, 2.472, 0.816, 1.514],
-    [-0.013, -0.142, 0.169, 1.128, -0.337, 0.397],
-    [0.08, 0.066, -0.125, 1.052, -0.37, -0.092],
-    [-0.015, -0.186, -0.099, 1.023, -0.14, 0.243],
-    [-0.003, -0.084, 0.141, 0.936, -0.145, 0.619],
+    [0.338, 0.311, 0.257, 2.167, 0.698, 1.49],
+    [0.12, -0.023, 0.158, 1.184, -0.292, 0.406],
+    [-0.115, 0.001, -0.048, 1.023, -0.395, -0.111],
+    [0.018, 0.051, -0.195, 1.025, -0.139, 0.243],
+    [-0.058, -0.153, -0.054, 0.935, -0.145, 0.619],
 ])
 # The boards of the data sheet that PART is fitted to, as (place, length).
 FIT_BOARDS = ([("centre", n) for n in ("80", "70", "60", "50", "40")]
@@ -186,34 +190,71 @@ def tuned(freqs, z, tuning):
     return (z - common.Z0) / (z + common.Z0)
 
 
-def antenna(result, values=PART):
-    """Puts the part between the ports of a board. Returns the impedance at the feed, and the
-    share of the power going in there that the board takes: it radiates it, less what the FR4
-    turns into heat. The part takes the rest. A result with `radiated` gives the radiated share
-    alone, which is what the data sheet calls efficiency."""
+def driven(result, values):
+    """The board with the part between its gap ports and 1 V at the feed: its admittance matrix,
+    the voltages at the three ports, the waves sent into them, and the current into the feed."""
     freqs, s = result["freq_hz"], result["s"]
     eye = np.eye(3)
     y = np.array([(eye - m) @ np.linalg.inv(eye + m) for m in s]) / common.Z0
-    # For 1 V at the feed: the voltages across the two gaps, and the current into the feed.
     gaps = -np.linalg.solve(y[:, 1:, 1:] + part(freqs, values), y[:, 1:, :1])[:, :, 0]
     volts = np.concatenate([np.ones((len(freqs), 1)), gaps], axis=1)
-    current = y[:, 0, 0] + np.einsum("fi,fi->f", y[:, 0, 1:], gaps)
-    taken = np.real(np.einsum("fi,fij,fj->f", volts.conj(), y, volts))
+    sent = (volts + common.Z0 * np.einsum("fij,fj->fi", y, volts)) / 2
+    return y, volts, sent, y[:, 0, 0] + np.einsum("fi,fi->f", y[:, 0, 1:], gaps)
+
+
+def antenna(result, values=PART, by_ports=False):
+    """Puts the part between the ports of a board. Returns the impedance at the feed, and a share
+    of the power going in there. A result with `radiated` gives the share that the far field
+    carries away, which is what the data sheet calls efficiency. A result without it, or
+    `by_ports`, gives the share that the board takes by its ports: it radiates it, less what
+    the FR4 turns into heat. The part takes the rest. `doubt` says how far a share may be off."""
+    freqs = result["freq_hz"]
+    y, volts, sent, current = driven(result, values)
+    if "radiated" in result and not by_ports:
+        radiated = np.array([[np.interp(freqs, result["radiated_hz"], result["radiated"][:, i, j]) for j in range(3)]
+                             for i in range(3)]).transpose(2, 0, 1)
+        power = np.real(np.einsum("fi,fij,fj->f", sent.conj(), radiated, sent)) / common.Z0
+    else:
+        power = np.real(np.einsum("fi,fij,fj->f", volts.conj(), y, volts))
+    return 1 / current, power / np.real(current)
+
+
+def doubt(result, values=PART):
+    """How far a share of `antenna` may be off, per frequency. The waves between the part and
+    the board carry many times the power that goes in at the feed, and a share is a small
+    difference of them. The solver's balance of power is off by some share of what the waves
+    carry: at least by the most that the board gives back, with its radiation, over what it
+    got."""
+    freqs, s = result["freq_hz"], result["s"]
+    left = np.eye(3) - np.einsum("fki,fkj->fij", s.conj(), s)
     if "radiated" in result:
-        # The radiated part of what the board takes changes slowly with frequency.
-        at = np.abs(freqs[:, None] - result["radiated_hz"]).argmin(axis=0)
-        sent = (volts[at] + common.Z0 * np.einsum("fij,fj->fi", y[at], volts[at])) / 2
-        out = np.real(np.einsum("fi,fij,fj->f", sent.conj(), result["radiated"], sent)) / common.Z0
-        taken = taken * np.interp(freqs, result["radiated_hz"], out / taken[at])
-    return 1 / current, taken / np.real(current)
+        left = left[np.abs(freqs[:, None] - result["radiated_hz"]).argmin(axis=0)] - result["radiated"]
+    off = max(0.0, -np.linalg.eigvalsh(left).min())
+    _, _, sent, current = driven(result, values)
+    return off * np.sum(np.abs(sent) ** 2, axis=1) / common.Z0 / np.real(current)
 
 
 def with_part(result, values=PART, tuning=EDGE["tuning"]):
     """The reflection behind the tuning parts, and the share of the power sent in that the
-    board takes or, for a result with `radiated`, radiates."""
+    board radiates or, for a result without `radiated`, takes."""
     z, share = antenna(result, values)
     s11 = tuned(result["freq_hz"], z, tuning)
     return s11, (1 - np.abs(s11) ** 2) * share
+
+
+def figures(result, pick, tuning=None):
+    """For a report, as the mean over the frequencies `pick`: the efficiency behind `tuning`, or
+    without it the share that `antenna` gives; how far it may be off; and for a result with
+    `radiated` the same figure by the ports."""
+    z, far = antenna(result)
+    passed = 1 - np.abs(tuned(result["freq_hz"], z, tuning)) ** 2 if tuning else 1.0
+
+    def mean(share):
+        return 100 * np.mean((passed * share)[pick])
+    text = f"{mean(far):.0f} % ± {mean(doubt(result)):.0f}"
+    if "radiated" not in result:
+        return text + " radiated or lost in the FR4"
+    return text + f" radiated ({mean(antenna(result, by_ports=True)[1]):.0f} % by the ports)"
 
 
 def board(place, length, out, reuse=False, radiated=False):
@@ -294,12 +335,12 @@ def main():
     out = args.out or name(args.board_length) + place
     result = board(args.antenna_at, args.board_length, out, args.reuse, args.radiated)
     freqs = result["freq_hz"]
-    s11, share = with_part(result, tuning=LAYOUTS[args.antenna_at]["tuning"])
-    curve = common.db(s11)
-    what = "radiated" if "radiated" in result else "radiated or lost in the FR4"
+    tuning = LAYOUTS[args.antenna_at]["tuning"]
+    curve = common.db(with_part(result, tuning=tuning)[0])
     sheet = {k: np.array(v) for k, v in PUBLISHED[args.antenna_at].get(args.board_length, {}).items()}
     for band, f in BANDS.items():
-        line = f"{band}: {np.interp(f, freqs, curve):.1f} dB reflected, {100 * np.interp(f, freqs, share):.0f} % {what}"
+        at = [np.abs(freqs - f).argmin()]
+        line = f"{band}: {curve[at[0]]:.1f} dB reflected, {figures(result, at, tuning)}"
         if sheet:
             line += (f" (data sheet: {np.interp(f / 1e6, *sheet['reflection_db'].T):.1f} dB, "
                      f"{np.interp(f / 1e6, *sheet['efficiency_percent'].T):.0f} % radiated)")

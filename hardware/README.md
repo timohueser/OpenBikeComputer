@@ -100,6 +100,12 @@ saved change of the board is in the next run. Refill the zones in KiCad before y
 - An efficiency is the share of the power sent to an antenna that leaves the model as
   radiation. The GNSS reference model measures it with `--radiated`, and its part is fitted on
   such runs; without, it gives what the board takes, which also counts the heat in the FR4.
+- A part added by calculation multiplies the solver's error. Between the GNSS part and the
+  board run waves that carry many times the power going in at the feed, and the solver's
+  balance of power is off by about a hundredth of what they carry. The GNSS models print each
+  efficiency with that error and with the figure by the ports; where the two figures disagree
+  by more than the FR4 can lose, neither is a result. The error grows as the board gets
+  shorter. An antenna with one port, as the Bluetooth one, has no such waves.
 - The GNSS part is a black box fitted to the data sheet's mid-edge and corner boards. It
   follows a board it has not seen only when the copper next to the part copies one of those
   layouts; it misses the data sheet's third layout (`--antenna-at shallow`). The main board's
