@@ -348,6 +348,19 @@ describe('runs longer than one request', () => {
             [moved(48.03).slice(1, 4), `one:${coordinates[1]}`, `one:${coordinates[3]}`], [moved(48.03), undefined, undefined]]);
     });
 
+    it('keeps the joint of a wider request inside it past the distance mark', async () => {
+        const fetch = vi.fn<(url: string, init: RequestInit) => Promise<unknown>>(routeService('one'));
+        vi.stubGlobal('fetch', fetch);
+        const cache = new LegCache();
+        const points = along(0, 700, 1100, 1200, 1300);
+        await cache.route(points, [], 'touring', signal);
+        const moved = points.map((point, i): Coordinate => i === 2 ? [point[0], 0.01] : point);
+        fetch.mockImplementationOnce(failing('no_path', 'No legal route.', { leg: 0 }));
+        await cache.route(moved, [], 'touring', signal);
+        expect(bodies(fetch).slice(2).map(body => [body.points, body.start_position, body.end_position])).toEqual([
+            [moved.slice(1, 4), `one:${points[1]}`, `one:${points[3]}`], [moved.slice(0, 3), undefined, undefined], [moved.slice(2, 4), undefined, `one:${points[3]}`]]);
+    });
+
     it('lets a visit or a night inside a run turn back, but not a shaping point or a stop that ends the run', async () => {
         const fetch = vi.fn<(url: string, init: RequestInit) => Promise<unknown>>(routeService('one'));
         vi.stubGlobal('fetch', fetch);

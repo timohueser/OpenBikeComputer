@@ -115,8 +115,8 @@ export class LegCache {
         const pin = (leg: Leg | undefined, at: number) => leg?.gap || turn(at) ? undefined : leg;
         const keys = legKeys(points, turnarounds, profile);
         const legs = keys.map(key => this.legs.get(key));
-        // The legs that went out wider, the legs that went out again to join their neighbours, and the turnarounds that
-        // went out again inside one request.
+        // The legs that went out wider, the legs that went out again to join their neighbours, and the points that went
+        // out again inside one request: a turnaround whose legs did not meet, and the joint of a wider request.
         const widened = new Set<number>(), joined = new Set<number>(), inside = new Set<number>();
         for (let round = 0; ; round++) {
             for (let k = 1; k < legs.length; k++) {
@@ -140,7 +140,7 @@ export class LegCache {
             for (let first = legs.findIndex(leg => !leg), last = first; first >= 0; first = legs.findIndex((leg, k) => k > last && !leg)) {
                 last = first;
                 while (last + 1 < legs.length && !legs[last + 1]) last++;
-                // A turnaround whose legs did not meet stays inside the request.
+                // A point of `inside` stays inside the request.
                 while (inside.has(first) && !legs[first - 1]?.gap) first--;
                 while (inside.has(last + 1) && !legs[last + 1]?.gap) last++;
                 const gap = chunks(points, Math.max(first, (spans.at(-1)?.to ?? -1) + 1), last, turnarounds, inside);
@@ -176,7 +176,10 @@ export class LegCache {
                 throw Object.assign(error as object, point === undefined ? {} : { point: from + point }, leg === undefined ? {} : { leg: from + leg });
             }
             failed.forEach(k => widened.add(k));
-            wider.forEach(k => legs[k] = undefined);
+            wider.forEach(k => {
+                legs[k] = undefined;
+                inside.add(k < from ? from : k);
+            });
         }
         this.keep(keys, legs as Leg[]);
         return stitch(legs as Leg[], profile);
