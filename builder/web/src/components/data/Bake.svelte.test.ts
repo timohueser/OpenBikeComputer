@@ -177,3 +177,15 @@ it("keeps the terrain and the 3D view when production takes new road data for th
     screen(`#/bake?to=prod&region=central-switzerland&plan=${planned.id}`, swiss, kept);
     await vi.waitFor(() => expect(text()).toContain("Stays as baked: 3D view, terrain. They keep the road data of their last bake."));
 });
+
+it("bakes this computer and production only, never a folder of the tune", async () => {
+    const tune = structuredClone(status) as Status;
+    tune.targets.push({ ...structuredClone(tune.targets[0]), target: "tune-1" });
+    const { shown } = screen("#/bake?to=tune-1", tune);
+    const destinations = [...document.querySelectorAll('[role="radio"]')];
+    expect(destinations.map((radio) => [radio.textContent?.trim(), radio.getAttribute("aria-checked")])).toEqual([
+        ["This computer", "false"],
+        ["Production", "false"],
+    ]);
+    await unmount(shown);
+});

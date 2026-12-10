@@ -54,6 +54,6 @@
     {:else if route.by === "region"}
         {#key route.area?.value}<SourceRegion region={route.area?.flag === "--region" ? route.area.value : null} {rows} areas={areas.output} />{/key}
     {:else}
-        <SourceList {rows} status={status.output} />
+        <SourceList {rows} />
     {/if}
 {/if}

@@ -93,7 +93,7 @@ The machine with the GPU and the baked data runs the sessions. Its settings:
 | `OBC_TUNE_TOKEN` | `~/.config/openbikecomputer/credentials.env` | The agent token |
 | `OBC_TUNE_HUB` | `tools/obc.local` | Another hub than `https://tune.openbikecomputer.com` |
 | `OBC_TUNE_SHOOT` | `tools/obc.local` | More arguments of `builder/web/tests/browser/trailview/shoot.mjs`, such as `--gpu` |
-| `OBC_TUNE_RELEASE` | `tools/obc.local` | The planner catalogue of `obc data serve`: `shoot` draws its release with the rules of the unit's checkout in place of the release's (`shoot.mjs --catalog --rules`) |
+| `OBC_TUNE_RELEASE` | `tools/obc.local` | The planner catalogue that `shoot` draws without the dispatcher, the one of `tune-1`: `http://127.0.0.1:8720/planner/catalog.json`. `shoot` draws its release with the rules of the unit's checkout in place of the release's (`shoot.mjs --catalog --rules`) |
 | `OBC_TUNE_SLOTS` | `tools/obc.local` | The target and the catalogue of each region slot of the dispatcher, `TARGET=CATALOG` apart by spaces, such as `tune-1=http://127.0.0.1:8720/planner/catalog.json tune-2=http://127.0.0.1:8730/planner/catalog.json`. A session gets them as `OBC_TUNE_TARGET` and `OBC_TUNE_SLOT_RELEASE`, which `shoot` reads before `OBC_TUNE_RELEASE`. Name as many slots as `--slots` |
 | `OBC_TUNE_WORKTREES` | `tools/obc.local` | Where the worktrees of the units go (default: a folder obc-tune beside the checkout) |
 
@@ -113,8 +113,8 @@ with `VITE_PLANNER_CATALOG=http://127.0.0.1:8720/planner/catalog.json` the page 
 release shows one box, so a region's spots need a box of theirs baked and served. A region unit
 bakes its boxes to one target, so each slot needs a target of its own and its serve:
 `obc data serve tune-1 --port 8720 --detach` and `obc data serve tune-2 --port 8730 --detach`, and
-`OBC_TUNE_SLOTS`. `local` and its port 8710 stay the operator's, never a slot: the page publishes
-what `local` serves. Both targets have `device = false` in `data/targets.toml`: a box bakes the
+`OBC_TUNE_SLOTS`. `local` and its port 8710 are never a slot: a box would replace what this
+computer serves. Both targets have `device = false` in `data/targets.toml`: a box bakes the
 planner and the TrailView parts without the device maps, which take most of the time of a box
 bake. Without the dispatcher, paste the prompt of a unit from the hub into a session.
 

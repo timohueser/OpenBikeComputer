@@ -75,8 +75,9 @@ pack does.
    A target serves one box at a time. In a region of several boxes, shoot the spots of the
    served box with `--spot ID,…`: the pictures of the other boxes stay, and `submit` sends them
    all. An empty render (`drawn: 0`, no roads) has one of three causes: the serve of your target
-   still shows another release (`obc data serve TARGET --detach` again); `OBC_TUNE_MAIN` is not
-   your worktree; or the shoot ran in a systemd unit, where `--gpu` finds no display.
+   still shows another release (`obc data serve TARGET --port PORT --detach` again, with the port
+   of `OBC_TUNE_SLOT_RELEASE`, 8720 without it); `OBC_TUNE_MAIN` is not your worktree; or the
+   shoot ran in a systemd unit, where `--gpu` finds no display.
 4. **Tune.** Change the look and the pack, check with
    `uv run --locked --group trailview python -m tools.trailview.rules`, shoot again. Judge the
    ground colours in the season, the plants and where they grow, the trees and their height bands,

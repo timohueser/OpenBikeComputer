@@ -7,9 +7,9 @@ kind = "r2"
 public = "https://maps.openbikecomputer.com"
 bucket = "obc-maps"
 
-# This computer: the folder `local` beside the store, so that it shares the disk of the store. The
-# page bakes here, and publishes what it serves to `prod`. `device = false`: a release may hold the
-# planner catalogue alone; the contents of a bake decide.
+# This computer: the folder `local` beside the store, so that it shares the disk of the store. Its
+# phone and simulator read it. `device = false`: a release may hold the planner catalogue alone;
+# the contents of a bake decide.
 [local]
 kind = "dir"
 device = false

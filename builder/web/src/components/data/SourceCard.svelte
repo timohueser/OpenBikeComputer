@@ -4,7 +4,7 @@
     import { fill, RULES, sizeOf, STATUSES, statusNote, whereOf } from "../../lib/data/holding";
     import type { CliQuery } from "../../lib/data/query.svelte";
     import { bakeHash, bakeOf, prepareHash, served } from "../../lib/data/screens";
-    import { list, size, type Status } from "../../lib/data/shapes";
+    import { list, PLACES, size, type Status } from "../../lib/data/shapes";
     import {
         COVERAGE,
         coverage,
@@ -145,7 +145,7 @@
         <h2 id="refresh">Refresh</h2>
         {#each Object.entries(row.targets) as [name, target] (name)}
             <div class="target">
-                <b>{placeOf(name, status.output)}</b>
+                <b>{placeOf(name)}</b>
                 {#each target.requests as request, i (i)}
                     <span class={request.state === "ok" ? "" : request.state}>
                         reads {request.serving ?? "nothing"}{request.observation.result.value ? ` · upstream ${request.observation.result.value}` : ""}{request.age_days !== null
@@ -155,7 +155,7 @@
                 {:else}
                     <span class="soft">Its release reads none of it.</span>
                 {/each}
-                <form
+                {#if PLACES[name]}<form
                     class="title"
                     onsubmit={(event) => {
                         event.preventDefault();
@@ -164,8 +164,8 @@
                     }}
                 >
                     <label>Every {policy(target.refresh)} · new <input bind:value={days[name]} placeholder="30 or manual" /></label>
-                    <button type="submit" disabled={!policyOf(days[name])}>Review {placeOf(name, status.output)} with it</button>
-                </form>
+                    <button type="submit" disabled={!policyOf(days[name])}>Review {placeOf(name)} with it</button>
+                </form>{/if}
             </div>
         {/each}
         {#if row.refreshable}

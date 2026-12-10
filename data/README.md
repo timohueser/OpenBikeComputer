@@ -119,9 +119,9 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
 - The public bucket gets client files only. No prepared source goes to a target, because an
   output that no client reads can derive from a source that may not be given to others.
 - A target `prefix` must be under `test/`, because a collection deletes keys.
-- `local`, `tune-1` and `tune-2` have `device = false`, so a TrailView tune box bakes without the
-  device maps. The tune bakes into `tune-1` and `tune-2`, never into `local`: `local` is what the
-  page publishes, and the target of the owner's phone and simulator.
+- `local`, `tune-1` and `tune-2` have `device = false`: a release may hold the planner alone, and
+  the contents of a bake decide. The tune bakes into `tune-1` and `tune-2`, never into `local`: a
+  box would replace what this computer serves, which its phone and simulator read.
 - `obc data deploy services` refuses an uncommitted change of `planner-runtime.toml`.
 - Source credentials live in `~/.config/openbikecomputer/`. Never print them. Set one with
   `obc data source credential ID`, which reads standard input.
