@@ -107,11 +107,11 @@ material, so `device.py` says what each body is made of and what it is tied to, 
 unknown a range: `--device none` is the bare board on the grid of the device, `--device all` the
 device with its defaults, `--device all,housing=high` one end of one range. In the device the
 copper antenna's board has the real outline, and the long layout moves J3 up and out. `link`
-says how the USB board's flex joins the main board; the long layout needs it blocked. `--antenna gnss-test` is
-the GNSS part in the data sheet's corner layout, which its black box holds for, in the lower
-right corner along the long edge. No place on our outline holds that layout unchanged, so that
-board is widened in the corner, and the two housing screws there are left out. Until the export
-is on `develop`, unpack it from its branch:
+says how the USB board's flex joins the main board; the long layout needs it blocked. `--antenna
+gnss-test` is the GNSS part in the data sheet's corner layout, which its black box holds for, in
+the lower right corner along the long edge. No place on our outline holds that layout unchanged,
+so that board is widened in the corner, and the two housing screws there are left out. Until the
+export is on `develop`, unpack it from its branch:
 
 ```sh
 git archive origin/hardware/enclosure-export hardware/enclosure/export | tar -x -C target/enclosure
