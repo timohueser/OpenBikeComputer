@@ -82,7 +82,7 @@ flock /tmp/trailview-gpu.lock node trailview/shoot.mjs --gpu --views trailview/r
 node trailview/skyline.mjs [--tiles FILE] [--gpu]
 trailview/box.sh [view | flight ARGS]       # bake the Engelberg box without obc data; open it; time it
 node trailview/network.mjs [--view V] [--mbit 25] [--rtt 40] [--web DIR]  # a cold view of the bake on a shaped link
-node trailview/stamps.mjs serve [--host IP] [--open]   # the stamps bench: a cold view with the baked stamps and without
+node trailview/stamps.mjs serve [--host IP]            # the stamps bench: a cold view with the baked stamps and without
 npm run test:trailview                     # every browser test; CI adds -- --grep-invert @gpu
 OBC_TRAILVIEW_GPU=1 flock /tmp/trailview-gpu.lock npm run test:trailview -- --grep @gpu  # @gpu tests on the GPU
 (cd ../.. && npx vite-node scripts/road-census.ts .artifacts/census)  # the census's water samples

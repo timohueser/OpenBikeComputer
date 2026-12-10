@@ -72,8 +72,9 @@ and `web.ux-study`; `web.trailview-gpu` is manual and needs a GPU.
 - `npm run test:trailview` builds the TrailView page against a fixture. Build for production
   again before you render home views or route pictures.
 - Headless Chromium on Linux without a GPU needs SwiftShader, and its times are not GPU times.
-  A test that draws for minutes gets the tag `@gpu`. In a cloud container even SwiftShader
-  cannot present a WebGPU canvas; there, check a shader change by its bindings against the
+  A test that draws for minutes gets the tag `@gpu`. In a cloud container headless SwiftShader
+  cannot present a WebGPU canvas. A window under `xvfb-run -a` can, with `--disable-gpu-watchdog`,
+  but it draws a frame in tens of seconds. There, check a shader change by its bindings against the
   layout, `npm run check:wgsl` and `tools/check_height_shaders.mjs`.
 - pmtiles keeps a failed header read for good, so a retry replaces the archive. A browser sees
   a block of the Cloudflare rate rule as a network error, because the block has no CORS headers.

@@ -5,13 +5,12 @@
 // the layer and once with none, in turns, and drives on. The results of each device print here.
 //
 //   node builder/web/tests/browser/trailview/stamps.mjs bake [--features DIR] [--out DIR]
-//   node builder/web/tests/browser/trailview/stamps.mjs serve [--host IP] [--port 8790] [--open [--gpu] [--query Q]]
+//   node builder/web/tests/browser/trailview/stamps.mjs serve [--features DIR] [--host IP] [--port 8790]
 //
-// --features is a folder of feature tiles `z/x/y.bin` (default: the fixture). serve answers on
+// --features is a folder of feature tiles `z/x/y.bin` (default: the fixture), which serve also serves. The fixture's
+// coarse tiles hold only its box; a release's tiles at the same places hold their whole area. serve answers on
 // http://127.0.0.1:PORT/stamps.html; with --host, also on https://IP:PORT/stamps.html for a phone on the same Wi-Fi,
-// with a certificate that the phone trusts once (/cert.cer). --open runs the bench page in Playwright's Chromium,
-// SwiftShader or with --gpu the machine's GPU, with the bench parameters Q (`runs=3&tier=phone`), and exits with
-// its results. On Linux without a display, start it under `xvfb-run -a`: headless Chromium presents no WebGPU canvas.
+// with a certificate that the phone trusts once (/cert.cer).
 import { execFileSync, spawn } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,7 +19,7 @@ import { createServer as createSecureServer } from 'node:https';
 import { dirname, extname, join, normalize } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
-import { EXECUTABLE, GPU, SWIFTSHADER, tileService } from './harness.js';
+import { tileService } from './harness.js';
 import { buildPage } from './link.mjs';
 
 const HERE = new URL('.', import.meta.url).pathname;
@@ -31,7 +30,7 @@ const { values: a, positionals: [command] } = parseArgs({
     allowPositionals: true,
     options: {
         features: { type: 'string', default: join(HERE, 'fixture/features') }, out: { type: 'string', default: join(ARTIFACTS, 'layer') },
-        host: { type: 'string' }, port: { type: 'string', default: '8790' }, open: { type: 'boolean' }, gpu: { type: 'boolean' }, query: { type: 'string', default: '' },
+        host: { type: 'string' }, port: { type: 'string', default: '8790' },
     },
 });
 
@@ -120,14 +119,14 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'applic
 const PROBE = '<script src="./stamps-probe.js"></script>';
 
 /**
- * One origin: the page built against it, the fixture, the baked layer unless the request's cookie says `stamps=none`,
- * and the bench; with `cert`, the certificate of a LAN origin.
+ * One origin: the page built against it, the fixture's terrain, the feature tiles, the baked layer unless the
+ * request's cookie says `stamps=none`, and the bench; with `cert`, the certificate of a LAN origin.
  */
-async function origin(url, layer, version, results, cert) {
+async function origin(url, features, layer, version, results, cert) {
     const dist = join(WEB, 'dist/trailview-stamps', new URL(url).hostname);
     const bounds = JSON.parse(readFileSync(join(HERE, 'fixture/config.json'), 'utf8')).bounds;
     buildPage({ web: WEB, tiles: url, bounds, out: dist, layers: ['trailview-stamps'] });
-    const fixture = await tileService(url, undefined, undefined, undefined, undefined);
+    const fixture = await tileService(url, undefined, undefined, undefined, features);
     const send = (response, status, type, body, headers = {}) => response.writeHead(status, { 'content-type': type, ...headers }).end(body);
     return async (request, response) => {
         const path = normalize(decodeURIComponent(new URL(request.url, url).pathname));
@@ -171,27 +170,14 @@ function results(report) {
 
 if (command === 'bake') await bake(a.features, a.out);
 else if (command === 'serve') {
-    const layer = a.out, version = await bake(join(HERE, 'fixture/features'), layer), port = +a.port;
-    let done;
-    const finished = new Promise(resolve => (done = resolve));
-    const report = r => { results(r); done(); };
+    const layer = a.out, version = await bake(a.features, layer), port = +a.port;
     const loopback = `http://127.0.0.1:${port}`;
-    const local = await origin(loopback, layer, version, report);
-    createServer(local).listen(port, '127.0.0.1');
+    createServer(await origin(loopback, a.features, layer, version, results)).listen(port, '127.0.0.1');
     console.log(`On this machine: ${loopback}/stamps.html`);
     if (a.host) {
         const lan = `https://${a.host}:${port}`;
         const tls = certificate(a.host);
-        createSecureServer(tls, await origin(lan, layer, version, report, tls.cert)).listen(port, a.host);
+        createSecureServer(tls, await origin(lan, a.features, layer, version, results, tls.cert)).listen(port, a.host);
         console.log(`On a phone on this Wi-Fi: ${lan}/stamps.html (the first time: ${lan}/cert.cer, install it, trust it in full)`);
-    }
-    if (a.open) {
-        const { chromium } = await import('playwright');
-        const browser = await chromium.launch({ executablePath: EXECUTABLE, headless: false, args: a.gpu ? GPU : SWIFTSHADER });
-        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-        await page.goto(`${loopback}/stamps.html?auto&${a.query}`);
-        await finished;
-        await browser.close();
-        process.exit(0);
     }
 } else throw new Error('Give bake or serve.');
