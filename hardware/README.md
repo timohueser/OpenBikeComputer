@@ -100,8 +100,9 @@ on a plain board of the main board's size, held inside the outline of the real b
 two layouts (`--layout corner`, `--layout long`), reports both bands without tuning parts, with
 the best lossless ones and with the best ones of a real quality. `--usb-link` adds a rough
 stand-in for the USB board under the antenna and measures its link to the main ground as a
-second port; the part in that link (a resistor, with a coil and a capacitor across it) is added
-by calculation, so `--reuse` tries another part without a field run.
+second port. The wires of the flex, each with its part, are added by calculation, so `--reuse`
+tries other wires without a field run: `--usb-link coil coil choke` is a coil in the power
+wire, one in the ground wire and a choke on the data pair.
 
 - The cell size across an antenna decides the result. Run a new model at two cell sizes
   before you trust a frequency (`--fine` of `ti_ifa.py`). Fitted values belong to the grid
