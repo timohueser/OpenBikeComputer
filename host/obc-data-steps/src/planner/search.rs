@@ -9,7 +9,7 @@ use crate::{functions, python};
 
 /// The search databases and the query model. Its format is the search schema of
 /// `specs/planner-release.md`.
-pub static PLANNER_SEARCH: Layer = Layer { revision: 4, ..whole("planner/search", 7, &[&SEARCH_SERVICE, &IOS]) };
+pub static PLANNER_SEARCH: Layer = Layer { revision: 5, ..whole("planner/search", 7, &[&SEARCH_SERVICE, &IOS]) };
 /// The rider places of the search.
 pub static PLANNER_PLACES: Layer = Layer { revision: 2, ..whole("planner/places", 1, &[&WEB_PLANNER]) };
 

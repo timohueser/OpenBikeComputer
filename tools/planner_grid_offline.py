@@ -14,7 +14,7 @@ ROUTING = ("routing/package.json", "routing/directory.bin")
 
 
 def compose(indexes, options):
-    files, release, cells, _ = index.compose(indexes, options)
+    files, release, cells = index.compose(indexes, options)
     shared = {name: name for name in indexes["assets"]["files"]}
     shared.update(indexes["fonts"]["aliases"])
     shared.update({name: name for name in ROUTING})
