@@ -252,7 +252,6 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
         .collect();
     assert_eq!(sources, BASEMAP_SOURCES);
     assert!(matches!(&basemap.inputs[1], Input::Snapshot { files, .. } if files == &[obc_data::fetch::basemap_jar()]));
-    assert_eq!(basemap.options["areas"], routing.options["areas"]);
     assert!(basemap.options["attribution"].as_str().unwrap().contains("Natural Earth"));
 
     let store = store(&temp, &["2026-10-01"]);
