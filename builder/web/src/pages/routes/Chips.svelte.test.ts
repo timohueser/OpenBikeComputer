@@ -4,11 +4,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Chips from './Chips.svelte';
 import type { Chips as ChipValues } from './filter';
 
+// The DOM of the tests has no animations; a menu that leaves stays.
+Element.prototype.animate ??= () => ({ cancel() {} }) as unknown as Animation;
+
 let chips: ReturnType<typeof mount> | undefined;
 afterEach(async () => { if (chips) await unmount(chips); document.body.replaceChildren(); });
 
 describe('chips', () => {
-    it('keeps the menu open and the chip in its place while the slider changes, and reads only its values', () => {
+    it('keeps the menu open and the key in its place while the slider changes, and reads only its values', () => {
         let current = $state<ChipValues>({ bike: 'road' });
         const now = () => current;
         const asked = new Set<string>();
@@ -17,26 +20,24 @@ describe('chips', () => {
             keys: ['bike', 'length', 'climb'], values: key => { asked.add(key); return [10, 20, 30]; },
         } });
         flushSync();
-        const summaries = () => [...document.querySelectorAll('summary')].map(summary => summary.textContent!.replaceAll('\u00a0', ' '));
-        expect(summaries()).toEqual(['Road bike ▾', '+ Length', '+ Climb']);
+        const keys = () => [...document.querySelectorAll<HTMLButtonElement>('.chip > button')];
+        const names = () => keys().map(key => `${key.textContent!.replaceAll('\u00a0', ' ').trim()} ${key.getAttribute('aria-pressed')}`);
+        expect(names()).toEqual(['Road bike true', 'Length false', 'Climb false']);
 
-        const climb = document.querySelectorAll('details')[2];
-        climb.open = true;
-        climb.dispatchEvent(new Event('toggle'));
+        keys()[2].click();
         flushSync();
         const to = document.querySelector<HTMLInputElement>('input[aria-label="Climb, to"]')!;
         to.value = '20';
         to.dispatchEvent(new Event('input', { bubbles: true }));
         flushSync();
         expect(now().climb).toEqual([0, 20]);
-        expect(summaries()).toEqual(['Road bike ▾', '+ Length', 'Under 20 m ▾']);
-        expect(document.querySelector('details.open')).toBe(climb);
+        expect(names()).toEqual(['Road bike true', 'Length false', 'Under 20 m true']);
+        expect(keys()[2].getAttribute('aria-expanded')).toBe('true');
         // Only the open slider reads its values.
         expect([...asked]).toEqual(['climb']);
 
-        climb.open = false;
-        climb.dispatchEvent(new Event('toggle'));
+        keys()[2].click();
         flushSync();
-        expect(summaries()).toEqual(['Road bike ▾', 'Under 20 m ▾', '+ Length']);
+        expect(names()).toEqual(['Road bike true', 'Under 20 m true', 'Length false']);
     });
 });

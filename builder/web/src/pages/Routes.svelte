@@ -1,9 +1,10 @@
-<!-- The Routes page: the planned routes or the rides in a list with a search and chips, on a map, and the selected one in a
-     card. -->
+<!-- The Routes page: the planned routes or the rides in a list with a search and filters, on a map, and the selected one
+     in a card. What the rider added from files is on top of the list, with the tag "New". -->
 <script lang="ts">
     import { onMount, tick, untrack } from 'svelte';
-    import Segmented from '../lib/ui/Segmented.svelte';
+    import Icon from '../lib/ui/Icon.svelte';
     import Switch from '../lib/ui/Switch.svelte';
+    import Tabs from '../lib/ui/Tabs.svelte';
     import Cover from '../lib/covers/Cover.svelte';
     import { initCore } from '../lib/core/bridge';
     import { keepInHistory } from '../lib/keep-in-history.svelte';
@@ -20,6 +21,7 @@
     import ListAndMap from './routes/ListAndMap.svelte';
     import RouteRow from './routes/RouteRow.svelte';
     import { readSearch, results, rideItem, routeItem, type Box, type Chips as ChipValues, type Item, type Naming, type RideItem } from './routes/filter';
+    import { fresh, newFirst } from './routes/fresh.svelte';
     import { dayText, rideRows, rowBike, tripDates, type Row } from './routes/rows';
     import SelectedCard from './routes/SelectedCard.svelte';
     import Statistics from './routes/Statistics.svelte';
@@ -46,12 +48,14 @@
     const routeItems = $derived(records?.map(record => routeItem(record, naming)) ?? []);
     const rideItems = $derived(rides?.map(rideItem) ?? []);
     const items: Item[] = $derived(ridden ? rideItems : routeItems);
-    const shown = $derived(results(items, chips, text, onlyView ? view : undefined));
+    const shown = $derived(newFirst(results(items, chips, text, onlyView ? view : undefined), item => fresh.has(item.id)));
     /** The value of each item that the text and the other chips keep, for the bars of the slider of `key`. */
     const values = (key: 'length' | 'climb') => results(items, { ...chips, [key]: undefined }, text, onlyView ? view : undefined)
         .flatMap(({ summary }) => summary ? [key === 'length' ? distanceIn(summary.lengthM) : heightIn(summary.climbM)] : []);
     const tripList = $derived(trips(rides ?? []));
-    const rows = $derived(ridden ? rideRows(shown as RideItem[], tripList, grouped, new Map(routeItems.map(item => [item.id, item.name]))) : []);
+    /** A row of rides is new while one of its rides is. */
+    const isNew = (row: Row) => row.rides.some(ride => fresh.has(ride.id));
+    const rows = $derived(ridden ? newFirst(rideRows(shown as RideItem[], tripList, grouped, new Map(routeItems.map(item => [item.id, item.name]))), isNew) : []);
     const group = $derived(rows.find(row => row.kind === 'group' && row.id === opened));
     let cardCredits = $state<string[]>([]);
     /** The rows of the list: the routes, the ride rows, or the rides of the open group. */
@@ -62,7 +66,8 @@
     const chosen = $derived(ridden ? chosenRow?.rides[0] : shown.find(item => item.id === selected));
     const states = $derived(new Map(records?.map(record => [record.id, deviceState(record, waiting, sent)])));
     const times = $derived([...grouped.values()].reduce((counts, id) => counts.set(id, (counts.get(id) ?? 0) + 1), new Map<string, number>()));
-    const count = (n: number, one: string) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;    const noun = $derived(ridden ? 'ride' : 'route');
+    const count = (n: number, one: string) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
+    const noun = $derived(ridden ? 'ride' : 'route');
     const listed = $derived((ridden ? rides : records) !== undefined);
     const years = $derived([...new Set(rideItems.map(item => new Date(item.at).getFullYear()))].sort((a, b) => b - a));
     const year = $derived(chips.year ?? new Date().getFullYear());
@@ -161,15 +166,15 @@
         document.querySelector(`.list li[data-id="${CSS.escape(selected!)}"]`)?.scrollIntoView({ block: 'nearest' });
     }
 
-    /** The second line of a ride row and the room of the button that opens a group. */
+    /** The figures, the tags, the date of a ride row, and the room of the button that opens a group. */
     function rideLine(row: Row) {
         const first = row.rides[0];
-        if (row.kind === 'trip') return { lead: tripDates(row), parts: [count(row.days!, 'day'), formatDistance(row.rides.reduce((sum, ride) => sum + ride.summary.lengthM, 0))] };
-        if (row.kind === 'group') return { parts: [formatDistance(first.summary.lengthM)], tail: `last on ${dayText(first.at)}`, room: `${count(row.rides.length, 'ride')} ›` };
-        return { lead: dayText(first.at), parts: [formatDistance(first.summary.lengthM), `${formatHeight(first.summary.climbM)} up`] };
+        if (row.kind === 'trip') return { figures: [{ text: formatDistance(row.rides.reduce((sum, ride) => sum + ride.summary.lengthM, 0)) }], tags: [count(row.days!, 'day')], date: tripDates(row) };
+        if (row.kind === 'group') return { figures: [{ text: formatDistance(first.summary.lengthM) }], date: `last on ${dayText(first.at)}`, room: `${count(row.rides.length, 'ride')} ›` };
+        return { figures: [{ text: formatDistance(first.summary.lengthM) }, { text: formatHeight(first.summary.climbM), climb: true }], date: dayText(first.at) };
     }
 
-    const icon = (bike: Bike | undefined) => bike && ridingProfiles[bike].icon;
+    const bike = (value: Bike | undefined) => value && { icon: ridingProfiles[value].icon, activity: ridingProfiles[value].label };
 
     const addFiles = () => initCore().then(() => import('./AddFiles.svelte')).then(module => module.default);
 </script>
@@ -183,15 +188,14 @@
     card={chosen ? selectedCard : undefined}>
     {#snippet tabs()}
         {#if records && rides}
-            <Segmented label="Routes or rides" value={ridden ? 'ridden' : 'planned'}
-                options={[{ value: 'planned', label: `Planned ${records.length.toLocaleString('en')}` },
-                    { value: 'ridden', label: `Ridden ${rides.length.toLocaleString('en')}` }]}
+            <Tabs label="Routes or rides" value={ridden ? 'ridden' : 'planned'}
+                options={[{ value: 'planned', label: 'Planned', count: records.length }, { value: 'ridden', label: 'Ridden', count: rides.length }]}
                 onChange={next => { keep(); location.hash = next === 'ridden' ? `${ROUTES.routes}/ridden` : ROUTES.routes; }} />
         {/if}
     {/snippet}
     {#snippet actions()}
-        {#if !ridden}<a class="button primary" href={`${ROUTES.planner}/new`}>New route</a>{/if}
-        <button type="button" class="button" onclick={() => adding = true}>Add files</button>
+        <button type="button" class="obc-key" onclick={() => adding = true}><Icon name="upload" size={18} />Add files</button>
+        {#if !ridden}<a class="obc-key obc-amber" href={`${ROUTES.planner}/new`}><Icon name="plus" size={18} />New route</a>{/if}
     {/snippet}
     {#snippet list()}
         {#if !listed}
@@ -202,19 +206,19 @@
                 {ridden ? 'Connect the device, or add GPX and FIT files.' : 'Plan one, or add GPX and FIT files.'}
             </p>
         {:else}
-            <input class="search" type="search" aria-label={ridden ? 'Search your rides' : 'Search your routes'}
-                placeholder={ridden ? 'Search your rides, or a place' : 'Search your routes, or a place'}
-                bind:value={text} onkeydown={event => { if (event.key === 'Enter' && text.trim()) void understand(); }} />
-            <!-- Each view has its own chips, so its menus start closed. -->
+            <label class="obc-field">
+                <Icon name="search" size={18} />
+                <input type="search" aria-label={ridden ? 'Search your rides' : 'Search your routes'}
+                    placeholder={ridden ? 'Search your rides, or a place' : 'Search your routes, or a place'}
+                    bind:value={text} onkeydown={event => { if (event.key === 'Enter' && text.trim()) void understand(); }} />
+            </label>
+            <!-- Each view has its own filters, so its menus start closed. -->
             {#key ridden}<Chips bind:chips {view} keys={[...KEYS[ridden ? 'ridden' : 'planned']]} {years} {values} />{/key}
             {#if group}
-                <p class="count">
-                    <button type="button" class="back" onclick={() => { opened = undefined; selected = undefined; }}>‹ All rides</button>
+                <p class="group">
+                    <button type="button" class="obc-key obc-small obc-quiet" onclick={() => { opened = undefined; selected = undefined; }}>‹ All rides</button>
                     · {group.name} · {count(group.rides.length, 'ride')}
                 </p>
-            {:else if text.trim() || Object.keys(chips).length || onlyView}
-                <!-- The count of a search. With no search the switch above has the count. -->
-                <p class="count">{shown.length === items.length ? count(items.length, noun) : `${shown.length.toLocaleString('en')} of ${count(items.length, noun)}`}</p>
             {/if}
             <ul>
                 {#if ridden}
@@ -222,7 +226,8 @@
                         {@const first = row.rides[0]}
                         {@const key = `${row.kind}:${row.id}`}
                         <li data-id={key}>
-                            <RouteRow name={row.name} icon={icon(rowBike(row))} current={key === selected} line={first.id} onclick={() => selected = key} {...rideLine(row)}>
+                            <RouteRow name={row.name} {...bike(rowBike(row))} current={key === selected} line={first.id} fresh={isNew(row)}
+                                onclick={() => selected = key} {...rideLine(row)}>
                                 {#snippet picture()}<Cover {library} id={first.id} />{/snippet}
                             </RouteRow>
                             {#if row.kind === 'group'}
@@ -237,8 +242,10 @@
                         {@const state = states.get(item.id)}
                         {@const summary = item.kind === 'route' && item.summary}
                         <li>
-                            <RouteRow name={item.name} icon={icon(item.summary?.bike)} current={item.id === selected} line={item.id} onclick={() => selected = item.id}
-                                parts={summary ? [summary.days > 1 && `${summary.days} days`, formatDistance(summary.lengthM), `${formatHeight(summary.climbM)} up`] : undefined}
+                            <RouteRow name={item.name} {...bike(item.summary?.bike)} current={item.id === selected} line={item.id} fresh={fresh.has(item.id)}
+                                onclick={() => selected = item.id}
+                                figures={summary ? [{ text: formatDistance(summary.lengthM) }, { text: formatHeight(summary.climbM), climb: true }] : undefined}
+                                tags={summary && summary.days > 1 ? [`${summary.days} days`] : []} date={dayText(item.at)}
                                 badge={state && { text: BADGES[state], kind: state }}>
                                 {#snippet picture()}{#if item.summary}<Cover {library} id={item.id} />{/if}{/snippet}
                             </RouteRow>
@@ -248,7 +255,10 @@
                     {/each}
                 {/if}
             </ul>
-            <div class="switch"><Switch bind:checked={onlyView} label="Only in this map view" /></div>
+            <div class="foot">
+                <span>{shown.length === items.length ? count(items.length, noun) : `${shown.length.toLocaleString('en')} of ${count(items.length, noun)}`}</span>
+                <span class="switch"><Switch bind:checked={onlyView} label="Only in this map view" /></span>
+            </div>
             {#if ridden}
                 <button type="button" class="totals" aria-haspopup="dialog" onclick={() => statistics = true}>
                     <span class="meta"><strong>{year}</strong>{#each yearText as part, i (i)}{' · '}<span>{part}</span>{/each}</span>
@@ -279,25 +289,6 @@
 {/if}
 
 <style>
-    .button {
-        display: inline-flex;
-        align-items: center;
-        padding: 6px 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        text-decoration: none;
-        white-space: nowrap;
-    }
-    .button:hover {
-        background: var(--parchment-2);
-    }
-    .primary, .primary:hover {
-        border-color: var(--rust);
-        background: var(--rust);
-        color: var(--cream);
-    }
     .failure {
         margin: 0;
         color: var(--coral);
@@ -318,23 +309,26 @@
         color: var(--ink);
         font-size: 16px;
     }
-    .search {
-        width: 100%;
-        padding: 8px 10px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink);
+    .obc-field {
+        flex: none;
     }
-    .count {
-        margin: 0;
+    .group {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin: 0 0 6px;
         color: var(--ink-soft);
         font-size: 13px;
     }
+    .group .obc-key {
+        margin-left: -6px;
+        color: var(--ink);
+    }
+    /* The rows reach 10 px past the column, so the light of a row has room around its picture. */
     ul {
         flex: 1;
         min-height: 0;
-        margin: 0 -6px;
+        margin: 0 -10px;
         padding: 0;
         overflow: auto;
         list-style: none;
@@ -342,50 +336,56 @@
     li {
         position: relative;
     }
+    li.note {
+        padding: 10px;
+    }
     /* The button that opens a group lies on its row, over a column of the row with the same text, padding and font size. */
     .open {
         position: absolute;
-        top: 13px;
-        right: 7px;
+        top: 10px;
+        right: 10px;
         padding: 2px 4px;
         border: 0;
-        border-radius: 4px;
+        border-radius: 3px;
         background: none;
         color: var(--ink-soft);
-        font-size: 12.5px;
+        font-size: 13px;
         white-space: nowrap;
+        transition: background-color var(--tint) var(--arrive);
     }
-    .open:hover, .back:hover {
-        background: var(--parchment-2);
+    .open:hover {
+        background: var(--tan-2);
     }
-    .back {
-        padding: 0 4px;
-        border: 0;
-        border-radius: 4px;
-        background: none;
-        color: var(--ink);
-        font: inherit;
-    }
-    /* One line over the foot of the list: the switch, and under it the year, which is the row that opens the statistics. */
-    .switch {
-        padding-top: 8px;
+    .foot {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 10px;
+        padding-top: 12px;
         border-top: 1px solid var(--line);
+        font-size: 14px;
     }
+    .switch {
+        margin-left: auto;
+    }
+    /* The year under the foot is the row that opens the statistics. */
     .totals {
         display: flex;
+        flex: none;
         align-items: center;
         justify-content: space-between;
         gap: 12px;
-        margin: -8px -6px -6px;
-        padding: 6px;
+        margin: 6px -10px -6px;
+        padding: 6px 10px;
         border: 0;
-        border-radius: 8px;
+        border-radius: 3px;
         background: none;
         color: var(--ink-soft);
         text-align: left;
+        transition: background-color var(--tint) var(--arrive);
     }
     .totals:hover {
-        background: var(--parchment);
+        background: var(--tan-1);
     }
     .totals .meta {
         font-size: 13px;

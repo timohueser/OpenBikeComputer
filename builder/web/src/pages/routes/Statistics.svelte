@@ -9,6 +9,7 @@
     import { ROUTES } from '../../lib/routes';
     import { distanceIn, formatCount, formatDistance, formatHeight, formatHours, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
+    import Icon from '../../lib/ui/Icon.svelte';
     import Segmented, { radioKey } from '../../lib/ui/Segmented.svelte';
     import Window from '../../lib/ui/Window.svelte';
     import { dayText } from './rows';
@@ -71,9 +72,7 @@
 
 {#snippet beside()}
     {#if year !== undefined && only === undefined}
-        <button type="button" class="back" bind:this={back} onclick={() => show(undefined)}>
-            <svg viewBox="0 0 14 14" aria-hidden="true"><path d="M8.5 3 4.5 7l4 4" /></svg>All years
-        </button>
+        <button type="button" class="obc-key obc-small" bind:this={back} onclick={() => show(undefined)}><Icon name="back" size={16} />All years</button>
     {/if}
 {/snippet}
 
@@ -201,30 +200,6 @@
         margin: 0;
         font: 600 15px/1.3 var(--sans);
     }
-    .back {
-        display: inline-flex;
-        gap: 4px;
-        align-items: center;
-        padding: 4px 10px 4px 6px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 13px/16px var(--sans);
-        white-space: nowrap;
-    }
-    .back:hover {
-        background: var(--parchment-2);
-    }
-    .back svg {
-        width: 14px;
-        height: 14px;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.4;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-    }
     .numbers, .largest {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -238,15 +213,16 @@
         margin: -8px -10px;
         padding: 8px 10px;
         border: 0;
-        border-radius: 8px;
+        border-radius: var(--radius-control);
         background: none;
         color: var(--ink);
         font: inherit;
         text-align: left;
         text-decoration: none;
+        transition: background-color var(--tint) var(--arrive);
     }
     .numbers button:hover, .largest :is(a, button):hover, .column[data-year]:hover {
-        background: var(--parchment);
+        background: var(--tan-1);
     }
     .label, .of {
         color: var(--ink-soft);
@@ -255,7 +231,7 @@
     /* Only the measure of the bars is in ink: one number leads. */
     .value {
         color: var(--ink-soft);
-        font: 600 26px/1.2 var(--sans);
+        font: 600 24px/1.25 var(--mono);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
     }
@@ -303,10 +279,11 @@
         width: 100%;
         padding: 0;
         border: 0;
-        border-radius: 6px;
+        border-radius: var(--radius-control);
         background: none;
         color: var(--ink-soft);
         font: inherit;
+        transition: background-color var(--tint) var(--arrive);
     }
     .column:not([data-year]) {
         cursor: default;
@@ -324,8 +301,7 @@
     }
     .amount {
         margin-bottom: 4px;
-        font-size: 11.5px;
-        line-height: 18px;
+        font: 11.5px/18px var(--mono);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
     }
@@ -355,7 +331,7 @@
     }
     @media (prefers-reduced-motion: no-preference) {
         .stack {
-            transition: height 240ms cubic-bezier(.2, .8, .2, 1);
+            transition: height var(--unfold) var(--arrive);
         }
     }
     /* The last row of the table stands on the line of the bars. */
@@ -373,6 +349,9 @@
         font-variant-numeric: tabular-nums;
         text-align: right;
         white-space: nowrap;
+    }
+    td {
+        font-family: var(--mono);
     }
     thead th {
         padding-bottom: 8px;
@@ -398,7 +377,7 @@
         border-top: 1px solid var(--line);
     }
     .largest strong {
-        font: 600 17px/1.3 var(--sans);
+        font: 700 17px/1.3 var(--mono);
         font-variant-numeric: tabular-nums;
     }
     .of {
@@ -412,7 +391,7 @@
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
         .value {
-            font-size: 22px;
+            font-size: 21px;
         }
         .middle, .largest {
             grid-template-columns: minmax(0, 1fr);
