@@ -5,6 +5,9 @@ import type { RouteNote } from '../../lib/planner/route-notes';
 import { settings } from '../../lib/settings/settings.svelte';
 import RouteNotes from './RouteNotes.svelte';
 
+// happy-dom has no Web Animations, and the list unfolds with one.
+Element.prototype.animate ??= () => ({ cancel() {} }) as unknown as Animation;
+
 let notes: ReturnType<typeof mount> | undefined;
 afterEach(async () => { if (notes) await unmount(notes); document.body.replaceChildren(); });
 

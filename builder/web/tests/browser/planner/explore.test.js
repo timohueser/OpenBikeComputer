@@ -91,7 +91,7 @@ test('the Explore page searches the day hikes of the map view, plans one and com
   await expect(page).toHaveURL(/#\/planner$/);
   await expect(page.locator('.trip-bar h1')).toHaveText('Westweg 2');
   // The planned route is not stored until the rider saves it.
-  await expect(page.locator('.trip-bar .save > button')).toHaveText('Save');
+  await expect(page.locator('.trip-bar .save > button')).toBeEnabled();
   expect(await page.evaluate(() => new Promise(resolve => {
     const request = indexedDB.open('obc-library');
     request.onsuccess = () => { const all = request.result.transaction('routes').objectStore('routes').count(); all.onsuccess = () => { request.result.close(); resolve(all.result); }; };

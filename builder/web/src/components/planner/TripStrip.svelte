@@ -102,7 +102,7 @@
     {/each}
     <span class="frame" style:left={`calc(${at(week.start - 1)} - 2px)`} style:width={`calc(${at(7)} + 2px)`}></span>
     {#if lit}
-        <span class="tip" role="tooltip" style:left={`calc(${at(lit.number - .5)} - 1px)`} style:translate={`${-(lit.number - .5) / count * 100}% 0`}>
+        <span class="tip obc-float" role="tooltip" style:left={`calc(${at(lit.number - .5)} - 1px)`} style:translate={`${-(lit.number - .5) / count * 100}% 0`}>
             Day {lit.number} · {formatDistance(lit.distance * 1000)} · {duration(lit.hours)} · ↑ {formatHeight(lit.ascent)}
         </span>
     {/if}
@@ -142,11 +142,9 @@
         left: 0;
         padding-left: 3px;
         border-left: 1px solid var(--line-strong);
-        font-size: 10px;
-        line-height: 10px;
+        font: 10px/10px var(--mono);
         color: var(--ink-soft);
         white-space: nowrap;
-        font-variant-numeric: tabular-nums;
     }
     .frame {
         position: absolute;
@@ -154,7 +152,7 @@
         height: 30px;
         box-sizing: border-box;
         border: 2px solid var(--amber);
-        border-radius: 5px;
+        border-radius: var(--radius-control);
         background: color-mix(in srgb, var(--amber) 9%, transparent);
         pointer-events: none;
     }
@@ -163,11 +161,6 @@
         z-index: 3;
         bottom: calc(100% + 2px);
         padding: 3px 8px;
-        border: 1px solid var(--line-strong);
-        border-radius: 6px;
-        background: var(--panel);
-        box-shadow: var(--planner-shadow);
-        color: var(--ink);
         font-size: 12px;
         white-space: nowrap;
         pointer-events: none;

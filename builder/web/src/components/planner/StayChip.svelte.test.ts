@@ -7,7 +7,7 @@ import StayChip from './StayChip.svelte';
 let chip: ReturnType<typeof mount> | undefined;
 afterEach(async () => { if (chip) await unmount(chip); document.body.replaceChildren(); });
 
-const trigger = () => document.querySelector<HTMLButtonElement>('.planner-chip')!;
+const trigger = () => document.querySelector<HTMLButtonElement>('.stay-chip > button')!;
 const box = (label: string) => [...document.querySelectorAll('label')].find(row => row.textContent === label)!.querySelector('input')!;
 
 describe('stay chip', () => {
