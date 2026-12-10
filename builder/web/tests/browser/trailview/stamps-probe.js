@@ -66,7 +66,8 @@
         return { start, drive: { complete: now() - arrived, jobs: work.jobs - start.jobs, ms: work.ms - start.ms, requests: end.requests - start.requests, kB: end.kB - start.kB } };
     }
 
-    measure().then(result => ({ variant, ...result, errors }), error => ({ variant, errors: [String(error?.message ?? error), ...errors] })).then(result => {
+    // A run that fails keeps what the stamp workers did until then.
+    measure().then(result => ({ variant, ...result, errors }), error => ({ variant, errors: [String(error?.message ?? error), ...errors], until: { at: now(), ...work, ...layer() } })).then(result => {
         plan.results.push(result);
         plan.next++;
         localStorage.setItem(KEY, JSON.stringify(plan));

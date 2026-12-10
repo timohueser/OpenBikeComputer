@@ -93,13 +93,12 @@ async function bake(features, out) {
     child.stdin.end();
     await exited;
     writeFileSync(join(out, 'stamp_version'), version);
-    const ms = list => [...list].sort((p, q) => p - q);
     console.log(`stamp version ${version}; the program started in ${(start / 1000).toFixed(1)} s; ${tiles.length} feature tiles of ${features}`);
-    console.log('| feature zoom | tiles | ms per tile: median / max | ms in all | nodes | kB gzip | kB gzip per tile | bytes per km² of the tiles |');
-    console.log('|---|---|---|---|---|---|---|---|');
+    console.log('| feature zoom | tiles | ms per tile: mean / max | nodes | kB gzip | kB gzip per tile | bytes per km² of the tiles |');
+    console.log('|---|---|---|---|---|---|---|');
     for (const [z, l] of levels) {
-        const sorted = ms(l.ms), sum = l.ms.reduce((p, q) => p + q, 0);
-        console.log(`| ${z} | ${l.tiles} | ${sorted[sorted.length >> 1].toFixed(0)} / ${sorted.at(-1).toFixed(0)} | ${sum.toFixed(0)} | ${l.nodes} | ${(l.gzip / 1e3).toFixed(1)} | ${(l.gzip / 1e3 / l.tiles).toFixed(1)} | ${(l.gzip / l.km2).toFixed(0)} |`);
+        const sum = l.ms.reduce((p, q) => p + q, 0);
+        console.log(`| ${z} | ${l.tiles} | ${(sum / l.tiles).toFixed(0)} / ${Math.max(...l.ms).toFixed(0)} | ${l.nodes} | ${(l.gzip / 1e3).toFixed(1)} | ${(l.gzip / 1e3 / l.tiles).toFixed(1)} | ${(l.gzip / l.km2).toFixed(0)} |`);
     }
     return version;
 }

@@ -53,7 +53,8 @@ const row = (name, r) => `| ${name} | ${s(r.start.first)} | ${s(r.start.eye)} | 
 /** The results as Markdown: each run, then the median of each variant. */
 function markdown(plan) {
     const lines = [plan.device, '', HEAD, `|${'---|'.repeat(13)}`];
-    plan.results.forEach((r, i) => lines.push(r.start ? row(`${i} ${r.variant}`, r) : `| ${i} ${r.variant} | ${r.errors.join('; ')} |`));
+    const until = ({ at, ms, jobs, requests }) => `until ${s(at)} s: stamp workers ${s(ms)} s, ${jobs} stamp jobs, ${requests} layer requests`;
+    plan.results.forEach((r, i) => lines.push(r.start ? row(`${i} ${r.variant}`, r) : `| ${i} ${r.variant} | ${[...r.errors, until(r.until)].join('; ')} |`));
     for (const variant of ['layer', 'none']) {
         const done = plan.results.filter(r => r.variant === variant && r.start);
         if (!done.length) continue;
