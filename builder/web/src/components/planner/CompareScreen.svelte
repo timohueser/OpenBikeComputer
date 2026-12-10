@@ -227,9 +227,9 @@
         <div class="geography">
             <div class="map-area">
                 <PlannerMap bind:this={map} {theme} {coordinates} points={[...ends, ...pins]} lines={mapLines} />
-                <div class="legend">
+                <div class="legend obc-float">
                     {#each sides as side, i (side.id)}
-                        <button type="button" class="chip" class:focused={focus?.side === i} aria-pressed={kept?.side === i && kept.day === null} {...pointer(i)} onclick={() => keep(i)}>
+                        <button type="button" class="obc-key obc-small chip" class:focused={focus?.side === i} aria-pressed={kept?.side === i && kept.day === null} {...pointer(i)} onclick={() => keep(i)}>
                             <span class="dot" style:background={tone(i)}></span><strong>{side.title}</strong>
                             {#if shown[i]}<small>{shown[i].days.length} {shown[i].days.length === 1 ? 'day' : 'days'}</small>{/if}
                         </button>
@@ -237,8 +237,8 @@
                     <p>{focus ? `${sides[focus.side].title} in its day colours, ${sides[1 - focus.side].title} in grey.` : 'Point at a route to see its days. Click it to keep it.'}</p>
                 </div>
                 <div class="zoom">
-                    <button type="button" onclick={() => map?.zoomBy(1)} aria-label="Zoom in"><Icon name="plus" /></button>
-                    <button type="button" onclick={() => map?.zoomBy(-1)} aria-label="Zoom out"><Icon name="minus" /></button>
+                    <button type="button" class="obc-key obc-square" onclick={() => map?.zoomBy(1)} aria-label="Zoom in"><Icon name="plus" /></button>
+                    <button type="button" class="obc-key obc-square" onclick={() => map?.zoomBy(-1)} aria-label="Zoom out"><Icon name="minus" /></button>
                 </div>
             </div>
             <section class="profiles" aria-label="Elevation of both routes on one scale">
@@ -282,8 +282,8 @@
     .days { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 16px 20px; border-right: 1px solid var(--line); }
     .grid { display: grid; grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; }
     .rows { flex: 1; min-height: 0; align-content: start; overflow: auto; padding-top: 10px; border-top: 1px solid var(--line); }
-    .head { display: flex; flex-direction: column; gap: 4px; margin: -6px; padding: 6px; border-radius: 8px; }
-    .head.focused { background: var(--parchment-2); }
+    .head { display: flex; flex-direction: column; gap: 4px; margin: -6px; padding: 6px; border-radius: var(--radius-frame); transition: background-color var(--tint) var(--arrive); }
+    .head.focused { background: var(--tan-1); }
     .head p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-soft); }
     .head .totals { font-weight: 600; color: var(--ink); }
     .name { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -293,29 +293,30 @@
     .dot { width: 12px; height: 12px; flex: none; border-radius: 50%; }
     .dim { opacity: .45; }
     .label { padding-top: 6px; font: 700 13px var(--sans); }
-    .cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); text-align: left; font: inherit; }
-    .ride { cursor: pointer; }
-    .ride:hover, .ride.marked { background: var(--parchment-2); }
+    .cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); color: var(--ink); text-align: left; font: inherit; }
+    .ride { cursor: pointer; transition: background-color var(--tint) var(--arrive); }
+    .ride:hover, .ride.marked { background: var(--tan-1); }
     .ride[aria-pressed="true"] { border: 1.5px solid var(--ink); }
     .cell small { font-size: 11px; color: var(--ink-soft); }
     .cell strong { display: flex; align-items: center; gap: 6px; overflow: hidden; font: 600 13px var(--sans); white-space: nowrap; text-overflow: ellipsis; }
     .figures { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-    .time { display: block; height: 4px; margin: 2px 0; padding: 0; border: 0; border-radius: 2px; background: var(--parchment-2); }
+    .time { display: block; height: 4px; margin: 2px 0; padding: 0; border: 0; border-radius: 2px; background: var(--tan-2); }
     .time span { display: block; height: 100%; border-radius: 2px; }
     .stay { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12px; }
-    .finished { justify-content: center; align-items: center; border: 1.5px dashed var(--line-strong); font-size: 12px; color: var(--ink-soft); }
+    .finished { justify-content: center; align-items: center; border-style: dashed; font-size: 12px; color: var(--ink-soft); }
     .geography { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
     .map-area { position: relative; flex: 1; min-height: 240px; }
-    .legend { position: absolute; left: 12px; top: 12px; z-index: 3; display: flex; flex-direction: column; gap: 6px; max-width: 300px; padding: 10px; border-radius: 8px; background: var(--panel); box-shadow: var(--planner-shadow); }
+    .legend { position: absolute; left: 12px; top: 12px; z-index: 3; display: flex; flex-direction: column; gap: 6px; width: 300px; max-width: calc(100% - 80px); padding: 10px; }
     .legend p { margin: 0; font-size: 12px; color: var(--ink-soft); }
-    .chip { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; cursor: pointer; }
-    .chip.focused { background: var(--parchment-2); }
-    .chip[aria-pressed="true"] { border: 1.5px solid var(--ink); }
-    .chip strong { font: 600 13px var(--sans); }
-    .chip small { margin-left: auto; font-size: 12px; color: var(--ink-soft); }
-    .zoom { position: absolute; top: 16px; right: 16px; z-index: 3; border-radius: 8px; background: var(--panel); box-shadow: var(--planner-shadow); }
-    .zoom button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
-    .zoom button + button { border-top: 1px solid var(--line); }
+    /* A route of the legend is a key the width of the legend; a pointed route is tinted, a kept one is down. */
+    .chip.chip { justify-content: flex-start; }
+    .chip.focused:not([aria-pressed="true"]) { background: var(--key-over); }
+    .chip strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+    .chip small { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--ink-soft); }
+    /* Joined one over the other, as the map keys of the planner: the upper key has no ledge. */
+    .zoom { position: absolute; top: 16px; right: 16px; z-index: 3; display: flex; flex-direction: column; }
+    .zoom .obc-key:first-child { border-radius: var(--radius-control) var(--radius-control) 0 0; box-shadow: none; }
+    .zoom .obc-key + .obc-key { margin-top: -1px; border-radius: 0 0 var(--radius-control) var(--radius-control); }
     .profiles { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 24px 8px 24px; border-top: 1px solid var(--line); }
     .profile { position: relative; height: 84px; }
     svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
