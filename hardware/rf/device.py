@@ -41,6 +41,9 @@ OPTIONS = {
     # The USB board with its socket, screws and flex. It is not routed yet. bare: no copper but a
     # ground track from the flex to the socket's shell; ground: poured, and tied to its screws.
     "usb": ("ground", ("off", "bare", "ground")),
+    # How the flex joins the USB board to the main board: metal, as drawn; blocked: through a
+    # resistor that stands in for blocking parts in its wires; loose: not at all.
+    "link": ("metal", ("metal", "blocked", "loose")),
     "mount": ("none", ("none", "plastic", "metal")),        # the holder on the bike; metal comes with a handlebar
     "hand": ("off", ("off", "on")),
     "fr4": ("mid", ("low", "mid", "high")),                 # the main board's laminate
@@ -104,10 +107,13 @@ BATTERY_LEADS = [
 USB_PARTS = [
     (-5.0, -33.7, -10.95, 5.0, -25.94, -5.74),              # the socket's shell, on the USB board's ground
     (-12.25, -27.4, -10.48, -18.2, -23.0, -10.48),          # the flex, from its connector
-    (-18.2, -27.4, -10.48, -18.2, -23.0, -3.35),
-    (-18.2, -27.4, -3.35, -10.5, -23.0, -3.35),
-    (-12.35, -28.75, FRONT, -8.55, -20.75, -3.35),          # J3
+    (-18.2, -27.4, -10.48, -18.2, -23.0, -3.35),            # up outside the board's left edge
 ]
+FLEX_Y, FLEX_Z = (-27.4, -23.0), -3.35                      # the flex over the board, into J3 from the left
+# J3 as drawn, and moved up and out of the bottom strip for an antenna that needs the strip.
+J3 = {"drawn": (-12.35, -28.75, -8.55, -20.75), "moved": (-16.85, -26.0, -13.05, -18.0)}
+LINK = 0.6                      # the flex's last piece before J3, which "link" makes metal, a resistor or a gap
+BLOCKING_OHM = 600.0
 USB_TRACK = (-12.25, -27.2, -10.48, -5.0, -27.2, -10.48)    # ground from the flex to the shell
 HOLDER = (15.0, -31.5, -21.5)   # radius and heights of the holder under the device's mount
 BAR = (15.9, -47.4)             # radius and height of the handlebar's axis, along x under the centre
@@ -153,13 +159,19 @@ def _boxes(material, boxes, back, front, priority):
         material.AddBox([x0, y0, faces.get(z0, z0)], [x1, y1, faces.get(z1, z1)], priority=priority)
 
 
-def add(csx, chosen, f_ref, back, front, clear=None):
+def add(csx, chosen, f_ref, back, front, clear=None, j3="drawn"):
     """Puts the device's bodies into a model and returns grid lines (xs, ys, zs) at their faces.
     The lines of every body of the export come back whatever is chosen, so that the variants
     share one grid; the holder, the handlebar and the hand add theirs only when present. Metal
-    parts that would reach into the rectangle `clear` (x0, y0, x1, y1) of a board are left out."""
+    parts that would reach into the rectangle `clear` (x0, y0, x1, y1) of a board are left out.
+    `j3` names the place of the flex connector (`J3`)."""
     bodies = _manifest()
     lines = [[], [], []]
+    j3x0, j3y0, j3x1, j3y1 = J3[j3]
+    link_y = (max(FLEX_Y[0], j3y0), min(FLEX_Y[1], j3y1))
+    flex = [(-18.2, FLEX_Y[0], FLEX_Z, j3x0 - LINK, FLEX_Y[1], FLEX_Z), (j3x0, j3y0, FRONT, j3x1, j3y1, FLEX_Z)]
+    # The link's two ends stay on the grid, or a coarse cell would close or lose its gap.
+    forced = [j3x0 - LINK, j3x0]
 
     def stl(material, names, priority):
         for name in names:
@@ -174,7 +186,7 @@ def add(csx, chosen, f_ref, back, front, clear=None):
         lo, hi = np.array(bodies[name]["min"]), np.array(bodies[name]["max"])
         for axis in range(3):
             lines[axis].append(float((lo[axis] + hi[axis]) / 2))
-    for x0, y0, z0, x1, y1, z1 in DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + BATTERY_LEADS + USB_PARTS + [USB_TRACK]:
+    for x0, y0, z0, x1, y1, z1 in DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + BATTERY_LEADS + USB_PARTS + flex + [USB_TRACK]:
         lines[0] += [x0, x1]
         lines[1] += [y0, y1]
         lines[2] += [z for z in (z0, z1) if z not in (BACK, FRONT)]
@@ -212,7 +224,12 @@ def add(csx, chosen, f_ref, back, front, clear=None):
             metal.AddCylinder([x0, (y0 + y1) / 2, (z0 + z1) / 2], [x1, (y0 + y1) / 2, (z0 + z1) / 2], (y1 - y0) / 2, priority=3)
     if chosen["usb"] != "off":
         stl(metal, USB, 3)
-        _boxes(metal, USB_PARTS, back, front, 3)
+        _boxes(metal, USB_PARTS + flex, back, front, 3)
+        link = ([j3x0 - LINK, link_y[0], FLEX_Z], [j3x0, link_y[1], FLEX_Z])
+        if chosen["link"] == "metal":
+            metal.AddBox(*link, priority=3)
+        elif chosen["link"] == "blocked":
+            csx.AddLumpedElement("usb link", ny="x", caps=True, R=BLOCKING_OHM).AddBox(*link, priority=3)
         if chosen["usb"] == "ground":
             stl(metal, ["usb_board_bare"], 3)
         else:
@@ -241,10 +258,10 @@ def add(csx, chosen, f_ref, back, front, clear=None):
 
     # Lines closer than half a millimetre would only make small cells away from the antenna.
     thinned = []
-    for axis in lines:
-        keep = []
+    for axis, must in zip(lines, (forced, [], [])):
+        keep = list(must)
         for line in sorted(axis):
-            if not keep or line - keep[-1] >= 0.5:
+            if all(abs(line - kept) >= 0.5 for kept in keep):
                 keep.append(line)
-        thinned.append(keep)
+        thinned.append(sorted(keep))
     return thinned

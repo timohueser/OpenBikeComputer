@@ -176,3 +176,27 @@ def _chain(pieces, tolerance=1e-3):
 
 def bounds(shape):
     return (min(x for x, _ in shape), min(y for _, y in shape), max(x for x, _ in shape), max(y for _, y in shape))
+
+
+def clip(shape, rect):
+    """The part of the polygon `shape` inside the rectangle (x0, y0, x1, y1); empty if none."""
+    x0, y0, x1, y1 = rect
+    for axis, limit, keep_above in ((0, x0, True), (0, x1, False), (1, y0, True), (1, y1, False)):
+        inside = (lambda p: p[axis] >= limit) if keep_above else (lambda p: p[axis] <= limit)
+        out = []
+        for a, b in zip(shape, shape[1:] + shape[:1]):
+            if inside(b):
+                if not inside(a):
+                    out.append(_cross(a, b, axis, limit))
+                out.append(b)
+            elif inside(a):
+                out.append(_cross(a, b, axis, limit))
+        shape = out
+        if not shape:
+            break
+    return shape
+
+
+def _cross(a, b, axis, limit):
+    t = (limit - a[axis]) / (b[axis] - a[axis])
+    return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))

@@ -57,23 +57,20 @@ CAPACITORS = np.concatenate([[0.5e-12, 0.7e-12], E12 * 1e-12, E12 * 1e-11])
 COILS = np.concatenate([E12 * 1e-9, E12[:7] * 1e-8])
 
 
-def bare_board(csx, pcb, f_ref, no_ground=(), fr4=(FR4_EPS, FR4_LOSS), plain=None):
+def bare_board(csx, pcb, f_ref, no_ground=(), fr4=(FR4_EPS, FR4_LOSS), plain=None, blocks=BLOCKS):
     """The board without antenna copper. Returns the ground metal and grid lines at its parts.
     `no_ground` lists rectangles (x0, y0, x1, y1) that lose their ground copper on all layers:
-    a layout change to try before it is drawn. With `plain`, a list of such rectangles that
-    widen the board, the ground fills the whole board in place of the drawn fills."""
+    a layout change to try before it is drawn. With `plain`, a list of shapes, the ground fills
+    them on all layers in place of the drawn fills; a shape past the outline widens the board."""
     fr4 = common.lossy(csx, "fr4", *fr4, f_ref)
-    common.slab(fr4, pcb.outline, BACK, FRONT, priority=1)
-    for x0, y0, x1, y1 in plain or ():
-        fr4.AddBox([x0, y0, BACK], [x1, y1, FRONT], priority=1)
+    ground = csx.AddMetal("ground")
+    for shape in [pcb.outline, *(plain or ())]:
+        common.slab(fr4, shape, BACK, FRONT, priority=1)
+    for shape in plain or ():
+        common.slab(ground, shape, BACK, FRONT)
     opening = csx.AddMaterial("opening")
     for shape in pcb.openings:
         common.slab(opening, shape, BACK, FRONT, priority=20 if plain is not None else 2)
-    ground = csx.AddMetal("ground")
-    if plain is not None:
-        common.slab(ground, pcb.outline, BACK, FRONT)
-        for x0, y0, x1, y1 in plain:
-            ground.AddBox([x0, y0, BACK], [x1, y1, FRONT], priority=10)
     for shape in pcb.fills("In1.Cu") if plain is None else ():
         common.slab(ground, shape, BACK, LAYER_2)
     # A front pour that only lay over layer 2 would be a resonator of its own.
@@ -83,7 +80,7 @@ def bare_board(csx, pcb, f_ref, no_ground=(), fr4=(FR4_EPS, FR4_LOSS), plain=Non
         fr4.AddBox([x0, y0, BACK], [x1, y1, FRONT], priority=20)
     x0, y0, x1, y1 = bounds(pcb.outline)
     lines = [[x0, x1], [y0, y1], [BACK]]
-    for ref, height in BLOCKS.items():
+    for ref, height in blocks.items():
         part = pcb.part(ref)
         bx0, by0, bx1, by1 = part["body"]
         z0, z1 = (LAYER_2, FRONT + height) if part["front"] else (BACK - height, BACK)
@@ -109,11 +106,15 @@ def outer(shape):
     return out
 
 
-def with_device(csx, chosen, f_ref, hull, clear=None):
+def rectangle(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def with_device(csx, chosen, f_ref, hull, clear=None, j3="drawn"):
     """The grid lines of the board and, with `chosen` options, the device around it."""
     if chosen is None:
         return hull
-    return [h + d for h, d in zip(hull, device.add(csx, chosen, f_ref, BACK, FRONT, clear))]
+    return [h + d for h, d in zip(hull, device.add(csx, chosen, f_ref, BACK, FRONT, clear, j3))]
 
 
 def laminate(chosen):
@@ -223,7 +224,8 @@ def build_gnss_test(pcb, fine, active, chosen=None):
     clear_left, clear_right, clear_y = layout["clear"]
     fdtd, csx = common.new_model(taoglas.F_LO, taoglas.F_HI)
     corner = box(clear_left - 2, clear_y - 2, taoglas.CORNER_EDGE, 0)
-    ground, hull = bare_board(csx, pcb, 1.4e9, [box(clear_left, clear_y, taoglas.CORNER_EDGE, 0)], laminate(chosen), plain=[corner])
+    ground, hull = bare_board(csx, pcb, 1.4e9, [box(clear_left, clear_y, taoglas.CORNER_EDGE, 0)], laminate(chosen),
+                             plain=[pcb.outline, rectangle(*corner)])
     feed, end = taoglas.FEED_PAD, taoglas.END_PAD
     stem_left, stem_right = layout["stem"]
     pads = csx.AddMetal("pads")

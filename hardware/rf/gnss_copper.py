@@ -18,6 +18,10 @@ of a real quality, in four tuning places at the feed and picked for both bands t
 
 `--usb-link` adds a rough stand-in for the USB board under the strip: a metal sheet with the
 socket's shell on it, joined to the main ground where the flex lands by that many ohm.
+
+`--device` puts the device around the board (`device.py`). The board then has the real outline,
+its openings and metal parts, with the layout's ground cut to the outline, and its material
+comes from the device's `fr4` option.
 """
 
 import argparse
@@ -25,8 +29,9 @@ import argparse
 import numpy as np
 
 import common
+import device
 import main_board as mb
-from board import Board
+from board import Board, clip
 
 # Millimetres, in the coordinates of main_board.py: the origin at the centre of the board.
 BOARD = (-21.1, -33.6, 21.1, 33.6)
@@ -104,7 +109,7 @@ def corner(outline, trim=5.6, rows=6, pitch=1.45, width=0.75, feed=9.5):
     points = [(left, top)]
     for i, y in enumerate(ys):
         points += [(points[-1][0], y), (min(reach[i], reach[min(i + 1, rows - 1)]) if i % 2 == 0 else left, y)]
-    return dict(ground=ground, edge=DISPLAY_Y, fine_x=CLEAR_X, arm=trace(points[1:], width, trim),
+    return dict(ground=ground, edge=DISPLAY_Y, fine_x=CLEAR_X, arm=trace(points[1:], width, trim), blocks=mb.BLOCKS, j3="drawn",
                 ground_leg=(left - 0.5, top, left + 0.5, DISPLAY_Y), feed_leg=(feed - 0.4, top, feed + 0.4, DISPLAY_Y))
 
 
@@ -116,28 +121,34 @@ def long(outline, trim=0.0, width=1.0):
               (x0, s_top, -12.5, SLOT_Y)]    # the last: the flex connector, moved up and out
     low, cross, leg, feed = -28.9, -23.8, -11.3, -8.3
     points = [(leg, low), (sx0 - 1.3, low), (sx0 - 1.3, cross), (sx1 + 1.3, cross), (sx1 + 1.3, low), (15.2, low), (15.2, low + 5.0)]
-    return dict(ground=ground, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, trim),
+    return dict(ground=ground, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, trim), j3="moved",
+                blocks={ref: height for ref, height in mb.BLOCKS.items() if ref != "U1"},
                 ground_leg=(leg - 0.5, low, leg + 0.5, SLOT_Y), feed_leg=(feed - 0.4, low, feed + 0.4, SLOT_Y))
 
 
 LAYOUTS = {"corner": corner, "long": long}
 
 
-def build(fine, eps_r, layout, copper_s_m=0.0, usb_ohm=None, port_ohm=common.Z0, port_farad=0.0):
+def build(fine, eps_r, layout, copper_s_m=0.0, usb_ohm=None, port_ohm=common.Z0, port_farad=0.0, pcb=None, chosen=None):
     """`copper_s_m` gives the antenna trace the loss of copper of that conductivity; 0 leaves it
     without loss. `usb_ohm` adds the stand-in for the USB board: 0 joins it to the main ground
     by plain metal where the flex lands, infinity leaves it loose. `port_ohm` and `port_farad`
     are for a check run: a port of another resistance with a capacitor across it, which makes
-    the antenna take power where it is far off tune."""
+    the antenna take power where it is far off tune. `chosen` puts the device around the real
+    board `pcb`."""
     fdtd, csx = common.new_model(F_LO, F_HI)
     x0, y0, x1, y1 = BOARD
     edge = layout["edge"]
-    fr4 = common.lossy(csx, "fr4", eps_r, mb.FR4_LOSS, 1.4e9)
-    fr4.AddBox([x0, y0, mb.BACK], [x1, y1, mb.FRONT], priority=1)
     # All layers are poured with the same shape and joined by vias: blocks of metal.
-    ground = csx.AddMetal("ground")
-    for gx0, gy0, gx1, gy1 in layout["ground"]:
-        ground.AddBox([gx0, gy0, mb.BACK], [gx1, gy1, mb.FRONT], priority=10)
+    if chosen is None:
+        fr4 = common.lossy(csx, "fr4", eps_r, mb.FR4_LOSS, 1.4e9)
+        fr4.AddBox([x0, y0, mb.BACK], [x1, y1, mb.FRONT], priority=1)
+        ground = csx.AddMetal("ground")
+        for gx0, gy0, gx1, gy1 in layout["ground"]:
+            ground.AddBox([gx0, gy0, mb.BACK], [gx1, gy1, mb.FRONT], priority=10)
+    else:
+        shapes = [shape for rect in layout["ground"] if (shape := clip(pcb.outline, rect))]
+        _, hull = mb.bare_board(csx, pcb, 1.4e9, fr4=mb.laminate(chosen), plain=shapes, blocks=layout["blocks"])
 
     # The feed port fills one cell between the ground edge and the start of the feed leg. The
     # leg to ground reaches a cell into the ground, which keeps its end off the port's lines.
@@ -170,7 +181,8 @@ def build(fine, eps_r, layout, copper_s_m=0.0, usb_ohm=None, port_ohm=common.Z0,
     common.mesh(fdtd, csx, F_LO, F_HI, metal, fine,
                 fine_lines=([layout["fine_x"], x1] + [middle] * bool(port_farad), [y0, edge, DISPLAY_Y],
                             [mb.FRONT - 2 * fine, mb.FRONT - fine, mb.FRONT, mb.FRONT + fine, mb.FRONT + 2 * fine]),
-                hull_lines=([x0], [y1], z_lines), mid=2.0)
+                hull_lines=([x0], [y1], z_lines) if chosen is None else mb.with_device(csx, chosen, 1.4e9, hull, j3=layout["j3"]),
+                mid=2.0)
     return fdtd, [port]
 
 
@@ -210,13 +222,17 @@ def main():
     args.add_argument("--trim", type=float, help="cut this many mm off the end of the trace")
     args.add_argument("--copper", type=float, default=0.0, help="conductivity of the antenna trace, S/m; 0: no loss")
     args.add_argument("--usb-link", type=float, help="add the USB board, joined to the main ground by this many ohm; inf: loose")
+    args.add_argument("--device", type=device.options, help="put the device around the real board: none, all, name=value,...")
     args.add_argument("--port-ohm", type=float, default=common.Z0, help="check run: resistance of the port")
     args.add_argument("--port-pf", type=float, default=0.0, help="check run: capacitor across the port, pF")
     args.add_argument("--reuse", action="store_true", help="no field run: evaluate an earlier run's file again")
     args.add_argument("--out", default="gnss_copper")
     args = args.parse_args()
 
-    outline = Board(mb.BOARD_FILE).outline
+    if args.device and args.usb_link is not None:
+        raise SystemExit("--device brings its own USB board; leave out --usb-link")
+    pcb = Board(mb.BOARD_FILE)
+    outline = pcb.outline
     layout = LAYOUTS[args.layout](outline, **({} if args.trim is None else {"trim": args.trim}))
     wrong = outside([*layout["arm"], layout["ground_leg"], layout["feed_leg"]], outline, layout["ground"])
     if wrong:
@@ -224,11 +240,15 @@ def main():
     if args.reuse:
         result = common.load_json(args.out + ".json")
     else:
-        result = common.run(lambda active: build(args.fine, args.eps, layout, args.copper, args.usb_link, args.port_ohm, args.port_pf * 1e-12),
+        result = common.run(lambda active: build(args.fine, args.eps, layout, args.copper, args.usb_link, args.port_ohm, args.port_pf * 1e-12,
+                                                   pcb, args.device),
                             1, FREQS, radiated_hz=FREQS[RADIATED])
     evaluate(result, args.port_pf * 1e-12)
+    if args.device:
+        result["device"] = args.device
     common.save_json(args.out + ".json", result)
-    common.plot(args.out + ".png", f"Copper GNSS antenna ({args.layout}) on a plain board of 42.2 x 67.2 mm",
+    where = f"in the device: {device.describe(args.device)}" if args.device else "on a plain board of 42.2 x 67.2 mm"
+    common.plot(args.out + ".png", f"Copper GNSS antenna ({args.layout}) {where}",
                 {"without tuning parts": (FREQS, common.db(result["bare_s11"])),
                  "with the best real tuning parts": (FREQS, common.db(result["real_s11"]))},
                 {}, marks=[(*band, name) for name, band in mb.GNSS_BANDS.items()])
