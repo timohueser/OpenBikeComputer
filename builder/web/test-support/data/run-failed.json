@@ -23,5 +23,7 @@
     "log": ["10:40:57 planner/search records 10.1 M of 10.5 M", "10:41:09 planner/search sqlite3.OperationalError: database or disk is full", "10:41:09 run planner/search failed; stopping admitted work", "10:41:11 run local lock released · local unchanged"],
     "log_path": "/Users/rider/.cache/openbikecomputer/store/runs/2026-10-12-093055/log",
     "switched": [],
+    "region": "freiburg",
+    "parts": ["device", "map", "search"],
     "review": null
 }

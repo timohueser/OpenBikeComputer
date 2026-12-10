@@ -8,8 +8,9 @@ export const SCREENS = [
     { id: "overview", label: "Overview", hash: "#/overview" },
     { id: "releases", label: "Releases", hash: "#/releases" },
     { id: "sources", label: "Sources", hash: "#/sources" },
-    { id: "runs", label: "Runs", hash: "#/runs" },
     { id: "machine", label: "Machine", hash: "#/machine" },
+    // The view of one run, `#/runs/ID`, which Past bakes and other screens link to.
+    { id: "runs", label: "Run", hash: "#/runs", nav: false },
 ] as const;
 
 export type Screen = (typeof SCREENS)[number];

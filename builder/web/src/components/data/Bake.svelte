@@ -5,7 +5,7 @@
     import { flagsOf, type Flags } from "../../lib/data/flags";
     import { CliQuery } from "../../lib/data/query.svelte";
     import { bakeAt, bakeHash, bakeOf, offeredDay, ROAD_DATA, served, type BakeRoute } from "../../lib/data/screens";
-    import { list, type Status } from "../../lib/data/shapes";
+    import { list, type RunSummary, type Status } from "../../lib/data/shapes";
     import type { SourceRow } from "../../lib/data/sources";
     import BakeArea from "./BakeArea.svelte";
     import BakeContents from "./BakeContents.svelte";
@@ -13,10 +13,11 @@
     import BakeReview from "./BakeReview.svelte";
     import Icon from "../../lib/ui/Icon.svelte";
     import Failure from "./Failure.svelte";
+    import PastBakes from "./PastBakes.svelte";
 
-    // A bake in four steps: the area, what it contains, the review of its plan, and the bake. The
-    // URL holds every choice, so a reload or a link opens the same step.
-    let { hash, status }: { hash: string; status: Status | null } = $props();
+    // A bake in four steps: the area, what it contains, the review of its plan, and the bake, and the
+    // bakes before it. The URL holds every choice, so a reload or a link opens the same step.
+    let { hash, status, runs = [] }: { hash: string; status: Status | null; runs?: RunSummary[] } = $props();
 
     const areas = new CliQuery<Areas>(["areas"]);
     const sources = new CliQuery<{ sources: SourceRow[] }>(["sources"]);
@@ -181,6 +182,8 @@
         {/if}
     </li>
 </ol>
+
+<PastBakes {runs} areas={areas.output} />
 
 <style>
     .steps {

@@ -243,6 +243,15 @@ export interface RunSummary {
     wall_ms: number | null;
     bytes_fetched: number;
     bytes_built: number;
+    /** The target that it changes: the TARGET of `update`, `publish` and `rollback`. */
+    target: string | null;
+    /** The region and the parts that an update bakes. */
+    region: string | null;
+    parts: string[];
+    /** The releases that it switched its target to. */
+    switched: string[];
+    /** `kept` names the steps whose layers the store keeps for the next update. */
+    error: { code: string; message: string; fix: string; kept: string[] } | null;
 }
 
 /** What `obc data runs --json` writes. */
@@ -256,8 +265,6 @@ export interface RunView extends RunSummary {
     phases: { phase: Phase; state: RunState; started: string; waiting?: string }[];
     /** Each layer that it bakes. A tiled layer names its leaves `<i>-<j>`. */
     layers: { layer: string; total: number; done: number; leaves_done: string[]; leaves_baking: string[]; started: string | null }[];
-    /** The releases that it switched its target to. */
-    switched: string[];
     /** Each fetch that it started; `bytes` is `null` while it runs and when it failed. */
     fetches: {
         source: string;
@@ -272,8 +279,6 @@ export interface RunView extends RunSummary {
     }[];
     /** Each step that it started or kept. */
     steps: RunStep[];
-    /** `kept` names the steps whose layers the store keeps for the next update. */
-    error: { code: string; message: string; fix: string; kept: string[] } | null;
     /** The last lines of its log. */
     log: string[];
     /** The path of the log on the machine of the run. */

@@ -41,7 +41,7 @@ pub fn run(args: Runs, json: bool) -> Result<(), Error> {
     if args.follow {
         return follow(&store, &id, json);
     }
-    show(&runs::view(&store, &id)?, json)
+    show(&runs::view(&store, &id, !json)?, json)
 }
 
 /// Every run in the store, newest first.
