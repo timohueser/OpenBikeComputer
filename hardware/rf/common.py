@@ -127,7 +127,9 @@ def run(build, count, freqs, driven=None, radiated_hz=None):
     With `radiated_hz` (frequencies out of `freqs`) also `radiated[frequency, port, port]`: for
     waves `a` sent into the ports, `a.conj() @ radiated @ a` is the power that leaves the model
     as radiation, in the unit in which `abs(a) ** 2` is the power sent in. A model with one port
-    radiates the share `radiated[:, 0, 0]` of the power sent in."""
+    radiates the share `radiated[:, 0, 0]` of the power sent in. And `far[port, frequency, part,
+    THETA, PHI]`: the far field r·E of a unit wave sent into each driven port, in its theta and
+    phi parts, which tells where the radiation goes."""
     s = np.zeros((len(freqs), count, count), complex)
     fields = []
     threads = int(os.environ.get("OBC_RF_CPUS", 4))
@@ -157,7 +159,8 @@ def run(build, count, freqs, driven=None, radiated_hz=None):
         weight = np.sin(np.radians(THETA)) * np.radians(THETA[1]) * np.radians(PHI[1])
         fields = np.array(fields)
         radiated = {"radiated_hz": np.array(radiated_hz),
-                    "radiated": Z0 / FREE_SPACE * np.einsum("kfctp,lfctp,t->fkl", fields.conj(), fields, weight)}
+                    "radiated": Z0 / FREE_SPACE * np.einsum("kfctp,lfctp,t->fkl", fields.conj(), fields, weight),
+                    "far": fields}
     return {
         "freq_hz": freqs,
         "s": s,
@@ -236,10 +239,10 @@ def load_json(path):
     """A result as `save_json` wrote it."""
     with open(path) as f:
         data = json.load(f)
-    for key in ("freq_hz", "s", "radiated_hz", "radiated"):
+    for key in ("freq_hz", "s", "radiated_hz", "radiated", "far"):
         if key in data:
             data[key] = np.array(data[key])
-    for key in ("s", "radiated"):
+    for key in ("s", "radiated", "far"):
         if key in data:
             data[key] = data[key][..., 0] + 1j * data[key][..., 1]
     return data
