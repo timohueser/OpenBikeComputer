@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { flushSync, mount, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it } from 'vitest';
 import '../../../test-support/planner/animations';
 import Chips from './Chips.svelte';
@@ -18,7 +18,7 @@ describe('chips', () => {
             keys: ['bike', 'length', 'climb'], values: key => { asked.add(key); return [10, 20, 30]; },
         } });
         flushSync();
-        const keys = () => [...document.querySelectorAll<HTMLButtonElement>('.chip > button')];
+        const keys = () => [...document.querySelectorAll<HTMLButtonElement>('[role="group"] button:first-child')];
         const names = () => keys().map(key => `${key.textContent!.replaceAll('\u00a0', ' ').trim()} ${key.classList.contains('obc-down')}`);
         expect(names()).toEqual(['Road bike true', 'Length false', 'Climb false']);
 
@@ -39,18 +39,54 @@ describe('chips', () => {
         expect(names()).toEqual(['Road bike true', 'Under 20 m true', 'Length false']);
     });
 
-    it('gives the focus back to the key after a choice in its menu', () => {
-        let current = $state<ChipValues>({});
+    /** The filter keys of `keys`, with the chips of `current` set. */
+    function show(start: ChipValues, keys: (keyof ChipValues)[]) {
+        let current = $state(start);
         chips = mount(Chips, { target: document.body, props: {
-            get chips() { return current; }, set chips(next: ChipValues) { current = next; }, keys: ['bike'], values: () => [],
+            get chips() { return current; }, set chips(next: ChipValues) { current = next; }, keys, values: () => [],
         } });
         flushSync();
-        const key = document.querySelector<HTMLButtonElement>('.chip > button')!;
-        key.click();
+        return { now: () => current, group: (name: string) => document.querySelector<HTMLElement>(`[role="group"][aria-label="${name}"]`)! };
+    }
+
+    it('gives the focus back to the key after a choice in its menu', async () => {
+        const { now, group } = show({}, ['bike']);
+        group('Bike').querySelector('button')!.click();
         flushSync();
         [...document.querySelectorAll<HTMLButtonElement>('.menu button')].find(option => option.textContent === 'Road bike')!.click();
         flushSync();
-        expect(current.bike).toBe('road');
+        await tick();
+        expect(now().bike).toBe('road');
+        expect(document.activeElement).toBe(group('Bike').querySelector('button'));
+    });
+
+    it('removes a set filter at once with its cross, and its value still opens the menu', async () => {
+        const { now, group } = show({ bike: 'road' }, ['bike', 'length']);
+        const [value, cross] = group('Bike').querySelectorAll('button');
+        expect([value.textContent, cross.getAttribute('aria-label')]).toEqual(['Road bike', 'Remove bike']);
+        value.click();
+        flushSync();
+        expect([value.getAttribute('aria-expanded'), document.querySelectorAll('.menu').length]).toEqual(['true', 1]);
+
+        cross.click();
+        flushSync();
+        await tick();
+        expect(now().bike).toBeUndefined();
+        expect(document.activeElement).toBe(group('Bike').querySelector('button'));
+        expect(document.activeElement!.textContent).toBe('Bike');
+        expect(group('Bike').querySelectorAll('button')).toHaveLength(1);
+    });
+
+    it('closes the menu with Escape and gives the focus back to its key', async () => {
+        const { group } = show({}, ['bike']);
+        const key = group('Bike').querySelector('button')!;
+        key.click();
+        flushSync();
+        document.querySelector<HTMLButtonElement>('.menu button')!.focus();
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        flushSync();
+        await tick();
+        expect(key.getAttribute('aria-expanded')).toBe('false');
         expect(document.activeElement).toBe(key);
     });
 });
