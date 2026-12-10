@@ -59,6 +59,8 @@ LCD_GLASS = (5.5, 0.005)        # display glass, free of alkali
 FILM = (3.0, 0.01)              # polarizers, light guide, sheets, tape, rubber
 HAND = (40.0, 1.0)              # permittivity and conductivity (S/m): skin, muscle and bone together
 COPPER = (5.8e7, 35e-6)         # conductivity (S/m) and thickness (m)
+# The device's metal lies over the board's pours (3) and openings (5), so its cables pass the slots.
+METAL_OVER = 6
 
 HOUSING = ["top_housing", "bottom_housing", "button1", "button2", "button3", "button4",
            "one_piece_display_cradle", "mount_garmin_quarter_turn"]
@@ -210,45 +212,45 @@ def add(csx, chosen, f_ref, back, front, clear=None, j3="drawn"):
         stl(_dielectric(csx, "display films", FILM, f_ref), films, -3)
     if chosen["display"] in ("floating", "tied"):
         x0, y0, x1, y1 = LAYER[chosen["layer"]]
-        metal.AddBox([x0, y0, DISPLAY_Z], [x1, y1, DISPLAY_Z], priority=3)
-        _boxes(metal, DISPLAY_CABLE, back, front, 3)
+        metal.AddBox([x0, y0, DISPLAY_Z], [x1, y1, DISPLAY_Z], priority=METAL_OVER)
+        _boxes(metal, DISPLAY_CABLE, back, front, METAL_OVER)
         if chosen["display"] == "tied":
-            metal.AddBox([-3.3, -19.6, DISPLAY_Z], [3.3, y0, DISPLAY_Z], priority=3)
+            metal.AddBox([-3.3, -19.6, DISPLAY_Z], [3.3, y0, DISPLAY_Z], priority=METAL_OVER)
     if chosen["backlight"] != "off":
-        _boxes(metal, BACKLIGHT + ([REFLECTOR] if chosen["backlight"] == "foil" else []), back, front, 3)
+        _boxes(metal, BACKLIGHT + ([REFLECTOR] if chosen["backlight"] == "foil" else []), back, front, METAL_OVER)
     if chosen["battery"] != "off":
-        stl(metal, ["battery_cell_pouch_body"], 3)
+        stl(metal, ["battery_cell_pouch_body"], METAL_OVER)
         stl(_dielectric(csx, "tape", FILM, f_ref), ["battery_kapton_tape"], -3)
-        _boxes(metal, BATTERY + (BATTERY_LEADS if chosen["battery"] == "leads" else []), back, front, 3)
+        _boxes(metal, BATTERY + (BATTERY_LEADS if chosen["battery"] == "leads" else []), back, front, METAL_OVER)
     if chosen["metal"] == "on":
-        stl(metal, [n for n in METAL if not _overlaps(bodies[n], clear)], 3)
+        stl(metal, [n for n in METAL if not _overlaps(bodies[n], clear)], METAL_OVER)
         for name in SPRINGS:
             (x0, y0, z0), (x1, y1, z1) = bodies[name]["min"], bodies[name]["max"]
-            metal.AddCylinder([x0, (y0 + y1) / 2, (z0 + z1) / 2], [x1, (y0 + y1) / 2, (z0 + z1) / 2], (y1 - y0) / 2, priority=3)
+            metal.AddCylinder([x0, (y0 + y1) / 2, (z0 + z1) / 2], [x1, (y0 + y1) / 2, (z0 + z1) / 2], (y1 - y0) / 2, priority=METAL_OVER)
     if chosen["usb"] != "off":
-        stl(metal, USB, 3)
-        _boxes(metal, USB_PARTS + flex, back, front, 3)
+        stl(metal, USB, METAL_OVER)
+        _boxes(metal, USB_PARTS + flex, back, front, METAL_OVER)
         link = ([j3x0 - LINK, link_y[0], FLEX_Z], [j3x0, link_y[1], FLEX_Z])
         if chosen["link"] == "metal":
-            metal.AddBox(*link, priority=3)
+            metal.AddBox(*link, priority=METAL_OVER)
         elif chosen["link"] == "coils":
-            csx.AddLumpedElement("usb link", ny="x", caps=True, **COILS).AddBox(*link, priority=3)
+            csx.AddLumpedElement("usb link", ny="x", caps=True, **COILS).AddBox(*link, priority=METAL_OVER)
         if chosen["usb"] == "ground":
-            stl(metal, ["usb_board_bare"], 3)
+            stl(metal, ["usb_board_bare"], METAL_OVER)
         else:
             stl(_dielectric(csx, "usb board", FR4["mid"], f_ref), ["usb_board_bare"], -2)
-            _boxes(metal, [USB_TRACK], back, front, 3)
+            _boxes(metal, [USB_TRACK], back, front, METAL_OVER)
     if chosen["mount"] != "none":
         radius, bottom, top = HOLDER
         holder = metal if chosen["mount"] == "metal" else _dielectric(csx, "holder", PLASTIC["mid"], f_ref)
-        holder.AddCylinder([0, 0, bottom], [0, 0, top], radius, priority=3 if holder is metal else -4)
+        holder.AddCylinder([0, 0, bottom], [0, 0, top], radius, priority=METAL_OVER if holder is metal else -4)
         lines[0] += [-radius, radius]
         lines[1] += [-radius, radius]
         lines[2].append(bottom)
         if chosen["mount"] == "metal":
             radius, z = BAR
             # Through the edge of the model: a handlebar is longer than the model is wide.
-            metal.AddCylinder([-1e4, 0, z], [1e4, 0, z], radius, priority=3)
+            metal.AddCylinder([-1e4, 0, z], [1e4, 0, z], radius, priority=METAL_OVER)
             lines[1] += [-radius, radius]
             lines[2] += [z - radius, z + radius]
     if chosen["hand"] == "on":
