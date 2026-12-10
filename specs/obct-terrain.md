@@ -2,25 +2,27 @@
 
 A raster of ground heights on the [OBCA](obca-assembly.md) cell grid: the sample lattice (§1), the
 512-byte tile and the terrain cell (§2, §3), the container (§4), the sampling rules (§5), the
-geographic surface index (§8), the crest-lift producer rule (§9) and its reference
-archive (§10).
+geographic surface index (§8), the crest-lift producer rule (§9), its reference
+archive (§10) and the published cell (§11).
 
-- Version: `0x01` and `3`. Both are current. §1–§5 define the native v1 raster, which is also the
-  base height plane of v3; §8 defines what v3 adds and overrides. A reader refuses every other
-  version, version 2 included (§4.5, §8.1).
-- Writers: `host/obc-dem` (`obc-dem bake`, cell blocks); `host/obc-bake` (terrain stage, published
-  cells); `host/obcm-assemble` (an assembly's raster, `obca-assembly.md` §4.3);
-  `host/obc-dem/reference` (§10).
+- Version: `0x01`, `3` and `4`. All are current. §1–§5 define the native v1 raster, which is also
+  the base height plane of v3; §8 defines what v3 adds and overrides. Version 4 is the published
+  cell of §11, which is not a container. A container reader refuses every version but 1 and 3,
+  version 2 included (§4.5, §8.1).
+- Writers: `host/obc-dem` (`obc-dem bake`, cell blocks; the published cell, §11); `host/obc-bake`
+  (terrain stage, published cells); `host/obcm-assemble` (an assembly's raster,
+  `obca-assembly.md` §4.3); `host/obc-dem/reference` (§10).
 - Readers: [`firmware/obc-elevation`](../firmware/obc-elevation) (reference reader, sampler and
-  tile cache); `host/obcm-assemble` (verify, `obca-assembly.md` §4.8);
-  `host/obc-dem/src/reference.rs` (§10).
+  tile cache); `host/obcm-assemble` (published cells, and verify, `obca-assembly.md` §4.8);
+  `host/obc-map-core` (published cells, for the bake's own sampling); `host/obc-pack` (the
+  catalog's check of a published cell); `host/obc-dem/src/reference.rs` (§10).
 - Code authority: [`firmware/obc-formats/src/obct.rs`](../firmware/obc-formats/src/obct.rs)
   (magic, version, field offsets, fixed lengths, sentinels, layout arithmetic); `obct_surface.rs`
   for §8. Producers and consumers import these facts and do not transcribe them.
 - Test vectors: `vectors/terrain-shard.obcd` (§5.6).
 - Related: [`obca-assembly.md`](obca-assembly.md) §1 defines the grid;
-  [`obcc-catalog.md`](obcc-catalog.md) §13 publishes terrain cells as a catalog artifact class with
-  its own revision track; [`obcm-map.md`](obcm-map.md) carries an assembly's raster **verbatim**
+  [`obcc-catalog.md`](obcc-catalog.md) §13 publishes terrain cells (§11) as a catalog artifact class
+  with its own revision track; [`obcm-map.md`](obcm-map.md) carries an assembly's raster **verbatim**
   in its terrain region ([`obcm-map.md` §1.3](obcm-map.md)), which the map reader hands over as an
   opaque window and does not parse. The OBCM §8 nav graph stores the ascent integrated *from*
   these samples.
@@ -186,14 +188,9 @@ offset = base + (ti·T + tj)·512 + (r·16 + c)·2
 ...
 ```
 
-The same layout is both published artifacts:
-
-- a **terrain cell** — what a bakery publishes and a catalog names — is a container whose cell
-  rectangle is `1 × 1`;
-- a **terrain shard** — what an assembler builds for a selection and a rider carries — is a
-  container whose rectangle covers that selection.
-
-There is no separate cell format.
+A **terrain shard**, what an assembler builds for a selection and a rider carries, is a container
+whose rectangle covers that selection. A container whose rectangle is `1 × 1` holds one cell. A
+bakery publishes a cell in the form of §11, from which a consumer rebuilds that cell's block.
 
 ### 4.2 Header (32 bytes)
 
@@ -262,7 +259,8 @@ them are properties of the bytes, and are checked once at parse.
 
 ### 4.6 File naming
 
-A published terrain artifact's file extension is **`.obcd`**. Its magic is `OBCT`.
+A terrain file's extension is **`.obcd`** and its magic is `OBCT`, for a container and for a
+published cell (§11) alike. The version byte tells them apart.
 
 An assembly's raster is not a file on the card: it is spliced into the map file's terrain region
 ([`obcm-map.md` §1.3](obcm-map.md)). A **published cell** is an object of its own, named by the
@@ -495,8 +493,8 @@ bytes.
 
 ### 8.4 Assembly
 
-The assembler MUST preserve each published cell's complete block. It MUST NOT combine native
-and indexed cells in one container. An embedded v3 terrain region MUST also start on a 512-byte
+The assembler rebuilds each published cell's complete block (§11.3). An assembled raster is
+always indexed. An embedded v3 terrain region MUST also start on a 512-byte
 boundary in the complete OBCM file. Bytes used to reach this outer boundary are OBCM filler;
 bytes inside the OBCT prefix and cell blocks are zero padding.
 
@@ -635,3 +633,69 @@ A reader MUST refuse a tile that breaks a row of this table. A reader does not r
 | `tiles` | Tile id to the first source of its `contributors` |
 | `contributors` | Tile id to every source with a pixel in the tile, best priority first |
 | `sha256` | Tile id to the SHA-256 of the tile's pixels, row-major, little-endian, in their dtype. It is not the digest of the file: two GDAL builds deflate the same heights into different bytes |
+
+---
+
+## 11. The published cell
+
+Version 4 is the form in which a bakery publishes one terrain cell. It is not a container: it holds
+the heights of one cell, from which a consumer rebuilds the indexed cell block of §8 (§11.3). A
+device never reads it, and a container reader refuses it (§4.5).
+
+### 11.1 Layout
+
+```
+[Header]        16 bytes
+[Low bytes]     (n + 1)² uint8, n = 2^(Cell Log2 − Posting Log2)
+[High bytes]    (n + 1)² uint8
+```
+
+| Offset | Field | Size | Type | Description |
+| :-- | :-- | :-- | :-- | :-- |
+| 0 | Magic | 4 | `char[4]` | Must be `b"OBCT"` |
+| 4 | Version | 1 | `uint8` | `4` |
+| 5 | Posting Log2 | 1 | `uint8` | `log2(P)` in µdeg, as §4.2 |
+| 6 | Cell Log2 | 1 | `uint8` | `log2(S)` in µdeg, as §4.2 |
+| 7 | Flags | 1 | `uint8` | MUST be `0` |
+| 8 | Cell I | 4 | `uint32` | The cell's latitude index |
+| 12 | Cell J | 4 | `uint32` | The cell's longitude index |
+
+These are the first 16 bytes of the §4.2 header. The pairing obeys rules 3 and 4 of §4.5. A reader
+MUST refuse an object whose `Flags` is not `0`, whose length is not `16 + 2·(n + 1)²`, or none of
+whose own nodes has a height (§11.2).
+
+At posting `2^9` and cell `2^19` a published cell is 2,101,266 bytes, and its rebuilt block is
+3,149,824 bytes.
+
+### 11.2 Heights and differences
+
+Height `h(y, x)`, with `y, x ∈ 0 … n`, is the producer's sample at lattice node
+`(Cell I · n + y, Cell J · n + x)`, with its crest lift (§9): `y` advances latitude and `x`
+longitude. Rows and columns `0 … n − 1` are the nodes the cell owns (§3.1). Row `n` and column `n`
+lie in the north and east neighbours, and the maxima of §8.2 include them.
+
+Each height is stored as its difference `d(y, x) = h(y, x) − p(y, x)` from the prediction
+
+```
+p(0, 0) = 0
+p(0, x) = h(0, x − 1)
+p(y, 0) = h(y − 1, 0)
+p(y, x) = h(y, x − 1) + h(y − 1, x) − h(y − 1, x − 1)
+```
+
+Every operation is on `int16` modulo `2^16`, so `NODATA` needs no rule of its own. A difference is
+stored as the `uint16` `z = (d << 1) XOR (d >> 15)`, with an arithmetic shift, which puts small
+differences of either sign in the low byte. The low bytes of all `z`, row-major, come first, then
+the high bytes in the same order. A reader recovers `d = (z >> 1) XOR −(z AND 1)` and
+`h(y, x) = p(y, x) + d(y, x)`, row-major.
+
+A cell is published when at least one node it owns has a height. Row `n` and column `n` do not
+count: a cell whose own nodes are all `NODATA` is known-empty ([`obcc-catalog.md`](obcc-catalog.md)
+§13.6).
+
+### 11.3 Rebuilding the cell
+
+The indexed block of §8 is a function of these heights alone: level `i` holds `h(y · 2^i, x · 2^i)`,
+and the maximum groups and error bytes of §8.2 are computed over the same inclusive vertices, so
+every consumer rebuilds the same bytes. The cell's root maximum, which an assembly's cross-cell index holds (§8.3), is the
+largest of all `(n + 1)²` heights, and `32767` when one of them is `NODATA`.

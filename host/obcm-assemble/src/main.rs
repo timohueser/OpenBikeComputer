@@ -241,7 +241,7 @@ fn run() -> std::result::Result<(), String> {
         .collect();
 
     // The raster, if this assembly has one. Read as file sources exactly like the OBCM cells: the
-    // engine copies one block at a time, so a continental terrain tree is never resident.
+    // engine rebuilds one block at a time, so a continental terrain tree is never resident.
     let terrain_sidecar = match &terrain_path {
         None => None,
         Some(p) => {

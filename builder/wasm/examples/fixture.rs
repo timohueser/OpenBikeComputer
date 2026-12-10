@@ -93,8 +93,8 @@ pub fn fixture_dir() -> PathBuf {
 
 // The fixture's terrain store keeps the real `2^19` cell, so the assembly rectangle is 2 x 2
 // squares, but coarsens the posting to `2^14`: at the real `2^9` posting one cell would be 2 MiB of
-// raster. Both are header data, so the pairing is legal, and at 2048 bytes a cell the tree still
-// exercises tile addressing, the cross-cell seam and a hole.
+// heights. Both are header data, so the pairing is legal, and at 33 × 33 heights a cell the tree
+// still exercises tile addressing, the cross-cell seam and a hole.
 
 /// The store's lattice, as the catalog's terrain block would state it.
 pub const T_POSTING_LOG2: u8 = 14;
@@ -119,6 +119,19 @@ fn t_height(ci: u32, cj: u32) -> impl Fn(u32, u32) -> i16 {
     }
 }
 
+/// The published cell of one square (OBCT §11): the heights of `t_height`.
+fn published_cell(ci: u32, cj: u32) -> Vec<u8> {
+    let height = t_height(ci, cj);
+    let base = |c: u32| i64::from(obc_formats::obct::GRID_ORIGIN) + (i64::from(c) << T_CELL_LOG2);
+    let (lat0, lon0) = (base(ci), base(cj));
+    obc_dem::published::PublishedCell::sample(ci, cj, T_POSTING_LOG2, T_CELL_LOG2, |lat, lon| {
+        height(((i64::from(lat) - lat0) >> T_POSTING_LOG2) as u32, ((i64::from(lon) - lon0) >> T_POSTING_LOG2) as u32)
+    })
+    .expect("a legal pairing")
+    .expect("the plane has heights")
+    .encode()
+}
+
 /// Write `tests/fixture/terrain/<i>/<j>.obcd` plus the `terrain.json` sidecar the CLI's `--terrain`
 /// takes.
 fn regenerate_terrain(dir: &Path) {
@@ -132,17 +145,7 @@ fn regenerate_terrain(dir: &Path) {
             if (ci, cj) == T_ABSENT {
                 continue; // canonically void: no object at all
             }
-            // A published cell is a 1 x 1 container at exactly its own square.
-            let bytes = obc_vectors::terrain_container(
-                T_POSTING_LOG2,
-                T_CELL_LOG2,
-                ci,
-                cj,
-                1,
-                1,
-                &|_, _| true,
-                &t_height(ci, cj),
-            );
+            let bytes = published_cell(ci, cj);
             let rel = format!("terrain/{ci:04}/{cj:04}.obcd");
             let path = dir.join(&rel);
             std::fs::create_dir_all(path.parent().expect("has a parent")).expect("mkdir");

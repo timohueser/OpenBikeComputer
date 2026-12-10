@@ -148,15 +148,9 @@ pub fn build(request: &Request) -> Result<(), String> {
                     _ => {
                         let tail = tail.strip_suffix(".obcd").ok_or("invalid terrain artifact path")?;
                         let id = parse_strict_id(&format!("{}/{tail}", options.terrain_cell_log2))?;
-                        let header = terrain::read_obct_header(path)?;
-                        if (
-                            header.posting_log2,
-                            header.cell_log2,
-                            header.min_i as i64,
-                            header.min_j as i64,
-                            header.rows,
-                            header.cols,
-                        ) != (options.posting_log2, options.terrain_cell_log2, id.i, id.j, 1, 1)
+                        let header = terrain::read_cell_header(path)?;
+                        if (header.posting_log2, header.cell_log2, i64::from(header.ci), i64::from(header.cj))
+                            != (options.posting_log2, options.terrain_cell_log2, id.i, id.j)
                         {
                             return Err(format!("terrain cell `{id}` has another lattice or coverage"));
                         }
