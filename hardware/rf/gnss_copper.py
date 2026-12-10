@@ -17,7 +17,10 @@ It is given without tuning parts, with the best parts that lose nothing, and wit
 of a real quality, in four tuning places at the feed and picked for both bands together.
 
 `--usb-link` adds a rough stand-in for the USB board under the strip: a metal sheet with the
-socket's shell on it, joined to the main ground where the flex lands by that many ohm.
+socket's shell on it. Where the flex lands, a second port joins it to the main ground, and the
+part that sits there is added by calculation: a resistor, with a coil and a capacitor across it
+if given. That is a ferrite bead, a coil or a tuned trap; several wires with a part each are
+one part of their share. `--reuse` tries another part on the saved fields.
 
 `--device` puts the device around the board (`device.py`). The board then has the real outline,
 its openings and metal parts, with the layout's ground cut to the outline, and its material
@@ -129,13 +132,13 @@ def long(outline, trim=0.0, width=1.0):
 LAYOUTS = {"corner": corner, "long": long}
 
 
-def build(fine, eps_r, layout, copper_s_m=0.0, usb_ohm=None, port_ohm=common.Z0, port_farad=0.0, pcb=None, chosen=None):
-    """`copper_s_m` gives the antenna trace the loss of copper of that conductivity; 0 leaves it
-    without loss. `usb_ohm` adds the stand-in for the USB board: 0 joins it to the main ground
-    by plain metal where the flex lands, infinity leaves it loose. `port_ohm` and `port_farad`
-    are for a check run: a port of another resistance with a capacitor across it, which makes
-    the antenna take power where it is far off tune. `chosen` puts the device around the real
-    board `pcb`."""
+def build(fine, eps_r, layout, active=0, copper_s_m=0.0, usb=False, port_ohm=common.Z0, port_farad=0.0, pcb=None, chosen=None):
+    """Port 1 is the feed. `usb` adds the stand-in for the USB board, and port 2 between it and
+    the main ground where the flex lands; `active` (0 or 1) is the driven port. `copper_s_m`
+    gives the antenna trace the loss of copper of that conductivity; 0 leaves it without loss.
+    `port_ohm` and `port_farad` are for a check run: a feed port of another resistance with a
+    capacitor across it, which makes the antenna take power where it is far off tune. `chosen`
+    puts the device around the real board `pcb`."""
     fdtd, csx = common.new_model(F_LO, F_HI)
     x0, y0, x1, y1 = BOARD
     edge = layout["edge"]
@@ -159,40 +162,67 @@ def build(fine, eps_r, layout, copper_s_m=0.0, usb_ohm=None, port_ohm=common.Z0,
     for bx0, by0, bx1, by1 in [*layout["arm"], (gx0, gy0, gx1, edge + fine), (fx0, fy0, fx1, edge - 2 * fine / 3)]:
         metal.AddBox([bx0, by0, mb.FRONT], [bx1, by1, mb.FRONT], priority=10)
     middle = (fx0 + fx1) / 2 if port_farad else fx1
-    port = fdtd.AddLumpedPort(1, port_ohm, [fx0, edge - fine, mb.FRONT], [middle, edge, mb.FRONT], "y", 1.0, priority=5)
+    ports = [fdtd.AddLumpedPort(1, port_ohm, [fx0, edge - fine, mb.FRONT], [middle, edge, mb.FRONT],
+                                "y", float(active == 0), priority=5)]
     if port_farad:
         capacitor = csx.AddLumpedElement("capacitor", ny="y", caps=True, C=port_farad)
         capacitor.AddBox([middle, edge - fine, mb.FRONT], [fx1, edge, mb.FRONT], priority=5)
 
-    z_lines = [mb.BACK]
-    if usb_ohm is not None:
-        usb = csx.AddMetal("usb")
-        usb.AddBox([USB_BOARD[0], USB_BOARD[1], USB_Z], [USB_BOARD[2], USB_BOARD[3], USB_Z], priority=10)
-        usb.AddBox([SHELL[0], SHELL[1], USB_Z], [SHELL[2], SHELL[3], SHELL_Z], priority=10)
-        z_lines += [USB_Z, SHELL_Z]
-        if np.isfinite(usb_ohm):
-            gap = 0.6 if usb_ohm else 0.0
-            usb.AddBox([FLEX[0], FLEX[1], USB_Z], [FLEX[2], FLEX[3], mb.BACK - gap], priority=10)
-            if usb_ohm:
-                link = csx.AddLumpedElement("link", ny="z", caps=True, R=usb_ohm)
-                link.AddBox([FLEX[0], FLEX[1], mb.BACK - gap], [FLEX[2], FLEX[3], mb.BACK], priority=5)
-                z_lines.append(mb.BACK - gap)
+    x_lines, z_lines = [x0], [mb.BACK]
+    if usb:
+        metal_usb = csx.AddMetal("usb")
+        metal_usb.AddBox([USB_BOARD[0], USB_BOARD[1], USB_Z], [USB_BOARD[2], USB_BOARD[3], USB_Z], priority=10)
+        metal_usb.AddBox([SHELL[0], SHELL[1], USB_Z], [SHELL[2], SHELL[3], SHELL_Z], priority=10)
+        # A post stands on the USB board where the flex lands; the port fills the gap above it.
+        gap = mb.BACK - 0.6
+        metal_usb.AddBox([FLEX[0], FLEX[1], USB_Z], [FLEX[2], FLEX[3], gap], priority=10)
+        ports.append(fdtd.AddLumpedPort(2, common.Z0, [FLEX[0], FLEX[1], gap], [FLEX[2], FLEX[3], mb.BACK],
+                                        "z", float(active == 1), priority=5))
+        x_lines += [FLEX[0], FLEX[2], USB_BOARD[2]]
+        z_lines += [USB_Z, SHELL_Z, gap]
 
     common.mesh(fdtd, csx, F_LO, F_HI, metal, fine,
                 fine_lines=([layout["fine_x"], x1] + [middle] * bool(port_farad), [y0, edge, DISPLAY_Y],
                             [mb.FRONT - 2 * fine, mb.FRONT - fine, mb.FRONT, mb.FRONT + fine, mb.FRONT + 2 * fine]),
-                hull_lines=([x0], [y1], z_lines) if chosen is None else mb.with_device(csx, chosen, 1.4e9, hull, j3=layout["j3"]),
+                hull_lines=(x_lines, [y1], z_lines) if chosen is None else mb.with_device(csx, chosen, 1.4e9, hull, j3=layout["j3"]),
                 mid=2.0)
-    return fdtd, [port]
+    return fdtd, ports
 
 
-def evaluate(result, port_farad=0.0):
+def link_ohm(freqs, ohm, nh=np.inf, pf=0.0):
+    """The impedance of a resistor with a coil and a capacitor across it; 0 ohm is plain metal."""
+    if ohm == 0:
+        return np.zeros(len(freqs), complex)
+    w = 2 * np.pi * freqs
+    y = 1 / ohm - 1j / (w * nh * 1e-9) + 1j * w * pf * 1e-12
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(y == 0, np.inf, 1 / y)
+
+
+def with_link(result, z_link):
+    """A run with the USB board, seen from the feed with `z_link` (ohm at each frequency) in
+    the link port: the reflection at the feed, and at `radiated_hz` the radiated share of the
+    power sent in. What the link turns into heat is not radiated."""
+    s, freqs = result["s"], result["freq_hz"]
+    with np.errstate(invalid="ignore"):
+        reflect = np.where(np.isinf(z_link), 1, (z_link - common.Z0) / (z_link + common.Z0))
+    back = reflect * s[:, 1, 0] / (1 - s[:, 1, 1] * reflect)   # the wave the link returns into its port
+    at = np.abs(freqs[:, None] - result["radiated_hz"]).argmin(axis=0)
+    waves = np.stack([np.ones(len(at)), back[at]], axis=1)
+    return s[:, 0, 0] + s[:, 0, 1] * back, np.real(np.einsum("fk,fkl,fl->f", waves.conj(), result["radiated"], waves))
+
+
+def evaluate(result, link=None, port_farad=0.0):
     """Adds to a run: the share of the power the antenna takes that it radiates, and the
     efficiency without tuning parts, with the best parts that lose nothing and with the best
-    real ones. `port_farad` is the capacitor of a check run, which is taken out again here."""
-    freqs, s11 = result["freq_hz"], result["s"][:, 0, 0]
+    real ones. `link` (ohm, nH, pF as for `link_ohm`) is the part in the link of a run with the
+    USB board. `port_farad` is the capacitor of a check run, which is taken out again here."""
+    freqs = result["freq_hz"]
     at = np.abs(freqs[:, None] - result["radiated_hz"]).argmin(axis=0)
-    radiated = np.real(result["radiated"][:, 0, 0])
+    if link is None:
+        s11, radiated = result["s"][:, 0, 0], np.real(result["radiated"][:, 0, 0])
+    else:
+        s11, radiated = with_link(result, link_ohm(freqs, *link))
     # The radiated share of what the antenna takes changes slowly with frequency.
     share = np.interp(freqs, result["radiated_hz"], radiated / (1 - np.abs(s11[at]) ** 2))
     z = 1 / ((1 - s11) / (1 + s11) / common.Z0 - 2j * np.pi * freqs * port_farad)
@@ -221,7 +251,9 @@ def main():
     args.add_argument("--eps", type=float, default=mb.FR4_EPS, help="permittivity of the board material")
     args.add_argument("--trim", type=float, help="cut this many mm off the end of the trace")
     args.add_argument("--copper", type=float, default=0.0, help="conductivity of the antenna trace, S/m; 0: no loss")
-    args.add_argument("--usb-link", type=float, help="add the USB board, joined to the main ground by this many ohm; inf: loose")
+    args.add_argument("--usb-link", type=float, nargs="+", metavar=("OHM", "NH"),
+                      help="add the USB board, joined to the main ground by a resistor, with a coil and a capacitor (pF) "
+                           "across it if given; 0: plain metal, inf: loose")
     args.add_argument("--device", type=device.options, help="put the device around the real board: none, all, name=value,...")
     args.add_argument("--port-ohm", type=float, default=common.Z0, help="check run: resistance of the port")
     args.add_argument("--port-pf", type=float, default=0.0, help="check run: capacitor across the port, pF")
@@ -240,10 +272,11 @@ def main():
     if args.reuse:
         result = common.load_json(args.out + ".json")
     else:
-        result = common.run(lambda active: build(args.fine, args.eps, layout, args.copper, args.usb_link, args.port_ohm, args.port_pf * 1e-12,
+        usb = args.usb_link is not None
+        result = common.run(lambda active: build(args.fine, args.eps, layout, active, args.copper, usb, args.port_ohm, args.port_pf * 1e-12,
                                                    pcb, args.device),
-                            1, FREQS, radiated_hz=FREQS[RADIATED])
-    evaluate(result, args.port_pf * 1e-12)
+                            1 + usb, FREQS, radiated_hz=FREQS[RADIATED])
+    evaluate(result, args.usb_link, args.port_pf * 1e-12)
     if args.device:
         result["device"] = args.device
     common.save_json(args.out + ".json", result)
