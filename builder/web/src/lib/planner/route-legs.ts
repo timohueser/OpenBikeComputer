@@ -1,4 +1,4 @@
-import type { Coordinate } from './geo';
+import { kilometres, type Coordinate } from './geo';
 import { appendEdges, MAX_REQUEST_POINTS, requestRoute, type Edges, type EngineRoute, type RouteFailure, type RouteLeg, type RouteTotals } from './routing';
 
 /** One leg cut from a route answer, or a gap: the straight line of a leg with no legal path. Its `elapsed` starts at zero. */
@@ -66,13 +66,21 @@ function stitch(legs: Leg[], profile: string): EngineRoute {
 const legKeys = (points: Coordinate[], turnarounds: number[], profile: string) =>
     points.slice(1).map((to, k) => JSON.stringify([profile, points[k], to, turnarounds.includes(k), turnarounds.includes(k + 1)]));
 
-/** The legs `first` to `last` as consecutive leg ranges `[from, to]` of at most one request each. Each range starts at the
- * end point of the range before. A range ends at a turnaround only where no other point fits, because a join there can
+/** The kilometres of straight line through the points of one request, so that a road up to three times as long stays
+ * below the 250,000 answer points at which the router answers `limit` (about 3,000 km). */
+const MAX_REQUEST_KM = 1000;
+
+/** The legs `first` to `last` of `points` as consecutive leg ranges `[from, to]` of at most one request each: at most
+ * `MAX_REQUEST_POINTS` points, and at most `MAX_REQUEST_KM` unless one leg or a point of `inside` needs more. Each range
+ * starts at the end point of the range before. A range ends at a turnaround only where no other point fits, because a join there can
  * cost another request, and at a point of `inside` only where no other point fits at all. */
-export function chunks(first: number, last: number, turnarounds: number[], inside = new Set<number>()): [number, number][] {
+export function chunks(points: Coordinate[], first: number, last: number, turnarounds: number[], inside = new Set<number>()): [number, number][] {
+    const legKm = (leg: number) => kilometres(points[leg], points[leg + 1]);
     const spans: [number, number][] = [];
     for (let from = first; from <= last;) {
-        const most = Math.min(from + MAX_REQUEST_POINTS - 2, last);
+        const cap = Math.min(from + MAX_REQUEST_POINTS - 2, last);
+        let most = from, km = legKm(from);
+        while (most < cap && ((km += legKm(most + 1)) <= MAX_REQUEST_KM || inside.has(most + 1))) most++;
         const fits = (avoid: (point: number) => boolean) => {
             for (let to = most; to > from; to--) if (to === last || !avoid(to + 1)) return to;
         };
@@ -135,7 +143,7 @@ export class LegCache {
                 // A turnaround whose legs did not meet stays inside the request.
                 while (inside.has(first) && !legs[first - 1]?.gap) first--;
                 while (inside.has(last + 1) && !legs[last + 1]?.gap) last++;
-                const gap = chunks(Math.max(first, (spans.at(-1)?.to ?? -1) + 1), last, turnarounds, inside);
+                const gap = chunks(points, Math.max(first, (spans.at(-1)?.to ?? -1) + 1), last, turnarounds, inside);
                 spans.push(...gap.map(([from, to], c) => ({ from, to, pins: { start_position: c ? undefined : pin(legs[from - 1], from)?.end,
                     end_position: c < gap.length - 1 ? undefined : pin(legs[to + 1], to + 1)?.start } })));
             }
