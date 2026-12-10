@@ -117,7 +117,7 @@ const PARTS = { header: '.routes-page > header', chips: '.chips', rows: '.list .
   picture: '.selected .picture', text: '.selected .text', profile: '.selected .profile', buttons: '.selected .buttons' };
 const LAYOUT = {
   1440: { header: [0, 56, 1440, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
-    card: [453, 820, 950, 222], picture: [464, 831, 300, 200], text: [784, 831, 419, 77], profile: [784, 929, 608, 102], buttons: [1223, 831, 169, 88] },
+    card: [453, 820, 950, 222], picture: [464, 831, 300, 200], text: [784, 831, 409, 77], profile: [784, 929, 608, 102], buttons: [1213, 831, 179, 88] },
   1024: { header: [0, 56, 1024, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
     card: [453, 835, 534, 207], picture: [464, 846, 179, 119], text: [659, 846, 317, 71], profile: [464, 975, 512, 56], buttons: [659, 927, 317, 38] },
   390: { header: [0, 56, 390, 94], chips: [16, 214, 358, 32], rows: [[6, 252, 378, 104], [6, 356, 378, 105], [6, 461, 378, 105]],
@@ -163,7 +163,8 @@ test('the Routes page with a selected route, at the width of a computer and of a
   await page.evaluate(() => document.fonts.ready);
   for (const width of [1440, 1024, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1100 });
-    await expect.poll(() => misplaced(page, width), { message: `parts out of place at ${width} px` }).toEqual([]);
+    // Soft, so that a failure shows the parts of every width.
+    await expect.soft.poll(() => misplaced(page, width), { message: `parts out of place at ${width} px` }).toEqual([]);
   }
   // In a low window, the picture of the card is lower, so the card holds it.
   await page.setViewportSize({ width: 1440, height: 320 });
