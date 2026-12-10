@@ -115,7 +115,7 @@
 .obc-key.obc-amber:hover {
     background: var(--amber-over);
 }
-.obc-key.obc-quiet:hover {
+.obc-key.obc-quiet:hover:not(:active, [aria-pressed="true"], [aria-checked="true"], [aria-expanded="true"]) {
     background: var(--tan-1);
 }
 /* Down: pressed, on, the chosen one of joined keys, or open while its menu or panel is open. */
@@ -148,6 +148,7 @@
 }
 .obc-key.obc-quiet:is(:disabled, [aria-disabled="true"]) {
     background: none;
+    box-shadow: none;
 }
 .obc-key.obc-amber:is(:disabled, [aria-disabled="true"]) {
     border-color: var(--amber-off-line);

@@ -64,7 +64,7 @@
     --radius-control: 5px;
     --radius-frame: 6px;
     /* Motion: four speeds and two curves. `open` takes `open-out` to leave. `arrive` is for what appears or grows,
-       `travel` for what goes from one place to another. `rise` is the one exception: a window rises in it. */
+       `travel` for what goes from one place to another. A window rises in `rise`, an exception that Appendix B names. */
     --press: 80ms;
     --tint: 120ms;
     --open: 160ms;
