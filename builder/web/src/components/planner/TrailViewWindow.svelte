@@ -9,8 +9,10 @@
 <script lang="ts">
     import { onMount, untrack, type Snippet } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
+    import { curve, speed, still } from '../../lib/ui/motion';
     import TrailViewConditions from './TrailViewConditions.svelte';
     import TrailViewMiniMap from './TrailViewMiniMap.svelte';
+    import TrailViewNeedle from './TrailViewNeedle.svelte';
     import TrailViewProfile from './TrailViewProfile.svelte';
     import { config } from '../../lib/planner/map-data';
     import { creditsWith } from '../../lib/planner/map-setup';
@@ -22,8 +24,15 @@
     import { nightBadge, type RouteLook } from '../../lib/planner/trailview-route';
     import { sampleIndex } from '../../lib/planner/profile-data';
     import type { TrailView } from '../../lib/trailview/engine';
-    import { VFOV } from '../../lib/trailview/frame/camera';
     import { defaultView, formatView, type View } from '../../lib/trailview/view';
+
+    /** The window grows from the binoculars in GROW_MS. While the view loads, the needle turns as the device's does,
+     * at 240° a second. When the view has settled it swings to the heading: each step is an offset from the heading
+     * and the time it is reached. The cover fades REST_MS after the needle rests. */
+    const GROW_MS = 420, SPIN_MS = 1500, REST_MS = 300;
+    const SWING = [[38, 185], [-24, 340], [15, 480], [-9, 605], [5, 715], [-2, 815], [0, 900]] as const;
+    const SWING_MS = SWING.at(-1)![1];
+    const DIRECTIONS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 
     type None<T> = { [K in keyof T]?: undefined };
     type Drop = { at: Coordinate; near: Near };
@@ -48,13 +57,20 @@
 
     let dialog: HTMLDialogElement;
     let canvas: HTMLCanvasElement;
+    let needle: HTMLElement;
+    let spin: Animation | undefined;
     let failure = $state('');
-    let ground = $state(false);
+    // The heading of the view once it has settled, which the caption names; then the cover goes.
+    let settled = $state<number>();
+    let shown = $state(false);
+    const fail = (text: string) => {
+        failure = text;
+        spin?.pause();
+    };
     // A look-around drag that ends over the margin clicks the dialog too: only a press on the backdrop closes it.
     let pressedBackdrop = false;
     let engine: TrailView | undefined;
     let view = $state<View>();
-    let width = $state(0), height = $state(0);
     // The window keeps what it opens with: route number i + 1 of the engine is routes[i].
     const opened = untrack(() => ({ ...props })), { near, routes } = opened;
     const routeCredits = recordCredits(routes ?? []);
@@ -104,17 +120,30 @@
         engine?.showMarker(!routeShown || position === null ? null : coordinateAt(line, position), colours[Math.min(edge, colours.length - 1)]);
     };
     const choose = (next: RouteLook) => { look = look === next ? 'day' : next; drawRoute(); };
-    // The horizontal angle of the view, from the engine's vertical one and the window's shape.
-    const fov = $derived(height ? 2 * Math.atan(Math.tan(VFOV * Math.PI / 360) * width / height) * 180 / Math.PI : VFOV);
+
+    /** The needle swings to `heading`, on in the way it turns, and wobbles to rest; with reduced motion it stands on
+     * the heading for as long. Then the cover goes. */
+    async function swing(heading: number, signal: AbortSignal) {
+        const from = (Number(spin?.currentTime) || 0) % SPIN_MS / SPIN_MS * 360;
+        const to = from + ((heading - from) % 360 + 360) % 360;
+        spin?.cancel();
+        settled = heading;
+        const turn = (angle: number) => ({ transform: `rotate(${angle}deg)` });
+        const frames = still() ? [turn(heading), turn(heading)]
+            : [{ ...turn(from), easing: 'cubic-bezier(.2, .7, .3, 1)' }, ...SWING.map(([offset, ms]) => ({ ...turn(to + offset), offset: ms / SWING_MS, easing: 'ease-in-out' }))];
+        await needle.animate(frames, { duration: SWING_MS, fill: 'forwards' }).finished;
+        await new Promise(resolve => setTimeout(resolve, REST_MS));
+        if (!signal.aborted) shown = true;
+    }
 
     onMount(() => {
         dialog.showModal();
         // Only the transform animates: a new canvas size makes the engine's render targets again and restarts its frame history.
         const box = dialog.getBoundingClientRect();
         dialog.style.transformOrigin = `${props.origin[0] - box.left}px ${props.origin[1] - box.top}px`;
-        const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        dialog.animate(still ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'scale(0.04)' }, { transform: 'none' }],
-            { duration: still ? 200 : 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
+        dialog.animate(still() ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: 'scale(0.04)' }, { transform: 'none' }],
+            { duration: still() ? speed.tint : GROW_MS, easing: curve(dialog, '--arrive') });
+        if (!still()) spin = needle.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: SPIN_MS, iterations: Infinity });
 
         const abort = new AbortController();
         let stop: (() => void) | undefined;
@@ -124,8 +153,8 @@
             const start = opened.routes ? opened.view : { ...defaultView([opened.at[0], opened.at[1], opened.at[0], opened.at[1]]), heading: FIRST_HEADING };
             const started = await chunk.startTrailView(canvas, config, start, near, abort.signal, pointer);
             if (!started) {
-                failure = 'gpu' in navigator ? 'TrailView cannot use the graphics card of this device.'
-                    : 'TrailView needs WebGPU. Open the planner in a current version of Chrome, Edge or Safari.';
+                fail('gpu' in navigator ? 'TrailView cannot use the graphics card of this device.'
+                    : 'TrailView needs WebGPU. Open the planner in a current version of Chrome, Edge or Safari.');
                 return;
             }
             stop = () => {
@@ -138,11 +167,11 @@
             view = started.view;
             started.onView = (next) => view = next;
             credits = creditsWith([...started.attribution, ...routeCredits]);
-            if (await chunk.viewSettled(started, abort.signal)) ground = true;
-            else if (!abort.signal.aborted) failure = 'TrailView could not load this place. Close the window and try again.';
+            if (await chunk.viewSettled(started, abort.signal)) await swing(started.view.heading, abort.signal);
+            else if (!abort.signal.aborted) fail('TrailView could not load this place. Close the window and try again.');
         })().catch((error: unknown) => {
             console.error('TrailView:', error);
-            failure = 'TrailView could not start. Close it and try again.';
+            fail('TrailView could not start. Close it and try again.');
         });
         return () => {
             abort.abort();
@@ -160,7 +189,7 @@
 
 <!-- A click on the backdrop lands on the dialog itself; its content fills it. Esc closes a modal dialog by itself.
      Esc and the Ctrl and Cmd shortcuts stop at the window: the planner below reads them on `window`, the engine reads none of them. -->
-<dialog bind:this={dialog} bind:clientWidth={width} bind:clientHeight={height} class="window" aria-label="TrailView" onclose={props.onClose}
+<dialog bind:this={dialog} class="window obc-float" aria-label="TrailView" onclose={props.onClose}
     onpointerdown={event => pressedBackdrop = event.target === dialog}
     onclick={event => {
         if (pressedBackdrop && event.target === dialog) dialog.close();
@@ -174,34 +203,38 @@
     }}>
     <!-- Focusable, so that after a click on the view the keys still pass through the dialog. -->
     <canvas bind:this={canvas} tabindex="-1" onpointerleave={() => { if (routes) { hovered = null; bold(); } }}></canvas>
-    <div class="cover" class:gone={ground && !failure}>
-        {#if !failure}<p class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Loading the view</p>{/if}
+    <!-- The device's wait: the needle turns while the view loads, swings to where the view looks, and stops where
+         it is when TrailView cannot start. -->
+    <div class="cover" class:gone={shown && !failure}>
+        <!-- The needle turns in a box of its own, so that the compositor turns it while the engine holds the page. -->
+        <div class="dial" aria-hidden="true">
+            <svg viewBox="-66 -66 132 132"><circle r="56" /><path d="M0-56v8M0 56v-8M-56 0h8M56 0h-8" /></svg>
+            <div class="needle" bind:this={needle}><svg viewBox="-66 -66 132 132"><TrailViewNeedle length={42} width={10} hub={6} /></svg></div>
+        </div>
+        {#if failure}<p class="obc-line obc-warn" role="alert"><Icon name="warning" />{failure}</p>
+        {:else}<p class="caption" role="status">{settled === undefined ? 'Loading the view' : `Looking ${DIRECTIONS[Math.round((settled % 360 + 360) % 360 / 45) % 8]}`}</p>{/if}
     </div>
-    {#if failure}<p class="failure" role="alert">{failure}</p>
-    {:else if view}
-        <TrailViewMiniMap lat={view.lat} lon={view.lon} heading={view.heading} {fov} />
+    {#if !failure && view}
+        <TrailViewMiniMap lat={view.lat} lon={view.lon} heading={view.heading} />
         <TrailViewConditions {view} onChange={change} />
-        {#if hasRoute}
-            <div class="route" role="group" aria-label="Route">
-                <button type="button" aria-pressed={routeShown} onclick={() => { routeShown = !routeShown; position = null; drawRoute(); }}><Icon name="route" />Route</button>
-                <button type="button" aria-pressed={look === 'grade'} disabled={!routeShown} onclick={() => choose('grade')}><Icon name="mountain" />Grade</button>
-                <button type="button" aria-pressed={look === 'surface'} disabled={!routeShown} onclick={() => choose('surface')}><Icon name="layers" />Surface</button>
-            </div>
-            {#if routeShown && near}
-                <TrailViewProfile profile={near.overlay.profile} colours={near.overlay.colours[look]} total={cumulative(line).at(-1) ?? 0}
-                    onHover={progress => { position = progress; drawMarker(); }} />
-            {/if}
+        {#if hasRoute && near}
+            <TrailViewProfile profile={near.overlay.profile} colours={near.overlay.colours[look]} total={cumulative(line).at(-1) ?? 0} shown={routeShown}
+                onHover={progress => { position = progress; drawMarker(); }}>
+                <div class="obc-join" role="group" aria-label="Route">
+                    <button type="button" class="obc-key obc-small" aria-pressed={routeShown} onclick={() => { routeShown = !routeShown; position = null; drawRoute(); }}><Icon name="route" size={16} />Route</button>
+                    <button type="button" class="obc-key obc-small" aria-pressed={look === 'grade'} disabled={!routeShown} onclick={() => choose('grade')}><Icon name="mountain" size={16} />Grade</button>
+                    <button type="button" class="obc-key obc-small" aria-pressed={look === 'surface'} disabled={!routeShown} onclick={() => choose('surface')}><Icon name="layers" size={16} />Surface</button>
+                </div>
+            </TrailViewProfile>
         {/if}
     {/if}
     {#if props.card}<div class="card">{@render props.card(() => canvas.focus())}</div>{/if}
-    <button type="button" class="close" aria-label="Close TrailView" onclick={() => dialog.close()}><Icon name="close" /></button>
+    <button type="button" class="close obc-key obc-square" aria-label="Close TrailView" onclick={() => dialog.close()}><Icon name="close" /></button>
     <Credits {credits} />
 </dialog>
 
 <style>
     .window {
-        /* The engine's clear colour before the ground arrives: sunny weather's horizon. */
-        --haze: #b4bcc4;
         position: fixed;
         inset: 32px;
         width: auto;
@@ -210,20 +243,12 @@
         max-height: none;
         margin: 0;
         padding: 0;
-        border: 0;
-        border-radius: 14px;
         overflow: hidden;
-        background: var(--haze);
-        color: var(--ink);
         font-family: var(--sans);
-        box-shadow: 0 18px 48px rgb(28 27 20 / 0.35);
     }
     .window::backdrop {
-        background: rgb(28 27 20 / 0.55);
-        animation: fade 420ms cubic-bezier(.2, .8, .2, 1);
-    }
-    :global([data-theme="dark"]) .window::backdrop {
-        background: rgb(0 0 0 / 0.55);
+        background: var(--dim);
+        animation: fade var(--open) var(--arrive);
     }
     @keyframes fade {
         from { opacity: 0; }
@@ -231,6 +256,7 @@
     @media (max-width: 760px) {
         .window {
             inset: 0;
+            border: 0;
             border-radius: 0;
         }
     }
@@ -247,70 +273,57 @@
         position: absolute;
         inset: 0;
         display: grid;
-        place-items: center;
-        background: var(--haze);
-        transition: opacity 400ms ease-out;
+        place-content: center;
+        justify-items: center;
+        gap: 10px;
+        padding: 24px;
+        background: var(--parchment-2);
+        transition: opacity 400ms var(--arrive);
     }
     .cover.gone {
         opacity: 0;
         pointer-events: none;
     }
-    .loading {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        margin: 0;
-        color: #1c1b14;
-        font: 600 14px var(--sans);
-    }
-    .spinner {
-        width: 18px;
-        height: 18px;
-        border: 2.5px solid rgba(28, 27, 20, .25);
-        border-top-color: #1c1b14;
-        border-radius: 50%;
-        animation: spin 900ms linear infinite;
-    }
-    @keyframes spin {
-        to { transform: rotate(1turn); }
-    }
     @media (prefers-reduced-motion: reduce) {
-        .spinner { animation-duration: 3s; }
+        .cover { transition-duration: var(--tint); }
     }
-    .failure {
+    .dial {
+        position: relative;
+        width: 132px;
+        height: 132px;
+    }
+    .dial svg,
+    .needle {
         position: absolute;
         inset: 0;
-        display: grid;
-        place-content: center;
+    }
+    .cover circle,
+    .cover path {
+        fill: none;
+        stroke: var(--line-strong);
+        stroke-width: 1.5;
+    }
+    .caption {
         margin: 0;
-        padding: 24px;
-        background: var(--panel);
-        font-size: 16px;
+        font: 700 14px var(--mono);
         text-align: center;
+    }
+    .cover .obc-line {
+        max-width: 400px;
+        margin: 0;
+    }
+    .obc-line > :global(svg) {
+        flex: none;
     }
     .close {
         position: absolute;
         top: max(12px, env(safe-area-inset-top));
         right: max(12px, env(safe-area-inset-right));
-        display: grid;
-        place-items: center;
-        width: 36px;
-        height: 36px;
-        padding: 0;
-        border: 0;
-        border-radius: 50%;
-        background: var(--panel);
-        color: var(--ink);
-        box-shadow: var(--planner-shadow);
-        cursor: pointer;
-    }
-    .close:hover {
-        color: var(--link);
     }
     /* The card takes the place of the profile: right of the small map, left of the credits. */
     .card {
         position: absolute;
-        left: calc(max(12px, env(safe-area-inset-left)) + 232px);
+        left: calc(max(12px, env(safe-area-inset-left)) + 182px);
         right: calc(max(12px, env(safe-area-inset-right)) + 44px);
         bottom: max(12px, env(safe-area-inset-bottom));
     }
@@ -322,43 +335,5 @@
             /* The room between the controls at the top and the small map: a long text scrolls inside the card. */
             --card-height: calc(100dvh - 236px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
         }
-    }
-    .route {
-        position: absolute;
-        top: max(12px, env(safe-area-inset-top));
-        right: calc(max(12px, env(safe-area-inset-right)) + 44px);
-        display: flex;
-        height: 36px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        overflow: hidden;
-        background: var(--panel);
-        box-shadow: var(--planner-shadow);
-    }
-    .route button {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        padding: 0 12px;
-        border: 0;
-        background: none;
-        color: var(--ink-soft);
-        font: 700 14px var(--sans);
-        cursor: pointer;
-    }
-    .route button + button {
-        border-left: 1px solid var(--line-strong);
-    }
-    .route button[aria-pressed="true"] {
-        background: var(--parchment-2);
-        color: var(--ink);
-    }
-    .route button:disabled {
-        opacity: 0.45;
-        cursor: default;
-    }
-    .route button:focus-visible {
-        outline: 2px solid var(--forest);
-        outline-offset: -2px;
     }
 </style>

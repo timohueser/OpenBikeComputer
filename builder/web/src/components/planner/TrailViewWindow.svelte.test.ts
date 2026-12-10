@@ -25,7 +25,7 @@ vi.mock('../../lib/planner/trailview', async original => ({
 vi.mock('./TrailViewMiniMap.svelte', () => ({ default: () => {} }));
 
 // happy-dom has no Web Animations.
-Element.prototype.animate ??= () => ({}) as Animation;
+Element.prototype.animate ??= () => ({ finished: Promise.resolve(), cancel() {}, pause() {} }) as unknown as Animation;
 
 let shown: ReturnType<typeof mount> | undefined;
 afterEach(() => {
@@ -57,4 +57,12 @@ it('selects the route under a click, clears the selection with a click beside th
     document.querySelector('canvas')!.dispatchEvent(new Event('pointerleave'));
     flushSync();
     expect(engine.boldRoute).toHaveBeenLastCalledWith(1);
+});
+
+it('names the direction of the view once it has settled', async () => {
+    engine.view = { ...engine.view, heading: 150 };
+    shown = mount(TrailViewWindow, { target: document.body, props: { routes: [], view: engine.view, origin: [0, 0], onClose: () => {} } });
+    const caption = document.querySelector('[role="status"]')!;
+    expect(caption.textContent).toBe('Loading the view');
+    await vi.waitFor(() => expect(caption.textContent).toBe('Looking south-east'));
 });

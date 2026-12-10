@@ -3,11 +3,12 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import DateStepper from './DateStepper.svelte';
     import Segmented from '../../lib/ui/Segmented.svelte';
+    import { drop } from '../../lib/ui/motion';
     import { clock, daylight } from '../../lib/planner/solar';
     import { TIME_ZONE, today, type View, type Weather } from '../../lib/trailview/view';
 
     type Conditions = Pick<View, 'date' | 'time' | 'weather'>;
-    /** A chip with the day, the time and the weather of the view; a click opens a card that changes them. */
+    /** A key with the day, the time and the weather of the view; a click opens a panel under it that changes them. */
     let { view, onChange }: { view: View; onChange: (change: Partial<Conditions>) => void } = $props();
 
     const WEATHER: { value: Weather; label: string; icon: string }[] = [
@@ -83,16 +84,16 @@
         hide();
     } else if (card?.contains(event.target as Node)) event.stopPropagation();
 }}>
-    <button type="button" class="chip" bind:this={chip} aria-expanded={open} aria-controls="trailview-conditions"
+    <button type="button" class="chip obc-key" bind:this={chip} aria-expanded={open} aria-controls="trailview-conditions"
         aria-label={`${day}, ${time}, ${view.weather}. Change the day, the time and the weather`} onclick={() => open ? hide() : show()}>
         <Icon name={WEATHER.find(weather => weather.value === view.weather)?.icon} />{day} · {time}<Icon name={open ? 'up' : 'down'} size={14} />
     </button>
     {#if open}
-        <div class="card" id="trailview-conditions" role="group" aria-label="Day, time and weather" bind:this={card}>
+        <div class="card obc-float" id="trailview-conditions" role="group" aria-label="Day, time and weather" bind:this={card} in:drop out:drop={{ leave: true }}>
             <section aria-label="Day">
                 <h3>Day</h3>
                 <DateStepper date={draftDay} text={longDay} label={`Day: ${longDay}. Choose a day`} below onDate={pick} />
-                <button type="button" class="today" disabled={draftDay === today()} onclick={() => pick(today())}>Today</button>
+                <button type="button" class="today obc-key obc-small" disabled={draftDay === today()} onclick={() => pick(today())}>Today</button>
             </section>
             <section>
                 <label class="head" for="trailview-time"><span>Time</span><strong>{clock(draft)}</strong></label>
@@ -113,31 +114,9 @@
         position: absolute;
         top: max(12px, env(safe-area-inset-top));
         left: max(12px, env(safe-area-inset-left));
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        height: 38px;
-        padding: 0 12px;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 700 14px var(--sans);
         font-variant-numeric: tabular-nums;
-        box-shadow: var(--planner-shadow);
-        cursor: pointer;
     }
-    .chip :global(svg:last-child) {
-        color: var(--ink-soft);
-    }
-    .chip:hover,
-    .chip[aria-expanded="true"] {
-        background: var(--parchment-2);
-    }
-    .chip:focus-visible {
-        outline: 2px solid var(--forest);
-        outline-offset: 2px;
-    }
+    /* The panel grows from the corner of its key. */
     .card {
         position: absolute;
         top: calc(max(12px, env(safe-area-inset-top)) + 46px);
@@ -146,12 +125,10 @@
         flex-direction: column;
         gap: 16px;
         width: 340px;
+        box-sizing: border-box;
         padding: 16px;
-        border-radius: 8px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 14px var(--sans);
-        box-shadow: var(--planner-shadow);
+        font-size: 14px;
+        transform-origin: 0 0;
     }
     section {
         display: flex;
@@ -159,28 +136,13 @@
         gap: 6px;
     }
     h3,
-    .head span,
-    .scale {
+    .head span {
         margin: 0;
         color: var(--ink-soft);
-        font: 12px var(--sans);
+        font: 13px var(--sans);
     }
     .today {
         align-self: flex-start;
-        padding: 4px 10px;
-        border: 1px solid var(--line-strong);
-        border-radius: 14px;
-        background: var(--panel);
-        color: var(--ink);
-        font: 12px var(--sans);
-        cursor: pointer;
-    }
-    .today:hover:not(:disabled) {
-        background: var(--parchment-2);
-    }
-    .today:disabled {
-        color: var(--ink-faint);
-        cursor: default;
     }
     .head {
         display: flex;
@@ -188,6 +150,7 @@
         align-items: baseline;
     }
     .head strong {
+        font: 700 14px var(--mono);
         font-variant-numeric: tabular-nums;
     }
     input {
@@ -211,31 +174,33 @@
     }
     input::-webkit-slider-thumb {
         -webkit-appearance: none;
+        box-sizing: border-box;
         width: 18px;
         height: 18px;
         margin-top: -6px;
-        border: 3px solid var(--panel);
+        border: 2px solid var(--ink);
         border-radius: 50%;
-        background: var(--rust);
-        box-shadow: 0 1px 3px rgba(28, 27, 20, .4);
+        background: var(--panel);
     }
     input::-moz-range-thumb {
-        width: 12px;
-        height: 12px;
-        border: 3px solid var(--panel);
+        box-sizing: border-box;
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--ink);
         border-radius: 50%;
-        background: var(--rust);
-        box-shadow: 0 1px 3px rgba(28, 27, 20, .4);
+        background: var(--panel);
     }
-    :is(.today, input):focus-visible {
-        outline: 2px solid var(--forest);
+    input:focus-visible {
+        outline: 2px solid var(--ink);
         outline-offset: 2px;
     }
     .scale {
         display: flex;
         justify-content: space-between;
         gap: 8px;
-        font-size: 11px;
+        margin: 0;
+        color: var(--ink-soft);
+        font: 12px var(--mono);
         font-variant-numeric: tabular-nums;
     }
     @media (max-width: 760px) {
