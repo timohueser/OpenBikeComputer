@@ -39,7 +39,7 @@
             "release": {"serving": {"id": "7f3a111111111111111111111111111111111111111111111111111111111111", "since": "2026-10-09T08:00:00Z"}, "rollback": {"id": "2c91555555555555555555555555555555555555555555555555555555555555", "since": "2026-10-09T08:00:00Z"}},
             "made": {"machine": "hetzner-bake-1", "time": "2026-10-09T06:40:00Z"},
             "serve": null,
-            "lock": {"machine": "laptop", "run": "2026-10-12-093112", "died": false},
+            "lock": {"machine": "laptop", "run": "2026-10-12-093112", "ended": false, "died": false},
             "lock_error": null,
             "region": "dach",
             "parts": ["device", "map", "routing", "search"],

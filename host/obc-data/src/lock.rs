@@ -95,10 +95,10 @@ impl Held {
         }
     }
 
-    /// Whether this run still holds the lock, by a read of `lock.json`. `false` when another run took
-    /// it: then this run must stop.
+    /// Whether this run still holds the lock, by a read of `lock.json`. `false` when it no longer
+    /// names this run, as after another run took it or `unlock` freed it: then this run must stop.
     pub fn holds(&self) -> Result<bool, String> {
-        if !self.lost() && read(&self.target)?.is_some_and(|(lock, _)| lock != LockFile::Held(self.holder.clone())) {
+        if !self.lost() && !matches!(read(&self.target)?, Some((LockFile::Held(holder), _)) if holder == self.holder) {
             self.lost.store(true, Ordering::Relaxed);
         }
         Ok(!self.lost())

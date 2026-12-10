@@ -105,6 +105,8 @@
             <p class="missing">The archive cannot be read: {row.prepared.error}</p>
         {:else if lock?.died}
             <p class="missing">Run {lock.run} stopped without freeing the lock. The next preparation takes it over.</p>
+        {:else if lock?.ended}
+            <p class="missing">Run {lock.run} stopped without freeing the lock. Free it in a terminal: <code>{command(["unlock", "--source", row.id])}</code></p>
         {:else if lock}
             <p class="running">Run {lock.run} prepares it · <a href="#/runs/{lock.run}">Follow it</a></p>
         {/if}

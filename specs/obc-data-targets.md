@@ -186,8 +186,9 @@ it.
 - A run takes the lock with a conditional write: when `lock.json` is absent, or free with the tag
   that the run read. When another run holds it, the run refuses (`blocked`) and names the holder.
 - The run reads `lock.json` at the start of each phase, immediately before the switch, and before
-  each batch of the collection. When it names another run, another run took the lock: the run
-  stops and changes nothing more. After the switch, a lost lock stops only the collection. The
+  each batch of the collection. When it no longer names this run, as after another run took the
+  lock or `unlock` freed it, the run stops and changes nothing more. A read that fails while the
+  run waits for its follower waits on. After the switch, a lost lock stops only the collection. The
   run makes its review after it takes the lock, so `--expect` compares the id of the target that
   the lock keeps.
 - The server can apply a write whose answer does not come, so a later write on the old tag fails.
@@ -203,8 +204,9 @@ it.
   the lock. On its machine, on Linux, the next run of the same store takes the lock over at once,
   with a conditional write, and writes that to its log: the store shows that the process of the
   run ended (see [Runs](obc-data-layers.md#runs)), and no process of its session runs, such as a program of a step.
-  Elsewhere, `obc data unlock TARGET` frees the lock. It refuses while the run runs on this
-  machine, and asks first.
+  Elsewhere, `obc data unlock TARGET` frees the lock. For a run of this machine, it refuses while
+  the run runs and when the store lacks the run: it frees only a run that the store shows ended. It
+  asks first.
 
 ## Update
 

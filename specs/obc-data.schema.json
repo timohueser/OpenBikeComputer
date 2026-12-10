@@ -1999,7 +1999,11 @@
       "description": "The run that holds the lock of a target, as its `lock.json` says.",
       "properties": {
         "died": {
-          "description": "Whether the run ran on this machine and its process ended: the next run takes the lock\nover.",
+          "description": "Whether, besides, its process and every process of its session ended: the next run takes the\nlock over.",
+          "type": "boolean"
+        },
+        "ended": {
+          "description": "Whether the run is a run of this machine in this store that does not run: it ended without\nfreeing the lock, and `obc data unlock` frees it.",
           "type": "boolean"
         },
         "machine": {
@@ -2013,6 +2017,7 @@
       "required": [
         "machine",
         "run",
+        "ended",
         "died"
       ],
       "type": "object"

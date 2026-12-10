@@ -201,7 +201,7 @@ export const COVERAGE: Record<Coverage, { label: string; color: string }> = {
 /** The coverage of `row` from its lock and versions. */
 export function coverage(row: SourceRow): Coverage {
     const lock = row.prepared?.lock;
-    if (lock?.died) return "lock";
+    if (lock?.ended) return "lock";
     if (lock) return "preparing";
     return row.prepared?.versions.length ? "archive" : "none";
 }

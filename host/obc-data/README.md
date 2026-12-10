@@ -84,8 +84,8 @@ time: the run holds `lock.json` of the target, and another run refuses to start.
 or stops frees the lock. A crash or an out-of-memory kill keeps it; on Linux the next run of the same
 store takes it over, and elsewhere `obc data unlock TARGET` frees it.
 
-On the page of a target, open **Plan update**, choose the area, then **Plan update on MACHINE**.
-The plan run shows each download, then the plan. **Start bake** runs that plan.
+On the Bake screen of the page, choose the area and the contents, then **Make the plan**. The plan
+run shows each download, then the review. **Bake** runs that plan.
 
 On the Wiki page, select `europe/dach` and article languages, then **Review preparation**.
 The review shows cached archives, missing downloads and their sizes. **Start** downloads missing

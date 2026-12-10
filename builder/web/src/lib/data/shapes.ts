@@ -194,7 +194,10 @@ export interface Started {
 export interface Holder {
     machine: string;
     run: string;
-    /** Whether the run ran on this machine and its process ended: the next update takes the lock over. */
+    /** Whether it is a run of this machine that does not run: it ended without freeing the lock, and
+     *  `obc data unlock` frees it. */
+    ended: boolean;
+    /** Whether, besides, no process of it runs: the next update takes the lock over. */
     died: boolean;
 }
 

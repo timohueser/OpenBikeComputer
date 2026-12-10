@@ -22,7 +22,7 @@
     const lock = $derived(target?.lock ?? null);
     // A live run holds the lock: an update or a rollback is refused until it ends. The next update
     // takes over the lock of a run whose process died.
-    const locked = $derived(lock && !lock.died ? `run ${lock.run}` : null);
+    const locked = $derived(lock && !lock.ended ? `run ${lock.run}` : null);
     const stale = $derived(target?.layers?.filter((layer) => layer.state === "stale") ?? []);
     // The page asks before it runs a command that changes an R2 target, so it sends `--yes`.
     const yes = $derived(target?.kind === "r2" ? ["--yes"] : []);
@@ -121,8 +121,10 @@
 
     {#if lock?.died}
         <p class="missing">Run {lock.run} ended without freeing the lock of {name}. The next update takes it over. <a href="#/runs/{lock.run}">Open the run</a></p>
+    {:else if lock?.ended}
+        <p class="missing">Run {lock.run} ended without freeing the lock of {name}. Free it in a terminal: <code>{command(["unlock", name])}</code> <a href="#/runs/{lock.run}">Open the run</a></p>
     {:else if lock}
-        <p class="running">Run {lock.run} changes {name} now; an update or a roll back waits for it. <a href="#/runs/{lock.run}">Follow it</a></p>
+        <p class="running">Run {lock.run} changes {name} now; an update or a roll back can start when it ends. <a href="#/runs/{lock.run}">Follow it</a></p>
     {/if}
 
     {#if target.layers}

@@ -1,5 +1,6 @@
 //! `obc data unlock (TARGET | --source ID)`: free the lock of a target, or of a prepared source in
-//! the archive, whose run ended without freeing it. A run that runs on this machine keeps its lock.
+//! the archive, whose run ended without freeing it. A run of this machine must be in this store and
+//! must not run.
 
 use std::path::{Path, PathBuf};
 
@@ -59,7 +60,8 @@ fn source_lock(roots: &[PathBuf], id: &str) -> Result<(String, String, Target), 
     Ok((label, unlock, crate::prepared::folder(home, id)))
 }
 
-/// Free the lock of `target` when its run does not run on this machine; give that run.
+/// Free the lock of `target` when its run is a run of this machine in `store` that does not run, or
+/// a run of another machine; give that run.
 fn free(store: &Store, (label, unlock): (&str, &str), target: &Target, yes: bool) -> Result<Holder, Error> {
     let unreadable = |e: String| {
         Code::Failed
@@ -74,15 +76,25 @@ fn free(store: &Store, (label, unlock): (&str, &str), target: &Target, yes: bool
                 .fix("No run holds it: start the command that you want."))
         }
     };
-    let runs_here = holder.machine == crate::machine()
-        && runs::status(store, &holder.run)
-            .is_ok_and(|status| matches!(status.state, State::Running | State::Starting));
-    if runs_here {
-        return Err(Code::Blocked
-            .error(format!("{label}: {}, and it runs; nothing changed", lock::held_by(&holder)))
-            .fix(format!("Wait for it to end, or stop it: `obc data runs {} --stop`.", holder.run)));
-    }
-    let question = format!("Free the lock of {label} that run {} of machine `{}` holds?", holder.run, holder.machine);
+    let held = lock::held_by(&holder);
+    let known = if holder.machine != crate::machine() {
+        "this machine cannot see whether it runs"
+    } else {
+        match runs::status(store, &holder.run).map(|status| status.state) {
+            Err(_) => {
+                return Err(Code::Blocked
+                    .error(format!("{label}: {held}, and this store has no such run; nothing changed"))
+                    .fix(format!("Run `{unlock}` with the store of that run (`OBC_DATA_STORE`).")))
+            }
+            Ok(State::Running | State::Starting) => {
+                return Err(Code::Blocked
+                    .error(format!("{label}: {held}, and it runs; nothing changed"))
+                    .fix(format!("Wait for it to end, or stop it: `obc data runs {} --stop`.", holder.run)))
+            }
+            Ok(_) => "it does not run in this store",
+        }
+    };
+    let question = format!("Free the lock of {label}? {held}; {known}.");
     confirm(&question, yes)?;
     lock::free(target, tag)
         .map_err(|e| Code::Failed.error(format!("{label}: {e}")).fix(format!("Run `{unlock}` again.")))?;
@@ -106,12 +118,23 @@ mod tests {
             (label.as_str(), unlock.as_str()),
             ("source `terrain` in the archive", "obc data unlock --source terrain")
         );
+        let held = |machine: &str, run: &str| {
+            let lock = format!(r#"{{"state": "held", "machine": "{machine}", "run": "{run}"}}"#);
+            std::fs::write(home.join(lock::LOCK), lock).unwrap();
+        };
         let running = runs::Run::create(&store, ["source", "prepare", "terrain"]).unwrap();
-        let held = |run: &str| format!(r#"{{"state": "held", "machine": "{}", "run": "{run}"}}"#, crate::machine());
-        std::fs::write(home.join(lock::LOCK), held(running.id())).unwrap();
+        let id = running.id().to_string();
+        held(&crate::machine(), &id);
         assert_eq!(free(&store, (&label, &unlock), &target, true).unwrap_err().code, Code::Blocked, "it runs");
-        std::fs::write(home.join(lock::LOCK), held("r1")).unwrap();
-        assert_eq!(free(&store, (&label, &unlock), &target, true).unwrap().run, "r1");
+        held(&crate::machine(), "r1");
+        let other = free(&store, (&label, &unlock), &target, true).unwrap_err();
+        assert!(other.fix.contains("OBC_DATA_STORE"), "a run of another store: {}", other.fix);
+
+        running.finish(None).unwrap();
+        held(&crate::machine(), &id);
+        assert_eq!(free(&store, (&label, &unlock), &target, true).unwrap().run, id, "it ended");
         assert_eq!(lock::read(&target).unwrap().unwrap().0, LockFile::Free);
+        held("bake", "r2");
+        assert_eq!(free(&store, (&label, &unlock), &target, true).unwrap().run, "r2", "another machine");
     }
 }

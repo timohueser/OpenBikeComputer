@@ -82,19 +82,22 @@ it("a live run locks the update and the rollback, and only a confirm posts --yes
     }
 });
 
-it("a run whose process died does not lock the target, and its card links to the run", async () => {
+it("a run that ended does not lock the target, and its line names how the lock goes", async () => {
     server();
     const query = new CliQuery<Status>([]);
     query.output = status(true);
-    query.output.targets.find(({ target }) => target === "prod")!.lock!.died = true;
+    const lock = query.output.targets.find(({ target }) => target === "prod")!.lock!;
+    Object.assign(lock, { ended: true, died: true });
     const runs = new CliQuery<RunList>(["runs"]);
     runs.output = { runs: [] };
     const target = mount(Target, { target: document.body, props: { name: "prod", hash: "#/prod", status: query, runs } });
     try {
-        expect(document.body.textContent).toContain("Run 2026-10-12-093112 ended without freeing the lock");
+        expect(document.body.textContent).toContain("Run 2026-10-12-093112 ended without freeing the lock of prod. The next update takes it over.");
         expect(document.querySelector('a[href="#/runs/2026-10-12-093112"]')?.textContent).toBe("Open the run");
         expect(button("Roll back to 2c91…").disabled).toBe(false);
-        expect(document.body.textContent).not.toContain("Take over the lock");
+        query.output!.targets.find(({ target }) => target === "prod")!.lock!.died = false;
+        flushSync();
+        expect(document.querySelector(".missing code")?.textContent).toBe("obc data unlock prod");
     } finally {
         await unmount(target);
     }

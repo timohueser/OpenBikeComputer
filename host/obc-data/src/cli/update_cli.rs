@@ -843,7 +843,8 @@ fn router_ready<'a>(
         }
         let ended = if run.stopping() {
             Some("The run stopped while it waited.".to_string())
-        } else if !held.holds()? {
+        // A read that fails waits on; the phase `switch` reads the lock again before the switch.
+        } else if held.holds() == Ok(false) {
             Some(format!("Another run took the lock of `{name}`."))
         } else if (wait.now)().saturating_sub(since) >= wait.give_up {
             let hours = wait.give_up.as_secs() / 3600;

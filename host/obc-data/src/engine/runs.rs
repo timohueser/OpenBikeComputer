@@ -7,7 +7,7 @@ use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use schemars::JsonSchema;
@@ -174,8 +174,6 @@ pub struct Run {
     /// The index in `status.layers` and the leaf of each step that the plan bakes.
     planned: HashMap<String, (usize, Option<String>)>,
     leaf_steps: HashMap<(usize, String), HashMap<String, LeafStep>>,
-    /// Set when another run took the lock of the target of this run.
-    stop: Arc<AtomicBool>,
     /// Whether another process reserved the run, and this one runs it without a terminal.
     detached: bool,
     _lock: Lock,
@@ -249,7 +247,6 @@ impl Run {
             unsaved: false,
             planned: HashMap::new(),
             leaf_steps: HashMap::new(),
-            stop: Arc::new(AtomicBool::new(false)),
             detached,
             _lock: lock,
             using: Some(using),
@@ -506,9 +503,6 @@ impl Run {
     }
 
     fn check_stopped(&self) -> Result<(), String> {
-        if self.stop.load(Ordering::Relaxed) {
-            return Err("the run stopped: another run took the lock of its target".into());
-        }
         if self.stopping() {
             return Err("the run stopped on a signal or `obc data runs RUN --stop`; it keeps what it baked".into());
         }
@@ -518,11 +512,6 @@ impl Run {
     /// Whether a signal or `obc data runs RUN --stop` stops the run.
     pub fn stopping(&self) -> bool {
         signalled() || self.dir.join(STOP).exists()
-    }
-
-    /// The flag that stops the run before its next fetch or step.
-    pub fn stopper(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.stop)
     }
 
     /// Write the status and flush the log.
@@ -729,7 +718,7 @@ impl Run {
             }
             let (step, (cost, need), result) = loop {
                 let received = receiver.recv_timeout(SAVE);
-                if self.stop.load(Ordering::Relaxed) || self.stopping() {
+                if self.stopping() {
                     steps_stop.store(true, Ordering::Relaxed);
                 }
                 match received {
@@ -1318,9 +1307,14 @@ const ENDED: &str = "A process that ends without an error was often stopped by t
 /// session runs, such as a program of a step: it cannot free the lock that it holds, so the next
 /// run takes the lock over.
 pub fn died(store: &Store, holder: &crate::lock::Holder) -> bool {
+    ended(store, holder) && status(store, &holder.run).is_ok_and(|status| !session_alive(status.pid))
+}
+
+/// Whether the run that holds a lock is a run of this machine in `store` that does not run: it ended
+/// without freeing the lock.
+pub fn ended(store: &Store, holder: &crate::lock::Holder) -> bool {
     holder.machine == crate::machine()
-        && status(store, &holder.run)
-            .is_ok_and(|status| !matches!(status.state, State::Running | State::Starting) && !session_alive(status.pid))
+        && status(store, &holder.run).is_ok_and(|status| !matches!(status.state, State::Running | State::Starting))
 }
 
 /// Whether a process of the session `pid` runs. A detached run leads its session, so the programs

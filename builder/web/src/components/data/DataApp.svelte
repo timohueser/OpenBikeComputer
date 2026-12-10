@@ -102,7 +102,7 @@
         gap: 28px;
         height: 48px;
         padding: 0 20px;
-        background: #262624;
+        background: #2a2923;
         color: #fff;
     }
     .brand {

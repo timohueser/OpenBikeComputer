@@ -152,14 +152,17 @@ pub struct SourceVersion {
 pub struct Lock {
     #[serde(flatten)]
     pub holder: Holder,
-    /// Whether the run ran on this machine and its process ended: the next run takes the lock
-    /// over.
+    /// Whether the run is a run of this machine in this store that does not run: it ended without
+    /// freeing the lock, and `obc data unlock` frees it.
+    pub ended: bool,
+    /// Whether, besides, its process and every process of its session ended: the next run takes the
+    /// lock over.
     pub died: bool,
 }
 
 impl Lock {
     pub fn of(store: &Store, holder: Holder) -> Self {
-        Lock { died: runs::died(store, &holder), holder }
+        Lock { ended: runs::ended(store, &holder), died: runs::died(store, &holder), holder }
     }
 }
 
@@ -213,12 +216,16 @@ pub fn overview(
                 }
             }
         }
-        if let Some(Lock { holder, died }) = &target.lock {
+        if let Some(Lock { holder, ended, died }) = &target.lock {
             let held = format!(
                 "run {} of `{}`{}",
                 holder.run,
                 holder.machine,
-                if *died { "; its process ended, so the next run takes the lock over" } else { "" }
+                match (ended, died) {
+                    (_, true) => "; its process ended, so the next run takes the lock over".to_string(),
+                    (true, false) => format!("; it ended: `obc data unlock {}` frees the lock", target.target),
+                    _ => String::new(),
+                }
             );
             rows.push(vec!["  lock".into(), held]);
         }

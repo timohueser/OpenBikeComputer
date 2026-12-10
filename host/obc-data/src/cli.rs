@@ -66,8 +66,8 @@ enum Command {
     /// Whether the follower of an R2 target serves the planner releases of its serving release and
     /// of its rollback. Changes nothing.
     Router { target: String },
-    /// Free the lock of a target whose run ended without freeing it. A run that runs on this
-    /// machine keeps its lock. Asks first.
+    /// Free the lock of a target whose run ended without freeing it. A run of this machine must be
+    /// in this store and must not run. Asks first.
     Unlock {
         #[arg(required_unless_present = "source", conflicts_with = "source")]
         target: Option<String>,

@@ -260,9 +260,6 @@
     .card-node.stale span {
         color: var(--stale);
     }
-    .card-node.running {
-        border: 2px solid var(--running);
-    }
     .source span {
         color: var(--ink-soft);
     }
