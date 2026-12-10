@@ -131,6 +131,13 @@ const layout = page => page.evaluate(parts => {
 /** Each number within 1 px of the expected one. */
 const near = (actual, expected) => expected === null ? actual === null
   : Array.isArray(expected) && actual?.length === expected.length && expected.every((value, i) => Array.isArray(value) ? near(actual[i], value) : Math.abs(actual[i] - value) <= 1);
+const round = value => Array.isArray(value) ? value.map(round) : value === null ? null : Math.round(value);
+/** The parts out of place at `width`, each with its expected box and its measured one in whole pixels, so that a failure
+ * on another system shows the numbers of that system. */
+const misplaced = async (page, width) => {
+  const actual = await layout(page);
+  return Object.keys(PARTS).filter(key => !near(actual[key], LAYOUT[width][key])).map(key => ({ width, key, expected: LAYOUT[width][key], measured: round(actual[key]) }));
+};
 
 test('the Routes page with a selected route, at the width of a computer and of a phone', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(NetworkInformation.prototype, 'saveData', { get: () => true }));
@@ -156,8 +163,7 @@ test('the Routes page with a selected route, at the width of a computer and of a
   await page.evaluate(() => document.fonts.ready);
   for (const width of [1440, 1024, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1100 });
-    await expect.poll(async () => { const actual = await layout(page); return Object.keys(PARTS).filter(key => !near(actual[key], LAYOUT[width][key])); },
-      { message: `parts out of place at ${width} px` }).toEqual([]);
+    await expect.poll(() => misplaced(page, width), { message: `parts out of place at ${width} px` }).toEqual([]);
   }
   // In a low window, the picture of the card is lower, so the card holds it.
   await page.setViewportSize({ width: 1440, height: 320 });
