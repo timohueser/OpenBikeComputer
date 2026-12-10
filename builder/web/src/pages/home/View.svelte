@@ -122,6 +122,7 @@
         color: var(--ink-soft);
         font-size: 13px;
     }
+    /* As wide as its text, so the key beside it never covers it. */
     .credits summary {
         display: flex;
         align-items: center;
