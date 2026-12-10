@@ -253,7 +253,9 @@ def command_index_terrain(args) -> int:
     """`index.json` of a version of `terrain`: the index of the version before (`--base`), where the
     tiles of `--keys` (tile id to its sources, best first) replace the tiles of the blocks of
     `--blocks` (block ids), the blocks that this version made. The models of `--models` were
-    fetched on `--fetched`. `--missing` (tile id to the files its models lack) replaces the same
+    fetched on `--fetched`. A model takes that day where a tile of it, in the version before or in
+    this one, is in a block of `--changed`, whose files differ from the version before; else it
+    keeps the day of the version before. `--missing` (tile id to the files its models lack) replaces the same
     tiles of the ledger `missing`, which is left out when empty. A model keeps the `glo30_bias_m` of
     the version before, else takes the
     one of `--biases` (model to metres)."""
@@ -261,21 +263,26 @@ def command_index_terrain(args) -> int:
     base = json.loads(Path(args.base).read_text(encoding="utf-8")) if args.base else {}
     keys = json.loads(Path(args.keys).read_text(encoding="utf-8"))
     remade = set(json.loads(Path(args.blocks).read_text(encoding="utf-8")))
+    changed = set(json.loads(Path(args.changed).read_text(encoding="utf-8")))
 
     def block(tile):
         ti, tj = (int(part) for part in tile.split("/"))
         return f"{ti // BLOCK_TILES:04}/{tj // BLOCK_TILES:04}"
 
-    contributors = {tile: held for tile, held in base.get("contributors", {}).items() if block(tile) not in remade}
+    held_before = base.get("contributors", {})
+    touched = {key for tiles in (held_before, keys) for tile, held in tiles.items() if block(tile) in changed
+               for key in held}
+    contributors = {tile: held for tile, held in held_before.items() if block(tile) not in remade}
     contributors.update(keys)
     missing = {tile: files for tile, files in base.get("missing", {}).items() if block(tile) not in remade}
     missing.update(json.loads(Path(args.missing).read_text(encoding="utf-8")))
     sources = dict(base.get("sources", {}))
     for key in filter(None, args.models.split(",")):
-        source = registered(key)
-        bias = {"glo30_bias_m": sources[key]["glo30_bias_m"]} if "glo30_bias_m" in sources.get(key, {}) else {}
-        sources[key] = {"product": source.product, "attribution": source.credit(args.fetched),
-                        "licence": source.licence, "vertical_datum": source.vertical_datum, "fetched": args.fetched,
+        source, before = registered(key), sources.get(key, {})
+        fetched = before["fetched"] if key not in touched and "fetched" in before else args.fetched
+        bias = {"glo30_bias_m": before["glo30_bias_m"]} if "glo30_bias_m" in before else {}
+        sources[key] = {"product": source.product, "attribution": source.credit(fetched),
+                        "licence": source.licence, "vertical_datum": source.vertical_datum, "fetched": fetched,
                         **bias}
     for key, metres in json.loads(Path(args.biases).read_text(encoding="utf-8")).items():
         sources[key] = {**sources[key], "glo30_bias_m": metres}
@@ -341,6 +348,8 @@ def main(argv=None) -> int:
     tiles.add_argument("--base", help="index.json of the version before")
     tiles.add_argument("--keys", required=True, help="a JSON object of tile id to its sources, best first")
     tiles.add_argument("--blocks", required=True, help="a JSON list of the ids of the blocks that the version made")
+    tiles.add_argument("--changed", required=True,
+                       help="a JSON list of the ids of the blocks whose files differ from the version before")
     tiles.add_argument("--models", required=True, help="the source keys that this version fetched")
     tiles.add_argument("--missing", required=True, help="a JSON object of tile id to the files its models lack")
     tiles.add_argument("--biases", required=True, help="a JSON object of source key to its GLO-30 bias in metres")

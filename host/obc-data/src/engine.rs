@@ -132,7 +132,7 @@ pub enum Input {
         files: Vec<String>,
     },
     /// The files of another step. `files` names the paths of the step that this step reads, or
-    /// none for every file.
+    /// none for every file. A path that ends in `/` names every file below it, maybe none.
     Step { name: String, files: Vec<String> },
 }
 
@@ -518,14 +518,14 @@ pub fn snapshot_files(
 }
 
 /// The files of a layer that `selected` names, or all of them when it names none, and the selected
-/// paths that the layer lacks.
+/// paths that the layer lacks. A path that ends in `/` names every file below it, maybe none.
 pub(crate) fn select_layer<'a>(files: &'a [LayerFile], selected: &'a [String]) -> (Vec<&'a LayerFile>, Vec<&'a str>) {
     chosen(files, |file| &file.path, selected)
 }
 
 /// The items whose name `selected` names, or all of them when it names none, and the selected
-/// names that no item has. A record can have tens of thousands of files, so one pass looks the
-/// names up in sets.
+/// names that no item has. A name that ends in `/` names every item below it, and no item lacks
+/// it. A record can have tens of thousands of files, so one pass looks the names up in sets.
 fn chosen<'a, T>(
     items: &'a [T],
     name: impl Fn(&'a T) -> &'a String,
@@ -534,7 +534,9 @@ fn chosen<'a, T>(
     if selected.is_empty() {
         return (items.iter().collect(), Vec::new());
     }
-    let wanted: HashSet<&str> = selected.iter().map(String::as_str).collect();
+    let folder = |name: &&str| name.ends_with('/');
+    let folders: Vec<&str> = selected.iter().map(String::as_str).filter(folder).collect();
+    let wanted: HashSet<&str> = selected.iter().map(String::as_str).filter(|name| !folder(name)).collect();
     let mut found = HashSet::new();
     let chosen = items
         .iter()
@@ -544,10 +546,11 @@ fn chosen<'a, T>(
             if hit {
                 found.insert(name);
             }
-            hit
+            hit || folders.iter().any(|folder| name.starts_with(folder))
         })
         .collect();
-    (chosen, selected.iter().map(String::as_str).filter(|name| !found.contains(name)).collect())
+    let lacks = selected.iter().map(String::as_str).filter(|name| !folder(name) && !found.contains(name));
+    (chosen, lacks.collect())
 }
 
 /// The digest of the files of a layer that `selected` names: what a step that reads them keys.
@@ -1389,6 +1392,20 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         assert!(err.contains("step `test/leaves` has no file leaves/x.txt"), "{err}");
         let err = fixture.build(&steps("x.txt")).err().unwrap();
         assert!(err.contains("step `test/one` reads x.txt, which the step `test/leaves` does not declare"), "{err}");
+    }
+
+    #[test]
+    fn a_selected_folder_names_every_file_below_it_and_lacks_none() {
+        let file = |path: &str| LayerFile { path: path.into(), size: 1, sha256: String::new() };
+        let files = [file("metadata/credits.json"), file("terrain/0600/0526.obcd"), file("terrain.txt")];
+        let select = |selected: &[&str]| {
+            let selected: Vec<String> = selected.iter().map(|path| path.to_string()).collect();
+            let (chosen, lacks) = select_layer(&files, &selected);
+            let chosen: Vec<String> = chosen.iter().map(|file| file.path.clone()).collect();
+            (chosen, lacks.iter().map(|path| path.to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(select(&["terrain/"]), (vec!["terrain/0600/0526.obcd".to_string()], vec![]));
+        assert_eq!(select(&["cells/", "terrain.txt", "x"]), (vec!["terrain.txt".to_string()], vec!["x".to_string()]));
     }
 
     static NOTHING: Function = Function { name: "test/nothing", run: |_| Ok(()) };

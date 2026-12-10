@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use obc_bake::coverage::Coverage;
+use obc_data::engine::LayerFile;
 use obc_data::prepared::{day, Job, Manifest, Plan, Prepared, Scope};
 use obc_data::product::Wanted;
 use obc_data::regions::Bbox;
@@ -261,11 +262,21 @@ impl Prepared for TerrainReference {
             .map(|(tile, made)| (tile, &made.missing))
             .collect();
         let blocks: Vec<String> = region.iter().map(|block| format!("{:04}/{:04}", block.i, block.j)).collect();
+        // Only the models of a block whose files differ from the version before take the day of this one.
+        let before: BTreeMap<&str, &str> = previous.iter().flat_map(|manifest| &manifest.files).map(by_path).collect();
+        let now: BTreeMap<&str, &str> = job.files().map(by_path).collect();
+        let changed: Vec<&String> = blocks
+            .iter()
+            .zip(&tiles)
+            .filter(|(_, tile)| tile.files.iter().any(|(path, _)| before.get(path.as_str()) != now.get(path.as_str())))
+            .map(|(block, _)| block)
+            .collect();
         let mut command = (self.ingest)(job.root)?;
         command.args(["index-terrain", "--fetched", &version, "--models", &fetched.join(",")]);
         for (flag, file, json) in [
             ("--keys", "keys.json", serde_json::to_vec(&sources)),
             ("--blocks", "blocks.json", serde_json::to_vec(&blocks)),
+            ("--changed", "changed.json", serde_json::to_vec(&changed)),
             ("--biases", "biases.json", serde_json::to_vec(&biases)),
             ("--missing", "missing.json", serde_json::to_vec(&missing)),
         ] {
@@ -308,6 +319,11 @@ impl Prepared for TerrainReference {
 /// The file of the pool `prefix` (`""` or `"mean/"`) of the block that holds tile `(ti, tj)`.
 pub(crate) fn block_file(prefix: &str, ti: impl Into<i64>, tj: impl Into<i64>) -> String {
     format!("{prefix}18/{:04}/{:04}.tif", ti.into() >> 2, tj.into() >> 2)
+}
+
+/// The path and the SHA-256 of `file`.
+fn by_path(file: &LayerFile) -> (&str, &str) {
+    (&file.path, &file.sha256)
 }
 
 /// The block that holds `tile`.
@@ -535,7 +551,7 @@ index-terrain)
     over=""; case " $* " in *" --base "*) over=" over" ;; esac
     echo "$1$over" >> calls
     [ -e fail-index ] && exit 1
-    while [ $# -gt 0 ]; do case "$1" in --keys) keys="$2" ;; --missing) cp "$2" missing-seen ;; --out) out="$2" ;; esac; shift; done
+    while [ $# -gt 0 ]; do case "$1" in --keys) keys="$2" ;; --missing) cp "$2" missing-seen ;; --changed) cp "$2" changed-seen ;; --out) out="$2" ;; esac; shift; done
     printf '{"contributors": %s, "sources": {"xx": {"glo30_bias_m": 0.5}}}' "$(cat "$keys")" > "$out" ;;
 esac
 "#;
@@ -965,11 +981,17 @@ esac
         let tiles: Vec<&str> = fetch.split(' ').skip(2).collect();
         assert!(tiles.iter().any(|tile| tile.ends_with("=xx,yy")), "a tile of both models: {fetch}");
         assert!(tiles.iter().any(|tile| tile.ends_with("=yy")), "a tile of `dtm-yy` alone: {fetch}");
+        let changed = || -> Vec<String> {
+            serde_json::from_slice(&fs::read(fixture.root().join("changed-seen")).unwrap()).unwrap()
+        };
+        assert_eq!(changed(), ["1200/1058"], "the version before has no such block");
 
-        // Another region in the same block makes it again from the same models.
+        // Another region in the same block makes it again from the same models, with the same
+        // files: the index keeps the day of each model.
         let (done, again, _, _) = fixture.version("2026-10-02", boxed(8.92, 46.20, 8.94, 46.25));
         done.unwrap();
         assert_eq!(again, [fetch.clone(), "index-terrain over".into()]);
+        assert!(changed().is_empty());
         let ledger: BTreeMap<String, Vec<String>> =
             serde_json::from_slice(&fs::read(fixture.root().join("missing-seen")).unwrap()).unwrap();
         assert!(!ledger.is_empty() && ledger.values().all(|files| files == &["xx a.tif"]), "{ledger:?}");

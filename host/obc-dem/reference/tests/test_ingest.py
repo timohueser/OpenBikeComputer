@@ -561,8 +561,8 @@ class Fetch(ArchiveCase):
         blocks.write_text(json.dumps(["1203/1055"]), encoding="utf-8")
         biases.write_text(json.dumps({"ch": -1.25}), encoding="utf-8")
         self.assertEqual(ingest.main(["index-terrain", "--fetched", "2026-10-01", "--keys", str(keys),
-                                      "--blocks", str(blocks), "--models", "ch", "--biases", str(biases), "--missing", str(missing),
-                                      "--out", str(index)]), 0)
+                                      "--blocks", str(blocks), "--changed", str(blocks), "--models", "ch",
+                                      "--biases", str(biases), "--missing", str(missing), "--out", str(index)]), 0)
         text = index.read_text(encoding="utf-8")
         index = json.loads(text)
         self.assertEqual(sorted(index), ["block_log2", "contributors", "sources", "step_log2", "tile_log2"])
@@ -583,14 +583,36 @@ class Fetch(ArchiveCase):
         biases.write_text(json.dumps({"nl": 0.5}), encoding="utf-8")
         self.stand_in("nl")
         self.assertEqual(ingest.main(["index-terrain", "--base", str(before), "--fetched", "2026-10-24",
-                                      "--keys", str(keys), "--blocks", str(blocks), "--models", "nl",
-                                      "--biases", str(biases), "--missing", str(missing), "--out", str(later)]), 0)
+                                      "--keys", str(keys), "--blocks", str(blocks), "--changed", str(blocks),
+                                      "--models", "nl", "--biases", str(biases), "--missing", str(missing),
+                                      "--out", str(later)]), 0)
         later = json.loads(later.read_text(encoding="utf-8"))
         self.assertEqual(later["missing"], {"4800/4000": ["ch a.tif"], "4812/4223": ["ch c.tif"]})
         self.assertEqual(later["contributors"], {"4800/4000": ["ch"], "4812/4222": ["nl", "ch"]})
         self.assertEqual((later["sources"]["ch"]["fetched"], later["sources"]["nl"]["fetched"]),
                          ("2026-10-01", "2026-10-24"))
         self.assertEqual((later["sources"]["ch"]["glo30_bias_m"], later["sources"]["nl"]["glo30_bias_m"]), (-1.25, 0.5))
+
+        # A run that makes both blocks again from both models keeps the day of a model where it
+        # changes the files of no block with a tile of it, so the index is as it was.
+        before.write_text(json.dumps(later), encoding="utf-8")
+        keys.write_text(json.dumps(later["contributors"]), encoding="utf-8")
+        blocks.write_text(json.dumps(["1200/1000", "1203/1055"]), encoding="utf-8")
+        missing.write_text(json.dumps(later["missing"]), encoding="utf-8")
+        changed, again = self.root / "changed.json", self.root / "again.json"
+
+        def index_again(made_other_files):
+            changed.write_text(json.dumps(made_other_files), encoding="utf-8")
+            self.assertEqual(ingest.main(["index-terrain", "--base", str(before), "--fetched", "2026-11-05",
+                                          "--keys", str(keys), "--blocks", str(blocks), "--changed", str(changed),
+                                          "--models", "ch,nl", "--biases", str(biases), "--missing", str(missing),
+                                          "--out", str(again)]), 0)
+            return json.loads(again.read_text(encoding="utf-8"))
+
+        self.assertEqual(index_again([]), later)
+        dated = index_again(["1200/1000"])["sources"]
+        self.assertEqual((dated["ch"]["fetched"], dated["nl"]["fetched"]), ("2026-11-05", "2026-10-24"),
+                         "only `ch` has a tile in the block")
 
     def test_a_refusal_ends_the_block_with_its_own_exit_code_and_is_not_asked_again(self):
         """A refusal, of a request or of a GDAL read, ends `fetch` with 75: `obc data` starts no
