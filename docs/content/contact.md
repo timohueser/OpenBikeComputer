@@ -20,7 +20,7 @@ Write to the maker of OpenBikeComputer. The answer comes by e-mail.
       <label for="contact-website">Website</label>
       <input id="contact-website" name="website" type="text" tabindex="-1" autocomplete="off">
     </div>
-    <button type="submit">Send</button>
+    <button class="obc-key obc-amber" type="submit">Send</button>
     <p id="contact-status" role="status"></p>
   </form>
 </div>
@@ -33,17 +33,11 @@ named in the [Impressum](../impressum/). The
 .contact form { display: grid; gap: 6px; max-width: 520px; margin: 26px 0 30px; }
 .contact label { margin-top: 12px; font-size: 14.5px; font-weight: 650; }
 .contact input, .contact textarea {
-  width: 100%; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 8px;
+  width: 100%; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-control);
   background: var(--panel); color: var(--ink); font: inherit; font-size: 16.5px;
 }
 .contact textarea { resize: vertical; min-height: 9em; line-height: 1.5; }
-.contact button {
-  justify-self: start; min-height: 46px; margin-top: 16px; padding: 11px 24px; border: 0; border-radius: 11px;
-  background: var(--amber); color: var(--on-amber); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
-  transition: background .15s ease;
-}
-.contact button:hover { background: color-mix(in srgb, var(--amber) 86%, var(--panel)); }
-.contact button:disabled { opacity: .55; cursor: default; }
+.contact button { justify-self: start; margin-top: 16px; }
 .contact #contact-status { min-height: 1.6em; margin: 8px 0 0; color: var(--ink-soft); font-size: 15px; }
 .contact-trap { position: absolute; left: -9999px; }
 </style>
