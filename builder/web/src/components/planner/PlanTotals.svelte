@@ -31,6 +31,8 @@
 
 <style>
     .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    /* No divider follows the last figure, so it needs no room on its right. */
+    .plan-totals > .obc-fig:last-child { padding-right: 0; }
     /* On a phone the four figures and the key of the drawer share one row. */
     @container (max-width: 520px) {
         .plan-totals > .obc-fig { padding: 0 10px; }

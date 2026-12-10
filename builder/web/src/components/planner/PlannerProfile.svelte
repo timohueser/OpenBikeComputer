@@ -384,12 +384,12 @@
     }
     .ramp :global(svg), .grade :global(svg) { flex: none; }
     .chips { display: flex; }
-    .chips i { width: 15px; height: 12px; }
+    .chips i { width: 13px; height: 12px; }
     .chips i:first-child { border-radius: 2px 0 0 2px; }
     .chips i:last-child { border-radius: 0 2px 2px 0; }
     .steps { color: var(--ink-faint); }
-    /* The ramp with its steps is 443 px wide at 13 px. */
-    @container (max-width: 449px) { .steps { display: none; } }
+    /* The ramp with its steps is 421 px wide at 13 px. */
+    @container (max-width: 421px) { .steps { display: none; } }
     .unavailable { margin: 4px 0 8px 62px; color: var(--ink-soft); font-size: 12px; }
     .rail {
         position: relative;
