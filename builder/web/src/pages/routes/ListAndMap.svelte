@@ -4,6 +4,7 @@
 <script lang="ts">
     import { tick, type Snippet } from 'svelte';
     import { on } from 'svelte/events';
+    import { MediaQuery } from 'svelte/reactivity';
     import type { TransitionConfig } from 'svelte/transition';
     import { arrive, speed, still } from '../../lib/ui/motion';
     import type { Box, Item } from './filter';
@@ -32,8 +33,8 @@
         pick?: { text: string; onpick: (at: [number, number]) => void };
         /** Beside the title, on the line under the head: folder tabs stand on it. */
         tabs?: Snippet;
-        /** The keys at the end of the head. */
-        actions?: Snippet;
+        /** The keys at the end of the head: small ones (`obc-small`) when `small` is true. */
+        actions?: Snippet<[small: boolean]>;
         /** Over the list and the map, as wide as the page. */
         bar?: Snippet;
         /** The content of the list. Each row has the id of its lead line in `data-line`. */
@@ -50,6 +51,8 @@
     const leave = (_node: Element): TransitionConfig => ({ duration: speed.openOut, easing: arrive, css: t => `opacity: ${t}; transform: translateY(${still() ? 0 : (1 - t) * 4}px)` });
 
     /** The height of the selected card, which covers the bottom of the map. */
+    // The phone layout of the styles: the keys share the row of the title, and only small ones leave it room.
+    const phone = new MediaQuery('max-width: 760px');
     let cardHeight = $state(0);
     /** The width of the buttons of the page on the map: the credits of the map end before them. */
     let buttonsWidth = $state(0);
@@ -136,7 +139,7 @@
     <header>
         <h1>{title}</h1>
         {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
-        {#if actions}<nav class="buttons" aria-label={title}>{@render actions()}</nav>{/if}
+        {#if actions}<nav class="buttons" aria-label={title}>{@render actions(phone.current)}</nav>{/if}
     </header>
     <div class="body">
         {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
@@ -273,11 +276,16 @@
         .routes-page {
             height: auto;
         }
-        /* The title and the keys share the first row, so the tabs stand on the line under them. */
+        /* The title and the keys share the first row, so the tabs stand on the line under them. In a window too narrow
+           for both, the keys go to a row of their own, at its start. */
         header {
             flex-wrap: wrap;
-            row-gap: 0;
+            justify-content: space-between;
+            gap: 0 12px;
             padding: 12px 16px 0;
+        }
+        .buttons {
+            margin-left: 0;
         }
         .tabs {
             order: 1;

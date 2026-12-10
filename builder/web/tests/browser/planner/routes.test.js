@@ -121,7 +121,7 @@ const LAYOUT = {
   1024: { header: [0, 56, 1024, 63], chips: [24, 187, 400, 32], rows: [[14, 225, 420, 104], [14, 329, 420, 105], [14, 434, 420, 105]],
     card: [453, 835, 534, 207], picture: [464, 846, 179, 119], text: [659, 846, 317, 71], profile: [464, 975, 512, 56], buttons: [659, 927, 317, 38] },
   390: { header: [0, 56, 390, 94], chips: [16, 214, 358, 32], rows: [[6, 252, 378, 104], [6, 356, 378, 105], [6, 461, 378, 105]],
-    card: [12, 612, 366, 220], picture: [23, 623, 120, 80], text: [159, 623, 208, 71], profile: [23, 765, 344, 56], buttons: [23, 715, 281, 38] },
+    card: [12, 612, 366, 220], picture: [23, 623, 120, 80], text: [159, 623, 208, 71], profile: [23, 765, 344, 56], buttons: [23, 715, 303, 38] },
 };
 const layout = page => page.evaluate(parts => {
   const box = node => { const r = node.getBoundingClientRect(); return r.width ? [r.x, r.y + scrollY, r.width, r.height] : null; };
