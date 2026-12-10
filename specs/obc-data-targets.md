@@ -169,17 +169,14 @@ The `prod` bucket also holds keys of older publishers, such as `cell-catalog/obj
 
 ## Lock
 
-`lock.json` names the run that changes a target: `{"state": "free"}`, or the holder.
+`lock.json` names the run that changes a target: `{"state": "free"}`, or the holder. Only the bake
+PC bakes and publishes for production, so the lock only keeps two runs of one machine apart.
 
 ```json
 {
   "state": "held",
   "machine": "<machine>",
-  "run": "<run id>",
-  "review": "<review id>",
-  "phase": "build",
-  "heartbeat": "2026-10-12T08:00:00Z",
-  "progress": [{"layer": "device/map", "done": 12, "total": 40}]
+  "run": "<run id>"
 }
 ```
 
@@ -188,16 +185,16 @@ it.
 
 - A run takes the lock with a conditional write: when `lock.json` is absent, or free with the tag
   that the run read. When another run holds it, the run refuses (`blocked`) and names the holder.
-- The run writes its heartbeat each minute (`BEAT` in `lock.rs`), and with its phase at the start
-  of each phase, on the condition of the tag of its last write. `review` is `null` until the run
-  has its review. The run makes its review after it takes the lock, so `--expect` compares the
-  id of the target that the lock keeps.
+- The run reads `lock.json` at the start of each phase, immediately before the switch, and before
+  each batch of the collection. When it no longer names this run, as after another run took the
+  lock or `unlock` freed it, the run stops and changes nothing more. A read that fails while the
+  run waits for its follower waits on. After the switch, a lost lock stops only the collection. The
+  run makes its review after it takes the lock, so `--expect` compares the id of the target that
+  the lock keeps.
 - The server can apply a write whose answer does not come, so a later write on the old tag fails.
   After a write that fails or gets no answer, the run reads `lock.json`: when it is what the run
   wrote, the write is done; when it names this run on this machine, the run writes again on its
-  tag. Else another run took the lock: the run stops and changes nothing more. The write at the
-  start of the phase `switch` checks this immediately before the switch. After the switch, a lost
-  lock stops only the collection.
+  tag. Else another run took the lock.
 - At its end, the run frees the lock with a conditional write of `{"state": "free"}`: also when
   it fails or panics. When another run took the lock meanwhile, the run reports that. SIGINT and
   SIGTERM stop the run before its next fetch, step or phase, and end the steps that run, so it
@@ -207,16 +204,9 @@ it.
   the lock. On its machine, on Linux, the next run of the same store takes the lock over at once,
   with a conditional write, and writes that to its log: the store shows that the process of the
   run ended (see [Runs](obc-data-layers.md#runs)), and no process of its session runs, such as a program of a step.
-  On another machine, `obc data unlock TARGET --from MACHINE` frees the lock of a run of MACHINE
-  whose heartbeat is 10 minutes old or older (`STALE` in `lock.rs`). It asks first. When that run continues, its next write fails,
-  and it does not switch.
-- The heartbeat is the time of the clock of the holder. A `dir` target is on a local file system,
-  so the holder and `unlock` read the clock of one machine. On an R2 target, `unlock` measures the
-  age of the heartbeat with the clock of the server: its `Date` against the `Last-Modified` of
-  `lock.json`.
-- `progress` gives the steps done of the total of each layer that the run bakes, at the last
-  heartbeat. `status.json` of the run has the detail, see [Runs](obc-data-layers.md#runs). In the phase
-  `router-ready`, `waiting` gives the last answer of the follower of the target.
+  Elsewhere, `obc data unlock TARGET` frees the lock. For a run of this machine, it refuses while
+  the run runs and when the store lacks the run: it frees only a run that the store shows ended. It
+  asks first.
 
 ## Update
 
@@ -269,8 +259,8 @@ switch to a new release, an update of an R2 target does this; a `dir` target ski
    <api_origin>/planner-api/releases/<planner>/ready`, with `api_origin` and `active.id` of the
    planner pointer of the new release. Only 200 with `{"state": "ready"}` ends the wait. Any
    other answer, also 404, another 200 and no answer, is a reason to wait: the reason of the
-   answer, or its status. Each new reason goes to the log and the status of the run and to the
-   next heartbeat of the lock. The next phase clears it.
+   answer, or its status. Each new reason goes to the log and the status of the run. The next
+   phase clears it.
 3. After the switch, the run deletes `planner/next.json`.
 
 While `planner/next.json` names a release, the follower runs the services of the serving release
@@ -399,8 +389,8 @@ another release, it collects the target. The grace of a collection is 10 minutes
   after that time deletes it. Until then it stays, and its files too.
 - It runs while the update holds the [lock](#lock): no other run writes the target. It deletes in
   batches of up to 1,000 keys (`BATCH` in `collection.rs`), the most that one S3 `DeleteObjects`
-  request takes. On an R2 target, one such request deletes a batch. Before each batch, a heartbeat
-  checks that the run still holds the lock. A collection writes no removal log: its output gives
+  request takes. On an R2 target, one such request deletes a batch. Before each batch, a read of
+  the lock checks that the run still holds it. A collection writes no removal log: its output gives
   what it deleted.
 - On an R2 target, it lists the keys under `objects/` and `releases/` only, and the
   grace counts by the clock of the server: the `Date` of its answers, as `since` does.

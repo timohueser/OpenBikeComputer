@@ -150,7 +150,7 @@ The manifest is compact JSON with the keys of each object in byte order:
    version to `versions.json`, with the time of the manifest, and the work of the version goes.
 
 `--region` and `--box` select the region to prepare. `obc data runs RUN --stop` stops a run.
-Repeating the prepare command resumes it. `obc data unlock --source ID --from MACHINE` frees a lock that a stopped run left.
+Repeating the prepare command resumes it. `obc data unlock --source ID` frees a lock that a stopped run left.
 
 A test of a producer uses a root of its own: name it first in `OBC_DATA_ARCHIVE`, and make the
 empty folder `prepared/<id>/` in it. Then the prepare and each update with that variable use the

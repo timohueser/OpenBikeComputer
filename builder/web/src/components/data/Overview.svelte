@@ -21,9 +21,6 @@
     const readers = $derived([...new Set(layers.flatMap((layer) => layer.readers))]);
     const stale = $derived(layers.filter((layer) => layer.state === "stale"));
     const detail = $derived(layers.find((layer) => layer.layer === picked));
-    // The layers that the run that holds the lock bakes now; a run whose process died bakes nothing.
-    const live = $derived(target?.lock && !target.lock.died ? target.lock : null);
-    const baking = $derived(new Map(live?.progress.filter((at) => at.done < at.total).map((at) => [at.layer, at]) ?? []));
     const outlined = $derived(new Set(detail ? sourcesOf(layers, detail.layer) : []));
     const only = $derived(detail && target ? ["update", target.target, "--only", detail.layer, "--dry-run"] : []);
 
@@ -108,20 +105,17 @@
                         {#each columns as column, i (i)}
                             <div class="column">
                                 {#each column as layer (layer.layer)}
-                                    {@const bakes = baking.get(layer.layer)}
                                     <button
                                         type="button"
-                                        class="card-node {bakes ? 'running' : layer.state}"
+                                        class="card-node {layer.state}"
                                         data-card={layer.layer}
                                         aria-pressed={picked === layer.layer}
                                         onclick={() => (picked = picked === layer.layer ? null : layer.layer)}
                                     >
                                         <b>{layer.layer}</b>
                                         <span>
-                                            {bakes ? "◐" : LAYER_MARK[layer.state]}
-                                            {[version(layer.format, layer.revision), bakes ? `baking ${bakes.done} of ${bakes.total}` : layerText(layer)]
-                                                .filter(Boolean)
-                                                .join(" · ")}
+                                            {LAYER_MARK[layer.state]}
+                                            {[version(layer.format, layer.revision), layerText(layer)].filter(Boolean).join(" · ")}
                                         </span>
                                     </button>
                                 {/each}
@@ -143,7 +137,7 @@
         </section>
     </div>
 
-    <p class="soft">✓ up to date · ● stale: the cause is on the card · ◐ baking · ○ off for this target. Select a layer to see what it reads and what bakes again after it.</p>
+    <p class="soft">✓ up to date · ● stale: the cause is on the card · ○ off for this target. Select a layer to see what it reads and what bakes again after it.</p>
 
     {#if detail}
         <section class="card" aria-labelledby="detail">
@@ -265,9 +259,6 @@
     }
     .card-node.stale span {
         color: var(--stale);
-    }
-    .card-node.running {
-        border: 2px solid var(--running);
     }
     .source span {
         color: var(--ink-soft);

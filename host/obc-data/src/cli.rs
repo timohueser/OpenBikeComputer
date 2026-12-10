@@ -66,13 +66,11 @@ enum Command {
     /// Whether the follower of an R2 target serves the planner releases of its serving release and
     /// of its rollback. Changes nothing.
     Router { target: String },
-    /// Free the lock of a target that a stopped run of MACHINE holds: its heartbeat is older than
-    /// 10 minutes. Asks first.
+    /// Free the lock of a target whose run ended without freeing it. A run of this machine must be
+    /// in this store and must not run. Asks first.
     Unlock {
         #[arg(required_unless_present = "source", conflicts_with = "source")]
         target: Option<String>,
-        #[arg(long, value_name = "MACHINE")]
-        from: String,
         /// The lock of this prepared source in the archive, not the lock of a target.
         #[arg(long, value_name = "ID")]
         source: Option<String>,
@@ -149,8 +147,8 @@ enum Command {
     Setup,
     /// Serve the page of this machine on http://127.0.0.1:8700/ until it is stopped.
     Ui,
-    /// Open the page of MACHINE through an SSH tunnel at http://localhost:8701/.
-    Open { machine: String },
+    /// Open the page of the machine HOST through an SSH tunnel at http://localhost:8701/.
+    Open { host: String },
 }
 
 /// Run `obc data` with the products and the producers of prepared sources that this binary links,
@@ -200,8 +198,8 @@ fn run(cli: Cli, products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Opti
         Command::Update(args) => update_cli::command(&root()?, (products, prepared), args, json),
         Command::Rollback(args) => rollback_cli::command(&root()?, args, json, products),
         Command::Router { target } => router_cli::command(&root()?, &target, json),
-        Command::Unlock { target, from, source, yes } => {
-            unlock_cli::command(&root()?, (target.as_deref(), source.as_deref()), &from, yes, json)
+        Command::Unlock { target, source, yes } => {
+            unlock_cli::command(&root()?, (target.as_deref(), source.as_deref()), yes, json)
         }
         Command::Sources { check_now, layer, region, bbox } => {
             let root = root()?;
@@ -237,7 +235,7 @@ fn run(cli: Cli, products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Opti
             Some(ui) => ui(&root()?),
             None => Err(Code::Usage.error("this binary has no page").fix("Run `obc data ui`.")),
         },
-        Command::Open { machine } => open_cli::open(&root()?, &machine),
+        Command::Open { host } => open_cli::open(&host),
     }
 }
 
@@ -882,14 +880,14 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let version = r#"[{"version": "2026-09-01", "manifest_sha256": "aa", "format": 1, "bytes": 5, "time": "2026-09-02T00:00:00Z"}]"#;
         std::fs::write(folder.join("versions.json"), version).unwrap();
-        let lock = r#"{"state": "held", "machine": "bake", "run": "r1", "review": null, "phase": "build", "heartbeat": "2026-09-03T00:00:00Z"}"#;
+        let lock = r#"{"state": "held", "machine": "bake", "run": "r1"}"#;
         std::fs::write(folder.join("lock.json"), lock).unwrap();
         let store = Store::at(dir.0.join("store"));
         let found = prepared_in(&store, &roots, "wiki");
         let lock = found.lock.as_ref().unwrap();
         assert_eq!((found.versions[0].version.as_str(), lock.holder.machine.as_str()), ("2026-09-01", "bake"));
         assert_eq!(found.root.as_deref(), Some(dir.0.as_path()), "the first root that has the home");
-        assert!(lock.stale);
+        assert!(!lock.died, "a run of another machine");
         assert_eq!(prepared_in(&store, &[other], "wiki").root, None);
 
         std::fs::write(folder.join("versions.json"), "[").unwrap();

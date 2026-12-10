@@ -153,7 +153,7 @@ it("plans the offered road data day, a chosen one from the URL or its run, and n
 
 it("keeps the terrain and the 3D view when production takes new road data for the area that it serves", async () => {
     const swiss = structuredClone(status) as Status;
-    swiss.targets.forEach((target) => (target.region = "central-switzerland"));
+    swiss.targets.forEach((target) => Object.assign(target, { region: "central-switzerland", lock: null }));
     const keep = () => [...document.querySelectorAll("label")].find((label) => label.textContent?.includes("Leave the 3D view and terrain"))!.querySelector("input")!;
     const prod = screen("#/bake?to=prod&region=central-switzerland&on=trailview", swiss);
     await vi.waitFor(() => expect(button("Make the plan").disabled).toBe(false));

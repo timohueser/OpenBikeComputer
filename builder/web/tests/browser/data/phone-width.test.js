@@ -3,7 +3,6 @@ import { expect, test } from '@playwright/test';
 
 const fixture = name => JSON.parse(readFileSync(new URL(`../../../test-support/data/${name}.json`, import.meta.url), 'utf8'));
 const [status, running, failed, planned] = [fixture('status'), fixture('run-running'), fixture('run-failed'), fixture('run-planned')];
-const elsewhere = status.targets.find(target => target.lock).lock.run;
 const ANSWERS = {
   '[]': status,
   '["setup"]': fixture('setup'),
@@ -29,14 +28,13 @@ const SCREENS = [
   [`#/bake?plan=${planned.id}`, 'reuses 1 from earlier bakes'],
   ['#/sources', 'Map styles and tools'],
   ['#/sources/geofabrik-extracts', 'Licence and credit'],
-  ['#/sources/forest', 'A run on laptop stopped without freeing the lock'],
+  ['#/sources/forest', 'stopped without freeing the lock'],
   ['#/sources?by=layer', 'By region tells'],
   ['#/sources?by=region&region=grimsel', 'OSM per update'],
   [WIKI, 'When it finishes'],
   ['#/runs', 'The runs of this machine'],
   [`#/runs/${running.id}`, 'Layers in this run'],
   [`#/runs/${failed.id}`, 'The next update reuses them'],
-  [`#/runs/${elsewhere}`, 'You can watch this run here'],
   ['#/machine', 'What this machine can do'],
 ];
 

@@ -1,5 +1,5 @@
 {
-    "machine": {"name": "laptop", "colour": "#262624", "os": "macos", "cores": 10, "memory_bytes": 34359738368, "store_free_bytes": 442381631488, "load": 6.2, "memory_available_bytes": 12884901888},
+    "machine": {"name": "laptop", "os": "macos", "cores": 10, "memory_bytes": 34359738368, "store_free_bytes": 442381631488, "load": 6.2, "memory_available_bytes": 12884901888},
     "targets": [
         {
             "target": "local",
@@ -39,7 +39,7 @@
             "release": {"serving": {"id": "7f3a111111111111111111111111111111111111111111111111111111111111", "since": "2026-10-09T08:00:00Z"}, "rollback": {"id": "2c91555555555555555555555555555555555555555555555555555555555555", "since": "2026-10-09T08:00:00Z"}},
             "made": {"machine": "hetzner-bake-1", "time": "2026-10-09T06:40:00Z"},
             "serve": null,
-            "lock": {"machine": "hetzner-bake-1", "run": "2026-10-12-093112", "review": "4c1e0d2a91b7", "phase": "router-ready", "heartbeat": "2026-10-12T10:14:04Z", "progress": [{"layer": "device/landmarks", "done": 1, "total": 1}, {"layer": "device/map", "done": 1284, "total": 1284}, {"layer": "planner/search", "done": 5, "total": 5}, {"layer": "planner/index", "done": 1, "total": 1}], "waiting": "the planner release is starting", "stale": false, "died": false},
+            "lock": {"machine": "laptop", "run": "2026-10-12-093112", "ended": false, "died": false},
             "lock_error": null,
             "region": "dach",
             "parts": ["device", "map", "routing", "search"],

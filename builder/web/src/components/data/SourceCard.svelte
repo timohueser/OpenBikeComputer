@@ -4,7 +4,7 @@
     import { fill, RULES, sizeOf, STATUSES, statusNote, whereOf } from "../../lib/data/holding";
     import type { CliQuery } from "../../lib/data/query.svelte";
     import { bakeHash, bakeOf, prepareHash, served } from "../../lib/data/screens";
-    import { list, size, when, type Status } from "../../lib/data/shapes";
+    import { list, size, type Status } from "../../lib/data/shapes";
     import {
         COVERAGE,
         coverage,
@@ -104,12 +104,11 @@
         {#if row.prepared?.error}
             <p class="missing">The archive cannot be read: {row.prepared.error}</p>
         {:else if lock?.died}
-            <p class="missing">A run on {lock.machine} stopped without freeing the lock. The next preparation takes it over.</p>
-        {:else if lock?.stale}
-            <p class="missing">No heartbeat from {lock.machine} since {when(lock.heartbeat)}: the run likely stopped.</p>
-            <details class="terminal"><summary>In a terminal</summary><code>{command(["unlock", "--source", row.id, "--from", lock.machine])}</code></details>
+            <p class="missing">Run {lock.run} stopped without freeing the lock. The next preparation takes it over.</p>
+        {:else if lock?.ended}
+            <p class="missing">Run {lock.run} stopped without freeing the lock. Free it in a terminal: <code>{command(["unlock", "--source", row.id])}</code></p>
         {:else if lock}
-            <p class="running">On {lock.machine}, at {lock.phase} · <a href="#/runs/{lock.run}">Follow it</a></p>
+            <p class="running">Run {lock.run} prepares it · <a href="#/runs/{lock.run}">Follow it</a></p>
         {/if}
         {#if made !== "preparing"}<a class="button" href={prepareHash(row.id)}>{versions.length ? (reference?.add ?? "Prepare a new version") : "Prepare"}</a>{/if}
         {#if cells.length}
@@ -195,10 +194,6 @@
         gap: 2px;
         padding: 8px 0;
         border-bottom: 1px solid var(--line);
-    }
-    .terminal summary {
-        color: var(--ink-soft);
-        cursor: pointer;
     }
     input {
         width: 9em;

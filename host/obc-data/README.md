@@ -22,7 +22,6 @@ need no commit.
 | Configuration or credential | Purpose |
 | --- | --- |
 | `data/targets.toml` | Targets and where they are |
-| `data/machines.toml` | The header colour and the SSH host of each machine for the page |
 | `data/regions/` | Region presets |
 | `data/archive/` | The datasets of the archive |
 | `data/sources.toml` | Source declarations and their refresh policies |
@@ -72,22 +71,21 @@ Put other secrets, such as the R2 key, in `credentials.env`, never in `tools/obc
 | `obc data serve` | Serve `local` to the apps until Ctrl-C |
 | `obc data runs RUN --follow` | Observe progress; Ctrl-C ends only the following |
 | `obc data runs RUN --stop` | Stop a run: it frees the lock and keeps what it baked |
-| `obc data unlock local --from MACHINE` | Free the lock of a run that stopped on that machine |
-| `obc data unlock --source ID --from MACHINE` | Free the lock of a prepared source in the archive |
+| `obc data unlock local` | Free the lock of a run that ended without freeing it |
+| `obc data unlock --source ID` | Free the lock of a prepared source in the archive |
 | `obc data clean` | Review unused store bytes before `--apply` |
 | `obc data ui` | Serve the page of this machine at `http://127.0.0.1:8700/` |
-| `obc data open MACHINE` | Open the page of another machine through an SSH tunnel |
+| `obc data open HOST` | Open the page of the machine HOST through an SSH tunnel |
 
 An update runs in a process of its own: Ctrl-C ends only the following of its log, and
 `obc data runs RUN --stop` stops it. An update that stops keeps what it baked: run it again. The
 previous release stays as the rollback of the target. A target takes one update or rollback at a
 time: the run holds `lock.json` of the target, and another run refuses to start. A run that fails
-or stops frees the lock. A crash or an out-of-memory kill keeps it; the next run on the same
-machine takes it over. From another machine, `obc data unlock TARGET --from MACHINE` frees it
-after 10 minutes without a heartbeat.
+or stops frees the lock. A crash or an out-of-memory kill keeps it; on Linux the next run of the same
+store takes it over, and elsewhere `obc data unlock TARGET` frees it.
 
-On the page of a target, open **Plan update**, choose the area, then **Plan update on MACHINE**.
-The plan run shows each download, then the plan. **Start bake** runs that plan.
+On the Bake screen of the page, choose the area and the contents, then **Make the plan**. The plan
+run shows each download, then the review. **Bake** runs that plan.
 
 On the Wiki page, select `europe/dach` and article languages, then **Review preparation**.
 The review shows cached archives, missing downloads and their sizes. **Start** downloads missing
