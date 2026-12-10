@@ -220,7 +220,7 @@ pub fn write(
         db.execute_batch("COMMIT; BEGIN;").map_err(sql)?;
         eprintln!("Terrain zoom {} complete", level.z);
     }
-    let identities = serde_json::to_string(&terrain.identities).expect("strings serialize");
+    let identities = serde_json::to_string(&terrain.identities()?).expect("strings serialize");
     let maxzoom = levels.iter().rev().find(|level| !level.spooled.is_empty()).map_or(12, |level| level.z.max(12));
     for (key, value) in [
         ("name", "OpenBikeComputer terrain".into()),
