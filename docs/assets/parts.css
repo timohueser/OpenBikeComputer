@@ -82,6 +82,10 @@
     color: var(--ink-faint);
     font-weight: 400;
 }
+/* An off key greys its name and its value. */
+.obc-two-line:is(:disabled, [aria-disabled="true"]) > :is(small, b) {
+    color: inherit;
+}
 /* A key with an icon over its name. */
 .obc-key.obc-tile {
     flex-direction: column;
