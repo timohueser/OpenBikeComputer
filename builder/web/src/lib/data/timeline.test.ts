@@ -32,6 +32,8 @@ function run(state: RunView["state"], steps: RunStep[], wall_ms: number | null =
         bytes_built: 0,
         phases: [{ phase: "build", state, started: new Date(T0).toISOString() }],
         layers: [],
+        region: null,
+        parts: [],
         switched: [],
         fetches: [{ source: "hansen-gfc", version: "v1.11", params: [], start_ms: 0, end_ms: 4000, bytes: 1, wall_ms: 4000, error: null }],
         steps,

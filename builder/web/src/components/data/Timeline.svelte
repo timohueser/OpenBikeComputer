@@ -4,7 +4,8 @@
 
     // Where the time of a run went: one row for each download and step that did work, on one clock
     // from the start of the run to its end, or to now while it runs. A long run shows its slowest rows.
-    let { view, now }: { view: RunView; now: number } = $props();
+    // Without `heading`, a disclosure around it names it.
+    let { view, now, heading = true }: { view: RunView; now: number; heading?: boolean } = $props();
 
     const ROWS = 30;
     const EVERY = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720].map((minutes) => minutes * 60_000);
@@ -49,9 +50,9 @@
 </script>
 
 {#if t.bars.length}
-    <section class="card" aria-labelledby="time">
+    <section class="card" aria-labelledby={heading ? "time" : undefined}>
         <div class="title">
-            <h2 id="time">Where the time went</h2>
+            {#if heading}<h2 id="time">Where the time went</h2>{/if}
             <span class="soft">{summary}</span>
         </div>
         <ul class="legend" aria-label="Colours">

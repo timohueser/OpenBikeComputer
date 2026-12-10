@@ -1,14 +1,15 @@
 // What Releases says of a release that a target keeps, and when production gets the release of
 // this computer. No state is stored for it: the rules read what the targets serve.
-import { cardsOf, CONTENTS, TERRAIN } from "./contents";
+import { cardOf, cardsOf, CONTENTS, titleOf } from "./contents";
 import { ROAD_DATA } from "./screens";
 import { changes, count, list, short, size, type PublishReview, type ReleaseSummary, type RunSummary, type Target } from "./shapes";
 
-/** `2026-12-01` as `1 Dec 2026`, or as `1 Dec` without the year. Another version stays as it is. */
-export function day(version: string, year = true): string {
+/** `2026-12-01` as `1 Dec 2026`, as `1 Dec` without the year, or as `1 December 2026` with the
+ *  long month. Another version stays as it is. */
+export function day(version: string, year = true, month: "short" | "long" = "short"): string {
     const date = new Date(`${version}T00:00:00Z`);
     if (!/^\d{4}-\d\d-\d\d$/.test(version) || Number.isNaN(date.getTime())) return version;
-    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: year ? "numeric" : undefined, timeZone: "UTC" });
+    return date.toLocaleDateString("en-GB", { day: "numeric", month, year: year ? "numeric" : undefined, timeZone: "UTC" });
 }
 
 /** The countries of the ISO codes `codes` by name: `AT` is Austria. */
@@ -71,12 +72,8 @@ export function rolledBack(target: Target, runs: RunSummary[] = []): boolean {
 /** The content that a person knows `layer` by, such as `Planner map` for `planner/basemap`; `null`
  *  for a layer that only the apps read, such as the catalogue. */
 export function contentOf(layer: string): string | null {
-    const [scope, name] = layer.split("/");
-    const title = (id: string) => CONTENTS.find((content) => content.id === id)?.title ?? null;
-    if (scope === "device") return title("device");
-    if (name === "basemap" || name === "places") return title("map");
-    if (name === "terrain") return TERRAIN.title;
-    return CONTENTS.find((content) => content.layers.includes(name))?.title ?? null;
+    const id = cardOf(layer);
+    return id && titleOf(id);
 }
 
 const titles = (layers: string[]) => [...new Set(layers.flatMap((layer) => contentOf(layer) ?? []))];

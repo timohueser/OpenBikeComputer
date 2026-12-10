@@ -80,8 +80,9 @@ export interface Role {
 export interface Layer {
     layer: string;
     state: "ok" | "stale" | "off";
-    /** Why a stale layer is stale: `source` names a source that has a newer version. */
-    cause: { kind: string; source?: string } | null;
+    /** Why a stale layer is stale: a `version` of its steps (`from` is `null` for a layer that the
+     *  release lacks), a newer version of `source`, or an `input` that changed. */
+    cause: { kind: "version" | "source" | "input"; field?: "format" | "revision"; from?: number | string | null; to?: number | string | null; source?: string; name?: string } | null;
     /** Why a stale layer is stale, in a few words. */
     text: string | null;
     shape: "tiled" | "whole" | null;
@@ -174,7 +175,7 @@ export interface Review {
 /** A step of a review; `built` is `YYYY-MM-DDTHH:MM:SSZ`. */
 export interface Build {
     step: string;
-    estimate: { wall_ms: number; client_bytes: number } | null;
+    estimate: { wall_ms: number; client_bytes: number; peak_rss_bytes: number | null } | null;
     built: string | null;
 }
 
@@ -260,7 +261,7 @@ export interface RunList {
 }
 
 /** What `obc data runs RUN --json` writes, and `runs RUN --stop`. */
-export interface RunView extends RunSummary {
+export interface RunView extends Omit<RunSummary, "target"> {
     /** Each phase that it entered, in order. `waiting` says why it waits, as `Holder` does. */
     phases: { phase: Phase; state: RunState; started: string; waiting?: string }[];
     /** Each layer that it bakes. A tiled layer names its leaves `<i>-<j>`. */

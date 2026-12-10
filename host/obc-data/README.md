@@ -85,8 +85,10 @@ time: the run holds `lock.json` of the target, and another run refuses to start.
 or stops frees the lock. A crash or an out-of-memory kill keeps it; on Linux the next run of the same
 store takes it over, and elsewhere `obc data unlock TARGET` frees it.
 
-On the Bake screen of the page, choose the area and the contents, then **Make the plan**. The plan
-run shows each download, then the review. **Bake** runs that plan.
+On the Bake screen of the page, choose the area and the contents, then **Review**. The plan
+run shows each download, then the review. **Start the bake** runs that plan. When newer road data
+is out than `local` serves, **Refresh road data** plans the same contents again and keeps TrailView
+and the terrain as baked.
 
 On the Wiki page, select `europe/dach` and article languages, then **Review preparation**.
 The review shows cached archives, missing downloads and their sizes. **Start** downloads missing

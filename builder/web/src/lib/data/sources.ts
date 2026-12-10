@@ -181,12 +181,6 @@ export function modelsOf(id: string, rows: SourceRow[]): { row: SourceRow; count
         .map((row) => ({ row, country: row.id.slice(prefix.length).split("-")[0].toUpperCase() }));
 }
 
-/** The model of reference `id` in `rows` that covers every country, such as `canopy-global`. */
-export function globalModelOf(id: string, rows: SourceRow[]): SourceRow | undefined {
-    const prefix = referenceOf(id)?.models?.prefix;
-    return prefix ? rows.find((row) => row.id === `${prefix}global`) : undefined;
-}
-
 /** Where a reference is: what a person acts on first. */
 export type Coverage = "lock" | "preparing" | "archive" | "none";
 

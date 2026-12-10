@@ -47,6 +47,10 @@
 </section>
 
 <style>
+    /* On a phone the table scrolls rather than break its words. */
+    table {
+        overflow-wrap: normal;
+    }
     .num {
         text-align: right;
     }

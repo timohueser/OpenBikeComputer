@@ -67,7 +67,7 @@
     /** The Bake screen with the settings flags of the run: its plan, or a new plan of the same update. */
     const bake = $derived.by(() => {
         const at = status?.targets.find((at) => at.target === target);
-        return view && target === "local" ? { ...bakeOf([...(at ? served(at) : []), ...flagsOf(view.args)]), keep: view.args.includes("--keep") } : null;
+        return view && target === "local" ? bakeOf([...(at ? served(at) : []), ...flagsOf(view.args)]) : null;
     });
     const resume = $derived(view?.args[0] === "update" && target ? reviewArgs(target, flagsOf(view.args)) : null);
 </script>
