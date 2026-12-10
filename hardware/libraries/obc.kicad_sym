@@ -9092,7 +9092,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "USB 2.0 flex interface, 6 contacts: two VBUS, D+, D-, two GND"
+		(property "Description" "USB 2.0 flex interface, Hirose contact numbers: 1-2 GND, 3 D-, 4 D+, 5-6 VBUS"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -9186,7 +9186,7 @@
 						)
 					)
 				)
-				(number "1"
+				(number "6"
 					(effects
 						(font
 							(size 1 1)
@@ -9204,7 +9204,7 @@
 						)
 					)
 				)
-				(number "2"
+				(number "5"
 					(effects
 						(font
 							(size 1 1)
@@ -9222,7 +9222,7 @@
 						)
 					)
 				)
-				(number "3"
+				(number "4"
 					(effects
 						(font
 							(size 1 1)
@@ -9240,7 +9240,7 @@
 						)
 					)
 				)
-				(number "4"
+				(number "3"
 					(effects
 						(font
 							(size 1 1)
@@ -9258,7 +9258,7 @@
 						)
 					)
 				)
-				(number "5"
+				(number "2"
 					(effects
 						(font
 							(size 1 1)
@@ -9276,7 +9276,7 @@
 						)
 					)
 				)
-				(number "6"
+				(number "1"
 					(effects
 						(font
 							(size 1 1)
@@ -16892,7 +16892,7 @@
 						)
 					)
 				)
-				(number "1"
+				(number "6"
 					(effects
 						(font
 							(size 1 1)
@@ -16910,7 +16910,7 @@
 						)
 					)
 				)
-				(number "2"
+				(number "5"
 					(effects
 						(font
 							(size 1 1)
@@ -16928,7 +16928,7 @@
 						)
 					)
 				)
-				(number "3"
+				(number "4"
 					(effects
 						(font
 							(size 1 1)
@@ -16946,7 +16946,7 @@
 						)
 					)
 				)
-				(number "4"
+				(number "3"
 					(effects
 						(font
 							(size 1 1)
@@ -16964,7 +16964,7 @@
 						)
 					)
 				)
-				(number "5"
+				(number "2"
 					(effects
 						(font
 							(size 1 1)
@@ -16982,7 +16982,7 @@
 						)
 					)
 				)
-				(number "6"
+				(number "1"
 					(effects
 						(font
 							(size 1 1)

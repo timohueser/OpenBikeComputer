@@ -285,7 +285,7 @@
 							)
 						)
 					)
-					(number "1"
+					(number "6"
 						(effects
 							(font
 								(size 1 1)
@@ -303,7 +303,7 @@
 							)
 						)
 					)
-					(number "2"
+					(number "5"
 						(effects
 							(font
 								(size 1 1)
@@ -321,7 +321,7 @@
 							)
 						)
 					)
-					(number "3"
+					(number "4"
 						(effects
 							(font
 								(size 1 1)
@@ -339,7 +339,7 @@
 							)
 						)
 					)
-					(number "4"
+					(number "3"
 						(effects
 							(font
 								(size 1 1)
@@ -357,7 +357,7 @@
 							)
 						)
 					)
-					(number "5"
+					(number "2"
 						(effects
 							(font
 								(size 1 1)
@@ -375,7 +375,7 @@
 							)
 						)
 					)
-					(number "6"
+					(number "1"
 						(effects
 							(font
 								(size 1 1)
@@ -575,7 +575,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.hirose.com/en/product/p/CL0580-1236-1-50"
 			(at 0 0 0)
 			(hide yes)
 			(effects
@@ -768,7 +768,7 @@
 		)
 		(uuid "35f11158-da24-4c75-bb37-8214821f977e")
 	)
-	(text "J1: lands on both faces with plated holes. The B.Cu face lies on the USB board lands with the same numbers; apply solder from the F.Cu face.\nJ2: B.Cu gold contacts. After the fold at the left edge of the main board they face the main board.\nMain-board contacts (J3, on the back): 1 VBUS, 2 VBUS, 3 D+, 4 D-, 5 GND, 6 GND. Contact 1 is the one nearest to the USB socket."
+	(text "J1: lands on both faces with plated holes. The B.Cu face lies on the USB board lands with the same numbers; apply solder from the F.Cu face.\nJ2: B.Cu gold contacts. After the fold at the left edge of the main board they face the main board.\nMain-board contacts (J3, on the back): 1 GND, 2 GND, 3 D-, 4 D+, 5 VBUS, 6 VBUS, numbered as in the Hirose drawing. Contact 6 is the one nearest to the USB socket."
 		(at 30.48 114.3 0)
 		(effects
 			(font
@@ -778,7 +778,7 @@
 		)
 		(uuid "43a8e9b9-774a-415b-bfca-5b70c57fc78c")
 	)
-	(text "Flex: 0.11mm nominal, two layers of 12um copper. Mating end: 3.50 +/-0.05mm wide; 0.30 +/-0.03mm total thickness.\nStiffener on the F.Cu face: 2.5 +/-0.3mm long from the tip. No metal stiffener.\nData pair: 0.35mm tracks, 0.10mm gap, 0.10mm to VBUS and to ground; the F.Cu ground has a 1.1mm slot above the pair. Confirm the stack and the impedance with the supplier.\nCharging: 0.5A maximum, 0.25A per power contact. No vias and no ground copper in the fold."
+	(text "Flex: 0.11mm nominal, two layers of 12um copper. Mating end: 3.50 +/-0.05mm wide; 0.30 +/-0.03mm total thickness.\nStiffener on the F.Cu face: 2.5 +/-0.3mm long from the tip. No metal stiffener.\nData pair: 0.35mm tracks, 0.10mm gap, 0.10mm to VBUS and to ground; the F.Cu ground has a 1.1mm slot above the pair. Confirm the stack and the impedance with the supplier.\nCharging: 0.5A maximum, 0.25A per power contact. In the fold: only the four B.Cu tracks, no vias, no F.Cu copper."
 		(at 30.48 132.08 0)
 		(effects
 			(font

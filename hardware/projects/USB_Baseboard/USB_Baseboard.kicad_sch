@@ -4047,7 +4047,7 @@
 		)
 		(uuid "41744382-dcab-4d45-a6ce-aec59a75bf3f")
 	)
-	(text "J1 is a four-pad solder overlap: VBUS, D+, D-, GND. The flex carries no components.\nRigid board: 1.20mm. Charging: 0.5A maximum. The nPM1300 starts at 100mA; the firmware sets 500mA."
+	(text "J1 is a four-pad solder overlap: VBUS, D+, D-, GND. The flex carries no components.\nRigid board: 1.20mm. Charging: 0.5A maximum. The nPM1300 starts at 100mA; 500mA needs firmware that raises the input limit after USB configuration."
 		(at 30.48 152.4 0)
 		(effects
 			(font
