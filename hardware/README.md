@@ -1,8 +1,9 @@
 # Hardware
 
 The electronics of the device, as KiCad 10 projects: schematics, layouts, the project symbol and
-footprint library and the 3-D models. `bom.py` makes the parts list with prices. The hardware
-design is done by hand; an agent changes `bom.py` and the docs, not the boards.
+footprint library and the 3-D models. `bom.py` makes the parts list with prices. The owner
+does the design of the main board by hand. An agent changes a board only when its issue says so,
+and the owner examines pictures of the result before the merge.
 
 The firmware pin map is not here. It is in `firmware/obc-fw-nrf54l/src/board.rs`, and it follows
 the nRF54LM20 development kit, not the main board. The pins must be ported before the firmware
