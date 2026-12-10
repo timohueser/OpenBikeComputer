@@ -1,8 +1,8 @@
 // What the stamps layer of TrailView costs and what it saves. `bake` feeds feature tiles to the bake's stamp program,
 // builder/web/scripts/trailview-stamps.mjs, as the step `planner/trailview-stamps` does, writes its nodes as a layer
-// and prints its time and its gzip bytes per tile and per km². `serve` bakes the fixture's layer, then serves the
-// TrailView page with the fixture and the layer, and the bench page `stamps.html`: it loads a view cold, once with
-// the layer and once with none, in turns, and drives on. The results of each device print here.
+// and prints its time and its gzip bytes per tile and per km². `serve` bakes the layer of the same tiles, then serves
+// the TrailView page with the fixture, the tiles and the layer, and the bench page `stamps.html`: it loads a view cold,
+// once with the layer and once with none, in turns, and drives on. The results of each device print here.
 //
 //   node builder/web/tests/browser/trailview/stamps.mjs bake [--features DIR] [--out DIR]
 //   node builder/web/tests/browser/trailview/stamps.mjs serve [--features DIR] [--host IP] [--port 8790]
@@ -102,7 +102,7 @@ async function bake(features, out) {
     return version;
 }
 
-/** A self-signed CA certificate for `host`, which iOS trusts once it is installed and trusted in full. One that names the host is kept. */
+/** A self-signed CA certificate for `host`, which iOS trusts once it is installed and trusted in full; one that names the host is kept. */
 function certificate(host) {
     const dir = join(WEB, '.artifacts/phone/cert'), key = join(dir, 'key.pem'), cert = join(dir, 'cert.pem');
     if (!existsSync(cert) || !new X509Certificate(readFileSync(cert)).subjectAltName?.includes(host)) {
@@ -164,6 +164,7 @@ async function origin(url, features, layer, version, results, cert) {
 /** Prints a device's results as Markdown and keeps them. */
 function results(report) {
     const file = join(ARTIFACTS, `results-${Date.now()}.json`);
+    mkdirSync(ARTIFACTS, { recursive: true });
     writeFileSync(file, JSON.stringify(report, null, 1));
     console.log(`\n${report.markdown}\n(${file})`);
 }

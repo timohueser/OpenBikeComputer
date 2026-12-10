@@ -37,7 +37,11 @@
         document.body.append(label);
     });
 
-    const within = (promise, what) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`no ${what} within ${LIMIT_MS / 1000} s`)), LIMIT_MS))]);
+    const within = (promise, what) => {
+        let timer;
+        const late = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error(`no ${what} within ${LIMIT_MS / 1000} s`)), LIMIT_MS)));
+        return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+    };
     const layer = () => {
         const reads = performance.getEntriesByType('resource').filter(entry => entry.name.includes('/trailview-stamps/'));
         return { requests: reads.length, kB: reads.reduce((sum, entry) => sum + (entry.encodedBodySize || 0), 0) / 1e3 };
