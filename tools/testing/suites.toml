@@ -435,7 +435,7 @@ route = "ordinary"
 command = "rm -rf .artifacts/python/dem-reference && uv run --locked --group terrain-reference --group dev python -m xmlrunner discover -s host/obc-dem/reference/tests -v -o .artifacts/python/dem-reference"
 jobs = ["test"]
 triggers = ["host/obc-dem/reference/**", ".python-version", "pyproject.toml", "uv.lock",
-  "data/sources.toml", "tools/data_registry.py", "tools/step_request.py"]
+  "data/sources.toml", "tools/data_registry.py", "tools/step_request.py", "tools/step_pool.py"]
 
 # The TrailView tools need rasterio, pyogrio and osmium, which no other suite wants, so the suite runs
 # under the locked uv group `trailview`. The tests write their own rasters, read the ruleset of
