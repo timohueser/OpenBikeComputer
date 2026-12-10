@@ -5,20 +5,20 @@
     {
       "id": "19/0602/0526",
       "path": "terrain/0602/0526.obcd",
-      "bytes": 2084,
-      "sha256": "d67c0a01523396b604d76c0ee34fa8ea3765d11d7fd00d9eae64b6932033242c"
+      "bytes": 4608,
+      "sha256": "8bfdef0412399a1addb3ed3aab59a3a12200940fef23af471b391d593f8222d3"
     },
     {
       "id": "19/0602/0527",
       "path": "terrain/0602/0527.obcd",
-      "bytes": 2084,
-      "sha256": "717538a8f5f982d3706d687c45d371b4f5ca90d3a71dec9ea4bf778b32388cc7"
+      "bytes": 4608,
+      "sha256": "19cd71257879a1bf365ff9274f01598522af7cda8c7185751467637d7248e554"
     },
     {
       "id": "19/0603/0526",
       "path": "terrain/0603/0526.obcd",
-      "bytes": 2084,
-      "sha256": "e4959677ef45882c671cd28b0419d66621f6a10abfe09671ad9ec0188f0872db"
+      "bytes": 4608,
+      "sha256": "a0b5d4c55127c6d13146a5a6d36b92bb7d6c19dfdf0a0042bc7025d5c51fddc7"
     }
   ]
 }

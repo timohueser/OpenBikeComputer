@@ -147,6 +147,10 @@ fn the_bridge_reproduces_the_native_clis_bytes() {
     assert_eq!(s["bytes"].as_u64(), Some(out.byte_length));
 }
 
+/// One indexed terrain block at the fixture's pairing: two levels with their maximum groups, each
+/// padded to 512 bytes (OBCT §8.1).
+const BLOCK: usize = 2560 + 1024;
+
 /// The map header: the version, the offset scale, and the terrain region pair.
 const HEADER_TERRAIN_OFFSET_AT: usize = 41;
 const HEADER_TERRAIN_LEN_AT: usize = 45;
@@ -180,10 +184,9 @@ fn the_terrain_region_places_every_published_cell_and_leaves_the_void_absent() {
     assert_eq!(dir.iter().filter(|&&e| e == 0).count(), 1, "exactly one canonically void square (OBCC §13.6)");
     assert_eq!(dir[3], 0, "…and it is the rectangle's last slot");
 
-    // Every present block is byte-for-byte the block of the published cell it came from. The
-    // published objects' own blocks start after their 32-byte header and single directory entry.
-    // The block offsets are region-relative, which makes the spliced raster the same container the
-    // bakery publishes rather than one patched for its position.
+    // Every present block is byte-for-byte the block of the published cell it came from. The block
+    // offsets are region-relative, which makes the spliced raster the same container the bakery
+    // publishes rather than one patched for its position.
     for cell in terrain_cells() {
         let (i, j) = {
             let mut parts = cell.id.split('/').skip(1);
@@ -192,13 +195,17 @@ fn the_terrain_region_places_every_published_cell_and_leaves_the_void_absent() {
         let slot = (i - 602) as usize * 2 + (j - 526) as usize;
         let at = dir[slot] as usize;
         assert!(at != 0, "cell {} was published and must be present", cell.id);
-        assert_eq!(&region[at..at + 2048], &cell.bytes[36..36 + 2048], "cell {}'s block moved", cell.id);
+        let from = le32(&cell.bytes, 32);
+        assert_eq!(&region[at..at + BLOCK], &cell.bytes[from..from + BLOCK], "cell {}'s block moved", cell.id);
     }
 
-    // 32-byte header, 4 x 4-byte directory, 3 x 2048-byte blocks: the splice adds the raster and
-    // nothing else.
-    assert_eq!(region.len(), 32 + 16 + 3 * 2048);
-    assert_eq!(map.len(), expected("flat.obcm").len() + region.len());
+    // A header, directory and cross-cell index padded to two 512-byte blocks, then 3 indexed cell
+    // blocks: the splice adds the raster, on a 512-byte boundary, and nothing else.
+    assert_eq!(region.len(), 1024 + 3 * BLOCK);
+    let flat = expected("flat.obcm");
+    let flat_tail = offset(&flat, obc_formats::obcm::HEADER_DARK_STYLE_OFFSET_OFF);
+    assert_eq!(offset(map, HEADER_TERRAIN_OFFSET_AT), flat_tail.next_multiple_of(512));
+    assert_eq!(map.len(), flat.len() + flat_tail.next_multiple_of(512) - flat_tail + region.len());
     let s: serde_json::Value = serde_json::from_str(&out.summary_json).expect("the summary is JSON");
     assert_eq!(s["terrain"]["bytes"], region.len());
     assert_eq!(s["terrain"]["cells"], 3);
@@ -1098,7 +1105,8 @@ fn landmarks_survive_the_normal_bridge_with_and_without_terrain() {
             let peak_start = offset(bytes, 57);
             let peak_len = offset(bytes, 61);
             assert_eq!(start + len, peak_start);
-            assert_eq!(peak_start + peak_len, u32::from_le_bytes(bytes[41..45].try_into().unwrap()) as usize * 16);
+            let terrain_at = u32::from_le_bytes(bytes[41..45].try_into().unwrap()) as usize * 16;
+            assert_eq!((peak_start + peak_len).next_multiple_of(512), terrain_at);
         }
         assert_same_bytes(taken(&run(terrain, true)), bytes, "landmark cell shuffle");
     }
