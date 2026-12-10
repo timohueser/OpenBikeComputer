@@ -146,9 +146,9 @@
             <input type="range" min="0" max={total} step="any" value={hi} aria-label="End of the stretch" aria-valuetext={formatAlong(to * 1000)} oninput={event => end(event, true)} />
         </div>
         {#if days.length > 1}
-            <div class="days">
+            <div class="days obc-join">
                 {#each days as day (day.number)}
-                    <button type="button" style:flex-grow={day.to - day.from} aria-pressed={where.day === day.number} aria-label={days.length > WORDS_DAYS ? `Day ${day.number}` : undefined}
+                    <button type="button" class="obc-key obc-small" style:flex-grow={day.to - day.from} aria-pressed={where.day === day.number} aria-label={days.length > WORDS_DAYS ? `Day ${day.number}` : undefined}
                         onclick={() => setDay(day.number)}>{days.length > WORDS_DAYS ? day.number : `Day ${day.number}`}</button>
                 {/each}
             </div>
@@ -214,11 +214,11 @@
         width: 100%;
         height: 100%;
     }
-    .area { fill: var(--parchment-3); }
+    .area { fill: var(--tan-2); }
     .line, .day {
         fill: none;
-        stroke: var(--ink-soft);
-        stroke-width: 1.4;
+        stroke: var(--ink);
+        stroke-width: 1.5;
         vector-effect: non-scaling-stroke;
     }
     .day { stroke-width: 3; }
@@ -230,7 +230,7 @@
         background: color-mix(in srgb, var(--amber) 10%, transparent);
         opacity: 0;
         pointer-events: none;
-        transition: opacity 160ms;
+        transition: opacity var(--open) var(--arrive);
     }
     .stretch {
         border-inline: 2px solid var(--rust);
@@ -241,14 +241,14 @@
         position: absolute;
         background: color-mix(in srgb, var(--ink-faint) 50%, transparent);
         pointer-events: none;
-        transition: background-color 160ms, box-shadow 160ms;
+        transition: background-color var(--open) var(--arrive), box-shadow var(--open) var(--arrive);
     }
     .dot {
         width: 9px;
         height: 9px;
         margin: -4.5px 0 0 -4.5px;
         border-radius: 50%;
-        animation: arrive 200ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+        animation: arrive var(--rise) var(--arrive) backwards;
     }
     @keyframes arrive {
         from { opacity: 0; transform: scale(0.4); }
@@ -284,7 +284,7 @@
             padding: 2px 7px;
             overflow: hidden;
             translate: -50%;
-            border-radius: 6px;
+            border-radius: var(--radius-control);
             background: var(--ink);
             color: var(--panel);
             font: 600 12px/1.4 var(--sans);
@@ -324,11 +324,10 @@
         border-radius: 50%;
         background: var(--rust) padding-box;
         box-shadow: inset 0 0 0 3px var(--panel);
-        filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--ink) 40%, transparent));
         pointer-events: auto;
         cursor: ew-resize;
         appearance: none;
-        transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+        transition: transform var(--tint) var(--arrive);
     }
     .ends input::-moz-range-thumb {
         box-sizing: border-box;
@@ -338,48 +337,32 @@
         border-radius: 50%;
         background: var(--rust) padding-box;
         box-shadow: inset 0 0 0 3px var(--panel);
-        filter: drop-shadow(0 1px 1.5px color-mix(in srgb, var(--ink) 40%, transparent));
         pointer-events: auto;
         cursor: ew-resize;
-        transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+        transition: transform var(--tint) var(--arrive);
     }
     .ends input::-webkit-slider-thumb:hover, .ends input:active::-webkit-slider-thumb { transform: scale(1.12); }
     .ends input::-moz-range-thumb:hover, .ends input:active::-moz-range-thumb { transform: scale(1.12); }
     .ends input:focus-visible { outline: none; }
     .ends input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--ink); outline-offset: -1px; }
     .ends input:focus-visible::-moz-range-thumb { outline: 2px solid var(--ink); outline-offset: -1px; }
+    /* Joined keys, each as long as its day. */
     .days {
         display: flex;
-        gap: 2px;
         margin: 2px 9px 0;
     }
     .days button {
         flex: 1 1 0;
         min-width: 0;
-        min-height: 30px;
+        padding: 0 4px;
         overflow: hidden;
-        border: 0;
-        border-radius: 5px;
-        background: var(--parchment-2);
-        color: var(--ink-soft);
-        font: 600 12.5px var(--sans);
-        white-space: nowrap;
-        cursor: pointer;
-        transition: background-color 120ms, color 120ms, transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
     }
-    .days button:hover { color: var(--ink); }
-    .days button:active { transform: scale(0.97); }
-    .days button[aria-pressed="true"] {
-        background: var(--ink);
-        color: var(--panel);
-    }
-    .days button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     fieldset {
         min-width: 0;
         margin: 0;
         padding: 0;
         border: 0;
-        transition: opacity 160ms;
+        transition: opacity var(--open) var(--arrive);
     }
     fieldset:disabled {
         opacity: .45;
@@ -411,13 +394,13 @@
         min-height: 36px;
         padding: 6px 10px;
         border: 1px solid var(--line-strong);
-        border-radius: 6px;
+        border-radius: var(--radius-control);
         background: var(--panel);
         color: var(--ink);
         font: 400 13px var(--sans);
     }
     @media (prefers-reduced-motion: reduce) {
-        .shade, .dot, .fact, .days button, fieldset { transition: none; }
+        .shade, .dot, .fact, fieldset { transition: none; }
         .dot { animation: none; }
         .ends input::-webkit-slider-thumb { transition: none; }
         .ends input::-moz-range-thumb { transition: none; }

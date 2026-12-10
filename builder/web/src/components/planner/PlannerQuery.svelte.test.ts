@@ -33,7 +33,7 @@ async function setup(props: Record<string, unknown> = {}) {
     const enter=async(text:string)=>{input.value=text;input.dispatchEvent(new Event('input',{bubbles:true}));await tick();
         input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await vi.advanceTimersByTimeAsync(0);await tick();};
     const slot=(id:string)=>target.querySelector<HTMLButtonElement>(`[data-slot="${id}"]`)!;
-    const words=(id:string)=>slot(id).querySelector('strong')!.textContent;
+    const words=(id:string)=>slot(id).querySelector('b')!.textContent;
     const press=(text:string)=>[...target.querySelectorAll<HTMLButtonElement>('.search-panel button')].find(button=>button.textContent?.trim()===text)!.click();
     return {target,input,enter,slot,words,press,component};
 }

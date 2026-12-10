@@ -387,7 +387,7 @@ async function openSlot(page, id) {
 }
 
 /** The words of a slot of the search bar. */
-const slotText = (page, id) => page.locator(`.search-bar [data-slot="${id}"] strong`);
+const slotText = (page, id) => page.locator(`.search-bar [data-slot="${id}"] b`);
 
 /** The list beside the map, its rows, and the row of the selected route. */
 const listOf = page => page.locator('.cards > .list');

@@ -214,14 +214,12 @@
             {/if}
         {/snippet}
     </SearchBar>
-    {#if movedView}<button type="button" class="search-view" in:unfold disabled={searchState.loading} onclick={() => run(limit)}><PlannerIcon name="search" size={14} />Search this map view</button>{/if}
+    {#if movedView}<button type="button" class="search-view obc-key obc-small" in:unfold disabled={searchState.loading} onclick={() => run(limit)}><PlannerIcon name="search" size={14} />Search this map view</button>{/if}
     {#if left.length}<p class="note" role="status" in:unfold>One thing at a time: {left.map(kindLabel).join(', ')} {left.length > 1 ? 'were' : 'was'} left out.</p>{/if}
 </div>
 
 <style>
     .planner-query { padding: 16px 16px 12px; color: var(--ink); }
-    .search-view { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 36px; margin-top: 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--parchment-2); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
-    .search-view:disabled { opacity: .6; cursor: wait; }
-    .search-view:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+    .planner-query .search-view { display: flex; width: 100%; margin-top: 10px; }
     .note { margin: 8px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.45; }
 </style>
