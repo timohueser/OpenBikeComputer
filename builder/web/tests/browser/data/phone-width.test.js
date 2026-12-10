@@ -52,9 +52,10 @@ test('every screen fits a phone with no horizontal page scroll', async ({ page }
       expect(await page.evaluate(() => document.documentElement.scrollWidth), 'wiki options').toBeLessThanOrEqual(390);
       await page.getByRole('button', { name: 'Review preparation' }).click();
     }
-    // The view of a run belongs to Bake, whose tab opens the last bake.
-    const tab = hash.startsWith('#/sources') ? '#/sources' : hash.startsWith('#/runs/') ? null : hash.split('/').slice(0, 2).join('/');
-    if (tab) await expect(page.locator('nav a[aria-current="page"]')).toHaveAttribute('href', tab);
+    // A bake and the view of a run belong to Bake, whose link holds the last bake.
+    const first = hash.replace(/^#\/?/, '').split(/[/?]/)[0];
+    const tab = { '': 'Bake', bake: 'Bake', runs: 'Bake', overview: 'Overview', releases: 'Releases', sources: 'Sources', machine: 'Machine' }[first];
+    await expect(page.locator('nav a[aria-current="page"]')).toHaveText(tab);
     await expect(page.getByText(shows).first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth), hash).toBeLessThanOrEqual(390);
     if (hash === WIKI) {
