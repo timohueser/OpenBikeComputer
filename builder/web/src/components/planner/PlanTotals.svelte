@@ -1,26 +1,37 @@
 <script lang="ts">
+    import Icon from '../../lib/ui/Icon.svelte';
     import { distanceIn, heightIn, heightUnit } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
 
     /** The totals of the whole plan as four figures, each a number over its name. */
     let { distance, ascent, descent, hours, walking = false }: { distance: number; ascent: number | null; descent: number | null; walking?: boolean; hours: number | null } = $props();
     const minutes = $derived(hours === null ? null : Math.round(hours * 60));
+    const km = $derived(distanceIn(distance * 1000).toFixed(1));
+    const up = $derived(ascent === null ? null : Math.round(heightIn(ascent)));
+    const down = $derived(descent === null ? null : Math.round(heightIn(descent)));
+    /** The time as a clock, "4:53 h". */
+    const clock = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+    /** The time as a screen reader says it well, "4 h 53 m". */
+    const spoken = (minutes: number) => minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} m`;
 </script>
 
-{#snippet triangle(up: boolean)}
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d={up ? 'M12 5 20 19H4Z' : 'M12 19 4 5h16Z'} /></svg>
+<!-- A figure is drawn for the eye and written out for a screen reader. An unknown figure is a dash, without a unit. -->
+{#snippet figure(label: string, value: number | string | null, unit: string, icon?: string, said = `${value} ${unit}`)}
+    <div class="obc-fig">
+        <b aria-hidden="true">{#if icon}<Icon name={icon} />{/if}{#if value === null}—{:else}{value}<small>{unit}</small>{/if}</b>
+        <span>{label}</span><span class="spoken">{value === null ? 'unknown' : said}</span>
+    </div>
 {/snippet}
 
-<!-- An unknown figure is a dash, without a unit. -->
 <div class="plan-totals obc-figs" role="group" aria-label="Whole plan">
-    <div class="obc-fig"><b>{distanceIn(distance * 1000).toFixed(1)}<small>{settings.units}</small></b><span>Distance</span></div>
-    <div class="obc-fig"><b>{@render triangle(true)}{#if ascent === null}—{:else}{Math.round(heightIn(ascent))}<small>{heightUnit()}</small>{/if}</b><span>Climb</span></div>
-    <div class="obc-fig"><b>{@render triangle(false)}{#if descent === null}—{:else}{Math.round(heightIn(descent))}<small>{heightUnit()}</small>{/if}</b><span>Descent</span></div>
-    <div class="obc-fig"><b>{#if minutes === null}—{:else}{Math.floor(minutes / 60)}:{String(minutes % 60).padStart(2, '0')}<small>h</small>{/if}</b><span>{walking ? 'Walk time' : 'Ride time'}</span></div>
+    {@render figure('Distance', km, settings.units)}
+    {@render figure('Ascent', up, heightUnit(), 'triangle-up')}
+    {@render figure('Descent', down, heightUnit(), 'triangle-down')}
+    {@render figure(walking ? 'Walking time' : 'Riding time', minutes === null ? null : clock(minutes), 'h', undefined, minutes === null ? '' : spoken(minutes))}
 </div>
 
 <style>
-    svg { fill: currentColor; }
+    .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     /* On a phone the four figures and the key of the drawer share one row. */
     @container (max-width: 520px) {
         .plan-totals > .obc-fig { padding: 0 10px; }

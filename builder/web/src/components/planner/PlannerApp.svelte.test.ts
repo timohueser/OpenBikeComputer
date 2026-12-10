@@ -163,7 +163,7 @@ describe('planner app transitions', () => {
         await openPreferences();
         expect(button('Preset').textContent?.trim()).toBe('Balanced');
         expect(button('Pan map').dataset.accessMode).toBe('walking');
-        await vi.waitFor(() => expect(document.querySelector('.plan-totals')?.textContent).toContain('Walk time'));
+        await vi.waitFor(() => expect(document.querySelector('.plan-totals')?.textContent).toContain('Walking time'));
         const surface = document.querySelector<HTMLElement>('[aria-label="Surface along route"]')!;
         surface.focus(); await tick();
         expect(surface.getAttribute('aria-valuetext')).toContain('Walking');
@@ -468,14 +468,18 @@ describe('planner app transitions', () => {
         expect(button(`Map point: ${tilePlace.label}`).classList.contains('highlighted')).toBe(true);
     });
 
-    it('keeps the totals of the whole plan in the title of the closed elevation drawer', async () => {
+    it('names the fold key of the elevation drawer for what it does, and keeps the totals of the whole plan in the closed drawer', async () => {
         await startApp();
         await vi.waitFor(() => expect(document.querySelector('.elevation .title .plan-totals')).not.toBeNull());
         const totals = document.querySelector('.plan-totals')!.textContent;
-        button('Hide the profile').click(); await tick();
+        const fold = () => document.querySelector<HTMLButtonElement>('.elevation .fold')!;
+        expect([fold().getAttribute('aria-label'), fold().title]).toEqual(['Hide the profile', 'Hide the profile']);
+        expect(document.getElementById(fold().getAttribute('aria-controls')!)?.querySelector('.plot')).not.toBeNull();
+        fold().click(); await tick();
+        expect([fold().getAttribute('aria-label'), fold().title]).toEqual(['Show the profile', 'Show the profile']);
         expect(document.querySelector('.elevation .plot')).toBeNull();
         expect(document.querySelector('.elevation .title .plan-totals')?.textContent).toBe(totals);
-        button('Show the profile').click(); await tick();
+        fold().click(); await tick();
         expect(document.querySelector('.elevation .plot')).not.toBeNull();
     });
 

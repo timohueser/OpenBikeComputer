@@ -573,14 +573,14 @@ describe('trip pace', () => {
 });
 
 describe('profile part', () => {
-    it('selects a part with Shift and an arrow key, shows its numbers with Clear, and clears at Escape and at Clear', async () => {
+    it('selects a part with Shift and an arrow key, shows its numbers with Clear, keeps it at another range, and clears at Escape and at Clear', async () => {
         const line: RoutingLine = {
             profile: 'touring', coordinates: [[8, 46], [8, 46.5], [8, 47]], elevation: [100, 600, 100], elapsed: [0, 1, 2], edges: {},
             stops: [], seconds: 2, unknownSurfaceKm: 0, pushingKm: 0, unroutedKm: 0, unknownElevationKm: 0, gapLegs: [],
         };
         let part = $state<[number, number] | null>(null);
         mounted.push(mount(Profile, { target: document.body, props: {
-            lineData: line, total: 100, days: [], activeNight: 0,
+            lineData: line, total: 100, days: [], activeNight: 0, focus: { from: 0, to: .5, label: 'Day 1' },
             get part() { return part; }, onPart: next => { part = next; }, onToggle: vi.fn(), onNight: vi.fn(), onDayEndDrag: vi.fn(), onHover: vi.fn(),
         } }));
         await tick();
@@ -595,6 +595,12 @@ describe('profile part', () => {
         expect(part![1]).toBeCloseTo(.2);
         expect(document.querySelector('.title .part')?.textContent?.replace(/\s/g, ' ')).toBe('km 10.0 to km 20.0 · 10.0 km · 100 m upClear');
         expect(document.querySelector('.distance')).toBeNull();
+        const kept = part;
+        button('Day 1').click(); await tick();
+        expect(part).toBe(kept);
+        expect(document.querySelector('.title .part')?.textContent?.replace(/\s/g, ' ')).toBe('km 10.0 to km 20.0 · 10.0 km · 100 m upClear');
+        button('Whole route').click(); await tick();
+        expect(part).toBe(kept);
 
         slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await tick();
         expect(part).toBeNull();

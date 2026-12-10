@@ -55,6 +55,7 @@
     import { beforeReload } from '../../lib/planner/release';
     import { coordinateName, townName } from '../../lib/planner/point-names';
     import { dayColor } from '../../lib/planner/day-colors';
+    import { dayEnds, nightTowns } from '../../lib/planner/day-names';
     import { profileSamples, sampleIndex } from '../../lib/planner/profile-data';
     import { StopFinder, stretchKey, type NightChoices } from '../../lib/planner/night-stops.svelte';
     import { nightKinds, nightWindows, proposal, proposeNights, suitable, suits, withProposals, type Proposal, type Stop } from '../../lib/planner/stops';
@@ -404,15 +405,8 @@
         retry: night => { const window = stopWindows[night]; if (window) stopFinder.retry(stretchKey(routeKey, window)); },
     };
     // Where each day starts and ends, as the day list names it, for the rail of the profile.
-    const routeEnds = $derived(orderedRoutePoints(planned));
-    const nightTown = (night: number) => {
-        const pinned = days[night - 1]?.pinned;
-        return pinned ? pinned.locality ?? pinned.label : nights.around(night)?.stop.name ?? `Night ${night}`;
-    };
-    const dayRoute = (day: { number: number }): [string, string] => [
-        day.number === 1 ? routeEnds[0]?.label ?? '' : nightTown(day.number - 1),
-        day.number === days.length ? (planned.loop ? routeEnds[0] : routeEnds.at(-1))?.label ?? '' : nightTown(day.number),
-    ];
+    const keptTowns = new Map<number, string>();
+    const dayRoute = $derived(dayEnds(planned, days.length, nightTowns(days, nights, keptTowns)));
     // One stretch per leg and day, so the map can tell legs apart and colour days.
     const segments = $derived<MapSegment[]>(daySegments(view).map(segment => ({ ...segment, color: dayColor(segment.day, theme) })));
     const results = $derived((searchState.answer?.results ?? []).map(result => ({ place: asPlace(result) })));

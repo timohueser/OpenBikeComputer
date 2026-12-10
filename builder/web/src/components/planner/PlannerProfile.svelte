@@ -8,7 +8,7 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import Lanes from '../../lib/ui/Lanes.svelte';
     import SelectedPart from '../../lib/ui/SelectedPart.svelte';
-    import { gradeBand, gradeBands, profileGrades } from '../../lib/planner/grade-data';
+    import { gradeBand, gradeBands, gradeThresholds, profileGrades } from '../../lib/planner/grade-data';
     import { dayColor } from '../../lib/planner/day-colors';
     import { formatPart, heightRange, profileAscent, profileHeightAt, profilePaths, profileSamples, sampleIndex, sampleSlice } from '../../lib/planner/profile-data';
     import type { RoutingLine, Surface as SurfaceKind } from '../../lib/planner/routing';
@@ -29,8 +29,8 @@
         total: number;
         days: ProfileDay[];
         stageOf?: (day: ProfileDay) => number | undefined;
-        /** The places where a day starts and ends, for the rail over the plot. */
-        dayRoute?: (day: ProfileDay) => [from: string, to: string];
+        /** The places where a day starts and ends, by its number, for the rail over the plot. */
+        dayRoute?: (day: number) => [from: string, to: string];
         singleRoute?: boolean;
         walking?: boolean;
         theme?: 'light' | 'dark';
@@ -66,6 +66,9 @@
     /** The drawer height counts one title row: its top padding, the row of figures and the gap under it. A wrapped title
      * row takes its height from the map, so the plot keeps its size. */
     const HEAD_PX = 64;
+    const bodyId = $props.id();
+    const foldName = $derived(open ? 'Hide the profile' : 'Show the profile');
+    const steps = `steps at ${gradeThresholds.slice(0, -1).join(', ')} and ${gradeThresholds.at(-1)} %`;
     const bodyHeight = $derived(height - HEAD_PX);
     const samples = $derived(profileSamples(lineData));
     const known = $derived(samples.flatMap(s => s.height === null ? [] : [s.height]));
@@ -185,10 +188,6 @@
     }
 </script>
 
-{#snippet triangle(up: boolean)}
-    <svg class="triangle" viewBox="0 0 24 24" aria-hidden="true"><path d={up ? 'M12 5 20 19H4Z' : 'M12 19 4 5h16Z'} /></svg>
-{/snippet}
-
 <section class="elevation" class:open aria-label="Elevation profile">
     <div class="title">
         {#if totals}<PlanTotals {...totals} />{/if}
@@ -203,30 +202,31 @@
             <span class="ramp-room" class:filled={showGrade}>
                 {#if showGrade}
                     <span class="ramp">
-                        {@render triangle(false)}Down
+                        <Icon name="triangle-down" size={10} />Down
                         <span class="chips" role="img" aria-label="Grade colours: teal to navy for descents, yellow to dark red for climbs, darker is steeper">
                             {#each gradeBands.slice(0, -1) as _, band (band)}<i style:background={color(band)}></i>{/each}
                         </span>
-                        Up{@render triangle(true)}
-                        <span class="steps">steps at 3, 6, 10, 15 and 20 %</span>
+                        Up<Icon name="triangle-up" size={10} />
+                        <span class="steps">{steps}</span>
                     </span>
                 {/if}
             </span>
             <Check label="Grade" bind:checked={() => showGrade, value => gradeChoice = value} />
         {/if}
-        <button type="button" class="fold obc-key obc-small obc-square" aria-label={open ? 'Hide the profile' : 'Show the profile'} onclick={onToggle}><Icon name="down" size={16} /></button>
+        <!-- Named for what it does: a key with `aria-expanded` would show as held down. -->
+        <button type="button" class="fold obc-key obc-small obc-square" aria-label={foldName} title={foldName} aria-controls={bodyId} onclick={onToggle}><Icon name="down" size={16} /></button>
     </div>
     {#if open && week}{@render tripStrip?.()}{/if}
     {#if open}
     <!-- Scrolls when the strips do not fit, so they never cover the line below the drawer. -->
-    <div class="body" class:more style:height={`${bodyHeight}px`} bind:this={body} onscroll={measure}><div class="content" bind:this={content}>
+    <div class="body" id={bodyId} class:more style:height={`${bodyHeight}px`} bind:this={body} onscroll={measure}><div class="content" bind:this={content}>
     {#if !known.length}<p class="unavailable">Elevation unavailable</p>{/if}
     {#if days.length > 1}
         <!-- The days over the plot. A night is the handle of its day end, to drag along the route. -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="rail" onpointermove={track} onpointerup={release} onpointercancel={() => drag = null}>
             {#each shownDays as { day } (day.number)}
-                {@const [from, to] = dayRoute?.(day) ?? []}
+                {@const [from, to] = dayRoute?.(day.number) ?? []}
                 <div class="leg" class:after-night={day.number > 1} class:before-night={day.number < days.length}
                     style:left={`${share(startAt(day)) * 100}%`} style:width={`${(share(endAt(day)) - share(startAt(day))) * 100}%`}
                     style:--day-color={quiet(day) ? 'var(--quiet)' : dayColor(day.number, theme)}>
@@ -287,7 +287,12 @@
                 <b>{distanceIn((hover - origin) * total * 1000).toFixed(1)} {settings.units}</b>
                 {#if hoverHeight === null}<span>Elevation unknown</span>{:else}<b>{Math.round(heightIn(hoverHeight))} {heightUnit()}</b>{/if}
                 {#if hoverGrade === null}<span>Grade unknown</span>
-                {:else}<span class="grade"><i style:background={color(gradeBand(hoverGrade))}></i>{@render triangle(hoverGrade >= 0)}<b>{formatPercent(Math.abs(hoverGrade))}</b></span>{/if}
+                {:else}
+                    <!-- A grade that rounds to 0 has no direction. -->
+                    {@const way = Math.round(hoverGrade) > 0 ? 'up' : Math.round(hoverGrade) < 0 ? 'down' : ''}
+                    <span class="grade" aria-hidden="true"><i style:background={color(gradeBand(hoverGrade))}></i>{#if way}<Icon name={`triangle-${way}`} size={10} />{/if}<b>{formatPercent(Math.abs(hoverGrade))}</b></span>
+                    <span class="spoken">{formatPercent(Math.abs(hoverGrade))} {way}</span>
+                {/if}
                 {#if hoverDay}<span class="soft">Day {hoverDay.number}</span>{/if}
                 {#if hoverPushing && !walking}<span>Push bike</span>{:else if hoverPushing === null}<span>Access unverified</span>{/if}
             </div>
@@ -359,6 +364,7 @@
     .fold.obc-square { width: 32px; }
     .fold :global(svg) { transition: transform var(--open) var(--arrive); }
     .elevation:not(.open) .fold :global(svg) { transform: rotate(180deg); }
+    @media (prefers-reduced-motion: reduce) { .fold :global(svg) { transition: none; } }
     .ramp-room {
         display: flex;
         flex: 1 1 0;
@@ -376,13 +382,14 @@
         font-size: 13px;
         white-space: nowrap;
     }
+    .ramp :global(svg), .grade :global(svg) { flex: none; }
     .chips { display: flex; }
     .chips i { width: 15px; height: 12px; }
     .chips i:first-child { border-radius: 2px 0 0 2px; }
     .chips i:last-child { border-radius: 0 2px 2px 0; }
     .steps { color: var(--ink-faint); }
-    @container (max-width: 470px) { .steps { display: none; } }
-    .triangle { flex: none; width: 10px; height: 10px; fill: currentColor; }
+    /* The ramp with its steps is 443 px wide at 13 px. */
+    @container (max-width: 449px) { .steps { display: none; } }
     .unavailable { margin: 4px 0 8px 62px; color: var(--ink-soft); font-size: 12px; }
     .rail {
         position: relative;
@@ -557,6 +564,7 @@
     .readout .grade { display: inline-flex; align-items: center; gap: 5px; }
     .readout .grade i { width: 12px; height: 12px; border-radius: 2px; }
     .readout .soft { color: var(--ink-soft); }
+    .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .stage-span { position: absolute; top: 4px; text-align: center; pointer-events: none; container-type: inline-size; }
     .stage-span span { display: none; color: var(--ink-soft); font-size: 11px; line-height: 1.2; }
     @container (min-width: 64px) { .stage-span span { display: inline; } }
