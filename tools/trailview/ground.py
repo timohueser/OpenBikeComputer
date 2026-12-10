@@ -181,14 +181,16 @@ class Region:
     """The region of each texel: the ecoregion that holds it, or the nearest within REACH_M, else
     `world`; from there it steps into the subregion whose `where` holds it, the smallest on a tie,
     until none does. Then it takes the id of the region and the texel's subdivision, else its
-    country, else the region's own. Ids are indexes into the `ids` of `regions.json`."""
+    country, else the region's own. Ids are indexes into the `ids` of `regions.json`, where an id
+    that no region holds is null."""
 
     def __init__(self, regions, bounds):
         from rasterio.features import rasterize
 
-        self.ids = {name: i for i, (name, place) in enumerate(regions["ids"]) if place == "*"}
+        ids = [(i, *pair) for i, pair in enumerate(regions["ids"]) if pair]
+        self.ids = {name: i for i, name, place in ids if place == "*"}
         self.placed = {}
-        for i, (name, place) in enumerate(regions["ids"]):
+        for i, name, place in ids:
             if place != "*":
                 self.placed.setdefault(self.ids[name], []).append((place, i))
         self.subregions = {}
