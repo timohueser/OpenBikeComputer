@@ -6,7 +6,7 @@ import { decodeRoutes, type AnswerRoute } from './route-answer';
 import { paceFactor, presetName, servedPresets, type BikeType } from './riding-profiles';
 import { surfaceLines, surfaceRuns, surfaceShares, surfaceWindow } from './surface-data';
 import { daySegments, planView, removeRoutePoint, setEndpoint, type RoutePoint, type Trip } from './editor';
-import { cumulative, type Coordinate } from './geo';
+import { cumulative, kmPerDegree, type Coordinate } from './geo';
 import { testTrip } from '../../../test-support/planner/trip';
 import { gapLabel, routeGaps } from './route-gaps';
 
@@ -226,6 +226,8 @@ describe('joins beside manual legs', () => {
 describe('runs longer than one request', () => {
     const signal = new AbortController().signal;
     const run = (count: number) => Array.from({ length: count }, (_, i): Coordinate => [8 + i / 1000, 48]);
+    /** Points on the equator, each at its kilometre from the first, in whole microdegrees as a route answer has them. */
+    const along = (...km: number[]) => km.map((k): Coordinate => [Math.round(k / kmPerDegree * 1e6) / 1e6, 0]);
     const bodies = (fetch: { mock: { calls: unknown[][] } }) => fetch.mock.calls.map(call => JSON.parse((call[1] as RequestInit).body as string));
     const failing = (code: string, message: string, fields = {}) => async () => ({ ok: false, json: async () => ({ code, message, ...fields }) });
     const plan = (coordinates: Coordinate[], extra: Record<number, Partial<RoutePoint>> = {}): Trip => {
@@ -233,9 +235,24 @@ describe('runs longer than one request', () => {
         return { ...trip(), points, routeOrder: points.slice(1, -1).map(point => point.id) };
     };
 
-    it('cuts the legs into requests that share their ends, with no end at a turnaround', () => {
-        expect(chunks(0, 228, [])).toEqual([[0, 62], [63, 125], [126, 188], [189, 228]]);
-        expect(chunks(5, 70, [68])).toEqual([[5, 66], [67, 70]]);
+    it('cuts the legs into requests that share their ends, with no end at a turnaround, and a leg past the distance mark alone', () => {
+        expect(chunks(run(230), 0, 228, [])).toEqual([[0, 62], [63, 125], [126, 188], [189, 228]]);
+        expect(chunks(run(72), 5, 70, [68])).toEqual([[5, 66], [67, 70]]);
+        expect(chunks(along(0, 300, 1500, 1800, 2100), 0, 3, [])).toEqual([[0, 0], [1, 1], [2, 3]]);
+        // A turnaround whose legs did not meet stays inside one request past the mark.
+        expect([chunks(along(0, 600, 1200), 0, 1, [1]), chunks(along(0, 600, 1200), 0, 1, [1], new Set([1]))]).toEqual([[[0, 0], [1, 1]], [[0, 1]]]);
+    });
+
+    it('routes a trip of 6,000 km in requests that the router does not refuse as too long', async () => {
+        const fetch = vi.fn(async (url: string, init: RequestInit) => {
+            const { points } = JSON.parse(init.body as string) as { points: Coordinate[] };
+            // The router stops an answer at 250,000 points, about 3,000 km of road.
+            return cumulative(points).at(-1)! > 3000 ? failing('limit', 'Too long.')() : routeService('one')(url, init);
+        });
+        vi.stubGlobal('fetch', fetch);
+        const points = along(...Array.from({ length: 51 }, (_, i) => i * 120));
+        expect((await calculateLine(plan(points), signal, new LegCache())).coordinates).toEqual(points);
+        expect(bodies(fetch).map(body => body.points.length)).toEqual([9, 9, 9, 9, 9, 9, 3]);
     });
 
     it('sends two chunks at a time, a bad join again as one leg pinned to both neighbours, and restarts once for a new package', async () => {
@@ -329,6 +346,19 @@ describe('runs longer than one request', () => {
         expect((await calculateLine(plan(moved(48.03)), signal, cache)).gapLegs).toEqual([]);
         expect(bodies(fetch).slice(6).map(body => [body.points, body.start_position, body.end_position])).toEqual([
             [moved(48.03).slice(1, 4), `one:${coordinates[1]}`, `one:${coordinates[3]}`], [moved(48.03), undefined, undefined]]);
+    });
+
+    it('keeps the joint of a wider request inside it past the distance mark', async () => {
+        const fetch = vi.fn<(url: string, init: RequestInit) => Promise<unknown>>(routeService('one'));
+        vi.stubGlobal('fetch', fetch);
+        const cache = new LegCache();
+        const points = along(0, 700, 1100, 1200, 1300);
+        await cache.route(points, [], 'touring', signal);
+        const moved = points.map((point, i): Coordinate => i === 2 ? [point[0], 0.01] : point);
+        fetch.mockImplementationOnce(failing('no_path', 'No legal route.', { leg: 0 }));
+        await cache.route(moved, [], 'touring', signal);
+        expect(bodies(fetch).slice(2).map(body => [body.points, body.start_position, body.end_position])).toEqual([
+            [moved.slice(1, 4), `one:${points[1]}`, `one:${points[3]}`], [moved.slice(0, 3), undefined, undefined], [moved.slice(2, 4), undefined, `one:${points[3]}`]]);
     });
 
     it('lets a visit or a night inside a run turn back, but not a shaping point or a stop that ends the run', async () => {

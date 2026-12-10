@@ -100,8 +100,9 @@ on a plain board of the main board's size, held inside the outline of the real b
 two layouts (`--layout corner`, `--layout long`), reports both bands without tuning parts, with
 the best lossless ones and with the best ones of a real quality. `--usb-link` adds a rough
 stand-in for the USB board under the antenna and measures its link to the main ground as a
-second port; the part in that link (a resistor, with a coil and a capacitor across it) is added
-by calculation, so `--reuse` tries another part without a field run.
+second port. The wires of the flex, each with its part, are added by calculation, so `--reuse`
+tries other wires without a field run: `--usb-link coil coil choke` is a coil in the power
+wire, one in the ground wire and a choke on the data pair.
 
 `--device` of both models puts the device around the board (`device.py`), from the bodies of the
 Fusion export (`hardware/enclosure/export`, a snapshot of the Fusion design). The export sets no
@@ -128,6 +129,12 @@ hardware/rf/run main_board.py --antenna bluetooth --device all
 - An efficiency is the share of the power sent to an antenna that leaves the model as
   radiation. The GNSS reference model measures it with `--radiated`, and its part is fitted on
   such runs; without, it gives what the board takes, which also counts the heat in the FR4.
+- A part added by calculation multiplies the solver's error. Between the GNSS part and the
+  board run waves that carry many times the power going in at the feed, and the solver's
+  balance of power is off by about a hundredth of what they carry. The GNSS models print each
+  efficiency with that error and with the figure by the ports; where the two figures disagree
+  by more than the FR4 can lose, neither is a result. The error grows as the board gets
+  shorter. An antenna with one port, as the Bluetooth one, has no such waves.
 - The GNSS part is a black box fitted to the data sheet's mid-edge and corner boards. It
   follows a board it has not seen only when the copper next to the part copies one of those
   layouts; it misses the data sheet's third layout (`--antenna-at shallow`). The main board's

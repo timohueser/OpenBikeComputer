@@ -1,10 +1,11 @@
 """The main board with one of its two antennas, bare or inside the device (`device.py`).
 
 The board comes from its KiCad file (`hardware/projects/OBC_PCB`): the outline with its slots,
-the ground copper, the antenna copper and the four large metal parts as blocks. All copper
-layers of the board are poured with the same shape around the antennas and joined by vias, so
-the ground is one block of metal: from the back up to layer 2, and on up to the front where the
-front layer is poured.
+the ground copper, the antenna copper and the four large metal parts as blocks. The ground is
+one block of metal, because vias join the layers: the pour of layer 2 from the back up to
+layer 2, and on up to the front where the front layer is poured. A layer below layer 2 whose
+pour differs from it is not in the model: copper that only layer 2 has stands through the
+whole board.
 
 Each antenna is built like its reference case, so that the two can be compared:
 
@@ -14,7 +15,8 @@ Each antenna is built like its reference case, so that the two can be compared:
   at the feed and one across the gap from the feed pad to each end pad; the part and the
   tuning parts are added by calculation. The board's tuning parts have the values of the data
   sheet's corner layout. The copper next to the part is not laid out as on any board the
-  part was fitted to, so the GNSS numbers of this model are no forecast.
+  part was fitted to, so the GNSS numbers of this model are no forecast. Each is printed with
+  how far the solver's balance of power may put it off, and with the figure by the ports.
 - `--antenna gnss-test`: the same part in the data sheet's corner layout, which its stand-in
   holds for, in the lower right corner along the long edge: a test antenna for the device.
 
@@ -36,7 +38,7 @@ import common
 import device
 import taoglas_ggbla125 as taoglas
 import ti_ifa
-from board import Board, bounds
+from board import Board, bounds, clipped
 
 BOARD_FILE = os.path.join(os.path.dirname(__file__), "../projects/OBC_PCB/OBC_PCB.kicad_pcb")
 
@@ -59,25 +61,29 @@ COILS = np.concatenate([E12 * 1e-9, E12[:7] * 1e-8])
 
 def bare_board(csx, pcb, f_ref, no_ground=(), fr4=(FR4_EPS, FR4_LOSS), plain=None, blocks=BLOCKS):
     """The board without antenna copper. Returns the ground metal and grid lines at its parts.
-    `no_ground` lists rectangles (x0, y0, x1, y1) that lose their ground copper on all layers:
-    a layout change to try before it is drawn. With `plain`, a list of shapes, the ground fills
-    them on all layers in place of the drawn fills; a shape past the outline widens the board."""
+    `no_ground` lists rectangles (x0, y0, x1, y1) that lose their ground pour on all layers: a
+    layout change to try before it is drawn. With `plain`, a list of shapes, the ground fills
+    them on all layers in place of the drawn pours; a shape past the outline widens the board."""
     fr4 = common.lossy(csx, "fr4", *fr4, f_ref)
-    ground = csx.AddMetal("ground")
     for shape in [pcb.outline, *(plain or ())]:
         common.slab(fr4, shape, BACK, FRONT, priority=1)
+    # The pours lie under the laminate that `no_ground` puts in their place. That lies under
+    # the openings of the board, and those under all other metal.
+    ground = csx.AddMetal("ground")
     for shape in plain or ():
-        common.slab(ground, shape, BACK, FRONT)
-    opening = csx.AddMaterial("opening")
-    for shape in pcb.openings:
-        common.slab(opening, shape, BACK, FRONT, priority=20 if plain is not None else 2)
+        common.slab(ground, shape, BACK, FRONT, priority=3)
     for shape in pcb.fills("In1.Cu") if plain is None else ():
-        common.slab(ground, shape, BACK, LAYER_2)
+        common.slab(ground, shape, BACK, LAYER_2, priority=3)
     # A front pour that only lay over layer 2 would be a resonator of its own.
     for shape in pcb.fills("F.Cu") if plain is None else ():
-        common.slab(ground, shape, LAYER_2, FRONT)
-    for x0, y0, x1, y1 in no_ground:
-        fr4.AddBox([x0, y0, BACK], [x1, y1, FRONT], priority=20)
+        common.slab(ground, shape, LAYER_2, FRONT, priority=3)
+    for rectangle in no_ground:
+        bare = clipped(pcb.outline, *rectangle)
+        if bare:
+            common.slab(fr4, bare, BACK, FRONT, priority=4)
+    opening = csx.AddMaterial("opening")
+    for shape in pcb.openings:
+        common.slab(opening, shape, BACK, FRONT, priority=5)
     x0, y0, x1, y1 = bounds(pcb.outline)
     lines = [[x0, x1], [y0, y1], [BACK]]
     for ref, height in blocks.items():
@@ -325,9 +331,9 @@ def gnss(pcb, args):
     print("best tuning parts, from the antenna outwards:", ", ".join(f"{kind} {value:.2g}" for kind, value in best))
     for band, (lo, hi) in GNSS_BANDS.items():
         pick = (freqs >= lo) & (freqs <= hi)
-        print(f"{band}: {common.db(s11)[pick].mean():.1f} dB reflected and {100 * efficiency[pick].mean():.0f} % efficiency "
-              f"with the board's tuning parts; {100 * best_efficiency[pick].mean():.0f} % with the best ones; "
-              f"{100 * share[pick].mean():.0f} % if nothing came back")
+        print(f"{band}: {common.db(s11)[pick].mean():.1f} dB reflected. With the board's tuning parts "
+              f"{taoglas.figures(result, pick, taoglas.CORNER['tuning'])}; with the best ones "
+              f"{taoglas.figures(result, pick, best)}; if nothing came back {taoglas.figures(result, pick)}")
     common.plot(args.out + ".png", f"GNSS antenna on the main board, {args.where}",
                 {"the board's tuning parts": (freqs, common.db(s11)), "best tuning parts": (freqs, common.db(best_s11))}, {},
                 marks=[(*band, name) for name, band in GNSS_BANDS.items()])
@@ -353,10 +359,12 @@ def main():
     args.add_argument("--board", default=BOARD_FILE, help="KiCad board file")
     args.add_argument("--no-ground", action="append", default=[], metavar="X0,Y0,X1,Y1",
                       type=lambda text: tuple(float(v) for v in text.split(",")),
-                      help="try a layout change: no ground copper in this rectangle, on any layer")
+                      help="try a layout change: no ground pour in this rectangle, on any layer")
     args.add_argument("--reuse", action="store_true", help="gnss: no field run, the board comes from an earlier run's file")
     args.add_argument("--out")
     args = args.parse_args()
+    if args.reuse and (args.antenna == "bluetooth" or args.fine or args.no_ground):
+        raise SystemExit("--reuse reads the gnss board of an earlier run: it takes no --fine and no --no-ground")
     args.fine = args.fine or (0.2 if args.antenna == "bluetooth" else 0.3)
     args.out = args.out or f"main_board_{args.antenna}"
     args.where = "bare" if args.device is None else "in the device: " + device.describe(args.device)

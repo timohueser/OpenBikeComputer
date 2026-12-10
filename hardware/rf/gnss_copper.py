@@ -18,9 +18,8 @@ of a real quality, in four tuning places at the feed and picked for both bands t
 
 `--usb-link` adds a rough stand-in for the USB board under the strip: a metal sheet with the
 socket's shell on it. Where the flex lands, a second port joins it to the main ground, and the
-part that sits there is added by calculation: a resistor, with a coil and a capacitor across it
-if given. That is a ferrite bead, a coil or a tuned trap; several wires with a part each are
-one part of their share. `--reuse` tries another part on the saved fields.
+wires of the flex are added by calculation, side by side, each with its part (`wire_ohm`).
+`--reuse` tries other wires on the saved fields.
 
 `--device` puts the device around the board (`device.py`). The board then has the real outline,
 its openings and metal parts, with the layout's ground cut to the outline, and its material
@@ -34,7 +33,7 @@ import numpy as np
 import common
 import device
 import main_board as mb
-from board import Board, clip
+from board import Board, clipped
 
 # Millimetres, in the coordinates of main_board.py: the origin at the centre of the board.
 BOARD = (-21.1, -33.6, 21.1, 33.6)
@@ -45,7 +44,7 @@ SOCKET = (-5.0, 5.0, -26.0)         # the long layout keeps copper over the sock
 EDGE_GAP = 0.4                      # copper stays this far inside the real board edge
 SCREWS = ((18.06, -30.7), (-18.06, -30.7))
 SCREW_GAP = 2.6                     # no copper within this radius of a board screw
-COPPER_MM = 0.035                   # thickness of the outer copper
+COPPER_MM, COPPER_S_M = 0.035, 5.8e7  # the outer copper: thickness, and the conductivity of pure, smooth copper
 # Quality of the tuning parts near 1.4 GHz: wire-wound 0402 coils and C0G capacitors, chosen
 # from typical data sheet values, not measured.
 COIL_Q, CAP_Q = 60.0, 250.0
@@ -58,13 +57,13 @@ FLEX = (-14.0, -26.0, -12.5, -24.95)
 
 F_LO, F_HI = 1.0e9, 1.8e9
 FREQS = np.linspace(F_LO, F_HI, 161)
-# Where the radiated power is taken: every 25 MHz, and closer inside the two bands.
+# Where the radiated power is taken: every 25 MHz, and closer in and beside the two bands.
 RADIATED = np.unique(np.concatenate([np.arange(20, 141, 5), [33, 35, 38, 112, 115, 118, 121]]))
 
 
 def outside(boxes, outline, ground):
     """Points on the edges of `boxes` that lie off the real board, too near its edge or a board
-    screw, or inside the ground."""
+    screw, or inside the ground. It knows neither the slots of the board nor the housing screws."""
     edges = np.array(list(zip(outline, outline[1:] + outline[:1])))
     a, b = edges[:, 0], edges[:, 1]
     out = []
@@ -116,7 +115,7 @@ def corner(outline, trim=5.6, rows=6, pitch=1.45, width=0.75, feed=9.5):
                 ground_leg=(left - 0.5, top, left + 0.5, DISPLAY_Y), feed_leg=(feed - 0.4, top, feed + 0.4, DISPLAY_Y))
 
 
-def long(outline, trim=0.0, width=1.0):
+def long(outline, width=1.0):
     """The trace runs along the lower edge of the strip and steps up to pass the socket."""
     x0, y0, x1, y1 = BOARD
     sx0, sx1, s_top = SOCKET
@@ -124,7 +123,7 @@ def long(outline, trim=0.0, width=1.0):
               (x0, s_top, -12.5, SLOT_Y)]    # the last: the flex connector, moved up and out
     low, cross, leg, feed = -28.9, -23.8, -11.3, -8.3
     points = [(leg, low), (sx0 - 1.3, low), (sx0 - 1.3, cross), (sx1 + 1.3, cross), (sx1 + 1.3, low), (15.2, low), (15.2, low + 5.0)]
-    return dict(ground=ground, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, trim), j3="moved",
+    return dict(ground=ground, edge=SLOT_Y, fine_x=x0, arm=trace(points, width, 0.0), j3="moved",
                 blocks={ref: height for ref, height in mb.BLOCKS.items() if ref != "U1"},
                 ground_leg=(leg - 0.5, low, leg + 0.5, SLOT_Y), feed_leg=(feed - 0.4, low, feed + 0.4, SLOT_Y))
 
@@ -132,13 +131,11 @@ def long(outline, trim=0.0, width=1.0):
 LAYOUTS = {"corner": corner, "long": long}
 
 
-def build(fine, eps_r, layout, active=0, copper_s_m=0.0, usb=False, port_ohm=common.Z0, port_farad=0.0, pcb=None, chosen=None):
+def build(fine, eps_r, layout, active=0, copper_s_m=COPPER_S_M, usb=False, pcb=None, chosen=None):
     """Port 1 is the feed. `usb` adds the stand-in for the USB board, and port 2 between it and
     the main ground where the flex lands; `active` (0 or 1) is the driven port. `copper_s_m`
     gives the antenna trace the loss of copper of that conductivity; 0 leaves it without loss.
-    `port_ohm` and `port_farad` are for a check run: a feed port of another resistance with a
-    capacitor across it, which makes the antenna take power where it is far off tune. `chosen`
-    puts the device around the real board `pcb`."""
+    The ground has no loss. `chosen` puts the device around the real board `pcb`."""
     fdtd, csx = common.new_model(F_LO, F_HI)
     x0, y0, x1, y1 = BOARD
     edge = layout["edge"]
@@ -150,7 +147,7 @@ def build(fine, eps_r, layout, active=0, copper_s_m=0.0, usb=False, port_ohm=com
         for gx0, gy0, gx1, gy1 in layout["ground"]:
             ground.AddBox([gx0, gy0, mb.BACK], [gx1, gy1, mb.FRONT], priority=10)
     else:
-        shapes = [shape for rect in layout["ground"] if (shape := clip(pcb.outline, rect))]
+        shapes = [shape for rect in layout["ground"] if (shape := clipped(pcb.outline, *rect))]
         _, hull = mb.bare_board(csx, pcb, 1.4e9, fr4=mb.laminate(chosen), plain=shapes, blocks=layout["blocks"])
 
     # The feed port fills one cell between the ground edge and the start of the feed leg. The
@@ -161,12 +158,8 @@ def build(fine, eps_r, layout, active=0, copper_s_m=0.0, usb=False, port_ohm=com
              if copper_s_m else csx.AddMetal("antenna"))
     for bx0, by0, bx1, by1 in [*layout["arm"], (gx0, gy0, gx1, edge + fine), (fx0, fy0, fx1, edge - 2 * fine / 3)]:
         metal.AddBox([bx0, by0, mb.FRONT], [bx1, by1, mb.FRONT], priority=10)
-    middle = (fx0 + fx1) / 2 if port_farad else fx1
-    ports = [fdtd.AddLumpedPort(1, port_ohm, [fx0, edge - fine, mb.FRONT], [middle, edge, mb.FRONT],
+    ports = [fdtd.AddLumpedPort(1, common.Z0, [fx0, edge - fine, mb.FRONT], [fx1, edge, mb.FRONT],
                                 "y", float(active == 0), priority=5)]
-    if port_farad:
-        capacitor = csx.AddLumpedElement("capacitor", ny="y", caps=True, C=port_farad)
-        capacitor.AddBox([middle, edge - fine, mb.FRONT], [fx1, edge, mb.FRONT], priority=5)
 
     x_lines, z_lines = [x0], [mb.BACK]
     if usb:
@@ -182,21 +175,57 @@ def build(fine, eps_r, layout, active=0, copper_s_m=0.0, usb=False, port_ohm=com
         z_lines += [USB_Z, SHELL_Z, gap]
 
     common.mesh(fdtd, csx, F_LO, F_HI, metal, fine,
-                fine_lines=([layout["fine_x"], x1] + [middle] * bool(port_farad), [y0, edge, DISPLAY_Y],
+                fine_lines=([layout["fine_x"], x1], [y0, edge, DISPLAY_Y],
                             [mb.FRONT - 2 * fine, mb.FRONT - fine, mb.FRONT, mb.FRONT + fine, mb.FRONT + 2 * fine]),
                 hull_lines=(x_lines, [y1], z_lines) if chosen is None else mb.with_device(csx, chosen, 1.4e9, hull, j3=layout["j3"]),
                 mid=2.0)
     return fdtd, ports
 
 
-def link_ohm(freqs, ohm, nh=np.inf, pf=0.0):
-    """The impedance of a resistor with a coil and a capacitor across it; 0 ohm is plain metal."""
-    if ohm == 0:
-        return np.zeros(len(freqs), complex)
+def from_curve(ohm_12, ohm_16, x_over_r):
+    """A part with ferrite, as its data sheet draws it: ohm at 1.2 and 1.6 GHz, and how many
+    times its reactance is its resistance."""
+    return lambda freqs: np.interp(freqs, [1.2e9, 1.6e9], [ohm_12, ohm_16]) * (1 + 1j * x_over_r) / np.hypot(1, x_over_r)
+
+
+def coil(henry, resonance_hz, quality):
+    """A coil without ferrite, with its self-resonance."""
+    def ohm(freqs):
+        w = 2 * np.pi * freqs
+        return 1 / (1 / (w * henry * (1 / quality + 1j)) + 1j * w / ((2 * np.pi * resonance_hz) ** 2 * henry))
+    return ohm
+
+
+# Parts for a wire of the USB flex, read off data sheet curves, not measured. The sheets of the
+# ferrite coil and the choke do not split the ohm into resistance and reactance: a guess.
+FLEX_PARTS = {
+    "bead": from_curve(265, 245, 0.2),           # Murata BLM18EG221SN1
+    "ferrite-coil": from_curve(590, 670, 1.5),   # Murata LQW18CNR10
+    "coil": coil(47e-9, 2.0e9, 55),              # Coilcraft 0603DC-47N
+    "choke": from_curve(410, 480, 1.0),          # Wuerth 744233900 on the data pair, as one wire
+}
+
+
+def wire_ohm(wire, freqs):
+    """One wire of the flex: a part of FLEX_PARTS, or a plain value: "600" is a resistor in ohm,
+    "22nH" a coil of quality 50, "1pF" a capacitor."""
     w = 2 * np.pi * freqs
-    y = 1 / ohm - 1j / (w * nh * 1e-9) + 1j * w * pf * 1e-12
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return np.where(y == 0, np.inf, 1 / y)
+    if wire in FLEX_PARTS:
+        return FLEX_PARTS[wire](freqs)
+    if wire.endswith("nH"):
+        return w * float(wire[:-2]) * 1e-9 * (1 / 50 + 1j)
+    if wire.endswith("pF"):
+        return -1j / (w * float(wire[:-2]) * 1e-12)
+    return np.full(len(freqs), float(wire) + 0j)
+
+
+def link_ohm(wires, freqs):
+    """The wires of the flex side by side. ["metal"] is a plain metal link, ["loose"] none."""
+    if wires == ["metal"]:
+        return np.zeros(len(freqs), complex)
+    if wires == ["loose"]:
+        return np.full(len(freqs), np.inf + 0j)
+    return 1 / sum(1 / wire_ohm(wire, freqs) for wire in wires)
 
 
 def with_link(result, z_link):
@@ -212,20 +241,19 @@ def with_link(result, z_link):
     return s[:, 0, 0] + s[:, 0, 1] * back, np.real(np.einsum("fk,fkl,fl->f", waves.conj(), result["radiated"], waves))
 
 
-def evaluate(result, link=None, port_farad=0.0):
+def evaluate(result, wires=None):
     """Adds to a run: the share of the power the antenna takes that it radiates, and the
     efficiency without tuning parts, with the best parts that lose nothing and with the best
-    real ones. `link` (ohm, nH, pF as for `link_ohm`) is the part in the link of a run with the
-    USB board. `port_farad` is the capacitor of a check run, which is taken out again here."""
+    real ones. `wires` (as for `link_ohm`) are the flex wires of a run with the USB board."""
     freqs = result["freq_hz"]
     at = np.abs(freqs[:, None] - result["radiated_hz"]).argmin(axis=0)
-    if link is None:
+    if wires is None:
         s11, radiated = result["s"][:, 0, 0], np.real(result["radiated"][:, 0, 0])
     else:
-        s11, radiated = with_link(result, link_ohm(freqs, *link))
+        s11, radiated = with_link(result, link_ohm(wires, freqs))
     # The radiated share of what the antenna takes changes slowly with frequency.
     share = np.interp(freqs, result["radiated_hz"], radiated / (1 - np.abs(s11[at]) ** 2))
-    z = 1 / ((1 - s11) / (1 + s11) / common.Z0 - 2j * np.pi * freqs * port_farad)
+    z = common.Z0 * (1 + s11) / (1 - s11)
     bare = (z - common.Z0) / (z + common.Z0)
     ideal = mb.best_tuning(freqs, z, share)
     real = mb.best_tuning(freqs, z, share, COIL_Q, CAP_Q)
@@ -249,36 +277,45 @@ def main():
     args.add_argument("--layout", choices=LAYOUTS, default="corner")
     args.add_argument("--fine", type=float, default=0.2, help="largest cell across the antenna, mm")
     args.add_argument("--eps", type=float, default=mb.FR4_EPS, help="permittivity of the board material")
-    args.add_argument("--trim", type=float, help="cut this many mm off the end of the trace")
-    args.add_argument("--copper", type=float, default=0.0, help="conductivity of the antenna trace, S/m; 0: no loss")
-    args.add_argument("--usb-link", type=float, nargs="+", metavar=("OHM", "NH"),
-                      help="add the USB board, joined to the main ground by a resistor, with a coil and a capacitor (pF) "
-                           "across it if given; 0: plain metal, inf: loose")
+    args.add_argument("--copper", type=float, default=COPPER_S_M, help="conductivity of the antenna trace, S/m; 0: no loss")
+    args.add_argument("--usb-link", nargs="+", metavar="WIRE",
+                      help="add the USB board; one word per flex wire: " + ", ".join(FLEX_PARTS)
+                           + ', or a value like 600 (ohm), 22nH, 1pF; "metal" alone: a plain metal link; "loose" alone: none')
     args.add_argument("--device", type=device.options, help="put the device around the real board: none, all, name=value,...")
-    args.add_argument("--port-ohm", type=float, default=common.Z0, help="check run: resistance of the port")
-    args.add_argument("--port-pf", type=float, default=0.0, help="check run: capacitor across the port, pF")
     args.add_argument("--reuse", action="store_true", help="no field run: evaluate an earlier run's file again")
     args.add_argument("--out", default="gnss_copper")
     args = args.parse_args()
 
-    if args.device and args.usb_link is not None:
+    wires = args.usb_link
+    if wires is not None:
+        try:
+            with np.errstate(all="ignore"):
+                sound = wires == ["loose"] or np.isfinite(link_ohm(wires, FREQS)).all()
+        except ValueError:
+            sound = False
+        if not sound:
+            raise SystemExit(f"--usb-link {' '.join(wires)}: not a list of flex wires")
+    if args.device and wires is not None:
         raise SystemExit("--device brings its own USB board; leave out --usb-link")
     pcb = Board(mb.BOARD_FILE)
     outline = pcb.outline
-    layout = LAYOUTS[args.layout](outline, **({} if args.trim is None else {"trim": args.trim}))
+    layout = LAYOUTS[args.layout](outline)
     wrong = outside([*layout["arm"], layout["ground_leg"], layout["feed_leg"]], outline, layout["ground"])
     if wrong:
         raise SystemExit(f"antenna copper outside the free part of the real board at {wrong}")
     if args.reuse:
         result = common.load_json(args.out + ".json")
+        saved = (result.get("layout", "unknown"), result["s"].shape[1] == 2)
+        if saved != (args.layout, wires is not None):
+            raise SystemExit(f"{args.out}.json is a run of the layout {saved[0]} {'with' if saved[1] else 'without'} the USB board: "
+                             "give the same --layout, and --usb-link for a run with the USB board and for no other")
     else:
-        usb = args.usb_link is not None
-        result = common.run(lambda active: build(args.fine, args.eps, layout, active, args.copper, usb, args.port_ohm, args.port_pf * 1e-12,
-                                                   pcb, args.device),
-                            1 + usb, FREQS, radiated_hz=FREQS[RADIATED])
-    evaluate(result, args.usb_link, args.port_pf * 1e-12)
-    if args.device:
-        result["device"] = args.device
+        result = common.run(lambda active: build(args.fine, args.eps, layout, active, args.copper, wires is not None, pcb, args.device),
+                            1 + (wires is not None), FREQS, radiated_hz=FREQS[RADIATED])
+        result["layout"] = args.layout
+        if args.device:
+            result["device"] = args.device
+    evaluate(result, wires)
     common.save_json(args.out + ".json", result)
     where = f"in the device: {device.describe(args.device)}" if args.device else "on a plain board of 42.2 x 67.2 mm"
     common.plot(args.out + ".png", f"Copper GNSS antenna ({args.layout}) {where}",
